@@ -54,6 +54,8 @@ typedef struct SkrPe64Image {
  * debug directory entry in the same initialized R data, as from GNU ld.
  * The loader checks function and unwind ranges without dispatching handlers
  * or unwinding the stack. Sections are disjoint and ordered by guest RVA.
+ * Below 4 KiB, section and file alignment must match and every initialized
+ * section's file offset must equal its RVA.
  * Nonempty raw extents are disjoint and follow the same order. Each section
  * points into the owned, non-executable host buffer. file_size
  * is the number of initialized bytes copied into that section, excluding raw

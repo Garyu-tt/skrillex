@@ -32,6 +32,7 @@ enum {
                            0x0020 | 0x0200,
     PE_WINDOWS_GUI = 2,
     PE_WINDOWS_CUI = 3,
+    PE_AMD64_PAGE_SIZE = 4096,
     /* NX compatibility, no structured handlers, Terminal Server awareness. */
     PE_DLL_FLAGS_ALLOWED = 0x0100 | 0x0400 | 0x8000
 };
@@ -212,6 +213,7 @@ SkrPe64Status skr_pe64_load(const uint8_t *file, size_t file_size,
     uint64_t base = le64(optional + 24);
     uint32_t section_alignment = le32(optional + 32);
     uint32_t file_alignment = le32(optional + 36);
+    int low_alignment = section_alignment < PE_AMD64_PAGE_SIZE;
     uint32_t image_size = le32(optional + 56);
     uint32_t header_size = le32(optional + 60);
     uint16_t subsystem = le16(optional + 68);
@@ -220,10 +222,11 @@ SkrPe64Status skr_pe64_load(const uint8_t *file, size_t file_size,
         (dll_characteristics & ~PE_DLL_FLAGS_ALLOWED) || le32(optional + 104))
         return SKR_PE64_UNSUPPORTED;
     if (!power_of_two(file_alignment) || !power_of_two(section_alignment) ||
-        section_alignment < file_alignment)
+        section_alignment < file_alignment ||
+        (low_alignment && section_alignment != file_alignment))
         return SKR_PE64_INVALID_FORMAT;
     if (file_alignment < 512 || file_alignment > 65536 ||
-        section_alignment < 4096 || image_size > SKR_PE64_MAX_IMAGE_BYTES)
+        image_size > SKR_PE64_MAX_IMAGE_BYTES)
         return SKR_PE64_UNSUPPORTED;
 
     const uint64_t max_address = UINT64_C(0x00007fffffffffff);
@@ -264,6 +267,7 @@ SkrPe64Status skr_pe64_load(const uint8_t *file, size_t file_size,
         virtual_end = rva + virtual_size;
         if (raw_size) {
             if (!(flags & (PE_SECTION_CODE | PE_SECTION_DATA)) || raw_offset < raw_end ||
+                (low_alignment && raw_offset != rva) ||
                 raw_size % file_alignment || raw_offset % file_alignment ||
                 !in_range(raw_offset, raw_size, file_size))
                 return SKR_PE64_INVALID_FORMAT;

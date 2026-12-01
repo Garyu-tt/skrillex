@@ -187,6 +187,65 @@ static void check_multisection_image(void) {
     skr_pe64_free(&image);
 }
 
+static void check_compact_image(void) {
+    uint8_t file[MULTI_FILE_SIZE];
+    make_multisection_fixture(file);
+    put_le(file + OPTIONAL + 16, 0x401, 4);
+    put_le(file + OPTIONAL + 20, 0x400, 4);
+    put_le(file + OPTIONAL + 32, 0x200, 4);
+    put_le(file + OPTIONAL + 56, 0x1000, 4);
+    put_le(file + SECTION + 12, 0x400, 4);
+    put_le(file + SECTION + 40 + 12, 0x600, 4);
+    put_le(file + SECTION + 80 + 12, 0x800, 4);
+    put_le(file + SECTION + 120 + 8, 0x100, 4);
+    put_le(file + SECTION + 120 + 12, 0xe00, 4);
+
+    SkrPe64Image image = {0};
+    assert(skr_pe64_load(file, sizeof file, &image) == SKR_PE64_OK);
+    assert(image.size == 0x1000 && image.section_count == 4);
+    assert(image.code_start == image_base + 0x400 && image.code_size == sizeof sample_code);
+    assert(image.entry == image.code_start + 1);
+    assert(image.sections[0].permissions == (SKR_PE64_SECTION_READ | SKR_PE64_SECTION_EXECUTE));
+    assert(image.sections[1].permissions == SKR_PE64_SECTION_READ);
+    assert(image.sections[2].permissions == (SKR_PE64_SECTION_READ | SKR_PE64_SECTION_WRITE));
+    assert(!memcmp(image.sections[0].bytes, file + 0x400, sizeof sample_code));
+    assert(!memcmp(image.sections[1].bytes, file + 0x600, 0x18));
+    assert(!memcmp(image.sections[2].bytes, file + 0x800, 0x200));
+    assert(image.sections[2].size == 0x260 && image.sections[2].bytes[0x25f] == 0);
+    assert(image.sections[3].size == 0x100 && !image.sections[3].file_size);
+    assert(!image.sections[3].bytes[0] && !image.sections[3].bytes[0xff]);
+    skr_pe64_free(&image);
+
+    put_le(file + SECTION + 36, 0xe0000020, 4);
+    assert(skr_pe64_load(file, sizeof file, &image) == SKR_PE64_UNSUPPORTED);
+    put_le(file + SECTION + 36, 0x60000020, 4);
+    put_le(file + SECTION + 80 + 12, 0xa00, 4);
+    assert(skr_pe64_load(file, sizeof file, &image) == SKR_PE64_INVALID_FORMAT);
+    assert(!image.bytes && !image.section_count);
+}
+
+static void check_compact_alignment(void) {
+    uint8_t file[0x800] = {0};
+    make_fixture(file);
+    put_le(file + OPTIONAL + 4, 0x400, 4);
+    put_le(file + OPTIONAL + 16, 0x400, 4);
+    put_le(file + OPTIONAL + 20, 0x400, 4);
+    put_le(file + OPTIONAL + 32, 0x400, 4);
+    put_le(file + OPTIONAL + 36, 0x400, 4);
+    put_le(file + OPTIONAL + 56, 0x800, 4);
+    put_le(file + OPTIONAL + 60, 0x400, 4);
+    put_section(file + SECTION, ".text", (uint32_t)sizeof sample_code, 0x400,
+                0x400, 0x400, 0x60000020);
+    memcpy(file + 0x400, sample_code, sizeof sample_code);
+
+    SkrPe64Image image = {0};
+    assert(skr_pe64_load(file, sizeof file, &image) == SKR_PE64_OK);
+    skr_pe64_free(&image);
+    put_le(file + OPTIONAL + 36, 0x200, 4);
+    assert(skr_pe64_load(file, sizeof file, &image) == SKR_PE64_INVALID_FORMAT);
+    assert(!image.bytes && !image.section_count);
+}
+
 static void check_invalid_sections(void) {
     const struct {
         size_t offset;
@@ -455,7 +514,6 @@ static void check_malformed_images(void) {
         {"entry in raw padding", OPTIONAL + 16, 4, CODE_RVA + 4, SKR_PE64_INVALID_FORMAT},
         {"misaligned base", OPTIONAL + 24, 8, image_base + 1, SKR_PE64_INVALID_FORMAT},
         {"noncanonical base", OPTIONAL + 24, 8, UINT64_MAX - 0xffff, SKR_PE64_UNSUPPORTED},
-        {"low section alignment", OPTIONAL + 32, 4, 0x200, SKR_PE64_UNSUPPORTED},
         {"non-power-of-two alignment", OPTIONAL + 36, 4, 0x300, SKR_PE64_INVALID_FORMAT},
         {"misaligned image", OPTIONAL + 56, 4, 0x2100, SKR_PE64_INVALID_FORMAT},
         {"oversize image", OPTIONAL + 56, 4, 128 * 1024 * 1024, SKR_PE64_UNSUPPORTED},
@@ -507,6 +565,8 @@ int main(void) {
     check_image();
     check_zero_fill_and_top_of_address_space();
     check_multisection_image();
+    check_compact_image();
+    check_compact_alignment();
     check_invalid_sections();
     check_empty_import_directory();
     check_exception_directory();
