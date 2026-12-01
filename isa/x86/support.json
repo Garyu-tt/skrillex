@@ -110,6 +110,20 @@
       "translation": {"state": "missing", "evidence": [], "rationale": "The System dispatcher executes this instruction directly."},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_system_cpuid_regression.c::verify_invlpg"]}
     },
+    "xed:247de9381d31ec2d0432be11": {
+      "comment": "AMD64 83 SUB supports 32- and 64-bit register destinations. The operand sign-extends imm8.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]}
+    },
+    "xed:2d21b170cc5be8183ea5cfa0": {
+      "comment": "AMD64 83 XOR supports 32- and 64-bit register destinations. The operand sign-extends imm8.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]}
+    },
     "xed:30aee52c18db3bcbb237c271": {
       "comment": "AMD64 JNLE supports the unprefixed rel8 form.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
@@ -130,6 +144,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/x64_lift_regression.c::check_alu"]},
       "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture", "test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]},
       "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture", "test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]}
+    },
+    "xed:3611f199be1ea875b4f01972": {
+      "comment": "AMD64 FF /1 register DEC subtracts one at 32 or 64 bits and preserves CF including its defined state.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_dec_not"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_dec_not"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_dec_not"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_dec_not"]}
     },
     "xed:36f77217851eecfc1f67bcf3": {
       "comment": "Unprefixed AMD64 STD sets DF and marks it defined. Other flag values and their defined state are preserved.",
@@ -165,6 +186,20 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip", "test:tests/x64_system_mmu_controls_regression.c::verify_guest_nxe"]},
       "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes the MSR read directly."},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip", "test:tests/x64_system_mmu_controls_regression.c::verify_guest_nxe"]}
+    },
+    "xed:4e679a1eb58570d7ec7fe76d": {
+      "comment": "AMD64 81 CMP supports 32- and 64-bit register destinations. The 64-bit form sign-extends imm32. CMP writes flags and preserves the destination register.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]}
+    },
+    "xed:51c9c41401908478e44f8e39": {
+      "comment": "AMD64 01 adds a 32- or 64-bit register to checked RAM, publishing the result and flags after the full write is validated.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_cross_page_add_transaction", "test:tests/x64_paged_regression.c::verify_add_leaf_alias", "test:tests/x64_paged_regression.c::verify_memory_add_mmio_stops"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_cross_page_add_transaction", "test:tests/x64_paged_regression.c::verify_add_leaf_alias", "test:tests/x64_paged_regression.c::verify_memory_add_mmio_stops"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_cross_page_add_transaction", "test:tests/x64_paged_regression.c::verify_add_leaf_alias", "test:tests/x64_paged_regression.c::verify_memory_add_mmio_stops"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_cross_page_add_transaction", "test:tests/x64_paged_regression.c::verify_add_leaf_alias", "test:tests/x64_paged_regression.c::verify_memory_add_mmio_stops"]}
     },
     "xed:527fbc996e63de35a763c1c2": {
       "comment": "CMP r32,r32 opcode 39 register alternative is tested; the same XED entry also contains a memory alternative and other widths.",
@@ -229,6 +264,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
+    "xed:7700d0c7d144368758091f71": {
+      "comment": "AMD64 81 AND supports 32- and 64-bit register destinations. The 64-bit form sign-extends imm32.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]}
+    },
     "xed:79aaa91f285607a02de94daf": {
       "comment": "Unprefixed IA-32 89 stores r32 to memory. The native PE32 test exercises a non-aligned stack write. AMD64 89 stores dwords and qwords through ModR/M and SIB. The VirtIO test uses dword queue and MMIO writes. System Mode also supports one FS or GS override of the same memory form.",
       "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/x64_lift_regression.c::check_memory_moves", "test:tests/x64_lift_regression.c::check_dword_memory", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip"]},
@@ -242,6 +284,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_cr3_regression.c::verify_switches", "test:tests/x64_system_cr3_regression.c::verify_rejected_cr3", "test:tests/x64_system_mmu_controls_regression.c::verify_write_protect"]},
       "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher writes CR0 or CR3 directly."},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_system_cr3_regression.c::verify_switches", "test:tests/x64_system_fault_regression.c::verify_fault_in_switched_context", "test:tests/x64_system_mmu_controls_regression.c::verify_write_protect"]}
+    },
+    "xed:7b95de55f7d60d38c0ac69df": {
+      "comment": "AMD64 83 AND supports 32- and 64-bit register destinations. The operand sign-extends imm8.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]}
     },
     "xed:7d5342799c33850d21a94540": {
       "comment": "AMD64 JNZ supports the unprefixed rel32 form.",
@@ -341,12 +390,40 @@
       "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes the task-register instruction directly."},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_system_tss_regression.c::verify_guest_task_register"]}
     },
+    "xed:95fb8126a8cc71bd7a5696c0": {
+      "comment": "AMD64 81 OR supports 32- and 64-bit register destinations. The 64-bit form sign-extends imm32.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]}
+    },
     "xed:99f2f50a9f2629dfe6112db0": {
       "comment": "AMD64 CPL0 LGDT reads a ten-byte ModR/M RAM operand and persists GDTR.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_system_gdt_regression.c::verify_gdt"]},
       "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_gdt_regression.c::verify_gdt"]},
       "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes LGDT directly."},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_system_gdt_regression.c::verify_gdt"]}
+    },
+    "xed:9a88ab51b45cc181708fcbc0": {
+      "comment": "AMD64 81 SUB supports 32- and 64-bit register destinations. The 64-bit form sign-extends imm32.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]}
+    },
+    "xed:9c7fb28b789cd670ba369625": {
+      "comment": "AMD64 F7 /2 register NOT complements the operand at 32 or 64 bits and preserves flags.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_dec_not"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_dec_not"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_dec_not"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_dec_not"]}
+    },
+    "xed:a08e9e84d972f69d3f17869e": {
+      "comment": "AMD64 83 CMP supports 32- and 64-bit register destinations. The operand sign-extends imm8. CMP writes flags and preserves the destination register.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]}
     },
     "xed:a1700b717c215627f7b1dbd8": {
       "comment": "AMD64 system SYSCALL saves RCX and R11 context and enters guest LSTAR using STAR and FMASK.",
@@ -383,12 +460,26 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]}
     },
+    "xed:b4e0e77dc3269e3b4346bb01": {
+      "comment": "AMD64 81 XOR supports 32- and 64-bit register destinations. The 64-bit form sign-extends imm32.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]}
+    },
     "xed:b79fcaedd891f42144b15551": {
       "comment": "AMD64 0x21 supports 32- and 64-bit register operands.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu"]},
       "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu"]},
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]}
+    },
+    "xed:b9d0967b2be9a1ff091bbf9f": {
+      "comment": "AMD64 83 OR supports 32- and 64-bit register destinations. The operand sign-extends imm8.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]}
     },
     "xed:bc282097ff96e69164ddaa9e": {
       "comment": "AMD64 CPL0 SGDT stores the ten-byte GDTR image transactionally to paged RAM.",
@@ -509,6 +600,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture", "test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]},
       "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture", "test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]}
     },
+    "xed:e6284d2d782fc59561b6dab5": {
+      "comment": "AMD64 83 ADD supports 32- and 64-bit register destinations. The operand sign-extends imm8.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]}
+    },
     "xed:e76c35fa13e0b5d21616c920": {
       "comment": "Unprefixed IA-32 C7 /0 stores imm32 to memory. A native guest code write invalidates a previously cached block.",
       "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture"]},
@@ -558,6 +656,13 @@
       "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher reads control registers directly."},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_system_fault_regression.c::verify_fault_recovery", "test:tests/x64_system_cr3_regression.c::verify_switches", "test:tests/x64_system_mmu_controls_regression.c::verify_write_protect"]}
     },
+    "xed:f44930ab8a5c0b1bf05f3240": {
+      "comment": "AMD64 81 ADD supports 32- and 64-bit register destinations. The 64-bit form sign-extends imm32.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]}
+    },
     "xed:f478edaa892a2854381ba2b8": {
       "comment": "AMD64 JNS supports the unprefixed rel32 form.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
@@ -576,7 +681,7 @@
   "notes": [
     "The overlay records exact XED entries exercised by IA-32 and AMD64 runtime tests. Partial claims describe only the verified operand widths, prefixes, register or memory variants, and guest modes.",
     "AMD64 evidence includes register and arithmetic comparisons with native x86 flags, all short and near Jcc, and native dword/qword MOV through checked Machine RAM under QEMU. The dword form also drives the opt-in VirtIO-MMIO test. CPL3 C3 reads its guest return address through user paging.",
-    "AMD64 system tests cover CLI, STI, HLT, IRETQ, LIDT, LGDT, SGDT, MOV from CR2, MOV to or from CR0 and CR3, register MOV for segment selectors, same-ring far JMP, and register LTR and STR in the portable dispatcher. IRETQ also has cross-CPL return evidence. Fast system-call coverage includes MSR setup, SYSCALL, 64-bit SYSRET, FS and GS memory operands, and SWAPGS. CPUID and INVLPG run in the System dispatcher. Guest CR0.WP and EFER.NXE changes affect subsequent address translation and survive dispatch-budget boundaries. Unprefixed AMD64 CLD and STD use the shared USIR flag operation, including the generated AArch64 path. AMD64 LEA uses ModR/M and SIB arithmetic without touching the effective address.",
+    "AMD64 system tests cover CLI, STI, HLT, IRETQ, LIDT, LGDT, SGDT, MOV from CR2, MOV to or from CR0 and CR3, register MOV for segment selectors, same-ring far JMP, and register LTR and STR in the portable dispatcher. IRETQ also has cross-CPL return evidence. Fast system-call coverage includes MSR setup, SYSCALL, 64-bit SYSRET, FS and GS memory operands, and SWAPGS. CPUID and INVLPG run in the System dispatcher. Guest CR0.WP and EFER.NXE changes affect subsequent address translation and survive dispatch-budget boundaries. Unprefixed AMD64 CLD and STD use the shared USIR flag operation, including the generated AArch64 path. AMD64 LEA uses ModR/M and SIB arithmetic without touching the effective address. AMD64 register DEC, NOT and group-1 immediate arithmetic use the shared integer flags. Checked RAM ADD covers cross-page write faults, paging-entry aliases and exclusion of MMIO.",
     "IA-32 native evidence includes PE32 memory MOV, LEA, a boundary fault and a native guest code write that invalidates a cached block.",
     "Unlisted legacy interpreter behavior remains unreviewed under this exact-entry evidence contract and is not silently promoted from release notes."
   ],

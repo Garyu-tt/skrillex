@@ -32,7 +32,7 @@ typedef enum SkrX64AddressSegment {
  * The effective offset is displacement + base + (index << scale_shift),
  * modulo 2^64. An absent register contributes zero. RIP-relative plans
  * include the following RIP in displacement and have no base register.
- * The machine should supply the register state immediately before the MOV.
+ * The machine supplies the register state immediately before the access.
  * System Mode applies the selected segment base when checking linear memory
  * and gives the isolated FS/GS instruction an operand buffer at address zero.
  */
@@ -45,6 +45,7 @@ typedef struct SkrX64MemoryAccess {
     uint8_t is_store;
     uint8_t data_register;
     uint8_t segment;
+    uint8_t is_read_modify_write; /* An ADD reads the operand before its staged store. */
 } SkrX64MemoryAccess;
 
 typedef struct SkrX64LiftResult {
@@ -63,8 +64,8 @@ typedef struct SkrX64LiftResult {
 
 /*
  * Lift a bounded x86-64 block into an initialized USIR program. Supported
- * forms include 32/64-bit register MOV, ADD, SUB, AND, OR and XOR, direct
- * relative JMP/Jcc and NOP, and 32/64-bit 89/8B MOV with a memory operand.
+ * forms include 32/64-bit register integer operations, direct relative
+ * JMP/Jcc, NOP, memory MOV and memory-destination ADD with a register source.
  * A 32-bit register write zero-extends to the full 64-bit guest register.
  * The register array follows x86 encoding order. Each memory instruction
  * forms its own block. A preceding block dispatches to it without consuming

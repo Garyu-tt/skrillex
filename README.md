@@ -16,8 +16,9 @@ TEB access, self-modifying code, precise memory faults and the bound
 
 The [freestanding AMD64 runner](docs/x64.md) accepts bounded PE32+ and static
 ELF64 images. It supports 32-bit and 64-bit register operations and direct
-control flow with full-width guest addresses, LEA, and dword and qword MOV through
-checked RAM. Both PE32+ and ELF64 map independent R, RX and RW ranges.
+control flow with full-width guest addresses, LEA, and dword and qword MOV
+and memory-destination ADD through checked RAM. Both PE32+ and ELF64 map
+independent R, RX and RW ranges.
 `make x64-fixtures`
 builds the synthetic images. Use `--x64` for reference execution or
 `--translate-x64` for native AArch64 execution.

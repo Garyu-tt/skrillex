@@ -198,6 +198,15 @@ static void place_mov(Fixture *fixture, unsigned width, int store) {
     *code = 0xc3;
 }
 
+static size_t place_memory_add(uint8_t *code, unsigned width) {
+    uint8_t *start = code;
+    if (width == 8) *code++ = 0x48;
+    *code++ = 0x01; /* ADD [rbx],(r|e)ax */
+    *code++ = 0x03;
+    *code++ = 0xc3;
+    return (size_t)(code - start);
+}
+
 static void verify_cross_page_store(SkrX64RunMode mode) {
     for (unsigned width = 4; width <= 8; width += 4) {
         Fixture fixture;
@@ -255,6 +264,72 @@ static void verify_cross_page_store(SkrX64RunMode mode) {
             before[index / PAGE][index % PAGE] = (uint8_t)(registers[0] >> (byte * 8));
         }
         assert(memcmp(before, fixture.data, sizeof before) == 0);
+    }
+}
+
+static void verify_cross_page_add_transaction(SkrX64RunMode mode) {
+    const uint8_t prepare_flags[] = {0xfd, 0x01, 0xd1}; /* STD; ADD ecx,edx */
+    const uint64_t common_flags = (UINT64_C(1) << USIR_FLAG_DIRECTION) |
+                                  (UINT64_C(1) << USIR_FLAG_PARITY) |
+                                  (UINT64_C(1) << USIR_FLAG_AUXILIARY);
+    const uint64_t flags_before = common_flags | (UINT64_C(1) << USIR_FLAG_CARRY) |
+                                  (UINT64_C(1) << USIR_FLAG_ZERO);
+    const uint64_t flags_after = common_flags | (UINT64_C(1) << USIR_FLAG_SIGN) |
+                                 (UINT64_C(1) << USIR_FLAG_OVERFLOW);
+    for (unsigned width = 4; width <= 8; width += 4) {
+        Fixture fixture;
+        init_fixture(&fixture);
+        memcpy(fixture.code[0], prepare_flags, sizeof prepare_flags);
+        size_t tail_size = place_memory_add(fixture.code[0] + sizeof prepare_flags, width);
+        const size_t first = PAGE - width / 2;
+        const uint64_t registers[16] = {
+            [0] = width == 8 ? 1 : UINT64_C(0x8877665500000001),
+            [1] = UINT32_MAX, [2] = 1, [3] = DATA_VA + first
+        };
+        /* Signed maximum in each width carries across the page boundary. */
+        for (unsigned byte = 0; byte < width; ++byte) {
+            size_t index = first + byte;
+            fixture.data[index / PAGE][index % PAGE] = byte + 1 == width ? 0x7f : 0xff;
+        }
+        uint8_t expected[2][PAGE];
+        memcpy(expected, fixture.data, sizeof expected);
+        const uint64_t first_entry = get_entry(&fixture, 3, DATA_VA);
+        const uint64_t second_ro = DATA_PA1 | PTE_PRESENT | PTE_USER | PTE_NX;
+        SkrX64RunResult result;
+
+        for (unsigned present = 0; present <= 1; ++present) {
+            uint64_t second_entry = present ? second_ro : 0;
+            put_entry(&fixture, 3, DATA_VA + PAGE, second_entry);
+            assert(run(&fixture, CODE_VA, registers, mode, &result) == SKR_X64_RUN_PAGE_FAULT);
+            assert(result.mmu_status == SKR_X64_MMU_PAGE_FAULT);
+            assert(result.mmu.linear_address == DATA_VA + PAGE);
+            assert(result.memory_address == DATA_VA + PAGE && result.memory_width == width);
+            assert(result.mmu.page_fault_error == (SKR_X64_MMU_PF_WRITE | SKR_X64_MMU_PF_USER |
+                                                   (present ? SKR_X64_MMU_PF_PRESENT : 0u)));
+            assert(result.guest_pc == CODE_VA + sizeof prepare_flags && result.instructions == 2);
+            assert(result.machine.registers[0] == registers[0] && result.machine.registers[1] == 0);
+            assert(result.machine.registers[3] == registers[3]);
+            assert(result.machine.flags == flags_before);
+            assert(result.machine.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
+            assert(!memcmp(expected, fixture.data, sizeof expected));
+            assert(get_entry(&fixture, 3, DATA_VA) == first_entry);
+            assert(get_entry(&fixture, 3, DATA_VA + PAGE) == second_entry);
+        }
+
+        put_entry(&fixture, 3, DATA_VA + PAGE, second_ro | PTE_WRITE);
+        assert(run(&fixture, CODE_VA, registers, mode, &result) == SKR_X64_RUN_OK);
+        assert(result.instructions == 4 && result.guest_pc == CODE_VA + sizeof prepare_flags + tail_size);
+        assert(result.machine.registers[0] == registers[0] && result.machine.registers[3] == registers[3]);
+        assert(result.machine.flags == flags_after);
+        assert(result.machine.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
+        assert(get_entry(&fixture, 3, DATA_VA) == (first_entry | PTE_ACCESSED | PTE_DIRTY));
+        assert(get_entry(&fixture, 3, DATA_VA + PAGE) == (second_ro | PTE_WRITE | PTE_ACCESSED | PTE_DIRTY));
+        for (unsigned byte = 0; byte < width; ++byte) {
+            size_t index = first + byte;
+            expected[index / PAGE][index % PAGE] = byte + 1 == width ? 0x80 : 0;
+        }
+        assert(!memcmp(expected, fixture.data, sizeof expected));
+        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks >= 3);
     }
 }
 
@@ -355,6 +430,26 @@ static void verify_leaf_alias(SkrX64RunMode mode) {
     assert(get_entry(&fixture, 3, TABLE_ALIAS_VA) == alias_entry);
 }
 
+static void verify_add_leaf_alias(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    const uint64_t alias_entry = (TABLE_PA + 3 * PAGE) | PTE_PRESENT | PTE_WRITE | PTE_USER | PTE_NX;
+    const size_t alias_offset = entry_offset(3, TABLE_ALIAS_VA) - 3 * PAGE;
+    const uint64_t registers[16] = {
+        [0] = UINT64_C(0) - (PTE_ACCESSED | PTE_DIRTY), [3] = TABLE_ALIAS_VA + alias_offset
+    };
+    put_entry(&fixture, 3, TABLE_ALIAS_VA, alias_entry);
+    place_memory_add(fixture.code[0], 8);
+
+    /* ADD sees A/D from its write translation and clears them in the explicit write. */
+    SkrX64RunResult result;
+    assert(run(&fixture, CODE_VA, registers, mode, &result) == SKR_X64_RUN_OK);
+    assert(result.instructions == 2 && result.machine.registers[0] == registers[0]);
+    assert(result.machine.flags == ((UINT64_C(1) << USIR_FLAG_CARRY) | (UINT64_C(1) << USIR_FLAG_SIGN)));
+    assert(result.machine.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
+    assert(get_entry(&fixture, 3, TABLE_ALIAS_VA) == alias_entry);
+}
+
 static void verify_executable_leaf_alias(SkrX64RunMode mode) {
     Fixture fixture;
     init_fixture(&fixture);
@@ -389,6 +484,35 @@ static int observed_write(void *context, uint64_t offset, const uint8_t *bytes, 
     (void)size;
     ++*calls;
     return 1;
+}
+
+static void verify_memory_add_mmio_stops(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    size_t code_size = place_memory_add(fixture.code[0], 8);
+    unsigned calls = 0;
+    assert(skr_machine_map_mmio(&fixture.machine, MMIO_PA, PAGE,
+                                SKR_MACHINE_READ | SKR_MACHINE_WRITE, &calls,
+                                observed_read, observed_write) == SKR_MACHINE_OK);
+    const uint64_t entry = MMIO_PA | PTE_PRESENT | PTE_WRITE | PTE_USER | PTE_NX;
+    put_entry(&fixture, 3, DATA_VA, entry);
+
+    uint64_t registers[16] = {[0] = 1, [3] = DATA_VA + 16};
+    SkrX64RunResult result;
+    assert(run(&fixture, CODE_VA, registers, mode, &result) == SKR_X64_RUN_MEMORY_FAULT);
+    assert(result.mmu_status == SKR_X64_MMU_OK && result.memory_status == SKR_MACHINE_NOT_RAM);
+    assert(result.memory_address == registers[3] && result.memory_width == 8);
+    assert(result.guest_pc == CODE_VA && !result.instructions && !result.mmio_accesses && !calls);
+    assert(result.machine.registers[0] == registers[0] && !result.machine.flags);
+    assert(get_entry(&fixture, 3, DATA_VA) == entry);
+
+    registers[3] = MMIO_PA + 16;
+    assert(skr_x64_run_machine_io(&fixture.machine, CODE_PA0, code_size, CODE_PA0,
+                                  registers, 64, mode, &result) == SKR_X64_RUN_MEMORY_FAULT);
+    assert(result.memory_status == SKR_MACHINE_NOT_RAM);
+    assert(result.memory_address == registers[3] && result.memory_width == 8);
+    assert(result.guest_pc == CODE_PA0 && !result.instructions && !result.mmio_accesses && !calls);
+    assert(result.machine.registers[0] == registers[0] && !result.machine.flags);
 }
 
 static void verify_split_mmio_stops(SkrX64RunMode mode) {
@@ -540,10 +664,13 @@ static void verify_all(SkrX64RunMode mode) {
     verify_cross_page_instruction(mode);
     verify_speculative_boundary(mode);
     verify_cross_page_store(mode);
+    verify_cross_page_add_transaction(mode);
     verify_cross_page_ad_failure(mode);
     verify_cross_page_load(mode);
     verify_leaf_alias(mode);
+    verify_add_leaf_alias(mode);
     verify_executable_leaf_alias(mode);
+    verify_memory_add_mmio_stops(mode);
     verify_split_mmio_stops(mode);
     verify_budget_after_cached_block(mode);
     verify_pte_remap(mode);
@@ -555,9 +682,11 @@ int main(void) {
     if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
         verify_all(SKR_X64_RUN_NATIVE);
         puts("AMD64 paged execution, cross-page transactions and precise faults: PASS (AArch64)");
+        puts("AMD64 checked RAM ADD, precise write faults and MMIO rejection: PASS (AArch64)");
         puts("AMD64 STI/HLT, IRQ wake and IRETQ: PASS (AArch64)");
     } else {
         puts("AMD64 paged execution, cross-page transactions and precise faults: PASS (USIR)");
+        puts("AMD64 checked RAM ADD, precise write faults and MMIO rejection: PASS (USIR)");
         puts("AMD64 STI/HLT, IRQ wake and IRETQ: PASS (USIR)");
     }
     return 0;

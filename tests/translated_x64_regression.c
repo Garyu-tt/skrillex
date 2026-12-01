@@ -420,6 +420,29 @@ static void verify_direction_flag(SkrX64RunMode mode) {
     }
 }
 
+static void execute_flag_test(const uint8_t *bytes, size_t size, SkrX64RunMode mode,
+                              UsirMachine *machine) {
+    UsirProgram program;
+    SkrX64LiftResult lift;
+    usir_program_init(&program);
+    assert(skr_x64_lift_block(bytes, size, CODE_ADDRESS, &program, &lift) == USIR_STATUS_OK);
+    assert(lift.instruction_count == 2 && lift.bytes_consumed == size);
+    if (mode == SKR_X64_RUN_NATIVE) {
+        uint8_t native_code[1024];
+        SkrAarch64EmitResult emission;
+        SkrNativeCodeResult execution;
+        assert(skr_aarch64_emit_machine(&program, native_code, sizeof native_code, &emission) ==
+               SKR_AARCH64_EMIT_OK);
+        assert(skr_native_code_execute_machine(native_code, emission.code_size, machine,
+                                                &execution) == SKR_NATIVE_CODE_OK);
+        assert(execution.machine_status == USIR_STATUS_OK);
+    } else {
+        assert(usir_execute(&program, machine, NULL) == USIR_STATUS_OK);
+    }
+    assert(machine->exited && machine->next_pc == CODE_ADDRESS + size);
+    usir_program_free(&program);
+}
+
 static void verify_direction_defined(SkrX64RunMode mode) {
     const uint64_t direction = UINT64_C(1) << USIR_FLAG_DIRECTION;
     const uint64_t other_values = (UINT64_C(1) << USIR_FLAG_CARRY) |
@@ -428,37 +451,108 @@ static void verify_direction_defined(SkrX64RunMode mode) {
     const uint64_t other_defined = (UINT64_C(1) << USIR_FLAG_CARRY) |
                                    (UINT64_C(1) << USIR_FLAG_ZERO) |
                                    (UINT64_C(1) << USIR_FLAG_SIGN);
-    UsirProgram program;
-    usir_program_init(&program);
     for (unsigned set = 0; set <= 1; ++set) {
         const uint8_t bytes[] = {(uint8_t)(0xfc + set), 0xc3};
-        SkrX64LiftResult lift;
-        assert(skr_x64_lift_block(bytes, sizeof bytes, CODE_ADDRESS, &program, &lift) ==
-               USIR_STATUS_OK);
-        assert(lift.instruction_count == 2 && lift.bytes_consumed == sizeof bytes);
         UsirMachine machine = {
             .registers = {[0] = EXPECTED_RAX},
             .flags = other_values | (set ? 0 : direction),
             .defined_flags = other_defined
         };
-        if (mode == SKR_X64_RUN_NATIVE) {
-            uint8_t native_code[256];
-            SkrAarch64EmitResult emission;
-            SkrNativeCodeResult execution;
-            assert(skr_aarch64_emit_machine(&program, native_code, sizeof native_code, &emission) ==
-                   SKR_AARCH64_EMIT_OK);
-            assert(skr_native_code_execute_machine(native_code, emission.code_size, &machine,
-                                                    &execution) == SKR_NATIVE_CODE_OK);
-            assert(execution.machine_status == USIR_STATUS_OK);
-        } else {
-            assert(usir_execute(&program, &machine, NULL) == USIR_STATUS_OK);
-        }
-        assert(machine.exited && machine.next_pc == CODE_ADDRESS + sizeof bytes);
+        execute_flag_test(bytes, sizeof bytes, mode, &machine);
         assert(machine.flags == (other_values | (set ? direction : 0)));
         assert(machine.defined_flags == (other_defined | direction));
         assert(machine.registers[0] == EXPECTED_RAX);
     }
-    usir_program_free(&program);
+}
+
+enum {
+    TEST_CF = 1u << USIR_FLAG_CARRY,
+    TEST_PF = 1u << USIR_FLAG_PARITY,
+    TEST_AF = 1u << USIR_FLAG_AUXILIARY,
+    TEST_ZF = 1u << USIR_FLAG_ZERO,
+    TEST_SF = 1u << USIR_FLAG_SIGN,
+    TEST_OF = 1u << USIR_FLAG_OVERFLOW,
+    TEST_DF = 1u << USIR_FLAG_DIRECTION
+};
+
+static void verify_register_dec_not(SkrX64RunMode mode) {
+    for (unsigned wide = 0; wide <= 1; ++wide) {
+        const uint8_t dec[] = {0x49, 0xff, wide ? 0xcb : 0xc8, 0xc3};
+        const size_t start = wide ? 0 : 1;
+        const unsigned dec_register = wide ? 11 : 0;
+        const uint64_t sign = wide ? UINT64_C(0x8000000000000000) : UINT64_C(0x80000000);
+        const uint64_t initial = wide ? sign : sign | UINT64_C(0x1234567800000000);
+        for (unsigned carry = 0; carry <= 1; ++carry) {
+            for (unsigned defined = 0; defined <= 1; ++defined) {
+                UsirMachine machine = {
+                    .flags = TEST_DF | TEST_SF | TEST_ZF | carry * TEST_CF,
+                    .defined_flags = TEST_DF | defined * TEST_CF
+                };
+                machine.registers[dec_register] = initial;
+                execute_flag_test(dec + start, sizeof dec - start, mode, &machine);
+                assert(machine.registers[dec_register] == sign - 1);
+                assert(machine.flags == (TEST_DF | TEST_OF | TEST_PF | TEST_AF | carry * TEST_CF));
+                assert(machine.defined_flags ==
+                       ((SKR_X64_SYSTEM_DEFINED_FLAGS & ~(uint64_t)TEST_CF) | defined * TEST_CF));
+            }
+        }
+
+        const uint8_t not[] = {wide ? 0x49 : 0x41, 0xf7, 0xd3, 0xc3};
+        const uint64_t operand = UINT64_C(0x0102030405060708);
+        const uint64_t flags = TEST_CF | TEST_AF | TEST_SF | TEST_DF;
+        const uint64_t defined = TEST_PF | TEST_AF | TEST_ZF | TEST_OF;
+        UsirMachine machine = {.registers = {[11] = operand}, .flags = flags,
+                               .defined_flags = defined};
+        execute_flag_test(not, sizeof not, mode, &machine);
+        assert(machine.registers[11] == (wide ? ~operand : (uint32_t)~operand));
+        assert(machine.flags == flags && machine.defined_flags == defined);
+    }
+}
+
+static void verify_register_immediate_groups(SkrX64RunMode mode) {
+    for (unsigned wide = 0; wide <= 1; ++wide) {
+        const size_t start = wide ? 0 : 1;
+        const unsigned reg = wide ? 11 : 0;
+        const uint64_t sign = wide ? UINT64_C(0x8000000000000000) : UINT64_C(0x80000000);
+        const uint64_t mask = wide ? UINT64_MAX : UINT32_MAX;
+        const uint64_t upper = wide ? 0 : UINT64_C(0x1234567800000000);
+        const struct {
+            unsigned group;
+            int immediate;
+            uint64_t input, output, flags, undefined;
+        } vectors[] = {
+            {0, -1, 1, 0, TEST_CF | TEST_PF | TEST_AF | TEST_ZF, 0}, /* add */
+            {1, -1, 0, mask, TEST_PF | TEST_SF, TEST_AF},             /* or */
+            {4, -2, sign | 7, sign | 6, TEST_PF | TEST_SF, TEST_AF}, /* and */
+            {5, -1, 0, 1, TEST_CF | TEST_AF, 0},                     /* sub */
+            {6, -1, mask, 0, TEST_PF | TEST_ZF, TEST_AF},             /* xor */
+            {7, -1, mask, upper | mask, TEST_PF | TEST_ZF, 0}        /* cmp */
+        };
+        for (unsigned short_imm = 0; short_imm <= 1; ++short_imm) {
+            const size_t immediate_size = short_imm ? 1 : 4;
+            for (size_t sample = 0; sample < sizeof vectors / sizeof vectors[0]; ++sample) {
+                uint8_t bytes[8] = {0x49, short_imm ? 0x83 : 0x81, 0};
+                bytes[2] = (uint8_t)(0xc0 | (vectors[sample].group << 3) | (reg & 7));
+                put(bytes + 3, immediate_size, (uint64_t)vectors[sample].immediate);
+                bytes[3 + immediate_size] = 0xc3;
+                UsirMachine machine = {.flags = SKR_X64_SYSTEM_DEFINED_FLAGS,
+                                       .defined_flags = TEST_DF};
+                machine.registers[reg] = upper | vectors[sample].input;
+                execute_flag_test(bytes + start, 4 + immediate_size - start, mode, &machine);
+                assert(machine.registers[reg] == vectors[sample].output);
+                assert(machine.defined_flags == (SKR_X64_SYSTEM_DEFINED_FLAGS & ~vectors[sample].undefined));
+                assert((machine.flags & machine.defined_flags) == (vectors[sample].flags | TEST_DF));
+            }
+        }
+    }
+
+    const uint8_t wide_immediate[] = {0x49, 0x81, 0xc3, 0, 0, 0, 0x80, 0xc3};
+    UsirMachine machine = {.registers = {[11] = UINT64_C(0x80000000)},
+                           .defined_flags = TEST_DF};
+    execute_flag_test(wide_immediate, sizeof wide_immediate, mode, &machine);
+    assert(machine.registers[11] == 0);
+    assert(machine.flags == (TEST_CF | TEST_PF | TEST_ZF));
+    assert(machine.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
 }
 
 static void verify_effective_address(SkrX64RunMode mode) {
@@ -542,6 +636,8 @@ int main(int argc, char **argv) {
     verify_direction_flag(SKR_X64_RUN_REFERENCE);
     verify_direction_defined(SKR_X64_RUN_REFERENCE);
     verify_effective_address(SKR_X64_RUN_REFERENCE);
+    verify_register_dec_not(SKR_X64_RUN_REFERENCE);
+    verify_register_immediate_groups(SKR_X64_RUN_REFERENCE);
     if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
         verify_stops(SKR_X64_RUN_NATIVE);
         verify_machine_memory(SKR_X64_RUN_NATIVE);
@@ -551,6 +647,8 @@ int main(int argc, char **argv) {
         verify_direction_flag(SKR_X64_RUN_NATIVE);
         verify_direction_defined(SKR_X64_RUN_NATIVE);
         verify_effective_address(SKR_X64_RUN_NATIVE);
+        verify_register_dec_not(SKR_X64_RUN_NATIVE);
+        verify_register_immediate_groups(SKR_X64_RUN_NATIVE);
         puts("PE32+ and static ELF64 AMD64 path: native AArch64 PASS");
     } else {
         puts("PE32+ and static ELF64 AMD64 path: USIR reference PASS");

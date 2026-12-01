@@ -168,9 +168,10 @@ static void overlay_byte(const StagedRange *stage, uint8_t *bytes,
 
 static void overlay_walk(const StagedRange *stage, uint8_t *bytes,
                          const SkrX64MmuAdUpdates *updates) {
-    for (size_t i = 0; i < updates->count; ++i) {
-        const SkrX64MmuAdUpdate *update = &updates->entries[i];
-        overlay_byte(stage, bytes, update->target, update->mask);
+    for (size_t part = 0; part < stage->count; ++part) {
+        const RamSpan *span = &stage->spans[part];
+        skr_x64_mmu_overlay_ad(updates, span->source, bytes, span->size);
+        bytes += span->size;
     }
 }
 

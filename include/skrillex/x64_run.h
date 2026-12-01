@@ -129,8 +129,8 @@ SkrX64RunStatus skr_x64_run_code(const uint8_t *code, size_t code_size,
 
 /*
  * Use a serialized physical bus for instruction fetch and staged data access.
- * The executable interval must be contained in one RAM mapping. Data MOV
- * accesses can target RAM only. Pass NULL for zero-initialized registers.
+ * The executable interval must be contained in one RAM mapping. Data
+ * operands can target RAM only. Pass NULL for zero-initialized registers.
  */
 SkrX64RunStatus skr_x64_run_machine(const SkrMachine *machine,
                                     uint64_t code_start, size_t code_size,
@@ -142,7 +142,8 @@ SkrX64RunStatus skr_x64_run_machine(const SkrMachine *machine,
 /*
  * Opt in to serialized device access in the flat Machine profile. An isolated
  * MOV to or from MMIO is a checked bus operation. Native fragments are used
- * for RAM and register blocks only. CPU and DMA activity must be serialized.
+ * for RAM and register blocks only. Memory-destination ADD requires RAM.
+ * CPU and DMA activity must be serialized.
  */
 SkrX64RunStatus skr_x64_run_machine_io(const SkrMachine *machine,
                                        uint64_t code_start, size_t code_size,

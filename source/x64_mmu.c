@@ -189,6 +189,16 @@ void skr_x64_mmu_apply_ad(const SkrX64MmuAdUpdates *updates) {
         *updates->entries[i].target |= updates->entries[i].mask;
 }
 
+void skr_x64_mmu_overlay_ad(const SkrX64MmuAdUpdates *updates, const uint8_t *source,
+                            uint8_t *copy, size_t size) {
+    for (size_t i = 0; i < updates->count; ++i) {
+        const SkrX64MmuAdUpdate *update = &updates->entries[i];
+        for (size_t offset = 0; offset < size; ++offset) {
+            if (source + offset == update->target) copy[offset] |= update->mask;
+        }
+    }
+}
+
 SkrX64MmuStatus skr_x64_mmu_touch(const SkrMachine *machine,
                                   const SkrX64MmuConfig *config,
                                   uint64_t linear, SkrX64MmuAccess access,

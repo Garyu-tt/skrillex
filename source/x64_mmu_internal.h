@@ -24,5 +24,8 @@ SkrX64MmuStatus skr_x64_mmu_stage_ad(const SkrMachine *machine,
                                      unsigned cpl, SkrX64MmuResult *result,
                                      SkrX64MmuAdUpdates *updates);
 void skr_x64_mmu_apply_ad(const SkrX64MmuAdUpdates *updates);
+/* Apply any pending updates that alias this copied RAM span. */
+void skr_x64_mmu_overlay_ad(const SkrX64MmuAdUpdates *updates, const uint8_t *source,
+                            uint8_t *copy, size_t size);
 
 #endif

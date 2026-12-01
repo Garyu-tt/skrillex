@@ -93,10 +93,11 @@ the first two instructions of the Linux 6.12 compressed kernel's 64-bit entry.
 [Linux 6.12 startup_64](https://github.com/torvalds/linux/blob/v6.12/arch/x86/boot/compressed/head_64.S#L286-L299).
 
 A separate probe uses the installed WSL2 6.18.33.2 `bzImage` entry bytes
-with prepared paging and a synthetic boot parameter page. Both AMD64
-execution modes run the five segment loads, the RIP-relative LEA and the
-read of `kernel_alignment`. The next stop is register `DEC EAX` at file
-offset `0x421b` in that build.
+with prepared paging and a boot parameter page populated from that header.
+Both AMD64 execution modes run 23 instructions through GDTR relocation and
+`LGDT`. The guest's unaligned `ADD [RAX+2], RAX` relocates the descriptor
+base while preserving its limit. The next stop is `PUSH 0x10` at file
+offset `0x425a` in that build.
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index

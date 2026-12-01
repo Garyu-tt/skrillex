@@ -70,6 +70,12 @@ typedef struct DataStage {
     SkrX64MmuAdUpdates updates;
 } DataStage;
 
+typedef enum DataAccess {
+    DATA_READ,
+    DATA_WRITE,
+    DATA_READ_MODIFY_WRITE
+} DataAccess;
+
 static int canonical_span(uint64_t address, size_t size) {
     if (!size || size - 1 > UINT64_MAX - address) return 0;
     uint64_t last = address + (size - 1);
@@ -151,7 +157,7 @@ static int stage_fetch_ad(const AddressSpace *space, uint64_t start, size_t size
 }
 
 static int stage_data(const AddressSpace *space, uint64_t linear, size_t size,
-                       int is_store, DataStage *stage, AccessFault *fault) {
+                       DataAccess access, DataStage *stage, AccessFault *fault) {
     fault->linear = linear;
     if (!canonical_span(linear, size)) {
         fault->backing = SKR_MACHINE_RANGE;
@@ -164,18 +170,22 @@ static int stage_data(const AddressSpace *space, uint64_t linear, size_t size,
     for (size_t offset = 0; offset < size;) {
         uint64_t physical;
         size_t span = physical_span(space, linear + offset, size - offset,
-                                     is_store ? SKR_X64_MMU_WRITE : SKR_X64_MMU_READ,
+                                     access == DATA_READ ? SKR_X64_MMU_READ : SKR_X64_MMU_WRITE,
                                      &physical, fault, &stage->updates);
         if (!span) return 0;
         RamPart part = {.offset = offset, .size = span};
-        if (is_store) {
+        if (access != DATA_READ) {
             fault->backing = skr_machine_ram_write_span(space->machine, physical,
                                                          span, &part.destination);
-        } else {
+            if (fault->backing != SKR_MACHINE_OK && access == DATA_READ_MODIFY_WRITE)
+                return 0;
+        }
+        if (access != DATA_WRITE) {
             fault->backing = skr_machine_ram_span(space->machine, physical, span,
                                                    SKR_MACHINE_READ, &part.source);
         }
-        if (fault->backing == SKR_MACHINE_NOT_RAM && space->allow_mmio && span == size) {
+        if (fault->backing == SKR_MACHINE_NOT_RAM && access != DATA_READ_MODIFY_WRITE &&
+            space->allow_mmio && span == size) {
             stage->is_mmio = 1;
             stage->mmio_address = physical;
             return 1;
@@ -191,12 +201,18 @@ static int stage_data(const AddressSpace *space, uint64_t linear, size_t size,
     return 1;
 }
 
-static void read_staged_data(DataStage *stage) {
-    skr_x64_mmu_apply_ad(&stage->updates);
+static void copy_staged_data(DataStage *stage, int overlay_ad) {
     for (size_t part = 0; part < stage->part_count; ++part) {
         const RamPart *read = &stage->parts[part];
-        memcpy(stage->bytes + read->offset, read->source, read->size);
+        uint8_t *copy = stage->bytes + read->offset;
+        memcpy(copy, read->source, read->size);
+        if (overlay_ad) skr_x64_mmu_overlay_ad(&stage->updates, read->source, copy, read->size);
     }
+}
+
+static void read_staged_data(DataStage *stage) {
+    skr_x64_mmu_apply_ad(&stage->updates);
+    copy_staged_data(stage, 0);
 }
 
 static void write_staged_data(const DataStage *stage) {
@@ -349,7 +365,7 @@ static SkrX64RunStatus load_table_register(const AddressSpace *space,
     uint64_t address = skr_x64_memory_address(access, &result->machine);
     DataStage stage = {0};
     AccessFault fault = {0};
-    if (!stage_data(space, address, X64_DESCRIPTOR_OPERAND_BYTES, 0, &stage, &fault) ||
+    if (!stage_data(space, address, X64_DESCRIPTOR_OPERAND_BYTES, DATA_READ, &stage, &fault) ||
         stage.is_mmio)
         return report_access_fault(result, &fault, X64_DESCRIPTOR_OPERAND_BYTES,
                                     SKR_X64_RUN_MEMORY_FAULT);
@@ -373,7 +389,7 @@ static SkrX64RunStatus store_gdtr(const AddressSpace *space, const SkrX64MemoryA
     uint64_t address = skr_x64_memory_address(access, &result->machine);
     DataStage stage = {0};
     AccessFault fault = {0};
-    if (!stage_data(space, address, X64_DESCRIPTOR_OPERAND_BYTES, 1, &stage, &fault) ||
+    if (!stage_data(space, address, X64_DESCRIPTOR_OPERAND_BYTES, DATA_WRITE, &stage, &fault) ||
         stage.is_mmio)
         return report_access_fault(result, &fault, X64_DESCRIPTOR_OPERAND_BYTES,
                                     SKR_X64_RUN_MEMORY_FAULT);
@@ -408,7 +424,7 @@ static SkrX64RunStatus load_segment(const AddressSpace *space,
         uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
         DataStage stage = {0};
         AccessFault fault = {0};
-        if (!stage_data(space, address, X64_DESCRIPTOR_OPERAND_BYTES, 0, &stage, &fault) ||
+        if (!stage_data(space, address, X64_DESCRIPTOR_OPERAND_BYTES, DATA_READ, &stage, &fault) ||
             stage.is_mmio)
             return report_access_fault(result, &fault, X64_DESCRIPTOR_OPERAND_BYTES,
                                        SKR_X64_RUN_MEMORY_FAULT);
@@ -604,7 +620,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         } else if (opcode == SKR_X64_SYSTEM_USER_RET) {
             DataStage stage = {0};
             AccessFault fault = {0};
-            if (!stage_data(space, arch.rsp, sizeof(uint64_t), 0, &stage, &fault) ||
+            if (!stage_data(space, arch.rsp, sizeof(uint64_t), DATA_READ, &stage, &fault) ||
                 stage.is_mmio)
                 return report_access_fault(result, &fault, sizeof(uint64_t),
                                            SKR_X64_RUN_MEMORY_FAULT);
@@ -898,7 +914,8 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             if (lift.instruction_count != 1 ||
                 lift.end != SKR_X64_LIFT_MEMORY_INSTRUCTION ||
                 (access->width != 4 && access->width != 8) ||
-                access->data_register >= 16 || access->segment > SKR_X64_ADDRESS_GS) {
+                access->data_register >= 16 || access->segment > SKR_X64_ADDRESS_GS ||
+                (access->is_read_modify_write && !access->is_store)) {
                 status = SKR_X64_RUN_TRANSLATION_FAILED;
                 goto finish;
             }
@@ -911,7 +928,9 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             result->memory_address = address;
             result->memory_width = access->width;
             AccessFault data_fault = {0};
-            if (!stage_data(space, address, access->width, access->is_store,
+            DataAccess kind = access->is_read_modify_write ? DATA_READ_MODIFY_WRITE
+                              : access->is_store ? DATA_WRITE : DATA_READ;
+            if (!stage_data(space, address, access->width, kind,
                             &stage, &data_fault)) {
                 result->stop_opcode = lift.stop_opcode;
                 status = report_access_fault(result, &data_fault, access->width,
@@ -943,7 +962,8 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                 cpu.resume_flag = 0;
                 continue;
             }
-            if (!access->is_store) read_staged_data(&stage);
+            if (kind == DATA_READ) read_staged_data(&stage);
+            else if (kind == DATA_READ_MODIFY_WRITE) copy_staged_data(&stage, 1);
             next.memory = stage.bytes;
             /* A segment override addresses the already-checked operand buffer at zero. */
             next.memory_base = access->segment == SKR_X64_ADDRESS_FLAT ? effective : 0;
