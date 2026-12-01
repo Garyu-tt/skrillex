@@ -365,6 +365,45 @@ static void check_export_directory(void) {
     }
 }
 
+static void check_data_exports(void) {
+    uint8_t file[MULTI_FILE_SIZE];
+    make_export_fixture(file);
+    uint8_t *addresses = file + EXPORT_RAW + EXPORT_ADDRESSES;
+    put_le(addresses, 0x4000, 4);
+    put_le(addresses + 4, 0x5000, 4);
+
+    SkrPe64Image image = {0};
+    assert(skr_pe64_load(file, sizeof file, &image) == SKR_PE64_OK);
+    assert(image.code_start == image_base + CODE_RVA && image.code_size == 0x10);
+    assert(image.entry == image_base + CODE_RVA + 1);
+    assert(image.sections[2].permissions == (SKR_PE64_SECTION_READ | SKR_PE64_SECTION_WRITE));
+    assert(image.sections[2].bytes[0] == 0x69);
+    assert(image.sections[3].permissions == (SKR_PE64_SECTION_READ | SKR_PE64_SECTION_WRITE));
+    assert(!image.sections[3].file_size && !image.sections[3].bytes[0]);
+    skr_pe64_free(&image);
+
+    put_le(file + SECTION + 80 + 36, 0x40000040, 4);
+    assert(skr_pe64_load(file, sizeof file, &image) == SKR_PE64_OK);
+    assert(image.sections[2].permissions == SKR_PE64_SECTION_READ);
+    assert(image.sections[2].bytes[0] == 0x69);
+    skr_pe64_free(&image);
+
+    /* A local data item may share the read-only section after the directory. */
+    put_le(file + SECTION + 40 + 8, EXPORT_SIZE + 8, 4);
+    put_le(addresses, EXPORT_RVA + EXPORT_SIZE, 4);
+    assert(skr_pe64_load(file, sizeof file, &image) == SKR_PE64_OK);
+    skr_pe64_free(&image);
+    put_le(addresses, EXPORT_RVA + EXPORT_SIZE - 1, 4);
+    assert(skr_pe64_load(file, sizeof file, &image) == SKR_PE64_UNSUPPORTED);
+
+    put_le(addresses, 0x2000, 4);
+    assert(skr_pe64_load(file, sizeof file, &image) == SKR_PE64_UNSUPPORTED);
+    put_le(file + SECTION + 8, 0x210, 4);
+    put_le(addresses, CODE_RVA + 0x200, 4);
+    assert(skr_pe64_load(file, sizeof file, &image) == SKR_PE64_UNSUPPORTED);
+    assert(!image.bytes && !image.section_count);
+}
+
 enum {
     ORDINAL_MODULE = EXPORT_ADDRESSES + 12,
     ORDINAL_EXPORT_SIZE = ORDINAL_MODULE + sizeof "sample.exe"
@@ -723,6 +762,7 @@ int main(void) {
     check_compact_alignment();
     check_invalid_sections();
     check_export_directory();
+    check_data_exports();
     check_ordinal_exports();
     check_empty_import_directory();
     check_exception_directory();

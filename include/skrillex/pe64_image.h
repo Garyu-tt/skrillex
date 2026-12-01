@@ -51,8 +51,9 @@ typedef struct SkrPe64Image {
  * with passive version-1 unwind records. Both tables and all unwind records
  * must be in initialized R data.
  * One packed GNU ld export directory in initialized R data may describe
- * local functions in initialized RX code, with optional names and unassigned
- * ordinal slots. The loader preserves these records as metadata.
+ * local functions in initialized RX code or local data in mapped R/RW ranges.
+ * Names are optional and ordinal slots may be unassigned. The loader
+ * preserves these records as metadata.
  * One CodeView RSDS build ID with no PDB path may immediately follow its
  * debug directory entry in the same initialized R data, as from GNU ld.
  * The loader checks function and unwind ranges without dispatching handlers

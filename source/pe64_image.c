@@ -89,6 +89,18 @@ static const uint8_t *skip_export_name(const uint8_t *name, const uint8_t *end) 
     return next != name && next < end && !*next ? next + 1 : NULL;
 }
 
+static int contains_export_target(const SkrPe64Image *image, uint32_t rva) {
+    uint64_t address = image->base + rva;
+    for (size_t i = 0; i < image->section_count; ++i) {
+        const SkrPe64Section *section = &image->sections[i];
+        if (address < section->base) break;
+        size_t size = (section->permissions & SKR_PE64_SECTION_EXECUTE)
+                      ? section->file_size : section->size;
+        if (address - section->base < size) return 1;
+    }
+    return 0;
+}
+
 static SkrPe64Status validate_export_directory(const uint8_t *file, const SkrPe64Image *image,
                                                 const uint32_t raw_offsets[],
                                                 uint32_t rva, uint32_t size) {
@@ -112,14 +124,13 @@ static SkrPe64Status validate_export_directory(const uint8_t *file, const SkrPe6
         return SKR_PE64_INVALID_FORMAT;
 
     const uint8_t *addresses = directory + PE_EXPORT_HEADER_SIZE;
-    uint64_t code_rva = image->code_start - image->base;
     int has_target = 0;
     for (size_t i = 0; i < address_count; ++i) {
         uint32_t target = le32(addresses + i * 4);
         if (!target) continue; /* GNU ld leaves unassigned ordinal slots zero. */
         if (target >= image->size) return SKR_PE64_INVALID_FORMAT;
         /* An RVA in the directory itself would forward through another image. */
-        if (target < code_rva || target - code_rva >= image->code_size)
+        if ((target >= rva && target - rva < size) || !contains_export_target(image, target))
             return SKR_PE64_UNSUPPORTED;
         has_target = 1;
     }
