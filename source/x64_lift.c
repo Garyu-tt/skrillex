@@ -137,6 +137,19 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     if (primary != 0x0f) return decoded;
     if (position == size) goto incomplete;
     const unsigned opcode = code[position++];
+    if (!operand16 && !rex) {
+        switch (opcode) {
+            case 0x05: decoded.opcode = SKR_X64_SYSTEM_SYSCALL; break;
+            case 0x30: decoded.opcode = SKR_X64_SYSTEM_WRMSR; break;
+            case 0x32: decoded.opcode = SKR_X64_SYSTEM_RDMSR; break;
+        }
+    } else if (!operand16 && (rex & 8u) && opcode == 0x07) {
+        decoded.opcode = SKR_X64_SYSTEM_SYSRETQ;
+    }
+    if (decoded.opcode != SKR_X64_SYSTEM_NONE) {
+        decoded.length = position;
+        return decoded;
+    }
     if ((operand16 && opcode != 0x00) ||
         (opcode != 0x00 && opcode != 0x01 && opcode != 0x20 && opcode != 0x22) ||
         (rex & 4u))

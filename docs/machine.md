@@ -12,7 +12,7 @@ presentation and device I/O adapters.
 | Profile | Executable boundary | Further requirements |
 |---|---|---|
 | Application Mode | PE32 reference runtime and a freestanding AMD64 PE32+/ELF64 runner. Both 64-bit loaders map independent R, RX and RW ranges, including zero-filled BSS. | Guest calling convention, dynamic loading, OS ABI adaptation and threads. |
-| System Mode | A flat or paged AMD64 guest sets up VirtIO-MMIO and reads a block sector. The system profile can enter CPL3 from CPL0 through IRETQ, enforce guest user paging, and return to CPL0 through IRQ or #PF on TSS.RSP0 or IST. | x86 reset, syscall entry, TSS I/O bitmap, TLB and PCID, other exception vectors and nested faults, level routing, clocks, PCI and firmware boot. |
+| System Mode | A flat or paged AMD64 guest sets up VirtIO-MMIO and reads a block sector. The system profile enforces guest user paging and supports IRETQ, IRQ or #PF on TSS.RSP0 or IST, and fast system calls through guest-programmed MSRs. | x86 reset, per-CPU GS and other kernel facilities, TSS I/O bitmap, TLB and PCID, other exception vectors and nested faults, level routing, clocks, PCI and firmware boot. |
 | Installation Mode | Deterministic AMD64 entry-block compilation writes a versioned artifact with exact guest bytes and AArch64 code. Verification recompiles with the current backend and compares the entire artifact. | A whole-program inventory, relocations, a persistently reusable trust boundary, semantic deduplication and AOT/JIT handoff for dynamic blocks. |
 
 ## Address map and device execution
@@ -143,6 +143,17 @@ Recognized privileged instructions in user code stop with a privilege
 diagnostic before retiring. The profile assumes UMIP and IOPL are zero.
 [Intel SDM, 64-bit interrupt stack frame](https://cdrdv2-public.intel.com/874240/325462-090-sdm-vol-1-2abcd-3abcd-4.pdf#page=3355).
 
+The guest can read and write EFER.SCE, STAR, LSTAR and FMASK at CPL0.
+EFER reports already-active long mode and the initial paging configuration's
+NXE. Long mode and NXE stay fixed in this profile. SYSCALL saves the next
+RIP in RCX and the modeled flags in R11 with RF clear. It masks active flags
+through FMASK and enters CPL0 using the guest LSTAR and STAR values. SYSRETQ
+checks the canonical RCX target, restores flags from R11 within the modeled
+mask, and installs the CPL3 selectors derived from STAR. The instructions
+preserve RSP and make no stack frame. The guest handler chooses any stack
+change and implements the ABI. The bounded user context requires an active
+GDT, which SYSRETQ does not read. [Intel SDM, SYSCALL and SYSRET](https://cdrdv2-public.intel.com/929354/253667-093-sdm-vol-2b.pdf#page=708).
+
 A fetch or operand page fault updates CR2 and enters IDT vector 14 with the
 faulting RIP, an error code before the usual frame and RF set in the saved
 RFLAGS. The guest can read CR2 with MOV r64,CR2, repair the mapping, advance
@@ -151,8 +162,9 @@ while the page-fault handler is active stops with diagnostics and preserves
 the first frame. A failure during delivery also preserves the original
 paging diagnostics. [Intel SDM, page fault](https://cdrdv2-public.intel.com/843856/253668-sdm-vol-3a-dec-24.pdf#page=145), [Intel SDM, saved RF](https://cdrdv2-public.intel.com/843857/253669-sdm-vol-3b-dec-24.pdf#page=153).
 
-CLI, STI, HLT, IRETQ, LIDT, LGDT, SGDT, LTR, STR, the segment operations and the
-control-register moves use the portable dispatcher. Guest handler code uses
+CLI, STI, HLT, IRETQ, LIDT, LGDT, SGDT, LTR, STR, segment and control-register
+operations, and the fast system-call instructions use the portable dispatcher.
+Guest handler code uses
 the normal USIR or AArch64 path between checked device accesses. MOV SS and
 an STI that sets IF from zero defer pending interrupts until after the next
 instruction, including across a budget stop. HLT preserves the next RIP

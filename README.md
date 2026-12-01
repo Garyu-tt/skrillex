@@ -41,6 +41,8 @@ An IST gate switches the stack at CPL0, and IRETQ restores the prior stack.
 With a guest GDT and TSS, CPL0 can return to user code via IRETQ. User
 fetches and operands respect U/S permissions, and IRQ or #PF can enter
 the kernel on the stack selected by RSP0 or IST.
+AMD64 guests can program the fast system-call MSRs and enter and return
+through their own SYSCALL and SYSRETQ targets.
 Deterministic AOT artifacts have a separate verification gate.
 
 On AArch64 Linux, run `make host` and

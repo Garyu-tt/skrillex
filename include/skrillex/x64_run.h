@@ -7,6 +7,7 @@
 #include "skrillex/x64_interrupt.h"
 #include "skrillex/x64_lapic.h"
 #include "skrillex/x64_mmu.h"
+#include "skrillex/x64_syscall.h"
 
 typedef enum SkrX64RunMode {
     SKR_X64_RUN_REFERENCE = 0,
@@ -27,7 +28,8 @@ typedef enum SkrX64RunStatus {
     SKR_X64_RUN_PAGE_FAULT,
     SKR_X64_RUN_INTERRUPT_FAULT,
     SKR_X64_RUN_HALTED,
-    SKR_X64_RUN_PRIVILEGE_FAULT
+    SKR_X64_RUN_PRIVILEGE_FAULT,
+    SKR_X64_RUN_SYSCALL_FAULT
 } SkrX64RunStatus;
 
 typedef struct SkrX64RunResult {
@@ -53,6 +55,9 @@ typedef struct SkrX64RunResult {
     unsigned interrupt_vector; /* Latest vector considered for entry. */
     size_t exception_entries;
     size_t cr3_writes;
+    SkrX64SyscallStatus syscall_status;
+    size_t syscall_entries;
+    size_t syscall_returns;
 } SkrX64RunResult;
 
 #define SKR_X64_SYSTEM_DEFINED_FLAGS ((UINT64_C(1) << USIR_FLAG_COUNT) - 1)
@@ -80,6 +85,7 @@ typedef struct SkrX64SystemState {
     uint16_t ss;
     unsigned segments_loaded; /* Zero seeds the selectors from system.idt. */
     SkrX64TaskRegister tr; /* A zero selector uses the optional initial TR. */
+    SkrX64SyscallMsrs syscall; /* Zero initializes the fast system-call MSRs. */
 } SkrX64SystemState;
 
 typedef void (*SkrX64RouteInterrupts)(void *context, SkrX64Lapic *lapic);
@@ -174,6 +180,8 @@ SkrX64RunStatus skr_x64_run_machine_paged(const SkrMachine *machine,
  * and operands use user page permissions. IRQ and #PF can return to CPL0
  * through TSS.RSP0 or IST. Recognized privileged instructions at CPL3 stop
  * before retirement. The user near C3 RET reads its target from the user stack.
+ * The guest can program EFER.SCE, STAR, LSTAR and FMASK through RDMSR/WRMSR.
+ * SYSCALL and SYSRETQ transfer control directly and preserve the guest RSP.
  */
 SkrX64RunStatus skr_x64_run_system(const SkrMachine *machine,
                                   const SkrX64MmuConfig *paging,

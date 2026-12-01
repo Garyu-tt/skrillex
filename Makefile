@@ -33,13 +33,14 @@ X64_MMU = source/x64_mmu.c $(MACHINE)
 X64_LAPIC = source/x64_lapic.c
 X64_INTERRUPT = source/x64_interrupt.c $(X64_LAPIC) $(X64_MMU)
 X64_AOT = source/x64_aot.c source/x64_lift.c source/usir.c $(OPTIMIZER) $(EMITTER)
-X64 = source/x64_lift.c source/x64_run.c source/x64_aot.c source/pe64_image.c source/elf64_image.c $(X64_INTERRUPT)
+X64_SYSCALL = source/x64_syscall.c
+X64 = source/x64_lift.c source/x64_run.c source/x64_aot.c source/pe64_image.c source/elf64_image.c $(X64_INTERRUPT) $(X64_SYSCALL)
 X64_TEST = source/usir.c $(OPTIMIZER) $(EMITTER) $(NATIVE) $(CACHE) $(X64)
 HOST_TESTS = legacy usir usir-opt emitter cache pipeline native translated-pe memory-transaction \
 	pe64-image elf64-image x64-lift translated-x64 machine x64-aot virtio-split virtio-block \
-	virtio-mmio x64-mmu x64-paged x64-lapic x64-interrupt x64-virtio-machine x64-system-fault x64-system-cr3 x64-system-gdt x64-system-segments x64-system-tss x64-system-privilege
+	virtio-mmio x64-mmu x64-paged x64-lapic x64-interrupt x64-virtio-machine x64-system-fault x64-system-cr3 x64-system-gdt x64-system-segments x64-system-tss x64-system-privilege x64-syscall x64-system-syscall
 AARCH64_TESTS = emitter native translated-pe translated-x64 machine x64-aot virtio-split \
-	virtio-block virtio-mmio x64-mmu x64-paged x64-lapic x64-interrupt x64-virtio-machine x64-system-fault x64-system-cr3 x64-system-gdt x64-system-segments x64-system-tss x64-system-privilege
+	virtio-block virtio-mmio x64-mmu x64-paged x64-lapic x64-interrupt x64-virtio-machine x64-system-fault x64-system-cr3 x64-system-gdt x64-system-segments x64-system-tss x64-system-privilege x64-syscall x64-system-syscall
 
 .PHONY: all host check check-aarch64 check-isa switch cpu-fixture switch-gpu \
 	shader-compute shader-compute-input switch-gpu-spirv switch-gpu-spirv-input \
@@ -143,6 +144,12 @@ $(BUILD_DIR)/x64-system-tss: tests/x64_system_tss_regression.c $(X64_TEST) $(HEA
 $(BUILD_DIR)/x64-system-privilege: tests/x64_system_privilege_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
+$(BUILD_DIR)/x64-syscall: tests/x64_syscall_regression.c $(X64_SYSCALL) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-system-syscall: tests/x64_system_syscall_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
 $(BUILD_DIR)/aarch64/emitter: tests/aarch64_emit_regression.c $(CORE) $(EMITTER) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
@@ -201,6 +208,12 @@ $(BUILD_DIR)/aarch64/x64-system-tss: tests/x64_system_tss_regression.c $(X64_TES
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/x64-system-privilege: tests/x64_system_privilege_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-syscall: tests/x64_syscall_regression.c $(X64_SYSCALL) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-system-syscall: tests/x64_system_syscall_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/skrillex: source/main.c $(TRANSLATION) $(X64) $(HEADERS) | $(BUILD_DIR)/aarch64
@@ -364,7 +377,7 @@ $(BUILD_DIR)/Skrillex-Universal.elf: source/main.c $(TRANSLATION) $(X64) $(HEADE
 		-Wl,--gc-sections -lm "$(SWITCH_LIBNX)/lib/libnx.a" -o "$@"
 
 $(BUILD_DIR)/Skrillex-Universal.nacp: Makefile | $(BUILD_DIR)
-	"$(DEVKITPRO)/tools/bin/nacptool" --create "Skrillex Universal" InfraCare 0.66.0 "$@"
+	"$(DEVKITPRO)/tools/bin/nacptool" --create "Skrillex Universal" InfraCare 0.67.0 "$@"
 
 $(BUILD_DIR)/Skrillex-Universal.nro: $(BUILD_DIR)/Skrillex-Universal.elf $(BUILD_DIR)/Skrillex-Universal.nacp
 	"$(DEVKITPRO)/tools/bin/elf2nro" "$<" "$@" --nacp="$(word 2,$^)"

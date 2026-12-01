@@ -145,6 +145,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_move_fixture", "test:tests/aarch64_emit_regression.c::stateful_lift_fixture", "test:tests/x64_lift_regression.c::check_register_moves", "test:tests/translated_x64_regression.c::verify_loop"]},
       "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_move_fixture", "test:tests/aarch64_emit_regression.c::stateful_lift_fixture", "test:tests/universal_pipeline_regression.c::main", "test:tests/x64_lift_regression.c::check_register_moves", "test:tests/translated_x64_regression.c::verify_loop"]}
     },
+    "xed:4c9b063e432ff68c8750f5e7": {
+      "comment": "AMD64 system RDMSR reads the four modeled fast system-call MSRs at CPL0.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes the fast system-call operation directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip"]}
+    },
     "xed:527fbc996e63de35a763c1c2": {
       "comment": "CMP r32,r32 opcode 39 register alternative is tested; the same XED entry also contains a memory alternative and other widths.",
       "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture"]},
@@ -292,6 +299,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
+    "xed:8c856bb8606967fc535b7639": {
+      "comment": "AMD64 system WRMSR programs the four modeled fast system-call MSRs at CPL0.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes the fast system-call operation directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip"]}
+    },
     "xed:8e2809c33237cdac5762dcf5": {
       "comment": "AMD64 JB supports the unprefixed rel32 form.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
@@ -312,6 +326,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_gdt_regression.c::verify_gdt"]},
       "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes LGDT directly."},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_system_gdt_regression.c::verify_gdt"]}
+    },
+    "xed:a1700b717c215627f7b1dbd8": {
+      "comment": "AMD64 system SYSCALL saves RCX and R11 context and enters guest LSTAR using STAR and FMASK.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes the fast system-call operation directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip"]}
     },
     "xed:a40fd78b14e721bacc63d347": {
       "comment": "AMD64 system LTR loads the task register from a register selector and sets TSS descriptor Busy.",
@@ -368,6 +389,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
+    },
+    "xed:c144dc83b4927ddb5acda505": {
+      "comment": "AMD64 system REX.W SYSRET returns from CPL0 to a canonical CPL3 target using RCX, R11 and STAR.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes the fast system-call operation directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip"]}
     },
     "xed:c14e8059b96cfdc2e8de1f26": {
       "comment": "AMD64 JNL supports the unprefixed rel8 form.",
@@ -513,7 +541,7 @@
   "notes": [
     "The overlay records exact XED entries exercised by IA-32 and AMD64 runtime tests. Partial claims describe only the verified operand widths, prefixes, register or memory variants, and guest modes.",
     "AMD64 evidence includes register and arithmetic comparisons with native x86 flags, all short and near Jcc, and native dword/qword MOV through checked Machine RAM under QEMU. The dword form also drives the opt-in VirtIO-MMIO test. CPL3 C3 reads its guest return address through user paging.",
-    "AMD64 system tests cover CLI, STI, HLT, IRETQ, LIDT, LGDT, SGDT, MOV from CR2, MOV to or from CR3, register MOV for CS and SS, same-ring far JMP, and register LTR and STR in the portable dispatcher. IRETQ also has cross-CPL return evidence.",
+    "AMD64 system tests cover CLI, STI, HLT, IRETQ, LIDT, LGDT, SGDT, MOV from CR2, MOV to or from CR3, register MOV for CS and SS, same-ring far JMP, and register LTR and STR in the portable dispatcher. IRETQ also has cross-CPL return evidence. Fast system-call coverage includes the four modeled MSRs, SYSCALL and 64-bit SYSRET.",
     "IA-32 native evidence includes PE32 memory MOV, LEA, a boundary fault and a native guest code write that invalidates a cached block.",
     "Unlisted legacy interpreter behavior remains unreviewed under this exact-entry evidence contract and is not silently promoted from release notes."
   ],

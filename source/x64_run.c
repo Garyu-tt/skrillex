@@ -30,6 +30,7 @@ typedef struct AddressSpace {
 
 typedef struct SystemCpu {
     SkrX64InterruptConfig idt;
+    SkrX64SyscallMsrs syscall;
     uint64_t cr2;
     uint64_t page_fault_return_rsp;
     unsigned page_fault_active;
@@ -231,11 +232,16 @@ static const uint8_t rflags_bits[USIR_FLAG_COUNT] = {
     [USIR_FLAG_DIRECTION] = 10
 };
 
-static void import_rflags(UsirMachine *machine, uint64_t rflags, uint64_t defined) {
-    machine->flags = 0;
-    machine->defined_flags = defined;
+static uint64_t usir_flags_from_rflags(uint64_t rflags) {
+    uint64_t flags = 0;
     for (unsigned flag = 0; flag < USIR_FLAG_COUNT; ++flag)
-        machine->flags |= ((rflags >> rflags_bits[flag]) & 1u) << flag;
+        flags |= ((rflags >> rflags_bits[flag]) & 1u) << flag;
+    return flags;
+}
+
+static void import_rflags(UsirMachine *machine, uint64_t rflags, uint64_t defined) {
+    machine->flags = usir_flags_from_rflags(rflags);
+    machine->defined_flags = defined;
 }
 
 static uint64_t export_rflags(const UsirMachine *machine, const SystemCpu *cpu) {
@@ -442,6 +448,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_READ_TR:
         case SKR_X64_SYSTEM_SGDT:
         case SKR_X64_SYSTEM_USER_RET:
+        case SKR_X64_SYSTEM_SYSCALL:
             break;
         case SKR_X64_SYSTEM_IRETQ:
         case SKR_X64_SYSTEM_WRITE_SS:
@@ -452,7 +459,29 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             return SKR_X64_RUN_PRIVILEGE_FAULT;
         }
     }
-    if (opcode == SKR_X64_SYSTEM_IRETQ) {
+    if (opcode == SKR_X64_SYSTEM_SYSCALL) {
+        uint64_t *registers = result->machine.registers;
+        result->syscall_status = skr_x64_syscall_enter(
+            &cpu->syscall, arch.rip + instruction->length, arch.rflags,
+            &arch, &registers[1], &registers[11]);
+        if (result->syscall_status != SKR_X64_SYSCALL_OK)
+            return SKR_X64_RUN_SYSCALL_FAULT;
+        uint64_t defined = result->machine.defined_flags | usir_flags_from_rflags(cpu->syscall.fmask);
+        import_rflags(&result->machine, arch.rflags, defined);
+        invalidate_all_blocks(cache, result);
+        ++result->syscall_entries;
+    } else if (opcode == SKR_X64_SYSTEM_SYSRETQ) {
+        const uint64_t *registers = result->machine.registers;
+        result->syscall_status = skr_x64_syscall_return(
+            &cpu->syscall, registers[1], registers[11], SKR_X64_SYSTEM_RFLAGS_MASK, &arch);
+        if (result->syscall_status == SKR_X64_SYSCALL_OK && !cpu->idt.gdtr_loaded)
+            result->syscall_status = SKR_X64_SYSCALL_INVALID_SELECTORS;
+        if (result->syscall_status != SKR_X64_SYSCALL_OK)
+            return SKR_X64_RUN_SYSCALL_FAULT;
+        import_rflags(&result->machine, arch.rflags, SKR_X64_SYSTEM_DEFINED_FLAGS);
+        invalidate_all_blocks(cache, result);
+        ++result->syscall_returns;
+    } else if (opcode == SKR_X64_SYSTEM_IRETQ) {
         uint64_t frame = arch.rsp;
         result->interrupt_status = skr_x64_interrupt_iretq(
             space->machine, space->paging, &cpu->idt, &arch, &result->interrupt);
@@ -469,7 +498,26 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         }
         ++result->interrupt_returns;
     } else {
-        if (opcode == SKR_X64_SYSTEM_LIDT || opcode == SKR_X64_SYSTEM_LGDT) {
+        if (opcode == SKR_X64_SYSTEM_RDMSR || opcode == SKR_X64_SYSTEM_WRMSR) {
+            uint64_t *registers = result->machine.registers;
+            uint32_t index = (uint32_t)registers[1];
+            unsigned nx_enabled = space->paging->nx_enabled;
+            if (opcode == SKR_X64_SYSTEM_RDMSR) {
+                uint64_t value;
+                result->syscall_status = skr_x64_syscall_read_msr(&cpu->syscall, nx_enabled,
+                                                                  index, &value);
+                if (result->syscall_status != SKR_X64_SYSCALL_OK)
+                    return SKR_X64_RUN_SYSCALL_FAULT;
+                registers[0] = (uint32_t)value;
+                registers[2] = value >> 32;
+            } else {
+                uint64_t value = ((uint64_t)(uint32_t)registers[2] << 32) | (uint32_t)registers[0];
+                result->syscall_status = skr_x64_syscall_write_msr(&cpu->syscall, nx_enabled,
+                                                                   index, value);
+                if (result->syscall_status != SKR_X64_SYSCALL_OK)
+                    return SKR_X64_RUN_SYSCALL_FAULT;
+            }
+        } else if (opcode == SKR_X64_SYSTEM_LIDT || opcode == SKR_X64_SYSTEM_LGDT) {
             uint64_t base;
             uint16_t limit;
             SkrX64RunStatus status = load_table_register(space, &instruction->address,
@@ -599,6 +647,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
     if (space->state) {
         import_rflags(&result->machine, space->state->rflags, space->state->defined_flags);
         cpu.idt = space->system->idt;
+        cpu.syscall = space->state->syscall;
         if (space->state->idtr_loaded) {
             cpu.idt.idtr_base = space->state->idtr_base;
             cpu.idt.limit = space->state->idtr_limit;
@@ -905,6 +954,7 @@ finish:
         space->state->ss = cpu.idt.ss;
         space->state->segments_loaded = 1;
         space->state->tr = cpu.idt.tr;
+        space->state->syscall = cpu.syscall;
     }
 done:
     skr_block_cache_destroy(&cache);
@@ -995,7 +1045,7 @@ SkrX64RunStatus skr_x64_run_system(const SkrMachine *machine,
         (!state->gdtr_loaded && system->idt.gdtr_loaded &&
          !canonical_span(system->idt.gdtr_base, 1)) ||
         (state->page_fault_active && !canonical_span(state->page_fault_return_rsp, 1)) ||
-        state->interrupt_shadow > 1 || state->halted > 1 ||
+        state->interrupt_shadow > 1 || state->halted > 1 || state->syscall.sce > 1 ||
         (state->interrupt_shadow && state->halted)) {
         if (result) *result = (SkrX64RunResult){.guest_pc = state ? state->rip : 0};
         return SKR_X64_RUN_INVALID_ARGUMENT;
@@ -1034,7 +1084,8 @@ const char *skr_x64_run_status_name(SkrX64RunStatus status) {
         "guest PC outside executable code", "unsupported guest instruction",
         "guest instruction budget exhausted", "translation failed", "execution failed",
         "guest memory fault", "guest page fault", "guest interrupt or segment fault",
-        "guest halted until an eligible interrupt", "guest privilege fault"
+        "guest halted until an eligible interrupt", "guest privilege fault",
+        "guest system call or MSR fault"
     };
     return (unsigned)status < sizeof names / sizeof names[0] ? names[status]
                                                               : "unknown";
