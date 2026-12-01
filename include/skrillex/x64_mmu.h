@@ -49,6 +49,21 @@ typedef struct SkrX64MmuResult {
     SkrMachineStatus machine_status; /* Valid on TABLE_ACCESS or AD_UPDATE_FAILED. */
 } SkrX64MmuResult;
 
+#define SKR_X64_CR0_PE (UINT64_C(1) << 0)
+#define SKR_X64_CR0_ET (UINT64_C(1) << 4)
+#define SKR_X64_CR0_NE (UINT64_C(1) << 5)
+#define SKR_X64_CR0_WP (UINT64_C(1) << 16)
+#define SKR_X64_CR0_PG (UINT64_C(1) << 31)
+
+/*
+ * Read the prepared long-mode CR0 image. PE, ET, NE and PG read as one,
+ * and WP follows the active config. A null config returns zero.
+ * Guest writes may change WP. ET writes are ignored. Other bits must
+ * match the prepared image. A failed write leaves config unchanged.
+ */
+uint64_t skr_x64_mmu_read_cr0(const SkrX64MmuConfig *config);
+SkrX64MmuStatus skr_x64_mmu_load_cr0(SkrX64MmuConfig *config, uint64_t value);
+
 /*
  * Load CR3 for a guest CPL0 MOV in the four-level profile with PCID and LAM
  * disabled. Bits at and above the configured physical-address width are

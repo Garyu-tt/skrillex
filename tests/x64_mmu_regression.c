@@ -81,6 +81,43 @@ static void expect_pf(const Fixture *fixture, uint64_t linear,
     assert(result.physical_address == 0 && result.page_size == 0);
 }
 
+static void test_cr0_load_and_permissions(void) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrX64MmuConfig *config = &fixture.config;
+    const uint64_t fixed = UINT64_C(0x80000031);
+    const uint64_t write_protected = UINT64_C(0x80010031);
+    const uint32_t write_fault = SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_WRITE;
+    const uint32_t user_write_fault = write_fault | SKR_X64_MMU_PF_USER;
+    put_entry(&fixture, 3, lower_address, leaf_frame | P | US);
+    assert(skr_x64_mmu_read_cr0(NULL) == 0);
+    assert(skr_x64_mmu_load_cr0(NULL, fixed) == SKR_X64_MMU_INVALID_ARGUMENT);
+    assert(skr_x64_mmu_read_cr0(config) == write_protected);
+    expect_pf(&fixture, lower_address, SKR_X64_MMU_WRITE, 0, write_fault);
+    expect_pf(&fixture, lower_address, SKR_X64_MMU_WRITE, 3, user_write_fault);
+
+    assert(skr_x64_mmu_load_cr0(config, fixed & ~SKR_X64_CR0_ET) == SKR_X64_MMU_OK);
+    assert(skr_x64_mmu_read_cr0(config) == fixed);
+    expect_frame(&fixture, lower_address, SKR_X64_MMU_WRITE, 0,
+                 leaf_frame | UINT64_C(0xcab), PAGE_BYTES);
+    expect_pf(&fixture, lower_address, SKR_X64_MMU_WRITE, 3, user_write_fault);
+
+    for (unsigned bit = 0; bit < 64; ++bit) {
+        const uint64_t mask = UINT64_C(1) << bit;
+        if (mask == SKR_X64_CR0_ET || mask == SKR_X64_CR0_WP) continue;
+        assert(skr_x64_mmu_load_cr0(config, write_protected ^ mask) ==
+               SKR_X64_MMU_INVALID_CONFIG);
+        assert(skr_x64_mmu_read_cr0(config) == fixed);
+    }
+
+    assert(skr_x64_mmu_load_cr0(config, write_protected) == SKR_X64_MMU_OK);
+    assert(skr_x64_mmu_read_cr0(config) == write_protected);
+    expect_pf(&fixture, lower_address, SKR_X64_MMU_WRITE, 0, write_fault);
+    expect_pf(&fixture, lower_address, SKR_X64_MMU_WRITE, 3, user_write_fault);
+    assert(config->cr3 == (table_base | UINT64_C(0xfff)));
+    assert(config->physical_address_bits == 52 && config->nx_enabled && config->allow_1g_pages);
+}
+
 static void test_cr3_load_validation(void) {
     SkrX64MmuConfig config = {.cr3 = table_base, .write_protect = 1,
                               .nx_enabled = 1, .allow_1g_pages = 1};
@@ -452,6 +489,8 @@ int main(void) {
     test_large_pages();
     test_invalid_and_inaccessible();
     puts("AMD64 four-level paging, permissions and fault codes: PASS");
+    test_cr0_load_and_permissions();
+    puts("AMD64 prepared CR0 readback and supervisor write protection: PASS");
     test_cr3_load_validation();
     test_cr3_load_and_root_backing();
     puts("AMD64 CR3 reserved bits, readback and deferred root access: PASS");

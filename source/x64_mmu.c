@@ -10,6 +10,7 @@
 #define PAGE_PAT_LARGE (UINT64_C(1) << 12)
 #define PAGE_NX      (UINT64_C(1) << 63)
 #define PAGE_FRAME   UINT64_C(0x000ffffffffff000)
+#define CR0_REQUIRED (SKR_X64_CR0_PE | SKR_X64_CR0_NE | SKR_X64_CR0_PG)
 #define CR3_CACHE_FLAGS (UINT64_C(3) << 3)
 
 enum { PAGE_TABLE_LEVELS = 4 };
@@ -27,6 +28,20 @@ typedef struct PageWalk {
 static uint64_t physical_address_mask(unsigned bits) {
     if (bits < 32 || bits > 52) return 0;
     return (UINT64_C(1) << bits) - 1;
+}
+
+uint64_t skr_x64_mmu_read_cr0(const SkrX64MmuConfig *config) {
+    if (!config) return 0;
+    return CR0_REQUIRED | SKR_X64_CR0_ET |
+           (config->write_protect ? SKR_X64_CR0_WP : 0);
+}
+
+SkrX64MmuStatus skr_x64_mmu_load_cr0(SkrX64MmuConfig *config, uint64_t value) {
+    if (!config) return SKR_X64_MMU_INVALID_ARGUMENT;
+    if ((value & ~(SKR_X64_CR0_ET | SKR_X64_CR0_WP)) != CR0_REQUIRED)
+        return SKR_X64_MMU_INVALID_CONFIG;
+    config->write_protect = (value & SKR_X64_CR0_WP) != 0;
+    return SKR_X64_MMU_OK;
 }
 
 SkrX64MmuStatus skr_x64_mmu_load_cr3(SkrX64MmuConfig *config, uint64_t value) {
