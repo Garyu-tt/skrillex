@@ -21,9 +21,17 @@ enum {
     PE_WINDOWS_GUI = 2,
     PE_WINDOWS_CUI = 3,
     /* NX compatibility, no structured handlers, Terminal Server awareness. */
-    PE_DLL_FLAGS_ALLOWED = 0x0100 | 0x0400 | 0x8000,
-    PE_RX_CODE = 0x60000020
+    PE_DLL_FLAGS_ALLOWED = 0x0100 | 0x0400 | 0x8000
 };
+
+#define PE_SECTION_CODE UINT32_C(0x00000020)
+#define PE_SECTION_DATA UINT32_C(0x00000040)
+#define PE_SECTION_BSS UINT32_C(0x00000080)
+#define PE_SECTION_EXECUTE UINT32_C(0x20000000)
+#define PE_SECTION_READ UINT32_C(0x40000000)
+#define PE_SECTION_WRITE UINT32_C(0x80000000)
+#define PE_SECTION_FLAGS_ALLOWED (PE_SECTION_CODE | PE_SECTION_DATA | \
+    PE_SECTION_BSS | PE_SECTION_EXECUTE | PE_SECTION_READ | PE_SECTION_WRITE)
 
 static uint16_t le16(const uint8_t *bytes) {
     return (uint16_t)((uint16_t)bytes[0] | (uint16_t)bytes[1] << 8);
@@ -68,11 +76,11 @@ SkrPe64Status skr_pe64_load(const uint8_t *file, size_t file_size,
         return SKR_PE64_INVALID_FORMAT;
     const uint8_t *optional = file + optional_offset;
     if (machine != PE_MACHINE_AMD64 || le16(optional) != PE_MAGIC_PLUS ||
-        sections != 1 || !(characteristics & PE_EXECUTABLE) ||
+        sections > SKR_PE64_MAX_SECTIONS || !(characteristics & PE_EXECUTABLE) ||
         (characteristics & ~PE_COFF_FLAGS_ALLOWED) ||
         le32(pe + 12) || le32(pe + 16))
         return SKR_PE64_UNSUPPORTED;
-    if (optional_size < PE64_HEADER_SIZE) return SKR_PE64_INVALID_FORMAT;
+    if (optional_size < PE64_HEADER_SIZE || !sections) return SKR_PE64_INVALID_FORMAT;
 
     uint32_t directory_count = le32(optional + 108);
     if (directory_count > ((unsigned)optional_size - PE64_HEADER_SIZE) /
@@ -114,32 +122,72 @@ SkrPe64Status skr_pe64_load(const uint8_t *file, size_t file_size,
         return SKR_PE64_UNSUPPORTED;
 
     size_t section_offset = optional_offset + optional_size;
-    if (!in_range(section_offset, PE_SECTION_SIZE, header_size))
-        return SKR_PE64_INVALID_FORMAT;
-    const uint8_t *section = file + section_offset;
-    uint32_t virtual_size = le32(section + 8);
-    uint32_t code_rva = le32(section + 12);
-    uint32_t raw_size = le32(section + 16);
-    uint32_t raw_offset = le32(section + 20);
-    if (le32(section + 36) != PE_RX_CODE || le32(section + 24) ||
-        le32(section + 28) || le16(section + 32) || le16(section + 34))
-        return SKR_PE64_UNSUPPORTED;
-    if (!virtual_size || code_rva < header_size ||
-        code_rva % section_alignment || !in_range(code_rva, virtual_size, image_size) ||
-        !raw_size || raw_offset < header_size ||
-        raw_size % file_alignment || raw_offset % file_alignment ||
-        !in_range(raw_offset, raw_size, file_size))
-        return SKR_PE64_INVALID_FORMAT;
-    size_t copy_size = virtual_size < raw_size ? virtual_size : raw_size;
-    if (entry_rva < code_rva || entry_rva - code_rva >= copy_size)
+    if (!in_range(section_offset, (size_t)sections * PE_SECTION_SIZE, header_size))
         return SKR_PE64_INVALID_FORMAT;
 
-    uint8_t *bytes = calloc(1, image_size);
-    if (!bytes) return SKR_PE64_NO_MEMORY;
-    memcpy(bytes, file, header_size);
-    memcpy(bytes + code_rva, file + raw_offset, copy_size);
-    *out = (SkrPe64Image){bytes, image_size, base, base + entry_rva,
-                          base + code_rva, copy_size};
+    SkrPe64Image image = {.size = image_size, .base = base,
+                          .entry = base + entry_rva, .section_count = sections};
+    uint32_t raw_offsets[SKR_PE64_MAX_SECTIONS];
+    uint32_t virtual_end = header_size, raw_end = header_size;
+    for (size_t i = 0; i < sections; ++i) {
+        const uint8_t *section = file + section_offset + i * PE_SECTION_SIZE;
+        uint32_t virtual_size = le32(section + 8);
+        uint32_t rva = le32(section + 12);
+        uint32_t raw_size = le32(section + 16);
+        uint32_t raw_offset = le32(section + 20);
+        uint32_t flags = le32(section + 36);
+        int executable = (flags & PE_SECTION_EXECUTE) != 0;
+        int writable = (flags & PE_SECTION_WRITE) != 0;
+        if ((flags & ~PE_SECTION_FLAGS_ALLOWED) || !(flags & PE_SECTION_READ) ||
+            (executable && writable) || executable != ((flags & PE_SECTION_CODE) != 0) ||
+            (!executable && !(flags & (PE_SECTION_DATA | PE_SECTION_BSS))) ||
+            le32(section + 24) || le32(section + 28) ||
+            le16(section + 32) || le16(section + 34))
+            return SKR_PE64_UNSUPPORTED;
+        if (!virtual_size || rva < virtual_end || rva % section_alignment ||
+            !in_range(rva, virtual_size, image_size))
+            return SKR_PE64_INVALID_FORMAT;
+        virtual_end = rva + virtual_size;
+        if (raw_size) {
+            if (!(flags & (PE_SECTION_CODE | PE_SECTION_DATA)) || raw_offset < raw_end ||
+                raw_size % file_alignment || raw_offset % file_alignment ||
+                !in_range(raw_offset, raw_size, file_size))
+                return SKR_PE64_INVALID_FORMAT;
+            raw_end = raw_offset + raw_size;
+        } else if (raw_offset || executable || !(flags & PE_SECTION_BSS)) {
+            return SKR_PE64_INVALID_FORMAT;
+        }
+
+        size_t copy_size = virtual_size < raw_size ? virtual_size : raw_size;
+        if (executable) {
+            if (image.code_size) return SKR_PE64_UNSUPPORTED;
+            image.code_start = base + rva;
+            image.code_size = copy_size;
+        }
+        raw_offsets[i] = raw_offset;
+        image.sections[i] = (SkrPe64Section){
+            .base = base + rva, .size = virtual_size, .file_size = copy_size,
+            .permissions = SKR_PE64_SECTION_READ |
+                           (writable ? SKR_PE64_SECTION_WRITE : 0u) |
+                           (executable ? SKR_PE64_SECTION_EXECUTE : 0u)
+        };
+    }
+
+    if (!image.code_size) return SKR_PE64_UNSUPPORTED;
+    if (image.entry < image.code_start ||
+        image.entry - image.code_start >= image.code_size)
+        return SKR_PE64_INVALID_FORMAT;
+
+    image.bytes = calloc(1, image_size);
+    if (!image.bytes) return SKR_PE64_NO_MEMORY;
+    memcpy(image.bytes, file, header_size);
+    for (size_t i = 0; i < sections; ++i) {
+        SkrPe64Section *section = &image.sections[i];
+        section->bytes = image.bytes + (size_t)(section->base - base);
+        if (section->file_size)
+            memcpy(section->bytes, file + raw_offsets[i], section->file_size);
+    }
+    *out = image;
     return SKR_PE64_OK;
 }
 

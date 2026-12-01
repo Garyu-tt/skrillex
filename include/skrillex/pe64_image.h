@@ -7,8 +7,15 @@
 
 enum {
     SKR_PE64_MAX_FILE_BYTES = 64 * 1024 * 1024,
-    SKR_PE64_MAX_IMAGE_BYTES = 64 * 1024 * 1024
+    SKR_PE64_MAX_IMAGE_BYTES = 64 * 1024 * 1024,
+    SKR_PE64_MAX_SECTIONS = 16
 };
+
+typedef enum SkrPe64SectionPermission {
+    SKR_PE64_SECTION_READ = 1u << 0,
+    SKR_PE64_SECTION_WRITE = 1u << 1,
+    SKR_PE64_SECTION_EXECUTE = 1u << 2
+} SkrPe64SectionPermission;
 
 typedef enum SkrPe64Status {
     SKR_PE64_OK = 0,
@@ -18,6 +25,14 @@ typedef enum SkrPe64Status {
     SKR_PE64_NO_MEMORY
 } SkrPe64Status;
 
+typedef struct SkrPe64Section {
+    uint8_t *bytes;
+    uint64_t base;
+    size_t size;
+    size_t file_size;
+    unsigned permissions;
+} SkrPe64Section;
+
 typedef struct SkrPe64Image {
     uint8_t *bytes;
     size_t size;
@@ -25,14 +40,20 @@ typedef struct SkrPe64Image {
     uint64_t entry;
     uint64_t code_start;
     size_t code_size;
+    size_t section_count;
+    SkrPe64Section sections[SKR_PE64_MAX_SECTIONS];
 } SkrPe64Image;
 
 /*
- * Load a fixed-base AMD64 executable with one RX code section and no loader
- * directories, such as imports, TLS or relocations. The owned image is a
- * read-only guest view held in ordinary non-executable host storage. Fetch
- * instructions only from the initialized interval [code_start, code_start +
- * code_size), which excludes file alignment padding and virtual zero fill.
+ * Load a fixed-base AMD64 executable with one RX code section and optional R
+ * or RW data sections. All loader directories, including imports, TLS and
+ * relocations, must be empty. Sections are disjoint and ordered by guest RVA.
+ * Nonempty raw extents are disjoint and follow the same order. Each section
+ * points into the owned, non-executable host buffer. file_size
+ * is the number of initialized bytes copied into that section, excluding raw
+ * alignment padding outside its virtual extent. The remaining bytes are zero.
+ * Map only the listed sections with their individual permissions. Fetch only
+ * from the initialized interval [code_start, code_start + code_size).
  *
  * Initialize out to zero or call skr_pe64_free before use. Failure leaves out
  * unchanged. The source buffer is no longer needed after a successful load.

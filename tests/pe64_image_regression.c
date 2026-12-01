@@ -67,6 +67,12 @@ static void check_image(void) {
     assert(image.entry == image_base + CODE_RVA + 1);
     assert(image.code_start == image_base + CODE_RVA);
     assert(image.code_size == sizeof sample_code);
+    assert(image.section_count == 1 && image.sections[0].base == image.code_start);
+    assert(image.sections[0].bytes == image.bytes + CODE_RVA);
+    assert(image.sections[0].size == sizeof sample_code &&
+           image.sections[0].file_size == sizeof sample_code);
+    assert(image.sections[0].permissions ==
+           (SKR_PE64_SECTION_READ | SKR_PE64_SECTION_EXECUTE));
     assert(!memcmp(image.bytes, file, CODE_OFFSET));
     assert(!memcmp(image.bytes + CODE_RVA, sample_code, sizeof sample_code));
     assert(image.bytes[CODE_RVA + sizeof sample_code] == 0);
@@ -79,7 +85,8 @@ static void check_image(void) {
     assert(image.bytes == owned && image.base == image_base);
     skr_pe64_free(&image);
     assert(!image.bytes && !image.size && !image.base && !image.entry &&
-           !image.code_start && !image.code_size);
+           !image.code_start && !image.code_size && !image.section_count &&
+           !image.sections[0].bytes);
     skr_pe64_free(&image);
     skr_pe64_free(NULL);
 }
@@ -109,6 +116,105 @@ static void check_zero_fill_and_top_of_address_space(void) {
     assert(!image.bytes);
 }
 
+enum {
+    MULTI_FILE_SIZE = 0xa00,
+    MULTI_IMAGE_SIZE = 0x7000,
+    MULTI_HEADERS = 0x400
+};
+
+static void put_section(uint8_t *header, const char *name, uint32_t virtual_size,
+                        uint32_t rva, uint32_t raw_size, uint32_t raw_offset,
+                        uint32_t flags) {
+    assert(strlen(name) <= 8);
+    memset(header, 0, 40);
+    memcpy(header, name, strlen(name));
+    put_le(header + 8, virtual_size, 4);
+    put_le(header + 12, rva, 4);
+    put_le(header + 16, raw_size, 4);
+    put_le(header + 20, raw_offset, 4);
+    put_le(header + 36, flags, 4);
+}
+
+static void make_multisection_fixture(uint8_t file[MULTI_FILE_SIZE]) {
+    memset(file, 0, MULTI_FILE_SIZE);
+    make_fixture(file);
+    memset(file + CODE_OFFSET, 0, MULTI_HEADERS - CODE_OFFSET);
+    put_le(file + PE + 6, 4, 2);
+    put_le(file + OPTIONAL + 56, MULTI_IMAGE_SIZE, 4);
+    put_le(file + OPTIONAL + 60, MULTI_HEADERS, 4);
+    put_section(file + SECTION, ".text", (uint32_t)sizeof sample_code,
+                CODE_RVA, 0x200, 0x400, 0x60000020);
+    put_section(file + SECTION + 40, ".rdata", 0x18, 0x3000, 0x200, 0x600, 0x40000040);
+    put_section(file + SECTION + 80, ".data", 0x260, 0x4000, 0x200, 0x800, 0xc0000040);
+    put_section(file + SECTION + 120, ".bss", 0x1001, 0x5000, 0, 0, 0xc0000080);
+    memset(file + 0x400, 0xcc, 0x200);
+    memcpy(file + 0x400, sample_code, sizeof sample_code);
+    memset(file + 0x600, 0x5a, 0x200);
+    memset(file + 0x800, 0x69, 0x200);
+}
+
+static void check_multisection_image(void) {
+    uint8_t file[MULTI_FILE_SIZE];
+    make_multisection_fixture(file);
+    SkrPe64Image image = {0};
+    assert(skr_pe64_load(file, sizeof file, &image) == SKR_PE64_OK);
+    assert(image.section_count == 4 && image.size == MULTI_IMAGE_SIZE);
+    assert(image.code_start == image_base + CODE_RVA && image.code_size == sizeof sample_code);
+    assert(image.entry == image.code_start + 1);
+    const uint32_t rvas[] = {CODE_RVA, 0x3000, 0x4000, 0x5000};
+    const size_t sizes[] = {sizeof sample_code, 0x18, 0x260, 0x1001};
+    const size_t initialized[] = {sizeof sample_code, 0x18, 0x200, 0};
+    const unsigned permissions[] = {
+        SKR_PE64_SECTION_READ | SKR_PE64_SECTION_EXECUTE,
+        SKR_PE64_SECTION_READ,
+        SKR_PE64_SECTION_READ | SKR_PE64_SECTION_WRITE,
+        SKR_PE64_SECTION_READ | SKR_PE64_SECTION_WRITE
+    };
+    for (size_t i = 0; i < image.section_count; ++i) {
+        const SkrPe64Section *section = &image.sections[i];
+        assert(section->bytes == image.bytes + rvas[i]);
+        assert(section->base == image_base + rvas[i]);
+        assert(section->size == sizes[i] && section->file_size == initialized[i]);
+        assert(section->permissions == permissions[i]);
+        for (size_t offset = section->file_size; offset < section->size; ++offset)
+            assert(section->bytes[offset] == 0);
+    }
+    assert(!memcmp(image.sections[0].bytes, sample_code, sizeof sample_code));
+    assert(image.sections[0].bytes[sizeof sample_code] == 0);
+    assert(image.bytes[0x2000] == 0 && image.bytes[0x2fff] == 0);
+    assert(image.sections[1].bytes[0] == 0x5a && image.bytes[0x3018] == 0);
+    assert(image.sections[2].bytes[0x1ff] == 0x69);
+    skr_pe64_free(&image);
+}
+
+static void check_invalid_sections(void) {
+    const struct {
+        size_t offset;
+        uint32_t value;
+        SkrPe64Status expected;
+    } cases[] = {
+        {OPTIONAL + 16, 0x3000, SKR_PE64_INVALID_FORMAT},
+        {SECTION + 8, 0x2001, SKR_PE64_INVALID_FORMAT},
+        {SECTION + 40 + 12, CODE_RVA, SKR_PE64_INVALID_FORMAT},
+        {SECTION + 40 + 20, 0x400, SKR_PE64_INVALID_FORMAT},
+        {SECTION + 40 + 36, 0x60000020, SKR_PE64_UNSUPPORTED},
+        {SECTION + 40 + 36, 0x80000040, SKR_PE64_UNSUPPORTED},
+        {SECTION + 40 + 36, 0x42000040, SKR_PE64_UNSUPPORTED},
+        {SECTION + 80 + 16, 0x400, SKR_PE64_INVALID_FORMAT},
+        {SECTION + 120 + 8, 0x2001, SKR_PE64_INVALID_FORMAT},
+        {SECTION + 120 + 20, 0x800, SKR_PE64_INVALID_FORMAT},
+        {SECTION + 120 + 36, 0xc0000040, SKR_PE64_INVALID_FORMAT}
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
+        uint8_t file[MULTI_FILE_SIZE];
+        make_multisection_fixture(file);
+        put_le(file + cases[i].offset, cases[i].value, 4);
+        SkrPe64Image image = {0};
+        assert(skr_pe64_load(file, sizeof file, &image) == cases[i].expected);
+        assert(!image.bytes && !image.section_count);
+    }
+}
+
 static void check_malformed_images(void) {
     const struct Mutation {
         const char *description;
@@ -122,7 +228,8 @@ static void check_malformed_images(void) {
         {"PE header out of file", 0x3c, 4, UINT32_MAX, SKR_PE64_INVALID_FORMAT},
         {"PE signature", PE, 4, 0, SKR_PE64_INVALID_FORMAT},
         {"IA-32 machine", PE + 4, 2, 0x014c, SKR_PE64_UNSUPPORTED},
-        {"multiple sections", PE + 6, 2, 2, SKR_PE64_UNSUPPORTED},
+        {"empty section table", PE + 6, 2, 0, SKR_PE64_INVALID_FORMAT},
+        {"section-count limit", PE + 6, 2, SKR_PE64_MAX_SECTIONS + 1u, SKR_PE64_UNSUPPORTED},
         {"COFF symbol table", PE + 12, 4, 0x3f0, SKR_PE64_UNSUPPORTED},
         {"missing optional header", PE + 20, 2, 0, SKR_PE64_INVALID_FORMAT},
         {"short optional header", PE + 20, 2, 111, SKR_PE64_INVALID_FORMAT},
@@ -184,8 +291,10 @@ static void check_truncation(void) {
 int main(void) {
     check_image();
     check_zero_fill_and_top_of_address_space();
+    check_multisection_image();
+    check_invalid_sections();
     check_malformed_images();
     check_truncation();
-    puts("PE32+ AMD64 bounded image loading: PASS");
+    puts("PE32+ AMD64 bounded image loading and section permissions: PASS");
     return 0;
 }
