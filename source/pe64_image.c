@@ -14,9 +14,15 @@ enum {
     PE_DIRECTORY_COUNT = 16,
     PE_EXPORT_DIRECTORY = 0,
     PE_IMPORT_DIRECTORY = 1,
+    PE_RESOURCE_DIRECTORY = 2,
     PE_EXCEPTION_DIRECTORY = 3,
     PE_DEBUG_DIRECTORY = 6,
     PE_EXPORT_HEADER_SIZE = 40,
+    PE_RESOURCE_TABLE_HEADER_SIZE = 16,
+    PE_RESOURCE_TABLE_ENTRY_SIZE = 8,
+    PE_RESOURCE_DATA_ENTRY_SIZE = 16,
+    PE_RESOURCE_DIRECTORY_LEVELS = 3,
+    PE_RESOURCE_TYPE_VERSION = 16,
     PE_IMPORT_DESCRIPTOR_SIZE = 20,
     PE_IMPORT_PADDED_SIZE = 24,
     PE_AMD64_FUNCTION_SIZE = 12,
@@ -47,6 +53,7 @@ enum {
 #define PE_SECTION_WRITE UINT32_C(0x80000000)
 #define PE_SECTION_FLAGS_ALLOWED (PE_SECTION_CODE | PE_SECTION_DATA | \
     PE_SECTION_BSS | PE_SECTION_EXECUTE | PE_SECTION_READ | PE_SECTION_WRITE)
+#define PE_RESOURCE_OFFSET_FLAG UINT32_C(0x80000000)
 
 static uint16_t le16(const uint8_t *bytes) {
     return (uint16_t)((uint16_t)bytes[0] | (uint16_t)bytes[1] << 8);
@@ -165,6 +172,43 @@ static int empty_import_directory(const uint8_t *file, const SkrPe64Image *image
     return 1;
 }
 
+static SkrPe64Status validate_version_resource(const uint8_t *file, const SkrPe64Image *image,
+                                                const uint32_t raw_offsets[],
+                                                uint32_t rva, uint32_t size) {
+    const uint8_t *resource = read_only_file_range(file, image, raw_offsets, rva, size);
+    if (!resource) return SKR_PE64_INVALID_FORMAT;
+    const uint32_t single_entry_size = PE_RESOURCE_TABLE_HEADER_SIZE + PE_RESOURCE_TABLE_ENTRY_SIZE;
+    uint32_t offset = 0;
+    /* A numeric type, resource ID and language ID precede the data entry. */
+    for (unsigned level = 0; level < PE_RESOURCE_DIRECTORY_LEVELS; ++level) {
+        if (!in_range(offset, single_entry_size, size)) return SKR_PE64_INVALID_FORMAT;
+        const uint8_t *table = resource + offset;
+        if (le32(table)) return SKR_PE64_INVALID_FORMAT;
+        if (le16(table + 12) || le16(table + 14) != 1) return SKR_PE64_UNSUPPORTED;
+
+        const uint8_t *entry = table + PE_RESOURCE_TABLE_HEADER_SIZE;
+        uint32_t id = le32(entry), child = le32(entry + 4);
+        if (id & PE_RESOURCE_OFFSET_FLAG) return SKR_PE64_INVALID_FORMAT;
+        if (!level && id != PE_RESOURCE_TYPE_VERSION) return SKR_PE64_UNSUPPORTED;
+        uint32_t directory_flag = level + 1 < PE_RESOURCE_DIRECTORY_LEVELS
+                                  ? PE_RESOURCE_OFFSET_FLAG : 0;
+        if ((child & PE_RESOURCE_OFFSET_FLAG) != directory_flag)
+            return SKR_PE64_INVALID_FORMAT;
+        child &= ~PE_RESOURCE_OFFSET_FLAG;
+        if (child % 4 || child < offset + single_entry_size) return SKR_PE64_INVALID_FORMAT;
+        offset = child;
+    }
+
+    if (!in_range(offset, PE_RESOURCE_DATA_ENTRY_SIZE, size)) return SKR_PE64_INVALID_FORMAT;
+    const uint8_t *entry = resource + offset;
+    uint32_t data_rva = le32(entry), data_size = le32(entry + 4);
+    if (le32(entry + 12) || data_rva < rva || data_rva % 4 || !data_size ||
+        data_rva - rva < offset + PE_RESOURCE_DATA_ENTRY_SIZE ||
+        !in_range(data_rva - rva, data_size, size))
+        return SKR_PE64_INVALID_FORMAT;
+    return SKR_PE64_OK;
+}
+
 static SkrPe64Status validate_exception_directory(const uint8_t *file,
                                                    const SkrPe64Image *image,
                                                    const uint32_t raw_offsets[],
@@ -251,6 +295,7 @@ SkrPe64Status skr_pe64_load(const uint8_t *file, size_t file_size,
     if (directory_count > PE_DIRECTORY_COUNT) return SKR_PE64_UNSUPPORTED;
     uint32_t export_rva = 0, export_size = 0;
     uint32_t imports_rva = 0, imports_size = 0;
+    uint32_t resource_rva = 0, resource_size = 0;
     uint32_t exception_rva = 0, exception_size = 0;
     uint32_t debug_rva = 0;
     for (uint32_t i = 0; i < directory_count; ++i) {
@@ -272,6 +317,12 @@ SkrPe64Status skr_pe64_load(const uint8_t *file, size_t file_size,
                 return SKR_PE64_UNSUPPORTED;
             imports_rva = rva;
             imports_size = size;
+            break;
+        case PE_RESOURCE_DIRECTORY:
+            if (!rva || rva % 4 || size < PE_RESOURCE_TABLE_HEADER_SIZE)
+                return SKR_PE64_INVALID_FORMAT;
+            resource_rva = rva;
+            resource_size = size;
             break;
         case PE_EXCEPTION_DIRECTORY:
             if (!rva || rva % 4 || !size || size % PE_AMD64_FUNCTION_SIZE)
@@ -384,6 +435,11 @@ SkrPe64Status skr_pe64_load(const uint8_t *file, size_t file_size,
     if (imports_rva &&
         !empty_import_directory(file, &image, raw_offsets, imports_rva, imports_size))
         return SKR_PE64_UNSUPPORTED;
+    if (resource_rva) {
+        SkrPe64Status status = validate_version_resource(file, &image, raw_offsets,
+                                                        resource_rva, resource_size);
+        if (status != SKR_PE64_OK) return status;
+    }
     if (exception_rva) {
         SkrPe64Status status = validate_exception_directory(file, &image, raw_offsets,
                                                            exception_rva, exception_size);

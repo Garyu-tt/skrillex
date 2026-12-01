@@ -467,6 +467,89 @@ static void check_ordinal_exports(void) {
     assert(!image.bytes && !image.section_count);
 }
 
+enum {
+    RESOURCE_DIRECTORY = OPTIONAL + 112 + 2 * 8,
+    RESOURCE_RVA = 0x3000,
+    RESOURCE_RAW = 0x600,
+    RESOURCE_BRANCH_SIZE = 24,
+    RESOURCE_DATA_ENTRY = 3 * RESOURCE_BRANCH_SIZE,
+    RESOURCE_PAYLOAD = RESOURCE_DATA_ENTRY + 16,
+    RESOURCE_PAYLOAD_SIZE = 92,
+    RESOURCE_SIZE = RESOURCE_PAYLOAD + RESOURCE_PAYLOAD_SIZE
+};
+
+static void make_resource_fixture(uint8_t file[MULTI_FILE_SIZE]) {
+    make_multisection_fixture(file);
+    put_section(file + SECTION + 40, ".rsrc", RESOURCE_SIZE, RESOURCE_RVA, 0x200, RESOURCE_RAW,
+                0x40000040);
+    put_le(file + RESOURCE_DIRECTORY, RESOURCE_RVA, 4);
+    put_le(file + RESOURCE_DIRECTORY + 4, RESOURCE_SIZE, 4);
+    uint8_t *resource = file + RESOURCE_RAW;
+    memset(resource, 0, RESOURCE_SIZE);
+    const uint32_t ids[] = {16, 1, 1033};
+    for (size_t i = 0; i < sizeof ids / sizeof *ids; ++i) {
+        uint8_t *table = resource + i * RESOURCE_BRANCH_SIZE;
+        put_le(table + 14, 1, 2);
+        put_le(table + 16, ids[i], 4);
+        uint64_t child = (i + 1) * RESOURCE_BRANCH_SIZE;
+        if (i + 1 < sizeof ids / sizeof *ids) child |= UINT32_C(0x80000000);
+        put_le(table + 20, child, 4);
+    }
+    put_le(resource + RESOURCE_DATA_ENTRY, RESOURCE_RVA + RESOURCE_PAYLOAD, 4);
+    put_le(resource + RESOURCE_DATA_ENTRY + 4, RESOURCE_PAYLOAD_SIZE, 4);
+    uint8_t *version = resource + RESOURCE_PAYLOAD;
+    put_le(version, RESOURCE_PAYLOAD_SIZE, 2);
+    put_le(version + 2, 52, 2);
+    const char key[] = "VS_VERSION_INFO";
+    for (size_t i = 0; i < sizeof key; ++i) version[6 + 2 * i] = (uint8_t)key[i];
+    put_le(version + 40, UINT32_C(0xfeef04bd), 4);
+    put_le(version + 44, UINT32_C(0x00010000), 4);
+}
+
+static void check_version_resource(void) {
+    uint8_t file[MULTI_FILE_SIZE];
+    make_resource_fixture(file);
+    SkrPe64Image image = {0};
+    assert(skr_pe64_load(file, sizeof file, &image) == SKR_PE64_OK);
+    assert(image.code_size == sizeof sample_code && image.entry == image_base + CODE_RVA + 1);
+    assert(image.sections[1].permissions == SKR_PE64_SECTION_READ);
+    assert(image.sections[1].file_size == RESOURCE_SIZE);
+    assert(!memcmp(image.sections[1].bytes, file + RESOURCE_RAW, RESOURCE_SIZE));
+    skr_pe64_free(&image);
+
+    const struct {
+        size_t offset;
+        unsigned width;
+        uint32_t value;
+        SkrPe64Status expected;
+    } cases[] = {
+        {RESOURCE_DIRECTORY, 4, RESOURCE_RVA + 1, SKR_PE64_INVALID_FORMAT},
+        {RESOURCE_DIRECTORY + 4, 4, RESOURCE_DATA_ENTRY + 15, SKR_PE64_INVALID_FORMAT},
+        {SECTION + 40 + 8, 4, RESOURCE_SIZE - 1, SKR_PE64_INVALID_FORMAT},
+        {SECTION + 40 + 36, 4, 0xc0000040, SKR_PE64_INVALID_FORMAT},
+        {RESOURCE_RAW, 4, 1, SKR_PE64_INVALID_FORMAT},
+        {RESOURCE_RAW + 12, 2, 1, SKR_PE64_UNSUPPORTED},
+        {RESOURCE_RAW + 14, 2, 2, SKR_PE64_UNSUPPORTED},
+        {RESOURCE_RAW + 16, 4, 24, SKR_PE64_UNSUPPORTED},
+        {RESOURCE_RAW + 20, 4, UINT32_C(0x80000000), SKR_PE64_INVALID_FORMAT},
+        {RESOURCE_RAW + 20, 4, RESOURCE_BRANCH_SIZE, SKR_PE64_INVALID_FORMAT},
+        {RESOURCE_RAW + 20, 4, UINT32_C(0x80000019), SKR_PE64_INVALID_FORMAT},
+        {RESOURCE_RAW + RESOURCE_BRANCH_SIZE + 16, 4, UINT32_C(0x80000000), SKR_PE64_INVALID_FORMAT},
+        {RESOURCE_RAW + 2 * RESOURCE_BRANCH_SIZE + 20, 4, UINT32_C(0x80000048), SKR_PE64_INVALID_FORMAT},
+        {RESOURCE_RAW + RESOURCE_DATA_ENTRY, 4, RESOURCE_RVA + RESOURCE_DATA_ENTRY, SKR_PE64_INVALID_FORMAT},
+        {RESOURCE_RAW + RESOURCE_DATA_ENTRY, 4, 0x4000, SKR_PE64_INVALID_FORMAT},
+        {RESOURCE_RAW + RESOURCE_DATA_ENTRY + 4, 4, 0, SKR_PE64_INVALID_FORMAT},
+        {RESOURCE_RAW + RESOURCE_DATA_ENTRY + 4, 4, UINT32_MAX, SKR_PE64_INVALID_FORMAT},
+        {RESOURCE_RAW + RESOURCE_DATA_ENTRY + 12, 4, 1, SKR_PE64_INVALID_FORMAT}
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
+        make_resource_fixture(file);
+        put_le(file + cases[i].offset, cases[i].value, cases[i].width);
+        assert(skr_pe64_load(file, sizeof file, &image) == cases[i].expected);
+        assert(!image.bytes && !image.section_count);
+    }
+}
+
 static void check_empty_import_directory(void) {
     enum { IMPORT = OPTIONAL + 112 + 8, IMPORT_RAW = 0x600, IMPORT_RVA = 0x3000 };
     uint8_t file[MULTI_FILE_SIZE];
@@ -764,6 +847,7 @@ int main(void) {
     check_export_directory();
     check_data_exports();
     check_ordinal_exports();
+    check_version_resource();
     check_empty_import_directory();
     check_exception_directory();
     check_build_id();

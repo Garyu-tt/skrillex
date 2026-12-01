@@ -54,6 +54,8 @@ typedef struct SkrPe64Image {
  * local functions in initialized RX code or local data in mapped R/RW ranges.
  * Names are optional and ordinal slots may be unassigned. The loader
  * preserves these records as metadata.
+ * One numeric RT_VERSION resource path and its payload may reside in one
+ * initialized R extent. The loader preserves the payload as opaque data.
  * One CodeView RSDS build ID with no PDB path may immediately follow its
  * debug directory entry in the same initialized R data, as from GNU ld.
  * The loader checks function and unwind ranges without dispatching handlers
