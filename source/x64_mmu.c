@@ -1,0 +1,110 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "skrillex/x64_mmu.h"
+
+#define PAGE_PRESENT (UINT64_C(1) << 0)
+#define PAGE_WRITE   (UINT64_C(1) << 1)
+#define PAGE_USER    (UINT64_C(1) << 2)
+#define PAGE_PS      (UINT64_C(1) << 7)
+#define PAGE_PAT_LARGE (UINT64_C(1) << 12)
+#define PAGE_NX      (UINT64_C(1) << 63)
+#define PAGE_FRAME   UINT64_C(0x000ffffffffff000)
+
+static int canonical48(uint64_t linear) {
+    uint64_t upper = linear >> 47;
+    return upper == 0 || upper == UINT64_C(0x1ffff);
+}
+
+static SkrMachineStatus read_table_entry(const SkrMachine *machine,
+                                          uint64_t address, uint64_t *entry) {
+    const uint8_t *bytes;
+    SkrMachineStatus status = skr_machine_ram_span(
+        machine, address, sizeof *entry, SKR_MACHINE_READ, &bytes);
+    if (status != SKR_MACHINE_OK) return status;
+
+    uint64_t value = 0;
+    for (unsigned i = 0; i < sizeof *entry; ++i)
+        value |= (uint64_t)bytes[i] << (8 * i);
+    *entry = value;
+    return SKR_MACHINE_OK;
+}
+
+static SkrX64MmuStatus page_fault(SkrX64MmuResult *result, uint32_t flags) {
+    result->page_fault_error = flags;
+    return SKR_X64_MMU_PAGE_FAULT;
+}
+
+SkrX64MmuStatus skr_x64_mmu_probe(const SkrMachine *machine,
+                                  const SkrX64MmuConfig *config,
+                                  uint64_t linear, SkrX64MmuAccess access,
+                                  unsigned cpl, SkrX64MmuResult *result) {
+    if (!result) return SKR_X64_MMU_INVALID_ARGUMENT;
+    *result = (SkrX64MmuResult){.linear_address = linear};
+    if (!machine || !config || cpl > 3 || (unsigned)access > SKR_X64_MMU_EXECUTE)
+        return SKR_X64_MMU_INVALID_ARGUMENT;
+    if (config->physical_address_bits < 32 || config->physical_address_bits > 52)
+        return SKR_X64_MMU_INVALID_CONFIG;
+
+    uint64_t physical_mask = (UINT64_C(1) << config->physical_address_bits) - 1;
+    if (config->cr3 & ~physical_mask) return SKR_X64_MMU_INVALID_CONFIG;
+    if (!canonical48(linear)) return SKR_X64_MMU_NONCANONICAL;
+
+    uint64_t table = config->cr3 & PAGE_FRAME;
+    uint64_t allowed = PAGE_WRITE | PAGE_USER;
+    uint64_t denied = 0;
+    uint64_t reserved = PAGE_FRAME & ~physical_mask;
+    if (!config->nx_enabled) reserved |= PAGE_NX;
+
+    uint32_t request = 0;
+    if (access == SKR_X64_MMU_WRITE) request |= SKR_X64_MMU_PF_WRITE;
+    if (cpl == 3) request |= SKR_X64_MMU_PF_USER;
+    if (access == SKR_X64_MMU_EXECUTE && config->nx_enabled)
+        request |= SKR_X64_MMU_PF_INSTRUCTION;
+    uint32_t reserved_error = request | SKR_X64_MMU_PF_PRESENT |
+                              SKR_X64_MMU_PF_RESERVED;
+
+    for (unsigned shift = 39; ; shift -= 9) {
+        result->table_address = table + (((linear >> shift) & UINT64_C(0x1ff)) * 8);
+        uint64_t entry;
+        result->machine_status = read_table_entry(machine, result->table_address, &entry);
+        if (result->machine_status != SKR_MACHINE_OK) return SKR_X64_MMU_TABLE_ACCESS;
+        if (!(entry & PAGE_PRESENT)) return page_fault(result, request);
+
+        int large = shift != 12 && (entry & PAGE_PS);
+        if ((entry & reserved) || (large && (shift == 39 ||
+                                              (shift == 30 && !config->allow_1g_pages))))
+            return page_fault(result, reserved_error);
+
+        allowed &= entry;
+        denied |= entry & PAGE_NX;
+        if (shift == 12 || large) {
+            uint64_t page_size = UINT64_C(1) << shift;
+            uint64_t offset_mask = page_size - 1;
+            uint64_t reserved_alignment = PAGE_FRAME & offset_mask & ~PAGE_PAT_LARGE;
+            if (entry & reserved_alignment) return page_fault(result, reserved_error);
+
+            if ((cpl == 3 && !(allowed & PAGE_USER)) ||
+                (access == SKR_X64_MMU_WRITE && !(allowed & PAGE_WRITE) &&
+                 (cpl == 3 || config->write_protect)) ||
+                (access == SKR_X64_MMU_EXECUTE && denied))
+                return page_fault(result, request | SKR_X64_MMU_PF_PRESENT);
+
+            result->physical_address = (entry & PAGE_FRAME & ~offset_mask) |
+                                       (linear & offset_mask);
+            result->page_size = page_size;
+            return SKR_X64_MMU_OK;
+        }
+        table = entry & PAGE_FRAME;
+    }
+}
+
+const char *skr_x64_mmu_status_name(SkrX64MmuStatus status) {
+    switch (status) {
+        case SKR_X64_MMU_OK: return "ok";
+        case SKR_X64_MMU_INVALID_ARGUMENT: return "invalid paging probe argument";
+        case SKR_X64_MMU_INVALID_CONFIG: return "invalid paging configuration";
+        case SKR_X64_MMU_NONCANONICAL: return "noncanonical linear address";
+        case SKR_X64_MMU_PAGE_FAULT: return "guest page fault";
+        case SKR_X64_MMU_TABLE_ACCESS: return "paging table not readable from RAM";
+        default: return "unknown paging probe status";
+    }
+}

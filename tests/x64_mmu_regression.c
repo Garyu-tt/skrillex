@@ -1,0 +1,256 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "skrillex/x64_mmu.h"
+
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+#define P UINT64_C(1)
+#define RW (UINT64_C(1) << 1)
+#define US (UINT64_C(1) << 2)
+#define PS (UINT64_C(1) << 7)
+#define NX (UINT64_C(1) << 63)
+
+enum { PAGE_BYTES = 4096 };
+static const uint64_t table_base = UINT64_C(0x0000000170000000);
+static const uint64_t leaf_frame = UINT64_C(0x0004ef7f92000000);
+static const uint64_t lower_address = UINT64_C(0x00004d24f30c8cab);
+static const uint64_t upper_address = UINT64_C(0xffffcd24f30c8cab);
+
+typedef struct Fixture {
+    SkrMachine machine;
+    SkrX64MmuConfig config;
+    uint8_t tables[4 * PAGE_BYTES];
+} Fixture;
+
+static void put_entry(Fixture *fixture, unsigned level, uint64_t linear,
+                      uint64_t value) {
+    size_t index = (size_t)((linear >> (39 - 9 * level)) & UINT64_C(0x1ff));
+    uint8_t *bytes = fixture->tables + level * PAGE_BYTES + index * 8;
+    for (unsigned i = 0; i < 8; ++i)
+        bytes[i] = (uint8_t)(value >> (8 * i));
+}
+
+static uint64_t next_table(unsigned level) {
+    return table_base + (level + 1) * PAGE_BYTES;
+}
+
+static void install_path(Fixture *fixture, uint64_t linear, uint64_t frame) {
+    for (unsigned level = 0; level < 3; ++level)
+        put_entry(fixture, level, linear, next_table(level) | P | RW | US);
+    put_entry(fixture, 3, linear, frame | P | RW | US);
+}
+
+static void init_fixture(Fixture *fixture) {
+    memset(fixture, 0, sizeof *fixture);
+    assert(skr_machine_map_ram(&fixture->machine, table_base, fixture->tables,
+                               sizeof fixture->tables, SKR_MACHINE_READ) ==
+           SKR_MACHINE_OK);
+    fixture->config.cr3 = table_base | UINT64_C(0xfff);
+    fixture->config.physical_address_bits = 52;
+    fixture->config.write_protect = 1;
+    fixture->config.nx_enabled = 1;
+    fixture->config.allow_1g_pages = 1;
+    install_path(fixture, lower_address, leaf_frame);
+}
+
+static void expect_frame(const Fixture *fixture, uint64_t linear,
+                         SkrX64MmuAccess access, unsigned cpl, uint64_t physical,
+                         uint64_t page_size) {
+    SkrX64MmuResult result;
+    assert(skr_x64_mmu_probe(&fixture->machine, &fixture->config, linear, access,
+                             cpl, &result) == SKR_X64_MMU_OK);
+    assert(result.linear_address == linear && result.physical_address == physical);
+    assert(result.page_size == page_size && result.page_fault_error == 0);
+    assert(result.machine_status == SKR_MACHINE_OK);
+}
+
+static void expect_pf(const Fixture *fixture, uint64_t linear,
+                      SkrX64MmuAccess access, unsigned cpl, uint32_t flags) {
+    SkrX64MmuResult result;
+    assert(skr_x64_mmu_probe(&fixture->machine, &fixture->config, linear, access,
+                             cpl, &result) == SKR_X64_MMU_PAGE_FAULT);
+    assert(result.linear_address == linear && result.page_fault_error == flags);
+    assert(result.table_address != 0 && result.machine_status == SKR_MACHINE_OK);
+    assert(result.physical_address == 0 && result.page_size == 0);
+}
+
+static void test_base_walk(void) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    install_path(&fixture, upper_address, leaf_frame);
+    install_path(&fixture, UINT64_MAX, leaf_frame);
+    uint8_t before[sizeof fixture.tables];
+    memcpy(before, fixture.tables, sizeof before);
+
+    expect_frame(&fixture, lower_address, SKR_X64_MMU_READ, 3,
+                 leaf_frame | UINT64_C(0xcab), PAGE_BYTES);
+    expect_frame(&fixture, lower_address, SKR_X64_MMU_WRITE, 0,
+                 leaf_frame | UINT64_C(0xcab), PAGE_BYTES);
+    expect_frame(&fixture, upper_address, SKR_X64_MMU_EXECUTE, 3,
+                 leaf_frame | UINT64_C(0xcab), PAGE_BYTES);
+    expect_frame(&fixture, UINT64_MAX, SKR_X64_MMU_READ, 2,
+                 leaf_frame | UINT64_C(0xfff), PAGE_BYTES);
+    assert(memcmp(before, fixture.tables, sizeof before) == 0);
+
+    /* A high software bit and the PTE PAT bit do not affect the address. */
+    put_entry(&fixture, 3, upper_address, leaf_frame | P | RW | US | PS |
+                                       (UINT64_C(1) << 52));
+    expect_frame(&fixture, upper_address, SKR_X64_MMU_READ, 3,
+                 leaf_frame | UINT64_C(0xcab), PAGE_BYTES);
+    put_entry(&fixture, 3, upper_address, P | RW | US);
+    expect_frame(&fixture, upper_address & ~UINT64_C(0xfff), SKR_X64_MMU_READ,
+                 3, 0, PAGE_BYTES);
+}
+
+static void test_permissions(void) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    unsigned protection = SKR_X64_MMU_PF_PRESENT;
+    unsigned write = SKR_X64_MMU_PF_WRITE;
+    unsigned user = SKR_X64_MMU_PF_USER;
+    unsigned fetch = SKR_X64_MMU_PF_INSTRUCTION;
+    unsigned rsvd = SKR_X64_MMU_PF_RESERVED;
+    for (unsigned level = 0; level < 4; ++level) {
+        install_path(&fixture, lower_address, leaf_frame);
+        fixture.config.write_protect = 1;
+        fixture.config.nx_enabled = 1;
+        uint64_t address = level == 3 ? leaf_frame : next_table(level);
+
+        put_entry(&fixture, level, lower_address, address | P | US);
+        expect_pf(&fixture, lower_address, SKR_X64_MMU_WRITE, 3,
+                  protection | write | user);
+        expect_pf(&fixture, lower_address, SKR_X64_MMU_WRITE, 0, protection | write);
+        fixture.config.write_protect = 0;
+        expect_frame(&fixture, lower_address, SKR_X64_MMU_WRITE, 1,
+                     leaf_frame | UINT64_C(0xcab), PAGE_BYTES);
+        expect_pf(&fixture, lower_address, SKR_X64_MMU_WRITE, 3,
+                  protection | write | user);
+
+        put_entry(&fixture, level, lower_address, address | P | RW);
+        expect_pf(&fixture, lower_address, SKR_X64_MMU_READ, 3, protection | user);
+        expect_frame(&fixture, lower_address, SKR_X64_MMU_READ, 2,
+                     leaf_frame | UINT64_C(0xcab), PAGE_BYTES);
+
+        put_entry(&fixture, level, lower_address, address | P | RW | US | NX);
+        expect_frame(&fixture, lower_address, SKR_X64_MMU_READ, 3,
+                     leaf_frame | UINT64_C(0xcab), PAGE_BYTES);
+        expect_pf(&fixture, lower_address, SKR_X64_MMU_EXECUTE, 0,
+                  protection | fetch);
+        fixture.config.nx_enabled = 0;
+        expect_pf(&fixture, lower_address, SKR_X64_MMU_EXECUTE, 3,
+                  protection | user | rsvd);
+
+        fixture.config.nx_enabled = 1;
+        put_entry(&fixture, level, lower_address, UINT64_MAX & ~P);
+        expect_pf(&fixture, lower_address, SKR_X64_MMU_EXECUTE, 3, fetch | user);
+        expect_pf(&fixture, lower_address, SKR_X64_MMU_WRITE, 0, write);
+    }
+
+    install_path(&fixture, lower_address, leaf_frame);
+    put_entry(&fixture, 0, lower_address, next_table(0) | P);
+    put_entry(&fixture, 3, lower_address, 0);
+    expect_pf(&fixture, lower_address, SKR_X64_MMU_WRITE, 3, write | user);
+}
+
+static void test_large_pages(void) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    unsigned reserved = SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_RESERVED;
+    uint64_t upper = upper_address;
+    install_path(&fixture, upper, leaf_frame);
+
+    uint64_t two_mib = UINT64_C(1) << 21;
+    uint64_t two_mib_frame = UINT64_C(0x000802468ac00000);
+    put_entry(&fixture, 2, upper, two_mib_frame | P | RW | US | PS |
+                                (UINT64_C(1) << 12));
+    expect_frame(&fixture, upper, SKR_X64_MMU_READ, 3,
+                 two_mib_frame | (upper & (two_mib - 1)), two_mib);
+    put_entry(&fixture, 2, upper, two_mib_frame | P | RW | US | PS |
+                                (UINT64_C(1) << 20));
+    expect_pf(&fixture, upper, SKR_X64_MMU_READ, 0, reserved);
+
+    uint64_t one_gib = UINT64_C(1) << 30;
+    uint64_t one_gib_frame = UINT64_C(0x000210c040000000);
+    put_entry(&fixture, 1, upper, one_gib_frame | P | RW | US | PS | NX |
+                                (UINT64_C(1) << 12));
+    expect_frame(&fixture, upper, SKR_X64_MMU_READ, 3,
+                 one_gib_frame | (upper & (one_gib - 1)), one_gib);
+    expect_pf(&fixture, upper, SKR_X64_MMU_EXECUTE, 0,
+              SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_INSTRUCTION);
+    fixture.config.allow_1g_pages = 0;
+    expect_pf(&fixture, upper, SKR_X64_MMU_READ, 0, reserved);
+    fixture.config.allow_1g_pages = 1;
+    put_entry(&fixture, 1, upper, one_gib_frame | P | RW | US | PS |
+                                (UINT64_C(1) << 29));
+    expect_pf(&fixture, upper, SKR_X64_MMU_READ, 0, reserved);
+    put_entry(&fixture, 0, upper, next_table(0) | P | RW | US | PS);
+    expect_pf(&fixture, upper, SKR_X64_MMU_READ, 0, reserved);
+}
+
+static int mmio_read(void *context, uint64_t offset, uint8_t *bytes, size_t size) {
+    unsigned *calls = context;
+    (void)offset;
+    ++*calls;
+    memset(bytes, 0, size);
+    return 1;
+}
+
+static void test_invalid_and_inaccessible(void) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrX64MmuResult result;
+    SkrX64MmuConfig config = fixture.config;
+    uint64_t linear = UINT64_C(0x0000800000000000);
+    assert(skr_x64_mmu_probe(&fixture.machine, &config, linear, SKR_X64_MMU_READ,
+                             0, &result) == SKR_X64_MMU_NONCANONICAL);
+    assert(result.linear_address == linear && result.table_address == 0 &&
+           result.page_fault_error == 0);
+    assert(skr_x64_mmu_probe(&fixture.machine, &config, UINT64_C(0xffff7fffffffffff),
+                             SKR_X64_MMU_EXECUTE, 3, &result) ==
+           SKR_X64_MMU_NONCANONICAL);
+
+    assert(skr_x64_mmu_probe(&fixture.machine, &config, lower_address, SKR_X64_MMU_READ,
+                             4, &result) == SKR_X64_MMU_INVALID_ARGUMENT);
+    assert(skr_x64_mmu_probe(&fixture.machine, &config, lower_address, (SkrX64MmuAccess)-1,
+                             0, &result) == SKR_X64_MMU_INVALID_ARGUMENT);
+    config.physical_address_bits = 53;
+    assert(skr_x64_mmu_probe(&fixture.machine, &config, lower_address, SKR_X64_MMU_READ,
+                             0, &result) == SKR_X64_MMU_INVALID_CONFIG);
+    config.physical_address_bits = 48;
+    config.cr3 |= UINT64_C(1) << 48;
+    assert(skr_x64_mmu_probe(&fixture.machine, &config, lower_address, SKR_X64_MMU_READ,
+                             0, &result) == SKR_X64_MMU_INVALID_CONFIG);
+    fixture.config.physical_address_bits = 48;
+    expect_pf(&fixture, lower_address, SKR_X64_MMU_READ, 0,
+              SKR_X64_MMU_PF_RESERVED | SKR_X64_MMU_PF_PRESENT);
+
+    SkrMachine machine = {0};
+    config = fixture.config;
+    config.cr3 = 0;
+    assert(skr_x64_mmu_probe(&machine, &config, 0, SKR_X64_MMU_READ,
+                             0, &result) == SKR_X64_MMU_TABLE_ACCESS);
+    assert(result.machine_status == SKR_MACHINE_UNMAPPED);
+    unsigned calls = 0;
+    assert(skr_machine_map_mmio(&machine, 0, PAGE_BYTES, SKR_MACHINE_READ, &calls,
+                                mmio_read, NULL) == SKR_MACHINE_OK);
+    assert(skr_x64_mmu_probe(&machine, &config, 0, SKR_X64_MMU_READ,
+                             0, &result) == SKR_X64_MMU_TABLE_ACCESS);
+    assert(result.machine_status == SKR_MACHINE_NOT_RAM && calls == 0);
+
+    machine = (SkrMachine){0};
+    assert(skr_machine_map_ram(&machine, 0, fixture.tables, 4, SKR_MACHINE_READ) ==
+           SKR_MACHINE_OK);
+    assert(skr_x64_mmu_probe(&machine, &config, 0, SKR_X64_MMU_READ,
+                             0, &result) == SKR_X64_MMU_TABLE_ACCESS);
+    assert(result.machine_status == SKR_MACHINE_RANGE);
+}
+
+int main(void) {
+    test_base_walk();
+    test_permissions();
+    test_large_pages();
+    test_invalid_and_inaccessible();
+    puts("AMD64 four-level paging, permissions and fault codes: PASS");
+    return 0;
+}

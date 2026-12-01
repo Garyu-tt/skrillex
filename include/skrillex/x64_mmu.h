@@ -1,0 +1,77 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#ifndef SKRILLEX_X64_MMU_H
+#define SKRILLEX_X64_MMU_H
+
+#include "skrillex/machine.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum SkrX64MmuAccess {
+    SKR_X64_MMU_READ = 0,
+    SKR_X64_MMU_WRITE,
+    SKR_X64_MMU_EXECUTE
+} SkrX64MmuAccess;
+
+typedef enum SkrX64MmuStatus {
+    SKR_X64_MMU_OK = 0,
+    SKR_X64_MMU_INVALID_ARGUMENT,
+    SKR_X64_MMU_INVALID_CONFIG,
+    SKR_X64_MMU_NONCANONICAL,
+    SKR_X64_MMU_PAGE_FAULT,
+    SKR_X64_MMU_TABLE_ACCESS
+} SkrX64MmuStatus;
+
+typedef enum SkrX64MmuPageFault {
+    SKR_X64_MMU_PF_PRESENT = 1u << 0,
+    SKR_X64_MMU_PF_WRITE = 1u << 1,
+    SKR_X64_MMU_PF_USER = 1u << 2,
+    SKR_X64_MMU_PF_RESERVED = 1u << 3,
+    SKR_X64_MMU_PF_INSTRUCTION = 1u << 4
+} SkrX64MmuPageFault;
+
+typedef struct SkrX64MmuConfig {
+    uint64_t cr3;
+    unsigned physical_address_bits;
+    unsigned write_protect;   /* CR0.WP */
+    unsigned nx_enabled;      /* EFER.NXE */
+    unsigned allow_1g_pages;  /* CPUID Page1GB */
+} SkrX64MmuConfig;
+
+typedef struct SkrX64MmuResult {
+    uint64_t linear_address;   /* Input address, including on failure. */
+    uint64_t physical_address; /* Valid on OK. */
+    uint64_t page_size;        /* Valid on OK. */
+    uint64_t table_address;    /* Last paging entry attempted, if any. */
+    uint32_t page_fault_error; /* Valid on PAGE_FAULT. */
+    SkrMachineStatus machine_status; /* Valid on TABLE_ACCESS. */
+} SkrX64MmuResult;
+
+/*
+ * Probe one linear byte in ordinary 48-bit, four-level guest paging. The
+ * selected profile has PCID, LAM, SMEP, SMAP, protection keys and CET disabled.
+ * The low 12 bits of CR3 do not affect this uncached walk. Physical address
+ * widths from 32 to 52 are supported. CPL 3 gives user access; CPL 0-2 gives
+ * supervisor access.
+ *
+ * The probe reads page tables from RAM only and leaves A/D bits and TLB state
+ * untouched. The caller serializes page-table changes and checks backing and
+ * permissions for the final physical access separately. A multi-byte access
+ * crossing a page boundary needs a probe of each page it touches.
+ *
+ * A noncanonical address is not a page fault. Its exception vector depends
+ * on the caller's instruction context. A table access failure reports an
+ * emulator RAM-mapping failure rather than an architectural page fault.
+ */
+SkrX64MmuStatus skr_x64_mmu_probe(const SkrMachine *machine,
+                                  const SkrX64MmuConfig *config,
+                                  uint64_t linear, SkrX64MmuAccess access,
+                                  unsigned cpl, SkrX64MmuResult *result);
+const char *skr_x64_mmu_status_name(SkrX64MmuStatus status);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
