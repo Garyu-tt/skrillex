@@ -172,6 +172,42 @@ static int empty_import_directory(const uint8_t *file, const SkrPe64Image *image
     return 1;
 }
 
+static SkrPe64Status validate_version_languages(const uint8_t *resource,
+                                                 uint32_t rva, uint32_t size, uint32_t offset) {
+    if (!in_range(offset, PE_RESOURCE_TABLE_HEADER_SIZE, size)) return SKR_PE64_INVALID_FORMAT;
+    const uint8_t *table = resource + offset;
+    if (le32(table)) return SKR_PE64_INVALID_FORMAT;
+    uint32_t count = le16(table + 14);
+    if (le16(table + 12) || !count) return SKR_PE64_UNSUPPORTED;
+
+    uint32_t entries_offset = offset + PE_RESOURCE_TABLE_HEADER_SIZE;
+    uint32_t entries_size = count * PE_RESOURCE_TABLE_ENTRY_SIZE;
+    if (!in_range(entries_offset, entries_size, size)) return SKR_PE64_INVALID_FORMAT;
+    const uint8_t *entries = resource + entries_offset;
+    uint32_t last_leaf = le32(entries + entries_size - PE_RESOURCE_TABLE_ENTRY_SIZE + 4);
+    if (!in_range(last_leaf, PE_RESOURCE_DATA_ENTRY_SIZE, size)) return SKR_PE64_INVALID_FORMAT;
+    /* Leaf records precede all payloads, which may be stored in a different order. */
+    uint32_t payload_min_offset = last_leaf + PE_RESOURCE_DATA_ENTRY_SIZE;
+    uint32_t previous_leaf_end = entries_offset + entries_size;
+    uint32_t previous_id = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        const uint8_t *entry = entries + i * PE_RESOURCE_TABLE_ENTRY_SIZE;
+        uint32_t id = le32(entry), leaf = le32(entry + 4);
+        if ((id & PE_RESOURCE_OFFSET_FLAG) || (i && id <= previous_id) ||
+            leaf % 4 || leaf < previous_leaf_end || leaf > last_leaf)
+            return SKR_PE64_INVALID_FORMAT;
+
+        const uint8_t *data = resource + leaf;
+        uint32_t data_rva = le32(data), data_size = le32(data + 4);
+        if (le32(data + 12) || data_rva < rva || data_rva % 4 || !data_size ||
+            data_rva - rva < payload_min_offset || !in_range(data_rva - rva, data_size, size))
+            return SKR_PE64_INVALID_FORMAT;
+        previous_id = id;
+        previous_leaf_end = leaf + PE_RESOURCE_DATA_ENTRY_SIZE;
+    }
+    return SKR_PE64_OK;
+}
+
 static SkrPe64Status validate_version_resource(const uint8_t *file, const SkrPe64Image *image,
                                                 const uint32_t raw_offsets[],
                                                 uint32_t rva, uint32_t size) {
@@ -179,8 +215,8 @@ static SkrPe64Status validate_version_resource(const uint8_t *file, const SkrPe6
     if (!resource) return SKR_PE64_INVALID_FORMAT;
     const uint32_t single_entry_size = PE_RESOURCE_TABLE_HEADER_SIZE + PE_RESOURCE_TABLE_ENTRY_SIZE;
     uint32_t offset = 0;
-    /* A numeric type, resource ID and language ID precede the data entry. */
-    for (unsigned level = 0; level < PE_RESOURCE_DIRECTORY_LEVELS; ++level) {
+    /* A numeric type and resource ID precede the language directory. */
+    for (unsigned level = 0; level < PE_RESOURCE_DIRECTORY_LEVELS - 1; ++level) {
         if (!in_range(offset, single_entry_size, size)) return SKR_PE64_INVALID_FORMAT;
         const uint8_t *table = resource + offset;
         if (le32(table)) return SKR_PE64_INVALID_FORMAT;
@@ -188,25 +224,15 @@ static SkrPe64Status validate_version_resource(const uint8_t *file, const SkrPe6
 
         const uint8_t *entry = table + PE_RESOURCE_TABLE_HEADER_SIZE;
         uint32_t id = le32(entry), child = le32(entry + 4);
-        if (id & PE_RESOURCE_OFFSET_FLAG) return SKR_PE64_INVALID_FORMAT;
-        if (!level && id != PE_RESOURCE_TYPE_VERSION) return SKR_PE64_UNSUPPORTED;
-        uint32_t directory_flag = level + 1 < PE_RESOURCE_DIRECTORY_LEVELS
-                                  ? PE_RESOURCE_OFFSET_FLAG : 0;
-        if ((child & PE_RESOURCE_OFFSET_FLAG) != directory_flag)
+        if ((id & PE_RESOURCE_OFFSET_FLAG) || !(child & PE_RESOURCE_OFFSET_FLAG))
             return SKR_PE64_INVALID_FORMAT;
+        if (!level && id != PE_RESOURCE_TYPE_VERSION) return SKR_PE64_UNSUPPORTED;
         child &= ~PE_RESOURCE_OFFSET_FLAG;
         if (child % 4 || child < offset + single_entry_size) return SKR_PE64_INVALID_FORMAT;
         offset = child;
     }
 
-    if (!in_range(offset, PE_RESOURCE_DATA_ENTRY_SIZE, size)) return SKR_PE64_INVALID_FORMAT;
-    const uint8_t *entry = resource + offset;
-    uint32_t data_rva = le32(entry), data_size = le32(entry + 4);
-    if (le32(entry + 12) || data_rva < rva || data_rva % 4 || !data_size ||
-        data_rva - rva < offset + PE_RESOURCE_DATA_ENTRY_SIZE ||
-        !in_range(data_rva - rva, data_size, size))
-        return SKR_PE64_INVALID_FORMAT;
-    return SKR_PE64_OK;
+    return validate_version_languages(resource, rva, size, offset);
 }
 
 static SkrPe64Status validate_exception_directory(const uint8_t *file,

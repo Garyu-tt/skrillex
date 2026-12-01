@@ -550,6 +550,74 @@ static void check_version_resource(void) {
     }
 }
 
+enum {
+    LANGUAGE_TABLE = 2 * RESOURCE_BRANCH_SIZE,
+    SECOND_LANGUAGE = RESOURCE_DATA_ENTRY,
+    FIRST_LANGUAGE_LEAF = SECOND_LANGUAGE + 8,
+    SECOND_LANGUAGE_LEAF = FIRST_LANGUAGE_LEAF + 16,
+    FIRST_VERSION_PAYLOAD = SECOND_LANGUAGE_LEAF + 16,
+    SECOND_VERSION_PAYLOAD = FIRST_VERSION_PAYLOAD + RESOURCE_PAYLOAD_SIZE,
+    MULTILINGUAL_RESOURCE_SIZE = SECOND_VERSION_PAYLOAD + RESOURCE_PAYLOAD_SIZE
+};
+
+static void make_multilingual_resource_fixture(uint8_t file[MULTI_FILE_SIZE]) {
+    make_resource_fixture(file);
+    uint8_t *resource = file + RESOURCE_RAW;
+    uint8_t version[RESOURCE_PAYLOAD_SIZE];
+    memcpy(version, resource + RESOURCE_PAYLOAD, sizeof version);
+    memset(resource + SECOND_LANGUAGE, 0, MULTILINGUAL_RESOURCE_SIZE - SECOND_LANGUAGE);
+    put_le(file + SECTION + 40 + 8, MULTILINGUAL_RESOURCE_SIZE, 4);
+    put_le(file + RESOURCE_DIRECTORY + 4, MULTILINGUAL_RESOURCE_SIZE, 4);
+    put_le(resource + LANGUAGE_TABLE + 14, 2, 2);
+    put_le(resource + LANGUAGE_TABLE + 20, FIRST_LANGUAGE_LEAF, 4);
+    put_le(resource + SECOND_LANGUAGE, 1036, 4);
+    put_le(resource + SECOND_LANGUAGE + 4, SECOND_LANGUAGE_LEAF, 4);
+    put_le(resource + FIRST_LANGUAGE_LEAF, RESOURCE_RVA + SECOND_VERSION_PAYLOAD, 4);
+    put_le(resource + FIRST_LANGUAGE_LEAF + 4, sizeof version, 4);
+    put_le(resource + SECOND_LANGUAGE_LEAF, RESOURCE_RVA + FIRST_VERSION_PAYLOAD, 4);
+    put_le(resource + SECOND_LANGUAGE_LEAF + 4, sizeof version, 4);
+    memcpy(resource + FIRST_VERSION_PAYLOAD, version, sizeof version);
+    put_le(version + 48, UINT32_C(0x00010002), 4);
+    memcpy(resource + SECOND_VERSION_PAYLOAD, version, sizeof version);
+}
+
+static void check_multilingual_version_resource(void) {
+    uint8_t file[MULTI_FILE_SIZE];
+    make_multilingual_resource_fixture(file);
+    SkrPe64Image image = {0};
+    assert(skr_pe64_load(file, sizeof file, &image) == SKR_PE64_OK);
+    assert(image.sections[1].permissions == SKR_PE64_SECTION_READ);
+    assert(image.sections[1].file_size == MULTILINGUAL_RESOURCE_SIZE);
+    assert(!memcmp(image.sections[1].bytes, file + RESOURCE_RAW, MULTILINGUAL_RESOURCE_SIZE));
+    skr_pe64_free(&image);
+
+    const struct {
+        size_t offset;
+        unsigned width;
+        uint32_t value;
+        SkrPe64Status expected;
+    } cases[] = {
+        {RESOURCE_RAW + LANGUAGE_TABLE + 14, 2, 0, SKR_PE64_UNSUPPORTED},
+        {RESOURCE_RAW + LANGUAGE_TABLE + 14, 2, UINT16_MAX, SKR_PE64_INVALID_FORMAT},
+        {RESOURCE_RAW + SECOND_LANGUAGE, 4, 1033, SKR_PE64_INVALID_FORMAT},
+        {RESOURCE_RAW + SECOND_LANGUAGE, 4, 1032, SKR_PE64_INVALID_FORMAT},
+        {RESOURCE_RAW + SECOND_LANGUAGE, 4, UINT32_C(0x80000000), SKR_PE64_INVALID_FORMAT},
+        {RESOURCE_RAW + LANGUAGE_TABLE + 20, 4, SECOND_LANGUAGE, SKR_PE64_INVALID_FORMAT},
+        {RESOURCE_RAW + SECOND_LANGUAGE + 4, 4, FIRST_LANGUAGE_LEAF + 4, SKR_PE64_INVALID_FORMAT},
+        {RESOURCE_RAW + SECOND_LANGUAGE + 4, 4, UINT32_MAX, SKR_PE64_INVALID_FORMAT},
+        {RESOURCE_RAW + FIRST_LANGUAGE_LEAF, 4, RESOURCE_RVA + SECOND_LANGUAGE_LEAF, SKR_PE64_INVALID_FORMAT},
+        {RESOURCE_RAW + FIRST_LANGUAGE_LEAF + 4, 4, RESOURCE_PAYLOAD_SIZE + 1, SKR_PE64_INVALID_FORMAT},
+        {RESOURCE_RAW + SECOND_LANGUAGE_LEAF, 4, 0x4000, SKR_PE64_INVALID_FORMAT},
+        {RESOURCE_RAW + SECOND_LANGUAGE_LEAF + 12, 4, 1, SKR_PE64_INVALID_FORMAT}
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
+        make_multilingual_resource_fixture(file);
+        put_le(file + cases[i].offset, cases[i].value, cases[i].width);
+        assert(skr_pe64_load(file, sizeof file, &image) == cases[i].expected);
+        assert(!image.bytes && !image.section_count);
+    }
+}
+
 static void check_empty_import_directory(void) {
     enum { IMPORT = OPTIONAL + 112 + 8, IMPORT_RAW = 0x600, IMPORT_RVA = 0x3000 };
     uint8_t file[MULTI_FILE_SIZE];
@@ -848,6 +916,7 @@ int main(void) {
     check_data_exports();
     check_ordinal_exports();
     check_version_resource();
+    check_multilingual_version_resource();
     check_empty_import_directory();
     check_exception_directory();
     check_build_id();
