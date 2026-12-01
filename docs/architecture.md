@@ -80,7 +80,9 @@ modules beside that baseline:
 | AArch64 backend | Scalar no-argument i32/i64 arithmetic plus a stateful `UsirMachine *` ABI for i32/i64 register and control operations, flags and checked flat-memory access. It uses a bounded aligned spill frame. | Exact words matched with devkitA64 tools. Thousands of generated blocks executed under AArch64 Linux/QEMU and compared with the reference executor. |
 | Translation cache | Architecture/mode/PC and exact guest bytes. Bounded LRU eviction, range invalidation and revalidation after interpreter fallback. | Unit boundary and ownership tests plus a self-modifying PE32 fixture. |
 | PE32 integration | Opt-in native blocks and interpreter fallback. Isolated native MOV instructions stage accesses to the image, stack, heap and TEB and publish successful writes with overlapping cache invalidation. | Synthetic PE32 runs under QEMU with a hit, native self-modification, recompilation, and matching state after 22 guest instructions. A fault test preserves the destination register and an injected failure preserves guest memory and cache state. |
-| AMD64 translation | Freestanding PE32+ and ELF64 images, a register-only lifter with 32-bit and 64-bit forms, full-width branches and an independent guest-mode cache. | Both formats return a full-width value from two native blocks under QEMU. A terminating loop checks cache reuse. AMD64 flag results and all short and near Jcc are differential-tested. |
+| AMD64 translation | Freestanding PE32+ and ELF64 images, 32-bit and 64-bit register forms, checked qword MOV and full-width control flow. | Both formats return a full-width value under QEMU. A terminating loop checks cache reuse. RIP-relative and stack-relative MOV run natively and a permission stop preserves guest bytes and PC. |
+| Skrillex Machine | Host-independent RAM/MMIO address map, direct split queues and a read-only VirtIO block handler. | Range and permission tests under sanitizers, plus 16-bit queue rollover and sector reads through a real descriptor chain under AArch64/QEMU. |
+| AOT entry artifact | Versioned AMD64 entry block with exact guest source bytes and emitted AArch64. | An x86 host writes the artifact and the AArch64 CLI verifies it by reproducing the exact bytes. Mutation and truncation tests exercise the verification gate. |
 | Offline bitwise rewrites | A trained pairwise perceptron ranks rewrites involving three bitwise operations. An independent exhaustive truth-table check and direct AArch64 operation count gate persisted records. | The factoring fixture proves all eight assignments and reduces the direct count from three to two. The C runtime still uses conservative folding and liveness. |
 | SPIR-V tools | Pinned core JSON grammar, binary framing decoder and a validated straight-line compute subset lowered to GLSL. The two-buffer form reads from a separate input SSBO and writes to the output SSBO. | 893 catalogued opcodes. The official assembler and validator cover both fixtures, which compile to DKSH through UAM. |
 | Maxwell hardware probe | A deko3d program dispatches a compute shader, checks fenced SSBO readback, and submits a triangle. It builds with hand-written GLSL or either SPIR-V fixture. The two-buffer version fills its input on the CPU and checks every output word. | All three variants cross-build with the Switch toolchain. Physical execution is pending. |
@@ -88,6 +90,8 @@ modules beside that baseline:
 The interpreter is the default PE32 execution mode. The AArch64 mode is
 available as an opt-in and provides a fallback on unsupported instructions or
 failed native execution. [Current USIR and runtime boundary](usir.md).
+The [Machine and execution profiles](machine.md) describe Application, System
+and Installation Mode, including host and guest device boundaries.
 
 ## Preservation boundaries
 

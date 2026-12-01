@@ -16,15 +16,22 @@ TEB access, self-modifying code, precise memory faults and the bound
 
 The [freestanding AMD64 runner](docs/x64.md) accepts bounded PE32+ and static
 ELF64 images. It supports 32-bit and 64-bit register operations and direct
-control flow with full-width guest addresses. `make x64-fixtures` builds
-both synthetic images. Use `--x64` for reference execution or
+control flow with full-width guest addresses, plus qword MOV through checked
+RAM. `make x64-fixtures` builds the synthetic images. Use `--x64` for reference execution or
 `--translate-x64` for native AArch64 execution.
+
+The [Skrillex Machine architecture](docs/machine.md) describes the Application,
+System and Installation profiles. Its physical address map supports RAM and
+MMIO. The system tests exercise a read-only VirtIO block device through a
+split queue, and the installation tests verify deterministic AOT artifacts.
 
 On AArch64 Linux, run `make host` and
 `build/skrillex --translate path/to/guest.exe`. The interpreter is the default.
 On Switch, `make switch` creates `build/Skrillex-Universal.nro`. Create
 `sdmc:/switch/skrillex-translate.flag` to opt in on a homebrew environment that
-provides the libnx JIT API. Reports go to
+provides the libnx JIT API. The default PE32 input is
+`sdmc:/switch/Skrillex-guest.exe`. The PE32 synthetic fixture and the optional
+AMD64 flag use their own documented names. Reports go to
 `sdmc:/switch/Skrillex-Universal.log`. Physical Switch execution remains to be verified.
 
 `make check check-isa check-shader check-superopt` runs the host suites.
@@ -44,7 +51,9 @@ describe all three builds and the evidence to capture on a Switch.
 
 PE32 loader, guest memory, stack, TEB, isolated heap, import table with synthetic dispatch tokens, partial x86 integer interpreter and partial Win32 process services. Threshold graphs implement integer add/subtract/XOR; multiplication, division, and other operations still use native C arithmetic. Not a full neural implementation of Windows.
 
-Target: `sdmc:/games/Grand Theft Auto San Andreas/gta_sa.exe`. Build with devkitPro/libnx. The NRO logs executed instructions and stops at unsupported operations. Log: `sdmc:/switch/Skrillex-R46.log`.
+R46 used GTA San Andreas as an integration fixture at
+`sdmc:/games/Grand Theft Auto San Andreas/gta_sa.exe` and wrote
+`sdmc:/switch/Skrillex-R46.log`.
 
 Last verified GTA host trace: R28, 16454 guest instructions, 77 API calls, 214 bound import tokens (not 214 implemented APIs). R28 stopped at x86 BSR (0F BD), implemented in R29. R29–R46 GTA trace has not been verified. Physical hardware confirmed through R16 (2202 instructions, 43 calls).
 

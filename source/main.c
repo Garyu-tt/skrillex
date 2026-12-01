@@ -14,6 +14,7 @@
 #ifdef SKR_ENABLE_TRANSLATION
 #include "skrillex/elf64_image.h"
 #include "skrillex/pe64_image.h"
+#include "skrillex/x64_aot.h"
 #include "skrillex/x64_run.h"
 #include "skrillex/x86_translate.h"
 #endif
@@ -348,7 +349,6 @@ static uint32_t heap_alloc(uint32_t h,uint32_t flags,uint32_t n){
 static uint32_t heap_realloc(uint32_t h,uint32_t flags,uint32_t p,uint32_t n){HeapBlock*b=find_block(h,p);if(heap_index(h)<0||!b){last_error=6;return 0;}
  if(n<=b->capacity){if((flags&8)&&n>b->requested)memset(heap+p-HEAPBASE+b->requested,0,n-b->requested);b->requested=n;return p;}
  if(flags&16){last_error=8;return 0;}uint32_t np=heap_alloc(h,flags,n);if(!np)return 0;memcpy(heap+np-HEAPBASE,heap+p-HEAPBASE,b->requested);b->live=0;return np;}
-static int copyguest(uint32_t a,const void*b,unsigned n){uint8_t*p=ptr(a,n);if(!p)return 0;memcpy(p,b,n);return 1;}
 static Critical* critical_find(uint32_t p,int create){Critical*free_slot=NULL;for(unsigned i=0;i<256;i++){if(criticals[i].active&&criticals[i].address==p)return &criticals[i];if(!criticals[i].active&&!free_slot)free_slot=&criticals[i];}if(!create||!free_slot)return NULL;*free_slot=(Critical){p,0,1};return free_slot;}
 static int critical_write(Critical*c){uint8_t*p=ptr(c->address,24);if(!p)return 0;write32(c->address+4,c->depth?c->depth-1:UINT32_MAX);write32(c->address+8,c->depth);write32(c->address+12,c->depth?1:0);return !fault;}
 static const uint16_t cp1252_special[32]={0x20ac,0x81,0x201a,0x192,0x201e,0x2026,0x2020,0x2021,0x2c6,0x2030,0x160,0x2039,0x152,0x8d,0x17d,0x8f,0x90,0x2018,0x2019,0x201c,0x201d,0x2022,0x2013,0x2014,0x2dc,0x2122,0x161,0x203a,0x153,0x9d,0x17e,0x178};
@@ -477,16 +477,105 @@ static int user_call(const char*n,unsigned*argc,uint32_t*ret){
 #define FILE_LIMIT 1048576u
 typedef struct{FILE*f;uint32_t handle;uint64_t length;} GuestFile;
 static GuestFile files[FILE_MAX];static unsigned file_serial;
-static const char guest_dir[]="C:\\games\\Grand Theft Auto San Andreas";
+static const char guest_dir[]="C:\\guest";
+#define DEFAULT_GUEST_NAME "Skrillex-guest.exe"
+enum {GUEST_MODULE_PATH_CAP=sizeof guest_dir+256};
+static uint8_t guest_module_name_a[GUEST_MODULE_PATH_CAP];
+static uint16_t guest_module_name_w[GUEST_MODULE_PATH_CAP];
+static unsigned guest_module_name_a_length,guest_module_name_w_length;
 #ifdef __SWITCH__
-static const char resource_dir[]="sdmc:/games/Grand Theft Auto San Andreas/";
+static char resource_dir[512];
 #endif
+/* Switch and POSIX paths are commonly UTF-8. Preserve legacy ACP bytes on
+ * narrow hosts when the next character is not valid UTF-8. */
+static uint32_t launch_path_character(const unsigned char **cursor){
+ const unsigned char *p=*cursor;
+ unsigned first=*p;
+ *cursor=p+1;
+ unsigned count=first>=0xc2&&first<=0xdf?2:first>=0xe0&&first<=0xef?3:
+                first>=0xf0&&first<=0xf4?4:0;
+ if(!count)return cp1252_decode(first);
+ uint32_t value=first&(0x7fu>>count);
+ for(unsigned i=1;i<count;i++){
+  if((p[i]&0xc0u)!=0x80u)return cp1252_decode(first);
+  value=(value<<6)|(p[i]&0x3fu);
+ }
+ uint32_t minimum=count==2?0x80u:count==3?0x800u:0x10000u;
+ if(value<minimum||value>0x10ffffu||(value>=0xd800u&&value<=0xdfffu))
+  return cp1252_decode(first);
+ *cursor=p+count;
+ return value;
+}
+static void set_guest_launch_identity(const char*path){
+ const char *name=path;
+ for(const char *p=path;*p;p++)if(*p=='/'||*p=='\\')name=p+1;
+#ifdef __SWITCH__
+ size_t directory_length=(size_t)(name-path);
+ resource_dir[0]=0;
+ if(directory_length>=sizeof "sdmc:/"-1&&directory_length<sizeof resource_dir&&
+    !strncmp(path,"sdmc:/",sizeof "sdmc:/"-1)){
+  memcpy(resource_dir,path,directory_length);
+  resource_dir[directory_length]=0;
+ }
+#endif
+ if(name==path&&path[0]&&path[1]==':')name+=2;
+ if(!*name)name=DEFAULT_GUEST_NAME;
+ unsigned a=sizeof guest_dir-1,w=a;
+ for(unsigned i=0;i<a;i++){
+  guest_module_name_a[i]=(uint8_t)guest_dir[i];
+  guest_module_name_w[i]=(uint8_t)guest_dir[i];
+ }
+ guest_module_name_a[a++]='\\';
+ guest_module_name_w[w++]='\\';
+ const unsigned char *remaining=(const unsigned char*)name;
+ while(*remaining&&w+1<GUEST_MODULE_PATH_CAP){
+  uint32_t character=launch_path_character(&remaining);
+  if(character<32||character==0x7f||
+     (character<128&&strchr(":*?\"<>|", (int)character)))character='_';
+  if(character>0xffffu&&w+2>=GUEST_MODULE_PATH_CAP)break;
+  unsigned used=0;
+  guest_module_name_a[a++]=(uint8_t)cp1252_encode(character,'_',&used);
+  if(character<=0xffffu){
+   guest_module_name_w[w++]=(uint16_t)character;
+  }else{
+   character-=0x10000u;
+   guest_module_name_w[w++]=(uint16_t)(0xd800u+(character>>10));
+   guest_module_name_w[w++]=(uint16_t)(0xdc00u+(character&0x3ffu));
+  }
+ }
+ guest_module_name_a[a]=0;
+ guest_module_name_w[w]=0;
+ guest_module_name_a_length=a;
+ guest_module_name_w_length=w;
+}
+static int copy_guest_module_name(uint32_t address,unsigned wide,unsigned units,
+                                 unsigned quoted){
+ unsigned width=wide?2:1;
+ uint8_t *out=ptr(address,(units+2*quoted)*width);
+ if(!out)return 0;
+ if(quoted){
+  out[0]='"';
+  if(wide)out[1]=0;
+ }
+ for(unsigned i=0;i<units;i++){
+  unsigned value=wide?guest_module_name_w[i]:guest_module_name_a[i];
+  unsigned offset=(i+quoted)*width;
+  out[offset]=(uint8_t)value;
+  if(wide)out[offset+1]=(uint8_t)(value>>8);
+ }
+ if(quoted){
+  out[units*width]='"';
+  if(wide)out[units*width+1]=0;
+  memset(out+(units+1)*width,0,width);
+ }
+ return 1;
+}
 /* No host paths, parent traversal, alternate drives, streams or device names. */
 static int resource_path(const char*raw,char*out,unsigned cap){
  unsigned n=0;char normalized[512];unsigned len=0;
  for(;raw[len];len++){if(len>=sizeof normalized-1)return 0;unsigned char c=raw[len];if(c<32||c>=127)return 0;normalized[len]=c=='\\'?'/':(char)c;}
  normalized[len]=0;const char*p=normalized;
- const char prefix[]="C:/games/Grand Theft Auto San Andreas/";unsigned plen=sizeof prefix-1;
+ const char prefix[]="C:/guest/";unsigned plen=sizeof prefix-1;
  if(len>=plen){char front[sizeof prefix];memcpy(front,p,plen);front[plen]=0;if(eqi(front,prefix))p+=plen;}
  if(*p=='/'||!*p)return 0;
  while(*p){const char*q=p;while(*q&&*q!='/')q++;unsigned k=(unsigned)(q-p);
@@ -509,6 +598,7 @@ static uint32_t file_adopt(FILE*f){if(!f)return UINT32_MAX;unsigned i;for(i=0;i<
 }
 static FILE* resource_open(const char*relative){
 #ifdef __SWITCH__
+ if(!resource_dir[0]){last_error=2;return NULL;}
  char full[768];int n=snprintf(full,sizeof full,"%s%s",resource_dir,relative);
  if(n<0||(unsigned)n>=sizeof full){last_error=206;return NULL;}
  FILE*f=fopen(full,"rb");if(!f)last_error=errno==EACCES?5:2;return f;
@@ -1191,8 +1281,12 @@ static int api_call(uint32_t target,unsigned iscall){
   char name[128];argc=2;p=arg(0);q=arg(1);
   if(p!=KERNEL32_HANDLE&&p!=USER32_HANDLE&&p!=D3D9_HANDLE){last_error=6;}else if(q<=65535||!guest_ascii(q,name,sizeof name,0)){last_error=127;}else{ret=p==KERNEL32_HANDLE?kernel_export(name):p==USER32_HANDLE?user_export(name):!strcmp(name,"Direct3DCreate9")?d3d_token("Direct3DCreate9"):0;if(!ret)last_error=127;}
  }else if(eqi(n,"FreeLibrary")){argc=1;p=arg(0);if(p==KERNEL32_HANDLE&&kernel_refs>1){kernel_refs--;ret=1;}else if(p==USER32_HANDLE&&user_refs>1){user_refs--;ret=1;}else if(p==D3D9_HANDLE&&d3d_refs>1){d3d_refs--;ret=1;}else last_error=6;}
- else if(eqi(n,"GetCommandLineA")){static const char cmd[]="\"C:\\games\\Grand Theft Auto San Andreas\\gta_sa.exe\"";ret=HEAPBASE+0x100;copyguest(ret,cmd,sizeof cmd);}
- else if(eqi(n,"GetCommandLineW")){static const char cmd[]="\"C:\\games\\Grand Theft Auto San Andreas\\gta_sa.exe\"";ret=HEAPBASE+0x200;dst=ptr(ret,2*sizeof cmd);if(!dst)return 0;for(unsigned i=0;i<sizeof cmd;i++){dst[2*i]=cmd[i];dst[2*i+1]=0;}}
+ else if(eqi(n,"GetCommandLineA")||eqi(n,"GetCommandLineW")){
+  unsigned wide=eqi(n,"GetCommandLineW");
+  unsigned units=(wide?guest_module_name_w_length:guest_module_name_a_length)+1;
+  ret=HEAPBASE+(wide?0x600u:0x100u);
+  if(!copy_guest_module_name(ret,wide,units,1))return 0;
+ }
  else if(eqi(n,"GetSystemInfo")){argc=1;p=arg(0);dst=ptr(p,36);if(!dst)return 0;memset(dst,0,36);write32(p+4,4096);write32(p+8,0x10000);write32(p+12,0x7ffeffff);write32(p+16,1);write32(p+20,1);write32(p+24,586);write32(p+28,65536);dst[32]=6;}
  else if(eqi(n,"HeapCreate")){argc=3;p=arg(0);q=arg(1);t=arg(2);if((p&0x00040000u)||q>HEAPSIZE||(t&&t<q)){last_error=87;}else{for(unsigned i=1;i<MAXHEAPS;i++)if(!heap_live[i]){heap_live[i]=1;ret=HEAPBASE+4*i;break;}if(!ret)last_error=8;}}
  else if(eqi(n,"HeapDestroy")){argc=1;p=arg(0);int idx=heap_index(p);if(idx<=0){last_error=6;}else{for(unsigned i=0;i<block_count;i++)if(blocks[i].owner==p)blocks[i].live=0;heap_live[idx]=0;ret=1;}}
@@ -1222,9 +1316,13 @@ static int api_call(uint32_t target,unsigned iscall){
   if(wide&&arg(7)&&!fault)write32(arg(7),used);
  }else if(eqi(n,"SetHandleCount")){argc=1;ret=arg(0);}
  else if(eqi(n,"GetModuleFileNameA")||eqi(n,"GetModuleFileNameW")){
-  static const char path[]="C:\\games\\Grand Theft Auto San Andreas\\gta_sa.exe";
-  argc=3;p=arg(0);q=arg(1);t=arg(2);unsigned wide=eqi(n,"GetModuleFileNameW"),len=sizeof path-1;
-  if(p&&p!=base){last_error=6;}else if(!t){last_error=122;}else{unsigned ncopy=t<=len?t:len+1;dst=ptr(q,ncopy*(wide?2:1));if(!dst)return 0;for(unsigned i=0;i<ncopy;i++){if(wide){dst[i*2]=(uint8_t)path[i];dst[i*2+1]=0;}else dst[i]=(uint8_t)path[i];}ret=t<=len?t:len;if(t<=len)last_error=122;}
+  argc=3;p=arg(0);q=arg(1);t=arg(2);unsigned wide=eqi(n,"GetModuleFileNameW");
+  unsigned len=wide?guest_module_name_w_length:guest_module_name_a_length;
+  if(p&&p!=base){last_error=6;}else if(!t){last_error=122;}else{
+   unsigned units=t<=len?t:len+1;
+   if(!copy_guest_module_name(q,wide,units,0))return 0;
+   ret=t<=len?t:len;if(t<=len)last_error=122;
+  }
  }else if(eqi(n,"lstrlenA")||eqi(n,"lstrlenW")){
   argc=1;p=arg(0);unsigned w=eqi(n,"lstrlenW")?2:1;if(p){for(uint32_t i=0;i<65536;i++){dst=ptr(p+i*w,w);if(!dst)return 0;if(!(w==1?dst[0]:le16(dst))){ret=i;break;}if(i==65535){report("Guest string limit\n");return 0;}}}
  }else if(eqi(n,"GetStdHandle")){argc=1;p=arg(0);if(p==0xfffffff6u||p==0xfffffff5u||p==0xfffffff4u)ret=std_handles[0xfffffff6u-p];else{last_error=87;ret=UINT32_MAX;}}
@@ -1419,24 +1517,51 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  }
  record_guest_execution(start,op,os16?"66 ":fs?"64 ":"",1);return 1;
  unsupported:report("Unsupported x86 at %08x opcode=%02x\n",start,op);return 0;}
-static int load(const char*path){uint8_t dos[64],coff[24],opt[512],sec[40];FILE*f=fopen(path,"rb");if(!f){report("EXE open failed\n");return 0;}int ok=0;if(fread(dos,1,64,f)!=64||le16(dos)!=0x5a4d)goto done;uint32_t off=le32(dos+60);if(off>0x100000||fseek(f,off,SEEK_SET)||fread(coff,1,24,f)!=24||le32(coff)!=0x4550||le16(coff+4)!=0x14c)goto done;unsigned n=le16(coff+6),os=le16(coff+20);if(!n||n>96||os<96||os>sizeof opt||fread(opt,1,os,f)!=os||le16(opt)!=0x10b)goto done;base=le32(opt+28);size=le32(opt+56);uint32_t entry=le32(opt+16),headers=le32(opt+60);if(!size||size>64u*1024*1024||entry>=size||headers>size||(uint64_t)base+size>BASESTACK)goto done;image=calloc(1,size);stack=calloc(1,STACKSIZE);heap=calloc(1,HEAPSIZE);if(!image||!stack||!heap)goto done;if(fseek(f,0,SEEK_SET)||fread(image,1,headers,f)!=headers)goto done;for(unsigned i=0;i<n;i++){if(fseek(f,off+24+os+40*i,SEEK_SET)||fread(sec,1,40,f)!=40)goto done;uint32_t va=le32(sec+12),len=le32(sec+16),raw=le32(sec+20);if((uint64_t)va+len>size)goto done;if(len&&(fseek(f,raw,SEEK_SET)||fread(image+va,1,len,f)!=len))goto done;}ip=base+entry;r[4]=BASESTACK+STACKSIZE-16;memset(teb,0,sizeof teb);write32(TEBBASE,0xffffffffu);write32(TEBBASE+4,BASESTACK+STACKSIZE);write32(TEBBASE+8,BASESTACK);write32(TEBBASE+0x18,TEBBASE);report("PE32 base=%08x image=%u sections=%u entry=%08x\n",base,size,n,ip);if(os>=112){imports_rva=le32(opt+104);imports_size=le32(opt+108);report("Imports RVA=%08x\n",imports_rva);if(!bind_imports())goto done;}ok=1;done:fclose(f);if(!ok)report("PE loader rejected image\n");return ok;}
+static int load(const char*path){uint8_t dos[64],coff[24],opt[512],sec[40];FILE*f=fopen(path,"rb");if(!f){report("EXE open failed\n");return 0;}int ok=0;if(fread(dos,1,64,f)!=64||le16(dos)!=0x5a4d)goto done;uint32_t off=le32(dos+60);if(off>0x100000||fseek(f,off,SEEK_SET)||fread(coff,1,24,f)!=24||le32(coff)!=0x4550||le16(coff+4)!=0x14c)goto done;unsigned n=le16(coff+6),os=le16(coff+20);if(!n||n>96||os<96||os>sizeof opt||fread(opt,1,os,f)!=os||le16(opt)!=0x10b)goto done;base=le32(opt+28);size=le32(opt+56);uint32_t entry=le32(opt+16),headers=le32(opt+60);if(!size||size>64u*1024*1024||entry>=size||headers>size||(uint64_t)base+size>BASESTACK)goto done;image=calloc(1,size);stack=calloc(1,STACKSIZE);heap=calloc(1,HEAPSIZE);if(!image||!stack||!heap)goto done;if(fseek(f,0,SEEK_SET)||fread(image,1,headers,f)!=headers)goto done;for(unsigned i=0;i<n;i++){if(fseek(f,off+24+os+40*i,SEEK_SET)||fread(sec,1,40,f)!=40)goto done;uint32_t va=le32(sec+12),len=le32(sec+16),raw=le32(sec+20);if((uint64_t)va+len>size)goto done;if(len&&(fseek(f,raw,SEEK_SET)||fread(image+va,1,len,f)!=len))goto done;}ip=base+entry;r[4]=BASESTACK+STACKSIZE-16;memset(teb,0,sizeof teb);write32(TEBBASE,0xffffffffu);write32(TEBBASE+4,BASESTACK+STACKSIZE);write32(TEBBASE+8,BASESTACK);write32(TEBBASE+0x18,TEBBASE);report("PE32 base=%08x image=%u sections=%u entry=%08x\n",base,size,n,ip);if(os>=112){imports_rva=le32(opt+104);imports_size=le32(opt+108);report("Imports RVA=%08x\n",imports_rva);if(!bind_imports())goto done;}set_guest_launch_identity(path);ok=1;done:fclose(f);if(!ok)report("PE loader rejected image\n");return ok;}
 static int test(void){double z;cflag=0;if(shift_group(0,0x81,1,8)!=3||!cflag||!oflag)return 0;cflag=1;if(shift_group(3,0,1,32)!=0x80000000u||cflag!=0||!oflag)return 0;if(shift_group(7,0x8000,3,16)!=0xf000)return 0;if(shift_group(4,1,32,32)!=1)return 0;if(!fp_push(3.0)||!fp_push(9.0)||!fp_arith(6,fp_get(0),fp_get(1),&z)||z!=3.0)return 0;fp_compare(1,2);if(!(fp_sw()&0x100)||!fp_pop()||!fp_pop()||fp_mask)return 0;fp_top=fp_status=0;uint32_t s=0x12345678;for(unsigned i=0;i<1024;i++){s=s*1664525u+1013904223u;uint32_t a=s;s=s*1664525u+1013904223u;uint32_t b=s;if(ga(a,b)!=a+b||gx(a,b)!=(a^b)||gs(a,b)!=a-b)return 0;}if(alu(7,0,1)!=0xffffffffu||!cflag||!sflag||!condition(2)||condition(4))return 0;if(alu(7,0x80000000u,1)!=0x7fffffffu||!oflag||!condition(12))return 0;if(alu(7,42,42)!=0||!condition(4)||!pflag)return 0;for(unsigned a=0;a<256;a++)for(unsigned b=0;b<256;b++){unsigned v=alu8(7,a,b);if(v!=((a-b)&255)||cflag!=(a<b)||zflag!=(a==b)||sflag!=(v>>7))return 0;}if(alu16(0,65535,1)!=0||!zflag||!cflag)return 0;if(alu16(7,0x8000,1)!=0x7fff||!oflag)return 0;cflag=1;if(alu(2,UINT32_MAX,0)!=0||!cflag||!zflag)return 0;cflag=1;if(alu(3,0,UINT32_MAX)!=0||!cflag||!zflag)return 0;cflag=1;if(alu8(2,127,0)!=128||!oflag)return 0;cflag=1;if(alu16(3,0,0)!=65535||!cflag)return 0;return 1;}
 static void execute_guest_interpreted(unsigned budget){
  for(unsigned i=0;i<budget&&!guest_exited;i++)if(!step())break;
 }
 
 #ifdef SKR_ENABLE_TRANSLATION
-static int report_x64_execution(const char *format,const uint8_t *code,
+static int report_x64_execution(const char *format,uint8_t *code,
                                 size_t code_size,uint64_t code_start,uint64_t entry,
                                 SkrX64RunMode mode){
+ enum { STACK_BYTES=64*1024 };
+ uint8_t *guest_stack=calloc(1,STACK_BYTES);
+ if(!guest_stack){report("AMD64 stack allocation failed\n");return 2;}
+ SkrMachine machine={0};
+ SkrMachineStatus memory=skr_machine_map_ram(&machine,code_start,code,code_size,
+                                              SKR_MACHINE_READ|SKR_MACHINE_EXECUTE);
+ uint64_t stack_base=UINT64_C(0x00007ffffff00000);
+ if(memory==SKR_MACHINE_OK){
+  memory=skr_machine_map_ram(&machine,stack_base,guest_stack,STACK_BYTES,
+                             SKR_MACHINE_READ|SKR_MACHINE_WRITE);
+  if(memory==SKR_MACHINE_OVERLAP){
+   stack_base=UINT64_C(0x10000);
+   memory=skr_machine_map_ram(&machine,stack_base,guest_stack,STACK_BYTES,
+                              SKR_MACHINE_READ|SKR_MACHINE_WRITE);
+  }
+ }
+ if(memory!=SKR_MACHINE_OK){
+  free(guest_stack);report("AMD64 machine map failed: %s\n",skr_machine_status_name(memory));
+  return 2;
+ }
+ /* Leave a return slot and four eight-byte home slots above the entry RSP. */
+ uint64_t registers[16]={[4]=stack_base+STACK_BYTES-40};
  SkrX64RunResult result;
  report("%s AMD64 entry=%016" PRIx64 " via %s\n",format,entry,
         mode==SKR_X64_RUN_NATIVE?"AArch64":"USIR reference");
- SkrX64RunStatus status=skr_x64_run_code(code,code_size,code_start,entry,100000,
-                                       mode,&result);
+ SkrX64RunStatus status=skr_x64_run_machine(&machine,code_start,code_size,entry,
+                                          registers,100000,mode,&result);
+ free(guest_stack);
  report("AMD64 instructions: %zu; native blocks: %zu; cache hits: %zu\n",
         result.instructions,result.native_blocks,result.cache_hits);
  if(status!=SKR_X64_RUN_OK){
+  if(status==SKR_X64_RUN_MEMORY_FAULT)
+   report("AMD64 memory stop at %016" PRIx64 " width=%u (%s)\n",
+          result.memory_address,(unsigned)result.memory_width,
+          skr_machine_status_name(result.memory_status));
   report("AMD64 stopped at %016" PRIx64 " opcode=%02x: %s (%s, %s)\n",
          result.guest_pc,result.stop_opcode,skr_x64_run_status_name(status),
          usir_status_name(result.ir_status),skr_native_code_status_name(result.native_status));
@@ -1446,7 +1571,54 @@ static int report_x64_execution(const char *format,const uint8_t *code,
  return 0;
 }
 
-static int run_x64_file(const char *path,SkrX64RunMode mode){
+static int process_x64_aot(const char *path,const uint8_t *source,
+                           size_t available,uint64_t entry,int verify){
+ uint8_t *artifact=malloc(SKR_X64_AOT_MAX_BYTES+1u);
+ if(!artifact){report("AMD64 AOT allocation failed\n");return 2;}
+ size_t size=0;
+ SkrX64AotStatus status;
+ if(verify){
+  FILE *file=fopen(path,"rb");
+  if(!file){free(artifact);report("AMD64 AOT input open failed\n");return 2;}
+  size=fread(artifact,1,SKR_X64_AOT_MAX_BYTES+1u,file);
+  int failed=ferror(file);
+  fclose(file);
+  if(failed||size>SKR_X64_AOT_MAX_BYTES){
+   free(artifact);report("AMD64 AOT input size or read failed\n");return 2;
+  }
+  status=skr_x64_aot_verify(source,available,entry,artifact,size);
+ }else{
+  status=skr_x64_aot_build(source,available,entry,artifact,SKR_X64_AOT_MAX_BYTES,&size);
+  if(status==SKR_X64_AOT_OK){
+   FILE *file=fopen(path,"wbx");
+   if(!file){free(artifact);report("AMD64 AOT output could not be created\n");return 2;}
+   size_t written=fwrite(artifact,1,size,file);
+   if(fclose(file)||written!=size){
+    (void)remove(path);free(artifact);report("AMD64 AOT output write failed\n");return 2;
+   }
+  }
+ }
+ free(artifact);
+ if(status!=SKR_X64_AOT_OK){
+  report("AMD64 AOT failed: %s\n",skr_x64_aot_status_name(status));return 3;
+ }
+ report("AMD64 AOT %s entry=%016" PRIx64 " size=%zu\n",
+        verify?"verified":"built",entry,size);
+ return 0;
+}
+
+static int process_x64_image(const char *format,uint8_t *bytes,size_t size,
+                             uint64_t start,uint64_t entry,SkrX64RunMode mode,
+                             const char *artifact,int verify){
+ if(artifact){
+  size_t offset=(size_t)(entry-start);
+  return process_x64_aot(artifact,bytes+offset,size-offset,entry,verify);
+ }
+ return report_x64_execution(format,bytes,size,start,entry,mode);
+}
+
+static int process_x64_file(const char *path,SkrX64RunMode mode,
+                            const char *artifact,int verify){
  FILE *file=fopen(path,"rb");
  if(!file){report("AMD64 image open failed\n");return 2;}
  long length=-1;
@@ -1472,8 +1644,9 @@ static int run_x64_file(const char *path,SkrX64RunMode mode){
   if(status!=SKR_ELF64_OK){
    report("ELF64 load failed: %s\n",skr_elf64_status_name(status));return 2;
   }
-  code=report_x64_execution("ELF64",loaded.bytes+(size_t)(loaded.code_start-loaded.base),
-                            loaded.code_size,loaded.code_start,loaded.entry,mode);
+  code=process_x64_image("ELF64",loaded.bytes+(size_t)(loaded.code_start-loaded.base),
+                         loaded.code_size,loaded.code_start,loaded.entry,mode,
+                         artifact,verify);
   skr_elf64_free(&loaded);
  }else{
   SkrPe64Image loaded={0};
@@ -1482,11 +1655,16 @@ static int run_x64_file(const char *path,SkrX64RunMode mode){
   if(status!=SKR_PE64_OK){
    report("PE32+ load failed: %s\n",skr_pe64_status_name(status));return 2;
   }
-  code=report_x64_execution("PE32+",loaded.bytes+(size_t)(loaded.code_start-loaded.base),
-                            loaded.code_size,loaded.code_start,loaded.entry,mode);
+  code=process_x64_image("PE32+",loaded.bytes+(size_t)(loaded.code_start-loaded.base),
+                         loaded.code_size,loaded.code_start,loaded.entry,mode,
+                         artifact,verify);
   skr_pe64_free(&loaded);
  }
  return code;
+}
+
+static int run_x64_file(const char *path,SkrX64RunMode mode){
+ return process_x64_file(path,mode,NULL,0);
 }
 
 static size_t try_translate_guest(SkrX86Translator *translator,unsigned budget){
@@ -1575,7 +1753,7 @@ static int run(const char*path,int translate){
  report("Executed guest instructions: %u\n",steps);report("Win32 calls completed: %u; reference frames: %u\n",api_calls,d3d_frames);}else if(path){free(image);free(stack);free(heap);return 2;}d3d_cleanup();close_guest_files();free(image);free(stack);free(heap);return guest_exited?(int)(guest_exit_code&255u):fault?3:0;}
 #ifdef __SWITCH__
 int main(void){consoleInit(NULL);PadState pad;padConfigureInput(1,HidNpadStyleSet_NpadStandard);padInitializeDefault(&pad);logfile=fopen("sdmc:/switch/Skrillex-Universal.log","w");
- const char *path="sdmc:/games/Grand Theft Auto San Andreas/gta_sa.exe";
+ const char *path="sdmc:/switch/" DEFAULT_GUEST_NAME;
  int translate=0;
 #ifdef SKR_ENABLE_TRANSLATION
  FILE *x64_opt_in=fopen("sdmc:/switch/skrillex-x64.flag","rb");
@@ -1598,6 +1776,11 @@ int main(void){consoleInit(NULL);PadState pad;padConfigureInput(1,HidNpadStyleSe
 #else
 int main(int argc,char**argv){
 #ifdef SKR_ENABLE_TRANSLATION
+ if(argc>1&&(!strcmp(argv[1],"--prepare-x64")||!strcmp(argv[1],"--verify-x64-aot"))){
+  if(argc!=4){fprintf(stderr,"Usage: %s %s <PE32+ or ELF64 path> <AOT path>\n",argv[0],argv[1]);return 2;}
+  return process_x64_file(argv[2],SKR_X64_RUN_REFERENCE,argv[3],
+                           !strcmp(argv[1],"--verify-x64-aot"));
+ }
  if(argc>1&&(!strcmp(argv[1],"--x64")||!strcmp(argv[1],"--translate-x64"))){
   if(argc!=3){fprintf(stderr,"Usage: %s %s <PE32+ or ELF64 path>\n",argv[0],argv[1]);return 2;}
   return run_x64_file(argv[2],!strcmp(argv[1],"--x64")?

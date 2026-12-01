@@ -21,6 +21,15 @@ static const uint8_t guest_code[] = {
     0xc3                                /* return from the entry routine */
 };
 
+static const uint8_t memory_code[] = {
+    0x48, 0x8b, 0x05, 0x0e, 0, 0, 0, /* mov rax,[rip+14] */
+    0x48, 0x89, 0x44, 0x24, 0xf8,     /* mov [rsp-8],rax */
+    0x48, 0x8b, 0x4c, 0x24, 0xf8,     /* mov rcx,[rsp-8] */
+    0x48, 0x89, 0xc8,                 /* mov rax,rcx */
+    0xc3,
+    0xbc, 0x2a, 0x31, 0x40, 0x52, 0x6a, 0x78, 0xe1
+};
+
 static void put(uint8_t *destination, size_t width, uint64_t value) {
     for (size_t byte = 0; byte < width; ++byte) {
         destination[byte] = (uint8_t)value;
@@ -28,7 +37,7 @@ static void put(uint8_t *destination, size_t width, uint64_t value) {
     }
 }
 
-static void make_pe(uint8_t image[1024]) {
+static void make_pe(uint8_t image[1024], const uint8_t *code, size_t code_size) {
     memset(image, 0, 1024);
     memcpy(image, "MZ", 2);
     put(image + 60, 4, 0x80);
@@ -61,12 +70,12 @@ static void make_pe(uint8_t image[1024]) {
 
     uint8_t *section = opt + 240;
     memcpy(section, ".text", 5);
-    put(section + 8, 4, sizeof guest_code);
+    put(section + 8, 4, code_size);
     put(section + 12, 4, 0x1000);
     put(section + 16, 4, 0x200);
     put(section + 20, 4, 0x200);
     put(section + 36, 4, 0x60000020);
-    memcpy(image + 0x200, guest_code, sizeof guest_code);
+    memcpy(image + 0x200, code, code_size);
 }
 
 static void make_elf(uint8_t image[4096 + sizeof guest_code]) {
@@ -135,6 +144,52 @@ static void verify_stops(SkrX64RunMode mode) {
            SKR_X64_RUN_UNSUPPORTED_GUEST);
     assert(result.instructions == 1 && result.guest_pc == CODE_ADDRESS + 5);
     assert(result.machine.registers[0] == 7);
+}
+
+static void verify_machine_memory(SkrX64RunMode mode) {
+    uint8_t code[sizeof memory_code];
+    memcpy(code, memory_code, sizeof code);
+    const uint64_t stack_base = UINT64_C(0x700000000);
+    const uint64_t value = UINT64_C(0xe1786a5240312abc);
+    uint64_t registers[16] = {[4] = stack_base + 23};
+    for (unsigned writable = 0; writable <= 1; ++writable) {
+        SkrMachine machine = {0};
+        uint8_t stack_bytes[32];
+        memset(stack_bytes, 0xa5, sizeof stack_bytes);
+        unsigned rights = SKR_MACHINE_READ | (writable ? SKR_MACHINE_WRITE : 0);
+        assert(skr_machine_map_ram(&machine, CODE_ADDRESS, code, sizeof code,
+                                   SKR_MACHINE_READ | SKR_MACHINE_EXECUTE) == SKR_MACHINE_OK);
+        assert(skr_machine_map_ram(&machine, stack_base, stack_bytes,
+                                   sizeof stack_bytes, rights) == SKR_MACHINE_OK);
+        SkrX64RunResult result;
+        SkrX64RunStatus status = skr_x64_run_machine(
+            &machine, CODE_ADDRESS, sizeof code, CODE_ADDRESS, registers, 20, mode, &result);
+        assert(!result.machine.memory && !result.machine.memory_size);
+        assert(result.machine.registers[0] == value);
+        if (writable) {
+            assert(status == SKR_X64_RUN_OK && result.instructions == 5);
+            assert(result.machine.registers[1] == value);
+            assert(!memcmp(stack_bytes + 15, memory_code + 21, 8));
+            assert(stack_bytes[14] == 0xa5 && stack_bytes[23] == 0xa5);
+            if (mode == SKR_X64_RUN_NATIVE)
+                assert(result.native_blocks == 4);
+        } else {
+            assert(status == SKR_X64_RUN_MEMORY_FAULT && result.instructions == 1);
+            assert(result.guest_pc == CODE_ADDRESS + 7);
+            assert(result.memory_status == SKR_MACHINE_PERMISSION);
+            assert(result.memory_address == stack_base + 15 && result.memory_width == 8);
+            for (size_t byte = 0; byte < sizeof stack_bytes; ++byte)
+                assert(stack_bytes[byte] == 0xa5);
+        }
+    }
+    SkrMachine non_executable = {0};
+    SkrX64RunResult result;
+    assert(skr_machine_map_ram(&non_executable, CODE_ADDRESS, code, sizeof code,
+                               SKR_MACHINE_READ) == SKR_MACHINE_OK);
+    assert(skr_x64_run_machine(&non_executable, CODE_ADDRESS, sizeof code,
+                               CODE_ADDRESS, NULL, 20, mode, &result) ==
+           SKR_X64_RUN_INVALID_PC);
+    assert(result.memory_status == SKR_MACHINE_PERMISSION && result.instructions == 0);
 }
 
 static void verify_loop(SkrX64RunMode mode) {
@@ -263,18 +318,27 @@ static void verify_wide_dispatch(void) {
 int main(int argc, char **argv) {
     uint8_t pe[1024];
     uint8_t elf[4096 + sizeof guest_code];
-    make_pe(pe);
-    make_elf(elf);
     if (argc != 1) {
-        if (argc != 3 || (strcmp(argv[1], "--write-pe") && strcmp(argv[1], "--write-elf")))
+        if (argc != 3) return 2;
+        const uint8_t *data = pe;
+        if (!strcmp(argv[1], "--write-pe"))
+            make_pe(pe, guest_code, sizeof guest_code);
+        else if (!strcmp(argv[1], "--write-memory-pe"))
+            make_pe(pe, memory_code, sizeof memory_code);
+        else if (!strcmp(argv[1], "--write-elf")) {
+            make_elf(elf);
+            data = elf;
+        } else {
             return 2;
-        const uint8_t *data = !strcmp(argv[1], "--write-pe") ? pe : elf;
+        }
         size_t length = data == pe ? sizeof pe : sizeof elf;
         FILE *file = fopen(argv[2], "wb");
         if (!file) return 2;
         size_t written = fwrite(data, 1, length, file);
         return fclose(file) || written != length ? 2 : 0;
     }
+    make_pe(pe, guest_code, sizeof guest_code);
+    make_elf(elf);
     SkrPe64Image pe_image = {0};
     assert(skr_pe64_load(pe, sizeof pe, &pe_image) == SKR_PE64_OK);
     verify_loaded(pe_image.bytes + (size_t)(pe_image.code_start - pe_image.base),
@@ -286,10 +350,12 @@ int main(int argc, char **argv) {
                   elf_image.code_size, elf_image.code_start, elf_image.entry);
     skr_elf64_free(&elf_image);
     verify_stops(SKR_X64_RUN_REFERENCE);
+    verify_machine_memory(SKR_X64_RUN_REFERENCE);
     verify_loop(SKR_X64_RUN_REFERENCE);
     verify_wide_dispatch();
     if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
         verify_stops(SKR_X64_RUN_NATIVE);
+        verify_machine_memory(SKR_X64_RUN_NATIVE);
         verify_loop(SKR_X64_RUN_NATIVE);
         verify_native_arithmetic();
         verify_native_conditions();

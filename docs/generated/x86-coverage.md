@@ -60,6 +60,6 @@ Unlisted catalog entries are counted as `missing`. Claims are keyed by stable en
 - `verified` requires concrete evidence in `isa/x86/support.json`.
 - XED does not supply executable operational semantics; semantic and translation stages require separate implementations and tests.
 - The overlay records exact XED entries exercised by IA-32 and AMD64 USIR tests. Partial claims describe only the verified operand widths, prefixes, register or memory variants, and guest modes.
-- AMD64 evidence includes register and arithmetic comparisons with native x86 flags, all short and near Jcc, and AArch64 execution under QEMU. The freestanding C3 entry completion carries decoding evidence only.
+- AMD64 evidence includes register and arithmetic comparisons with native x86 flags, all short and near Jcc, and native qword MOV through checked Machine RAM under QEMU. The freestanding C3 entry completion carries decoding evidence only.
 - IA-32 native evidence includes PE32 memory MOV, LEA, a boundary fault and a native guest code write that invalidates a cached block.
 - Unlisted legacy interpreter behavior remains unreviewed under this exact-entry evidence contract and is not silently promoted from release notes.

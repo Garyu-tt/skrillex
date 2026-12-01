@@ -90,7 +90,8 @@ complete preflight pass. Its no-argument scalar mode supports i32/i64 constants,
 add/subtract/multiply/and/or/xor, and a single returned value, with SSA values in
 caller-clobbered registers. The stateful ABI accepts `UsirMachine *` and lowers
 the lifter's i1/i32 register, integer, flag and branch operations plus flat
-little-endian i8/i16/i32 loads and stores addressed by i32 values. Every access
+little-endian i8/i16/i32/i64 loads and stores addressed by i32 or i64 values.
+The backend rejects full-width guest address wrap. Every access
 checks the backing pointer, guest base and full access width before touching
 memory. It uses 8-byte SSA spill slots with a 16-byte-aligned stack frame of at
 most 32 KiB. Every dispatch, undefined-flag exit and memory fault restores SP
