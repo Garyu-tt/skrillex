@@ -1,0 +1,213 @@
+#include "skrillex/usir_opt.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+static uint64_t width_mask(unsigned bits) {
+    return bits >= 64 ? UINT64_MAX
+                      : bits ? (UINT64_C(1) << bits) - 1 : 0;
+}
+
+static uint64_t truncate_integer(uint64_t value, UsirType type) {
+    if ((type.kind == USIR_TYPE_INTEGER || type.kind == USIR_TYPE_ADDRESS) &&
+        type.lanes == 1 && type.bits > 0 && type.bits <= 64)
+        return value & width_mask(type.bits);
+    return value;
+}
+
+static uint64_t signed_less(uint64_t left, uint64_t right, unsigned bits) {
+    uint64_t mask = width_mask(bits);
+    uint64_t sign = UINT64_C(1) << (bits - 1);
+    return (uint64_t)(((left & mask) ^ sign) < ((right & mask) ^ sign));
+}
+
+static uint64_t arithmetic_shift_right(uint64_t value, uint64_t shift,
+                                       unsigned bits) {
+    uint64_t mask = width_mask(bits);
+    uint64_t sign = UINT64_C(1) << (bits - 1);
+    value &= mask;
+    if (!shift) return value;
+    uint64_t shifted = value >> shift;
+    if (value & sign) shifted |= mask ^ (mask >> shift);
+    return shifted;
+}
+
+static unsigned even_parity8(uint64_t value) {
+    unsigned parity = 1;
+    for (unsigned bit = 0; bit < 8; ++bit)
+        parity ^= (unsigned)(value >> bit) & 1u;
+    return parity;
+}
+
+static int all_inputs_known(const UsirInstruction *instruction,
+                            const unsigned char *known) {
+    for (unsigned index = 0; index < instruction->input_count; ++index)
+        if (!known[instruction->inputs[index]]) return 0;
+    return 1;
+}
+
+static int fold_value(const UsirInstruction *instruction,
+                      const unsigned char *known, const uint64_t *values,
+                      uint64_t *folded) {
+    UsirOpcode opcode = (UsirOpcode)instruction->opcode;
+    uint64_t input[USIR_MAX_INPUTS] = {0, 0, 0, 0};
+    unsigned bits = instruction->type.bits;
+    uint64_t mask = width_mask(bits);
+
+    if (opcode == USIR_OP_SELECT && known[instruction->inputs[0]]) {
+        unsigned selected = values[instruction->inputs[0]] ? 1u : 2u;
+        if (!known[instruction->inputs[selected]]) return 0;
+        *folded = values[instruction->inputs[selected]];
+        return 1;
+    }
+    if (!all_inputs_known(instruction, known)) return 0;
+    for (unsigned index = 0; index < instruction->input_count; ++index)
+        input[index] = values[instruction->inputs[index]];
+
+    switch (opcode) {
+    case USIR_OP_IADD: *folded = (input[0] + input[1]) & mask; return 1;
+    case USIR_OP_ISUB: *folded = (input[0] - input[1]) & mask; return 1;
+    case USIR_OP_IMUL: *folded = (input[0] * input[1]) & mask; return 1;
+    case USIR_OP_IAND: *folded = (input[0] & input[1]) & mask; return 1;
+    case USIR_OP_IOR: *folded = (input[0] | input[1]) & mask; return 1;
+    case USIR_OP_IXOR: *folded = (input[0] ^ input[1]) & mask; return 1;
+    case USIR_OP_SHL:
+        if (input[1] >= bits) return 0;
+        *folded = (input[0] << input[1]) & mask;
+        return 1;
+    case USIR_OP_LSHR:
+        if (input[1] >= bits) return 0;
+        *folded = input[0] >> input[1];
+        return 1;
+    case USIR_OP_ASHR:
+        if (input[1] >= bits) return 0;
+        *folded = arithmetic_shift_right(input[0], input[1], bits);
+        return 1;
+    case USIR_OP_ICMP_EQ: *folded = input[0] == input[1]; return 1;
+    case USIR_OP_ICMP_ULT: *folded = input[0] < input[1]; return 1;
+    case USIR_OP_ICMP_SLT: {
+        UsirType operand = instruction->type;
+        (void)operand;
+        return 0;
+    }
+    case USIR_OP_CARRY_ADD: {
+        UsirType operand = instruction->type;
+        (void)operand;
+        return 0;
+    }
+    case USIR_OP_OVERFLOW_ADD:
+    case USIR_OP_OVERFLOW_SUB:
+    case USIR_OP_AUX_CARRY:
+        return 0;
+    case USIR_OP_PARITY8: *folded = even_parity8(input[0]); return 1;
+    case USIR_OP_EXTRACT_BIT:
+        *folded = (input[0] >> instruction->immediate) & 1;
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+static int operand_bits(const UsirProgram *program,
+                        const UsirInstruction *instruction,
+                        unsigned *bits) {
+    if (!instruction->input_count || !instruction->inputs[0]) return 0;
+    UsirType type = program->value_types[instruction->inputs[0] - 1];
+    if (type.kind != USIR_TYPE_INTEGER || type.lanes != 1 || !type.bits ||
+        type.bits > 64)
+        return 0;
+    *bits = type.bits;
+    return 1;
+}
+
+static int fold_flag_primitive(const UsirProgram *program,
+                               const UsirInstruction *instruction,
+                               const unsigned char *known,
+                               const uint64_t *values, uint64_t *folded) {
+    if (!all_inputs_known(instruction, known)) return 0;
+    uint64_t input[USIR_MAX_INPUTS] = {
+        values[instruction->inputs[0]], 0, 0, 0};
+    for (unsigned index = 1; index < instruction->input_count; ++index)
+        input[index] = values[instruction->inputs[index]];
+    unsigned bits = 0;
+    if (!operand_bits(program, instruction, &bits)) return 0;
+    switch ((UsirOpcode)instruction->opcode) {
+    case USIR_OP_ICMP_SLT:
+        *folded = signed_less(input[0], input[1], bits);
+        return 1;
+    case USIR_OP_CARRY_ADD: {
+        uint64_t mask = width_mask(bits);
+        *folded = input[0] > mask - input[1];
+        return 1;
+    }
+    case USIR_OP_OVERFLOW_ADD:
+        *folded = ((~(input[0] ^ input[1]) & (input[0] ^ input[2])) >>
+                   (bits - 1)) & 1;
+        return 1;
+    case USIR_OP_OVERFLOW_SUB:
+        *folded = (((input[0] ^ input[1]) & (input[0] ^ input[2])) >>
+                   (bits - 1)) & 1;
+        return 1;
+    case USIR_OP_AUX_CARRY:
+        *folded = ((input[0] ^ input[1] ^ input[2]) >> 4) & 1;
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+static void replace_with_constant(UsirInstruction *instruction,
+                                  uint64_t value) {
+    UsirValue result = instruction->result;
+    UsirType type = instruction->type;
+    memset(instruction, 0, sizeof *instruction);
+    instruction->opcode = USIR_OP_CONSTANT;
+    instruction->type = type;
+    instruction->result = result;
+    instruction->immediate = truncate_integer(value, type);
+}
+
+UsirStatus skr_usir_fold_constants(UsirProgram *program,
+                                   SkrUsirOptimizeResult *result) {
+    SkrUsirOptimizeResult local_result = {0};
+    if (!result) result = &local_result;
+    result->folded_instructions = 0;
+    char error[192];
+    UsirStatus status = usir_validate(program, error, sizeof error);
+    if (status != USIR_STATUS_OK) return status;
+
+    unsigned char *known = calloc(program->value_count + 1, sizeof *known);
+    uint64_t *values = calloc(program->value_count + 1, sizeof *values);
+    if (!known || !values) {
+        free(known);
+        free(values);
+        return USIR_STATUS_OUT_OF_MEMORY;
+    }
+
+    for (size_t index = 0; index < program->instruction_count; ++index) {
+        UsirInstruction *instruction = &program->instructions[index];
+        if (!instruction->result) continue;
+        UsirValue result_id = instruction->result;
+        if (instruction->opcode == USIR_OP_CONSTANT) {
+            known[result_id] = 1;
+            values[result_id] =
+                truncate_integer(instruction->immediate, instruction->type);
+            continue;
+        }
+        uint64_t folded = 0;
+        int can_fold = fold_value(instruction, known, values, &folded);
+        if (!can_fold)
+            can_fold = fold_flag_primitive(program, instruction, known,
+                                           values, &folded);
+        if (!can_fold) continue;
+        replace_with_constant(instruction, folded);
+        known[result_id] = 1;
+        values[result_id] =
+            truncate_integer(folded, instruction->type);
+        ++result->folded_instructions;
+    }
+
+    free(known);
+    free(values);
+    return USIR_STATUS_OK;
+}

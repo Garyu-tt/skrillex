@@ -2,6 +2,37 @@
 
 Independent experimental deterministic threshold-graph x86 runtime for Nintendo Switch. No Wine, Latitude, Box64 or installed-title launcher. The game is not distributed with this repository.
 
+## Universal translation foundation
+
+The `codex/universal-foundation` development branch preserves the R52
+interpreter/runtime and adds a narrow, independently tested binary-translation
+path beside it:
+
+- a reproducible Intel XED metadata importer pinned to an exact upstream
+  revision, with evidence-backed per-entry coverage rather than mnemonic-level
+  completeness claims;
+- typed Universal Semantic IR (USIR), validation, a portable reference
+  executor, and a bounded IA-32 lifter for selected 32-bit `MOV`, integer ALU,
+  compare/test, `Jcc`, and `JMP` forms;
+- conservative constant folding with randomized before/after differential
+  tests;
+- real little-endian AArch64 emission, including an executed
+  `IA-32 bytes -> USIR -> AArch64 -> UsirMachine` vertical slice for immediate
+  and register `MOV` blocks;
+- an exact-source-byte translation cache with bounded LRU eviction and
+  overflow-safe invalidation for guest writes;
+- strict host, ASan/UBSan, pinned-inventory, devkitA64 object, and existing NRO
+  build gates.
+
+The generated AArch64 functions have been executed under AArch64 Linux/QEMU
+and compared with the USIR reference executor. The new modules cross-compile
+with devkitA64, but they are not yet selected by the normal PE32 loop and have
+not run on physical Switch hardware. ALU/flag/branch native emission, a Horizon
+executable-memory manager, Maxwell/deko3d translation, and a learned optimizer
+remain future work. See [the architecture boundary](docs/architecture.md),
+[USIR implementation notes](docs/usir.md), and the
+[generated x86 coverage summary](docs/generated/x86-coverage.md).
+
 ## R46
 
 PE32 loader, guest memory, stack, TEB, isolated heap, import table with synthetic dispatch tokens, partial x86 integer interpreter and partial Win32 process services. Threshold graphs implement integer add/subtract/XOR; multiplication, division, and other operations still use native C arithmetic. Not a full neural implementation of Windows.

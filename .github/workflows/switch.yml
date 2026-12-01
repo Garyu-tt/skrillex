@@ -1,4 +1,4 @@
-name: Skrillex R52 Switch build
+name: Skrillex R52 and universal foundation
 on:
   push:
     branches: [main]
@@ -18,12 +18,45 @@ jobs:
           ./skrillex-host
           cc -std=c11 -O2 -Wall -Wextra -Werror tests/regression.c -o skrillex-regression
           ./skrillex-regression
+      - name: Compile and run universal translation regressions
+        run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -Iinclude tests/usir_regression.c source/usir.c source/x86_lift.c -lm -o usir-regression
+          ./usir-regression
+          cc -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror -Iinclude tests/usir_opt_regression.c source/usir.c source/usir_opt.c -o usir-opt-regression
+          ./usir-opt-regression
+          cc -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror -Iinclude tests/aarch64_emit_regression.c source/usir.c source/aarch64_emit.c source/x86_lift.c -o aarch64-emit-regression
+          ./aarch64-emit-regression
+          cc -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror -Iinclude tests/block_cache_regression.c source/block_cache.c -o block-cache-regression
+          ./block-cache-regression
+          cc -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror -Iinclude tests/universal_pipeline_regression.c source/usir.c source/x86_lift.c source/aarch64_emit.c source/block_cache.c -o universal-pipeline-regression
+          ./universal-pipeline-regression
       - name: Sanitizer regression
         run: |
           cc -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all source/main.c -o skrillex-sanitize
           ./skrillex-sanitize
           cc -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all tests/regression.c -o skrillex-regression-sanitize
           ./skrillex-regression-sanitize
+          cc -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Iinclude tests/usir_regression.c source/usir.c source/x86_lift.c -lm -o usir-regression-sanitize
+          ./usir-regression-sanitize
+          cc -std=c11 -O1 -g -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Iinclude tests/usir_opt_regression.c source/usir.c source/usir_opt.c -o usir-opt-regression-sanitize
+          ./usir-opt-regression-sanitize
+          cc -std=c11 -O1 -g -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Iinclude tests/aarch64_emit_regression.c source/usir.c source/aarch64_emit.c source/x86_lift.c -o aarch64-emit-regression-sanitize
+          ./aarch64-emit-regression-sanitize
+          cc -std=c11 -O1 -g -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Iinclude tests/block_cache_regression.c source/block_cache.c -o block-cache-regression-sanitize
+          ./block-cache-regression-sanitize
+          cc -std=c11 -O1 -g -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Iinclude tests/universal_pipeline_regression.c source/usir.c source/x86_lift.c source/aarch64_emit.c source/block_cache.c -o universal-pipeline-regression-sanitize
+          ./universal-pipeline-regression-sanitize
+      - name: Verify the pinned Intel XED inventory
+        env:
+          XED_REVISION: 65b44abb914477fa25fbe78f0dcc6abd4d6586f1
+        run: |
+          python -m unittest discover -s tests/isa -p 'test_*.py' -v
+          git init "$RUNNER_TEMP/xed"
+          git -C "$RUNNER_TEMP/xed" fetch --depth 1 https://github.com/intelxed/xed.git "$XED_REVISION"
+          git -C "$RUNNER_TEMP/xed" checkout --detach FETCH_HEAD
+          python tools/isa/import_xed.py --xed-root "$RUNNER_TEMP/xed" --source-lock isa/x86/xed-source.json --scope base --output "$RUNNER_TEMP/xed-base-catalog.json"
+          python tools/isa/import_xed.py --xed-root "$RUNNER_TEMP/xed" --source-lock isa/x86/xed-source.json --scope base --check "$RUNNER_TEMP/xed-base-catalog.json"
+          python tools/isa/coverage.py --catalog "$RUNNER_TEMP/xed-base-catalog.json" --support isa/x86/support.json --repo-root . --check docs/generated/x86-coverage.md
   build:
     needs: host-regression
     runs-on: ubuntu-latest
@@ -37,6 +70,9 @@ jobs:
           export DEVKITPRO=/opt/devkitpro
           export DEVKITA64="$DEVKITPRO/devkitA64"
           export PATH="$DEVKITA64/bin:$DEVKITPRO/tools/bin:$PATH"
+          for source in usir x86_lift usir_opt aarch64_emit block_cache; do
+            aarch64-none-elf-gcc -std=c11 -O2 -Wall -Wextra -Wpedantic -Werror -Iinclude -c "source/$source.c" -o "$source.o"
+          done
           aarch64-none-elf-gcc -O2 -Wall -Wextra -D__SWITCH__ -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE -ffunction-sections -fdata-sections -I"$DEVKITPRO/libnx/include" -L"$DEVKITPRO/libnx/lib" -specs="$DEVKITPRO/libnx/switch.specs" source/main.c -Wl,--gc-sections -lnx -o Skrillex-R52.elf
           nacptool --create Skrillex InfraCare 0.52.0 Skrillex-R52.nacp
           elf2nro Skrillex-R52.elf Skrillex-R52.nro --nacp=Skrillex-R52.nacp --icon="$DEVKITPRO/libnx/default_icon.jpg"
