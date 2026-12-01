@@ -16,10 +16,12 @@ enum {
     X64_CODE_CAPACITY = 64 * 1024
 };
 
-SkrX64RunStatus skr_x64_run_code(const uint8_t *code, size_t code_size,
-                                 uint64_t code_start, uint64_t entry,
-                                 size_t instruction_budget, SkrX64RunMode mode,
-                                 SkrX64RunResult *result) {
+static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
+                                uint64_t code_start, uint64_t entry,
+                                size_t instruction_budget, SkrX64RunMode mode,
+                                const SkrMachine *machine,
+                                const uint64_t initial_registers[16],
+                                SkrX64RunResult *result) {
     if (!result) return SKR_X64_RUN_INVALID_ARGUMENT;
     *result = (SkrX64RunResult){.guest_pc = entry};
     if (!code || !code_size || code_size - 1 > UINT64_MAX - code_start ||
@@ -46,6 +48,9 @@ SkrX64RunStatus skr_x64_run_code(const uint8_t *code, size_t code_size,
         }
     }
 
+    if (initial_registers)
+        memcpy(result->machine.registers, initial_registers,
+               16 * sizeof result->machine.registers[0]);
     result->machine.defined_flags = (UINT64_C(1) << USIR_FLAG_COUNT) - 1;
     while (result->instructions < instruction_budget) {
         uint64_t pc = result->guest_pc;
@@ -92,6 +97,39 @@ SkrX64RunStatus skr_x64_run_code(const uint8_t *code, size_t code_size,
         }
 
         UsirMachine next = result->machine;
+        uint8_t staging[8] = {0};
+        uint8_t *target = NULL;
+        const SkrX64MemoryAccess *access = &lift.memory_access;
+        if (access->width) {
+            if (lift.instruction_count != 1 || access->width != sizeof staging) {
+                status = SKR_X64_RUN_TRANSLATION_FAILED;
+                goto done;
+            }
+            uint64_t address = skr_x64_memory_address(access, &result->machine);
+            result->memory_address = address;
+            result->memory_width = access->width;
+            if (!machine) {
+                result->memory_status = SKR_MACHINE_UNMAPPED;
+            } else if (access->is_store) {
+                result->memory_status = skr_machine_ram_write_span(
+                    machine, address, access->width, &target);
+            } else {
+                const uint8_t *source;
+                result->memory_status = skr_machine_ram_span(
+                    machine, address, access->width, SKR_MACHINE_READ, &source);
+                if (result->memory_status == SKR_MACHINE_OK)
+                    memcpy(staging, source, access->width);
+            }
+            if (result->memory_status != SKR_MACHINE_OK) {
+                result->stop_opcode = lift.stop_opcode;
+                result->ir_status = USIR_STATUS_MEMORY_FAULT;
+                status = SKR_X64_RUN_MEMORY_FAULT;
+                goto done;
+            }
+            next.memory = staging;
+            next.memory_base = address;
+            next.memory_size = access->width;
+        }
         if (mode == SKR_X64_RUN_NATIVE) {
             if (!found) {
                 result->ir_status = skr_usir_fold_constants(&program, NULL);
@@ -123,7 +161,9 @@ SkrX64RunStatus skr_x64_run_code(const uint8_t *code, size_t code_size,
         }
         if (result->native_status != SKR_NATIVE_CODE_OK ||
             result->ir_status != USIR_STATUS_OK || !next.exited || next.exception) {
-            status = SKR_X64_RUN_EXECUTION_FAILED;
+            result->stop_opcode = lift.stop_opcode;
+            status = result->ir_status == USIR_STATUS_MEMORY_FAULT
+                         ? SKR_X64_RUN_MEMORY_FAULT : SKR_X64_RUN_EXECUTION_FAILED;
             goto done;
         }
         if (mode == SKR_X64_RUN_NATIVE) {
@@ -131,6 +171,18 @@ SkrX64RunStatus skr_x64_run_code(const uint8_t *code, size_t code_size,
             if (found) ++result->cache_hits;
             else (void)skr_block_cache_put(&cache, &key, view.payload, view.payload_size);
         }
+        if (target) {
+            memcpy(target, staging, access->width);
+            if (mode == SKR_X64_RUN_NATIVE) {
+                size_t invalidated = 0;
+                (void)skr_block_cache_invalidate_write(&cache, next.memory_base,
+                                                       access->width, &invalidated);
+                result->invalidated_blocks += invalidated;
+            }
+        }
+        next.memory = NULL;
+        next.memory_base = 0;
+        next.memory_size = 0;
         result->machine = next;
         result->instructions += lift.instruction_count;
         result->guest_pc = next.next_pc;
@@ -150,11 +202,38 @@ done:
     return status;
 }
 
+SkrX64RunStatus skr_x64_run_code(const uint8_t *code, size_t code_size,
+                                 uint64_t code_start, uint64_t entry,
+                                 size_t instruction_budget, SkrX64RunMode mode,
+                                 SkrX64RunResult *result) {
+    return run_code(code, code_size, code_start, entry, instruction_budget, mode,
+                    NULL, NULL, result);
+}
+
+SkrX64RunStatus skr_x64_run_machine(const SkrMachine *machine,
+                                    uint64_t code_start, size_t code_size,
+                                    uint64_t entry,
+                                    const uint64_t initial_registers[16],
+                                    size_t instruction_budget, SkrX64RunMode mode,
+                                    SkrX64RunResult *result) {
+    if (!result || !machine) return SKR_X64_RUN_INVALID_ARGUMENT;
+    const uint8_t *code;
+    SkrMachineStatus span = skr_machine_ram_span(
+        machine, code_start, code_size, SKR_MACHINE_READ | SKR_MACHINE_EXECUTE, &code);
+    if (span != SKR_MACHINE_OK) {
+        *result = (SkrX64RunResult){.guest_pc = entry, .memory_status = span};
+        return SKR_X64_RUN_INVALID_PC;
+    }
+    return run_code(code, code_size, code_start, entry, instruction_budget, mode,
+                    machine, initial_registers, result);
+}
+
 const char *skr_x64_run_status_name(SkrX64RunStatus status) {
     static const char *const names[] = {
         "ok", "invalid argument", "native execution unavailable", "out of memory",
         "guest PC outside executable code", "unsupported guest instruction",
-        "guest instruction budget exhausted", "translation failed", "execution failed"
+        "guest instruction budget exhausted", "translation failed", "execution failed",
+        "guest memory fault"
     };
     return (unsigned)status < sizeof names / sizeof names[0] ? names[status]
                                                               : "unknown";

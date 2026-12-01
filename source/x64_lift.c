@@ -5,6 +5,7 @@ typedef enum InstructionKind {
     X64_NOP,
     X64_MOV_IMMEDIATE,
     X64_MOV_REGISTER,
+    X64_MOV_MEMORY,
     X64_ALU_REGISTER,
     X64_JMP,
     X64_JCC,
@@ -20,6 +21,7 @@ typedef struct DecodedInstruction {
     unsigned condition;
     uint64_t immediate;
     UsirOpcode operation;
+    SkrX64MemoryAccess memory_access;
 } DecodedInstruction;
 
 static uint64_t read_le(const uint8_t *bytes, unsigned count) {
@@ -45,7 +47,48 @@ static UsirOpcode register_alu(unsigned opcode) {
     }
 }
 
-static int decode(const uint8_t *code, size_t size, DecodedInstruction *out) {
+static int decode_memory_address(const uint8_t *code, size_t size,
+                                 size_t *position, unsigned modrm,
+                                 unsigned rex, uint64_t instruction_pc,
+                                 SkrX64MemoryAccess *out) {
+    unsigned mod = modrm >> 6;
+    unsigned base = modrm & 7u;
+    int rip_relative = mod == 0 && base == 5;
+    SkrX64MemoryAccess address = {
+        .base_register = SKR_X64_NO_ADDRESS_REGISTER,
+        .index_register = SKR_X64_NO_ADDRESS_REGISTER,
+        .width = 8,
+    };
+
+    if (base == 4) {
+        if (*position == size) return 0;
+        unsigned sib = code[(*position)++];
+        base = sib & 7u;
+        unsigned index = ((sib >> 3) & 7u) | ((rex & 2u) << 2);
+        if (index != 4) {
+            address.index_register = (uint8_t)index;
+            address.scale_shift = (uint8_t)(sib >> 6);
+        }
+    }
+
+    /* For mod=00 the raw base field 101 is special even with REX.B. */
+    if (mod != 0 || base != 5)
+        address.base_register = (uint8_t)(base | ((rex & 1u) << 3));
+    if (mod != 0 || address.base_register == SKR_X64_NO_ADDRESS_REGISTER) {
+        unsigned count = mod == 1 ? 1 : 4;
+        if (size - *position < count) return 0;
+        address.displacement = sign_extend(read_le(code + *position, count), count * 8);
+        *position += count;
+    }
+    /* The supported MOV forms end at the displacement, with no immediate. */
+    if (rip_relative) address.displacement += instruction_pc + (uint64_t)*position;
+
+    *out = address;
+    return 1;
+}
+
+static int decode(const uint8_t *code, size_t size, uint64_t instruction_pc,
+                  DecodedInstruction *out) {
     size_t position = 1;
     unsigned rex = 0;
     unsigned opcode = code[0];
@@ -70,10 +113,17 @@ static int decode(const uint8_t *code, size_t size, DecodedInstruction *out) {
                (decoded.operation = register_alu(opcode)) != USIR_OP_INVALID) {
         if (position == size) return 0;
         unsigned modrm = code[position++];
-        if ((modrm & 0xc0u) != 0xc0u) return 0;
         unsigned rm = (modrm & 7u) | rm_extension;
         unsigned reg = ((modrm >> 3) & 7u) | reg_extension;
-        if (opcode == 0xc7) {
+        if ((modrm & 0xc0u) != 0xc0u) {
+            if (decoded.width != 64 || (opcode != 0x89 && opcode != 0x8b) ||
+                !decode_memory_address(code, size, &position, modrm, rex,
+                                       instruction_pc, &decoded.memory_access))
+                return 0;
+            decoded.kind = X64_MOV_MEMORY;
+            decoded.source = decoded.destination = reg;
+            decoded.memory_access.is_store = opcode == 0x89;
+        } else if (opcode == 0xc7) {
             if ((modrm & 0x38u) || size - position < 4) return 0;
             decoded.kind = X64_MOV_IMMEDIATE;
             decoded.destination = rm;
@@ -141,6 +191,57 @@ static UsirValue binary(UsirProgram *program, UsirOpcode operation,
     UsirValue inputs[] = {left, right};
     return usir_emit_value(program, operation, usir_type_integer(width),
                            inputs, 2, 0, 0);
+}
+
+uint64_t skr_x64_memory_address(const SkrX64MemoryAccess *access,
+                                const UsirMachine *machine) {
+    uint64_t address = access->displacement;
+    if (access->base_register != SKR_X64_NO_ADDRESS_REGISTER)
+        address += machine->registers[access->base_register];
+    if (access->index_register != SKR_X64_NO_ADDRESS_REGISTER)
+        address += machine->registers[access->index_register] << access->scale_shift;
+    return address;
+}
+
+static UsirValue emit_memory_address(UsirProgram *program,
+                                     const SkrX64MemoryAccess *access) {
+    UsirValue sum = 0;
+    if (access->base_register != SKR_X64_NO_ADDRESS_REGISTER) {
+        sum = read_register(program, 64, access->base_register);
+        if (!sum) return 0;
+    }
+    if (access->index_register != SKR_X64_NO_ADDRESS_REGISTER) {
+        UsirValue index = access->base_register == access->index_register
+                              ? sum : read_register(program, 64, access->index_register);
+        if (!index) return 0;
+        for (unsigned shift = 0; shift < access->scale_shift; ++shift) {
+            index = binary(program, USIR_OP_IADD, 64, index, index);
+            if (!index) return 0;
+        }
+        sum = sum ? binary(program, USIR_OP_IADD, 64, sum, index) : index;
+        if (!sum) return 0;
+    }
+    if (sum && !access->displacement) return sum;
+    UsirValue displacement = constant(program, 64, access->displacement);
+    if (!displacement) return 0;
+    return sum ? binary(program, USIR_OP_IADD, 64, sum, displacement)
+               : displacement;
+}
+
+static int lift_memory_move(UsirProgram *program,
+                            const DecodedInstruction *instruction) {
+    const SkrX64MemoryAccess *access = &instruction->memory_access;
+    UsirValue address = emit_memory_address(program, access);
+    if (!address) return 0;
+    if (!access->is_store) {
+        UsirValue value = usir_emit_value(program, USIR_OP_LOAD, usir_type_integer(64),
+                                          &address, 1, 0, 0);
+        return set_register(program, instruction->destination, value);
+    }
+    UsirValue value = read_register(program, 64, instruction->source);
+    UsirValue inputs[] = {address, value};
+    return value && usir_emit_effect(program, USIR_OP_STORE, inputs, 2, 0, 0) ==
+                        USIR_STATUS_OK;
 }
 
 static UsirValue read_flag(UsirProgram *program, UsirFlag flag) {
@@ -264,7 +365,8 @@ UsirStatus skr_x64_lift_block(const uint8_t *code, size_t code_size,
         result->stop_offset = position;
         result->stop_opcode = code[position];
         DecodedInstruction instruction;
-        if (!decode(code + position, code_size - position, &instruction)) {
+        if (!decode(code + position, code_size - position,
+                    guest_pc + (uint64_t)position, &instruction)) {
             result->end = SKR_X64_LIFT_UNSUPPORTED;
             if (!result->instruction_count) {
                 result->status = USIR_STATUS_UNSUPPORTED;
@@ -272,10 +374,21 @@ UsirStatus skr_x64_lift_block(const uint8_t *code, size_t code_size,
             }
             break;
         }
+        if (instruction.kind == X64_MOV_MEMORY && result->instruction_count) {
+            /* Publish the prefix independently of a possibly faulting MOV. */
+            result->end = SKR_X64_LIFT_MEMORY_BOUNDARY;
+            break;
+        }
         position += instruction.length;
         ++result->instruction_count;
         result->fallthrough_pc = guest_pc + (uint64_t)position;
         result->branch_pc = result->fallthrough_pc;
+        if (instruction.kind == X64_MOV_MEMORY) {
+            if (!lift_memory_move(program, &instruction)) goto emit_failed;
+            result->end = SKR_X64_LIFT_MEMORY_INSTRUCTION;
+            result->memory_access = instruction.memory_access;
+            break;
+        }
         if (instruction.kind == X64_JMP || instruction.kind == X64_JCC ||
             instruction.kind == X64_RETURN) {
             if (instruction.kind == X64_JCC) {
@@ -317,5 +430,6 @@ emit_failed:
     usir_program_reset(program);
     result->bytes_consumed = 0;
     result->instruction_count = 0;
+    result->memory_access.width = 0;
     return result->status;
 }

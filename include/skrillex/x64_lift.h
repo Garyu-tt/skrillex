@@ -9,6 +9,7 @@ extern "C" {
 #endif
 
 #define SKR_X64_MAX_BLOCK_INSTRUCTIONS 64u
+#define SKR_X64_NO_ADDRESS_REGISTER 16u
 
 typedef enum SkrX64LiftEnd {
     SKR_X64_LIFT_INPUT_END = 0,
@@ -16,8 +17,25 @@ typedef enum SkrX64LiftEnd {
     SKR_X64_LIFT_CONDITIONAL_BRANCH,
     SKR_X64_LIFT_RETURN,
     SKR_X64_LIFT_UNSUPPORTED,
-    SKR_X64_LIFT_INSTRUCTION_LIMIT
+    SKR_X64_LIFT_INSTRUCTION_LIMIT,
+    SKR_X64_LIFT_MEMORY_BOUNDARY,
+    SKR_X64_LIFT_MEMORY_INSTRUCTION
 } SkrX64LiftEnd;
+
+/*
+ * The effective address is displacement + base + (index << scale_shift),
+ * modulo 2^64. An absent register contributes zero. RIP-relative plans
+ * include the following RIP in displacement and have no base register.
+ * The machine should supply the register state immediately before the MOV.
+ */
+typedef struct SkrX64MemoryAccess {
+    uint64_t displacement;
+    uint8_t base_register;
+    uint8_t index_register;
+    uint8_t scale_shift;
+    uint8_t width;
+    uint8_t is_store;
+} SkrX64MemoryAccess;
 
 typedef struct SkrX64LiftResult {
     UsirStatus status;
@@ -28,13 +46,19 @@ typedef struct SkrX64LiftResult {
     uint8_t stop_opcode;
     uint64_t fallthrough_pc;
     uint64_t branch_pc;
+    /* Width is zero unless the block contains one isolated memory access. */
+    SkrX64MemoryAccess memory_access;
 } SkrX64LiftResult;
 
 /*
- * Lift a bounded x86-64 register-only block into an initialized USIR program.
- * Supported forms include 32/64-bit MOV, ADD, SUB, AND, OR and XOR, direct
- * relative JMP/Jcc and NOP. The register array follows x86 encoding order.
+ * Lift a bounded x86-64 block into an initialized USIR program. Supported
+ * forms include 32/64-bit register MOV, ADD, SUB, AND, OR and XOR, direct
+ * relative JMP/Jcc and NOP, and REX.W 89/8B MOV with a memory operand.
  * A 32-bit register write zero-extends to the full 64-bit guest register.
+ * The register array follows x86 encoding order. Each memory instruction
+ * forms its own block. A preceding block dispatches to it without consuming
+ * the instruction. Memory offsets use the 64-bit ModR/M and SIB encodings
+ * without legacy prefixes, segment overrides, or address-size overrides.
  *
  * Unprefixed near RET (C3) marks completion of a freestanding entry point.
  * The block dispatches to the following PC and leaves RAX as the result.
@@ -52,6 +76,10 @@ typedef struct SkrX64LiftResult {
 UsirStatus skr_x64_lift_block(const uint8_t *code, size_t code_size,
                             uint64_t guest_pc, UsirProgram *program,
                             SkrX64LiftResult *result);
+
+/* Evaluate a valid nonzero-width plan returned by skr_x64_lift_block. */
+uint64_t skr_x64_memory_address(const SkrX64MemoryAccess *access,
+                                const UsirMachine *machine);
 
 #ifdef __cplusplus
 }

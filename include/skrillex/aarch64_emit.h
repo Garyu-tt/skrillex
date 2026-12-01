@@ -57,7 +57,7 @@ SkrAarch64EmitStatus skr_aarch64_emit(const UsirProgram *program,
  * MEMORY_FAULT for the supported subset). It keeps the machine pointer in x17
  * and stores scalar SSA values in a bounded, 16-byte-aligned stack spill frame.
  * It accepts i32/i64 scalar register, arithmetic, flag, and dispatch
- * operations plus checked i8/i16/i32 LOAD/STORE through the flat machine
+ * operations plus checked i8/i16/i32/i64 LOAD/STORE through the flat machine
  * memory window. Memory bytes are assembled explicitly in little-endian order,
  * so unaligned guest addresses are supported without unaligned host word
  * accesses. Before executing the block it clears

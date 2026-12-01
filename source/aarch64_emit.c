@@ -316,10 +316,6 @@ static int machine_i1(UsirType type) {
     return usir_type_equal(type, usir_type_integer(1));
 }
 
-static int machine_i32(UsirType type) {
-    return usir_type_equal(type, usir_type_integer(32));
-}
-
 static int machine_scalar(UsirType type) {
     return machine_i1(type) || scalar_width(type);
 }
@@ -327,7 +323,7 @@ static int machine_scalar(UsirType type) {
 static unsigned machine_memory_bytes(UsirType type) {
     if (type.kind != USIR_TYPE_INTEGER || type.lanes != 1)
         return 0;
-    return type.bits == 8 || type.bits == 16 || type.bits == 32
+    return type.bits == 8 || type.bits == 16 || type.bits == 32 || type.bits == 64
                ? type.bits / 8
                : 0;
 }
@@ -502,13 +498,12 @@ static SkrAarch64EmitStatus preflight_machine(
             break;
         case USIR_OP_LOAD: {
             unsigned bytes = machine_memory_bytes(instruction->type);
-            if (!bytes ||
-                !machine_i32(
-                    value_type(program, instruction->inputs[0])))
+            UsirType address = value_type(program, instruction->inputs[0]);
+            if (!bytes || !scalar_width(address))
                 return unsupported_machine_type(
                     result, index, opcode,
-                    "stateful load requires i32 address and i8/i16/i32 value");
-            emitted = 18 + 2 * bytes;
+                    "stateful load requires i32/i64 address and i8/i16/i32/i64 value");
+            emitted = 18 + 2 * bytes + (address.bits == 64 && bytes > 1 ? 3 : 0);
             plan->has_memory_fault_exit = 1;
             break;
         }
@@ -516,13 +511,12 @@ static SkrAarch64EmitStatus preflight_machine(
             UsirType stored =
                 value_type(program, instruction->inputs[1]);
             unsigned bytes = machine_memory_bytes(stored);
-            if (!bytes ||
-                !machine_i32(
-                    value_type(program, instruction->inputs[0])))
+            UsirType address = value_type(program, instruction->inputs[0]);
+            if (!bytes || !scalar_width(address))
                 return unsupported_machine_type(
                     result, index, opcode,
-                    "stateful store requires i32 address and i8/i16/i32 value");
-            emitted = 18 + 2 * bytes;
+                    "stateful store requires i32/i64 address and i8/i16/i32/i64 value");
+            emitted = 18 + 2 * bytes + (address.bits == 64 && bytes > 1 ? 3 : 0);
             plan->has_memory_fault_exit = 1;
             break;
         }
@@ -856,8 +850,14 @@ static void emit_valid_or_fault(uint8_t *output, size_t *offset,
 
 static void emit_machine_memory_address(
     uint8_t *output, size_t *offset, UsirValue address_value,
-    unsigned bytes, const MachinePlan *plan) {
+    unsigned address_bits, unsigned bytes, const MachinePlan *plan) {
     emit_spill_load(output, offset, 9, address_value);
+    if (address_bits == 64 && bytes > 1) {
+        /* adds xzr,x9,#(bytes-1); carry means the guest interval wraps. */
+        emit_word(output, offset, UINT32_C(0xb1000000) |
+                  (uint32_t)(bytes - 1) << 10 | UINT32_C(9) << 5 | UINT32_C(31));
+        emit_valid_or_fault(output, offset, 3, plan->memory_fault_offset);
+    }
     emit_word(output, offset,
               memory_unsigned_word(UINT32_C(0xf9400000), 10, 17,
                                    AARCH64_MACHINE_MEMORY_OFFSET, 3));
@@ -899,10 +899,11 @@ static void emit_machine_memory_address(
 }
 
 static void emit_machine_load(
-    uint8_t *output, size_t *offset, const UsirInstruction *instruction,
-    const MachinePlan *plan) {
+    uint8_t *output, size_t *offset, const UsirProgram *program,
+    const UsirInstruction *instruction, const MachinePlan *plan) {
     unsigned bytes = machine_memory_bytes(instruction->type);
     emit_machine_memory_address(output, offset, instruction->inputs[0],
+                                value_type(program, instruction->inputs[0]).bits,
                                 bytes, plan);
     emit_word(output, offset,
               UINT32_C(0x39400000) | UINT32_C(10) << 5 |
@@ -912,7 +913,8 @@ static void emit_machine_load(
                   UINT32_C(0x39400000) | (uint32_t)byte << 10 |
                       UINT32_C(10) << 5 | UINT32_C(12));
         emit_word(output, offset,
-                  UINT32_C(0x2a000000) | UINT32_C(12) << 16 |
+                  (bytes == 8 ? UINT32_C(0xaa000000) : UINT32_C(0x2a000000)) |
+                      UINT32_C(12) << 16 |
                       (uint32_t)(byte * 8) << 10 |
                       UINT32_C(11) << 5 | UINT32_C(11));
     }
@@ -924,7 +926,9 @@ static void emit_machine_store(
     const UsirInstruction *instruction, const MachinePlan *plan) {
     UsirType stored = value_type(program, instruction->inputs[1]);
     unsigned bytes = machine_memory_bytes(stored);
+    unsigned register_bits = machine_register_width(stored);
     emit_machine_memory_address(output, offset, instruction->inputs[0],
+                                value_type(program, instruction->inputs[0]).bits,
                                 bytes, plan);
     emit_spill_load(output, offset, 11, instruction->inputs[1]);
     for (unsigned byte = 0; byte < bytes; ++byte) {
@@ -933,7 +937,7 @@ static void emit_machine_store(
                       UINT32_C(10) << 5 | UINT32_C(11));
         if (byte + 1 < bytes)
             emit_word(output, offset,
-                      ubfm_word(32, 11, 11, 8, 31)); /* lsr w11,w11,#8 */
+                      ubfm_word(register_bits, 11, 11, 8, register_bits - 1));
     }
 }
 
@@ -1115,7 +1119,7 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
                                      value_type(program, instruction->inputs[0]).bits);
             break;
         case USIR_OP_LOAD:
-            emit_machine_load(output, &offset, instruction, &plan);
+            emit_machine_load(output, &offset, program, instruction, &plan);
             break;
         case USIR_OP_STORE:
             emit_machine_store(output, &offset, program, instruction, &plan);

@@ -333,6 +333,157 @@ static void check_conditional_dispatch(UsirProgram *program) {
     }
 }
 
+static void check_memory_moves(UsirProgram *program) {
+    const uint64_t pc = UINT64_C(0x140000003);
+    const uint64_t value = UINT64_C(0x1122334455667788);
+    const unsigned absent = SKR_X64_NO_ADDRESS_REGISTER;
+    const struct {
+        uint8_t bytes[8];
+        size_t size;
+        unsigned reg, base, index, shift, store;
+        uint64_t displacement, base_value, index_value, address;
+    } cases[] = {
+        /* mov r11,[rip - 11] */
+        {{0x4c, 0x8b, 0x1d, 0xf5, 0xff, 0xff, 0xff}, 7,
+         11, absent, absent, 0, 0, pc - 4, 0, 0, pc - 4},
+        /* REX.B does not replace the raw RIP-relative ModR/M field. */
+        {{0x4d, 0x8b, 0x05, 0x10, 0, 0, 0}, 7,
+         8, absent, absent, 0, 0, pc + 23, 0, 0, pc + 23},
+        /* mov [rsp],r11: raw index 100 without REX.X is absent. */
+        {{0x4c, 0x89, 0x1c, 0x24}, 4,
+         11, 4, absent, 0, 1, 0, pc, 0, pc},
+        /* mov r9,[r13+r12*8-8]: REX.X makes raw index 100 into R12. */
+        {{0x4f, 0x8b, 0x4c, 0xe5, 0xf8}, 5,
+         9, 13, 12, 3, 0, UINT64_MAX - 7, pc, 9, pc + 64},
+        /* mov rax,[r12*4-128]: mod=00 SIB base stays absent with REX.B. */
+        {{0x4b, 0x8b, 0x04, 0xa5, 0x80, 0xff, 0xff, 0xff}, 8,
+         0, absent, 12, 2, 0, UINT64_MAX - 127, 0, 33, 4},
+        /* mov rax,[rsp+rax+32768]: the destination is also an input. */
+        {{0x48, 0x8b, 0x84, 0x04, 0, 0x80, 0, 0}, 8,
+         0, 4, 0, 0, 0, 32768, pc, 3, pc + 32771},
+        /* mov rax,[rax] */
+        {{0x48, 0x8b, 0x00}, 3,
+         0, 0, absent, 0, 0, 0, pc, 0, pc},
+        /* mov rax,[r8+r8*2+16], exercising modulo-2^64 wrapping. */
+        {{0x4b, 0x8b, 0x44, 0x40, 0x10}, 5,
+         0, 8, 8, 1, 0, 16, UINT64_MAX - 3, UINT64_MAX - 3, 4},
+        /* mov [rip+4],r9 */
+        {{0x4c, 0x89, 0x0d, 4, 0, 0, 0}, 7,
+         9, absent, absent, 0, 1, pc + 11, 0, 0, pc + 11}
+    };
+
+    for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
+        SkrX64LiftResult result;
+        assert(skr_x64_lift_block(cases[sample].bytes, cases[sample].size, pc,
+                                  program, &result) == USIR_STATUS_OK);
+        assert(result.end == SKR_X64_LIFT_MEMORY_INSTRUCTION && result.instruction_count == 1);
+        assert(result.bytes_consumed == cases[sample].size && result.stop_offset == 0 &&
+               result.stop_opcode == cases[sample].bytes[0]);
+        assert(result.fallthrough_pc == pc + cases[sample].size &&
+               result.branch_pc == result.fallthrough_pc);
+        const SkrX64MemoryAccess *access = &result.memory_access;
+        assert(access->width == 8 && access->is_store == cases[sample].store &&
+               access->base_register == cases[sample].base &&
+               access->index_register == cases[sample].index &&
+               access->scale_shift == cases[sample].shift &&
+               access->displacement == cases[sample].displacement);
+
+        uint8_t ram[10] = {0xa5, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11, 0x5a};
+        uint8_t expected[sizeof ram];
+        memcpy(expected, ram, sizeof ram);
+        if (cases[sample].store) memset(ram + 1, 0, 8);
+        UsirMachine machine = {
+            .flags = UINT64_C(0x15),
+            .defined_flags = UINT64_C(0x3f),
+            .memory = ram,
+            .memory_size = sizeof ram,
+            .memory_base = cases[sample].address - 1
+        };
+        machine.registers[cases[sample].reg] = value;
+        if (cases[sample].base != absent)
+            machine.registers[cases[sample].base] = cases[sample].base_value;
+        if (cases[sample].index != absent)
+            machine.registers[cases[sample].index] = cases[sample].index_value;
+        assert(skr_x64_memory_address(access, &machine) == cases[sample].address);
+
+        /* An eight-byte operation starting after the sentinel cannot fit. */
+        UsirMachine fault = machine;
+        uint8_t before[sizeof ram];
+        memcpy(before, ram, sizeof ram);
+        fault.memory_size = 8;
+        assert(usir_execute(program, &fault, NULL) == USIR_STATUS_MEMORY_FAULT);
+        assert(!fault.exited && fault.registers[cases[sample].reg] ==
+                                machine.registers[cases[sample].reg]);
+        assert(!memcmp(before, ram, sizeof ram));
+
+        assert(usir_execute(program, &machine, NULL) == USIR_STATUS_OK);
+        assert(machine.exited && machine.next_pc == pc + cases[sample].size);
+        assert(machine.registers[cases[sample].reg] == value);
+        assert(machine.flags == UINT64_C(0x15) && machine.defined_flags == UINT64_C(0x3f));
+        assert(!memcmp(expected, ram, sizeof ram));
+
+        for (size_t length = 1; length < cases[sample].size; ++length) {
+            assert(skr_x64_lift_block(cases[sample].bytes, length, pc,
+                                      program, &result) == USIR_STATUS_UNSUPPORTED);
+            assert(!result.bytes_consumed && !result.instruction_count &&
+                   !result.memory_access.width && !program->instruction_count);
+        }
+    }
+
+    static const uint8_t overflow[] = {0x48, 0x8b, 0x01}; /* mov rax,[rcx] */
+    SkrX64LiftResult result;
+    assert(skr_x64_lift_block(overflow, sizeof overflow, pc, program, &result) ==
+           USIR_STATUS_OK);
+    uint8_t ram[8] = {0};
+    UsirMachine wrapping = {
+        .memory = ram, .memory_size = sizeof ram, .memory_base = UINT64_MAX - 2
+    };
+    wrapping.registers[0] = value;
+    wrapping.registers[1] = UINT64_MAX - 2;
+    assert(usir_execute(program, &wrapping, NULL) == USIR_STATUS_MEMORY_FAULT);
+    assert(!wrapping.exited && wrapping.registers[0] == value);
+}
+
+static void check_memory_boundaries(UsirProgram *program) {
+    const uint64_t pc = UINT64_C(0x140000003);
+    static const uint8_t sequence[] = {
+        0xb8, 4, 3, 2, 1,                /* mov eax,0x01020304 */
+        0x48, 0x89, 0x44, 0x24, 0xf8,   /* mov [rsp-8],rax */
+        0x4c, 0x8b, 0x5c, 0x24, 0xf8,   /* mov r11,[rsp-8] */
+        0xc3
+    };
+    uint8_t ram[8] = {0};
+    UsirMachine machine = {.memory = ram, .memory_size = sizeof ram, .memory_base = pc};
+    machine.registers[4] = pc + 8;
+    SkrX64LiftResult result;
+    size_t position = 0;
+    for (unsigned block = 0; block < 4; ++block) {
+        assert(skr_x64_lift_block(sequence + position, sizeof sequence - position,
+                                  pc + position, program, &result) == USIR_STATUS_OK);
+        assert(result.instruction_count == 1);
+        switch (block) {
+        case 0:
+            assert(result.end == SKR_X64_LIFT_MEMORY_BOUNDARY && !result.memory_access.width &&
+                   result.stop_offset == 5 && result.stop_opcode == 0x48);
+            break;
+        case 1:
+        case 2:
+            assert(result.end == SKR_X64_LIFT_MEMORY_INSTRUCTION &&
+                   result.memory_access.width == 8 && result.memory_access.is_store == (block == 1));
+            assert(skr_x64_memory_address(&result.memory_access, &machine) == pc);
+            break;
+        case 3:
+            assert(result.end == SKR_X64_LIFT_RETURN && !result.memory_access.width);
+            break;
+        }
+        position += result.bytes_consumed;
+        assert(usir_execute(program, &machine, NULL) == USIR_STATUS_OK);
+        assert(machine.next_pc == pc + position);
+    }
+    assert(position == sizeof sequence && machine.registers[11] == UINT64_C(0x01020304));
+    assert(machine.registers[4] == pc + 8 && ram[0] == 4 && ram[3] == 1);
+}
+
 static void check_rejected(UsirProgram *program) {
     static const struct {
         uint8_t bytes[8];
@@ -341,7 +492,10 @@ static void check_rejected(UsirProgram *program) {
         {{0x48}, 1},                           /* truncated REX */
         {{0x48, 0xb8, 1, 2, 3, 4, 5, 6}, 8}, /* truncated imm64 */
         {{0x49, 0x89}, 2},                     /* truncated ModRM */
-        {{0x49, 0x89, 0x08}, 3},               /* memory MOV */
+        {{0x41, 0x89, 0x08}, 3},               /* narrow memory MOV */
+        {{0x48, 0xc7, 0x00, 1, 2, 3, 4}, 7}, /* immediate memory MOV */
+        {{0x67, 0x48, 0x8b, 0x00}, 4},         /* address-size override */
+        {{0x64, 0x48, 0x8b, 0x00}, 4},         /* FS override */
         {{0x4a, 0x31, 0x08}, 3},               /* memory XOR */
         {{0x48, 0xc7, 0xc8, 1, 2, 3, 4}, 7}, /* C7 /1 */
         {{0x48, 0xc7, 0xc0, 1, 2}, 5},        /* truncated C7 /0 immediate */
@@ -388,8 +542,10 @@ int main(void) {
     check_alu(&program);
     check_dispatch(&program);
     check_conditional_dispatch(&program);
+    check_memory_moves(&program);
+    check_memory_boundaries(&program);
     check_rejected(&program);
     usir_program_free(&program);
-    puts("x86-64 register lowering, arithmetic flags and high-PC dispatch: PASS");
+    puts("x86-64 register, flags, isolated memory and high-PC dispatch: PASS");
     return 0;
 }

@@ -497,7 +497,7 @@ static void stateful_memory_type_fixture(void) {
     UsirProgram program;
     usir_program_init(&program);
     UsirValue address = constant(
-        &program, usir_type_integer(32), UINT32_C(0x1000));
+        &program, usir_type_integer(16), UINT32_C(0x1000));
     assert(address);
     UsirValue loaded = usir_emit_value(
         &program, USIR_OP_LOAD, usir_type_integer(64), &address, 1, 0, 0);
@@ -515,6 +515,53 @@ static void stateful_memory_type_fixture(void) {
            result.failing_opcode == USIR_OP_LOAD);
     for (size_t index = 0; index < sizeof output; ++index)
         assert(output[index] == 0xa5);
+    usir_program_free(&program);
+}
+
+static void stateful_memory_qword_fixture(void) {
+    UsirProgram program;
+    usir_program_init(&program);
+    UsirType i64 = usir_type_integer(64);
+    UsirValue address = usir_emit_value(&program, USIR_OP_GET_REGISTER, i64,
+                                        NULL, 0, 0, 0);
+    const uint64_t value = UINT64_C(0xe1786a5240312abc);
+    UsirValue input = constant(&program, i64, value);
+    const UsirValue store[] = {address, input};
+    assert(address && input);
+    assert(usir_emit_effect(&program, USIR_OP_STORE, store, 2, 0, 0) ==
+           USIR_STATUS_OK);
+    UsirValue output = usir_emit_value(&program, USIR_OP_LOAD, i64, &address, 1, 0, 0);
+    assert(output && usir_emit_effect(&program, USIR_OP_SET_REGISTER,
+                                      &output, 1, 0, 1) == USIR_STATUS_OK);
+    dispatch_to(&program, UINT32_C(0x2000));
+    size_t code_size;
+    uint8_t *code = emit_machine_code(&program, &code_size);
+    for (unsigned wraps = 0; wraps <= 1; ++wraps) {
+        uint8_t ref_bytes[17], gen_bytes[17];
+        memset(ref_bytes, 0xa5, sizeof ref_bytes);
+        memcpy(gen_bytes, ref_bytes, sizeof gen_bytes);
+        UsirMachine reference = {0};
+        reference.memory = ref_bytes + 1;
+        reference.memory_size = sizeof ref_bytes - 1;
+        reference.memory_base = UINT64_MAX - 7;
+        reference.registers[0] = reference.memory_base + wraps;
+        UsirMachine generated = reference;
+        generated.memory = gen_bytes + 1;
+        UsirStatus status = wraps ? USIR_STATUS_MEMORY_FAULT : USIR_STATUS_OK;
+        assert(usir_execute(&program, &reference, NULL) == status);
+        assert(reference.registers[1] == (wraps ? 0 : value));
+        for (unsigned byte = 0; byte < 8; ++byte)
+            assert(ref_bytes[1 + byte] == (wraps ? 0xa5 : (uint8_t)(value >> (byte * 8))));
+        assert(ref_bytes[0] == 0xa5 && ref_bytes[9] == 0xa5);
+#if defined(__aarch64__) && defined(__linux__)
+        assert(execute_generated_machine(code, code_size, &generated) == status);
+        assert_machine_state_equal(&generated, &reference);
+        assert(!memcmp(gen_bytes, ref_bytes, sizeof gen_bytes));
+#else
+        (void)generated;
+#endif
+    }
+    free(code);
     usir_program_free(&program);
 }
 
@@ -988,6 +1035,7 @@ int main(void) {
     stateful_lift_fixture();
     stateful_rejection_fixture();
     stateful_memory_type_fixture();
+    stateful_memory_qword_fixture();
     stateful_memory_success_fixture();
     stateful_memory_constant_store_fixture();
     stateful_memory_fault_fixture();

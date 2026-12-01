@@ -3,6 +3,7 @@
 #define SKRILLEX_X64_RUN_H
 
 #include "skrillex/native_code.h"
+#include "skrillex/machine.h"
 
 typedef enum SkrX64RunMode {
     SKR_X64_RUN_REFERENCE = 0,
@@ -18,7 +19,8 @@ typedef enum SkrX64RunStatus {
     SKR_X64_RUN_UNSUPPORTED_GUEST,
     SKR_X64_RUN_BUDGET_EXHAUSTED,
     SKR_X64_RUN_TRANSLATION_FAILED,
-    SKR_X64_RUN_EXECUTION_FAILED
+    SKR_X64_RUN_EXECUTION_FAILED,
+    SKR_X64_RUN_MEMORY_FAULT
 } SkrX64RunStatus;
 
 typedef struct SkrX64RunResult {
@@ -27,9 +29,13 @@ typedef struct SkrX64RunResult {
     size_t instructions;
     size_t native_blocks;
     size_t cache_hits;
+    size_t invalidated_blocks;
+    uint64_t memory_address;
+    uint8_t memory_width;
     unsigned stop_opcode;
     UsirStatus ir_status;
     SkrNativeCodeStatus native_status;
+    SkrMachineStatus memory_status;
 } SkrX64RunResult;
 
 /*
@@ -42,6 +48,18 @@ SkrX64RunStatus skr_x64_run_code(const uint8_t *code, size_t code_size,
                                  uint64_t code_start, uint64_t entry,
                                  size_t instruction_budget, SkrX64RunMode mode,
                                  SkrX64RunResult *result);
+
+/*
+ * Use a serialized physical bus for instruction fetch and staged data access.
+ * The executable interval must be contained in one RAM mapping. Data MOV
+ * accesses can target RAM only. Pass NULL for zero-initialized registers.
+ */
+SkrX64RunStatus skr_x64_run_machine(const SkrMachine *machine,
+                                    uint64_t code_start, size_t code_size,
+                                    uint64_t entry,
+                                    const uint64_t initial_registers[16],
+                                    size_t instruction_budget, SkrX64RunMode mode,
+                                    SkrX64RunResult *result);
 const char *skr_x64_run_status_name(SkrX64RunStatus status);
 
 #endif
