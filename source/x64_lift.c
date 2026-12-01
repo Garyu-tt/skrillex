@@ -142,6 +142,7 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
             case 0x05: decoded.opcode = SKR_X64_SYSTEM_SYSCALL; break;
             case 0x30: decoded.opcode = SKR_X64_SYSTEM_WRMSR; break;
             case 0x32: decoded.opcode = SKR_X64_SYSTEM_RDMSR; break;
+            case 0xa2: decoded.opcode = SKR_X64_SYSTEM_CPUID; break;
         }
     } else if (!operand16 && (rex & 8u) && opcode == 0x07) {
         decoded.opcode = SKR_X64_SYSTEM_SYSRETQ;
@@ -172,6 +173,7 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
             case 0: system = SKR_X64_SYSTEM_SGDT; break;
             case 2: system = SKR_X64_SYSTEM_LGDT; break;
             case 3: system = SKR_X64_SYSTEM_LIDT; break;
+            case 7: system = SKR_X64_SYSTEM_INVLPG; break;
             default: return decoded;
         }
         if (!decode_memory_address(code, size, &position, modrm, rex, pc, &decoded.address))

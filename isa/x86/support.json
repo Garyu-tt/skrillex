@@ -103,6 +103,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
+    "xed:22fd0f290694f34ebd2e08cd": {
+      "comment": "AMD64 system INVLPG at CPL0 accepts a ModR/M memory address and clears translated blocks for canonical operands.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_cpuid_regression.c::verify_invlpg"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_cpuid_regression.c::verify_invlpg"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The System dispatcher executes this instruction directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_cpuid_regression.c::verify_invlpg"]}
+    },
     "xed:30aee52c18db3bcbb237c271": {
       "comment": "AMD64 JNLE supports the unprefixed rel8 form.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
@@ -200,6 +207,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
+    },
+    "xed:645e1d04267bf57509e31b46": {
+      "comment": "AMD64 system CPUID exposes a deterministic paging capability profile at CPL0 and CPL3.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_cpuid_regression.c::verify_cpuid_leaves"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_cpuid_regression.c::verify_cpuid_leaves"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The System dispatcher executes this instruction directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_cpuid_regression.c::verify_cpuid_leaves"]}
     },
     "xed:69c98c9b16aadf388009bae1": {
       "comment": "AMD64 JNBE supports the unprefixed rel8 form.",
@@ -548,7 +562,7 @@
   "notes": [
     "The overlay records exact XED entries exercised by IA-32 and AMD64 runtime tests. Partial claims describe only the verified operand widths, prefixes, register or memory variants, and guest modes.",
     "AMD64 evidence includes register and arithmetic comparisons with native x86 flags, all short and near Jcc, and native dword/qword MOV through checked Machine RAM under QEMU. The dword form also drives the opt-in VirtIO-MMIO test. CPL3 C3 reads its guest return address through user paging.",
-    "AMD64 system tests cover CLI, STI, HLT, IRETQ, LIDT, LGDT, SGDT, MOV from CR2, MOV to or from CR3, register MOV for CS and SS, same-ring far JMP, and register LTR and STR in the portable dispatcher. IRETQ also has cross-CPL return evidence. Fast system-call coverage includes MSR setup, SYSCALL, 64-bit SYSRET, FS and GS memory operands, and SWAPGS.",
+    "AMD64 system tests cover CLI, STI, HLT, IRETQ, LIDT, LGDT, SGDT, MOV from CR2, MOV to or from CR3, register MOV for CS and SS, same-ring far JMP, and register LTR and STR in the portable dispatcher. IRETQ also has cross-CPL return evidence. Fast system-call coverage includes MSR setup, SYSCALL, 64-bit SYSRET, FS and GS memory operands, and SWAPGS. CPUID and INVLPG run in the System dispatcher.",
     "IA-32 native evidence includes PE32 memory MOV, LEA, a boundary fault and a native guest code write that invalidates a cached block.",
     "Unlisted legacy interpreter behavior remains unreviewed under this exact-entry evidence contract and is not silently promoted from release notes."
   ],

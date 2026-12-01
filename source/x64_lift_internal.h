@@ -27,7 +27,9 @@ typedef enum SkrX64SystemOpcode {
     SKR_X64_SYSTEM_WRMSR,
     SKR_X64_SYSTEM_SYSCALL,
     SKR_X64_SYSTEM_SYSRETQ,
-    SKR_X64_SYSTEM_SWAPGS
+    SKR_X64_SYSTEM_SWAPGS,
+    SKR_X64_SYSTEM_CPUID,
+    SKR_X64_SYSTEM_INVLPG
 } SkrX64SystemOpcode;
 
 typedef struct SkrX64SystemInstruction {

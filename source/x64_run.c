@@ -3,6 +3,7 @@
 
 #include "skrillex/aarch64_emit.h"
 #include "skrillex/block_cache.h"
+#include "skrillex/x64_cpuid.h"
 #include "skrillex/usir_opt.h"
 #include "x64_lift_internal.h"
 #include "x64_mmu_internal.h"
@@ -484,6 +485,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_SGDT:
         case SKR_X64_SYSTEM_USER_RET:
         case SKR_X64_SYSTEM_SYSCALL:
+        case SKR_X64_SYSTEM_CPUID:
             break;
         case SKR_X64_SYSTEM_IRETQ:
         case SKR_X64_SYSTEM_WRITE_SS:
@@ -542,6 +544,18 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             uint64_t previous_gs = cpu->segment_bases.gs;
             cpu->segment_bases.gs = cpu->segment_bases.kernel_gs;
             cpu->segment_bases.kernel_gs = previous_gs;
+        } else if (opcode == SKR_X64_SYSTEM_CPUID) {
+            uint64_t *registers = result->machine.registers;
+            SkrX64CpuidResult identity = skr_x64_cpuid(
+                space->paging, (uint32_t)registers[0], (uint32_t)registers[1]);
+            registers[0] = identity.eax;
+            registers[3] = identity.ebx;
+            registers[1] = identity.ecx;
+            registers[2] = identity.edx;
+        } else if (opcode == SKR_X64_SYSTEM_INVLPG) {
+            uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
+            /* The operand identifies an address. Page walks are already uncached. */
+            if (canonical_span(address, 1)) invalidate_all_blocks(cache, result);
         } else if (opcode == SKR_X64_SYSTEM_LIDT || opcode == SKR_X64_SYSTEM_LGDT) {
             uint64_t base;
             uint16_t limit;

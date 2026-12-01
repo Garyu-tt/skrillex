@@ -69,6 +69,14 @@ for the new root and uses it for code, data, and interrupt delivery. The
 active CR3 persists across calls. MOV from CR2 and both CR3 forms leave
 arithmetic flags undefined. [Intel SDM, MOV to and from control registers](https://cdrdv2-public.intel.com/868141/253667-089-sdm-vol-2b.pdf#page=41), [Intel SDM, four-level CR3](https://cdrdv2-public.intel.com/874249/253668-090-sdm-vol-3a.pdf#page=131).
 
+The CPL0 dispatcher accepts the 64-bit ModR/M memory form of INVLPG with
+optional REX register extensions. It computes the operand address without
+accessing it or updating its paging entries.
+The runner always walks guest page tables afresh and conservatively clears
+translated blocks for a canonical operand. A noncanonical operand retires
+as a no-op. CPL3 execution stops with a privilege diagnostic.
+[Intel SDM, INVLPG](https://cdrdv2-public.intel.com/671110/325383-sdm-vol-2abcd.pdf#page=643).
+
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index
 rollover and can report an interrupt request after publishing a used record.
@@ -166,6 +174,16 @@ dispatcher adds the live segment base modulo 2^64 and checks the resulting
 linear span with the current page permissions. Each translated instruction
 uses the staged operand at offset zero, so a change of segment base needs
 no recompilation. [Intel SDM, 64-bit segmentation](https://cdrdv2-public.intel.com/868137/325462-089-sdm-vol-1-2abcd-3abcd-4.pdf#page=3201) · [Intel SDM, SWAPGS](https://cdrdv2-public.intel.com/874240/325462-090-sdm-vol-1-2abcd-3abcd-4.pdf#page=1981).
+
+CPUID is available at CPL0 and CPL3. The synthetic vendor is
+`SkrillexCPU!`, with basic range through leaf 7 and extended range through
+`0x80000008`. Leaf 1 reports MSR access and the prepared PAE paging
+profile. Leaf 7 and unmodeled leaves return zero. Extended leaf
+`0x80000001` reports SYSCALL and long mode. NX and 1 GiB pages follow
+the active guest paging configuration. Leaf `0x80000008` reports the
+configured physical width and a 48-bit linear width. Replies use EAX, EBX,
+ECX and EDX and zero-extend each output. No host capabilities are queried.
+[Intel SDM, CPUID](https://cdrdv2-public.intel.com/929353/253666-093-sdm-vol-2a.pdf#page=321) · [AMD, extended address-size leaf](https://www.amd.com/content/dam/amd/en/documents/processor-tech-docs/programmer-references/56255_OSRR.pdf#page=68).
 
 A fetch or operand page fault updates CR2 and enters IDT vector 14 with the
 faulting RIP, an error code before the usual frame and RF set in the saved
