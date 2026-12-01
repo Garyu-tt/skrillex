@@ -67,9 +67,9 @@ it does not prove execution, GPU readback, scanout, or visual correctness.
 4. Confirm a colored triangle remains visible. A dark green background means
    the compute check passed; dark red means it failed.
 5. Press **Plus** to exit cleanly.
-6. Preserve `sdmc:/switch/skrillex-gpu-smoke.log` (or the documented root-SD
-   fallback), a photo/capture of the triangle, tool versions, firmware version,
-   launch method, and the exact NRO hash.
+6. Preserve `sdmc:/switch/skrillex-gpu-smoke.log` (or the root-SD fallback
+   `sdmc:/skrillex-gpu-smoke.log`), a photo/capture of the triangle, tool
+   versions, firmware version, launch environment, and the exact NRO hash.
 
 The log intentionally distinguishes `present_submitted=PASS` from
 `visual_display_result=MANUAL_EVIDENCE_REQUIRED`: a successful API submission is

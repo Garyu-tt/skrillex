@@ -55,6 +55,7 @@ typedef struct SmokeApp {
 
 static FILE *g_log_file;
 static const char *g_log_path = "unavailable";
+static bool g_log_failed;
 
 static void log_message(const char *format, ...)
 {
@@ -64,11 +65,19 @@ static void log_message(const char *format, ...)
 
     va_list args;
     va_start(args, format);
-    (void)vfprintf(g_log_file, format, args);
+    if (vfprintf(g_log_file, format, args) < 0) {
+        g_log_failed = true;
+    }
     va_end(args);
-    (void)fputc('\n', g_log_file);
-    (void)fflush(g_log_file);
-    (void)fsdevCommitDevice("sdmc");
+    if (fputc('\n', g_log_file) == EOF) {
+        g_log_failed = true;
+    }
+    if (fflush(g_log_file) != 0) {
+        g_log_failed = true;
+    }
+    if (R_FAILED(fsdevCommitDevice("sdmc"))) {
+        g_log_failed = true;
+    }
 }
 
 static bool open_evidence_log(void)
@@ -682,8 +691,8 @@ int main(int argc, char **argv)
     bool compute_passed = false;
     bool render_passed = true;
     bool queue_healthy = false;
+    bool software_candidate = false;
     uint64_t frame_count = UINT64_C(0);
-    int return_code = 1;
 
     (void)argc;
     (void)argv;
@@ -761,24 +770,27 @@ int main(int argc, char **argv)
         frame_count,
         render_passed && frame_count > UINT64_C(0) ? "PASS" : "FAIL");
 
-    if (evidence_log_available &&
+    software_candidate = evidence_log_available &&
         compute_passed &&
         render_passed &&
         frame_count > UINT64_C(0) &&
-        queue_healthy) {
-        return_code = 0;
-    }
-    log_message(
-        "software_result=%s visual_display_result=MANUAL_EVIDENCE_REQUIRED",
-        return_code == 0 ? "PASS" : "FAIL");
+        queue_healthy;
 
     destroy_gpu_objects(&app);
     romfsExit();
 
 finish:
+    log_message(
+        "software_result=%s visual_display_result=MANUAL_EVIDENCE_REQUIRED",
+        software_candidate && !g_log_failed ? "PASS" : "FAIL");
     if (g_log_file != NULL) {
-        (void)fclose(g_log_file);
+        if (fclose(g_log_file) != 0) {
+            g_log_failed = true;
+        }
         g_log_file = NULL;
+        if (R_FAILED(fsdevCommitDevice("sdmc"))) {
+            g_log_failed = true;
+        }
     }
-    return return_code;
+    return software_candidate && !g_log_failed ? 0 : 1;
 }
