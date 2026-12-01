@@ -102,13 +102,15 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_IRETQ, .length = 2};
 
     size_t position = 0;
+    unsigned operand16 = code[0] == 0x66;
+    if (operand16 && ++position == size) goto incomplete;
     unsigned rex = 0;
-    if ((code[0] & 0xf0u) == 0x40u) {
+    if ((code[position] & 0xf0u) == 0x40u) {
         rex = code[position++];
         if (position == size) goto incomplete;
     }
     const unsigned primary = code[position++];
-    if (primary == 0x8c || primary == 0x8e || (primary == 0xff && (rex & 8u))) {
+    if (!operand16 && (primary == 0x8c || primary == 0x8e || (primary == 0xff && (rex & 8u)))) {
         if (rex & 4u) return decoded;
         if (position == size) goto incomplete;
         const unsigned modrm = code[position++];
@@ -135,11 +137,21 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     if (primary != 0x0f) return decoded;
     if (position == size) goto incomplete;
     const unsigned opcode = code[position++];
-    if ((opcode != 0x01 && opcode != 0x20 && opcode != 0x22) || (rex & 4u))
+    if ((operand16 && opcode != 0x00) ||
+        (opcode != 0x00 && opcode != 0x01 && opcode != 0x20 && opcode != 0x22) ||
+        (rex & 4u))
         return decoded;
     if (position == size) goto incomplete;
     const unsigned modrm = code[position++];
-    if (opcode == 0x01 && (modrm >> 6) != 3u) {
+    if (opcode == 0x00 && (modrm >> 6) == 3u) {
+        unsigned group = (modrm >> 3) & 7u;
+        if (group == 1) {
+            decoded.opcode = SKR_X64_SYSTEM_READ_TR;
+            decoded.operand16 = operand16 && !(rex & 8u);
+        } else if (group == 3 && !operand16) {
+            decoded.opcode = SKR_X64_SYSTEM_LOAD_TR;
+        }
+    } else if (opcode == 0x01 && (modrm >> 6) != 3u) {
         SkrX64SystemOpcode system;
         switch ((modrm >> 3) & 7u) {
             case 0: system = SKR_X64_SYSTEM_SGDT; break;

@@ -299,12 +299,26 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
+    "xed:8f96ba897b4aa389a0ecc0e6": {
+      "comment": "AMD64 system STR reads the current task selector into a 16-, 32- or 64-bit register.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_tss_regression.c::verify_guest_task_register"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_tss_regression.c::verify_guest_task_register"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes the task-register instruction directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_tss_regression.c::verify_guest_task_register"]}
+    },
     "xed:99f2f50a9f2629dfe6112db0": {
       "comment": "AMD64 CPL0 LGDT reads a ten-byte ModR/M RAM operand and persists GDTR.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_system_gdt_regression.c::verify_gdt"]},
       "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_gdt_regression.c::verify_gdt"]},
       "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes LGDT directly."},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_system_gdt_regression.c::verify_gdt"]}
+    },
+    "xed:a40fd78b14e721bacc63d347": {
+      "comment": "AMD64 system LTR loads the task register from a register selector and sets TSS descriptor Busy.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_tss_regression.c::verify_guest_task_register"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_tss_regression.c::verify_guest_task_register"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes the task-register instruction directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_tss_regression.c::verify_guest_task_register"]}
     },
     "xed:a446fb859b621d5f8dbf4820": {
       "comment": "AMD64 JNL supports the unprefixed rel32 form.",
@@ -499,7 +513,7 @@
   "notes": [
     "The overlay records exact XED entries exercised by IA-32 and AMD64 runtime tests. Partial claims describe only the verified operand widths, prefixes, register or memory variants, and guest modes.",
     "AMD64 evidence includes register and arithmetic comparisons with native x86 flags, all short and near Jcc, and native dword/qword MOV through checked Machine RAM under QEMU. The dword form also drives the opt-in VirtIO-MMIO test. The freestanding C3 entry completion carries decoding evidence only.",
-    "AMD64 system tests cover CLI, STI, HLT, IRETQ, LIDT, LGDT, SGDT, MOV from CR2, MOV to or from CR3, register MOV for CS and SS, and same-ring far JMP in the portable dispatcher. These entries carry decode, semantics and verification evidence for the CPL0 test profile.",
+    "AMD64 system tests cover CLI, STI, HLT, IRETQ, LIDT, LGDT, SGDT, MOV from CR2, MOV to or from CR3, register MOV for CS and SS, same-ring far JMP, and register LTR and STR in the portable dispatcher. These entries carry decode, semantics and verification evidence for the CPL0 test profile.",
     "IA-32 native evidence includes PE32 memory MOV, LEA, a boundary fault and a native guest code write that invalidates a cached block.",
     "Unlisted legacy interpreter behavior remains unreviewed under this exact-entry evidence contract and is not silently promoted from release notes."
   ],

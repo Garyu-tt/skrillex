@@ -36,6 +36,8 @@ and data mappings and preserves the active root across budget stops.
 The guest can load and read back GDTR, change its ring-0 CS and SS, and
 enter an interrupt handler through a different CS. IRETQ checks and
 restores the saved selectors.
+The guest can load its task register and use a TSS interrupt-stack table.
+An IST gate switches the stack at CPL0, and IRETQ restores the prior stack.
 Deterministic AOT artifacts have a separate verification gate.
 
 On AArch64 Linux, run `make host` and

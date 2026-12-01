@@ -78,6 +78,7 @@ typedef struct SkrX64SystemState {
     uint16_t cs;
     uint16_t ss;
     unsigned segments_loaded; /* Zero seeds the selectors from system.idt. */
+    SkrX64TaskRegister tr; /* A zero selector uses the optional initial TR. */
 } SkrX64SystemState;
 
 typedef void (*SkrX64RouteInterrupts)(void *context, SkrX64Lapic *lapic);
@@ -166,6 +167,8 @@ SkrX64RunStatus skr_x64_run_machine_paged(const SkrMachine *machine,
  * paged RAM pointer. MOV SS defers pending interrupts for one instruction.
  * With an active GDT, interrupt entry and IRETQ can change ring-0 selectors.
  * State preserves the current CS and SS across calls.
+ * Register LTR loads TR and marks its 64-bit TSS descriptor busy. Register
+ * STR reads its selector. An IST gate can use the current TSS for its stack.
  */
 SkrX64RunStatus skr_x64_run_system(const SkrMachine *machine,
                                   const SkrX64MmuConfig *paging,

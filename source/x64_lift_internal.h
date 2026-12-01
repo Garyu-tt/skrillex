@@ -19,7 +19,9 @@ typedef enum SkrX64SystemOpcode {
     SKR_X64_SYSTEM_READ_CS,
     SKR_X64_SYSTEM_READ_SS,
     SKR_X64_SYSTEM_WRITE_SS,
-    SKR_X64_SYSTEM_JUMP_FAR
+    SKR_X64_SYSTEM_JUMP_FAR,
+    SKR_X64_SYSTEM_LOAD_TR,
+    SKR_X64_SYSTEM_READ_TR
 } SkrX64SystemOpcode;
 
 typedef struct SkrX64SystemInstruction {
@@ -27,6 +29,7 @@ typedef struct SkrX64SystemInstruction {
     size_t length;
     SkrX64MemoryAccess address;
     unsigned register_index;
+    unsigned operand16;
     unsigned incomplete;
 } SkrX64SystemInstruction;
 

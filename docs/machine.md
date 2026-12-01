@@ -12,7 +12,7 @@ presentation and device I/O adapters.
 | Profile | Executable boundary | Further requirements |
 |---|---|---|
 | Application Mode | PE32 reference runtime and a freestanding AMD64 PE32+/ELF64 runner. Both 64-bit loaders map independent R, RX and RW ranges, including zero-filled BSS. | Guest calling convention, dynamic loading, OS ABI adaptation and threads. |
-| System Mode | A flat or paged AMD64 guest sets up VirtIO-MMIO and reads a block sector. The CPL0 system profile can load IDTR and GDTR, switch CR3, load CS and SS, and use its GDT for routed IRQ or #PF entry and IRETQ. | x86 reset, privilege changes, TSS and alternate interrupt stacks, TLB and PCID, other exception vectors and nested faults, level routing, clocks, PCI and firmware boot. |
+| System Mode | A flat or paged AMD64 guest sets up VirtIO-MMIO and reads a block sector. The CPL0 system profile can load IDTR, GDTR and TR, switch CR3, and use CS, SS and IST for routed IRQ or #PF entry and IRETQ. | x86 reset, privilege changes, TSS privilege stacks and I/O bitmap, TLB and PCID, other exception vectors and nested faults, level routing, clocks, PCI and firmware boot. |
 | Installation Mode | Deterministic AMD64 entry-block compilation writes a versioned artifact with exact guest bytes and AArch64 code. Verification recompiles with the current backend and compares the entire artifact. | A whole-program inventory, relocations, a persistently reusable trust boundary, semantic deduplication and AOT/JIT handoff for dynamic blocks. |
 
 ## Address map and device execution
@@ -93,7 +93,7 @@ interrupts remain separate work. [Intel SDM, volume 3A](https://www.intel.com/co
 `skr_x64_run_system` accepts an initial IDTR and ring-0 CS/SS from the
 caller. LIDT reads a ten-byte descriptor from paged RAM and preserves the
 loaded limit and canonical base across calls. It handles 64-bit interrupt
-gates with IST zero. Entry aligns RSP down to
+gates and can switch to a stack selected by IST. Entry aligns RSP down to
 16 bytes and stages the five-qword RIP, CS, RFLAGS, original RSP and SS frame
 before accepting the vector. A failed gate or stack check leaves the vector
 pending and the frame untouched. IRETQ checks and restores that frame without
@@ -115,6 +115,20 @@ Accessed bit and paging effects are staged together. Failed validation
 preserves the current selectors, frame and descriptor bytes.
 [Intel SDM, instruction reference](https://www.intel.com/content/www/us/en/content-details/858444/intel-64-and-ia-32-architectures-software-developer-s-manual-combined-volumes-2a-2b-2c-and-2d-instruction-set-reference-a-z.html).
 
+Register-direct LTR loads the selector and caches the 64-bit TSS base and
+effective limit from a 16-byte GDT descriptor. It preflights the descriptor
+read and write before setting Busy and changing TR. Register-direct STR
+reads the visible selector to a 16-, 32- or 64-bit register. The full TR
+persists across calls. [Intel SDM, LTR](https://cdrdv2-public.intel.com/874240/325462-090-sdm-vol-1-2abcd-3abcd-4.pdf#page=1276).
+
+An interrupt gate with IST 1–7 reads the current stack pointer from the
+cached TSS base, checks it, and saves the interrupted SS:RSP on that stack.
+The live SS is preserved at the same privilege level. A replay on an Intel
+Core processor through KVM checked both a software gate and an injected IRQ.
+The runner stages the frame, descriptor and paging effects before accepting
+the interrupt. A failed IST read or stack check leaves the vector pending.
+[AMD64 Architecture Programmer’s Manual, volume 2](https://www.amd.com/content/dam/amd/en/documents/processor-tech-docs/programmer-references/24593.pdf#page=100).
+
 A fetch or operand page fault updates CR2 and enters IDT vector 14 with the
 faulting RIP, an error code before the usual frame and RF set in the saved
 RFLAGS. The guest can read CR2 with MOV r64,CR2, repair the mapping, advance
@@ -123,7 +137,7 @@ while the page-fault handler is active stops with diagnostics and preserves
 the first frame. A failure during delivery also preserves the original
 paging diagnostics. [Intel SDM, page fault](https://cdrdv2-public.intel.com/843856/253668-sdm-vol-3a-dec-24.pdf#page=145), [Intel SDM, saved RF](https://cdrdv2-public.intel.com/843857/253669-sdm-vol-3b-dec-24.pdf#page=153).
 
-CLI, STI, HLT, IRETQ, LIDT, LGDT, SGDT, the segment operations and the
+CLI, STI, HLT, IRETQ, LIDT, LGDT, SGDT, LTR, STR, the segment operations and the
 control-register moves use the portable dispatcher. Guest handler code uses
 the normal USIR or AArch64 path between checked device accesses. MOV SS and
 an STI that sets IF from zero defer pending interrupts until after the next
@@ -131,8 +145,7 @@ instruction, including across a budget stop. HLT preserves the next RIP
 and waits for an eligible interrupt. These controls consume one instruction each. Interrupt and
 exception entry consume zero. The serialized state can be resumed with a
 new budget or after the caller raises a vector. Other exceptions, asynchronous
-multiprocessor timing, privilege transitions and TSS processing are outside
-this profile.
+multiprocessor timing and privilege transitions are outside this profile.
 
 ## Offline entry compilation
 

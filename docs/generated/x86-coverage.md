@@ -31,10 +31,10 @@ Unlisted catalog entries are counted as `missing`. Claims are keyed by stable en
 
 | Stage | Missing | Partial | Implemented, unverified | Verified | Unsupported by design |
 |---|---:|---:|---:|---:|---:|
-| Decode | 1164 | 70 | 0 | 0 | 0 |
-| Semantics | 1165 | 69 | 0 | 0 | 0 |
+| Decode | 1162 | 72 | 0 | 0 | 0 |
+| Semantics | 1163 | 71 | 0 | 0 | 0 |
 | Translation | 1177 | 57 | 0 | 0 | 0 |
-| Full verification | 1165 | 69 | 0 | 0 | 0 |
+| Full verification | 1163 | 71 | 0 | 0 | 0 |
 
 ## Largest extension groups
 
@@ -61,6 +61,6 @@ Unlisted catalog entries are counted as `missing`. Claims are keyed by stable en
 - XED does not supply executable operational semantics; semantic and translation stages require separate implementations and tests.
 - The overlay records exact XED entries exercised by IA-32 and AMD64 runtime tests. Partial claims describe only the verified operand widths, prefixes, register or memory variants, and guest modes.
 - AMD64 evidence includes register and arithmetic comparisons with native x86 flags, all short and near Jcc, and native dword/qword MOV through checked Machine RAM under QEMU. The dword form also drives the opt-in VirtIO-MMIO test. The freestanding C3 entry completion carries decoding evidence only.
-- AMD64 system tests cover CLI, STI, HLT, IRETQ, LIDT, LGDT, SGDT, MOV from CR2, MOV to or from CR3, register MOV for CS and SS, and same-ring far JMP in the portable dispatcher. These entries carry decode, semantics and verification evidence for the CPL0 test profile.
+- AMD64 system tests cover CLI, STI, HLT, IRETQ, LIDT, LGDT, SGDT, MOV from CR2, MOV to or from CR3, register MOV for CS and SS, same-ring far JMP, and register LTR and STR in the portable dispatcher. These entries carry decode, semantics and verification evidence for the CPL0 test profile.
 - IA-32 native evidence includes PE32 memory MOV, LEA, a boundary fault and a native guest code write that invalidates a cached block.
 - Unlisted legacy interpreter behavior remains unreviewed under this exact-entry evidence contract and is not silently promoted from release notes.
