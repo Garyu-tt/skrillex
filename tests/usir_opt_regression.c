@@ -202,11 +202,60 @@ static void dead_values_fixture(void) {
     usir_program_free(&program);
 }
 
+static void same_operand_fixture(void) {
+    static const UsirOpcode operations[] = {
+        USIR_OP_ISUB, USIR_OP_IXOR, USIR_OP_ICMP_EQ, USIR_OP_ICMP_ULT,
+        USIR_OP_ICMP_SLT};
+    UsirProgram program;
+    usir_program_init(&program);
+    UsirType i8 = usir_type_integer(8);
+    UsirType i1 = usir_type_integer(1);
+    for (size_t op = 0; op < sizeof operations / sizeof operations[0]; ++op) {
+        usir_program_reset(&program);
+        UsirValue reg = usir_emit_value(&program, USIR_OP_GET_REGISTER, i8,
+                                       NULL, 0, 0, 0);
+        UsirValue computed = binary(&program, operations[op], op < 2 ? i8 : i1,
+                                     reg, reg);
+        assert(reg && computed);
+        assert(usir_emit_effect(&program, USIR_OP_RETURN, &computed, 1, 0, 0) ==
+               USIR_STATUS_OK);
+        for (unsigned value = 0; value < 256; ++value) {
+            UsirMachine machine = {0};
+            machine.registers[0] = value;
+            assert(execute(&program, &machine, USIR_STATUS_OK) == (op == 2));
+        }
+        SkrUsirOptimizeResult result;
+        assert(skr_usir_fold_constants(&program, &result) == USIR_STATUS_OK);
+        assert(result.folded_instructions == 1);
+        size_t removed;
+        assert(skr_usir_eliminate_dead_values(&program, &removed) == USIR_STATUS_OK);
+        assert(removed == 1);
+        UsirMachine machine = {0};
+        assert(execute(&program, &machine, USIR_STATUS_OK) == (op == 2));
+    }
+
+    usir_program_reset(&program);
+    UsirValue flag = usir_emit_value(&program, USIR_OP_GET_FLAG, i1, NULL, 0,
+                                    0, USIR_FLAG_ZERO);
+    UsirValue xor_value = binary(&program, USIR_OP_IXOR, i1, flag, flag);
+    assert(flag && xor_value);
+    assert(usir_emit_effect(&program, USIR_OP_RETURN, &xor_value, 1, 0, 0) ==
+           USIR_STATUS_OK);
+    assert(skr_usir_fold_constants(&program, NULL) == USIR_STATUS_OK);
+    size_t removed;
+    assert(skr_usir_eliminate_dead_values(&program, &removed) == USIR_STATUS_OK);
+    assert(removed == 0);
+    UsirMachine machine = {0};
+    (void)execute(&program, &machine, USIR_STATUS_UNDEFINED_VALUE);
+    usir_program_free(&program);
+}
+
 int main(void) {
     differential_constants_fixture();
     state_and_undefined_fixture();
     flag_primitive_fixture();
     dead_values_fixture();
+    same_operand_fixture();
     puts("USIR conservative constant folding fixtures: PASS");
     return 0;
 }

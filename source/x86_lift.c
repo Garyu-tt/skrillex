@@ -331,7 +331,9 @@ UsirStatus skr_x86_lift_block(const uint8_t *code, size_t code_size,
                 unsigned destination = destination_is_reg ? reg : rm;
                 unsigned source = destination_is_reg ? rm : reg;
                 UsirValue left = emit_get_register(program, destination);
-                UsirValue right = emit_get_register(program, source);
+                UsirValue right = source == destination
+                                      ? left
+                                      : emit_get_register(program, source);
                 UsirValue value = left && right
                                       ? emit_alu(program, kind, left, right)
                                       : 0;

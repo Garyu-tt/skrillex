@@ -47,6 +47,28 @@ static int all_inputs_known(const UsirInstruction *instruction,
     return 1;
 }
 
+static int fold_same_operand(const UsirInstruction *instruction,
+                              uint64_t *folded) {
+    if (instruction->input_count != 2 ||
+        instruction->inputs[0] != instruction->inputs[1])
+        return 0;
+    /* Reflexivity of comparison and modulo subtraction hold at any width.
+     * For XOR each pair of corresponding bits is equal. */
+    switch ((UsirOpcode)instruction->opcode) {
+    case USIR_OP_ICMP_EQ:
+        *folded = 1;
+        return 1;
+    case USIR_OP_ISUB:
+    case USIR_OP_IXOR:
+    case USIR_OP_ICMP_ULT:
+    case USIR_OP_ICMP_SLT:
+        *folded = 0;
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 static int fold_value(const UsirInstruction *instruction,
                       const unsigned char *known, const uint64_t *values,
                       uint64_t *folded) {
@@ -55,6 +77,7 @@ static int fold_value(const UsirInstruction *instruction,
     unsigned bits = instruction->type.bits;
     uint64_t mask = width_mask(bits);
 
+    if (fold_same_operand(instruction, folded)) return 1;
     if (opcode == USIR_OP_SELECT && known[instruction->inputs[0]]) {
         unsigned selected = values[instruction->inputs[0]] ? 1u : 2u;
         if (!known[instruction->inputs[selected]]) return 0;
