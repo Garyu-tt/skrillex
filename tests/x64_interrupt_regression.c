@@ -24,6 +24,10 @@
 enum {
     VECTOR = 0x51,
     PAGE_SIZE = 4096,
+    KERNEL_CS = 8,
+    KERNEL_SS = 16,
+    HANDLER_CS = 24,
+    HANDLER_SS = 32,
     PRESENT = 1,
     WRITE = 2,
     ACCESSED = 32,
@@ -82,7 +86,7 @@ static void init(Fixture *fixture, unsigned table_permissions) {
     };
     fixture->config = (SkrX64InterruptConfig){
         .idtr_base = GATE - VECTOR * 16, .limit = VECTOR * 16 + 15,
-        .cs = 8, .ss = 16
+        .cs = KERNEL_CS, .ss = KERNEL_SS
     };
     assert(skr_machine_map_ram(&fixture->machine, TABLES, (uint8_t *)&fixture->tables,
                                sizeof fixture->tables, table_permissions) == SKR_MACHINE_OK);
@@ -122,13 +126,14 @@ static SkrX64InterruptState initial(void) {
     return (SkrX64InterruptState){
         .rip = ORIGINAL_RIP, .rsp = ORIGINAL_RSP,
         .rflags = SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF |
-                  CF | TF | DF | NT | RF | AC
+                  CF | TF | DF | NT | RF | AC,
+        .cs = KERNEL_CS, .ss = KERNEL_SS
     };
 }
 
 static void equal_state(SkrX64InterruptState actual, SkrX64InterruptState expected) {
     assert(actual.rip == expected.rip && actual.rsp == expected.rsp &&
-           actual.rflags == expected.rflags);
+           actual.rflags == expected.rflags && actual.cs == expected.cs && actual.ss == expected.ss);
 }
 
 static SkrX64InterruptStatus enter(Fixture *fixture, SkrX64InterruptState *state,
@@ -179,6 +184,7 @@ static void check_roundtrip(void) {
     SkrX64InterruptState state = before;
     assert(enter(&fixture, &state, NULL) == SKR_X64_INTERRUPT_OK);
     assert(state.rip == HANDLER && state.rsp == FRAME);
+    assert(state.cs == KERNEL_CS && state.ss == KERNEL_SS);
     assert(state.rflags == (SKR_X64_INTERRUPT_RFLAGS_FIXED | CF | DF | AC));
     assert(qword(fixture.stack_low + PAGE_SIZE - 24) == before.rip);
     assert(qword(fixture.stack_low + PAGE_SIZE - 16) == fixture.config.cs);
@@ -537,7 +543,9 @@ static void check_return_descriptors(void) {
     assert(enter(&fixture, &state, NULL) == SKR_X64_INTERRUPT_OK);
     assert(qword(fixture.stack_high + 8) == 0);
     assert(iretq(&fixture, &state, NULL) == SKR_X64_INTERRUPT_OK);
-    equal_state(state, initial());
+    SkrX64InterruptState expected = initial();
+    expected.ss = 0;
+    equal_state(state, expected);
 }
 
 static void check_split_descriptor(void) {
@@ -577,6 +585,116 @@ static void check_descriptor_stack_alias(void) {
     assert((*pte(&fixture, GDT) & (ACCESSED | DIRTY)) == (ACCESSED | DIRTY));
 }
 
+static SkrX64InterruptStatus load_ss(Fixture *fixture, uint16_t selector,
+                                      SkrX64InterruptResult *result) {
+    return skr_x64_interrupt_load_ss(&fixture->machine, &fixture->paging, &fixture->config,
+                                      selector, result);
+}
+
+static SkrX64InterruptStatus load_cs(Fixture *fixture, uint16_t selector,
+                                      SkrX64InterruptResult *result) {
+    return skr_x64_interrupt_load_cs(&fixture->machine, &fixture->paging, &fixture->config,
+                                      selector, result);
+}
+
+static void check_segment_loads(void) {
+    Fixture fixture;
+    init(&fixture, SKR_MACHINE_READ | SKR_MACHINE_WRITE);
+    SkrX64InterruptResult result;
+    assert(load_ss(&fixture, 0, NULL) == SKR_X64_INTERRUPT_OK);
+    assert(load_ss(&fixture, KERNEL_SS, NULL) == SKR_X64_INTERRUPT_INVALID_ARGUMENT);
+    assert(load_cs(&fixture, KERNEL_CS, NULL) == SKR_X64_INTERRUPT_INVALID_ARGUMENT);
+
+    install_gdt(&fixture, SKR_MACHINE_READ | SKR_MACHINE_WRITE, 0);
+    assert(load_ss(&fixture, 3, NULL) == SKR_X64_INTERRUPT_INVALID_DESCRIPTOR);
+    assert(load_ss(&fixture, KERNEL_SS | 4, NULL) == SKR_X64_INTERRUPT_INVALID_DESCRIPTOR);
+    assert(load_cs(&fixture, 0, NULL) == SKR_X64_INTERRUPT_INVALID_DESCRIPTOR);
+    assert(load_cs(&fixture, KERNEL_CS | 3, NULL) == SKR_X64_INTERRUPT_INVALID_DESCRIPTOR);
+    assert(load_ss(&fixture, KERNEL_CS, &result) == SKR_X64_INTERRUPT_INVALID_DESCRIPTOR);
+    assert(result.linear_address == GDT + KERNEL_CS);
+    assert(load_cs(&fixture, KERNEL_SS, &result) == SKR_X64_INTERRUPT_INVALID_DESCRIPTOR);
+    assert(result.linear_address == GDT + KERNEL_SS);
+    assert(load_ss(&fixture, HANDLER_SS, &result) == SKR_X64_INTERRUPT_GDT_LIMIT);
+    assert(result.linear_address == GDT + HANDLER_SS);
+
+    assert(load_ss(&fixture, KERNEL_SS, &result) == SKR_X64_INTERRUPT_PAGE_FAULT);
+    assert(result.linear_address == GDT + KERNEL_SS + 5);
+    assert(result.mmu.page_fault_error == (SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_WRITE));
+    assert(load_cs(&fixture, KERNEL_CS, &result) == SKR_X64_INTERRUPT_PAGE_FAULT);
+    assert(result.linear_address == GDT + KERNEL_CS + 5);
+    check_unwritten(&fixture);
+    assert(fixture.gdt[KERNEL_CS + 5] == 0x9a && fixture.gdt[KERNEL_SS + 5] == 0x92);
+
+    fixture.gdt[KERNEL_SS + 5] |= 1;
+    assert(load_ss(&fixture, KERNEL_SS, NULL) == SKR_X64_INTERRUPT_OK);
+    assert((*pte(&fixture, GDT) & (ACCESSED | DIRTY)) == ACCESSED);
+    put(pte(&fixture, GDT), GDT_PA | PRESENT | WRITE, 8);
+    assert(load_cs(&fixture, KERNEL_CS, NULL) == SKR_X64_INTERRUPT_OK);
+    assert(fixture.gdt[KERNEL_CS + 5] == 0x9b);
+    assert((*pte(&fixture, GDT) & (ACCESSED | DIRTY)) == (ACCESSED | DIRTY));
+}
+
+static void check_same_ring_selector_changes(void) {
+    for (unsigned page_fault = 0; page_fault < 2; ++page_fault) {
+        Fixture fixture;
+        init(&fixture, SKR_MACHINE_READ | SKR_MACHINE_WRITE);
+        install_gdt(&fixture, SKR_MACHINE_READ | SKR_MACHINE_WRITE, WRITE);
+        fixture.config.gdtr_limit = HANDLER_SS + 7;
+        put(fixture.gdt + HANDLER_CS, UINT64_C(0x00af9a000000ffff), 8);
+        put(fixture.gdt + HANDLER_SS, UINT64_C(0x00cf92000000ffff), 8);
+
+        set_gate(&fixture, HANDLER, HANDLER_CS | 4, 0x8e, 0);
+        SkrX64InterruptState before = initial();
+        before.rflags &= ~SKR_X64_INTERRUPT_RFLAGS_RF;
+        /* Config carries the input selectors, even when output slots contain stale values. */
+        before.cs = 0xbabe;
+        before.ss = 0xfeed;
+        SkrX64InterruptState state = before;
+        SkrX64InterruptResult result;
+        assert(enter(&fixture, &state, &result) == SKR_X64_INTERRUPT_INVALID_GATE);
+        assert(result.linear_address == GATE);
+        equal_state(state, before);
+        check_unwritten(&fixture);
+
+        set_gate(&fixture, HANDLER, HANDLER_CS | 3, 0x8e, 0);
+        if (page_fault) {
+            select_page_fault_gate(&fixture);
+            assert(enter_page_fault(&fixture, 0, &state, NULL) == SKR_X64_INTERRUPT_OK);
+            assert(state.rsp == PAGE_FAULT_FRAME);
+            state.rsp += 8;
+        } else {
+            assert(enter(&fixture, &state, NULL) == SKR_X64_INTERRUPT_OK);
+        }
+        assert(state.rip == HANDLER && state.rsp == FRAME);
+        assert(state.cs == HANDLER_CS && state.ss == KERNEL_SS);
+        assert(qword(fixture.stack_low + PAGE_SIZE - 16) == KERNEL_CS);
+        assert(qword(fixture.stack_high + 8) == KERNEL_SS);
+        assert(fixture.gdt[HANDLER_CS + 5] == 0x9b);
+        assert(fixture.gdt[KERNEL_CS + 5] == 0x9a && fixture.gdt[KERNEL_SS + 5] == 0x92);
+
+        assert(load_ss(&fixture, HANDLER_SS, NULL) == SKR_X64_INTERRUPT_OK);
+        fixture.config.cs = HANDLER_CS;
+        fixture.config.ss = HANDLER_SS;
+        state.ss = HANDLER_SS;
+        const SkrX64InterruptState handler = state;
+        put(fixture.stack_low + PAGE_SIZE - 16, KERNEL_CS | 3, 8);
+        assert(iretq(&fixture, &state, &result) == SKR_X64_INTERRUPT_INVALID_FRAME);
+        assert(result.linear_address == FRAME + 8);
+        equal_state(state, handler);
+        assert(fixture.gdt[KERNEL_CS + 5] == 0x9a);
+
+        put(fixture.stack_low + PAGE_SIZE - 16, KERNEL_CS, 8);
+        if (page_fault) put(fixture.stack_high + 8, 0, 8);
+        assert(iretq(&fixture, &state, NULL) == SKR_X64_INTERRUPT_OK);
+        before.cs = KERNEL_CS;
+        before.ss = page_fault ? 0 : KERNEL_SS;
+        if (page_fault) before.rflags |= SKR_X64_INTERRUPT_RFLAGS_RF;
+        equal_state(state, before);
+        assert(fixture.gdt[KERNEL_CS + 5] == 0x9b);
+        assert(fixture.gdt[KERNEL_SS + 5] == (page_fault ? 0x92 : 0x93));
+    }
+}
+
 int main(void) {
     check_roundtrip();
     check_bad_gates();
@@ -590,8 +708,11 @@ int main(void) {
     check_return_descriptors();
     check_split_descriptor();
     check_descriptor_stack_alias();
+    check_segment_loads();
+    check_same_ring_selector_changes();
     puts("AMD64 IDT interrupt entry, atomic LAPIC acceptance and IRETQ: PASS");
     puts("AMD64 #PF error frame, saved RF and atomic entry: PASS");
     puts("AMD64 guest GDT descriptors, Accessed bit and rollback: PASS");
+    puts("AMD64 same-ring segment loads, IRQ/#PF and IRETQ selectors: PASS");
     return 0;
 }

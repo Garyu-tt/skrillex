@@ -31,8 +31,8 @@ typedef enum SkrX64InterruptStatus {
 typedef struct SkrX64InterruptConfig {
     uint64_t idtr_base;
     uint16_t limit;   /* Inclusive IDT byte limit. */
-    uint16_t cs;
-    uint16_t ss;
+    uint16_t cs;     /* Current code selector. */
+    uint16_t ss;     /* Current stack selector. */
     /* Zero uses the default mask. A subset must include the fixed bit. */
     uint64_t rflags_mask;
     uint64_t gdtr_base;
@@ -44,6 +44,9 @@ typedef struct SkrX64InterruptState {
     uint64_t rip;
     uint64_t rsp;
     uint64_t rflags;
+    /* Outputs on success. The current input selectors come from the config. */
+    uint16_t cs;
+    uint16_t ss;
 } SkrX64InterruptState;
 
 typedef struct SkrX64InterruptResult {
@@ -54,11 +57,12 @@ typedef struct SkrX64InterruptResult {
 } SkrX64InterruptResult;
 
 /*
- * Enter a present long-mode interrupt gate at CPL0 with IST zero. The flat
- * CS and SS selectors are fixed by the caller. For an external interrupt, the
- * caller checks whether CPU interrupt delivery is enabled before calling.
- * With an active GDT, the gate's CS must name a present, non-conforming 64-bit
- * code descriptor for ring 0. IDT, GDT and stack use supervisor paging and
+ * Enter a present long-mode interrupt gate at CPL0 with IST zero. For an
+ * external interrupt, the caller checks whether CPU interrupt delivery is
+ * enabled before calling. The frame saves the current CS and SS. With an
+ * active GDT, the gate's CS may select any present, non-conforming 64-bit
+ * code descriptor for ring 0. The prepared profile requires the current CS.
+ * IDT, GDT and stack use supervisor paging and
  * must be backed by RAM. The caller serializes Machine access. The frame,
  * descriptor Accessed bit, paging A/D bits and CPU state update together
  * after validation. On failure these are unchanged. The diagnostic result is
@@ -99,10 +103,30 @@ SkrX64InterruptStatus skr_x64_interrupt_enter_page_fault(const SkrMachine *machi
                                                          SkrX64InterruptResult *result);
 
 /*
- * Restore RIP, RSP and RFLAGS from a long-mode frame with the same CS and SS.
- * With an active GDT, non-null SS must select a present writable ring-0 data
- * descriptor. The GDT, stack and paging checks use the interrupt-entry
- * transaction contract. Privilege switches and LDT selectors are unsupported.
+ * Validate a new same-ring selector and publish its descriptor Accessed bit
+ * and paging A/D changes together. Non-null selectors require an active GDT
+ * and RPL zero. SS accepts the null selector at CPL0. CS must select a
+ * present, non-conforming 64-bit code descriptor and non-null SS a present
+ * writable data descriptor. The caller publishes the new CPU selector after
+ * success and serializes Machine access. The diagnostic result is optional.
+ */
+SkrX64InterruptStatus skr_x64_interrupt_load_ss(const SkrMachine *machine,
+                                                const SkrX64MmuConfig *paging,
+                                                const SkrX64InterruptConfig *config,
+                                                uint16_t selector,
+                                                SkrX64InterruptResult *result);
+SkrX64InterruptStatus skr_x64_interrupt_load_cs(const SkrMachine *machine,
+                                                const SkrX64MmuConfig *paging,
+                                                const SkrX64InterruptConfig *config,
+                                                uint16_t selector,
+                                                SkrX64InterruptResult *result);
+
+/*
+ * Restore RIP, RSP, RFLAGS, CS and SS from a long-mode frame. With an active
+ * GDT, the frame's selectors must satisfy the same ring-0 descriptor rules
+ * as load_cs and load_ss. The prepared profile requires the current CS and
+ * SS. The GDT, stack and paging checks use the interrupt-entry transaction
+ * contract. Privilege switches and LDT selectors are unsupported.
  * RFLAGS must include the fixed bit and exclude all bits outside the configured
  * mask. The default profile excludes VM, VIF, VIP and reserved flag bits.
  */
