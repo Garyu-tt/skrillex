@@ -54,6 +54,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::effective_address_fixture", "test:tests/translated_pe_regression.c::memory_pipeline"]},
       "verification": {"state": "partial", "evidence": ["test:tests/translated_pe_regression.c::memory_pipeline"]}
     },
+    "xed:14c783fd1ae4436ee744ea69": {
+      "comment": "Unprefixed CLI clears IF in the serialized AMD64 CPL0 system profile.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_halt_and_wake"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_halt_and_wake"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes CLI directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_halt_and_wake"]}
+    },
     "xed:16abca4390729ae6b5c8fca8": {
       "comment": "AMD64 JNZ supports the unprefixed rel8 form.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
@@ -137,6 +144,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture"]},
       "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture"]},
       "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture"]}
+    },
+    "xed:5b46e158dc71183bda7b088a": {
+      "comment": "48 CF restores the validated same-CPL interrupt frame in the AMD64 system profile.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_halt_and_wake"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_virtio_machine_regression.c::verify_virtio"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes IRETQ directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_halt_and_wake", "test:tests/x64_virtio_machine_regression.c::verify_virtio"]}
     },
     "xed:5b56c85efd543a44f01823d2": {
       "comment": "AMD64 JNP supports the unprefixed rel8 form.",
@@ -313,6 +327,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
+    "xed:c9ca0acda2843e2fabb151b0": {
+      "comment": "Unprefixed STI sets IF at CPL0 and preserves the interrupt shadow across a budget stop.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_halt_and_wake"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_virtio_machine_regression.c::verify_virtio"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes STI directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_halt_and_wake", "test:tests/x64_virtio_machine_regression.c::verify_virtio"]}
+    },
     "xed:ca28ddfd63e2365bcfe8279c": {
       "comment": "AMD64 JLE supports the unprefixed rel32 form.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
@@ -410,11 +431,19 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
+    },
+    "xed:fb69374d6e49d4ae99718749": {
+      "comment": "Unprefixed HLT at CPL0 advances RIP and waits for an eligible local-APIC interrupt.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_halt_and_wake"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_halt_and_wake"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes HLT directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_halt_and_wake"]}
     }
   },
   "notes": [
-    "The overlay records exact XED entries exercised by IA-32 and AMD64 USIR tests. Partial claims describe only the verified operand widths, prefixes, register or memory variants, and guest modes.",
+    "The overlay records exact XED entries exercised by IA-32 and AMD64 runtime tests. Partial claims describe only the verified operand widths, prefixes, register or memory variants, and guest modes.",
     "AMD64 evidence includes register and arithmetic comparisons with native x86 flags, all short and near Jcc, and native dword/qword MOV through checked Machine RAM under QEMU. The dword form also drives the opt-in VirtIO-MMIO test. The freestanding C3 entry completion carries decoding evidence only.",
+    "AMD64 system tests cover CLI, STI, HLT and IRETQ in the portable dispatcher. These entries carry decode, semantics and verification evidence for the CPL0 test profile.",
     "IA-32 native evidence includes PE32 memory MOV, LEA, a boundary fault and a native guest code write that invalidates a cached block.",
     "Unlisted legacy interpreter behavior remains unreviewed under this exact-entry evidence contract and is not silently promoted from release notes."
   ],

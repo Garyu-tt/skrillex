@@ -26,8 +26,9 @@ The [Skrillex Machine architecture](docs/machine.md) describes the Application,
 System and Installation profiles. Its physical address map supports RAM and
 MMIO. The system tests run a synthetic AMD64 guest that configures
 VirtIO-MMIO, fills a split queue and reads a disk sector through nonidentity
-AMD64 page tables. The paged runner updates accessed and dirty bits, and the
-test routes the device request to a local xAPIC and checks the guest EOI.
+AMD64 page tables. The paged runner updates accessed and dirty bits. The
+system test routes the device request to a local xAPIC, enters the guest
+handler through its IDT, and returns with IRETQ after the guest's EOI.
 Deterministic AOT artifacts have a separate verification gate.
 
 On AArch64 Linux, run `make host` and

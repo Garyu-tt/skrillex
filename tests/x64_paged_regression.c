@@ -480,6 +480,62 @@ static void verify_pte_remap(SkrX64RunMode mode) {
     assert(entry == (replacement_entry | PTE_ACCESSED));
 }
 
+static void verify_halt_and_wake(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    const uint8_t main_code[] = {0xfb, 0xf4, 0xfa, 0xf4}; /* STI; HLT; CLI; HLT */
+    const uint8_t handler[] = {0x48, 0xcf};
+    const uint64_t target = CODE_VA + 16;
+    const uint64_t initial_rsp = DATA_VA + 2 * PAGE - 3;
+    const uint64_t initial_rflags = SKR_X64_INTERRUPT_RFLAGS_FIXED | 1 | (UINT64_C(1) << 10);
+    const unsigned vector = 0x51;
+    memcpy(fixture.code[0], main_code, sizeof main_code);
+    memcpy(fixture.code[0] + 16, handler, sizeof handler);
+
+    SkrX64Lapic lapic = {0};
+    assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+    assert(skr_machine_write_le(&fixture.machine, SKR_X64_LAPIC_BASE + SKR_X64_LAPIC_SVR, 4,
+                                SKR_X64_LAPIC_SOFTWARE_ENABLE | 0xff) == SKR_MACHINE_OK);
+    const uint64_t gate = DATA_PA0 + 16 * vector;
+    const uint64_t low = (target & 0xffff) | (UINT64_C(8) << 16) |
+                         (UINT64_C(0x8e) << 40) | (((target >> 16) & 0xffff) << 48);
+    assert(skr_machine_write_le(&fixture.machine, gate, 8, low) == SKR_MACHINE_OK);
+    assert(skr_machine_write_le(&fixture.machine, gate + 8, 8, target >> 32) == SKR_MACHINE_OK);
+
+    const SkrX64SystemConfig system = {.idt = { .idtr_base = DATA_VA,
+                                               .limit = PAGE - 1, .cs = 8, .ss = 16 },
+                                        .lapic = &lapic};
+    SkrX64SystemState state = {.registers = {[4] = initial_rsp}, .rip = CODE_VA,
+                               .rflags = initial_rflags,
+                               .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS};
+    SkrX64RunResult result;
+    assert(skr_x64_run_machine_paged(&fixture.machine, &fixture.config, 0, CODE_VA, PAGE,
+                                     CODE_VA, NULL, 16, mode, &result) ==
+           SKR_X64_RUN_UNSUPPORTED_GUEST);
+    assert(skr_x64_run_system(&fixture.machine, &fixture.config, &system, CODE_VA, PAGE,
+                              &state, 16, mode, &result) == SKR_X64_RUN_HALTED);
+    assert(result.instructions == 2 && !result.interrupt_entries && state.halted);
+    assert(state.rip == CODE_VA + 2 && !state.interrupt_shadow);
+    assert(state.rflags & SKR_X64_INTERRUPT_RFLAGS_IF);
+    assert(skr_x64_run_system(&fixture.machine, &fixture.config, &system, CODE_VA, PAGE,
+                              &state, 16, mode, &result) == SKR_X64_RUN_HALTED);
+    assert(!result.instructions && state.rip == CODE_VA + 2);
+
+    assert(skr_x64_lapic_raise(&lapic, vector));
+    assert(skr_x64_run_system(&fixture.machine, &fixture.config, &system, CODE_VA, PAGE,
+                              &state, 16, mode, &result) == SKR_X64_RUN_HALTED);
+    assert(result.instructions == 3 && result.interrupt_entries == 1 &&
+           result.interrupt_returns == 1 && result.interrupt_vector == vector);
+    assert(state.rip == CODE_VA + sizeof main_code && state.halted);
+    assert(state.rflags == initial_rflags);
+    assert(state.registers[4] == initial_rsp);
+    uint64_t isr;
+    const unsigned bank = (vector / 32) * SKR_X64_LAPIC_REGISTER_STRIDE;
+    assert(skr_machine_read_le(&fixture.machine, SKR_X64_LAPIC_BASE + SKR_X64_LAPIC_ISR + bank,
+                               4, &isr) == SKR_MACHINE_OK);
+    assert(isr == (UINT64_C(1) << (vector % 32))); /* IRETQ does not acknowledge the APIC. */
+}
+
 static void verify_all(SkrX64RunMode mode) {
     verify_cross_page_instruction(mode);
     verify_speculative_boundary(mode);
@@ -491,6 +547,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_split_mmio_stops(mode);
     verify_budget_after_cached_block(mode);
     verify_pte_remap(mode);
+    verify_halt_and_wake(mode);
 }
 
 int main(void) {
@@ -498,8 +555,10 @@ int main(void) {
     if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
         verify_all(SKR_X64_RUN_NATIVE);
         puts("AMD64 paged execution, cross-page transactions and precise faults: PASS (AArch64)");
+        puts("AMD64 STI/HLT, IRQ wake and IRETQ: PASS (AArch64)");
     } else {
         puts("AMD64 paged execution, cross-page transactions and precise faults: PASS (USIR)");
+        puts("AMD64 STI/HLT, IRQ wake and IRETQ: PASS (USIR)");
     }
     return 0;
 }

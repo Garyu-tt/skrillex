@@ -31,14 +31,15 @@ VIRTIO_BLOCK = source/virtio_block.c $(VIRTIO_SPLIT)
 VIRTIO_MMIO = source/virtio_mmio.c $(VIRTIO_BLOCK)
 X64_MMU = source/x64_mmu.c $(MACHINE)
 X64_LAPIC = source/x64_lapic.c
+X64_INTERRUPT = source/x64_interrupt.c $(X64_LAPIC) $(X64_MMU)
 X64_AOT = source/x64_aot.c source/x64_lift.c source/usir.c $(OPTIMIZER) $(EMITTER)
-X64 = source/x64_lift.c source/x64_run.c source/x64_aot.c source/pe64_image.c source/elf64_image.c $(X64_MMU)
+X64 = source/x64_lift.c source/x64_run.c source/x64_aot.c source/pe64_image.c source/elf64_image.c $(X64_INTERRUPT)
 X64_TEST = source/usir.c $(OPTIMIZER) $(EMITTER) $(NATIVE) $(CACHE) $(X64)
 HOST_TESTS = legacy usir usir-opt emitter cache pipeline native translated-pe memory-transaction \
 	pe64-image elf64-image x64-lift translated-x64 machine x64-aot virtio-split virtio-block \
-	virtio-mmio x64-mmu x64-paged x64-lapic x64-virtio-machine
+	virtio-mmio x64-mmu x64-paged x64-lapic x64-interrupt x64-virtio-machine
 AARCH64_TESTS = emitter native translated-pe translated-x64 machine x64-aot virtio-split \
-	virtio-block virtio-mmio x64-mmu x64-paged x64-lapic x64-virtio-machine
+	virtio-block virtio-mmio x64-mmu x64-paged x64-lapic x64-interrupt x64-virtio-machine
 
 .PHONY: all host check check-aarch64 check-isa switch cpu-fixture switch-gpu \
 	shader-compute shader-compute-input switch-gpu-spirv switch-gpu-spirv-input \
@@ -115,7 +116,10 @@ $(BUILD_DIR)/x64-mmu: tests/x64_mmu_regression.c $(X64_MMU) $(HEADERS) | $(BUILD
 $(BUILD_DIR)/x64-lapic: tests/x64_lapic_regression.c $(X64_LAPIC) $(MACHINE) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
-$(BUILD_DIR)/x64-virtio-machine: tests/x64_virtio_machine_regression.c $(X64_TEST) $(VIRTIO_MMIO) $(X64_LAPIC) $(HEADERS) | $(BUILD_DIR)
+$(BUILD_DIR)/x64-interrupt: tests/x64_interrupt_regression.c $(X64_INTERRUPT) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-virtio-machine: tests/x64_virtio_machine_regression.c $(X64_TEST) $(VIRTIO_MMIO) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/x64-paged: tests/x64_paged_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
@@ -154,7 +158,10 @@ $(BUILD_DIR)/aarch64/x64-mmu: tests/x64_mmu_regression.c $(X64_MMU) $(HEADERS) |
 $(BUILD_DIR)/aarch64/x64-lapic: tests/x64_lapic_regression.c $(X64_LAPIC) $(MACHINE) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
-$(BUILD_DIR)/aarch64/x64-virtio-machine: tests/x64_virtio_machine_regression.c $(X64_TEST) $(VIRTIO_MMIO) $(X64_LAPIC) $(HEADERS) | $(BUILD_DIR)/aarch64
+$(BUILD_DIR)/aarch64/x64-interrupt: tests/x64_interrupt_regression.c $(X64_INTERRUPT) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-virtio-machine: tests/x64_virtio_machine_regression.c $(X64_TEST) $(VIRTIO_MMIO) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/x64-paged: tests/x64_paged_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
@@ -321,7 +328,7 @@ $(BUILD_DIR)/Skrillex-Universal.elf: source/main.c $(TRANSLATION) $(X64) $(HEADE
 		-Wl,--gc-sections -lm "$(SWITCH_LIBNX)/lib/libnx.a" -o "$@"
 
 $(BUILD_DIR)/Skrillex-Universal.nacp: Makefile | $(BUILD_DIR)
-	"$(DEVKITPRO)/tools/bin/nacptool" --create "Skrillex Universal" InfraCare 0.59.0 "$@"
+	"$(DEVKITPRO)/tools/bin/nacptool" --create "Skrillex Universal" InfraCare 0.60.0 "$@"
 
 $(BUILD_DIR)/Skrillex-Universal.nro: $(BUILD_DIR)/Skrillex-Universal.elf $(BUILD_DIR)/Skrillex-Universal.nacp
 	"$(DEVKITPRO)/tools/bin/elf2nro" "$<" "$@" --nacp="$(word 2,$^)"

@@ -4,6 +4,8 @@
 
 #include "skrillex/native_code.h"
 #include "skrillex/machine.h"
+#include "skrillex/x64_interrupt.h"
+#include "skrillex/x64_lapic.h"
 #include "skrillex/x64_mmu.h"
 
 typedef enum SkrX64RunMode {
@@ -22,7 +24,9 @@ typedef enum SkrX64RunStatus {
     SKR_X64_RUN_TRANSLATION_FAILED,
     SKR_X64_RUN_EXECUTION_FAILED,
     SKR_X64_RUN_MEMORY_FAULT,
-    SKR_X64_RUN_PAGE_FAULT
+    SKR_X64_RUN_PAGE_FAULT,
+    SKR_X64_RUN_INTERRUPT_FAULT,
+    SKR_X64_RUN_HALTED
 } SkrX64RunStatus;
 
 typedef struct SkrX64RunResult {
@@ -41,7 +45,33 @@ typedef struct SkrX64RunResult {
     SkrMachineStatus memory_status;
     SkrX64MmuStatus mmu_status;
     SkrX64MmuResult mmu;
+    SkrX64InterruptStatus interrupt_status;
+    SkrX64InterruptResult interrupt;
+    size_t interrupt_entries;
+    size_t interrupt_returns;
+    unsigned interrupt_vector; /* Latest vector considered for entry. */
 } SkrX64RunResult;
+
+#define SKR_X64_SYSTEM_DEFINED_FLAGS ((UINT64_C(1) << USIR_FLAG_COUNT) - 1)
+#define SKR_X64_SYSTEM_RFLAGS_MASK UINT64_C(0xed7)
+
+typedef struct SkrX64SystemState {
+    uint64_t registers[16];
+    uint64_t rip;
+    uint64_t rflags;
+    uint64_t defined_flags; /* USIR flag indices. Use SKR_X64_SYSTEM_DEFINED_FLAGS at reset. */
+    unsigned interrupt_shadow; /* One instruction remains after STI. */
+    unsigned halted; /* RIP already points beyond HLT. */
+} SkrX64SystemState;
+
+typedef void (*SkrX64RouteInterrupts)(void *context, SkrX64Lapic *lapic);
+
+typedef struct SkrX64SystemConfig {
+    SkrX64InterruptConfig idt; /* The runner supplies its own RFLAGS mask. */
+    SkrX64Lapic *lapic;
+    SkrX64RouteInterrupts route_interrupts;
+    void *route_context;
+} SkrX64SystemConfig;
 
 /*
  * Run an immutable, contiguous freestanding AMD64 code span from guest entry.
@@ -95,6 +125,27 @@ SkrX64RunStatus skr_x64_run_machine_paged(const SkrMachine *machine,
                                           const uint64_t initial_registers[16],
                                           size_t instruction_budget, SkrX64RunMode mode,
                                           SkrX64RunResult *result);
+
+/*
+ * Run the serialized CPL0 paging profile with a single mapped xAPIC. The
+ * optional router can submit pending fixed edge vectors before dispatcher
+ * boundaries. It runs synchronously and may observe MMIO device state.
+ * CLI, STI, HLT and REX.W IRETQ are handled at instruction boundaries. STI
+ * keeps pending interrupts blocked until the next instruction retires when
+ * IF was clear. An interrupt entry uses no instruction budget. HLT and
+ * IRETQ each use one. HLT returns HALTED while awaiting an eligible IRQ.
+ * State is in/out: after a runtime stop it describes the last committed
+ * boundary, including the interrupt shadow needed to resume later.
+ * Supply bit 1 in RFLAGS. Modeled flags are arithmetic, DF and IF.
+ * Guest interrupt handlers and resumed instructions use the same code span.
+ */
+SkrX64RunStatus skr_x64_run_system(const SkrMachine *machine,
+                                  const SkrX64MmuConfig *paging,
+                                  const SkrX64SystemConfig *system,
+                                  uint64_t code_start, size_t code_size,
+                                  SkrX64SystemState *state,
+                                  size_t instruction_budget, SkrX64RunMode mode,
+                                  SkrX64RunResult *result);
 const char *skr_x64_run_status_name(SkrX64RunStatus status);
 
 #endif

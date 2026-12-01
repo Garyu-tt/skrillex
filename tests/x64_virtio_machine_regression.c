@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "skrillex/virtio_mmio.h"
+#include "skrillex/x64_interrupt.h"
 #include "skrillex/x64_lapic.h"
 #include "skrillex/x64_mmu.h"
 #include "skrillex/x64_run.h"
@@ -24,16 +25,29 @@
 enum { DESC=0, AVAIL=0x100, USED=0x200, REQUEST=0x300, OUTPUT=0x400, STATUS=0x600 };
 enum {
     PAGE_SIZE = 4096,
+    IDT_OFFSET = 0x700,
+    STACK_OFFSET = 0xffb,
+    KERNEL_CS = 8,
+    KERNEL_SS = 16,
     IRQ_VECTOR = 0x51,
     IRQ_BANK = (IRQ_VECTOR / 32) * SKR_X64_LAPIC_REGISTER_STRIDE,
-    IRQ_BIT = 1u << (IRQ_VECTOR % 32)
+    IRQ_BIT = 1u << (IRQ_VECTOR % 32),
+    IRQ_GATE = IDT_OFFSET + IRQ_VECTOR * 16,
+    IRQ_FRAME_SIZE = 5 * 8,
+    IRQ_FRAME_OFFSET = (STACK_OFFSET & ~15u) - IRQ_FRAME_SIZE
 };
+
+typedef enum GuestProfile { GUEST_FLAT, GUEST_PAGED, GUEST_SYSTEM } GuestProfile;
 
 typedef struct Program {
     uint8_t bytes[2048];
     size_t size;
+    size_t instructions;
     size_t pending_offset;
     size_t in_service_offset;
+    size_t sti_offset;
+    size_t resume_offset;
+    size_t handler_offset;
 } Program;
 
 static void emit(Program *program, uint64_t value, unsigned width) {
@@ -47,6 +61,7 @@ static void emit(Program *program, uint64_t value, unsigned width) {
 static void set_rbx(Program *program, uint64_t address) {
     emit(program, 0xbb48, 2); /* movabs rbx,imm64 */
     emit(program, address, 8);
+    ++program->instructions;
 }
 
 static void write32(Program *program, uint32_t offset, uint32_t value) {
@@ -54,6 +69,7 @@ static void write32(Program *program, uint32_t offset, uint32_t value) {
     emit(program, value, 4);
     emit(program, 0x8389, 2); /* mov [rbx+disp32],eax */
     emit(program, offset, 4);
+    program->instructions += 2;
 }
 
 static void read32(Program *program, uint32_t offset, unsigned reg) {
@@ -62,6 +78,7 @@ static void read32(Program *program, uint32_t offset, unsigned reg) {
     emit(program, 0x8b, 1); /* mov r32,[rbx+disp32] */
     emit(program, 0x83 | ((reg & 7) << 3), 1);
     emit(program, offset, 4);
+    ++program->instructions;
 }
 
 static void write_address(Program *program, uint32_t offset, uint64_t value) {
@@ -77,7 +94,20 @@ static void descriptor(Program *program, unsigned index, uint64_t addr,
     write32(program, offset + 12, (uint32_t)flags | (uint32_t)next << 16);
 }
 
-static void build_guest(Program *program, int paged) {
+static void acknowledge_irq(Program *program) {
+    write32(program, 0x64, 1); /* InterruptACK */
+    read32(program, 0x60, 13);
+}
+
+static void finish_request(Program *program, uint64_t ram_linear, uint8_t stop) {
+    set_rbx(program, ram_linear);
+    read32(program, USED + 8, 15);
+    read32(program, STATUS, 0);
+    emit(program, stop, 1);
+}
+
+static void build_guest(Program *program, GuestProfile profile, size_t *setup_instructions) {
+    int paged = profile != GUEST_FLAT;
     uint64_t ram_linear = paged ? RAM_LINEAR : RAM_BASE;
     uint64_t mmio_linear = paged ? MMIO_LINEAR : MMIO_BASE;
     if (paged) {
@@ -117,7 +147,12 @@ static void build_guest(Program *program, int paged) {
     set_rbx(program, mmio_linear);
     write32(program, 0x50, 0); /* QueueNotify */
     read32(program, 0x60, 12); /* InterruptStatus */
-    if (paged) {
+    if (profile == GUEST_FLAT) {
+        acknowledge_irq(program);
+        finish_request(program, ram_linear, 0xc3);
+        return;
+    }
+    if (profile == GUEST_PAGED) {
         emit(program, 0xc3, 1);
         program->pending_offset = program->size;
         set_rbx(program, LAPIC_LINEAR);
@@ -129,18 +164,38 @@ static void build_guest(Program *program, int paged) {
         read32(program, SKR_X64_LAPIC_IRR + IRQ_BANK, 4);
         read32(program, SKR_X64_LAPIC_ISR + IRQ_BANK, 5);
         set_rbx(program, mmio_linear);
-    }
-    write32(program, 0x64, 1); /* InterruptACK */
-    read32(program, 0x60, 13);
-    if (paged) {
+        acknowledge_irq(program);
         set_rbx(program, LAPIC_LINEAR);
         write32(program, SKR_X64_LAPIC_EOI, 0);
         read32(program, SKR_X64_LAPIC_ISR + IRQ_BANK, 6);
+        finish_request(program, ram_linear, 0xc3);
+        return;
     }
-    set_rbx(program, ram_linear);
-    read32(program, USED + 8, 15);
-    read32(program, STATUS, 0);
-    emit(program, 0xc3, 1);
+
+    set_rbx(program, LAPIC_LINEAR);
+    read32(program, SKR_X64_LAPIC_IRR + IRQ_BANK, 7);
+    read32(program, SKR_X64_LAPIC_ISR + IRQ_BANK, 2);
+    *setup_instructions = program->instructions;
+    program->sti_offset = program->size;
+    emit(program, 0xfb, 1);   /* STI with an IRQ already pending */
+    emit(program, 0x01eb, 2); /* JMP must retire before IRQ entry */
+    emit(program, 0xcc, 1);
+    program->resume_offset = program->size;
+    emit(program, 0x0172, 2); /* JC must see CF restored by IRETQ */
+    emit(program, 0xcc, 1);
+    finish_request(program, ram_linear, 0xf4); /* HLT */
+
+    program->handler_offset = program->size;
+    set_rbx(program, LAPIC_LINEAR);
+    read32(program, SKR_X64_LAPIC_IRR + IRQ_BANK, 1);
+    read32(program, SKR_X64_LAPIC_ISR + IRQ_BANK, 5);
+    set_rbx(program, mmio_linear);
+    acknowledge_irq(program);
+    set_rbx(program, LAPIC_LINEAR);
+    write32(program, SKR_X64_LAPIC_EOI, 0);
+    read32(program, SKR_X64_LAPIC_ISR + IRQ_BANK, 6);
+    emit(program, 0xf631, 2); /* XOR ESI,ESI changes CF and other ALU flags */
+    emit(program, 0xcf48, 2); /* IRETQ */
 }
 
 static void build_tables(uint8_t tables[4 * PAGE_SIZE]) {
@@ -168,10 +223,117 @@ static void build_tables(uint8_t tables[4 * PAGE_SIZE]) {
                                     8, ptes[leaf]) == SKR_MACHINE_OK);
 }
 
-static void verify_virtio(SkrX64RunMode mode, int paged) {
+typedef struct IrqRoute {
+    SkrVirtioMmio *transport;
+    unsigned edges;
+    int asserted;
+} IrqRoute;
+
+static void route_virtio_irq(void *context, SkrX64Lapic *lapic) {
+    IrqRoute *route = context;
+    int level = skr_virtio_mmio_irq_pending(route->transport);
+    if (level && !route->asserted) {
+        assert(skr_x64_lapic_raise(lapic, IRQ_VECTOR));
+        ++route->edges;
+    }
+    route->asserted = level;
+}
+
+static void install_irq_gate(const SkrMachine *machine, uint64_t handler) {
+    uint64_t low = (handler & UINT64_C(0xffff)) | ((uint64_t)KERNEL_CS << 16) |
+                   (UINT64_C(0x8e) << 40) | ((handler & UINT64_C(0xffff0000)) << 32);
+    assert(skr_machine_write_le(machine, RAM_BASE + IRQ_GATE, 8, low) == SKR_MACHINE_OK);
+    assert(skr_machine_write_le(machine, RAM_BASE + IRQ_GATE + 8, 8, handler >> 32) ==
+           SKR_MACHINE_OK);
+}
+
+static void verify_irq_frame(const SkrMachine *machine, uint64_t resume, uint64_t rflags) {
+    const uint64_t expected[] = {resume, KERNEL_CS, rflags, RAM_LINEAR + STACK_OFFSET, KERNEL_SS};
+    const uint64_t frame = RAM_BASE + IRQ_FRAME_OFFSET;
+    for (size_t slot = 0; slot < sizeof expected / sizeof expected[0]; ++slot) {
+        uint64_t value;
+        assert(skr_machine_read_le(machine, frame + slot * 8, 8, &value) == SKR_MACHINE_OK);
+        assert(value == expected[slot]);
+    }
+}
+
+static void verify_system_guest(const SkrMachine *machine, const SkrX64MmuConfig *paging,
+                                const SkrX64SystemConfig *system, const Program *program,
+                                size_t setup_instructions, SkrX64RunMode mode,
+                                SkrX64RunResult *result) {
+    /* OF, DF, SF, AF, the fixed bit and CF. IF starts clear. */
+    const uint64_t initial_flags = UINT64_C(0xc91) | SKR_X64_INTERRUPT_RFLAGS_FIXED;
+    const uint64_t resumed_flags = initial_flags | SKR_X64_INTERRUPT_RFLAGS_IF;
+    const uint64_t saved_rsp = RAM_LINEAR + STACK_OFFSET;
+    const uint64_t resume = CODE_LINEAR + program->resume_offset;
+    const uint64_t guarded_frame = RAM_BASE + IRQ_FRAME_OFFSET - 1;
+    SkrX64SystemState state = {
+        .registers = {[2] = UINT64_MAX, [4] = saved_rsp, [8] = UINT64_MAX},
+        .rip = CODE_LINEAR,
+        .rflags = initial_flags,
+        .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
+    };
+    uint8_t before[IRQ_FRAME_SIZE + 2], after[sizeof before];
+    memset(before, 0xa5, sizeof before);
+    before[sizeof before - 1] = 0x5a;
+    assert(skr_machine_write(machine, guarded_frame, before, sizeof before) == SKR_MACHINE_OK);
+
+    SkrX64RunResult stage;
+    IrqRoute *route = system->route_context;
+    uint8_t vector;
+    assert(skr_x64_run_system(machine, paging, system, CODE_LINEAR, program->size, &state,
+                               setup_instructions, mode, &stage) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(stage.instructions == setup_instructions && !stage.interrupt_entries);
+    assert(state.rip == CODE_LINEAR + program->sti_offset && !state.interrupt_shadow);
+    assert(state.rflags == initial_flags && route->edges == 1 && route->asserted);
+    assert(state.registers[7] == IRQ_BIT && state.registers[2] == 0);
+    assert(skr_x64_lapic_peek(system->lapic, &vector) && vector == IRQ_VECTOR);
+    size_t setup_mmio = stage.mmio_accesses;
+
+    assert(skr_x64_run_system(machine, paging, system, CODE_LINEAR, program->size, &state,
+                               1, mode, &stage) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(stage.instructions == 1 && !stage.interrupt_entries && !stage.mmio_accesses);
+    assert(state.rip == CODE_LINEAR + program->sti_offset + 1);
+    assert(state.rflags == resumed_flags && state.interrupt_shadow == 1);
+    assert(skr_x64_lapic_peek(system->lapic, &vector) && vector == IRQ_VECTOR);
+
+    /* The shadowed JMP executes, then the still-empty gate blocks delivery. */
+    assert(skr_x64_run_system(machine, paging, system, CODE_LINEAR, program->size, &state,
+                               300, mode, &stage) == SKR_X64_RUN_INTERRUPT_FAULT);
+    assert(stage.instructions == 1 && !stage.interrupt_entries && !stage.mmio_accesses);
+    assert(stage.interrupt_status == SKR_X64_INTERRUPT_INVALID_GATE);
+    assert(stage.interrupt_vector == IRQ_VECTOR);
+    assert(state.rip == resume && state.registers[4] == saved_rsp && !state.interrupt_shadow);
+    assert(state.rflags == resumed_flags);
+    assert(skr_x64_lapic_peek(system->lapic, &vector) && vector == IRQ_VECTOR);
+    assert(skr_machine_read(machine, guarded_frame, after, sizeof after) == SKR_MACHINE_OK);
+    assert(memcmp(before, after, sizeof before) == 0);
+
+    install_irq_gate(machine, CODE_LINEAR + program->handler_offset);
+    assert(skr_x64_run_system(machine, paging, system, CODE_LINEAR, program->size, &state,
+                               300, mode, result) == SKR_X64_RUN_HALTED);
+    assert(result->interrupt_entries == 1 && result->interrupt_returns == 1);
+    assert(result->interrupt_status == SKR_X64_INTERRUPT_OK);
+    assert(route->edges == 1 && !route->asserted);
+    assert(result->machine.registers[1] == 0 && result->machine.registers[5] == IRQ_BIT);
+    assert(result->machine.registers[6] == 0);
+    assert(state.rip == CODE_LINEAR + program->handler_offset && state.rip == result->guest_pc);
+    assert(state.registers[4] == saved_rsp && result->machine.registers[4] == saved_rsp);
+    assert(state.rflags == resumed_flags && !state.interrupt_shadow && state.halted);
+    assert(state.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
+    verify_irq_frame(machine, resume, resumed_flags);
+    assert(skr_machine_read(machine, guarded_frame, after, sizeof after) == SKR_MACHINE_OK);
+    assert(after[0] == before[0] && after[sizeof after - 1] == before[sizeof before - 1]);
+    assert(!skr_x64_lapic_peek(system->lapic, &vector));
+    assert(setup_mmio + result->mmio_accesses == 33);
+}
+
+static void verify_virtio(SkrX64RunMode mode, GuestProfile profile) {
     Program program = {0};
+    int paged = profile != GUEST_FLAT;
     uint64_t pc = paged ? CODE_LINEAR : CODE_BASE;
-    build_guest(&program, paged);
+    size_t setup_instructions = 0;
+    build_guest(&program, profile, &setup_instructions);
     uint8_t ram[PAGE_SIZE] = {0}, disk[1024], tables[4 * PAGE_SIZE] = {0};
     for (size_t byte = 0; byte < sizeof disk; ++byte)
         disk[byte] = (uint8_t)(byte * 13 + (byte >> 9) * 107);
@@ -197,27 +359,44 @@ static void verify_virtio(SkrX64RunMode mode, int paged) {
         build_tables(tables);
         assert(skr_machine_map_ram(&machine, TABLE_BASE, tables, sizeof tables,
                                    SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
-        SkrX64RunResult device, pending;
-        assert(skr_x64_run_machine_paged(&machine, &config, 0, pc, program.size, pc,
-                                        registers, 300, mode, &device) == SKR_X64_RUN_OK);
-        assert(device.guest_pc == pc + program.pending_offset);
-        assert(device.machine.registers[12] == 1 && skr_virtio_mmio_irq_pending(&transport));
-        /* The host routes this device assertion and supplies a CPU acceptance boundary. */
-        assert(skr_x64_lapic_raise(&lapic, IRQ_VECTOR));
-        uint8_t vector;
-        assert(skr_x64_lapic_peek(&lapic, &vector) && vector == IRQ_VECTOR);
-        assert(skr_x64_run_machine_paged(&machine, &config, 0, pc, program.size,
-                                        device.guest_pc, device.machine.registers,
-                                        300, mode, &pending) == SKR_X64_RUN_OK);
-        assert(pending.guest_pc == pc + program.in_service_offset);
-        assert(pending.machine.registers[4] == IRQ_BIT && pending.machine.registers[5] == 0);
-        assert(skr_x64_lapic_accept(&lapic, vector));
-        assert(skr_x64_run_machine_paged(&machine, &config, 0, pc, program.size,
-                                        pending.guest_pc, pending.machine.registers,
-                                        300, mode, &result) == SKR_X64_RUN_OK);
-        assert(result.machine.registers[4] == 0 && result.machine.registers[5] == IRQ_BIT);
-        assert(result.machine.registers[6] == 0 && !skr_x64_lapic_peek(&lapic, &vector));
-        assert(device.mmio_accesses + pending.mmio_accesses + result.mmio_accesses == 33);
+        if (profile == GUEST_SYSTEM) {
+            IrqRoute route = {.transport = &transport};
+            const SkrX64SystemConfig system = {
+                .idt = {
+                    .idtr_base = RAM_LINEAR + IDT_OFFSET,
+                    .limit = IRQ_VECTOR * 16 + 15,
+                    .cs = KERNEL_CS,
+                    .ss = KERNEL_SS
+                },
+                .lapic = &lapic,
+                .route_interrupts = route_virtio_irq,
+                .route_context = &route
+            };
+            verify_system_guest(&machine, &config, &system, &program, setup_instructions,
+                                mode, &result);
+        } else {
+            SkrX64RunResult device, pending;
+            assert(skr_x64_run_machine_paged(&machine, &config, 0, pc, program.size, pc,
+                                            registers, 300, mode, &device) == SKR_X64_RUN_OK);
+            assert(device.guest_pc == pc + program.pending_offset);
+            assert(device.machine.registers[12] == 1 && skr_virtio_mmio_irq_pending(&transport));
+            /* The host routes this device assertion and supplies a CPU acceptance boundary. */
+            assert(skr_x64_lapic_raise(&lapic, IRQ_VECTOR));
+            uint8_t vector;
+            assert(skr_x64_lapic_peek(&lapic, &vector) && vector == IRQ_VECTOR);
+            assert(skr_x64_run_machine_paged(&machine, &config, 0, pc, program.size,
+                                            device.guest_pc, device.machine.registers,
+                                            300, mode, &pending) == SKR_X64_RUN_OK);
+            assert(pending.guest_pc == pc + program.in_service_offset);
+            assert(pending.machine.registers[4] == IRQ_BIT && pending.machine.registers[5] == 0);
+            assert(skr_x64_lapic_accept(&lapic, vector));
+            assert(skr_x64_run_machine_paged(&machine, &config, 0, pc, program.size,
+                                            pending.guest_pc, pending.machine.registers,
+                                            300, mode, &result) == SKR_X64_RUN_OK);
+            assert(result.machine.registers[4] == 0 && result.machine.registers[5] == IRQ_BIT);
+            assert(result.machine.registers[6] == 0 && !skr_x64_lapic_peek(&lapic, &vector));
+            assert(device.mmio_accesses + pending.mmio_accesses + result.mmio_accesses == 33);
+        }
         uint64_t entry;
         for (size_t leaf = 0; leaf < 4; ++leaf) {
             assert(skr_machine_read_le(&machine, TABLE_BASE + 3 * PAGE_SIZE + leaf * 8,
@@ -281,17 +460,21 @@ static void verify_access_stops(void) {
 }
 
 int main(void) {
-    verify_virtio(SKR_X64_RUN_REFERENCE, 0);
-    verify_virtio(SKR_X64_RUN_REFERENCE, 1);
+    verify_virtio(SKR_X64_RUN_REFERENCE, GUEST_FLAT);
+    verify_virtio(SKR_X64_RUN_REFERENCE, GUEST_PAGED);
+    verify_virtio(SKR_X64_RUN_REFERENCE, GUEST_SYSTEM);
     verify_access_stops();
     if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
-        verify_virtio(SKR_X64_RUN_NATIVE, 0);
-        verify_virtio(SKR_X64_RUN_NATIVE, 1);
+        verify_virtio(SKR_X64_RUN_NATIVE, GUEST_FLAT);
+        verify_virtio(SKR_X64_RUN_NATIVE, GUEST_PAGED);
+        verify_virtio(SKR_X64_RUN_NATIVE, GUEST_SYSTEM);
         puts("AMD64 guest -> AArch64 -> VirtIO-MMIO sector and IRQ: PASS");
         puts("AMD64 paged guest -> AArch64 -> VirtIO-MMIO sector and xAPIC IRQ/EOI: PASS");
+        puts("AMD64 system -> AArch64 -> VirtIO-MMIO -> xAPIC/IDT/IRETQ: PASS");
     } else {
         puts("AMD64 guest -> USIR -> VirtIO-MMIO sector and IRQ: PASS");
         puts("AMD64 paged guest -> USIR -> VirtIO-MMIO sector and xAPIC IRQ/EOI: PASS");
+        puts("AMD64 system -> USIR -> VirtIO-MMIO -> xAPIC/IDT/IRETQ: PASS");
     }
     return 0;
 }
