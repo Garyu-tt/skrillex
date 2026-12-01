@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "skrillex/virtio_mmio.h"
+#include "skrillex/x64_mmu.h"
 #include "skrillex/x64_run.h"
 
 #include <assert.h>
@@ -9,7 +10,15 @@
 #define CODE_BASE UINT64_C(0x140000000)
 #define RAM_BASE UINT64_C(0x100000000)
 #define MMIO_BASE UINT64_C(0x200000000)
+#define TABLE_BASE UINT64_C(0x280000000)
+#define CODE_LINEAR UINT64_C(0x50000000)
+#define RAM_LINEAR UINT64_C(0x50001000)
+#define MMIO_LINEAR UINT64_C(0x50002000)
+#define PTE_PRESENT UINT64_C(1)
+#define PTE_RW (UINT64_C(1) << 1)
+#define PTE_NX (UINT64_C(1) << 63)
 enum { DESC=0, AVAIL=0x100, USED=0x200, REQUEST=0x300, OUTPUT=0x400, STATUS=0x600 };
+enum { PAGE_SIZE = 4096 };
 
 typedef struct Program {
     uint8_t bytes[2048];
@@ -57,15 +66,15 @@ static void descriptor(Program *program, unsigned index, uint64_t addr,
     write32(program, offset + 12, (uint32_t)flags | (uint32_t)next << 16);
 }
 
-static void build_guest(Program *program) {
-    set_rbx(program, RAM_BASE);
+static void build_guest(Program *program, uint64_t ram_linear, uint64_t mmio_linear) {
+    set_rbx(program, ram_linear);
     descriptor(program, 0, RAM_BASE + REQUEST, 16, 1, 1);
     descriptor(program, 1, RAM_BASE + OUTPUT, 512, 3, 2);
     descriptor(program, 2, RAM_BASE + STATUS, 1, 2, 0);
     write32(program, REQUEST, 0); /* VIRTIO_BLK_T_IN */
     write32(program, REQUEST + 8, 1); /* sector one */
 
-    set_rbx(program, MMIO_BASE);
+    set_rbx(program, mmio_linear);
     read32(program, 0x00, 8);  /* MagicValue */
     read32(program, 0x04, 9);  /* Version */
     read32(program, 0x08, 10); /* DeviceID */
@@ -86,23 +95,48 @@ static void build_guest(Program *program) {
     write32(program, 0x70, 15); /* DRIVER_OK */
     read32(program, 0x100, 14); /* capacity */
 
-    set_rbx(program, RAM_BASE);
+    set_rbx(program, ram_linear);
     write32(program, AVAIL, UINT32_C(1) << 16); /* flags=0, idx=1, head=0 */
-    set_rbx(program, MMIO_BASE);
+    set_rbx(program, mmio_linear);
     write32(program, 0x50, 0); /* QueueNotify */
     read32(program, 0x60, 12); /* InterruptStatus */
     write32(program, 0x64, 1); /* InterruptACK */
     read32(program, 0x60, 13);
-    set_rbx(program, RAM_BASE);
+    set_rbx(program, ram_linear);
     read32(program, USED + 8, 15);
     read32(program, STATUS, 0);
     emit(program, 0xc3, 1);
 }
 
-static void verify_virtio(SkrX64RunMode mode) {
+static void build_tables(uint8_t tables[4 * PAGE_SIZE]) {
+    SkrMachine writer = {0};
+    assert(skr_machine_map_ram(&writer, TABLE_BASE, tables, 4 * PAGE_SIZE,
+                               SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    for (unsigned level = 0; level < 3; ++level) {
+        uint64_t index = (CODE_LINEAR >> (39 - 9 * level)) & UINT64_C(0x1ff);
+        uint64_t table = TABLE_BASE + level * PAGE_SIZE;
+        uint64_t next = table + PAGE_SIZE;
+        assert(skr_machine_write_le(&writer, table + index * 8, 8,
+                                    next | PTE_PRESENT | PTE_RW) == SKR_MACHINE_OK);
+    }
+
+    /* Each leaf maps a CPU linear address to a different physical page.
+       Values written into descriptors and queue registers stay physical. */
+    const uint64_t ptes[] = {
+        CODE_BASE | PTE_PRESENT,
+        RAM_BASE | PTE_PRESENT | PTE_RW | PTE_NX,
+        MMIO_BASE | PTE_PRESENT | PTE_RW | PTE_NX
+    };
+    for (size_t leaf = 0; leaf < sizeof ptes / sizeof ptes[0]; ++leaf)
+        assert(skr_machine_write_le(&writer, TABLE_BASE + 3 * PAGE_SIZE + leaf * 8,
+                                    8, ptes[leaf]) == SKR_MACHINE_OK);
+}
+
+static void verify_virtio(SkrX64RunMode mode, int paged) {
     Program program = {0};
-    build_guest(&program);
-    uint8_t ram[4096] = {0}, disk[1024];
+    uint64_t pc = paged ? CODE_LINEAR : CODE_BASE;
+    build_guest(&program, paged ? RAM_LINEAR : RAM_BASE, paged ? MMIO_LINEAR : MMIO_BASE);
+    uint8_t ram[PAGE_SIZE] = {0}, disk[1024], tables[4 * PAGE_SIZE] = {0};
     for (size_t byte = 0; byte < sizeof disk; ++byte)
         disk[byte] = (uint8_t)(byte * 13 + (byte >> 9) * 107);
     memset(ram + OUTPUT, 0xff, 513);
@@ -117,8 +151,20 @@ static void verify_virtio(SkrX64RunMode mode) {
     assert(skr_virtio_mmio_map(&transport, &machine, MMIO_BASE, &block) == SKR_MACHINE_OK);
     uint64_t registers[16] = {[8] = UINT64_MAX};
     SkrX64RunResult result;
-    assert(skr_x64_run_machine_io(&machine, CODE_BASE, program.size, CODE_BASE,
-                                  registers, 300, mode, &result) == SKR_X64_RUN_OK);
+    if (paged) {
+        const SkrX64MmuConfig config = {
+            .cr3 = TABLE_BASE, .physical_address_bits = 48,
+            .write_protect = 1, .nx_enabled = 1
+        };
+        build_tables(tables);
+        assert(skr_machine_map_ram(&machine, TABLE_BASE, tables, sizeof tables,
+                                   SKR_MACHINE_READ) == SKR_MACHINE_OK);
+        assert(skr_x64_run_machine_paged(&machine, &config, 0, pc, program.size, pc,
+                                         registers, 300, mode, &result) == SKR_X64_RUN_OK);
+    } else {
+        assert(skr_x64_run_machine_io(&machine, pc, program.size, pc,
+                                      registers, 300, mode, &result) == SKR_X64_RUN_OK);
+    }
     assert(result.mmio_accesses == 26);
     if (mode == SKR_X64_RUN_NATIVE)
         assert(result.native_blocks > 0 && result.invalidated_blocks > 0);
@@ -171,13 +217,17 @@ static void verify_access_stops(void) {
 }
 
 int main(void) {
-    verify_virtio(SKR_X64_RUN_REFERENCE);
+    verify_virtio(SKR_X64_RUN_REFERENCE, 0);
+    verify_virtio(SKR_X64_RUN_REFERENCE, 1);
     verify_access_stops();
     if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
-        verify_virtio(SKR_X64_RUN_NATIVE);
+        verify_virtio(SKR_X64_RUN_NATIVE, 0);
+        verify_virtio(SKR_X64_RUN_NATIVE, 1);
         puts("AMD64 guest -> AArch64 -> VirtIO-MMIO sector and IRQ: PASS");
+        puts("AMD64 paged guest -> AArch64 -> VirtIO-MMIO sector and IRQ: PASS");
     } else {
         puts("AMD64 guest -> USIR -> VirtIO-MMIO sector and IRQ: PASS");
+        puts("AMD64 paged guest -> USIR -> VirtIO-MMIO sector and IRQ: PASS");
     }
     return 0;
 }

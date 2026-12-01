@@ -1,0 +1,337 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "skrillex/x64_mmu.h"
+#include "skrillex/x64_run.h"
+
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+enum { PAGE = 4096 };
+#define TABLE_PA UINT64_C(0x110000000)
+#define CODE_PA0 UINT64_C(0x120004000)
+#define CODE_PA1 UINT64_C(0x230008000)
+#define DATA_PA0 UINT64_C(0x340010000)
+#define DATA_PA1 UINT64_C(0x450020000)
+#define MMIO_PA UINT64_C(0x560040000)
+#define UNMAPPED_PA UINT64_C(0x670080000)
+#define REPLACEMENT_PA UINT64_C(0x780080000)
+#define CODE_VA UINT64_C(0x50000000)
+#define DATA_VA (CODE_VA + 2 * PAGE)
+#define TABLE_ALIAS_VA (CODE_VA + 4 * PAGE)
+#define PTE_PRESENT UINT64_C(1)
+#define PTE_WRITE (UINT64_C(1) << 1)
+#define PTE_USER (UINT64_C(1) << 2)
+#define PTE_NX (UINT64_C(1) << 63)
+
+typedef struct Fixture {
+    SkrMachine machine;
+    SkrX64MmuConfig config;
+    uint8_t tables[4 * PAGE];
+    uint8_t code[2][PAGE];
+    uint8_t data[2][PAGE];
+} Fixture;
+
+static void put_entry(Fixture *fixture, unsigned level, uint64_t address,
+                      uint64_t entry) {
+    size_t index = (size_t)((address >> (39 - 9 * level)) & UINT64_C(0x1ff));
+    uint8_t *bytes = fixture->tables + level * PAGE + index * 8;
+    for (unsigned byte = 0; byte < 8; ++byte)
+        bytes[byte] = (uint8_t)(entry >> (byte * 8));
+}
+
+static void init_fixture_with_table_permissions(Fixture *fixture, unsigned permissions) {
+    memset(fixture, 0, sizeof *fixture);
+    memset(fixture->code, 0x90, sizeof fixture->code);
+    memset(fixture->data[0], 0x5a, sizeof fixture->data[0]);
+    memset(fixture->data[1], 0xa5, sizeof fixture->data[1]);
+    fixture->config = (SkrX64MmuConfig){
+        .cr3 = TABLE_PA, .physical_address_bits = 48,
+        .write_protect = 1, .nx_enabled = 1
+    };
+    for (unsigned level = 0; level < 3; ++level)
+        put_entry(fixture, level, CODE_VA,
+                  (TABLE_PA + (level + 1) * PAGE) | PTE_PRESENT | PTE_WRITE | PTE_USER);
+    put_entry(fixture, 3, CODE_VA, CODE_PA0 | PTE_PRESENT | PTE_USER);
+    put_entry(fixture, 3, CODE_VA + PAGE, CODE_PA1 | PTE_PRESENT | PTE_USER);
+    put_entry(fixture, 3, DATA_VA, DATA_PA0 | PTE_PRESENT | PTE_WRITE | PTE_USER | PTE_NX);
+    put_entry(fixture, 3, DATA_VA + PAGE,
+              DATA_PA1 | PTE_PRESENT | PTE_WRITE | PTE_USER | PTE_NX);
+
+    assert(skr_machine_map_ram(&fixture->machine, TABLE_PA, fixture->tables,
+                               sizeof fixture->tables, permissions) == SKR_MACHINE_OK);
+    const uint64_t code_frames[] = {CODE_PA0, CODE_PA1};
+    const uint64_t data_frames[] = {DATA_PA0, DATA_PA1};
+    for (size_t page = 0; page < 2; ++page) {
+        assert(skr_machine_map_ram(&fixture->machine, code_frames[page],
+                                   fixture->code[page], PAGE,
+                                   SKR_MACHINE_READ | SKR_MACHINE_EXECUTE) ==
+               SKR_MACHINE_OK);
+        assert(skr_machine_map_ram(&fixture->machine, data_frames[page],
+                                   fixture->data[page], PAGE,
+                                   SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    }
+}
+
+static void init_fixture(Fixture *fixture) {
+    init_fixture_with_table_permissions(fixture, SKR_MACHINE_READ);
+}
+
+static SkrX64RunStatus run(const Fixture *fixture, uint64_t entry,
+                          const uint64_t registers[16], SkrX64RunMode mode,
+                          SkrX64RunResult *result) {
+    return skr_x64_run_machine_paged(&fixture->machine, &fixture->config, 3,
+                                     CODE_VA, 2 * PAGE, entry, registers,
+                                     64, mode, result);
+}
+
+static void verify_cross_page_instruction(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    const uint8_t head[] = {0xb9, 0x37, 0xbe, 0xad, 0xde, 0xb8, 0x7b};
+    const uint8_t tail[] = {0x56, 0x34, 0x12, 0xc3};
+    memcpy(fixture.code[0] + PAGE - sizeof head, head, sizeof head);
+    memcpy(fixture.code[1], tail, sizeof tail);
+    const uint64_t entry = CODE_VA + PAGE - sizeof head;
+    uint64_t registers[16] = {[0] = UINT64_C(0x1122334455667788)};
+    SkrX64RunResult result;
+
+    assert(run(&fixture, entry, registers, mode, &result) == SKR_X64_RUN_OK);
+    assert(result.instructions == 3 && result.guest_pc == CODE_VA + PAGE + sizeof tail);
+    assert(result.machine.registers[0] == UINT64_C(0x1234567b));
+    assert(result.machine.registers[1] == UINT64_C(0xdeadbe37));
+    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks > 0);
+
+    for (unsigned present = 0; present <= 1; ++present) {
+        put_entry(&fixture, 3, CODE_VA + PAGE,
+                  present ? CODE_PA1 | PTE_PRESENT | PTE_USER | PTE_NX : 0);
+        assert(run(&fixture, entry, registers, mode, &result) == SKR_X64_RUN_PAGE_FAULT);
+        assert(result.mmu_status == SKR_X64_MMU_PAGE_FAULT);
+        assert(result.mmu.linear_address == CODE_VA + PAGE);
+        assert(result.memory_address == CODE_VA + PAGE && result.memory_width == 1);
+        assert(result.mmu.page_fault_error ==
+               (SKR_X64_MMU_PF_USER | SKR_X64_MMU_PF_INSTRUCTION |
+                (present ? SKR_X64_MMU_PF_PRESENT : 0u)));
+        assert(result.guest_pc == CODE_VA + PAGE - 2 && result.instructions == 1);
+        assert(result.machine.registers[0] == registers[0]);
+        assert(result.machine.registers[1] == UINT64_C(0xdeadbe37));
+        assert(skr_x64_run_machine_paged(&fixture.machine, &fixture.config, 3,
+                                        CODE_VA, 2 * PAGE, entry, registers,
+                                        1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.guest_pc == CODE_VA + PAGE - 2 && result.instructions == 1);
+        assert(result.machine.registers[1] == UINT64_C(0xdeadbe37));
+        assert(result.mmu_status == SKR_X64_MMU_OK && result.memory_width == 0);
+    }
+}
+
+static void verify_speculative_boundary(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    put_entry(&fixture, 3, CODE_VA + PAGE, CODE_PA1 | PTE_PRESENT | PTE_USER | PTE_NX);
+    const uint64_t entry = CODE_VA + PAGE - 1;
+    SkrX64RunResult result;
+
+    fixture.code[0][PAGE - 1] = 0xc3;
+    assert(run(&fixture, entry, NULL, mode, &result) == SKR_X64_RUN_OK);
+    assert(result.instructions == 1 && result.guest_pc == CODE_VA + PAGE);
+    assert(result.mmu_status == SKR_X64_MMU_OK);
+
+    fixture.code[0][PAGE - 1] = 0xcc; /* Reserved by this profile, with complete encoding. */
+    assert(run(&fixture, entry, NULL, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
+    assert(result.guest_pc == entry && !result.instructions && result.stop_opcode == 0xcc);
+    assert(result.mmu_status == SKR_X64_MMU_OK);
+}
+
+static void place_mov(Fixture *fixture, unsigned width, int store) {
+    uint8_t *code = fixture->code[0];
+    if (width == 8) *code++ = 0x48;
+    *code++ = store ? 0x89 : 0x8b; /* MOV [rbx],(r|e)ax / MOV (r|e)ax,[rbx] */
+    *code++ = 0x03;
+    *code = 0xc3;
+}
+
+static void verify_cross_page_store(SkrX64RunMode mode) {
+    for (unsigned width = 4; width <= 8; width += 4) {
+        Fixture fixture;
+        init_fixture(&fixture);
+        place_mov(&fixture, width, 1);
+        size_t first = PAGE - width / 2;
+        uint64_t registers[16] = {
+            [0] = UINT64_C(0x8877665544332211), [3] = DATA_VA + first
+        };
+        uint8_t before[2][PAGE];
+        memcpy(before, fixture.data, sizeof before);
+        SkrX64RunResult result;
+
+        for (unsigned present = 0; present <= 1; ++present) {
+            put_entry(&fixture, 3, DATA_VA + PAGE,
+                      present ? DATA_PA1 | PTE_PRESENT | PTE_USER | PTE_NX : 0);
+            assert(run(&fixture, CODE_VA, registers, mode, &result) ==
+                   SKR_X64_RUN_PAGE_FAULT);
+            assert(result.mmu_status == SKR_X64_MMU_PAGE_FAULT);
+            assert(result.mmu.linear_address == DATA_VA + PAGE);
+            assert(result.mmu.page_fault_error ==
+                   (SKR_X64_MMU_PF_WRITE | SKR_X64_MMU_PF_USER |
+                    (present ? SKR_X64_MMU_PF_PRESENT : 0u)));
+            assert(result.guest_pc == CODE_VA && !result.instructions);
+            assert(result.machine.registers[0] == registers[0]);
+            assert(memcmp(before, fixture.data, sizeof before) == 0);
+        }
+
+        put_entry(&fixture, 3, DATA_VA + PAGE,
+                  UNMAPPED_PA | PTE_PRESENT | PTE_WRITE | PTE_USER | PTE_NX);
+        assert(run(&fixture, CODE_VA, registers, mode, &result) ==
+               SKR_X64_RUN_MEMORY_FAULT);
+        assert(result.mmu_status == SKR_X64_MMU_OK);
+        assert(result.memory_status == SKR_MACHINE_UNMAPPED);
+        assert(result.memory_address == DATA_VA + PAGE && !result.instructions);
+        assert(result.guest_pc == CODE_VA);
+        assert(memcmp(before, fixture.data, sizeof before) == 0);
+
+        put_entry(&fixture, 3, DATA_VA + PAGE,
+                  DATA_PA1 | PTE_PRESENT | PTE_WRITE | PTE_USER | PTE_NX);
+        assert(run(&fixture, CODE_VA, registers, mode, &result) == SKR_X64_RUN_OK);
+        assert(result.instructions == 2 && result.machine.registers[0] == registers[0]);
+        for (unsigned byte = 0; byte < width; ++byte) {
+            size_t index = first + byte;
+            before[index / PAGE][index % PAGE] = (uint8_t)(registers[0] >> (byte * 8));
+        }
+        assert(memcmp(before, fixture.data, sizeof before) == 0);
+    }
+}
+
+static void verify_cross_page_load(SkrX64RunMode mode) {
+    for (unsigned width = 4; width <= 8; width += 4) {
+        Fixture fixture;
+        init_fixture(&fixture);
+        place_mov(&fixture, width, 0);
+        size_t first = PAGE - width / 2;
+        uint64_t registers[16] = {[0] = UINT64_MAX, [3] = DATA_VA + first};
+        const uint64_t expect = UINT64_C(0x8877665544332211);
+        for (unsigned byte = 0; byte < width; ++byte) {
+            size_t index = first + byte;
+            fixture.data[index / PAGE][index % PAGE] = (uint8_t)(expect >> (byte * 8));
+        }
+        SkrX64RunResult result;
+        assert(run(&fixture, CODE_VA, registers, mode, &result) == SKR_X64_RUN_OK);
+        assert(result.instructions == 2);
+        assert(result.machine.registers[0] ==
+               (width == 8 ? expect : (expect & UINT64_C(0xffffffff))));
+
+        put_entry(&fixture, 3, DATA_VA + PAGE, DATA_PA1 | PTE_PRESENT | PTE_NX);
+        assert(run(&fixture, CODE_VA, registers, mode, &result) == SKR_X64_RUN_PAGE_FAULT);
+        assert(result.mmu_status == SKR_X64_MMU_PAGE_FAULT);
+        assert(result.mmu.linear_address == DATA_VA + PAGE);
+        assert(result.mmu.page_fault_error == (SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_USER));
+        assert(result.guest_pc == CODE_VA && !result.instructions);
+        assert(result.machine.registers[0] == UINT64_MAX);
+    }
+}
+
+static int observed_read(void *context, uint64_t offset, uint8_t *bytes, size_t size) {
+    unsigned *calls = context;
+    (void)offset;
+    ++*calls;
+    memset(bytes, 0, size);
+    return 1;
+}
+
+static int observed_write(void *context, uint64_t offset, const uint8_t *bytes, size_t size) {
+    unsigned *calls = context;
+    (void)offset;
+    (void)bytes;
+    (void)size;
+    ++*calls;
+    return 1;
+}
+
+static void verify_split_mmio_stops(SkrX64RunMode mode) {
+    for (unsigned device_page = 0; device_page < 2; ++device_page) {
+        Fixture fixture;
+        init_fixture(&fixture);
+        unsigned calls = 0;
+        assert(skr_machine_map_mmio(&fixture.machine, MMIO_PA, PAGE,
+                                    SKR_MACHINE_READ | SKR_MACHINE_WRITE, &calls,
+                                    observed_read, observed_write) == SKR_MACHINE_OK);
+        put_entry(&fixture, 3, DATA_VA + device_page * PAGE,
+                  MMIO_PA | PTE_PRESENT | PTE_WRITE | PTE_USER | PTE_NX);
+        uint8_t before[2][PAGE];
+        memcpy(before, fixture.data, sizeof before);
+        uint64_t registers[16] = {[0] = UINT64_MAX, [3] = DATA_VA + PAGE - 2};
+        for (int store = 0; store <= 1; ++store) {
+            place_mov(&fixture, 4, store);
+            SkrX64RunResult result;
+            assert(run(&fixture, CODE_VA, registers, mode, &result) ==
+                   SKR_X64_RUN_MEMORY_FAULT);
+            assert(result.mmu_status == SKR_X64_MMU_OK);
+            assert(!result.instructions && !result.mmio_accesses && !calls);
+            assert(result.guest_pc == CODE_VA && result.machine.registers[0] == UINT64_MAX);
+            assert(memcmp(before, fixture.data, sizeof before) == 0);
+        }
+    }
+}
+
+static void jump_to(uint8_t *bytes, uint64_t address, uint64_t target) {
+    uint32_t displacement = (uint32_t)(target - (address + 5));
+    bytes[0] = 0xe9;
+    for (unsigned byte = 0; byte < 4; ++byte)
+        bytes[byte + 1] = (uint8_t)(displacement >> (byte * 8));
+}
+
+static void verify_pte_remap(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture_with_table_permissions(&fixture, SKR_MACHINE_READ | SKR_MACHINE_WRITE);
+    uint64_t target = CODE_VA + PAGE;
+    uint64_t stub = CODE_VA + 16;
+    uint64_t leaf_offset = ((target >> 12) & UINT64_C(0x1ff)) * 8;
+    uint64_t leaf_table = TABLE_PA + 3 * PAGE;
+    uint64_t replacement_entry = REPLACEMENT_PA | PTE_PRESENT | PTE_USER;
+    put_entry(&fixture, 3, TABLE_ALIAS_VA,
+              leaf_table | PTE_PRESENT | PTE_WRITE | PTE_USER | PTE_NX);
+
+    jump_to(fixture.code[0], CODE_VA, target);
+    const uint8_t store[] = {0x48, 0x89, 0x03}; /* mov [rbx], rax */
+    memcpy(fixture.code[0] + 16, store, sizeof store);
+    jump_to(fixture.code[0] + 16 + sizeof store, stub + sizeof store, target);
+
+    /* Enter the original target once so a native translation can be cached. */
+    const uint8_t original[] = {0xb9, 0x44, 0x33, 0x22, 0x11}; /* mov ecx, 0x11223344 */
+    memcpy(fixture.code[1], original, sizeof original);
+    jump_to(fixture.code[1] + sizeof original, target + sizeof original, stub);
+    uint8_t replacement[PAGE] = {0xb8, 0x88, 0x77, 0x66, 0x55, 0xc3};
+    assert(skr_machine_map_ram(&fixture.machine, REPLACEMENT_PA, replacement,
+                               sizeof replacement, SKR_MACHINE_READ | SKR_MACHINE_EXECUTE) ==
+           SKR_MACHINE_OK);
+
+    uint64_t registers[16] = {[0] = replacement_entry, [3] = TABLE_ALIAS_VA + leaf_offset};
+    SkrX64RunResult result;
+    assert(run(&fixture, CODE_VA, registers, mode, &result) == SKR_X64_RUN_OK);
+    assert(result.instructions == 7 && result.guest_pc == target + 6);
+    assert(result.machine.registers[0] == UINT64_C(0x55667788));
+    assert(result.machine.registers[1] == UINT64_C(0x11223344));
+    if (mode == SKR_X64_RUN_NATIVE)
+        assert(result.native_blocks == 5 && result.invalidated_blocks >= 3);
+    uint64_t entry;
+    assert(skr_machine_read_le(&fixture.machine, leaf_table + leaf_offset, 8, &entry) ==
+           SKR_MACHINE_OK);
+    assert(entry == replacement_entry);
+}
+
+static void verify_all(SkrX64RunMode mode) {
+    verify_cross_page_instruction(mode);
+    verify_speculative_boundary(mode);
+    verify_cross_page_store(mode);
+    verify_cross_page_load(mode);
+    verify_split_mmio_stops(mode);
+    verify_pte_remap(mode);
+}
+
+int main(void) {
+    verify_all(SKR_X64_RUN_REFERENCE);
+    if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
+        verify_all(SKR_X64_RUN_NATIVE);
+        puts("AMD64 paged execution, cross-page transactions and precise faults: PASS (AArch64)");
+    } else {
+        puts("AMD64 paged execution, cross-page transactions and precise faults: PASS (USIR)");
+    }
+    return 0;
+}

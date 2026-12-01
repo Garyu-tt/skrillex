@@ -4,6 +4,7 @@
 
 #include "skrillex/native_code.h"
 #include "skrillex/machine.h"
+#include "skrillex/x64_mmu.h"
 
 typedef enum SkrX64RunMode {
     SKR_X64_RUN_REFERENCE = 0,
@@ -20,7 +21,8 @@ typedef enum SkrX64RunStatus {
     SKR_X64_RUN_BUDGET_EXHAUSTED,
     SKR_X64_RUN_TRANSLATION_FAILED,
     SKR_X64_RUN_EXECUTION_FAILED,
-    SKR_X64_RUN_MEMORY_FAULT
+    SKR_X64_RUN_MEMORY_FAULT,
+    SKR_X64_RUN_PAGE_FAULT
 } SkrX64RunStatus;
 
 typedef struct SkrX64RunResult {
@@ -37,6 +39,8 @@ typedef struct SkrX64RunResult {
     UsirStatus ir_status;
     SkrNativeCodeStatus native_status;
     SkrMachineStatus memory_status;
+    SkrX64MmuStatus mmu_status;
+    SkrX64MmuResult mmu;
 } SkrX64RunResult;
 
 /*
@@ -73,6 +77,22 @@ SkrX64RunStatus skr_x64_run_machine_io(const SkrMachine *machine,
                                        const uint64_t initial_registers[16],
                                        size_t instruction_budget, SkrX64RunMode mode,
                                        SkrX64RunResult *result);
+
+/*
+ * Execute a bounded linear code interval through four-level guest paging.
+ * The current profile probes without A/D or TLB side effects. An operand
+ * crossing a page boundary is staged across RAM spans before any write.
+ * MMIO is serialized and an MMIO operand has to fit in one translated page.
+ * On PAGE_FAULT, guest_pc is the instruction start and mmu.linear_address
+ * identifies the failing fetch or data address.
+ */
+SkrX64RunStatus skr_x64_run_machine_paged(const SkrMachine *machine,
+                                          const SkrX64MmuConfig *paging,
+                                          unsigned cpl, uint64_t code_start,
+                                          size_t code_size, uint64_t entry,
+                                          const uint64_t initial_registers[16],
+                                          size_t instruction_budget, SkrX64RunMode mode,
+                                          SkrX64RunResult *result);
 const char *skr_x64_run_status_name(SkrX64RunStatus status);
 
 #endif

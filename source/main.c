@@ -1604,7 +1604,8 @@ static int process_x64_aot(const char *path,const uint8_t *source,
 
 static int process_x64_image(const char *format,uint8_t *bytes,size_t size,
                              uint64_t start,uint64_t entry,SkrX64RunMode mode,
-                             const char *artifact,int verify,const SkrElf64Image *elf){
+                             const char *artifact,int verify,
+                             const SkrElf64Image *elf,const SkrPe64Image *pe){
  if(artifact){
   size_t offset=(size_t)(entry-start);
   return process_x64_aot(artifact,bytes+offset,size-offset,entry,verify);
@@ -1613,6 +1614,10 @@ static int process_x64_image(const char *format,uint8_t *bytes,size_t size,
                 (unsigned)SKR_ELF64_SEGMENT_WRITE==(unsigned)SKR_MACHINE_WRITE &&
                 (unsigned)SKR_ELF64_SEGMENT_EXECUTE==(unsigned)SKR_MACHINE_EXECUTE,
                 "ELF segment permissions must match the Machine bus");
+ _Static_assert((unsigned)SKR_PE64_SECTION_READ==(unsigned)SKR_MACHINE_READ &&
+                (unsigned)SKR_PE64_SECTION_WRITE==(unsigned)SKR_MACHINE_WRITE &&
+                (unsigned)SKR_PE64_SECTION_EXECUTE==(unsigned)SKR_MACHINE_EXECUTE,
+                "PE section permissions must match the Machine bus");
  SkrMachine machine={0};
  SkrMachineStatus status=SKR_MACHINE_OK;
  if(elf){
@@ -1622,7 +1627,11 @@ static int process_x64_image(const char *format,uint8_t *bytes,size_t size,
                                segment->size,segment->permissions);
   }
  }else{
-  status=skr_machine_map_ram(&machine,start,bytes,size,SKR_MACHINE_READ|SKR_MACHINE_EXECUTE);
+  for(size_t index=0;index<pe->section_count&&status==SKR_MACHINE_OK;++index){
+   const SkrPe64Section *section=&pe->sections[index];
+   status=skr_machine_map_ram(&machine,section->base,section->bytes,
+                               section->size,section->permissions);
+  }
  }
  if(status!=SKR_MACHINE_OK){
   report("AMD64 image mapping failed: %s\n",skr_machine_status_name(status));return 2;
@@ -1659,7 +1668,7 @@ static int process_x64_file(const char *path,SkrX64RunMode mode,
   }
   code=process_x64_image("ELF64",loaded.bytes+(size_t)(loaded.code_start-loaded.base),
                          loaded.code_size,loaded.code_start,loaded.entry,mode,
-                         artifact,verify,&loaded);
+                         artifact,verify,&loaded,NULL);
   skr_elf64_free(&loaded);
  }else{
   SkrPe64Image loaded={0};
@@ -1670,7 +1679,7 @@ static int process_x64_file(const char *path,SkrX64RunMode mode,
   }
   code=process_x64_image("PE32+",loaded.bytes+(size_t)(loaded.code_start-loaded.base),
                          loaded.code_size,loaded.code_start,loaded.entry,mode,
-                         artifact,verify,NULL);
+                         artifact,verify,NULL,&loaded);
   skr_pe64_free(&loaded);
  }
  return code;

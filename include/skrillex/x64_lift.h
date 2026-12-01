@@ -45,6 +45,7 @@ typedef struct SkrX64LiftResult {
     size_t instruction_count;
     size_t stop_offset;
     uint8_t stop_opcode;
+    uint8_t needs_more; /* incomplete encoding at stop_offset */
     uint64_t fallthrough_pc;
     uint64_t branch_pc;
     /* Width is zero unless the block contains one isolated memory access. */
@@ -69,7 +70,9 @@ typedef struct SkrX64LiftResult {
  * to the first unhandled guest PC. With no valid prefix the result is
  * USIR_STATUS_UNSUPPORTED and the program is empty. stop_offset and
  * stop_opcode identify the point where lifting stopped, including the first
- * byte of a terminating branch or return. At input end stop_opcode is zero.
+ * byte of a terminating branch or return. needs_more distinguishes an
+ * incomplete encoding from an unsupported opcode or form.
+ * At input end stop_opcode is zero.
  * fallthrough_pc is the next sequential address. branch_pc is the address
  * used by a taken branch or the sequential address for other endings.
  * Addresses retain their full 64-bit width.

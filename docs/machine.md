@@ -11,8 +11,8 @@ presentation and device I/O adapters.
 
 | Profile | Executable boundary | Further requirements |
 |---|---|---|
-| Application Mode | PE32 reference runtime and a freestanding AMD64 PE32+/ELF64 runner. The AMD64 runner translates dword and qword MOV. ELF64 maps independent R, RX and RW segments, including zero-filled BSS, through Skrillex Machine. | Guest calling convention, dynamic loading, OS ABI adaptation and threads. |
-| System Mode | A flat AMD64 guest sets up a modern VirtIO-MMIO split ring and reads a block sector. A four-level AMD64 page-table probe checks translations and page-fault bits over Machine RAM. | x86 reset and privilege state, paged instruction execution with A/D updates and TLB, exception delivery, interrupt controllers, clocks, PCI and firmware boot. |
+| Application Mode | PE32 reference runtime and a freestanding AMD64 PE32+/ELF64 runner. Both 64-bit loaders map independent R, RX and RW ranges, including zero-filled BSS. | Guest calling convention, dynamic loading, OS ABI adaptation and threads. |
+| System Mode | A flat or paged AMD64 guest sets up VirtIO-MMIO and reads a block sector. The paged profile translates instruction fetch, RAM and MMIO through caller-supplied four-level tables. | x86 reset and privilege state, integrating A/D updates into execution, TLB, exception delivery, interrupt controllers, clocks, PCI and firmware boot. |
 | Installation Mode | Deterministic AMD64 entry-block compilation writes a versioned artifact with exact guest bytes and AArch64 code. Verification recompiles with the current backend and compares the entire artifact. | A whole-program inventory, relocations, a persistently reusable trust boundary, semantic deduplication and AOT/JIT handoff for dynamic blocks. |
 
 ## Address map and device execution
@@ -21,9 +21,9 @@ RAM regions declare read, write and execute rights. A nonempty access must fit
 entirely in one region. MMIO callbacks receive offsets within their own
 region. The address map uses full-width physical addresses and detects range
 overflow before exposing a pointer or invoking a callback. Callers provide RAM
-storage and serialize access. A future MMU supplies physical translations
-before the bus call. The current AMD64 application profile uses a flat guest
-address map.
+storage and serialize access. The application profile uses a flat guest
+address map. `skr_x64_run_machine_paged` adds translation from linear to
+physical addresses before instruction fetch and data access.
 
 An AMD64 data block contains one dword or qword MOV. The runtime validates
 permissions, rejects spans outside the AMD64 48-bit canonical ranges and
@@ -35,11 +35,23 @@ profile accepts synchronous MMIO explicitly. It performs device accesses
 through checked bus callbacks and conservatively clears cached native blocks
 after a successful callback, since the device can write through DMA.
 
-The page-table probe reads guest RAM without modifying it. It checks 48-bit
-canonical addresses, 4 KiB and 2 MiB pages, feature-gated 1 GiB pages, U/S,
-R/W, NX and CR0.WP. A probe reports page-fault bits and the faulting linear
-address. The caller still owns translation side effects and exception
-delivery. [Intel SDM, volume 3A](https://www.intel.com/content/www/us/en/content-details/874249/intel-64-and-ia-32-architectures-software-developer-s-manual-volume-3a-system-programming-guide-part-1.html).
+The page-table probe checks 48-bit canonical addresses, 4 KiB and 2 MiB
+pages, feature-gated 1 GiB pages, U/S, R/W, NX and CR0.WP. The paged profile
+reports the instruction start, the faulting linear byte and the page-fault
+bits. Fetch across a page boundary uses executable physical RAM. It stops
+at the first inaccessible byte and lets a completed prefix or terminator
+run without publishing an unused fetch fault. A data store spanning pages
+publishes all its bytes after both translations and their RAM permissions
+succeed. Split MMIO accesses stop before a device callback. Cache entries
+are cleared after paged stores because an alias can change code or a
+page-table entry. The remap regression re-enters the same linear address
+and executes code from its replacement physical page.
+
+The runner probes without modifying page tables. The separate
+`skr_x64_mmu_touch` operation marks accessed entries and the dirty write leaf
+after a successful walk. It preflights every required table RAM write before
+publishing any bit changes. Hardware fault timing, TLB and exception delivery
+remain separate work. [Intel SDM, volume 3A, sections 5.7–5.8](https://www.intel.com/content/www/us/en/content-details/874249/intel-64-and-ia-32-architectures-software-developer-s-manual-volume-3a-system-programming-guide-part-1.html).
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index
@@ -49,7 +61,9 @@ negotiates `VERSION_1` and `RO`, handles 64-bit queue addresses, gates queue
 service on `DRIVER_OK` and exposes the interrupt level and acknowledgment.
 The test guest builds its own descriptors and queue in RAM above 4 GiB,
 reads a 512-byte sector, and acknowledges the used-buffer interrupt.
-The integration test also runs with AArch64-generated CPU blocks under QEMU.
+The integration test also runs with AArch64-generated CPU blocks under QEMU
+and nonidentity linear mappings for code, RAM and MMIO. VirtIO descriptors
+contain physical DMA addresses.
 The transport provides a virtual IRQ line. Delivery through a guest interrupt
 controller and concurrent DMA remain separate work. [OASIS VirtIO 1.3](https://docs.oasis-open.org/virtio/virtio/v1.3/virtio-v1.3.html).
 

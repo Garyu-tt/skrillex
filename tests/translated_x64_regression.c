@@ -112,30 +112,70 @@ static void put_elf_segment(uint8_t *header, unsigned flags, uint64_t address,
     put(header + 48, 8, 4096);
 }
 
-static void make_segmented_elf(uint8_t image[0x3008], int deny_store) {
-    memset(image, 0, 0x3008);
-    make_elf(image);
-    put(image + 56, 2, 3);
-    const uint64_t readonly = CODE_ADDRESS + 0x1000;
-    const uint64_t writable = CODE_ADDRESS + 0x2000;
-    uint8_t bytes[] = {
+enum { SECTION_CODE_SIZE = 29 };
+
+static void make_section_code(uint8_t out[SECTION_CODE_SIZE], uint64_t readonly,
+                               uint64_t bss, uint64_t destination) {
+    static const uint8_t bytes[SECTION_CODE_SIZE] = {
         0x48, 0x8b, 0x15, 0, 0, 0, 0, /* mov rdx,[bss] */
         0x48, 0x8b, 0x05, 0, 0, 0, 0, /* mov rax,[rodata] */
         0x48, 0x89, 0x05, 0, 0, 0, 0, /* mov [bss],rax */
         0x48, 0x8b, 0x05, 0, 0, 0, 0, /* mov rax,[bss] */
         0xc3
     };
-    put(bytes + 3, 4, writable + 8 - (CODE_ADDRESS + 7));
-    put(bytes + 10, 4, readonly - (CODE_ADDRESS + 14));
-    uint64_t destination = deny_store ? readonly : writable + 8;
-    put(bytes + 17, 4, destination - (CODE_ADDRESS + 21));
-    put(bytes + 24, 4, writable + 8 - (CODE_ADDRESS + 28));
-    put_elf_segment(image + 64, 5, CODE_ADDRESS, 0x1000, sizeof bytes, sizeof bytes);
+    memcpy(out, bytes, sizeof bytes);
+    put(out + 3, 4, bss - (CODE_ADDRESS + 7));
+    put(out + 10, 4, readonly - (CODE_ADDRESS + 14));
+    put(out + 17, 4, destination - (CODE_ADDRESS + 21));
+    put(out + 24, 4, bss - (CODE_ADDRESS + 28));
+}
+
+static void make_segmented_elf(uint8_t image[0x3008], int deny_store) {
+    memset(image, 0, 0x3008);
+    make_elf(image);
+    put(image + 56, 2, 3);
+    const uint64_t readonly = CODE_ADDRESS + 0x1000;
+    const uint64_t writable = CODE_ADDRESS + 0x2000;
+    make_section_code(image + 0x1000, readonly, writable + 8,
+                       deny_store ? readonly : writable + 8);
+    put_elf_segment(image + 64, 5, CODE_ADDRESS, 0x1000,
+                    SECTION_CODE_SIZE, SECTION_CODE_SIZE);
     put_elf_segment(image + 120, 4, readonly, 0x2000, 8, 8);
     put_elf_segment(image + 176, 6, writable, 0x3000, 8, 32);
-    memcpy(image + 0x1000, bytes, sizeof bytes);
     put(image + 0x2000, 8, UINT64_C(0x8877665544332211));
     put(image + 0x3000, 8, UINT64_MAX);
+}
+
+static void put_pe_section(uint8_t *header, const char *name, uint32_t rva,
+                            uint32_t size, uint32_t raw, uint32_t flags) {
+    memcpy(header, name, strlen(name));
+    put(header + 8, 4, size);
+    put(header + 12, 4, rva);
+    put(header + 16, 4, raw ? 0x200 : 0);
+    put(header + 20, 4, raw);
+    put(header + 36, 4, flags);
+}
+
+static void make_sectioned_pe(uint8_t image[0xa00]) {
+    memset(image, 0, 0xa00);
+    make_pe(image, guest_code, sizeof guest_code);
+    uint8_t *coff = image + 0x84;
+    uint8_t *opt = coff + 20;
+    uint8_t *sections = opt + 240;
+    put(coff + 2, 2, 4);
+    put(opt + 8, 4, 0x400);
+    put(opt + 12, 4, 0x20);
+    put(opt + 56, 4, 0x5000);
+    put(opt + 60, 4, 0x400);
+    memset(sections, 0, 4 * 40);
+    put_pe_section(sections, ".text", 0x1000, SECTION_CODE_SIZE, 0x400, 0x60000020);
+    put_pe_section(sections + 40, ".rdata", 0x2000, 8, 0x600, 0x40000040);
+    put_pe_section(sections + 80, ".data", 0x3000, 8, 0x800, 0xc0000040);
+    put_pe_section(sections + 120, ".bss", 0x4000, 0x20, 0, 0xc0000080);
+    make_section_code(image + 0x400, GUEST_BASE + 0x2000,
+                       GUEST_BASE + 0x4000, GUEST_BASE + 0x4000);
+    put(image + 0x600, 8, UINT64_C(0x1020304050607080));
+    put(image + 0x800, 8, UINT64_MAX);
 }
 
 static void verify_loaded(const uint8_t *code, size_t code_size,
@@ -365,6 +405,11 @@ int main(int argc, char **argv) {
             make_pe(pe, guest_code, sizeof guest_code);
         else if (!strcmp(argv[1], "--write-memory-pe"))
             make_pe(pe, memory_code, sizeof memory_code);
+        else if (!strcmp(argv[1], "--write-sectioned-pe")) {
+            make_sectioned_pe(segmented);
+            data = segmented;
+            length = 0xa00;
+        }
         else if (!strcmp(argv[1], "--write-elf")) {
             make_elf(elf);
             data = elf;

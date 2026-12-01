@@ -86,13 +86,19 @@ static int decode_memory_address(const uint8_t *code, size_t size,
     return 1;
 }
 
-static int decode(const uint8_t *code, size_t size, uint64_t instruction_pc,
-                  DecodedInstruction *out) {
+typedef enum DecodeStatus {
+    DECODE_SUPPORTED,
+    DECODE_UNSUPPORTED,
+    DECODE_INCOMPLETE
+} DecodeStatus;
+
+static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instruction_pc,
+                            DecodedInstruction *out) {
     size_t position = 1;
     unsigned rex = 0;
     unsigned opcode = code[0];
     if ((opcode & 0xf0u) == 0x40u) {
-        if (position == size) return 0;
+        if (position == size) return DECODE_INCOMPLETE;
         rex = opcode;
         opcode = code[position++];
     }
@@ -103,29 +109,30 @@ static int decode(const uint8_t *code, size_t size, uint64_t instruction_pc,
     unsigned rm_extension = (rex & 1u) << 3;
     if (opcode >= 0xb8 && opcode <= 0xbf) {
         unsigned count = decoded.width / 8;
-        if (size - position < count) return 0;
+        if (size - position < count) return DECODE_INCOMPLETE;
         decoded.kind = X64_MOV_IMMEDIATE;
         decoded.destination = (opcode - 0xb8) | rm_extension;
         decoded.immediate = read_le(code + position, count);
         position += count;
     } else if (opcode == 0xc7 || opcode == 0x89 || opcode == 0x8b ||
                (decoded.operation = register_alu(opcode)) != USIR_OP_INVALID) {
-        if (position == size) return 0;
+        if (position == size) return DECODE_INCOMPLETE;
         unsigned modrm = code[position++];
         unsigned rm = (modrm & 7u) | rm_extension;
         unsigned reg = ((modrm >> 3) & 7u) | reg_extension;
         if ((modrm & 0xc0u) != 0xc0u) {
-            if ((opcode != 0x89 && opcode != 0x8b) ||
-                !decode_memory_address(code, size, &position, modrm, rex,
+            if (opcode != 0x89 && opcode != 0x8b) return DECODE_UNSUPPORTED;
+            if (!decode_memory_address(code, size, &position, modrm, rex,
                                        instruction_pc, &decoded.memory_access))
-                return 0;
+                return DECODE_INCOMPLETE;
             decoded.kind = X64_MOV_MEMORY;
             decoded.source = decoded.destination = reg;
             decoded.memory_access.width = (uint8_t)(decoded.width / 8);
             decoded.memory_access.is_store = opcode == 0x89;
             decoded.memory_access.data_register = (uint8_t)reg;
         } else if (opcode == 0xc7) {
-            if ((modrm & 0x38u) || size - position < 4) return 0;
+            if (modrm & 0x38u) return DECODE_UNSUPPORTED;
+            if (size - position < 4) return DECODE_INCOMPLETE;
             decoded.kind = X64_MOV_IMMEDIATE;
             decoded.destination = rm;
             decoded.immediate = read_le(code + position, 4);
@@ -147,23 +154,24 @@ static int decode(const uint8_t *code, size_t size, uint64_t instruction_pc,
         } else {
             decoded.kind = X64_JCC;
             if (opcode == 0x0f) {
-                if (position == size || (code[position] & 0xf0u) != 0x80u) return 0;
+                if (position == size) return DECODE_INCOMPLETE;
+                if ((code[position] & 0xf0u) != 0x80u) return DECODE_UNSUPPORTED;
                 opcode = code[position++];
                 count = 4;
             }
             decoded.condition = opcode & 15u;
         }
-        if (size - position < count) return 0;
+        if (size - position < count) return DECODE_INCOMPLETE;
         decoded.immediate = sign_extend(read_le(code + position, count), count * 8);
         position += count;
     } else if (!rex && (opcode == 0x90 || opcode == 0xc3)) {
         decoded.kind = opcode == 0xc3 ? X64_RETURN : X64_NOP;
     } else {
-        return 0;
+        return DECODE_UNSUPPORTED;
     }
     decoded.length = position;
     *out = decoded;
-    return 1;
+    return DECODE_SUPPORTED;
 }
 
 static UsirValue constant(UsirProgram *program, unsigned width, uint64_t value) {
@@ -367,8 +375,10 @@ UsirStatus skr_x64_lift_block(const uint8_t *code, size_t code_size,
         result->stop_offset = position;
         result->stop_opcode = code[position];
         DecodedInstruction instruction;
-        if (!decode(code + position, code_size - position,
-                    guest_pc + (uint64_t)position, &instruction)) {
+        DecodeStatus decoded = decode(code + position, code_size - position,
+                                      guest_pc + (uint64_t)position, &instruction);
+        if (decoded != DECODE_SUPPORTED) {
+            result->needs_more = decoded == DECODE_INCOMPLETE;
             result->end = SKR_X64_LIFT_UNSUPPORTED;
             if (!result->instruction_count) {
                 result->status = USIR_STATUS_UNSUPPORTED;
