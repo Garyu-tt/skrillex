@@ -49,7 +49,9 @@ typedef struct SkrElf64Image {
  * and optional R or RW PT_LOADs. The load ranges are disjoint, ordered by
  * guest address and bounded to one image span. Nonempty PT_LOAD file ranges
  * are disjoint. The table may also contain PT_NULL, PT_NOTE, PT_PHDR, and one
- * empty, non-executable PT_GNU_STACK. Section headers are ignored.
+ * empty, non-executable PT_GNU_STACK. One read-only PT_GNU_EH_FRAME may
+ * describe a nonempty range of initialized bytes within a read-only PT_LOAD.
+ * The loader does not interpret unwind data or section headers.
  *
  * Each segment points into the owned, non-executable host buffer at
  * bytes + (segment.base - image.base). Map only the listed ranges with their

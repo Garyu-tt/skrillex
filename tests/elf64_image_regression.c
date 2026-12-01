@@ -16,6 +16,7 @@ enum {
 };
 
 enum {
+    GNU_EH_FRAME = 0x6474e550,
     MULTI_PHDR = PROGRAM,
     MULTI_HEADERS = MULTI_PHDR + PROGRAM_SIZE,
     MULTI_CODE = MULTI_HEADERS + PROGRAM_SIZE,
@@ -188,6 +189,60 @@ static void check_supported_metadata_and_alignments(void) {
     skr_elf64_free(&image);
 }
 
+static void check_unwind_header(void) {
+    uint8_t file[MULTI_FILE_SIZE];
+    make_multi_fixture(file);
+    write_program(file + MULTI_NOTE, GNU_EH_FRAME, 4, 0x1e0, image_base + 0x1e0,
+                  0x14, 0x14, 4);
+    uint8_t descriptor[PROGRAM_SIZE];
+    memcpy(descriptor, file + MULTI_NOTE, sizeof descriptor);
+
+    SkrElf64Image image = {0};
+    assert(skr_elf64_load(file, sizeof file, &image) == SKR_ELF64_OK);
+    assert(image.segment_count == 4 && image.segments[0].permissions == SKR_ELF64_SEGMENT_READ);
+    assert(image.code_start == image_base + 0x1000 && image.code_size == LOAD_SIZE);
+    skr_elf64_free(&image);
+
+    const struct {
+        size_t offset;
+        unsigned width;
+        uint64_t value;
+        SkrElf64Status status;
+    } cases[] = {
+        {4, 4, 6, SKR_ELF64_UNSUPPORTED},
+        {4, 4, 5, SKR_ELF64_UNSUPPORTED},
+        {8, 8, UINT64_MAX - 3, SKR_ELF64_INVALID_FORMAT},
+        {16, 8, image_base + 0x1e4, SKR_ELF64_INVALID_FORMAT},
+        {32, 8, 0, SKR_ELF64_INVALID_FORMAT},
+        {40, 8, 0x15, SKR_ELF64_INVALID_FORMAT},
+        {48, 8, 3, SKR_ELF64_INVALID_FORMAT}
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
+        memcpy(file + MULTI_NOTE, descriptor, sizeof descriptor);
+        put_le(file + MULTI_NOTE + cases[i].offset, cases[i].value, cases[i].width);
+        assert(skr_elf64_load(file, sizeof file, &image) == cases[i].status);
+        assert(!image.bytes && !image.segment_count);
+    }
+
+    memcpy(file + MULTI_NOTE, descriptor, sizeof descriptor);
+    memcpy(file + MULTI_STACK, descriptor, sizeof descriptor);
+    assert(skr_elf64_load(file, sizeof file, &image) == SKR_ELF64_INVALID_FORMAT);
+    put_le(file + MULTI_STACK, 0, 4);
+
+    write_program(file + MULTI_NOTE, GNU_EH_FRAME, 4, LOAD_OFFSET, image_base + 0x1000,
+                  LOAD_SIZE, LOAD_SIZE, 4);
+    assert(skr_elf64_load(file, sizeof file, &image) == SKR_ELF64_UNSUPPORTED);
+    write_program(file + MULTI_NOTE, GNU_EH_FRAME, 4, MULTI_DATA_OFFSET, image_base + 0x3000,
+                  MULTI_DATA_SIZE, MULTI_DATA_SIZE, 4);
+    assert(skr_elf64_load(file, sizeof file, &image) == SKR_ELF64_UNSUPPORTED);
+
+    put_le(file + MULTI_HEADERS + 40, 0x220, 8);
+    write_program(file + MULTI_NOTE, GNU_EH_FRAME, 4, 0x1f0, image_base + 0x1f0,
+                  0x14, 0x14, 4);
+    assert(skr_elf64_load(file, sizeof file, &image) == SKR_ELF64_INVALID_FORMAT);
+    assert(!image.bytes && !image.segment_count);
+}
+
 static void check_top_of_address_space(void) {
     uint8_t file[FILE_SIZE];
     make_fixture(file);
@@ -252,6 +307,8 @@ static void check_malformed_images(void) {
         {"dynamic loader metadata", STACK, 4, 2, SKR_ELF64_UNSUPPORTED},
         {"program interpreter", STACK, 4, 3, SKR_ELF64_UNSUPPORTED},
         {"thread-local storage", STACK, 4, 7, SKR_ELF64_UNSUPPORTED},
+        {"GNU RELRO", STACK, 4, 0x6474e552, SKR_ELF64_UNSUPPORTED},
+        {"GNU property", STACK, 4, 0x6474e553, SKR_ELF64_UNSUPPORTED},
         {"executable GNU stack", STACK + 4, 4, 7, SKR_ELF64_UNSUPPORTED},
         {"nonempty GNU stack", STACK + 40, 8, 8, SKR_ELF64_UNSUPPORTED}
     };
@@ -314,6 +371,7 @@ int main(void) {
     check_image();
     check_separate_load_segments();
     check_supported_metadata_and_alignments();
+    check_unwind_header();
     check_top_of_address_space();
     check_malformed_images();
     check_malformed_separate_loads();
