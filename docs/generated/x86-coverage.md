@@ -60,5 +60,5 @@ Unlisted catalog entries are counted as `missing`. Claims are keyed by stable en
 - `verified` requires concrete evidence in `isa/x86/support.json`.
 - XED does not supply executable operational semantics; semantic and translation stages require separate implementations and tests.
 - The overlay records only exact XED entries touched by the new USIR differential suite; every claim is partial because the current lift covers IA-32 32-bit, no-prefix subsets rather than every width, mode, prefix, or memory alternative in a GPRv entry.
-- The two MOV entries additionally carry stateful AArch64 execution and translation-cache evidence; their aggregate XED entries remain partial because wider modes and alternatives are outside that vertical slice.
+- All ten entries carry stateful AArch64 execution evidence. The two MOV entries additionally carry translation-cache evidence. Wider modes and encoding alternatives are outside this coverage.
 - Unlisted legacy interpreter behavior remains unreviewed under this exact-entry evidence contract and is not silently promoted from release notes.

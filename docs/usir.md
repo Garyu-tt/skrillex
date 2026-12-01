@@ -66,6 +66,9 @@ cover thousands of synthetic executions; they are not a complete IA-32 claim.
 gate. It folds only executable, side-effect-free integer operations whose
 result is statically known. It preserves instruction order, SSA ids, effects,
 and terminators. Undefined shifts and schema-only operations remain unchanged.
+A subsequent liveness pass removes unused non-trapping values and renumbers
+their SSA references. It preserves unused flag reads, potentially trapping
+shifts and loads, and schema-only operations.
 
 The optimizer is differential-tested before and after folding, including
 randomized scalar programs, signed edge cases, flag primitives, state-dependent
@@ -78,11 +81,11 @@ they can enter executable code; model confidence alone is not evidence.
 The initial AArch64 emitter produces little-endian AAPCS64 machine code after a
 complete preflight pass. Its no-argument scalar mode supports i32/i64 constants,
 add/subtract/multiply/and/or/xor, and a single returned value, with SSA values in
-caller-clobbered registers. A second stateful ABI accepts `UsirMachine *` and
-supports the exact i32 `CONSTANT`, `GET_REGISTER`, `SET_REGISTER`, `DISPATCH`
-slice needed by lifted `MOV r32,imm32` and register-register `MOV` blocks. It
-clears exception/exit state, updates zero-extended guest registers and the next
-PC, and returns a `UsirStatus`.
+caller-clobbered registers. The stateful ABI accepts `UsirMachine *` and lowers
+the lifter's i1/i32 register, integer, flag and branch operations. It uses
+8-byte SSA spill slots with a 16-byte-aligned stack frame of at most 32 KiB.
+The function restores SP on dispatch and undefined-flag exits and returns a
+`UsirStatus`.
 
 Both modes reject unsupported opcodes, types, forms, register exhaustion, and
 short output buffers without emitting a partial fragment. Expected words are
@@ -91,25 +94,39 @@ compared with devkitA64 assembler output. The scalar functions and the stateful
 Linux/QEMU verification gate and compared with the reference executor.
 
 The block cache keys guest architecture, mode, PC, length, and the exact source
-bytes. It owns source and payload copies, has deterministic bounded LRU
-eviction, and invalidates every block whose source range overlaps a guest write.
-Range checks are overflow-safe through `UINT64_MAX`. The cache is intentionally
-not thread-safe; a future multithreaded runtime must synchronize it externally.
+bytes. It owns source and payload copies and uses bounded LRU eviction. The
+runtime matches an exact source prefix before native execution and removes
+changed entries after interpreter steps that may write guest code. The cache
+also offers range-based write invalidation. Range checks are overflow-safe
+through `UINT64_MAX`. Callers synchronize the cache if they share it.
 `tests/universal_pipeline_regression.c` carries the same lifted `MOV` block
 through machine-code emission, exact-byte cache lookup, changed-code rejection,
 and overlapping guest-write invalidation.
 
-## Not yet integrated
+## PE32 integration
 
-The universal modules are still beside `source/main.c`; the PE32 runtime does
-not yet dispatch its normal execution loop through the cache and native-code
-backend. Stateful native emission currently handles only lifted `MOV` blocks;
-ALU/flag/Jcc USIR still runs in the reference executor. There is no register
-allocator or spill path, exception/unwind bridge, executable-memory manager for
-Horizon, cross-block linking, x86 memory-form lifter, SIMD/x87 translator, or
-physical-Switch execution of translated code.
-GPU vocabulary is schema-only: no Maxwell shader translation, deko3d command
-submission, compute readback, or presented triangle is claimed. The safe next
-CPU step is extending the stateful backend through integer flags and branches,
-then adding an explicitly opt-in PE execution path that always retains
-interpreter fallback and guest-write invalidation.
+The opt-in path builds and optimizes a bounded block, emits native code and
+executes it against a private register/flag state. Successful dispatch updates
+the guest state and instruction counter. Calls, returns, memory forms and other
+unsupported instructions run through the interpreter. Linux maps writable
+memory, then switches it to executable before calling it. The Switch build uses
+the public libnx JIT API and continues through the interpreter if JIT facilities
+are unavailable. Each execution maps fresh code from cached bytes, so this path
+has no measured performance claim.
+
+The QEMU integration fixture loads an original PE32 file, performs arithmetic
+and data-dependent branching in native code, hits the cache, overwrites an
+instruction immediate through interpreter fallback and exits with code 6 via
+the bound KERNEL32 import. All 22 completed guest instructions and the final
+state match the interpreter. The translated trace records each block as one
+entry with its guest instruction count. The interpreter retains its instruction
+trace.
+
+For a Switch CPU check with the synthetic guest, use
+`make cpu-fixture` to generate `build/SkrillexCPU-test.exe`. Put that file
+and an empty `skrillex-translate.flag` in `sdmc:/switch/`, then launch
+`Skrillex-Universal.nro`. Keep the log line for `ExitProcess`, the total guest
+instructions, and the native block, hit, and invalidation counters.
+
+Native memory forms, exception delivery, cross-block linking, SIMD/x87,
+physical Switch verification and shader translation remain open.

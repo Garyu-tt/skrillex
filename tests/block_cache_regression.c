@@ -176,11 +176,39 @@ static void address_boundary_and_invalid_fixture(void) {
     skr_block_cache_destroy(&cache);
 }
 
+static void prefix_and_image_fixture(void) {
+    SkrBlockCache cache = SKR_BLOCK_CACHE_INITIALIZER;
+    assert(skr_block_cache_init(&cache, 4, 64) == SKR_BLOCK_CACHE_OK);
+    uint8_t bytes[] = {1, 2, 3, 4};
+    const uint8_t payload[] = {9};
+    SkrBlockCacheKey short_key = key(SKR_GUEST_ARCH_X86, 32, 100, bytes, 2);
+    SkrBlockCacheKey long_key = key(SKR_GUEST_ARCH_X86, 32, 100, bytes, 4);
+    SkrBlockCacheKey other = key(SKR_GUEST_ARCH_X86, 32, 200, bytes, 2);
+    assert(skr_block_cache_put(&cache, &short_key, payload, 1) == SKR_BLOCK_CACHE_OK);
+    assert(skr_block_cache_put(&cache, &long_key, payload, 1) == SKR_BLOCK_CACHE_OK);
+    assert(skr_block_cache_put(&cache, &other, payload, 1) == SKR_BLOCK_CACHE_OK);
+    SkrBlockCacheView view;
+    int found;
+    assert(skr_block_cache_lookup_prefix(&cache, &long_key, &view, &found) ==
+           SKR_BLOCK_CACHE_OK);
+    assert(found && view.source_size == 4);
+    bytes[2] ^= 0xff;
+    assert(skr_block_cache_lookup_prefix(&cache, &long_key, &view, &found) ==
+           SKR_BLOCK_CACHE_OK);
+    assert(found && view.source_size == 2);
+    assert(skr_block_cache_revalidate_image(&cache, 100, bytes, 4) == 1);
+    assert(skr_block_cache_revalidate_image(&cache, 101, bytes + 1, 3) == 1);
+    assert(skr_block_cache_entry_count(&cache) == 1);
+    assert(lookup(&cache, &other, &view));
+    skr_block_cache_destroy(&cache);
+}
+
 int main(void) {
     exact_key_and_ownership_fixture();
     lru_and_replacement_fixture();
     invalidation_fixture();
     address_boundary_and_invalid_fixture();
+    prefix_and_image_fixture();
     puts("block cache regression: ok");
     return 0;
 }

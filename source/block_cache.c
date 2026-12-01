@@ -31,11 +31,16 @@ static int key_is_valid(const SkrBlockCacheKey *key) {
            range_is_representable(key->guest_pc, key->source_size);
 }
 
-static int key_matches(const SkrBlockCacheEntry *entry,
-                       const SkrBlockCacheKey *key) {
+static int location_matches(const SkrBlockCacheEntry *entry,
+                            const SkrBlockCacheKey *key) {
     return entry->guest_architecture == key->guest_architecture &&
            entry->guest_mode == key->guest_mode &&
-           entry->guest_pc == key->guest_pc &&
+           entry->guest_pc == key->guest_pc;
+}
+
+static int key_matches(const SkrBlockCacheEntry *entry,
+                       const SkrBlockCacheKey *key) {
+    return location_matches(entry, key) &&
            entry->source_size == key->source_size &&
            memcmp(entry->source, key->source, key->source_size) == 0;
 }
@@ -141,15 +146,30 @@ SkrBlockCacheStatus skr_block_cache_put(SkrBlockCache *cache,
     return SKR_BLOCK_CACHE_OK;
 }
 
-SkrBlockCacheStatus skr_block_cache_lookup(SkrBlockCache *cache,
-                                           const SkrBlockCacheKey *key,
-                                           SkrBlockCacheView *view,
-                                           int *found) {
+static SkrBlockCacheStatus lookup(SkrBlockCache *cache,
+                                  const SkrBlockCacheKey *key,
+                                  SkrBlockCacheView *view,
+                                  int *found, int prefix) {
     if (found) *found = 0;
     if (view) memset(view, 0, sizeof *view);
     if (!cache_is_ready(cache) || !key_is_valid(key) || !view || !found)
         return SKR_BLOCK_CACHE_INVALID_ARGUMENT;
-    size_t index = find_entry(cache, key);
+    size_t index = cache->entry_count;
+    if (!prefix) {
+        index = find_entry(cache, key);
+    } else {
+        size_t longest = 0;
+        for (size_t i = 0; i < cache->entry_count; ++i) {
+            const SkrBlockCacheEntry *entry = &cache->entries[i];
+            if (entry->source_size > longest &&
+                entry->source_size <= key->source_size &&
+                location_matches(entry, key) &&
+                memcmp(entry->source, key->source, entry->source_size) == 0) {
+                longest = entry->source_size;
+                index = i;
+            }
+        }
+    }
     if (index == cache->entry_count) return SKR_BLOCK_CACHE_OK;
 
     SkrBlockCacheEntry *entry = &cache->entries[index];
@@ -160,6 +180,20 @@ SkrBlockCacheStatus skr_block_cache_lookup(SkrBlockCache *cache,
     *found = 1;
     promote_entry(cache, index);
     return SKR_BLOCK_CACHE_OK;
+}
+
+SkrBlockCacheStatus skr_block_cache_lookup(SkrBlockCache *cache,
+                                           const SkrBlockCacheKey *key,
+                                           SkrBlockCacheView *view,
+                                           int *found) {
+    return lookup(cache, key, view, found, 0);
+}
+
+SkrBlockCacheStatus skr_block_cache_lookup_prefix(SkrBlockCache *cache,
+                                                  const SkrBlockCacheKey *key,
+                                                  SkrBlockCacheView *view,
+                                                  int *found) {
+    return lookup(cache, key, view, found, 1);
 }
 
 static int ranges_overlap(uint64_t left_start, size_t left_size,
@@ -195,6 +229,39 @@ SkrBlockCacheStatus skr_block_cache_invalidate_write(
     }
     *invalidated = removed;
     return SKR_BLOCK_CACHE_OK;
+}
+
+size_t skr_block_cache_revalidate_image(SkrBlockCache *cache,
+                                        uint64_t image_address,
+                                        const uint8_t *image,
+                                        size_t image_size) {
+    if (!cache_is_ready(cache) || !image ||
+        !range_is_representable(image_address, image_size))
+        return 0;
+    size_t removed = 0;
+    size_t index = 0;
+    while (index < cache->entry_count) {
+        const SkrBlockCacheEntry *entry = &cache->entries[index];
+        int changed = 0;
+        if (ranges_overlap(entry->guest_pc, entry->source_size,
+                           image_address, image_size)) {
+            if (entry->guest_pc < image_address) {
+                changed = 1;
+            } else {
+                size_t offset = (size_t)(entry->guest_pc - image_address);
+                changed = entry->source_size > image_size - offset ||
+                          memcmp(entry->source, image + offset,
+                                 entry->source_size) != 0;
+            }
+        }
+        if (changed) {
+            remove_entry(cache, index);
+            ++removed;
+        } else {
+            ++index;
+        }
+    }
+    return removed;
 }
 
 size_t skr_block_cache_entry_count(const SkrBlockCache *cache) {

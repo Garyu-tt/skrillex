@@ -83,6 +83,12 @@ SkrBlockCacheStatus skr_block_cache_lookup(SkrBlockCache *cache,
                                            SkrBlockCacheView *view,
                                            int *found);
 
+/* Find the longest cached source prefix at the same architecture/mode/PC. */
+SkrBlockCacheStatus skr_block_cache_lookup_prefix(SkrBlockCache *cache,
+                                                  const SkrBlockCacheKey *key,
+                                                  SkrBlockCacheView *view,
+                                                  int *found);
+
 /*
  * Invalidates every cached source range overlapping the guest write. A
  * zero-byte write is a valid no-op. The conservative operation spans all
@@ -93,6 +99,16 @@ SkrBlockCacheStatus skr_block_cache_invalidate_write(
     uint64_t guest_address,
     size_t write_size,
     size_t *invalidated);
+
+/*
+ * Compare cached source ranges fully inside the specified guest image with
+ * its current bytes. Remove changed entries and entries that straddle the
+ * image boundary. Entries outside the image are unaffected.
+ */
+size_t skr_block_cache_revalidate_image(SkrBlockCache *cache,
+                                        uint64_t image_address,
+                                        const uint8_t *image,
+                                        size_t image_size);
 
 size_t skr_block_cache_entry_count(const SkrBlockCache *cache);
 size_t skr_block_cache_byte_count(const SkrBlockCache *cache);

@@ -10,6 +10,9 @@
 #ifdef __SWITCH__
 #include <switch.h>
 #endif
+#ifdef SKR_ENABLE_TRANSLATION
+#include "skrillex/x86_translate.h"
+#endif
 #define BASESTACK 0x70000000u
 #define STACKSIZE (1024u*1024u)
 static uint8_t *image,*stack;
@@ -38,16 +41,31 @@ static unsigned zflag,sflag,cflag,oflag,pflag,aflag,dflag;
 static uint32_t imports_rva,imports_size;
 static uint32_t base,size,ip,r[8];
 static int fault;
+static int guest_exited;
+static uint32_t guest_exit_code;
 static FILE *logfile;
 static unsigned steps;
 /* One virtual microsecond counter shared by guest QPC and TSC. No host timing claim. */
 static uint64_t guest_ticks(void){return (uint64_t)steps*UINT64_C(10);}
 #define TRACE_LEN 32u
-typedef struct{uint32_t from,to;unsigned op,flags;} TraceEntry;
+typedef struct{uint32_t from,to;unsigned op,flags,ordinal,instructions;} TraceEntry;
 static TraceEntry trace_ring[TRACE_LEN];static unsigned trace_count;
 static uint32_t exception_filter;
 static double fp[8];static unsigned fp_top,fp_mask;static uint16_t fp_control=0x37f,fp_status;
 static void report(const char *fmt,...){va_list a;va_start(a,fmt);vprintf(fmt,a);va_end(a);if(logfile){va_start(a,fmt);vfprintf(logfile,fmt,a);va_end(a);fflush(logfile);}}
+static void record_guest_execution(uint32_t from,unsigned op,const char *prefix,
+                                   unsigned instructions){
+ unsigned ordinal=steps+1;
+ unsigned flags=(cflag?1u:0u)|(zflag?2u:0u)|(sflag?4u:0u)|(oflag?8u:0u);
+ trace_ring[trace_count%TRACE_LEN]=(TraceEntry){from,ip,op,flags,ordinal,instructions};
+ trace_count++;
+ steps+=instructions;
+ if(ordinal<=128){
+  if(instructions==1)report("%03u %08x %s%02x -> %08x\n",ordinal,from,prefix,op,ip);
+  else report("%03u %08x %02x -> %08x (%u translated instructions)\n",
+              ordinal,from,op,ip,instructions);
+ }
+}
 static uint32_t le32(const uint8_t*p){return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;}
 static unsigned le16(const uint8_t*p){return p[0]|p[1]<<8;}
 static unsigned gate(unsigned a,unsigned b,unsigned t){return a+b>=t;}
@@ -275,7 +293,7 @@ static int bind_imports(void){
 }
 static int eqi(const char*a,const char*b){if(!a||!b)return 0;while(*a&&*b){unsigned x=(unsigned char)*a++,y=(unsigned char)*b++;if(x>='A'&&x<='Z')x+=32;if(y>='A'&&y<='Z')y+=32;if(x!=y)return 0;}return *a==*b;}
 #define KERNEL32_HANDLE 0x7ffb0000u
-static const char* const kernel_exports[]={"CreateFileA","CreateFileW","GetFileSize","GetFileSizeEx","SetFilePointer","SetFilePointerEx","GetFileAttributesA","GetFileAttributesW","GetCurrentDirectoryA","GetCurrentDirectoryW","CloseHandle","DeleteCriticalSection","EnterCriticalSection","FreeEnvironmentStringsA","FreeEnvironmentStringsW","FreeLibrary","GetACP","GetCPInfo","GetCommandLineA","GetCommandLineW","GetConsoleMode","GetCurrentProcess","GetCurrentProcessId","GetCurrentThread","GetCurrentThreadId","GetEnvironmentStringsA","GetEnvironmentStringsW","GetFileType","GetLastError","GetModuleFileNameA","GetModuleFileNameW","GetModuleHandleA","GetModuleHandleW","GetOEMCP","GetProcAddress","GetProcessHeap","GetStartupInfoA","GetStartupInfoW","GetStdHandle","GetStringTypeA","GetStringTypeW","GetSystemDefaultLCID","GetSystemDefaultLangID","GetSystemInfo","GetSystemTimeAsFileTime","GetThreadLocale","GetTickCount","GetUserDefaultLCID","GetUserDefaultLangID","GetVersion","GetVersionExA","GetVersionExW","HeapAlloc","HeapCreate","HeapDestroy","HeapFree","HeapReAlloc","HeapSize","HeapValidate","InitializeCriticalSection","InitializeCriticalSectionAndSpinCount","IsDebuggerPresent","IsValidCodePage","LCMapStringA","LCMapStringW","LeaveCriticalSection","LoadLibraryA","LoadLibraryW","MultiByteToWideChar","QueryPerformanceCounter","QueryPerformanceFrequency","ReadFile","SetHandleCount","SetLastError","SetStdHandle","SetUnhandledExceptionFilter","TlsAlloc","TlsFree","TlsGetValue","TlsSetValue","TryEnterCriticalSection","WideCharToMultiByte","WriteFile","lstrlenA","lstrlenW"};
+static const char* const kernel_exports[]={"CreateFileA","CreateFileW","GetFileSize","GetFileSizeEx","SetFilePointer","SetFilePointerEx","GetFileAttributesA","GetFileAttributesW","GetCurrentDirectoryA","GetCurrentDirectoryW","CloseHandle","DeleteCriticalSection","EnterCriticalSection","ExitProcess","FreeEnvironmentStringsA","FreeEnvironmentStringsW","FreeLibrary","GetACP","GetCPInfo","GetCommandLineA","GetCommandLineW","GetConsoleMode","GetCurrentProcess","GetCurrentProcessId","GetCurrentThread","GetCurrentThreadId","GetEnvironmentStringsA","GetEnvironmentStringsW","GetFileType","GetLastError","GetModuleFileNameA","GetModuleFileNameW","GetModuleHandleA","GetModuleHandleW","GetOEMCP","GetProcAddress","GetProcessHeap","GetStartupInfoA","GetStartupInfoW","GetStdHandle","GetStringTypeA","GetStringTypeW","GetSystemDefaultLCID","GetSystemDefaultLangID","GetSystemInfo","GetSystemTimeAsFileTime","GetThreadLocale","GetTickCount","GetUserDefaultLCID","GetUserDefaultLangID","GetVersion","GetVersionExA","GetVersionExW","HeapAlloc","HeapCreate","HeapDestroy","HeapFree","HeapReAlloc","HeapSize","HeapValidate","InitializeCriticalSection","InitializeCriticalSectionAndSpinCount","IsDebuggerPresent","IsValidCodePage","LCMapStringA","LCMapStringW","LeaveCriticalSection","LoadLibraryA","LoadLibraryW","MultiByteToWideChar","QueryPerformanceCounter","QueryPerformanceFrequency","ReadFile","SetHandleCount","SetLastError","SetStdHandle","SetUnhandledExceptionFilter","TlsAlloc","TlsFree","TlsGetValue","TlsSetValue","TryEnterCriticalSection","WideCharToMultiByte","WriteFile","lstrlenA","lstrlenW"};
 static unsigned kernel_refs=1;
 static int guest_ascii(uint32_t p,char*out,unsigned cap,unsigned wide){
  if(!p||cap<2)return 0;
@@ -384,8 +402,9 @@ static int wnd_callback(uint32_t proc,uint32_t h,uint32_t msg,uint32_t wp,uint32
  if(callback_depth>=8||proc<base||proc-base>=size)return 0;
  callback_depth++;push(lp);push(wp);push(msg);push(h);push(sentinel);ip=proc;
  unsigned budget=10000;
- while(!fault&&ip!=sentinel&&budget){budget--;if(!step())break;}
+ while(!fault&&!guest_exited&&ip!=sentinel&&budget){budget--;if(!step())break;}
  callback_depth--;api_arg_offset=saved_arg;
+ if(guest_exited)return 0;
  if(fault||ip!=sentinel||r[4]!=saved_sp){report("Guest window callback stopped at %08x\n",ip);return 0;}
  *out=r[0];ip=saved_ip;return 1;
 }
@@ -1132,6 +1151,13 @@ static int api_call(uint32_t target,unsigned iscall){
  if(n&&eqi(x->dll,"d3d9.dll")){if(!d3d_call(n,&argc,&ret))goto missing;goto finish;}
  if(n&&eqi(x->dll,"user32.dll")){if(!user_call(n,&argc,&ret))goto missing;goto finish;}
  if(!eqi(x->dll,"kernel32.dll")||!n)goto missing;
+ if(eqi(n,"ExitProcess")){
+  uint32_t code=arg(0);
+  if(fault)return 0;
+  guest_exit_code=code;guest_exited=1;api_calls++;
+  report("Guest ExitProcess code=%08x\n",code);
+  return 1;
+ }
  if(eqi(n,"GetVersionExA")||eqi(n,"GetVersionExW")){
   argc=1;p=arg(0);q=read32(p);unsigned wide=eqi(n,"GetVersionExW");
   unsigned basic=wide?276:148,extended=wide?284:156;
@@ -1239,7 +1265,7 @@ static int api_call(uint32_t target,unsigned iscall){
  if(!iscall){uint32_t next=pop();if(fault)return 0;ip=next;}
  r[4]=ga(r[4],argc*4);r[0]=ret;api_calls++;
  report("API %s!%s -> %08x\n",x->dll,n,ret);return 1;
- missing:if(n)report("Unresolved import %s!%s\n",x->dll,n);else report("Unresolved import %s ordinal %u\n",x->dll,x->ordinal);return 0;
+ missing:if(guest_exited)return 0;if(n)report("Unresolved import %s!%s\n",x->dll,n);else report("Unresolved import %s ordinal %u\n",x->dll,x->ordinal);return 0;
 }
 static int fp_has(unsigned i){return (fp_mask>>( (fp_top+i)&7))&1;}
 static double fp_get(unsigned i){return fp[(fp_top+i)&7];}
@@ -1374,16 +1400,108 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  case 0xff:m=byte();g=m>>3&7;o=decode(m,fs);if(g==2||g==4){v=get(o);int ap=api_call(v,g==2);if(ap==0)return 0;if(ap==1)break;if(v>=base&&v-base<size){if(g==2)push(ip);ip=v;break;}report("Indirect transfer not implemented at %08x target=%08x slot=%08x\n",start,v,o.addr);return 0;}if(g==6){v=get(o);push(v);break;}if(g<=1){unsigned old=cflag;v=alu(g?5:0,get(o),1);put(o,v);cflag=old;break;}goto unsupported;
  default:goto unsupported;}
  completed:
- if(fault){report("Guest memory stop at %08x op=%02x\n",start,op);return 0;}trace_ring[trace_count%TRACE_LEN]=(TraceEntry){start,ip,op,(cflag?1u:0u)|(zflag?2u:0u)|(sflag?4u:0u)|(oflag?8u:0u)};trace_count++;steps++;if(steps<=128)report("%03u %08x %s%02x -> %08x\n",steps,start,os16?"66 ":fs?"64 ":"",op,ip);return 1;
+ if(fault){report("Guest memory stop at %08x op=%02x\n",start,op);return 0;}
+ record_guest_execution(start,op,os16?"66 ":fs?"64 ":"",1);return 1;
  unsupported:report("Unsupported x86 at %08x opcode=%02x\n",start,op);return 0;}
 static int load(const char*path){uint8_t dos[64],coff[24],opt[512],sec[40];FILE*f=fopen(path,"rb");if(!f){report("EXE open failed\n");return 0;}int ok=0;if(fread(dos,1,64,f)!=64||le16(dos)!=0x5a4d)goto done;uint32_t off=le32(dos+60);if(off>0x100000||fseek(f,off,SEEK_SET)||fread(coff,1,24,f)!=24||le32(coff)!=0x4550||le16(coff+4)!=0x14c)goto done;unsigned n=le16(coff+6),os=le16(coff+20);if(!n||n>96||os<96||os>sizeof opt||fread(opt,1,os,f)!=os||le16(opt)!=0x10b)goto done;base=le32(opt+28);size=le32(opt+56);uint32_t entry=le32(opt+16),headers=le32(opt+60);if(!size||size>64u*1024*1024||entry>=size||headers>size||(uint64_t)base+size>BASESTACK)goto done;image=calloc(1,size);stack=calloc(1,STACKSIZE);heap=calloc(1,HEAPSIZE);if(!image||!stack||!heap)goto done;if(fseek(f,0,SEEK_SET)||fread(image,1,headers,f)!=headers)goto done;for(unsigned i=0;i<n;i++){if(fseek(f,off+24+os+40*i,SEEK_SET)||fread(sec,1,40,f)!=40)goto done;uint32_t va=le32(sec+12),len=le32(sec+16),raw=le32(sec+20);if((uint64_t)va+len>size)goto done;if(len&&(fseek(f,raw,SEEK_SET)||fread(image+va,1,len,f)!=len))goto done;}ip=base+entry;r[4]=BASESTACK+STACKSIZE-16;memset(teb,0,sizeof teb);write32(TEBBASE,0xffffffffu);write32(TEBBASE+4,BASESTACK+STACKSIZE);write32(TEBBASE+8,BASESTACK);write32(TEBBASE+0x18,TEBBASE);report("PE32 base=%08x image=%u sections=%u entry=%08x\n",base,size,n,ip);if(os>=112){imports_rva=le32(opt+104);imports_size=le32(opt+108);report("Imports RVA=%08x\n",imports_rva);if(!bind_imports())goto done;}ok=1;done:fclose(f);if(!ok)report("PE loader rejected image\n");return ok;}
 static int test(void){double z;cflag=0;if(shift_group(0,0x81,1,8)!=3||!cflag||!oflag)return 0;cflag=1;if(shift_group(3,0,1,32)!=0x80000000u||cflag!=0||!oflag)return 0;if(shift_group(7,0x8000,3,16)!=0xf000)return 0;if(shift_group(4,1,32,32)!=1)return 0;if(!fp_push(3.0)||!fp_push(9.0)||!fp_arith(6,fp_get(0),fp_get(1),&z)||z!=3.0)return 0;fp_compare(1,2);if(!(fp_sw()&0x100)||!fp_pop()||!fp_pop()||fp_mask)return 0;fp_top=fp_status=0;uint32_t s=0x12345678;for(unsigned i=0;i<1024;i++){s=s*1664525u+1013904223u;uint32_t a=s;s=s*1664525u+1013904223u;uint32_t b=s;if(ga(a,b)!=a+b||gx(a,b)!=(a^b)||gs(a,b)!=a-b)return 0;}if(alu(7,0,1)!=0xffffffffu||!cflag||!sflag||!condition(2)||condition(4))return 0;if(alu(7,0x80000000u,1)!=0x7fffffffu||!oflag||!condition(12))return 0;if(alu(7,42,42)!=0||!condition(4)||!pflag)return 0;for(unsigned a=0;a<256;a++)for(unsigned b=0;b<256;b++){unsigned v=alu8(7,a,b);if(v!=((a-b)&255)||cflag!=(a<b)||zflag!=(a==b)||sflag!=(v>>7))return 0;}if(alu16(0,65535,1)!=0||!zflag||!cflag)return 0;if(alu16(7,0x8000,1)!=0x7fff||!oflag)return 0;cflag=1;if(alu(2,UINT32_MAX,0)!=0||!cflag||!zflag)return 0;cflag=1;if(alu(3,0,UINT32_MAX)!=0||!cflag||!zflag)return 0;cflag=1;if(alu8(2,127,0)!=128||!oflag)return 0;cflag=1;if(alu16(3,0,0)!=65535||!cflag)return 0;return 1;}
-static int run(const char*path){report("Skrillex R52 (no Wine)\n");if(!test()){report("ALU FAIL\n");return 1;}report("ALU PASS: 3072 graph arithmetic, 65536 byte comparisons, flag checks\n");zflag=sflag=cflag=oflag=pflag=aflag=dflag=0;if(path&&load(path)){for(unsigned i=0;i<100000;i++)if(!step())break;if(steps==100000)report("Instruction budget reached\n");report("Last executed instructions:\n");unsigned begin=trace_count>TRACE_LEN?trace_count-TRACE_LEN:0;
- for(unsigned i=begin;i<trace_count;i++){TraceEntry*t=&trace_ring[i%TRACE_LEN];report("%u %08x %02x -> %08x flags=%x\n",i+1,t->from,t->op,t->to,t->flags);}
- report("Registers EAX=%08x ECX=%08x EDX=%08x EBX=%08x ESP=%08x EBP=%08x ESI=%08x EDI=%08x EIP=%08x\n",r[0],r[1],r[2],r[3],r[4],r[5],r[6],r[7],ip);
- report("Executed guest instructions: %u\n",steps);report("Win32 calls completed: %u; reference frames: %u\n",api_calls,d3d_frames);}else if(path){free(image);free(stack);free(heap);return 2;}d3d_cleanup();close_guest_files();free(image);free(stack);free(heap);return 0;}
-#ifdef __SWITCH__
-int main(void){consoleInit(NULL);PadState pad;padConfigureInput(1,HidNpadStyleSet_NpadStandard);padInitializeDefault(&pad);logfile=fopen("sdmc:/switch/Skrillex-R52.log","w");run("sdmc:/games/Grand Theft Auto San Andreas/gta_sa.exe");if(logfile){fclose(logfile);logfile=NULL;}report("B/+ exits\n");while(appletMainLoop()){padUpdate(&pad);if(padGetButtonsDown(&pad)&(HidNpadButton_B|HidNpadButton_Plus))break;consoleUpdate(NULL);}consoleExit(NULL);return 0;}
+static void execute_guest_interpreted(unsigned budget){
+ for(unsigned i=0;i<budget&&!guest_exited;i++)if(!step())break;
+}
+
+#ifdef SKR_ENABLE_TRANSLATION
+static size_t try_translate_guest(SkrX86Translator *translator,unsigned budget){
+ if(fault||ip<base||ip-base>=size)return 0;
+ uint32_t start=ip;
+ const uint8_t *code=image+(start-base);
+ UsirMachine machine={0};
+ for(unsigned i=0;i<8;i++)machine.registers[i]=r[i];
+ machine.flags=(uint64_t)cflag<<USIR_FLAG_CARRY |
+     (uint64_t)pflag<<USIR_FLAG_PARITY | (uint64_t)aflag<<USIR_FLAG_AUXILIARY |
+     (uint64_t)zflag<<USIR_FLAG_ZERO | (uint64_t)sflag<<USIR_FLAG_SIGN |
+     (uint64_t)oflag<<USIR_FLAG_OVERFLOW | (uint64_t)dflag<<USIR_FLAG_DIRECTION;
+ machine.defined_flags=(UINT64_C(1)<<USIR_FLAG_COUNT)-1;
+ size_t count=skr_x86_translator_try(translator,code,size-(start-base),
+                                    start,budget,&machine);
+ if(!count)return 0;
+ for(unsigned i=0;i<8;i++)r[i]=(uint32_t)machine.registers[i];
+ /* Match the legacy interpreter's choice of zero for AF after logical operations. */
+ uint64_t flags=machine.flags&machine.defined_flags;
+ cflag=(unsigned)(flags>>USIR_FLAG_CARRY)&1;
+ pflag=(unsigned)(flags>>USIR_FLAG_PARITY)&1;
+ aflag=(unsigned)(flags>>USIR_FLAG_AUXILIARY)&1;
+ zflag=(unsigned)(flags>>USIR_FLAG_ZERO)&1;
+ sflag=(unsigned)(flags>>USIR_FLAG_SIGN)&1;
+ oflag=(unsigned)(flags>>USIR_FLAG_OVERFLOW)&1;
+ dflag=(unsigned)(flags>>USIR_FLAG_DIRECTION)&1;
+ ip=(uint32_t)machine.next_pc;
+ record_guest_execution(start,code[0],"",(unsigned)count);
+ return count;
+}
+
+static void execute_guest_translated(SkrX86Translator *translator,unsigned budget){
+ unsigned initial_steps=steps;
+ while(!guest_exited&&steps-initial_steps<budget){
+  if(try_translate_guest(translator,budget-(steps-initial_steps)))continue;
+  int completed=step();
+  skr_x86_translator_revalidate(translator,base,image,size);
+  if(!completed)break;
+ }
+}
+#endif
+
+static int run(const char*path,int translate){
+ report("Skrillex Universal PE32\n");
+ if(!test()){report("ALU FAIL\n");return 1;}
+ report("ALU PASS: 3072 graph arithmetic, 65536 byte comparisons, flag checks\n");
+ zflag=sflag=cflag=oflag=pflag=aflag=dflag=0;
+ guest_exited=0;guest_exit_code=0;
+ if(path&&load(path)){
+#ifdef SKR_ENABLE_TRANSLATION
+ SkrX86Translator translator={0};
+ if(translate&&skr_x86_translator_init(&translator)){
+  execute_guest_translated(&translator,100000);
+  report("Native blocks: %zu; cache hits: %zu; invalidated blocks: %zu\n",
+         translator.native_blocks,translator.cache_hits,translator.invalidated_blocks);
+  if(translator.native_failures)
+   report("Native platform failures: %zu; latest: %s (%llu)\n",
+          translator.native_failures,skr_native_code_status_name(translator.last_failure),
+          (unsigned long long)translator.last_platform_error);
+  skr_x86_translator_destroy(&translator);
+ }else{
+  if(translate)report("Native translation unavailable; using interpreter\n");
+  execute_guest_interpreted(100000);
+ }
 #else
-int main(int argc,char**argv){return run(argc>1?argv[1]:NULL);}
+ (void)translate;
+ execute_guest_interpreted(100000);
+#endif
+ if(steps>=100000)report("Instruction budget reached\n");
+ report("Last executed instructions:\n");unsigned begin=trace_count>TRACE_LEN?trace_count-TRACE_LEN:0;
+ for(unsigned i=begin;i<trace_count;i++){TraceEntry*t=&trace_ring[i%TRACE_LEN];report("%u %08x %02x -> %08x flags=%x",t->ordinal,t->from,t->op,t->to,t->flags);if(t->instructions>1)report(" (%u translated instructions)",t->instructions);report("\n");}
+ report("Registers EAX=%08x ECX=%08x EDX=%08x EBX=%08x ESP=%08x EBP=%08x ESI=%08x EDI=%08x EIP=%08x\n",r[0],r[1],r[2],r[3],r[4],r[5],r[6],r[7],ip);
+ report("Executed guest instructions: %u\n",steps);report("Win32 calls completed: %u; reference frames: %u\n",api_calls,d3d_frames);}else if(path){free(image);free(stack);free(heap);return 2;}d3d_cleanup();close_guest_files();free(image);free(stack);free(heap);return guest_exited?(int)(guest_exit_code&255u):0;}
+#ifdef __SWITCH__
+int main(void){consoleInit(NULL);PadState pad;padConfigureInput(1,HidNpadStyleSet_NpadStandard);padInitializeDefault(&pad);logfile=fopen("sdmc:/switch/Skrillex-Universal.log","w");
+ const char *path="sdmc:/games/Grand Theft Auto San Andreas/gta_sa.exe";
+ int translate=0;
+#ifdef SKR_ENABLE_TRANSLATION
+ FILE *opt_in=fopen("sdmc:/switch/skrillex-translate.flag","rb");
+ if(opt_in){
+  translate=1;fclose(opt_in);
+  FILE *fixture=fopen("sdmc:/switch/SkrillexCPU-test.exe","rb");
+  if(fixture){fclose(fixture);path="sdmc:/switch/SkrillexCPU-test.exe";}
+ }
+#endif
+ run(path,translate);if(logfile){fclose(logfile);logfile=NULL;}report("B/+ exits\n");while(appletMainLoop()){padUpdate(&pad);if(padGetButtonsDown(&pad)&(HidNpadButton_B|HidNpadButton_Plus))break;consoleUpdate(NULL);}consoleExit(NULL);return 0;}
+#else
+int main(int argc,char**argv){
+#ifdef SKR_ENABLE_TRANSLATION
+ if(argc>1&&!strcmp(argv[1],"--translate")){
+  if(argc!=3){fprintf(stderr,"Usage: %s --translate <PE32 path>\n",argv[0]);return 2;}
+  return run(argv[2],1);
+ }
+#endif
+ return run(argc>1?argv[1]:NULL,0);
+}
 #endif

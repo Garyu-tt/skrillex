@@ -76,14 +76,16 @@ modules beside that baseline:
 | Evidence overlay | Exact entry IDs carry independent decode, semantics, translation, and verification states. Ten entries touched by the new lifter remain honestly `partial`; no mnemonic-level support is inferred. | Schema rejects unknown IDs, missing evidence, repository escapes, and stage overclaims. |
 | USIR | Typed SSA, explicit registers/flags/memory/control effects, validator, and portable scalar reference executor. Float/vector/atomic/GPU vocabulary is schema-only and rejected before state mutation. | Strict GCC/Clang, ASan/UBSan, memory/validator boundaries, and signed-width edge cases. |
 | IA-32 lifter | Bounded 32-bit no-prefix register/immediate `MOV`, integer ALU/compare/test, all short/near Jcc, and direct JMP, with legacy-dispatch fallback. | More than 6,000 deterministic/randomized comparisons with the legacy interpreter, including all relevant Jcc flag combinations. |
-| Safe optimizer | Conservative in-place constant folding only for statically known executable integer operations; preserves SSA ids/effects/terminators and leaves undefined or schema-only operations untouched. | 1,024 randomized before/after programs plus state, undefined-shift, flag, and four-input schema-only tests under ASan/UBSan. |
-| AArch64 backend | Scalar no-argument i32/i64 arithmetic functions plus a stateful `UsirMachine *` ABI for `CONSTANT`, `GET_REGISTER`, `SET_REGISTER`, and `DISPATCH`. The latter executes lifted `MOV` blocks. | Exact words matched with devkitA64 tools; generated functions executed under AArch64 Linux/QEMU and state-compared with the reference executor. |
-| Translation cache | Exact-byte key over architecture/mode/PC/source, owned payload, bounded deterministic LRU, and overflow-safe invalidation of every source range overlapping a guest write. | Strict/sanitizer boundary, ownership, eviction, replacement, exact-key, and `UINT64_MAX` range fixtures; integrated lift/emission/cache/invalidation fixture. |
+| Safe optimizer | Constant folding and liveness for non-trapping scalar values. Observable effects, failure paths and terminators stay in order. | 1,024 randomized before/after programs and targeted state, failing-shift, undefined-flag and schema-only tests under ASan/UBSan. |
+| AArch64 backend | Scalar no-argument i32/i64 arithmetic plus a stateful `UsirMachine *` ABI for the current lifter's register, integer, flag and control operations. It uses a bounded aligned spill frame. | Exact words matched with devkitA64 tools. Thousands of generated blocks executed under AArch64 Linux/QEMU and compared with the reference executor. |
+| Translation cache | Architecture/mode/PC and exact guest bytes. Bounded LRU eviction, range invalidation and revalidation after interpreter fallback. | Unit boundary and ownership tests plus a self-modifying PE32 fixture. |
+| PE32 integration | Opt-in native blocks, interpreter fallback, exit-code logging and cleanup through the guest `ExitProcess` import. | Synthetic PE32 runs under QEMU with a native cache hit, invalidation, subsequent recompilation and interpreter-equivalent state after 22 guest instructions. |
+| SPIR-V tools | Pinned core JSON grammar with a separate binary framing decoder. | 893 catalogued opcodes, plus structural decode evidence for ten in an assembled and externally validated compute fixture. |
+| Maxwell hardware probe | Separate deko3d program dispatches a deterministic compute shader, checks fenced SSBO readback, and submits a triangle for presentation. It uses original UAM-compiled shaders. | Strict Switch cross-build and hardware evidence procedure. Physical execution is pending. |
 
-This is a real but deliberately narrow `x86 bytes -> USIR -> AArch64 machine
-state` vertical slice. It is not yet selected by the normal PE32 execution
-loop, and native ALU/flag/branch emission is not implemented. The legacy path
-therefore remains behaviorally authoritative.
+The interpreter is the default PE32 execution mode. The AArch64 mode is
+available as an opt-in and provides a fallback on unsupported instructions or
+failed native execution. [Current USIR and runtime boundary](usir.md).
 
 ## Preservation boundaries
 

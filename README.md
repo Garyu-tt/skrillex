@@ -6,34 +6,29 @@ Skrillex source is available under GNU GPL version 3 or, at your option, any lat
 
 ## Universal translation foundation
 
-The `codex/universal-foundation` development branch preserves the R52
-interpreter/runtime and adds a narrow, independently tested binary-translation
-path beside it:
+Skrillex can translate a subset of IA-32 PE32 blocks into AArch64 instructions.
+The translated path covers 32-bit register and immediate moves, integer ALU,
+compare/test and flag updates, and short/near conditional and direct branches.
+The PE32 test runs generated code under Linux/QEMU alongside the Win32
+interpreter, exercises a code write and cache invalidation, and exits through
+the bound `ExitProcess` import.
 
-- a reproducible Intel XED metadata importer pinned to an exact upstream
-  revision, with evidence-backed per-entry coverage rather than mnemonic-level
-  completeness claims;
-- typed Universal Semantic IR (USIR), validation, a portable reference
-  executor, and a bounded IA-32 lifter for selected 32-bit `MOV`, integer ALU,
-  compare/test, `Jcc`, and `JMP` forms;
-- conservative constant folding with randomized before/after differential
-  tests;
-- real little-endian AArch64 emission, including an executed
-  `IA-32 bytes -> USIR -> AArch64 -> UsirMachine` vertical slice for immediate
-  and register `MOV` blocks;
-- an exact-source-byte translation cache with bounded LRU eviction and
-  overflow-safe invalidation for guest writes;
-- strict host, ASan/UBSan, pinned-inventory, devkitA64 object, and existing NRO
-  build gates.
+On AArch64 Linux, run `make host` and
+`build/skrillex --translate path/to/guest.exe`. The interpreter is the default.
+On Switch, `make switch` creates `build/Skrillex-Universal.nro`. Create
+`sdmc:/switch/skrillex-translate.flag` to opt in on a homebrew environment that
+provides the libnx JIT API. Reports go to
+`sdmc:/switch/Skrillex-Universal.log`. Physical Switch execution remains to be verified.
 
-The generated AArch64 functions have been executed under AArch64 Linux/QEMU
-and compared with the USIR reference executor. The new modules cross-compile
-with devkitA64, but they are not yet selected by the normal PE32 loop and have
-not run on physical Switch hardware. ALU/flag/branch native emission, a Horizon
-executable-memory manager, Maxwell/deko3d translation, and a learned optimizer
-remain future work. See [the architecture boundary](docs/architecture.md),
-[USIR implementation notes](docs/usir.md), and the
-[generated x86 coverage summary](docs/generated/x86-coverage.md).
+`make check check-isa` runs the host suite and `make check-aarch64` runs the
+cross-built execution tests under QEMU. The [USIR notes](docs/usir.md) describe
+the CPU translation boundary, and the [SPIR-V notes](docs/spirv-import.md)
+describe the pinned GPU grammar and binary framing decoder.
+
+`make switch-gpu` builds an independent deko3d program for the compute
+readback and triangle presentation tests. The program uses its own GLSL
+shaders compiled offline by UAM. The [GPU experiment instructions](experiments/switch_gpu/README.md)
+explain how to capture the runtime log and visual evidence on a Switch.
 
 ## R46
 
