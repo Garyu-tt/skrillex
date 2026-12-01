@@ -24,14 +24,23 @@ enum {
     ELF_PT_GNU_STACK = 0x6474e551,
     ELF_PT_GNU_RELRO = 0x6474e552,
     ELF_PT_GNU_PROPERTY = 0x6474e553,
+    ELF_PT_GNU_SFRAME = 0x6474e554,
     ELF_PF_EXEC = 1,
     ELF_PF_WRITE = 2,
     ELF_PF_READ = 4,
     ELF_NT_GNU_PROPERTY_TYPE_0 = 5,
     ELF_GNU_NOTE_PREFIX_SIZE = 16,
-    ELF_GNU_PROPERTY_ALIGNMENT = 8,
+    ELF_AMD64_ADDRESS_SIZE = 8,
     ELF_GNU_PROPERTY_WORD_ENTRY_SIZE = 16,
     ELF_GNU_PROPERTY_X86_ISA_1_BASELINE = 1,
+    ELF_SFRAME_MAGIC = 0xdee2,
+    ELF_SFRAME_VERSION = 3,
+    ELF_SFRAME_AMD64_LE = 3,
+    ELF_SFRAME_FLAGS_ALLOWED = 0x05,
+    ELF_SFRAME_HEADER_SIZE = 28,
+    ELF_SFRAME_INDEX_SIZE = 16,
+    ELF_SFRAME_ATTRIBUTE_SIZE = 5,
+    ELF_SFRAME_ROW_MIN_SIZE = 2,
     ELF_AMD64_PAGE_SIZE = 4096
 };
 
@@ -126,7 +135,7 @@ static SkrElf64Status validate_gnu_property(const uint8_t *note, uint64_t note_s
         return SKR_ELF64_INVALID_FORMAT;
 
     uint32_t descriptor_size = le32(note + 4);
-    if (!descriptor_size || descriptor_size % ELF_GNU_PROPERTY_ALIGNMENT ||
+    if (!descriptor_size || descriptor_size % ELF_AMD64_ADDRESS_SIZE ||
         descriptor_size != note_size - ELF_GNU_NOTE_PREFIX_SIZE)
         return SKR_ELF64_INVALID_FORMAT;
 
@@ -138,6 +147,26 @@ static SkrElf64Status validate_gnu_property(const uint8_t *note, uint64_t note_s
     if (le32(property + 4) != sizeof(uint32_t)) return SKR_ELF64_INVALID_FORMAT;
     if (le32(property + 8) != ELF_GNU_PROPERTY_X86_ISA_1_BASELINE)
         return SKR_ELF64_UNSUPPORTED;
+    return SKR_ELF64_OK;
+}
+
+static SkrElf64Status validate_sframe(const uint8_t *bytes, size_t size) {
+    if (size < ELF_SFRAME_HEADER_SIZE || le16(bytes) != ELF_SFRAME_MAGIC)
+        return SKR_ELF64_INVALID_FORMAT;
+    if (bytes[2] != ELF_SFRAME_VERSION || (bytes[3] & ~ELF_SFRAME_FLAGS_ALLOWED) ||
+        bytes[4] != ELF_SFRAME_AMD64_LE || bytes[7])
+        return SKR_ELF64_UNSUPPORTED;
+
+    /* The index and row offsets are relative to the end of the fixed header. */
+    uint64_t function_count = le32(bytes + 8);
+    uint64_t row_count = le32(bytes + 12);
+    uint32_t row_size = le32(bytes + 16);
+    uint32_t index_offset = le32(bytes + 20);
+    uint32_t row_offset = le32(bytes + 24);
+    if (!in_range(index_offset, function_count * ELF_SFRAME_INDEX_SIZE, row_offset) ||
+        !in_range(row_offset, row_size, size - ELF_SFRAME_HEADER_SIZE) ||
+        function_count * ELF_SFRAME_ATTRIBUTE_SIZE + row_count * ELF_SFRAME_ROW_MIN_SIZE > row_size)
+        return SKR_ELF64_INVALID_FORMAT;
     return SKR_ELF64_OK;
 }
 
@@ -242,6 +271,7 @@ SkrElf64Status skr_elf64_load(const uint8_t *file, size_t file_size,
     const uint8_t *eh_frame = NULL;
     const uint8_t *gnu_property = NULL;
     const uint8_t *relro = NULL;
+    const uint8_t *sframe = NULL;
     int stack_seen = 0;
     const uint8_t *program = file + (size_t)program_offset;
     for (unsigned i = 0; i < program_count; ++i, program += ELF_PROGRAM_HEADER_SIZE) {
@@ -312,16 +342,19 @@ SkrElf64Status skr_elf64_load(const uint8_t *file, size_t file_size,
             relro = program;
             break;
         }
-        case ELF_PT_GNU_PROPERTY: {
+        case ELF_PT_GNU_PROPERTY:
+        case ELF_PT_GNU_SFRAME: {
             if (le32(program + 4) != ELF_PF_READ) return SKR_ELF64_UNSUPPORTED;
+            const uint8_t **descriptor = le32(program) == ELF_PT_GNU_PROPERTY
+                                         ? &gnu_property : &sframe;
             uint64_t raw_offset = le64(program + 8);
             uint64_t base = le64(program + 16);
             uint64_t raw_size = le64(program + 32);
-            if (gnu_property || !raw_size || raw_size != le64(program + 40) ||
-                le64(program + 48) != ELF_GNU_PROPERTY_ALIGNMENT ||
-                (raw_offset | base) % ELF_GNU_PROPERTY_ALIGNMENT)
+            if (*descriptor || !raw_size || raw_size != le64(program + 40) ||
+                le64(program + 48) != ELF_AMD64_ADDRESS_SIZE ||
+                (raw_offset | base) % ELF_AMD64_ADDRESS_SIZE)
                 return SKR_ELF64_INVALID_FORMAT;
-            gnu_property = program;
+            *descriptor = program;
             break;
         }
         default:
@@ -344,6 +377,12 @@ SkrElf64Status skr_elf64_load(const uint8_t *file, size_t file_size,
         if (status != SKR_ELF64_OK) return status;
         status = validate_gnu_property(file + (size_t)le64(gnu_property + 8),
                                        le64(gnu_property + 32));
+        if (status != SKR_ELF64_OK) return status;
+    }
+    if (sframe) {
+        SkrElf64Status status = validate_read_only_mapping(&image, raw_offsets, sframe);
+        if (status != SKR_ELF64_OK) return status;
+        status = validate_sframe(file + (size_t)le64(sframe + 8), (size_t)le64(sframe + 32));
         if (status != SKR_ELF64_OK) return status;
     }
     if (relro) {

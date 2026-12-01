@@ -51,6 +51,8 @@ typedef struct SkrElf64Image {
  * are disjoint. The table may also contain PT_NULL, PT_NOTE, PT_PHDR, and one
  * empty, non-executable PT_GNU_STACK. One read-only PT_GNU_EH_FRAME may
  * describe a nonempty range of initialized bytes within a read-only PT_LOAD.
+ * One read-only PT_GNU_SFRAME may describe bounded AMD64 SFrame v3 data
+ * without an auxiliary header within an initialized read-only PT_LOAD.
  * One read-only PT_GNU_PROPERTY may describe an initialized GNU note in a
  * read-only PT_LOAD. Its sole property must be GNU_PROPERTY_X86_ISA_1_NEEDED
  * with exactly the x86-64-baseline bit. Instruction support is checked by

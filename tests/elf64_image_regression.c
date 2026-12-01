@@ -19,6 +19,7 @@ enum {
     GNU_EH_FRAME = 0x6474e550,
     GNU_RELRO = 0x6474e552,
     GNU_PROPERTY = 0x6474e553,
+    GNU_SFRAME = 0x6474e554,
     MULTI_PHDR = PROGRAM,
     MULTI_HEADERS = MULTI_PHDR + PROGRAM_SIZE,
     MULTI_CODE = MULTI_HEADERS + PROGRAM_SIZE,
@@ -32,6 +33,12 @@ enum {
     MULTI_DATA_OFFSET = 0x2000,
     MULTI_DATA_SIZE = 8,
     MULTI_FILE_SIZE = MULTI_DATA_OFFSET + MULTI_DATA_SIZE
+};
+
+enum {
+    SFRAME_OFFSET = 0x1c8,
+    SFRAME_HEADER_SIZE = 28,
+    SFRAME_SIZE = 52
 };
 
 enum {
@@ -134,6 +141,26 @@ static void make_property_fixture(uint8_t file[MULTI_FILE_SIZE]) {
     put_le(note + 16, UINT32_C(0xc0008002), 4);
     put_le(note + 20, 4, 4);
     put_le(note + 24, 1, 4);
+}
+
+static void make_sframe_fixture(uint8_t file[MULTI_FILE_SIZE]) {
+    make_multi_fixture(file);
+    write_program(file + MULTI_NOTE, GNU_SFRAME, 4, SFRAME_OFFSET,
+                  image_base + SFRAME_OFFSET, SFRAME_SIZE, SFRAME_SIZE, 8);
+    uint8_t *sframe = file + SFRAME_OFFSET;
+    put_le(sframe, 0xdee2, 2);
+    sframe[2] = 3;
+    sframe[3] = 5;
+    sframe[4] = 3;
+    sframe[6] = 0xf8;
+    put_le(sframe + 8, 1, 4);
+    put_le(sframe + 12, 1, 4);
+    put_le(sframe + 16, 8, 4);
+    put_le(sframe + 24, 16, 4);
+    put_le(sframe + SFRAME_HEADER_SIZE, 0x1000 - SFRAME_OFFSET - SFRAME_HEADER_SIZE, 8);
+    put_le(sframe + SFRAME_HEADER_SIZE + 8, LOAD_SIZE, 4);
+    const uint8_t row[] = {1, 0, 0, 0, 0, 0, 3, 8};
+    memcpy(sframe + SFRAME_HEADER_SIZE + 16, row, sizeof row);
 }
 
 static void make_relro_fixture(uint8_t file[RELRO_FILE_SIZE]) {
@@ -358,6 +385,63 @@ static void check_gnu_property(void) {
     write_program(file + MULTI_PROPERTY, GNU_PROPERTY, 4, LOAD_OFFSET, image_base + 0x1000,
                   PROPERTY_NOTE_SIZE, PROPERTY_NOTE_SIZE, 8);
     assert(skr_elf64_load(file, sizeof file, &image) == SKR_ELF64_UNSUPPORTED);
+    assert(!image.bytes && !image.segment_count);
+}
+
+static void check_sframe(void) {
+    uint8_t file[MULTI_FILE_SIZE];
+    make_sframe_fixture(file);
+    SkrElf64Image image = {0};
+    assert(skr_elf64_load(file, sizeof file, &image) == SKR_ELF64_OK);
+    assert(image.segment_count == 4 && image.code_size == LOAD_SIZE);
+    assert(image.segments[0].permissions == SKR_ELF64_SEGMENT_READ);
+    assert(!memcmp(image.segments[0].bytes + SFRAME_OFFSET, file + SFRAME_OFFSET, SFRAME_SIZE));
+    skr_elf64_free(&image);
+
+    const struct {
+        size_t offset;
+        unsigned width;
+        uint64_t value;
+        SkrElf64Status status;
+    } cases[] = {
+        {MULTI_HEADERS + 4, 4, 6, SKR_ELF64_UNSUPPORTED},
+        {MULTI_NOTE + 4, 4, 6, SKR_ELF64_UNSUPPORTED},
+        {MULTI_NOTE + 8, 8, UINT64_MAX - 7, SKR_ELF64_INVALID_FORMAT},
+        {MULTI_NOTE + 16, 8, image_base + SFRAME_OFFSET + 8, SKR_ELF64_INVALID_FORMAT},
+        {MULTI_NOTE + 40, 8, SFRAME_SIZE + 1, SKR_ELF64_INVALID_FORMAT},
+        {MULTI_NOTE + 48, 8, 4, SKR_ELF64_INVALID_FORMAT},
+        {SFRAME_OFFSET, 2, 0xe2de, SKR_ELF64_INVALID_FORMAT},
+        {SFRAME_OFFSET + 2, 1, 2, SKR_ELF64_UNSUPPORTED},
+        {SFRAME_OFFSET + 3, 1, 0x85, SKR_ELF64_UNSUPPORTED},
+        {SFRAME_OFFSET + 4, 1, 2, SKR_ELF64_UNSUPPORTED},
+        {SFRAME_OFFSET + 7, 1, 1, SKR_ELF64_UNSUPPORTED},
+        {SFRAME_OFFSET + 8, 4, UINT32_MAX, SKR_ELF64_INVALID_FORMAT},
+        {SFRAME_OFFSET + 12, 4, UINT32_MAX, SKR_ELF64_INVALID_FORMAT},
+        {SFRAME_OFFSET + 16, 4, 9, SKR_ELF64_INVALID_FORMAT},
+        {SFRAME_OFFSET + 20, 4, 1, SKR_ELF64_INVALID_FORMAT},
+        {SFRAME_OFFSET + 24, 4, UINT32_MAX, SKR_ELF64_INVALID_FORMAT}
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
+        make_sframe_fixture(file);
+        put_le(file + cases[i].offset, cases[i].value, cases[i].width);
+        assert(skr_elf64_load(file, sizeof file, &image) == cases[i].status);
+        assert(!image.bytes && !image.segment_count);
+    }
+
+    make_sframe_fixture(file);
+    memcpy(file + MULTI_STACK, file + MULTI_NOTE, PROGRAM_SIZE);
+    assert(skr_elf64_load(file, sizeof file, &image) == SKR_ELF64_INVALID_FORMAT);
+
+    make_sframe_fixture(file);
+    put_le(file + MULTI_NOTE + 32, SFRAME_HEADER_SIZE - 1, 8);
+    put_le(file + MULTI_NOTE + 40, SFRAME_HEADER_SIZE - 1, 8);
+    assert(skr_elf64_load(file, sizeof file, &image) == SKR_ELF64_INVALID_FORMAT);
+
+    make_sframe_fixture(file);
+    put_le(file + MULTI_HEADERS + 40, 0x210, 8);
+    write_program(file + MULTI_NOTE, GNU_SFRAME, 4, SFRAME_OFFSET + 8,
+                  image_base + SFRAME_OFFSET + 8, SFRAME_SIZE, SFRAME_SIZE, 8);
+    assert(skr_elf64_load(file, sizeof file, &image) == SKR_ELF64_INVALID_FORMAT);
     assert(!image.bytes && !image.segment_count);
 }
 
@@ -597,6 +681,7 @@ int main(void) {
     check_supported_metadata_and_alignments();
     check_unwind_header();
     check_gnu_property();
+    check_sframe();
     check_relro_mapping();
     check_invalid_relro();
     check_relro_mapping_limit();
