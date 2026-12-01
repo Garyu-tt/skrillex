@@ -13,8 +13,13 @@ enum {
     PE_DIRECTORY_SIZE = 8,
     PE_DIRECTORY_COUNT = 16,
     PE_IMPORT_DIRECTORY = 1,
+    PE_EXCEPTION_DIRECTORY = 3,
     PE_IMPORT_DESCRIPTOR_SIZE = 20,
     PE_IMPORT_PADDED_SIZE = 24,
+    PE_AMD64_FUNCTION_SIZE = 12,
+    PE_UNWIND_HEADER_SIZE = 4,
+    PE_UNWIND_SLOT_SIZE = 2,
+    PE_UNWIND_VERSION = 1,
     PE_SECTION_SIZE = 40,
     PE_MACHINE_AMD64 = 0x8664,
     PE_MAGIC_PLUS = 0x20b,
@@ -56,24 +61,59 @@ static int power_of_two(uint32_t value) {
     return value != 0 && (value & (value - 1)) == 0;
 }
 
-static int empty_import_directory(const uint8_t *file, const SkrPe64Image *image,
-                                  const uint32_t *raw_offsets,
-                                  uint32_t imports_rva, uint32_t imports_size) {
-    uint64_t address = image->base + imports_rva;
+static const uint8_t *read_only_file_range(const uint8_t *file, const SkrPe64Image *image,
+                                          const uint32_t raw_offsets[],
+                                          uint32_t rva, size_t size) {
+    uint64_t address = image->base + rva;
     for (size_t i = 0; i < image->section_count; ++i) {
         const SkrPe64Section *section = &image->sections[i];
         if (section->permissions != SKR_PE64_SECTION_READ || address < section->base)
             continue;
         uint64_t offset = address - section->base;
-        if (offset > section->file_size || imports_size > section->file_size - offset)
-            continue;
-
-        const uint8_t *bytes = file + raw_offsets[i] + (size_t)offset;
-        for (size_t byte = 0; byte < imports_size; ++byte)
-            if (bytes[byte]) return 0;
-        return 1;
+        if (offset <= section->file_size && size <= section->file_size - offset)
+            return file + raw_offsets[i] + (size_t)offset;
     }
-    return 0;
+    return NULL;
+}
+
+static int empty_import_directory(const uint8_t *file, const SkrPe64Image *image,
+                                  const uint32_t raw_offsets[],
+                                  uint32_t rva, uint32_t size) {
+    const uint8_t *bytes = read_only_file_range(file, image, raw_offsets, rva, size);
+    if (!bytes) return 0;
+    for (size_t i = 0; i < size; ++i)
+        if (bytes[i]) return 0;
+    return 1;
+}
+
+static SkrPe64Status validate_exception_directory(const uint8_t *file,
+                                                   const SkrPe64Image *image,
+                                                   const uint32_t raw_offsets[],
+                                                   uint32_t rva, uint32_t size) {
+    const uint8_t *table = read_only_file_range(file, image, raw_offsets, rva, size);
+    if (!table) return SKR_PE64_INVALID_FORMAT;
+    uint64_t previous_end = image->code_start - image->base;
+    uint64_t code_end = previous_end + image->code_size;
+    for (size_t offset = 0; offset < size; offset += PE_AMD64_FUNCTION_SIZE) {
+        const uint8_t *entry = table + offset;
+        uint32_t begin = le32(entry), end = le32(entry + 4), unwind_rva = le32(entry + 8);
+        if (begin < previous_end || end <= begin || end > code_end || unwind_rva % 4)
+            return SKR_PE64_INVALID_FORMAT;
+
+        const uint8_t *unwind = read_only_file_range(file, image, raw_offsets, unwind_rva,
+                                                     PE_UNWIND_HEADER_SIZE);
+        if (!unwind) return SKR_PE64_INVALID_FORMAT;
+        /* Any high bits in the version byte designate flags, including handlers and chains. */
+        if (unwind[0] != PE_UNWIND_VERSION) return SKR_PE64_UNSUPPORTED;
+        if (unwind[1] > end - begin || (!(unwind[3] & 15u) && unwind[3]))
+            return SKR_PE64_INVALID_FORMAT;
+        size_t slots = unwind[2];
+        size_t record_size = PE_UNWIND_HEADER_SIZE + (slots + slots % 2) * PE_UNWIND_SLOT_SIZE;
+        if (!read_only_file_range(file, image, raw_offsets, unwind_rva, record_size))
+            return SKR_PE64_INVALID_FORMAT;
+        previous_end = end;
+    }
+    return SKR_PE64_OK;
 }
 
 SkrPe64Status skr_pe64_load(const uint8_t *file, size_t file_size,
@@ -110,18 +150,31 @@ SkrPe64Status skr_pe64_load(const uint8_t *file, size_t file_size,
                           PE_DIRECTORY_SIZE)
         return SKR_PE64_INVALID_FORMAT;
     if (directory_count > PE_DIRECTORY_COUNT) return SKR_PE64_UNSUPPORTED;
-    /* A null import descriptor can be present without any DLL dependency. */
     uint32_t imports_rva = 0, imports_size = 0;
+    uint32_t exception_rva = 0, exception_size = 0;
     for (uint32_t i = 0; i < directory_count; ++i) {
         const uint8_t *directory =
             optional + PE64_HEADER_SIZE + i * PE_DIRECTORY_SIZE;
         uint32_t rva = le32(directory), size = le32(directory + 4);
         if (!rva && !size) continue;
-        if (i != PE_IMPORT_DIRECTORY || !rva || rva % 4 ||
-            (size != PE_IMPORT_DESCRIPTOR_SIZE && size != PE_IMPORT_PADDED_SIZE))
+        switch (i) {
+        case PE_IMPORT_DIRECTORY:
+            /* A null import descriptor can be present without any DLL dependency. */
+            if (!rva || rva % 4 ||
+                (size != PE_IMPORT_DESCRIPTOR_SIZE && size != PE_IMPORT_PADDED_SIZE))
+                return SKR_PE64_UNSUPPORTED;
+            imports_rva = rva;
+            imports_size = size;
+            break;
+        case PE_EXCEPTION_DIRECTORY:
+            if (!rva || rva % 4 || !size || size % PE_AMD64_FUNCTION_SIZE)
+                return SKR_PE64_INVALID_FORMAT;
+            exception_rva = rva;
+            exception_size = size;
+            break;
+        default:
             return SKR_PE64_UNSUPPORTED;
-        imports_rva = rva;
-        imports_size = size;
+        }
     }
 
     uint32_t entry_rva = le32(optional + 16);
@@ -210,6 +263,11 @@ SkrPe64Status skr_pe64_load(const uint8_t *file, size_t file_size,
     if (imports_rva &&
         !empty_import_directory(file, &image, raw_offsets, imports_rva, imports_size))
         return SKR_PE64_UNSUPPORTED;
+    if (exception_rva) {
+        SkrPe64Status status = validate_exception_directory(file, &image, raw_offsets,
+                                                           exception_rva, exception_size);
+        if (status != SKR_PE64_OK) return status;
+    }
 
     image.bytes = calloc(1, image_size);
     if (!image.bytes) return SKR_PE64_NO_MEMORY;

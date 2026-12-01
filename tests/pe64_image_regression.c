@@ -265,6 +265,91 @@ static void check_empty_import_directory(void) {
     assert(!image.bytes && !image.section_count);
 }
 
+enum {
+    EXCEPTION = OPTIONAL + 112 + 3 * 8,
+    FUNCTION_RAW = 0x600,
+    FUNCTION_RVA = 0x3000,
+    UNWIND_RAW = 0x800,
+    UNWIND_RVA = 0x4000
+};
+
+static void make_exception_fixture(uint8_t file[MULTI_FILE_SIZE]) {
+    make_multisection_fixture(file);
+    put_le(file + SECTION + 8, 16, 4);
+    put_section(file + SECTION + 40, ".pdata", 24, FUNCTION_RVA, 0x200, FUNCTION_RAW,
+                0x40000040);
+    put_section(file + SECTION + 80, ".xdata", 12, UNWIND_RVA, 0x200, UNWIND_RAW,
+                0x40000040);
+    put_le(file + EXCEPTION, FUNCTION_RVA, 4);
+    put_le(file + EXCEPTION + 4, 24, 4);
+    put_le(file + FUNCTION_RAW, CODE_RVA, 4);
+    put_le(file + FUNCTION_RAW + 4, CODE_RVA + 8, 4);
+    put_le(file + FUNCTION_RAW + 8, UNWIND_RVA, 4);
+    put_le(file + FUNCTION_RAW + 12, CODE_RVA + 8, 4);
+    put_le(file + FUNCTION_RAW + 16, CODE_RVA + 16, 4);
+    put_le(file + FUNCTION_RAW + 20, UNWIND_RVA + 8, 4);
+    const uint8_t unwind[] = {1, 4, 1, 0, 4, 0x42, 0, 0, 1, 0, 0, 0};
+    memcpy(file + UNWIND_RAW, unwind, sizeof unwind);
+}
+
+static void check_exception_directory(void) {
+    uint8_t file[MULTI_FILE_SIZE];
+    make_exception_fixture(file);
+    SkrPe64Image image = {0};
+    assert(skr_pe64_load(file, sizeof file, &image) == SKR_PE64_OK);
+    assert(image.section_count == 4 && image.code_size == 16);
+    assert(image.sections[1].permissions == SKR_PE64_SECTION_READ);
+    assert(image.sections[2].permissions == SKR_PE64_SECTION_READ);
+    assert(!memcmp(image.sections[1].bytes, file + FUNCTION_RAW, 24));
+    assert(!memcmp(image.sections[2].bytes, file + UNWIND_RAW, 12));
+    skr_pe64_free(&image);
+
+    const struct {
+        size_t offset;
+        unsigned width;
+        uint32_t value;
+        SkrPe64Status expected;
+    } cases[] = {
+        {EXCEPTION, 4, 0, SKR_PE64_INVALID_FORMAT},
+        {EXCEPTION, 4, FUNCTION_RVA + 1, SKR_PE64_INVALID_FORMAT},
+        {EXCEPTION, 4, FUNCTION_RVA + 4, SKR_PE64_INVALID_FORMAT},
+        {EXCEPTION, 4, CODE_RVA, SKR_PE64_INVALID_FORMAT},
+        {EXCEPTION + 4, 4, 0, SKR_PE64_INVALID_FORMAT},
+        {EXCEPTION + 4, 4, 13, SKR_PE64_INVALID_FORMAT},
+        {SECTION + 40 + 36, 4, 0xc0000040, SKR_PE64_INVALID_FORMAT},
+        {SECTION + 80 + 36, 4, 0xc0000040, SKR_PE64_INVALID_FORMAT},
+        {FUNCTION_RAW, 4, CODE_RVA - 1, SKR_PE64_INVALID_FORMAT},
+        {FUNCTION_RAW + 4, 4, CODE_RVA, SKR_PE64_INVALID_FORMAT},
+        {FUNCTION_RAW + 8, 4, UNWIND_RVA + 1, SKR_PE64_INVALID_FORMAT},
+        {FUNCTION_RAW + 8, 4, 0x5000, SKR_PE64_INVALID_FORMAT},
+        {FUNCTION_RAW + 8, 4, UINT32_MAX - 3, SKR_PE64_INVALID_FORMAT},
+        {FUNCTION_RAW + 12, 4, CODE_RVA + 4, SKR_PE64_INVALID_FORMAT},
+        {FUNCTION_RAW + 16, 4, CODE_RVA + 17, SKR_PE64_INVALID_FORMAT},
+        {UNWIND_RAW, 1, 2, SKR_PE64_UNSUPPORTED},
+        {UNWIND_RAW, 1, 0x09, SKR_PE64_UNSUPPORTED},
+        {UNWIND_RAW, 1, 0x11, SKR_PE64_UNSUPPORTED},
+        {UNWIND_RAW, 1, 0x21, SKR_PE64_UNSUPPORTED},
+        {UNWIND_RAW + 1, 1, 9, SKR_PE64_INVALID_FORMAT},
+        {UNWIND_RAW + 2, 1, UINT8_MAX, SKR_PE64_INVALID_FORMAT},
+        {UNWIND_RAW + 3, 1, 0x10, SKR_PE64_INVALID_FORMAT},
+        {OPTIONAL + 112 + 9 * 8, 4, UNWIND_RVA, SKR_PE64_UNSUPPORTED}
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
+        make_exception_fixture(file);
+        put_le(file + cases[i].offset, cases[i].value, cases[i].width);
+        assert(skr_pe64_load(file, sizeof file, &image) == cases[i].expected);
+        assert(!image.bytes && !image.section_count);
+    }
+
+    make_exception_fixture(file);
+    put_le(file + EXCEPTION + 4, 12, 4);
+    put_le(file + SECTION + 80 + 8, 6, 4);
+    assert(skr_pe64_load(file, sizeof file, &image) == SKR_PE64_INVALID_FORMAT);
+    put_le(file + SECTION + 80 + 8, 8, 4);
+    assert(skr_pe64_load(file, sizeof file, &image) == SKR_PE64_OK);
+    skr_pe64_free(&image);
+}
+
 static void check_malformed_images(void) {
     const struct Mutation {
         const char *description;
@@ -344,6 +429,7 @@ int main(void) {
     check_multisection_image();
     check_invalid_sections();
     check_empty_import_directory();
+    check_exception_directory();
     check_malformed_images();
     check_truncation();
     puts("PE32+ AMD64 bounded image loading and section permissions: PASS");
