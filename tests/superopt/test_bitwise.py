@@ -1,0 +1,144 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+import contextlib
+from copy import deepcopy
+from io import StringIO
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from tools.superopt.bitwise import (
+    GRAPH_FORMAT, MAX_JSON_BYTES, MAX_NODES, RewriteError, _features,
+    candidate_graphs, direct_instruction_count, main, make_record, parse_graph,
+    propose_rewrite, read_json, train_ranker, truth_table, verify_record, write_record,
+)
+
+
+def graph(inputs, *nodes, output=None):
+    return {
+        "format": GRAPH_FORMAT,
+        "inputs": inputs,
+        "nodes": [list(node) for node in nodes],
+        "output": len(nodes) - 1 if output is None else output,
+    }
+
+
+DISTRIBUTED = graph(["x", "y", "z"], ("INPUT", "x"), ("INPUT", "y"),
+                    ("INPUT", "z"), ("IAND", 0, 1), ("IAND", 0, 2), ("IOR", 3, 4))
+FACTORED = graph(["x", "y", "z"], ("INPUT", "x"), ("INPUT", "y"),
+                 ("INPUT", "z"), ("IOR", 1, 2), ("IAND", 0, 3))
+
+
+class BitwiseTests(unittest.TestCase):
+    def test_exact_truth_table_and_reachable_cost(self):
+        source = parse_graph(DISTRIBUTED)
+        target = parse_graph(FACTORED)
+        self.assertEqual(truth_table(source), 0xA8)
+        self.assertEqual(truth_table(target), 0xA8)
+        shared = parse_graph(graph(
+            ["x", "y"], ("INPUT", "x"), ("INPUT", "y"), ("IAND", 0, 1),
+            ("IXOR", 2, 2), ("IOR", 0, 1), output=3))
+        self.assertEqual(truth_table(shared), 0)
+        self.assertEqual(direct_instruction_count(shared), 2)
+
+    def test_model_training_is_deterministic(self):
+        examples = candidate_graphs(("x", "y", "z"))
+        self.assertLess(len(examples), 3 * 3 * 2 * 256 + 5)
+        model = train_ranker(examples)
+        self.assertEqual(train_ranker(examples), model)
+        self.assertGreater(model.training_pairs, 0)
+        self.assertTrue(any(model.weights))
+        self.assertGreater(model.score(_features(parse_graph(FACTORED))),
+                           model.score(_features(parse_graph(DISTRIBUTED))))
+
+    def test_propose_and_roundtrip(self):
+        before = parse_graph(DISTRIBUTED)
+        record = propose_rewrite(before)
+        self.assertIsNotNone(record)
+        self.assertEqual(record, propose_rewrite(before))
+        self.assertEqual(record["proof"], {
+            "truth_table": 0xA8, "rows": 8, "before_instructions": 3,
+            "after_instructions": 2,
+        })
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "rewrite.json"
+            write_record(path, record)
+            initial = path.read_bytes()
+            write_record(path, record)
+            self.assertEqual(path.read_bytes(), initial)
+            self.assertEqual(verify_record(read_json(path)), record)
+
+    def test_wrong_rewrites_cannot_be_persisted_even_with_forged_proof(self):
+        incorrect = graph(["x", "y", "z"], ("INPUT", "x"), ("INPUT", "y"),
+                          ("IOR", 0, 1))
+        before = parse_graph(DISTRIBUTED)
+        with self.assertRaisesRegex(RewriteError, "truth-table row"):
+            make_record(before, parse_graph(incorrect))
+        valid = make_record(before, parse_graph(FACTORED))
+        invalid = deepcopy(valid)
+        invalid["after"] = incorrect
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "rewrite.json"
+            write_record(path, valid)
+            with self.assertRaises(RewriteError):
+                write_record(path, invalid)
+            self.assertEqual(verify_record(read_json(path)), valid)
+        for field in ("before_instructions", "truth_table"):
+            tampered = deepcopy(valid)
+            tampered["proof"][field] ^= 1
+            with self.subTest(field=field), self.assertRaises(RewriteError):
+                verify_record(tampered)
+        tampered = deepcopy(valid)
+        tampered["after"]["inputs"] = ["y", "x", "z"]
+        with self.assertRaisesRegex(RewriteError, "input signature"):
+            verify_record(tampered)
+
+    def test_constants_and_non_improvement(self):
+        const = parse_graph(graph([], ("CONST", "ones"), ("CONST", "zero"),
+                                  ("IXOR", 0, 1)))
+        self.assertEqual(truth_table(const), 1)
+        record = propose_rewrite(const)
+        self.assertEqual(record["after"]["nodes"], [["CONST", "ones"]])
+        target = parse_graph(record["after"])
+        self.assertIsNone(propose_rewrite(target))
+        with self.assertRaisesRegex(RewriteError, "strictly reduce"):
+            make_record(target, target)
+
+    def test_invalid_shapes(self):
+        invalid = (
+            graph(["x", "x"], ("INPUT", "x")),
+            graph(["x", "y", "z", "w"], ("INPUT", "x")),
+            graph(["x"], ("INPUT", "unknown")),
+            graph([], ("CONST", 1)),
+            graph(["x"], ("INPUT", "x"), ("IAND", False, 0)),
+            graph(["x"], ("INPUT", "x"), ("IOR", 0, 1)),
+            graph(["x"], ("INPUT", "x"), ("IXOR", 0, -1)),
+            graph(["x"], ("INPUT", "x"), ("GET_FLAG", 0, 0)),
+            graph(["x"], ("INPUT", "x"), output=True),
+            graph([], *((("CONST", "zero"),) * (MAX_NODES + 1))),
+        )
+        for bad in invalid:
+            with self.subTest(graph=bad), self.assertRaises(RewriteError):
+                parse_graph(bad)
+
+    def test_cli_malformed_and_verified(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "graph.json"
+            record = Path(directory) / "record.json"
+            for malformed in (b'{"x":0,"x":1}', b'{"a":NaN}',
+                              b' ' * (MAX_JSON_BYTES + 1)):
+                source.write_bytes(malformed)
+                with contextlib.redirect_stderr(StringIO()):
+                    self.assertEqual(main(["propose", str(source), "--out", str(record)]), 1)
+                self.assertFalse(record.exists())
+            source.write_text(json.dumps(DISTRIBUTED), encoding="utf-8")
+            output = StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(main(["propose", str(source), "--out", str(record)]), 0)
+                self.assertEqual(main(["verify", str(record)]), 0)
+            self.assertEqual(output.getvalue().splitlines(),
+                             ["verified 8 rows, direct AArch64 count 3 -> 2"] * 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
