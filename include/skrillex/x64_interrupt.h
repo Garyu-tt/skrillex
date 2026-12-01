@@ -25,8 +25,15 @@ typedef enum SkrX64InterruptStatus {
     SKR_X64_INTERRUPT_MACHINE_FAULT,
     SKR_X64_INTERRUPT_NOT_PENDING,
     SKR_X64_INTERRUPT_GDT_LIMIT,
-    SKR_X64_INTERRUPT_INVALID_DESCRIPTOR
+    SKR_X64_INTERRUPT_INVALID_DESCRIPTOR,
+    SKR_X64_INTERRUPT_TSS_LIMIT
 } SkrX64InterruptStatus;
+
+typedef struct SkrX64TaskRegister {
+    uint64_t base;
+    uint32_t limit;   /* Effective inclusive byte limit cached by LTR. */
+    uint16_t selector; /* Zero represents an unloaded task register. */
+} SkrX64TaskRegister;
 
 typedef struct SkrX64InterruptConfig {
     uint64_t idtr_base;
@@ -38,6 +45,7 @@ typedef struct SkrX64InterruptConfig {
     uint64_t gdtr_base;
     uint16_t gdtr_limit;   /* Inclusive GDT byte limit when loaded. */
     unsigned gdtr_loaded; /* Otherwise CS and SS are prepared by the caller. */
+    SkrX64TaskRegister tr;
 } SkrX64InterruptConfig;
 
 typedef struct SkrX64InterruptState {
@@ -57,13 +65,14 @@ typedef struct SkrX64InterruptResult {
 } SkrX64InterruptResult;
 
 /*
- * Enter a present long-mode interrupt gate at CPL0 with IST zero. For an
+ * Enter a present long-mode interrupt gate at CPL0. For an
  * external interrupt, the caller checks whether CPU interrupt delivery is
  * enabled before calling. The frame saves the current CS and SS. With an
  * active GDT, the gate's CS may select any present, non-conforming 64-bit
  * code descriptor for ring 0. The prepared profile requires the current CS.
- * IDT, GDT and stack use supervisor paging and
- * must be backed by RAM. The caller serializes Machine access. The frame,
+ * IST 1 through 7 select a stack pointer from the cached task register's TSS
+ * and preserve the current SS at CPL0. IDT, GDT, TSS and stack use supervisor
+ * paging and must be backed by RAM. The caller serializes Machine access. The frame,
  * descriptor Accessed bit, paging A/D bits and CPU state update together
  * after validation. On failure these are unchanged. The diagnostic result is
  * optional.
@@ -119,6 +128,22 @@ SkrX64InterruptStatus skr_x64_interrupt_load_cs(const SkrMachine *machine,
                                                 const SkrX64MmuConfig *paging,
                                                 const SkrX64InterruptConfig *config,
                                                 uint16_t selector,
+                                                SkrX64InterruptResult *result);
+
+/*
+ * Load the visible selector and cached base and limit of an available
+ * 64-bit TSS descriptor from an active GDT at CPL0. The selector's RPL does
+ * not affect the lookup and is retained for readback. The whole 16-byte
+ * descriptor receives a supervisor write check before publishing Busy, A/D
+ * and the new task register. The TSS body is read when needed by IST.
+ * Calls must be serialized with Machine access. On failure memory and tr are
+ * unchanged. The diagnostic result is optional.
+ */
+SkrX64InterruptStatus skr_x64_interrupt_load_tr(const SkrMachine *machine,
+                                                const SkrX64MmuConfig *paging,
+                                                const SkrX64InterruptConfig *config,
+                                                uint16_t selector,
+                                                SkrX64TaskRegister *tr,
                                                 SkrX64InterruptResult *result);
 
 /*

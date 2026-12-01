@@ -7,9 +7,15 @@
 
 enum {
     GATE_SIZE = 16,
+    GATE_IST = 7u,
     DESCRIPTOR_SIZE = 8,
+    TSS_DESCRIPTOR_SIZE = 16,
     DESCRIPTOR_ACCESS = 5,
     DESCRIPTOR_FLAGS = 6,
+    TSS_IST1_OFFSET = 36,
+    TSS_AVAILABLE = 9u,
+    TSS_BUSY = 1u << 1,
+    SEG_TYPE = 15u,
     SEG_ACCESSED = 1u << 0,
     SEG_WRITABLE = 1u << 1,
     SEG_CONFORMING = 1u << 2,
@@ -19,6 +25,7 @@ enum {
     SEG_PRESENT = 1u << 7,
     SEG_LONG = 1u << 5,
     SEG_DEFAULT_BIG = 1u << 6,
+    SEG_GRANULARITY = 1u << 7,
     SELECTOR_RPL = 3u,
     SELECTOR_TI = 4u,
     FRAME_RIP = 0,
@@ -67,6 +74,10 @@ static int valid_rflags(uint64_t rflags, const SkrX64InterruptConfig *config) {
 
 static int ring0_gdt_selector(uint16_t selector) {
     return !(selector & (SELECTOR_RPL | SELECTOR_TI));
+}
+
+static int task_gdt_selector(uint16_t selector) {
+    return (selector & (uint16_t)~SELECTOR_RPL) && !(selector & SELECTOR_TI);
 }
 
 static int valid_selectors(const SkrX64InterruptConfig *config) {
@@ -173,6 +184,20 @@ static int valid_descriptor(const uint8_t *bytes, int stack_segment) {
            (flags & (SEG_LONG | SEG_DEFAULT_BIG)) == SEG_LONG;
 }
 
+static SkrX64InterruptStatus descriptor_address(const SkrX64InterruptConfig *config,
+                                                 unsigned offset, size_t size,
+                                                 uint64_t *address,
+                                                 SkrX64InterruptResult *result) {
+    if (!canonical_span(config->gdtr_base, 1) || offset > UINT64_MAX - config->gdtr_base)
+        return fault_at(result, config->gdtr_base, SKR_X64_INTERRUPT_INVALID_DESCRIPTOR);
+    *address = config->gdtr_base + offset;
+    if (offset + size - 1 > config->gdtr_limit)
+        return fault_at(result, *address, SKR_X64_INTERRUPT_GDT_LIMIT);
+    if (!canonical_span(*address, size))
+        return fault_at(result, *address, SKR_X64_INTERRUPT_INVALID_DESCRIPTOR);
+    return SKR_X64_INTERRUPT_OK;
+}
+
 static SkrX64InterruptStatus stage_descriptor(const SkrMachine *machine,
                                               const SkrX64MmuConfig *paging,
                                               const SkrX64InterruptConfig *config,
@@ -184,17 +209,13 @@ static SkrX64InterruptStatus stage_descriptor(const SkrMachine *machine,
     /* A validated ring-0 GDT selector is the descriptor's byte offset. */
     const unsigned offset = selector;
     if (!config->gdtr_loaded || !offset) return SKR_X64_INTERRUPT_OK;
-    if (!canonical_span(config->gdtr_base, 1) || offset > UINT64_MAX - config->gdtr_base)
-        return fault_at(result, config->gdtr_base, SKR_X64_INTERRUPT_INVALID_DESCRIPTOR);
-    const uint64_t address = config->gdtr_base + offset;
-    if (offset + DESCRIPTOR_SIZE - 1 > config->gdtr_limit)
-        return fault_at(result, address, SKR_X64_INTERRUPT_GDT_LIMIT);
-    if (!canonical_span(address, DESCRIPTOR_SIZE))
-        return fault_at(result, address, SKR_X64_INTERRUPT_INVALID_DESCRIPTOR);
+    uint64_t address;
+    SkrX64InterruptStatus status = descriptor_address(config, offset, DESCRIPTOR_SIZE,
+                                                       &address, result);
+    if (status != SKR_X64_INTERRUPT_OK) return status;
 
     StagedRange read = {0};
-    SkrX64InterruptStatus status = stage_range(machine, paging, address, DESCRIPTOR_SIZE,
-                                                0, &read, result);
+    status = stage_range(machine, paging, address, DESCRIPTOR_SIZE, 0, &read, result);
     if (status != SKR_X64_INTERRUPT_OK) return status;
     uint8_t bytes[DESCRIPTOR_SIZE];
     read_staged(&read, bytes);
@@ -262,6 +283,71 @@ SkrX64InterruptStatus skr_x64_interrupt_load_cs(const SkrMachine *machine,
     return load_segment(machine, paging, config, selector, 0, result);
 }
 
+SkrX64InterruptStatus skr_x64_interrupt_load_tr(const SkrMachine *machine,
+                                                const SkrX64MmuConfig *paging,
+                                                const SkrX64InterruptConfig *config,
+                                                uint16_t selector,
+                                                SkrX64TaskRegister *tr,
+                                                SkrX64InterruptResult *result) {
+    SkrX64InterruptResult local;
+    if (!result) result = &local;
+    *result = (SkrX64InterruptResult){0};
+    if (!machine || !paging || !config || !tr || !config->gdtr_loaded)
+        return SKR_X64_INTERRUPT_INVALID_ARGUMENT;
+    if (!task_gdt_selector(selector)) return SKR_X64_INTERRUPT_INVALID_DESCRIPTOR;
+
+    uint64_t address;
+    SkrX64InterruptStatus status = descriptor_address(config, selector & ~SELECTOR_RPL,
+                                                       TSS_DESCRIPTOR_SIZE, &address, result);
+    if (status != SKR_X64_INTERRUPT_OK) return status;
+    StagedRange read = {0};
+    status = stage_range(machine, paging, address, TSS_DESCRIPTOR_SIZE, 0, &read, result);
+    if (status != SKR_X64_INTERRUPT_OK) return status;
+    uint8_t bytes[TSS_DESCRIPTOR_SIZE];
+    read_staged(&read, bytes);
+    const unsigned access = bytes[DESCRIPTOR_ACCESS];
+    const unsigned flags = bytes[DESCRIPTOR_FLAGS];
+    if ((access & (SEG_PRESENT | SEG_CODE_DATA | SEG_TYPE)) != (SEG_PRESENT | TSS_AVAILABLE) ||
+        (flags & (SEG_LONG | SEG_DEFAULT_BIG)) || load_le(bytes + 12, 4))
+        return fault_at(result, address, SKR_X64_INTERRUPT_INVALID_DESCRIPTOR);
+
+    const uint64_t base = load_le(bytes + 2, 3) | ((uint64_t)bytes[7] << 24) |
+                          (load_le(bytes + 8, 4) << 32);
+    if (!canonical_span(base, 1))
+        return fault_at(result, address, SKR_X64_INTERRUPT_INVALID_DESCRIPTOR);
+    uint32_t limit = (uint32_t)load_le(bytes, 2) | ((flags & 15u) << 16);
+    if (flags & SEG_GRANULARITY) limit = (limit << 12) | 0xfffu;
+
+    /* LTR uses a locked read-modify-write on the entire descriptor. */
+    StagedRange write = {0};
+    status = stage_range(machine, paging, address, TSS_DESCRIPTOR_SIZE, 1, &write, result);
+    if (status != SKR_X64_INTERRUPT_OK) return status;
+    const RamSpan *first = &write.spans[0];
+    uint8_t *busy = first->size > DESCRIPTOR_ACCESS
+                        ? first->destination + DESCRIPTOR_ACCESS
+                        : write.spans[1].destination + (DESCRIPTOR_ACCESS - first->size);
+    skr_x64_mmu_apply_ad(&read.updates);
+    skr_x64_mmu_apply_ad(&write.updates);
+    *busy |= TSS_BUSY;
+    *tr = (SkrX64TaskRegister){.base = base, .limit = limit, .selector = selector};
+    return SKR_X64_INTERRUPT_OK;
+}
+
+static SkrX64InterruptStatus stage_ist(const SkrMachine *machine,
+                                      const SkrX64MmuConfig *paging,
+                                      const SkrX64TaskRegister *tr, unsigned index,
+                                      StagedRange *tss, SkrX64InterruptResult *result) {
+    const unsigned offset = TSS_IST1_OFFSET + (index - 1) * 8;
+    if (!canonical_span(tr->base, 1) || offset > UINT64_MAX - tr->base)
+        return fault_at(result, tr->base, SKR_X64_INTERRUPT_INVALID_DESCRIPTOR);
+    const uint64_t address = tr->base + offset;
+    if (offset + 7 > tr->limit)
+        return fault_at(result, address, SKR_X64_INTERRUPT_TSS_LIMIT);
+    if (!canonical_span(address, 8))
+        return fault_at(result, address, SKR_X64_INTERRUPT_INVALID_DESCRIPTOR);
+    return stage_range(machine, paging, address, 8, 0, tss, result);
+}
+
 static SkrX64InterruptStatus enter_interrupt(const SkrMachine *machine,
                                              const SkrX64MmuConfig *paging,
                                              const SkrX64InterruptConfig *config,
@@ -295,7 +381,9 @@ static SkrX64InterruptStatus enter_interrupt(const SkrMachine *machine,
     uint8_t gate[GATE_SIZE];
     read_staged(&idt, gate);
     /* Gate DPL is consulted for a software INT. */
-    if (gate[4] || (gate[5] & 0x9f) != 0x8e || load_le(gate + 12, 4))
+    const unsigned ist = gate[4] & GATE_IST;
+    if ((gate[4] & ~GATE_IST) || (gate[5] & 0x9f) != 0x8e || load_le(gate + 12, 4) ||
+        (ist && (!config->gdtr_loaded || !task_gdt_selector(config->tr.selector))))
         return fault_at(result, gate_address, SKR_X64_INTERRUPT_INVALID_GATE);
     uint16_t target_cs = (uint16_t)load_le(gate + 2, 2);
     if (config->gdtr_loaded) {
@@ -316,11 +404,23 @@ static SkrX64InterruptStatus enter_interrupt(const SkrMachine *machine,
                               &idt.updates, NULL, &cs, result);
     if (status != SKR_X64_INTERRUPT_OK) return status;
 
+    StagedRange tss = {0};
+    uint64_t stack_pointer = state->rsp;
+    if (ist) {
+        status = stage_ist(machine, paging, &config->tr, ist, &tss, result);
+        if (status != SKR_X64_INTERRUPT_OK) return status;
+        uint8_t pointer[8];
+        read_staged(&tss, pointer);
+        overlay_walk(&tss, pointer, &idt.updates);
+        overlay_walk(&tss, pointer, &cs.read_updates);
+        stack_pointer = load_le(pointer, sizeof(pointer));
+    }
+
     const size_t error_size = error_code ? FRAME_ERROR_SIZE : 0;
     const size_t frame_size = FRAME_SIZE + error_size;
-    const uint64_t aligned = state->rsp & ~(uint64_t)(STACK_ALIGNMENT - 1);
-    if (!canonical_span(state->rsp, 1) || aligned < frame_size)
-        return fault_at(result, state->rsp, SKR_X64_INTERRUPT_INVALID_FRAME);
+    const uint64_t aligned = stack_pointer & ~(uint64_t)(STACK_ALIGNMENT - 1);
+    if (!canonical_span(stack_pointer, 1) || aligned < frame_size)
+        return fault_at(result, stack_pointer, SKR_X64_INTERRUPT_INVALID_FRAME);
     const uint64_t frame_address = aligned - frame_size;
     if (!canonical_span(frame_address, frame_size))
         return fault_at(result, frame_address, SKR_X64_INTERRUPT_INVALID_FRAME);
@@ -341,6 +441,7 @@ static SkrX64InterruptStatus enter_interrupt(const SkrMachine *machine,
 
     skr_x64_mmu_apply_ad(&idt.updates);
     skr_x64_mmu_apply_ad(&cs.read_updates);
+    skr_x64_mmu_apply_ad(&tss.updates);
     skr_x64_mmu_apply_ad(&stack.updates);
     size_t end = frame_size;
     for (size_t i = stack.count; i > 0; --i) {
