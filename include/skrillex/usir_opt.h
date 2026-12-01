@@ -24,6 +24,13 @@ typedef struct SkrUsirOptimizeResult {
 UsirStatus skr_usir_fold_constants(UsirProgram *program,
                                    SkrUsirOptimizeResult *result);
 
+/*
+ * Remove unused scalar values whose production cannot fail or change state.
+ * The pass renumbers retained SSA values and keeps all observable operations
+ * in their original order. On success, removed receives the number removed.
+ */
+UsirStatus skr_usir_eliminate_dead_values(UsirProgram *program, size_t *removed);
+
 #ifdef __cplusplus
 }
 #endif

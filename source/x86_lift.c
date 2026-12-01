@@ -193,6 +193,11 @@ static uint32_t read_u32(const uint8_t *code) {
            (uint32_t)code[2] << 16 | (uint32_t)code[3] << 24;
 }
 
+static uint32_t relative_byte(uint8_t value) {
+    /* A relative displacement is added modulo 2^32 to the next EIP. */
+    return value < 128 ? value : (uint32_t)value - UINT32_C(256);
+}
+
 static int emit_dispatch(UsirProgram *program, uint32_t target) {
     UsirValue address = emit_constant(program, usir_type_integer(32), target);
     return address && usir_emit_effect(program, USIR_OP_DISPATCH, &address, 1,
@@ -361,9 +366,9 @@ UsirStatus skr_x86_lift_block(const uint8_t *code, size_t code_size,
 
         if (opcode >= 0x70 && opcode <= 0x7f) {
             if (position == code_size) goto truncated;
-            int32_t displacement = (int8_t)code[position++];
+            uint32_t displacement = relative_byte(code[position++]);
             uint32_t fallthrough = guest_pc + (uint32_t)position;
-            uint32_t target = fallthrough + (uint32_t)displacement;
+            uint32_t target = fallthrough + displacement;
             UsirValue condition = emit_condition(program, opcode & 15);
             if (!condition ||
                 !emit_dispatch_if(program, condition, target, fallthrough))
@@ -381,10 +386,10 @@ UsirStatus skr_x86_lift_block(const uint8_t *code, size_t code_size,
             if (extension >= 0x80 && extension <= 0x8f) {
                 if (code_size - position < 5) goto truncated;
                 ++position;
-                int32_t displacement = (int32_t)read_u32(code + position);
+                uint32_t displacement = read_u32(code + position);
                 position += 4;
                 uint32_t fallthrough = guest_pc + (uint32_t)position;
-                uint32_t target = fallthrough + (uint32_t)displacement;
+                uint32_t target = fallthrough + displacement;
                 UsirValue condition = emit_condition(program, extension & 15);
                 if (!condition ||
                     !emit_dispatch_if(program, condition, target, fallthrough))
@@ -402,12 +407,12 @@ UsirStatus skr_x86_lift_block(const uint8_t *code, size_t code_size,
         if (opcode == 0xeb || opcode == 0xe9) {
             size_t displacement_size = opcode == 0xeb ? 1u : 4u;
             if (code_size - position < displacement_size) goto truncated;
-            int32_t displacement = opcode == 0xeb
-                                       ? (int8_t)code[position]
-                                       : (int32_t)read_u32(code + position);
+            uint32_t displacement = opcode == 0xeb
+                                        ? relative_byte(code[position])
+                                        : read_u32(code + position);
             position += displacement_size;
             uint32_t fallthrough = guest_pc + (uint32_t)position;
-            uint32_t target = fallthrough + (uint32_t)displacement;
+            uint32_t target = fallthrough + displacement;
             if (!emit_dispatch(program, target)) goto emit_failed;
             ++result->instruction_count;
             result->bytes_consumed = position;

@@ -153,10 +153,60 @@ static void flag_primitive_fixture(void) {
     usir_program_free(&program);
 }
 
+static void dead_values_fixture(void) {
+    UsirProgram program;
+    usir_program_init(&program);
+    UsirType i32 = usir_type_integer(32);
+    UsirType i1 = usir_type_integer(1);
+    UsirValue unused = constant(&program, i32, 99);
+    UsirValue a = constant(&program, i32, 41);
+    UsirValue b = constant(&program, i32, 1);
+    assert(unused && a && b);
+    UsirValue sum = binary(&program, USIR_OP_IADD, i32, a, b);
+    assert(sum);
+    assert(usir_emit_effect(&program, USIR_OP_RETURN, &sum, 1, 0, 0) ==
+           USIR_STATUS_OK);
+    UsirMachine machine = {0};
+    assert(execute(&program, &machine, USIR_STATUS_OK) == 42);
+    assert(skr_usir_fold_constants(&program, NULL) == USIR_STATUS_OK);
+    size_t removed;
+    assert(skr_usir_eliminate_dead_values(&program, &removed) == USIR_STATUS_OK);
+    assert(removed == 3 && program.value_count == 1 &&
+           program.instruction_count == 2);
+    assert(program.instructions[1].inputs[0] == 1);
+    assert(execute(&program, &machine, USIR_STATUS_OK) == 42);
+
+    usir_program_reset(&program);
+    UsirValue reg = usir_emit_value(&program, USIR_OP_GET_REGISTER, i32,
+                                   NULL, 0, 0, 0);
+    UsirValue count = constant(&program, i32, 32);
+    assert(reg && count && binary(&program, USIR_OP_ASHR, i32, reg, count));
+    UsirValue flag = usir_emit_value(&program, USIR_OP_GET_FLAG, i1, NULL, 0,
+                                    0, USIR_FLAG_ZERO);
+    assert(flag);
+    assert(usir_emit_effect(&program, USIR_OP_RETURN, NULL, 0, 0, 0) ==
+           USIR_STATUS_OK);
+    assert(skr_usir_eliminate_dead_values(&program, &removed) == USIR_STATUS_OK);
+    assert(removed == 0 && program.instructions[3].opcode == USIR_OP_GET_FLAG);
+    (void)execute(&program, &machine, USIR_STATUS_UNDEFINED_VALUE);
+
+    usir_program_reset(&program);
+    UsirValue schema = usir_emit_value(&program, USIR_OP_GPU_THREAD_ID, i32,
+                                      NULL, 0, 0, 0);
+    assert(schema);
+    assert(usir_emit_effect(&program, USIR_OP_RETURN, NULL, 0, 0, 0) ==
+           USIR_STATUS_OK);
+    assert(skr_usir_eliminate_dead_values(&program, &removed) == USIR_STATUS_OK);
+    assert(removed == 0);
+    (void)execute(&program, &machine, USIR_STATUS_UNSUPPORTED);
+    usir_program_free(&program);
+}
+
 int main(void) {
     differential_constants_fixture();
     state_and_undefined_fixture();
     flag_primitive_fixture();
+    dead_values_fixture();
     puts("USIR conservative constant folding fixtures: PASS");
     return 0;
 }

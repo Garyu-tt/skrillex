@@ -176,6 +176,23 @@ static void validation_boundary_fixture(void) {
     assert(usir_validate(&malformed, error, sizeof error) ==
            USIR_STATUS_INVALID_PROGRAM);
 
+    UsirInstruction storage = {0};
+    malformed.instructions = &storage;
+    malformed.instruction_count = 2;
+    malformed.instruction_capacity = 1;
+    assert(usir_validate(&malformed, error, sizeof error) ==
+           USIR_STATUS_INVALID_PROGRAM);
+
+    storage.opcode = USIR_OP_RETURN;
+    storage.type = usir_type_void();
+    UsirType stored_type = usir_type_integer(32);
+    malformed.instruction_count = 1;
+    malformed.value_types = &stored_type;
+    malformed.value_count = 2;
+    malformed.value_capacity = 1;
+    assert(usir_validate(&malformed, error, sizeof error) ==
+           USIR_STATUS_INVALID_PROGRAM);
+
     UsirProgram program;
     usir_program_init(&program);
     UsirType i32 = usir_type_integer(32);

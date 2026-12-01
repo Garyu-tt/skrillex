@@ -212,3 +212,69 @@ UsirStatus skr_usir_fold_constants(UsirProgram *program,
     free(values);
     return USIR_STATUS_OK;
 }
+
+static int removable_value(UsirOpcode opcode) {
+    switch (opcode) {
+    case USIR_OP_CONSTANT:
+    case USIR_OP_GET_REGISTER:
+    case USIR_OP_IADD:
+    case USIR_OP_ISUB:
+    case USIR_OP_IMUL:
+    case USIR_OP_IAND:
+    case USIR_OP_IOR:
+    case USIR_OP_IXOR:
+    case USIR_OP_ICMP_EQ:
+    case USIR_OP_ICMP_ULT:
+    case USIR_OP_ICMP_SLT:
+    case USIR_OP_SELECT:
+    case USIR_OP_CARRY_ADD:
+    case USIR_OP_OVERFLOW_ADD:
+    case USIR_OP_OVERFLOW_SUB:
+    case USIR_OP_AUX_CARRY:
+    case USIR_OP_PARITY8:
+    case USIR_OP_EXTRACT_BIT:
+        return 1;
+    default:
+        /* Preserve undefined flag reads, trapping shifts, loads and schema ops. */
+        return 0;
+    }
+}
+
+UsirStatus skr_usir_eliminate_dead_values(UsirProgram *program, size_t *removed) {
+    if (removed) *removed = 0;
+    UsirStatus status = usir_validate(program, NULL, 0);
+    if (status != USIR_STATUS_OK || !program->value_count) return status;
+
+    UsirValue *live = calloc(program->value_count + 1, sizeof *live);
+    if (!live) return USIR_STATUS_OUT_OF_MEMORY;
+    for (size_t i = program->instruction_count; i; --i) {
+        const UsirInstruction *insn = &program->instructions[i - 1];
+        if (insn->result && !live[insn->result] &&
+            removable_value((UsirOpcode)insn->opcode))
+            continue;
+        if (insn->result) live[insn->result] = 1;
+        for (unsigned j = 0; j < insn->input_count; ++j)
+            live[insn->inputs[j]] = 1;
+    }
+
+    size_t kept = 0;
+    size_t value_count = 0;
+    for (size_t i = 0; i < program->instruction_count; ++i) {
+        UsirInstruction insn = program->instructions[i];
+        if (insn.result) {
+            if (!live[insn.result]) continue;
+            UsirValue next_id = (UsirValue)++value_count;
+            live[insn.result] = next_id;
+            program->value_types[next_id - 1] = insn.type;
+            insn.result = next_id;
+        }
+        for (unsigned j = 0; j < insn.input_count; ++j)
+            insn.inputs[j] = live[insn.inputs[j]];
+        program->instructions[kept++] = insn;
+    }
+    if (removed) *removed = program->instruction_count - kept;
+    program->instruction_count = kept;
+    program->value_count = value_count;
+    free(live);
+    return USIR_STATUS_OK;
+}

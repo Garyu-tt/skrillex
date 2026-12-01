@@ -127,6 +127,13 @@ static UsirInstruction *append_instruction(UsirProgram *program,
                                             uint32_t auxiliary,
                                             int has_result) {
     if (!valid_emit_request(program, opcode, input_count, inputs)) return NULL;
+    if (program->instruction_count == SIZE_MAX ||
+        (has_result && (program->value_count == SIZE_MAX ||
+                        program->value_count >= UINT32_MAX))) {
+        set_error(program, USIR_STATUS_OUT_OF_MEMORY,
+                  "USIR program exceeds its representable size");
+        return NULL;
+    }
     size_t value_needed = program->value_count + (has_result ? 1u : 0u);
     if (!reserve_instructions(program, program->instruction_count + 1) ||
         !reserve_values(program, value_needed)) {
@@ -282,9 +289,13 @@ UsirStatus usir_validate(const UsirProgram *program, char *error,
         return USIR_STATUS_INVALID_PROGRAM;
     }
     if (!program->instructions ||
-        (program->value_count && !program->value_types)) {
+        (program->value_count && !program->value_types) ||
+        program->instruction_count > program->instruction_capacity ||
+        program->value_count > program->value_capacity ||
+        program->value_count >= SIZE_MAX ||
+        program->value_count > UINT32_MAX) {
         validation_error(error, error_capacity, 0,
-                         "program storage tables are missing");
+                         "program storage tables are missing or inconsistent");
         return USIR_STATUS_INVALID_PROGRAM;
     }
     size_t seen_values = 0;
