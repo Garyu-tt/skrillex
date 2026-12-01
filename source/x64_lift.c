@@ -156,6 +156,8 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         return decoded;
     if (position == size) goto incomplete;
     const unsigned modrm = code[position++];
+    if (opcode == 0x01 && modrm == 0xf8 && !rex && !operand16)
+        return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_SWAPGS, .length = position};
     if (opcode == 0x00 && (modrm >> 6) == 3u) {
         unsigned group = (modrm >> 3) & 7u;
         if (group == 1) {
@@ -198,15 +200,23 @@ typedef enum DecodeStatus {
 } DecodeStatus;
 
 static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instruction_pc,
-                            DecodedInstruction *out) {
+                            int system_mode, DecodedInstruction *out) {
     size_t position = 1;
     unsigned rex = 0;
     unsigned opcode = code[0];
+    unsigned segment = SKR_X64_ADDRESS_FLAT;
+    if (system_mode && (opcode == 0x64 || opcode == 0x65)) {
+        segment = opcode == 0x64 ? SKR_X64_ADDRESS_FS : SKR_X64_ADDRESS_GS;
+        if (position == size) return DECODE_INCOMPLETE;
+        opcode = code[position++];
+    }
     if ((opcode & 0xf0u) == 0x40u) {
         if (position == size) return DECODE_INCOMPLETE;
         rex = opcode;
         opcode = code[position++];
     }
+    if (segment != SKR_X64_ADDRESS_FLAT && opcode != 0x89 && opcode != 0x8b)
+        return DECODE_UNSUPPORTED;
 
     DecodedInstruction decoded = {0};
     decoded.width = rex & 8u ? 64 : 32;
@@ -235,6 +245,9 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             decoded.memory_access.width = (uint8_t)(decoded.width / 8);
             decoded.memory_access.is_store = opcode == 0x89;
             decoded.memory_access.data_register = (uint8_t)reg;
+            decoded.memory_access.segment = (uint8_t)segment;
+        } else if (segment != SKR_X64_ADDRESS_FLAT) {
+            return DECODE_UNSUPPORTED;
         } else if (opcode == 0xc7) {
             if (modrm & 0x38u) return DECODE_UNSUPPORTED;
             if (size - position < 4) return DECODE_INCOMPLETE;
@@ -345,7 +358,9 @@ static UsirValue emit_memory_address(UsirProgram *program,
 static int lift_memory_move(UsirProgram *program,
                             const DecodedInstruction *instruction) {
     const SkrX64MemoryAccess *access = &instruction->memory_access;
-    UsirValue address = emit_memory_address(program, access);
+    /* The dispatcher projects a checked FS/GS operand to buffer offset zero. */
+    UsirValue address = access->segment == SKR_X64_ADDRESS_FLAT
+                            ? emit_memory_address(program, access) : constant(program, 64, 0);
     if (!address) return 0;
     if (!access->is_store) {
         UsirValue value = usir_emit_value(
@@ -461,9 +476,15 @@ static int lift_register_effect(UsirProgram *program,
     }
 }
 
+typedef enum LiftProfile {
+    X64_FLAT,
+    X64_SYSTEM_KERNEL,
+    X64_SYSTEM_USER
+} LiftProfile;
+
 static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
                                    uint64_t guest_pc, size_t instruction_limit,
-                                   int entry_return, UsirProgram *program,
+                                   LiftProfile profile, UsirProgram *program,
                                    SkrX64LiftResult *result) {
     SkrX64LiftResult local_result;
     if (!result) result = &local_result;
@@ -482,8 +503,10 @@ static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
         result->stop_opcode = code[position];
         DecodedInstruction instruction;
         DecodeStatus decoded = decode(code + position, code_size - position,
-                                      guest_pc + (uint64_t)position, &instruction);
-        if (decoded != DECODE_SUPPORTED || (!entry_return && instruction.kind == X64_RETURN)) {
+                                      guest_pc + (uint64_t)position, profile != X64_FLAT,
+                                      &instruction);
+        if (decoded != DECODE_SUPPORTED ||
+            (profile == X64_SYSTEM_USER && instruction.kind == X64_RETURN)) {
             result->needs_more = decoded == DECODE_INCOMPLETE;
             result->end = SKR_X64_LIFT_UNSUPPORTED;
             if (!result->instruction_count) {
@@ -555,13 +578,16 @@ emit_failed:
 UsirStatus skr_x64_lift_block_limit(const uint8_t *code, size_t code_size,
                                     uint64_t guest_pc, size_t instruction_limit,
                                     UsirProgram *program, SkrX64LiftResult *result) {
-    return lift_block_limit(code, code_size, guest_pc, instruction_limit, 1, program, result);
+    return lift_block_limit(code, code_size, guest_pc, instruction_limit,
+                            X64_FLAT, program, result);
 }
 
-UsirStatus skr_x64_lift_user_block(const uint8_t *code, size_t code_size,
-                                  uint64_t guest_pc, size_t instruction_limit,
-                                  UsirProgram *program, SkrX64LiftResult *result) {
-    return lift_block_limit(code, code_size, guest_pc, instruction_limit, 0, program, result);
+UsirStatus skr_x64_lift_system_block(const uint8_t *code, size_t code_size,
+                                    uint64_t guest_pc, size_t instruction_limit,
+                                    int user_mode, UsirProgram *program,
+                                    SkrX64LiftResult *result) {
+    return lift_block_limit(code, code_size, guest_pc, instruction_limit,
+                            user_mode ? X64_SYSTEM_USER : X64_SYSTEM_KERNEL, program, result);
 }
 
 UsirStatus skr_x64_lift_block(const uint8_t *code, size_t code_size,

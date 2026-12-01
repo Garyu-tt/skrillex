@@ -76,11 +76,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
     "xed:19fc919932c5a85120022ef5": {
-      "comment": "Unprefixed IA-32 8B loads r32 from memory. The native PE32 test exercises stack and heap addressing. AMD64 8B loads dwords and qwords through ModR/M and SIB. A dword load zero-extends its register, including for checked MMIO.",
-      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/x64_lift_regression.c::check_memory_moves", "test:tests/x64_lift_regression.c::check_dword_memory"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/x64_lift_regression.c::check_memory_moves", "test:tests/x64_lift_regression.c::check_dword_memory"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/translated_pe_regression.c::memory_pipeline", "test:tests/translated_x64_regression.c::verify_machine_memory", "test:tests/x64_virtio_machine_regression.c::verify_virtio"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/translated_pe_regression.c::memory_pipeline", "test:tests/translated_x64_regression.c::verify_machine_memory", "test:tests/x64_virtio_machine_regression.c::verify_virtio"]}
+      "comment": "Unprefixed IA-32 8B loads r32 from memory. The native PE32 test exercises stack and heap addressing. AMD64 8B loads dwords and qwords through ModR/M and SIB. A dword load zero-extends its register, including for checked MMIO. System Mode also supports one FS or GS override of the same memory form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/x64_lift_regression.c::check_memory_moves", "test:tests/x64_lift_regression.c::check_dword_memory", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/x64_lift_regression.c::check_memory_moves", "test:tests/x64_lift_regression.c::check_dword_memory", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/translated_pe_regression.c::memory_pipeline", "test:tests/translated_x64_regression.c::verify_machine_memory", "test:tests/x64_virtio_machine_regression.c::verify_virtio", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_pe_regression.c::memory_pipeline", "test:tests/translated_x64_regression.c::verify_machine_memory", "test:tests/x64_virtio_machine_regression.c::verify_virtio", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip"]}
     },
     "xed:1aec3bdba4adc63fb1dd17f0": {
       "comment": "AMD64 system MOV to SS accepts a register source and defers pending interrupts.",
@@ -146,11 +146,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_move_fixture", "test:tests/aarch64_emit_regression.c::stateful_lift_fixture", "test:tests/universal_pipeline_regression.c::main", "test:tests/x64_lift_regression.c::check_register_moves", "test:tests/translated_x64_regression.c::verify_loop"]}
     },
     "xed:4c9b063e432ff68c8750f5e7": {
-      "comment": "AMD64 system RDMSR reads the four modeled fast system-call MSRs at CPL0.",
-      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip"]},
+      "comment": "AMD64 system RDMSR reads the modeled fast system-call and segment-base MSRs at CPL0.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip"]},
       "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes the fast system-call operation directly."},
-      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip"]}
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip"]}
     },
     "xed:527fbc996e63de35a763c1c2": {
       "comment": "CMP r32,r32 opcode 39 register alternative is tested; the same XED entry also contains a memory alternative and other widths.",
@@ -209,11 +209,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
     "xed:79aaa91f285607a02de94daf": {
-      "comment": "Unprefixed IA-32 89 stores r32 to memory. The native PE32 test exercises a non-aligned stack write. AMD64 89 stores dwords and qwords through ModR/M and SIB. The VirtIO test uses dword queue and MMIO writes.",
-      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/x64_lift_regression.c::check_memory_moves", "test:tests/x64_lift_regression.c::check_dword_memory"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/x64_lift_regression.c::check_memory_moves", "test:tests/x64_lift_regression.c::check_dword_memory"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/translated_pe_regression.c::memory_pipeline", "test:tests/translated_x64_regression.c::verify_machine_memory", "test:tests/x64_virtio_machine_regression.c::verify_virtio"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/translated_pe_regression.c::memory_pipeline", "test:tests/translated_x64_regression.c::verify_machine_memory", "test:tests/x64_virtio_machine_regression.c::verify_virtio"]}
+      "comment": "Unprefixed IA-32 89 stores r32 to memory. The native PE32 test exercises a non-aligned stack write. AMD64 89 stores dwords and qwords through ModR/M and SIB. The VirtIO test uses dword queue and MMIO writes. System Mode also supports one FS or GS override of the same memory form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/x64_lift_regression.c::check_memory_moves", "test:tests/x64_lift_regression.c::check_dword_memory", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/x64_lift_regression.c::check_memory_moves", "test:tests/x64_lift_regression.c::check_dword_memory", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/translated_pe_regression.c::memory_pipeline", "test:tests/translated_x64_regression.c::verify_machine_memory", "test:tests/x64_virtio_machine_regression.c::verify_virtio", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_pe_regression.c::memory_pipeline", "test:tests/translated_x64_regression.c::verify_machine_memory", "test:tests/x64_virtio_machine_regression.c::verify_virtio", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip"]}
     },
     "xed:7b31ab2daa8349aef7aed9d3": {
       "comment": "AMD64 CPL0 0F 22 writes CR3 with register-direct ModR/M in the four-level system profile.",
@@ -300,11 +300,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
     "xed:8c856bb8606967fc535b7639": {
-      "comment": "AMD64 system WRMSR programs the four modeled fast system-call MSRs at CPL0.",
-      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip"]},
+      "comment": "AMD64 system WRMSR programs the modeled fast system-call and segment-base MSRs at CPL0.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip"]},
       "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes the fast system-call operation directly."},
-      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip"]}
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip"]}
     },
     "xed:8e2809c33237cdac5762dcf5": {
       "comment": "AMD64 JB supports the unprefixed rel32 form.",
@@ -446,6 +446,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]}
     },
+    "xed:cedc4a96a4df9169d95656b8": {
+      "comment": "AMD64 system SWAPGS exchanges the current GS base and IA32_KERNEL_GS_BASE at CPL0.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_system_instruction_decode", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_fs_gs_regression.c::verify_round_trip"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes SWAPGS directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_fs_gs_regression.c::verify_round_trip"]}
+    },
     "xed:d198300ecbc41fffae5e70c6": {
       "comment": "ADD r32,r32 opcode 01 register form is tested; other GPRv widths and modes are not claimed. AMD64 0x01 supports 32- and 64-bit register operands.",
       "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/x64_lift_regression.c::check_alu"]},
@@ -541,7 +548,7 @@
   "notes": [
     "The overlay records exact XED entries exercised by IA-32 and AMD64 runtime tests. Partial claims describe only the verified operand widths, prefixes, register or memory variants, and guest modes.",
     "AMD64 evidence includes register and arithmetic comparisons with native x86 flags, all short and near Jcc, and native dword/qword MOV through checked Machine RAM under QEMU. The dword form also drives the opt-in VirtIO-MMIO test. CPL3 C3 reads its guest return address through user paging.",
-    "AMD64 system tests cover CLI, STI, HLT, IRETQ, LIDT, LGDT, SGDT, MOV from CR2, MOV to or from CR3, register MOV for CS and SS, same-ring far JMP, and register LTR and STR in the portable dispatcher. IRETQ also has cross-CPL return evidence. Fast system-call coverage includes the four modeled MSRs, SYSCALL and 64-bit SYSRET.",
+    "AMD64 system tests cover CLI, STI, HLT, IRETQ, LIDT, LGDT, SGDT, MOV from CR2, MOV to or from CR3, register MOV for CS and SS, same-ring far JMP, and register LTR and STR in the portable dispatcher. IRETQ also has cross-CPL return evidence. Fast system-call coverage includes MSR setup, SYSCALL, 64-bit SYSRET, FS and GS memory operands, and SWAPGS.",
     "IA-32 native evidence includes PE32 memory MOV, LEA, a boundary fault and a native guest code write that invalidates a cached block.",
     "Unlisted legacy interpreter behavior remains unreviewed under this exact-entry evidence contract and is not silently promoted from release notes."
   ],

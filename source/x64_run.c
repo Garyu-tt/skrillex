@@ -31,6 +31,7 @@ typedef struct AddressSpace {
 typedef struct SystemCpu {
     SkrX64InterruptConfig idt;
     SkrX64SyscallMsrs syscall;
+    SkrX64SegmentBases segment_bases;
     uint64_t cr2;
     uint64_t page_fault_return_rsp;
     unsigned page_fault_active;
@@ -435,6 +436,40 @@ static SkrX64RunStatus load_segment(const AddressSpace *space,
     return SKR_X64_RUN_OK;
 }
 
+static uint64_t *segment_base_msr(SkrX64SegmentBases *bases, uint32_t index) {
+    switch (index) {
+    case SKR_X64_MSR_FS_BASE: return &bases->fs;
+    case SKR_X64_MSR_GS_BASE: return &bases->gs;
+    case SKR_X64_MSR_KERNEL_GS_BASE: return &bases->kernel_gs;
+    default: return NULL;
+    }
+}
+
+static SkrX64SyscallStatus execute_msr(SystemCpu *cpu, unsigned nx_enabled,
+                                      int write, uint64_t registers[16]) {
+    uint32_t index = (uint32_t)registers[1];
+    uint64_t *base = segment_base_msr(&cpu->segment_bases, index);
+    if (write) {
+        uint64_t value = ((uint64_t)(uint32_t)registers[2] << 32) | (uint32_t)registers[0];
+        if (!base) return skr_x64_syscall_write_msr(&cpu->syscall, nx_enabled, index, value);
+        if (!canonical_span(value, 1)) return SKR_X64_SYSCALL_INVALID_TARGET;
+        *base = value;
+        return SKR_X64_SYSCALL_OK;
+    }
+
+    uint64_t value;
+    if (base) {
+        value = *base;
+    } else {
+        SkrX64SyscallStatus status = skr_x64_syscall_read_msr(
+            &cpu->syscall, nx_enabled, index, &value);
+        if (status != SKR_X64_SYSCALL_OK) return status;
+    }
+    registers[0] = (uint32_t)value;
+    registers[2] = value >> 32;
+    return SKR_X64_SYSCALL_OK;
+}
+
 static SkrX64RunStatus execute_system(const AddressSpace *space,
                                       const SkrX64SystemInstruction *instruction,
                                       SystemCpu *cpu, SkrBlockCache *cache,
@@ -499,24 +534,14 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         ++result->interrupt_returns;
     } else {
         if (opcode == SKR_X64_SYSTEM_RDMSR || opcode == SKR_X64_SYSTEM_WRMSR) {
-            uint64_t *registers = result->machine.registers;
-            uint32_t index = (uint32_t)registers[1];
-            unsigned nx_enabled = space->paging->nx_enabled;
-            if (opcode == SKR_X64_SYSTEM_RDMSR) {
-                uint64_t value;
-                result->syscall_status = skr_x64_syscall_read_msr(&cpu->syscall, nx_enabled,
-                                                                  index, &value);
-                if (result->syscall_status != SKR_X64_SYSCALL_OK)
-                    return SKR_X64_RUN_SYSCALL_FAULT;
-                registers[0] = (uint32_t)value;
-                registers[2] = value >> 32;
-            } else {
-                uint64_t value = ((uint64_t)(uint32_t)registers[2] << 32) | (uint32_t)registers[0];
-                result->syscall_status = skr_x64_syscall_write_msr(&cpu->syscall, nx_enabled,
-                                                                   index, value);
-                if (result->syscall_status != SKR_X64_SYSCALL_OK)
-                    return SKR_X64_RUN_SYSCALL_FAULT;
-            }
+            result->syscall_status = execute_msr(cpu, space->paging->nx_enabled,
+                opcode == SKR_X64_SYSTEM_WRMSR, result->machine.registers);
+            if (result->syscall_status != SKR_X64_SYSCALL_OK)
+                return SKR_X64_RUN_SYSCALL_FAULT;
+        } else if (opcode == SKR_X64_SYSTEM_SWAPGS) {
+            uint64_t previous_gs = cpu->segment_bases.gs;
+            cpu->segment_bases.gs = cpu->segment_bases.kernel_gs;
+            cpu->segment_bases.kernel_gs = previous_gs;
         } else if (opcode == SKR_X64_SYSTEM_LIDT || opcode == SKR_X64_SYSTEM_LGDT) {
             uint64_t base;
             uint16_t limit;
@@ -648,6 +673,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         import_rflags(&result->machine, space->state->rflags, space->state->defined_flags);
         cpu.idt = space->system->idt;
         cpu.syscall = space->state->syscall;
+        cpu.segment_bases = space->state->segment_bases;
         if (space->state->idtr_loaded) {
             cpu.idt.idtr_base = space->state->idtr_base;
             cpu.idt.limit = space->state->idtr_limit;
@@ -747,8 +773,8 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                 .instruction_count = 1
             };
         } else if (!found) {
-            result->ir_status = user
-                ? skr_x64_lift_user_block(key.source, key.source_size, pc, limit, &program, &lift)
+            result->ir_status = space->system
+                ? skr_x64_lift_system_block(key.source, key.source_size, pc, limit, user, &program, &lift)
                 : skr_x64_lift_block_limit(key.source, key.source_size, pc, limit, &program, &lift);
             if (result->ir_status != USIR_STATUS_OK) {
                 result->stop_opcode = lift.stop_opcode;
@@ -800,11 +826,16 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             if (lift.instruction_count != 1 ||
                 lift.end != SKR_X64_LIFT_MEMORY_INSTRUCTION ||
                 (access->width != 4 && access->width != 8) ||
-                access->data_register >= 16) {
+                access->data_register >= 16 || access->segment > SKR_X64_ADDRESS_GS) {
                 status = SKR_X64_RUN_TRANSLATION_FAILED;
                 goto finish;
             }
-            uint64_t address = skr_x64_memory_address(access, &result->machine);
+            uint64_t effective = skr_x64_memory_address(access, &result->machine);
+            uint64_t address = effective;
+            if (access->segment == SKR_X64_ADDRESS_FS)
+                address += cpu.segment_bases.fs;
+            else if (access->segment == SKR_X64_ADDRESS_GS)
+                address += cpu.segment_bases.gs;
             result->memory_address = address;
             result->memory_width = access->width;
             AccessFault data_fault = {0};
@@ -842,7 +873,8 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             }
             if (!access->is_store) read_staged_data(&stage);
             next.memory = stage.bytes;
-            next.memory_base = address;
+            /* A segment override addresses the already-checked operand buffer at zero. */
+            next.memory_base = access->segment == SKR_X64_ADDRESS_FLAT ? effective : 0;
             next.memory_size = access->width;
         }
         if (mode == SKR_X64_RUN_NATIVE) {
@@ -955,6 +987,7 @@ finish:
         space->state->segments_loaded = 1;
         space->state->tr = cpu.idt.tr;
         space->state->syscall = cpu.syscall;
+        space->state->segment_bases = cpu.segment_bases;
     }
 done:
     skr_block_cache_destroy(&cache);
@@ -1046,6 +1079,9 @@ SkrX64RunStatus skr_x64_run_system(const SkrMachine *machine,
          !canonical_span(system->idt.gdtr_base, 1)) ||
         (state->page_fault_active && !canonical_span(state->page_fault_return_rsp, 1)) ||
         state->interrupt_shadow > 1 || state->halted > 1 || state->syscall.sce > 1 ||
+        !canonical_span(state->segment_bases.fs, 1) ||
+        !canonical_span(state->segment_bases.gs, 1) ||
+        !canonical_span(state->segment_bases.kernel_gs, 1) ||
         (state->interrupt_shadow && state->halted)) {
         if (result) *result = (SkrX64RunResult){.guest_pc = state ? state->rip : 0};
         return SKR_X64_RUN_INVALID_ARGUMENT;

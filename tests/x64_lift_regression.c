@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-#include "skrillex/x64_lift.h"
+#include "../source/x64_lift_internal.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -508,6 +508,109 @@ static void check_dword_memory(UsirProgram *program) {
     assert(machine.registers[0] == UINT64_C(0x11223344));
 }
 
+static void check_segment_overrides(UsirProgram *program) {
+    const uint64_t pc = UINT64_C(0x1400fffff);
+    const uint64_t value = UINT64_C(0x0123456789abcdef);
+    const uint8_t load[] = {0x64, 0x8b, 0x05, 0xf9, 0xff, 0xff, 0xff};
+    const uint8_t store[] = {0x65, 0x4f, 0x89, 0x4c, 0xa5, 0xf0};
+    const uint8_t wrapped[] = {0x64, 0x48, 0x89, 0x04, 0x25, 0xfc, 0xff, 0xff, 0xff};
+    uint8_t ram[] = {0xef, 0xcd, 0xab, 0x89, 0, 0, 0, 0};
+    UsirMachine machine = {.memory = ram, .memory_size = sizeof ram};
+    machine.registers[0] = UINT64_MAX;
+    SkrX64LiftResult result;
+
+    /* mov eax, fs:[rip - 7] includes the FS prefix in the following RIP. */
+    assert(skr_x64_lift_system_block(load, sizeof load, pc, 1, 1, program, &result) ==
+           USIR_STATUS_OK);
+    assert(result.end == SKR_X64_LIFT_MEMORY_INSTRUCTION && result.bytes_consumed == sizeof load);
+    assert(result.memory_access.segment == SKR_X64_ADDRESS_FS && result.memory_access.width == 4 &&
+           !result.memory_access.is_store);
+    assert(skr_x64_memory_address(&result.memory_access, &machine) == pc);
+    assert(usir_execute(program, &machine, NULL) == USIR_STATUS_OK);
+    assert(machine.registers[0] == UINT64_C(0x89abcdef) && machine.next_pc == pc + sizeof load);
+
+    /* mov gs:[r13 + r12*4 - 16], r9 runs against the staged operand buffer. */
+    machine.registers[9] = value;
+    machine.registers[12] = 7;
+    machine.registers[13] = 0x6000;
+    assert(skr_x64_lift_system_block(store, sizeof store, pc, 1, 0, program, &result) ==
+           USIR_STATUS_OK);
+    assert(result.end == SKR_X64_LIFT_MEMORY_INSTRUCTION && result.bytes_consumed == sizeof store);
+    assert(result.memory_access.segment == SKR_X64_ADDRESS_GS && result.memory_access.width == 8 &&
+           result.memory_access.is_store && result.memory_access.data_register == 9);
+    assert(skr_x64_memory_address(&result.memory_access, &machine) == 0x600c);
+    assert(usir_execute(program, &machine, NULL) == USIR_STATUS_OK);
+    const uint8_t expected[] = {0xef, 0xcd, 0xab, 0x89, 0x67, 0x45, 0x23, 0x01};
+    assert(!memcmp(ram, expected, sizeof ram));
+    assert(machine.next_pc == pc + sizeof store);
+
+    /* mov fs:[-4], rax may resolve to a valid span after adding FS.base. */
+    memset(ram, 0, sizeof ram);
+    machine.registers[0] = value;
+    assert(skr_x64_lift_system_block(wrapped, sizeof wrapped, pc, 1, 0, program, &result) ==
+           USIR_STATUS_OK);
+    assert(result.memory_access.segment == SKR_X64_ADDRESS_FS && result.memory_access.width == 8);
+    assert(skr_x64_memory_address(&result.memory_access, &machine) == UINT64_MAX - 3);
+    assert(usir_execute(program, &machine, NULL) == USIR_STATUS_OK);
+    assert(!memcmp(ram, expected, sizeof ram));
+
+    for (size_t size = 1; size < sizeof load; ++size) {
+        assert(skr_x64_lift_system_block(load, size, pc, 1, 1, program, &result) ==
+               USIR_STATUS_UNSUPPORTED);
+        assert(result.needs_more && result.stop_opcode == 0x64 && !result.instruction_count);
+    }
+    for (size_t size = 1; size < sizeof store; ++size) {
+        assert(skr_x64_lift_system_block(store, size, pc, 1, 0, program, &result) ==
+               USIR_STATUS_UNSUPPORTED);
+        assert(result.needs_more && result.stop_opcode == 0x65 && !result.instruction_count);
+    }
+    assert(skr_x64_lift_block(load, sizeof load, pc, program, &result) == USIR_STATUS_UNSUPPORTED);
+    assert(!result.needs_more);
+    assert(skr_x64_lift_block(store, sizeof store, pc, program, &result) == USIR_STATUS_UNSUPPORTED);
+    assert(!result.needs_more);
+
+    static const uint8_t unsupported[][4] = {
+        {0x64, 0x65, 0x89, 0x08}, /* Duplicate segment prefix. */
+        {0x48, 0x64, 0x89, 0x08}, /* Segment prefix after REX. */
+        {0x64, 0x66, 0x89, 0x08}, /* 16-bit operand. */
+        {0x65, 0x67, 0x89, 0x08}, /* 32-bit addressing. */
+        {0x64, 0x48, 0x89, 0xc0}, /* Register operand. */
+        {0x65, 0x48, 0x01, 0x08}  /* Memory ALU. */
+    };
+    for (size_t i = 0; i < sizeof unsupported / sizeof unsupported[0]; ++i) {
+        assert(skr_x64_lift_system_block(unsupported[i], sizeof unsupported[i], pc, 1, 0,
+                                         program, &result) == USIR_STATUS_UNSUPPORTED);
+        assert(!result.needs_more && !result.instruction_count);
+    }
+    const uint8_t boundary[] = {0x90, 0x64, 0x89, 0x08};
+    assert(skr_x64_lift_system_block(boundary, sizeof boundary, pc, 2, 1, program, &result) ==
+           USIR_STATUS_OK);
+    assert(result.end == SKR_X64_LIFT_MEMORY_BOUNDARY && result.bytes_consumed == 1 &&
+           result.stop_opcode == 0x64 && !result.memory_access.width);
+}
+
+static void check_system_instruction_decode(UsirProgram *program) {
+    const uint8_t swapgs[] = {0x0f, 0x01, 0xf8};
+    const uint8_t rex_swapgs[] = {0x48, 0x0f, 0x01, 0xf8};
+    const uint8_t seg_swapgs[] = {0x65, 0x0f, 0x01, 0xf8};
+    for (size_t size = 1; size < sizeof swapgs; ++size)
+        assert(skr_x64_decode_system(swapgs, size, 0).incomplete);
+    SkrX64SystemInstruction decoded = skr_x64_decode_system(swapgs, sizeof swapgs, 0);
+    assert(decoded.opcode == SKR_X64_SYSTEM_SWAPGS && decoded.length == sizeof swapgs &&
+           !decoded.address.width && !decoded.incomplete);
+    assert(skr_x64_decode_system(rex_swapgs, sizeof rex_swapgs, 0).opcode == SKR_X64_SYSTEM_NONE);
+    assert(skr_x64_decode_system(seg_swapgs, sizeof seg_swapgs, 0).opcode == SKR_X64_SYSTEM_NONE);
+    assert(skr_x64_lift_block(swapgs, sizeof swapgs, 0, program, NULL) == USIR_STATUS_UNSUPPORTED);
+
+    const uint8_t ret[] = {0xc3};
+    SkrX64LiftResult result;
+    assert(skr_x64_lift_system_block(ret, sizeof ret, 0, 1, 1, program, &result) ==
+           USIR_STATUS_UNSUPPORTED);
+    assert(!result.needs_more && !result.instruction_count);
+    assert(skr_x64_lift_system_block(ret, sizeof ret, 0, 1, 0, program, &result) == USIR_STATUS_OK);
+    assert(result.end == SKR_X64_LIFT_RETURN);
+}
+
 static void check_rejected(UsirProgram *program) {
     static const struct {
         uint8_t bytes[8];
@@ -569,8 +672,11 @@ int main(void) {
     check_memory_moves(&program);
     check_memory_boundaries(&program);
     check_dword_memory(&program);
+    check_segment_overrides(&program);
+    check_system_instruction_decode(&program);
     check_rejected(&program);
     usir_program_free(&program);
     puts("x86-64 register, flags, isolated memory and high-PC dispatch: PASS");
+    puts("AMD64 System Mode FS/GS memory overrides and SWAPGS decode: PASS");
     return 0;
 }

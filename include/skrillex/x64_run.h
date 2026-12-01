@@ -63,6 +63,16 @@ typedef struct SkrX64RunResult {
 #define SKR_X64_SYSTEM_DEFINED_FLAGS ((UINT64_C(1) << USIR_FLAG_COUNT) - 1)
 #define SKR_X64_SYSTEM_RFLAGS_MASK (UINT64_C(0xed7) | SKR_X64_INTERRUPT_RFLAGS_RF)
 
+#define SKR_X64_MSR_FS_BASE UINT32_C(0xc0000100)
+#define SKR_X64_MSR_GS_BASE UINT32_C(0xc0000101)
+#define SKR_X64_MSR_KERNEL_GS_BASE UINT32_C(0xc0000102)
+
+typedef struct SkrX64SegmentBases {
+    uint64_t fs;
+    uint64_t gs;
+    uint64_t kernel_gs;
+} SkrX64SegmentBases;
+
 typedef struct SkrX64SystemState {
     uint64_t registers[16];
     uint64_t rip;
@@ -86,6 +96,7 @@ typedef struct SkrX64SystemState {
     unsigned segments_loaded; /* Zero seeds the selectors from system.idt. */
     SkrX64TaskRegister tr; /* A zero selector uses the optional initial TR. */
     SkrX64SyscallMsrs syscall; /* Zero initializes the fast system-call MSRs. */
+    SkrX64SegmentBases segment_bases; /* Canonical FS, GS and kernel GS bases. */
 } SkrX64SystemState;
 
 typedef void (*SkrX64RouteInterrupts)(void *context, SkrX64Lapic *lapic);
@@ -182,6 +193,9 @@ SkrX64RunStatus skr_x64_run_machine_paged(const SkrMachine *machine,
  * before retirement. The user near C3 RET reads its target from the user stack.
  * The guest can program EFER.SCE, STAR, LSTAR and FMASK through RDMSR/WRMSR.
  * SYSCALL and SYSRETQ transfer control directly and preserve the guest RSP.
+ * The guest can program the canonical FS/GS bases and kernel GS through MSRs.
+ * SWAPGS exchanges GS and kernel GS at CPL0. System memory MOV accepts FS/GS
+ * overrides and applies the current base before checking guest page rights.
  */
 SkrX64RunStatus skr_x64_run_system(const SkrMachine *machine,
                                   const SkrX64MmuConfig *paging,

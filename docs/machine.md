@@ -12,7 +12,7 @@ presentation and device I/O adapters.
 | Profile | Executable boundary | Further requirements |
 |---|---|---|
 | Application Mode | PE32 reference runtime and a freestanding AMD64 PE32+/ELF64 runner. Both 64-bit loaders map independent R, RX and RW ranges, including zero-filled BSS. | Guest calling convention, dynamic loading, OS ABI adaptation and threads. |
-| System Mode | A flat or paged AMD64 guest sets up VirtIO-MMIO and reads a block sector. The system profile enforces guest user paging and supports IRETQ, IRQ or #PF on TSS.RSP0 or IST, and fast system calls through guest-programmed MSRs. | x86 reset, per-CPU GS and other kernel facilities, TSS I/O bitmap, TLB and PCID, other exception vectors and nested faults, level routing, clocks, PCI and firmware boot. |
+| System Mode | A flat or paged AMD64 guest sets up VirtIO-MMIO and reads a block sector. The system profile enforces guest user paging and supports IRETQ, IRQ or #PF on TSS.RSP0 or IST, and fast system calls with guest FS and GS bases. | x86 reset, FSGSBASE instructions, TSS I/O bitmap, TLB and PCID, other exception vectors and nested faults, level routing, clocks, PCI and firmware boot. |
 | Installation Mode | Deterministic AMD64 entry-block compilation writes a versioned artifact with exact guest bytes and AArch64 code. Verification recompiles with the current backend and compares the entire artifact. | A whole-program inventory, relocations, a persistently reusable trust boundary, semantic deduplication and AOT/JIT handoff for dynamic blocks. |
 
 ## Address map and device execution
@@ -153,6 +153,19 @@ mask, and installs the CPL3 selectors derived from STAR. The instructions
 preserve RSP and make no stack frame. The guest handler chooses any stack
 change and implements the ABI. The bounded user context requires an active
 GDT, which SYSRETQ does not read. [Intel SDM, SYSCALL and SYSRET](https://cdrdv2-public.intel.com/929354/253667-093-sdm-vol-2b.pdf#page=708).
+
+The guest can read and write IA32_FS_BASE, IA32_GS_BASE and
+IA32_KERNEL_GS_BASE through privileged RDMSR and WRMSR. A noncanonical
+write leaves the current base intact. SWAPGS exchanges GS and its
+kernel backup at CPL0. SYSCALL and SYSRETQ preserve these bases, so the
+guest can use SWAPGS at both ends of a kernel entry.
+
+The System decoder accepts one FS or GS prefix for scalar dword and qword
+ModR/M memory MOV, including SIB and RIP-relative addressing. The
+dispatcher adds the live segment base modulo 2^64 and checks the resulting
+linear span with the current page permissions. Each translated instruction
+uses the staged operand at offset zero, so a change of segment base needs
+no recompilation. [Intel SDM, 64-bit segmentation](https://cdrdv2-public.intel.com/868137/325462-089-sdm-vol-1-2abcd-3abcd-4.pdf#page=3201) · [Intel SDM, SWAPGS](https://cdrdv2-public.intel.com/874240/325462-090-sdm-vol-1-2abcd-3abcd-4.pdf#page=1981).
 
 A fetch or operand page fault updates CR2 and enters IDT vector 14 with the
 faulting RIP, an error code before the usual frame and RF set in the saved

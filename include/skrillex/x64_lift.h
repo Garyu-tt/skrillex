@@ -22,11 +22,19 @@ typedef enum SkrX64LiftEnd {
     SKR_X64_LIFT_MEMORY_INSTRUCTION
 } SkrX64LiftEnd;
 
+typedef enum SkrX64AddressSegment {
+    SKR_X64_ADDRESS_FLAT = 0,
+    SKR_X64_ADDRESS_FS,
+    SKR_X64_ADDRESS_GS
+} SkrX64AddressSegment;
+
 /*
- * The effective address is displacement + base + (index << scale_shift),
+ * The effective offset is displacement + base + (index << scale_shift),
  * modulo 2^64. An absent register contributes zero. RIP-relative plans
  * include the following RIP in displacement and have no base register.
  * The machine should supply the register state immediately before the MOV.
+ * System Mode applies the selected segment base when checking linear memory
+ * and gives the isolated FS/GS instruction an operand buffer at address zero.
  */
 typedef struct SkrX64MemoryAccess {
     uint64_t displacement;
@@ -36,6 +44,7 @@ typedef struct SkrX64MemoryAccess {
     uint8_t width;
     uint8_t is_store;
     uint8_t data_register;
+    uint8_t segment;
 } SkrX64MemoryAccess;
 
 typedef struct SkrX64LiftResult {
@@ -86,7 +95,7 @@ UsirStatus skr_x64_lift_block_limit(const uint8_t *code, size_t code_size,
                                   uint64_t guest_pc, size_t instruction_limit,
                                   UsirProgram *program, SkrX64LiftResult *result);
 
-/* Evaluate a valid nonzero-width plan returned by skr_x64_lift_block. */
+/* Evaluate the unsegmented offset of a valid nonzero-width memory plan. */
 uint64_t skr_x64_memory_address(const SkrX64MemoryAccess *access,
                                 const UsirMachine *machine);
 
