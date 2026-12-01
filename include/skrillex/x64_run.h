@@ -50,10 +50,11 @@ typedef struct SkrX64RunResult {
     size_t interrupt_entries;
     size_t interrupt_returns;
     unsigned interrupt_vector; /* Latest vector considered for entry. */
+    size_t exception_entries;
 } SkrX64RunResult;
 
 #define SKR_X64_SYSTEM_DEFINED_FLAGS ((UINT64_C(1) << USIR_FLAG_COUNT) - 1)
-#define SKR_X64_SYSTEM_RFLAGS_MASK UINT64_C(0xed7)
+#define SKR_X64_SYSTEM_RFLAGS_MASK (UINT64_C(0xed7) | SKR_X64_INTERRUPT_RFLAGS_RF)
 
 typedef struct SkrX64SystemState {
     uint64_t registers[16];
@@ -62,6 +63,12 @@ typedef struct SkrX64SystemState {
     uint64_t defined_flags; /* USIR flag indices. Use SKR_X64_SYSTEM_DEFINED_FLAGS at reset. */
     unsigned interrupt_shadow; /* One instruction remains after STI. */
     unsigned halted; /* RIP already points beyond HLT. */
+    uint64_t idtr_base;
+    uint16_t idtr_limit;
+    unsigned idtr_loaded; /* Zero seeds the descriptor from the configuration. */
+    uint64_t cr2;
+    uint64_t page_fault_return_rsp; /* Frame position after discarding the error code. */
+    unsigned page_fault_active;
 } SkrX64SystemState;
 
 typedef void (*SkrX64RouteInterrupts)(void *context, SkrX64Lapic *lapic);
@@ -136,8 +143,12 @@ SkrX64RunStatus skr_x64_run_machine_paged(const SkrMachine *machine,
  * IRETQ each use one. HLT returns HALTED while awaiting an eligible IRQ.
  * State is in/out: after a runtime stop it describes the last committed
  * boundary, including the interrupt shadow needed to resume later.
- * Supply bit 1 in RFLAGS. Modeled flags are arithmetic, DF and IF.
+ * Supply bit 1 in RFLAGS. Modeled flags are arithmetic, DF, IF and RF.
  * Guest interrupt handlers and resumed instructions use the same code span.
+ * LIDT loads a ten-byte RAM descriptor and persists IDTR in state. The
+ * runner delivers a single active #PF through vector 14 with an error code
+ * and exposes CR2 through MOV r64,CR2. The handler discards the error code
+ * before IRETQ. A fault during an active #PF handler stops with diagnostics.
  */
 SkrX64RunStatus skr_x64_run_system(const SkrMachine *machine,
                                   const SkrX64MmuConfig *paging,

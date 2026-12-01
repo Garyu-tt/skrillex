@@ -29,6 +29,8 @@ VirtIO-MMIO, fills a split queue and reads a disk sector through nonidentity
 AMD64 page tables. The paged runner updates accessed and dirty bits. The
 system test routes the device request to a local xAPIC, enters the guest
 handler through its IDT, and returns with IRETQ after the guest's EOI.
+Another guest loads its own IDTR with LIDT and handles a page fault by
+updating its page table and retrying the faulting instruction after IRETQ.
 Deterministic AOT artifacts have a separate verification gate.
 
 On AArch64 Linux, run `make host` and

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-#include "skrillex/x64_lift.h"
+#include "x64_lift_internal.h"
 
 typedef enum InstructionKind {
     X64_NOP,
@@ -79,11 +79,54 @@ static int decode_memory_address(const uint8_t *code, size_t size,
         address.displacement = sign_extend(read_le(code + *position, count), count * 8);
         *position += count;
     }
-    /* The supported MOV forms end at the displacement, with no immediate. */
+    /* These forms end at the displacement, with no trailing immediate. */
     if (rip_relative) address.displacement += instruction_pc + (uint64_t)*position;
 
     *out = address;
     return 1;
+}
+
+SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
+                                             uint64_t pc) {
+    SkrX64SystemInstruction decoded = {0};
+    if (!size) return decoded;
+    switch (code[0]) {
+        case 0xfa:
+            return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_CLI, .length = 1};
+        case 0xfb:
+            return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_STI, .length = 1};
+        case 0xf4:
+            return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_HLT, .length = 1};
+    }
+    if (size >= 2 && code[0] == 0x48 && code[1] == 0xcf)
+        return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_IRETQ, .length = 2};
+
+    size_t position = 0;
+    unsigned rex = 0;
+    if ((code[0] & 0xf0u) == 0x40u) {
+        rex = code[position++];
+        if (position == size) goto incomplete;
+    }
+    if (code[position++] != 0x0f) return decoded;
+    if (position == size) goto incomplete;
+    const unsigned opcode = code[position++];
+    if ((opcode != 0x01 && opcode != 0x20) || (rex & 4u)) return decoded;
+    if (position == size) goto incomplete;
+    const unsigned modrm = code[position++];
+    if (opcode == 0x01 && (modrm & 0x38u) == 0x18u && (modrm >> 6) != 3u) {
+        if (!decode_memory_address(code, size, &position, modrm, rex, pc, &decoded.address))
+            goto incomplete;
+        decoded.opcode = SKR_X64_SYSTEM_LIDT;
+    } else if (opcode == 0x20 && (modrm & 0xf8u) == 0xd0u) {
+        decoded.opcode = SKR_X64_SYSTEM_READ_CR2;
+        decoded.destination = (modrm & 7u) | ((rex & 1u) << 3);
+    }
+    if (decoded.opcode != SKR_X64_SYSTEM_NONE) decoded.length = position;
+    return decoded;
+
+incomplete:
+    decoded.incomplete = 1;
+    return decoded;
 }
 
 typedef enum DecodeStatus {
