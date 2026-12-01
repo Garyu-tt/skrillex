@@ -51,6 +51,7 @@ typedef struct SkrX64RunResult {
     size_t interrupt_returns;
     unsigned interrupt_vector; /* Latest vector considered for entry. */
     size_t exception_entries;
+    size_t cr3_writes;
 } SkrX64RunResult;
 
 #define SKR_X64_SYSTEM_DEFINED_FLAGS ((UINT64_C(1) << USIR_FLAG_COUNT) - 1)
@@ -69,6 +70,8 @@ typedef struct SkrX64SystemState {
     uint64_t cr2;
     uint64_t page_fault_return_rsp; /* Frame position after discarding the error code. */
     unsigned page_fault_active;
+    uint64_t cr3;
+    unsigned cr3_loaded; /* Zero seeds the register from the paging configuration. */
 } SkrX64SystemState;
 
 typedef void (*SkrX64RouteInterrupts)(void *context, SkrX64Lapic *lapic);
@@ -149,6 +152,9 @@ SkrX64RunStatus skr_x64_run_machine_paged(const SkrMachine *machine,
  * runner delivers a single active #PF through vector 14 with an error code
  * and exposes CR2 through MOV r64,CR2. The handler discards the error code
  * before IRETQ. A fault during an active #PF handler stops with diagnostics.
+ * MOV to/from CR3 uses the four-level, no-PCID profile. A successful write
+ * persists CR3 and invalidates native blocks before the next fetch. The
+ * MOV forms for CR2 and CR3 leave arithmetic flags undefined.
  */
 SkrX64RunStatus skr_x64_run_system(const SkrMachine *machine,
                                   const SkrX64MmuConfig *paging,

@@ -10,6 +10,10 @@ enum {
     PAGE_WALK_LEVELS = 4,
     FAULT_OFFSET = 3,
     HANDLER_OFFSET = 7,
+    READ_CR2_BYTES = 4,
+    BOOT_OFFSET = 64,
+    BOOT_RESUME_OFFSET = BOOT_OFFSET + 3,
+    BOOT_CODE_BYTES = BOOT_RESUME_OFFSET + 2,
     PF_VECTOR = 14,
     KERNEL_CS = 8,
     KERNEL_SS = 16,
@@ -28,6 +32,8 @@ enum {
 #define IDTR_PA0 UINT64_C(0x530000000)
 #define IDTR_PA1 UINT64_C(0x640000000)
 #define IDT_PA UINT64_C(0x750000000)
+#define BOOT_TABLE_PA UINT64_C(0x860000000)
+#define BOOT_CODE_PA UINT64_C(0x970000000)
 
 #define CODE_VA UINT64_C(0x5000000000)
 #define STACK_VA (CODE_VA + PAGE_SIZE)
@@ -68,7 +74,7 @@ typedef struct Fixture {
     SkrMachine machine;
     SkrX64Lapic lapic;
     uint8_t tables[PAGE_WALK_LEVELS * PAGE_SIZE];
-    uint8_t code[sizeof guest_code];
+    uint8_t code[BOOT_CODE_BYTES];
     uint8_t stack[PAGE_SIZE];
     uint8_t target[PAGE_SIZE];
     uint8_t idtr[2][PAGE_SIZE];
@@ -161,6 +167,21 @@ static void verify_frame(const Fixture *fixture) {
     assert(fixture->stack[FRAME_OFFSET + FRAME_SIZE] == 0x5a);
 }
 
+static SkrX64SystemState initial_state(void) {
+    return (SkrX64SystemState){
+        .registers = {
+            [0] = TARGET_PTE, [1] = 8, [2] = TARGET_VA + TARGET_OFFSET,
+            [3] = IDTR_VA0 + PAGE_SIZE - IDTR_SPLIT, [4] = STACK_VA + STACK_OFFSET,
+            [8] = TABLE_ALIAS_VA + entry_offset(TARGET_VA, 12), [10] = UINT64_MAX,
+            [13] = UINT64_MAX
+        },
+        .rip = CODE_VA,
+        .cr2 = INITIAL_CR2,
+        .rflags = INITIAL_RFLAGS,
+        .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
+    };
+}
+
 static void verify_fault_recovery(SkrX64RunMode mode) {
     Fixture fixture;
     init_fixture(&fixture);
@@ -171,18 +192,7 @@ static void verify_fault_recovery(SkrX64RunMode mode) {
     const uint64_t stack_top = STACK_VA + STACK_OFFSET;
     const uint64_t fault_address = TARGET_VA + TARGET_OFFSET;
     const uint64_t fault_rip = CODE_VA + FAULT_OFFSET;
-    SkrX64SystemState state = {
-        .registers = {
-            [0] = TARGET_PTE, [1] = 8, [2] = fault_address,
-            [3] = IDTR_VA0 + PAGE_SIZE - IDTR_SPLIT, [4] = stack_top,
-            [8] = TABLE_ALIAS_VA + entry_offset(TARGET_VA, 12), [10] = UINT64_MAX,
-            [13] = UINT64_MAX
-        },
-        .rip = CODE_VA,
-        .cr2 = INITIAL_CR2,
-        .rflags = INITIAL_RFLAGS,
-        .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
-    };
+    SkrX64SystemState state = initial_state();
     SkrX64RunResult result;
 
     assert(skr_x64_run_machine_paged(&fixture.machine, &paging, 0, CODE_VA, sizeof guest_code,
@@ -225,8 +235,15 @@ static void verify_fault_recovery(SkrX64RunMode mode) {
 
     install_gate(&fixture.machine, CODE_VA + HANDLER_OFFSET);
     assert(skr_x64_run_system(&fixture.machine, &paging, &system, CODE_VA, sizeof guest_code,
+                              &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && result.exception_entries == 1);
+    assert(state.rip == CODE_VA + HANDLER_OFFSET + READ_CR2_BYTES);
+    assert(state.page_fault_active && state.registers[12] == fault_address);
+    assert(state.defined_flags == (UINT64_C(1) << USIR_FLAG_DIRECTION));
+    assert(state.rflags == (SKR_X64_INTERRUPT_RFLAGS_FIXED | (UINT64_C(1) << 10)));
+    assert(skr_x64_run_system(&fixture.machine, &paging, &system, CODE_VA, sizeof guest_code,
                               &state, 32, mode, &result) == SKR_X64_RUN_HALTED);
-    assert(result.instructions == 8 && result.exception_entries == 1);
+    assert(result.instructions == 7 && !result.exception_entries);
     assert(!result.interrupt_entries && result.interrupt_returns == 1);
     assert(state.halted && state.rip == CODE_VA + HANDLER_OFFSET && result.guest_pc == state.rip);
     assert(state.cr2 == fault_address && state.rflags == INITIAL_RFLAGS);
@@ -239,6 +256,48 @@ static void verify_fault_recovery(SkrX64RunMode mode) {
            ((TABLE_PA + 3 * PAGE_SIZE) | PTE_PRESENT | PTE_WRITE | PTE_NX | PTE_ACCESSED | PTE_DIRTY));
     verify_frame(&fixture);
     if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks > 0);
+}
+
+static void verify_fault_in_switched_context(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    uint8_t tables[PAGE_WALK_LEVELS * PAGE_SIZE] = {0};
+    uint8_t code[BOOT_CODE_BYTES] = {[BOOT_OFFSET] = 0x0f, 0x22, 0xdd, 0xf4};
+    assert(skr_machine_map_ram(&fixture.machine, BOOT_TABLE_PA, tables, sizeof tables,
+                               SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    assert(skr_machine_map_ram(&fixture.machine, BOOT_CODE_PA, code, sizeof code,
+                               SKR_MACHINE_READ | SKR_MACHINE_EXECUTE) == SKR_MACHINE_OK);
+    for (unsigned level = 0; level < 3; ++level) {
+        uint64_t at = BOOT_TABLE_PA + level * PAGE_SIZE + entry_offset(CODE_VA, 39 - 9 * level);
+        uint64_t next = BOOT_TABLE_PA + (level + 1) * PAGE_SIZE;
+        assert(skr_machine_write_le(&fixture.machine, at, 8, next | PTE_PRESENT | PTE_WRITE) ==
+               SKR_MACHINE_OK);
+    }
+    uint64_t leaf = BOOT_TABLE_PA + 3 * PAGE_SIZE + entry_offset(CODE_VA, 12);
+    assert(skr_machine_write_le(&fixture.machine, leaf, 8, BOOT_CODE_PA | PTE_PRESENT) ==
+           SKR_MACHINE_OK);
+    fixture.code[BOOT_RESUME_OFFSET] = 0xeb; /* Short JMP from the new root back to the guest entry. */
+    fixture.code[BOOT_RESUME_OFFSET + 1] = (uint8_t)(-BOOT_CODE_BYTES);
+    install_gate(&fixture.machine, CODE_VA + HANDLER_OFFSET);
+
+    SkrX64MmuConfig bootstrap = paging;
+    bootstrap.cr3 = BOOT_TABLE_PA;
+    const SkrX64SystemConfig system = {
+        .idt = {.cs = KERNEL_CS, .ss = KERNEL_SS}, .lapic = &fixture.lapic
+    };
+    SkrX64SystemState state = initial_state();
+    state.rip = CODE_VA + BOOT_OFFSET;
+    state.registers[5] = TABLE_PA;
+    SkrX64RunResult result;
+    assert(skr_x64_run_system(&fixture.machine, &bootstrap, &system, CODE_VA, sizeof code,
+                              &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.cr3_writes == 1 && state.cr3 == TABLE_PA);
+    assert(bootstrap.cr3 == BOOT_TABLE_PA && state.rip == CODE_VA + BOOT_RESUME_OFFSET);
+    assert(skr_x64_run_system(&fixture.machine, &bootstrap, &system, CODE_VA, sizeof code,
+                              &state, 32, mode, &result) == SKR_X64_RUN_HALTED);
+    assert(!result.cr3_writes && result.exception_entries == 1 && result.interrupt_returns == 1);
+    assert(state.cr3 == TABLE_PA && state.idtr_base == IDT_VA && state.halted);
+    assert(state.registers[10] == TARGET_VALUE && state.registers[12] == TARGET_VA + TARGET_OFFSET);
 }
 
 static void verify_fault_fetching_handler(SkrX64RunMode mode) {
@@ -282,12 +341,15 @@ static void verify_fault_fetching_handler(SkrX64RunMode mode) {
 
 int main(void) {
     verify_fault_recovery(SKR_X64_RUN_REFERENCE);
+    verify_fault_in_switched_context(SKR_X64_RUN_REFERENCE);
     verify_fault_fetching_handler(SKR_X64_RUN_REFERENCE);
     puts("AMD64 system -> USIR -> guest LIDT, #PF recovery and IRETQ: PASS");
     if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
         verify_fault_recovery(SKR_X64_RUN_NATIVE);
+        verify_fault_in_switched_context(SKR_X64_RUN_NATIVE);
         verify_fault_fetching_handler(SKR_X64_RUN_NATIVE);
         puts("AMD64 system -> AArch64 -> guest LIDT, #PF recovery and IRETQ: PASS");
+        puts("AMD64 system -> AArch64 -> #PF recovery after guest CR3 switch: PASS");
     }
     return 0;
 }

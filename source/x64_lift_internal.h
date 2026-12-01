@@ -11,14 +11,16 @@ typedef enum SkrX64SystemOpcode {
     SKR_X64_SYSTEM_HLT,
     SKR_X64_SYSTEM_IRETQ,
     SKR_X64_SYSTEM_LIDT,
-    SKR_X64_SYSTEM_READ_CR2
+    SKR_X64_SYSTEM_READ_CR2,
+    SKR_X64_SYSTEM_READ_CR3,
+    SKR_X64_SYSTEM_WRITE_CR3
 } SkrX64SystemOpcode;
 
 typedef struct SkrX64SystemInstruction {
     SkrX64SystemOpcode opcode;
     size_t length;
     SkrX64MemoryAccess address;
-    unsigned destination;
+    unsigned register_index;
     unsigned incomplete;
 } SkrX64SystemInstruction;
 

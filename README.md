@@ -31,6 +31,8 @@ system test routes the device request to a local xAPIC, enters the guest
 handler through its IDT, and returns with IRETQ after the guest's EOI.
 Another guest loads its own IDTR with LIDT and handles a page fault by
 updating its page table and retrying the faulting instruction after IRETQ.
+The system profile also switches guest CR3 between distinct instruction
+and data mappings and preserves the active root across budget stops.
 Deterministic AOT artifacts have a separate verification gate.
 
 On AArch64 Linux, run `make host` and

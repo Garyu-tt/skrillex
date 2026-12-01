@@ -187,6 +187,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/translated_pe_regression.c::memory_pipeline", "test:tests/translated_x64_regression.c::verify_machine_memory", "test:tests/x64_virtio_machine_regression.c::verify_virtio"]},
       "verification": {"state": "partial", "evidence": ["test:tests/translated_pe_regression.c::memory_pipeline", "test:tests/translated_x64_regression.c::verify_machine_memory", "test:tests/x64_virtio_machine_regression.c::verify_virtio"]}
     },
+    "xed:7b31ab2daa8349aef7aed9d3": {
+      "comment": "AMD64 CPL0 0F 22 writes CR3 with register-direct ModR/M in the four-level system profile.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_cr3_regression.c::verify_switches"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_cr3_regression.c::verify_switches", "test:tests/x64_system_cr3_regression.c::verify_rejected_cr3"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher writes CR3 directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_cr3_regression.c::verify_switches", "test:tests/x64_system_fault_regression.c::verify_fault_in_switched_context"]}
+    },
     "xed:7d5342799c33850d21a94540": {
       "comment": "AMD64 JNZ supports the unprefixed rel32 form.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
@@ -433,11 +440,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]}
     },
     "xed:f2600b40947c87c0c15d96fc": {
-      "comment": "AMD64 CPL0 0F 20 reads CR2 into a 64-bit register with register-direct ModR/M.",
-      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_fault_regression.c::verify_fault_recovery"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_fault_regression.c::verify_fault_recovery"]},
-      "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher reads CR2 directly."},
-      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_fault_regression.c::verify_fault_recovery"]}
+      "comment": "AMD64 CPL0 0F 20 reads CR2 or CR3 into a 64-bit register with register-direct ModR/M.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_fault_regression.c::verify_fault_recovery", "test:tests/x64_system_cr3_regression.c::verify_switches"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_fault_regression.c::verify_fault_recovery", "test:tests/x64_system_cr3_regression.c::verify_switches"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher reads CR2 and CR3 directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_fault_regression.c::verify_fault_recovery", "test:tests/x64_system_cr3_regression.c::verify_switches"]}
     },
     "xed:f478edaa892a2854381ba2b8": {
       "comment": "AMD64 JNS supports the unprefixed rel32 form.",
@@ -457,7 +464,7 @@
   "notes": [
     "The overlay records exact XED entries exercised by IA-32 and AMD64 runtime tests. Partial claims describe only the verified operand widths, prefixes, register or memory variants, and guest modes.",
     "AMD64 evidence includes register and arithmetic comparisons with native x86 flags, all short and near Jcc, and native dword/qword MOV through checked Machine RAM under QEMU. The dword form also drives the opt-in VirtIO-MMIO test. The freestanding C3 entry completion carries decoding evidence only.",
-    "AMD64 system tests cover CLI, STI, HLT, IRETQ, LIDT and the MOV-from-CR2 form in the portable dispatcher. These entries carry decode, semantics and verification evidence for the CPL0 test profile.",
+    "AMD64 system tests cover CLI, STI, HLT, IRETQ, LIDT, MOV from CR2 and MOV to or from CR3 in the portable dispatcher. These entries carry decode, semantics and verification evidence for the CPL0 test profile.",
     "IA-32 native evidence includes PE32 memory MOV, LEA, a boundary fault and a native guest code write that invalidates a cached block.",
     "Unlisted legacy interpreter behavior remains unreviewed under this exact-entry evidence contract and is not silently promoted from release notes."
   ],
