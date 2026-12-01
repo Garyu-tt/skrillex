@@ -68,6 +68,7 @@ Operand enumerants follow the same rule within their operand kind: one numeric v
 Allowed states are `missing`, `partial`, `implemented_unverified`, `verified`, and `unsupported_by_design`. Implemented states require evidence, verified states require a test or hardware result, and unsupported-by-design states require a rationale. Translation requires decoding, validation, and semantics. Full verification requires every preceding stage to be verified.
 
 The overlay records framing evidence from the original compute fixture and
-seven partial lowering claims from the storage-buffer kernel. The project
-keeps full verification pending until target execution and readback are
-available.
+seven partial lowering claims from the storage-buffer kernels. The
+two-buffer test adds evidence for reading from a distinct SSBO at the same
+invocation index. The project keeps full verification pending until target
+execution and readback are available.

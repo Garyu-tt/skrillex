@@ -9,16 +9,30 @@ DEKO3D_SDK   := $(DEVKITPRO)/libnx
 
 include $(SWITCH_LIBNX)/switch_rules
 
+ifneq ($(strip $(SPIRV_INPUT_GLSL)),)
 ifneq ($(strip $(SPIRV_COMPUTE_GLSL)),)
+$(error specify one SPIR-V compute variant)
+endif
+TARGET        := switch_gpu_spirv_input_smoke
+BUILD         := build/spirv_input
+COMPUTE_SRC   := $(SPIRV_INPUT_GLSL)
+SHADER_LABEL  := SPIR-V-INPUT
+LOG_FILENAME  := skrillex-gpu-spirv-input-smoke.log
+STORAGE_INPUT := 1
+else ifneq ($(strip $(SPIRV_COMPUTE_GLSL)),)
 TARGET        := switch_gpu_spirv_smoke
 BUILD         := build/spirv
 COMPUTE_SRC   := $(SPIRV_COMPUTE_GLSL)
 SHADER_LABEL  := SPIR-V
+LOG_FILENAME  := skrillex-gpu-spirv-smoke.log
+STORAGE_INPUT := 0
 else
 TARGET        := switch_gpu_smoke
 BUILD         := build
 COMPUTE_SRC   := source/compute.glsl
 SHADER_LABEL  := GLSL
+LOG_FILENAME  := skrillex-gpu-smoke.log
+STORAGE_INPUT := 0
 endif
 SOURCE_DIR    := source
 ROMFS_DIR     := $(BUILD)/romfs
@@ -43,6 +57,7 @@ ARCH          := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
 WARNINGS      := -Wall -Wextra -Wpedantic -Werror -Wconversion -Wsign-conversion -Wshadow
 CFLAGS        := -std=c11 -O2 -g3 $(WARNINGS) $(ARCH) -ffunction-sections -fdata-sections \
 	-D__SWITCH__ -DSKR_GPU_COMPUTE_SOURCE='"$(SHADER_LABEL)"' \
+	-DSKR_GPU_LOG_FILENAME='"$(LOG_FILENAME)"' -DSKR_GPU_USE_STORAGE_INPUT=$(STORAGE_INPUT) \
 	-isystem $(SWITCH_LIBNX)/include -isystem $(DEKO3D_SDK)/include
 LDFLAGS       := -specs=$(SWITCH_LIBNX)/switch.specs -g $(ARCH) \
 	-Wl,--gc-sections -Wl,-Map,$(MAP)

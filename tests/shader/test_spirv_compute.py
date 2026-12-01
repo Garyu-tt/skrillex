@@ -38,14 +38,24 @@ def fixture_module(
     expression_uses_index: bool = True,
     second_function: bool = False,
     version: tuple[int, int] = (1, 5),
+    input_binding: int | None = None,
+    input_read_only: str = "member",
+    input_index: int = 19,
+    input_value_used: bool = True,
+    store_to_input: bool = False,
+    copy_input: bool = False,
 ) -> bytes:
     # IDs intentionally mirror the human-readable fixture.
     version_word = (version[0] << 16) | (version[1] << 8)
-    words = [0x07230203, version_word, 0,
-             26 if second_function else 25 if dead_value else 24, 0]
+    bound = 26 if second_function else 25 if dead_value else 24
+    interfaces = [2, 3]
+    if input_binding is not None:
+        bound = 31
+        interfaces.append(26)
+    words = [0x07230203, version_word, 0, bound, 0]
     words += _instruction(17, 1)  # Shader
     words += _instruction(14, 0, 1)  # Logical GLSL450
-    words += _instruction(15, 5, 1, *_string_words("main"), 2, 3)
+    words += _instruction(15, 5, 1, *_string_words("main"), *interfaces)
     words += _instruction(16, 1, 17, *local_size)
     words += _instruction(71, 2, 11, 28)
     words += _instruction(71, 7, 6, 4)
@@ -54,6 +64,15 @@ def fixture_module(
         words += _instruction(71, 8, 2)
     words += _instruction(71, 3, 34, descriptor_set)
     words += _instruction(71, 3, 33, binding)
+    if input_binding is not None:
+        words += _instruction(71, 26, 34, 0)
+        words += _instruction(71, 26, 33, input_binding)
+        if input_read_only == "member":
+            words += _instruction(71, 27, 2)
+            words += _instruction(72, 27, 0, 35, 0)
+            words += _instruction(72, 27, 0, 24)
+        if input_read_only == "variable":
+            words += _instruction(71, 26, 24)
     words += _instruction(19, 4)
     words += _instruction(21, 5, 32, signedness)
     words += _instruction(23, 6, 5, 3)
@@ -62,25 +81,36 @@ def fixture_module(
     words += _instruction(32, 9, 1, 6)
     words += _instruction(32, 10, 12, 8)
     words += _instruction(32, 11, 12, 5)
+    if input_binding is not None and input_read_only == "member":
+        words += _instruction(30, 27, 7)
+        words += _instruction(32, 28, 12, 27)
     words += _instruction(33, 12, 4)
     words += _instruction(43, 5, 13, 0)
-    words += _instruction(43, 5, 14, constants[0])
-    words += _instruction(43, 5, 15, constants[1])
-    words += _instruction(43, 5, 16, constants[2])
+    if not copy_input:
+        for result, constant in enumerate(constants, start=14):
+            words += _instruction(43, 5, result, constant)
     words += _instruction(59, 9, 2, 1)
     words += _instruction(59, 10, 3, 12)
+    if input_binding is not None:
+        words += _instruction(59, 28 if input_read_only == "member" else 10, 26, 12)
     words += _instruction(54, 4, 1, 0, 12)
     words += _instruction(248, 17)
     words += _instruction(61, 6, 18, 2)
     words += _instruction(81, 5, 19, 18, extract_component)
     left = 19 if expression_uses_index else 14
-    words += _instruction(132, 5, 20, left, 14)
-    words += _instruction(arithmetic_add_opcode, 5, 21, 20, 15)
-    words += _instruction(198, 5, 22, 21, 16)
+    if input_binding is not None:
+        words += _instruction(65, 11, 29, 26, 13, input_index)
+        words += _instruction(61, 5, 30, 29)
+        if input_value_used:
+            left = 30
+    if not copy_input:
+        words += _instruction(132, 5, 20, left, 14)
+        words += _instruction(arithmetic_add_opcode, 5, 21, 20, 15)
+        words += _instruction(198, 5, 22, 21, 16)
     if dead_value:
         words += _instruction(128, 5, 24, 19, 14)
     words += _instruction(65, 11, 23, 3, 13, 19)
-    words += _instruction(62, 23, 22)
+    words += _instruction(62, 29 if store_to_input else 23, 30 if copy_input else 22)
     words += _instruction(253)
     words += _instruction(56)
     if second_function:
@@ -95,6 +125,7 @@ class SpirvComputeTranslationTests(unittest.TestCase):
     def test_exact_kernel_is_translated_from_operands(self) -> None:
         result = spirv_compute.translate_bytes(fixture_module())
         self.assertEqual(result.binding, 0)
+        self.assertIsNone(result.input_binding)
         self.assertEqual(result.local_size, (64, 1, 1))
         self.assertIn("#version 450", result.glsl)
         self.assertIn("const uint v14 = 0x01020305u;", result.glsl)
@@ -114,6 +145,36 @@ class SpirvComputeTranslationTests(unittest.TestCase):
         self.assertIn("0x00000007u", result.glsl)
         self.assertIn("0x0000000bu", result.glsl)
         self.assertIn("0x0000000du", result.glsl)
+
+    def test_reads_storage_input_and_uses_its_value_in_the_store(self) -> None:
+        result = spirv_compute.translate_bytes(fixture_module(input_binding=1))
+        self.assertEqual((result.binding, result.input_binding), (0, 1))
+        self.assertIn("binding = 1) readonly buffer SpirvInputBuffer", result.glsl)
+        self.assertIn("uint v30 = spirv_input.words[v19];", result.glsl)
+        self.assertIn("uint v20 = v30 * v14;", result.glsl)
+        self.assertIn("spirv_output.words[v19] = v22;", result.glsl)
+
+    def test_can_copy_when_nonwritable_is_on_the_variable(self) -> None:
+        result = spirv_compute.translate_bytes(fixture_module(
+            binding=5, input_binding=15, input_read_only="variable", copy_input=True))
+        self.assertEqual((result.binding, result.input_binding), (5, 15))
+        self.assertIn("spirv_output.words[v19] = v30;", result.glsl)
+        self.assertNotIn("const uint", result.glsl)
+
+    def test_rejects_repeated_storage_bindings(self) -> None:
+        self.assert_rejected("bindings must be distinct", input_binding=0)
+
+    def test_two_buffer_path_requires_nonwritable_input(self) -> None:
+        self.assert_rejected("duplicate buffer_variable", input_binding=1, input_read_only="none")
+
+    def test_storage_input_requires_matching_invocation_index(self) -> None:
+        self.assert_rejected("storage array index must be GlobalInvocationId.x", input_binding=1, input_index=14)
+
+    def test_store_to_read_only_binding_is_rejected(self) -> None:
+        self.assert_rejected("store must use the output access chain", input_binding=1, store_to_input=True)
+
+    def test_input_load_must_contribute_to_the_result(self) -> None:
+        self.assert_rejected("must use the read-only storage value", input_binding=1, input_value_used=False)
 
     def assert_rejected(self, message: str, **kwargs: object) -> None:
         with self.assertRaisesRegex(spirv_compute.TranslationError, message):
@@ -241,7 +302,7 @@ class SpirvComputeTranslationTests(unittest.TestCase):
             def emulate_tools(command: list[str], _description: str) -> None:
                 commands.append(command)
                 if "-o" in command:
-                    Path(command[command.index("-o") + 1]).write_bytes(b"dksh")
+                    Path(command[command.index("-o") + 1]).write_bytes(b"DKSH")
 
             with mock.patch.object(spirv_compute, "_run", side_effect=emulate_tools), \
                     redirect_stdout(io.StringIO()):
@@ -251,7 +312,30 @@ class SpirvComputeTranslationTests(unittest.TestCase):
             self.assertEqual(status, 0)
             self.assertEqual(commands[1][1:3], ["-s", "comp"])
             self.assertIn("spirv_output.words", glsl.read_text(encoding="utf-8"))
-            self.assertEqual(dksh.read_bytes(), b"dksh")
+            self.assertEqual(dksh.read_bytes(), b"DKSH")
+
+    def test_cli_rejects_successful_uam_without_dksh_before_publishing(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            module = root / "input.spv"
+            glsl = root / "output.glsl"
+            dksh = root / "output.dksh"
+            module.write_bytes(fixture_module())
+            glsl.write_text("old glsl", encoding="utf-8")
+            dksh.write_bytes(b"old dksh")
+
+            def no_shader_output(command: list[str], _description: str) -> None:
+                if "-o" in command:
+                    Path(command[command.index("-o") + 1]).write_bytes(b"not DKSH")
+
+            with mock.patch.object(spirv_compute, "_run", side_effect=no_shader_output), \
+                    redirect_stderr(io.StringIO()):
+                status = spirv_compute.main([
+                    str(module), "--glsl", str(glsl), "--dksh", str(dksh),
+                    "--spirv-val", "spirv-val", "--uam", "uam"])
+            self.assertEqual(status, 1)
+            self.assertEqual(glsl.read_text(encoding="utf-8"), "old glsl")
+            self.assertEqual(dksh.read_bytes(), b"old dksh")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,53 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; One read-only storage input and a distinct storage output, indexed by X.
+
+OpCapability Shader
+OpMemoryModel Logical GLSL450
+OpEntryPoint GLCompute %main "main" %global_id %input_buffer %output_buffer
+OpExecutionMode %main LocalSize 64 1 1
+OpDecorate %global_id BuiltIn GlobalInvocationId
+OpDecorate %words ArrayStride 4
+OpMemberDecorate %InputBlock 0 Offset 0
+OpMemberDecorate %InputBlock 0 NonWritable
+OpDecorate %InputBlock Block
+OpMemberDecorate %OutputBlock 0 Offset 0
+OpDecorate %OutputBlock Block
+OpDecorate %input_buffer DescriptorSet 0
+OpDecorate %input_buffer Binding 1
+OpDecorate %output_buffer DescriptorSet 0
+OpDecorate %output_buffer Binding 0
+
+%void = OpTypeVoid
+%uint = OpTypeInt 32 0
+%uvec3 = OpTypeVector %uint 3
+%words = OpTypeRuntimeArray %uint
+%InputBlock = OpTypeStruct %words
+%OutputBlock = OpTypeStruct %words
+%input_uvec3 = OpTypePointer Input %uvec3
+%input_pointer = OpTypePointer StorageBuffer %InputBlock
+%output_pointer = OpTypePointer StorageBuffer %OutputBlock
+%element_pointer = OpTypePointer StorageBuffer %uint
+%function_type = OpTypeFunction %void
+
+%zero = OpConstant %uint 0
+%multiplier = OpConstant %uint 0x01020305
+%addend = OpConstant %uint 0x2468ace0
+%xor_mask = OpConstant %uint 0x13579bdf
+
+%global_id = OpVariable %input_uvec3 Input
+%input_buffer = OpVariable %input_pointer StorageBuffer
+%output_buffer = OpVariable %output_pointer StorageBuffer
+
+%main = OpFunction %void None %function_type
+%entry = OpLabel
+%invocation = OpLoad %uvec3 %global_id
+%index = OpCompositeExtract %uint %invocation 0
+%source = OpAccessChain %element_pointer %input_buffer %zero %index
+%word = OpLoad %uint %source
+%multiplied = OpIMul %uint %word %multiplier
+%added = OpIAdd %uint %multiplied %addend
+%mixed = OpBitwiseXor %uint %added %xor_mask
+%destination = OpAccessChain %element_pointer %output_buffer %zero %index
+OpStore %destination %mixed
+OpReturn
+OpFunctionEnd

@@ -6,8 +6,9 @@ This optional, standalone homebrew target exercises two public deko3d paths on a
 Nintendo Switch:
 
 1. An offline-UAM compute shader writes 64 deterministic `uint32_t` values to an
-   SSBO. The CPU reads a CPU-uncached mapping only after a GPU fence signaled with
-   `flush=true`, and checks every word plus a byte-wise FNV-1a checksum.
+   SSBO. The storage input variant first reads a separate CPU-populated SSBO.
+   The CPU reads a CPU-uncached mapping after a GPU fence signaled with
+   `flush=true` and checks every word plus a byte-wise FNV-1a checksum.
 2. A vertex/fragment pair draws a colored triangle into a two-image 1280x720
    swapchain and submits it for presentation until **Plus** is pressed.
 
@@ -63,6 +64,10 @@ their compute readbacks have the same expected 64 words and checksum.
 `make shader-compute` generates only the translated GLSL. See
 [SPIR-V compute lowering](../../docs/spirv-compute.md) for accepted forms.
 
+`make switch-gpu-spirv-input` builds
+`experiments/switch_gpu/switch_gpu_spirv_input_smoke.nro` from the storage input
+fixture. `make shader-compute-input` generates only its translated GLSL.
+
 ## Manual hardware run
 
 No physical Switch is available in this repository's automated environment.
@@ -78,9 +83,10 @@ it does not prove execution, GPU readback, scanout, or visual correctness.
 5. Press **Plus** to exit cleanly.
 6. Preserve a photo or capture of the triangle, the firmware version, launch
    environment, exact NRO hash and the log. The GLSL build writes
-   `sdmc:/switch/skrillex-gpu-smoke.log`. The SPIR-V build writes
-   `sdmc:/switch/skrillex-gpu-spirv-smoke.log`. Both try the root of the SD
-   card when the preferred log path is unavailable.
+   `sdmc:/switch/skrillex-gpu-smoke.log`. The two SPIR-V builds write
+   `sdmc:/switch/skrillex-gpu-spirv-smoke.log` and
+   `sdmc:/switch/skrillex-gpu-spirv-input-smoke.log`, respectively. All variants
+   try the root of the SD card when the preferred log path is unavailable.
 
 The log intentionally distinguishes `present_submitted=PASS` from
 `visual_display_result=MANUAL_EVIDENCE_REQUIRED`: a successful API submission is
@@ -101,16 +107,25 @@ See [HARDWARE_EVIDENCE.md](HARDWARE_EVIDENCE.md) for the acceptance record and
 
 ## Expected compute result
 
-For invocation index `i` in `[0, 63]`, both CPU and GPU evaluate unsigned
+The GLSL and original SPIR-V variants use invocation index `i` in `[0, 63]`
+as the shader operand. The input variant logs `compute_source=SPIR-V-INPUT`,
+binds its CPU-populated input at binding 1 and writes to binding 0. Its
+operand is `(i * 0x9e3779b9) XOR 0xa5a5a5a5`, with input hash `6fdc51c4`.
+The two storage ranges use separate offsets after command memory. The CPU
+orders the input stores before submission, and the command list invalidates
+GPU shader and L2 caches before dispatch.
+
+For each operand, both CPU and GPU evaluate unsigned
 32-bit arithmetic:
 
 ```text
-((i * 0x01020305) + 0x2468ace0) XOR 0x13579bdf
+((operand * 0x01020305) + 0x2468ace0) XOR 0x13579bdf
 ```
 
 The application compares all 64 words. It also computes FNV-1a over each word's
 four little-endian bytes and writes expected/actual hashes and mismatch count to
-the evidence log. The expected hash is `92650bf6`. The fence is explicitly
+the evidence log. The expected hash is `92650bf6` for the first two variants
+and `0cef2ec0` for the storage input variant. The fence is explicitly
 signaled with `flush=true`; this is
 the deko3d-documented operation that makes dirty `GpuCached` writes observable
 to the CPU. `CpuCached` memory is deliberately not used for GPU-to-CPU traffic.

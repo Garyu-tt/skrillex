@@ -63,24 +63,24 @@
       "verification": {"state": "missing", "evidence": []}
     },
     "spirv:opcode:61": {
-      "decode": {"state": "partial", "evidence": ["test:tests/shader/test_spirv_compute.py::test_exact_kernel_is_translated_from_operands"]},
-      "validation": {"state": "partial", "evidence": ["command:make shader-compute"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/shader/test_spirv_compute.py::test_exact_kernel_is_translated_from_operands"]},
-      "translation": {"state": "partial", "evidence": ["command:make shader-compute"]},
+      "decode": {"state": "partial", "evidence": ["test:tests/shader/test_spirv_compute.py::test_exact_kernel_is_translated_from_operands", "test:tests/shader/test_spirv_compute.py::test_reads_storage_input_and_uses_its_value_in_the_store"]},
+      "validation": {"state": "partial", "evidence": ["command:make shader-compute", "command:make shader-compute-input"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/shader/test_spirv_compute.py::test_exact_kernel_is_translated_from_operands", "test:tests/shader/test_spirv_compute.py::test_reads_storage_input_and_uses_its_value_in_the_store"]},
+      "translation": {"state": "partial", "evidence": ["command:make shader-compute", "command:make shader-compute-input"]},
       "verification": {"state": "missing", "evidence": []}
     },
     "spirv:opcode:62": {
-      "decode": {"state": "partial", "evidence": ["test:tests/shader/test_spirv_compute.py::test_exact_kernel_is_translated_from_operands"]},
-      "validation": {"state": "partial", "evidence": ["command:make shader-compute"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/shader/test_spirv_compute.py::test_exact_kernel_is_translated_from_operands"]},
-      "translation": {"state": "partial", "evidence": ["command:make shader-compute"]},
+      "decode": {"state": "partial", "evidence": ["test:tests/shader/test_spirv_compute.py::test_exact_kernel_is_translated_from_operands", "test:tests/shader/test_spirv_compute.py::test_reads_storage_input_and_uses_its_value_in_the_store"]},
+      "validation": {"state": "partial", "evidence": ["command:make shader-compute", "command:make shader-compute-input"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/shader/test_spirv_compute.py::test_exact_kernel_is_translated_from_operands", "test:tests/shader/test_spirv_compute.py::test_reads_storage_input_and_uses_its_value_in_the_store"]},
+      "translation": {"state": "partial", "evidence": ["command:make shader-compute", "command:make shader-compute-input"]},
       "verification": {"state": "missing", "evidence": []}
     },
     "spirv:opcode:65": {
-      "decode": {"state": "partial", "evidence": ["test:tests/shader/test_spirv_compute.py::test_exact_kernel_is_translated_from_operands"]},
-      "validation": {"state": "partial", "evidence": ["command:make shader-compute"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/shader/test_spirv_compute.py::test_exact_kernel_is_translated_from_operands"]},
-      "translation": {"state": "partial", "evidence": ["command:make shader-compute"]},
+      "decode": {"state": "partial", "evidence": ["test:tests/shader/test_spirv_compute.py::test_exact_kernel_is_translated_from_operands", "test:tests/shader/test_spirv_compute.py::test_reads_storage_input_and_uses_its_value_in_the_store"]},
+      "validation": {"state": "partial", "evidence": ["command:make shader-compute", "command:make shader-compute-input"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/shader/test_spirv_compute.py::test_exact_kernel_is_translated_from_operands", "test:tests/shader/test_spirv_compute.py::test_reads_storage_input_and_uses_its_value_in_the_store"]},
+      "translation": {"state": "partial", "evidence": ["command:make shader-compute", "command:make shader-compute-input"]},
       "verification": {"state": "missing", "evidence": []}
     },
     "spirv:opcode:81": {
@@ -127,7 +127,7 @@
     }
   },
   "notes": [
-    "Ten core opcodes have structural framing evidence from the original compute fixture. Seven additional opcodes have partial lowering evidence for loading and extracting a global invocation index, unsigned integer arithmetic, and writing a storage-buffer element.",
+    "Ten core opcodes have structural framing evidence from the original compute fixture. Seven additional opcodes have partial lowering evidence for the global invocation index, unsigned integer arithmetic, a read from a distinct input storage buffer and a write to the output buffer.",
     "The compute translator invokes SPIRV-Tools validation. The overlay records the bounded shader subset and leaves full verification unclaimed while physical Switch readback is pending.",
     "Core-grammar membership, an instruction version, a capability, an extension, or an alias is metadata and never an automatic runtime-support claim."
   ],

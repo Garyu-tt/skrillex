@@ -15,6 +15,12 @@
 #ifndef SKR_GPU_COMPUTE_SOURCE
 #define SKR_GPU_COMPUTE_SOURCE "GLSL"
 #endif
+#ifndef SKR_GPU_LOG_FILENAME
+#define SKR_GPU_LOG_FILENAME "skrillex-gpu-smoke.log"
+#endif
+#ifndef SKR_GPU_USE_STORAGE_INPUT
+#define SKR_GPU_USE_STORAGE_INPUT 0
+#endif
 
 #define FRAMEBUFFER_COUNT UINT32_C(2)
 #define FRAMEBUFFER_WIDTH UINT32_C(1280)
@@ -25,13 +31,14 @@
 #define OUTPUT_MEMORY_OFFSET COMMAND_MEMORY_SIZE
 #define OUTPUT_WORD_COUNT UINT32_C(64)
 #define OUTPUT_BYTE_COUNT (OUTPUT_WORD_COUNT * (uint32_t)sizeof(uint32_t))
+#define INPUT_MEMORY_OFFSET (OUTPUT_MEMORY_OFFSET + OUTPUT_BYTE_COUNT)
 
 _Static_assert(
     DATA_MEMORY_SIZE % DK_MEMBLOCK_ALIGNMENT == 0U,
     "deko3d memory blocks must be aligned in size");
 _Static_assert(
-    OUTPUT_MEMORY_OFFSET + OUTPUT_BYTE_COUNT <= DATA_MEMORY_SIZE,
-    "compute output must fit in data memory");
+    INPUT_MEMORY_OFFSET + OUTPUT_BYTE_COUNT <= DATA_MEMORY_SIZE,
+    "both compute buffers must fit in data memory");
 
 typedef struct SmokeApp {
     DkDevice device;
@@ -52,6 +59,7 @@ typedef struct SmokeApp {
 
     uint32_t code_cursor;
     volatile uint32_t *output_words;
+    volatile uint32_t *input_words;
     bool queue_error_seen;
     bool abandon_gpu_objects;
     bool queue_known_idle;
@@ -86,11 +94,8 @@ static void log_message(const char *format, ...)
 
 static bool open_evidence_log(void)
 {
-    bool spirv = strcmp(SKR_GPU_COMPUTE_SOURCE, "SPIR-V") == 0;
-    const char *switch_path = spirv ? "sdmc:/switch/skrillex-gpu-spirv-smoke.log"
-                                    : "sdmc:/switch/skrillex-gpu-smoke.log";
-    const char *root_path = spirv ? "sdmc:/skrillex-gpu-spirv-smoke.log"
-                                   : "sdmc:/skrillex-gpu-smoke.log";
+    const char *switch_path = "sdmc:/switch/" SKR_GPU_LOG_FILENAME;
+    const char *root_path = "sdmc:/" SKR_GPU_LOG_FILENAME;
     g_log_file = fopen(switch_path, "w");
     if (g_log_file != NULL) {
         g_log_path = switch_path;
@@ -387,12 +392,16 @@ static bool create_gpu_objects(SmokeApp *app)
     data_gpu_address = dkMemBlockGetGpuAddr(app->data_memory);
     if (data_cpu_address == NULL ||
         data_gpu_address == DK_GPU_ADDR_INVALID ||
-        data_gpu_address > UINT64_MAX - (uint64_t)OUTPUT_MEMORY_OFFSET) {
+        data_gpu_address > UINT64_MAX - (uint64_t)(DATA_MEMORY_SIZE - UINT32_C(1))) {
         log_message("data memory mapping unavailable");
         return false;
     }
     app->output_words = (volatile uint32_t *)(
         (uint8_t *)data_cpu_address + OUTPUT_MEMORY_OFFSET);
+    if (SKR_GPU_USE_STORAGE_INPUT) {
+        app->input_words = (volatile uint32_t *)(
+            (uint8_t *)data_cpu_address + INPUT_MEMORY_OFFSET);
+    }
 
     dkCmdBufMakerDefaults(&command_maker, app->device);
     app->command_buffer = dkCmdBufCreate(&command_maker);
@@ -454,6 +463,18 @@ static void record_compute_commands(SmokeApp *app)
         UINT32_C(0),
         data_address + (uint64_t)OUTPUT_MEMORY_OFFSET,
         OUTPUT_BYTE_COUNT);
+    if (SKR_GPU_USE_STORAGE_INPUT) {
+        dkCmdBufBindStorageBuffer(
+            app->command_buffer,
+            DkStage_Compute,
+            UINT32_C(1),
+            data_address + (uint64_t)INPUT_MEMORY_OFFSET,
+            OUTPUT_BYTE_COUNT);
+        dkCmdBufBarrier(
+            app->command_buffer,
+            DkBarrier_Full,
+            DkInvalidateFlags_Shader | DkInvalidateFlags_L2Cache);
+    }
     dkCmdBufDispatchCompute(
         app->command_buffer,
         UINT32_C(1),
@@ -463,9 +484,14 @@ static void record_compute_commands(SmokeApp *app)
     app->compute_commands = dkCmdBufFinishList(app->command_buffer);
 }
 
-static uint32_t expected_word(uint32_t index)
+static uint32_t input_word(uint32_t index)
 {
-    return (index * UINT32_C(0x01020305) + UINT32_C(0x2468ace0)) ^
+    return (index * UINT32_C(0x9e3779b9)) ^ UINT32_C(0xa5a5a5a5);
+}
+
+static uint32_t expected_word(uint32_t operand)
+{
+    return (operand * UINT32_C(0x01020305) + UINT32_C(0x2468ace0)) ^
         UINT32_C(0x13579bdf);
 }
 
@@ -493,6 +519,18 @@ static bool run_compute_check(SmokeApp *app, bool *out_synchronized)
     for (index = UINT32_C(0); index < OUTPUT_WORD_COUNT; ++index) {
         app->output_words[index] = UINT32_C(0xa5a5a5a5);
     }
+    if (SKR_GPU_USE_STORAGE_INPUT) {
+        uint32_t input_hash = UINT32_C(2166136261);
+        for (index = UINT32_C(0); index < OUTPUT_WORD_COUNT; ++index) {
+            uint32_t word = input_word(index);
+            app->input_words[index] = word;
+            input_hash = fnv1a_word(input_hash, word);
+        }
+        /* Order uncached CPU stores before submitting work to the GPU. */
+        __asm__ __volatile__("dmb st" ::: "memory");
+        log_message("compute input_hash=%08" PRIx32 " words=%" PRIu32 " binding=1",
+                    input_hash, OUTPUT_WORD_COUNT);
+    }
 
     record_compute_commands(app);
     dkQueueSubmitCommands(app->queue, app->compute_commands);
@@ -502,7 +540,8 @@ static bool run_compute_check(SmokeApp *app, bool *out_synchronized)
     *out_synchronized = true;
 
     for (index = UINT32_C(0); index < OUTPUT_WORD_COUNT; ++index) {
-        uint32_t expected = expected_word(index);
+        uint32_t operand = SKR_GPU_USE_STORAGE_INPUT ? input_word(index) : index;
+        uint32_t expected = expected_word(operand);
         uint32_t actual = app->output_words[index];
         expected_hash = fnv1a_word(expected_hash, expected);
         actual_hash = fnv1a_word(actual_hash, actual);

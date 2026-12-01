@@ -80,6 +80,6 @@ Unlisted instructions are `missing`. Claims are keyed by numeric opcode ID and n
 - `catalogued` means the pinned JSON record was structurally imported and cross-checked.
 - The importer preserves operands, enumerants, aliases, versions, capabilities, extensions, provisional markers, and JSON-pointer provenance.
 - The grammar describes binary syntax; shader behavior and equivalence must come from separate semantic implementations and tests.
-- Ten core opcodes have structural framing evidence from the original compute fixture. Seven additional opcodes have partial lowering evidence for loading and extracting a global invocation index, unsigned integer arithmetic, and writing a storage-buffer element.
+- Ten core opcodes have structural framing evidence from the original compute fixture. Seven additional opcodes have partial lowering evidence for the global invocation index, unsigned integer arithmetic, a read from a distinct input storage buffer and a write to the output buffer.
 - The compute translator invokes SPIRV-Tools validation. The overlay records the bounded shader subset and leaves full verification unclaimed while physical Switch readback is pending.
 - Core-grammar membership, an instruction version, a capability, an extension, or an alias is metadata and never an automatic runtime-support claim.
