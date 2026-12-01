@@ -5,6 +5,8 @@
 #include <string.h>
 
 enum {
+    AARCH64_MACHINE_FLAGS_OFFSET = 256,
+    AARCH64_MACHINE_DEFINED_FLAGS_OFFSET = 264,
     AARCH64_MACHINE_NEXT_PC_OFFSET = 288,
     AARCH64_MACHINE_EXCEPTION_OFFSET = 296,
     AARCH64_MACHINE_EXITED_OFFSET = 300
@@ -13,6 +15,12 @@ enum {
 #if UINTPTR_MAX == UINT64_MAX
 _Static_assert(offsetof(UsirMachine, registers) == 0,
                "AArch64 machine ABI register offset changed");
+_Static_assert(offsetof(UsirMachine, flags) ==
+                   AARCH64_MACHINE_FLAGS_OFFSET,
+               "AArch64 machine ABI flags offset changed");
+_Static_assert(offsetof(UsirMachine, defined_flags) ==
+                   AARCH64_MACHINE_DEFINED_FLAGS_OFFSET,
+               "AArch64 machine ABI defined_flags offset changed");
 _Static_assert(offsetof(UsirMachine, next_pc) ==
                    AARCH64_MACHINE_NEXT_PC_OFFSET,
                "AArch64 machine ABI next_pc offset changed");
@@ -87,7 +95,24 @@ int skr_aarch64_machine_opcode_is_supported(UsirOpcode opcode) {
     case USIR_OP_CONSTANT:
     case USIR_OP_GET_REGISTER:
     case USIR_OP_SET_REGISTER:
+    case USIR_OP_GET_FLAG:
+    case USIR_OP_SET_FLAG:
+    case USIR_OP_UNDEFINE_FLAG:
+    case USIR_OP_IADD:
+    case USIR_OP_ISUB:
+    case USIR_OP_IAND:
+    case USIR_OP_IOR:
+    case USIR_OP_IXOR:
+    case USIR_OP_ICMP_EQ:
+    case USIR_OP_ICMP_ULT:
+    case USIR_OP_CARRY_ADD:
+    case USIR_OP_OVERFLOW_ADD:
+    case USIR_OP_OVERFLOW_SUB:
+    case USIR_OP_AUX_CARRY:
+    case USIR_OP_PARITY8:
+    case USIR_OP_EXTRACT_BIT:
     case USIR_OP_DISPATCH:
+    case USIR_OP_DISPATCH_IF:
         return 1;
     default:
         return 0;
@@ -258,8 +283,46 @@ static void emit_return(uint8_t *output, size_t *offset,
     emit_word(output, offset, UINT32_C(0xd65f03c0));
 }
 
+enum {
+    AARCH64_STACK_ADJUST_CHUNK = 4080,
+    AARCH64_MAX_BRANCH_WORDS = 0x01ffffff
+};
+
+typedef struct MachinePlan {
+    size_t frame_size;
+    size_t adjust_words;
+    size_t total_words;
+    size_t error_offset;
+    int has_undefined_exit;
+} MachinePlan;
+
+static int machine_i1(UsirType type) {
+    return usir_type_equal(type, usir_type_integer(1));
+}
+
+static int machine_i32(UsirType type) {
+    return usir_type_equal(type, usir_type_integer(32));
+}
+
+static int machine_scalar(UsirType type) {
+    return machine_i1(type) || machine_i32(type);
+}
+
+static size_t stack_adjust_word_count(size_t frame_size) {
+    return (frame_size + AARCH64_STACK_ADJUST_CHUNK - 1) /
+           AARCH64_STACK_ADJUST_CHUNK;
+}
+
+static SkrAarch64EmitStatus unsupported_machine_type(
+    SkrAarch64EmitResult *result, size_t index, UsirOpcode opcode,
+    const char *message) {
+    return fail_emit(result, SKR_AARCH64_EMIT_UNSUPPORTED_TYPE, index,
+                     opcode, message);
+}
+
 static SkrAarch64EmitStatus preflight_machine(
-    const UsirProgram *program, SkrAarch64EmitResult *result) {
+    const UsirProgram *program, SkrAarch64EmitResult *result,
+    MachinePlan *plan) {
     char validation_error[192];
     UsirStatus validation =
         usir_validate(program, validation_error, sizeof validation_error);
@@ -270,8 +333,15 @@ static SkrAarch64EmitStatus preflight_machine(
         return fail_emit(result, SKR_AARCH64_EMIT_INVALID_PROGRAM, SIZE_MAX,
                          USIR_OP_INVALID, message);
     }
+    if (program->value_count > SKR_AARCH64_MACHINE_MAX_SSA_VALUES)
+        return fail_emit(result, SKR_AARCH64_EMIT_REGISTER_EXHAUSTED,
+                         SIZE_MAX, USIR_OP_INVALID,
+                         "stateful SSA spill budget is exhausted");
 
-    size_t words = 3; /* machine pointer plus exception/exited reset */
+    memset(plan, 0, sizeof *plan);
+    plan->frame_size = (program->value_count * 8 + 15) & ~(size_t)15;
+    plan->adjust_words = stack_adjust_word_count(plan->frame_size);
+    size_t words = 3 + plan->adjust_words;
     for (size_t index = 0; index < program->instruction_count; ++index) {
         const UsirInstruction *instruction = &program->instructions[index];
         UsirOpcode opcode = (UsirOpcode)instruction->opcode;
@@ -287,48 +357,141 @@ static SkrAarch64EmitStatus preflight_machine(
 
         switch (opcode) {
         case USIR_OP_CONSTANT:
-            if (!usir_type_equal(instruction->type,
-                                 usir_type_integer(32)))
-                return fail_emit(result, SKR_AARCH64_EMIT_UNSUPPORTED_TYPE,
-                                 index, opcode,
-                                 "stateful constant type is not i32");
-            if (instruction->result >
-                SKR_AARCH64_MACHINE_MAX_SSA_VALUES)
-                return fail_emit(result, SKR_AARCH64_EMIT_REGISTER_EXHAUSTED,
-                                 index, opcode,
-                                 "stateful SSA register budget is exhausted");
-            emitted = constant_word_count(instruction->immediate, 32);
+            if (!machine_scalar(instruction->type))
+                return unsupported_machine_type(
+                    result, index, opcode,
+                    "stateful constant type is not i1 or i32");
+            emitted = constant_word_count(
+                          instruction->immediate &
+                              (machine_i1(instruction->type) ? 1u
+                                                            : UINT32_MAX),
+                          32) +
+                      1;
             break;
         case USIR_OP_GET_REGISTER:
-            if (!usir_type_equal(instruction->type,
-                                 usir_type_integer(32)))
-                return fail_emit(result, SKR_AARCH64_EMIT_UNSUPPORTED_TYPE,
-                                 index, opcode,
-                                 "stateful register read type is not i32");
-            if (instruction->result >
-                SKR_AARCH64_MACHINE_MAX_SSA_VALUES)
-                return fail_emit(result, SKR_AARCH64_EMIT_REGISTER_EXHAUSTED,
-                                 index, opcode,
-                                 "stateful SSA register budget is exhausted");
-            emitted = 1;
+            if (!machine_i32(instruction->type))
+                return unsupported_machine_type(
+                    result, index, opcode,
+                    "stateful register read type is not i32");
+            emitted = 2;
             break;
         case USIR_OP_SET_REGISTER:
-            if (!usir_type_equal(
-                    value_type(program, instruction->inputs[0]),
-                    usir_type_integer(32)))
-                return fail_emit(result, SKR_AARCH64_EMIT_UNSUPPORTED_TYPE,
-                                 index, opcode,
-                                 "stateful register write type is not i32");
-            emitted = 1;
+            if (!machine_i32(
+                    value_type(program, instruction->inputs[0])))
+                return unsupported_machine_type(
+                    result, index, opcode,
+                    "stateful register write type is not i32");
+            emitted = 2;
+            break;
+        case USIR_OP_GET_FLAG:
+            if (!machine_i1(instruction->type))
+                return unsupported_machine_type(
+                    result, index, opcode,
+                    "stateful flag read type is not i1");
+            emitted = 6;
+            plan->has_undefined_exit = 1;
+            break;
+        case USIR_OP_SET_FLAG:
+            if (!machine_i1(
+                    value_type(program, instruction->inputs[0])))
+                return unsupported_machine_type(
+                    result, index, opcode,
+                    "stateful flag write type is not i1");
+            emitted = 9;
+            break;
+        case USIR_OP_UNDEFINE_FLAG:
+            emitted = 4;
+            break;
+        case USIR_OP_IADD:
+        case USIR_OP_ISUB:
+            if (!machine_i32(instruction->type))
+                return unsupported_machine_type(
+                    result, index, opcode,
+                    "stateful arithmetic type is not i32");
+            emitted = 4;
+            break;
+        case USIR_OP_IAND:
+        case USIR_OP_IOR:
+        case USIR_OP_IXOR:
+            if (!machine_scalar(instruction->type))
+                return unsupported_machine_type(
+                    result, index, opcode,
+                    "stateful logical type is not i1 or i32");
+            emitted = 4;
+            break;
+        case USIR_OP_ICMP_EQ:
+        case USIR_OP_ICMP_ULT:
+            if (!machine_i1(instruction->type) ||
+                !machine_i32(
+                    value_type(program, instruction->inputs[0])))
+                return unsupported_machine_type(
+                    result, index, opcode,
+                    "stateful comparison is not i32 to i1");
+            emitted = 5;
+            break;
+        case USIR_OP_CARRY_ADD:
+            if (!machine_i1(instruction->type) ||
+                !machine_i32(
+                    value_type(program, instruction->inputs[0])))
+                return unsupported_machine_type(
+                    result, index, opcode,
+                    "stateful arithmetic flag operands are not i32");
+            emitted = 5;
+            break;
+        case USIR_OP_OVERFLOW_ADD:
+        case USIR_OP_OVERFLOW_SUB:
+            if (!machine_i1(instruction->type) ||
+                !machine_i32(
+                    value_type(program, instruction->inputs[0])))
+                return unsupported_machine_type(
+                    result, index, opcode,
+                    "stateful overflow operands are not i32");
+            emitted = 8;
+            break;
+        case USIR_OP_AUX_CARRY:
+            if (!machine_i1(instruction->type) ||
+                !machine_i32(
+                    value_type(program, instruction->inputs[0])))
+                return unsupported_machine_type(
+                    result, index, opcode,
+                    "stateful auxiliary-carry operands are not i32");
+            emitted = 7;
+            break;
+        case USIR_OP_PARITY8:
+            if (!machine_i1(instruction->type) ||
+                !machine_i32(
+                    value_type(program, instruction->inputs[0])))
+                return unsupported_machine_type(
+                    result, index, opcode,
+                    "stateful parity operand is not i32");
+            emitted = 8;
+            break;
+        case USIR_OP_EXTRACT_BIT:
+            if (!machine_i1(instruction->type) ||
+                !machine_i32(
+                    value_type(program, instruction->inputs[0])))
+                return unsupported_machine_type(
+                    result, index, opcode,
+                    "stateful bit extraction is not i32 to i1");
+            emitted = 3;
             break;
         case USIR_OP_DISPATCH:
-            if (!usir_type_equal(
-                    value_type(program, instruction->inputs[0]),
-                    usir_type_integer(32)))
-                return fail_emit(result, SKR_AARCH64_EMIT_UNSUPPORTED_TYPE,
-                                 index, opcode,
-                                 "stateful dispatch target type is not i32");
-            emitted = 5;
+            if (!machine_i32(
+                    value_type(program, instruction->inputs[0])))
+                return unsupported_machine_type(
+                    result, index, opcode,
+                    "stateful dispatch target type is not i32");
+            emitted = 6 + plan->adjust_words;
+            break;
+        case USIR_OP_DISPATCH_IF:
+            if (!machine_i1(
+                    value_type(program, instruction->inputs[0])) ||
+                !machine_i32(
+                    value_type(program, instruction->inputs[1])))
+                return unsupported_machine_type(
+                    result, index, opcode,
+                    "stateful conditional dispatch types are invalid");
+            emitted = 10 + plan->adjust_words;
             break;
         default:
             return fail_emit(result, SKR_AARCH64_EMIT_UNSUPPORTED_OPCODE,
@@ -339,26 +502,87 @@ static SkrAarch64EmitStatus preflight_machine(
             return fail_emit(result, SKR_AARCH64_EMIT_INVALID_PROGRAM, index,
                              opcode, "generated code size overflows size_t");
     }
+    if (plan->has_undefined_exit &&
+        !add_words(&words, plan->adjust_words + 2))
+        return fail_emit(result, SKR_AARCH64_EMIT_INVALID_PROGRAM, SIZE_MAX,
+                         USIR_OP_INVALID,
+                         "generated code size overflows size_t");
+    if (words > AARCH64_MAX_BRANCH_WORDS)
+        return fail_emit(result, SKR_AARCH64_EMIT_INVALID_PROGRAM, SIZE_MAX,
+                         USIR_OP_INVALID,
+                         "generated code exceeds AArch64 branch range");
+    plan->total_words = words;
+    if (plan->has_undefined_exit)
+        plan->error_offset =
+            (words - plan->adjust_words - 2) * 4;
     result->code_size = words * 4;
     result->instruction_count = words;
     return SKR_AARCH64_EMIT_OK;
 }
 
-static uint32_t memory_unsigned_word(uint32_t base, unsigned target,
+static uint32_t memory_unsigned_word(uint32_t opcode, unsigned target,
+                                     unsigned base_register,
                                      size_t byte_offset, unsigned scale) {
-    return base | (uint32_t)(byte_offset >> scale) << 10 |
-           UINT32_C(17) << 5 | (uint32_t)target;
+    return opcode | (uint32_t)(byte_offset >> scale) << 10 |
+           (uint32_t)base_register << 5 | (uint32_t)target;
 }
 
-static void emit_machine_prologue(uint8_t *output, size_t *offset) {
+static size_t spill_offset(UsirValue value) {
+    return ((size_t)value - 1) * 8;
+}
+
+static void emit_spill_load(uint8_t *output, size_t *offset,
+                            unsigned target, UsirValue value) {
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9400000), target, 31,
+                                   spill_offset(value), 3));
+}
+
+static void emit_spill_store(uint8_t *output, size_t *offset,
+                             unsigned source, UsirValue value) {
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9000000), source, 31,
+                                   spill_offset(value), 3));
+}
+
+static void emit_stack_adjust(uint8_t *output, size_t *offset,
+                              size_t frame_size, int subtract) {
+    size_t remaining = frame_size;
+    uint32_t base = subtract ? UINT32_C(0xd1000000)
+                             : UINT32_C(0x91000000);
+    while (remaining) {
+        unsigned chunk = remaining > AARCH64_STACK_ADJUST_CHUNK
+                             ? AARCH64_STACK_ADJUST_CHUNK
+                             : (unsigned)remaining;
+        emit_word(output, offset,
+                  base | (uint32_t)chunk << 10 |
+                      UINT32_C(31) << 5 | UINT32_C(31));
+        remaining -= chunk;
+    }
+}
+
+static void emit_machine_prologue(uint8_t *output, size_t *offset,
+                                  const MachinePlan *plan) {
     /* mov x17,x0 */
     emit_word(output, offset, UINT32_C(0xaa0003f1));
     emit_word(output, offset,
-              memory_unsigned_word(UINT32_C(0xb9000000), 31,
+              memory_unsigned_word(UINT32_C(0xb9000000), 31, 17,
                                    AARCH64_MACHINE_EXITED_OFFSET, 2));
     emit_word(output, offset,
-              memory_unsigned_word(UINT32_C(0xb9000000), 31,
+              memory_unsigned_word(UINT32_C(0xb9000000), 31, 17,
                                    AARCH64_MACHINE_EXCEPTION_OFFSET, 2));
+    emit_stack_adjust(output, offset, plan->frame_size, 1);
+}
+
+static void emit_machine_constant(
+    uint8_t *output, size_t *offset, const UsirInstruction *instruction) {
+    UsirInstruction temporary = *instruction;
+    temporary.result = 9;
+    temporary.type = usir_type_integer(32);
+    if (machine_i1(instruction->type))
+        temporary.immediate &= 1;
+    emit_constant(output, offset, &temporary);
+    emit_spill_store(output, offset, 9, instruction->result);
 }
 
 static void emit_machine_get_register(
@@ -366,33 +590,249 @@ static void emit_machine_get_register(
     size_t register_offset =
         (size_t)instruction->auxiliary * sizeof(uint64_t);
     emit_word(output, offset,
-              memory_unsigned_word(UINT32_C(0xb9400000),
-                                   instruction->result,
+              memory_unsigned_word(UINT32_C(0xb9400000), 9, 17,
                                    register_offset, 2));
+    emit_spill_store(output, offset, 9, instruction->result);
 }
 
 static void emit_machine_set_register(
     uint8_t *output, size_t *offset, const UsirInstruction *instruction) {
     size_t register_offset =
         (size_t)instruction->auxiliary * sizeof(uint64_t);
+    emit_spill_load(output, offset, 9, instruction->inputs[0]);
     emit_word(output, offset,
-              memory_unsigned_word(UINT32_C(0xf9000000),
-                                   instruction->inputs[0],
+              memory_unsigned_word(UINT32_C(0xf9000000), 9, 17,
                                    register_offset, 3));
 }
 
-static void emit_machine_dispatch(
+static uint32_t ubfm_word(unsigned bits, unsigned destination,
+                          unsigned source, unsigned immediate_rotate,
+                          unsigned immediate_mask) {
+    uint32_t base = bits == 64 ? UINT32_C(0xd3400000)
+                               : UINT32_C(0x53000000);
+    return base | (uint32_t)immediate_rotate << 16 |
+           (uint32_t)immediate_mask << 10 |
+           (uint32_t)source << 5 | (uint32_t)destination;
+}
+
+static uint32_t branch_word(size_t source_offset, size_t target_offset) {
+    int64_t displacement =
+        ((int64_t)target_offset - (int64_t)source_offset) / 4;
+    return UINT32_C(0x14000000) |
+           ((uint32_t)displacement & UINT32_C(0x03ffffff));
+}
+
+static void emit_machine_get_flag(
+    uint8_t *output, size_t *offset, const UsirInstruction *instruction,
+    const MachinePlan *plan) {
+    unsigned flag = instruction->auxiliary;
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9400000), 9, 17,
+                                   AARCH64_MACHINE_DEFINED_FLAGS_OFFSET, 3));
+    /* tbnz x9,#flag,+8 skips the branch to the shared error epilogue. */
+    emit_word(output, offset,
+              UINT32_C(0x37000000) | (uint32_t)flag << 19 |
+                  UINT32_C(2) << 5 | UINT32_C(9));
+    emit_word(output, offset, branch_word(*offset, plan->error_offset));
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9400000), 9, 17,
+                                   AARCH64_MACHINE_FLAGS_OFFSET, 3));
+    emit_word(output, offset, ubfm_word(64, 9, 9, flag, flag));
+    emit_spill_store(output, offset, 9, instruction->result);
+}
+
+static uint32_t movz_x_word(unsigned destination, uint16_t immediate) {
+    return UINT32_C(0xd2800000) | (uint32_t)immediate << 5 |
+           (uint32_t)destination;
+}
+
+static void emit_machine_set_flag(
     uint8_t *output, size_t *offset, const UsirInstruction *instruction) {
+    unsigned flag = instruction->auxiliary;
+    uint16_t mask = (uint16_t)(1u << flag);
+    emit_spill_load(output, offset, 9, instruction->inputs[0]);
     emit_word(output, offset,
-              memory_unsigned_word(UINT32_C(0xf9000000),
-                                   instruction->inputs[0],
+              memory_unsigned_word(UINT32_C(0xf9400000), 10, 17,
+                                   AARCH64_MACHINE_FLAGS_OFFSET, 3));
+    emit_word(output, offset, movz_x_word(11, mask));
+    /* bic x10,x10,x11 */
+    emit_word(output, offset, UINT32_C(0x8a2b014a));
+    /* orr x10,x10,x9,lsl #flag */
+    emit_word(output, offset,
+              UINT32_C(0xaa000000) | UINT32_C(9) << 16 |
+                  (uint32_t)flag << 10 | UINT32_C(10) << 5 |
+                  UINT32_C(10));
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9000000), 10, 17,
+                                   AARCH64_MACHINE_FLAGS_OFFSET, 3));
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9400000), 10, 17,
+                                   AARCH64_MACHINE_DEFINED_FLAGS_OFFSET, 3));
+    /* orr x10,x10,x11 */
+    emit_word(output, offset, UINT32_C(0xaa0b014a));
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9000000), 10, 17,
+                                   AARCH64_MACHINE_DEFINED_FLAGS_OFFSET, 3));
+}
+
+static void emit_machine_undefine_flag(
+    uint8_t *output, size_t *offset, const UsirInstruction *instruction) {
+    unsigned flag = instruction->auxiliary;
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9400000), 9, 17,
+                                   AARCH64_MACHINE_DEFINED_FLAGS_OFFSET, 3));
+    emit_word(output, offset,
+              movz_x_word(10, (uint16_t)(1u << flag)));
+    /* bic x9,x9,x10 */
+    emit_word(output, offset, UINT32_C(0x8a2a0129));
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9000000), 9, 17,
+                                   AARCH64_MACHINE_DEFINED_FLAGS_OFFSET, 3));
+}
+
+static void emit_machine_binary(
+    uint8_t *output, size_t *offset, const UsirInstruction *instruction) {
+    emit_spill_load(output, offset, 9, instruction->inputs[0]);
+    emit_spill_load(output, offset, 10, instruction->inputs[1]);
+    uint32_t word = binary_base((UsirOpcode)instruction->opcode, 32);
+    word |= UINT32_C(10) << 16 | UINT32_C(9) << 5 | UINT32_C(11);
+    emit_word(output, offset, word);
+    emit_spill_store(output, offset, 11, instruction->result);
+}
+
+static uint32_t cset_word(unsigned destination, unsigned condition) {
+    unsigned inverted = condition ^ 1u;
+    return UINT32_C(0x1a800400) | UINT32_C(31) << 16 |
+           (uint32_t)inverted << 12 | UINT32_C(31) << 5 |
+           (uint32_t)destination;
+}
+
+static void emit_machine_comparison_or_flag(
+    uint8_t *output, size_t *offset, const UsirInstruction *instruction) {
+    UsirOpcode opcode = (UsirOpcode)instruction->opcode;
+    emit_spill_load(output, offset, 9, instruction->inputs[0]);
+    emit_spill_load(output, offset, 10, instruction->inputs[1]);
+    uint32_t arithmetic;
+    unsigned condition;
+    if (opcode == USIR_OP_CARRY_ADD) {
+        arithmetic = UINT32_C(0x2b000000);
+        condition = 2u;
+    } else {
+        arithmetic = UINT32_C(0x6b000000);
+        condition = opcode == USIR_OP_ICMP_EQ ? 0u
+                    : opcode == USIR_OP_ICMP_ULT ? 3u
+                                                : 6u;
+    }
+    emit_word(output, offset,
+              arithmetic | UINT32_C(10) << 16 |
+                  UINT32_C(9) << 5 | UINT32_C(31));
+    emit_word(output, offset, cset_word(11, condition));
+    emit_spill_store(output, offset, 11, instruction->result);
+}
+
+static void emit_machine_overflow(
+    uint8_t *output, size_t *offset, const UsirInstruction *instruction) {
+    emit_spill_load(output, offset, 9, instruction->inputs[0]);
+    emit_spill_load(output, offset, 10, instruction->inputs[1]);
+    emit_spill_load(output, offset, 11, instruction->inputs[2]);
+    if ((UsirOpcode)instruction->opcode == USIR_OP_OVERFLOW_ADD) {
+        /* w12=a^b; w11=(a^result)&~w12 */
+        emit_word(output, offset, UINT32_C(0x4a0a012c));
+        emit_word(output, offset, UINT32_C(0x4a0b012b));
+        emit_word(output, offset, UINT32_C(0x0a2c016b));
+    } else {
+        /* w10=a^b; w11=(a^result)&w10 */
+        emit_word(output, offset, UINT32_C(0x4a0a012a));
+        emit_word(output, offset, UINT32_C(0x4a0b012b));
+        emit_word(output, offset, UINT32_C(0x0a0a016b));
+    }
+    emit_word(output, offset, ubfm_word(32, 11, 11, 31, 31));
+    emit_spill_store(output, offset, 11, instruction->result);
+}
+
+static void emit_machine_aux_carry(
+    uint8_t *output, size_t *offset, const UsirInstruction *instruction) {
+    emit_spill_load(output, offset, 9, instruction->inputs[0]);
+    emit_spill_load(output, offset, 10, instruction->inputs[1]);
+    emit_spill_load(output, offset, 11, instruction->inputs[2]);
+    emit_word(output, offset, UINT32_C(0x4a0a0129)); /* eor w9,w9,w10 */
+    emit_word(output, offset, UINT32_C(0x4a0b0129)); /* eor w9,w9,w11 */
+    emit_word(output, offset, ubfm_word(32, 9, 9, 4, 4));
+    emit_spill_store(output, offset, 9, instruction->result);
+}
+
+static void emit_machine_parity(
+    uint8_t *output, size_t *offset, const UsirInstruction *instruction) {
+    emit_spill_load(output, offset, 9, instruction->inputs[0]);
+    for (unsigned shift = 4; shift; shift >>= 1)
+        emit_word(output, offset,
+                  UINT32_C(0x4a400000) | UINT32_C(9) << 16 |
+                      (uint32_t)shift << 10 | UINT32_C(9) << 5 |
+                      UINT32_C(9));
+    emit_word(output, offset, ubfm_word(32, 9, 9, 0, 0));
+    emit_word(output, offset, UINT32_C(0x5280002a)); /* movz w10,#1 */
+    emit_word(output, offset, UINT32_C(0x4a0a0129)); /* eor w9,w9,w10 */
+    emit_spill_store(output, offset, 9, instruction->result);
+}
+
+static void emit_machine_extract_bit(
+    uint8_t *output, size_t *offset, const UsirInstruction *instruction) {
+    emit_spill_load(output, offset, 9, instruction->inputs[0]);
+    unsigned bit = (unsigned)instruction->immediate;
+    emit_word(output, offset, ubfm_word(32, 9, 9, bit, bit));
+    emit_spill_store(output, offset, 9, instruction->result);
+}
+
+static void emit_machine_success_epilogue(
+    uint8_t *output, size_t *offset, const MachinePlan *plan) {
+    emit_stack_adjust(output, offset, plan->frame_size, 0);
+    emit_word(output, offset, UINT32_C(0x52800000)); /* movz w0,#OK */
+    emit_word(output, offset, UINT32_C(0xd65f03c0)); /* ret */
+}
+
+static void emit_machine_dispatch(
+    uint8_t *output, size_t *offset, const UsirInstruction *instruction,
+    const MachinePlan *plan) {
+    emit_spill_load(output, offset, 9, instruction->inputs[0]);
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9000000), 9, 17,
                                    AARCH64_MACHINE_NEXT_PC_OFFSET, 3));
-    /* movz w16,#1; str w16,[x17,#exited]; movz w0,#0; ret */
-    emit_word(output, offset, UINT32_C(0x52800030));
+    emit_word(output, offset, UINT32_C(0x5280002a)); /* movz w10,#1 */
     emit_word(output, offset,
-              memory_unsigned_word(UINT32_C(0xb9000000), 16,
+              memory_unsigned_word(UINT32_C(0xb9000000), 10, 17,
                                    AARCH64_MACHINE_EXITED_OFFSET, 2));
-    emit_word(output, offset, UINT32_C(0x52800000));
+    emit_machine_success_epilogue(output, offset, plan);
+}
+
+static void emit_machine_dispatch_if(
+    uint8_t *output, size_t *offset, const UsirInstruction *instruction,
+    const MachinePlan *plan) {
+    emit_spill_load(output, offset, 9, instruction->inputs[0]);
+    emit_spill_load(output, offset, 10, instruction->inputs[1]);
+    emit_spill_load(output, offset, 11, instruction->inputs[2]);
+    emit_word(output, offset,
+              UINT32_C(0x71000000) | UINT32_C(9) << 5 |
+                  UINT32_C(31)); /* cmp w9,#0 */
+    emit_word(output, offset,
+              UINT32_C(0x1a800000) | UINT32_C(11) << 16 |
+                  UINT32_C(1) << 12 | UINT32_C(10) << 5 |
+                  UINT32_C(10)); /* csel w10,w10,w11,ne */
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9000000), 10, 17,
+                                   AARCH64_MACHINE_NEXT_PC_OFFSET, 3));
+    emit_word(output, offset, UINT32_C(0x5280002b)); /* movz w11,#1 */
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xb9000000), 11, 17,
+                                   AARCH64_MACHINE_EXITED_OFFSET, 2));
+    emit_machine_success_epilogue(output, offset, plan);
+}
+
+static void emit_machine_error_epilogue(
+    uint8_t *output, size_t *offset, const MachinePlan *plan) {
+    emit_stack_adjust(output, offset, plan->frame_size, 0);
+    emit_word(output, offset,
+              UINT32_C(0x52800000) |
+                  (uint32_t)USIR_STATUS_UNDEFINED_VALUE << 5);
     emit_word(output, offset, UINT32_C(0xd65f03c0));
 }
 
@@ -456,7 +896,9 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
                          "invalid stateful AArch64 emit argument");
     }
 
-    SkrAarch64EmitStatus status = preflight_machine(program, result);
+    MachinePlan plan;
+    SkrAarch64EmitStatus status =
+        preflight_machine(program, result, &plan);
     if (status != SKR_AARCH64_EMIT_OK) return status;
     if (!output) return SKR_AARCH64_EMIT_OK;
     if (output_capacity < result->code_size)
@@ -465,12 +907,12 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
                          "stateful AArch64 output buffer is too small");
 
     size_t offset = 0;
-    emit_machine_prologue(output, &offset);
+    emit_machine_prologue(output, &offset, &plan);
     for (size_t index = 0; index < program->instruction_count; ++index) {
         const UsirInstruction *instruction = &program->instructions[index];
         switch ((UsirOpcode)instruction->opcode) {
         case USIR_OP_CONSTANT:
-            emit_constant(output, &offset, instruction);
+            emit_machine_constant(output, &offset, instruction);
             break;
         case USIR_OP_GET_REGISTER:
             emit_machine_get_register(output, &offset, instruction);
@@ -478,8 +920,45 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
         case USIR_OP_SET_REGISTER:
             emit_machine_set_register(output, &offset, instruction);
             break;
+        case USIR_OP_GET_FLAG:
+            emit_machine_get_flag(output, &offset, instruction, &plan);
+            break;
+        case USIR_OP_SET_FLAG:
+            emit_machine_set_flag(output, &offset, instruction);
+            break;
+        case USIR_OP_UNDEFINE_FLAG:
+            emit_machine_undefine_flag(output, &offset, instruction);
+            break;
+        case USIR_OP_IADD:
+        case USIR_OP_ISUB:
+        case USIR_OP_IAND:
+        case USIR_OP_IOR:
+        case USIR_OP_IXOR:
+            emit_machine_binary(output, &offset, instruction);
+            break;
+        case USIR_OP_ICMP_EQ:
+        case USIR_OP_ICMP_ULT:
+        case USIR_OP_CARRY_ADD:
+            emit_machine_comparison_or_flag(output, &offset, instruction);
+            break;
+        case USIR_OP_OVERFLOW_ADD:
+        case USIR_OP_OVERFLOW_SUB:
+            emit_machine_overflow(output, &offset, instruction);
+            break;
+        case USIR_OP_AUX_CARRY:
+            emit_machine_aux_carry(output, &offset, instruction);
+            break;
+        case USIR_OP_PARITY8:
+            emit_machine_parity(output, &offset, instruction);
+            break;
+        case USIR_OP_EXTRACT_BIT:
+            emit_machine_extract_bit(output, &offset, instruction);
+            break;
         case USIR_OP_DISPATCH:
-            emit_machine_dispatch(output, &offset, instruction);
+            emit_machine_dispatch(output, &offset, instruction, &plan);
+            break;
+        case USIR_OP_DISPATCH_IF:
+            emit_machine_dispatch_if(output, &offset, instruction, &plan);
             break;
         default:
             return fail_emit(result, SKR_AARCH64_EMIT_UNSUPPORTED_OPCODE,
@@ -487,6 +966,12 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
                              "unsupported stateful USIR opcode");
         }
     }
+    if (plan.has_undefined_exit)
+        emit_machine_error_epilogue(output, &offset, &plan);
+    if (offset != result->code_size)
+        return fail_emit(result, SKR_AARCH64_EMIT_INVALID_PROGRAM, SIZE_MAX,
+                         USIR_OP_INVALID,
+                         "internal stateful code size mismatch");
     result->status = SKR_AARCH64_EMIT_OK;
     result->error[0] = '\0';
     return result->status;

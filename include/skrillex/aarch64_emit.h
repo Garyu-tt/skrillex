@@ -17,7 +17,7 @@ extern "C" {
  * the host byte order.
  */
 #define SKR_AARCH64_MAX_SSA_VALUES 17u
-#define SKR_AARCH64_MACHINE_MAX_SSA_VALUES 16u
+#define SKR_AARCH64_MACHINE_MAX_SSA_VALUES 4095u
 
 typedef enum SkrAarch64EmitStatus {
     SKR_AARCH64_EMIT_OK = 0,
@@ -54,10 +54,11 @@ SkrAarch64EmitStatus skr_aarch64_emit(const UsirProgram *program,
  *
  * The generated function has the signature below, requires a non-null
  * machine, and returns USIR_STATUS_OK in w0. It keeps the machine pointer in
- * x17, maps i32 SSA values to w1..w16, and currently accepts only CONSTANT,
- * GET_REGISTER, SET_REGISTER and a terminating DISPATCH. Before executing the
- * block it clears machine->exception and machine->exited, matching
- * usir_execute(). The caller owns executable-memory permissions and instruction
+ * x17 and stores scalar SSA values in a bounded, 16-byte-aligned stack spill
+ * frame. It accepts the complete scalar/flag/control subset currently produced
+ * by skr_x86_lift_block. Before executing the block it clears
+ * machine->exception and machine->exited, matching usir_execute(). Every exit
+ * restores SP. The caller owns executable-memory permissions and instruction
  * cache synchronization.
  */
 typedef UsirStatus (*SkrAarch64MachineFunction)(UsirMachine *machine);
