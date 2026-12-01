@@ -107,7 +107,32 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         rex = code[position++];
         if (position == size) goto incomplete;
     }
-    if (code[position++] != 0x0f) return decoded;
+    const unsigned primary = code[position++];
+    if (primary == 0x8c || primary == 0x8e || (primary == 0xff && (rex & 8u))) {
+        if (rex & 4u) return decoded;
+        if (position == size) goto incomplete;
+        const unsigned modrm = code[position++];
+        const unsigned segment = (modrm >> 3) & 7u;
+        if (primary == 0xff) {
+            if ((modrm >> 6) == 3u || segment != 5u) return decoded;
+            if (!decode_memory_address(code, size, &position, modrm, rex, pc, &decoded.address))
+                goto incomplete;
+            decoded.opcode = SKR_X64_SYSTEM_JUMP_FAR;
+        } else {
+            if ((modrm >> 6) != 3u) return decoded;
+            if (segment == 2u)
+                decoded.opcode = primary == 0x8c ? SKR_X64_SYSTEM_READ_SS
+                                                 : SKR_X64_SYSTEM_WRITE_SS;
+            else if (segment == 1u && primary == 0x8c)
+                decoded.opcode = SKR_X64_SYSTEM_READ_CS;
+            else
+                return decoded;
+            decoded.register_index = (modrm & 7u) | ((rex & 1u) << 3);
+        }
+        decoded.length = position;
+        return decoded;
+    }
+    if (primary != 0x0f) return decoded;
     if (position == size) goto incomplete;
     const unsigned opcode = code[position++];
     if ((opcode != 0x01 && opcode != 0x20 && opcode != 0x22) || (rex & 4u))

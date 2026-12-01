@@ -62,7 +62,7 @@ typedef struct SkrX64SystemState {
     uint64_t rip;
     uint64_t rflags;
     uint64_t defined_flags; /* USIR flag indices. Use SKR_X64_SYSTEM_DEFINED_FLAGS at reset. */
-    unsigned interrupt_shadow; /* One instruction remains after STI. */
+    unsigned interrupt_shadow; /* One instruction remains after STI or MOV SS. */
     unsigned halted; /* RIP already points beyond HLT. */
     uint64_t idtr_base;
     uint16_t idtr_limit;
@@ -75,6 +75,9 @@ typedef struct SkrX64SystemState {
     uint64_t gdtr_base;
     uint16_t gdtr_limit;
     unsigned gdtr_loaded; /* Zero uses the optional descriptor table in system.idt. */
+    uint16_t cs;
+    uint16_t ss;
+    unsigned segments_loaded; /* Zero seeds the selectors from system.idt. */
 } SkrX64SystemState;
 
 typedef void (*SkrX64RouteInterrupts)(void *context, SkrX64Lapic *lapic);
@@ -158,8 +161,11 @@ SkrX64RunStatus skr_x64_run_machine_paged(const SkrMachine *machine,
  * MOV to/from CR3 uses the four-level, no-PCID profile. A successful write
  * persists CR3 and invalidates native blocks before the next fetch. The
  * MOV forms for CR2 and CR3 leave arithmetic flags undefined.
- * LGDT and SGDT use ten-byte paged RAM operands. Once a GDT is active, the
- * fixed CPL0 selectors are checked against it during entry and IRETQ.
+ * LGDT and SGDT use ten-byte paged RAM operands. Register MOV can read
+ * CS and SS or load SS. REX.W far JMP loads CS and RIP from a ten-byte
+ * paged RAM pointer. MOV SS defers pending interrupts for one instruction.
+ * With an active GDT, interrupt entry and IRETQ can change ring-0 selectors.
+ * State preserves the current CS and SS across calls.
  */
 SkrX64RunStatus skr_x64_run_system(const SkrMachine *machine,
                                   const SkrX64MmuConfig *paging,

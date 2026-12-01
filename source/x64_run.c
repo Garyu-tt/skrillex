@@ -245,8 +245,8 @@ static uint64_t export_rflags(const UsirMachine *machine, const SystemCpu *cpu) 
 static SkrX64InterruptState interrupt_state(const SkrX64RunResult *result,
                                              const SystemCpu *cpu) {
     return (SkrX64InterruptState){
-        result->guest_pc, result->machine.registers[4],
-        export_rflags(&result->machine, cpu)
+        .rip = result->guest_pc, .rsp = result->machine.registers[4],
+        .rflags = export_rflags(&result->machine, cpu), .cs = cpu->idt.cs, .ss = cpu->idt.ss
     };
 }
 
@@ -254,6 +254,8 @@ static void publish_interrupt_state(const SkrX64InterruptState *arch,
                                     SkrX64RunResult *result, SystemCpu *cpu) {
     cpu->interrupt_enabled = (arch->rflags & SKR_X64_INTERRUPT_RFLAGS_IF) != 0;
     cpu->resume_flag = (arch->rflags & SKR_X64_INTERRUPT_RFLAGS_RF) != 0;
+    cpu->idt.cs = arch->cs;
+    cpu->idt.ss = arch->ss;
     cpu->shadow = 0;
     result->machine.registers[4] = arch->rsp;
     result->machine.next_pc = arch->rip;
@@ -367,6 +369,58 @@ static SkrX64RunStatus store_gdtr(const AddressSpace *space, const SkrX64MemoryA
     return SKR_X64_RUN_OK;
 }
 
+static SkrX64RunStatus load_segment(const AddressSpace *space,
+                                   const SkrX64SystemInstruction *instruction,
+                                   const SystemCpu *cpu, SkrX64InterruptState *arch,
+                                   SkrBlockCache *cache, SkrX64RunResult *result) {
+    uint16_t selector;
+    uint64_t target = 0;
+    int far_jump = instruction->opcode == SKR_X64_SYSTEM_JUMP_FAR;
+    if (far_jump) {
+        uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
+        DataStage stage = {0};
+        AccessFault fault = {0};
+        if (!stage_data(space, address, X64_DESCRIPTOR_OPERAND_BYTES, 0, &stage, &fault) ||
+            stage.is_mmio)
+            return report_access_fault(result, &fault, X64_DESCRIPTOR_OPERAND_BYTES,
+                                       SKR_X64_RUN_MEMORY_FAULT);
+        read_staged_data(&stage);
+        for (unsigned byte = 0; byte < sizeof target; ++byte)
+            target |= (uint64_t)stage.bytes[byte] << (8 * byte);
+        selector = (uint16_t)(stage.bytes[8] | ((uint16_t)stage.bytes[9] << 8));
+        if (!canonical_span(target, 1)) {
+            result->interrupt_status = SKR_X64_INTERRUPT_INVALID_FRAME;
+            result->interrupt = (SkrX64InterruptResult){.linear_address = target};
+            return SKR_X64_RUN_INTERRUPT_FAULT;
+        }
+        result->interrupt_status = skr_x64_interrupt_load_cs(
+            space->machine, space->paging, &cpu->idt, selector, &result->interrupt);
+    } else {
+        selector = (uint16_t)result->machine.registers[instruction->register_index];
+        result->interrupt_status = skr_x64_interrupt_load_ss(
+            space->machine, space->paging, &cpu->idt, selector, &result->interrupt);
+    }
+
+    if (result->interrupt_status == SKR_X64_INTERRUPT_PAGE_FAULT) {
+        AccessFault fault = {.linear = result->interrupt.linear_address,
+                             .backing = result->interrupt.machine_status,
+                             .paging = result->interrupt.mmu_status, .walk = result->interrupt.mmu};
+        return report_access_fault(result, &fault, 1, SKR_X64_RUN_MEMORY_FAULT);
+    }
+    if (result->interrupt_status != SKR_X64_INTERRUPT_OK)
+        return SKR_X64_RUN_INTERRUPT_FAULT;
+
+    if (far_jump) {
+        arch->cs = selector;
+        arch->rip = target;
+    } else {
+        arch->ss = selector;
+    }
+    /* A descriptor's Accessed bit may alias code or a page-table entry. */
+    if (selector) invalidate_all_blocks(cache, result);
+    return SKR_X64_RUN_OK;
+}
+
 static SkrX64RunStatus execute_system(const AddressSpace *space,
                                       const SkrX64SystemInstruction *instruction,
                                       SystemCpu *cpu, SkrBlockCache *cache,
@@ -407,6 +461,13 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         } else if (opcode == SKR_X64_SYSTEM_SGDT) {
             SkrX64RunStatus status = store_gdtr(space, &instruction->address, cpu, cache, result);
             if (status != SKR_X64_RUN_OK) return status;
+        } else if (opcode == SKR_X64_SYSTEM_WRITE_SS || opcode == SKR_X64_SYSTEM_JUMP_FAR) {
+            SkrX64RunStatus status = load_segment(space, instruction, cpu, &arch, cache, result);
+            if (status != SKR_X64_RUN_OK) return status;
+        } else if (opcode == SKR_X64_SYSTEM_READ_CS || opcode == SKR_X64_SYSTEM_READ_SS) {
+            uint64_t value = opcode == SKR_X64_SYSTEM_READ_CS ? arch.cs : arch.ss;
+            result->machine.registers[instruction->register_index] = value;
+            if (instruction->register_index == 4) arch.rsp = value;
         } else if (opcode == SKR_X64_SYSTEM_READ_CR2 || opcode == SKR_X64_SYSTEM_READ_CR3) {
             uint64_t value = opcode == SKR_X64_SYSTEM_READ_CR2 ? cpu->cr2 : space->paging->cr3;
             result->machine.registers[instruction->register_index] = value;
@@ -421,7 +482,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             invalidate_all_blocks(cache, result);
             ++result->cr3_writes;
         }
-        arch.rip += instruction->length;
+        if (opcode != SKR_X64_SYSTEM_JUMP_FAR) arch.rip += instruction->length;
         arch.rflags &= ~SKR_X64_INTERRUPT_RFLAGS_RF;
         if (opcode == SKR_X64_SYSTEM_STI)
             arch.rflags |= SKR_X64_INTERRUPT_RFLAGS_IF;
@@ -429,7 +490,8 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             arch.rflags &= ~SKR_X64_INTERRUPT_RFLAGS_IF;
     }
 
-    unsigned shadow = opcode == SKR_X64_SYSTEM_STI && !cpu->interrupt_enabled;
+    unsigned shadow = !cpu->shadow && (opcode == SKR_X64_SYSTEM_WRITE_SS ||
+                       (opcode == SKR_X64_SYSTEM_STI && !cpu->interrupt_enabled));
     publish_interrupt_state(&arch, result, cpu);
     cpu->shadow = shadow;
     cpu->halted = opcode == SKR_X64_SYSTEM_HLT;
@@ -486,6 +548,10 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             cpu.idt.gdtr_base = space->state->gdtr_base;
             cpu.idt.gdtr_limit = space->state->gdtr_limit;
             cpu.idt.gdtr_loaded = 1;
+        }
+        if (space->state->segments_loaded) {
+            cpu.idt.cs = space->state->cs;
+            cpu.idt.ss = space->state->ss;
         }
         cpu.cr2 = space->state->cr2;
         cpu.page_fault_return_rsp = space->state->page_fault_return_rsp;
@@ -768,6 +834,9 @@ finish:
         space->state->gdtr_base = cpu.idt.gdtr_base;
         space->state->gdtr_limit = cpu.idt.gdtr_limit;
         space->state->gdtr_loaded = cpu.idt.gdtr_loaded;
+        space->state->cs = cpu.idt.cs;
+        space->state->ss = cpu.idt.ss;
+        space->state->segments_loaded = 1;
     }
 done:
     skr_block_cache_destroy(&cache);
@@ -853,14 +922,13 @@ SkrX64RunStatus skr_x64_run_system(const SkrMachine *machine,
         (state->rflags & ~SKR_X64_SYSTEM_RFLAGS_MASK) ||
         (state->defined_flags & ~SKR_X64_SYSTEM_DEFINED_FLAGS) ||
         state->idtr_loaded > 1 || state->cr3_loaded > 1 || state->page_fault_active > 1 ||
-        state->gdtr_loaded > 1 || system->idt.gdtr_loaded > 1 ||
+        state->gdtr_loaded > 1 || system->idt.gdtr_loaded > 1 || state->segments_loaded > 1 ||
         (state->gdtr_loaded && !canonical_span(state->gdtr_base, 1)) ||
         (!state->gdtr_loaded && system->idt.gdtr_loaded &&
          !canonical_span(system->idt.gdtr_base, 1)) ||
         (state->page_fault_active && !canonical_span(state->page_fault_return_rsp, 1)) ||
         state->interrupt_shadow > 1 || state->halted > 1 ||
-        (state->interrupt_shadow && state->halted) ||
-        (state->interrupt_shadow && !(state->rflags & SKR_X64_INTERRUPT_RFLAGS_IF))) {
+        (state->interrupt_shadow && state->halted)) {
         if (result) *result = (SkrX64RunResult){.guest_pc = state ? state->rip : 0};
         return SKR_X64_RUN_INVALID_ARGUMENT;
     }
@@ -884,7 +952,7 @@ const char *skr_x64_run_status_name(SkrX64RunStatus status) {
         "ok", "invalid argument", "native execution unavailable", "out of memory",
         "guest PC outside executable code", "unsupported guest instruction",
         "guest instruction budget exhausted", "translation failed", "execution failed",
-        "guest memory fault", "guest page fault", "guest interrupt delivery or return fault",
+        "guest memory fault", "guest page fault", "guest interrupt or segment fault",
         "guest halted until an eligible interrupt"
     };
     return (unsigned)status < sizeof names / sizeof names[0] ? names[status]
