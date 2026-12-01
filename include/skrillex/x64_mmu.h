@@ -50,6 +50,17 @@ typedef struct SkrX64MmuResult {
 } SkrX64MmuResult;
 
 /*
+ * Load CR3 for a guest CPL0 MOV in the four-level profile with PCID and LAM
+ * disabled. Bits at and above the configured physical-address width are
+ * reserved and cause INVALID_CONFIG. A successful load replaces cr3 with the
+ * root frame and PWT/PCD bits 3 and 4 for register readback. The other low
+ * bits are ignored on the write. The next uncached page walk checks the root
+ * backing. On failure config is unchanged. Caller-supplied probe
+ * configurations are accepted separately.
+ */
+SkrX64MmuStatus skr_x64_mmu_load_cr3(SkrX64MmuConfig *config, uint64_t value);
+
+/*
  * Probe one linear byte in ordinary 48-bit, four-level guest paging. The
  * selected profile has PCID, LAM, SMEP, SMAP, protection keys and CET disabled.
  * The low 12 bits of CR3 do not affect this uncached walk. Physical address

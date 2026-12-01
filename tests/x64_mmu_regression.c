@@ -81,6 +81,64 @@ static void expect_pf(const Fixture *fixture, uint64_t linear,
     assert(result.physical_address == 0 && result.page_size == 0);
 }
 
+static void test_cr3_load_validation(void) {
+    SkrX64MmuConfig config = {.cr3 = table_base, .write_protect = 1,
+                              .nx_enabled = 1, .allow_1g_pages = 1};
+    assert(skr_x64_mmu_load_cr3(NULL, table_base) == SKR_X64_MMU_INVALID_ARGUMENT);
+    for (unsigned width = 32; width <= 52; ++width) {
+        config.physical_address_bits = width;
+        const uint64_t largest = (UINT64_C(1) << width) - 1;
+        assert(skr_x64_mmu_load_cr3(&config, largest) == SKR_X64_MMU_OK);
+        const uint64_t expected = (largest & ~UINT64_C(0xfff)) | 0x18;
+        assert(config.cr3 == expected);
+        for (unsigned bit = width; bit < 64; ++bit) {
+            assert(skr_x64_mmu_load_cr3(&config, UINT64_C(1) << bit) ==
+                   SKR_X64_MMU_INVALID_CONFIG);
+            assert(config.cr3 == expected);
+        }
+        assert(config.physical_address_bits == width && config.write_protect &&
+               config.nx_enabled && config.allow_1g_pages);
+    }
+    const uint64_t before = config.cr3;
+    config.physical_address_bits = 31;
+    assert(skr_x64_mmu_load_cr3(&config, 0) == SKR_X64_MMU_INVALID_CONFIG);
+    assert(config.cr3 == before && config.physical_address_bits == 31);
+    config.physical_address_bits = 53;
+    assert(skr_x64_mmu_load_cr3(&config, 0) == SKR_X64_MMU_INVALID_CONFIG);
+    assert(config.cr3 == before && config.physical_address_bits == 53);
+}
+
+static void test_cr3_load_and_root_backing(void) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    assert(fixture.config.cr3 == (table_base | UINT64_C(0xfff)));
+    expect_frame(&fixture, lower_address, SKR_X64_MMU_READ, 0,
+                 leaf_frame | UINT64_C(0xcab), PAGE_BYTES);
+    for (unsigned low = 0; low < PAGE_BYTES; ++low) {
+        assert(skr_x64_mmu_load_cr3(&fixture.config, table_base | low) == SKR_X64_MMU_OK);
+        assert(fixture.config.cr3 == (table_base | (low & 0x18)));
+    }
+    expect_frame(&fixture, lower_address, SKR_X64_MMU_READ, 0,
+                 leaf_frame | UINT64_C(0xcab), PAGE_BYTES);
+
+    const uint64_t alternate_root = table_base + sizeof fixture.tables;
+    const size_t slot = entry_offset(0, lower_address);
+    assert(skr_x64_mmu_load_cr3(&fixture.config, alternate_root) == SKR_X64_MMU_OK);
+    SkrX64MmuResult result;
+    assert(skr_x64_mmu_probe(&fixture.machine, &fixture.config, lower_address,
+                             SKR_X64_MMU_READ, 0, &result) == SKR_X64_MMU_TABLE_ACCESS);
+    assert(result.machine_status == SKR_MACHINE_UNMAPPED);
+    assert(result.table_address == alternate_root + slot);
+
+    uint8_t alternate[PAGE_BYTES] = {0};
+    assert(skr_machine_map_ram(&fixture.machine, alternate_root, alternate,
+                               sizeof alternate, SKR_MACHINE_READ) == SKR_MACHINE_OK);
+    expect_pf(&fixture, lower_address, SKR_X64_MMU_READ, 0, 0);
+    memcpy(alternate + slot, fixture.tables + slot, 8);
+    expect_frame(&fixture, lower_address, SKR_X64_MMU_READ, 0,
+                 leaf_frame | UINT64_C(0xcab), PAGE_BYTES);
+}
+
 static void test_base_walk(void) {
     Fixture fixture;
     init_fixture(&fixture);
@@ -394,6 +452,9 @@ int main(void) {
     test_large_pages();
     test_invalid_and_inaccessible();
     puts("AMD64 four-level paging, permissions and fault codes: PASS");
+    test_cr3_load_validation();
+    test_cr3_load_and_root_backing();
+    puts("AMD64 CR3 reserved bits, readback and deferred root access: PASS");
     test_ad_success();
     test_ad_large_pages_and_repeated_entry();
     test_ad_failures();
