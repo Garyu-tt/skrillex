@@ -1,6 +1,9 @@
 # Reproducible SPIR-V core grammar import
 
-Skrillex imports the official Khronos SPIR-V core JSON grammar as a deterministic syntax and inventory catalog. This is an additive specification tool. It is not a SPIR-V validator, shader interpreter, optimizer, backend, or proof that any shader can execute on Maxwell GM20B.
+Skrillex imports the official Khronos SPIR-V core JSON grammar as a
+deterministic syntax and inventory catalog. A separate
+[compute translator](spirv-compute.md) validates and lowers a bounded
+binary SPIR-V shader to GLSL for offline UAM compilation.
 
 ## Pinned upstream source
 
@@ -64,4 +67,7 @@ Operand enumerants follow the same rule within their operand kind: one numeric v
 
 Allowed states are `missing`, `partial`, `implemented_unverified`, `verified`, and `unsupported_by_design`. Implemented states require evidence, verified states require a test or hardware result, and unsupported-by-design states require a rationale. Translation requires decoding, validation, and semantics. Full verification requires every preceding stage to be verified.
 
-The initial overlay is intentionally empty. Importing the grammar does not infer shader semantics or executable support.
+The overlay records framing evidence from the original compute fixture and
+seven partial lowering claims from the storage-buffer kernel. The project
+keeps full verification pending until target execution and readback are
+available.
