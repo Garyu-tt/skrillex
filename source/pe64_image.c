@@ -94,35 +94,46 @@ static SkrPe64Status validate_export_directory(const uint8_t *file, const SkrPe6
                                                 uint32_t rva, uint32_t size) {
     const uint8_t *directory = read_only_file_range(file, image, raw_offsets, rva, size);
     if (!directory || le32(directory)) return SKR_PE64_INVALID_FORMAT;
+    uint32_t ordinal_base = le32(directory + 16);
     uint32_t address_count = le32(directory + 20);
     uint32_t name_count = le32(directory + 24);
-    if (!address_count || !name_count) return SKR_PE64_UNSUPPORTED;
+    if (!address_count) return SKR_PE64_UNSUPPORTED;
+    if (address_count - 1 > UINT32_MAX - ordinal_base) return SKR_PE64_INVALID_FORMAT;
 
     uint64_t names_offset = PE_EXPORT_HEADER_SIZE + (uint64_t)address_count * 4;
     uint64_t ordinals_offset = names_offset + (uint64_t)name_count * 4;
     uint64_t module_offset = ordinals_offset + (uint64_t)name_count * 2;
+    uint32_t names_rva = le32(directory + 32);
+    uint32_t ordinals_rva = le32(directory + 36);
     if (module_offset >= size || le32(directory + 28) != (uint64_t)rva + PE_EXPORT_HEADER_SIZE ||
-        le32(directory + 32) != rva + names_offset || le32(directory + 36) != rva + ordinals_offset ||
+        ((name_count || names_rva) && names_rva != rva + names_offset) ||
+        ((name_count || ordinals_rva) && ordinals_rva != rva + ordinals_offset) ||
         le32(directory + 12) != rva + module_offset)
         return SKR_PE64_INVALID_FORMAT;
 
+    const uint8_t *addresses = directory + PE_EXPORT_HEADER_SIZE;
     uint64_t code_rva = image->code_start - image->base;
+    int has_target = 0;
     for (size_t i = 0; i < address_count; ++i) {
-        uint32_t target = le32(directory + PE_EXPORT_HEADER_SIZE + i * 4);
-        if (!target || target >= image->size) return SKR_PE64_INVALID_FORMAT;
+        uint32_t target = le32(addresses + i * 4);
+        if (!target) continue; /* GNU ld leaves unassigned ordinal slots zero. */
+        if (target >= image->size) return SKR_PE64_INVALID_FORMAT;
         /* An RVA in the directory itself would forward through another image. */
         if (target < code_rva || target - code_rva >= image->code_size)
             return SKR_PE64_UNSUPPORTED;
+        has_target = 1;
     }
+    if (!has_target) return SKR_PE64_INVALID_FORMAT;
 
     const uint8_t *end = directory + size;
     const uint8_t *name = skip_export_name(directory + (size_t)module_offset, end);
+    if (!name) return SKR_PE64_INVALID_FORMAT;
     const uint8_t *previous = NULL;
     for (size_t i = 0; i < name_count; ++i) {
-        if (!name) return SKR_PE64_INVALID_FORMAT;
         uint32_t name_rva = le32(directory + (size_t)names_offset + i * 4);
         uint16_t ordinal = le16(directory + (size_t)ordinals_offset + i * 2);
-        if (name_rva != rva + (size_t)(name - directory) || ordinal >= address_count)
+        if (name_rva != rva + (size_t)(name - directory) || ordinal >= address_count ||
+            !le32(addresses + (size_t)ordinal * 4))
             return SKR_PE64_INVALID_FORMAT;
         const uint8_t *next = skip_export_name(name, end);
         if (!next || (previous && strcmp((const char *)previous, (const char *)name) >= 0))

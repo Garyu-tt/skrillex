@@ -348,6 +348,7 @@ static void check_export_directory(void) {
         {EXPORT_RAW + 36, 4, EXPORT_RVA + EXPORT_ORDINALS + 1, SKR_PE64_INVALID_FORMAT},
         {EXPORT_RAW + EXPORT_ADDRESSES, 4, EXPORT_RVA + EXPORT_FIRST_NAME, SKR_PE64_UNSUPPORTED},
         {EXPORT_RAW + EXPORT_ADDRESSES, 4, CODE_RVA + 0x10, SKR_PE64_UNSUPPORTED},
+        {EXPORT_RAW + EXPORT_ADDRESSES, 4, 0, SKR_PE64_INVALID_FORMAT},
         {EXPORT_RAW + EXPORT_ADDRESSES, 4, UINT32_MAX, SKR_PE64_INVALID_FORMAT},
         {EXPORT_RAW + EXPORT_NAMES, 4, EXPORT_RVA + EXPORT_SECOND_NAME, SKR_PE64_INVALID_FORMAT},
         {EXPORT_RAW + EXPORT_ORDINALS, 2, 2, SKR_PE64_INVALID_FORMAT},
@@ -362,6 +363,69 @@ static void check_export_directory(void) {
         assert(skr_pe64_load(file, sizeof file, &image) == cases[i].expected);
         assert(!image.bytes && !image.section_count);
     }
+}
+
+enum {
+    ORDINAL_MODULE = EXPORT_ADDRESSES + 12,
+    ORDINAL_EXPORT_SIZE = ORDINAL_MODULE + sizeof "sample.exe"
+};
+
+static void make_ordinal_export_fixture(uint8_t file[MULTI_FILE_SIZE]) {
+    make_export_fixture(file);
+    put_le(file + EXPORT_DIRECTORY + 4, ORDINAL_EXPORT_SIZE, 4);
+    put_le(file + SECTION + 40 + 8, ORDINAL_EXPORT_SIZE, 4);
+    uint8_t *directory = file + EXPORT_RAW;
+    memset(directory, 0, EXPORT_SIZE);
+    put_le(directory + 12, EXPORT_RVA + ORDINAL_MODULE, 4);
+    put_le(directory + 16, 7, 4);
+    put_le(directory + 20, 3, 4);
+    put_le(directory + 28, EXPORT_RVA + EXPORT_ADDRESSES, 4);
+    put_le(directory + 32, EXPORT_RVA + ORDINAL_MODULE, 4);
+    put_le(directory + 36, EXPORT_RVA + ORDINAL_MODULE, 4);
+    put_le(directory + EXPORT_ADDRESSES, CODE_RVA, 4);
+    put_le(directory + EXPORT_ADDRESSES + 8, CODE_RVA + 8, 4);
+    memcpy(directory + ORDINAL_MODULE, "sample.exe", sizeof "sample.exe");
+}
+
+static void check_ordinal_exports(void) {
+    uint8_t file[MULTI_FILE_SIZE];
+    make_ordinal_export_fixture(file);
+    SkrPe64Image image = {0};
+    assert(skr_pe64_load(file, sizeof file, &image) == SKR_PE64_OK);
+    assert(image.sections[1].permissions == SKR_PE64_SECTION_READ);
+    assert(image.sections[1].file_size == ORDINAL_EXPORT_SIZE);
+    assert(!memcmp(image.sections[1].bytes, file + EXPORT_RAW, ORDINAL_EXPORT_SIZE));
+    skr_pe64_free(&image);
+
+    put_le(file + EXPORT_RAW + 32, 0, 4);
+    put_le(file + EXPORT_RAW + 36, 0, 4);
+    assert(skr_pe64_load(file, sizeof file, &image) == SKR_PE64_OK);
+    skr_pe64_free(&image);
+
+    const struct {
+        size_t offset;
+        unsigned width;
+        uint32_t value;
+        SkrPe64Status expected;
+    } cases[] = {
+        {EXPORT_RAW + 16, 4, UINT32_MAX, SKR_PE64_INVALID_FORMAT},
+        {EXPORT_RAW + 32, 4, EXPORT_RVA + ORDINAL_MODULE - 1, SKR_PE64_INVALID_FORMAT},
+        {EXPORT_RAW + 36, 4, EXPORT_RVA + ORDINAL_MODULE + 1, SKR_PE64_INVALID_FORMAT},
+        {EXPORT_RAW + EXPORT_ADDRESSES + 4, 4, EXPORT_RVA + ORDINAL_MODULE, SKR_PE64_UNSUPPORTED},
+        {EXPORT_RAW + ORDINAL_MODULE, 1, 0, SKR_PE64_INVALID_FORMAT},
+        {EXPORT_RAW + ORDINAL_EXPORT_SIZE - 1, 1, 'x', SKR_PE64_INVALID_FORMAT}
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
+        make_ordinal_export_fixture(file);
+        put_le(file + cases[i].offset, cases[i].value, cases[i].width);
+        assert(skr_pe64_load(file, sizeof file, &image) == cases[i].expected);
+        assert(!image.bytes && !image.section_count);
+    }
+
+    make_ordinal_export_fixture(file);
+    memset(file + EXPORT_RAW + EXPORT_ADDRESSES, 0, 12);
+    assert(skr_pe64_load(file, sizeof file, &image) == SKR_PE64_INVALID_FORMAT);
+    assert(!image.bytes && !image.section_count);
 }
 
 static void check_empty_import_directory(void) {
@@ -659,6 +723,7 @@ int main(void) {
     check_compact_alignment();
     check_invalid_sections();
     check_export_directory();
+    check_ordinal_exports();
     check_empty_import_directory();
     check_exception_directory();
     check_build_id();
