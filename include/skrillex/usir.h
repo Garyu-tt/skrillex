@@ -1,0 +1,194 @@
+#ifndef SKRILLEX_USIR_H
+#define SKRILLEX_USIR_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/*
+ * Universal Semantic IR (USIR)
+ *
+ * Values are in SSA form. Value zero is reserved as "no value" and every
+ * result-producing instruction receives a monotonically increasing id.
+ * Stateful architectural effects (registers, flags, memory and dispatch)
+ * are explicit instructions rather than hidden interpreter side effects.
+ */
+
+typedef uint32_t UsirValue;
+
+typedef enum UsirStatus {
+    USIR_STATUS_OK = 0,
+    USIR_STATUS_OUT_OF_MEMORY,
+    USIR_STATUS_INVALID_PROGRAM,
+    USIR_STATUS_UNSUPPORTED,
+    USIR_STATUS_MEMORY_FAULT,
+    USIR_STATUS_UNDEFINED_VALUE,
+    USIR_STATUS_NO_TERMINATOR
+} UsirStatus;
+
+typedef enum UsirTypeKind {
+    USIR_TYPE_VOID = 0,
+    USIR_TYPE_INTEGER,
+    USIR_TYPE_FLOAT,
+    USIR_TYPE_VECTOR,
+    USIR_TYPE_ADDRESS,
+    USIR_TYPE_TOKEN
+} UsirTypeKind;
+
+typedef struct UsirType {
+    uint16_t bits;
+    uint16_t lanes;
+    uint8_t kind;
+    uint8_t address_space;
+} UsirType;
+
+typedef enum UsirFlag {
+    USIR_FLAG_CARRY = 0,
+    USIR_FLAG_PARITY,
+    USIR_FLAG_AUXILIARY,
+    USIR_FLAG_ZERO,
+    USIR_FLAG_SIGN,
+    USIR_FLAG_OVERFLOW,
+    USIR_FLAG_DIRECTION,
+    USIR_FLAG_COUNT
+} UsirFlag;
+
+typedef enum UsirOpcode {
+    USIR_OP_INVALID = 0,
+    USIR_OP_CONSTANT,
+    USIR_OP_GET_REGISTER,
+    USIR_OP_SET_REGISTER,
+    USIR_OP_GET_FLAG,
+    USIR_OP_SET_FLAG,
+    USIR_OP_UNDEFINE_FLAG,
+
+    USIR_OP_IADD,
+    USIR_OP_ISUB,
+    USIR_OP_IMUL,
+    USIR_OP_IAND,
+    USIR_OP_IOR,
+    USIR_OP_IXOR,
+    USIR_OP_SHL,
+    USIR_OP_LSHR,
+    USIR_OP_ASHR,
+    USIR_OP_ICMP_EQ,
+    USIR_OP_ICMP_ULT,
+    USIR_OP_ICMP_SLT,
+    USIR_OP_SELECT,
+
+    /* Architecture-neutral flag primitives. */
+    USIR_OP_CARRY_ADD,
+    USIR_OP_OVERFLOW_ADD,
+    USIR_OP_OVERFLOW_SUB,
+    USIR_OP_AUX_CARRY,
+    USIR_OP_PARITY8,
+    USIR_OP_EXTRACT_BIT,
+
+    USIR_OP_LOAD,
+    USIR_OP_STORE,
+    USIR_OP_ATOMIC_RMW,
+    USIR_OP_FENCE,
+
+    /* Stable vocabulary for families that are schema-only for now. */
+    USIR_OP_FADD,
+    USIR_OP_FSUB,
+    USIR_OP_FMUL,
+    USIR_OP_FDIV,
+    USIR_OP_VECTOR_SPLAT,
+    USIR_OP_VECTOR_EXTRACT,
+    USIR_OP_VECTOR_INSERT,
+    USIR_OP_VECTOR_SHUFFLE,
+
+    USIR_OP_DISPATCH,
+    USIR_OP_DISPATCH_IF,
+    USIR_OP_RETURN,
+    USIR_OP_RAISE,
+
+    USIR_OP_GPU_THREAD_ID,
+    USIR_OP_GPU_BARRIER,
+    USIR_OP_GPU_RESOURCE_LOAD,
+    USIR_OP_GPU_RESOURCE_STORE,
+    USIR_OP_GPU_TEXTURE_SAMPLE,
+
+    USIR_OP_COUNT
+} UsirOpcode;
+
+#define USIR_MAX_INPUTS 4u
+
+typedef struct UsirInstruction {
+    uint16_t opcode;
+    uint8_t input_count;
+    uint8_t reserved;
+    UsirType type;
+    UsirValue result;
+    UsirValue inputs[USIR_MAX_INPUTS];
+    uint64_t immediate;
+    uint32_t auxiliary;
+} UsirInstruction;
+
+typedef struct UsirProgram {
+    UsirInstruction *instructions;
+    size_t instruction_count;
+    size_t instruction_capacity;
+    UsirType *value_types;
+    size_t value_count;
+    size_t value_capacity;
+    UsirStatus status;
+    char error[192];
+} UsirProgram;
+
+typedef struct UsirMachine {
+    uint64_t registers[32];
+    uint64_t flags;
+    uint64_t defined_flags;
+    uint8_t *memory;
+    size_t memory_size;
+    uint64_t next_pc;
+    uint32_t exception;
+    unsigned exited;
+} UsirMachine;
+
+UsirType usir_type_void(void);
+UsirType usir_type_integer(unsigned bits);
+UsirType usir_type_float(unsigned bits);
+UsirType usir_type_vector(UsirType element, unsigned lanes);
+UsirType usir_type_address(unsigned bits, unsigned address_space);
+int usir_type_equal(UsirType left, UsirType right);
+
+void usir_program_init(UsirProgram *program);
+void usir_program_reset(UsirProgram *program);
+void usir_program_free(UsirProgram *program);
+
+UsirValue usir_emit_value(UsirProgram *program,
+                          UsirOpcode opcode,
+                          UsirType type,
+                          const UsirValue *inputs,
+                          unsigned input_count,
+                          uint64_t immediate,
+                          uint32_t auxiliary);
+UsirStatus usir_emit_effect(UsirProgram *program,
+                            UsirOpcode opcode,
+                            const UsirValue *inputs,
+                            unsigned input_count,
+                            uint64_t immediate,
+                            uint32_t auxiliary);
+
+UsirStatus usir_validate(const UsirProgram *program,
+                         char *error,
+                         size_t error_capacity);
+UsirStatus usir_execute(const UsirProgram *program,
+                        UsirMachine *machine,
+                        uint64_t *return_value);
+
+int usir_opcode_is_executable(UsirOpcode opcode);
+const char *usir_opcode_name(UsirOpcode opcode);
+const char *usir_status_name(UsirStatus status);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
