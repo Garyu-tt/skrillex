@@ -23,7 +23,9 @@ typedef enum SkrX64InterruptStatus {
     SKR_X64_INTERRUPT_INVALID_FRAME,
     SKR_X64_INTERRUPT_PAGE_FAULT,
     SKR_X64_INTERRUPT_MACHINE_FAULT,
-    SKR_X64_INTERRUPT_NOT_PENDING
+    SKR_X64_INTERRUPT_NOT_PENDING,
+    SKR_X64_INTERRUPT_GDT_LIMIT,
+    SKR_X64_INTERRUPT_INVALID_DESCRIPTOR
 } SkrX64InterruptStatus;
 
 typedef struct SkrX64InterruptConfig {
@@ -33,6 +35,9 @@ typedef struct SkrX64InterruptConfig {
     uint16_t ss;
     /* Zero uses the default mask. A subset must include the fixed bit. */
     uint64_t rflags_mask;
+    uint64_t gdtr_base;
+    uint16_t gdtr_limit;   /* Inclusive GDT byte limit when loaded. */
+    unsigned gdtr_loaded; /* Otherwise CS and SS are prepared by the caller. */
 } SkrX64InterruptConfig;
 
 typedef struct SkrX64InterruptState {
@@ -52,10 +57,12 @@ typedef struct SkrX64InterruptResult {
  * Enter a present long-mode interrupt gate at CPL0 with IST zero. The flat
  * CS and SS selectors are fixed by the caller. For an external interrupt, the
  * caller checks whether CPU interrupt delivery is enabled before calling.
- * GDT/TSS changes are outside this profile. IDT and stack use
- * supervisor paging and must be backed by RAM. The caller serializes Machine
- * access. The frame, paging A/D bits and CPU state update after validation.
- * On failure they are unchanged. The diagnostic result is optional.
+ * With an active GDT, the gate's CS must name a present, non-conforming 64-bit
+ * code descriptor for ring 0. IDT, GDT and stack use supervisor paging and
+ * must be backed by RAM. The caller serializes Machine access. The frame,
+ * descriptor Accessed bit, paging A/D bits and CPU state update together
+ * after validation. On failure these are unchanged. The diagnostic result is
+ * optional.
  */
 SkrX64InterruptStatus skr_x64_interrupt_enter(const SkrMachine *machine,
                                               const SkrX64MmuConfig *paging,
@@ -93,7 +100,9 @@ SkrX64InterruptStatus skr_x64_interrupt_enter_page_fault(const SkrMachine *machi
 
 /*
  * Restore RIP, RSP and RFLAGS from a long-mode frame with the same CS and SS.
- * The stack and paging checks use the same contract as interrupt entry.
+ * With an active GDT, non-null SS must select a present writable ring-0 data
+ * descriptor. The GDT, stack and paging checks use the interrupt-entry
+ * transaction contract. Privilege switches and LDT selectors are unsupported.
  * RFLAGS must include the fixed bit and exclude all bits outside the configured
  * mask. The default profile excludes VM, VIF, VIP and reserved flag bits.
  */

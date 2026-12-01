@@ -7,6 +7,18 @@
 
 enum {
     GATE_SIZE = 16,
+    DESCRIPTOR_SIZE = 8,
+    DESCRIPTOR_ACCESS = 5,
+    DESCRIPTOR_FLAGS = 6,
+    SEG_ACCESSED = 1u << 0,
+    SEG_WRITABLE = 1u << 1,
+    SEG_CONFORMING = 1u << 2,
+    SEG_EXECUTABLE = 1u << 3,
+    SEG_CODE_DATA = 1u << 4,
+    SEG_DPL = 3u << 5,
+    SEG_PRESENT = 1u << 7,
+    SEG_LONG = 1u << 5,
+    SEG_DEFAULT_BIG = 1u << 6,
     FRAME_RIP = 0,
     FRAME_CS = 8,
     FRAME_RFLAGS = 16,
@@ -26,10 +38,16 @@ typedef struct RamSpan {
 } RamSpan;
 
 typedef struct StagedRange {
-    RamSpan spans[2]; /* A gate or frame touches at most two base pages. */
+    RamSpan spans[2]; /* These fields and frames touch at most two base pages. */
     size_t count;
     SkrX64MmuAdUpdates updates;
 } StagedRange;
+
+typedef struct StagedDescriptor {
+    SkrX64MmuAdUpdates read_updates;
+    SkrX64MmuAdUpdates write_updates;
+    uint8_t *accessed;
+} StagedDescriptor;
 
 static int canonical_span(uint64_t address, size_t size) {
     if (!size || size - 1 > UINT64_MAX - address) return 0;
@@ -108,20 +126,96 @@ static SkrX64InterruptStatus stage_range(const SkrMachine *machine,
     return SKR_X64_INTERRUPT_OK;
 }
 
-static void read_staged(const StagedRange *stage, uint8_t *bytes) {
+static void overlay_byte(const StagedRange *stage, uint8_t *bytes,
+                         const uint8_t *target, uint8_t mask) {
     for (size_t part = 0; part < stage->count; ++part) {
         const RamSpan *span = &stage->spans[part];
-        memcpy(bytes, span->source, span->size);
-        /* A data span may alias a paging entry updated by its own walk. */
-        for (size_t i = 0; i < stage->updates.count; ++i) {
-            const SkrX64MmuAdUpdate *update = &stage->updates.entries[i];
-            for (size_t offset = 0; offset < span->size; ++offset) {
-                if (span->source + offset == update->target)
-                    bytes[offset] |= update->mask;
-            }
+        for (size_t offset = 0; offset < span->size; ++offset) {
+            if (span->source + offset == target) bytes[offset] |= mask;
         }
         bytes += span->size;
     }
+}
+
+static void overlay_walk(const StagedRange *stage, uint8_t *bytes,
+                         const SkrX64MmuAdUpdates *updates) {
+    for (size_t i = 0; i < updates->count; ++i) {
+        const SkrX64MmuAdUpdate *update = &updates->entries[i];
+        overlay_byte(stage, bytes, update->target, update->mask);
+    }
+}
+
+static void read_staged(const StagedRange *stage, uint8_t *bytes) {
+    size_t offset = 0;
+    for (size_t part = 0; part < stage->count; ++part) {
+        const RamSpan *span = &stage->spans[part];
+        memcpy(bytes + offset, span->source, span->size);
+        offset += span->size;
+    }
+    /* A data span may alias a paging entry updated by its own walk. */
+    overlay_walk(stage, bytes, &stage->updates);
+}
+
+static int valid_descriptor(const uint8_t *bytes, int stack_segment) {
+    const unsigned access = bytes[DESCRIPTOR_ACCESS];
+    const unsigned flags = bytes[DESCRIPTOR_FLAGS];
+    if ((access & (SEG_PRESENT | SEG_DPL | SEG_CODE_DATA)) != (SEG_PRESENT | SEG_CODE_DATA))
+        return 0;
+    if (stack_segment)
+        return (access & (SEG_EXECUTABLE | SEG_WRITABLE)) == SEG_WRITABLE && !(flags & SEG_LONG);
+    return (access & (SEG_EXECUTABLE | SEG_CONFORMING)) == SEG_EXECUTABLE &&
+           (flags & (SEG_LONG | SEG_DEFAULT_BIG)) == SEG_LONG;
+}
+
+static SkrX64InterruptStatus stage_descriptor(const SkrMachine *machine,
+                                              const SkrX64MmuConfig *paging,
+                                              const SkrX64InterruptConfig *config,
+                                              int stack_segment,
+                                              const SkrX64MmuAdUpdates *prior_walk,
+                                              const StagedDescriptor *prior_descriptor,
+                                              StagedDescriptor *descriptor,
+                                              SkrX64InterruptResult *result) {
+    /* The caller has validated the fixed ring-0 GDT selectors. */
+    const unsigned offset = stack_segment ? config->ss : config->cs;
+    if (!config->gdtr_loaded || !offset) return SKR_X64_INTERRUPT_OK;
+    if (!canonical_span(config->gdtr_base, 1) || offset > UINT64_MAX - config->gdtr_base)
+        return fault_at(result, config->gdtr_base, SKR_X64_INTERRUPT_INVALID_DESCRIPTOR);
+    const uint64_t address = config->gdtr_base + offset;
+    if (offset + DESCRIPTOR_SIZE - 1 > config->gdtr_limit)
+        return fault_at(result, address, SKR_X64_INTERRUPT_GDT_LIMIT);
+    if (!canonical_span(address, DESCRIPTOR_SIZE))
+        return fault_at(result, address, SKR_X64_INTERRUPT_INVALID_DESCRIPTOR);
+
+    StagedRange read = {0};
+    SkrX64InterruptStatus status = stage_range(machine, paging, address, DESCRIPTOR_SIZE,
+                                                0, &read, result);
+    if (status != SKR_X64_INTERRUPT_OK) return status;
+    uint8_t bytes[DESCRIPTOR_SIZE];
+    read_staged(&read, bytes);
+    overlay_walk(&read, bytes, prior_walk);
+    if (prior_descriptor) {
+        overlay_walk(&read, bytes, &prior_descriptor->read_updates);
+        overlay_walk(&read, bytes, &prior_descriptor->write_updates);
+        if (prior_descriptor->accessed)
+            overlay_byte(&read, bytes, prior_descriptor->accessed, SEG_ACCESSED);
+    }
+    if (!valid_descriptor(bytes, stack_segment))
+        return fault_at(result, address, SKR_X64_INTERRUPT_INVALID_DESCRIPTOR);
+
+    descriptor->read_updates = read.updates;
+    if (bytes[DESCRIPTOR_ACCESS] & SEG_ACCESSED) return SKR_X64_INTERRUPT_OK;
+    StagedRange write = {0};
+    status = stage_range(machine, paging, address + DESCRIPTOR_ACCESS, 1, 1, &write, result);
+    if (status != SKR_X64_INTERRUPT_OK) return status;
+    descriptor->write_updates = write.updates;
+    descriptor->accessed = write.spans[0].destination;
+    return SKR_X64_INTERRUPT_OK;
+}
+
+static void apply_descriptor(const StagedDescriptor *descriptor) {
+    skr_x64_mmu_apply_ad(&descriptor->read_updates);
+    skr_x64_mmu_apply_ad(&descriptor->write_updates);
+    if (descriptor->accessed) *descriptor->accessed |= SEG_ACCESSED;
 }
 
 static SkrX64InterruptStatus enter_interrupt(const SkrMachine *machine,
@@ -165,6 +259,10 @@ static SkrX64InterruptStatus enter_interrupt(const SkrMachine *machine,
     if (!canonical_span(target, 1))
         return fault_at(result, target, SKR_X64_INTERRUPT_INVALID_GATE);
 
+    StagedDescriptor cs = {0};
+    status = stage_descriptor(machine, paging, config, 0, &idt.updates, NULL, &cs, result);
+    if (status != SKR_X64_INTERRUPT_OK) return status;
+
     const size_t error_size = error_code ? FRAME_ERROR_SIZE : 0;
     const size_t frame_size = FRAME_SIZE + error_size;
     const uint64_t aligned = state->rsp & ~(uint64_t)(STACK_ALIGNMENT - 1);
@@ -189,6 +287,7 @@ static SkrX64InterruptStatus enter_interrupt(const SkrMachine *machine,
         return SKR_X64_INTERRUPT_NOT_PENDING;
 
     skr_x64_mmu_apply_ad(&idt.updates);
+    apply_descriptor(&cs);
     skr_x64_mmu_apply_ad(&stack.updates);
     size_t end = frame_size;
     for (size_t i = stack.count; i > 0; --i) {
@@ -256,8 +355,8 @@ SkrX64InterruptStatus skr_x64_interrupt_iretq(const SkrMachine *machine,
         return fault_at(result, state->rsp, SKR_X64_INTERRUPT_INVALID_FRAME);
 
     StagedRange stack = {0};
-    const SkrX64InterruptStatus status = stage_range(machine, paging, state->rsp, FRAME_SIZE,
-                                                     0, &stack, result);
+    SkrX64InterruptStatus status = stage_range(machine, paging, state->rsp, FRAME_SIZE,
+                                                0, &stack, result);
     if (status != SKR_X64_INTERRUPT_OK) return status;
     uint8_t frame[FRAME_SIZE];
     read_staged(&stack, frame);
@@ -278,7 +377,15 @@ SkrX64InterruptStatus skr_x64_interrupt_iretq(const SkrMachine *machine,
     if (!canonical_span(restored.rsp, 1))
         return fault_at(result, restored.rsp, SKR_X64_INTERRUPT_INVALID_FRAME);
 
+    StagedDescriptor cs = {0}, ss = {0};
+    status = stage_descriptor(machine, paging, config, 0, &stack.updates, NULL, &cs, result);
+    if (status != SKR_X64_INTERRUPT_OK) return status;
+    status = stage_descriptor(machine, paging, config, 1, &stack.updates, &cs, &ss, result);
+    if (status != SKR_X64_INTERRUPT_OK) return status;
+
     skr_x64_mmu_apply_ad(&stack.updates);
+    apply_descriptor(&cs);
+    apply_descriptor(&ss);
     *state = restored;
     return SKR_X64_INTERRUPT_OK;
 }

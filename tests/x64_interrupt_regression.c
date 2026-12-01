@@ -10,7 +10,9 @@
 #define IDT_HIGH_PA UINT64_C(0x120005000)
 #define STACK_LOW_PA UINT64_C(0x120012000)
 #define STACK_HIGH_PA UINT64_C(0x12000f000)
+#define GDT_PA UINT64_C(0x120019000)
 #define GATE UINT64_C(0x400ff8)
+#define GDT UINT64_C(0x410000)
 #define STACK_LOW UINT64_C(0x404000)
 #define STACK_HIGH UINT64_C(0x405000)
 #define ORIGINAL_RSP (STACK_HIGH + 0x17)
@@ -41,6 +43,7 @@ typedef struct Fixture {
     uint8_t tables[4][PAGE_SIZE];
     uint8_t idt_low[PAGE_SIZE], idt_high[PAGE_SIZE];
     uint8_t stack_low[PAGE_SIZE], stack_high[PAGE_SIZE];
+    uint8_t gdt[PAGE_SIZE];
 } Fixture;
 
 static void put(uint8_t *bytes, uint64_t value, unsigned size) {
@@ -104,6 +107,17 @@ static void init(Fixture *fixture, unsigned table_permissions) {
     memset(fixture->stack_high, 0x5a, PAGE_SIZE);
 }
 
+static void install_gdt(Fixture *fixture, unsigned permissions, unsigned page_bits) {
+    fixture->config.gdtr_base = GDT;
+    fixture->config.gdtr_limit = 23;
+    fixture->config.gdtr_loaded = 1;
+    assert(skr_machine_map_ram(&fixture->machine, GDT_PA, fixture->gdt,
+                               PAGE_SIZE, permissions) == SKR_MACHINE_OK);
+    put(pte(fixture, GDT), GDT_PA | PRESENT | page_bits, 8);
+    put(fixture->gdt + 8, UINT64_C(0x00af9a000000ffff), 8);
+    put(fixture->gdt + 16, UINT64_C(0x00cf92000000ffff), 8);
+}
+
 static SkrX64InterruptState initial(void) {
     return (SkrX64InterruptState){
         .rip = ORIGINAL_RIP, .rsp = ORIGINAL_RSP,
@@ -149,6 +163,7 @@ static void check_unwritten(Fixture *fixture) {
     assert(!(*pte(fixture, GATE + 8) & ACCESSED));
     assert(!(*pte(fixture, STACK_LOW) & (ACCESSED | DIRTY)));
     assert(!(*pte(fixture, STACK_HIGH) & (ACCESSED | DIRTY)));
+    assert(!(*pte(fixture, GDT) & (ACCESSED | DIRTY)));
     for (unsigned i = 0; i < PAGE_SIZE; ++i) {
         assert(fixture->stack_low[i] == 0x5a);
         assert(fixture->stack_high[i] == 0x5a);
@@ -219,6 +234,7 @@ static void check_bad_gates(void) {
 static void check_faults_and_pending(void) {
     Fixture fixture;
     init(&fixture, SKR_MACHINE_READ | SKR_MACHINE_WRITE);
+    install_gdt(&fixture, SKR_MACHINE_READ | SKR_MACHINE_WRITE, WRITE);
     SkrX64Lapic lapic = {0};
     assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) ==
            SKR_MACHINE_OK);
@@ -251,6 +267,7 @@ static void check_faults_and_pending(void) {
     assert(result.linear_address == STACK_HIGH && result.machine_status == SKR_MACHINE_NOT_RAM);
     assert(result.mmu_status == SKR_X64_MMU_OK && result.mmu.physical_address == SKR_X64_LAPIC_BASE);
     check_unwritten(&fixture);
+    assert(fixture.gdt[13] == 0x9a);
     equal_state(state, initial());
     uint8_t pending = 0;
     assert(skr_x64_lapic_peek(&lapic, &pending) && pending == VECTOR);
@@ -259,6 +276,7 @@ static void check_faults_and_pending(void) {
     assert(skr_x64_interrupt_enter_pending(&fixture.machine, &fixture.paging, &fixture.config,
                                             &lapic, VECTOR, &state, &result) ==
            SKR_X64_INTERRUPT_OK);
+    assert(fixture.gdt[13] == 0x9b);
     assert(!skr_x64_lapic_peek(&lapic, &pending));
     uint64_t isr;
     assert(skr_machine_read_le(&fixture.machine, SKR_X64_LAPIC_BASE + SKR_X64_LAPIC_ISR + 0x20,
@@ -347,10 +365,12 @@ static void check_page_fault_roundtrip(void) {
     const uint32_t codes[] = {0, SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_WRITE};
     for (size_t i = 0; i < sizeof codes / sizeof codes[0]; ++i) {
         init(&fixture, SKR_MACHINE_READ | SKR_MACHINE_WRITE);
+        install_gdt(&fixture, SKR_MACHINE_READ | SKR_MACHINE_WRITE, WRITE);
         select_page_fault_gate(&fixture);
         SkrX64InterruptState state = before;
         assert(enter_page_fault(&fixture, codes[i], &state, NULL) == SKR_X64_INTERRUPT_OK);
         assert(state.rip == HANDLER && state.rsp == PAGE_FAULT_FRAME);
+        assert(fixture.gdt[13] == 0x9b && fixture.gdt[21] == 0x92);
         assert(state.rflags == (SKR_X64_INTERRUPT_RFLAGS_FIXED | CF | DF | AC));
         assert(qword(fixture.stack_low + PAGE_SIZE - 32) == codes[i]);
         assert(qword(fixture.stack_low + PAGE_SIZE - 24) == before.rip);
@@ -402,6 +422,143 @@ static void check_page_fault_entry_failure(void) {
     check_unwritten(&fixture);
 }
 
+static void check_code_descriptors(void) {
+    Fixture fixture;
+    init(&fixture, SKR_MACHINE_READ | SKR_MACHINE_WRITE);
+    install_gdt(&fixture, SKR_MACHINE_READ | SKR_MACHINE_WRITE, WRITE);
+    SkrX64InterruptState state = initial();
+    SkrX64InterruptResult result;
+
+    fixture.config.gdtr_limit = 14;
+    assert(enter(&fixture, &state, &result) == SKR_X64_INTERRUPT_GDT_LIMIT);
+    assert(result.linear_address == GDT + 8);
+    fixture.config.gdtr_limit = 15;  /* Entry does not reload SS. */
+    const uint8_t invalid_access[] = {0x1a, 0xba, 0x92, 0x8a, 0x9e};
+    for (size_t i = 0; i < sizeof invalid_access; ++i) {
+        fixture.gdt[13] = invalid_access[i];
+        assert(enter(&fixture, &state, &result) == SKR_X64_INTERRUPT_INVALID_DESCRIPTOR);
+        assert(result.linear_address == GDT + 8 && fixture.gdt[13] == invalid_access[i]);
+    }
+    fixture.gdt[13] = 0x9a;
+    fixture.gdt[14] = 0x8f;  /* Missing L. */
+    assert(enter(&fixture, &state, NULL) == SKR_X64_INTERRUPT_INVALID_DESCRIPTOR);
+    fixture.gdt[14] = 0xef;  /* L and D are both set. */
+    assert(enter(&fixture, &state, NULL) == SKR_X64_INTERRUPT_INVALID_DESCRIPTOR);
+    fixture.gdt[14] = 0xaf;
+    fixture.config.cs |= 4;  /* LDT selector. */
+    assert(enter(&fixture, &state, NULL) == SKR_X64_INTERRUPT_INVALID_ARGUMENT);
+    fixture.config.cs &= (uint16_t)~4u;
+    equal_state(state, initial());
+    check_unwritten(&fixture);
+
+    fixture.gdt[13] = 0x98;  /* Execute-only 64-bit code is valid. */
+    assert(enter(&fixture, &state, NULL) == SKR_X64_INTERRUPT_OK);
+    assert(fixture.gdt[13] == 0x99 && fixture.gdt[21] == 0x92);
+    assert((*pte(&fixture, GDT) & (ACCESSED | DIRTY)) == (ACCESSED | DIRTY));
+}
+
+static void check_descriptor_write_protect(void) {
+    Fixture fixture;
+    init(&fixture, SKR_MACHINE_READ | SKR_MACHINE_WRITE);
+    install_gdt(&fixture, SKR_MACHINE_READ | SKR_MACHINE_WRITE, 0);
+    SkrX64InterruptState state = initial();
+    SkrX64InterruptResult result;
+    assert(enter(&fixture, &state, &result) == SKR_X64_INTERRUPT_PAGE_FAULT);
+    assert(result.linear_address == GDT + 13 && result.mmu_status == SKR_X64_MMU_PAGE_FAULT);
+    assert(result.mmu.page_fault_error == (SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_WRITE));
+    assert(fixture.gdt[13] == 0x9a);
+    equal_state(state, initial());
+    check_unwritten(&fixture);
+
+    fixture.gdt[13] |= 1;
+    fixture.gdt[21] |= 1;
+    assert(enter(&fixture, &state, NULL) == SKR_X64_INTERRUPT_OK);
+    assert(iretq(&fixture, &state, NULL) == SKR_X64_INTERRUPT_OK);
+    equal_state(state, initial());
+    assert((*pte(&fixture, GDT) & (ACCESSED | DIRTY)) == ACCESSED);
+
+    init(&fixture, SKR_MACHINE_READ | SKR_MACHINE_WRITE);
+    install_gdt(&fixture, SKR_MACHINE_READ | SKR_MACHINE_WRITE, 0);
+    fixture.paging.write_protect = 0;
+    assert(enter(&fixture, &state, NULL) == SKR_X64_INTERRUPT_OK);
+    assert(fixture.gdt[13] == 0x9b);
+    assert((*pte(&fixture, GDT) & (ACCESSED | DIRTY)) == (ACCESSED | DIRTY));
+
+    init(&fixture, SKR_MACHINE_READ | SKR_MACHINE_WRITE);
+    install_gdt(&fixture, SKR_MACHINE_READ, WRITE);
+    state = initial();
+    assert(enter(&fixture, &state, &result) == SKR_X64_INTERRUPT_MACHINE_FAULT);
+    assert(result.linear_address == GDT + 13 && result.machine_status == SKR_MACHINE_PERMISSION);
+    assert(fixture.gdt[13] == 0x9a);
+    equal_state(state, initial());
+    check_unwritten(&fixture);
+}
+
+static void check_return_descriptors(void) {
+    Fixture fixture;
+    init(&fixture, SKR_MACHINE_READ | SKR_MACHINE_WRITE);
+    install_gdt(&fixture, SKR_MACHINE_READ | SKR_MACHINE_WRITE, WRITE);
+    SkrX64InterruptState state = initial();
+    SkrX64InterruptResult result;
+    assert(enter(&fixture, &state, NULL) == SKR_X64_INTERRUPT_OK);
+    const SkrX64InterruptState handler = state;
+    *pte(&fixture, STACK_LOW) &= (uint8_t)~(ACCESSED | DIRTY);
+    *pte(&fixture, STACK_HIGH) &= (uint8_t)~(ACCESSED | DIRTY);
+    *pte(&fixture, GDT) &= (uint8_t)~(ACCESSED | DIRTY);
+    fixture.gdt[13] &= (uint8_t)~1u;
+
+    const uint8_t invalid_access[] = {0x90, 0x12, 0xb2, 0x9a, 0x82};
+    for (size_t i = 0; i < sizeof invalid_access; ++i) {
+        fixture.gdt[21] = invalid_access[i];
+        assert(iretq(&fixture, &state, &result) == SKR_X64_INTERRUPT_INVALID_DESCRIPTOR);
+        assert(result.linear_address == GDT + 16);
+        assert(fixture.gdt[13] == 0x9a && fixture.gdt[21] == invalid_access[i]);
+        equal_state(state, handler);
+    }
+    fixture.gdt[21] = 0x92;
+    fixture.config.gdtr_limit = 22;
+    assert(iretq(&fixture, &state, &result) == SKR_X64_INTERRUPT_GDT_LIMIT);
+    assert(result.linear_address == GDT + 16);
+    fixture.config.gdtr_limit = 23;
+    fixture.gdt[22] |= 0x20;
+    assert(iretq(&fixture, &state, NULL) == SKR_X64_INTERRUPT_INVALID_DESCRIPTOR);
+    fixture.gdt[22] &= (uint8_t)~0x20u;
+    assert(!(*pte(&fixture, STACK_LOW) & (ACCESSED | DIRTY)));
+    assert(!(*pte(&fixture, STACK_HIGH) & (ACCESSED | DIRTY)));
+    assert(!(*pte(&fixture, GDT) & (ACCESSED | DIRTY)) && fixture.gdt[13] == 0x9a);
+    assert(iretq(&fixture, &state, NULL) == SKR_X64_INTERRUPT_OK);
+    equal_state(state, initial());
+    assert(fixture.gdt[13] == 0x9b && fixture.gdt[21] == 0x93);
+
+    init(&fixture, SKR_MACHINE_READ | SKR_MACHINE_WRITE);
+    install_gdt(&fixture, SKR_MACHINE_READ | SKR_MACHINE_WRITE, WRITE);
+    fixture.config.ss = 0;
+    fixture.config.gdtr_limit = 15;
+    assert(enter(&fixture, &state, NULL) == SKR_X64_INTERRUPT_OK);
+    assert(qword(fixture.stack_high + 8) == 0);
+    assert(iretq(&fixture, &state, NULL) == SKR_X64_INTERRUPT_OK);
+    equal_state(state, initial());
+}
+
+static void check_split_descriptor(void) {
+    Fixture fixture;
+    init(&fixture, SKR_MACHINE_READ | SKR_MACHINE_WRITE);
+    install_gdt(&fixture, SKR_MACHINE_READ | SKR_MACHINE_WRITE, 0);
+    uint8_t upper[PAGE_SIZE] = {0};
+    const uint64_t upper_pa = GDT_PA + 2 * PAGE_SIZE;
+    assert(skr_machine_map_ram(&fixture.machine, upper_pa, upper, PAGE_SIZE,
+                               SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    put(pte(&fixture, GDT + PAGE_SIZE), upper_pa | PRESENT | WRITE, 8);
+    fixture.config.gdtr_base = GDT + PAGE_SIZE - 12;
+    memcpy(fixture.gdt + PAGE_SIZE - 4, fixture.gdt + 8, 4);
+    memcpy(upper, fixture.gdt + 12, 4);
+    SkrX64InterruptState state = initial();
+    assert(enter(&fixture, &state, NULL) == SKR_X64_INTERRUPT_OK);
+    assert(upper[1] == 0x9b);
+    assert((*pte(&fixture, GDT) & (ACCESSED | DIRTY)) == ACCESSED);
+    assert((*pte(&fixture, GDT + PAGE_SIZE) & (ACCESSED | DIRTY)) == (ACCESSED | DIRTY));
+}
+
 int main(void) {
     check_roundtrip();
     check_bad_gates();
@@ -410,7 +567,12 @@ int main(void) {
     check_paging_alias();
     check_page_fault_roundtrip();
     check_page_fault_entry_failure();
+    check_code_descriptors();
+    check_descriptor_write_protect();
+    check_return_descriptors();
+    check_split_descriptor();
     puts("AMD64 IDT interrupt entry, atomic LAPIC acceptance and IRETQ: PASS");
     puts("AMD64 #PF error frame, saved RF and atomic entry: PASS");
+    puts("AMD64 guest GDT descriptors, Accessed bit and rollback: PASS");
     return 0;
 }
