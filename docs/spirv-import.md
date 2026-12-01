@@ -10,6 +10,21 @@ Only `spirv.core.grammar.json` is imported. Extended-instruction-set grammar fil
 
 The official [SPIR-V Machine-Readable Grammar](https://registry.khronos.org/SPIR-V/specs/unified1/MachineReadableGrammar.html) primarily describes SPIR-V binary syntax. It supplies opcodes, operand descriptors, enumerants, versions, capabilities, extensions, aliases, and provisional markers, but it does not supply executable shader semantics.
 
+## Decode binary instruction boundaries
+
+The host decoder accepts little-endian and big-endian SPIR-V 1.0–1.6 modules.
+It checks the five-word header and every instruction's word count. It emits
+byte offsets, raw operand words, and the catalog ID and canonical name of
+known opcodes. Unknown opcodes retain their numeric opcode with a null catalog
+ID. The decoder leaves operands, module validity and shader semantics to
+separate stages. [SPIR-V binary format](https://registry.khronos.org/SPIR-V/specs/unified1/SPIRV.html#_binary_form).
+
+```sh
+spirv-as --target-env spv1.6 tests/isa/fixtures/spirv-compute-empty.spvasm -o compute.spv
+spirv-val --target-env spv1.6 compute.spv
+python tools/isa/spirv_decode.py --catalog ../work/spirv-core-catalog.json compute.spv
+```
+
 ## Generate the catalog and compact summary
 
 From the repository root, with the pinned checkout in the workspace `work/spirv-headers` directory:

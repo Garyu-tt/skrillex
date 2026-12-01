@@ -37,7 +37,7 @@ Unlisted instructions are `missing`. Claims are keyed by numeric opcode ID and n
 
 | Stage | Missing | Partial | Implemented, unverified | Verified | Unsupported by design |
 |---|---:|---:|---:|---:|---:|
-| Decode | 893 | 0 | 0 | 0 | 0 |
+| Decode | 883 | 10 | 0 | 0 | 0 |
 | Validation | 893 | 0 | 0 | 0 | 0 |
 | Semantics | 893 | 0 | 0 | 0 | 0 |
 | Translation | 893 | 0 | 0 | 0 | 0 |
@@ -80,5 +80,5 @@ Unlisted instructions are `missing`. Claims are keyed by numeric opcode ID and n
 - `catalogued` means the pinned JSON record was structurally imported and cross-checked.
 - The importer preserves operands, enumerants, aliases, versions, capabilities, extensions, provisional markers, and JSON-pointer provenance.
 - The grammar describes binary syntax; shader behavior and equivalence must come from separate semantic implementations and tests.
-- No SPIR-V opcode has yet been mapped to a Skrillex decoder, validator, semantic implementation, translator, or GPU execution test under this exact-form evidence contract.
+- Ten opcodes from the assembled compute fixture are partial decode coverage. The binary decoder checks instruction framing and returns raw words. SPIRV-Tools validation of the fixture is external to Skrillex.
 - Core-grammar membership, an instruction version, a capability, an extension, or an alias is metadata and never an automatic runtime-support claim.
