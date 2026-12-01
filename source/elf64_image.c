@@ -8,7 +8,7 @@
 enum {
     ELF_HEADER_SIZE = 64,
     ELF_PROGRAM_HEADER_SIZE = 56,
-    ELF_PROGRAM_HEADER_LIMIT = 16,
+    ELF_PROGRAM_HEADER_LIMIT = SKR_ELF64_MAX_SEGMENTS,
     ELF_CLASS_64 = 2,
     ELF_LITTLE_ENDIAN = 1,
     ELF_CURRENT_VERSION = 1,
@@ -18,6 +18,8 @@ enum {
     ELF_MACHINE_X86_64 = 62,
     ELF_PT_NULL = 0,
     ELF_PT_LOAD = 1,
+    ELF_PT_NOTE = 4,
+    ELF_PT_PHDR = 6,
     ELF_PT_GNU_STACK = 0x6474e551,
     ELF_PF_EXEC = 1,
     ELF_PF_WRITE = 2,
@@ -41,6 +43,59 @@ static int in_range(uint64_t offset, uint64_t count, size_t size) {
     return offset <= size && count <= size - offset;
 }
 
+static SkrElf64Status decode_load(const uint8_t *program, size_t file_size,
+                                  SkrElf64Segment *segment) {
+    uint32_t flags = le32(program + 4);
+    if (flags != ELF_PF_READ && flags != (ELF_PF_READ | ELF_PF_WRITE) &&
+        flags != (ELF_PF_READ | ELF_PF_EXEC))
+        return SKR_ELF64_UNSUPPORTED;
+
+    uint64_t raw_offset = le64(program + 8);
+    uint64_t base = le64(program + 16);
+    uint64_t raw_size = le64(program + 32);
+    uint64_t image_size = le64(program + 40);
+    uint64_t alignment = le64(program + 48);
+    if (!base || !image_size || raw_size > image_size ||
+        (!raw_size && (flags & ELF_PF_EXEC)) ||
+        (raw_size && !in_range(raw_offset, raw_size, file_size)))
+        return SKR_ELF64_INVALID_FORMAT;
+    if (alignment < ELF_AMD64_PAGE_SIZE) return SKR_ELF64_UNSUPPORTED;
+    if ((alignment & (alignment - 1)) || ((base ^ raw_offset) & (alignment - 1)))
+        return SKR_ELF64_INVALID_FORMAT;
+
+    const uint64_t max_address = UINT64_C(0x00007fffffffffff);
+    if (image_size > SKR_ELF64_MAX_IMAGE_BYTES || base > max_address ||
+        image_size - 1 > max_address - base)
+        return SKR_ELF64_UNSUPPORTED;
+
+    unsigned permissions = SKR_ELF64_SEGMENT_READ;
+    if (flags & ELF_PF_WRITE) permissions |= SKR_ELF64_SEGMENT_WRITE;
+    if (flags & ELF_PF_EXEC) permissions |= SKR_ELF64_SEGMENT_EXECUTE;
+    *segment = (SkrElf64Segment){
+        .base = base,
+        .size = (size_t)image_size,
+        .file_size = (size_t)raw_size,
+        .permissions = permissions
+    };
+    return SKR_ELF64_OK;
+}
+
+static int has_mapped_program_table(const SkrElf64Image *image,
+                                   const uint64_t raw_offsets[],
+                                   uint64_t program_offset, size_t program_size,
+                                   uint64_t virtual_address) {
+    for (size_t i = 0; i < image->segment_count; ++i) {
+        const SkrElf64Segment *segment = &image->segments[i];
+        if (program_offset >= raw_offsets[i]) {
+            uint64_t offset = program_offset - raw_offsets[i];
+            if (in_range(offset, program_size, segment->file_size) &&
+                virtual_address == segment->base + offset)
+                return 1;
+        }
+    }
+    return 0;
+}
+
 SkrElf64Status skr_elf64_load(const uint8_t *file, size_t file_size,
                               SkrElf64Image *out) {
     if (!file || !out || out->bytes) return SKR_ELF64_INVALID_ARGUMENT;
@@ -62,21 +117,57 @@ SkrElf64Status skr_elf64_load(const uint8_t *file, size_t file_size,
     uint16_t program_count = le16(file + 56);
     uint64_t program_offset = le64(file + 32);
     if (program_count > ELF_PROGRAM_HEADER_LIMIT) return SKR_ELF64_UNSUPPORTED;
+    size_t program_size = (size_t)program_count * ELF_PROGRAM_HEADER_SIZE;
     if (!program_count || program_offset < ELF_HEADER_SIZE || program_offset % 8 ||
-        !in_range(program_offset, (size_t)program_count * ELF_PROGRAM_HEADER_SIZE, file_size))
+        !in_range(program_offset, program_size, file_size))
         return SKR_ELF64_INVALID_FORMAT;
 
-    const uint8_t *load = NULL;
+    SkrElf64Image image = {.entry = le64(file + 24)};
+    uint64_t raw_offsets[SKR_ELF64_MAX_SEGMENTS];
+    uint64_t end = 0;
+    const uint8_t *phdr = NULL;
     int stack_seen = 0;
     const uint8_t *program = file + (size_t)program_offset;
     for (unsigned i = 0; i < program_count; ++i, program += ELF_PROGRAM_HEADER_SIZE) {
         switch (le32(program)) {
         case ELF_PT_NULL:
             break;
-        case ELF_PT_LOAD:
-            if (load || le32(program + 4) != (ELF_PF_READ | ELF_PF_EXEC))
+        case ELF_PT_LOAD: {
+            SkrElf64Segment *segment = &image.segments[image.segment_count];
+            SkrElf64Status status = decode_load(program, file_size, segment);
+            if (status != SKR_ELF64_OK) return status;
+            if (segment->base < end) return SKR_ELF64_INVALID_FORMAT;
+            if (!image.segment_count) image.base = segment->base;
+            end = segment->base + segment->size;
+            if (end - image.base > SKR_ELF64_MAX_IMAGE_BYTES)
                 return SKR_ELF64_UNSUPPORTED;
-            load = program;
+
+            uint64_t raw_offset = le64(program + 8);
+            if (segment->file_size) {
+                for (size_t j = 0; j < image.segment_count; ++j) {
+                    if (image.segments[j].file_size &&
+                        raw_offset < raw_offsets[j] + image.segments[j].file_size &&
+                        raw_offsets[j] < raw_offset + segment->file_size)
+                        return SKR_ELF64_INVALID_FORMAT;
+                }
+            }
+            if (segment->permissions & SKR_ELF64_SEGMENT_EXECUTE) {
+                if (image.code_size) return SKR_ELF64_UNSUPPORTED;
+                image.code_start = segment->base;
+                image.code_size = segment->file_size;
+            }
+            raw_offsets[image.segment_count++] = raw_offset;
+            break;
+        }
+        case ELF_PT_NOTE:
+            if (!in_range(le64(program + 8), le64(program + 32), file_size))
+                return SKR_ELF64_INVALID_FORMAT;
+            break;
+        case ELF_PT_PHDR:
+            if (phdr || image.segment_count || le64(program + 8) != program_offset ||
+                le64(program + 32) != program_size || le64(program + 40) != program_size)
+                return SKR_ELF64_INVALID_FORMAT;
+            phdr = program;
             break;
         case ELF_PT_GNU_STACK:
             if (stack_seen || le32(program + 4) != (ELF_PF_READ | ELF_PF_WRITE) ||
@@ -89,31 +180,24 @@ SkrElf64Status skr_elf64_load(const uint8_t *file, size_t file_size,
             return SKR_ELF64_UNSUPPORTED;
         }
     }
-    if (!load) return SKR_ELF64_INVALID_FORMAT;
-
-    uint64_t raw_offset = le64(load + 8);
-    uint64_t base = le64(load + 16);
-    uint64_t raw_size = le64(load + 32);
-    uint64_t image_size = le64(load + 40);
-    uint64_t alignment = le64(load + 48);
-    const uint64_t entry = le64(file + 24);
-    if (!base || !raw_size || raw_size > image_size ||
-        !in_range(raw_offset, raw_size, file_size))
+    if (!image.segment_count) return SKR_ELF64_INVALID_FORMAT;
+    if (!image.code_size) return SKR_ELF64_UNSUPPORTED;
+    if (image.entry < image.code_start || image.entry - image.code_start >= image.code_size)
         return SKR_ELF64_INVALID_FORMAT;
-    if (alignment < ELF_AMD64_PAGE_SIZE) return SKR_ELF64_UNSUPPORTED;
-    if ((alignment & (alignment - 1)) || ((base ^ raw_offset) & (alignment - 1)))
+    if (phdr && !has_mapped_program_table(&image, raw_offsets, program_offset,
+                                          program_size, le64(phdr + 16)))
         return SKR_ELF64_INVALID_FORMAT;
-    const uint64_t max_address = UINT64_C(0x00007fffffffffff);
-    if (image_size > SKR_ELF64_MAX_IMAGE_BYTES || base > max_address ||
-        image_size - 1 > max_address - base)
-        return SKR_ELF64_UNSUPPORTED;
-    if (entry < base || entry - base >= raw_size) return SKR_ELF64_INVALID_FORMAT;
 
-    uint8_t *bytes = calloc(1, (size_t)image_size);
-    if (!bytes) return SKR_ELF64_NO_MEMORY;
-    memcpy(bytes, file + (size_t)raw_offset, (size_t)raw_size);
-    *out = (SkrElf64Image){bytes, (size_t)image_size, base, entry,
-                           base, (size_t)raw_size};
+    image.size = (size_t)(end - image.base);
+    image.bytes = calloc(1, image.size);
+    if (!image.bytes) return SKR_ELF64_NO_MEMORY;
+    for (size_t i = 0; i < image.segment_count; ++i) {
+        SkrElf64Segment *segment = &image.segments[i];
+        segment->bytes = image.bytes + (size_t)(segment->base - image.base);
+        if (segment->file_size)
+            memcpy(segment->bytes, file + (size_t)raw_offsets[i], segment->file_size);
+    }
+    *out = image;
     return SKR_ELF64_OK;
 }
 

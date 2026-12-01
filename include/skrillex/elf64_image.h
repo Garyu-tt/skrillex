@@ -7,8 +7,15 @@
 
 enum {
     SKR_ELF64_MAX_FILE_BYTES = 64 * 1024 * 1024,
-    SKR_ELF64_MAX_IMAGE_BYTES = 64 * 1024 * 1024
+    SKR_ELF64_MAX_IMAGE_BYTES = 64 * 1024 * 1024,
+    SKR_ELF64_MAX_SEGMENTS = 16
 };
+
+typedef enum SkrElf64SegmentPermission {
+    SKR_ELF64_SEGMENT_READ = 1u << 0,
+    SKR_ELF64_SEGMENT_WRITE = 1u << 1,
+    SKR_ELF64_SEGMENT_EXECUTE = 1u << 2
+} SkrElf64SegmentPermission;
 
 typedef enum SkrElf64Status {
     SKR_ELF64_OK = 0,
@@ -18,6 +25,14 @@ typedef enum SkrElf64Status {
     SKR_ELF64_NO_MEMORY
 } SkrElf64Status;
 
+typedef struct SkrElf64Segment {
+    uint8_t *bytes;
+    uint64_t base;
+    size_t size;
+    size_t file_size;
+    unsigned permissions;
+} SkrElf64Segment;
+
 typedef struct SkrElf64Image {
     uint8_t *bytes;
     size_t size;
@@ -25,20 +40,23 @@ typedef struct SkrElf64Image {
     uint64_t entry;
     uint64_t code_start;
     size_t code_size;
+    size_t segment_count;
+    SkrElf64Segment segments[SKR_ELF64_MAX_SEGMENTS];
 } SkrElf64Image;
 
 /*
- * Load a little-endian x86-64 ET_EXEC with one initialized RX PT_LOAD.
- * The program header table may also contain PT_NULL and one empty RW
- * PT_GNU_STACK. Other segments and extended program header counts are
- * unsupported. Section headers are ignored because the program header
- * table defines the loaded image.
+ * Load a little-endian x86-64 ET_EXEC with one initialized RX PT_LOAD
+ * and optional R or RW PT_LOADs. The load ranges are disjoint, ordered by
+ * guest address and bounded to one image span. Nonempty PT_LOAD file ranges
+ * are disjoint. The table may also contain PT_NULL, PT_NOTE, PT_PHDR, and one
+ * empty, non-executable PT_GNU_STACK. Section headers are ignored.
  *
- * The owned bytes are a read-only guest view in non-executable host storage.
- * Fetch only from [code_start, code_start + code_size), which excludes
- * virtual zero fill. Initialize out to zero or call skr_elf64_free before use.
- * Failure leaves out unchanged. The source buffer is no longer needed after
- * a successful load.
+ * Each segment points into the owned, non-executable host buffer at
+ * bytes + (segment.base - image.base). Map only the listed ranges with their
+ * individual permissions. Fetch only from [code_start, code_start + code_size),
+ * which excludes executable zero fill. Initialize out to zero or call
+ * skr_elf64_free before use. Failure leaves out unchanged. The source file
+ * buffer is no longer needed after a successful load.
  */
 SkrElf64Status skr_elf64_load(const uint8_t *file, size_t file_size,
                               SkrElf64Image *out);

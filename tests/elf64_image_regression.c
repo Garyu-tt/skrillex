@@ -7,6 +7,7 @@
 
 enum {
     PROGRAM = 64,
+    PROGRAM_SIZE = 56,
     STACK = PROGRAM + 56,
     LOAD_OFFSET = 0x1000,
     LOAD_SIZE = 6,
@@ -14,8 +15,22 @@ enum {
     IMAGE_SIZE = 0x1000
 };
 
+enum {
+    MULTI_PHDR = PROGRAM,
+    MULTI_HEADERS = MULTI_PHDR + PROGRAM_SIZE,
+    MULTI_CODE = MULTI_HEADERS + PROGRAM_SIZE,
+    MULTI_DATA = MULTI_CODE + PROGRAM_SIZE,
+    MULTI_BSS = MULTI_DATA + PROGRAM_SIZE,
+    MULTI_NOTE = MULTI_BSS + PROGRAM_SIZE,
+    MULTI_STACK = MULTI_NOTE + PROGRAM_SIZE,
+    MULTI_DATA_OFFSET = 0x2000,
+    MULTI_DATA_SIZE = 8,
+    MULTI_FILE_SIZE = MULTI_DATA_OFFSET + MULTI_DATA_SIZE
+};
+
 static const uint64_t image_base = UINT64_C(0x140000000);
 static const uint8_t sample_code[LOAD_SIZE] = {0xb8, 0x2a, 0, 0, 0, 0xc3};
+static const uint8_t sample_data[MULTI_DATA_SIZE] = {1, 2, 4, 8, 16, 32, 64, 128};
 
 static void put_le(uint8_t *bytes, uint64_t value, unsigned width) {
     for (unsigned i = 0; i < width; ++i) {
@@ -24,8 +39,7 @@ static void put_le(uint8_t *bytes, uint64_t value, unsigned width) {
     }
 }
 
-static void make_fixture(uint8_t file[FILE_SIZE]) {
-    memset(file, 0, FILE_SIZE);
+static void write_header(uint8_t *file, uint64_t entry, unsigned program_count) {
     put_le(file, 0x464c457f, 4);
     file[4] = 2;
     file[5] = 1;
@@ -33,25 +47,54 @@ static void make_fixture(uint8_t file[FILE_SIZE]) {
     put_le(file + 16, 2, 2);
     put_le(file + 18, 62, 2);
     put_le(file + 20, 1, 4);
-    put_le(file + 24, image_base, 8);
+    put_le(file + 24, entry, 8);
     put_le(file + 32, PROGRAM, 8);
     put_le(file + 52, PROGRAM, 2);
-    put_le(file + 54, 56, 2);
-    put_le(file + 56, 2, 2);
+    put_le(file + 54, PROGRAM_SIZE, 2);
+    put_le(file + 56, program_count, 2);
+}
 
-    put_le(file + PROGRAM, 1, 4);
-    put_le(file + PROGRAM + 4, 5, 4);
-    put_le(file + PROGRAM + 8, LOAD_OFFSET, 8);
-    put_le(file + PROGRAM + 16, image_base, 8);
-    put_le(file + PROGRAM + 24, image_base, 8);
-    put_le(file + PROGRAM + 32, LOAD_SIZE, 8);
-    put_le(file + PROGRAM + 40, IMAGE_SIZE, 8);
-    put_le(file + PROGRAM + 48, 0x1000, 8);
+static void write_program(uint8_t *program, uint32_t type, uint32_t flags,
+                          uint64_t offset, uint64_t base,
+                          uint64_t filesz, uint64_t memsz, uint64_t alignment) {
+    put_le(program, type, 4);
+    put_le(program + 4, flags, 4);
+    put_le(program + 8, offset, 8);
+    put_le(program + 16, base, 8);
+    put_le(program + 24, base, 8);
+    put_le(program + 32, filesz, 8);
+    put_le(program + 40, memsz, 8);
+    put_le(program + 48, alignment, 8);
+}
 
-    put_le(file + STACK, 0x6474e551, 4);
-    put_le(file + STACK + 4, 6, 4);
-    put_le(file + STACK + 48, 0x10, 8);
+static void make_fixture(uint8_t file[FILE_SIZE]) {
+    memset(file, 0, FILE_SIZE);
+    write_header(file, image_base, 2);
+    write_program(file + PROGRAM, 1, 5, LOAD_OFFSET, image_base,
+                  LOAD_SIZE, IMAGE_SIZE, 0x1000);
+    write_program(file + STACK, 0x6474e551, 6, 0, 0, 0, 0, 0x10);
     memcpy(file + LOAD_OFFSET, sample_code, LOAD_SIZE);
+}
+
+static void make_multi_fixture(uint8_t file[MULTI_FILE_SIZE]) {
+    memset(file, 0, MULTI_FILE_SIZE);
+    const unsigned count = 7;
+    write_header(file, image_base + 0x1000, count);
+    write_program(file + MULTI_PHDR, 6, 4, PROGRAM, image_base + PROGRAM,
+                  count * PROGRAM_SIZE, count * PROGRAM_SIZE, 8);
+    write_program(file + MULTI_HEADERS, 1, 4, 0, image_base,
+                  0x200, 0x200, 0x1000);
+    write_program(file + MULTI_CODE, 1, 5, LOAD_OFFSET, image_base + 0x1000,
+                  LOAD_SIZE, 0x20, 0x1000);
+    write_program(file + MULTI_DATA, 1, 6, MULTI_DATA_OFFSET, image_base + 0x3000,
+                  MULTI_DATA_SIZE, 0x20, 0x1000);
+    write_program(file + MULTI_BSS, 1, 6, 0x4000, image_base + 0x4000,
+                  0, 0x40, 0x1000);
+    write_program(file + MULTI_NOTE, 4, 4, 0x1e0, image_base + 0x1e0,
+                  0x10, 0x10, 4);
+    write_program(file + MULTI_STACK, 0x6474e551, 6, 0, 0, 0, 0, 0x10);
+    memcpy(file + LOAD_OFFSET, sample_code, LOAD_SIZE);
+    memcpy(file + MULTI_DATA_OFFSET, sample_data, MULTI_DATA_SIZE);
 }
 
 static void check_image(void) {
@@ -62,6 +105,11 @@ static void check_image(void) {
     assert(image.bytes != file && image.base == image_base && image.size == IMAGE_SIZE);
     assert(image.entry == image_base && image.code_start == image.base);
     assert(image.code_size == LOAD_SIZE && !memcmp(image.bytes, sample_code, LOAD_SIZE));
+    assert(image.segment_count == 1 && image.segments[0].bytes == image.bytes);
+    assert(image.segments[0].base == image.base && image.segments[0].size == image.size);
+    assert(image.segments[0].file_size == LOAD_SIZE);
+    assert(image.segments[0].permissions ==
+           (SKR_ELF64_SEGMENT_READ | SKR_ELF64_SEGMENT_EXECUTE));
     assert(image.bytes[LOAD_SIZE] == 0 && image.bytes[IMAGE_SIZE - 1] == 0);
     file[LOAD_OFFSET] ^= 0xff;
     assert(image.bytes[0] == sample_code[0]);
@@ -71,9 +119,51 @@ static void check_image(void) {
     assert(image.bytes == owned && image.base == image_base);
     skr_elf64_free(&image);
     assert(!image.bytes && !image.size && !image.base && !image.entry &&
-           !image.code_start && !image.code_size);
+           !image.code_start && !image.code_size && !image.segment_count &&
+           !image.segments[0].bytes);
     skr_elf64_free(&image);
     skr_elf64_free(NULL);
+}
+
+static void check_separate_load_segments(void) {
+    uint8_t file[MULTI_FILE_SIZE];
+    make_multi_fixture(file);
+    SkrElf64Image image = {0};
+    assert(skr_elf64_load(file, sizeof file, &image) == SKR_ELF64_OK);
+    assert(image.base == image_base && image.size == 0x4040 && image.segment_count == 4);
+    assert(image.code_start == image_base + 0x1000 && image.entry == image.code_start);
+    assert(image.code_size == LOAD_SIZE);
+
+    const SkrElf64Segment *headers = &image.segments[0];
+    assert(headers->base == image_base && headers->bytes == image.bytes);
+    assert(headers->permissions == SKR_ELF64_SEGMENT_READ);
+    assert(headers->size == 0x200 && headers->file_size == headers->size);
+    assert(!memcmp(headers->bytes, file, headers->file_size));
+
+    const SkrElf64Segment *code = &image.segments[1];
+    assert(code->base == image.code_start && code->bytes == image.bytes + 0x1000);
+    assert(code->permissions == (SKR_ELF64_SEGMENT_READ | SKR_ELF64_SEGMENT_EXECUTE));
+    assert(code->size == 0x20 && code->file_size == LOAD_SIZE);
+    assert(!memcmp(code->bytes, sample_code, LOAD_SIZE));
+    assert(code->bytes[LOAD_SIZE] == 0);
+
+    const SkrElf64Segment *data = &image.segments[2];
+    assert(data->base == image_base + 0x3000 && data->bytes == image.bytes + 0x3000);
+    assert(data->permissions == (SKR_ELF64_SEGMENT_READ | SKR_ELF64_SEGMENT_WRITE));
+    assert(data->size == 0x20 && data->file_size == MULTI_DATA_SIZE);
+    assert(!memcmp(data->bytes, sample_data, MULTI_DATA_SIZE));
+    for (size_t i = data->file_size; i < data->size; ++i) assert(!data->bytes[i]);
+    assert(!image.bytes[0x2000]);
+
+    const SkrElf64Segment *bss = &image.segments[3];
+    assert(bss->base == image_base + 0x4000 && bss->bytes == image.bytes + 0x4000);
+    assert(bss->permissions == data->permissions && bss->size == 0x40 && !bss->file_size);
+    for (size_t i = 0; i < bss->size; ++i) assert(!bss->bytes[i]);
+
+    data->bytes[0] = 0x80;
+    assert(image.bytes[0x3000] == 0x80 && file[MULTI_DATA_OFFSET] == sample_data[0]);
+    assert(code->bytes[0] == sample_code[0]);
+    skr_elf64_free(&image);
 }
 
 static void check_supported_metadata_and_alignments(void) {
@@ -158,7 +248,7 @@ static void check_malformed_images(void) {
         {"image size limit", PROGRAM + 40, 8, UINT64_MAX, SKR_ELF64_UNSUPPORTED},
         {"small segment alignment", PROGRAM + 48, 8, 1, SKR_ELF64_UNSUPPORTED},
         {"non-power-of-two segment alignment", PROGRAM + 48, 8, 0x1100, SKR_ELF64_INVALID_FORMAT},
-        {"second load", STACK, 4, 1, SKR_ELF64_UNSUPPORTED},
+        {"invalid second load", STACK, 4, 1, SKR_ELF64_INVALID_FORMAT},
         {"dynamic loader metadata", STACK, 4, 2, SKR_ELF64_UNSUPPORTED},
         {"program interpreter", STACK, 4, 3, SKR_ELF64_UNSUPPORTED},
         {"thread-local storage", STACK, 4, 7, SKR_ELF64_UNSUPPORTED},
@@ -177,6 +267,37 @@ static void check_malformed_images(void) {
     }
 }
 
+static void check_malformed_separate_loads(void) {
+    const struct {
+        size_t offset;
+        unsigned width;
+        uint64_t value;
+        SkrElf64Status expected;
+    } cases[] = {
+        {MULTI_DATA + 16, 8, image_base + 0x1000, SKR_ELF64_INVALID_FORMAT},
+        {MULTI_DATA + 8, 8, LOAD_OFFSET, SKR_ELF64_INVALID_FORMAT},
+        {MULTI_DATA + 4, 4, 5, SKR_ELF64_UNSUPPORTED},
+        {MULTI_DATA + 4, 4, 7, SKR_ELF64_UNSUPPORTED},
+        {MULTI_BSS + 16, 8, image_base + 0x2000, SKR_ELF64_INVALID_FORMAT},
+        {MULTI_BSS + 16, 8, image_base + SKR_ELF64_MAX_IMAGE_BYTES, SKR_ELF64_UNSUPPORTED},
+        {MULTI_PHDR + 16, 8, image_base + PROGRAM + 1, SKR_ELF64_INVALID_FORMAT},
+        {MULTI_PHDR + 32, 8, PROGRAM_SIZE, SKR_ELF64_INVALID_FORMAT},
+        {MULTI_NOTE + 8, 8, MULTI_FILE_SIZE, SKR_ELF64_INVALID_FORMAT},
+        {MULTI_NOTE, 4, 6, SKR_ELF64_INVALID_FORMAT},
+        {24, 8, image_base + 0x3000, SKR_ELF64_INVALID_FORMAT},
+        {24, 8, image_base + 0x1000 + LOAD_SIZE, SKR_ELF64_INVALID_FORMAT},
+        {24, 8, image_base + 0x2000, SKR_ELF64_INVALID_FORMAT}
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
+        uint8_t file[MULTI_FILE_SIZE];
+        make_multi_fixture(file);
+        put_le(file + cases[i].offset, cases[i].value, cases[i].width);
+        SkrElf64Image image = {0};
+        assert(skr_elf64_load(file, sizeof file, &image) == cases[i].expected);
+        assert(!image.bytes && !image.segment_count);
+    }
+}
+
 static void check_truncation(void) {
     uint8_t file[FILE_SIZE];
     make_fixture(file);
@@ -191,10 +312,12 @@ static void check_truncation(void) {
 
 int main(void) {
     check_image();
+    check_separate_load_segments();
     check_supported_metadata_and_alignments();
     check_top_of_address_space();
     check_malformed_images();
+    check_malformed_separate_loads();
     check_truncation();
-    puts("ELF64 x86-64 bounded image loading: PASS");
+    puts("ELF64 x86-64 bounded image loading and segment permissions: PASS");
     return 0;
 }
