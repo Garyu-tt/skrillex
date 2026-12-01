@@ -72,6 +72,9 @@ typedef struct SkrX64SystemState {
     unsigned page_fault_active;
     uint64_t cr3;
     unsigned cr3_loaded; /* Zero seeds the register from the paging configuration. */
+    uint64_t gdtr_base;
+    uint16_t gdtr_limit;
+    unsigned gdtr_loaded; /* Zero uses the optional descriptor table in system.idt. */
 } SkrX64SystemState;
 
 typedef void (*SkrX64RouteInterrupts)(void *context, SkrX64Lapic *lapic);
@@ -155,6 +158,8 @@ SkrX64RunStatus skr_x64_run_machine_paged(const SkrMachine *machine,
  * MOV to/from CR3 uses the four-level, no-PCID profile. A successful write
  * persists CR3 and invalidates native blocks before the next fetch. The
  * MOV forms for CR2 and CR3 leave arithmetic flags undefined.
+ * LGDT and SGDT use ten-byte paged RAM operands. Once a GDT is active, the
+ * fixed CPL0 selectors are checked against it during entry and IRETQ.
  */
 SkrX64RunStatus skr_x64_run_system(const SkrMachine *machine,
                                   const SkrX64MmuConfig *paging,

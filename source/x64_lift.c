@@ -114,10 +114,17 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         return decoded;
     if (position == size) goto incomplete;
     const unsigned modrm = code[position++];
-    if (opcode == 0x01 && (modrm & 0x38u) == 0x18u && (modrm >> 6) != 3u) {
+    if (opcode == 0x01 && (modrm >> 6) != 3u) {
+        SkrX64SystemOpcode system;
+        switch ((modrm >> 3) & 7u) {
+            case 0: system = SKR_X64_SYSTEM_SGDT; break;
+            case 2: system = SKR_X64_SYSTEM_LGDT; break;
+            case 3: system = SKR_X64_SYSTEM_LIDT; break;
+            default: return decoded;
+        }
         if (!decode_memory_address(code, size, &position, modrm, rex, pc, &decoded.address))
             goto incomplete;
-        decoded.opcode = SKR_X64_SYSTEM_LIDT;
+        decoded.opcode = system;
     } else if (opcode == 0x20 && (modrm & 0xf8u) == 0xd0u) {
         decoded.opcode = SKR_X64_SYSTEM_READ_CR2;
     } else if ((opcode == 0x20 || opcode == 0x22) && (modrm & 0xf8u) == 0xd8u) {

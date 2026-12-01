@@ -33,6 +33,8 @@ Another guest loads its own IDTR with LIDT and handles a page fault by
 updating its page table and retrying the faulting instruction after IRETQ.
 The system profile also switches guest CR3 between distinct instruction
 and data mappings and preserves the active root across budget stops.
+The guest can load and read back GDTR. Interrupt entry and IRETQ check the
+active GDT's ring-0 segment descriptors.
 Deterministic AOT artifacts have a separate verification gate.
 
 On AArch64 Linux, run `make host` and

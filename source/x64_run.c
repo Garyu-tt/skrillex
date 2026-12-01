@@ -15,7 +15,7 @@ enum {
     X64_CACHE_ENTRIES = 64,
     X64_CACHE_BYTES = 512 * 1024,
     X64_CODE_CAPACITY = 64 * 1024,
-    X64_IDTR_BYTES = 10
+    X64_DESCRIPTOR_OPERAND_BYTES = 10
 };
 
 typedef struct AddressSpace {
@@ -54,7 +54,7 @@ typedef struct RamPart {
 } RamPart;
 
 typedef struct DataStage {
-    uint8_t bytes[X64_IDTR_BYTES];
+    uint8_t bytes[X64_DESCRIPTOR_OPERAND_BYTES];
     RamPart parts[2];
     size_t part_count;
     uint64_t mmio_address;
@@ -181,6 +181,14 @@ static void read_staged_data(DataStage *stage) {
     for (size_t part = 0; part < stage->part_count; ++part) {
         const RamPart *read = &stage->parts[part];
         memcpy(stage->bytes + read->offset, read->source, read->size);
+    }
+}
+
+static void write_staged_data(const DataStage *stage) {
+    skr_x64_mmu_apply_ad(&stage->updates);
+    for (size_t part = 0; part < stage->part_count; ++part) {
+        const RamPart *write = &stage->parts[part];
+        memcpy(write->destination, stage->bytes + write->offset, write->size);
     }
 }
 
@@ -312,13 +320,17 @@ static SkrX64RunStatus deliver_page_fault(const AddressSpace *space, SystemCpu *
     return SKR_X64_RUN_OK;
 }
 
-static SkrX64RunStatus load_idtr(const AddressSpace *space, const SkrX64MemoryAccess *access,
-                                 SystemCpu *cpu, SkrX64RunResult *result) {
+static SkrX64RunStatus load_table_register(const AddressSpace *space,
+                                          const SkrX64MemoryAccess *access,
+                                          uint64_t *table_base, uint16_t *table_limit,
+                                          SkrX64RunResult *result) {
     uint64_t address = skr_x64_memory_address(access, &result->machine);
     DataStage stage = {0};
     AccessFault fault = {0};
-    if (!stage_data(space, address, X64_IDTR_BYTES, 0, &stage, &fault) || stage.is_mmio)
-        return report_access_fault(result, &fault, X64_IDTR_BYTES, SKR_X64_RUN_MEMORY_FAULT);
+    if (!stage_data(space, address, X64_DESCRIPTOR_OPERAND_BYTES, 0, &stage, &fault) ||
+        stage.is_mmio)
+        return report_access_fault(result, &fault, X64_DESCRIPTOR_OPERAND_BYTES,
+                                    SKR_X64_RUN_MEMORY_FAULT);
 
     read_staged_data(&stage);
     uint64_t base = 0;
@@ -326,12 +338,32 @@ static SkrX64RunStatus load_idtr(const AddressSpace *space, const SkrX64MemoryAc
         base |= (uint64_t)stage.bytes[2 + byte] << (8 * byte);
     if (!canonical_span(base, 1)) {
         result->memory_address = address;
-        result->memory_width = X64_IDTR_BYTES;
+        result->memory_width = X64_DESCRIPTOR_OPERAND_BYTES;
         result->memory_status = SKR_MACHINE_RANGE;
         return SKR_X64_RUN_EXECUTION_FAILED;
     }
-    cpu->idt.idtr_base = base;
-    cpu->idt.limit = (uint16_t)(stage.bytes[0] | ((uint16_t)stage.bytes[1] << 8));
+    *table_base = base;
+    *table_limit = (uint16_t)(stage.bytes[0] | ((uint16_t)stage.bytes[1] << 8));
+    return SKR_X64_RUN_OK;
+}
+
+static SkrX64RunStatus store_gdtr(const AddressSpace *space, const SkrX64MemoryAccess *access,
+                                 const SystemCpu *cpu, SkrBlockCache *cache,
+                                 SkrX64RunResult *result) {
+    uint64_t address = skr_x64_memory_address(access, &result->machine);
+    DataStage stage = {0};
+    AccessFault fault = {0};
+    if (!stage_data(space, address, X64_DESCRIPTOR_OPERAND_BYTES, 1, &stage, &fault) ||
+        stage.is_mmio)
+        return report_access_fault(result, &fault, X64_DESCRIPTOR_OPERAND_BYTES,
+                                    SKR_X64_RUN_MEMORY_FAULT);
+
+    stage.bytes[0] = (uint8_t)cpu->idt.gdtr_limit;
+    stage.bytes[1] = (uint8_t)(cpu->idt.gdtr_limit >> 8);
+    for (unsigned byte = 0; byte < sizeof cpu->idt.gdtr_base; ++byte)
+        stage.bytes[2 + byte] = (uint8_t)(cpu->idt.gdtr_base >> (8 * byte));
+    write_staged_data(&stage);
+    invalidate_all_blocks(cache, result);
     return SKR_X64_RUN_OK;
 }
 
@@ -347,6 +379,10 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             space->machine, space->paging, &cpu->idt, &arch, &result->interrupt);
         if (result->interrupt_status != SKR_X64_INTERRUPT_OK)
             return SKR_X64_RUN_INTERRUPT_FAULT;
+        if (cpu->idt.gdtr_loaded) {
+            /* The descriptor accessed bit may alias code or a page-table entry. */
+            invalidate_all_blocks(cache, result);
+        }
         import_rflags(&result->machine, arch.rflags, SKR_X64_SYSTEM_DEFINED_FLAGS);
         if (cpu->page_fault_active && frame == cpu->page_fault_return_rsp) {
             cpu->page_fault_active = 0;
@@ -354,8 +390,22 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         }
         ++result->interrupt_returns;
     } else {
-        if (opcode == SKR_X64_SYSTEM_LIDT) {
-            SkrX64RunStatus status = load_idtr(space, &instruction->address, cpu, result);
+        if (opcode == SKR_X64_SYSTEM_LIDT || opcode == SKR_X64_SYSTEM_LGDT) {
+            uint64_t base;
+            uint16_t limit;
+            SkrX64RunStatus status = load_table_register(space, &instruction->address,
+                                                          &base, &limit, result);
+            if (status != SKR_X64_RUN_OK) return status;
+            if (opcode == SKR_X64_SYSTEM_LGDT) {
+                cpu->idt.gdtr_base = base;
+                cpu->idt.gdtr_limit = limit;
+                cpu->idt.gdtr_loaded = 1;
+            } else {
+                cpu->idt.idtr_base = base;
+                cpu->idt.limit = limit;
+            }
+        } else if (opcode == SKR_X64_SYSTEM_SGDT) {
+            SkrX64RunStatus status = store_gdtr(space, &instruction->address, cpu, cache, result);
             if (status != SKR_X64_RUN_OK) return status;
         } else if (opcode == SKR_X64_SYSTEM_READ_CR2 || opcode == SKR_X64_SYSTEM_READ_CR3) {
             uint64_t value = opcode == SKR_X64_SYSTEM_READ_CR2 ? cpu->cr2 : space->paging->cr3;
@@ -431,6 +481,11 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         if (space->state->idtr_loaded) {
             cpu.idt.idtr_base = space->state->idtr_base;
             cpu.idt.limit = space->state->idtr_limit;
+        }
+        if (space->state->gdtr_loaded) {
+            cpu.idt.gdtr_base = space->state->gdtr_base;
+            cpu.idt.gdtr_limit = space->state->gdtr_limit;
+            cpu.idt.gdtr_loaded = 1;
         }
         cpu.cr2 = space->state->cr2;
         cpu.page_fault_return_rsp = space->state->page_fault_return_rsp;
@@ -653,11 +708,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                 (void)skr_block_cache_put(&cache, &key, view.payload, view.payload_size);
         }
         if (access->is_store) {
-            skr_x64_mmu_apply_ad(&stage.updates);
-            for (size_t part = 0; part < stage.part_count; ++part) {
-                const RamPart *write = &stage.parts[part];
-                memcpy(write->destination, stage.bytes + write->offset, write->size);
-            }
+            write_staged_data(&stage);
             if (mode == SKR_X64_RUN_NATIVE) {
                 if (space->paging) {
                     /* A virtual store may alias code or change its page tables. */
@@ -714,6 +765,9 @@ finish:
         space->state->page_fault_active = cpu.page_fault_active;
         space->state->cr3 = space->paging->cr3;
         space->state->cr3_loaded = 1;
+        space->state->gdtr_base = cpu.idt.gdtr_base;
+        space->state->gdtr_limit = cpu.idt.gdtr_limit;
+        space->state->gdtr_loaded = cpu.idt.gdtr_loaded;
     }
 done:
     skr_block_cache_destroy(&cache);
@@ -799,6 +853,10 @@ SkrX64RunStatus skr_x64_run_system(const SkrMachine *machine,
         (state->rflags & ~SKR_X64_SYSTEM_RFLAGS_MASK) ||
         (state->defined_flags & ~SKR_X64_SYSTEM_DEFINED_FLAGS) ||
         state->idtr_loaded > 1 || state->cr3_loaded > 1 || state->page_fault_active > 1 ||
+        state->gdtr_loaded > 1 || system->idt.gdtr_loaded > 1 ||
+        (state->gdtr_loaded && !canonical_span(state->gdtr_base, 1)) ||
+        (!state->gdtr_loaded && system->idt.gdtr_loaded &&
+         !canonical_span(system->idt.gdtr_base, 1)) ||
         (state->page_fault_active && !canonical_span(state->page_fault_return_rsp, 1)) ||
         state->interrupt_shadow > 1 || state->halted > 1 ||
         (state->interrupt_shadow && state->halted) ||

@@ -31,10 +31,10 @@ Unlisted catalog entries are counted as `missing`. Claims are keyed by stable en
 
 | Stage | Missing | Partial | Implemented, unverified | Verified | Unsupported by design |
 |---|---:|---:|---:|---:|---:|
-| Decode | 1169 | 65 | 0 | 0 | 0 |
-| Semantics | 1170 | 64 | 0 | 0 | 0 |
+| Decode | 1167 | 67 | 0 | 0 | 0 |
+| Semantics | 1168 | 66 | 0 | 0 | 0 |
 | Translation | 1177 | 57 | 0 | 0 | 0 |
-| Full verification | 1170 | 64 | 0 | 0 | 0 |
+| Full verification | 1168 | 66 | 0 | 0 | 0 |
 
 ## Largest extension groups
 
@@ -61,6 +61,6 @@ Unlisted catalog entries are counted as `missing`. Claims are keyed by stable en
 - XED does not supply executable operational semantics; semantic and translation stages require separate implementations and tests.
 - The overlay records exact XED entries exercised by IA-32 and AMD64 runtime tests. Partial claims describe only the verified operand widths, prefixes, register or memory variants, and guest modes.
 - AMD64 evidence includes register and arithmetic comparisons with native x86 flags, all short and near Jcc, and native dword/qword MOV through checked Machine RAM under QEMU. The dword form also drives the opt-in VirtIO-MMIO test. The freestanding C3 entry completion carries decoding evidence only.
-- AMD64 system tests cover CLI, STI, HLT, IRETQ, LIDT, MOV from CR2 and MOV to or from CR3 in the portable dispatcher. These entries carry decode, semantics and verification evidence for the CPL0 test profile.
+- AMD64 system tests cover CLI, STI, HLT, IRETQ, LIDT, LGDT, SGDT, MOV from CR2 and MOV to or from CR3 in the portable dispatcher. These entries carry decode, semantics and verification evidence for the CPL0 test profile.
 - IA-32 native evidence includes PE32 memory MOV, LEA, a boundary fault and a native guest code write that invalidates a cached block.
 - Unlisted legacy interpreter behavior remains unreviewed under this exact-entry evidence contract and is not silently promoted from release notes.

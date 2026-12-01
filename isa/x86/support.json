@@ -278,6 +278,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
+    "xed:99f2f50a9f2629dfe6112db0": {
+      "comment": "AMD64 CPL0 LGDT reads a ten-byte ModR/M RAM operand and persists GDTR.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_gdt_regression.c::verify_gdt"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_gdt_regression.c::verify_gdt"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes LGDT directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_gdt_regression.c::verify_gdt"]}
+    },
     "xed:a446fb859b621d5f8dbf4820": {
       "comment": "AMD64 JNL supports the unprefixed rel32 form.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
@@ -305,6 +312,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu"]},
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]}
+    },
+    "xed:bc282097ff96e69164ddaa9e": {
+      "comment": "AMD64 CPL0 SGDT stores the ten-byte GDTR image transactionally to paged RAM.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_gdt_regression.c::verify_gdt"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_gdt_regression.c::verify_gdt"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes SGDT directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_gdt_regression.c::verify_gdt"]}
     },
     "xed:bc4ed1cd59b7d0e7d1b5471a": {
       "comment": "IA-32 short relative JMP is tested; the same XED entry also contains a 64-bit alternative. AMD64 EB supports an unprefixed rel8 target.",
@@ -464,7 +478,7 @@
   "notes": [
     "The overlay records exact XED entries exercised by IA-32 and AMD64 runtime tests. Partial claims describe only the verified operand widths, prefixes, register or memory variants, and guest modes.",
     "AMD64 evidence includes register and arithmetic comparisons with native x86 flags, all short and near Jcc, and native dword/qword MOV through checked Machine RAM under QEMU. The dword form also drives the opt-in VirtIO-MMIO test. The freestanding C3 entry completion carries decoding evidence only.",
-    "AMD64 system tests cover CLI, STI, HLT, IRETQ, LIDT, MOV from CR2 and MOV to or from CR3 in the portable dispatcher. These entries carry decode, semantics and verification evidence for the CPL0 test profile.",
+    "AMD64 system tests cover CLI, STI, HLT, IRETQ, LIDT, LGDT, SGDT, MOV from CR2 and MOV to or from CR3 in the portable dispatcher. These entries carry decode, semantics and verification evidence for the CPL0 test profile.",
     "IA-32 native evidence includes PE32 memory MOV, LEA, a boundary fault and a native guest code write that invalidates a cached block.",
     "Unlisted legacy interpreter behavior remains unreviewed under this exact-entry evidence contract and is not silently promoted from release notes."
   ],
