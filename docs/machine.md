@@ -12,7 +12,7 @@ presentation and device I/O adapters.
 | Profile | Executable boundary | Further requirements |
 |---|---|---|
 | Application Mode | PE32 reference runtime and a freestanding AMD64 PE32+/ELF64 runner. Both 64-bit loaders map independent R, RX and RW ranges, including zero-filled BSS. | Guest calling convention, dynamic loading, OS ABI adaptation and threads. |
-| System Mode | A flat or paged AMD64 guest sets up VirtIO-MMIO and reads a block sector. The paged profile translates instruction fetch, RAM and MMIO through caller-supplied four-level tables. | x86 reset and privilege state, integrating A/D updates into execution, TLB, exception delivery, interrupt controllers, clocks, PCI and firmware boot. |
+| System Mode | A flat or paged AMD64 guest sets up VirtIO-MMIO and reads a block sector. The paged profile updates A/D state in four-level tables and checks a host-routed IRQ through a single-vCPU xAPIC. | x86 reset and privilege state, TLB, architectural exception and interrupt entry, level routing, clocks, PCI and firmware boot. |
 | Installation Mode | Deterministic AMD64 entry-block compilation writes a versioned artifact with exact guest bytes and AArch64 code. Verification recompiles with the current backend and compares the entire artifact. | A whole-program inventory, relocations, a persistently reusable trust boundary, semantic deduplication and AOT/JIT handoff for dynamic blocks. |
 
 ## Address map and device execution
@@ -47,11 +47,18 @@ are cleared after paged stores because an alias can change code or a
 page-table entry. The remap regression re-enters the same linear address
 and executes code from its replacement physical page.
 
-The runner probes without modifying page tables. The separate
-`skr_x64_mmu_touch` operation marks accessed entries and the dirty write leaf
-after a successful walk. It preflights every required table RAM write before
-publishing any bit changes. Hardware fault timing, TLB and exception delivery
-remain separate work. [Intel SDM, volume 3A, sections 5.7–5.8](https://www.intel.com/content/www/us/en/content-details/874249/intel-64-and-ia-32-architectures-software-developer-s-manual-volume-3a-system-programming-guide-part-1.html).
+Decoder lookahead probes page tables without changing them. The runner sets
+Accessed for the bytes of a block selected within the remaining instruction
+budget. It rereads code after an A-bit change so executable aliases see the
+new bytes. For RAM operands it checks every span and paging-entry write before
+publishing any operand effects. A read observes A bits before loading an
+aliased table entry. A RAM store sets Dirty before publishing its bytes, so an
+explicit store to its own paging entry can clear the bits. MMIO publishes its
+translation effects before invoking a device, including when the device
+rejects the request. `skr_x64_mmu_touch` remains available for an explicit
+single-page operation. Speculative A-bit timing, TLB and architectural fault
+delivery remain outside this serialized execution profile. [Intel SDM,
+volume 3A, sections 5.7–5.8](https://www.intel.com/content/www/us/en/content-details/874249/intel-64-and-ia-32-architectures-software-developer-s-manual-volume-3a-system-programming-guide-part-1.html).
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index
@@ -62,10 +69,16 @@ service on `DRIVER_OK` and exposes the interrupt level and acknowledgment.
 The test guest builds its own descriptors and queue in RAM above 4 GiB,
 reads a 512-byte sector, and acknowledges the used-buffer interrupt.
 The integration test also runs with AArch64-generated CPU blocks under QEMU
-and nonidentity linear mappings for code, RAM and MMIO. VirtIO descriptors
-contain physical DMA addresses.
-The transport provides a virtual IRQ line. Delivery through a guest interrupt
-controller and concurrent DMA remain separate work. [OASIS VirtIO 1.3](https://docs.oasis-open.org/virtio/virtio/v1.3/virtio-v1.3.html).
+and nonidentity linear mappings for code, RAM, VirtIO and the local APIC.
+VirtIO descriptors contain physical DMA addresses. [OASIS VirtIO 1.3](https://docs.oasis-open.org/virtio/virtio/v1.3/virtio-v1.3.html).
+
+The xAPIC models a single vCPU with fixed edge vectors, TPR/PPR priority,
+pending IRR bits, in-service ISR bits and EOI through a physical MMIO page.
+The host test observes the VirtIO assertion, submits a routed vector and
+explicitly accepts it at a CPU boundary. The guest observes IRR and ISR,
+acknowledges VirtIO and writes EOI. Delivering an interrupt through the guest
+IDT, level-triggered routing, LAPIC timers and interprocessor interrupts remain
+separate work. [Intel SDM, volume 3A, chapter 12](https://www.intel.com/content/www/us/en/content-details/874249/intel-64-and-ia-32-architectures-software-developer-s-manual-volume-3a-system-programming-guide-part-1.html).
 
 ## Offline entry compilation
 

@@ -80,9 +80,11 @@ SkrX64RunStatus skr_x64_run_machine_io(const SkrMachine *machine,
 
 /*
  * Execute a bounded linear code interval through four-level guest paging.
- * The current profile probes without A/D or TLB side effects. An operand
- * crossing a page boundary is staged across RAM spans before any write.
- * MMIO is serialized and an MMIO operand has to fit in one translated page.
+ * Decoding probes without A/D effects. Execution sets Accessed on selected
+ * fetch pages and on checked operands, and Dirty on write leaves. A RAM
+ * operand and the corresponding paging changes are staged across both
+ * spans before any write. MMIO uses one translated page and updates paging
+ * entries before the serialized device callback. No TLB is used.
  * On PAGE_FAULT, guest_pc is the instruction start and mmu.linear_address
  * identifies the failing fetch or data address.
  */

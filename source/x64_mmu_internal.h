@@ -1,0 +1,28 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#ifndef SKRILLEX_X64_MMU_INTERNAL_H
+#define SKRILLEX_X64_MMU_INTERNAL_H
+
+#include "skrillex/x64_mmu.h"
+
+/* An instruction window or data operand can span at most two base pages. */
+enum { SKR_X64_MMU_MAX_AD_UPDATES = 2 * 4 };
+
+typedef struct SkrX64MmuAdUpdate {
+    uint8_t *target;
+    uint8_t mask;
+} SkrX64MmuAdUpdate;
+
+typedef struct SkrX64MmuAdUpdates {
+    SkrX64MmuAdUpdate entries[SKR_X64_MMU_MAX_AD_UPDATES];
+    size_t count;
+} SkrX64MmuAdUpdates;
+
+/* Discard the transaction after any failure. The Machine must stay serialized. */
+SkrX64MmuStatus skr_x64_mmu_stage_ad(const SkrMachine *machine,
+                                     const SkrX64MmuConfig *config,
+                                     uint64_t linear, SkrX64MmuAccess access,
+                                     unsigned cpl, SkrX64MmuResult *result,
+                                     SkrX64MmuAdUpdates *updates);
+void skr_x64_mmu_apply_ad(const SkrX64MmuAdUpdates *updates);
+
+#endif

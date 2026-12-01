@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-#include "skrillex/x64_mmu.h"
+#include "x64_mmu_internal.h"
 
 #define PAGE_PRESENT (UINT64_C(1) << 0)
 #define PAGE_WRITE   (UINT64_C(1) << 1)
@@ -123,38 +123,54 @@ SkrX64MmuStatus skr_x64_mmu_probe(const SkrMachine *machine,
     return walk_pages(machine, config, linear, access, cpl, result, NULL);
 }
 
-SkrX64MmuStatus skr_x64_mmu_touch(const SkrMachine *machine,
-                                  const SkrX64MmuConfig *config,
-                                  uint64_t linear, SkrX64MmuAccess access,
-                                  unsigned cpl, SkrX64MmuResult *result) {
+SkrX64MmuStatus skr_x64_mmu_stage_ad(const SkrMachine *machine,
+                                     const SkrX64MmuConfig *config,
+                                     uint64_t linear, SkrX64MmuAccess access,
+                                     unsigned cpl, SkrX64MmuResult *result,
+                                     SkrX64MmuAdUpdates *updates) {
     PageWalk walk = {0};
     SkrX64MmuStatus status = walk_pages(machine, config, linear, access, cpl,
                                         result, &walk);
     if (status != SKR_X64_MMU_OK) return status;
 
-    uint8_t *targets[PAGE_TABLE_LEVELS] = {0};
-    uint8_t bits[PAGE_TABLE_LEVELS];
     for (unsigned i = 0; i < walk.count; ++i) {
-        bits[i] = PAGE_ACCESSED;
+        uint8_t bits = PAGE_ACCESSED;
         if (i + 1 == walk.count && access == SKR_X64_MMU_WRITE)
-            bits[i] |= PAGE_DIRTY;
+            bits |= PAGE_DIRTY;
         const PageWalkEntry *entry = &walk.entries[i];
-        if ((entry->low_byte & bits[i]) == bits[i]) continue;
+        if ((entry->low_byte & bits) == bits) continue;
 
-        result->machine_status = skr_machine_ram_write_span(
-            machine, entry->address, sizeof(uint64_t), &targets[i]);
+        uint8_t *target;
+        result->machine_status = updates->count == SKR_X64_MMU_MAX_AD_UPDATES
+            ? SKR_MACHINE_RANGE
+            : skr_machine_ram_write_span(machine, entry->address, sizeof(uint64_t),
+                                         &target);
         if (result->machine_status != SKR_MACHINE_OK) {
             result->table_address = entry->address;
             result->physical_address = 0;
             result->page_size = 0;
             return SKR_X64_MMU_AD_UPDATE_FAILED;
         }
+        updates->entries[updates->count++] = (SkrX64MmuAdUpdate){target, bits};
     }
-
-    /* A/D live in the first byte of every little-endian paging entry. */
-    for (unsigned i = 0; i < walk.count; ++i)
-        if (targets[i]) *targets[i] |= bits[i];
     return SKR_X64_MMU_OK;
+}
+
+void skr_x64_mmu_apply_ad(const SkrX64MmuAdUpdates *updates) {
+    /* A/D live in the first byte of every little-endian paging entry. */
+    for (size_t i = 0; i < updates->count; ++i)
+        *updates->entries[i].target |= updates->entries[i].mask;
+}
+
+SkrX64MmuStatus skr_x64_mmu_touch(const SkrMachine *machine,
+                                  const SkrX64MmuConfig *config,
+                                  uint64_t linear, SkrX64MmuAccess access,
+                                  unsigned cpl, SkrX64MmuResult *result) {
+    SkrX64MmuAdUpdates updates = {0};
+    SkrX64MmuStatus status = skr_x64_mmu_stage_ad(machine, config, linear, access,
+                                                cpl, result, &updates);
+    if (status == SKR_X64_MMU_OK) skr_x64_mmu_apply_ad(&updates);
+    return status;
 }
 
 const char *skr_x64_mmu_status_name(SkrX64MmuStatus status) {

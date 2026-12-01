@@ -356,22 +356,22 @@ static int lift_register_effect(UsirProgram *program,
     }
 }
 
-UsirStatus skr_x64_lift_block(const uint8_t *code, size_t code_size,
-                            uint64_t guest_pc, UsirProgram *program,
-                            SkrX64LiftResult *result) {
+UsirStatus skr_x64_lift_block_limit(const uint8_t *code, size_t code_size,
+                                  uint64_t guest_pc, size_t instruction_limit,
+                                  UsirProgram *program, SkrX64LiftResult *result) {
     SkrX64LiftResult local_result;
     if (!result) result = &local_result;
     *result = (SkrX64LiftResult){.fallthrough_pc = guest_pc, .branch_pc = guest_pc};
     if (program) usir_program_reset(program);
-    if (!code || !code_size || !program) {
+    if (!code || !code_size || !program || !instruction_limit ||
+        instruction_limit > SKR_X64_MAX_BLOCK_INSTRUCTIONS) {
         result->status = USIR_STATUS_INVALID_PROGRAM;
         return result->status;
     }
 
     size_t position = 0;
     UsirValue condition = 0;
-    while (position < code_size &&
-           result->instruction_count < SKR_X64_MAX_BLOCK_INSTRUCTIONS) {
+    while (position < code_size && result->instruction_count < instruction_limit) {
         result->stop_offset = position;
         result->stop_opcode = code[position];
         DecodedInstruction instruction;
@@ -444,4 +444,11 @@ emit_failed:
     result->instruction_count = 0;
     result->memory_access.width = 0;
     return result->status;
+}
+
+UsirStatus skr_x64_lift_block(const uint8_t *code, size_t code_size,
+                            uint64_t guest_pc, UsirProgram *program,
+                            SkrX64LiftResult *result) {
+    return skr_x64_lift_block_limit(code, code_size, guest_pc,
+                                   SKR_X64_MAX_BLOCK_INSTRUCTIONS, program, result);
 }

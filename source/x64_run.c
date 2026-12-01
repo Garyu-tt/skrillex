@@ -5,12 +5,13 @@
 #include "skrillex/block_cache.h"
 #include "skrillex/usir_opt.h"
 #include "skrillex/x64_lift.h"
+#include "x64_mmu_internal.h"
 
 #include <stdlib.h>
 #include <string.h>
 
 enum {
-    X64_DECODE_WINDOW = 64 * 15,
+    X64_DECODE_WINDOW = SKR_X64_MAX_BLOCK_INSTRUCTIONS * 15,
     X64_CACHE_ENTRIES = 64,
     X64_CACHE_BYTES = 512 * 1024,
     X64_CODE_CAPACITY = 64 * 1024
@@ -30,18 +31,20 @@ typedef struct AccessFault {
     SkrX64MmuResult walk;
 } AccessFault;
 
-typedef struct RamWrite {
+typedef struct RamPart {
+    const uint8_t *source;
     uint8_t *destination;
     size_t offset;
     size_t size;
-} RamWrite;
+} RamPart;
 
 typedef struct DataStage {
     uint8_t bytes[8];
-    RamWrite writes[2];
-    size_t write_count;
+    RamPart parts[2];
+    size_t part_count;
     uint64_t mmio_address;
     int is_mmio;
+    SkrX64MmuAdUpdates updates;
 } DataStage;
 
 static int canonical_span(uint64_t address, size_t size) {
@@ -53,12 +56,17 @@ static int canonical_span(uint64_t address, size_t size) {
 
 static size_t physical_span(const AddressSpace *space, uint64_t linear, size_t size,
                              SkrX64MmuAccess access, uint64_t *physical,
-                             AccessFault *fault) {
+                             AccessFault *fault, SkrX64MmuAdUpdates *updates) {
     fault->linear = linear;
     *physical = linear;
     if (!space->paging) return size;
-    fault->paging = skr_x64_mmu_probe(space->machine, space->paging, linear,
-                                      access, space->cpl, &fault->walk);
+    if (updates)
+        fault->paging = skr_x64_mmu_stage_ad(space->machine, space->paging,
+                                           linear, access, space->cpl,
+                                           &fault->walk, updates);
+    else
+        fault->paging = skr_x64_mmu_probe(space->machine, space->paging, linear,
+                                          access, space->cpl, &fault->walk);
     if (fault->paging != SKR_X64_MMU_OK) {
         fault->backing = fault->walk.machine_status;
         return 0;
@@ -75,7 +83,7 @@ static size_t fetch_paged(const AddressSpace *space, uint64_t start, size_t size
     while (copied < size) {
         uint64_t physical;
         size_t span = physical_span(space, start + copied, size - copied,
-                                     SKR_X64_MMU_EXECUTE, &physical, fault);
+                                     SKR_X64_MMU_EXECUTE, &physical, fault, NULL);
         if (!span) break;
         const uint8_t *source;
         SkrMachineStatus status = skr_machine_ram_span(
@@ -100,6 +108,18 @@ static size_t fetch_paged(const AddressSpace *space, uint64_t start, size_t size
     return copied;
 }
 
+static int stage_fetch_ad(const AddressSpace *space, uint64_t start, size_t size,
+                          AccessFault *fault, SkrX64MmuAdUpdates *updates) {
+    for (size_t offset = 0; offset < size;) {
+        uint64_t physical;
+        size_t span = physical_span(space, start + offset, size - offset,
+                                     SKR_X64_MMU_EXECUTE, &physical, fault, updates);
+        if (!span) return 0;
+        offset += span;
+    }
+    return 1;
+}
+
 static int stage_data(const AddressSpace *space, uint64_t linear, size_t size,
                        int is_store, DataStage *stage, AccessFault *fault) {
     fault->linear = linear;
@@ -115,25 +135,15 @@ static int stage_data(const AddressSpace *space, uint64_t linear, size_t size,
         uint64_t physical;
         size_t span = physical_span(space, linear + offset, size - offset,
                                      is_store ? SKR_X64_MMU_WRITE : SKR_X64_MMU_READ,
-                                     &physical, fault);
+                                     &physical, fault, &stage->updates);
         if (!span) return 0;
+        RamPart part = {.offset = offset, .size = span};
         if (is_store) {
-            uint8_t *destination;
             fault->backing = skr_machine_ram_write_span(space->machine, physical,
-                                                         span, &destination);
-            if (fault->backing == SKR_MACHINE_OK) {
-                if (stage->write_count >= sizeof stage->writes / sizeof stage->writes[0]) {
-                    fault->backing = SKR_MACHINE_RANGE;
-                    return 0;
-                }
-                stage->writes[stage->write_count++] = (RamWrite){destination, offset, span};
-            }
+                                                         span, &part.destination);
         } else {
-            const uint8_t *source;
             fault->backing = skr_machine_ram_span(space->machine, physical, span,
-                                                   SKR_MACHINE_READ, &source);
-            if (fault->backing == SKR_MACHINE_OK)
-                memcpy(stage->bytes + offset, source, span);
+                                                   SKR_MACHINE_READ, &part.source);
         }
         if (fault->backing == SKR_MACHINE_NOT_RAM && space->allow_mmio && span == size) {
             stage->is_mmio = 1;
@@ -141,6 +151,11 @@ static int stage_data(const AddressSpace *space, uint64_t linear, size_t size,
             return 1;
         }
         if (fault->backing != SKR_MACHINE_OK) return 0;
+        if (stage->part_count == sizeof stage->parts / sizeof stage->parts[0]) {
+            fault->backing = SKR_MACHINE_RANGE;
+            return 0;
+        }
+        stage->parts[stage->part_count++] = part;
         offset += span;
     }
     return 1;
@@ -236,6 +251,9 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         SkrBlockCacheView view = {0};
         int found = 0;
         SkrX64LiftResult lift;
+        size_t remaining = instruction_budget - result->instructions;
+        size_t limit = remaining < SKR_X64_MAX_BLOCK_INSTRUCTIONS
+                           ? remaining : SKR_X64_MAX_BLOCK_INSTRUCTIONS;
         if (mode == SKR_X64_RUN_NATIVE &&
             skr_block_cache_lookup_prefix(&cache, &key, &view, &found) !=
                 SKR_BLOCK_CACHE_OK) {
@@ -248,9 +266,11 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                 goto done;
             }
             memcpy(&lift, view.payload, sizeof lift);
-        } else {
-            result->ir_status = skr_x64_lift_block(key.source, key.source_size,
-                                                    pc, &program, &lift);
+            if (lift.instruction_count > limit) found = 0;
+        }
+        if (!found) {
+            result->ir_status = skr_x64_lift_block_limit(
+                key.source, key.source_size, pc, limit, &program, &lift);
             if (result->ir_status != USIR_STATUS_OK) {
                 result->stop_opcode = lift.stop_opcode;
                 if (fetch_short && lift.needs_more) {
@@ -264,10 +284,26 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             }
             key.source_size = lift.bytes_consumed;
         }
-        if (!lift.instruction_count || lift.instruction_count >
-                                          instruction_budget - result->instructions) {
-            status = SKR_X64_RUN_BUDGET_EXHAUSTED;
+        if (!lift.instruction_count || !lift.bytes_consumed ||
+            lift.bytes_consumed > available || lift.instruction_count > limit) {
+            status = SKR_X64_RUN_TRANSLATION_FAILED;
             goto done;
+        }
+        if (space->paging) {
+            AccessFault update_fault = {0};
+            SkrX64MmuAdUpdates updates = {0};
+            if (!stage_fetch_ad(space, pc, lift.bytes_consumed, &update_fault, &updates)) {
+                status = report_access_fault(result, &update_fault, 1, SKR_X64_RUN_INVALID_PC);
+                goto done;
+            }
+            if (updates.count) {
+                skr_x64_mmu_apply_ad(&updates);
+                /* An executable alias of a page table can expose the new A bits. */
+                uint8_t refreshed[X64_DECODE_WINDOW];
+                if (fetch_paged(space, pc, available, refreshed, &update_fault) != available ||
+                    memcmp(refreshed, fetched, available) != 0)
+                    continue;
+            }
         }
 
         UsirMachine next = result->machine;
@@ -293,6 +329,8 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                 goto done;
             }
             if (stage.is_mmio) {
+                /* Complete translation before calling a device that may DMA into RAM. */
+                skr_x64_mmu_apply_ad(&stage.updates);
                 result->memory_status = execute_mmio(space->machine, access,
                                                       stage.mmio_address, &next);
                 if (result->memory_status != SKR_MACHINE_OK) {
@@ -313,6 +351,13 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                 ++result->instructions;
                 ++result->mmio_accesses;
                 continue;
+            }
+            if (!access->is_store) {
+                skr_x64_mmu_apply_ad(&stage.updates);
+                for (size_t part = 0; part < stage.part_count; ++part) {
+                    const RamPart *read = &stage.parts[part];
+                    memcpy(stage.bytes + read->offset, read->source, read->size);
+                }
             }
             next.memory = stage.bytes;
             next.memory_base = address;
@@ -357,12 +402,15 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         if (mode == SKR_X64_RUN_NATIVE) {
             ++result->native_blocks;
             if (found) ++result->cache_hits;
-            else if (lift.end != SKR_X64_LIFT_UNSUPPORTED)
+            else if (lift.end != SKR_X64_LIFT_UNSUPPORTED &&
+                     (lift.end != SKR_X64_LIFT_INSTRUCTION_LIMIT ||
+                      limit == SKR_X64_MAX_BLOCK_INSTRUCTIONS))
                 (void)skr_block_cache_put(&cache, &key, view.payload, view.payload_size);
         }
-        if (stage.write_count) {
-            for (size_t part = 0; part < stage.write_count; ++part) {
-                const RamWrite *write = &stage.writes[part];
+        if (access->is_store) {
+            skr_x64_mmu_apply_ad(&stage.updates);
+            for (size_t part = 0; part < stage.part_count; ++part) {
+                const RamPart *write = &stage.parts[part];
                 memcpy(write->destination, stage.bytes + write->offset, write->size);
             }
             if (mode == SKR_X64_RUN_NATIVE) {

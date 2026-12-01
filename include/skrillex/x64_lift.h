@@ -81,6 +81,11 @@ UsirStatus skr_x64_lift_block(const uint8_t *code, size_t code_size,
                             uint64_t guest_pc, UsirProgram *program,
                             SkrX64LiftResult *result);
 
+/* As above, bounded to 1 through SKR_X64_MAX_BLOCK_INSTRUCTIONS instructions. */
+UsirStatus skr_x64_lift_block_limit(const uint8_t *code, size_t code_size,
+                                  uint64_t guest_pc, size_t instruction_limit,
+                                  UsirProgram *program, SkrX64LiftResult *result);
+
 /* Evaluate a valid nonzero-width plan returned by skr_x64_lift_block. */
 uint64_t skr_x64_memory_address(const SkrX64MemoryAccess *access,
                                 const UsirMachine *machine);

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "skrillex/virtio_mmio.h"
+#include "skrillex/x64_lapic.h"
 #include "skrillex/x64_mmu.h"
 #include "skrillex/x64_run.h"
 
@@ -14,15 +15,25 @@
 #define CODE_LINEAR UINT64_C(0x50000000)
 #define RAM_LINEAR UINT64_C(0x50001000)
 #define MMIO_LINEAR UINT64_C(0x50002000)
+#define LAPIC_LINEAR UINT64_C(0x50003000)
 #define PTE_PRESENT UINT64_C(1)
 #define PTE_RW (UINT64_C(1) << 1)
+#define PTE_ACCESSED (UINT64_C(1) << 5)
+#define PTE_DIRTY (UINT64_C(1) << 6)
 #define PTE_NX (UINT64_C(1) << 63)
 enum { DESC=0, AVAIL=0x100, USED=0x200, REQUEST=0x300, OUTPUT=0x400, STATUS=0x600 };
-enum { PAGE_SIZE = 4096 };
+enum {
+    PAGE_SIZE = 4096,
+    IRQ_VECTOR = 0x51,
+    IRQ_BANK = (IRQ_VECTOR / 32) * SKR_X64_LAPIC_REGISTER_STRIDE,
+    IRQ_BIT = 1u << (IRQ_VECTOR % 32)
+};
 
 typedef struct Program {
     uint8_t bytes[2048];
     size_t size;
+    size_t pending_offset;
+    size_t in_service_offset;
 } Program;
 
 static void emit(Program *program, uint64_t value, unsigned width) {
@@ -66,7 +77,13 @@ static void descriptor(Program *program, unsigned index, uint64_t addr,
     write32(program, offset + 12, (uint32_t)flags | (uint32_t)next << 16);
 }
 
-static void build_guest(Program *program, uint64_t ram_linear, uint64_t mmio_linear) {
+static void build_guest(Program *program, int paged) {
+    uint64_t ram_linear = paged ? RAM_LINEAR : RAM_BASE;
+    uint64_t mmio_linear = paged ? MMIO_LINEAR : MMIO_BASE;
+    if (paged) {
+        set_rbx(program, LAPIC_LINEAR);
+        write32(program, SKR_X64_LAPIC_SVR, SKR_X64_LAPIC_SOFTWARE_ENABLE | 0xff);
+    }
     set_rbx(program, ram_linear);
     descriptor(program, 0, RAM_BASE + REQUEST, 16, 1, 1);
     descriptor(program, 1, RAM_BASE + OUTPUT, 512, 3, 2);
@@ -100,8 +117,26 @@ static void build_guest(Program *program, uint64_t ram_linear, uint64_t mmio_lin
     set_rbx(program, mmio_linear);
     write32(program, 0x50, 0); /* QueueNotify */
     read32(program, 0x60, 12); /* InterruptStatus */
+    if (paged) {
+        emit(program, 0xc3, 1);
+        program->pending_offset = program->size;
+        set_rbx(program, LAPIC_LINEAR);
+        read32(program, SKR_X64_LAPIC_IRR + IRQ_BANK, 4);
+        read32(program, SKR_X64_LAPIC_ISR + IRQ_BANK, 5);
+        emit(program, 0xc3, 1);
+        program->in_service_offset = program->size;
+        set_rbx(program, LAPIC_LINEAR);
+        read32(program, SKR_X64_LAPIC_IRR + IRQ_BANK, 4);
+        read32(program, SKR_X64_LAPIC_ISR + IRQ_BANK, 5);
+        set_rbx(program, mmio_linear);
+    }
     write32(program, 0x64, 1); /* InterruptACK */
     read32(program, 0x60, 13);
+    if (paged) {
+        set_rbx(program, LAPIC_LINEAR);
+        write32(program, SKR_X64_LAPIC_EOI, 0);
+        read32(program, SKR_X64_LAPIC_ISR + IRQ_BANK, 6);
+    }
     set_rbx(program, ram_linear);
     read32(program, USED + 8, 15);
     read32(program, STATUS, 0);
@@ -125,7 +160,8 @@ static void build_tables(uint8_t tables[4 * PAGE_SIZE]) {
     const uint64_t ptes[] = {
         CODE_BASE | PTE_PRESENT,
         RAM_BASE | PTE_PRESENT | PTE_RW | PTE_NX,
-        MMIO_BASE | PTE_PRESENT | PTE_RW | PTE_NX
+        MMIO_BASE | PTE_PRESENT | PTE_RW | PTE_NX,
+        SKR_X64_LAPIC_BASE | PTE_PRESENT | PTE_RW | PTE_NX
     };
     for (size_t leaf = 0; leaf < sizeof ptes / sizeof ptes[0]; ++leaf)
         assert(skr_machine_write_le(&writer, TABLE_BASE + 3 * PAGE_SIZE + leaf * 8,
@@ -135,7 +171,7 @@ static void build_tables(uint8_t tables[4 * PAGE_SIZE]) {
 static void verify_virtio(SkrX64RunMode mode, int paged) {
     Program program = {0};
     uint64_t pc = paged ? CODE_LINEAR : CODE_BASE;
-    build_guest(&program, paged ? RAM_LINEAR : RAM_BASE, paged ? MMIO_LINEAR : MMIO_BASE);
+    build_guest(&program, paged);
     uint8_t ram[PAGE_SIZE] = {0}, disk[1024], tables[4 * PAGE_SIZE] = {0};
     for (size_t byte = 0; byte < sizeof disk; ++byte)
         disk[byte] = (uint8_t)(byte * 13 + (byte >> 9) * 107);
@@ -156,16 +192,44 @@ static void verify_virtio(SkrX64RunMode mode, int paged) {
             .cr3 = TABLE_BASE, .physical_address_bits = 48,
             .write_protect = 1, .nx_enabled = 1
         };
+        SkrX64Lapic lapic = {0};
+        assert(skr_x64_lapic_map(&lapic, &machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
         build_tables(tables);
         assert(skr_machine_map_ram(&machine, TABLE_BASE, tables, sizeof tables,
-                                   SKR_MACHINE_READ) == SKR_MACHINE_OK);
+                                   SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+        SkrX64RunResult device, pending;
         assert(skr_x64_run_machine_paged(&machine, &config, 0, pc, program.size, pc,
-                                         registers, 300, mode, &result) == SKR_X64_RUN_OK);
+                                        registers, 300, mode, &device) == SKR_X64_RUN_OK);
+        assert(device.guest_pc == pc + program.pending_offset);
+        assert(device.machine.registers[12] == 1 && skr_virtio_mmio_irq_pending(&transport));
+        /* The host routes this device assertion and supplies a CPU acceptance boundary. */
+        assert(skr_x64_lapic_raise(&lapic, IRQ_VECTOR));
+        uint8_t vector;
+        assert(skr_x64_lapic_peek(&lapic, &vector) && vector == IRQ_VECTOR);
+        assert(skr_x64_run_machine_paged(&machine, &config, 0, pc, program.size,
+                                        device.guest_pc, device.machine.registers,
+                                        300, mode, &pending) == SKR_X64_RUN_OK);
+        assert(pending.guest_pc == pc + program.in_service_offset);
+        assert(pending.machine.registers[4] == IRQ_BIT && pending.machine.registers[5] == 0);
+        assert(skr_x64_lapic_accept(&lapic, vector));
+        assert(skr_x64_run_machine_paged(&machine, &config, 0, pc, program.size,
+                                        pending.guest_pc, pending.machine.registers,
+                                        300, mode, &result) == SKR_X64_RUN_OK);
+        assert(result.machine.registers[4] == 0 && result.machine.registers[5] == IRQ_BIT);
+        assert(result.machine.registers[6] == 0 && !skr_x64_lapic_peek(&lapic, &vector));
+        assert(device.mmio_accesses + pending.mmio_accesses + result.mmio_accesses == 33);
+        uint64_t entry;
+        for (size_t leaf = 0; leaf < 4; ++leaf) {
+            assert(skr_machine_read_le(&machine, TABLE_BASE + 3 * PAGE_SIZE + leaf * 8,
+                                       8, &entry) == SKR_MACHINE_OK);
+            assert((entry & (PTE_ACCESSED | PTE_DIRTY)) ==
+                   (leaf ? (PTE_ACCESSED | PTE_DIRTY) : PTE_ACCESSED));
+        }
     } else {
         assert(skr_x64_run_machine_io(&machine, pc, program.size, pc,
                                       registers, 300, mode, &result) == SKR_X64_RUN_OK);
+        assert(result.mmio_accesses == 26);
     }
-    assert(result.mmio_accesses == 26);
     if (mode == SKR_X64_RUN_NATIVE)
         assert(result.native_blocks > 0 && result.invalidated_blocks > 0);
     assert(result.machine.registers[8] == UINT64_C(0x74726976));
@@ -224,10 +288,10 @@ int main(void) {
         verify_virtio(SKR_X64_RUN_NATIVE, 0);
         verify_virtio(SKR_X64_RUN_NATIVE, 1);
         puts("AMD64 guest -> AArch64 -> VirtIO-MMIO sector and IRQ: PASS");
-        puts("AMD64 paged guest -> AArch64 -> VirtIO-MMIO sector and IRQ: PASS");
+        puts("AMD64 paged guest -> AArch64 -> VirtIO-MMIO sector and xAPIC IRQ/EOI: PASS");
     } else {
         puts("AMD64 guest -> USIR -> VirtIO-MMIO sector and IRQ: PASS");
-        puts("AMD64 paged guest -> USIR -> VirtIO-MMIO sector and IRQ: PASS");
+        puts("AMD64 paged guest -> USIR -> VirtIO-MMIO sector and xAPIC IRQ/EOI: PASS");
     }
     return 0;
 }
