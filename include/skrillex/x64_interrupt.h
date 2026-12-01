@@ -11,7 +11,9 @@ extern "C" {
 
 #define SKR_X64_INTERRUPT_RFLAGS_FIXED (UINT64_C(1) << 1)
 #define SKR_X64_INTERRUPT_RFLAGS_IF (UINT64_C(1) << 9)
+#define SKR_X64_INTERRUPT_RFLAGS_RF (UINT64_C(1) << 16)
 #define SKR_X64_INTERRUPT_RFLAGS_MASK UINT64_C(0x257fd7)
+#define SKR_X64_INTERRUPT_PAGE_FAULT_VECTOR 14u
 
 typedef enum SkrX64InterruptStatus {
     SKR_X64_INTERRUPT_OK = 0,
@@ -48,9 +50,9 @@ typedef struct SkrX64InterruptResult {
 
 /*
  * Enter a present long-mode interrupt gate at CPL0 with IST zero. The flat
- * CS and SS selectors are fixed by the caller. The caller checks whether CPU
- * interrupt delivery is enabled before calling; architectural exception
- * delivery and GDT/TSS changes are outside this profile. IDT and stack use
+ * CS and SS selectors are fixed by the caller. For an external interrupt, the
+ * caller checks whether CPU interrupt delivery is enabled before calling.
+ * GDT/TSS changes are outside this profile. IDT and stack use
  * supervisor paging and must be backed by RAM. The caller serializes Machine
  * access. The frame, paging A/D bits and CPU state update after validation.
  * On failure they are unchanged. The diagnostic result is optional.
@@ -73,6 +75,21 @@ SkrX64InterruptStatus skr_x64_interrupt_enter_pending(const SkrMachine *machine,
                                                       SkrX64Lapic *lapic, unsigned vector,
                                                       SkrX64InterruptState *state,
                                                       SkrX64InterruptResult *result);
+
+/*
+ * Deliver a supervisor page fault through the same gate and stack profile.
+ * RIP is the faulting instruction. The frame starts with the zero-extended
+ * page-fault error code and saves RF set. The flags mask must allow RF, and
+ * the error code may contain the present, write, reserved and fetch bits.
+ * The caller owns CR2 and exception nesting. The handler removes the error
+ * code before IRETQ.
+ */
+SkrX64InterruptStatus skr_x64_interrupt_enter_page_fault(const SkrMachine *machine,
+                                                         const SkrX64MmuConfig *paging,
+                                                         const SkrX64InterruptConfig *config,
+                                                         uint32_t error_code,
+                                                         SkrX64InterruptState *state,
+                                                         SkrX64InterruptResult *result);
 
 /*
  * Restore RIP, RSP and RFLAGS from a long-mode frame with the same CS and SS.

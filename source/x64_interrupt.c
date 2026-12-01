@@ -13,10 +13,10 @@ enum {
     FRAME_RSP = 24,
     FRAME_SS = 32,
     FRAME_SIZE = 40,
+    FRAME_ERROR_SIZE = 8,
     STACK_ALIGNMENT = 16,
     RFLAGS_TF = 1u << 8,
-    RFLAGS_NT = 1u << 14,
-    RFLAGS_RF = 1u << 16
+    RFLAGS_NT = 1u << 14
 };
 
 typedef struct RamSpan {
@@ -128,14 +128,17 @@ static SkrX64InterruptStatus enter_interrupt(const SkrMachine *machine,
                                              const SkrX64MmuConfig *paging,
                                              const SkrX64InterruptConfig *config,
                                              SkrX64Lapic *lapic, unsigned vector,
+                                             const uint32_t *error_code,
                                              SkrX64InterruptState *state,
                                              SkrX64InterruptResult *result) {
     SkrX64InterruptResult local;
     if (!result) result = &local;
     *result = (SkrX64InterruptResult){0};
     if (!machine || !paging || !config || !state || vector > 255 ||
-        !valid_selectors(config) || !valid_rflags(state->rflags, config) ||
-        !canonical_span(state->rip, 1))
+        !valid_selectors(config) || !canonical_span(state->rip, 1))
+        return SKR_X64_INTERRUPT_INVALID_ARGUMENT;
+    const uint64_t saved_flags = state->rflags | (error_code ? SKR_X64_INTERRUPT_RFLAGS_RF : 0);
+    if (!valid_rflags(saved_flags, config))
         return SKR_X64_INTERRUPT_INVALID_ARGUMENT;
 
     const unsigned gate_offset = vector * GATE_SIZE;
@@ -153,7 +156,7 @@ static SkrX64InterruptStatus enter_interrupt(const SkrMachine *machine,
     if (status != SKR_X64_INTERRUPT_OK) return status;
     uint8_t gate[GATE_SIZE];
     read_staged(&idt, gate);
-    /* DPL is consulted for a software INT, never for this external event. */
+    /* Gate DPL is consulted for a software INT. */
     if (load_le(gate + 2, 2) != config->cs || gate[4] ||
         (gate[5] & 0x9f) != 0x8e || load_le(gate + 12, 4))
         return fault_at(result, gate_address, SKR_X64_INTERRUPT_INVALID_GATE);
@@ -162,28 +165,32 @@ static SkrX64InterruptStatus enter_interrupt(const SkrMachine *machine,
     if (!canonical_span(target, 1))
         return fault_at(result, target, SKR_X64_INTERRUPT_INVALID_GATE);
 
+    const size_t error_size = error_code ? FRAME_ERROR_SIZE : 0;
+    const size_t frame_size = FRAME_SIZE + error_size;
     const uint64_t aligned = state->rsp & ~(uint64_t)(STACK_ALIGNMENT - 1);
-    if (!canonical_span(state->rsp, 1) || aligned < FRAME_SIZE)
+    if (!canonical_span(state->rsp, 1) || aligned < frame_size)
         return fault_at(result, state->rsp, SKR_X64_INTERRUPT_INVALID_FRAME);
-    const uint64_t frame_address = aligned - FRAME_SIZE;
-    if (!canonical_span(frame_address, FRAME_SIZE))
+    const uint64_t frame_address = aligned - frame_size;
+    if (!canonical_span(frame_address, frame_size))
         return fault_at(result, frame_address, SKR_X64_INTERRUPT_INVALID_FRAME);
     StagedRange stack = {0};
-    status = stage_range(machine, paging, frame_address, FRAME_SIZE, 1, &stack, result);
+    status = stage_range(machine, paging, frame_address, frame_size, 1, &stack, result);
     if (status != SKR_X64_INTERRUPT_OK) return status;
 
-    uint8_t frame[FRAME_SIZE];
-    store_qword(frame + FRAME_RIP, state->rip);
-    store_qword(frame + FRAME_CS, config->cs);
-    store_qword(frame + FRAME_RFLAGS, state->rflags);
-    store_qword(frame + FRAME_RSP, state->rsp);
-    store_qword(frame + FRAME_SS, config->ss);
+    uint8_t frame[FRAME_SIZE + FRAME_ERROR_SIZE];
+    if (error_code) store_qword(frame, *error_code);
+    uint8_t *saved = frame + error_size;
+    store_qword(saved + FRAME_RIP, state->rip);
+    store_qword(saved + FRAME_CS, config->cs);
+    store_qword(saved + FRAME_RFLAGS, saved_flags);
+    store_qword(saved + FRAME_RSP, state->rsp);
+    store_qword(saved + FRAME_SS, config->ss);
     if (lapic && !skr_x64_lapic_accept(lapic, vector))
         return SKR_X64_INTERRUPT_NOT_PENDING;
 
     skr_x64_mmu_apply_ad(&idt.updates);
     skr_x64_mmu_apply_ad(&stack.updates);
-    size_t end = sizeof(frame);
+    size_t end = frame_size;
     for (size_t i = stack.count; i > 0; --i) {
         const RamSpan *span = &stack.spans[i - 1];
         end -= span->size;
@@ -191,7 +198,8 @@ static SkrX64InterruptStatus enter_interrupt(const SkrMachine *machine,
     }
     state->rip = target;
     state->rsp = frame_address;
-    state->rflags &= ~(SKR_X64_INTERRUPT_RFLAGS_IF | RFLAGS_TF | RFLAGS_NT | RFLAGS_RF);
+    state->rflags &= ~(SKR_X64_INTERRUPT_RFLAGS_IF | RFLAGS_TF | RFLAGS_NT |
+                       SKR_X64_INTERRUPT_RFLAGS_RF);
     return SKR_X64_INTERRUPT_OK;
 }
 
@@ -201,7 +209,7 @@ SkrX64InterruptStatus skr_x64_interrupt_enter(const SkrMachine *machine,
                                               unsigned vector,
                                               SkrX64InterruptState *state,
                                               SkrX64InterruptResult *result) {
-    return enter_interrupt(machine, paging, config, NULL, vector, state, result);
+    return enter_interrupt(machine, paging, config, NULL, vector, NULL, state, result);
 }
 
 SkrX64InterruptStatus skr_x64_interrupt_enter_pending(const SkrMachine *machine,
@@ -214,7 +222,23 @@ SkrX64InterruptStatus skr_x64_interrupt_enter_pending(const SkrMachine *machine,
         if (result) *result = (SkrX64InterruptResult){0};
         return SKR_X64_INTERRUPT_INVALID_ARGUMENT;
     }
-    return enter_interrupt(machine, paging, config, lapic, vector, state, result);
+    return enter_interrupt(machine, paging, config, lapic, vector, NULL, state, result);
+}
+
+SkrX64InterruptStatus skr_x64_interrupt_enter_page_fault(const SkrMachine *machine,
+                                                         const SkrX64MmuConfig *paging,
+                                                         const SkrX64InterruptConfig *config,
+                                                         uint32_t error_code,
+                                                         SkrX64InterruptState *state,
+                                                         SkrX64InterruptResult *result) {
+    const uint32_t supported = SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_WRITE |
+                               SKR_X64_MMU_PF_RESERVED | SKR_X64_MMU_PF_INSTRUCTION;
+    if (error_code & ~supported) {
+        if (result) *result = (SkrX64InterruptResult){0};
+        return SKR_X64_INTERRUPT_INVALID_ARGUMENT;
+    }
+    return enter_interrupt(machine, paging, config, NULL, SKR_X64_INTERRUPT_PAGE_FAULT_VECTOR,
+                           &error_code, state, result);
 }
 
 SkrX64InterruptStatus skr_x64_interrupt_iretq(const SkrMachine *machine,

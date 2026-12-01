@@ -15,6 +15,7 @@
 #define STACK_HIGH UINT64_C(0x405000)
 #define ORIGINAL_RSP (STACK_HIGH + 0x17)
 #define FRAME (STACK_HIGH - 24)
+#define PAGE_FAULT_FRAME (STACK_HIGH - 32)
 #define ORIGINAL_RIP UINT64_C(0x407654)
 #define HANDLER UINT64_C(0xffff800000001234)
 
@@ -126,6 +127,18 @@ static SkrX64InterruptStatus iretq(Fixture *fixture, SkrX64InterruptState *state
                                     SkrX64InterruptResult *result) {
     return skr_x64_interrupt_iretq(&fixture->machine, &fixture->paging, &fixture->config,
                                     state, result);
+}
+
+static SkrX64InterruptStatus enter_page_fault(Fixture *fixture, uint32_t code,
+                                               SkrX64InterruptState *state,
+                                               SkrX64InterruptResult *result) {
+    return skr_x64_interrupt_enter_page_fault(&fixture->machine, &fixture->paging,
+                                               &fixture->config, code, state, result);
+}
+
+static void select_page_fault_gate(Fixture *fixture) {
+    fixture->config.idtr_base = GATE - SKR_X64_INTERRUPT_PAGE_FAULT_VECTOR * 16;
+    fixture->config.limit = SKR_X64_INTERRUPT_PAGE_FAULT_VECTOR * 16 + 15;
 }
 
 static void check_unwritten(Fixture *fixture) {
@@ -327,12 +340,77 @@ static void check_paging_alias(void) {
     assert(qword(frame) == state.rip);
 }
 
+static void check_page_fault_roundtrip(void) {
+    Fixture fixture;
+    SkrX64InterruptState before = initial();
+    before.rflags &= ~(SKR_X64_INTERRUPT_RFLAGS_IF | SKR_X64_INTERRUPT_RFLAGS_RF);
+    const uint32_t codes[] = {0, SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_WRITE};
+    for (size_t i = 0; i < sizeof codes / sizeof codes[0]; ++i) {
+        init(&fixture, SKR_MACHINE_READ | SKR_MACHINE_WRITE);
+        select_page_fault_gate(&fixture);
+        SkrX64InterruptState state = before;
+        assert(enter_page_fault(&fixture, codes[i], &state, NULL) == SKR_X64_INTERRUPT_OK);
+        assert(state.rip == HANDLER && state.rsp == PAGE_FAULT_FRAME);
+        assert(state.rflags == (SKR_X64_INTERRUPT_RFLAGS_FIXED | CF | DF | AC));
+        assert(qword(fixture.stack_low + PAGE_SIZE - 32) == codes[i]);
+        assert(qword(fixture.stack_low + PAGE_SIZE - 24) == before.rip);
+        assert(qword(fixture.stack_low + PAGE_SIZE - 16) == fixture.config.cs);
+        assert(qword(fixture.stack_low + PAGE_SIZE - 8) ==
+               (before.rflags | SKR_X64_INTERRUPT_RFLAGS_RF));
+        assert(qword(fixture.stack_high) == before.rsp);
+        assert(qword(fixture.stack_high + 8) == fixture.config.ss);
+        assert(fixture.stack_low[PAGE_SIZE - 33] == 0x5a && fixture.stack_high[16] == 0x5a);
+        assert((*pte(&fixture, GATE) & (ACCESSED | DIRTY)) == ACCESSED);
+        assert((*pte(&fixture, GATE + 8) & (ACCESSED | DIRTY)) == ACCESSED);
+        assert((*pte(&fixture, STACK_LOW) & (ACCESSED | DIRTY)) == (ACCESSED | DIRTY));
+        assert((*pte(&fixture, STACK_HIGH) & (ACCESSED | DIRTY)) == (ACCESSED | DIRTY));
+
+        const SkrX64InterruptState handler = state;
+        assert(iretq(&fixture, &state, NULL) == SKR_X64_INTERRUPT_INVALID_FRAME);
+        equal_state(state, handler);
+        state.rsp += 8;
+        assert(iretq(&fixture, &state, NULL) == SKR_X64_INTERRUPT_OK);
+        assert(state.rflags & SKR_X64_INTERRUPT_RFLAGS_RF);
+        state.rflags &= ~SKR_X64_INTERRUPT_RFLAGS_RF;
+        equal_state(state, before);
+    }
+}
+
+static void check_page_fault_entry_failure(void) {
+    Fixture fixture;
+    init(&fixture, SKR_MACHINE_READ | SKR_MACHINE_WRITE);
+    select_page_fault_gate(&fixture);
+    SkrX64InterruptState state = initial();
+    state.rflags &= ~SKR_X64_INTERRUPT_RFLAGS_RF;
+    const SkrX64InterruptState before = state;
+    SkrX64InterruptResult result;
+
+    fixture.config.rflags_mask = SKR_X64_INTERRUPT_RFLAGS_MASK & ~SKR_X64_INTERRUPT_RFLAGS_RF;
+    assert(enter_page_fault(&fixture, 0, &state, &result) == SKR_X64_INTERRUPT_INVALID_ARGUMENT);
+    fixture.config.rflags_mask = 0;
+    assert(enter_page_fault(&fixture, SKR_X64_MMU_PF_USER, &state, &result) ==
+           SKR_X64_INTERRUPT_INVALID_ARGUMENT);
+    assert(enter_page_fault(&fixture, UINT32_C(1) << 31, &state, &result) ==
+           SKR_X64_INTERRUPT_INVALID_ARGUMENT);
+
+    put(pte(&fixture, STACK_HIGH), 0, 8);
+    assert(enter_page_fault(&fixture, SKR_X64_MMU_PF_INSTRUCTION, &state, &result) ==
+           SKR_X64_INTERRUPT_PAGE_FAULT);
+    assert(result.linear_address == STACK_HIGH && result.mmu_status == SKR_X64_MMU_PAGE_FAULT);
+    assert(result.mmu.page_fault_error == SKR_X64_MMU_PF_WRITE);
+    equal_state(state, before);
+    check_unwritten(&fixture);
+}
+
 int main(void) {
     check_roundtrip();
     check_bad_gates();
     check_faults_and_pending();
     check_iret_failures();
     check_paging_alias();
+    check_page_fault_roundtrip();
+    check_page_fault_entry_failure();
     puts("AMD64 IDT interrupt entry, atomic LAPIC acceptance and IRETQ: PASS");
+    puts("AMD64 #PF error frame, saved RF and atomic entry: PASS");
     return 0;
 }
