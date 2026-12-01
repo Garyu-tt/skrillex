@@ -17,6 +17,7 @@ enum {
 
 enum {
     GNU_EH_FRAME = 0x6474e550,
+    GNU_RELRO = 0x6474e552,
     GNU_PROPERTY = 0x6474e553,
     MULTI_PHDR = PROGRAM,
     MULTI_HEADERS = MULTI_PHDR + PROGRAM_SIZE,
@@ -31,6 +32,14 @@ enum {
     MULTI_DATA_OFFSET = 0x2000,
     MULTI_DATA_SIZE = 8,
     MULTI_FILE_SIZE = MULTI_DATA_OFFSET + MULTI_DATA_SIZE
+};
+
+enum {
+    RELRO_DATA_BYTES = 0x2000 + MULTI_DATA_SIZE,
+    RELRO_DATA_MEMORY = 0x2018,
+    RELRO_FILE_SIZE = MULTI_DATA_OFFSET + RELRO_DATA_BYTES,
+    RELRO_OFFSET = MULTI_DATA_OFFSET + 0x1800,
+    RELRO_LENGTH = 0x800
 };
 
 static const uint64_t image_base = UINT64_C(0x140000000);
@@ -125,6 +134,18 @@ static void make_property_fixture(uint8_t file[MULTI_FILE_SIZE]) {
     put_le(note + 16, UINT32_C(0xc0008002), 4);
     put_le(note + 20, 4, 4);
     put_le(note + 24, 1, 4);
+}
+
+static void make_relro_fixture(uint8_t file[RELRO_FILE_SIZE]) {
+    make_multi_fixture(file);
+    write_program(file + MULTI_DATA, 1, 6, MULTI_DATA_OFFSET, image_base + 0x3000,
+                  RELRO_DATA_BYTES, RELRO_DATA_MEMORY, 0x1000);
+    put_le(file + MULTI_BSS + 16, image_base + 0x6000, 8);
+    write_program(file + MULTI_NOTE, GNU_RELRO, 4, RELRO_OFFSET, image_base + 0x4800,
+                  RELRO_LENGTH, RELRO_LENGTH, 1);
+    memset(file + MULTI_DATA_OFFSET, 0x13, 0x1000);
+    memset(file + MULTI_DATA_OFFSET + 0x1000, 0x27, 0x1000);
+    memcpy(file + MULTI_DATA_OFFSET + 0x2000, sample_data, MULTI_DATA_SIZE);
 }
 
 static void check_image(void) {
@@ -340,6 +361,114 @@ static void check_gnu_property(void) {
     assert(!image.bytes && !image.segment_count);
 }
 
+static void check_relro_mapping(void) {
+    uint8_t file[RELRO_FILE_SIZE];
+    make_relro_fixture(file);
+    SkrElf64Image image = {0};
+    assert(skr_elf64_load(file, sizeof file, &image) == SKR_ELF64_OK);
+    assert(image.segment_count == 6 && image.size == 0x6040);
+    assert(image.code_start == image_base + 0x1000 && image.code_size == LOAD_SIZE);
+    unsigned rw = SKR_ELF64_SEGMENT_READ | SKR_ELF64_SEGMENT_WRITE;
+    const SkrElf64Segment *prefix = &image.segments[2];
+    assert(prefix->base == image_base + 0x3000 && prefix->bytes == image.bytes + 0x3000);
+    assert(prefix->size == 0x1000 && prefix->file_size == 0x1000 && prefix->permissions == rw);
+    assert(!memcmp(prefix->bytes, file + MULTI_DATA_OFFSET, prefix->file_size));
+    const SkrElf64Segment *sealed = &image.segments[3];
+    assert(sealed->base == image_base + 0x4000 && sealed->bytes == image.bytes + 0x4000);
+    assert(sealed->size == 0x1000 && sealed->file_size == 0x1000);
+    assert(sealed->permissions == SKR_ELF64_SEGMENT_READ);
+    assert(!memcmp(sealed->bytes, file + MULTI_DATA_OFFSET + 0x1000, sealed->file_size));
+    const SkrElf64Segment *suffix = &image.segments[4];
+    assert(suffix->base == image_base + 0x5000 && suffix->bytes == image.bytes + 0x5000);
+    assert(suffix->size == 0x18 && suffix->file_size == MULTI_DATA_SIZE && suffix->permissions == rw);
+    assert(!memcmp(suffix->bytes, sample_data, suffix->file_size));
+    assert(!suffix->bytes[suffix->file_size] && !suffix->bytes[suffix->size - 1]);
+    assert(image.segments[5].base == image_base + 0x6000 && !image.segments[5].file_size);
+    skr_elf64_free(&image);
+
+    put_le(file + MULTI_DATA + 32, 0x1c00, 8);
+    put_le(file + MULTI_NOTE + 32, 0x400, 8);
+    assert(skr_elf64_load(file, sizeof file, &image) == SKR_ELF64_OK);
+    assert(image.segment_count == 6 && sealed->size == 0x1000 && sealed->file_size == 0xc00);
+    assert(sealed->permissions == SKR_ELF64_SEGMENT_READ && sealed->bytes[0xbff] == 0x27);
+    assert(!sealed->bytes[0xc00] && !sealed->bytes[0xfff]);
+    assert(suffix->size == 0x18 && !suffix->file_size && suffix->permissions == rw);
+    assert(!suffix->bytes[0] && !suffix->bytes[suffix->size - 1]);
+    skr_elf64_free(&image);
+}
+
+static void check_invalid_relro(void) {
+    uint8_t file[RELRO_FILE_SIZE];
+    const struct {
+        size_t offset;
+        unsigned width;
+        uint64_t value;
+        SkrElf64Status status;
+    } cases[] = {
+        {MULTI_DATA + 4, 4, 4, SKR_ELF64_UNSUPPORTED},
+        {MULTI_NOTE + 4, 4, 6, SKR_ELF64_UNSUPPORTED},
+        {MULTI_NOTE + 8, 8, RELRO_OFFSET + 1, SKR_ELF64_INVALID_FORMAT},
+        {MULTI_NOTE + 16, 8, UINT64_MAX, SKR_ELF64_INVALID_FORMAT},
+        {MULTI_NOTE + 32, 8, RELRO_LENGTH - 1, SKR_ELF64_INVALID_FORMAT},
+        {MULTI_NOTE + 40, 8, 0, SKR_ELF64_INVALID_FORMAT},
+        {MULTI_NOTE + 40, 8, RELRO_LENGTH + 1, SKR_ELF64_INVALID_FORMAT},
+        {MULTI_NOTE + 40, 8, UINT64_MAX, SKR_ELF64_INVALID_FORMAT},
+        {MULTI_NOTE + 48, 8, 3, SKR_ELF64_INVALID_FORMAT}
+    };
+    SkrElf64Image image = {0};
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
+        make_relro_fixture(file);
+        put_le(file + cases[i].offset, cases[i].value, cases[i].width);
+        assert(skr_elf64_load(file, sizeof file, &image) == cases[i].status);
+        assert(!image.bytes && !image.segment_count);
+    }
+
+    make_relro_fixture(file);
+    memcpy(file + MULTI_STACK, file + MULTI_NOTE, PROGRAM_SIZE);
+    assert(skr_elf64_load(file, sizeof file, &image) == SKR_ELF64_INVALID_FORMAT);
+
+    make_relro_fixture(file);
+    put_le(file + MULTI_NOTE + 32, RELRO_LENGTH + 1, 8);
+    put_le(file + MULTI_NOTE + 40, RELRO_LENGTH + 1, 8);
+    assert(skr_elf64_load(file, sizeof file, &image) == SKR_ELF64_UNSUPPORTED);
+
+    make_relro_fixture(file);
+    put_le(file + 24, image_base + 0x4000, 8);
+    write_program(file + MULTI_CODE, 1, 5, LOAD_OFFSET, image_base + 0x4000,
+                  LOAD_SIZE, 8, 0x1000);
+    write_program(file + MULTI_DATA, 1, 6, MULTI_DATA_OFFSET + 8, image_base + 0x4008,
+                  0x1000, 0x1000, 0x1000);
+    write_program(file + MULTI_NOTE, GNU_RELRO, 4, MULTI_DATA_OFFSET + 8, image_base + 0x4008,
+                  0xff8, 0xff8, 1);
+    assert(skr_elf64_load(file, sizeof file, &image) == SKR_ELF64_UNSUPPORTED);
+    assert(!image.bytes && !image.segment_count);
+}
+
+static void check_relro_mapping_limit(void) {
+    uint8_t file[RELRO_FILE_SIZE];
+    make_relro_fixture(file);
+    write_header(file, image_base + 0x1000, SKR_ELF64_MAX_SEGMENTS);
+    write_program(file + PROGRAM, 1, 5, LOAD_OFFSET, image_base + 0x1000,
+                  LOAD_SIZE, 0x20, 0x1000);
+    write_program(file + PROGRAM + PROGRAM_SIZE, 1, 6, MULTI_DATA_OFFSET,
+                  image_base + 0x3000, RELRO_DATA_BYTES, RELRO_DATA_MEMORY, 0x1000);
+    for (size_t i = 2; i < SKR_ELF64_MAX_SEGMENTS - 1; ++i) {
+        uint64_t base = image_base + 0x6000 + (i - 2) * 0x1000;
+        write_program(file + PROGRAM + i * PROGRAM_SIZE, 1, 4, 0, base, 0, 1, 0x1000);
+    }
+    size_t relro = PROGRAM + (SKR_ELF64_MAX_SEGMENTS - 1) * PROGRAM_SIZE;
+    write_program(file + relro, GNU_RELRO, 4, RELRO_OFFSET, image_base + 0x4800,
+                  RELRO_LENGTH, RELRO_LENGTH, 1);
+    SkrElf64Image image = {0};
+    assert(skr_elf64_load(file, sizeof file, &image) == SKR_ELF64_UNSUPPORTED);
+    assert(!image.bytes && !image.segment_count);
+
+    put_le(file + PROGRAM + 2 * PROGRAM_SIZE, 0, 4);
+    assert(skr_elf64_load(file, sizeof file, &image) == SKR_ELF64_OK);
+    assert(image.segment_count == SKR_ELF64_MAX_SEGMENTS);
+    skr_elf64_free(&image);
+}
+
 static void check_top_of_address_space(void) {
     uint8_t file[FILE_SIZE];
     make_fixture(file);
@@ -404,7 +533,6 @@ static void check_malformed_images(void) {
         {"dynamic loader metadata", STACK, 4, 2, SKR_ELF64_UNSUPPORTED},
         {"program interpreter", STACK, 4, 3, SKR_ELF64_UNSUPPORTED},
         {"thread-local storage", STACK, 4, 7, SKR_ELF64_UNSUPPORTED},
-        {"GNU RELRO", STACK, 4, 0x6474e552, SKR_ELF64_UNSUPPORTED},
         {"executable GNU stack", STACK + 4, 4, 7, SKR_ELF64_UNSUPPORTED},
         {"nonempty GNU stack", STACK + 40, 8, 8, SKR_ELF64_UNSUPPORTED}
     };
@@ -469,6 +597,9 @@ int main(void) {
     check_supported_metadata_and_alignments();
     check_unwind_header();
     check_gnu_property();
+    check_relro_mapping();
+    check_invalid_relro();
+    check_relro_mapping_limit();
     check_top_of_address_space();
     check_malformed_images();
     check_malformed_separate_loads();

@@ -22,6 +22,7 @@ enum {
     ELF_PT_PHDR = 6,
     ELF_PT_GNU_EH_FRAME = 0x6474e550,
     ELF_PT_GNU_STACK = 0x6474e551,
+    ELF_PT_GNU_RELRO = 0x6474e552,
     ELF_PT_GNU_PROPERTY = 0x6474e553,
     ELF_PF_EXEC = 1,
     ELF_PF_WRITE = 2,
@@ -140,6 +141,74 @@ static SkrElf64Status validate_gnu_property(const uint8_t *note, uint64_t note_s
     return SKR_ELF64_OK;
 }
 
+static size_t initialized_size(const SkrElf64Segment *segment, size_t offset, size_t size) {
+    if (offset >= segment->file_size) return 0;
+    size_t available = segment->file_size - offset;
+    return size < available ? size : available;
+}
+
+static SkrElf64Status split_relro_mapping(SkrElf64Image *image, uint64_t raw_offsets[],
+                                         size_t index, uint64_t start, uint64_t end) {
+    const SkrElf64Segment *segment = &image->segments[index];
+    const uint64_t boundaries[] = {segment->base, start, end, segment->base + segment->size};
+    SkrElf64Segment pieces[3];
+    uint64_t piece_offsets[3];
+    size_t count = 0;
+    for (size_t part = 0; part < 3; ++part) {
+        size_t size = (size_t)(boundaries[part + 1] - boundaries[part]);
+        if (!size) continue;
+        size_t offset = (size_t)(boundaries[part] - segment->base);
+        size_t file_size = initialized_size(segment, offset, size);
+        pieces[count] = (SkrElf64Segment){
+            .base = boundaries[part],
+            .size = size,
+            .file_size = file_size,
+            .permissions = part == 1 ? SKR_ELF64_SEGMENT_READ : segment->permissions
+        };
+        piece_offsets[count++] = file_size ? raw_offsets[index] + offset : 0;
+    }
+
+    if (count - 1 > SKR_ELF64_MAX_SEGMENTS - image->segment_count)
+        return SKR_ELF64_UNSUPPORTED;
+    size_t following = image->segment_count - index - 1;
+    memmove(image->segments + index + count, image->segments + index + 1,
+            following * sizeof *pieces);
+    memmove(raw_offsets + index + count, raw_offsets + index + 1,
+            following * sizeof *piece_offsets);
+    memcpy(image->segments + index, pieces, count * sizeof *pieces);
+    memcpy(raw_offsets + index, piece_offsets, count * sizeof *piece_offsets);
+    image->segment_count += count - 1;
+    return SKR_ELF64_OK;
+}
+
+static SkrElf64Status apply_relro(SkrElf64Image *image, uint64_t raw_offsets[],
+                                 const uint8_t *program) {
+    uint64_t offset = le64(program + 8);
+    uint64_t base = le64(program + 16);
+    uint64_t file_size = le64(program + 32);
+    uint64_t size = le64(program + 40);
+    for (size_t i = 0; i < image->segment_count; ++i) {
+        const SkrElf64Segment *segment = &image->segments[i];
+        if (base < segment->base || !in_range(base - segment->base, size, segment->size))
+            continue;
+        size_t delta = (size_t)(base - segment->base);
+        if (offset < raw_offsets[i] || offset - raw_offsets[i] != delta ||
+            file_size != initialized_size(segment, delta, (size_t)size))
+            return SKR_ELF64_INVALID_FORMAT;
+        if (segment->permissions != (SKR_ELF64_SEGMENT_READ | SKR_ELF64_SEGMENT_WRITE))
+            return SKR_ELF64_UNSUPPORTED;
+
+        uint64_t page_start = base - base % ELF_AMD64_PAGE_SIZE;
+        uint64_t end = base + size;
+        if (end % ELF_AMD64_PAGE_SIZE ||
+            (i && image->segments[i - 1].base + image->segments[i - 1].size > page_start))
+            return SKR_ELF64_UNSUPPORTED;
+        uint64_t start = page_start < segment->base ? segment->base : page_start;
+        return split_relro_mapping(image, raw_offsets, i, start, end);
+    }
+    return SKR_ELF64_INVALID_FORMAT;
+}
+
 SkrElf64Status skr_elf64_load(const uint8_t *file, size_t file_size,
                               SkrElf64Image *out) {
     if (!file || !out || out->bytes) return SKR_ELF64_INVALID_ARGUMENT;
@@ -172,6 +241,7 @@ SkrElf64Status skr_elf64_load(const uint8_t *file, size_t file_size,
     const uint8_t *phdr = NULL;
     const uint8_t *eh_frame = NULL;
     const uint8_t *gnu_property = NULL;
+    const uint8_t *relro = NULL;
     int stack_seen = 0;
     const uint8_t *program = file + (size_t)program_offset;
     for (unsigned i = 0; i < program_count; ++i, program += ELF_PROGRAM_HEADER_SIZE) {
@@ -232,6 +302,16 @@ SkrElf64Status skr_elf64_load(const uint8_t *file, size_t file_size,
                 return SKR_ELF64_UNSUPPORTED;
             stack_seen = 1;
             break;
+        case ELF_PT_GNU_RELRO: {
+            if (le32(program + 4) != ELF_PF_READ) return SKR_ELF64_UNSUPPORTED;
+            uint64_t size = le64(program + 40);
+            if (relro || !size || le64(program + 32) > size ||
+                !valid_segment_alignment(le64(program + 8), le64(program + 16),
+                                         le64(program + 48)))
+                return SKR_ELF64_INVALID_FORMAT;
+            relro = program;
+            break;
+        }
         case ELF_PT_GNU_PROPERTY: {
             if (le32(program + 4) != ELF_PF_READ) return SKR_ELF64_UNSUPPORTED;
             uint64_t raw_offset = le64(program + 8);
@@ -264,6 +344,10 @@ SkrElf64Status skr_elf64_load(const uint8_t *file, size_t file_size,
         if (status != SKR_ELF64_OK) return status;
         status = validate_gnu_property(file + (size_t)le64(gnu_property + 8),
                                        le64(gnu_property + 32));
+        if (status != SKR_ELF64_OK) return status;
+    }
+    if (relro) {
+        SkrElf64Status status = apply_relro(&image, raw_offsets, relro);
         if (status != SKR_ELF64_OK) return status;
     }
 

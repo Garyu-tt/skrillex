@@ -55,6 +55,10 @@ typedef struct SkrElf64Image {
  * read-only PT_LOAD. Its sole property must be GNU_PROPERTY_X86_ISA_1_NEEDED
  * with exactly the x86-64-baseline bit. Instruction support is checked by
  * the runner independently of this annotation.
+ * One PT_GNU_RELRO may mark initialized data or zero fill in one RW PT_LOAD
+ * read-only. Its end must be 4 KiB aligned. Protection starts at the beginning
+ * of the first guest page, clipped to the start of the containing PT_LOAD.
+ * The segment list splits the load range at protection boundaries.
  * The loader does not interpret unwind data or section headers.
  *
  * Each segment points into the owned, non-executable host buffer at
