@@ -12,9 +12,11 @@ enum {
     PE64_HEADER_SIZE = 112,
     PE_DIRECTORY_SIZE = 8,
     PE_DIRECTORY_COUNT = 16,
+    PE_EXPORT_DIRECTORY = 0,
     PE_IMPORT_DIRECTORY = 1,
     PE_EXCEPTION_DIRECTORY = 3,
     PE_DEBUG_DIRECTORY = 6,
+    PE_EXPORT_HEADER_SIZE = 40,
     PE_IMPORT_DESCRIPTOR_SIZE = 20,
     PE_IMPORT_PADDED_SIZE = 24,
     PE_AMD64_FUNCTION_SIZE = 12,
@@ -79,6 +81,56 @@ static const uint8_t *read_only_file_range(const uint8_t *file, const SkrPe64Ima
             return file + raw_offsets[i] + (size_t)offset;
     }
     return NULL;
+}
+
+static const uint8_t *skip_export_name(const uint8_t *name, const uint8_t *end) {
+    const uint8_t *next = name;
+    while (next < end && *next && *next < 0x80) ++next;
+    return next != name && next < end && !*next ? next + 1 : NULL;
+}
+
+static SkrPe64Status validate_export_directory(const uint8_t *file, const SkrPe64Image *image,
+                                                const uint32_t raw_offsets[],
+                                                uint32_t rva, uint32_t size) {
+    const uint8_t *directory = read_only_file_range(file, image, raw_offsets, rva, size);
+    if (!directory || le32(directory)) return SKR_PE64_INVALID_FORMAT;
+    uint32_t address_count = le32(directory + 20);
+    uint32_t name_count = le32(directory + 24);
+    if (!address_count || !name_count) return SKR_PE64_UNSUPPORTED;
+
+    uint64_t names_offset = PE_EXPORT_HEADER_SIZE + (uint64_t)address_count * 4;
+    uint64_t ordinals_offset = names_offset + (uint64_t)name_count * 4;
+    uint64_t module_offset = ordinals_offset + (uint64_t)name_count * 2;
+    if (module_offset >= size || le32(directory + 28) != (uint64_t)rva + PE_EXPORT_HEADER_SIZE ||
+        le32(directory + 32) != rva + names_offset || le32(directory + 36) != rva + ordinals_offset ||
+        le32(directory + 12) != rva + module_offset)
+        return SKR_PE64_INVALID_FORMAT;
+
+    uint64_t code_rva = image->code_start - image->base;
+    for (size_t i = 0; i < address_count; ++i) {
+        uint32_t target = le32(directory + PE_EXPORT_HEADER_SIZE + i * 4);
+        if (!target || target >= image->size) return SKR_PE64_INVALID_FORMAT;
+        /* An RVA in the directory itself would forward through another image. */
+        if (target < code_rva || target - code_rva >= image->code_size)
+            return SKR_PE64_UNSUPPORTED;
+    }
+
+    const uint8_t *end = directory + size;
+    const uint8_t *name = skip_export_name(directory + (size_t)module_offset, end);
+    const uint8_t *previous = NULL;
+    for (size_t i = 0; i < name_count; ++i) {
+        if (!name) return SKR_PE64_INVALID_FORMAT;
+        uint32_t name_rva = le32(directory + (size_t)names_offset + i * 4);
+        uint16_t ordinal = le16(directory + (size_t)ordinals_offset + i * 2);
+        if (name_rva != rva + (size_t)(name - directory) || ordinal >= address_count)
+            return SKR_PE64_INVALID_FORMAT;
+        const uint8_t *next = skip_export_name(name, end);
+        if (!next || (previous && strcmp((const char *)previous, (const char *)name) >= 0))
+            return SKR_PE64_INVALID_FORMAT;
+        previous = name;
+        name = next;
+    }
+    return SKR_PE64_OK;
 }
 
 static int empty_import_directory(const uint8_t *file, const SkrPe64Image *image,
@@ -175,6 +227,7 @@ SkrPe64Status skr_pe64_load(const uint8_t *file, size_t file_size,
                           PE_DIRECTORY_SIZE)
         return SKR_PE64_INVALID_FORMAT;
     if (directory_count > PE_DIRECTORY_COUNT) return SKR_PE64_UNSUPPORTED;
+    uint32_t export_rva = 0, export_size = 0;
     uint32_t imports_rva = 0, imports_size = 0;
     uint32_t exception_rva = 0, exception_size = 0;
     uint32_t debug_rva = 0;
@@ -184,6 +237,12 @@ SkrPe64Status skr_pe64_load(const uint8_t *file, size_t file_size,
         uint32_t rva = le32(directory), size = le32(directory + 4);
         if (!rva && !size) continue;
         switch (i) {
+        case PE_EXPORT_DIRECTORY:
+            if (!rva || rva % 4 || size < PE_EXPORT_HEADER_SIZE)
+                return SKR_PE64_INVALID_FORMAT;
+            export_rva = rva;
+            export_size = size;
+            break;
         case PE_IMPORT_DIRECTORY:
             /* A null import descriptor can be present without any DLL dependency. */
             if (!rva || rva % 4 ||
@@ -295,6 +354,11 @@ SkrPe64Status skr_pe64_load(const uint8_t *file, size_t file_size,
     if (image.entry < image.code_start ||
         image.entry - image.code_start >= image.code_size)
         return SKR_PE64_INVALID_FORMAT;
+    if (export_rva) {
+        SkrPe64Status status = validate_export_directory(file, &image, raw_offsets,
+                                                        export_rva, export_size);
+        if (status != SKR_PE64_OK) return status;
+    }
     if (imports_rva &&
         !empty_import_directory(file, &image, raw_offsets, imports_rva, imports_size))
         return SKR_PE64_UNSUPPORTED;
