@@ -151,6 +151,34 @@ static uint64_t execute_binary_value(UsirOpcode opcode, unsigned bits,
     return returned;
 }
 
+static void flat_memory_range_fixture(void) {
+    uint8_t bytes[] = {0x6a, 0x7b, 0x8c, 0x9d};
+    UsirProgram program = {0};
+    UsirMachine machine = {0};
+    machine.memory = bytes;
+    machine.memory_size = sizeof bytes;
+    machine.memory_base = UINT64_MAX - 2;
+    UsirType i16 = usir_type_integer(16);
+    UsirValue address = usir_emit_value(&program, USIR_OP_CONSTANT,
+        usir_type_address(64, 0), NULL, 0, UINT64_MAX - 1, 0);
+    UsirValue value = usir_emit_value(&program, USIR_OP_LOAD, i16,
+                                      &address, 1, 0, 0);
+    assert(value);
+    assert(usir_emit_effect(&program, USIR_OP_RETURN, &value, 1, 0, 0) ==
+           USIR_STATUS_OK);
+    uint64_t result = 0;
+    assert(usir_execute(&program, &machine, &result) == USIR_STATUS_OK);
+    assert(result == 0x8c7b);
+    program.instructions[0].immediate = UINT64_MAX;
+    assert(usir_execute(&program, &machine, &result) == USIR_STATUS_MEMORY_FAULT);
+    program.instructions[0].immediate = UINT64_MAX - 3;
+    assert(usir_execute(&program, &machine, &result) == USIR_STATUS_MEMORY_FAULT);
+    program.instructions[0].type.address_space = 1;
+    program.value_types[0].address_space = 1;
+    assert(usir_validate(&program, NULL, 0) == USIR_STATUS_INVALID_PROGRAM);
+    usir_program_free(&program);
+}
+
 static void portable_signed_integer_fixture(void) {
     assert(execute_binary_value(USIR_OP_ASHR, 1, 1, 0) == 1);
     assert(execute_binary_value(USIR_OP_ASHR, 8, 0x80, 1) == 0xc0);
@@ -373,6 +401,233 @@ static void register_move_fixture(void) {
     }
 }
 
+static void memory_move_fixture(void) {
+    static const struct {
+        uint8_t bytes[11];
+        size_t length;
+        uint32_t displacement;
+        uint8_t base_register;
+        uint8_t index_register;
+        uint8_t scale_shift;
+        uint8_t is_store;
+    } cases[] = {
+        /* mov eax,[eax+ecx*2], with an aliased source address register */
+        {{0x8b, 0x04, 0x48}, 3, 0, 0, 1, 1, 0},
+        /* mov [ebx],eax, with the SIB scale bits ignored for no index */
+        {{0x89, 0x04, 0xe3}, 3, 0, 3, SKR_X86_NO_ADDRESS_REGISTER, 0, 1},
+        /* mov [ebp+ecx*4-8],0x12345678, with sign-extended disp8 */
+        {{0xc7, 0x44, 0x8d, 0xf8, 0x78, 0x56, 0x34, 0x12},
+         8, UINT32_MAX - 7, 5, 1, 2, 1},
+        /* mov [ebp-7],0x87654321, with a negative disp32 */
+        {{0xc7, 0x85, 0xf9, 0xff, 0xff, 0xff, 0x21, 0x43, 0x65, 0x87},
+         10, UINT32_MAX - 6, 5, SKR_X86_NO_ADDRESS_REGISTER, 0, 1},
+        /* mov [edx+0x00400100],ebx, with no SIB base */
+        {{0x89, 0x1c, 0x15, 0x00, 0x01, 0x40, 0x00},
+         7, 0x00400100, SKR_X86_NO_ADDRESS_REGISTER, 2, 0, 1},
+        /* mov edx,[0x00400101], with an unaligned ModR/M disp32 */
+        {{0x8b, 0x15, 0x01, 0x01, 0x40, 0x00},
+         6, 0x00400101, SKR_X86_NO_ADDRESS_REGISTER,
+         SKR_X86_NO_ADDRESS_REGISTER, 0, 0},
+        /* Last complete dword in the window. */
+        {{0xa1, 0xfc, 0x0f, 0x40, 0x00},
+         5, 0x00400ffc, SKR_X86_NO_ADDRESS_REGISTER,
+         SKR_X86_NO_ADDRESS_REGISTER, 0, 0},
+        {{0xa3, 0xfc, 0x0f, 0x40, 0x00},
+         5, 0x00400ffc, SKR_X86_NO_ADDRESS_REGISTER,
+         SKR_X86_NO_ADDRESS_REGISTER, 0, 1},
+        /* mov eax,[ecx*8+0x00400003], with 32-bit scale wrap */
+        {{0x8b, 0x04, 0xcd, 0x03, 0x00, 0x40, 0x00},
+         7, 0x00400003, SKR_X86_NO_ADDRESS_REGISTER, 1, 3, 0},
+        /* mov [ebx+ebx],ebx, with base, index and source aliased */
+        {{0x89, 0x1c, 0x1b}, 3, 0, 3, 3, 0, 1},
+    };
+    const uint64_t flags = flag_bit(USIR_FLAG_DIRECTION) |
+                           flag_bit(USIR_FLAG_CARRY) |
+                           flag_bit(USIR_FLAG_AUXILIARY);
+    uint8_t memory[4096];
+    UsirProgram program;
+    usir_program_init(&program);
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        legacy_begin(cases[i].bytes, cases[i].length, 0x00400200,
+                     0x80000009, flags);
+        r[2] = 0x13;
+        r[3] = i == sizeof cases / sizeof cases[0] - 1
+                   ? 0x80200091 : 0x00400240;
+        r[5] = 0x00400260;
+        for (size_t offset = 32; offset < sizeof memory; ++offset)
+            image[offset] = (uint8_t)(offset * 37 + offset / 101);
+        memcpy(memory, image, sizeof memory);
+
+        SkrX86LiftResult lift;
+        assert(skr_x86_lift_block(cases[i].bytes, cases[i].length, base,
+                                  &program, &lift) == USIR_STATUS_OK);
+        assert(lift.end == SKR_X86_LIFT_MEMORY_INSTRUCTION);
+        assert(lift.instruction_count == 1 &&
+               lift.bytes_consumed == cases[i].length);
+        assert(lift.memory_access.width == 4 &&
+               lift.memory_access.displacement == cases[i].displacement &&
+               lift.memory_access.base_register == cases[i].base_register &&
+               lift.memory_access.index_register == cases[i].index_register &&
+               lift.memory_access.scale_shift == cases[i].scale_shift &&
+               lift.memory_access.is_store == cases[i].is_store);
+        size_t memory_effects = 0;
+        for (size_t j = 0; j < program.instruction_count; ++j) {
+            unsigned opcode = program.instructions[j].opcode;
+            if (opcode == USIR_OP_LOAD || opcode == USIR_OP_STORE)
+                ++memory_effects;
+        }
+        assert(memory_effects == 1);
+
+        UsirMachine machine;
+        machine_begin(&machine, r[0], r[1], flags);
+        for (size_t reg = 0; reg < 8; ++reg)
+            machine.registers[reg] = r[reg];
+        machine.memory = memory;
+        machine.memory_base = base;
+        machine.memory_size = sizeof memory;
+        assert(usir_execute(&program, &machine, NULL) == USIR_STATUS_OK);
+        assert(step());
+        assert(machine.exited && machine.next_pc == ip);
+        compare_machine_to_legacy(&machine);
+        assert(memcmp(memory, image, sizeof memory) == 0);
+        legacy_end();
+    }
+    usir_program_free(&program);
+}
+
+static void effective_address_fixture(void) {
+    static const uint32_t registers[] = {
+        0xdeadbeef, 0x80000009, 0x89abcdef, 0xfffffff0,
+        0x10203040, 0xa0000000, 0x01234567, 0x00001234,
+    };
+    uint64_t flags = flag_bit(USIR_FLAG_CARRY) |
+                     flag_bit(USIR_FLAG_OVERFLOW);
+    UsirProgram program;
+    usir_program_init(&program);
+    for (unsigned mod = 0; mod < 3; ++mod) {
+        for (unsigned rm = 0; rm < 8; ++rm) {
+            unsigned sib_count = rm == 4 ? 256 : 1;
+            for (unsigned sib = 0; sib < sib_count; ++sib) {
+                /* Follow LEA with C7 /0 register so both stay in one block. */
+                uint8_t code[13] = {
+                    0x8d, (uint8_t)(mod << 6 | (sib & 7) << 3 | rm)};
+                size_t len = 2;
+                if (rm == 4) code[len++] = (uint8_t)sib;
+                if (mod == 1) {
+                    code[len++] = 0x81;
+                } else if (mod == 2 || rm == 5 ||
+                           (rm == 4 && (sib & 7) == 5)) {
+                    static const uint8_t disp[] = {0x81, 0x23, 0x45, 0x80};
+                    memcpy(code + len, disp, sizeof disp);
+                    len += sizeof disp;
+                }
+                static const uint8_t pure_move[] = {
+                    0xc7, 0xc7, 0xcd, 0xab, 0x78, 0x56};
+                memcpy(code + len, pure_move, sizeof pure_move);
+                len += sizeof pure_move;
+                SkrX86LiftResult lift;
+                assert(skr_x86_lift_block(code, len, 0x00400000u, &program,
+                                          &lift) == USIR_STATUS_OK);
+                assert(lift.end == SKR_X86_LIFT_INPUT_END &&
+                       lift.instruction_count == 2 &&
+                       !lift.memory_access.width && lift.bytes_consumed == len);
+                UsirMachine machine;
+                machine_begin(&machine, registers[0], registers[1], flags);
+                legacy_begin(code, len, registers[0], registers[1], flags);
+                for (unsigned reg = 0; reg < 8; ++reg) {
+                    machine.registers[reg] = registers[reg];
+                    r[reg] = registers[reg];
+                }
+                assert(usir_execute(&program, &machine, NULL) == USIR_STATUS_OK);
+                assert(step() && step());
+                assert(machine.next_pc == ip);
+                compare_machine_to_legacy(&machine);
+                legacy_end();
+            }
+        }
+    }
+    usir_program_free(&program);
+}
+
+static void memory_boundary_fixture(void) {
+    static const uint8_t code[] = {
+        0xb8, 0x03, 0x00, 0x40, 0x00,       /* mov eax,0x00400003 */
+        0x89, 0x08,                         /* mov [eax],ecx */
+        0x8b, 0x18,                         /* mov ebx,[eax] */
+        0xb9, 0x01, 0x00, 0x00, 0x00,       /* mov ecx,1 */
+    };
+    const uint32_t origin = 0x00400000;
+    uint8_t memory[] = {0x66, 0x55, 0x44, 0x33, 0x22, 0x11};
+    uint8_t before[sizeof memory];
+    memcpy(before, memory, sizeof memory);
+    UsirMachine machine;
+    machine_begin(&machine, 0, 7, 0);
+    machine.memory = memory;
+    machine.memory_base = origin;
+    machine.memory_size = sizeof memory;
+    UsirProgram program;
+    usir_program_init(&program);
+    SkrX86LiftResult lift;
+    assert(skr_x86_lift_block(code, sizeof code, origin, &program, &lift) ==
+           USIR_STATUS_OK);
+    assert(lift.end == SKR_X86_LIFT_MEMORY_BOUNDARY &&
+           lift.instruction_count == 1 && lift.bytes_consumed == 5 &&
+           lift.stop_offset == 5 && lift.stop_opcode == 0x89 &&
+           !lift.memory_access.width && lift.fallthrough_pc == origin + 5);
+    assert(usir_execute(&program, &machine, NULL) == USIR_STATUS_OK);
+    assert(machine.registers[0] == origin + 3 && machine.next_pc == origin + 5);
+    assert(memcmp(memory, before, sizeof memory) == 0);
+
+    for (size_t start = 5; start <= 7; start += 2) {
+        assert(skr_x86_lift_block(code + start, sizeof code - start,
+                                  origin + (uint32_t)start, &program, &lift) ==
+               USIR_STATUS_OK);
+        assert(lift.end == SKR_X86_LIFT_MEMORY_INSTRUCTION &&
+               lift.instruction_count == 1 && lift.bytes_consumed == 2 &&
+               lift.fallthrough_pc == origin + start + 2);
+        machine.registers[3] = 0x12345678;
+        uint64_t restart_pc = origin + start;
+        machine.next_pc = restart_pc;
+        assert(usir_execute(&program, &machine, NULL) == USIR_STATUS_MEMORY_FAULT);
+        assert(machine.next_pc == restart_pc && !machine.exited);
+        assert(machine.registers[3] == 0x12345678 && machine.registers[1] == 7);
+        assert(memcmp(memory, before, sizeof memory) == 0);
+    }
+
+    static const uint8_t complete[] = {
+        0xc7, 0x84, 0xed, 0xc0, 0xff, 0xff, 0xff, 0x21, 0x43, 0x65, 0x87,
+    };
+    for (size_t len = 1; len < sizeof complete; ++len) {
+        assert(skr_x86_lift_block(complete, len, origin, &program, &lift) ==
+               USIR_STATUS_INVALID_PROGRAM);
+        assert(!program.instruction_count && !lift.instruction_count &&
+               !lift.bytes_consumed && lift.stop_offset == 0);
+    }
+    static const uint8_t truncated_prefix[] = {
+        0xb8, 0, 0, 0, 0, 0x8b, 0x04, /* incomplete SIB */
+    };
+    assert(skr_x86_lift_block(truncated_prefix, sizeof truncated_prefix, origin,
+                              &program, &lift) == USIR_STATUS_OK);
+    assert(lift.end == SKR_X86_LIFT_INTERPRETER_FALLBACK &&
+           lift.stop_offset == 5 && lift.stop_opcode == 0x8b);
+
+    static const uint8_t unsupported[][6] = {
+        {0x66, 0x8b, 0x00}, /* operand-size override */
+        {0x67, 0x8b, 0x00}, /* address-size override */
+        {0x64, 0x8b, 0x00}, /* FS override */
+        {0xf0, 0x89, 0x00}, /* LOCK on MOV */
+        {0xc7, 0xc8},       /* incorrect group selector */
+        {0x8d, 0xc1},       /* LEA requires a memory addressing form */
+        {0x03, 0x00},       /* memory ALU has additional exception ordering */
+    };
+    for (size_t i = 0; i < sizeof unsupported / sizeof unsupported[0]; ++i) {
+        assert(skr_x86_lift_block(unsupported[i], sizeof unsupported[i], origin,
+                                  &program, &lift) == USIR_STATUS_UNSUPPORTED);
+        assert(!program.instruction_count && !lift.instruction_count);
+    }
+    usir_program_free(&program);
+}
+
 static void immediate_alu_fixture(void) {
     static const uint8_t opcodes[] = {0x05, 0x0d, 0x25, 0x2d, 0x35, 0x3d};
     uint32_t random = UINT32_C(0xb7e15162);
@@ -506,11 +761,15 @@ static void fallback_fixture(void) {
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     core_ir_fixture();
+    flat_memory_range_fixture();
     portable_signed_integer_fixture();
     validation_boundary_fixture();
     sequence_fixture();
     register_alu_fixture();
     register_move_fixture();
+    memory_move_fixture();
+    effective_address_fixture();
+    memory_boundary_fixture();
     immediate_alu_fixture();
     conditional_branch_fixture();
     direct_branch_fixture();

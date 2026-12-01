@@ -194,8 +194,92 @@ static uint32_t read_u32(const uint8_t *code) {
 }
 
 static uint32_t relative_byte(uint8_t value) {
-    /* A relative displacement is added modulo 2^32 to the next EIP. */
+    /* A signed byte displacement represented modulo 2^32. */
     return value < 128 ? value : (uint32_t)value - UINT32_C(256);
+}
+
+static SkrX86MemoryAccess absolute_address(uint32_t displacement) {
+    return (SkrX86MemoryAccess){
+        .displacement = displacement,
+        .base_register = SKR_X86_NO_ADDRESS_REGISTER,
+        .index_register = SKR_X86_NO_ADDRESS_REGISTER,
+    };
+}
+
+/* The caller has already consumed and validated a memory ModR/M byte. */
+static int decode_effective_address(const uint8_t *code, size_t code_size,
+                                    size_t *position, uint8_t modrm,
+                                    SkrX86MemoryAccess *address) {
+    unsigned mod = modrm >> 6;
+    unsigned base_register = modrm & 7;
+    *address = absolute_address(0);
+    if (base_register == 4) {
+        if (*position == code_size) return 0;
+        uint8_t sib = code[(*position)++];
+        base_register = sib & 7;
+        unsigned index_register = sib >> 3 & 7;
+        if (index_register != 4) {
+            address->index_register = (uint8_t)index_register;
+            address->scale_shift = sib >> 6;
+        }
+    }
+    if (mod != 0 || base_register != 5)
+        address->base_register = (uint8_t)base_register;
+
+    if (mod == 1) {
+        if (*position == code_size) return 0;
+        address->displacement = relative_byte(code[(*position)++]);
+    } else if (mod == 2 || address->base_register == SKR_X86_NO_ADDRESS_REGISTER) {
+        if (code_size - *position < 4) return 0;
+        address->displacement = read_u32(code + *position);
+        *position += 4;
+    }
+    return 1;
+}
+
+static UsirValue emit_effective_address(UsirProgram *program,
+                                         const SkrX86MemoryAccess *address) {
+    UsirType i32 = usir_type_integer(32);
+    UsirValue sum = 0;
+    if (address->base_register != SKR_X86_NO_ADDRESS_REGISTER) {
+        sum = emit_get_register(program, address->base_register);
+        if (!sum) return 0;
+    }
+    if (address->index_register != SKR_X86_NO_ADDRESS_REGISTER) {
+        UsirValue index = address->base_register == address->index_register
+                              ? sum
+                              : emit_get_register(program, address->index_register);
+        if (!index) return 0;
+        /* Doubling retains the backend's ordinary wrapping i32 ADD form. */
+        for (unsigned shift = 0; shift < address->scale_shift; ++shift) {
+            index = emit_binary(program, USIR_OP_IADD, i32, index, index);
+            if (!index) return 0;
+        }
+        sum = sum ? emit_binary(program, USIR_OP_IADD, i32, sum, index) : index;
+        if (!sum) return 0;
+    }
+    if (sum && !address->displacement) return sum;
+    UsirValue displacement = emit_constant(program, i32, address->displacement);
+    if (!displacement) return 0;
+    return sum ? emit_binary(program, USIR_OP_IADD, i32, sum, displacement)
+               : displacement;
+}
+
+static int emit_memory_move(UsirProgram *program,
+                             const SkrX86MemoryAccess *access, unsigned reg,
+                             int uses_immediate, uint32_t immediate) {
+    UsirValue address = emit_effective_address(program, access);
+    if (!address) return 0;
+    UsirType i32 = usir_type_integer(32);
+    if (!access->is_store) {
+        UsirValue value = emit_unary(program, USIR_OP_LOAD, i32, address, 0);
+        return value && emit_set_register(program, reg, value);
+    }
+    UsirValue value = uses_immediate ? emit_constant(program, i32, immediate)
+                                     : emit_get_register(program, reg);
+    UsirValue inputs[2] = {address, value};
+    return value && usir_emit_effect(program, USIR_OP_STORE, inputs, 2, 0, 0) ==
+                        USIR_STATUS_OK;
 }
 
 static int emit_dispatch(UsirProgram *program, uint32_t target) {
@@ -275,6 +359,7 @@ static void initialize_result(SkrX86LiftResult *result, uint32_t guest_pc) {
     result->end = SKR_X86_LIFT_INPUT_END;
     result->fallthrough_pc = guest_pc;
     result->branch_pc = guest_pc;
+    result->memory_access = absolute_address(0);
 }
 
 UsirStatus skr_x86_lift_block(const uint8_t *code, size_t code_size,
@@ -294,6 +379,9 @@ UsirStatus skr_x86_lift_block(const uint8_t *code, size_t code_size,
         size_t start = position;
         uint8_t opcode = code[position++];
         int lifted = 0;
+        SkrX86MemoryAccess memory = {0};
+        unsigned memory_register = 0;
+        uint32_t immediate = 0;
 
         if (opcode >= 0xb8 && opcode <= 0xbf) {
             if (code_size - position < 4) goto truncated;
@@ -303,19 +391,48 @@ UsirStatus skr_x86_lift_block(const uint8_t *code, size_t code_size,
             if (!value || !emit_set_register(program, opcode - 0xb8, value))
                 goto emit_failed;
             lifted = 1;
-        } else if (opcode == 0x89 || opcode == 0x8b) {
+        } else if (opcode == 0x89 || opcode == 0x8b ||
+                   opcode == 0x8d || opcode == 0xc7) {
             if (position == code_size) goto truncated;
-            uint8_t modrm = code[position];
-            if ((modrm & 0xc0) != 0xc0) goto unsupported;
-            ++position;
+            uint8_t modrm = code[position++];
             unsigned reg = modrm >> 3 & 7;
             unsigned rm = modrm & 7;
-            unsigned destination = opcode == 0x89 ? rm : reg;
-            unsigned source = opcode == 0x89 ? reg : rm;
-            UsirValue value = emit_get_register(program, source);
-            if (!value || !emit_set_register(program, destination, value))
-                goto emit_failed;
-            lifted = 1;
+            int memory_operand = (modrm & 0xc0) != 0xc0;
+            if ((opcode == 0xc7 && reg != 0) ||
+                (opcode == 0x8d && !memory_operand))
+                goto unsupported;
+            if (memory_operand &&
+                !decode_effective_address(code, code_size, &position, modrm,
+                                          &memory))
+                goto truncated;
+            if (opcode == 0xc7) {
+                if (code_size - position < 4) goto truncated;
+                immediate = read_u32(code + position);
+                position += 4;
+            }
+            if (opcode == 0x8d || !memory_operand) {
+                UsirValue value;
+                if (opcode == 0x8d)
+                    value = emit_effective_address(program, &memory);
+                else if (opcode == 0xc7)
+                    value = emit_constant(program, usir_type_integer(32), immediate);
+                else
+                    value = emit_get_register(program, opcode == 0x89 ? reg : rm);
+                unsigned destination = opcode == 0x89 || opcode == 0xc7 ? rm : reg;
+                if (!value || !emit_set_register(program, destination, value))
+                    goto emit_failed;
+                lifted = 1;
+            } else {
+                memory.width = 4;
+                memory.is_store = opcode != 0x8b;
+                memory_register = reg;
+            }
+        } else if (opcode == 0xa1 || opcode == 0xa3) {
+            if (code_size - position < 4) goto truncated;
+            memory = absolute_address(read_u32(code + position));
+            position += 4;
+            memory.width = 4;
+            memory.is_store = opcode == 0xa3;
         } else {
             AluKind kind;
             unsigned destination_is_reg;
@@ -364,6 +481,30 @@ UsirStatus skr_x86_lift_block(const uint8_t *code, size_t code_size,
             ++result->instruction_count;
             result->bytes_consumed = position;
             continue;
+        }
+
+        if (memory.width) {
+            if (result->instruction_count) {
+                /* The PC retains a per-instruction recovery point for memory faults. */
+                uint32_t next = guest_pc + (uint32_t)start;
+                if (!emit_dispatch(program, next)) goto emit_failed;
+                result->end = SKR_X86_LIFT_MEMORY_BOUNDARY;
+                result->stop_offset = start;
+                result->stop_opcode = opcode;
+                result->fallthrough_pc = result->branch_pc = next;
+            } else {
+                uint32_t next = guest_pc + (uint32_t)position;
+                if (!emit_memory_move(program, &memory, memory_register,
+                                      opcode == 0xc7, immediate) ||
+                    !emit_dispatch(program, next))
+                    goto emit_failed;
+                result->end = SKR_X86_LIFT_MEMORY_INSTRUCTION;
+                result->instruction_count = 1;
+                result->bytes_consumed = position;
+                result->fallthrough_pc = result->branch_pc = next;
+                result->memory_access = memory;
+            }
+            return USIR_STATUS_OK;
         }
 
         if (opcode >= 0x70 && opcode <= 0x7f) {
@@ -477,9 +618,10 @@ emit_failed:
 const char *skr_x86_lift_end_name(SkrX86LiftEnd end) {
     static const char *const names[] = {
         "input_end", "direct_branch", "conditional_branch",
-        "interpreter_fallback", "instruction_limit"};
+        "interpreter_fallback", "instruction_limit", "memory_boundary",
+        "memory_instruction"};
     return end >= SKR_X86_LIFT_INPUT_END &&
-                   end <= SKR_X86_LIFT_INSTRUCTION_LIMIT
+                   end <= SKR_X86_LIFT_MEMORY_INSTRUCTION
                ? names[end]
                : "unknown";
 }

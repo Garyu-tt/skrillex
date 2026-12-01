@@ -199,6 +199,10 @@ static int address_type(UsirType type) {
            (type.kind == USIR_TYPE_INTEGER || type.kind == USIR_TYPE_ADDRESS);
 }
 
+static int flat_address_type(UsirType type) {
+    return address_type(type) && type.address_space == 0;
+}
+
 static int byte_integer_type(UsirType type) {
     return integer_type(type) && type.bits % 8 == 0;
 }
@@ -440,11 +444,11 @@ UsirStatus usir_validate(const UsirProgram *program, char *error,
         case USIR_OP_LOAD:
             valid = instruction->input_count == 1 &&
                     byte_integer_type(instruction->type) &&
-                    address_type(input_type(program, instruction, 0));
+                    flat_address_type(input_type(program, instruction, 0));
             break;
         case USIR_OP_STORE:
             valid = !instruction->result && instruction->input_count == 2 &&
-                    address_type(input_type(program, instruction, 0)) &&
+                    flat_address_type(input_type(program, instruction, 0)) &&
                     byte_integer_type(input_type(program, instruction, 1));
             break;
         case USIR_OP_DISPATCH:
@@ -562,6 +566,18 @@ int usir_opcode_is_executable(UsirOpcode opcode) {
     default:
         return 0;
     }
+}
+
+static uint8_t *memory_at(const UsirMachine *machine, uint64_t address,
+                          unsigned bytes) {
+    if (!machine->memory || !bytes || address < machine->memory_base ||
+        (uint64_t)(bytes - 1) > UINT64_MAX - address)
+        return NULL;
+    uint64_t offset = address - machine->memory_base;
+    if (offset > machine->memory_size ||
+        bytes > machine->memory_size - (size_t)offset)
+        return NULL;
+    return machine->memory + (size_t)offset;
 }
 
 UsirStatus usir_execute(const UsirProgram *program, UsirMachine *machine,
@@ -703,32 +719,26 @@ UsirStatus usir_execute(const UsirProgram *program, UsirMachine *machine,
             break;
         case USIR_OP_LOAD: {
             unsigned bytes = bits / 8;
-            uint64_t address = input[0];
-            if (!bytes || bytes > 8 || !machine->memory ||
-                address > machine->memory_size ||
-                bytes > machine->memory_size - (size_t)address) {
+            const uint8_t *src = memory_at(machine, input[0], bytes);
+            if (!src) {
                 status = USIR_STATUS_MEMORY_FAULT;
                 goto done;
             }
             for (unsigned byte = 0; byte < bytes; ++byte)
-                result |= (uint64_t)machine->memory[(size_t)address + byte]
-                          << (byte * 8);
+                result |= (uint64_t)src[byte] << (byte * 8);
             break;
         }
         case USIR_OP_STORE: {
             UsirType value_type =
                 program->value_types[instruction->inputs[1] - 1];
             unsigned bytes = value_type.bits / 8;
-            uint64_t address = input[0];
-            if (!bytes || bytes > 8 || !machine->memory ||
-                address > machine->memory_size ||
-                bytes > machine->memory_size - (size_t)address) {
+            uint8_t *dst = memory_at(machine, input[0], bytes);
+            if (!dst) {
                 status = USIR_STATUS_MEMORY_FAULT;
                 goto done;
             }
             for (unsigned byte = 0; byte < bytes; ++byte)
-                machine->memory[(size_t)address + byte] =
-                    (uint8_t)(input[1] >> (byte * 8));
+                dst[byte] = (uint8_t)(input[1] >> (byte * 8));
             break;
         }
         case USIR_OP_DISPATCH:

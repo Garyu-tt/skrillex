@@ -150,6 +150,8 @@ typedef struct UsirMachine {
     uint64_t next_pc;
     uint32_t exception;
     unsigned exited;
+    /* Guest address corresponding to memory[0]. A zero base is the default. */
+    uint64_t memory_base;
 } UsirMachine;
 
 UsirType usir_type_void(void);

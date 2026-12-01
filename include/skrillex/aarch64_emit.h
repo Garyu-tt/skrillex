@@ -53,10 +53,14 @@ SkrAarch64EmitStatus skr_aarch64_emit(const UsirProgram *program,
  * Stateful ABI for lifted guest blocks.
  *
  * The generated function has the signature below, requires a non-null
- * machine, and returns USIR_STATUS_OK in w0. It keeps the machine pointer in
- * x17 and stores scalar SSA values in a bounded, 16-byte-aligned stack spill
- * frame. It accepts the complete scalar/flag/control subset currently produced
- * by skr_x86_lift_block. Before executing the block it clears
+ * machine, and returns a UsirStatus in w0 (OK, UNDEFINED_VALUE, or
+ * MEMORY_FAULT for the supported subset). It keeps the machine pointer in x17
+ * and stores scalar SSA values in a bounded, 16-byte-aligned stack spill frame.
+ * It accepts the complete scalar/flag/control subset currently produced by
+ * skr_x86_lift_block plus checked i8/i16/i32 LOAD/STORE through the flat machine
+ * memory window. Memory bytes are assembled explicitly in little-endian order,
+ * so unaligned guest addresses are supported without unaligned host word
+ * accesses. Before executing the block it clears
  * machine->exception and machine->exited, matching usir_execute(). Every exit
  * restores SP. The caller owns executable-memory permissions and instruction
  * cache synchronization.

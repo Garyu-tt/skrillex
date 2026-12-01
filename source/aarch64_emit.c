@@ -7,9 +7,12 @@
 enum {
     AARCH64_MACHINE_FLAGS_OFFSET = 256,
     AARCH64_MACHINE_DEFINED_FLAGS_OFFSET = 264,
+    AARCH64_MACHINE_MEMORY_OFFSET = 272,
+    AARCH64_MACHINE_MEMORY_SIZE_OFFSET = 280,
     AARCH64_MACHINE_NEXT_PC_OFFSET = 288,
     AARCH64_MACHINE_EXCEPTION_OFFSET = 296,
-    AARCH64_MACHINE_EXITED_OFFSET = 300
+    AARCH64_MACHINE_EXITED_OFFSET = 300,
+    AARCH64_MACHINE_MEMORY_BASE_OFFSET = 304
 };
 
 #if UINTPTR_MAX == UINT64_MAX
@@ -21,6 +24,12 @@ _Static_assert(offsetof(UsirMachine, flags) ==
 _Static_assert(offsetof(UsirMachine, defined_flags) ==
                    AARCH64_MACHINE_DEFINED_FLAGS_OFFSET,
                "AArch64 machine ABI defined_flags offset changed");
+_Static_assert(offsetof(UsirMachine, memory) ==
+                   AARCH64_MACHINE_MEMORY_OFFSET,
+               "AArch64 machine ABI memory offset changed");
+_Static_assert(offsetof(UsirMachine, memory_size) ==
+                   AARCH64_MACHINE_MEMORY_SIZE_OFFSET,
+               "AArch64 machine ABI memory_size offset changed");
 _Static_assert(offsetof(UsirMachine, next_pc) ==
                    AARCH64_MACHINE_NEXT_PC_OFFSET,
                "AArch64 machine ABI next_pc offset changed");
@@ -30,6 +39,9 @@ _Static_assert(offsetof(UsirMachine, exception) ==
 _Static_assert(offsetof(UsirMachine, exited) ==
                    AARCH64_MACHINE_EXITED_OFFSET,
                "AArch64 machine ABI exited offset changed");
+_Static_assert(offsetof(UsirMachine, memory_base) ==
+                   AARCH64_MACHINE_MEMORY_BASE_OFFSET,
+               "AArch64 machine ABI memory_base offset changed");
 #endif
 
 static void reset_result(SkrAarch64EmitResult *result) {
@@ -111,6 +123,8 @@ int skr_aarch64_machine_opcode_is_supported(UsirOpcode opcode) {
     case USIR_OP_AUX_CARRY:
     case USIR_OP_PARITY8:
     case USIR_OP_EXTRACT_BIT:
+    case USIR_OP_LOAD:
+    case USIR_OP_STORE:
     case USIR_OP_DISPATCH:
     case USIR_OP_DISPATCH_IF:
         return 1;
@@ -292,8 +306,10 @@ typedef struct MachinePlan {
     size_t frame_size;
     size_t adjust_words;
     size_t total_words;
-    size_t error_offset;
+    size_t undefined_error_offset;
+    size_t memory_fault_offset;
     int has_undefined_exit;
+    int has_memory_fault_exit;
 } MachinePlan;
 
 static int machine_i1(UsirType type) {
@@ -306,6 +322,19 @@ static int machine_i32(UsirType type) {
 
 static int machine_scalar(UsirType type) {
     return machine_i1(type) || machine_i32(type);
+}
+
+static unsigned machine_memory_bytes(UsirType type) {
+    if (type.kind != USIR_TYPE_INTEGER || type.lanes != 1)
+        return 0;
+    return type.bits == 8 || type.bits == 16 || type.bits == 32
+               ? type.bits / 8
+               : 0;
+}
+
+static uint32_t machine_value_mask(UsirType type) {
+    return type.bits == 32 ? UINT32_MAX
+                           : (UINT32_C(1) << type.bits) - 1;
 }
 
 static size_t stack_adjust_word_count(size_t frame_size) {
@@ -357,14 +386,14 @@ static SkrAarch64EmitStatus preflight_machine(
 
         switch (opcode) {
         case USIR_OP_CONSTANT:
-            if (!machine_scalar(instruction->type))
+            if (!machine_i1(instruction->type) &&
+                !machine_memory_bytes(instruction->type))
                 return unsupported_machine_type(
                     result, index, opcode,
-                    "stateful constant type is not i1 or i32");
+                    "stateful constant type is not i1/i8/i16/i32");
             emitted = constant_word_count(
                           instruction->immediate &
-                              (machine_i1(instruction->type) ? 1u
-                                                            : UINT32_MAX),
+                              machine_value_mask(instruction->type),
                           32) +
                       1;
             break;
@@ -475,6 +504,32 @@ static SkrAarch64EmitStatus preflight_machine(
                     "stateful bit extraction is not i32 to i1");
             emitted = 3;
             break;
+        case USIR_OP_LOAD: {
+            unsigned bytes = machine_memory_bytes(instruction->type);
+            if (!bytes ||
+                !machine_i32(
+                    value_type(program, instruction->inputs[0])))
+                return unsupported_machine_type(
+                    result, index, opcode,
+                    "stateful load requires i32 address and i8/i16/i32 value");
+            emitted = 18 + 2 * bytes;
+            plan->has_memory_fault_exit = 1;
+            break;
+        }
+        case USIR_OP_STORE: {
+            UsirType stored =
+                value_type(program, instruction->inputs[1]);
+            unsigned bytes = machine_memory_bytes(stored);
+            if (!bytes ||
+                !machine_i32(
+                    value_type(program, instruction->inputs[0])))
+                return unsupported_machine_type(
+                    result, index, opcode,
+                    "stateful store requires i32 address and i8/i16/i32 value");
+            emitted = 18 + 2 * bytes;
+            plan->has_memory_fault_exit = 1;
+            break;
+        }
         case USIR_OP_DISPATCH:
             if (!machine_i32(
                     value_type(program, instruction->inputs[0])))
@@ -502,19 +557,25 @@ static SkrAarch64EmitStatus preflight_machine(
             return fail_emit(result, SKR_AARCH64_EMIT_INVALID_PROGRAM, index,
                              opcode, "generated code size overflows size_t");
     }
-    if (plan->has_undefined_exit &&
-        !add_words(&words, plan->adjust_words + 2))
-        return fail_emit(result, SKR_AARCH64_EMIT_INVALID_PROGRAM, SIZE_MAX,
-                         USIR_OP_INVALID,
-                         "generated code size overflows size_t");
+    if (plan->has_undefined_exit) {
+        plan->undefined_error_offset = words * 4;
+        if (!add_words(&words, plan->adjust_words + 2))
+            return fail_emit(result, SKR_AARCH64_EMIT_INVALID_PROGRAM,
+                             SIZE_MAX, USIR_OP_INVALID,
+                             "generated code size overflows size_t");
+    }
+    if (plan->has_memory_fault_exit) {
+        plan->memory_fault_offset = words * 4;
+        if (!add_words(&words, plan->adjust_words + 2))
+            return fail_emit(result, SKR_AARCH64_EMIT_INVALID_PROGRAM,
+                             SIZE_MAX, USIR_OP_INVALID,
+                             "generated code size overflows size_t");
+    }
     if (words > AARCH64_MAX_BRANCH_WORDS)
         return fail_emit(result, SKR_AARCH64_EMIT_INVALID_PROGRAM, SIZE_MAX,
                          USIR_OP_INVALID,
                          "generated code exceeds AArch64 branch range");
     plan->total_words = words;
-    if (plan->has_undefined_exit)
-        plan->error_offset =
-            (words - plan->adjust_words - 2) * 4;
     result->code_size = words * 4;
     result->instruction_count = words;
     return SKR_AARCH64_EMIT_OK;
@@ -579,8 +640,7 @@ static void emit_machine_constant(
     UsirInstruction temporary = *instruction;
     temporary.result = 9;
     temporary.type = usir_type_integer(32);
-    if (machine_i1(instruction->type))
-        temporary.immediate &= 1;
+    temporary.immediate &= machine_value_mask(instruction->type);
     emit_constant(output, offset, &temporary);
     emit_spill_store(output, offset, 9, instruction->result);
 }
@@ -633,7 +693,8 @@ static void emit_machine_get_flag(
     emit_word(output, offset,
               UINT32_C(0x37000000) | (uint32_t)flag << 19 |
                   UINT32_C(2) << 5 | UINT32_C(9));
-    emit_word(output, offset, branch_word(*offset, plan->error_offset));
+    emit_word(output, offset,
+              branch_word(*offset, plan->undefined_error_offset));
     emit_word(output, offset,
               memory_unsigned_word(UINT32_C(0xf9400000), 9, 17,
                                    AARCH64_MACHINE_FLAGS_OFFSET, 3));
@@ -783,6 +844,99 @@ static void emit_machine_extract_bit(
     emit_spill_store(output, offset, 9, instruction->result);
 }
 
+static void emit_valid_or_fault(uint8_t *output, size_t *offset,
+                                unsigned valid_condition,
+                                size_t fault_offset) {
+    /* A true condition skips the following unconditional fault branch. */
+    emit_word(output, offset,
+              UINT32_C(0x54000000) | UINT32_C(2) << 5 |
+                  (uint32_t)valid_condition);
+    emit_word(output, offset, branch_word(*offset, fault_offset));
+}
+
+static void emit_machine_memory_address(
+    uint8_t *output, size_t *offset, UsirValue address_value,
+    unsigned bytes, const MachinePlan *plan) {
+    emit_spill_load(output, offset, 9, address_value);
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9400000), 10, 17,
+                                   AARCH64_MACHINE_MEMORY_OFFSET, 3));
+    /* cbnz x10,+8; b memory_fault */
+    emit_word(output, offset,
+              UINT32_C(0xb5000000) | UINT32_C(2) << 5 |
+                  UINT32_C(10));
+    emit_word(output, offset,
+              branch_word(*offset, plan->memory_fault_offset));
+
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9400000), 11, 17,
+                                   AARCH64_MACHINE_MEMORY_BASE_OFFSET, 3));
+    emit_word(output, offset,
+              UINT32_C(0xeb000000) | UINT32_C(11) << 16 |
+                  UINT32_C(9) << 5 | UINT32_C(31)); /* cmp x9,x11 */
+    emit_valid_or_fault(output, offset, 2, plan->memory_fault_offset);
+    emit_word(output, offset,
+              UINT32_C(0xcb000000) | UINT32_C(11) << 16 |
+                  UINT32_C(9) << 5 | UINT32_C(9)); /* sub x9,x9,x11 */
+
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9400000), 12, 17,
+                                   AARCH64_MACHINE_MEMORY_SIZE_OFFSET, 3));
+    emit_word(output, offset,
+              UINT32_C(0xeb000000) | UINT32_C(12) << 16 |
+                  UINT32_C(9) << 5 | UINT32_C(31)); /* cmp x9,x12 */
+    emit_valid_or_fault(output, offset, 9, plan->memory_fault_offset);
+    emit_word(output, offset,
+              UINT32_C(0xcb000000) | UINT32_C(9) << 16 |
+                  UINT32_C(12) << 5 | UINT32_C(12)); /* sub x12,x12,x9 */
+    emit_word(output, offset,
+              UINT32_C(0xf1000000) | (uint32_t)bytes << 10 |
+                  UINT32_C(12) << 5 | UINT32_C(31)); /* cmp x12,#bytes */
+    emit_valid_or_fault(output, offset, 2, plan->memory_fault_offset);
+    emit_word(output, offset,
+              UINT32_C(0x8b000000) | UINT32_C(9) << 16 |
+                  UINT32_C(10) << 5 | UINT32_C(10)); /* add x10,x10,x9 */
+}
+
+static void emit_machine_load(
+    uint8_t *output, size_t *offset, const UsirInstruction *instruction,
+    const MachinePlan *plan) {
+    unsigned bytes = machine_memory_bytes(instruction->type);
+    emit_machine_memory_address(output, offset, instruction->inputs[0],
+                                bytes, plan);
+    emit_word(output, offset,
+              UINT32_C(0x39400000) | UINT32_C(10) << 5 |
+                  UINT32_C(11)); /* ldrb w11,[x10] */
+    for (unsigned byte = 1; byte < bytes; ++byte) {
+        emit_word(output, offset,
+                  UINT32_C(0x39400000) | (uint32_t)byte << 10 |
+                      UINT32_C(10) << 5 | UINT32_C(12));
+        emit_word(output, offset,
+                  UINT32_C(0x2a000000) | UINT32_C(12) << 16 |
+                      (uint32_t)(byte * 8) << 10 |
+                      UINT32_C(11) << 5 | UINT32_C(11));
+    }
+    emit_spill_store(output, offset, 11, instruction->result);
+}
+
+static void emit_machine_store(
+    uint8_t *output, size_t *offset, const UsirProgram *program,
+    const UsirInstruction *instruction, const MachinePlan *plan) {
+    UsirType stored = value_type(program, instruction->inputs[1]);
+    unsigned bytes = machine_memory_bytes(stored);
+    emit_machine_memory_address(output, offset, instruction->inputs[0],
+                                bytes, plan);
+    emit_spill_load(output, offset, 11, instruction->inputs[1]);
+    for (unsigned byte = 0; byte < bytes; ++byte) {
+        emit_word(output, offset,
+                  UINT32_C(0x39000000) | (uint32_t)byte << 10 |
+                      UINT32_C(10) << 5 | UINT32_C(11));
+        if (byte + 1 < bytes)
+            emit_word(output, offset,
+                      ubfm_word(32, 11, 11, 8, 31)); /* lsr w11,w11,#8 */
+    }
+}
+
 static void emit_machine_success_epilogue(
     uint8_t *output, size_t *offset, const MachinePlan *plan) {
     emit_stack_adjust(output, offset, plan->frame_size, 0);
@@ -827,12 +981,13 @@ static void emit_machine_dispatch_if(
     emit_machine_success_epilogue(output, offset, plan);
 }
 
-static void emit_machine_error_epilogue(
-    uint8_t *output, size_t *offset, const MachinePlan *plan) {
+static void emit_machine_status_epilogue(
+    uint8_t *output, size_t *offset, const MachinePlan *plan,
+    UsirStatus status) {
     emit_stack_adjust(output, offset, plan->frame_size, 0);
     emit_word(output, offset,
               UINT32_C(0x52800000) |
-                  (uint32_t)USIR_STATUS_UNDEFINED_VALUE << 5);
+                  (uint32_t)status << 5);
     emit_word(output, offset, UINT32_C(0xd65f03c0));
 }
 
@@ -954,6 +1109,12 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
         case USIR_OP_EXTRACT_BIT:
             emit_machine_extract_bit(output, &offset, instruction);
             break;
+        case USIR_OP_LOAD:
+            emit_machine_load(output, &offset, instruction, &plan);
+            break;
+        case USIR_OP_STORE:
+            emit_machine_store(output, &offset, program, instruction, &plan);
+            break;
         case USIR_OP_DISPATCH:
             emit_machine_dispatch(output, &offset, instruction, &plan);
             break;
@@ -967,7 +1128,11 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
         }
     }
     if (plan.has_undefined_exit)
-        emit_machine_error_epilogue(output, &offset, &plan);
+        emit_machine_status_epilogue(
+            output, &offset, &plan, USIR_STATUS_UNDEFINED_VALUE);
+    if (plan.has_memory_fault_exit)
+        emit_machine_status_epilogue(
+            output, &offset, &plan, USIR_STATUS_MEMORY_FAULT);
     if (offset != result->code_size)
         return fail_emit(result, SKR_AARCH64_EMIT_INVALID_PROGRAM, SIZE_MAX,
                          USIR_OP_INVALID,
