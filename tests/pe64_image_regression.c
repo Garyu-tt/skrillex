@@ -215,6 +215,56 @@ static void check_invalid_sections(void) {
     }
 }
 
+static void check_empty_import_directory(void) {
+    enum { IMPORT = OPTIONAL + 112 + 8, IMPORT_RAW = 0x600, IMPORT_RVA = 0x3000 };
+    uint8_t file[MULTI_FILE_SIZE];
+    make_multisection_fixture(file);
+    memset(file + IMPORT_RAW, 0, 0x200);
+    put_le(file + IMPORT, IMPORT_RVA, 4);
+    put_le(file + IMPORT + 4, 20, 4);
+
+    SkrPe64Image image = {0};
+    assert(skr_pe64_load(file, sizeof file, &image) == SKR_PE64_OK);
+    assert(image.section_count == 4 && image.sections[1].file_size == 24);
+    skr_pe64_free(&image);
+
+    put_le(file + IMPORT + 4, 24, 4);
+    assert(skr_pe64_load(file, sizeof file, &image) == SKR_PE64_OK);
+    skr_pe64_free(&image);
+
+    const struct {
+        size_t offset;
+        unsigned width;
+        uint32_t value;
+    } cases[] = {
+        {IMPORT_RAW + 12, 4, IMPORT_RVA + 16}, /* actual DLL Name RVA */
+        {IMPORT_RAW + 20, 1, 1}, /* nonzero GNU ld alignment bytes */
+        {IMPORT, 4, 0},
+        {IMPORT, 4, IMPORT_RVA + 1}, /* unaligned descriptor */
+        {IMPORT, 4, IMPORT_RVA + 4}, /* raw padding beyond the virtual extent */
+        {IMPORT, 4, CODE_RVA},
+        {IMPORT, 4, 0x4000}, /* writable data */
+        {IMPORT + 4, 4, 0},
+        {IMPORT + 4, 4, 40}, /* only one descriptor is permitted */
+        {OPTIONAL + 112 + 12 * 8, 4, IMPORT_RVA}, /* nonempty IAT directory */
+        {OPTIONAL + 112 + 13 * 8, 4, IMPORT_RVA} /* delay imports */
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
+        uint8_t changed[MULTI_FILE_SIZE];
+        memcpy(changed, file, sizeof changed);
+        put_le(changed + cases[i].offset, cases[i].value, cases[i].width);
+        assert(skr_pe64_load(changed, sizeof changed, &image) == SKR_PE64_UNSUPPORTED);
+        assert(!image.bytes && !image.section_count);
+    }
+
+    /* A table in zero-filled guest memory has no on-disk descriptor. */
+    put_le(file + SECTION + 40 + 16, 0, 4);
+    put_le(file + SECTION + 40 + 20, 0, 4);
+    put_le(file + SECTION + 40 + 36, 0x40000080, 4);
+    assert(skr_pe64_load(file, sizeof file, &image) == SKR_PE64_UNSUPPORTED);
+    assert(!image.bytes && !image.section_count);
+}
+
 static void check_malformed_images(void) {
     const struct Mutation {
         const char *description;
@@ -293,6 +343,7 @@ int main(void) {
     check_zero_fill_and_top_of_address_space();
     check_multisection_image();
     check_invalid_sections();
+    check_empty_import_directory();
     check_malformed_images();
     check_truncation();
     puts("PE32+ AMD64 bounded image loading and section permissions: PASS");

@@ -12,6 +12,9 @@ enum {
     PE64_HEADER_SIZE = 112,
     PE_DIRECTORY_SIZE = 8,
     PE_DIRECTORY_COUNT = 16,
+    PE_IMPORT_DIRECTORY = 1,
+    PE_IMPORT_DESCRIPTOR_SIZE = 20,
+    PE_IMPORT_PADDED_SIZE = 24,
     PE_SECTION_SIZE = 40,
     PE_MACHINE_AMD64 = 0x8664,
     PE_MAGIC_PLUS = 0x20b,
@@ -53,6 +56,26 @@ static int power_of_two(uint32_t value) {
     return value != 0 && (value & (value - 1)) == 0;
 }
 
+static int empty_import_directory(const uint8_t *file, const SkrPe64Image *image,
+                                  const uint32_t *raw_offsets,
+                                  uint32_t imports_rva, uint32_t imports_size) {
+    uint64_t address = image->base + imports_rva;
+    for (size_t i = 0; i < image->section_count; ++i) {
+        const SkrPe64Section *section = &image->sections[i];
+        if (section->permissions != SKR_PE64_SECTION_READ || address < section->base)
+            continue;
+        uint64_t offset = address - section->base;
+        if (offset > section->file_size || imports_size > section->file_size - offset)
+            continue;
+
+        const uint8_t *bytes = file + raw_offsets[i] + (size_t)offset;
+        for (size_t byte = 0; byte < imports_size; ++byte)
+            if (bytes[byte]) return 0;
+        return 1;
+    }
+    return 0;
+}
+
 SkrPe64Status skr_pe64_load(const uint8_t *file, size_t file_size,
                             SkrPe64Image *out) {
     if (!file || !out || out->bytes) return SKR_PE64_INVALID_ARGUMENT;
@@ -87,11 +110,18 @@ SkrPe64Status skr_pe64_load(const uint8_t *file, size_t file_size,
                           PE_DIRECTORY_SIZE)
         return SKR_PE64_INVALID_FORMAT;
     if (directory_count > PE_DIRECTORY_COUNT) return SKR_PE64_UNSUPPORTED;
-    /* Never execute images that need the OS to interpret a directory. */
+    /* A null import descriptor can be present without any DLL dependency. */
+    uint32_t imports_rva = 0, imports_size = 0;
     for (uint32_t i = 0; i < directory_count; ++i) {
         const uint8_t *directory =
             optional + PE64_HEADER_SIZE + i * PE_DIRECTORY_SIZE;
-        if (le32(directory) || le32(directory + 4)) return SKR_PE64_UNSUPPORTED;
+        uint32_t rva = le32(directory), size = le32(directory + 4);
+        if (!rva && !size) continue;
+        if (i != PE_IMPORT_DIRECTORY || !rva || rva % 4 ||
+            (size != PE_IMPORT_DESCRIPTOR_SIZE && size != PE_IMPORT_PADDED_SIZE))
+            return SKR_PE64_UNSUPPORTED;
+        imports_rva = rva;
+        imports_size = size;
     }
 
     uint32_t entry_rva = le32(optional + 16);
@@ -177,6 +207,9 @@ SkrPe64Status skr_pe64_load(const uint8_t *file, size_t file_size,
     if (image.entry < image.code_start ||
         image.entry - image.code_start >= image.code_size)
         return SKR_PE64_INVALID_FORMAT;
+    if (imports_rva &&
+        !empty_import_directory(file, &image, raw_offsets, imports_rva, imports_size))
+        return SKR_PE64_UNSUPPORTED;
 
     image.bytes = calloc(1, image_size);
     if (!image.bytes) return SKR_PE64_NO_MEMORY;

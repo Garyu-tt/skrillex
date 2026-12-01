@@ -46,8 +46,9 @@ typedef struct SkrPe64Image {
 
 /*
  * Load a fixed-base AMD64 executable with one RX code section and optional R
- * or RW data sections. All loader directories, including imports, TLS and
- * relocations, must be empty. Sections are disjoint and ordered by guest RVA.
+ * or RW data sections. Only an empty import-table terminator, optionally
+ * padded as by GNU ld, may appear in the loader directories. Sections are
+ * disjoint and ordered by guest RVA.
  * Nonempty raw extents are disjoint and follow the same order. Each section
  * points into the owned, non-executable host buffer. file_size
  * is the number of initialized bytes copied into that section, excluding raw
