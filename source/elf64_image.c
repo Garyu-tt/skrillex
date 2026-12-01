@@ -22,11 +22,19 @@ enum {
     ELF_PT_PHDR = 6,
     ELF_PT_GNU_EH_FRAME = 0x6474e550,
     ELF_PT_GNU_STACK = 0x6474e551,
+    ELF_PT_GNU_PROPERTY = 0x6474e553,
     ELF_PF_EXEC = 1,
     ELF_PF_WRITE = 2,
     ELF_PF_READ = 4,
+    ELF_NT_GNU_PROPERTY_TYPE_0 = 5,
+    ELF_GNU_NOTE_PREFIX_SIZE = 16,
+    ELF_GNU_PROPERTY_ALIGNMENT = 8,
+    ELF_GNU_PROPERTY_WORD_ENTRY_SIZE = 16,
+    ELF_GNU_PROPERTY_X86_ISA_1_BASELINE = 1,
     ELF_AMD64_PAGE_SIZE = 4096
 };
+
+static const uint32_t elf_gnu_property_x86_isa_1_needed = UINT32_C(0xc0008002);
 
 static uint16_t le16(const uint8_t *bytes) {
     return (uint16_t)((uint16_t)bytes[0] | (uint16_t)bytes[1] << 8);
@@ -102,6 +110,36 @@ static const SkrElf64Segment *find_file_mapping(const SkrElf64Image *image,
     return NULL;
 }
 
+static SkrElf64Status validate_read_only_mapping(const SkrElf64Image *image,
+                                                 const uint64_t raw_offsets[],
+                                                 const uint8_t *program) {
+    const SkrElf64Segment *segment = find_file_mapping(
+        image, raw_offsets, le64(program + 8), le64(program + 32), le64(program + 16));
+    if (!segment) return SKR_ELF64_INVALID_FORMAT;
+    return segment->permissions == SKR_ELF64_SEGMENT_READ ? SKR_ELF64_OK : SKR_ELF64_UNSUPPORTED;
+}
+
+static SkrElf64Status validate_gnu_property(const uint8_t *note, uint64_t note_size) {
+    if (note_size < ELF_GNU_NOTE_PREFIX_SIZE || le32(note) != sizeof "GNU" ||
+        le32(note + 8) != ELF_NT_GNU_PROPERTY_TYPE_0 || memcmp(note + 12, "GNU", sizeof "GNU"))
+        return SKR_ELF64_INVALID_FORMAT;
+
+    uint32_t descriptor_size = le32(note + 4);
+    if (!descriptor_size || descriptor_size % ELF_GNU_PROPERTY_ALIGNMENT ||
+        descriptor_size != note_size - ELF_GNU_NOTE_PREFIX_SIZE)
+        return SKR_ELF64_INVALID_FORMAT;
+
+    /* Accept only the baseline declaration emitted by ld -z x86-64-baseline. */
+    const uint8_t *property = note + ELF_GNU_NOTE_PREFIX_SIZE;
+    if (descriptor_size != ELF_GNU_PROPERTY_WORD_ENTRY_SIZE ||
+        le32(property) != elf_gnu_property_x86_isa_1_needed)
+        return SKR_ELF64_UNSUPPORTED;
+    if (le32(property + 4) != sizeof(uint32_t)) return SKR_ELF64_INVALID_FORMAT;
+    if (le32(property + 8) != ELF_GNU_PROPERTY_X86_ISA_1_BASELINE)
+        return SKR_ELF64_UNSUPPORTED;
+    return SKR_ELF64_OK;
+}
+
 SkrElf64Status skr_elf64_load(const uint8_t *file, size_t file_size,
                               SkrElf64Image *out) {
     if (!file || !out || out->bytes) return SKR_ELF64_INVALID_ARGUMENT;
@@ -133,6 +171,7 @@ SkrElf64Status skr_elf64_load(const uint8_t *file, size_t file_size,
     uint64_t end = 0;
     const uint8_t *phdr = NULL;
     const uint8_t *eh_frame = NULL;
+    const uint8_t *gnu_property = NULL;
     int stack_seen = 0;
     const uint8_t *program = file + (size_t)program_offset;
     for (unsigned i = 0; i < program_count; ++i, program += ELF_PROGRAM_HEADER_SIZE) {
@@ -193,6 +232,18 @@ SkrElf64Status skr_elf64_load(const uint8_t *file, size_t file_size,
                 return SKR_ELF64_UNSUPPORTED;
             stack_seen = 1;
             break;
+        case ELF_PT_GNU_PROPERTY: {
+            if (le32(program + 4) != ELF_PF_READ) return SKR_ELF64_UNSUPPORTED;
+            uint64_t raw_offset = le64(program + 8);
+            uint64_t base = le64(program + 16);
+            uint64_t raw_size = le64(program + 32);
+            if (gnu_property || !raw_size || raw_size != le64(program + 40) ||
+                le64(program + 48) != ELF_GNU_PROPERTY_ALIGNMENT ||
+                (raw_offset | base) % ELF_GNU_PROPERTY_ALIGNMENT)
+                return SKR_ELF64_INVALID_FORMAT;
+            gnu_property = program;
+            break;
+        }
         default:
             return SKR_ELF64_UNSUPPORTED;
         }
@@ -205,10 +256,15 @@ SkrElf64Status skr_elf64_load(const uint8_t *file, size_t file_size,
                                    program_size, le64(phdr + 16)))
         return SKR_ELF64_INVALID_FORMAT;
     if (eh_frame) {
-        const SkrElf64Segment *segment = find_file_mapping(
-            &image, raw_offsets, le64(eh_frame + 8), le64(eh_frame + 32), le64(eh_frame + 16));
-        if (!segment) return SKR_ELF64_INVALID_FORMAT;
-        if (segment->permissions != SKR_ELF64_SEGMENT_READ) return SKR_ELF64_UNSUPPORTED;
+        SkrElf64Status status = validate_read_only_mapping(&image, raw_offsets, eh_frame);
+        if (status != SKR_ELF64_OK) return status;
+    }
+    if (gnu_property) {
+        SkrElf64Status status = validate_read_only_mapping(&image, raw_offsets, gnu_property);
+        if (status != SKR_ELF64_OK) return status;
+        status = validate_gnu_property(file + (size_t)le64(gnu_property + 8),
+                                       le64(gnu_property + 32));
+        if (status != SKR_ELF64_OK) return status;
     }
 
     image.size = (size_t)(end - image.base);
