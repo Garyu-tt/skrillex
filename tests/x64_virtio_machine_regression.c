@@ -1,0 +1,183 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "skrillex/virtio_mmio.h"
+#include "skrillex/x64_run.h"
+
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+#define CODE_BASE UINT64_C(0x140000000)
+#define RAM_BASE UINT64_C(0x100000000)
+#define MMIO_BASE UINT64_C(0x200000000)
+enum { DESC=0, AVAIL=0x100, USED=0x200, REQUEST=0x300, OUTPUT=0x400, STATUS=0x600 };
+
+typedef struct Program {
+    uint8_t bytes[2048];
+    size_t size;
+} Program;
+
+static void emit(Program *program, uint64_t value, unsigned width) {
+    assert(width <= sizeof program->bytes - program->size);
+    for (unsigned byte = 0; byte < width; ++byte) {
+        program->bytes[program->size++] = (uint8_t)value;
+        value >>= 8;
+    }
+}
+
+static void set_rbx(Program *program, uint64_t address) {
+    emit(program, 0xbb48, 2); /* movabs rbx,imm64 */
+    emit(program, address, 8);
+}
+
+static void write32(Program *program, uint32_t offset, uint32_t value) {
+    emit(program, 0xb8, 1); /* mov eax,imm32 */
+    emit(program, value, 4);
+    emit(program, 0x8389, 2); /* mov [rbx+disp32],eax */
+    emit(program, offset, 4);
+}
+
+static void read32(Program *program, uint32_t offset, unsigned reg) {
+    assert(reg < 16);
+    if (reg >= 8) emit(program, 0x44, 1);
+    emit(program, 0x8b, 1); /* mov r32,[rbx+disp32] */
+    emit(program, 0x83 | ((reg & 7) << 3), 1);
+    emit(program, offset, 4);
+}
+
+static void write_address(Program *program, uint32_t offset, uint64_t value) {
+    write32(program, offset, (uint32_t)value);
+    write32(program, offset + 4, (uint32_t)(value >> 32));
+}
+
+static void descriptor(Program *program, unsigned index, uint64_t addr,
+                       uint32_t len, uint16_t flags, uint16_t next) {
+    uint32_t offset = DESC + index * 16;
+    write_address(program, offset, addr);
+    write32(program, offset + 8, len);
+    write32(program, offset + 12, (uint32_t)flags | (uint32_t)next << 16);
+}
+
+static void build_guest(Program *program) {
+    set_rbx(program, RAM_BASE);
+    descriptor(program, 0, RAM_BASE + REQUEST, 16, 1, 1);
+    descriptor(program, 1, RAM_BASE + OUTPUT, 512, 3, 2);
+    descriptor(program, 2, RAM_BASE + STATUS, 1, 2, 0);
+    write32(program, REQUEST, 0); /* VIRTIO_BLK_T_IN */
+    write32(program, REQUEST + 8, 1); /* sector one */
+
+    set_rbx(program, MMIO_BASE);
+    read32(program, 0x00, 8);  /* MagicValue */
+    read32(program, 0x04, 9);  /* Version */
+    read32(program, 0x08, 10); /* DeviceID */
+    write32(program, 0x70, 1); /* ACKNOWLEDGE */
+    write32(program, 0x70, 3); /* DRIVER */
+    write32(program, 0x24, 1); /* DriverFeaturesSel */
+    write32(program, 0x20, 1); /* VERSION_1 */
+    write32(program, 0x24, 0);
+    write32(program, 0x20, 32); /* BLK_F_RO */
+    write32(program, 0x70, 11); /* FEATURES_OK */
+    write32(program, 0x30, 0);  /* QueueSel */
+    read32(program, 0x34, 11);  /* QueueNumMax */
+    write32(program, 0x38, 8);  /* QueueNum */
+    write_address(program, 0x80, RAM_BASE + DESC);
+    write_address(program, 0x90, RAM_BASE + AVAIL);
+    write_address(program, 0xa0, RAM_BASE + USED);
+    write32(program, 0x44, 1);  /* QueueReady */
+    write32(program, 0x70, 15); /* DRIVER_OK */
+    read32(program, 0x100, 14); /* capacity */
+
+    set_rbx(program, RAM_BASE);
+    write32(program, AVAIL, UINT32_C(1) << 16); /* flags=0, idx=1, head=0 */
+    set_rbx(program, MMIO_BASE);
+    write32(program, 0x50, 0); /* QueueNotify */
+    read32(program, 0x60, 12); /* InterruptStatus */
+    write32(program, 0x64, 1); /* InterruptACK */
+    read32(program, 0x60, 13);
+    set_rbx(program, RAM_BASE);
+    read32(program, USED + 8, 15);
+    read32(program, STATUS, 0);
+    emit(program, 0xc3, 1);
+}
+
+static void verify_virtio(SkrX64RunMode mode) {
+    Program program = {0};
+    build_guest(&program);
+    uint8_t ram[4096] = {0}, disk[1024];
+    for (size_t byte = 0; byte < sizeof disk; ++byte)
+        disk[byte] = (uint8_t)(byte * 13 + (byte >> 9) * 107);
+    memset(ram + OUTPUT, 0xff, 513);
+    SkrMachine machine = {0};
+    SkrVirtioBlock block;
+    SkrVirtioMmio transport = {0};
+    assert(skr_virtio_block_init(&block, disk, sizeof disk));
+    assert(skr_machine_map_ram(&machine, RAM_BASE, ram, sizeof ram,
+                               SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    assert(skr_machine_map_ram(&machine, CODE_BASE, program.bytes, program.size,
+                               SKR_MACHINE_READ | SKR_MACHINE_EXECUTE) == SKR_MACHINE_OK);
+    assert(skr_virtio_mmio_map(&transport, &machine, MMIO_BASE, &block) == SKR_MACHINE_OK);
+    uint64_t registers[16] = {[8] = UINT64_MAX};
+    SkrX64RunResult result;
+    assert(skr_x64_run_machine_io(&machine, CODE_BASE, program.size, CODE_BASE,
+                                  registers, 300, mode, &result) == SKR_X64_RUN_OK);
+    assert(result.mmio_accesses == 26);
+    if (mode == SKR_X64_RUN_NATIVE)
+        assert(result.native_blocks > 0 && result.invalidated_blocks > 0);
+    assert(result.machine.registers[8] == UINT64_C(0x74726976));
+    assert(result.machine.registers[9] == 2 && result.machine.registers[10] == 2);
+    assert(result.machine.registers[11] >= 8 && result.machine.registers[14] == 2);
+    assert(result.machine.registers[12] == 1 && result.machine.registers[13] == 0);
+    assert(result.machine.registers[15] == 513 && result.machine.registers[0] == 0);
+    assert(ram[USED + 2] == 1 && ram[USED + 3] == 0);
+    assert(!memcmp(ram + OUTPUT, disk + 512, 512));
+    assert(!skr_virtio_mmio_irq_pending(&transport));
+}
+
+static void verify_access_stops(void) {
+    uint8_t code[] = {0x8b, 0x03, 0xc3};
+    uint8_t disk[512] = {0};
+    SkrMachine machine = {0};
+    SkrVirtioBlock block;
+    SkrVirtioMmio transport = {0};
+    assert(skr_virtio_block_init(&block, disk, sizeof disk));
+    assert(skr_machine_map_ram(&machine, CODE_BASE, code, sizeof code,
+                               SKR_MACHINE_READ | SKR_MACHINE_EXECUTE) == SKR_MACHINE_OK);
+    assert(skr_virtio_mmio_map(&transport, &machine, MMIO_BASE, &block) == SKR_MACHINE_OK);
+    uint64_t registers[16] = {[0] = UINT64_MAX, [3] = MMIO_BASE};
+    SkrX64RunResult result;
+    assert(skr_x64_run_machine(&machine, CODE_BASE, sizeof code, CODE_BASE,
+                               registers, 4, SKR_X64_RUN_REFERENCE, &result) ==
+           SKR_X64_RUN_MEMORY_FAULT);
+    assert(result.memory_status == SKR_MACHINE_NOT_RAM && !result.mmio_accesses);
+    assert(result.machine.registers[0] == UINT64_MAX && result.guest_pc == CODE_BASE);
+    registers[3] = MMIO_BASE + 1; /* transport requires an aligned MMIO dword */
+    assert(skr_x64_run_machine_io(&machine, CODE_BASE, sizeof code, CODE_BASE,
+                                  registers, 4, SKR_X64_RUN_REFERENCE, &result) ==
+           SKR_X64_RUN_MEMORY_FAULT);
+    assert(result.memory_status == SKR_MACHINE_DEVICE_FAULT && !result.instructions);
+    assert(result.machine.registers[0] == UINT64_MAX && result.guest_pc == CODE_BASE);
+
+    uint8_t edge_bytes[16] = {0};
+    const uint64_t edge = UINT64_C(0x00007ffffffffff8);
+    assert(skr_machine_map_ram(&machine, edge, edge_bytes, sizeof edge_bytes,
+                               SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    for (unsigned offset = 6; offset <= 8; ++offset) {
+        registers[3] = edge + offset;
+        assert(skr_x64_run_machine_io(&machine, CODE_BASE, sizeof code, CODE_BASE,
+                                      registers, 4, SKR_X64_RUN_REFERENCE, &result) ==
+               SKR_X64_RUN_MEMORY_FAULT);
+        assert(result.memory_status == SKR_MACHINE_RANGE && !result.instructions);
+        assert(result.machine.registers[0] == UINT64_MAX && result.guest_pc == CODE_BASE);
+    }
+}
+
+int main(void) {
+    verify_virtio(SKR_X64_RUN_REFERENCE);
+    verify_access_stops();
+    if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
+        verify_virtio(SKR_X64_RUN_NATIVE);
+        puts("AMD64 guest -> AArch64 -> VirtIO-MMIO sector and IRQ: PASS");
+    } else {
+        puts("AMD64 guest -> USIR -> VirtIO-MMIO sector and IRQ: PASS");
+    }
+    return 0;
+}

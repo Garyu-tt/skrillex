@@ -1524,24 +1524,19 @@ static void execute_guest_interpreted(unsigned budget){
 }
 
 #ifdef SKR_ENABLE_TRANSLATION
-static int report_x64_execution(const char *format,uint8_t *code,
+static int report_x64_execution(const char *format,SkrMachine *machine,
                                 size_t code_size,uint64_t code_start,uint64_t entry,
                                 SkrX64RunMode mode){
  enum { STACK_BYTES=64*1024 };
  uint8_t *guest_stack=calloc(1,STACK_BYTES);
  if(!guest_stack){report("AMD64 stack allocation failed\n");return 2;}
- SkrMachine machine={0};
- SkrMachineStatus memory=skr_machine_map_ram(&machine,code_start,code,code_size,
-                                              SKR_MACHINE_READ|SKR_MACHINE_EXECUTE);
  uint64_t stack_base=UINT64_C(0x00007ffffff00000);
- if(memory==SKR_MACHINE_OK){
-  memory=skr_machine_map_ram(&machine,stack_base,guest_stack,STACK_BYTES,
+ SkrMachineStatus memory=skr_machine_map_ram(machine,stack_base,guest_stack,STACK_BYTES,
                              SKR_MACHINE_READ|SKR_MACHINE_WRITE);
-  if(memory==SKR_MACHINE_OVERLAP){
-   stack_base=UINT64_C(0x10000);
-   memory=skr_machine_map_ram(&machine,stack_base,guest_stack,STACK_BYTES,
+ if(memory==SKR_MACHINE_OVERLAP){
+  stack_base=UINT64_C(0x10000);
+  memory=skr_machine_map_ram(machine,stack_base,guest_stack,STACK_BYTES,
                               SKR_MACHINE_READ|SKR_MACHINE_WRITE);
-  }
  }
  if(memory!=SKR_MACHINE_OK){
   free(guest_stack);report("AMD64 machine map failed: %s\n",skr_machine_status_name(memory));
@@ -1552,7 +1547,7 @@ static int report_x64_execution(const char *format,uint8_t *code,
  SkrX64RunResult result;
  report("%s AMD64 entry=%016" PRIx64 " via %s\n",format,entry,
         mode==SKR_X64_RUN_NATIVE?"AArch64":"USIR reference");
- SkrX64RunStatus status=skr_x64_run_machine(&machine,code_start,code_size,entry,
+ SkrX64RunStatus status=skr_x64_run_machine(machine,code_start,code_size,entry,
                                           registers,100000,mode,&result);
  free(guest_stack);
  report("AMD64 instructions: %zu; native blocks: %zu; cache hits: %zu\n",
@@ -1609,12 +1604,30 @@ static int process_x64_aot(const char *path,const uint8_t *source,
 
 static int process_x64_image(const char *format,uint8_t *bytes,size_t size,
                              uint64_t start,uint64_t entry,SkrX64RunMode mode,
-                             const char *artifact,int verify){
+                             const char *artifact,int verify,const SkrElf64Image *elf){
  if(artifact){
   size_t offset=(size_t)(entry-start);
   return process_x64_aot(artifact,bytes+offset,size-offset,entry,verify);
  }
- return report_x64_execution(format,bytes,size,start,entry,mode);
+ _Static_assert((unsigned)SKR_ELF64_SEGMENT_READ==(unsigned)SKR_MACHINE_READ &&
+                (unsigned)SKR_ELF64_SEGMENT_WRITE==(unsigned)SKR_MACHINE_WRITE &&
+                (unsigned)SKR_ELF64_SEGMENT_EXECUTE==(unsigned)SKR_MACHINE_EXECUTE,
+                "ELF segment permissions must match the Machine bus");
+ SkrMachine machine={0};
+ SkrMachineStatus status=SKR_MACHINE_OK;
+ if(elf){
+  for(size_t index=0;index<elf->segment_count&&status==SKR_MACHINE_OK;++index){
+   const SkrElf64Segment *segment=&elf->segments[index];
+   status=skr_machine_map_ram(&machine,segment->base,segment->bytes,
+                               segment->size,segment->permissions);
+  }
+ }else{
+  status=skr_machine_map_ram(&machine,start,bytes,size,SKR_MACHINE_READ|SKR_MACHINE_EXECUTE);
+ }
+ if(status!=SKR_MACHINE_OK){
+  report("AMD64 image mapping failed: %s\n",skr_machine_status_name(status));return 2;
+ }
+ return report_x64_execution(format,&machine,size,start,entry,mode);
 }
 
 static int process_x64_file(const char *path,SkrX64RunMode mode,
@@ -1646,7 +1659,7 @@ static int process_x64_file(const char *path,SkrX64RunMode mode,
   }
   code=process_x64_image("ELF64",loaded.bytes+(size_t)(loaded.code_start-loaded.base),
                          loaded.code_size,loaded.code_start,loaded.entry,mode,
-                         artifact,verify);
+                         artifact,verify,&loaded);
   skr_elf64_free(&loaded);
  }else{
   SkrPe64Image loaded={0};
@@ -1657,7 +1670,7 @@ static int process_x64_file(const char *path,SkrX64RunMode mode,
   }
   code=process_x64_image("PE32+",loaded.bytes+(size_t)(loaded.code_start-loaded.base),
                          loaded.code_size,loaded.code_start,loaded.entry,mode,
-                         artifact,verify);
+                         artifact,verify,NULL);
   skr_pe64_free(&loaded);
  }
  return code;

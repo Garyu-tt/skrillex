@@ -57,7 +57,6 @@ static int decode_memory_address(const uint8_t *code, size_t size,
     SkrX64MemoryAccess address = {
         .base_register = SKR_X64_NO_ADDRESS_REGISTER,
         .index_register = SKR_X64_NO_ADDRESS_REGISTER,
-        .width = 8,
     };
 
     if (base == 4) {
@@ -116,13 +115,15 @@ static int decode(const uint8_t *code, size_t size, uint64_t instruction_pc,
         unsigned rm = (modrm & 7u) | rm_extension;
         unsigned reg = ((modrm >> 3) & 7u) | reg_extension;
         if ((modrm & 0xc0u) != 0xc0u) {
-            if (decoded.width != 64 || (opcode != 0x89 && opcode != 0x8b) ||
+            if ((opcode != 0x89 && opcode != 0x8b) ||
                 !decode_memory_address(code, size, &position, modrm, rex,
                                        instruction_pc, &decoded.memory_access))
                 return 0;
             decoded.kind = X64_MOV_MEMORY;
             decoded.source = decoded.destination = reg;
+            decoded.memory_access.width = (uint8_t)(decoded.width / 8);
             decoded.memory_access.is_store = opcode == 0x89;
+            decoded.memory_access.data_register = (uint8_t)reg;
         } else if (opcode == 0xc7) {
             if ((modrm & 0x38u) || size - position < 4) return 0;
             decoded.kind = X64_MOV_IMMEDIATE;
@@ -234,11 +235,12 @@ static int lift_memory_move(UsirProgram *program,
     UsirValue address = emit_memory_address(program, access);
     if (!address) return 0;
     if (!access->is_store) {
-        UsirValue value = usir_emit_value(program, USIR_OP_LOAD, usir_type_integer(64),
-                                          &address, 1, 0, 0);
+        UsirValue value = usir_emit_value(
+            program, USIR_OP_LOAD, usir_type_integer(instruction->width),
+            &address, 1, 0, 0);
         return set_register(program, instruction->destination, value);
     }
-    UsirValue value = read_register(program, 64, instruction->source);
+    UsirValue value = read_register(program, instruction->width, instruction->source);
     UsirValue inputs[] = {address, value};
     return value && usir_emit_effect(program, USIR_OP_STORE, inputs, 2, 0, 0) ==
                         USIR_STATUS_OK;

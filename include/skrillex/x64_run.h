@@ -30,6 +30,7 @@ typedef struct SkrX64RunResult {
     size_t native_blocks;
     size_t cache_hits;
     size_t invalidated_blocks;
+    size_t mmio_accesses;
     uint64_t memory_address;
     uint8_t memory_width;
     unsigned stop_opcode;
@@ -60,6 +61,18 @@ SkrX64RunStatus skr_x64_run_machine(const SkrMachine *machine,
                                     const uint64_t initial_registers[16],
                                     size_t instruction_budget, SkrX64RunMode mode,
                                     SkrX64RunResult *result);
+
+/*
+ * Opt in to serialized device access in the flat Machine profile. An isolated
+ * MOV to or from MMIO is a checked bus operation. Native fragments are used
+ * for RAM and register blocks only. CPU and DMA activity must be serialized.
+ */
+SkrX64RunStatus skr_x64_run_machine_io(const SkrMachine *machine,
+                                       uint64_t code_start, size_t code_size,
+                                       uint64_t entry,
+                                       const uint64_t initial_registers[16],
+                                       size_t instruction_budget, SkrX64RunMode mode,
+                                       SkrX64RunResult *result);
 const char *skr_x64_run_status_name(SkrX64RunStatus status);
 
 #endif

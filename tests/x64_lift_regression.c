@@ -484,6 +484,30 @@ static void check_memory_boundaries(UsirProgram *program) {
     assert(machine.registers[4] == pc + 8 && ram[0] == 4 && ram[3] == 1);
 }
 
+static void check_dword_memory(UsirProgram *program) {
+    const uint64_t address = UINT64_C(0x100000008);
+    uint8_t ram[9];
+    memset(ram, 0x5c, sizeof ram);
+    UsirMachine machine = {.memory = ram, .memory_size = sizeof ram, .memory_base = address};
+    machine.registers[0] = UINT64_MAX;
+    machine.registers[8] = address;
+    machine.registers[9] = UINT64_C(0xaabbccdd11223344);
+    const uint8_t store[] = {0x45, 0x89, 0x48, 4}; /* mov [r8+4],r9d */
+    const uint8_t load[] = {0x41, 0x8b, 0x40, 4};  /* mov eax,[r8+4] */
+    SkrX64LiftResult result;
+    assert(skr_x64_lift_block(store, sizeof store, address, program, &result) ==
+           USIR_STATUS_OK);
+    assert(result.memory_access.width == 4 && result.memory_access.data_register == 9);
+    assert(usir_execute(program, &machine, NULL) == USIR_STATUS_OK);
+    const uint8_t expected[] = {0x5c, 0x5c, 0x5c, 0x5c, 0x44, 0x33, 0x22, 0x11, 0x5c};
+    assert(!memcmp(ram, expected, sizeof ram));
+    assert(skr_x64_lift_block(load, sizeof load, address, program, &result) ==
+           USIR_STATUS_OK);
+    assert(result.memory_access.width == 4 && !result.memory_access.data_register);
+    assert(usir_execute(program, &machine, NULL) == USIR_STATUS_OK);
+    assert(machine.registers[0] == UINT64_C(0x11223344));
+}
+
 static void check_rejected(UsirProgram *program) {
     static const struct {
         uint8_t bytes[8];
@@ -492,7 +516,7 @@ static void check_rejected(UsirProgram *program) {
         {{0x48}, 1},                           /* truncated REX */
         {{0x48, 0xb8, 1, 2, 3, 4, 5, 6}, 8}, /* truncated imm64 */
         {{0x49, 0x89}, 2},                     /* truncated ModRM */
-        {{0x41, 0x89, 0x08}, 3},               /* narrow memory MOV */
+        {{0x66, 0x41, 0x89, 0x08}, 4},         /* 16-bit memory MOV */
         {{0x48, 0xc7, 0x00, 1, 2, 3, 4}, 7}, /* immediate memory MOV */
         {{0x67, 0x48, 0x8b, 0x00}, 4},         /* address-size override */
         {{0x64, 0x48, 0x8b, 0x00}, 4},         /* FS override */
@@ -544,6 +568,7 @@ int main(void) {
     check_conditional_dispatch(&program);
     check_memory_moves(&program);
     check_memory_boundaries(&program);
+    check_dword_memory(&program);
     check_rejected(&program);
     usir_program_free(&program);
     puts("x86-64 register, flags, isolated memory and high-PC dispatch: PASS");

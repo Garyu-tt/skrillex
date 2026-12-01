@@ -28,12 +28,16 @@ TRANSLATION = $(CORE) $(OPTIMIZER) $(EMITTER) $(NATIVE) $(CACHE) source/x86_tran
 MACHINE = source/machine.c
 VIRTIO_SPLIT = source/virtio_split.c $(MACHINE)
 VIRTIO_BLOCK = source/virtio_block.c $(VIRTIO_SPLIT)
+VIRTIO_MMIO = source/virtio_mmio.c $(VIRTIO_BLOCK)
+X64_MMU = source/x64_mmu.c $(MACHINE)
 X64_AOT = source/x64_aot.c source/x64_lift.c source/usir.c $(OPTIMIZER) $(EMITTER)
 X64 = source/x64_lift.c source/x64_run.c source/x64_aot.c source/pe64_image.c source/elf64_image.c $(MACHINE)
 X64_TEST = source/usir.c $(OPTIMIZER) $(EMITTER) $(NATIVE) $(CACHE) $(X64)
 HOST_TESTS = legacy usir usir-opt emitter cache pipeline native translated-pe memory-transaction \
-	pe64-image elf64-image x64-lift translated-x64 machine x64-aot virtio-split virtio-block
-AARCH64_TESTS = emitter native translated-pe translated-x64 machine x64-aot virtio-split virtio-block
+	pe64-image elf64-image x64-lift translated-x64 machine x64-aot virtio-split virtio-block \
+	virtio-mmio x64-mmu x64-virtio-machine
+AARCH64_TESTS = emitter native translated-pe translated-x64 machine x64-aot virtio-split \
+	virtio-block virtio-mmio x64-mmu x64-virtio-machine
 
 .PHONY: all host check check-aarch64 check-isa switch cpu-fixture switch-gpu \
 	shader-compute shader-compute-input switch-gpu-spirv switch-gpu-spirv-input \
@@ -101,6 +105,15 @@ $(BUILD_DIR)/virtio-split: tests/virtio_split_regression.c $(VIRTIO_SPLIT) $(HEA
 $(BUILD_DIR)/virtio-block: tests/virtio_block_regression.c $(VIRTIO_BLOCK) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
+$(BUILD_DIR)/virtio-mmio: tests/virtio_mmio_regression.c $(VIRTIO_MMIO) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-mmu: tests/x64_mmu_regression.c $(X64_MMU) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-virtio-machine: tests/x64_virtio_machine_regression.c $(X64_TEST) $(VIRTIO_MMIO) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
 $(BUILD_DIR)/aarch64/emitter: tests/aarch64_emit_regression.c $(CORE) $(EMITTER) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
@@ -123,6 +136,15 @@ $(BUILD_DIR)/aarch64/virtio-split: tests/virtio_split_regression.c $(VIRTIO_SPLI
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/virtio-block: tests/virtio_block_regression.c $(VIRTIO_BLOCK) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/virtio-mmio: tests/virtio_mmio_regression.c $(VIRTIO_MMIO) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-mmu: tests/x64_mmu_regression.c $(X64_MMU) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-virtio-machine: tests/x64_virtio_machine_regression.c $(X64_TEST) $(VIRTIO_MMIO) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/skrillex: source/main.c $(TRANSLATION) $(X64) $(HEADERS) | $(BUILD_DIR)/aarch64
@@ -149,8 +171,15 @@ $(BUILD_DIR)/SkrillexX64-test.elf: $(BUILD_DIR)/translated-x64
 $(BUILD_DIR)/SkrillexX64-memory-test.exe: $(BUILD_DIR)/translated-x64
 	"$<" --write-memory-pe "$@"
 
+$(BUILD_DIR)/SkrillexX64-segments-test.elf: $(BUILD_DIR)/translated-x64
+	"$<" --write-segmented-elf "$@"
+
+$(BUILD_DIR)/SkrillexX64-segments-fault.elf: $(BUILD_DIR)/translated-x64
+	"$<" --write-segmented-fault-elf "$@"
+
 x64-fixtures: $(BUILD_DIR)/SkrillexX64-test.exe $(BUILD_DIR)/SkrillexX64-test.elf \
-	$(BUILD_DIR)/SkrillexX64-memory-test.exe
+	$(BUILD_DIR)/SkrillexX64-memory-test.exe $(BUILD_DIR)/SkrillexX64-segments-test.elf \
+	$(BUILD_DIR)/SkrillexX64-segments-fault.elf
 
 $(BUILD_DIR)/SkrillexX64-entry.skraot: $(BUILD_DIR)/SkrillexX64-test.exe $(BUILD_DIR)/skrillex
 	rm -f -- "$@"
@@ -166,6 +195,12 @@ check-x64-cli: host x64-fixtures x64-aot-fixture
 	done
 	"$(BUILD_DIR)/skrillex" --x64 "$(BUILD_DIR)/SkrillexX64-memory-test.exe" > "$(BUILD_DIR)/x64-memory.log"
 	grep -Fx 'AMD64 return RAX=e1786a5240312abc' "$(BUILD_DIR)/x64-memory.log"
+	"$(BUILD_DIR)/skrillex" --x64 "$(BUILD_DIR)/SkrillexX64-segments-test.elf" > "$(BUILD_DIR)/x64-segments.log"
+	grep -Fx 'AMD64 return RAX=8877665544332211' "$(BUILD_DIR)/x64-segments.log"
+	@status=0; "$(BUILD_DIR)/skrillex" --x64 "$(BUILD_DIR)/SkrillexX64-segments-fault.elf" \
+		> "$(BUILD_DIR)/x64-segments-fault.log" || status=$$?; test "$$status" = 3
+	grep -Fx 'AMD64 memory stop at 0000000140002000 width=8 (physical access denied)' \
+		"$(BUILD_DIR)/x64-segments-fault.log"
 	"$(BUILD_DIR)/skrillex" --verify-x64-aot "$(BUILD_DIR)/SkrillexX64-test.elf" \
 		"$(BUILD_DIR)/SkrillexX64-entry.skraot"
 
@@ -202,6 +237,15 @@ check-aarch64: $(addprefix $(BUILD_DIR)/aarch64/,$(AARCH64_TESTS)) $(BUILD_DIR)/
 		"$(BUILD_DIR)/SkrillexX64-memory-test.exe" > "$(BUILD_DIR)/aarch64/x64-memory.log"
 	grep -Fx 'AMD64 instructions: 5; native blocks: 4; cache hits: 0' "$(BUILD_DIR)/aarch64/x64-memory.log"
 	grep -Fx 'AMD64 return RAX=e1786a5240312abc' "$(BUILD_DIR)/aarch64/x64-memory.log"
+	$(QEMU_AARCH64) "$(BUILD_DIR)/aarch64/skrillex" --translate-x64 \
+		"$(BUILD_DIR)/SkrillexX64-segments-test.elf" > "$(BUILD_DIR)/aarch64/x64-segments.log"
+	grep -Fx 'AMD64 instructions: 5; native blocks: 5; cache hits: 0' "$(BUILD_DIR)/aarch64/x64-segments.log"
+	grep -Fx 'AMD64 return RAX=8877665544332211' "$(BUILD_DIR)/aarch64/x64-segments.log"
+	@status=0; $(QEMU_AARCH64) "$(BUILD_DIR)/aarch64/skrillex" --translate-x64 \
+		"$(BUILD_DIR)/SkrillexX64-segments-fault.elf" > "$(BUILD_DIR)/aarch64/x64-segments-fault.log" \
+		|| status=$$?; test "$$status" = 3
+	grep -F 'AMD64 stopped at 000000014000100e opcode=48: guest memory fault' \
+		"$(BUILD_DIR)/aarch64/x64-segments-fault.log"
 	$(QEMU_AARCH64) "$(BUILD_DIR)/aarch64/skrillex" --verify-x64-aot \
 		"$(BUILD_DIR)/SkrillexX64-test.elf" "$(BUILD_DIR)/SkrillexX64-entry.skraot" \
 		> "$(BUILD_DIR)/aarch64/x64-aot.log"
@@ -255,7 +299,7 @@ $(BUILD_DIR)/Skrillex-Universal.elf: source/main.c $(TRANSLATION) $(X64) $(HEADE
 		-Wl,--gc-sections -lm "$(SWITCH_LIBNX)/lib/libnx.a" -o "$@"
 
 $(BUILD_DIR)/Skrillex-Universal.nacp: Makefile | $(BUILD_DIR)
-	"$(DEVKITPRO)/tools/bin/nacptool" --create "Skrillex Universal" InfraCare 0.56.0 "$@"
+	"$(DEVKITPRO)/tools/bin/nacptool" --create "Skrillex Universal" InfraCare 0.57.0 "$@"
 
 $(BUILD_DIR)/Skrillex-Universal.nro: $(BUILD_DIR)/Skrillex-Universal.elf $(BUILD_DIR)/Skrillex-Universal.nacp
 	"$(DEVKITPRO)/tools/bin/elf2nro" "$<" "$@" --nacp="$(word 2,$^)"

@@ -16,14 +16,17 @@ TEB access, self-modifying code, precise memory faults and the bound
 
 The [freestanding AMD64 runner](docs/x64.md) accepts bounded PE32+ and static
 ELF64 images. It supports 32-bit and 64-bit register operations and direct
-control flow with full-width guest addresses, plus qword MOV through checked
-RAM. `make x64-fixtures` builds the synthetic images. Use `--x64` for reference execution or
+control flow with full-width guest addresses, plus dword and qword MOV through
+checked RAM. ELF64 maps independent R, RX and RW segments. `make x64-fixtures`
+builds the synthetic images. Use `--x64` for reference execution or
 `--translate-x64` for native AArch64 execution.
 
 The [Skrillex Machine architecture](docs/machine.md) describes the Application,
 System and Installation profiles. Its physical address map supports RAM and
-MMIO. The system tests exercise a read-only VirtIO block device through a
-split queue, and the installation tests verify deterministic AOT artifacts.
+MMIO. The system tests run a synthetic AMD64 guest that configures
+VirtIO-MMIO, fills a split queue and reads a disk sector. A four-level AMD64
+page-table probe and deterministic AOT artifacts have separate verification
+gates.
 
 On AArch64 Linux, run `make host` and
 `build/skrillex --translate path/to/guest.exe`. The interpreter is the default.

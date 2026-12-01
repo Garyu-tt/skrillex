@@ -35,6 +35,7 @@ typedef struct SkrX64MemoryAccess {
     uint8_t scale_shift;
     uint8_t width;
     uint8_t is_store;
+    uint8_t data_register;
 } SkrX64MemoryAccess;
 
 typedef struct SkrX64LiftResult {
@@ -53,7 +54,7 @@ typedef struct SkrX64LiftResult {
 /*
  * Lift a bounded x86-64 block into an initialized USIR program. Supported
  * forms include 32/64-bit register MOV, ADD, SUB, AND, OR and XOR, direct
- * relative JMP/Jcc and NOP, and REX.W 89/8B MOV with a memory operand.
+ * relative JMP/Jcc and NOP, and 32/64-bit 89/8B MOV with a memory operand.
  * A 32-bit register write zero-extends to the full 64-bit guest register.
  * The register array follows x86 encoding order. Each memory instruction
  * forms its own block. A preceding block dispatches to it without consuming

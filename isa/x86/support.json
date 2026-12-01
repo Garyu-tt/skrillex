@@ -69,11 +69,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
     "xed:19fc919932c5a85120022ef5": {
-      "comment": "Unprefixed IA-32 8B loads r32 from memory. The native PE32 test exercises stack and heap addressing. AMD64 REX.W 8B also loads qwords through ModR/M and SIB, including RIP-relative and stack-relative addressing.",
-      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/x64_lift_regression.c::check_memory_moves"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/x64_lift_regression.c::check_memory_moves"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/translated_pe_regression.c::memory_pipeline", "test:tests/translated_x64_regression.c::verify_machine_memory"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/translated_pe_regression.c::memory_pipeline", "test:tests/translated_x64_regression.c::verify_machine_memory"]}
+      "comment": "Unprefixed IA-32 8B loads r32 from memory. The native PE32 test exercises stack and heap addressing. AMD64 8B loads dwords and qwords through ModR/M and SIB. A dword load zero-extends its register, including for checked MMIO.",
+      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/x64_lift_regression.c::check_memory_moves", "test:tests/x64_lift_regression.c::check_dword_memory"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/x64_lift_regression.c::check_memory_moves", "test:tests/x64_lift_regression.c::check_dword_memory"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/translated_pe_regression.c::memory_pipeline", "test:tests/translated_x64_regression.c::verify_machine_memory", "test:tests/x64_virtio_machine_regression.c::verify_virtio"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_pe_regression.c::memory_pipeline", "test:tests/translated_x64_regression.c::verify_machine_memory", "test:tests/x64_virtio_machine_regression.c::verify_virtio"]}
     },
     "xed:1b029a5c9ce86e745e782c84": {
       "comment": "AMD64 JNS supports the unprefixed rel8 form.",
@@ -160,11 +160,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
     "xed:79aaa91f285607a02de94daf": {
-      "comment": "Unprefixed IA-32 89 stores r32 to memory. The native PE32 test exercises a non-aligned stack write. AMD64 REX.W 89 also stores qwords through ModR/M and SIB. A permission fault preserves the guest bytes.",
-      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/x64_lift_regression.c::check_memory_moves"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/x64_lift_regression.c::check_memory_moves"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/translated_pe_regression.c::memory_pipeline", "test:tests/translated_x64_regression.c::verify_machine_memory"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/translated_pe_regression.c::memory_pipeline", "test:tests/translated_x64_regression.c::verify_machine_memory"]}
+      "comment": "Unprefixed IA-32 89 stores r32 to memory. The native PE32 test exercises a non-aligned stack write. AMD64 89 stores dwords and qwords through ModR/M and SIB. The VirtIO test uses dword queue and MMIO writes.",
+      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/x64_lift_regression.c::check_memory_moves", "test:tests/x64_lift_regression.c::check_dword_memory"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/x64_lift_regression.c::check_memory_moves", "test:tests/x64_lift_regression.c::check_dword_memory"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/translated_pe_regression.c::memory_pipeline", "test:tests/translated_x64_regression.c::verify_machine_memory", "test:tests/x64_virtio_machine_regression.c::verify_virtio"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_pe_regression.c::memory_pipeline", "test:tests/translated_x64_regression.c::verify_machine_memory", "test:tests/x64_virtio_machine_regression.c::verify_virtio"]}
     },
     "xed:7d5342799c33850d21a94540": {
       "comment": "AMD64 JNZ supports the unprefixed rel32 form.",
@@ -414,7 +414,7 @@
   },
   "notes": [
     "The overlay records exact XED entries exercised by IA-32 and AMD64 USIR tests. Partial claims describe only the verified operand widths, prefixes, register or memory variants, and guest modes.",
-    "AMD64 evidence includes register and arithmetic comparisons with native x86 flags, all short and near Jcc, and native qword MOV through checked Machine RAM under QEMU. The freestanding C3 entry completion carries decoding evidence only.",
+    "AMD64 evidence includes register and arithmetic comparisons with native x86 flags, all short and near Jcc, and native dword/qword MOV through checked Machine RAM under QEMU. The dword form also drives the opt-in VirtIO-MMIO test. The freestanding C3 entry completion carries decoding evidence only.",
     "IA-32 native evidence includes PE32 memory MOV, LEA, a boundary fault and a native guest code write that invalidates a cached block.",
     "Unlisted legacy interpreter behavior remains unreviewed under this exact-entry evidence contract and is not silently promoted from release notes."
   ],

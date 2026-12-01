@@ -100,6 +100,44 @@ static void make_elf(uint8_t image[4096 + sizeof guest_code]) {
     memcpy(image + 4096, guest_code, sizeof guest_code);
 }
 
+static void put_elf_segment(uint8_t *header, unsigned flags, uint64_t address,
+                            size_t offset, size_t file_size, size_t memory_size) {
+    put(header, 4, 1); /* PT_LOAD */
+    put(header + 4, 4, flags);
+    put(header + 8, 8, offset);
+    put(header + 16, 8, address);
+    put(header + 24, 8, address);
+    put(header + 32, 8, file_size);
+    put(header + 40, 8, memory_size);
+    put(header + 48, 8, 4096);
+}
+
+static void make_segmented_elf(uint8_t image[0x3008], int deny_store) {
+    memset(image, 0, 0x3008);
+    make_elf(image);
+    put(image + 56, 2, 3);
+    const uint64_t readonly = CODE_ADDRESS + 0x1000;
+    const uint64_t writable = CODE_ADDRESS + 0x2000;
+    uint8_t bytes[] = {
+        0x48, 0x8b, 0x15, 0, 0, 0, 0, /* mov rdx,[bss] */
+        0x48, 0x8b, 0x05, 0, 0, 0, 0, /* mov rax,[rodata] */
+        0x48, 0x89, 0x05, 0, 0, 0, 0, /* mov [bss],rax */
+        0x48, 0x8b, 0x05, 0, 0, 0, 0, /* mov rax,[bss] */
+        0xc3
+    };
+    put(bytes + 3, 4, writable + 8 - (CODE_ADDRESS + 7));
+    put(bytes + 10, 4, readonly - (CODE_ADDRESS + 14));
+    uint64_t destination = deny_store ? readonly : writable + 8;
+    put(bytes + 17, 4, destination - (CODE_ADDRESS + 21));
+    put(bytes + 24, 4, writable + 8 - (CODE_ADDRESS + 28));
+    put_elf_segment(image + 64, 5, CODE_ADDRESS, 0x1000, sizeof bytes, sizeof bytes);
+    put_elf_segment(image + 120, 4, readonly, 0x2000, 8, 8);
+    put_elf_segment(image + 176, 6, writable, 0x3000, 8, 32);
+    memcpy(image + 0x1000, bytes, sizeof bytes);
+    put(image + 0x2000, 8, UINT64_C(0x8877665544332211));
+    put(image + 0x3000, 8, UINT64_MAX);
+}
+
 static void verify_loaded(const uint8_t *code, size_t code_size,
                           uint64_t code_start, uint64_t entry) {
     SkrX64RunResult reference;
@@ -320,7 +358,9 @@ int main(int argc, char **argv) {
     uint8_t elf[4096 + sizeof guest_code];
     if (argc != 1) {
         if (argc != 3) return 2;
+        uint8_t segmented[0x3008];
         const uint8_t *data = pe;
+        size_t length = sizeof pe;
         if (!strcmp(argv[1], "--write-pe"))
             make_pe(pe, guest_code, sizeof guest_code);
         else if (!strcmp(argv[1], "--write-memory-pe"))
@@ -328,10 +368,15 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[1], "--write-elf")) {
             make_elf(elf);
             data = elf;
+            length = sizeof elf;
+        } else if (!strcmp(argv[1], "--write-segmented-elf") ||
+                   !strcmp(argv[1], "--write-segmented-fault-elf")) {
+            make_segmented_elf(segmented, !strcmp(argv[1], "--write-segmented-fault-elf"));
+            data = segmented;
+            length = sizeof segmented;
         } else {
             return 2;
         }
-        size_t length = data == pe ? sizeof pe : sizeof elf;
         FILE *file = fopen(argv[2], "wb");
         if (!file) return 2;
         size_t written = fwrite(data, 1, length, file);
