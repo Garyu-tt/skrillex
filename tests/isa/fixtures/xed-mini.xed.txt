@@ -1,3 +1,5 @@
+# Copyright (c) 2026 Skrillex contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Minimal synthetic XED-format input used to test the importer itself.
 {
 ICLASS     : ADD

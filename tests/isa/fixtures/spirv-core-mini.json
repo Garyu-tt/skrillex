@@ -1,0 +1,133 @@
+{
+  "copyright": [
+    "Copyright (c) 2026 Skrillex contributors",
+    "SPDX-License-Identifier: GPL-3.0-or-later"
+  ],
+  "magic_number": "0x07230203",
+  "major_version": 1,
+  "minor_version": 6,
+  "revision": 99,
+  "instruction_printing_class": [
+    {
+      "tag": "@exclude"
+    },
+    {
+      "tag": "Arithmetic",
+      "heading": "Arithmetic Instructions"
+    }
+  ],
+  "instructions": [
+    {
+      "opname": "OpNop",
+      "class": "@exclude",
+      "opcode": 0,
+      "version": "1.0"
+    },
+    {
+      "opname": "OpSyntheticAdd",
+      "aliases": [
+        "OpSyntheticAddKHR"
+      ],
+      "class": "Arithmetic",
+      "opcode": 5,
+      "operands": [
+        {
+          "kind": "IdResultType"
+        },
+        {
+          "kind": "IdResult"
+        },
+        {
+          "kind": "IdRef",
+          "name": "Left"
+        },
+        {
+          "kind": "IdRef",
+          "name": "Right"
+        },
+        {
+          "kind": "MemoryAccess",
+          "name": "Access",
+          "quantifier": "?"
+        }
+      ],
+      "capabilities": [
+        "Shader"
+      ],
+      "extensions": [
+        "SPV_TEST_synthetic"
+      ],
+      "version": "1.0",
+      "lastVersion": "1.6",
+      "provisional": false
+    }
+  ],
+  "operand_kinds": [
+    {
+      "category": "Id",
+      "kind": "IdResultType"
+    },
+    {
+      "category": "Id",
+      "kind": "IdResult"
+    },
+    {
+      "category": "Id",
+      "kind": "IdRef"
+    },
+    {
+      "category": "Literal",
+      "kind": "LiteralInteger"
+    },
+    {
+      "category": "BitEnum",
+      "kind": "MemoryAccess",
+      "enumerants": [
+        {
+          "enumerant": "None",
+          "value": 0,
+          "version": "1.0"
+        },
+        {
+          "enumerant": "Volatile",
+          "aliases": [
+            "VolatileKHR"
+          ],
+          "value": "0x0001",
+          "parameters": [
+            {
+              "kind": "IdRef",
+              "name": "Scope"
+            }
+          ],
+          "capabilities": [
+            "Shader"
+          ],
+          "extensions": [
+            "SPV_TEST_synthetic"
+          ],
+          "version": "1.0"
+        }
+      ]
+    },
+    {
+      "category": "ValueEnum",
+      "kind": "Capability",
+      "enumerants": [
+        {
+          "enumerant": "Shader",
+          "value": 1,
+          "version": "1.0"
+        }
+      ]
+    },
+    {
+      "category": "Composite",
+      "kind": "PairIdRefIdRef",
+      "bases": [
+        "IdRef",
+        "IdRef"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "architecture": "spirv",
+  "catalog_source": {
+    "grammar_sha256": "e1ecc6471c8d2e23c5a5d3e2980fa9cdb6e910479aa7aeaa95558e3af4740ad1",
+    "name": "khronos-spirv-headers",
+    "revision": "f6f78c717057ac7f5f3ea021f3f962aaf9d4da7e"
+  },
+  "forms": {},
+  "notes": [
+    "No SPIR-V opcode has yet been mapped to a Skrillex decoder, validator, semantic implementation, translator, or GPU execution test under this exact-form evidence contract.",
+    "Core-grammar membership, an instruction version, a capability, an extension, or an alias is metadata and never an automatic runtime-support claim."
+  ],
+  "schema_version": 1
+}

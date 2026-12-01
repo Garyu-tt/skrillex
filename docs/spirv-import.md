@@ -1,0 +1,52 @@
+# Reproducible SPIR-V core grammar import
+
+Skrillex imports the official Khronos SPIR-V core JSON grammar as a deterministic syntax and inventory catalog. This is an additive specification tool. It is not a SPIR-V validator, shader interpreter, optimizer, backend, or proof that any shader can execute on Maxwell GM20B.
+
+## Pinned upstream source
+
+`isa/spirv/spirv-headers-source.json` pins the official `KhronosGroup/SPIRV-Headers` repository by full Git revision and pins `include/spirv/unified1/spirv.core.grammar.json` by SHA-256. The importer checks both when Git metadata is available. The upstream grammar and notices are under the MIT license described by `SPIRV-Headers/LICENSE`.
+
+Only `spirv.core.grammar.json` is imported. Extended-instruction-set grammar files such as GLSL.std.450, OpenCL.std, and non-semantic debug grammars are deliberately outside this catalog.
+
+The official [SPIR-V Machine-Readable Grammar](https://registry.khronos.org/SPIR-V/specs/unified1/MachineReadableGrammar.html) primarily describes SPIR-V binary syntax. It supplies opcodes, operand descriptors, enumerants, versions, capabilities, extensions, aliases, and provisional markers, but it does not supply executable shader semantics.
+
+## Generate the catalog and compact summary
+
+From the repository root, with the pinned checkout in the workspace `work/spirv-headers` directory:
+
+```powershell
+python tools/isa/import_spirv.py `
+  --spirv-headers-root ..\work\spirv-headers `
+  --source-lock isa\spirv\spirv-headers-source.json `
+  --output ..\work\spirv-core-catalog.json
+
+python tools/isa/spirv_coverage.py `
+  --catalog ..\work\spirv-core-catalog.json `
+  --support isa\spirv\support.json `
+  --repo-root . `
+  --output docs\generated\spirv-coverage.md
+
+python -m unittest discover -s tests\isa -p "test_spirv_*.py"
+```
+
+Use `--check` instead of `--output` to fail when an existing generated artifact differs. The complete catalog is a build artifact in `work/`; only the compact deterministic summary is committed.
+
+## Alias and identity rules
+
+Every instruction is stored once and keyed by its numeric opcode as `spirv:opcode:<number>`. Canonical names and all upstream `aliases` map to that same ID. Alias names are not duplicated as separate opcode records. Duplicate numeric opcodes, colliding canonical names, colliding aliases, or aliases that shadow a different instruction are rejected.
+
+Operand enumerants follow the same rule within their operand kind: one numeric value is stored once, while canonical and alias names resolve to the same enumerant ID. Composite operand bases remain ordered and may repeat because repetition is meaningful for kinds such as pairs.
+
+## Evidence contract
+
+`isa/spirv/support.json` may make claims only for exact numeric opcode IDs. Every claimed opcode must independently describe:
+
+- `decode`
+- `validation`
+- `semantics`
+- `translation`
+- `verification`
+
+Allowed states are `missing`, `partial`, `implemented_unverified`, `verified`, and `unsupported_by_design`. Implemented states require evidence, verified states require a test or hardware result, and unsupported-by-design states require a rationale. Translation requires decoding, validation, and semantics. Full verification requires every preceding stage to be verified.
+
+The initial overlay is intentionally empty. Importing the grammar does not infer shader semantics or executable support.
