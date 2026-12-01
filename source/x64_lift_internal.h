@@ -21,7 +21,8 @@ typedef enum SkrX64SystemOpcode {
     SKR_X64_SYSTEM_WRITE_SS,
     SKR_X64_SYSTEM_JUMP_FAR,
     SKR_X64_SYSTEM_LOAD_TR,
-    SKR_X64_SYSTEM_READ_TR
+    SKR_X64_SYSTEM_READ_TR,
+    SKR_X64_SYSTEM_USER_RET
 } SkrX64SystemOpcode;
 
 typedef struct SkrX64SystemInstruction {
@@ -36,5 +37,10 @@ typedef struct SkrX64SystemInstruction {
 /* The system dispatcher handles these instructions outside the USIR lifter. */
 SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
                                              uint64_t pc);
+
+/* In System Mode a CPL3 RET consumes a checked stack operand in the dispatcher. */
+UsirStatus skr_x64_lift_user_block(const uint8_t *code, size_t code_size,
+                                  uint64_t guest_pc, size_t instruction_limit,
+                                  UsirProgram *program, SkrX64LiftResult *result);
 
 #endif

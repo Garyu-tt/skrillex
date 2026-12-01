@@ -26,7 +26,8 @@ typedef enum SkrX64RunStatus {
     SKR_X64_RUN_MEMORY_FAULT,
     SKR_X64_RUN_PAGE_FAULT,
     SKR_X64_RUN_INTERRUPT_FAULT,
-    SKR_X64_RUN_HALTED
+    SKR_X64_RUN_HALTED,
+    SKR_X64_RUN_PRIVILEGE_FAULT
 } SkrX64RunStatus;
 
 typedef struct SkrX64RunResult {
@@ -144,7 +145,7 @@ SkrX64RunStatus skr_x64_run_machine_paged(const SkrMachine *machine,
                                           SkrX64RunResult *result);
 
 /*
- * Run the serialized CPL0 paging profile with a single mapped xAPIC. The
+ * Run the serialized CPL0/CPL3 paging profile with a single mapped xAPIC. The
  * optional router can submit pending fixed edge vectors before dispatcher
  * boundaries. It runs synchronously and may observe MMIO device state.
  * CLI, STI, HLT and REX.W IRETQ are handled at instruction boundaries. STI
@@ -169,6 +170,10 @@ SkrX64RunStatus skr_x64_run_machine_paged(const SkrMachine *machine,
  * State preserves the current CS and SS across calls.
  * Register LTR loads TR and marks its 64-bit TSS descriptor busy. Register
  * STR reads its selector. An IST gate can use the current TSS for its stack.
+ * With an active GDT, a CPL0 IRETQ can restore a CPL3 frame. User instructions
+ * and operands use user page permissions. IRQ and #PF can return to CPL0
+ * through TSS.RSP0 or IST. Recognized privileged instructions at CPL3 stop
+ * before retirement. The user near C3 RET reads its target from the user stack.
  */
 SkrX64RunStatus skr_x64_run_system(const SkrMachine *machine,
                                   const SkrX64MmuConfig *paging,

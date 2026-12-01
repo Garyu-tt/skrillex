@@ -448,9 +448,10 @@ static int lift_register_effect(UsirProgram *program,
     }
 }
 
-UsirStatus skr_x64_lift_block_limit(const uint8_t *code, size_t code_size,
-                                  uint64_t guest_pc, size_t instruction_limit,
-                                  UsirProgram *program, SkrX64LiftResult *result) {
+static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
+                                   uint64_t guest_pc, size_t instruction_limit,
+                                   int entry_return, UsirProgram *program,
+                                   SkrX64LiftResult *result) {
     SkrX64LiftResult local_result;
     if (!result) result = &local_result;
     *result = (SkrX64LiftResult){.fallthrough_pc = guest_pc, .branch_pc = guest_pc};
@@ -469,7 +470,7 @@ UsirStatus skr_x64_lift_block_limit(const uint8_t *code, size_t code_size,
         DecodedInstruction instruction;
         DecodeStatus decoded = decode(code + position, code_size - position,
                                       guest_pc + (uint64_t)position, &instruction);
-        if (decoded != DECODE_SUPPORTED) {
+        if (decoded != DECODE_SUPPORTED || (!entry_return && instruction.kind == X64_RETURN)) {
             result->needs_more = decoded == DECODE_INCOMPLETE;
             result->end = SKR_X64_LIFT_UNSUPPORTED;
             if (!result->instruction_count) {
@@ -536,6 +537,18 @@ emit_failed:
     result->instruction_count = 0;
     result->memory_access.width = 0;
     return result->status;
+}
+
+UsirStatus skr_x64_lift_block_limit(const uint8_t *code, size_t code_size,
+                                    uint64_t guest_pc, size_t instruction_limit,
+                                    UsirProgram *program, SkrX64LiftResult *result) {
+    return lift_block_limit(code, code_size, guest_pc, instruction_limit, 1, program, result);
+}
+
+UsirStatus skr_x64_lift_user_block(const uint8_t *code, size_t code_size,
+                                  uint64_t guest_pc, size_t instruction_limit,
+                                  UsirProgram *program, SkrX64LiftResult *result) {
+    return lift_block_limit(code, code_size, guest_pc, instruction_limit, 0, program, result);
 }
 
 UsirStatus skr_x64_lift_block(const uint8_t *code, size_t code_size,

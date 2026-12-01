@@ -132,11 +132,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::immediate_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture"]}
     },
     "xed:404f4cdd97e88fb714ce3677": {
-      "comment": "AMD64 recognizes unprefixed C3 for freestanding completion; architectural stack effects remain open.",
-      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_dispatch"]},
-      "semantics": {"state": "missing", "evidence": []},
-      "translation": {"state": "missing", "evidence": []},
-      "verification": {"state": "missing", "evidence": []}
+      "comment": "AMD64 System CPL3 unprefixed C3 pops a canonical target from the user stack. Freestanding C3 completes the entry routine.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_dispatch", "test:tests/x64_system_privilege_regression.c::verify_user_data_and_return"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_privilege_regression.c::verify_user_data_and_return"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes user RET directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_privilege_regression.c::verify_user_data_and_return"]}
     },
     "xed:40f46d6182da45ace59189cf": {
       "comment": "MOV r32,r32 opcode 89 register form is tested through reference execution, AArch64 stateful emission, and the block cache; other GPRv widths and modes are not claimed. AMD64 89 supports 32- and 64-bit register operands.",
@@ -167,11 +167,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/x64_system_segments_regression.c::verify_segments"]}
     },
     "xed:5b46e158dc71183bda7b088a": {
-      "comment": "48 CF restores the validated same-CPL interrupt frame in the AMD64 system profile.",
+      "comment": "48 CF restores a validated CPL0 or CPL3 frame from a CPL0 AMD64 system handler.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_halt_and_wake"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/x64_virtio_machine_regression.c::verify_virtio"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_virtio_machine_regression.c::verify_virtio", "test:tests/x64_system_privilege_regression.c::verify_user_entry_and_irq"]},
       "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes IRETQ directly."},
-      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_halt_and_wake", "test:tests/x64_virtio_machine_regression.c::verify_virtio"]}
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_halt_and_wake", "test:tests/x64_virtio_machine_regression.c::verify_virtio", "test:tests/x64_system_privilege_regression.c::verify_user_entry_and_irq"]}
     },
     "xed:5b56c85efd543a44f01823d2": {
       "comment": "AMD64 JNP supports the unprefixed rel8 form.",
@@ -512,8 +512,8 @@
   },
   "notes": [
     "The overlay records exact XED entries exercised by IA-32 and AMD64 runtime tests. Partial claims describe only the verified operand widths, prefixes, register or memory variants, and guest modes.",
-    "AMD64 evidence includes register and arithmetic comparisons with native x86 flags, all short and near Jcc, and native dword/qword MOV through checked Machine RAM under QEMU. The dword form also drives the opt-in VirtIO-MMIO test. The freestanding C3 entry completion carries decoding evidence only.",
-    "AMD64 system tests cover CLI, STI, HLT, IRETQ, LIDT, LGDT, SGDT, MOV from CR2, MOV to or from CR3, register MOV for CS and SS, same-ring far JMP, and register LTR and STR in the portable dispatcher. These entries carry decode, semantics and verification evidence for the CPL0 test profile.",
+    "AMD64 evidence includes register and arithmetic comparisons with native x86 flags, all short and near Jcc, and native dword/qword MOV through checked Machine RAM under QEMU. The dword form also drives the opt-in VirtIO-MMIO test. CPL3 C3 reads its guest return address through user paging.",
+    "AMD64 system tests cover CLI, STI, HLT, IRETQ, LIDT, LGDT, SGDT, MOV from CR2, MOV to or from CR3, register MOV for CS and SS, same-ring far JMP, and register LTR and STR in the portable dispatcher. IRETQ also has cross-CPL return evidence.",
     "IA-32 native evidence includes PE32 memory MOV, LEA, a boundary fault and a native guest code write that invalidates a cached block.",
     "Unlisted legacy interpreter behavior remains unreviewed under this exact-entry evidence contract and is not silently promoted from release notes."
   ],
