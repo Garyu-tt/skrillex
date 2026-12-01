@@ -65,17 +65,17 @@ typedef struct SkrX64InterruptResult {
 } SkrX64InterruptResult;
 
 /*
- * Enter a present long-mode interrupt gate at CPL0. For an
- * external interrupt, the caller checks whether CPU interrupt delivery is
- * enabled before calling. The frame saves the current CS and SS. With an
- * active GDT, the gate's CS may select any present, non-conforming 64-bit
- * code descriptor for ring 0. The prepared profile requires the current CS.
- * IST 1 through 7 select a stack pointer from the cached task register's TSS
- * and preserve the current SS at CPL0. IDT, GDT, TSS and stack use supervisor
- * paging and must be backed by RAM. The caller serializes Machine access. The frame,
- * descriptor Accessed bit, paging A/D bits and CPU state update together
- * after validation. On failure these are unchanged. The diagnostic result is
- * optional.
+ * Enter a present long-mode interrupt gate targeting CPL0. The active GDT
+ * profile supports current CPL0 and CPL3. The prepared profile uses the
+ * current ring-0 CS. For an external interrupt, the caller checks whether
+ * CPU interrupt delivery is enabled before calling. The frame saves the
+ * current CS, SS and RSP. On a CPL3 to CPL0 transition with IST 0, the cached
+ * task register locates TSS.RSP0. IST 1 through 7 select their own TSS stack
+ * at either CPL. The new SS is null across a ring transition. Entry from
+ * ring 0 preserves SS. Accesses to the IDT, GDT, TSS and frame use supervisor
+ * paging and require RAM backing. The caller serializes Machine access.
+ * Successful entry publishes the frame, descriptor Accessed bit, paging
+ * A/D bits and CPU state together. The diagnostic result is optional.
  */
 SkrX64InterruptStatus skr_x64_interrupt_enter(const SkrMachine *machine,
                                               const SkrX64MmuConfig *paging,
@@ -97,10 +97,11 @@ SkrX64InterruptStatus skr_x64_interrupt_enter_pending(const SkrMachine *machine,
                                                       SkrX64InterruptResult *result);
 
 /*
- * Deliver a supervisor page fault through the same gate and stack profile.
+ * Deliver a page fault through the same gate and stack profile.
  * RIP is the faulting instruction. The frame starts with the zero-extended
  * page-fault error code and saves RF set. The flags mask must allow RF, and
- * the error code may contain the present, write, reserved and fetch bits.
+ * the error code may contain present, write, reserved and fetch bits, and
+ * the user-access bit when the interrupted context is CPL3.
  * The caller owns CR2 and exception nesting. The handler removes the error
  * code before IRETQ.
  */
@@ -112,7 +113,7 @@ SkrX64InterruptStatus skr_x64_interrupt_enter_page_fault(const SkrMachine *machi
                                                          SkrX64InterruptResult *result);
 
 /*
- * Validate a new same-ring selector and publish its descriptor Accessed bit
+ * At CPL0, validate a new selector and publish its descriptor Accessed bit
  * and paging A/D changes together. Non-null selectors require an active GDT
  * and RPL zero. SS accepts the null selector at CPL0. CS must select a
  * present, non-conforming 64-bit code descriptor and non-null SS a present
@@ -135,7 +136,7 @@ SkrX64InterruptStatus skr_x64_interrupt_load_cs(const SkrMachine *machine,
  * 64-bit TSS descriptor from an active GDT at CPL0. The selector's RPL does
  * not affect the lookup and is retained for readback. The whole 16-byte
  * descriptor receives a supervisor write check before publishing Busy, A/D
- * and the new task register. The TSS body is read when needed by IST.
+ * and the new task register. Entry reads the TSS body on a stack switch.
  * Calls must be serialized with Machine access. On failure memory and tr are
  * unchanged. The diagnostic result is optional.
  */
@@ -147,11 +148,13 @@ SkrX64InterruptStatus skr_x64_interrupt_load_tr(const SkrMachine *machine,
                                                 SkrX64InterruptResult *result);
 
 /*
- * Restore RIP, RSP, RFLAGS, CS and SS from a long-mode frame. With an active
- * GDT, the frame's selectors must satisfy the same ring-0 descriptor rules
- * as load_cs and load_ss. The prepared profile requires the current CS and
- * SS. The GDT, stack and paging checks use the interrupt-entry transaction
- * contract. Privilege switches and LDT selectors are unsupported.
+ * Restore RIP, RSP, RFLAGS, CS and SS from a long-mode frame at CPL0. With
+ * an active GDT, return to CPL0 or CPL3. CS must select a present 64-bit
+ * non-conforming code descriptor at the return ring. A non-null SS must
+ * select a present writable data descriptor at that ring, with matching
+ * RPL. Null SS is valid at CPL0. The prepared profile requires the current
+ * ring-0 CS and SS. GDT and frame reads use supervisor paging, with the
+ * interrupt-entry transaction contract. LDT selectors are unsupported.
  * RFLAGS must include the fixed bit and exclude all bits outside the configured
  * mask. The default profile excludes VM, VIF, VIP and reserved flag bits.
  */
