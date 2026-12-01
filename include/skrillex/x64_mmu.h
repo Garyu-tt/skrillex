@@ -20,7 +20,8 @@ typedef enum SkrX64MmuStatus {
     SKR_X64_MMU_INVALID_CONFIG,
     SKR_X64_MMU_NONCANONICAL,
     SKR_X64_MMU_PAGE_FAULT,
-    SKR_X64_MMU_TABLE_ACCESS
+    SKR_X64_MMU_TABLE_ACCESS,
+    SKR_X64_MMU_AD_UPDATE_FAILED
 } SkrX64MmuStatus;
 
 typedef enum SkrX64MmuPageFault {
@@ -43,9 +44,9 @@ typedef struct SkrX64MmuResult {
     uint64_t linear_address;   /* Input address, including on failure. */
     uint64_t physical_address; /* Valid on OK. */
     uint64_t page_size;        /* Valid on OK. */
-    uint64_t table_address;    /* Last paging entry attempted, if any. */
+    uint64_t table_address;    /* Last paging entry read, or one that failed access. */
     uint32_t page_fault_error; /* Valid on PAGE_FAULT. */
-    SkrMachineStatus machine_status; /* Valid on TABLE_ACCESS. */
+    SkrMachineStatus machine_status; /* Valid on TABLE_ACCESS or AD_UPDATE_FAILED. */
 } SkrX64MmuResult;
 
 /*
@@ -65,6 +66,22 @@ typedef struct SkrX64MmuResult {
  * emulator RAM-mapping failure rather than an architectural page fault.
  */
 SkrX64MmuStatus skr_x64_mmu_probe(const SkrMachine *machine,
+                                  const SkrX64MmuConfig *config,
+                                  uint64_t linear, SkrX64MmuAccess access,
+                                  unsigned cpl, SkrX64MmuResult *result);
+
+/*
+ * Apply the probe's paging checks to one linear byte, then set accessed on
+ * each traversed entry and dirty on the leaf for a write. All needed writes
+ * to table RAM are checked before any update. Entries with the required bits
+ * already set need only be readable. Faults leave table bytes unchanged.
+ *
+ * This serialized operation models the A/D effects of a successful walk. It
+ * performs no access to the translated page and leaves TLB state untouched.
+ * The caller orders this operation with the underlying guest access and
+ * serializes page-table changes for the entire call.
+ */
+SkrX64MmuStatus skr_x64_mmu_touch(const SkrMachine *machine,
                                   const SkrX64MmuConfig *config,
                                   uint64_t linear, SkrX64MmuAccess access,
                                   unsigned cpl, SkrX64MmuResult *result);

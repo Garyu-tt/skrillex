@@ -8,6 +8,8 @@
 #define P UINT64_C(1)
 #define RW (UINT64_C(1) << 1)
 #define US (UINT64_C(1) << 2)
+#define A (UINT64_C(1) << 5)
+#define D (UINT64_C(1) << 6)
 #define PS (UINT64_C(1) << 7)
 #define NX (UINT64_C(1) << 63)
 
@@ -23,10 +25,14 @@ typedef struct Fixture {
     uint8_t tables[4 * PAGE_BYTES];
 } Fixture;
 
+static size_t entry_offset(unsigned level, uint64_t linear) {
+    size_t index = (size_t)((linear >> (39 - 9 * level)) & UINT64_C(0x1ff));
+    return level * PAGE_BYTES + index * 8;
+}
+
 static void put_entry(Fixture *fixture, unsigned level, uint64_t linear,
                       uint64_t value) {
-    size_t index = (size_t)((linear >> (39 - 9 * level)) & UINT64_C(0x1ff));
-    uint8_t *bytes = fixture->tables + level * PAGE_BYTES + index * 8;
+    uint8_t *bytes = fixture->tables + entry_offset(level, linear);
     for (unsigned i = 0; i < 8; ++i)
         bytes[i] = (uint8_t)(value >> (8 * i));
 }
@@ -188,6 +194,142 @@ static void test_large_pages(void) {
     expect_pf(&fixture, upper, SKR_X64_MMU_READ, 0, reserved);
 }
 
+static void map_table_levels(Fixture *fixture, unsigned count,
+                             unsigned writable_levels) {
+    fixture->machine = (SkrMachine){0};
+    for (unsigned level = 0; level < count; ++level) {
+        unsigned permissions = SKR_MACHINE_READ;
+        if (writable_levels & (1u << level)) permissions |= SKR_MACHINE_WRITE;
+        size_t offset = level * PAGE_BYTES;
+        assert(skr_machine_map_ram(&fixture->machine, table_base + offset,
+                                   fixture->tables + offset, PAGE_BYTES,
+                                   permissions) == SKR_MACHINE_OK);
+    }
+}
+
+static void test_ad_success(void) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    map_table_levels(&fixture, 4, 0xf);
+    const SkrX64MmuAccess requests[] = {
+        SKR_X64_MMU_READ, SKR_X64_MMU_EXECUTE, SKR_X64_MMU_WRITE,
+    };
+    for (unsigned request = 0; request < sizeof requests / sizeof requests[0];
+         ++request) {
+        install_path(&fixture, lower_address, leaf_frame);
+        /* Preserve ignored parent bits, leaf PAT and a software-use bit. */
+        put_entry(&fixture, 1, lower_address, next_table(1) | P | RW | US | D);
+        put_entry(&fixture, 3, lower_address, leaf_frame | P | RW | US | PS |
+                                             (UINT64_C(1) << 52));
+        uint8_t expected[sizeof fixture.tables];
+        memcpy(expected, fixture.tables, sizeof expected);
+        for (unsigned level = 0; level < 4; ++level)
+            expected[entry_offset(level, lower_address)] |= (uint8_t)A;
+        if (requests[request] == SKR_X64_MMU_WRITE)
+            expected[entry_offset(3, lower_address)] |= (uint8_t)D;
+
+        SkrX64MmuResult result;
+        assert(skr_x64_mmu_touch(&fixture.machine, &fixture.config, lower_address,
+                                 requests[request], 3, &result) == SKR_X64_MMU_OK);
+        assert(result.physical_address == (leaf_frame | UINT64_C(0xcab)));
+        assert(result.page_size == PAGE_BYTES && result.machine_status == SKR_MACHINE_OK);
+        assert(result.table_address == table_base + entry_offset(3, lower_address));
+        assert(memcmp(expected, fixture.tables, sizeof expected) == 0);
+
+        /* Idempotence needs only read permission on the paging structures. */
+        map_table_levels(&fixture, 4, 0);
+        assert(skr_x64_mmu_touch(&fixture.machine, &fixture.config, lower_address,
+                                 requests[request], 3, &result) == SKR_X64_MMU_OK);
+        assert(memcmp(expected, fixture.tables, sizeof expected) == 0);
+        map_table_levels(&fixture, 4, 0xf);
+    }
+}
+
+static void test_ad_large_pages_and_repeated_entry(void) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    map_table_levels(&fixture, 4, 0xf);
+    for (unsigned leaf = 1; leaf <= 2; ++leaf) {
+        install_path(&fixture, upper_address, leaf_frame);
+        uint64_t page_size = UINT64_C(1) << (39 - 9 * leaf);
+        uint64_t frame = leaf_frame & ~(page_size - 1);
+        put_entry(&fixture, leaf, upper_address,
+                  frame | P | RW | US | PS | (UINT64_C(1) << 12));
+        uint8_t expected[sizeof fixture.tables];
+        memcpy(expected, fixture.tables, sizeof expected);
+        for (unsigned level = 0; level <= leaf; ++level)
+            expected[entry_offset(level, upper_address)] |= (uint8_t)A;
+        expected[entry_offset(leaf, upper_address)] |= (uint8_t)D;
+        SkrX64MmuResult result;
+        assert(skr_x64_mmu_touch(&fixture.machine, &fixture.config, upper_address,
+                                 SKR_X64_MMU_WRITE, 0, &result) == SKR_X64_MMU_OK);
+        assert(result.physical_address == (frame | (upper_address & (page_size - 1))));
+        assert(result.page_size == page_size);
+        assert(memcmp(expected, fixture.tables, sizeof expected) == 0);
+    }
+
+    /* A recursive mapping can use the same physical entry at every level. */
+    put_entry(&fixture, 0, 0, table_base | P | RW | US);
+    uint8_t expected[sizeof fixture.tables];
+    memcpy(expected, fixture.tables, sizeof expected);
+    expected[0] |= (uint8_t)(A | D);
+    SkrX64MmuResult result;
+    assert(skr_x64_mmu_touch(&fixture.machine, &fixture.config, 0,
+                             SKR_X64_MMU_WRITE, 3, &result) == SKR_X64_MMU_OK);
+    assert(result.physical_address == table_base && result.page_size == PAGE_BYTES);
+    assert(memcmp(expected, fixture.tables, sizeof expected) == 0);
+}
+
+static void test_ad_failures(void) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    uint8_t before[sizeof fixture.tables];
+    SkrX64MmuResult result;
+    const uint64_t leaf_entry = table_base + entry_offset(3, lower_address);
+
+    /* The three writable ancestors need A. The readable leaf needs D. */
+    map_table_levels(&fixture, 4, 0x7);
+    put_entry(&fixture, 3, lower_address, leaf_frame | P | RW | US | A);
+    memcpy(before, fixture.tables, sizeof before);
+    assert(skr_x64_mmu_touch(&fixture.machine, &fixture.config, lower_address,
+                             SKR_X64_MMU_WRITE, 3, &result) ==
+           SKR_X64_MMU_AD_UPDATE_FAILED);
+    assert(result.table_address == leaf_entry && result.page_fault_error == 0);
+    assert(result.linear_address == lower_address && result.machine_status == SKR_MACHINE_PERMISSION);
+    assert(result.physical_address == 0 && result.page_size == 0);
+    assert(memcmp(before, fixture.tables, sizeof before) == 0);
+
+    /* A read can update the ancestors; the leaf already has A. */
+    for (unsigned level = 0; level < 3; ++level)
+        before[entry_offset(level, lower_address)] |= (uint8_t)A;
+    assert(skr_x64_mmu_touch(&fixture.machine, &fixture.config, lower_address,
+                             SKR_X64_MMU_READ, 3, &result) == SKR_X64_MMU_OK);
+    assert(memcmp(before, fixture.tables, sizeof before) == 0);
+
+    map_table_levels(&fixture, 4, 0xf);
+    install_path(&fixture, lower_address, leaf_frame);
+    put_entry(&fixture, 3, lower_address, leaf_frame | P | US);
+    memcpy(before, fixture.tables, sizeof before);
+    assert(skr_x64_mmu_touch(&fixture.machine, &fixture.config, lower_address,
+                             SKR_X64_MMU_WRITE, 3, &result) == SKR_X64_MMU_PAGE_FAULT);
+    assert(result.page_fault_error == (SKR_X64_MMU_PF_PRESENT |
+                                     SKR_X64_MMU_PF_WRITE | SKR_X64_MMU_PF_USER));
+    assert(memcmp(before, fixture.tables, sizeof before) == 0);
+
+    put_entry(&fixture, 3, lower_address, 0);
+    memcpy(before, fixture.tables, sizeof before);
+    assert(skr_x64_mmu_touch(&fixture.machine, &fixture.config, lower_address,
+                             SKR_X64_MMU_READ, 3, &result) == SKR_X64_MMU_PAGE_FAULT);
+    assert(result.page_fault_error == SKR_X64_MMU_PF_USER);
+    assert(memcmp(before, fixture.tables, sizeof before) == 0);
+
+    map_table_levels(&fixture, 3, 0x7);
+    assert(skr_x64_mmu_touch(&fixture.machine, &fixture.config, lower_address,
+                             SKR_X64_MMU_READ, 3, &result) == SKR_X64_MMU_TABLE_ACCESS);
+    assert(result.table_address == leaf_entry && result.machine_status == SKR_MACHINE_UNMAPPED);
+    assert(memcmp(before, fixture.tables, sizeof before) == 0);
+}
+
 static int mmio_read(void *context, uint64_t offset, uint8_t *bytes, size_t size) {
     unsigned *calls = context;
     (void)offset;
@@ -252,5 +394,9 @@ int main(void) {
     test_large_pages();
     test_invalid_and_inaccessible();
     puts("AMD64 four-level paging, permissions and fault codes: PASS");
+    test_ad_success();
+    test_ad_large_pages_and_repeated_entry();
+    test_ad_failures();
+    puts("AMD64 paging accessed and dirty updates: PASS");
     return 0;
 }

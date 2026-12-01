@@ -4,10 +4,24 @@
 #define PAGE_PRESENT (UINT64_C(1) << 0)
 #define PAGE_WRITE   (UINT64_C(1) << 1)
 #define PAGE_USER    (UINT64_C(1) << 2)
+#define PAGE_ACCESSED (UINT8_C(1) << 5)
+#define PAGE_DIRTY    (UINT8_C(1) << 6)
 #define PAGE_PS      (UINT64_C(1) << 7)
 #define PAGE_PAT_LARGE (UINT64_C(1) << 12)
 #define PAGE_NX      (UINT64_C(1) << 63)
 #define PAGE_FRAME   UINT64_C(0x000ffffffffff000)
+
+enum { PAGE_TABLE_LEVELS = 4 };
+
+typedef struct PageWalkEntry {
+    uint64_t address;
+    uint8_t low_byte;
+} PageWalkEntry;
+
+typedef struct PageWalk {
+    PageWalkEntry entries[PAGE_TABLE_LEVELS];
+    unsigned count;
+} PageWalk;
 
 static int canonical48(uint64_t linear) {
     uint64_t upper = linear >> 47;
@@ -33,10 +47,11 @@ static SkrX64MmuStatus page_fault(SkrX64MmuResult *result, uint32_t flags) {
     return SKR_X64_MMU_PAGE_FAULT;
 }
 
-SkrX64MmuStatus skr_x64_mmu_probe(const SkrMachine *machine,
+static SkrX64MmuStatus walk_pages(const SkrMachine *machine,
                                   const SkrX64MmuConfig *config,
                                   uint64_t linear, SkrX64MmuAccess access,
-                                  unsigned cpl, SkrX64MmuResult *result) {
+                                  unsigned cpl, SkrX64MmuResult *result,
+                                  PageWalk *walk) {
     if (!result) return SKR_X64_MMU_INVALID_ARGUMENT;
     *result = (SkrX64MmuResult){.linear_address = linear};
     if (!machine || !config || cpl > 3 || (unsigned)access > SKR_X64_MMU_EXECUTE)
@@ -74,6 +89,10 @@ SkrX64MmuStatus skr_x64_mmu_probe(const SkrMachine *machine,
                                               (shift == 30 && !config->allow_1g_pages))))
             return page_fault(result, reserved_error);
 
+        if (walk)
+            walk->entries[walk->count++] = (PageWalkEntry){
+                result->table_address, (uint8_t)entry
+            };
         allowed &= entry;
         denied |= entry & PAGE_NX;
         if (shift == 12 || large) {
@@ -97,6 +116,47 @@ SkrX64MmuStatus skr_x64_mmu_probe(const SkrMachine *machine,
     }
 }
 
+SkrX64MmuStatus skr_x64_mmu_probe(const SkrMachine *machine,
+                                  const SkrX64MmuConfig *config,
+                                  uint64_t linear, SkrX64MmuAccess access,
+                                  unsigned cpl, SkrX64MmuResult *result) {
+    return walk_pages(machine, config, linear, access, cpl, result, NULL);
+}
+
+SkrX64MmuStatus skr_x64_mmu_touch(const SkrMachine *machine,
+                                  const SkrX64MmuConfig *config,
+                                  uint64_t linear, SkrX64MmuAccess access,
+                                  unsigned cpl, SkrX64MmuResult *result) {
+    PageWalk walk = {0};
+    SkrX64MmuStatus status = walk_pages(machine, config, linear, access, cpl,
+                                        result, &walk);
+    if (status != SKR_X64_MMU_OK) return status;
+
+    uint8_t *targets[PAGE_TABLE_LEVELS] = {0};
+    uint8_t bits[PAGE_TABLE_LEVELS];
+    for (unsigned i = 0; i < walk.count; ++i) {
+        bits[i] = PAGE_ACCESSED;
+        if (i + 1 == walk.count && access == SKR_X64_MMU_WRITE)
+            bits[i] |= PAGE_DIRTY;
+        const PageWalkEntry *entry = &walk.entries[i];
+        if ((entry->low_byte & bits[i]) == bits[i]) continue;
+
+        result->machine_status = skr_machine_ram_write_span(
+            machine, entry->address, sizeof(uint64_t), &targets[i]);
+        if (result->machine_status != SKR_MACHINE_OK) {
+            result->table_address = entry->address;
+            result->physical_address = 0;
+            result->page_size = 0;
+            return SKR_X64_MMU_AD_UPDATE_FAILED;
+        }
+    }
+
+    /* A/D live in the first byte of every little-endian paging entry. */
+    for (unsigned i = 0; i < walk.count; ++i)
+        if (targets[i]) *targets[i] |= bits[i];
+    return SKR_X64_MMU_OK;
+}
+
 const char *skr_x64_mmu_status_name(SkrX64MmuStatus status) {
     switch (status) {
         case SKR_X64_MMU_OK: return "ok";
@@ -105,6 +165,7 @@ const char *skr_x64_mmu_status_name(SkrX64MmuStatus status) {
         case SKR_X64_MMU_NONCANONICAL: return "noncanonical linear address";
         case SKR_X64_MMU_PAGE_FAULT: return "guest page fault";
         case SKR_X64_MMU_TABLE_ACCESS: return "paging table not readable from RAM";
+        case SKR_X64_MMU_AD_UPDATE_FAILED: return "cannot update paging bits in RAM";
         default: return "unknown paging probe status";
     }
 }
