@@ -50,6 +50,8 @@ typedef struct SkrPe64Image {
  * terminator (including GNU ld padding) or a bounded AMD64 function table
  * with passive version-1 unwind records. Both tables and all unwind records
  * must be in initialized R data.
+ * One CodeView RSDS build ID with no PDB path may immediately follow its
+ * debug directory entry in the same initialized R data, as from GNU ld.
  * The loader checks function and unwind ranges without dispatching handlers
  * or unwinding the stack. Sections are disjoint and ordered by guest RVA.
  * Nonempty raw extents are disjoint and follow the same order. Each section

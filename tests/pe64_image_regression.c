@@ -350,6 +350,86 @@ static void check_exception_directory(void) {
     skr_pe64_free(&image);
 }
 
+enum {
+    DEBUG_DIRECTORY = OPTIONAL + 112 + 6 * 8,
+    DEBUG_RAW = 0x600,
+    DEBUG_RVA = 0x3000,
+    DEBUG_ENTRY_SIZE = 28,
+    BUILD_ID_RAW = DEBUG_RAW + DEBUG_ENTRY_SIZE,
+    BUILD_ID_RVA = DEBUG_RVA + DEBUG_ENTRY_SIZE,
+    BUILD_ID_SIZE = 25,
+    BUILD_ID_SECTION_SIZE = DEBUG_ENTRY_SIZE + BUILD_ID_SIZE
+};
+
+static void make_build_id_fixture(uint8_t file[MULTI_FILE_SIZE]) {
+    make_multisection_fixture(file);
+    put_section(file + SECTION + 40, ".buildid", BUILD_ID_SECTION_SIZE,
+                DEBUG_RVA, 0x200, DEBUG_RAW, 0x40000040);
+    put_le(file + DEBUG_DIRECTORY, DEBUG_RVA, 4);
+    put_le(file + DEBUG_DIRECTORY + 4, DEBUG_ENTRY_SIZE, 4);
+    memset(file + DEBUG_RAW, 0, BUILD_ID_SECTION_SIZE);
+    put_le(file + DEBUG_RAW + 4, 0x1234, 4);
+    put_le(file + DEBUG_RAW + 12, 2, 4);
+    put_le(file + DEBUG_RAW + 16, BUILD_ID_SIZE, 4);
+    put_le(file + DEBUG_RAW + 20, BUILD_ID_RVA, 4);
+    put_le(file + DEBUG_RAW + 24, BUILD_ID_RAW, 4);
+    memcpy(file + BUILD_ID_RAW, "RSDS", 4);
+    memset(file + BUILD_ID_RAW + 4, 0x5a, 16);
+    put_le(file + BUILD_ID_RAW + 20, 1, 4);
+}
+
+static void check_build_id(void) {
+    uint8_t file[MULTI_FILE_SIZE];
+    make_build_id_fixture(file);
+    SkrPe64Image image = {0};
+    assert(skr_pe64_load(file, sizeof file, &image) == SKR_PE64_OK);
+    assert(image.section_count == 4 && image.code_size == sizeof sample_code);
+    const SkrPe64Section *section = &image.sections[1];
+    assert(section->permissions == SKR_PE64_SECTION_READ && section->base == image_base + DEBUG_RVA);
+    assert(section->size == BUILD_ID_SECTION_SIZE && section->file_size == BUILD_ID_SECTION_SIZE);
+    assert(!memcmp(section->bytes, file + DEBUG_RAW, BUILD_ID_SECTION_SIZE));
+    skr_pe64_free(&image);
+
+    const struct {
+        size_t offset;
+        unsigned width;
+        uint32_t value;
+        SkrPe64Status expected;
+    } cases[] = {
+        {DEBUG_DIRECTORY, 4, 0, SKR_PE64_INVALID_FORMAT},
+        {DEBUG_DIRECTORY, 4, DEBUG_RVA + 1, SKR_PE64_INVALID_FORMAT},
+        {DEBUG_DIRECTORY, 4, CODE_RVA, SKR_PE64_INVALID_FORMAT},
+        {DEBUG_DIRECTORY, 4, 0x4000, SKR_PE64_INVALID_FORMAT},
+        {DEBUG_DIRECTORY + 4, 4, DEBUG_ENTRY_SIZE - 1, SKR_PE64_INVALID_FORMAT},
+        {DEBUG_DIRECTORY + 4, 4, DEBUG_ENTRY_SIZE * 2, SKR_PE64_UNSUPPORTED},
+        {SECTION + 40 + 8, 4, BUILD_ID_SECTION_SIZE - 1, SKR_PE64_INVALID_FORMAT},
+        {SECTION + 40 + 36, 4, 0xc0000040, SKR_PE64_INVALID_FORMAT},
+        {DEBUG_RAW, 4, 1, SKR_PE64_INVALID_FORMAT},
+        {DEBUG_RAW + 8, 2, 1, SKR_PE64_INVALID_FORMAT},
+        {DEBUG_RAW + 12, 4, 16, SKR_PE64_UNSUPPORTED},
+        {DEBUG_RAW + 16, 4, BUILD_ID_SIZE + 1, SKR_PE64_UNSUPPORTED},
+        {DEBUG_RAW + 20, 4, DEBUG_RVA, SKR_PE64_INVALID_FORMAT},
+        {DEBUG_RAW + 24, 4, BUILD_ID_RAW + 1, SKR_PE64_INVALID_FORMAT},
+        {DEBUG_RAW + 24, 4, UINT32_MAX, SKR_PE64_INVALID_FORMAT},
+        {BUILD_ID_RAW, 1, 'N', SKR_PE64_UNSUPPORTED},
+        {BUILD_ID_RAW + 20, 4, 2, SKR_PE64_UNSUPPORTED},
+        {BUILD_ID_RAW + 24, 1, 'a', SKR_PE64_UNSUPPORTED},
+        {OPTIONAL + 112 + 5 * 8, 4, DEBUG_RVA, SKR_PE64_UNSUPPORTED}
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
+        make_build_id_fixture(file);
+        put_le(file + cases[i].offset, cases[i].value, cases[i].width);
+        assert(skr_pe64_load(file, sizeof file, &image) == cases[i].expected);
+        assert(!image.bytes && !image.section_count);
+    }
+
+    make_build_id_fixture(file);
+    put_section(file + SECTION + 40, ".buildid", BUILD_ID_SECTION_SIZE,
+                DEBUG_RVA, 0, 0, 0x40000080);
+    assert(skr_pe64_load(file, sizeof file, &image) == SKR_PE64_INVALID_FORMAT);
+    assert(!image.bytes && !image.section_count);
+}
+
 static void check_malformed_images(void) {
     const struct Mutation {
         const char *description;
@@ -430,6 +510,7 @@ int main(void) {
     check_invalid_sections();
     check_empty_import_directory();
     check_exception_directory();
+    check_build_id();
     check_malformed_images();
     check_truncation();
     puts("PE32+ AMD64 bounded image loading and section permissions: PASS");

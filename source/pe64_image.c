@@ -14,12 +14,16 @@ enum {
     PE_DIRECTORY_COUNT = 16,
     PE_IMPORT_DIRECTORY = 1,
     PE_EXCEPTION_DIRECTORY = 3,
+    PE_DEBUG_DIRECTORY = 6,
     PE_IMPORT_DESCRIPTOR_SIZE = 20,
     PE_IMPORT_PADDED_SIZE = 24,
     PE_AMD64_FUNCTION_SIZE = 12,
     PE_UNWIND_HEADER_SIZE = 4,
     PE_UNWIND_SLOT_SIZE = 2,
     PE_UNWIND_VERSION = 1,
+    PE_DEBUG_ENTRY_SIZE = 28,
+    PE_DEBUG_TYPE_CODEVIEW = 2,
+    PE_CODEVIEW_BUILD_ID_SIZE = 25,
     PE_SECTION_SIZE = 40,
     PE_MACHINE_AMD64 = 0x8664,
     PE_MAGIC_PLUS = 0x20b,
@@ -116,6 +120,26 @@ static SkrPe64Status validate_exception_directory(const uint8_t *file,
     return SKR_PE64_OK;
 }
 
+static SkrPe64Status validate_debug_build_id(const uint8_t *file, const SkrPe64Image *image,
+                                             const uint32_t raw_offsets[], uint32_t rva) {
+    const uint8_t *entry = read_only_file_range(file, image, raw_offsets, rva, PE_DEBUG_ENTRY_SIZE);
+    if (!entry || le32(entry) || le32(entry + 8)) return SKR_PE64_INVALID_FORMAT;
+    if (le32(entry + 12) != PE_DEBUG_TYPE_CODEVIEW ||
+        le32(entry + 16) != PE_CODEVIEW_BUILD_ID_SIZE)
+        return SKR_PE64_UNSUPPORTED;
+
+    const uint8_t *directory = read_only_file_range(file, image, raw_offsets, rva,
+        PE_DEBUG_ENTRY_SIZE + PE_CODEVIEW_BUILD_ID_SIZE);
+    if (!directory || le32(entry + 20) != (uint64_t)rva + PE_DEBUG_ENTRY_SIZE)
+        return SKR_PE64_INVALID_FORMAT;
+    const uint8_t *record = directory + PE_DEBUG_ENTRY_SIZE;
+    if (le32(entry + 24) != (size_t)(record - file)) return SKR_PE64_INVALID_FORMAT;
+    /* GNU ld records the identifier as an RSDS GUID, age one and an empty PDB name. */
+    if (memcmp(record, "RSDS", 4) || le32(record + 20) != 1 || record[24])
+        return SKR_PE64_UNSUPPORTED;
+    return SKR_PE64_OK;
+}
+
 SkrPe64Status skr_pe64_load(const uint8_t *file, size_t file_size,
                             SkrPe64Image *out) {
     if (!file || !out || out->bytes) return SKR_PE64_INVALID_ARGUMENT;
@@ -152,6 +176,7 @@ SkrPe64Status skr_pe64_load(const uint8_t *file, size_t file_size,
     if (directory_count > PE_DIRECTORY_COUNT) return SKR_PE64_UNSUPPORTED;
     uint32_t imports_rva = 0, imports_size = 0;
     uint32_t exception_rva = 0, exception_size = 0;
+    uint32_t debug_rva = 0;
     for (uint32_t i = 0; i < directory_count; ++i) {
         const uint8_t *directory =
             optional + PE64_HEADER_SIZE + i * PE_DIRECTORY_SIZE;
@@ -171,6 +196,12 @@ SkrPe64Status skr_pe64_load(const uint8_t *file, size_t file_size,
                 return SKR_PE64_INVALID_FORMAT;
             exception_rva = rva;
             exception_size = size;
+            break;
+        case PE_DEBUG_DIRECTORY:
+            if (!rva || rva % 4 || !size || size % PE_DEBUG_ENTRY_SIZE)
+                return SKR_PE64_INVALID_FORMAT;
+            if (size != PE_DEBUG_ENTRY_SIZE) return SKR_PE64_UNSUPPORTED;
+            debug_rva = rva;
             break;
         default:
             return SKR_PE64_UNSUPPORTED;
@@ -266,6 +297,10 @@ SkrPe64Status skr_pe64_load(const uint8_t *file, size_t file_size,
     if (exception_rva) {
         SkrPe64Status status = validate_exception_directory(file, &image, raw_offsets,
                                                            exception_rva, exception_size);
+        if (status != SKR_PE64_OK) return status;
+    }
+    if (debug_rva) {
+        SkrPe64Status status = validate_debug_build_id(file, &image, raw_offsets, debug_rva);
         if (status != SKR_PE64_OK) return status;
     }
 
