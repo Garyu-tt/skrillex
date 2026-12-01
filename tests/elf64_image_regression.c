@@ -244,6 +244,69 @@ static void check_separate_load_segments(void) {
     skr_elf64_free(&image);
 }
 
+static void check_compact_load_segments(void) {
+    enum {
+        COMPACT_ALIGNMENT = 0x200,
+        COMPACT_READONLY = PROGRAM + 2 * PROGRAM_SIZE,
+        COMPACT_WRITABLE = PROGRAM + 3 * PROGRAM_SIZE,
+        COMPACT_DATA_OFFSET = 0x408,
+        COMPACT_DATA_ADDRESS = 0x608
+    };
+    uint8_t file[COMPACT_DATA_OFFSET + MULTI_DATA_SIZE] = {0};
+    write_header(file, image_base + 0x200, 5);
+    write_program(file + PROGRAM, 1, 4, 0, image_base, 0x158, 0x158, COMPACT_ALIGNMENT);
+    write_program(file + PROGRAM + PROGRAM_SIZE, 1, 5, 0x200, image_base + 0x200,
+                  LOAD_SIZE, 0x20, COMPACT_ALIGNMENT);
+    write_program(file + COMPACT_READONLY, 1, 4, 0x400, image_base + 0x400,
+                  MULTI_DATA_SIZE, MULTI_DATA_SIZE, COMPACT_ALIGNMENT);
+    write_program(file + COMPACT_WRITABLE, 1, 6, COMPACT_DATA_OFFSET,
+                  image_base + COMPACT_DATA_ADDRESS, MULTI_DATA_SIZE, 0x10, COMPACT_ALIGNMENT);
+    write_program(file + PROGRAM + 4 * PROGRAM_SIZE, 0x6474e551, 6, 0, 0, 0, 0, 0x10);
+    memcpy(file + 0x200, sample_code, LOAD_SIZE);
+    memcpy(file + 0x400, sample_data, MULTI_DATA_SIZE);
+    memset(file + COMPACT_DATA_OFFSET, 0x42, MULTI_DATA_SIZE);
+
+    SkrElf64Image image = {0};
+    assert(skr_elf64_load(file, sizeof file, &image) == SKR_ELF64_OK);
+    assert(image.segment_count == 4 && image.size == COMPACT_DATA_ADDRESS + 0x10);
+    assert(image.code_start == image_base + 0x200 && image.code_size == LOAD_SIZE);
+    const SkrElf64Segment *data = &image.segments[3];
+    assert(image.segments[2].permissions == SKR_ELF64_SEGMENT_READ);
+    assert(data->permissions == (SKR_ELF64_SEGMENT_READ | SKR_ELF64_SEGMENT_WRITE));
+    assert(data->base == image_base + COMPACT_DATA_ADDRESS && data->size == 0x10);
+    assert(data->file_size == MULTI_DATA_SIZE);
+    assert(!memcmp(data->bytes, file + COMPACT_DATA_OFFSET, data->file_size));
+    assert(!data->bytes[8] && !data->bytes[15]);
+    skr_elf64_free(&image);
+
+    const struct {
+        size_t offset;
+        unsigned width;
+        uint64_t value;
+        SkrElf64Status status;
+    } cases[] = {
+        {COMPACT_WRITABLE + 4, 4, 7, SKR_ELF64_UNSUPPORTED},
+        {COMPACT_WRITABLE + 16, 8, image_base + COMPACT_DATA_ADDRESS + 1, SKR_ELF64_INVALID_FORMAT},
+        {COMPACT_WRITABLE + 48, 8, 0x300, SKR_ELF64_INVALID_FORMAT},
+        {COMPACT_READONLY + 40, 8, 0x210, SKR_ELF64_INVALID_FORMAT}
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
+        uint8_t changed[sizeof file];
+        memcpy(changed, file, sizeof changed);
+        put_le(changed + cases[i].offset, cases[i].value, cases[i].width);
+        assert(skr_elf64_load(changed, sizeof changed, &image) == cases[i].status);
+        assert(!image.bytes && !image.segment_count);
+    }
+
+    put_le(file + COMPACT_WRITABLE + 16, image_base + COMPACT_DATA_ADDRESS + 1, 8);
+    for (uint64_t alignment = 0; alignment <= 1; ++alignment) {
+        put_le(file + COMPACT_WRITABLE + 48, alignment, 8);
+        assert(skr_elf64_load(file, sizeof file, &image) == SKR_ELF64_OK);
+        assert(data->base == image_base + COMPACT_DATA_ADDRESS + 1);
+        skr_elf64_free(&image);
+    }
+}
+
 static void check_supported_metadata_and_alignments(void) {
     uint8_t file[FILE_SIZE];
     make_fixture(file);
@@ -611,7 +674,6 @@ static void check_malformed_images(void) {
         {"segment extends beyond file", PROGRAM + 32, 8, LOAD_SIZE + 1, SKR_ELF64_INVALID_FORMAT},
         {"segment filesz > memsz", PROGRAM + 40, 8, LOAD_SIZE - 1, SKR_ELF64_INVALID_FORMAT},
         {"image size limit", PROGRAM + 40, 8, UINT64_MAX, SKR_ELF64_UNSUPPORTED},
-        {"small segment alignment", PROGRAM + 48, 8, 1, SKR_ELF64_UNSUPPORTED},
         {"non-power-of-two segment alignment", PROGRAM + 48, 8, 0x1100, SKR_ELF64_INVALID_FORMAT},
         {"invalid second load", STACK, 4, 1, SKR_ELF64_INVALID_FORMAT},
         {"dynamic loader metadata", STACK, 4, 2, SKR_ELF64_UNSUPPORTED},
@@ -678,6 +740,7 @@ static void check_truncation(void) {
 int main(void) {
     check_image();
     check_separate_load_segments();
+    check_compact_load_segments();
     check_supported_metadata_and_alignments();
     check_unwind_header();
     check_gnu_property();

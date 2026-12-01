@@ -48,7 +48,9 @@ typedef struct SkrElf64Image {
  * Load a little-endian x86-64 ET_EXEC with one initialized RX PT_LOAD
  * and optional R or RW PT_LOADs. The load ranges are disjoint, ordered by
  * guest address and bounded to one image span. Nonempty PT_LOAD file ranges
- * are disjoint. The table may also contain PT_NULL, PT_NOTE, PT_PHDR, and one
+ * are disjoint. PT_LOAD alignment uses p_align, with 0 or 1 meaning no
+ * alignment and a power of two requiring congruent guest and file offsets.
+ * The table may also contain PT_NULL, PT_NOTE, PT_PHDR, and one
  * empty, non-executable PT_GNU_STACK. One read-only PT_GNU_EH_FRAME may
  * describe a nonempty range of initialized bytes within a read-only PT_LOAD.
  * One read-only PT_GNU_SFRAME may describe bounded AMD64 SFrame v3 data

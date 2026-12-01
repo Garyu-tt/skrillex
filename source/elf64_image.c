@@ -83,7 +83,6 @@ static SkrElf64Status decode_load(const uint8_t *program, size_t file_size,
         (!raw_size && (flags & ELF_PF_EXEC)) ||
         (raw_size && !in_range(raw_offset, raw_size, file_size)))
         return SKR_ELF64_INVALID_FORMAT;
-    if (alignment < ELF_AMD64_PAGE_SIZE) return SKR_ELF64_UNSUPPORTED;
     if (!valid_segment_alignment(raw_offset, base, alignment))
         return SKR_ELF64_INVALID_FORMAT;
 
