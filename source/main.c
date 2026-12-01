@@ -7,10 +7,14 @@
 #include <math.h>
 #include <limits.h>
 #include <errno.h>
+#include <inttypes.h>
 #ifdef __SWITCH__
 #include <switch.h>
 #endif
 #ifdef SKR_ENABLE_TRANSLATION
+#include "skrillex/elf64_image.h"
+#include "skrillex/pe64_image.h"
+#include "skrillex/x64_run.h"
 #include "skrillex/x86_translate.h"
 #endif
 #define BASESTACK 0x70000000u
@@ -1422,6 +1426,69 @@ static void execute_guest_interpreted(unsigned budget){
 }
 
 #ifdef SKR_ENABLE_TRANSLATION
+static int report_x64_execution(const char *format,const uint8_t *code,
+                                size_t code_size,uint64_t code_start,uint64_t entry,
+                                SkrX64RunMode mode){
+ SkrX64RunResult result;
+ report("%s AMD64 entry=%016" PRIx64 " via %s\n",format,entry,
+        mode==SKR_X64_RUN_NATIVE?"AArch64":"USIR reference");
+ SkrX64RunStatus status=skr_x64_run_code(code,code_size,code_start,entry,100000,
+                                       mode,&result);
+ report("AMD64 instructions: %zu; native blocks: %zu; cache hits: %zu\n",
+        result.instructions,result.native_blocks,result.cache_hits);
+ if(status!=SKR_X64_RUN_OK){
+  report("AMD64 stopped at %016" PRIx64 " opcode=%02x: %s (%s, %s)\n",
+         result.guest_pc,result.stop_opcode,skr_x64_run_status_name(status),
+         usir_status_name(result.ir_status),skr_native_code_status_name(result.native_status));
+  return 3;
+ }
+ report("AMD64 return RAX=%016" PRIx64 "\n",result.machine.registers[0]);
+ return 0;
+}
+
+static int run_x64_file(const char *path,SkrX64RunMode mode){
+ FILE *file=fopen(path,"rb");
+ if(!file){report("AMD64 image open failed\n");return 2;}
+ long length=-1;
+ if(!fseek(file,0,SEEK_END))length=ftell(file);
+ if(length<4||(uint64_t)length>SKR_PE64_MAX_FILE_BYTES||fseek(file,0,SEEK_SET)){
+  fclose(file);report("AMD64 image file size is invalid\n");return 2;
+ }
+ size_t file_size=(size_t)length;
+ uint8_t *data=malloc(file_size);
+ if(!data){fclose(file);report("AMD64 image allocation failed\n");return 2;}
+ size_t read_size=fread(data,1,file_size,file);
+ int extra=fgetc(file);
+ int read_error=ferror(file);
+ fclose(file);
+ if(read_size!=file_size||extra!=EOF||read_error){
+  free(data);report("AMD64 image read failed\n");return 2;
+ }
+ int code;
+ if(!memcmp(data,"\x7f""ELF",4)){
+  SkrElf64Image loaded={0};
+  SkrElf64Status status=skr_elf64_load(data,file_size,&loaded);
+  free(data);
+  if(status!=SKR_ELF64_OK){
+   report("ELF64 load failed: %s\n",skr_elf64_status_name(status));return 2;
+  }
+  code=report_x64_execution("ELF64",loaded.bytes+(size_t)(loaded.code_start-loaded.base),
+                            loaded.code_size,loaded.code_start,loaded.entry,mode);
+  skr_elf64_free(&loaded);
+ }else{
+  SkrPe64Image loaded={0};
+  SkrPe64Status status=skr_pe64_load(data,file_size,&loaded);
+  free(data);
+  if(status!=SKR_PE64_OK){
+   report("PE32+ load failed: %s\n",skr_pe64_status_name(status));return 2;
+  }
+  code=report_x64_execution("PE32+",loaded.bytes+(size_t)(loaded.code_start-loaded.base),
+                            loaded.code_size,loaded.code_start,loaded.entry,mode);
+  skr_pe64_free(&loaded);
+ }
+ return code;
+}
+
 static size_t try_translate_guest(SkrX86Translator *translator,unsigned budget){
  if(fault||!image||ip<base||ip-base>=size)return 0;
  uint32_t start=ip;
@@ -1511,6 +1578,11 @@ int main(void){consoleInit(NULL);PadState pad;padConfigureInput(1,HidNpadStyleSe
  const char *path="sdmc:/games/Grand Theft Auto San Andreas/gta_sa.exe";
  int translate=0;
 #ifdef SKR_ENABLE_TRANSLATION
+ FILE *x64_opt_in=fopen("sdmc:/switch/skrillex-x64.flag","rb");
+ if(x64_opt_in){
+  fclose(x64_opt_in);
+  run_x64_file("sdmc:/switch/SkrillexX64-test.exe",SKR_X64_RUN_NATIVE);
+ }else{
  FILE *opt_in=fopen("sdmc:/switch/skrillex-translate.flag","rb");
  if(opt_in){
   translate=1;fclose(opt_in);
@@ -1518,10 +1590,19 @@ int main(void){consoleInit(NULL);PadState pad;padConfigureInput(1,HidNpadStyleSe
   if(fixture){fclose(fixture);path="sdmc:/switch/SkrillexCPU-test.exe";}
  }
 #endif
- run(path,translate);if(logfile){fclose(logfile);logfile=NULL;}report("B/+ exits\n");while(appletMainLoop()){padUpdate(&pad);if(padGetButtonsDown(&pad)&(HidNpadButton_B|HidNpadButton_Plus))break;consoleUpdate(NULL);}consoleExit(NULL);return 0;}
+ run(path,translate);
+#ifdef SKR_ENABLE_TRANSLATION
+ }
+#endif
+ if(logfile){fclose(logfile);logfile=NULL;}report("B/+ exits\n");while(appletMainLoop()){padUpdate(&pad);if(padGetButtonsDown(&pad)&(HidNpadButton_B|HidNpadButton_Plus))break;consoleUpdate(NULL);}consoleExit(NULL);return 0;}
 #else
 int main(int argc,char**argv){
 #ifdef SKR_ENABLE_TRANSLATION
+ if(argc>1&&(!strcmp(argv[1],"--x64")||!strcmp(argv[1],"--translate-x64"))){
+  if(argc!=3){fprintf(stderr,"Usage: %s %s <PE32+ or ELF64 path>\n",argv[0],argv[1]);return 2;}
+  return run_x64_file(argv[2],!strcmp(argv[1],"--x64")?
+                              SKR_X64_RUN_REFERENCE:SKR_X64_RUN_NATIVE);
+ }
  if(argc>1&&!strcmp(argv[1],"--translate")){
   if(argc!=3){fprintf(stderr,"Usage: %s --translate <PE32 path>\n",argv[0]);return 2;}
   return run(argv[2],1);

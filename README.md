@@ -14,6 +14,12 @@ Linux/QEMU alongside the interpreter. They exercise image, stack, heap and
 TEB access, self-modifying code, precise memory faults and the bound
 `ExitProcess` import.
 
+The [freestanding AMD64 runner](docs/x64.md) accepts bounded PE32+ and static
+ELF64 images. It supports 32-bit and 64-bit register operations and direct
+control flow with full-width guest addresses. `make x64-fixtures` builds
+both synthetic images. Use `--x64` for reference execution or
+`--translate-x64` for native AArch64 execution.
+
 On AArch64 Linux, run `make host` and
 `build/skrillex --translate path/to/guest.exe`. The interpreter is the default.
 On Switch, `make switch` creates `build/Skrillex-Universal.nro`. Create
@@ -30,8 +36,9 @@ and verifies equivalence before writing a proof record.
 `make switch-gpu` builds the deko3d compute readback and triangle experiment
 with hand-written GLSL. `make switch-gpu-spirv` feeds the same experiment a
 compute kernel translated from binary SPIR-V, with offline UAM compilation
-into DKSH. The [GPU experiment instructions](experiments/switch_gpu/README.md)
-describe both builds and the evidence to capture on a Switch.
+into DKSH. `make switch-gpu-spirv-input` adds a separate GPU input buffer
+populated by the CPU. The [GPU experiment instructions](experiments/switch_gpu/README.md)
+describe all three builds and the evidence to capture on a Switch.
 
 ## R46
 

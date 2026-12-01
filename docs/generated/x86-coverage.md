@@ -31,10 +31,10 @@ Unlisted catalog entries are counted as `missing`. Claims are keyed by stable en
 
 | Stage | Missing | Partial | Implemented, unverified | Verified | Unsupported by design |
 |---|---:|---:|---:|---:|---:|
-| Decode | 1218 | 16 | 0 | 0 | 0 |
-| Semantics | 1218 | 16 | 0 | 0 | 0 |
-| Translation | 1218 | 16 | 0 | 0 | 0 |
-| Full verification | 1218 | 16 | 0 | 0 | 0 |
+| Decode | 1176 | 58 | 0 | 0 | 0 |
+| Semantics | 1177 | 57 | 0 | 0 | 0 |
+| Translation | 1177 | 57 | 0 | 0 | 0 |
+| Full verification | 1177 | 57 | 0 | 0 | 0 |
 
 ## Largest extension groups
 
@@ -59,6 +59,7 @@ Unlisted catalog entries are counted as `missing`. Claims are keyed by stable en
 - `catalogued` means only that the pinned XED record was imported reproducibly.
 - `verified` requires concrete evidence in `isa/x86/support.json`.
 - XED does not supply executable operational semantics; semantic and translation stages require separate implementations and tests.
-- The overlay records only exact XED entries touched by the new USIR differential suite; every claim is partial because the current lift covers IA-32 32-bit, no-prefix subsets rather than every width, mode, prefix, or memory alternative in a GPRv entry.
-- Sixteen entries carry stateful AArch64 evidence. The current PE32 test covers native memory MOV, LEA, a boundary fault, and a native guest code write that invalidates a cache entry.
+- The overlay records exact XED entries exercised by IA-32 and AMD64 USIR tests. Partial claims describe only the verified operand widths, prefixes, register or memory variants, and guest modes.
+- AMD64 evidence includes register and arithmetic comparisons with native x86 flags, all short and near Jcc, and AArch64 execution under QEMU. The freestanding C3 entry completion carries decoding evidence only.
+- IA-32 native evidence includes PE32 memory MOV, LEA, a boundary fault and a native guest code write that invalidates a cached block.
 - Unlisted legacy interpreter behavior remains unreviewed under this exact-entry evidence contract and is not silently promoted from release notes.

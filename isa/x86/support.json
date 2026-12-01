@@ -5,12 +5,33 @@
     "revision": "65b44abb914477fa25fbe78f0dcc6abd4d6586f1"
   },
   "forms": {
+    "xed:006e4924b1373380087ddd3c": {
+      "comment": "AMD64 JNBE supports the unprefixed rel32 form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
+    },
+    "xed:03a06e0b6a5c32f9bd697589": {
+      "comment": "AMD64 JNO supports the unprefixed rel32 form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
+    },
     "xed:09d51b82d41b6aaf5a4ea45a": {
       "comment": "Unprefixed IA-32 A3 stores EAX to moffs32. The PE32 test exercises heap and TEB writes.",
       "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture"]},
       "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture"]},
       "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/translated_pe_regression.c::memory_pipeline"]},
       "verification": {"state": "partial", "evidence": ["test:tests/translated_pe_regression.c::memory_pipeline"]}
+    },
+    "xed:0aaccc0db32396fc324a1884": {
+      "comment": "IA-32 short JZ is tested for every relevant input-flag combination; the same XED entry also contains a 64-bit alternative. AMD64 JZ supports the unprefixed rel8 form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::conditional_branch_fixture", "test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::conditional_branch_fixture", "test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::conditional_branch_fixture", "test:tests/aarch64_emit_regression.c::randomized_jcc_fixture", "test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::conditional_branch_fixture", "test:tests/aarch64_emit_regression.c::randomized_jcc_fixture", "test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
     "xed:0d685aca98b4f6df59182425": {
       "comment": "Unprefixed IA-32 A1 loads EAX from moffs32. The PE32 test exercises a TEB read and a boundary fault.",
@@ -19,12 +40,33 @@
       "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/translated_pe_regression.c::memory_pipeline"]},
       "verification": {"state": "partial", "evidence": ["test:tests/translated_pe_regression.c::memory_pipeline"]}
     },
+    "xed:118d66efda12ee1997778bbc": {
+      "comment": "AMD64 8B supports 32- and 64-bit register operands.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_register_moves"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_register_moves"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_register_moves"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_register_moves"]}
+    },
     "xed:137d8e3cfcc7d3387cecfbd5": {
       "comment": "Unprefixed IA-32 8D LEA with 32-bit effective addresses. Other address and operand sizes remain outside this slice.",
       "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::effective_address_fixture"]},
       "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::effective_address_fixture"]},
       "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::effective_address_fixture", "test:tests/translated_pe_regression.c::memory_pipeline"]},
       "verification": {"state": "partial", "evidence": ["test:tests/translated_pe_regression.c::memory_pipeline"]}
+    },
+    "xed:16abca4390729ae6b5c8fca8": {
+      "comment": "AMD64 JNZ supports the unprefixed rel8 form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
+    },
+    "xed:1964fdd2cd5beb60d6a84c81": {
+      "comment": "AMD64 JS supports the unprefixed rel32 form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
     "xed:19fc919932c5a85120022ef5": {
       "comment": "Unprefixed IA-32 8B loads r32 from memory. The native PE32 test exercises stack and heap addressing.",
@@ -33,33 +75,40 @@
       "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/translated_pe_regression.c::memory_pipeline"]},
       "verification": {"state": "partial", "evidence": ["test:tests/translated_pe_regression.c::memory_pipeline"]}
     },
-    "xed:79aaa91f285607a02de94daf": {
-      "comment": "Unprefixed IA-32 89 stores r32 to memory. The native PE32 test exercises a non-aligned stack write.",
-      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/translated_pe_regression.c::memory_pipeline"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/translated_pe_regression.c::memory_pipeline"]}
+    "xed:1b029a5c9ce86e745e782c84": {
+      "comment": "AMD64 JNS supports the unprefixed rel8 form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
-    "xed:e76c35fa13e0b5d21616c920": {
-      "comment": "Unprefixed IA-32 C7 /0 stores imm32 to memory. A native guest code write invalidates a previously cached block.",
-      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/translated_pe_regression.c::memory_pipeline"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/translated_pe_regression.c::memory_pipeline"]}
+    "xed:1de1ad5410d26b4302fe946c": {
+      "comment": "AMD64 JBE supports the unprefixed rel32 form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
-    "xed:0aaccc0db32396fc324a1884": {
-      "comment": "IA-32 short JZ is tested for every relevant input-flag combination; the same XED entry also contains a 64-bit alternative.",
-      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::conditional_branch_fixture"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::conditional_branch_fixture"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::conditional_branch_fixture", "test:tests/aarch64_emit_regression.c::randomized_jcc_fixture"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::conditional_branch_fixture", "test:tests/aarch64_emit_regression.c::randomized_jcc_fixture"]}
+    "xed:30aee52c18db3bcbb237c271": {
+      "comment": "AMD64 JNLE supports the unprefixed rel8 form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
+    },
+    "xed:30cc1919083dbafac9205e5e": {
+      "comment": "AMD64 JO supports the unprefixed rel32 form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
     "xed:315aef72e0f4bfc2621d28d8": {
-      "comment": "XOR r32,r32 opcode 31 register form is tested; other GPRv widths and modes are not claimed.",
-      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture"]}
+      "comment": "XOR r32,r32 opcode 31 register form is tested; other GPRv widths and modes are not claimed. AMD64 0x31 supports 32- and 64-bit register operands.",
+      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/x64_lift_regression.c::check_alu"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/x64_lift_regression.c::check_alu"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture", "test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture", "test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]}
     },
     "xed:3eca9bc104bb2460c15e4586": {
       "comment": "ADD EAX,imm32 is tested; the wider XED GPRv entry remains only partially covered.",
@@ -68,12 +117,19 @@
       "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::immediate_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture"]},
       "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::immediate_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture"]}
     },
+    "xed:404f4cdd97e88fb714ce3677": {
+      "comment": "AMD64 recognizes unprefixed C3 for freestanding completion; architectural stack effects remain open.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_dispatch"]},
+      "semantics": {"state": "missing", "evidence": []},
+      "translation": {"state": "missing", "evidence": []},
+      "verification": {"state": "missing", "evidence": []}
+    },
     "xed:40f46d6182da45ace59189cf": {
-      "comment": "MOV r32,r32 opcode 89 register form is tested through reference execution, AArch64 stateful emission, and the block cache; other GPRv widths and modes are not claimed.",
-      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_move_fixture"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_move_fixture"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_move_fixture", "test:tests/aarch64_emit_regression.c::stateful_lift_fixture"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_move_fixture", "test:tests/aarch64_emit_regression.c::stateful_lift_fixture", "test:tests/universal_pipeline_regression.c::main"]}
+      "comment": "MOV r32,r32 opcode 89 register form is tested through reference execution, AArch64 stateful emission, and the block cache; other GPRv widths and modes are not claimed. AMD64 89 supports 32- and 64-bit register operands.",
+      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_move_fixture", "test:tests/x64_lift_regression.c::check_register_moves"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_move_fixture", "test:tests/x64_lift_regression.c::check_register_moves"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_move_fixture", "test:tests/aarch64_emit_regression.c::stateful_lift_fixture", "test:tests/x64_lift_regression.c::check_register_moves", "test:tests/translated_x64_regression.c::verify_loop"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_move_fixture", "test:tests/aarch64_emit_regression.c::stateful_lift_fixture", "test:tests/universal_pipeline_regression.c::main", "test:tests/x64_lift_regression.c::check_register_moves", "test:tests/translated_x64_regression.c::verify_loop"]}
     },
     "xed:527fbc996e63de35a763c1c2": {
       "comment": "CMP r32,r32 opcode 39 register alternative is tested; the same XED entry also contains a memory alternative and other widths.",
@@ -82,19 +138,208 @@
       "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture"]},
       "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture"]}
     },
+    "xed:5b56c85efd543a44f01823d2": {
+      "comment": "AMD64 JNP supports the unprefixed rel8 form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
+    },
+    "xed:5e0bb8b42724e29b671fa27d": {
+      "comment": "AMD64 JP supports the unprefixed rel8 form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
+    },
+    "xed:69c98c9b16aadf388009bae1": {
+      "comment": "AMD64 JNBE supports the unprefixed rel8 form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
+    },
+    "xed:79aaa91f285607a02de94daf": {
+      "comment": "Unprefixed IA-32 89 stores r32 to memory. The native PE32 test exercises a non-aligned stack write.",
+      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/translated_pe_regression.c::memory_pipeline"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_pe_regression.c::memory_pipeline"]}
+    },
+    "xed:7d5342799c33850d21a94540": {
+      "comment": "AMD64 JNZ supports the unprefixed rel32 form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
+    },
+    "xed:7e69965d402a7a958e1da076": {
+      "comment": "AMD64 JNB supports the unprefixed rel8 form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
+    },
+    "xed:7ead16f764856b721f1571d6": {
+      "comment": "AMD64 JNP supports the unprefixed rel32 form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
+    },
+    "xed:8050d618c618f53c119083b0": {
+      "comment": "AMD64 E9 supports an unprefixed rel32 target.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_dispatch"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_dispatch"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_dispatch"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_dispatch"]}
+    },
+    "xed:815be26974c2a71ffed37d55": {
+      "comment": "AMD64 0x0B supports 32- and 64-bit register operands.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]}
+    },
+    "xed:82e27a8e4e524e87687e5cda": {
+      "comment": "AMD64 JO supports the unprefixed rel8 form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
+    },
+    "xed:82f9e862498010e7fc4aa890": {
+      "comment": "AMD64 0x2B supports 32- and 64-bit register operands.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]}
+    },
+    "xed:86844205f92a1d4dbe6fffdd": {
+      "comment": "AMD64 JB supports the unprefixed rel8 form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
+    },
+    "xed:86cac086929558e3a66d311a": {
+      "comment": "AMD64 JL supports the unprefixed rel8 form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
+    },
+    "xed:8910346fc058d3a65ec890df": {
+      "comment": "AMD64 JLE supports the unprefixed rel8 form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
+    },
+    "xed:8afbdd6e54addde4fe6fd19f": {
+      "comment": "AMD64 JL supports the unprefixed rel32 form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
+    },
+    "xed:8e2809c33237cdac5762dcf5": {
+      "comment": "AMD64 JB supports the unprefixed rel32 form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
+    },
+    "xed:a446fb859b621d5f8dbf4820": {
+      "comment": "AMD64 JNL supports the unprefixed rel32 form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
+    },
+    "xed:a61a62b8f5500c5e9a122536": {
+      "comment": "AMD64 C7 /0 supports register destinations and the REX.W sign-extended immediate.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_immediate_moves"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_immediate_moves"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_immediate_moves"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_immediate_moves"]}
+    },
+    "xed:aa384657bd61ed5fbe8f4bf8": {
+      "comment": "AMD64 0x09 supports 32- and 64-bit register operands.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]}
+    },
+    "xed:b79fcaedd891f42144b15551": {
+      "comment": "AMD64 0x21 supports 32- and 64-bit register operands.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]}
+    },
     "xed:bc4ed1cd59b7d0e7d1b5471a": {
-      "comment": "IA-32 short relative JMP is tested; the same XED entry also contains a 64-bit alternative.",
-      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::direct_branch_fixture"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::direct_branch_fixture"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::direct_branch_fixture", "test:tests/aarch64_emit_regression.c::direct_jump_fixture"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::direct_branch_fixture", "test:tests/aarch64_emit_regression.c::direct_jump_fixture"]}
+      "comment": "IA-32 short relative JMP is tested; the same XED entry also contains a 64-bit alternative. AMD64 EB supports an unprefixed rel8 target.",
+      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::direct_branch_fixture", "test:tests/x64_lift_regression.c::check_dispatch"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::direct_branch_fixture", "test:tests/x64_lift_regression.c::check_dispatch"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::direct_branch_fixture", "test:tests/aarch64_emit_regression.c::direct_jump_fixture", "test:tests/x64_lift_regression.c::check_dispatch", "test:tests/translated_x64_regression.c::verify_loaded"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::direct_branch_fixture", "test:tests/aarch64_emit_regression.c::direct_jump_fixture", "test:tests/x64_lift_regression.c::check_dispatch", "test:tests/translated_x64_regression.c::verify_loaded"]}
+    },
+    "xed:bc9185785b7922ab46c81af2": {
+      "comment": "AMD64 JP supports the unprefixed rel32 form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
+    },
+    "xed:c14e8059b96cfdc2e8de1f26": {
+      "comment": "AMD64 JNL supports the unprefixed rel8 form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
+    },
+    "xed:c733374e15199fa32f2923de": {
+      "comment": "AMD64 JNO supports the unprefixed rel8 form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
+    },
+    "xed:c7404db3fae310c787f1db95": {
+      "comment": "AMD64 JZ supports the unprefixed rel32 form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
+    },
+    "xed:ca28ddfd63e2365bcfe8279c": {
+      "comment": "AMD64 JLE supports the unprefixed rel32 form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
+    },
+    "xed:cbfe530809b285820421c5b1": {
+      "comment": "AMD64 JBE supports the unprefixed rel8 form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
+    },
+    "xed:cce554c46dc94ed06357ee60": {
+      "comment": "AMD64 0x23 supports 32- and 64-bit register operands.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]}
     },
     "xed:d198300ecbc41fffae5e70c6": {
-      "comment": "ADD r32,r32 opcode 01 register form is tested; other GPRv widths and modes are not claimed.",
-      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture"]}
+      "comment": "ADD r32,r32 opcode 01 register form is tested; other GPRv widths and modes are not claimed. AMD64 0x01 supports 32- and 64-bit register operands.",
+      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/x64_lift_regression.c::check_alu"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/x64_lift_regression.c::check_alu"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture", "test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture", "test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]}
     },
     "xed:d73ad244b834376dd86149ee": {
       "comment": "TEST r32,r32 opcode 85 register form is tested; other GPRv widths and modes are not claimed.",
@@ -103,24 +348,74 @@
       "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture"]},
       "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture"]}
     },
+    "xed:debe391558e3abed98e314d2": {
+      "comment": "AMD64 0x03 supports 32- and 64-bit register operands.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]}
+    },
+    "xed:df74d19a4085855df1931607": {
+      "comment": "AMD64 JNLE supports the unprefixed rel32 form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
+    },
     "xed:e491f730192d9c59fd500d62": {
-      "comment": "SUB r32,r32 opcode 29 register form is tested; other GPRv widths and modes are not claimed.",
-      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture"]}
+      "comment": "SUB r32,r32 opcode 29 register form is tested; other GPRv widths and modes are not claimed. AMD64 0x29 supports 32- and 64-bit register operands.",
+      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/x64_lift_regression.c::check_alu"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/x64_lift_regression.c::check_alu"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture", "test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture", "test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]}
+    },
+    "xed:e76c35fa13e0b5d21616c920": {
+      "comment": "Unprefixed IA-32 C7 /0 stores imm32 to memory. A native guest code write invalidates a previously cached block.",
+      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/translated_pe_regression.c::memory_pipeline"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_pe_regression.c::memory_pipeline"]}
+    },
+    "xed:e991d4c2afa709bed89f5ea2": {
+      "comment": "AMD64 JNB supports the unprefixed rel32 form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
     "xed:ebf56a9239ada55dd87525e9": {
-      "comment": "MOV r32,imm32 in IA-32 mode is tested through reference execution, AArch64 stateful emission, and the block cache; the wider XED GPRv entry remains only partially covered.",
-      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::sequence_fixture"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::sequence_fixture"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::sequence_fixture", "test:tests/aarch64_emit_regression.c::stateful_lift_fixture"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::sequence_fixture", "test:tests/aarch64_emit_regression.c::stateful_lift_fixture", "test:tests/universal_pipeline_regression.c::main"]}
+      "comment": "MOV r32,imm32 in IA-32 mode is tested through reference execution, AArch64 stateful emission, and the block cache; the wider XED GPRv entry remains only partially covered. AMD64 B8–BF supports imm32 and REX.W imm64.",
+      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::sequence_fixture", "test:tests/x64_lift_regression.c::check_immediate_moves"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::sequence_fixture", "test:tests/x64_lift_regression.c::check_immediate_moves"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::sequence_fixture", "test:tests/aarch64_emit_regression.c::stateful_lift_fixture", "test:tests/x64_lift_regression.c::check_immediate_moves", "test:tests/translated_x64_regression.c::verify_loaded"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::sequence_fixture", "test:tests/aarch64_emit_regression.c::stateful_lift_fixture", "test:tests/universal_pipeline_regression.c::main", "test:tests/x64_lift_regression.c::check_immediate_moves", "test:tests/translated_x64_regression.c::verify_loaded"]}
+    },
+    "xed:ed3f801f2d94a1d36bc87d55": {
+      "comment": "AMD64 JS supports the unprefixed rel8 form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
+    },
+    "xed:f0bb01227df5648030b4ff9f": {
+      "comment": "AMD64 0x33 supports 32- and 64-bit register operands.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]}
+    },
+    "xed:f478edaa892a2854381ba2b8": {
+      "comment": "AMD64 JNS supports the unprefixed rel32 form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     }
   },
   "notes": [
-    "The overlay records only exact XED entries touched by the new USIR differential suite; every claim is partial because the current lift covers IA-32 32-bit, no-prefix subsets rather than every width, mode, prefix, or memory alternative in a GPRv entry.",
-    "Sixteen entries carry stateful AArch64 evidence. The current PE32 test covers native memory MOV, LEA, a boundary fault, and a native guest code write that invalidates a cache entry.",
+    "The overlay records exact XED entries exercised by IA-32 and AMD64 USIR tests. Partial claims describe only the verified operand widths, prefixes, register or memory variants, and guest modes.",
+    "AMD64 evidence includes register and arithmetic comparisons with native x86 flags, all short and near Jcc, and AArch64 execution under QEMU. The freestanding C3 entry completion carries decoding evidence only.",
+    "IA-32 native evidence includes PE32 memory MOV, LEA, a boundary fault and a native guest code write that invalidates a cached block.",
     "Unlisted legacy interpreter behavior remains unreviewed under this exact-entry evidence contract and is not silently promoted from release notes."
   ],
   "schema_version": 1

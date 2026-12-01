@@ -18,7 +18,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y spirv-tools
       - name: Strict host and ISA tests
-        run: make -j2 check check-isa check-shader check-superopt shader-compute
+        run: make -j2 check check-isa check-shader check-superopt shader-compute shader-compute-input
       - name: Address and undefined behavior sanitizers
         env:
           ASAN_OPTIONS: detect_leaks=1

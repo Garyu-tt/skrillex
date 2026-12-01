@@ -44,7 +44,9 @@ Allowed states are `missing`, `partial`, `implemented_unverified`, `verified`, a
 
 Support is never inferred from `ICLASS`. For example, evidence for one `ADD` encoding does not imply support for all operand widths, ModRM forms, prefixes, or modes associated with `ADD`.
 
-The overlay covers sixteen exact XED entries exercised by USIR differential
-tests, including selected MOV and LEA memory-operand encodings. Each reported
-stage describes bounded 32-bit, no-prefix IA-32 alternatives. Several XED
-entries also describe other operand sizes, modes, prefixes or memory forms.
+The overlay covers fifty-eight exact XED entries exercised by USIR
+differential tests. Evidence includes selected no-prefix IA-32 memory MOV
+and LEA forms, 32-bit and 64-bit AMD64 register forms, and all short and near
+AMD64 conditional branches. Several XED entries also describe other operand
+sizes, modes, prefixes or memory forms. The freestanding C3 completion is
+recorded as partial decoding because it omits architectural stack effects.

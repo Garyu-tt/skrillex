@@ -1,0 +1,161 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "skrillex/x64_run.h"
+
+#include "skrillex/aarch64_emit.h"
+#include "skrillex/block_cache.h"
+#include "skrillex/usir_opt.h"
+#include "skrillex/x64_lift.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+enum {
+    X64_DECODE_WINDOW = 64 * 15,
+    X64_CACHE_ENTRIES = 64,
+    X64_CACHE_BYTES = 512 * 1024,
+    X64_CODE_CAPACITY = 64 * 1024
+};
+
+SkrX64RunStatus skr_x64_run_code(const uint8_t *code, size_t code_size,
+                                 uint64_t code_start, uint64_t entry,
+                                 size_t instruction_budget, SkrX64RunMode mode,
+                                 SkrX64RunResult *result) {
+    if (!result) return SKR_X64_RUN_INVALID_ARGUMENT;
+    *result = (SkrX64RunResult){.guest_pc = entry};
+    if (!code || !code_size || code_size - 1 > UINT64_MAX - code_start ||
+        !instruction_budget ||
+        (mode != SKR_X64_RUN_REFERENCE && mode != SKR_X64_RUN_NATIVE))
+        return SKR_X64_RUN_INVALID_ARGUMENT;
+    if (mode == SKR_X64_RUN_NATIVE &&
+        skr_native_code_capability() == SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
+        result->native_status = SKR_NATIVE_CODE_UNAVAILABLE;
+        return SKR_X64_RUN_NATIVE_UNAVAILABLE;
+    }
+
+    UsirProgram program;
+    usir_program_init(&program);
+    SkrBlockCache cache = SKR_BLOCK_CACHE_INITIALIZER;
+    uint8_t *scratch = NULL;
+    SkrX64RunStatus status = SKR_X64_RUN_OK;
+    if (mode == SKR_X64_RUN_NATIVE) {
+        scratch = malloc(sizeof(SkrX64LiftResult) + X64_CODE_CAPACITY);
+        if (!scratch || skr_block_cache_init(&cache, X64_CACHE_ENTRIES,
+                                              X64_CACHE_BYTES) != SKR_BLOCK_CACHE_OK) {
+            status = SKR_X64_RUN_OUT_OF_MEMORY;
+            goto done;
+        }
+    }
+
+    result->machine.defined_flags = (UINT64_C(1) << USIR_FLAG_COUNT) - 1;
+    while (result->instructions < instruction_budget) {
+        uint64_t pc = result->guest_pc;
+        if (pc < code_start || pc - code_start >= code_size) {
+            status = SKR_X64_RUN_INVALID_PC;
+            goto done;
+        }
+        size_t offset = (size_t)(pc - code_start);
+        size_t available = code_size - offset;
+        if (available > X64_DECODE_WINDOW) available = X64_DECODE_WINDOW;
+        SkrBlockCacheKey key = {SKR_GUEST_ARCH_AMD64, 64, pc, code + offset,
+                                 available};
+        SkrBlockCacheView view = {0};
+        int found = 0;
+        SkrX64LiftResult lift;
+        if (mode == SKR_X64_RUN_NATIVE &&
+            skr_block_cache_lookup_prefix(&cache, &key, &view, &found) !=
+                SKR_BLOCK_CACHE_OK) {
+            status = SKR_X64_RUN_TRANSLATION_FAILED;
+            goto done;
+        }
+        if (found) {
+            if (view.payload_size <= sizeof lift) {
+                status = SKR_X64_RUN_TRANSLATION_FAILED;
+                goto done;
+            }
+            memcpy(&lift, view.payload, sizeof lift);
+        } else {
+            result->ir_status = skr_x64_lift_block(key.source, key.source_size,
+                                                    pc, &program, &lift);
+            if (result->ir_status != USIR_STATUS_OK) {
+                result->stop_opcode = lift.stop_opcode;
+                status = result->ir_status == USIR_STATUS_UNSUPPORTED
+                             ? SKR_X64_RUN_UNSUPPORTED_GUEST
+                             : SKR_X64_RUN_TRANSLATION_FAILED;
+                goto done;
+            }
+            key.source_size = lift.bytes_consumed;
+        }
+        if (!lift.instruction_count || lift.instruction_count >
+                                          instruction_budget - result->instructions) {
+            status = SKR_X64_RUN_BUDGET_EXHAUSTED;
+            goto done;
+        }
+
+        UsirMachine next = result->machine;
+        if (mode == SKR_X64_RUN_NATIVE) {
+            if (!found) {
+                result->ir_status = skr_usir_fold_constants(&program, NULL);
+                if (result->ir_status == USIR_STATUS_OK)
+                    result->ir_status = skr_usir_eliminate_dead_values(&program, NULL);
+                SkrAarch64EmitResult emission;
+                if (result->ir_status != USIR_STATUS_OK ||
+                    skr_aarch64_emit_machine(&program, scratch + sizeof lift,
+                                             X64_CODE_CAPACITY, &emission) !=
+                        SKR_AARCH64_EMIT_OK) {
+                    status = SKR_X64_RUN_TRANSLATION_FAILED;
+                    goto done;
+                }
+                memcpy(scratch, &lift, sizeof lift);
+                view.payload = scratch;
+                view.payload_size = sizeof lift + emission.code_size;
+            }
+            SkrNativeCodeResult execution;
+            result->native_status = skr_native_code_execute_machine(
+                view.payload + sizeof lift, view.payload_size - sizeof lift, &next,
+                &execution);
+            result->ir_status = execution.machine_status;
+            if (result->native_status == SKR_NATIVE_CODE_UNAVAILABLE) {
+                status = SKR_X64_RUN_NATIVE_UNAVAILABLE;
+                goto done;
+            }
+        } else {
+            result->ir_status = usir_execute(&program, &next, NULL);
+        }
+        if (result->native_status != SKR_NATIVE_CODE_OK ||
+            result->ir_status != USIR_STATUS_OK || !next.exited || next.exception) {
+            status = SKR_X64_RUN_EXECUTION_FAILED;
+            goto done;
+        }
+        if (mode == SKR_X64_RUN_NATIVE) {
+            ++result->native_blocks;
+            if (found) ++result->cache_hits;
+            else (void)skr_block_cache_put(&cache, &key, view.payload, view.payload_size);
+        }
+        result->machine = next;
+        result->instructions += lift.instruction_count;
+        result->guest_pc = next.next_pc;
+        if (lift.end == SKR_X64_LIFT_RETURN) goto done;
+        if (lift.end == SKR_X64_LIFT_UNSUPPORTED) {
+            result->stop_opcode = lift.stop_opcode;
+            status = SKR_X64_RUN_UNSUPPORTED_GUEST;
+            goto done;
+        }
+    }
+    status = SKR_X64_RUN_BUDGET_EXHAUSTED;
+
+done:
+    skr_block_cache_destroy(&cache);
+    usir_program_free(&program);
+    free(scratch);
+    return status;
+}
+
+const char *skr_x64_run_status_name(SkrX64RunStatus status) {
+    static const char *const names[] = {
+        "ok", "invalid argument", "native execution unavailable", "out of memory",
+        "guest PC outside executable code", "unsupported guest instruction",
+        "guest instruction budget exhausted", "translation failed", "execution failed"
+    };
+    return (unsigned)status < sizeof names / sizeof names[0] ? names[status]
+                                                              : "unknown";
+}
