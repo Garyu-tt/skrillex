@@ -18,8 +18,8 @@ typedef enum SkrX64SystemOpcode {
     SKR_X64_SYSTEM_READ_CR2,
     SKR_X64_SYSTEM_READ_CR3,
     SKR_X64_SYSTEM_WRITE_CR3,
-    SKR_X64_SYSTEM_READ_CS,
-    SKR_X64_SYSTEM_READ_SS,
+    SKR_X64_SYSTEM_READ_SEGMENT,
+    SKR_X64_SYSTEM_WRITE_DATA_SEGMENT,
     SKR_X64_SYSTEM_WRITE_SS,
     SKR_X64_SYSTEM_JUMP_FAR,
     SKR_X64_SYSTEM_LOAD_TR,
@@ -34,11 +34,21 @@ typedef enum SkrX64SystemOpcode {
     SKR_X64_SYSTEM_INVLPG
 } SkrX64SystemOpcode;
 
+typedef enum SkrX64SegmentRegister {
+    SKR_X64_SEG_ES,
+    SKR_X64_SEG_CS,
+    SKR_X64_SEG_SS,
+    SKR_X64_SEG_DS,
+    SKR_X64_SEG_FS,
+    SKR_X64_SEG_GS
+} SkrX64SegmentRegister;
+
 typedef struct SkrX64SystemInstruction {
     SkrX64SystemOpcode opcode;
     size_t length;
     SkrX64MemoryAccess address;
     unsigned register_index;
+    SkrX64SegmentRegister segment_register;
     unsigned operand16;
     unsigned incomplete;
 } SkrX64SystemInstruction;

@@ -92,6 +92,12 @@ the first two instructions of the Linux 6.12 compressed kernel's 64-bit entry.
 [Linux x86 boot protocol](https://docs.kernel.org/6.12/arch/x86/boot.html#id19),
 [Linux 6.12 startup_64](https://github.com/torvalds/linux/blob/v6.12/arch/x86/boot/compressed/head_64.S#L286-L299).
 
+A separate probe uses the installed WSL2 6.18.33.2 `bzImage` entry bytes
+with prepared paging and a synthetic boot parameter page. Both AMD64
+execution modes run the five segment loads, the RIP-relative LEA and the
+read of `kernel_alignment`. The next stop is register `DEC EAX` at file
+offset `0x421b` in that build.
+
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index
 rollover and can report an interrupt request after publishing a used record.
@@ -130,7 +136,9 @@ paged RAM. LGDT preserves the canonical base and inclusive limit across
 execution calls. SGDT checks both pages and all paging-entry changes
 before publishing a split store. With an active GDT, `REX.W FF /5` reads a
 ten-byte far pointer from paged RAM and loads CS and RIP. Register-direct
-`MOV SS, r16` loads SS, and `MOV r32/r64, CS/SS` reads the current selector.
+`MOV SS, r16` loads SS at CPL0 and blocks delivery until the following
+instruction retires. Register-direct `MOV r16/r32/r64, Sreg` reads each
+of ES, CS, SS, DS, FS and GS.
 CS must describe present nonconforming 64-bit code. SS accepts present
 writable data or a null selector at CPL0. IRQ and #PF entry load the code
 selector from the gate. IRETQ checks and restores the saved selectors.
@@ -138,6 +146,15 @@ The CPU state preserves CS and SS across execution calls. A descriptor's
 Accessed bit and paging effects are staged together. Failed validation
 preserves the current selectors, frame and descriptor bytes.
 [Intel SDM, instruction reference](https://www.intel.com/content/www/us/en/content-details/858444/intel-64-and-ia-32-architectures-software-developer-s-manual-combined-volumes-2a-2b-2c-and-2d-instruction-set-reference-a-z.html).
+
+Register-direct MOV loads DS, ES, FS and GS at CPL0 and CPL3. Non-null GDT
+selectors use the cached permissions and base of a present data or readable
+code descriptor. A null selector skips the table and preserves its visible
+RPL bits. On explicit null loads this Intel-style profile clears the active
+FS or GS base. On IRETQ to CPL3 it clears unusable visible data selectors
+while preserving the active FS and GS bases. These two cases were replayed
+on Intel through KVM. [Intel SDM, MOV](https://cdrdv2-public.intel.com/929354/253667-093-sdm-vol-2b.pdf#page=39) ·
+[Intel SDM, IRETQ](https://cdrdv2-public.intel.com/929353/253666-093-sdm-vol-2a.pdf#page=613).
 
 Register-direct LTR loads the selector and caches the 64-bit TSS base and
 effective limit from a 16-byte GDT descriptor. It preflights the descriptor

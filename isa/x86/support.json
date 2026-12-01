@@ -48,11 +48,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_register_moves"]}
     },
     "xed:137d8e3cfcc7d3387cecfbd5": {
-      "comment": "Unprefixed IA-32 8D LEA with 32-bit effective addresses. Other address and operand sizes remain outside this slice.",
-      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::effective_address_fixture"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::effective_address_fixture"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::effective_address_fixture", "test:tests/translated_pe_regression.c::memory_pipeline"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/translated_pe_regression.c::memory_pipeline"]}
+      "comment": "Unprefixed IA-32 LEA uses 32-bit addressing. AMD64 supports 64-bit ModR/M and SIB addressing, including RIP-relative displacements, with 32-bit or REX.W 64-bit register results.",
+      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::effective_address_fixture", "test:tests/translated_x64_regression.c::verify_effective_address"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::effective_address_fixture", "test:tests/translated_x64_regression.c::verify_effective_address"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::effective_address_fixture", "test:tests/translated_pe_regression.c::memory_pipeline", "test:tests/translated_x64_regression.c::verify_effective_address"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_pe_regression.c::memory_pipeline", "test:tests/translated_x64_regression.c::verify_effective_address"]}
     },
     "xed:14c783fd1ae4436ee744ea69": {
       "comment": "Unprefixed CLI clears IF in the serialized AMD64 CPL0 system profile.",
@@ -83,11 +83,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/translated_pe_regression.c::memory_pipeline", "test:tests/translated_x64_regression.c::verify_machine_memory", "test:tests/x64_virtio_machine_regression.c::verify_virtio", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip"]}
     },
     "xed:1aec3bdba4adc63fb1dd17f0": {
-      "comment": "AMD64 system MOV to SS accepts a register source and defers pending interrupts.",
-      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_segments_regression.c::verify_segments"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_segments_regression.c::verify_segments"]},
+      "comment": "AMD64 System MOV accepts a register source for ES, SS, DS, FS and GS. MOV SS at CPL0 defers delivery; data selectors use visible and cached descriptor state.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_segments_regression.c::verify_segments", "test:tests/x64_system_segments_regression.c::verify_startup_segment_clearing", "test:tests/x64_system_segments_regression.c::verify_gdt_data_segments"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_segments_regression.c::verify_segments", "test:tests/x64_system_segments_regression.c::verify_startup_segment_clearing", "test:tests/x64_system_segments_regression.c::verify_gdt_data_segments"]},
       "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes the segment instruction directly."},
-      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_segments_regression.c::verify_segments"]}
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_segments_regression.c::verify_segments", "test:tests/x64_system_segments_regression.c::verify_startup_segment_clearing", "test:tests/x64_system_segments_regression.c::verify_gdt_data_segments"]}
     },
     "xed:1b029a5c9ce86e745e782c84": {
       "comment": "AMD64 JNS supports the unprefixed rel8 form.",
@@ -181,18 +181,18 @@
       "verification": {"state": "partial", "evidence": ["test:tests/x64_system_fault_regression.c::verify_fault_recovery"]}
     },
     "xed:52ed37d927b6fb4213de0828": {
-      "comment": "AMD64 system MOV from CS or SS zero-extends the selector into a 32-bit or 64-bit register destination.",
-      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_segments_regression.c::verify_segments"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_segments_regression.c::verify_segments"]},
+      "comment": "AMD64 System MOV reads ES, CS, SS, DS, FS and GS selectors into 16-, 32- or 64-bit registers, with zero extension for the wider forms.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_segments_regression.c::verify_segments", "test:tests/x64_system_segments_regression.c::verify_startup_segment_clearing", "test:tests/x64_system_segments_regression.c::verify_gdt_data_segments"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_segments_regression.c::verify_segments", "test:tests/x64_system_segments_regression.c::verify_startup_segment_clearing", "test:tests/x64_system_segments_regression.c::verify_gdt_data_segments"]},
       "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes the segment instruction directly."},
-      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_segments_regression.c::verify_segments"]}
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_segments_regression.c::verify_segments", "test:tests/x64_system_segments_regression.c::verify_startup_segment_clearing", "test:tests/x64_system_segments_regression.c::verify_gdt_data_segments"]}
     },
     "xed:5b46e158dc71183bda7b088a": {
-      "comment": "48 CF restores a validated CPL0 or CPL3 frame from a CPL0 AMD64 system handler.",
+      "comment": "48 CF restores a validated CPL0 or CPL3 frame from a CPL0 AMD64 system handler. A return to CPL3 clears unusable visible data selectors and preserves FS/GS bases.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_halt_and_wake"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/x64_virtio_machine_regression.c::verify_virtio", "test:tests/x64_system_privilege_regression.c::verify_user_entry_and_irq"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_virtio_machine_regression.c::verify_virtio", "test:tests/x64_system_privilege_regression.c::verify_user_entry_and_irq", "test:tests/x64_system_segments_regression.c::verify_iret_clears_supervisor_data_selectors"]},
       "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes IRETQ directly."},
-      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_halt_and_wake", "test:tests/x64_virtio_machine_regression.c::verify_virtio", "test:tests/x64_system_privilege_regression.c::verify_user_entry_and_irq"]}
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_halt_and_wake", "test:tests/x64_virtio_machine_regression.c::verify_virtio", "test:tests/x64_system_privilege_regression.c::verify_user_entry_and_irq", "test:tests/x64_system_segments_regression.c::verify_iret_clears_supervisor_data_selectors"]}
     },
     "xed:5b56c85efd543a44f01823d2": {
       "comment": "AMD64 JNP supports the unprefixed rel8 form.",
@@ -576,7 +576,7 @@
   "notes": [
     "The overlay records exact XED entries exercised by IA-32 and AMD64 runtime tests. Partial claims describe only the verified operand widths, prefixes, register or memory variants, and guest modes.",
     "AMD64 evidence includes register and arithmetic comparisons with native x86 flags, all short and near Jcc, and native dword/qword MOV through checked Machine RAM under QEMU. The dword form also drives the opt-in VirtIO-MMIO test. CPL3 C3 reads its guest return address through user paging.",
-    "AMD64 system tests cover CLI, STI, HLT, IRETQ, LIDT, LGDT, SGDT, MOV from CR2, MOV to or from CR0 and CR3, register MOV for CS and SS, same-ring far JMP, and register LTR and STR in the portable dispatcher. IRETQ also has cross-CPL return evidence. Fast system-call coverage includes MSR setup, SYSCALL, 64-bit SYSRET, FS and GS memory operands, and SWAPGS. CPUID and INVLPG run in the System dispatcher. Guest CR0.WP and EFER.NXE changes affect subsequent address translation and survive dispatch-budget boundaries. Unprefixed AMD64 CLD and STD use the shared USIR flag operation, including the generated AArch64 path.",
+    "AMD64 system tests cover CLI, STI, HLT, IRETQ, LIDT, LGDT, SGDT, MOV from CR2, MOV to or from CR0 and CR3, register MOV for segment selectors, same-ring far JMP, and register LTR and STR in the portable dispatcher. IRETQ also has cross-CPL return evidence. Fast system-call coverage includes MSR setup, SYSCALL, 64-bit SYSRET, FS and GS memory operands, and SWAPGS. CPUID and INVLPG run in the System dispatcher. Guest CR0.WP and EFER.NXE changes affect subsequent address translation and survive dispatch-budget boundaries. Unprefixed AMD64 CLD and STD use the shared USIR flag operation, including the generated AArch64 path. AMD64 LEA uses ModR/M and SIB arithmetic without touching the effective address.",
     "IA-32 native evidence includes PE32 memory MOV, LEA, a boundary fault and a native guest code write that invalidates a cached block.",
     "Unlisted legacy interpreter behavior remains unreviewed under this exact-entry evidence contract and is not silently promoted from release notes."
   ],

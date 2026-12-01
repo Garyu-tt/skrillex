@@ -16,7 +16,9 @@ enum {
     X64_CACHE_ENTRIES = 64,
     X64_CACHE_BYTES = 512 * 1024,
     X64_CODE_CAPACITY = 64 * 1024,
-    X64_DESCRIPTOR_OPERAND_BYTES = 10
+    X64_DESCRIPTOR_OPERAND_BYTES = 10,
+    X64_DATA_SEGMENT_MASK = (1u << SKR_X64_SEG_ES) | (1u << SKR_X64_SEG_DS) |
+                           (1u << SKR_X64_SEG_FS) | (1u << SKR_X64_SEG_GS)
 };
 
 typedef struct AddressSpace {
@@ -34,6 +36,8 @@ typedef struct SystemCpu {
     SkrX64InterruptConfig idt;
     SkrX64SyscallMsrs syscall;
     SkrX64SegmentBases segment_bases;
+    uint16_t data_selectors[SKR_X64_SEG_GS + 1];
+    unsigned supervisor_data_segments;
     uint64_t cr2;
     uint64_t page_fault_return_rsp;
     unsigned page_fault_active;
@@ -492,8 +496,8 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
     SkrX64InterruptState arch = interrupt_state(result, cpu);
     if (space->cpl == 3) {
         switch (opcode) {
-        case SKR_X64_SYSTEM_READ_CS:
-        case SKR_X64_SYSTEM_READ_SS:
+        case SKR_X64_SYSTEM_READ_SEGMENT:
+        case SKR_X64_SYSTEM_WRITE_DATA_SEGMENT:
         case SKR_X64_SYSTEM_READ_TR:
         case SKR_X64_SYSTEM_SGDT:
         case SKR_X64_SYSTEM_USER_RET:
@@ -537,6 +541,15 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             space->machine, space->paging, &cpu->idt, &arch, &result->interrupt);
         if (result->interrupt_status != SKR_X64_INTERRUPT_OK)
             return SKR_X64_RUN_INTERRUPT_FAULT;
+        if (arch.cs & 3u) {
+            /* IRETQ to the outer ring clears unusable selectors without changing FS/GS bases. */
+            for (unsigned segment = SKR_X64_SEG_ES; segment <= SKR_X64_SEG_GS; ++segment) {
+                if (!(cpu->data_selectors[segment] >> 3) ||
+                    (cpu->supervisor_data_segments & (1u << segment)))
+                    cpu->data_selectors[segment] = 0;
+            }
+            cpu->supervisor_data_segments = 0;
+        }
         if (cpu->idt.gdtr_loaded) {
             /* The descriptor accessed bit may alias code or a page-table entry. */
             invalidate_all_blocks(cache, result);
@@ -607,6 +620,21 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         } else if (opcode == SKR_X64_SYSTEM_WRITE_SS || opcode == SKR_X64_SYSTEM_JUMP_FAR) {
             SkrX64RunStatus status = load_segment(space, instruction, cpu, &arch, cache, result);
             if (status != SKR_X64_RUN_OK) return status;
+        } else if (opcode == SKR_X64_SYSTEM_WRITE_DATA_SEGMENT) {
+            const uint16_t selector = (uint16_t)result->machine.registers[instruction->register_index];
+            const SkrX64SegmentRegister segment = instruction->segment_register;
+            SkrX64DataDescriptor descriptor;
+            result->interrupt_status = skr_x64_interrupt_load_data_segment(
+                space->machine, space->paging, &cpu->idt, selector, &descriptor, &result->interrupt);
+            if (result->interrupt_status != SKR_X64_INTERRUPT_OK)
+                return report_descriptor_fault(result);
+            cpu->data_selectors[segment] = selector;
+            cpu->supervisor_data_segments &= ~(1u << segment);
+            cpu->supervisor_data_segments |= descriptor.supervisor_only << segment;
+            if (segment == SKR_X64_SEG_FS) cpu->segment_bases.fs = descriptor.base;
+            if (segment == SKR_X64_SEG_GS) cpu->segment_bases.gs = descriptor.base;
+            /* A descriptor's Accessed bit may alias code or a page-table entry. */
+            if (selector >> 3) invalidate_all_blocks(cache, result);
         } else if (opcode == SKR_X64_SYSTEM_LOAD_TR) {
             uint16_t selector = (uint16_t)result->machine.registers[instruction->register_index];
             SkrX64TaskRegister tr;
@@ -622,10 +650,15 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             uint64_t upper = instruction->operand16 ? *destination & ~UINT64_C(0xffff) : 0;
             *destination = upper | cpu->idt.tr.selector;
             if (instruction->register_index == 4) arch.rsp = *destination;
-        } else if (opcode == SKR_X64_SYSTEM_READ_CS || opcode == SKR_X64_SYSTEM_READ_SS) {
-            uint64_t value = opcode == SKR_X64_SYSTEM_READ_CS ? arch.cs : arch.ss;
-            result->machine.registers[instruction->register_index] = value;
-            if (instruction->register_index == 4) arch.rsp = value;
+        } else if (opcode == SKR_X64_SYSTEM_READ_SEGMENT) {
+            const SkrX64SegmentRegister segment = instruction->segment_register;
+            const uint16_t selector = segment == SKR_X64_SEG_CS ? arch.cs
+                                     : segment == SKR_X64_SEG_SS ? arch.ss
+                                                               : cpu->data_selectors[segment];
+            uint64_t *destination = &result->machine.registers[instruction->register_index];
+            uint64_t upper = instruction->operand16 ? *destination & ~UINT64_C(0xffff) : 0;
+            *destination = upper | selector;
+            if (instruction->register_index == 4) arch.rsp = *destination;
         } else if (opcode == SKR_X64_SYSTEM_READ_CR0 ||
                    opcode == SKR_X64_SYSTEM_READ_CR2 || opcode == SKR_X64_SYSTEM_READ_CR3) {
             uint64_t value = space->paging->cr3;
@@ -708,6 +741,11 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         cpu.idt = space->system->idt;
         cpu.syscall = space->state->syscall;
         cpu.segment_bases = space->state->segment_bases;
+        cpu.data_selectors[SKR_X64_SEG_ES] = space->state->es;
+        cpu.data_selectors[SKR_X64_SEG_DS] = space->state->ds;
+        cpu.data_selectors[SKR_X64_SEG_FS] = space->state->fs;
+        cpu.data_selectors[SKR_X64_SEG_GS] = space->state->gs;
+        cpu.supervisor_data_segments = space->state->supervisor_data_segments;
         if (space->state->idtr_loaded) {
             cpu.idt.idtr_base = space->state->idtr_base;
             cpu.idt.limit = space->state->idtr_limit;
@@ -1022,6 +1060,11 @@ finish:
         space->state->tr = cpu.idt.tr;
         space->state->syscall = cpu.syscall;
         space->state->segment_bases = cpu.segment_bases;
+        space->state->es = cpu.data_selectors[SKR_X64_SEG_ES];
+        space->state->ds = cpu.data_selectors[SKR_X64_SEG_DS];
+        space->state->fs = cpu.data_selectors[SKR_X64_SEG_FS];
+        space->state->gs = cpu.data_selectors[SKR_X64_SEG_GS];
+        space->state->supervisor_data_segments = cpu.supervisor_data_segments;
         space->state->write_protect = space->paging->write_protect;
         space->state->nx_enabled = space->paging->nx_enabled;
         space->state->mmu_controls_loaded = 1;
@@ -1109,6 +1152,7 @@ SkrX64RunStatus skr_x64_run_system(const SkrMachine *machine,
         !state || !(state->rflags & SKR_X64_INTERRUPT_RFLAGS_FIXED) ||
         (state->rflags & ~SKR_X64_SYSTEM_RFLAGS_MASK) ||
         (state->defined_flags & ~SKR_X64_SYSTEM_DEFINED_FLAGS) ||
+        (state->supervisor_data_segments & ~(unsigned)X64_DATA_SEGMENT_MASK) ||
         state->idtr_loaded > 1 || state->cr3_loaded > 1 || state->page_fault_active > 1 ||
         state->gdtr_loaded > 1 || system->idt.gdtr_loaded > 1 || state->segments_loaded > 1 ||
         (state->gdtr_loaded && !canonical_span(state->gdtr_base, 1)) ||

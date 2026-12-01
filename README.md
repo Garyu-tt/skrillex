@@ -16,7 +16,7 @@ TEB access, self-modifying code, precise memory faults and the bound
 
 The [freestanding AMD64 runner](docs/x64.md) accepts bounded PE32+ and static
 ELF64 images. It supports 32-bit and 64-bit register operations and direct
-control flow with full-width guest addresses, plus dword and qword MOV through
+control flow with full-width guest addresses, LEA, and dword and qword MOV through
 checked RAM. Both PE32+ and ELF64 map independent R, RX and RW ranges.
 `make x64-fixtures`
 builds the synthetic images. Use `--x64` for reference execution or
@@ -34,8 +34,9 @@ updating its page table and retrying the faulting instruction after IRETQ.
 The system profile also switches guest CR3 between distinct instruction
 and data mappings and preserves the active root across budget stops.
 The guest can load and read back GDTR, change its ring-0 CS and SS, and
-enter an interrupt handler through a different CS. IRETQ checks and
-restores the saved selectors.
+enter an interrupt handler through a different CS. The guest can load the
+data selectors and use GDT-backed FS and GS bases. IRETQ checks and restores
+the saved selectors.
 The guest can load its task register and use a TSS interrupt-stack table.
 An IST gate switches the stack at CPL0, and IRETQ restores the prior stack.
 With a guest GDT and TSS, CPL0 can return to user code via IRETQ. User

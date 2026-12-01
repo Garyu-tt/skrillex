@@ -58,7 +58,14 @@ typedef struct StagedDescriptor {
     SkrX64MmuAdUpdates read_updates;
     SkrX64MmuAdUpdates write_updates;
     uint8_t *accessed;
+    SkrX64DataDescriptor data;
 } StagedDescriptor;
+
+typedef enum SegmentKind {
+    SEGMENT_CODE,
+    SEGMENT_STACK,
+    SEGMENT_DATA
+} SegmentKind;
 
 static int canonical_span(uint64_t address, size_t size) {
     if (!size || size - 1 > UINT64_MAX - address) return 0;
@@ -178,14 +185,24 @@ static void read_staged(const StagedRange *stage, uint8_t *bytes) {
     overlay_walk(stage, bytes, &stage->updates);
 }
 
-static int valid_descriptor(const uint8_t *bytes, uint16_t selector, int stack_segment) {
+static int valid_descriptor(const uint8_t *bytes, uint16_t selector, SegmentKind kind,
+                            unsigned cpl) {
     const unsigned access = bytes[DESCRIPTOR_ACCESS];
     const unsigned flags = bytes[DESCRIPTOR_FLAGS];
-    const unsigned expected_dpl = (selector & SELECTOR_RPL) << SEG_DPL_SHIFT;
-    if ((access & (SEG_PRESENT | SEG_DPL | SEG_CODE_DATA)) !=
-        (SEG_PRESENT | SEG_CODE_DATA | expected_dpl))
+    if ((access & (SEG_PRESENT | SEG_CODE_DATA)) != (SEG_PRESENT | SEG_CODE_DATA))
         return 0;
-    if (stack_segment)
+    const unsigned dpl = (access & SEG_DPL) >> SEG_DPL_SHIFT;
+    const unsigned rpl = selector & SELECTOR_RPL;
+    if (kind == SEGMENT_DATA) {
+        /* In a code descriptor, bit 1 enables reads and bit 2 selects conforming code. */
+        if (access & SEG_EXECUTABLE) {
+            if (!(access & SEG_WRITABLE)) return 0;
+            if (access & SEG_CONFORMING) return 1;
+        }
+        return cpl <= dpl && rpl <= dpl;
+    }
+    if (dpl != rpl) return 0;
+    if (kind == SEGMENT_STACK)
         return (access & (SEG_EXECUTABLE | SEG_WRITABLE)) == SEG_WRITABLE && !(flags & SEG_LONG);
     return (access & (SEG_EXECUTABLE | SEG_CONFORMING)) == SEG_EXECUTABLE &&
            (flags & (SEG_LONG | SEG_DEFAULT_BIG)) == SEG_LONG;
@@ -208,7 +225,7 @@ static SkrX64InterruptStatus descriptor_address(const SkrX64InterruptConfig *con
 static SkrX64InterruptStatus stage_descriptor(const SkrMachine *machine,
                                               const SkrX64MmuConfig *paging,
                                               const SkrX64InterruptConfig *config,
-                                              uint16_t selector, int stack_segment,
+                                              uint16_t selector, SegmentKind kind,
                                               const SkrX64MmuAdUpdates *prior_walk,
                                               const StagedDescriptor *prior_descriptor,
                                               StagedDescriptor *descriptor,
@@ -232,9 +249,15 @@ static SkrX64InterruptStatus stage_descriptor(const SkrMachine *machine,
         if (prior_descriptor->accessed)
             overlay_byte(&read, bytes, prior_descriptor->accessed, SEG_ACCESSED);
     }
-    if (!valid_descriptor(bytes, selector, stack_segment))
+    if (!valid_descriptor(bytes, selector, kind, config->cs & SELECTOR_RPL))
         return fault_at(result, address, SKR_X64_INTERRUPT_INVALID_DESCRIPTOR);
 
+    if (kind == SEGMENT_DATA) {
+        const unsigned access = bytes[DESCRIPTOR_ACCESS];
+        descriptor->data.base = (uint32_t)load_le(bytes + 2, 3) | ((uint32_t)bytes[7] << 24);
+        descriptor->data.supervisor_only = (access & SEG_DPL) != SEG_DPL &&
+            (access & (SEG_EXECUTABLE | SEG_CONFORMING)) != (SEG_EXECUTABLE | SEG_CONFORMING);
+    }
     descriptor->read_updates = read.updates;
     if (bytes[DESCRIPTOR_ACCESS] & SEG_ACCESSED) return SKR_X64_INTERRUPT_OK;
     StagedRange write = {0};
@@ -253,24 +276,27 @@ static void apply_descriptor_accessed(const StagedDescriptor *descriptor) {
 static SkrX64InterruptStatus load_segment(const SkrMachine *machine,
                                           const SkrX64MmuConfig *paging,
                                           const SkrX64InterruptConfig *config,
-                                          uint16_t selector, int stack_segment,
+                                          uint16_t selector, SegmentKind kind,
+                                          SkrX64DataDescriptor *data,
                                           SkrX64InterruptResult *result) {
     SkrX64InterruptResult local;
     if (!result) result = &local;
     *result = (SkrX64InterruptResult){0};
-    if (!machine || !paging || !config || (config->cs & SELECTOR_RPL))
+    if (!machine || !paging || !config || (kind != SEGMENT_DATA && (config->cs & SELECTOR_RPL)))
         return SKR_X64_INTERRUPT_INVALID_ARGUMENT;
-    if (!gdt_selector_at_cpl(selector, 0, stack_segment))
+    if (kind == SEGMENT_DATA ? (selector & SELECTOR_TI)
+                             : !gdt_selector_at_cpl(selector, 0, kind == SEGMENT_STACK))
         return SKR_X64_INTERRUPT_INVALID_DESCRIPTOR;
-    if (!selector) return SKR_X64_INTERRUPT_OK;
-    if (!config->gdtr_loaded) return SKR_X64_INTERRUPT_INVALID_ARGUMENT;
-
     StagedDescriptor descriptor = {0};
-    const SkrX64InterruptStatus status = stage_descriptor(
-        machine, paging, config, selector, stack_segment, NULL, NULL, &descriptor, result);
-    if (status != SKR_X64_INTERRUPT_OK) return status;
-    skr_x64_mmu_apply_ad(&descriptor.read_updates);
-    apply_descriptor_accessed(&descriptor);
+    if (selector & ~SELECTOR_RPL) {
+        if (!config->gdtr_loaded) return SKR_X64_INTERRUPT_INVALID_ARGUMENT;
+        const SkrX64InterruptStatus status = stage_descriptor(
+            machine, paging, config, selector, kind, NULL, NULL, &descriptor, result);
+        if (status != SKR_X64_INTERRUPT_OK) return status;
+        skr_x64_mmu_apply_ad(&descriptor.read_updates);
+        apply_descriptor_accessed(&descriptor);
+    }
+    if (data) *data = descriptor.data;
     return SKR_X64_INTERRUPT_OK;
 }
 
@@ -279,7 +305,7 @@ SkrX64InterruptStatus skr_x64_interrupt_load_ss(const SkrMachine *machine,
                                                 const SkrX64InterruptConfig *config,
                                                 uint16_t selector,
                                                 SkrX64InterruptResult *result) {
-    return load_segment(machine, paging, config, selector, 1, result);
+    return load_segment(machine, paging, config, selector, SEGMENT_STACK, NULL, result);
 }
 
 SkrX64InterruptStatus skr_x64_interrupt_load_cs(const SkrMachine *machine,
@@ -287,7 +313,16 @@ SkrX64InterruptStatus skr_x64_interrupt_load_cs(const SkrMachine *machine,
                                                 const SkrX64InterruptConfig *config,
                                                 uint16_t selector,
                                                 SkrX64InterruptResult *result) {
-    return load_segment(machine, paging, config, selector, 0, result);
+    return load_segment(machine, paging, config, selector, SEGMENT_CODE, NULL, result);
+}
+
+SkrX64InterruptStatus skr_x64_interrupt_load_data_segment(const SkrMachine *machine,
+                                                          const SkrX64MmuConfig *paging,
+                                                          const SkrX64InterruptConfig *config,
+                                                          uint16_t selector,
+                                                          SkrX64DataDescriptor *descriptor,
+                                                          SkrX64InterruptResult *result) {
+    return load_segment(machine, paging, config, selector, SEGMENT_DATA, descriptor, result);
 }
 
 SkrX64InterruptStatus skr_x64_interrupt_load_tr(const SkrMachine *machine,
@@ -410,7 +445,7 @@ static SkrX64InterruptStatus enter_interrupt(const SkrMachine *machine,
         return fault_at(result, target, SKR_X64_INTERRUPT_INVALID_GATE);
 
     StagedDescriptor cs = {0};
-    status = stage_descriptor(machine, paging, config, target_cs, 0,
+    status = stage_descriptor(machine, paging, config, target_cs, SEGMENT_CODE,
                               &idt.updates, NULL, &cs, result);
     if (status != SKR_X64_INTERRUPT_OK) return status;
 
@@ -555,10 +590,10 @@ SkrX64InterruptStatus skr_x64_interrupt_iretq(const SkrMachine *machine,
         return fault_at(result, restored.rsp, SKR_X64_INTERRUPT_INVALID_FRAME);
 
     StagedDescriptor cs = {0}, ss = {0};
-    status = stage_descriptor(machine, paging, config, restored.cs, 0,
+    status = stage_descriptor(machine, paging, config, restored.cs, SEGMENT_CODE,
                               &stack.updates, NULL, &cs, result);
     if (status != SKR_X64_INTERRUPT_OK) return status;
-    status = stage_descriptor(machine, paging, config, restored.ss, 1,
+    status = stage_descriptor(machine, paging, config, restored.ss, SEGMENT_STACK,
                               &stack.updates, &cs, &ss, result);
     if (status != SKR_X64_INTERRUPT_OK) return status;
 

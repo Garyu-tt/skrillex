@@ -100,6 +100,11 @@ typedef struct SkrX64SystemState {
     unsigned write_protect; /* Active CR0.WP after mmu_controls_loaded. */
     unsigned nx_enabled; /* Active EFER.NXE after mmu_controls_loaded. */
     unsigned mmu_controls_loaded; /* Zero seeds the controls from the paging configuration. */
+    uint16_t es;
+    uint16_t ds;
+    uint16_t fs;
+    uint16_t gs;
+    unsigned supervisor_data_segments; /* Cached permissions at ModR/M indices ES=0, DS=3, FS=4, GS=5. */
 } SkrX64SystemState;
 
 typedef void (*SkrX64RouteInterrupts)(void *context, SkrX64Lapic *lapic);

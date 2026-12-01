@@ -461,6 +461,34 @@ static void verify_direction_defined(SkrX64RunMode mode) {
     usir_program_free(&program);
 }
 
+static void verify_effective_address(SkrX64RunMode mode) {
+    static const uint8_t code[] = {
+        0xfd,                                            /* std */
+        0x49, 0xbc, 0xf0, 0xff, 0xff, 0xff, 0, 0, 0x34, 0x12, /* mov r12,imm64 */
+        0x41, 0xbd, 9, 0, 0, 0,                          /* mov r13d,9 */
+        0x47, 0x8d, 0x5c, 0xac, 0xf0,                    /* lea r11d,[r12+r13*4-16] */
+        0x4b, 0x8d, 0x44, 0xac, 0xf0,                    /* lea rax,[r12+r13*4-16] */
+        0x48, 0x8d, 0x15, 0xc0, 0xff, 0xff, 0xff,        /* lea rdx,[rip-0x40] */
+        0xc3                                             /* ret */
+    };
+    SkrX64RunResult result;
+    assert(skr_x64_run_code(code, sizeof code, CODE_ADDRESS, CODE_ADDRESS, 7, mode,
+                            &result) == SKR_X64_RUN_OK);
+    assert(result.instructions == 7);
+    assert(result.machine.registers[11] == 4);
+    /* A noncanonical effective address is still a valid LEA result. */
+    assert(result.machine.registers[0] == UINT64_C(0x1234000100000004));
+    assert(result.machine.registers[2] == CODE_ADDRESS + sizeof code - 1 - 0x40);
+    assert(result.machine.flags == (UINT64_C(1) << USIR_FLAG_DIRECTION));
+    assert(result.machine.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
+    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+
+    static const uint8_t register_form[] = {0x48, 0x8d, 0xc0};
+    assert(skr_x64_run_code(register_form, sizeof register_form, CODE_ADDRESS, CODE_ADDRESS,
+                            1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
+    assert(!result.instructions && result.guest_pc == CODE_ADDRESS);
+}
+
 int main(int argc, char **argv) {
     uint8_t pe[1024];
     uint8_t elf[4096 + sizeof guest_code];
@@ -513,6 +541,7 @@ int main(int argc, char **argv) {
     verify_wide_dispatch();
     verify_direction_flag(SKR_X64_RUN_REFERENCE);
     verify_direction_defined(SKR_X64_RUN_REFERENCE);
+    verify_effective_address(SKR_X64_RUN_REFERENCE);
     if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
         verify_stops(SKR_X64_RUN_NATIVE);
         verify_machine_memory(SKR_X64_RUN_NATIVE);
@@ -521,6 +550,7 @@ int main(int argc, char **argv) {
         verify_native_conditions();
         verify_direction_flag(SKR_X64_RUN_NATIVE);
         verify_direction_defined(SKR_X64_RUN_NATIVE);
+        verify_effective_address(SKR_X64_RUN_NATIVE);
         puts("PE32+ and static ELF64 AMD64 path: native AArch64 PASS");
     } else {
         puts("PE32+ and static ELF64 AMD64 path: USIR reference PASS");

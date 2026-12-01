@@ -64,6 +64,11 @@ typedef struct SkrX64InterruptResult {
     SkrMachineStatus machine_status;
 } SkrX64InterruptResult;
 
+typedef struct SkrX64DataDescriptor {
+    uint32_t base;
+    unsigned supervisor_only;
+} SkrX64DataDescriptor;
+
 /*
  * Enter a present long-mode interrupt gate targeting CPL0. The active GDT
  * profile supports current CPL0 and CPL3. The prepared profile uses the
@@ -130,6 +135,20 @@ SkrX64InterruptStatus skr_x64_interrupt_load_cs(const SkrMachine *machine,
                                                 const SkrX64InterruptConfig *config,
                                                 uint16_t selector,
                                                 SkrX64InterruptResult *result);
+
+/*
+ * Validate a DS, ES, FS or GS selector in the current ring. A non-null GDT
+ * selector must identify a present data or readable code descriptor. The
+ * cached base, privilege and Accessed bit are published only on success. A
+ * null selector returns a zero descriptor and skips the table walk. The
+ * descriptor output is optional.
+ */
+SkrX64InterruptStatus skr_x64_interrupt_load_data_segment(const SkrMachine *machine,
+                                                          const SkrX64MmuConfig *paging,
+                                                          const SkrX64InterruptConfig *config,
+                                                          uint16_t selector,
+                                                          SkrX64DataDescriptor *descriptor,
+                                                          SkrX64InterruptResult *result);
 
 /*
  * Load the visible selector and cached base and limit of an available

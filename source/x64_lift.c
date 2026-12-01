@@ -6,6 +6,7 @@ typedef enum InstructionKind {
     X64_MOV_IMMEDIATE,
     X64_MOV_REGISTER,
     X64_MOV_MEMORY,
+    X64_LEA,
     X64_ALU_REGISTER,
     X64_SET_DIRECTION,
     X64_JMP,
@@ -111,7 +112,7 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         if (position == size) goto incomplete;
     }
     const unsigned primary = code[position++];
-    if (!operand16 && (primary == 0x8c || primary == 0x8e || (primary == 0xff && (rex & 8u)))) {
+    if (primary == 0x8c || primary == 0x8e || (!operand16 && primary == 0xff && (rex & 8u))) {
         if (rex & 4u) return decoded;
         if (position == size) goto incomplete;
         const unsigned modrm = code[position++];
@@ -122,15 +123,15 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
                 goto incomplete;
             decoded.opcode = SKR_X64_SYSTEM_JUMP_FAR;
         } else {
-            if ((modrm >> 6) != 3u) return decoded;
-            if (segment == 2u)
-                decoded.opcode = primary == 0x8c ? SKR_X64_SYSTEM_READ_SS
-                                                 : SKR_X64_SYSTEM_WRITE_SS;
-            else if (segment == 1u && primary == 0x8c)
-                decoded.opcode = SKR_X64_SYSTEM_READ_CS;
-            else
+            if ((modrm >> 6) != 3u || segment > SKR_X64_SEG_GS ||
+                (primary == 0x8e && segment == SKR_X64_SEG_CS))
                 return decoded;
+            if (primary == 0x8c) decoded.opcode = SKR_X64_SYSTEM_READ_SEGMENT;
+            else if (segment == SKR_X64_SEG_SS) decoded.opcode = SKR_X64_SYSTEM_WRITE_SS;
+            else decoded.opcode = SKR_X64_SYSTEM_WRITE_DATA_SEGMENT;
             decoded.register_index = (modrm & 7u) | ((rex & 1u) << 3);
+            decoded.segment_register = (SkrX64SegmentRegister)segment;
+            decoded.operand16 = operand16 && !(rex & 8u);
         }
         decoded.length = position;
         return decoded;
@@ -234,6 +235,15 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         decoded.destination = (opcode - 0xb8) | rm_extension;
         decoded.immediate = read_le(code + position, count);
         position += count;
+    } else if (opcode == 0x8d) {
+        if (position == size) return DECODE_INCOMPLETE;
+        unsigned modrm = code[position++];
+        if ((modrm >> 6) == 3u) return DECODE_UNSUPPORTED;
+        if (!decode_memory_address(code, size, &position, modrm, rex,
+                                   instruction_pc, &decoded.memory_access))
+            return DECODE_INCOMPLETE;
+        decoded.kind = X64_LEA;
+        decoded.destination = ((modrm >> 3) & 7u) | reg_extension;
     } else if (opcode == 0xc7 || opcode == 0x89 || opcode == 0x8b ||
                (decoded.operation = register_alu(opcode)) != USIR_OP_INVALID) {
         if (position == size) return DECODE_INCOMPLETE;
@@ -338,28 +348,29 @@ uint64_t skr_x64_memory_address(const SkrX64MemoryAccess *access,
     return address;
 }
 
-static UsirValue emit_memory_address(UsirProgram *program,
-                                     const SkrX64MemoryAccess *access) {
+static UsirValue emit_effective_address(UsirProgram *program,
+                                        const SkrX64MemoryAccess *access, unsigned width) {
     UsirValue sum = 0;
     if (access->base_register != SKR_X64_NO_ADDRESS_REGISTER) {
-        sum = read_register(program, 64, access->base_register);
+        sum = read_register(program, width, access->base_register);
         if (!sum) return 0;
     }
     if (access->index_register != SKR_X64_NO_ADDRESS_REGISTER) {
         UsirValue index = access->base_register == access->index_register
-                              ? sum : read_register(program, 64, access->index_register);
+                              ? sum : read_register(program, width, access->index_register);
         if (!index) return 0;
         for (unsigned shift = 0; shift < access->scale_shift; ++shift) {
-            index = binary(program, USIR_OP_IADD, 64, index, index);
+            index = binary(program, USIR_OP_IADD, width, index, index);
             if (!index) return 0;
         }
-        sum = sum ? binary(program, USIR_OP_IADD, 64, sum, index) : index;
+        sum = sum ? binary(program, USIR_OP_IADD, width, sum, index) : index;
         if (!sum) return 0;
     }
     if (sum && !access->displacement) return sum;
-    UsirValue displacement = constant(program, 64, access->displacement);
+    uint64_t offset = width == 32 ? (uint32_t)access->displacement : access->displacement;
+    UsirValue displacement = constant(program, width, offset);
     if (!displacement) return 0;
-    return sum ? binary(program, USIR_OP_IADD, 64, sum, displacement)
+    return sum ? binary(program, USIR_OP_IADD, width, sum, displacement)
                : displacement;
 }
 
@@ -368,7 +379,7 @@ static int lift_memory_move(UsirProgram *program,
     const SkrX64MemoryAccess *access = &instruction->memory_access;
     /* The dispatcher projects a checked FS/GS operand to buffer offset zero. */
     UsirValue address = access->segment == SKR_X64_ADDRESS_FLAT
-                            ? emit_memory_address(program, access) : constant(program, 64, 0);
+                            ? emit_effective_address(program, access, 64) : constant(program, 64, 0);
     if (!address) return 0;
     if (!access->is_store) {
         UsirValue value = usir_emit_value(
@@ -477,6 +488,10 @@ static int lift_register_effect(UsirProgram *program,
     case X64_MOV_REGISTER:
         return set_register(program, instruction->destination,
                             read_register(program, instruction->width, instruction->source));
+    case X64_LEA:
+        return set_register(program, instruction->destination,
+                            emit_effective_address(program, &instruction->memory_access,
+                                                   instruction->width));
     case X64_ALU_REGISTER:
         return lift_alu(program, instruction);
     case X64_SET_DIRECTION:
