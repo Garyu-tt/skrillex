@@ -5,6 +5,48 @@
     "revision": "65b44abb914477fa25fbe78f0dcc6abd4d6586f1"
   },
   "forms": {
+    "xed:09d51b82d41b6aaf5a4ea45a": {
+      "comment": "Unprefixed IA-32 A3 stores EAX to moffs32. The PE32 test exercises heap and TEB writes.",
+      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/translated_pe_regression.c::memory_pipeline"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_pe_regression.c::memory_pipeline"]}
+    },
+    "xed:0d685aca98b4f6df59182425": {
+      "comment": "Unprefixed IA-32 A1 loads EAX from moffs32. The PE32 test exercises a TEB read and a boundary fault.",
+      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/translated_pe_regression.c::memory_pipeline"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_pe_regression.c::memory_pipeline"]}
+    },
+    "xed:137d8e3cfcc7d3387cecfbd5": {
+      "comment": "Unprefixed IA-32 8D LEA with 32-bit effective addresses. Other address and operand sizes remain outside this slice.",
+      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::effective_address_fixture"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::effective_address_fixture"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::effective_address_fixture", "test:tests/translated_pe_regression.c::memory_pipeline"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_pe_regression.c::memory_pipeline"]}
+    },
+    "xed:19fc919932c5a85120022ef5": {
+      "comment": "Unprefixed IA-32 8B loads r32 from memory. The native PE32 test exercises stack and heap addressing.",
+      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/translated_pe_regression.c::memory_pipeline"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_pe_regression.c::memory_pipeline"]}
+    },
+    "xed:79aaa91f285607a02de94daf": {
+      "comment": "Unprefixed IA-32 89 stores r32 to memory. The native PE32 test exercises a non-aligned stack write.",
+      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/translated_pe_regression.c::memory_pipeline"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_pe_regression.c::memory_pipeline"]}
+    },
+    "xed:e76c35fa13e0b5d21616c920": {
+      "comment": "Unprefixed IA-32 C7 /0 stores imm32 to memory. A native guest code write invalidates a previously cached block.",
+      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/translated_pe_regression.c::memory_pipeline"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_pe_regression.c::memory_pipeline"]}
+    },
     "xed:0aaccc0db32396fc324a1884": {
       "comment": "IA-32 short JZ is tested for every relevant input-flag combination; the same XED entry also contains a 64-bit alternative.",
       "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::conditional_branch_fixture"]},
@@ -78,7 +120,7 @@
   },
   "notes": [
     "The overlay records only exact XED entries touched by the new USIR differential suite; every claim is partial because the current lift covers IA-32 32-bit, no-prefix subsets rather than every width, mode, prefix, or memory alternative in a GPRv entry.",
-    "All ten entries carry stateful AArch64 execution evidence. The two MOV entries additionally carry translation-cache evidence. Wider modes and encoding alternatives are outside this coverage.",
+    "Sixteen entries carry stateful AArch64 evidence. The current PE32 test covers native memory MOV, LEA, a boundary fault, and a native guest code write that invalidates a cache entry.",
     "Unlisted legacy interpreter behavior remains unreviewed under this exact-entry evidence contract and is not silently promoted from release notes."
   ],
   "schema_version": 1

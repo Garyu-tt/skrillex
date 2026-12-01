@@ -44,4 +44,7 @@ Allowed states are `missing`, `partial`, `implemented_unverified`, `verified`, a
 
 Support is never inferred from `ICLASS`. For example, evidence for one `ADD` encoding does not imply support for all operand widths, ModRM forms, prefixes, or modes associated with `ADD`.
 
-The initial overlay contains ten exact XED entries exercised by the new USIR differential suite. Every stage is still marked `partial`: the current lifter proves only bounded IA-32 32-bit, no-prefix alternatives, while several XED entries also describe other operand sizes, modes, prefixes, or memory forms. Existing legacy interpreter behavior outside those reviewed entries is not inferred from broad release notes.
+The overlay covers sixteen exact XED entries exercised by USIR differential
+tests, including selected MOV and LEA memory-operand encodings. Each reported
+stage describes bounded 32-bit, no-prefix IA-32 alternatives. Several XED
+entries also describe other operand sizes, modes, prefixes or memory forms.

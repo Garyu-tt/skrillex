@@ -31,10 +31,10 @@ Unlisted catalog entries are counted as `missing`. Claims are keyed by stable en
 
 | Stage | Missing | Partial | Implemented, unverified | Verified | Unsupported by design |
 |---|---:|---:|---:|---:|---:|
-| Decode | 1224 | 10 | 0 | 0 | 0 |
-| Semantics | 1224 | 10 | 0 | 0 | 0 |
-| Translation | 1224 | 10 | 0 | 0 | 0 |
-| Full verification | 1224 | 10 | 0 | 0 | 0 |
+| Decode | 1218 | 16 | 0 | 0 | 0 |
+| Semantics | 1218 | 16 | 0 | 0 | 0 |
+| Translation | 1218 | 16 | 0 | 0 | 0 |
+| Full verification | 1218 | 16 | 0 | 0 | 0 |
 
 ## Largest extension groups
 
@@ -60,5 +60,5 @@ Unlisted catalog entries are counted as `missing`. Claims are keyed by stable en
 - `verified` requires concrete evidence in `isa/x86/support.json`.
 - XED does not supply executable operational semantics; semantic and translation stages require separate implementations and tests.
 - The overlay records only exact XED entries touched by the new USIR differential suite; every claim is partial because the current lift covers IA-32 32-bit, no-prefix subsets rather than every width, mode, prefix, or memory alternative in a GPRv entry.
-- All ten entries carry stateful AArch64 execution evidence. The two MOV entries additionally carry translation-cache evidence. Wider modes and encoding alternatives are outside this coverage.
+- Sixteen entries carry stateful AArch64 evidence. The current PE32 test covers native memory MOV, LEA, a boundary fault, and a native guest code write that invalidates a cache entry.
 - Unlisted legacy interpreter behavior remains unreviewed under this exact-entry evidence contract and is not silently promoted from release notes.

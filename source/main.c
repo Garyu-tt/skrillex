@@ -77,7 +77,7 @@ static void commonflags(uint32_t v){zflag=!v;sflag=v>>31;pflag=1;for(unsigned i=
 static uint32_t alu(unsigned g,uint32_t a,uint32_t b){uint32_t v=0;if(g==2||g==3){unsigned c=cflag;int64_t signed_result=g==2?(int64_t)(int32_t)a+(int32_t)b+c:(int64_t)(int32_t)a-(int32_t)b-c;v=g==2?ga(ga(a,b),c):gs(gs(a,b),c);cflag=g==2?((uint64_t)a+b+c>UINT32_MAX):((uint64_t)a<(uint64_t)b+c);oflag=signed_result<INT32_MIN||signed_result>INT32_MAX;aflag=(a^b^v)>>4&1;commonflags(v);return v;}if(g==0){v=ga(a,b);cflag=v<a;oflag=(~(a^b)&(a^v))>>31;aflag=(a^b^v)>>4&1;}else if(g==5||g==7){v=gs(a,b);cflag=a<b;oflag=((a^b)&(a^v))>>31;aflag=(a^b^v)>>4&1;}else{v=g==1?(a|b):g==4?(a&b):gx(a,b);cflag=oflag=aflag=0;}commonflags(v);return v;}
 static uint32_t alu8(unsigned g,uint32_t a,uint32_t b){a&=255;b&=255;uint32_t v;if(g==2||g==3){unsigned c=cflag;int32_t aa=(int8_t)a,bb=(int8_t)b;int32_t signed_result=g==2?aa+bb+c:aa-bb-c;v=(g==2?ga(ga(a,b),c):gs(gs(a,b),c))&255;cflag=g==2?(a+b+c>255):(a<b+c);oflag=signed_result<INT8_MIN||signed_result>INT8_MAX;aflag=(a^b^v)>>4&1;commonflags(v);sflag=v>>7;return v;}if(g==0){v=ga(a,b)&255;cflag=v<a;oflag=(~(a^b)&(a^v))>>7&1;aflag=(a^b^v)>>4&1;}else if(g==5||g==7){v=gs(a,b)&255;cflag=a<b;oflag=((a^b)&(a^v))>>7&1;aflag=(a^b^v)>>4&1;}else{v=g==1?(a|b):g==4?(a&b):gx(a,b);cflag=oflag=aflag=0;}commonflags(v);sflag=v>>7;return v;}
 static unsigned condition(unsigned c){switch(c&15){case 0:return oflag;case 1:return !oflag;case 2:return cflag;case 3:return !cflag;case 4:return zflag;case 5:return !zflag;case 6:return cflag||zflag;case 7:return !cflag&&!zflag;case 8:return sflag;case 9:return !sflag;case 10:return pflag;case 11:return !pflag;case 12:return sflag!=oflag;case 13:return sflag==oflag;case 14:return zflag||sflag!=oflag;default:return !zflag&&sflag==oflag;}}
-static uint8_t* ptr(uint32_t a,unsigned n){if(a>=base&&(uint64_t)a-base+n<=size)return image+(a-base);if(a>=BASESTACK&&(uint64_t)a-BASESTACK+n<=STACKSIZE)return stack+(a-BASESTACK);if(heap&&a>=HEAPBASE&&(uint64_t)a-HEAPBASE+n<=HEAPSIZE)return heap+(a-HEAPBASE);if(a>=TEBBASE&&(uint64_t)a-TEBBASE+n<=sizeof teb)return teb+(a-TEBBASE);fault=1;return NULL;}
+static uint8_t* ptr(uint32_t a,unsigned n){if(image&&a>=base&&(uint64_t)a-base+n<=size)return image+(a-base);if(stack&&a>=BASESTACK&&(uint64_t)a-BASESTACK+n<=STACKSIZE)return stack+(a-BASESTACK);if(heap&&a>=HEAPBASE&&(uint64_t)a-HEAPBASE+n<=HEAPSIZE)return heap+(a-HEAPBASE);if(a>=TEBBASE&&(uint64_t)a-TEBBASE+n<=sizeof teb)return teb+(a-TEBBASE);fault=1;return NULL;}
 static uint32_t read32(uint32_t a){uint8_t*p=ptr(a,4);return p?le32(p):0;}
 static void write32(uint32_t a,uint32_t v){uint8_t*p=ptr(a,4);if(p)for(unsigned i=0;i<4;i++)p[i]=v>>(i*8);}
 static unsigned byte(void){uint8_t*p=ptr(ip,1);if(!p)return 0;ip++;return *p;}
@@ -1360,17 +1360,25 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  case 0xc2:v=imm16();ip=pop();r[4]=ga(r[4],v);break;case 0xc3:ip=pop();break;case 0xc9:r[4]=r[5];r[5]=pop();break;
  case 0xa0:v=imm();put8((Operand){1,0,0},get8((Operand){0,0,fs?ga(v,TEBBASE):v}));break;
  case 0xa2:v=imm();put8((Operand){0,0,fs?ga(v,TEBBASE):v},r[0]);break;
- case 0xa1:v=imm();r[0]=read32(fs?ga(v,TEBBASE):v);break;case 0xa3:v=imm();write32(fs?ga(v,TEBBASE):v,r[0]);break;
+ case 0xa1:
+  v=imm();if(fault)break;
+  a=read32(fs?ga(v,TEBBASE):v);if(!fault)r[0]=a;
+  break;
+ case 0xa3:v=imm();if(!fault)write32(fs?ga(v,TEBBASE):v,r[0]);break;
  case 0x89:case 0x8b:case 0x8d:case 0x31:case 0x33:case 0x2b:case 0x29:case 0x85:case 0x01:case 0x03:case 0x39:case 0x3b:case 0x21:case 0x23:case 0x09:case 0x0b:case 0x11:case 0x13:case 0x19:case 0x1b:
  m=byte();g=m>>3&7;o=decode(m,op==0x8d?0:fs);if(fault)break;
- if(op==0x89)put(o,r[g]);else if(op==0x8b)r[g]=get(o);else if(op==0x8d){if(o.reg)goto unsupported;r[g]=o.addr;}
+ if(op==0x89)put(o,r[g]);else if(op==0x8b){v=get(o);if(!fault)r[g]=v;}else if(op==0x8d){if(o.reg)goto unsupported;r[g]=o.addr;}
  else if(op==0x85){(void)alu(4,get(o),r[g]);}
  else{unsigned group=(op>>3)&7;unsigned dest=op&2;if(dest){v=alu(group,r[g],get(o));if(group!=7)r[g]=v;}else{v=alu(group,get(o),r[g]);if(group!=7)put(o,v);}}
  break;
  case 0x8f:if(!pop_rm(fs,4))goto unsupported;break;
  case 0x86:m=byte();g=m>>3&7;o=decode(m,fs);{Operand reg={1,g,0};v=get8(o);put8(o,get8(reg));put8(reg,v);}break;
  case 0x87:m=byte();g=m>>3&7;o=decode(m,fs);v=get(o);put(o,r[g]);r[g]=v;break;
- case 0xc7:m=byte();if((m>>3&7)!=0)goto unsupported;o=decode(m,fs);v=imm();put(o,v);break;
+ case 0xc7:
+  m=byte();if(fault)break;if((m>>3&7)!=0)goto unsupported;
+  o=decode(m,fs);if(fault)break;
+  v=imm();if(!fault)put(o,v);
+  break;
  case 0x81:case 0x83:m=byte();g=m>>3&7;o=decode(m,fs);b=op==0x81?imm():(uint32_t)(int32_t)(int8_t)byte();a=get(o);v=alu(g,a,b);if(g!=7)put(o,v);break;
  case 0x05:case 0x0d:case 0x15:case 0x1d:case 0x25:case 0x2d:case 0x35:case 0x3d:g=op>>3&7;v=imm();v=alu(g,r[0],v);if(g!=7)r[0]=v;break;
  case 0xa9:v=imm();(void)alu(4,r[0],v);break;
@@ -1400,7 +1408,11 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  case 0xff:m=byte();g=m>>3&7;o=decode(m,fs);if(g==2||g==4){v=get(o);int ap=api_call(v,g==2);if(ap==0)return 0;if(ap==1)break;if(v>=base&&v-base<size){if(g==2)push(ip);ip=v;break;}report("Indirect transfer not implemented at %08x target=%08x slot=%08x\n",start,v,o.addr);return 0;}if(g==6){v=get(o);push(v);break;}if(g<=1){unsigned old=cflag;v=alu(g?5:0,get(o),1);put(o,v);cflag=old;break;}goto unsupported;
  default:goto unsupported;}
  completed:
- if(fault){report("Guest memory stop at %08x op=%02x\n",start,op);return 0;}
+ if(fault){
+  if(!os16&&(op==0x89||op==0x8b||op==0x8d||op==0xa1||op==0xa3||op==0xc7))ip=start;
+  report("Guest memory stop at %08x op=%02x\n",start,op);
+  return 0;
+ }
  record_guest_execution(start,op,os16?"66 ":fs?"64 ":"",1);return 1;
  unsupported:report("Unsupported x86 at %08x opcode=%02x\n",start,op);return 0;}
 static int load(const char*path){uint8_t dos[64],coff[24],opt[512],sec[40];FILE*f=fopen(path,"rb");if(!f){report("EXE open failed\n");return 0;}int ok=0;if(fread(dos,1,64,f)!=64||le16(dos)!=0x5a4d)goto done;uint32_t off=le32(dos+60);if(off>0x100000||fseek(f,off,SEEK_SET)||fread(coff,1,24,f)!=24||le32(coff)!=0x4550||le16(coff+4)!=0x14c)goto done;unsigned n=le16(coff+6),os=le16(coff+20);if(!n||n>96||os<96||os>sizeof opt||fread(opt,1,os,f)!=os||le16(opt)!=0x10b)goto done;base=le32(opt+28);size=le32(opt+56);uint32_t entry=le32(opt+16),headers=le32(opt+60);if(!size||size>64u*1024*1024||entry>=size||headers>size||(uint64_t)base+size>BASESTACK)goto done;image=calloc(1,size);stack=calloc(1,STACKSIZE);heap=calloc(1,HEAPSIZE);if(!image||!stack||!heap)goto done;if(fseek(f,0,SEEK_SET)||fread(image,1,headers,f)!=headers)goto done;for(unsigned i=0;i<n;i++){if(fseek(f,off+24+os+40*i,SEEK_SET)||fread(sec,1,40,f)!=40)goto done;uint32_t va=le32(sec+12),len=le32(sec+16),raw=le32(sec+20);if((uint64_t)va+len>size)goto done;if(len&&(fseek(f,raw,SEEK_SET)||fread(image+va,1,len,f)!=len))goto done;}ip=base+entry;r[4]=BASESTACK+STACKSIZE-16;memset(teb,0,sizeof teb);write32(TEBBASE,0xffffffffu);write32(TEBBASE+4,BASESTACK+STACKSIZE);write32(TEBBASE+8,BASESTACK);write32(TEBBASE+0x18,TEBBASE);report("PE32 base=%08x image=%u sections=%u entry=%08x\n",base,size,n,ip);if(os>=112){imports_rva=le32(opt+104);imports_size=le32(opt+108);report("Imports RVA=%08x\n",imports_rva);if(!bind_imports())goto done;}ok=1;done:fclose(f);if(!ok)report("PE loader rejected image\n");return ok;}
@@ -1411,9 +1423,16 @@ static void execute_guest_interpreted(unsigned budget){
 
 #ifdef SKR_ENABLE_TRANSLATION
 static size_t try_translate_guest(SkrX86Translator *translator,unsigned budget){
- if(fault||ip<base||ip-base>=size)return 0;
+ if(fault||!image||ip<base||ip-base>=size)return 0;
  uint32_t start=ip;
  const uint8_t *code=image+(start-base);
+ unsigned opcode=code[0];
+ const SkrX86GuestRegion regions[]={
+  {base,image,size},
+  {BASESTACK,stack,STACKSIZE},
+  {HEAPBASE,heap,HEAPSIZE},
+  {TEBBASE,teb,sizeof teb}
+ };
  UsirMachine machine={0};
  for(unsigned i=0;i<8;i++)machine.registers[i]=r[i];
  machine.flags=(uint64_t)cflag<<USIR_FLAG_CARRY |
@@ -1421,8 +1440,8 @@ static size_t try_translate_guest(SkrX86Translator *translator,unsigned budget){
      (uint64_t)zflag<<USIR_FLAG_ZERO | (uint64_t)sflag<<USIR_FLAG_SIGN |
      (uint64_t)oflag<<USIR_FLAG_OVERFLOW | (uint64_t)dflag<<USIR_FLAG_DIRECTION;
  machine.defined_flags=(UINT64_C(1)<<USIR_FLAG_COUNT)-1;
- size_t count=skr_x86_translator_try(translator,code,size-(start-base),
-                                    start,budget,&machine);
+ size_t count=skr_x86_translator_try_regions(translator,code,size-(start-base),
+     start,budget,&machine,regions,sizeof regions/sizeof regions[0]);
  if(!count)return 0;
  for(unsigned i=0;i<8;i++)r[i]=(uint32_t)machine.registers[i];
  /* Match the legacy interpreter's choice of zero for AF after logical operations. */
@@ -1435,7 +1454,7 @@ static size_t try_translate_guest(SkrX86Translator *translator,unsigned budget){
  oflag=(unsigned)(flags>>USIR_FLAG_OVERFLOW)&1;
  dflag=(unsigned)(flags>>USIR_FLAG_DIRECTION)&1;
  ip=(uint32_t)machine.next_pc;
- record_guest_execution(start,code[0],"",(unsigned)count);
+ record_guest_execution(start,opcode,"",(unsigned)count);
  return count;
 }
 
@@ -1463,6 +1482,12 @@ static int run(const char*path,int translate){
   execute_guest_translated(&translator,100000);
   report("Native blocks: %zu; cache hits: %zu; invalidated blocks: %zu\n",
          translator.native_blocks,translator.cache_hits,translator.invalidated_blocks);
+  if(translator.memory_blocks||translator.memory_fallbacks)
+   report("Native memory blocks: %zu; memory fallbacks: %zu\n",
+          translator.memory_blocks,translator.memory_fallbacks);
+  if(translator.memory_fallbacks)
+   report("Last memory fallback: guest address=%08x width=%u\n",
+          translator.last_memory_address,(unsigned)translator.last_memory_width);
   if(translator.native_failures)
    report("Native platform failures: %zu; latest: %s (%llu)\n",
           translator.native_failures,skr_native_code_status_name(translator.last_failure),
@@ -1480,7 +1505,7 @@ static int run(const char*path,int translate){
  report("Last executed instructions:\n");unsigned begin=trace_count>TRACE_LEN?trace_count-TRACE_LEN:0;
  for(unsigned i=begin;i<trace_count;i++){TraceEntry*t=&trace_ring[i%TRACE_LEN];report("%u %08x %02x -> %08x flags=%x",t->ordinal,t->from,t->op,t->to,t->flags);if(t->instructions>1)report(" (%u translated instructions)",t->instructions);report("\n");}
  report("Registers EAX=%08x ECX=%08x EDX=%08x EBX=%08x ESP=%08x EBP=%08x ESI=%08x EDI=%08x EIP=%08x\n",r[0],r[1],r[2],r[3],r[4],r[5],r[6],r[7],ip);
- report("Executed guest instructions: %u\n",steps);report("Win32 calls completed: %u; reference frames: %u\n",api_calls,d3d_frames);}else if(path){free(image);free(stack);free(heap);return 2;}d3d_cleanup();close_guest_files();free(image);free(stack);free(heap);return guest_exited?(int)(guest_exit_code&255u):0;}
+ report("Executed guest instructions: %u\n",steps);report("Win32 calls completed: %u; reference frames: %u\n",api_calls,d3d_frames);}else if(path){free(image);free(stack);free(heap);return 2;}d3d_cleanup();close_guest_files();free(image);free(stack);free(heap);return guest_exited?(int)(guest_exit_code&255u):fault?3:0;}
 #ifdef __SWITCH__
 int main(void){consoleInit(NULL);PadState pad;padConfigureInput(1,HidNpadStyleSet_NpadStandard);padInitializeDefault(&pad);logfile=fopen("sdmc:/switch/Skrillex-Universal.log","w");
  const char *path="sdmc:/games/Grand Theft Auto San Andreas/gta_sa.exe";
