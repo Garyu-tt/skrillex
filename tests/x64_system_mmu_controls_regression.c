@@ -16,6 +16,9 @@ enum {
     EFER_WRITE = 66,
     EFER_SECOND_READ = 68,
     CPUID_OFFSET = 70,
+    BOOT_ENTRY_OFFSET = 0x200,
+    BOOT_CS = 0x10,
+    BOOT_DS = 0x18,
     KERNEL_CS = 8,
     KERNEL_SS = 16,
     USER_CS_INDEX = 24,
@@ -54,6 +57,7 @@ enum {
 #define CR0_BASE (SKR_X64_CR0_PE | SKR_X64_CR0_ET | SKR_X64_CR0_NE | SKR_X64_CR0_PG)
 #define EFER_BASE (SKR_X64_EFER_LME | SKR_X64_EFER_LMA | SKR_X64_EFER_SCE)
 #define INITIAL_RFLAGS (SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF | UINT64_C(0x441))
+#define RFLAGS_DF (UINT64_C(1) << 10)
 #define INITIAL_CR2 UINT64_C(0x1234abcde)
 #define INITIAL_DATA UINT64_C(0xc5124a68f0b37e95)
 #define STORED_DATA UINT64_C(0x4c18e2b960f37da5)
@@ -73,7 +77,8 @@ static const uint8_t control_code[] = {
     [EFER_FIRST_READ] = 0x0f, 0x32,
     [EFER_WRITE] = 0x0f, 0x30,
     [EFER_SECOND_READ] = 0x0f, 0x32,
-    [CPUID_OFFSET] = 0x0f, 0xa2
+    [CPUID_OFFSET] = 0x0f, 0xa2,
+    [BOOT_ENTRY_OFFSET] = 0xfc, 0xfa, 0xf4 /* cld; cli; hlt */
 };
 
 static const uint8_t target_code[] = {0xb8, 0x11, 0x22, 0x33, 0x44, 0xf4};
@@ -357,11 +362,49 @@ static void verify_invalid_controls(SkrX64RunMode mode) {
     assert(!memcmp(before.registers, state.registers, sizeof before.registers));
 }
 
+static void verify_linux_boot_entry(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrMachine *machine = &fixture.machine;
+    assert(skr_machine_map_ram(machine, CODE_VA, fixture.control, sizeof fixture.control,
+                               SKR_MACHINE_READ | SKR_MACHINE_EXECUTE) == SKR_MACHINE_OK);
+    memset(fixture.data, 0, sizeof fixture.data); /* synthetic boot parameters */
+    assert(skr_machine_map_ram(machine, DATA_VA, fixture.data, sizeof fixture.data,
+                               SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    write64(machine, leaf_address(CODE_VA), CODE_VA | PTE_PRESENT);
+    write64(machine, leaf_address(DATA_VA), DATA_VA | PTE_PRESENT | PTE_WRITE);
+    write64(machine, GDT_PA + BOOT_CS, CODE_DESCRIPTOR);
+    write64(machine, GDT_PA + BOOT_DS, STACK_DESCRIPTOR);
+
+    const uint64_t entry = CODE_VA + BOOT_ENTRY_OFFSET;
+    SkrX64SystemState state = initial_state(0, entry);
+    state.cs = BOOT_CS;
+    state.ss = BOOT_DS;
+    state.registers[6] = DATA_VA;
+    state.rflags = (state.rflags & ~SKR_X64_INTERRUPT_RFLAGS_IF) | RFLAGS_DF;
+    const SkrX64SystemState before = state;
+    SkrX64RunResult result;
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == entry + 1);
+    assert(result.native_blocks == (size_t)(mode == SKR_X64_RUN_NATIVE));
+    assert(state.rflags == (before.rflags & ~RFLAGS_DF) && state.defined_flags == before.defined_flags);
+    assert(state.registers[6] == DATA_VA);
+    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+    assert(state.cs == BOOT_CS && state.ss == BOOT_DS && !state.halted);
+
+    assert(run(&fixture, &prepared, &state, 2, mode, &result) == SKR_X64_RUN_HALTED);
+    assert(result.instructions == 2 && state.rip == entry + 3 && state.halted);
+    assert(state.rflags == (before.rflags & ~RFLAGS_DF) && state.defined_flags == before.defined_flags);
+    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+    assert(read64(machine, leaf_address(DATA_VA)) == (DATA_VA | PTE_PRESENT | PTE_WRITE));
+}
+
 static void verify_all(SkrX64RunMode mode) {
     verify_write_protect(mode);
     verify_user_cannot_bypass_write_protect(mode);
     verify_guest_nxe(mode);
     verify_invalid_controls(mode);
+    verify_linux_boot_entry(mode);
 }
 
 int main(void) {
@@ -371,5 +414,6 @@ int main(void) {
         verify_all(SKR_X64_RUN_NATIVE);
         puts("AMD64 system -> AArch64 -> guest CR0.WP and EFER.NXE: PASS");
     }
+    puts("AMD64 kernel entry +0x200 CLD/CLI/HLT: PASS");
     return 0;
 }

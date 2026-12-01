@@ -85,6 +85,13 @@ translated blocks for a canonical operand. A noncanonical operand retires
 as a no-op. CPL3 execution stops with a privilege diagnostic.
 [Intel SDM, INVLPG](https://cdrdv2-public.intel.com/671110/325383-sdm-vol-2abcd.pdf#page=643).
 
+`CLD` and `STD` use the shared AMD64 lift at CPL0 and CPL3. The prepared
+entry regression starts at offset `0x200` with RSI pointing at boot
+parameters, follows `CLD` with `CLI`, and stops at `HLT`. The test exercises
+the first two instructions of the Linux 6.12 compressed kernel's 64-bit entry.
+[Linux x86 boot protocol](https://docs.kernel.org/6.12/arch/x86/boot.html#id19),
+[Linux 6.12 startup_64](https://github.com/torvalds/linux/blob/v6.12/arch/x86/boot/compressed/head_64.S#L286-L299).
+
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index
 rollover and can report an interrupt request after publishing a used record.

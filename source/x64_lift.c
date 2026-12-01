@@ -7,6 +7,7 @@ typedef enum InstructionKind {
     X64_MOV_REGISTER,
     X64_MOV_MEMORY,
     X64_ALU_REGISTER,
+    X64_SET_DIRECTION,
     X64_JMP,
     X64_JCC,
     X64_RETURN
@@ -286,6 +287,9 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         if (size - position < count) return DECODE_INCOMPLETE;
         decoded.immediate = sign_extend(read_le(code + position, count), count * 8);
         position += count;
+    } else if (!rex && (opcode == 0xfc || opcode == 0xfd)) {
+        decoded.kind = X64_SET_DIRECTION;
+        decoded.immediate = opcode == 0xfd;
     } else if (!rex && (opcode == 0x90 || opcode == 0xc3)) {
         decoded.kind = opcode == 0xc3 ? X64_RETURN : X64_NOP;
     } else {
@@ -475,6 +479,9 @@ static int lift_register_effect(UsirProgram *program,
                             read_register(program, instruction->width, instruction->source));
     case X64_ALU_REGISTER:
         return lift_alu(program, instruction);
+    case X64_SET_DIRECTION:
+        return set_flag(program, USIR_FLAG_DIRECTION,
+                        constant(program, 1, instruction->immediate));
     default:
         return 1;
     }

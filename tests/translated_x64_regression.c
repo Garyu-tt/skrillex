@@ -2,6 +2,7 @@
 #include "skrillex/aarch64_emit.h"
 #include "skrillex/elf64_image.h"
 #include "skrillex/pe64_image.h"
+#include "skrillex/x64_lift.h"
 #include "skrillex/x64_run.h"
 
 #include <assert.h>
@@ -393,6 +394,73 @@ static void verify_wide_dispatch(void) {
     usir_program_free(&program);
 }
 
+static void verify_direction_flag(SkrX64RunMode mode) {
+    const uint64_t direction = UINT64_C(1) << USIR_FLAG_DIRECTION;
+    const uint64_t arithmetic = (UINT64_C(1) << USIR_FLAG_PARITY) |
+                                (UINT64_C(1) << USIR_FLAG_AUXILIARY) |
+                                (UINT64_C(1) << USIR_FLAG_SIGN) |
+                                (UINT64_C(1) << USIR_FLAG_OVERFLOW);
+    for (unsigned set = 0; set <= 1; ++set) {
+        uint8_t bytes[] = {
+            0xb8, 0xff, 0xff, 0xff, 0x7f, /* mov eax,0x7fffffff */
+            0xb9, 1, 0, 0, 0,           /* mov ecx,1 */
+            0x01, 0xc8,                  /* add eax,ecx */
+            0xfd, 0xfc, 0xc3            /* std; cld; ret */
+        };
+        if (set) bytes[sizeof bytes - 2] = 0xc3;
+        const size_t size = sizeof bytes - set;
+        SkrX64RunResult result;
+        assert(skr_x64_run_code(bytes, size, CODE_ADDRESS, CODE_ADDRESS, 8, mode, &result) ==
+               SKR_X64_RUN_OK);
+        assert(result.instructions == 6 - set && result.guest_pc == CODE_ADDRESS + size);
+        assert(result.machine.registers[0] == UINT64_C(0x80000000));
+        assert(result.machine.flags == (arithmetic | (set ? direction : 0)));
+        assert(result.machine.defined_flags == (UINT64_C(1) << USIR_FLAG_COUNT) - 1);
+        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks > 0);
+    }
+}
+
+static void verify_direction_defined(SkrX64RunMode mode) {
+    const uint64_t direction = UINT64_C(1) << USIR_FLAG_DIRECTION;
+    const uint64_t other_values = (UINT64_C(1) << USIR_FLAG_CARRY) |
+                                  (UINT64_C(1) << USIR_FLAG_ZERO) |
+                                  (UINT64_C(1) << USIR_FLAG_OVERFLOW);
+    const uint64_t other_defined = (UINT64_C(1) << USIR_FLAG_CARRY) |
+                                   (UINT64_C(1) << USIR_FLAG_ZERO) |
+                                   (UINT64_C(1) << USIR_FLAG_SIGN);
+    UsirProgram program;
+    usir_program_init(&program);
+    for (unsigned set = 0; set <= 1; ++set) {
+        const uint8_t bytes[] = {(uint8_t)(0xfc + set), 0xc3};
+        SkrX64LiftResult lift;
+        assert(skr_x64_lift_block(bytes, sizeof bytes, CODE_ADDRESS, &program, &lift) ==
+               USIR_STATUS_OK);
+        assert(lift.instruction_count == 2 && lift.bytes_consumed == sizeof bytes);
+        UsirMachine machine = {
+            .registers = {[0] = EXPECTED_RAX},
+            .flags = other_values | (set ? 0 : direction),
+            .defined_flags = other_defined
+        };
+        if (mode == SKR_X64_RUN_NATIVE) {
+            uint8_t native_code[256];
+            SkrAarch64EmitResult emission;
+            SkrNativeCodeResult execution;
+            assert(skr_aarch64_emit_machine(&program, native_code, sizeof native_code, &emission) ==
+                   SKR_AARCH64_EMIT_OK);
+            assert(skr_native_code_execute_machine(native_code, emission.code_size, &machine,
+                                                    &execution) == SKR_NATIVE_CODE_OK);
+            assert(execution.machine_status == USIR_STATUS_OK);
+        } else {
+            assert(usir_execute(&program, &machine, NULL) == USIR_STATUS_OK);
+        }
+        assert(machine.exited && machine.next_pc == CODE_ADDRESS + sizeof bytes);
+        assert(machine.flags == (other_values | (set ? direction : 0)));
+        assert(machine.defined_flags == (other_defined | direction));
+        assert(machine.registers[0] == EXPECTED_RAX);
+    }
+    usir_program_free(&program);
+}
+
 int main(int argc, char **argv) {
     uint8_t pe[1024];
     uint8_t elf[4096 + sizeof guest_code];
@@ -443,12 +511,16 @@ int main(int argc, char **argv) {
     verify_machine_memory(SKR_X64_RUN_REFERENCE);
     verify_loop(SKR_X64_RUN_REFERENCE);
     verify_wide_dispatch();
+    verify_direction_flag(SKR_X64_RUN_REFERENCE);
+    verify_direction_defined(SKR_X64_RUN_REFERENCE);
     if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
         verify_stops(SKR_X64_RUN_NATIVE);
         verify_machine_memory(SKR_X64_RUN_NATIVE);
         verify_loop(SKR_X64_RUN_NATIVE);
         verify_native_arithmetic();
         verify_native_conditions();
+        verify_direction_flag(SKR_X64_RUN_NATIVE);
+        verify_direction_defined(SKR_X64_RUN_NATIVE);
         puts("PE32+ and static ELF64 AMD64 path: native AArch64 PASS");
     } else {
         puts("PE32+ and static ELF64 AMD64 path: USIR reference PASS");
