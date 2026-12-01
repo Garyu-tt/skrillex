@@ -212,8 +212,7 @@ static SkrX64InterruptStatus stage_descriptor(const SkrMachine *machine,
     return SKR_X64_INTERRUPT_OK;
 }
 
-static void apply_descriptor(const StagedDescriptor *descriptor) {
-    skr_x64_mmu_apply_ad(&descriptor->read_updates);
+static void apply_descriptor_accessed(const StagedDescriptor *descriptor) {
     skr_x64_mmu_apply_ad(&descriptor->write_updates);
     if (descriptor->accessed) *descriptor->accessed |= SEG_ACCESSED;
 }
@@ -287,7 +286,7 @@ static SkrX64InterruptStatus enter_interrupt(const SkrMachine *machine,
         return SKR_X64_INTERRUPT_NOT_PENDING;
 
     skr_x64_mmu_apply_ad(&idt.updates);
-    apply_descriptor(&cs);
+    skr_x64_mmu_apply_ad(&cs.read_updates);
     skr_x64_mmu_apply_ad(&stack.updates);
     size_t end = frame_size;
     for (size_t i = stack.count; i > 0; --i) {
@@ -295,6 +294,8 @@ static SkrX64InterruptStatus enter_interrupt(const SkrMachine *machine,
         end -= span->size;
         memcpy(span->destination, frame + end, span->size);
     }
+    /* Entry pushes the frame before loading the new CS descriptor. */
+    apply_descriptor_accessed(&cs);
     state->rip = target;
     state->rsp = frame_address;
     state->rflags &= ~(SKR_X64_INTERRUPT_RFLAGS_IF | RFLAGS_TF | RFLAGS_NT |
@@ -384,8 +385,10 @@ SkrX64InterruptStatus skr_x64_interrupt_iretq(const SkrMachine *machine,
     if (status != SKR_X64_INTERRUPT_OK) return status;
 
     skr_x64_mmu_apply_ad(&stack.updates);
-    apply_descriptor(&cs);
-    apply_descriptor(&ss);
+    skr_x64_mmu_apply_ad(&cs.read_updates);
+    apply_descriptor_accessed(&cs);
+    skr_x64_mmu_apply_ad(&ss.read_updates);
+    apply_descriptor_accessed(&ss);
     *state = restored;
     return SKR_X64_INTERRUPT_OK;
 }

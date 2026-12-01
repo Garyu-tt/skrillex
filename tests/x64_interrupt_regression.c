@@ -559,6 +559,24 @@ static void check_split_descriptor(void) {
     assert((*pte(&fixture, GDT + PAGE_SIZE) & (ACCESSED | DIRTY)) == (ACCESSED | DIRTY));
 }
 
+static void check_descriptor_stack_alias(void) {
+    Fixture fixture;
+    init(&fixture, SKR_MACHINE_READ | SKR_MACHINE_WRITE);
+    fixture.config.gdtr_base = GDT + PAGE_SIZE - 32;
+    fixture.config.gdtr_limit = 15;
+    fixture.config.gdtr_loaded = 1;
+    put(pte(&fixture, GDT), STACK_LOW_PA | PRESENT | WRITE, 8);
+    uint8_t *const saved_rip = fixture.stack_low + PAGE_SIZE - 24;
+    put(saved_rip, UINT64_C(0x00af9a000000ffff), 8);
+
+    SkrX64InterruptState state = initial();
+    assert(enter(&fixture, &state, NULL) == SKR_X64_INTERRUPT_OK);
+    assert(state.rip == HANDLER && state.rsp == FRAME);
+    /* The access byte aliases byte 5 of the newly saved RIP. */
+    assert(qword(saved_rip) == (ORIGINAL_RIP | (UINT64_C(1) << 40)));
+    assert((*pte(&fixture, GDT) & (ACCESSED | DIRTY)) == (ACCESSED | DIRTY));
+}
+
 int main(void) {
     check_roundtrip();
     check_bad_gates();
@@ -571,6 +589,7 @@ int main(void) {
     check_descriptor_write_protect();
     check_return_descriptors();
     check_split_descriptor();
+    check_descriptor_stack_alias();
     puts("AMD64 IDT interrupt entry, atomic LAPIC acceptance and IRETQ: PASS");
     puts("AMD64 #PF error frame, saved RF and atomic entry: PASS");
     puts("AMD64 guest GDT descriptors, Accessed bit and rollback: PASS");
