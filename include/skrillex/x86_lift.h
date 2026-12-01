@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 #ifndef SKRILLEX_X86_LIFT_H
 #define SKRILLEX_X86_LIFT_H
 

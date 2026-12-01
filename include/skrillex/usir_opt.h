@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 #ifndef SKRILLEX_USIR_OPT_H
 #define SKRILLEX_USIR_OPT_H
 

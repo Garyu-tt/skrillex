@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "skrillex/usir.h"
 
 #include <stdio.h>

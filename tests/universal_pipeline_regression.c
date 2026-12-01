@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "skrillex/aarch64_emit.h"
 #include "skrillex/block_cache.h"
 #include "skrillex/x86_lift.h"

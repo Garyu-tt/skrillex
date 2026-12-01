@@ -2,6 +2,8 @@
 
 Independent experimental deterministic threshold-graph x86 runtime for Nintendo Switch. No Wine, Latitude, Box64 or installed-title launcher. The game is not distributed with this repository.
 
+Skrillex source is available under GNU GPL version 3 or, at your option, any later version. See [LICENSE](LICENSE) and [third-party notices](third_party/README.md).
+
 ## Universal translation foundation
 
 The `codex/universal-foundation` development branch preserves the R52

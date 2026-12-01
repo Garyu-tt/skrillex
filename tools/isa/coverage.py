@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Validate evidence-backed ISA support claims and render a compact summary."""
 
 from __future__ import annotations

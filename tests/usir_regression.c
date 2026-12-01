@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 #define main skrillex_runtime_main
 #include "../source/main.c"
 #undef main

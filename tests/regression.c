@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Public synthetic instruction fixtures; no game binary required. */
 #define main skrillex_runtime_main
 #include "../source/main.c"

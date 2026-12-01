@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Import a pinned Intel XED snapshot into a deterministic JSON catalog."""
 
 from __future__ import annotations

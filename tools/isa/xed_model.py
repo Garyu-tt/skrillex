@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Parse Intel XED instruction records into a deterministic neutral catalog.
 
 XED describes encodings, operands, attributes, and architectural flag effects.

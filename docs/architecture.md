@@ -246,10 +246,9 @@ increment. Target-only behavior requires a separately recorded hardware gate.
 
 ## Source and licensing provenance
 
-The audited repository has no project `LICENSE`. Before vendoring source or
-generated databases, the project needs explicit outbound licensing and a
-third-party notice/provenance file. Preserve per-file notices and do not assume
-that an entire upstream tree has one uniform license.
+Skrillex's own code is licensed under GNU GPL-3.0-or-later. The
+[third-party inventory](../third_party/README.md) records current dependency
+roles, original notices, and the per-file review required for future imports.
 
 Primary sources considered for the architecture are:
 

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 #ifndef SKRILLEX_BLOCK_CACHE_H
 #define SKRILLEX_BLOCK_CACHE_H
 
