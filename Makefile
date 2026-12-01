@@ -13,7 +13,7 @@ SPIRV_COMPUTE_GLSL ?= $(BUILD_DIR)/shader/storage-arithmetic.glsl
 DEVKITPRO ?= /opt/devkitpro
 DEVKITA64 ?= $(DEVKITPRO)/devkitA64
 SWITCH_CC = $(DEVKITA64)/bin/aarch64-none-elf-gcc
-SWITCH_LIBNX = $(DEVKITPRO)/libnx
+SWITCH_LIBNX ?= $(DEVKITPRO)/libnx
 SWITCH_FLAGS = -D__SWITCH__ -DSKR_ENABLE_TRANSLATION -march=armv8-a+crc+crypto \
 	-mtune=cortex-a57 -mtp=soft -fPIE -ffunction-sections -fdata-sections
 
@@ -144,10 +144,11 @@ switch-gpu-spirv: shader-compute
 	$(MAKE) -C experiments/switch_gpu DEVKITPRO="$(DEVKITPRO)" \
 		SPIRV_COMPUTE_GLSL="$(abspath $(SPIRV_COMPUTE_GLSL))"
 
-$(BUILD_DIR)/Skrillex-Universal.elf: source/main.c $(TRANSLATION) $(HEADERS) | $(BUILD_DIR)
+$(BUILD_DIR)/Skrillex-Universal.elf: source/main.c $(TRANSLATION) $(HEADERS) Makefile \
+		$(SWITCH_LIBNX)/switch.specs | $(BUILD_DIR)
 	"$(SWITCH_CC)" $(CPPFLAGS) $(CFLAGS) $(WARN) $(SWITCH_FLAGS) $(filter %.c,$^) \
-		-I"$(SWITCH_LIBNX)/include" -L"$(SWITCH_LIBNX)/lib" \
-		-specs="$(SWITCH_LIBNX)/switch.specs" -Wl,--gc-sections -lm -lnx -o "$@"
+		-I"$(SWITCH_LIBNX)/include" -specs="$(SWITCH_LIBNX)/switch.specs" \
+		-Wl,--gc-sections -lm "$(SWITCH_LIBNX)/lib/libnx.a" -o "$@"
 
 $(BUILD_DIR)/Skrillex-Universal.nacp: Makefile | $(BUILD_DIR)
 	"$(DEVKITPRO)/tools/bin/nacptool" --create "Skrillex Universal" InfraCare 0.54.0 "$@"

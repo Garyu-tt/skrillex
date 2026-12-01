@@ -4,7 +4,10 @@ ifeq ($(strip $(DEVKITPRO)),)
 $(error DEVKITPRO is not set; install the devkitPro switch-dev group and export DEVKITPRO)
 endif
 
-include $(DEVKITPRO)/libnx/switch_rules
+SWITCH_LIBNX ?= $(DEVKITPRO)/libnx
+DEKO3D_SDK   := $(DEVKITPRO)/libnx
+
+include $(SWITCH_LIBNX)/switch_rules
 
 ifneq ($(strip $(SPIRV_COMPUTE_GLSL)),)
 TARGET        := switch_gpu_spirv_smoke
@@ -39,10 +42,11 @@ ELF2NRO       := $(DEVKITPRO)/tools/bin/elf2nro
 ARCH          := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
 WARNINGS      := -Wall -Wextra -Wpedantic -Werror -Wconversion -Wsign-conversion -Wshadow
 CFLAGS        := -std=c11 -O2 -g3 $(WARNINGS) $(ARCH) -ffunction-sections -fdata-sections \
-	-D__SWITCH__ -DSKR_GPU_COMPUTE_SOURCE='"$(SHADER_LABEL)"' -isystem $(DEVKITPRO)/libnx/include
-LDFLAGS       := -specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) \
+	-D__SWITCH__ -DSKR_GPU_COMPUTE_SOURCE='"$(SHADER_LABEL)"' \
+	-isystem $(SWITCH_LIBNX)/include -isystem $(DEKO3D_SDK)/include
+LDFLAGS       := -specs=$(SWITCH_LIBNX)/switch.specs -g $(ARCH) \
 	-Wl,--gc-sections -Wl,-Map,$(MAP)
-LDLIBS        := -L$(DEVKITPRO)/libnx/lib -ldeko3dd -lnx
+LDLIBS        := $(DEKO3D_SDK)/lib/libdeko3dd.a $(SWITCH_LIBNX)/lib/libnx.a
 
 .PHONY: all clean tool-versions
 
@@ -54,7 +58,7 @@ $(BUILD) $(SHADER_DIR):
 $(OBJECT): $(SOURCE_DIR)/main.c Makefile | $(BUILD)
 	$(CC) $(CFLAGS) -MMD -MP -c $< -o $@
 
-$(ELF): $(OBJECT)
+$(ELF): $(OBJECT) $(SWITCH_LIBNX)/switch.specs
 	$(CC) $(LDFLAGS) $< $(LDLIBS) -o $@
 
 $(NACP): Makefile | $(BUILD)
