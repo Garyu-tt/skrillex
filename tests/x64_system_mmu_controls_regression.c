@@ -1,0 +1,375 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "skrillex/x64_run.h"
+
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+enum {
+    PAGE_SIZE = 4096,
+    CR0_WRITE_OFFSET = 4,
+    CR0_READBACK_OFFSET = 7,
+    WRITE_ALLOWED_OFFSET = 11,
+    CR0_READ_WP_OFFSET = 18,
+    WRITE_DENIED_OFFSET = 22,
+    EFER_FIRST_READ = 64,
+    EFER_WRITE = 66,
+    EFER_SECOND_READ = 68,
+    CPUID_OFFSET = 70,
+    KERNEL_CS = 8,
+    KERNEL_SS = 16,
+    USER_CS_INDEX = 24,
+    USER_SS_INDEX = 32,
+    USER_CS = USER_CS_INDEX | 3,
+    USER_SS = USER_SS_INDEX | 3,
+    GDT_LIMIT = USER_SS_INDEX + 7,
+    PF_VECTOR = SKR_X64_INTERRUPT_PAGE_FAULT_VECTOR,
+    IDT_LIMIT = PF_VECTOR * 16 + 15,
+    DATA_OFFSET = 0x38
+};
+
+#define CODE_VA UINT64_C(0x0000306600000000)
+#define NX_VA (CODE_VA + PAGE_SIZE)
+#define GDT_VA (CODE_VA + 2 * PAGE_SIZE)
+#define IDT_VA (CODE_VA + 3 * PAGE_SIZE)
+#define DATA_VA (CODE_VA + 4 * PAGE_SIZE)
+#define USER_DATA_VA (CODE_VA + 5 * PAGE_SIZE)
+#define TABLE_PA UINT64_C(0x110000000)
+#define CODE_PA UINT64_C(0x210000000)
+#define NX_PA UINT64_C(0x330000000)
+#define GDT_PA UINT64_C(0x420000000)
+#define IDT_PA UINT64_C(0x530000000)
+#define DATA_PA UINT64_C(0x640000000)
+#define USER_DATA_PA UINT64_C(0x750000000)
+
+#define PTE_PRESENT UINT64_C(1)
+#define PTE_WRITE (UINT64_C(1) << 1)
+#define PTE_USER (UINT64_C(1) << 2)
+#define PTE_ACCESSED (UINT64_C(1) << 5)
+#define PTE_DIRTY (UINT64_C(1) << 6)
+#define PTE_NX (UINT64_C(1) << 63)
+#define DESC_DPL3 (UINT64_C(3) << 45)
+#define CODE_DESCRIPTOR UINT64_C(0x00af9a000000ffff)
+#define STACK_DESCRIPTOR UINT64_C(0x00cf92000000ffff)
+#define CR0_BASE (SKR_X64_CR0_PE | SKR_X64_CR0_ET | SKR_X64_CR0_NE | SKR_X64_CR0_PG)
+#define EFER_BASE (SKR_X64_EFER_LME | SKR_X64_EFER_LMA | SKR_X64_EFER_SCE)
+#define INITIAL_RFLAGS (SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF | UINT64_C(0x441))
+#define INITIAL_CR2 UINT64_C(0x1234abcde)
+#define INITIAL_DATA UINT64_C(0xc5124a68f0b37e95)
+#define STORED_DATA UINT64_C(0x4c18e2b960f37da5)
+#define DENIED_DATA UINT64_C(0xfedcb5127a0e8693)
+#define CODE_MARK UINT64_C(0x44332211)
+#define CPUID_NX (UINT64_C(1) << 20)
+
+static const uint8_t control_code[] = {
+    0x41, 0x0f, 0x20, 0xc0,                   /* mov r8,cr0 */
+    [CR0_WRITE_OFFSET] = 0x0f, 0x22, 0xc0,    /* mov cr0,rax */
+    [CR0_READBACK_OFFSET] = 0x41, 0x0f, 0x20, 0xc1, /* mov r9,cr0 */
+    [WRITE_ALLOWED_OFFSET] = 0x48, 0x89, 0x13, /* mov [rbx],rdx */
+    0x41, 0x0f, 0x22, 0xc2,                   /* mov cr0,r10 */
+    [CR0_READ_WP_OFFSET] = 0x41, 0x0f, 0x20, 0xc3, /* mov r11,cr0 */
+    [WRITE_DENIED_OFFSET] = 0x48, 0x89, 0x33, /* mov [rbx],rsi */
+    0xf4,
+    [EFER_FIRST_READ] = 0x0f, 0x32,
+    [EFER_WRITE] = 0x0f, 0x30,
+    [EFER_SECOND_READ] = 0x0f, 0x32,
+    [CPUID_OFFSET] = 0x0f, 0xa2
+};
+
+static const uint8_t target_code[] = {0xb8, 0x11, 0x22, 0x33, 0x44, 0xf4};
+
+static const SkrX64MmuConfig prepared = {
+    .cr3 = TABLE_PA, .physical_address_bits = 48, .write_protect = 1, .nx_enabled = 1
+};
+
+typedef struct Fixture {
+    SkrMachine machine;
+    SkrX64Lapic lapic;
+    uint8_t tables[4 * PAGE_SIZE];
+    uint8_t control[sizeof control_code];
+    uint8_t target[sizeof target_code];
+    uint8_t gdt[PAGE_SIZE];
+    uint8_t idt[PAGE_SIZE];
+    uint8_t data[PAGE_SIZE];
+    uint8_t user_data[PAGE_SIZE];
+} Fixture;
+
+static size_t index_offset(uint64_t linear, unsigned shift) {
+    return (size_t)((linear >> shift) & UINT64_C(0x1ff)) * 8;
+}
+
+static uint64_t leaf_address(uint64_t linear) {
+    return TABLE_PA + 3 * PAGE_SIZE + index_offset(linear, 12);
+}
+
+static void write64(const SkrMachine *machine, uint64_t address, uint64_t value) {
+    assert(skr_machine_write_le(machine, address, 8, value) == SKR_MACHINE_OK);
+}
+
+static uint64_t read64(const SkrMachine *machine, uint64_t address) {
+    uint64_t value;
+    assert(skr_machine_read_le(machine, address, 8, &value) == SKR_MACHINE_OK);
+    return value;
+}
+
+static void init_fixture(Fixture *fixture) {
+    memset(fixture, 0, sizeof *fixture);
+    memcpy(fixture->control, control_code, sizeof control_code);
+    memcpy(fixture->target, target_code, sizeof target_code);
+    memset(fixture->data, 0xa5, sizeof fixture->data);
+    memset(fixture->user_data, 0x5a, sizeof fixture->user_data);
+    SkrMachine *machine = &fixture->machine;
+    assert(skr_machine_map_ram(machine, TABLE_PA, fixture->tables, sizeof fixture->tables,
+                               SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    assert(skr_machine_map_ram(machine, CODE_PA, fixture->control, sizeof fixture->control,
+                               SKR_MACHINE_READ | SKR_MACHINE_EXECUTE) == SKR_MACHINE_OK);
+    assert(skr_machine_map_ram(machine, NX_PA, fixture->target, sizeof fixture->target,
+                               SKR_MACHINE_READ | SKR_MACHINE_EXECUTE) == SKR_MACHINE_OK);
+    const uint64_t pages[] = {GDT_PA, IDT_PA, DATA_PA, USER_DATA_PA};
+    uint8_t *buffers[] = {fixture->gdt, fixture->idt, fixture->data, fixture->user_data};
+    for (size_t page = 0; page < sizeof pages / sizeof pages[0]; ++page)
+        assert(skr_machine_map_ram(machine, pages[page], buffers[page], PAGE_SIZE,
+                                   SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    assert(skr_x64_lapic_map(&fixture->lapic, machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+
+    for (unsigned level = 0; level < 3; ++level) {
+        uint64_t table = TABLE_PA + level * PAGE_SIZE;
+        write64(machine, table + index_offset(CODE_VA, 39 - 9 * level),
+                (table + PAGE_SIZE) | PTE_PRESENT | PTE_WRITE | PTE_USER);
+    }
+    write64(machine, leaf_address(CODE_VA), CODE_PA | PTE_PRESENT | PTE_USER);
+    write64(machine, leaf_address(NX_VA), NX_PA | PTE_PRESENT | PTE_NX);
+    write64(machine, leaf_address(GDT_VA), GDT_PA | PTE_PRESENT | PTE_WRITE);
+    write64(machine, leaf_address(IDT_VA), IDT_PA | PTE_PRESENT);
+    write64(machine, leaf_address(DATA_VA), DATA_PA | PTE_PRESENT);
+    write64(machine, leaf_address(USER_DATA_VA), USER_DATA_PA | PTE_PRESENT | PTE_USER);
+
+    write64(machine, GDT_PA + KERNEL_CS, CODE_DESCRIPTOR);
+    write64(machine, GDT_PA + KERNEL_SS, STACK_DESCRIPTOR);
+    write64(machine, GDT_PA + USER_CS_INDEX, CODE_DESCRIPTOR | DESC_DPL3);
+    write64(machine, GDT_PA + USER_SS_INDEX, STACK_DESCRIPTOR | DESC_DPL3);
+    write64(machine, DATA_PA + DATA_OFFSET, INITIAL_DATA);
+    write64(machine, USER_DATA_PA + DATA_OFFSET, INITIAL_DATA);
+}
+
+static SkrX64RunStatus run(Fixture *fixture, const SkrX64MmuConfig *paging,
+                           SkrX64SystemState *state, size_t budget, SkrX64RunMode mode,
+                           SkrX64RunResult *result) {
+    const SkrX64SystemConfig config = {
+        .idt = {
+            .idtr_base = IDT_VA, .limit = IDT_LIMIT, .cs = KERNEL_CS, .ss = KERNEL_SS,
+            .gdtr_base = GDT_VA, .gdtr_limit = GDT_LIMIT, .gdtr_loaded = 1
+        },
+        .lapic = &fixture->lapic
+    };
+    return skr_x64_run_system(&fixture->machine, paging, &config, CODE_VA,
+                              PAGE_SIZE + sizeof target_code, state, budget, mode, result);
+}
+
+static SkrX64SystemState initial_state(unsigned cpl, uint64_t rip) {
+    const uint64_t data = cpl ? USER_DATA_VA : DATA_VA;
+    return (SkrX64SystemState){
+        .registers = {[0] = CR0_BASE, [2] = STORED_DATA, [3] = data + DATA_OFFSET,
+                      [4] = data + 0xff0, [6] = DENIED_DATA, [10] = CR0_BASE | SKR_X64_CR0_WP},
+        .rip = rip,
+        .rflags = INITIAL_RFLAGS,
+        .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS,
+        .cs = cpl ? USER_CS : KERNEL_CS, .ss = cpl ? USER_SS : KERNEL_SS, .segments_loaded = 1,
+        .cr2 = INITIAL_CR2,
+        .syscall = {.sce = 1}
+    };
+}
+
+static void verify_page_fault(Fixture *fixture, SkrX64SystemState *state, uint64_t address,
+                              uint32_t error, SkrX64RunMode mode) {
+    SkrX64SystemState before = *state;
+    SkrX64RunResult result;
+    /* A deliberately empty gate stops delivery while retaining the original #PF. */
+    assert(run(fixture, &prepared, state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+    assert(!result.instructions && !result.exception_entries && result.interrupt_vector == PF_VECTOR);
+    assert(result.interrupt_status == SKR_X64_INTERRUPT_INVALID_GATE);
+    assert(result.mmu_status == SKR_X64_MMU_PAGE_FAULT && result.mmu.linear_address == address);
+    assert(result.mmu.page_fault_error == error && result.memory_address == address);
+    assert(state->rip == before.rip && state->cr2 == address && !state->page_fault_active);
+    assert(state->cs == before.cs && state->ss == before.ss && state->rflags == before.rflags);
+    assert(!memcmp(before.registers, state->registers, sizeof before.registers));
+}
+
+static void verify_write_protect(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    const SkrMachine *machine = &fixture.machine;
+    SkrX64SystemState state = initial_state(0, CODE_VA);
+    SkrX64RunResult result;
+
+    assert(run(&fixture, &prepared, &state, 2, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 2 && state.rip == CODE_VA + CR0_READBACK_OFFSET);
+    assert(state.registers[8] == (CR0_BASE | SKR_X64_CR0_WP));
+    assert(state.mmu_controls_loaded && !state.write_protect && state.nx_enabled);
+
+    /* Each call still receives the original WP=1 configuration. */
+    assert(run(&fixture, &prepared, &state, 3, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 3 && state.rip == CODE_VA + CR0_READ_WP_OFFSET);
+    assert(state.registers[9] == CR0_BASE && state.write_protect && state.nx_enabled);
+    assert(read64(machine, DATA_PA + DATA_OFFSET) == STORED_DATA);
+    assert(read64(machine, leaf_address(DATA_VA)) == (DATA_PA | PTE_PRESENT | PTE_ACCESSED | PTE_DIRTY));
+    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks > 0);
+
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == CODE_VA + WRITE_DENIED_OFFSET);
+    assert(state.registers[11] == (CR0_BASE | SKR_X64_CR0_WP));
+    const uint64_t leaf = DATA_PA | PTE_PRESENT;
+    write64(machine, leaf_address(DATA_VA), leaf);
+    uint8_t before[PAGE_SIZE];
+    memcpy(before, fixture.data, sizeof before);
+    verify_page_fault(&fixture, &state, DATA_VA + DATA_OFFSET,
+                      SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_WRITE, mode);
+    assert(state.write_protect && state.nx_enabled);
+    assert(!memcmp(before, fixture.data, sizeof before));
+    assert(read64(machine, leaf_address(DATA_VA)) == leaf);
+}
+
+static void verify_user_cannot_bypass_write_protect(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrX64SystemState state = initial_state(3, CODE_VA + WRITE_ALLOWED_OFFSET);
+    state.mmu_controls_loaded = 1;
+    state.nx_enabled = 1;
+    uint8_t before[PAGE_SIZE];
+    memcpy(before, fixture.user_data, sizeof before);
+    verify_page_fault(&fixture, &state, USER_DATA_VA + DATA_OFFSET,
+                      SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_WRITE | SKR_X64_MMU_PF_USER, mode);
+    assert(!state.write_protect && state.nx_enabled);
+    assert(!memcmp(before, fixture.user_data, sizeof before));
+    assert(read64(&fixture.machine, leaf_address(USER_DATA_VA)) ==
+           (USER_DATA_PA | PTE_PRESENT | PTE_USER));
+
+    const uint64_t entries[] = {CODE_VA, CODE_VA + CR0_WRITE_OFFSET};
+    for (size_t index = 0; index < sizeof entries / sizeof entries[0]; ++index) {
+        state.rip = entries[index];
+        const SkrX64SystemState old = state;
+        SkrX64RunResult result;
+        assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_PRIVILEGE_FAULT);
+        assert(!result.instructions && state.rip == old.rip && state.rflags == old.rflags);
+        assert(!state.write_protect && !memcmp(old.registers, state.registers, sizeof state.registers));
+    }
+}
+
+static void set_efer_operand(SkrX64SystemState *state, uint64_t value) {
+    state->registers[0] = (uint32_t)value | UINT64_C(0x91fe263500000000);
+    state->registers[1] = SKR_X64_MSR_EFER;
+    state->registers[2] = (value >> 32) | UINT64_C(0x7654321000000000);
+}
+
+static void verify_guest_nxe(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    const SkrMachine *machine = &fixture.machine;
+    const uint64_t nx_leaf = NX_PA | PTE_PRESENT | PTE_NX;
+    SkrX64SystemState state = initial_state(0, NX_VA);
+    SkrX64RunResult result;
+
+    verify_page_fault(&fixture, &state, NX_VA,
+                      SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_INSTRUCTION, mode);
+    assert(state.mmu_controls_loaded && state.nx_enabled && state.write_protect);
+    assert(read64(machine, leaf_address(NX_VA)) == nx_leaf);
+
+    state.rip = CODE_VA + EFER_FIRST_READ;
+    set_efer_operand(&state, 0);
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == CODE_VA + EFER_WRITE);
+    assert(state.registers[0] == (EFER_BASE | SKR_X64_EFER_NXE) && !state.registers[2]);
+
+    set_efer_operand(&state, EFER_BASE);
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == CODE_VA + EFER_SECOND_READ);
+    assert(!state.nx_enabled && state.write_protect && state.syscall.sce);
+
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == CODE_VA + CPUID_OFFSET);
+    assert(state.registers[0] == EFER_BASE && !state.registers[2] && !state.nx_enabled);
+    state.registers[0] = UINT32_C(0x80000001);
+    state.registers[1] = 0;
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && (state.registers[2] & CPUID_NX) && !state.nx_enabled);
+
+    state.rip = NX_VA;
+    verify_page_fault(&fixture, &state, NX_VA,
+                      SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_RESERVED, mode);
+    assert(!state.nx_enabled && read64(machine, leaf_address(NX_VA)) == nx_leaf);
+
+    state.rip = CODE_VA + EFER_WRITE;
+    set_efer_operand(&state, EFER_BASE | SKR_X64_EFER_NXE);
+    assert(run(&fixture, &prepared, &state, 2, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 2 && state.rip == CODE_VA + CPUID_OFFSET);
+    assert(state.nx_enabled && state.write_protect && state.syscall.sce);
+    assert(state.registers[0] == (EFER_BASE | SKR_X64_EFER_NXE) && !state.registers[2]);
+
+    write64(machine, leaf_address(NX_VA), nx_leaf & ~PTE_NX);
+    state.rip = NX_VA;
+    assert(run(&fixture, &prepared, &state, 4, mode, &result) == SKR_X64_RUN_HALTED);
+    assert(result.instructions == 2 && !result.exception_entries && state.halted);
+    assert(state.rip == NX_VA + sizeof target_code && state.registers[0] == CODE_MARK);
+    assert(read64(machine, leaf_address(NX_VA)) == (NX_PA | PTE_PRESENT | PTE_ACCESSED));
+    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks > 0);
+}
+
+static void verify_invalid_controls(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrX64RunResult result;
+    SkrX64SystemState state = initial_state(0, CODE_VA + CR0_WRITE_OFFSET);
+    const uint64_t invalid_cr0[] = {CR0_BASE | (UINT64_C(1) << 30), CR0_BASE & ~SKR_X64_CR0_PG};
+    for (size_t index = 0; index < sizeof invalid_cr0 / sizeof invalid_cr0[0]; ++index) {
+        state.registers[0] = invalid_cr0[index];
+        SkrX64SystemState before = state;
+        assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_EXECUTION_FAILED);
+        assert(!result.instructions && result.mmu_status == SKR_X64_MMU_INVALID_CONFIG);
+        assert(state.rip == before.rip && state.rflags == before.rflags && state.cr2 == before.cr2);
+        assert(state.write_protect && state.nx_enabled);
+        assert(state.defined_flags == before.defined_flags);
+        assert(!memcmp(before.registers, state.registers, sizeof before.registers));
+    }
+
+    state.rip = CODE_VA + EFER_WRITE;
+    set_efer_operand(&state, SKR_X64_EFER_LMA); /* A rejected LME change leaves SCE and NXE set. */
+    SkrX64SystemState before = state;
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_SYSCALL_FAULT);
+    assert(!result.instructions && result.syscall_status == SKR_X64_SYSCALL_INVALID_VALUE);
+    assert(state.rip == before.rip && state.rflags == before.rflags && state.cr2 == before.cr2);
+    assert(state.syscall.sce && state.nx_enabled && state.write_protect);
+    assert(!memcmp(before.registers, state.registers, sizeof before.registers));
+
+    SkrX64MmuConfig no_nx = prepared;
+    no_nx.nx_enabled = 0;
+    no_nx.write_protect = 0;
+    state = initial_state(0, CODE_VA);
+    assert(run(&fixture, &no_nx, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.registers[8] == CR0_BASE);
+    assert(state.mmu_controls_loaded && !state.nx_enabled && !state.write_protect);
+    state.rip = CODE_VA + EFER_WRITE;
+    set_efer_operand(&state, EFER_BASE | SKR_X64_EFER_NXE);
+    before = state;
+    assert(run(&fixture, &no_nx, &state, 1, mode, &result) == SKR_X64_RUN_SYSCALL_FAULT);
+    assert(!result.instructions && result.syscall_status == SKR_X64_SYSCALL_INVALID_VALUE);
+    assert(state.rip == before.rip && state.rflags == before.rflags && state.cr2 == before.cr2);
+    assert(state.syscall.sce && !state.nx_enabled && !state.write_protect);
+    assert(!memcmp(before.registers, state.registers, sizeof before.registers));
+}
+
+static void verify_all(SkrX64RunMode mode) {
+    verify_write_protect(mode);
+    verify_user_cannot_bypass_write_protect(mode);
+    verify_guest_nxe(mode);
+    verify_invalid_controls(mode);
+}
+
+int main(void) {
+    verify_all(SKR_X64_RUN_REFERENCE);
+    puts("AMD64 system -> USIR -> guest CR0.WP and EFER.NXE: PASS");
+    if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
+        verify_all(SKR_X64_RUN_NATIVE);
+        puts("AMD64 system -> AArch64 -> guest CR0.WP and EFER.NXE: PASS");
+    }
+    return 0;
+}

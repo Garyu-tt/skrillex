@@ -97,6 +97,9 @@ typedef struct SkrX64SystemState {
     SkrX64TaskRegister tr; /* A zero selector uses the optional initial TR. */
     SkrX64SyscallMsrs syscall; /* Zero initializes the fast system-call MSRs. */
     SkrX64SegmentBases segment_bases; /* Canonical FS, GS and kernel GS bases. */
+    unsigned write_protect; /* Active CR0.WP after mmu_controls_loaded. */
+    unsigned nx_enabled; /* Active EFER.NXE after mmu_controls_loaded. */
+    unsigned mmu_controls_loaded; /* Zero seeds the controls from the paging configuration. */
 } SkrX64SystemState;
 
 typedef void (*SkrX64RouteInterrupts)(void *context, SkrX64Lapic *lapic);
@@ -196,6 +199,8 @@ SkrX64RunStatus skr_x64_run_machine_paged(const SkrMachine *machine,
  * The guest can program the canonical FS/GS bases and kernel GS through MSRs.
  * SWAPGS exchanges GS and kernel GS at CPL0. System memory MOV accepts FS/GS
  * overrides and applies the current base before checking guest page rights.
+ * MOV CR0 can change write protection within the prepared long-mode profile.
+ * EFER.NXE can change when supported by the initial paging configuration.
  * CPUID queries the bounded guest CPU profile at CPL0 or CPL3. CPL0 INVLPG
  * invalidates native blocks for a canonical operand without accessing its page.
  */

@@ -69,6 +69,14 @@ for the new root and uses it for code, data, and interrupt delivery. The
 active CR3 persists across calls. MOV from CR2 and both CR3 forms leave
 arithmetic flags undefined. [Intel SDM, MOV to and from control registers](https://cdrdv2-public.intel.com/868141/253667-089-sdm-vol-2b.pdf#page=41), [Intel SDM, four-level CR3](https://cdrdv2-public.intel.com/874249/253668-090-sdm-vol-3a.pdf#page=131).
 
+The CPL0 dispatcher supports register MOV to and from CR0. In the prepared
+long-mode profile, PE, ET, NE and PG read as set. A write can change WP
+and ignores the written ET bit. Other changes stop before retirement.
+WP disabled permits supervisor writes through a guest read-only page
+entry. CPL3 still uses user write permissions. A successful CR0 write
+clears native blocks and persists the new WP for subsequent calls.
+[Intel SDM, CR0 and WP](https://cdrdv2-public.intel.com/874249/253668-090-sdm-vol-3a.pdf#page=74).
+
 The CPL0 dispatcher accepts the 64-bit ModR/M memory form of INVLPG with
 optional REX register extensions. It computes the operand address without
 accessing it or updating its paging entries.
@@ -151,9 +159,12 @@ Recognized privileged instructions in user code stop with a privilege
 diagnostic before retiring. The profile assumes UMIP and IOPL are zero.
 [Intel SDM, 64-bit interrupt stack frame](https://cdrdv2-public.intel.com/874240/325462-090-sdm-vol-1-2abcd-3abcd-4.pdf#page=3355).
 
-The guest can read and write EFER.SCE, STAR, LSTAR and FMASK at CPL0.
-EFER reports already-active long mode and the initial paging configuration's
-NXE. Long mode and NXE stay fixed in this profile. SYSCALL saves the next
+The guest can read and write EFER, STAR, LSTAR and FMASK at CPL0.
+EFER reports already-active long mode and the current NXE bit. If the
+initial paging configuration supports NX, the guest can change NXE with
+WRMSR. A successful change clears native blocks and persists across calls.
+A set NX page bit denies instruction fetch when NXE is active and counts
+as reserved when NXE is clear. Long mode stays active. SYSCALL saves the next
 RIP in RCX and the modeled flags in R11 with RF clear. It masks active flags
 through FMASK and enters CPL0 using the guest LSTAR and STAR values. SYSRETQ
 checks the canonical RCX target, restores flags from R11 within the modeled
@@ -179,8 +190,9 @@ CPUID is available at CPL0 and CPL3. The synthetic vendor is
 `SkrillexCPU!`, with basic range through leaf 7 and extended range through
 `0x80000008`. Leaf 1 reports MSR access and the prepared PAE paging
 profile. Leaf 7 and unmodeled leaves return zero. Extended leaf
-`0x80000001` reports SYSCALL and long mode. NX and 1 GiB pages follow
-the active guest paging configuration. Leaf `0x80000008` reports the
+`0x80000001` reports SYSCALL and long mode. NX and 1 GiB page support
+come from the initial guest paging configuration. Changing NXE leaves
+the reported NX capability intact. Leaf `0x80000008` reports the
 configured physical width and a 48-bit linear width. Replies use EAX, EBX,
 ECX and EDX and zero-extend each output. No host capabilities are queried.
 [Intel SDM, CPUID](https://cdrdv2-public.intel.com/929353/253666-093-sdm-vol-2a.pdf#page=321) · [AMD, extended address-size leaf](https://www.amd.com/content/dam/amd/en/documents/processor-tech-docs/programmer-references/56255_OSRR.pdf#page=68).

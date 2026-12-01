@@ -47,6 +47,8 @@ The system runner also supports guest FS/GS bases for scalar memory accesses
 and lets a kernel switch GS with SWAPGS at its syscall boundary.
 Guests can query the modeled CPU capabilities with CPUID and use INVLPG
 at CPL0 as an explicit paging invalidation boundary.
+Guests can also change CR0 write protection and EFER execute-disable
+enforcement while running in the prepared AMD64 system profile.
 Deterministic AOT artifacts have a separate verification gate.
 
 On AArch64 Linux, run `make host` and

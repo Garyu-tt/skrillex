@@ -153,11 +153,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_move_fixture", "test:tests/aarch64_emit_regression.c::stateful_lift_fixture", "test:tests/universal_pipeline_regression.c::main", "test:tests/x64_lift_regression.c::check_register_moves", "test:tests/translated_x64_regression.c::verify_loop"]}
     },
     "xed:4c9b063e432ff68c8750f5e7": {
-      "comment": "AMD64 system RDMSR reads the modeled fast system-call and segment-base MSRs at CPL0.",
-      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip"]},
-      "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes the fast system-call operation directly."},
-      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip"]}
+      "comment": "AMD64 system RDMSR reads the modeled fast system-call and segment-base MSRs at CPL0, including the active EFER.NXE bit.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip", "test:tests/x64_system_mmu_controls_regression.c::verify_guest_nxe"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip", "test:tests/x64_system_mmu_controls_regression.c::verify_guest_nxe"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes the MSR read directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip", "test:tests/x64_system_mmu_controls_regression.c::verify_guest_nxe"]}
     },
     "xed:527fbc996e63de35a763c1c2": {
       "comment": "CMP r32,r32 opcode 39 register alternative is tested; the same XED entry also contains a memory alternative and other widths.",
@@ -230,11 +230,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/translated_pe_regression.c::memory_pipeline", "test:tests/translated_x64_regression.c::verify_machine_memory", "test:tests/x64_virtio_machine_regression.c::verify_virtio", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip"]}
     },
     "xed:7b31ab2daa8349aef7aed9d3": {
-      "comment": "AMD64 CPL0 0F 22 writes CR3 with register-direct ModR/M in the four-level system profile.",
-      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_cr3_regression.c::verify_switches"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_cr3_regression.c::verify_switches", "test:tests/x64_system_cr3_regression.c::verify_rejected_cr3"]},
-      "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher writes CR3 directly."},
-      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_cr3_regression.c::verify_switches", "test:tests/x64_system_fault_regression.c::verify_fault_in_switched_context"]}
+      "comment": "AMD64 CPL0 0F 22 writes CR0 or CR3 with register-direct ModR/M in the four-level system profile.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_cr3_regression.c::verify_switches", "test:tests/x64_system_mmu_controls_regression.c::verify_write_protect"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_cr3_regression.c::verify_switches", "test:tests/x64_system_cr3_regression.c::verify_rejected_cr3", "test:tests/x64_system_mmu_controls_regression.c::verify_write_protect"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher writes CR0 or CR3 directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_cr3_regression.c::verify_switches", "test:tests/x64_system_fault_regression.c::verify_fault_in_switched_context", "test:tests/x64_system_mmu_controls_regression.c::verify_write_protect"]}
     },
     "xed:7d5342799c33850d21a94540": {
       "comment": "AMD64 JNZ supports the unprefixed rel32 form.",
@@ -314,11 +314,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
     "xed:8c856bb8606967fc535b7639": {
-      "comment": "AMD64 system WRMSR programs the modeled fast system-call and segment-base MSRs at CPL0.",
-      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip"]},
-      "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes the fast system-call operation directly."},
-      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip"]}
+      "comment": "AMD64 system WRMSR programs the modeled fast system-call and segment-base MSRs at CPL0, including guest writes to EFER.NXE.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip", "test:tests/x64_system_mmu_controls_regression.c::verify_guest_nxe"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip", "test:tests/x64_system_mmu_controls_regression.c::verify_guest_nxe"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes the MSR write directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip", "test:tests/x64_system_mmu_controls_regression.c::verify_guest_nxe"]}
     },
     "xed:8e2809c33237cdac5762dcf5": {
       "comment": "AMD64 JB supports the unprefixed rel32 form.",
@@ -538,11 +538,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]}
     },
     "xed:f2600b40947c87c0c15d96fc": {
-      "comment": "AMD64 CPL0 0F 20 reads CR2 or CR3 into a 64-bit register with register-direct ModR/M.",
-      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_fault_regression.c::verify_fault_recovery", "test:tests/x64_system_cr3_regression.c::verify_switches"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_fault_regression.c::verify_fault_recovery", "test:tests/x64_system_cr3_regression.c::verify_switches"]},
-      "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher reads CR2 and CR3 directly."},
-      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_fault_regression.c::verify_fault_recovery", "test:tests/x64_system_cr3_regression.c::verify_switches"]}
+      "comment": "AMD64 CPL0 0F 20 reads CR0, CR2 or CR3 into a 64-bit register with register-direct ModR/M.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_fault_regression.c::verify_fault_recovery", "test:tests/x64_system_cr3_regression.c::verify_switches", "test:tests/x64_system_mmu_controls_regression.c::verify_write_protect"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_fault_regression.c::verify_fault_recovery", "test:tests/x64_system_cr3_regression.c::verify_switches", "test:tests/x64_system_mmu_controls_regression.c::verify_write_protect"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher reads control registers directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_fault_regression.c::verify_fault_recovery", "test:tests/x64_system_cr3_regression.c::verify_switches", "test:tests/x64_system_mmu_controls_regression.c::verify_write_protect"]}
     },
     "xed:f478edaa892a2854381ba2b8": {
       "comment": "AMD64 JNS supports the unprefixed rel32 form.",
@@ -562,7 +562,7 @@
   "notes": [
     "The overlay records exact XED entries exercised by IA-32 and AMD64 runtime tests. Partial claims describe only the verified operand widths, prefixes, register or memory variants, and guest modes.",
     "AMD64 evidence includes register and arithmetic comparisons with native x86 flags, all short and near Jcc, and native dword/qword MOV through checked Machine RAM under QEMU. The dword form also drives the opt-in VirtIO-MMIO test. CPL3 C3 reads its guest return address through user paging.",
-    "AMD64 system tests cover CLI, STI, HLT, IRETQ, LIDT, LGDT, SGDT, MOV from CR2, MOV to or from CR3, register MOV for CS and SS, same-ring far JMP, and register LTR and STR in the portable dispatcher. IRETQ also has cross-CPL return evidence. Fast system-call coverage includes MSR setup, SYSCALL, 64-bit SYSRET, FS and GS memory operands, and SWAPGS. CPUID and INVLPG run in the System dispatcher.",
+    "AMD64 system tests cover CLI, STI, HLT, IRETQ, LIDT, LGDT, SGDT, MOV from CR2, MOV to or from CR0 and CR3, register MOV for CS and SS, same-ring far JMP, and register LTR and STR in the portable dispatcher. IRETQ also has cross-CPL return evidence. Fast system-call coverage includes MSR setup, SYSCALL, 64-bit SYSRET, FS and GS memory operands, and SWAPGS. CPUID and INVLPG run in the System dispatcher. Guest CR0.WP and EFER.NXE changes affect subsequent address translation and survive dispatch-budget boundaries.",
     "IA-32 native evidence includes PE32 memory MOV, LEA, a boundary fault and a native guest code write that invalidates a cached block.",
     "Unlisted legacy interpreter behavior remains unreviewed under this exact-entry evidence contract and is not silently promoted from release notes."
   ],

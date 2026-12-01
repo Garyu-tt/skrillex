@@ -179,6 +179,8 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         if (!decode_memory_address(code, size, &position, modrm, rex, pc, &decoded.address))
             goto incomplete;
         decoded.opcode = system;
+    } else if ((opcode == 0x20 || opcode == 0x22) && (modrm & 0xf8u) == 0xc0u) {
+        decoded.opcode = opcode == 0x20 ? SKR_X64_SYSTEM_READ_CR0 : SKR_X64_SYSTEM_WRITE_CR0;
     } else if (opcode == 0x20 && (modrm & 0xf8u) == 0xd0u) {
         decoded.opcode = SKR_X64_SYSTEM_READ_CR2;
     } else if ((opcode == 0x20 || opcode == 0x22) && (modrm & 0xf8u) == 0xd8u) {
