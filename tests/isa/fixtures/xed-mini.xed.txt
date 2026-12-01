@@ -1,0 +1,36 @@
+# Minimal synthetic XED-format input used to test the importer itself.
+{
+ICLASS     : ADD
+CPL        : 3
+CATEGORY   : BINARY
+EXTENSION  : BASE
+ISA_SET    : I86
+ATTRIBUTES : BYTEOP LOCKABLE
+FLAGS      : MUST [ of-mod sf-mod zf-mod af-mod pf-mod cf-mod ]
+PATTERN    : 0x80 MOD[mm] MOD!=3 REG[0b000] RM[nnn] MODRM() SIMM8() \
+             nolock_prefix
+OPERANDS   : MEM0:rw:b \
+             IMM0:r:b:i8
+IFORM      : ADD_MEMb_IMMb_80r0
+}
+# Repeated fields are alternatives and must not be overwritten.
+{
+ICLASS    : WBNOINVD
+CATEGORY  : SYSTEM
+EXTENSION : WBNOINVD
+ISA_SET   : WBNOINVD
+PATTERN   : 0x0F 0x09 WBNOINVD=0
+OPERANDS  :
+PATTERN   : 0x0F 0x09 WBNOINVD=1 f3_refining_prefix
+OPERANDS  :
+}
+
+# IFORM is optional in upstream XED data.
+{
+ICLASS    : SYNTH_NO_IFORM
+CATEGORY  : MISC
+EXTENSION : TEST
+PATTERN   : 0x90 not64
+OPERANDS  : REG0=XED_REG_EAX:r:SUPP:d:u32
+FLAGS     : MAY [ zf-u cf-0 ]
+}
