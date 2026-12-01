@@ -73,15 +73,16 @@ modules beside that baseline:
 | Module | Implemented boundary | Evidence on this branch |
 |---|---|---|
 | Pinned x86 inventory | Standard-library importer for Intel XED revision `65b44abb914477fa25fbe78f0dcc6abd4d6586f1`; repeated fields and provenance are preserved; stable entry IDs do not depend on path/line or classification metadata. The committed base summary covers 1,234 entries; an all-config catalog is an uncommitted build artifact. | 16 importer/schema/evidence tests, deterministic regeneration, source-revision check, and stale-summary check. |
-| Evidence overlay | Exact entry IDs carry independent decode, semantics, translation, and verification states. Ten entries touched by the new lifter remain honestly `partial`; no mnemonic-level support is inferred. | Schema rejects unknown IDs, missing evidence, repository escapes, and stage overclaims. |
+| Evidence overlay | Exact entry IDs carry independent decode, semantics, translation, and verification states. The sixteen IA-32 entries cover specific forms and carry `partial` status. | Schema rejects unknown IDs, missing evidence, repository escapes, and stage overclaims. |
 | USIR | Typed SSA, explicit registers/flags/memory/control effects, validator, and portable scalar reference executor. Float/vector/atomic/GPU vocabulary is schema-only and rejected before state mutation. | Strict GCC/Clang, ASan/UBSan, memory/validator boundaries, and signed-width edge cases. |
-| IA-32 lifter | Bounded 32-bit no-prefix register/immediate `MOV`, integer ALU/compare/test, all short/near Jcc, and direct JMP, with legacy-dispatch fallback. | More than 6,000 deterministic/randomized comparisons with the legacy interpreter, including all relevant Jcc flag combinations. |
+| IA-32 lifter | Bounded no-prefix 32-bit MOV, LEA, integer ALU/compare/test, all short/near Jcc, and direct JMP, with legacy-dispatch fallback. | More than 6,000 deterministic/randomized comparisons with the legacy interpreter, including all relevant Jcc flag combinations and relocated ModRM/SIB effective addresses. |
 | Safe optimizer | Constant folding and liveness for non-trapping scalar values. Observable effects, failure paths and terminators stay in order. | 1,024 randomized before/after programs and targeted state, failing-shift, undefined-flag and schema-only tests under ASan/UBSan. |
-| AArch64 backend | Scalar no-argument i32/i64 arithmetic plus a stateful `UsirMachine *` ABI for the current lifter's register, integer, flag and control operations. It uses a bounded aligned spill frame. | Exact words matched with devkitA64 tools. Thousands of generated blocks executed under AArch64 Linux/QEMU and compared with the reference executor. |
+| AArch64 backend | Scalar no-argument i32/i64 arithmetic plus a stateful `UsirMachine *` ABI for register, flag, control and checked flat-memory operations. It uses a bounded aligned spill frame. | Exact words matched with devkitA64 tools. Thousands of generated blocks executed under AArch64 Linux/QEMU and compared with the reference executor. |
 | Translation cache | Architecture/mode/PC and exact guest bytes. Bounded LRU eviction, range invalidation and revalidation after interpreter fallback. | Unit boundary and ownership tests plus a self-modifying PE32 fixture. |
-| PE32 integration | Opt-in native blocks, interpreter fallback, exit-code logging and cleanup through the guest `ExitProcess` import. | Synthetic PE32 runs under QEMU with a native cache hit, invalidation, subsequent recompilation and interpreter-equivalent state after 22 guest instructions. |
-| SPIR-V tools | Pinned core JSON grammar with a separate binary framing decoder. | 893 catalogued opcodes, plus structural decode evidence for ten in an assembled and externally validated compute fixture. |
-| Maxwell hardware probe | Separate deko3d program dispatches a deterministic compute shader, checks fenced SSBO readback, and submits a triangle for presentation. It uses original UAM-compiled shaders. | Strict Switch cross-build and hardware evidence procedure. Physical execution is pending. |
+| PE32 integration | Opt-in native blocks and interpreter fallback. Isolated native MOV instructions stage accesses to the image, stack, heap and TEB and publish successful writes with overlapping cache invalidation. | Synthetic PE32 runs under QEMU with a hit, native self-modification, recompilation, and matching state after 22 guest instructions. A fault test preserves the destination register and an injected failure preserves guest memory and cache state. |
+| Offline bitwise rewrites | A trained pairwise perceptron ranks rewrites involving three bitwise operations. An independent exhaustive truth-table check and direct AArch64 operation count gate persisted records. | The factoring fixture proves all eight assignments and reduces the direct count from three to two. The C runtime still uses conservative folding and liveness. |
+| SPIR-V tools | Pinned core JSON grammar, binary framing decoder and a validated straight-line compute subset lowered to GLSL. | 893 catalogued opcodes. An official assembler and validator feed a test compute kernel to the translator and UAM produces its DKSH module. |
+| Maxwell hardware probe | A separate deko3d program dispatches a deterministic compute shader, checks fenced SSBO readback, and submits a triangle. It builds with hand-written GLSL or with a translated SPIR-V compute kernel. | Both variants cross-build with the Switch toolchain. Physical execution is pending. |
 
 The interpreter is the default PE32 execution mode. The AArch64 mode is
 available as an opt-in and provides a fallback on unsupported instructions or
@@ -201,20 +202,21 @@ submission are separate layers and must remain separable.
 The shortest verifiable Switch path is:
 
 ```text
-small known shader -> host UAM compile -> DKSH/Maxwell code
+known GLSL or SPIR-V -> GLSL -> host UAM compile -> DKSH/Maxwell code
                    -> deko3d resources and commands
                    -> physical Tegra X1 execution
                    -> buffer readback / deterministic image evidence
 ```
 
-This first proof should contain both a compute shader with checked readback and
-a presented triangle. UAM is a host/offline compiler; using its precompiled
-shader proves deko3d submission and target GPU execution, not dynamic shader
-translation.
+The [compute translator](spirv-compute.md) builds a DKSH module for a bounded
+binary SPIR-V compute kernel. The [deko3d test](../experiments/switch_gpu/README.md)
+can use that module or the original GLSL and runs both against the same CPU
+oracle. The physical gate records checked compute readback and a displayed
+triangle.
 
 ### Longer-term translator
 
-For SPIR-V/DXBC/DXIL and other shader inputs, the likely reusable architecture
+For broader SPIR-V support, DXBC/DXIL and other shader inputs, one candidate
 is frontend normalization to Mesa NIR followed by the Nouveau NAK compiler for
 Maxwell-class code generation, with deko3d handling Horizon/Tegra X1 resources
 and submission. Mesa NVK itself assumes a Linux DRM/kernel environment and is

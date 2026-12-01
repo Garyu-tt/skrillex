@@ -7,6 +7,9 @@ PEDANTIC = $(WARN) -Wpedantic
 CROSS_CC ?= aarch64-linux-gnu-gcc
 QEMU_AARCH64 ?= qemu-aarch64
 PYTHON ?= python3
+SPIRV_AS ?= spirv-as
+SPIRV_VAL ?= spirv-val
+SPIRV_COMPUTE_GLSL ?= $(BUILD_DIR)/shader/storage-arithmetic.glsl
 DEVKITPRO ?= /opt/devkitpro
 DEVKITA64 ?= $(DEVKITPRO)/devkitA64
 SWITCH_CC = $(DEVKITA64)/bin/aarch64-none-elf-gcc
@@ -21,10 +24,11 @@ EMITTER = source/aarch64_emit.c
 NATIVE = source/native_code.c
 CACHE = source/block_cache.c
 TRANSLATION = $(CORE) $(OPTIMIZER) $(EMITTER) $(NATIVE) $(CACHE) source/x86_translate.c
-HOST_TESTS = legacy usir usir-opt emitter cache pipeline native translated-pe
+HOST_TESTS = legacy usir usir-opt emitter cache pipeline native translated-pe memory-transaction
 AARCH64_TESTS = emitter native translated-pe
 
-.PHONY: all host check check-aarch64 check-isa switch cpu-fixture switch-gpu
+.PHONY: all host check check-aarch64 check-isa switch cpu-fixture switch-gpu \
+	shader-compute switch-gpu-spirv check-shader check-superopt
 all: host
 host: $(BUILD_DIR)/skrillex
 
@@ -61,6 +65,9 @@ $(BUILD_DIR)/native: tests/native_code_regression.c $(CORE) $(EMITTER) $(NATIVE)
 $(BUILD_DIR)/translated-pe: tests/translated_pe_regression.c $(TRANSLATION) source/main.c $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $(filter-out source/main.c,$(filter %.c,$^)) $(LDFLAGS) -lm -o "$@"
 
+$(BUILD_DIR)/memory-transaction: tests/x86_memory_transaction_regression.c $(filter-out $(NATIVE),$(TRANSLATION)) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
 $(BUILD_DIR)/aarch64/emitter: tests/aarch64_emit_regression.c $(CORE) $(EMITTER) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
@@ -76,7 +83,14 @@ $(BUILD_DIR)/aarch64/skrillex: source/main.c $(TRANSLATION) $(HEADERS) | $(BUILD
 $(BUILD_DIR)/SkrillexCPU-test.exe: $(BUILD_DIR)/translated-pe
 	"$<" --write-pe "$@"
 
-cpu-fixture: $(BUILD_DIR)/SkrillexCPU-test.exe
+$(BUILD_DIR)/Skrillex-memory-test.exe: $(BUILD_DIR)/translated-pe
+	"$<" --write-memory-pe "$@"
+
+$(BUILD_DIR)/Skrillex-memory-fault-test.exe: $(BUILD_DIR)/translated-pe
+	"$<" --write-memory-fault-pe "$@"
+
+cpu-fixture: $(BUILD_DIR)/SkrillexCPU-test.exe $(BUILD_DIR)/Skrillex-memory-test.exe \
+	$(BUILD_DIR)/Skrillex-memory-fault-test.exe
 
 check: host $(addprefix $(BUILD_DIR)/,$(HOST_TESTS))
 	"$(BUILD_DIR)/skrillex"
@@ -89,14 +103,46 @@ check-aarch64: $(addprefix $(BUILD_DIR)/aarch64/,$(AARCH64_TESTS)) $(BUILD_DIR)/
 		cat "$(BUILD_DIR)/aarch64/translated-pe.log"; test "$$status" = 6
 	grep -Fx 'Native blocks: 4; cache hits: 1; invalidated blocks: 1' "$(BUILD_DIR)/aarch64/translated-pe.log"
 	grep -Fx 'Executed guest instructions: 22' "$(BUILD_DIR)/aarch64/translated-pe.log"
+	@status=0; $(QEMU_AARCH64) "$(BUILD_DIR)/aarch64/skrillex" --translate \
+		"$(BUILD_DIR)/Skrillex-memory-test.exe" > "$(BUILD_DIR)/aarch64/translated-memory.log" || status=$$?; \
+		cat "$(BUILD_DIR)/aarch64/translated-memory.log"; test "$$status" = 6
+	grep -Fx 'Native blocks: 5; cache hits: 1; invalidated blocks: 1' "$(BUILD_DIR)/aarch64/translated-memory.log"
+	grep -Fx 'Native memory blocks: 1; memory fallbacks: 0' "$(BUILD_DIR)/aarch64/translated-memory.log"
+	grep -Fx 'Executed guest instructions: 22' "$(BUILD_DIR)/aarch64/translated-memory.log"
+	@status=0; $(QEMU_AARCH64) "$(BUILD_DIR)/aarch64/skrillex" --translate \
+		"$(BUILD_DIR)/Skrillex-memory-fault-test.exe" > "$(BUILD_DIR)/aarch64/translated-fault.log" || status=$$?; \
+		cat "$(BUILD_DIR)/aarch64/translated-fault.log"; test "$$status" = 3
+	grep -Fx 'Last memory fallback: guest address=00401ffe width=4' "$(BUILD_DIR)/aarch64/translated-fault.log"
+	grep -E '^Registers EAX=12345678 .* EIP=0040101f$$' "$(BUILD_DIR)/aarch64/translated-fault.log"
 
 check-isa:
 	$(PYTHON) -B -m unittest discover -s tests/isa -p 'test_*.py'
 
+check-shader:
+	$(PYTHON) -B -m unittest discover -s tests/shader -p 'test_*.py'
+
+check-superopt:
+	$(PYTHON) -B -m unittest discover -s tests/superopt -p 'test_*.py'
+
+$(BUILD_DIR)/shader:
+	mkdir -p "$@"
+
+$(BUILD_DIR)/shader/storage-arithmetic.spv: tests/shader/fixtures/storage_arithmetic.spvasm | $(BUILD_DIR)/shader
+	$(SPIRV_AS) --target-env spv1.5 "$<" -o "$@"
+
+$(BUILD_DIR)/shader/storage-arithmetic.glsl: $(BUILD_DIR)/shader/storage-arithmetic.spv tools/shader/spirv_compute.py tools/isa/spirv_decode.py
+	$(PYTHON) -B tools/shader/spirv_compute.py "$<" --spirv-val "$(SPIRV_VAL)" --glsl "$@"
+
+shader-compute: $(SPIRV_COMPUTE_GLSL)
+
 switch: $(BUILD_DIR)/Skrillex-Universal.nro
 
 switch-gpu:
-	$(MAKE) -C experiments/switch_gpu DEVKITPRO="$(DEVKITPRO)"
+	$(MAKE) -C experiments/switch_gpu DEVKITPRO="$(DEVKITPRO)" SPIRV_COMPUTE_GLSL=
+
+switch-gpu-spirv: shader-compute
+	$(MAKE) -C experiments/switch_gpu DEVKITPRO="$(DEVKITPRO)" \
+		SPIRV_COMPUTE_GLSL="$(abspath $(SPIRV_COMPUTE_GLSL))"
 
 $(BUILD_DIR)/Skrillex-Universal.elf: source/main.c $(TRANSLATION) $(HEADERS) | $(BUILD_DIR)
 	"$(SWITCH_CC)" $(CPPFLAGS) $(CFLAGS) $(WARN) $(SWITCH_FLAGS) $(filter %.c,$^) \
@@ -104,7 +150,7 @@ $(BUILD_DIR)/Skrillex-Universal.elf: source/main.c $(TRANSLATION) $(HEADERS) | $
 		-specs="$(SWITCH_LIBNX)/switch.specs" -Wl,--gc-sections -lm -lnx -o "$@"
 
 $(BUILD_DIR)/Skrillex-Universal.nacp: Makefile | $(BUILD_DIR)
-	"$(DEVKITPRO)/tools/bin/nacptool" --create "Skrillex Universal" InfraCare 0.53.0 "$@"
+	"$(DEVKITPRO)/tools/bin/nacptool" --create "Skrillex Universal" InfraCare 0.54.0 "$@"
 
 $(BUILD_DIR)/Skrillex-Universal.nro: $(BUILD_DIR)/Skrillex-Universal.elf $(BUILD_DIR)/Skrillex-Universal.nacp
 	"$(DEVKITPRO)/tools/bin/elf2nro" "$<" "$@" --nacp="$(word 2,$^)"

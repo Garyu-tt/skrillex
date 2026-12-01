@@ -6,8 +6,17 @@ endif
 
 include $(DEVKITPRO)/libnx/switch_rules
 
+ifneq ($(strip $(SPIRV_COMPUTE_GLSL)),)
+TARGET        := switch_gpu_spirv_smoke
+BUILD         := build/spirv
+COMPUTE_SRC   := $(SPIRV_COMPUTE_GLSL)
+SHADER_LABEL  := SPIR-V
+else
 TARGET        := switch_gpu_smoke
 BUILD         := build
+COMPUTE_SRC   := source/compute.glsl
+SHADER_LABEL  := GLSL
+endif
 SOURCE_DIR    := source
 ROMFS_DIR     := $(BUILD)/romfs
 SHADER_DIR    := $(ROMFS_DIR)/shaders
@@ -30,7 +39,7 @@ ELF2NRO       := $(DEVKITPRO)/tools/bin/elf2nro
 ARCH          := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
 WARNINGS      := -Wall -Wextra -Wpedantic -Werror -Wconversion -Wsign-conversion -Wshadow
 CFLAGS        := -std=c11 -O2 -g3 $(WARNINGS) $(ARCH) -ffunction-sections -fdata-sections \
-	-D__SWITCH__ -isystem $(DEVKITPRO)/libnx/include
+	-D__SWITCH__ -DSKR_GPU_COMPUTE_SOURCE='"$(SHADER_LABEL)"' -isystem $(DEVKITPRO)/libnx/include
 LDFLAGS       := -specs=$(DEVKITPRO)/libnx/switch.specs -g $(ARCH) \
 	-Wl,--gc-sections -Wl,-Map,$(MAP)
 LDLIBS        := -L$(DEVKITPRO)/libnx/lib -ldeko3dd -lnx
@@ -49,10 +58,10 @@ $(ELF): $(OBJECT)
 	$(CC) $(LDFLAGS) $< $(LDLIBS) -o $@
 
 $(NACP): Makefile | $(BUILD)
-	$(NACPTOOL) --create "SKRILLEX GPU Smoke" "SKRILLEX contributors" "0.1.0" $@
+	$(NACPTOOL) --create "SKRILLEX GPU Smoke ($(SHADER_LABEL))" "SKRILLEX contributors" "0.2.0" $@
 
-$(COMPUTE_DKSH): $(SOURCE_DIR)/compute.glsl | $(SHADER_DIR)
-	$(UAM) -s comp -o $@ $<
+$(COMPUTE_DKSH): $(COMPUTE_SRC) | $(SHADER_DIR)
+	$(UAM) -s comp -o "$@" "$<"
 
 $(VERTEX_DKSH): $(SOURCE_DIR)/triangle_vsh.glsl | $(SHADER_DIR)
 	$(UAM) -s vert -o $@ $<

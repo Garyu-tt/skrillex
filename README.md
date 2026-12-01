@@ -7,11 +7,12 @@ Skrillex source is available under GNU GPL version 3 or, at your option, any lat
 ## Universal translation foundation
 
 Skrillex can translate a subset of IA-32 PE32 blocks into AArch64 instructions.
-The translated path covers 32-bit register and immediate moves, integer ALU,
-compare/test and flag updates, and short/near conditional and direct branches.
-The PE32 test runs generated code under Linux/QEMU alongside the Win32
-interpreter, exercises a code write and cache invalidation, and exits through
-the bound `ExitProcess` import.
+The translated path covers 32-bit register, immediate and selected memory
+moves, LEA, integer ALU, compare/test and flag updates, and short/near
+conditional and direct branches. PE32 tests run generated code under
+Linux/QEMU alongside the interpreter. They exercise image, stack, heap and
+TEB access, self-modifying code, precise memory faults and the bound
+`ExitProcess` import.
 
 On AArch64 Linux, run `make host` and
 `build/skrillex --translate path/to/guest.exe`. The interpreter is the default.
@@ -20,15 +21,17 @@ On Switch, `make switch` creates `build/Skrillex-Universal.nro`. Create
 provides the libnx JIT API. Reports go to
 `sdmc:/switch/Skrillex-Universal.log`. Physical Switch execution remains to be verified.
 
-`make check check-isa` runs the host suite and `make check-aarch64` runs the
-cross-built execution tests under QEMU. The [USIR notes](docs/usir.md) describe
-the CPU translation boundary, and the [SPIR-V notes](docs/spirv-import.md)
-describe the pinned GPU grammar and binary framing decoder.
+`make check check-isa check-shader check-superopt` runs the host suites.
+`make check-aarch64` runs the cross-built execution tests under QEMU. The
+[USIR notes](docs/usir.md) describe the CPU translation boundary. The
+[offline bitwise optimizer](docs/bitwise-rewrites.md) ranks candidate rewrites
+and verifies equivalence before writing a proof record.
 
-`make switch-gpu` builds an independent deko3d program for the compute
-readback and triangle presentation tests. The program uses its own GLSL
-shaders compiled offline by UAM. The [GPU experiment instructions](experiments/switch_gpu/README.md)
-explain how to capture the runtime log and visual evidence on a Switch.
+`make switch-gpu` builds the deko3d compute readback and triangle experiment
+with hand-written GLSL. `make switch-gpu-spirv` feeds the same experiment a
+compute kernel translated from binary SPIR-V, with offline UAM compilation
+into DKSH. The [GPU experiment instructions](experiments/switch_gpu/README.md)
+describe both builds and the evidence to capture on a Switch.
 
 ## R46
 

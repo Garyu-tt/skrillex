@@ -43,6 +43,8 @@ verified no-prefix, 32-bit subset is:
 
 - `MOV r32, imm32`;
 - register-register `MOV` (`89`/`8B`, `mod=3`);
+- 32-bit memory `MOV` forms (`89`, `8B`, `C7 /0`, `A1`, `A3`) and
+  `LEA r32, m` with 32-bit ModRM/SIB effective addresses;
 - register `ADD`, `SUB`, `AND`, `OR`, `XOR`, `CMP`, and `TEST` forms;
 - accumulator-immediate `ADD`, `SUB`, `AND`, `OR`, `XOR`, and `CMP`;
 - all short and near `Jcc` conditions;
@@ -52,13 +54,16 @@ The lifter emits explicit CF/PF/AF/ZF/SF/OF updates. Logical operations mark AF
 undefined. If an unsupported or truncated instruction follows a successfully
 lifted prefix, the block dispatches to that instruction's original guest PC
 so the legacy interpreter can resume. If the first instruction is unsupported,
-no partial USIR program is returned.
+no partial USIR program is returned. Each memory access occupies a block of
+one guest instruction. A preceding native block dispatches to the same PC
+before the lifter resolves and isolates the memory instruction.
 
 `tests/usir_regression.c` compares the lift and reference executor with the
 legacy `step()` path for deterministic sequences, randomized register and
 immediate arithmetic, register moves, every Jcc predicate across all relevant
-flag combinations, direct branches, and fallback boundaries. These fixtures
-cover thousands of synthetic executions; they are not a complete IA-32 claim.
+flag combinations, direct branches, 32-bit effective addresses, relocated
+memory windows and fallback boundaries. The verified set is limited to the
+forms listed above.
 
 ## Conservative optimizer
 
@@ -72,9 +77,11 @@ shifts and loads, and schema-only operations.
 
 The optimizer is differential-tested before and after folding, including
 randomized scalar programs, signed edge cases, flag primitives, state-dependent
-values, and a four-input schema-only GPU operation. A future learned model may
-propose rewrites, but proposals must pass a separate equivalence gate before
-they can enter executable code; model confidence alone is not evidence.
+values, and a four-input schema-only GPU operation. The independent
+[offline bitwise optimizer](bitwise-rewrites.md) rechecks truth-table
+equivalence and a direct AArch64 instruction-count bound before saving or
+loading a rewrite. The executable passes still use conservative folding and
+liveness.
 
 ## AArch64 emission and cache
 
@@ -82,10 +89,12 @@ The initial AArch64 emitter produces little-endian AAPCS64 machine code after a
 complete preflight pass. Its no-argument scalar mode supports i32/i64 constants,
 add/subtract/multiply/and/or/xor, and a single returned value, with SSA values in
 caller-clobbered registers. The stateful ABI accepts `UsirMachine *` and lowers
-the lifter's i1/i32 register, integer, flag and branch operations. It uses
-8-byte SSA spill slots with a 16-byte-aligned stack frame of at most 32 KiB.
-The function restores SP on dispatch and undefined-flag exits and returns a
-`UsirStatus`.
+the lifter's i1/i32 register, integer, flag and branch operations plus flat
+little-endian i8/i16/i32 loads and stores addressed by i32 values. Every access
+checks the backing pointer, guest base and full access width before touching
+memory. It uses 8-byte SSA spill slots with a 16-byte-aligned stack frame of at
+most 32 KiB. Every dispatch, undefined-flag exit and memory fault restores SP
+and returns a `UsirStatus`.
 
 Both modes reject unsupported opcodes, types, forms, register exhaustion, and
 short output buffers without emitting a partial fragment. Expected words are
@@ -106,9 +115,14 @@ and overlapping guest-write invalidation.
 ## PE32 integration
 
 The opt-in path builds and optimizes a bounded block, emits native code and
-executes it against a private register/flag state. Successful dispatch updates
-the guest state and instruction counter. Calls, returns, memory forms and other
-unsupported instructions run through the interpreter. Linux maps writable
+executes it against a private register/flag state. For a memory block the
+runtime locates the entire access in the guest image, stack, heap or TEB and
+copies those bytes into a temporary window. Successful dispatch updates the
+guest state and instruction counter. A successful store also publishes those
+bytes and invalidates cached blocks overlapping the write. A fault or native
+execution failure discards staged changes and resumes at that instruction in
+the interpreter. Calls, returns and other unsupported instructions run
+through the interpreter. Linux maps writable
 memory, then switches it to executable before calling it. The Switch build uses
 the public libnx JIT API and continues through the interpreter if JIT facilities
 are unavailable. Each execution maps fresh code from cached bytes, so this path
@@ -119,14 +133,20 @@ and data-dependent branching in native code, hits the cache, overwrites an
 instruction immediate through interpreter fallback and exits with code 6 via
 the bound KERNEL32 import. All 22 completed guest instructions and the final
 state match the interpreter. The translated trace records each block as one
-entry with its guest instruction count. The interpreter retains its instruction
-trace.
+entry with its guest instruction count. A second version overwrites the same
+immediate with native `C7 /0` and also matches all 22 guest instructions. A
+separate fixture exercises unaligned stack, heap and TEB accesses, then
+crosses the upper image boundary and verifies that the load preserves its
+destination register and stays at the faulting guest PC. The interpreter
+retains its instruction trace.
 
 For a Switch CPU check with the synthetic guest, use
-`make cpu-fixture` to generate `build/SkrillexCPU-test.exe`. Put that file
-and an empty `skrillex-translate.flag` in `sdmc:/switch/`, then launch
+`make cpu-fixture` to generate `build/Skrillex-memory-test.exe`. Copy it
+as `sdmc:/switch/SkrillexCPU-test.exe` and put an empty
+`skrillex-translate.flag` in `sdmc:/switch/`, then launch
 `Skrillex-Universal.nro`. Keep the log line for `ExitProcess`, the total guest
-instructions, and the native block, hit, and invalidation counters.
+instructions, and the native block, hit, invalidation and memory counters.
 
-Native memory forms, exception delivery, cross-block linking, SIMD/x87,
-physical Switch verification and shader translation remain open.
+Native memory forms beyond the listed MOV subset, guest exception delivery,
+cross-block linking, native SIMD/x87 and physical Switch verification remain
+open.

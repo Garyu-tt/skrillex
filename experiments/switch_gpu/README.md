@@ -52,7 +52,16 @@ UAM runs only on the build host. The generated `.dksh` files are packaged into
 RomFS, so the NRO does not compile shaders or access the network at runtime.
 
 The output is `switch_gpu_smoke.nro`. `make tool-versions` prints the compiler
-and UAM versions; `make clean` removes generated outputs.
+and UAM versions. `make clean` removes generated outputs.
+
+From the repository root, `make switch-gpu-spirv` builds
+`experiments/switch_gpu/switch_gpu_spirv_smoke.nro`. This target also needs
+Python 3 and SPIRV-Tools (`spirv-as` and `spirv-val`). The translator consumes
+the assembled SPIR-V compute kernel and produces GLSL for UAM. The two
+executables share the CPU oracle, buffer layout and triangle shaders, so
+their compute readbacks have the same expected 64 words and checksum.
+`make shader-compute` generates only the translated GLSL. See
+[SPIR-V compute lowering](../../docs/spirv-compute.md) for accepted forms.
 
 ## Manual hardware run
 
@@ -61,15 +70,17 @@ Building an NRO therefore proves only that the public APIs and toolchain agree;
 it does not prove execution, GPU readback, scanout, or visual correctness.
 
 1. Calculate and record the NRO SHA-256.
-2. Copy the NRO to `sdmc:/switch/switch_gpu_smoke.nro`.
+2. Copy the NRO to `sdmc:/switch/`.
 3. Launch it through an existing homebrew environment that provides sufficient
    application memory and GPU resources.
 4. Confirm a colored triangle remains visible. A dark green background means
    the compute check passed; dark red means it failed.
 5. Press **Plus** to exit cleanly.
-6. Preserve `sdmc:/switch/skrillex-gpu-smoke.log` (or the root-SD fallback
-   `sdmc:/skrillex-gpu-smoke.log`), a photo/capture of the triangle, tool
-   versions, firmware version, launch environment, and the exact NRO hash.
+6. Preserve a photo or capture of the triangle, the firmware version, launch
+   environment, exact NRO hash and the log. The GLSL build writes
+   `sdmc:/switch/skrillex-gpu-smoke.log`. The SPIR-V build writes
+   `sdmc:/switch/skrillex-gpu-spirv-smoke.log`. Both try the root of the SD
+   card when the preferred log path is unavailable.
 
 The log intentionally distinguishes `present_submitted=PASS` from
 `visual_display_result=MANUAL_EVIDENCE_REQUIRED`: a successful API submission is

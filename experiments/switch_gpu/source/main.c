@@ -12,6 +12,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifndef SKR_GPU_COMPUTE_SOURCE
+#define SKR_GPU_COMPUTE_SOURCE "GLSL"
+#endif
+
 #define FRAMEBUFFER_COUNT UINT32_C(2)
 #define FRAMEBUFFER_WIDTH UINT32_C(1280)
 #define FRAMEBUFFER_HEIGHT UINT32_C(720)
@@ -82,15 +86,20 @@ static void log_message(const char *format, ...)
 
 static bool open_evidence_log(void)
 {
-    g_log_file = fopen("sdmc:/switch/skrillex-gpu-smoke.log", "w");
+    bool spirv = strcmp(SKR_GPU_COMPUTE_SOURCE, "SPIR-V") == 0;
+    const char *switch_path = spirv ? "sdmc:/switch/skrillex-gpu-spirv-smoke.log"
+                                    : "sdmc:/switch/skrillex-gpu-smoke.log";
+    const char *root_path = spirv ? "sdmc:/skrillex-gpu-spirv-smoke.log"
+                                   : "sdmc:/skrillex-gpu-smoke.log";
+    g_log_file = fopen(switch_path, "w");
     if (g_log_file != NULL) {
-        g_log_path = "sdmc:/switch/skrillex-gpu-smoke.log";
+        g_log_path = switch_path;
         return true;
     }
 
-    g_log_file = fopen("sdmc:/skrillex-gpu-smoke.log", "w");
+    g_log_file = fopen(root_path, "w");
     if (g_log_file != NULL) {
-        g_log_path = "sdmc:/skrillex-gpu-smoke.log";
+        g_log_path = root_path;
         return true;
     }
 
@@ -698,6 +707,7 @@ int main(int argc, char **argv)
     (void)argv;
     evidence_log_available = open_evidence_log();
     log_message("SKRILLEX_SWITCH_GPU_SMOKE schema=1");
+    log_message("compute_source=%s", SKR_GPU_COMPUTE_SOURCE);
     log_message("evidence_log=%s", g_log_path);
     log_message("hardware_execution_claim=UNVERIFIED_AT_BUILD_TIME");
 
