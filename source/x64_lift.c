@@ -51,6 +51,7 @@ typedef struct DecodedInstruction {
     unsigned alu_uses_immediate;
     unsigned alu_memory_source;
     unsigned conditional_move;
+    unsigned conditional_set;
     unsigned compare_exchange;
     unsigned shift_from_cl;
     SkrX64MemoryAccess memory_access;
@@ -683,11 +684,21 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         ++position;
         if (position == size) return DECODE_INCOMPLETE;
         const unsigned modrm = code[position++];
-        if ((modrm >> 6) != 3u) return DECODE_UNSUPPORTED;
-        decoded.kind = X64_SETCC;
         decoded.condition = secondary & 15u;
-        decoded.destination = (modrm & 7u) | rm_extension;
-        decoded.destination_shift = byte_register_shift(&decoded.destination, rex);
+        if ((modrm >> 6) == 3u) {
+            decoded.kind = X64_SETCC;
+            decoded.destination = (modrm & 7u) | rm_extension;
+            decoded.destination_shift = byte_register_shift(&decoded.destination, rex);
+        } else {
+            if (!decode_memory_address(code, size, &position, modrm, rex,
+                                       instruction_pc, 0, &decoded.memory_access))
+                return DECODE_INCOMPLETE;
+            decoded.kind = X64_MEMORY;
+            decoded.conditional_set = 1;
+            decoded.memory_access.width = 1;
+            decoded.memory_access.is_store = 1;
+            decoded.memory_access.is_ram_only = 1;
+        }
     } else if (cmov || long_nop || extend_move) {
         if (opcode == 0x0f) ++position;
         if (position == size) return DECODE_INCOMPLETE;
@@ -862,6 +873,8 @@ static int lift_conditional_move(UsirProgram *program, const DecodedInstruction 
 static int lift_multiply(UsirProgram *program, const DecodedInstruction *instruction,
                          UsirValue source);
 
+static UsirValue emit_setcc_value(UsirProgram *program, unsigned condition);
+
 static int lift_extend_move(UsirProgram *program, const DecodedInstruction *instruction,
                             UsirValue source) {
     if (!source) return 0;
@@ -954,7 +967,9 @@ static int lift_memory(UsirProgram *program, const DecodedInstruction *instructi
                                        instruction->destination_shift, prior);
     }
     UsirValue value;
-    if (instruction->alu_uses_immediate)
+    if (instruction->conditional_set)
+        value = emit_setcc_value(program, instruction->condition);
+    else if (instruction->alu_uses_immediate)
         value = constant(program, width, instruction->immediate & (UINT64_MAX >> (64 - width)));
     else if (access->is_immediate_store)
         value = constant(program, width, access->store_value);
@@ -1017,11 +1032,14 @@ static int lift_conditional_move(UsirProgram *program, const DecodedInstruction 
     return write_move_register(program, width, dest, 0, selected);
 }
 
-static int lift_setcc(UsirProgram *program, const DecodedInstruction *instruction) {
-    const UsirValue inputs[] = {branch_condition(program, instruction->condition),
+static UsirValue emit_setcc_value(UsirProgram *program, unsigned condition) {
+    const UsirValue inputs[] = {branch_condition(program, condition),
                                  constant(program, 8, 1), constant(program, 8, 0)};
-    UsirValue selected = usir_emit_value(program, USIR_OP_SELECT,
-                                         usir_type_integer(8), inputs, 3, 0, 0);
+    return usir_emit_value(program, USIR_OP_SELECT, usir_type_integer(8), inputs, 3, 0, 0);
+}
+
+static int lift_setcc(UsirProgram *program, const DecodedInstruction *instruction) {
+    UsirValue selected = emit_setcc_value(program, instruction->condition);
     return write_move_register(program, 8, instruction->destination,
                                instruction->destination_shift, selected);
 }

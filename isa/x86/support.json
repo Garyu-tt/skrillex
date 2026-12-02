@@ -13,11 +13,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
     "xed:013e21ed8f93216f78e5c1b4": {
-      "comment": "AMD64 SETL writes the selected register byte from the condition flags.",
-      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]}
+      "comment": "AMD64 SETL writes the condition result to a register byte or through a checked RAM byte store.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]}
     },
     "xed:01675f3d42ff74e1568d6da6": {
       "comment": "AMD64 System LOCK REX.W 0F AB selects checked qword RAM with a signed register bit offset and returns the original bit in CF.",
@@ -230,11 +230,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
     "xed:1f6052409203475ce6c878f6": {
-      "comment": "AMD64 SETNLE writes the selected register byte from the condition flags.",
-      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]}
+      "comment": "AMD64 SETNLE writes the condition result to a register byte or through a checked RAM byte store.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]}
     },
     "xed:2231028832f707f1799869b2": {
       "comment": "AMD64 CMOVNP supports word, dword and qword operands in the shared conditional move path.",
@@ -258,11 +258,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]}
     },
     "xed:25b894b0dd0765eae35acb51": {
-      "comment": "AMD64 SETLE writes the selected register byte from the condition flags.",
-      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]}
+      "comment": "AMD64 SETLE writes the condition result to a register byte or through a checked RAM byte store.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]}
     },
     "xed:2668ec25be53aee056a64f5a": {
       "comment": "AMD64 80 /3 SBB consumes incoming CF in its register-destination form.",
@@ -335,11 +335,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_immediate_memory_moves", "test:tests/x64_paged_regression.c::verify_immediate_stores"]}
     },
     "xed:31b45864401a59d8e826fb31": {
-      "comment": "AMD64 SETP writes the selected register byte from the condition flags.",
-      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]}
+      "comment": "AMD64 SETP writes the condition result to a register byte or through a checked RAM byte store.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]}
     },
     "xed:33ea8335674223daebfe528d": {
       "comment": "AMD64 System PUSH 68 sign-extends imm32 and writes a checked qword.",
@@ -377,18 +377,18 @@
       "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_direction_flag", "test:tests/translated_x64_regression.c::verify_direction_defined"]}
     },
     "xed:38e5b6c9337e3d31768abc29": {
-      "comment": "AMD64 SETNL writes the selected register byte from the condition flags.",
-      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]}
+      "comment": "AMD64 SETNL writes the condition result to a register byte or through a checked RAM byte store.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]}
     },
     "xed:395184884c6e0db5c61e4ccf": {
-      "comment": "AMD64 SETBE writes the selected register byte from the condition flags.",
-      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]}
+      "comment": "AMD64 SETBE writes the condition result to a register byte or through a checked RAM byte store.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]}
     },
     "xed:3bf5db75ef26fd5e6f9cb150": {
       "comment": "AMD64 IMUL 6B sign-extends imm8 and accepts a dword or qword register or checked RAM source.",
@@ -405,11 +405,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]}
     },
     "xed:3dc9773bb0b3f6fcc60bdbf7": {
-      "comment": "AMD64 SETNS writes the selected register byte from the condition flags.",
-      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]}
+      "comment": "AMD64 SETNS writes the condition result to a register byte or through a checked RAM byte store.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]}
     },
     "xed:3eca9bc104bb2460c15e4586": {
       "comment": "ADD EAX,imm32 is tested; the wider XED GPRv entry remains only partially covered. AMD64 05 supports EAX and RAX with imm32.",
@@ -454,11 +454,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip", "test:tests/x64_system_mmu_controls_regression.c::verify_guest_nxe"]}
     },
     "xed:4cc15fa3081507dd079753bc": {
-      "comment": "AMD64 SETS writes the selected register byte from the condition flags.",
-      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]}
+      "comment": "AMD64 SETS writes the condition result to a register byte or through a checked RAM byte store.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]}
     },
     "xed:4db0206050f9e356493275b9": {
       "comment": "AMD64 0F BA /5 with a register operand tests and sets an immediate bit index modulo the word, dword or qword width.",
@@ -559,11 +559,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_split_word_sbb"]}
     },
     "xed:576c50cdd9490ec9d4739296": {
-      "comment": "AMD64 SETZ writes the selected register byte from the condition flags.",
-      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]}
+      "comment": "AMD64 SETZ writes the condition result to a register byte or through a checked RAM byte store.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]}
     },
     "xed:57793677860ba51be9b58f1f": {
       "comment": "AMD64 80 /6 XOR updates the selected register byte. REX selects the low-byte register namespace.",
@@ -713,11 +713,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_register_jump", "test:tests/x64_system_stack_regression.c::verify_register_jump_deferred_fetch", "test:tests/x64_system_stack_regression.c::verify_indirect_jump_memory", "test:tests/x64_system_stack_regression.c::verify_indirect_jump_precise_faults", "test:tests/x64_system_stack_regression.c::verify_indirect_jump_deferred_fetch", "test:tests/x64_system_stack_regression.c::verify_indirect_jump_ram_only"]}
     },
     "xed:70471d9321bd5f05e3e0e72b": {
-      "comment": "AMD64 SETNBE writes the selected register byte from the condition flags.",
-      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]}
+      "comment": "AMD64 SETNBE writes the condition result to a register byte or through a checked RAM byte store.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]}
     },
     "xed:7176a5e0eae2115cb5ed2ec4": {
       "comment": "AMD64 System F3 AA repeats checked AL stores with a 64-bit destination index and count.",
@@ -1098,11 +1098,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip"]}
     },
     "xed:a37d48a189354d97a31da0d9": {
-      "comment": "AMD64 SETNP writes the selected register byte from the condition flags.",
-      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]}
+      "comment": "AMD64 SETNP writes the condition result to a register byte or through a checked RAM byte store.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]}
     },
     "xed:a38ce8ba085d554981415b5d": {
       "comment": "AMD64 System LOCK FF /1 DEC updates checked dword or qword RAM under the single-vCPU machine contract and preserves CF.",
@@ -1224,11 +1224,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_cmov_conditions", "test:tests/x64_paged_regression.c::verify_paged_cmov_false_read_fault", "test:tests/x64_paged_regression.c::verify_segmented_cmov"]}
     },
     "xed:b4de51eed73746f2089c7023": {
-      "comment": "AMD64 SETO writes the selected register byte from the condition flags.",
-      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]}
+      "comment": "AMD64 SETO writes the condition result to a register byte or through a checked RAM byte store.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]}
     },
     "xed:b4e0e77dc3269e3b4346bb01": {
       "comment": "AMD64 81 XOR supports 32- and 64-bit register destinations. The 64-bit form sign-extends imm32.",
@@ -1301,11 +1301,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_move_extension_widths"]}
     },
     "xed:bd5fca91556cb873632a29d0": {
-      "comment": "AMD64 SETNO writes the selected register byte from the condition flags.",
-      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]}
+      "comment": "AMD64 SETNO writes the condition result to a register byte or through a checked RAM byte store.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]}
     },
     "xed:be3e554a425ce0b20e3ea6a5": {
       "comment": "AMD64 0F BA /4 with a register operand tests an immediate bit index modulo the word, dword or qword width.",
@@ -1392,11 +1392,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_cmov_conditions", "test:tests/x64_paged_regression.c::verify_paged_cmov_false_read_fault", "test:tests/x64_paged_regression.c::verify_segmented_cmov"]}
     },
     "xed:c6ee7b55a371fe8d06a9ca76": {
-      "comment": "AMD64 SETNZ writes the selected register byte from the condition flags.",
-      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]}
+      "comment": "AMD64 SETNZ writes the condition result to a register byte or through a checked RAM byte store.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]}
     },
     "xed:c6f69cb4189c85e2b87511a3": {
       "comment": "AMD64 30 XOR updates a register byte, with legacy high-byte and REX-selected register lanes.",
@@ -1469,11 +1469,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic", "test:tests/x64_paged_regression.c::verify_paged_register_alu_memory_source", "test:tests/x64_paged_regression.c::verify_paged_read_alu_faults", "test:tests/x64_paged_regression.c::verify_segmented_read_alu"]}
     },
     "xed:cd79efd08e78bf3fc5984a99": {
-      "comment": "AMD64 SETB writes the selected register byte from the condition flags.",
-      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]}
+      "comment": "AMD64 SETB writes the condition result to a register byte or through a checked RAM byte store.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]}
     },
     "xed:cedc4a96a4df9169d95656b8": {
       "comment": "AMD64 system SWAPGS exchanges the current GS base and IA32_KERNEL_GS_BASE at CPL0.",
@@ -1616,11 +1616,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_negate_accumulator_test_nop"]}
     },
     "xed:ebaed23373d7e0366536a319": {
-      "comment": "AMD64 SETNB writes the selected register byte from the condition flags.",
-      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]}
+      "comment": "AMD64 SETNB writes the condition result to a register byte or through a checked RAM byte store.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]}
     },
     "xed:ebf56a9239ada55dd87525e9": {
       "comment": "MOV r32,imm32 in IA-32 mode is tested through reference execution, AArch64 stateful emission, and the block cache; the wider XED GPRv entry remains only partially covered. AMD64 B8–BF supports imm32 and REX.W imm64.",

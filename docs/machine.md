@@ -135,6 +135,8 @@ changing data, flags or paging entries. A paging-entry alias reads
 the staged access bits before applying the mask. The byte and word
 register-to-RAM `OR` forms use the same path and update the selected width.
 [Intel SDM, AND](https://cdrdv2-public.intel.com/789575/253666-sdm-vol-2a.pdf#page=188).
+The checked memory forms of `SETcc` write a byte from the selected
+condition. They require write permission and preserve registers and flags.
 The dword and qword memory forms of `INC` and `DEC` share this staged
 write path. They preserve the value and definedness of CF. In System
 Mode, FS and GS may select the base for these unlocked memory operands.
@@ -294,8 +296,10 @@ text block and reach `66 90` at `0xffffffff81370a3b`
 after 780,925,334 guest instructions. The two-byte NOP preserves
 registers and flags. Both runners finalize the first printk record
 with sequence zero and length 166. Its text matches the kernel
-banner without the trailing newline. They reach the memory `SETE`
-at `0xffffffff81375e66` after 780,925,478 guest instructions.
+banner without the trailing newline. They retire memory `SETE` at
+`0xffffffff81375e66` on instruction 780,925,479 and write `1` to
+`0xffffffff83403c67` with flags unchanged. Both reach the byte memory
+`SUB` at `0xffffffff81370de4` after 780,925,712 guest instructions.
 [WSL Linux printk ring buffer](https://raw.githubusercontent.com/microsoft/WSL2-Linux-Kernel/linux-msft-wsl-6.18.33.2/kernel/printk/printk_ringbuffer.c).
 
 The split-ring implementation validates descriptor chains and checked RAM

@@ -43,6 +43,7 @@ enum {
     LOCK_INC_QWORD = 0x198,
     LOCK_DEC_QWORD = 0x1a0,
     OR_BYTE_MEMORY = 0x1a8,
+    SETCC_MEMORY = 0x1b0,
     BOOT_ENTRY_OFFSET = 0x200,
     INC_MEMORY_RIP = 0x481,
     DEC_MEMORY_RIP = 0x4af,
@@ -595,6 +596,149 @@ static void verify_memory_byte_register_or(SkrX64RunMode mode) {
         assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
         assert(!result.instructions && state.rip == rip && fixture.data[DATA_OFFSET] == 2);
     }
+}
+
+static void verify_memory_setcc(SkrX64RunMode mode) {
+    const uint64_t rip = CODE_VA + SETCC_MEMORY;
+    const uint64_t address = DATA_VA + DATA_OFFSET;
+    const uint64_t leaf = DATA_PA | PTE_PRESENT;
+    const uint64_t zf = UINT64_C(0x40);
+    const uint8_t linux_code[] = {0x0f, 0x94, 0x45, 0x9f}; /* SETE BYTE PTR [RBP-0x61] */
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrMachine *machine = &fixture.machine;
+    memcpy(fixture.control + SETCC_MEMORY, linux_code, sizeof linux_code);
+    fixture.data[DATA_OFFSET] = 0xff;
+    uint8_t expected[PAGE_SIZE];
+    memcpy(expected, fixture.data, sizeof expected);
+
+    SkrX64SystemState initial = initial_state(0, rip);
+    initial.registers[5] = address + 0x61;
+    initial.rflags = ALU_INITIAL_RFLAGS;
+    SkrX64SystemState state = initial;
+    write64(machine, leaf_address(DATA_VA), leaf);
+    assert(verify_page_fault(&fixture, &state, address,
+                             SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_WRITE, mode) == 1);
+    assert(state.defined_flags == initial.defined_flags);
+    assert(read64(machine, leaf_address(DATA_VA)) == leaf && !memcmp(fixture.data, expected, sizeof expected));
+
+    const uint64_t device = UINT64_C(0x860000000);
+    const uint64_t device_leaf = device | PTE_PRESENT | PTE_WRITE;
+    unsigned calls = 0;
+    assert(skr_machine_map_mmio(machine, device, PAGE_SIZE, SKR_MACHINE_READ | SKR_MACHINE_WRITE,
+                                &calls, observe_and_mmio_read, observe_and_mmio_write) == SKR_MACHINE_OK);
+    write64(machine, leaf_address(DATA_VA), device_leaf);
+    SkrX64RunResult result;
+    for (unsigned set = 0; set <= 1; ++set) {
+        state = initial;
+        if (!set) state.rflags &= ~zf;
+        const uint64_t flags = state.rflags;
+        assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_MEMORY_FAULT);
+        assert(result.memory_status == SKR_MACHINE_NOT_RAM && result.mmu_status == SKR_X64_MMU_OK);
+        assert(result.memory_address == address && result.memory_width == 1);
+        assert(!result.instructions && !calls && !result.mmio_accesses && state.rip == rip);
+        assert(state.rflags == flags && state.defined_flags == initial.defined_flags && state.cr2 == initial.cr2);
+        assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
+        assert(read64(machine, leaf_address(DATA_VA)) == device_leaf);
+        assert(!memcmp(fixture.data, expected, sizeof expected));
+    }
+
+    const uint64_t writable = leaf | PTE_WRITE;
+    write64(machine, leaf_address(DATA_VA), writable);
+    state = initial;
+    state.rflags &= ~zf;
+    state.defined_flags &= ~(UINT64_C(1) << USIR_FLAG_ZERO);
+    const SkrX64SystemState undefined = state;
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_EXECUTION_FAILED);
+    assert(result.ir_status == USIR_STATUS_UNDEFINED_VALUE && !result.instructions && state.rip == rip);
+    assert(state.rflags == undefined.rflags && state.defined_flags == undefined.defined_flags);
+    assert(!memcmp(state.registers, undefined.registers, sizeof state.registers));
+    assert(read64(machine, leaf_address(DATA_VA)) == writable && !memcmp(fixture.data, expected, sizeof expected));
+
+    state = initial;
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == rip + sizeof linux_code);
+    assert(result.memory_address == address && result.memory_width == 1);
+    assert(state.rflags == initial.rflags && state.defined_flags == initial.defined_flags);
+    assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
+    expected[DATA_OFFSET] = 1;
+    assert(!memcmp(fixture.data, expected, sizeof expected));
+    assert(read64(machine, leaf_address(DATA_VA)) == (writable | PTE_ACCESSED | PTE_DIRTY));
+    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+
+    const uint64_t write_only_pa = UINT64_C(0x870000000);
+    uint8_t write_only[PAGE_SIZE];
+    memset(write_only, 0xa5, sizeof write_only);
+    assert(skr_machine_map_ram(machine, write_only_pa, write_only, sizeof write_only,
+                               SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    uint64_t unreadable;
+    assert(skr_machine_read_le(machine, write_only_pa + DATA_OFFSET, 1, &unreadable) == SKR_MACHINE_PERMISSION);
+    write64(machine, leaf_address(DATA_VA), write_only_pa | PTE_PRESENT | PTE_WRITE);
+    state = initial;
+    state.rflags &= ~zf;
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == rip + sizeof linux_code && result.memory_width == 1);
+    assert(state.rflags == (initial.rflags & ~zf) && state.defined_flags == initial.defined_flags);
+    for (size_t byte = 0; byte < sizeof write_only; ++byte) assert(write_only[byte] == (byte == DATA_OFFSET ? 0 : 0xa5));
+    assert(read64(machine, leaf_address(DATA_VA)) ==
+           (write_only_pa | PTE_PRESENT | PTE_WRITE | PTE_ACCESSED | PTE_DIRTY));
+    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+
+    /* Verify every predicate through a SIB address using all three REX extensions. */
+    uint8_t sib_code[] = {0x4f, 0x0f, 0x90, 0x5c, 0x9d, 0xf0}; /* [R13+R11*4-16], ignored ModRM.reg */
+    write64(machine, leaf_address(DATA_VA), writable);
+    for (unsigned bits = 0; bits < 32; ++bits) {
+        const unsigned carry = bits & 1u;
+        const unsigned parity = (bits >> 1) & 1u;
+        const unsigned zero = (bits >> 2) & 1u;
+        const unsigned sign = (bits >> 3) & 1u;
+        const unsigned overflow = bits >> 4;
+        const unsigned conditions[] = {
+            overflow, !overflow, carry, !carry, zero, !zero, carry || zero, !carry && !zero,
+            sign, !sign, parity, !parity, sign != overflow, sign == overflow,
+            zero || sign != overflow, !zero && sign == overflow
+        };
+        const uint64_t flags = (ALU_INITIAL_RFLAGS & ~UINT64_C(0x8c5)) |
+                               carry | parity * UINT64_C(0x04) | zero * zf |
+                               sign * UINT64_C(0x80) | overflow * UINT64_C(0x800);
+        for (size_t condition = 0; condition < sizeof conditions / sizeof conditions[0]; ++condition) {
+            sib_code[2] = (uint8_t)(0x90 + condition);
+            memcpy(fixture.control + SETCC_MEMORY, sib_code, sizeof sib_code);
+            fixture.data[DATA_OFFSET] = 0xff;
+            state = initial;
+            state.rflags = flags;
+            state.registers[11] = 5;
+            state.registers[13] = address - 4;
+            uint64_t registers[16];
+            memcpy(registers, state.registers, sizeof registers);
+            assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+            assert(result.instructions == 1 && state.rip == rip + sizeof sib_code);
+            assert(result.memory_address == address && result.memory_width == 1);
+            assert(state.rflags == flags && state.defined_flags == initial.defined_flags);
+            assert(!memcmp(state.registers, registers, sizeof registers));
+            expected[DATA_OFFSET] = (uint8_t)conditions[condition];
+            assert(!memcmp(fixture.data, expected, sizeof expected));
+            if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+        }
+    }
+
+    uint8_t rip_code[] = {0x0f, 0x95, 0x05, 0, 0, 0, 0}; /* SETNE to the last byte of a page. */
+    const uint64_t end = DATA_VA + PAGE_SIZE - 1;
+    const uint32_t displacement = (uint32_t)(end - rip - sizeof rip_code);
+    for (unsigned byte = 0; byte < 4; ++byte) rip_code[3 + byte] = (uint8_t)(displacement >> (8u * byte));
+    memcpy(fixture.control + SETCC_MEMORY, rip_code, sizeof rip_code);
+    write64(machine, leaf_address(USER_DATA_VA), 0);
+    state = initial;
+    state.rflags &= ~zf;
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == rip + sizeof rip_code);
+    assert(result.memory_address == end && result.memory_width == 1);
+    assert(state.rflags == (initial.rflags & ~zf) && state.defined_flags == initial.defined_flags);
+    assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
+    expected[PAGE_SIZE - 1] = 1;
+    assert(!memcmp(fixture.data, expected, sizeof expected) && fixture.user_data[0] == 0x5a);
+    assert(read64(machine, leaf_address(USER_DATA_VA)) == 0);
+    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
 }
 
 static void verify_split_word_sbb(SkrX64RunMode mode) {
@@ -1249,6 +1393,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_byte_and_ram(mode);
     verify_byte_and_mmio(mode);
     verify_memory_byte_register_or(mode);
+    verify_memory_setcc(mode);
     verify_split_word_sbb(mode);
     verify_rip_relative_immediate_add_sub(mode);
     verify_rip_relative_memory_inc_dec(mode);
@@ -1277,6 +1422,7 @@ int main(void) {
     puts("AMD64 System CR4 readback, persistence and precise rejections: PASS");
     puts("AMD64 byte AND immediate, precise RAM RMW and MMIO suppression: PASS");
     puts("AMD64 byte register OR, precise RAM RMW and MMIO suppression: PASS");
+    puts("AMD64 checked RAM SETcc predicates, write-only backing and precise faults: PASS");
     puts("AMD64 split-page word SBB and precise write rejection: PASS");
     puts("AMD64 RIP-relative immediate RAM ADD/SUB and precise write rejection: PASS");
     puts("AMD64 memory INC/DEC carry, split writes, PTE aliases and MMIO: PASS");

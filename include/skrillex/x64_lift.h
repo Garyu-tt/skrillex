@@ -55,6 +55,7 @@ typedef struct SkrX64MemoryAccess {
     uint8_t load_register_width; /* Widening destination bytes, or zero for an ordinary access. */
     uint8_t load_sign_extend;
     uint8_t is_bit_string; /* Qword RMW with a signed bit offset in data_register. */
+    uint8_t is_ram_only; /* This operand cannot be dispatched to an MMIO device. */
     uint64_t store_value; /* Immediate operand at the destination width. */
 } SkrX64MemoryAccess;
 

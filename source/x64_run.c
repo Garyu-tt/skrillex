@@ -1270,8 +1270,8 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             AccessFault data_fault = {0};
             DataAccess kind = access->is_read_modify_write ? DATA_READ_MODIFY_WRITE
                               : access->is_store ? DATA_WRITE : DATA_READ;
-            if (!stage_data(space, address, access->width, kind,
-                            &stage, &data_fault) || (stage.is_mmio && access->is_read_only_alu)) {
+            if (!stage_data(space, address, access->width, kind, &stage, &data_fault) ||
+                (stage.is_mmio && (access->is_read_only_alu || access->is_ram_only))) {
                 result->stop_opcode = lift.stop_opcode;
                 status = report_access_fault(result, &data_fault, access->width,
                                              SKR_X64_RUN_MEMORY_FAULT);
