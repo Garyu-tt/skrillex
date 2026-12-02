@@ -310,6 +310,10 @@ Both advance to six finalized printk descriptors and reach
 780,943,188 guest instructions. They retire the instruction and set the
 byte at `0xffffffff8377c7bf` from zero to two. The next stop is
 `ROL AX,8` at `0xffffffff81270826` after 780,943,230 instructions.
+They retire the rotate at 780,943,231 with AX `0x3030`, CF clear
+and OF undefined. Both reach the qword memory `BT` at
+`0xffffffff81273793` after 780,943,521 guest instructions.
+[Intel SDM, rotate count and flags](https://cdrdv2-public.intel.com/789581/325383-sdm-vol-2abcd.pdf#page=1263).
 [WSL Linux printk ring buffer](https://raw.githubusercontent.com/microsoft/WSL2-Linux-Kernel/linux-msft-wsl-6.18.33.2/kernel/printk/printk_ringbuffer.c).
 
 The split-ring implementation validates descriptor chains and checked RAM

@@ -1363,6 +1363,13 @@
       "translation": {"state": "missing", "evidence": [], "rationale": "The System dispatcher executes this instruction directly."},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_pushf_split_faults_and_retry", "test:tests/x64_system_stack_regression.c::verify_pushf_ram_only"]}
     },
+    "xed:c29d0ad55e882e597aa25ce4": {
+      "comment": "AMD64 C1 /0 rotates a word, dword or qword register left by an immediate and updates CF and OF according to the masked count.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_rol_immediate"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_rol_immediate"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_rol_immediate"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_rol_immediate"]}
+    },
     "xed:c3335f65002b3ab8984604b6": {
       "comment": "AMD64 25 supports EAX and RAX with imm32.",
       "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_accumulator_and_shift"]},
