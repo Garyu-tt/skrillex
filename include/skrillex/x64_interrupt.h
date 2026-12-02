@@ -70,7 +70,7 @@ typedef struct SkrX64DataDescriptor {
 } SkrX64DataDescriptor;
 
 /*
- * Enter a present long-mode interrupt gate targeting CPL0. The active GDT
+ * Enter a present long-mode interrupt or trap gate targeting CPL0. The active GDT
  * profile supports current CPL0 and CPL3. The prepared profile uses the
  * current ring-0 CS. For an external interrupt, the caller checks whether
  * CPU interrupt delivery is enabled before calling. The frame saves the

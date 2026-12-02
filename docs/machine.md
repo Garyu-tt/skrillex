@@ -154,8 +154,10 @@ these checkpoints.
 
 The prepared image next reaches its first decompressed ELF-byte store.
 After 534,175 instructions, the store at `RIP=0x4b807f2` faults on the
-unmapped output address `0x1000000`. The guest's page-fault handler
-has not entered at this checkpoint.
+unmapped output address `0x1000000`. The Linux IDT entry uses a
+long-mode trap gate. The dispatcher stages the error code and saved
+state before entering the handler. On Intel/KVM the guest installs the
+missing output mapping, returns with `IRETQ`, and retries the store.
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index
@@ -222,14 +224,17 @@ read and write before setting Busy and changing TR. Register-direct STR
 reads the visible selector to a 16-, 32- or 64-bit register. The full TR
 persists across calls. [Intel SDM, LTR](https://cdrdv2-public.intel.com/874240/325462-090-sdm-vol-1-2abcd-3abcd-4.pdf#page=1276).
 
-An interrupt gate with IST 1–7 reads the current stack pointer from the
-cached TSS base, checks it, and saves the interrupted SS:RSP on that stack.
+An interrupt or trap gate with IST 1–7 reads the current stack pointer from
+the cached TSS base, checks it, and saves the interrupted SS:RSP on that
+stack. Both gate types save the incoming flags and clear live TF, NT and
+RF. An interrupt gate clears live IF. A trap gate preserves IF.
 The live SS is preserved at the same privilege level. A replay on an Intel
 Core processor through KVM checked both a software gate and an injected IRQ.
 For entry from CPL3 to CPL0, a gate with IST zero selects TSS.RSP0, and
 the live kernel SS becomes null. A nonzero IST takes precedence over RSP0.
 The runner stages the frame, descriptor and paging effects before accepting
 the interrupt. A failed TSS read or stack check leaves the vector pending.
+[Intel SDM, flags on gate entry](https://cdrdv2-public.intel.com/835781/325462-sdm-vol-1-2abcd-3abcd-4.pdf#page=3296).
 [AMD64 Architecture Programmer’s Manual, volume 2](https://www.amd.com/content/dam/amd/en/documents/processor-tech-docs/programmer-references/24593.pdf#page=100).
 
 A kernel IRETQ frame can restore CPL3 with present long-mode code and
