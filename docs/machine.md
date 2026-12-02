@@ -129,9 +129,10 @@ stops if divide error recurs before any instruction retires.
 [Intel SDM, IDIV](https://cdrdv2-public.intel.com/868140/253666-089-sdm-vol-2a.pdf#page=559).
 
 The checked RAM read-modify-write path accepts the AMD64 qword
-`AND r/m64,imm8`. It sign-extends the immediate and checks the whole
-operand before changing data, flags or paging entries. A paging-entry
-alias reads the staged access bits before applying the mask.
+`AND r/m64,imm8` and the dword and qword memory forms of `OR r/m,imm8`.
+It sign-extends the immediate and checks the whole operand before
+changing data, flags or paging entries. A paging-entry alias reads
+the staged access bits before applying the mask.
 [Intel SDM, AND](https://cdrdv2-public.intel.com/789575/253666-sdm-vol-2a.pdf#page=188).
 The dword and qword memory forms of `INC` and `DEC` share this staged
 write path. They preserve the value and definedness of CF.
@@ -247,7 +248,10 @@ at instruction 780,916,404. The guest maps `0xffff888000090000` to
 physical `0x90000` and executes `IRETQ` on instruction 780,916,583.
 Both runners retry the original boot-parameter load successfully on the
 next instruction and reach `OR DWORD PTR [RBX+0x4c],2` at
-`0xffffffff813ea7c3` after 780,918,256 guest instructions.
+`0xffffffff813ea7c3` after 780,918,256 guest instructions. The OR
+writes `2` to `0xffffffff835ba4cc`, which was zero. Both runners
+stop at `LOCK CMPXCHG QWORD PTR [RBX],RDX` at `0xffffffff823a5920`
+after 780,918,605 guest instructions.
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index

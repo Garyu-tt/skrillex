@@ -950,6 +950,13 @@
       "translation": {"state": "missing", "evidence": [], "rationale": "The System dispatcher executes this instruction directly."},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_popfq_privilege", "test:tests/x64_system_stack_regression.c::verify_popfq_precise_faults"]}
     },
+    "xed:9111e67304adae770e51a720": {
+      "comment": "AMD64 unlocked 83 /1 OR sign-extends imm8 and updates checked dword or qword RAM.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_memory_or_immediate"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_memory_or_immediate"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_memory_or_immediate"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_memory_or_immediate"]}
+    },
     "xed:91356d5274cdd246110fd670": {
       "comment": "AMD64 03 adds a checked word, dword or qword RAM source to a register and sets arithmetic flags.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_register_alu_memory_source", "test:tests/x64_paged_regression.c::verify_paged_read_alu_faults", "test:tests/x64_paged_regression.c::verify_segmented_read_alu"]},
