@@ -8,6 +8,7 @@
 enum {
     SKR_ELF64_MAX_FILE_BYTES = 64 * 1024 * 1024,
     SKR_ELF64_MAX_IMAGE_BYTES = 64 * 1024 * 1024,
+    SKR_ELF64_MAX_STACK_RESERVE_BYTES = 64 * 1024,
     SKR_ELF64_MAX_SEGMENTS = 16
 };
 
@@ -50,8 +51,10 @@ typedef struct SkrElf64Image {
  * guest address and bounded to one image span. Nonempty PT_LOAD file ranges
  * are disjoint. PT_LOAD alignment uses p_align, with 0 or 1 meaning no
  * alignment and a power of two requiring congruent guest and file offsets.
- * The table may also contain PT_NULL, PT_NOTE, PT_PHDR, and one
- * empty, non-executable PT_GNU_STACK. One read-only PT_GNU_EH_FRAME may
+ * The table may also contain PT_NULL, PT_NOTE, PT_PHDR, and one RW
+ * PT_GNU_STACK without file data or addresses. Its reserve request may
+ * be at most SKR_ELF64_MAX_STACK_RESERVE_BYTES, the size of the separate
+ * non-executable Application Mode stack. One read-only PT_GNU_EH_FRAME may
  * describe a nonempty range of initialized bytes within a read-only PT_LOAD.
  * One read-only PT_GNU_SFRAME may describe bounded AMD64 SFrame v3 data
  * without an auxiliary header within an initialized read-only PT_LOAD.

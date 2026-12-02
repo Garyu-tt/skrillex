@@ -343,7 +343,7 @@ SkrElf64Status skr_elf64_load(const uint8_t *file, size_t file_size,
         case ELF_PT_GNU_STACK:
             if (stack_seen || le32(program + 4) != (ELF_PF_READ | ELF_PF_WRITE) ||
                 le64(program + 8) || le64(program + 16) || le64(program + 24) ||
-                le64(program + 32) || le64(program + 40))
+                le64(program + 32) || le64(program + 40) > SKR_ELF64_MAX_STACK_RESERVE_BYTES)
                 return SKR_ELF64_UNSUPPORTED;
             stack_seen = 1;
             break;

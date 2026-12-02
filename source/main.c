@@ -1527,7 +1527,7 @@ static void execute_guest_interpreted(unsigned budget){
 static int report_x64_execution(const char *format,SkrMachine *machine,
                                 size_t code_size,uint64_t code_start,uint64_t entry,
                                 SkrX64RunMode mode){
- enum { STACK_BYTES=64*1024 };
+ enum { STACK_BYTES=SKR_ELF64_MAX_STACK_RESERVE_BYTES };
  uint8_t *guest_stack=calloc(1,STACK_BYTES);
  if(!guest_stack){report("AMD64 stack allocation failed\n");return 2;}
  uint64_t stack_base=UINT64_C(0x00007ffffff00000);

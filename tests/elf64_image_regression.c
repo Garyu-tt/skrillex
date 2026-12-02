@@ -17,6 +17,7 @@ enum {
 
 enum {
     GNU_EH_FRAME = 0x6474e550,
+    GNU_STACK = 0x6474e551,
     GNU_RELRO = 0x6474e552,
     GNU_PROPERTY = 0x6474e553,
     GNU_SFRAME = 0x6474e554,
@@ -93,7 +94,7 @@ static void make_fixture(uint8_t file[FILE_SIZE]) {
     write_header(file, image_base, 2);
     write_program(file + PROGRAM, 1, 5, LOAD_OFFSET, image_base,
                   LOAD_SIZE, IMAGE_SIZE, 0x1000);
-    write_program(file + STACK, 0x6474e551, 6, 0, 0, 0, 0, 0x10);
+    write_program(file + STACK, GNU_STACK, 6, 0, 0, 0, 0, 0x10);
     memcpy(file + LOAD_OFFSET, sample_code, LOAD_SIZE);
 }
 
@@ -113,7 +114,7 @@ static void make_multi_fixture(uint8_t file[MULTI_FILE_SIZE]) {
                   0, 0x40, 0x1000);
     write_program(file + MULTI_NOTE, 4, 4, 0x1e0, image_base + 0x1e0,
                   0x10, 0x10, 4);
-    write_program(file + MULTI_STACK, 0x6474e551, 6, 0, 0, 0, 0, 0x10);
+    write_program(file + MULTI_STACK, GNU_STACK, 6, 0, 0, 0, 0, 0x10);
     memcpy(file + LOAD_OFFSET, sample_code, LOAD_SIZE);
     memcpy(file + MULTI_DATA_OFFSET, sample_data, MULTI_DATA_SIZE);
 }
@@ -327,6 +328,22 @@ static void check_supported_metadata_and_alignments(void) {
     assert(image.base == image_base - 8 && image.code_start == image.base);
     assert(!memcmp(image.bytes, sample_code, LOAD_SIZE));
     skr_elf64_free(&image);
+}
+
+static void check_stack_reserve(void) {
+    uint8_t file[FILE_SIZE];
+    make_fixture(file);
+    put_le(file + STACK + 40, SKR_ELF64_MAX_STACK_RESERVE_BYTES, 8);
+    SkrElf64Image image = {0};
+    assert(skr_elf64_load(file, sizeof file, &image) == SKR_ELF64_OK);
+    assert(image.segment_count == 1 && image.size == IMAGE_SIZE);
+    assert(image.code_size == LOAD_SIZE && !memcmp(image.bytes, sample_code, LOAD_SIZE));
+    skr_elf64_free(&image);
+
+    put_le(file + 56, 3, 2);
+    memcpy(file + STACK + PROGRAM_SIZE, file + STACK, PROGRAM_SIZE);
+    assert(skr_elf64_load(file, sizeof file, &image) == SKR_ELF64_UNSUPPORTED);
+    assert(!image.bytes && !image.segment_count);
 }
 
 static void check_unwind_header(void) {
@@ -736,7 +753,13 @@ static void check_malformed_images(void) {
         {"program interpreter", STACK, 4, 3, SKR_ELF64_UNSUPPORTED},
         {"thread-local storage", STACK, 4, 7, SKR_ELF64_UNSUPPORTED},
         {"executable GNU stack", STACK + 4, 4, 7, SKR_ELF64_UNSUPPORTED},
-        {"nonempty GNU stack", STACK + 40, 8, 8, SKR_ELF64_UNSUPPORTED}
+        {"GNU stack with file offset", STACK + 8, 8, 1, SKR_ELF64_UNSUPPORTED},
+        {"GNU stack with virtual address", STACK + 16, 8, 1, SKR_ELF64_UNSUPPORTED},
+        {"GNU stack with physical address", STACK + 24, 8, 1, SKR_ELF64_UNSUPPORTED},
+        {"GNU stack with file data", STACK + 32, 8, 1, SKR_ELF64_UNSUPPORTED},
+        {"oversize GNU stack", STACK + 40, 8,
+         SKR_ELF64_MAX_STACK_RESERVE_BYTES + 1u, SKR_ELF64_UNSUPPORTED},
+        {"overflowing GNU stack", STACK + 40, 8, UINT64_MAX, SKR_ELF64_UNSUPPORTED}
     };
     for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
         uint8_t file[FILE_SIZE];
@@ -798,6 +821,7 @@ int main(void) {
     check_separate_load_segments();
     check_compact_load_segments();
     check_supported_metadata_and_alignments();
+    check_stack_reserve();
     check_unwind_header();
     check_gnu_property();
     check_gnu_property_usage();
