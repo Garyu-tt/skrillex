@@ -32,9 +32,12 @@ typedef enum SkrX64AddressSegment {
  * The effective offset is displacement + base + (index << scale_shift),
  * modulo 2^64. An absent register contributes zero. RIP-relative plans
  * include the following RIP in displacement and have no base register.
+ * A bit string also adds 8 * floor(signed bit offset / 64). The bit offset
+ * comes from data_register.
  * The machine supplies the register state immediately before the access.
  * System Mode applies the selected segment base when checking linear memory
- * and gives the isolated FS/GS instruction an operand buffer at address zero.
+ * and gives isolated FS/GS and bit-string instructions an operand buffer at
+ * address zero.
  */
 typedef struct SkrX64MemoryAccess {
     uint64_t displacement;
@@ -51,6 +54,7 @@ typedef struct SkrX64MemoryAccess {
     uint8_t is_read_only_alu; /* The ALU instruction consumes a checked RAM read. */
     uint8_t load_register_width; /* Widening destination bytes, or zero for an ordinary access. */
     uint8_t load_sign_extend;
+    uint8_t is_bit_string; /* Qword RMW with a signed bit offset in data_register. */
     uint64_t store_value; /* Immediate operand at the destination width. */
 } SkrX64MemoryAccess;
 

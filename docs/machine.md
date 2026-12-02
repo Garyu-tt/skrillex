@@ -145,6 +145,11 @@ profile relies on the existing external serialization of Machine and
 its backing memory. System `LOCK INC` and `LOCK DEC` use the same
 contract for checked dword and qword RAM and preserve CF.
 [Intel SDM, CMPXCHG](https://cdrdv2-public.intel.com/868137/325462-089-sdm-vol-1-2abcd-3abcd-4.pdf#page=890).
+System `LOCK BTS r/m64,r64` uses the signed register offset to select
+the qword before checking the RAM write. It sets the bit selected by
+the low six bits of the offset and copies its previous value to CF.
+ZF and DF are preserved. The same checked access covers split pages.
+[Intel SDM, BTS](https://cdrdv2-public.intel.com/825743/325462-sdm-vol-1-2abcd-3abcd-4.pdf#page=722).
 
 The System dispatcher copies MOVS byte, word, dword and qword elements
 between RAM operands with 64-bit addresses. DF sets the index direction.
@@ -266,9 +271,12 @@ word memory OR at `0xffffffff837f93ad` after 780,918,751 instructions.
 That operation sets the low bit of the word at `0xffffffff8378186e`.
 Both runners then retire `LOCK INC DWORD PTR [RBX+0x58]` at
 `0xffffffff813e966e` on instruction 780,918,838, incrementing the
-dword at `0xffffffff835bf4b8` from zero to one. The next stop is
-`LOCK BTS QWORD PTR [RIP+disp32],RAX` at `0xffffffff837ef007`
-after 780,920,193 guest instructions.
+dword at `0xffffffff835bf4b8` from zero to one. They retire
+`LOCK BTS QWORD PTR [RIP+disp32],RAX` at `0xffffffff837ef007` on
+instruction 780,920,194 and set the qword at `0xffffffff8377f260`
+from zero to one with CF clear and ZF preserved. The next stop is
+the GS-relative memory `INC` at `0xffffffff8135430a` after
+780,920,530 guest instructions.
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index

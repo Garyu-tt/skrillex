@@ -362,8 +362,9 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     if (opcode == 0x0f && position == size) return DECODE_INCOMPLETE;
     const unsigned secondary = opcode == 0x0f ? code[position] : 0;
     const int locked_compare_exchange = locked && secondary == 0xb1 && (rex & 8u);
+    const int locked_bit_test_set = locked && secondary == 0xab && (rex & 8u);
     if (locked && (operand16 || segment != SKR_X64_ADDRESS_FLAT ||
-                   (opcode != 0xff && !locked_compare_exchange)))
+                   (opcode != 0xff && !locked_compare_exchange && !locked_bit_test_set)))
         return DECODE_UNSUPPORTED;
     const int cmov = (secondary & 0xf0u) == 0x40u;
     const int setcc = (secondary & 0xf0u) == 0x90u;
@@ -412,8 +413,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     decoded.width = byte_operand ? 8 : rex & 8u ? 64 : operand16 ? 16 : 32;
     unsigned reg_extension = (rex & 4u) << 1;
     unsigned rm_extension = (rex & 1u) << 3;
-    if (locked_compare_exchange) {
-        ++position; /* 0F B1 */
+    if (locked_compare_exchange || locked_bit_test_set) {
+        ++position; /* 0F B1 / 0F AB */
         if (position == size) return DECODE_INCOMPLETE;
         const unsigned modrm = code[position++];
         if ((modrm >> 6) == 3u) return DECODE_UNSUPPORTED;
@@ -425,7 +426,11 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         decoded.memory_access.width = 8;
         decoded.memory_access.is_store = 1;
         decoded.memory_access.is_read_modify_write = 1;
-        decoded.compare_exchange = 1;
+        decoded.compare_exchange = locked_compare_exchange;
+        if (locked_bit_test_set) {
+            decoded.memory_access.is_bit_string = 1;
+            decoded.memory_access.data_register = (uint8_t)decoded.source;
+        }
     } else if (opcode >= 0xb8 && opcode <= 0xbf) {
         unsigned count = decoded.width / 8;
         if (size - position < count) return DECODE_INCOMPLETE;
@@ -794,6 +799,13 @@ uint64_t skr_x64_memory_address(const SkrX64MemoryAccess *access,
         address += machine->registers[access->base_register];
     if (access->index_register != SKR_X64_NO_ADDRESS_REGISTER)
         address += machine->registers[access->index_register] << access->scale_shift;
+    if (access->is_bit_string) {
+        const uint64_t bit_offset = machine->registers[access->data_register];
+        const uint64_t sign_fill = UINT64_C(0) - (bit_offset >> 63);
+        /* Signed floor division by 64, then scale the qword index by eight. */
+        const uint64_t qword_index = (bit_offset >> 6) | (sign_fill << 58);
+        address += qword_index << 3;
+    }
     return address;
 }
 
@@ -860,11 +872,36 @@ static int lift_compare_exchange(UsirProgram *program, UsirValue address,
            set_register(program, 0, next_accumulator);
 }
 
+static int emit_bit_test_flags(UsirProgram *program, UsirValue bit) {
+    if (!set_flag(program, USIR_FLAG_CARRY, bit)) return 0;
+    static const UsirFlag undefined[] = {
+        USIR_FLAG_OVERFLOW, USIR_FLAG_SIGN, USIR_FLAG_AUXILIARY, USIR_FLAG_PARITY
+    };
+    for (size_t i = 0; i < sizeof undefined / sizeof undefined[0]; ++i) {
+        if (usir_emit_effect(program, USIR_OP_UNDEFINE_FLAG,
+                             NULL, 0, 0, undefined[i]) != USIR_STATUS_OK) return 0;
+    }
+    return 1;
+}
+
+static int lift_memory_bit_test_set(UsirProgram *program, UsirValue address,
+                                    UsirValue prior, unsigned index_register) {
+    const UsirValue index = read_register(program, 64, index_register);
+    const UsirValue shift = binary(program, USIR_OP_IAND, 64, index, constant(program, 64, 63));
+    const UsirValue mask = binary(program, USIR_OP_SHL, 64, constant(program, 64, 1), shift);
+    const UsirValue selected = binary(program, USIR_OP_IAND, 64, prior, mask);
+    const UsirValue old_bit = binary(program, USIR_OP_ICMP_EQ, 1, selected, mask);
+    if (!emit_bit_test_flags(program, old_bit)) return 0;
+    const UsirValue value = binary(program, USIR_OP_IOR, 64, prior, mask);
+    const UsirValue store[] = {address, value};
+    return value && usir_emit_effect(program, USIR_OP_STORE, store, 2, 0, 0) == USIR_STATUS_OK;
+}
+
 static int lift_memory(UsirProgram *program, const DecodedInstruction *instruction) {
     const SkrX64MemoryAccess *access = &instruction->memory_access;
     const unsigned width = instruction->width;
-    /* The dispatcher projects a checked FS/GS operand to buffer offset zero. */
-    UsirValue address = access->segment == SKR_X64_ADDRESS_FLAT
+    /* The dispatcher projects a checked FS/GS or bit-string operand to offset zero. */
+    UsirValue address = access->segment == SKR_X64_ADDRESS_FLAT && !access->is_bit_string
                             ? emit_effective_address(program, access, 64) : constant(program, 64, 0);
     if (!address) return 0;
     UsirValue prior = 0;
@@ -874,6 +911,8 @@ static int lift_memory(UsirProgram *program, const DecodedInstruction *instructi
             &address, 1, 0, 0);
         if (instruction->compare_exchange)
             return lift_compare_exchange(program, address, prior, instruction->source);
+        if (access->is_bit_string)
+            return lift_memory_bit_test_set(program, address, prior, access->data_register);
         if (access->load_register_width) return lift_extend_move(program, instruction, prior);
         if (access->is_read_only_alu && instruction->conditional_move)
             return lift_conditional_move(program, instruction, prior);
@@ -1149,14 +1188,7 @@ static int lift_bit_test_immediate(UsirProgram *program, const DecodedInstructio
     if (!source) return 0;
     UsirValue bit = usir_emit_value(program, USIR_OP_EXTRACT_BIT, usir_type_integer(1),
                                     &source, 1, instruction->immediate, 0);
-    if (!set_flag(program, USIR_FLAG_CARRY, bit)) return 0;
-    static const UsirFlag undefined[] = {
-        USIR_FLAG_OVERFLOW, USIR_FLAG_SIGN, USIR_FLAG_AUXILIARY, USIR_FLAG_PARITY
-    };
-    for (size_t i = 0; i < sizeof undefined / sizeof undefined[0]; ++i) {
-        if (usir_emit_effect(program, USIR_OP_UNDEFINE_FLAG,
-                             NULL, 0, 0, undefined[i]) != USIR_STATUS_OK) return 0;
-    }
+    if (!emit_bit_test_flags(program, bit)) return 0;
     if (instruction->kind == X64_BIT_TEST_SET_IMMEDIATE) {
         UsirValue mask = constant(program, width, UINT64_C(1) << instruction->immediate);
         UsirValue value = binary(program, USIR_OP_IOR, width, source, mask);

@@ -1253,7 +1253,9 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                   access->load_register_width <= access->width ||
                   (access->load_register_width != 2 && access->load_register_width != 4 &&
                    access->load_register_width != 8))) ||
-                (access->is_read_modify_write && !access->is_store)) {
+                (access->is_read_modify_write && !access->is_store) ||
+                (access->is_bit_string && (access->width != 8 || !access->is_read_modify_write ||
+                                           access->segment != SKR_X64_ADDRESS_FLAT))) {
                 status = SKR_X64_RUN_TRANSLATION_FAILED;
                 goto finish;
             }
@@ -1303,8 +1305,9 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             if (kind == DATA_READ) read_staged_data(&stage);
             else if (kind == DATA_READ_MODIFY_WRITE) copy_staged_data(&stage, 1);
             next.memory = stage.bytes;
-            /* A segment override addresses the already-checked operand buffer at zero. */
-            next.memory_base = access->segment == SKR_X64_ADDRESS_FLAT ? effective : 0;
+            /* Segmented and bit-string operands use a zero-based checked buffer. */
+            next.memory_base = access->segment == SKR_X64_ADDRESS_FLAT && !access->is_bit_string
+                                   ? effective : 0;
             next.memory_size = access->width;
         }
         const int cacheable = cache_ready && lift.end != SKR_X64_LIFT_UNSUPPORTED &&
@@ -1372,7 +1375,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             write_staged_data(&stage);
             if (cache_ready && !space->paging) {
                 size_t invalidated = 0;
-                (void)skr_block_cache_invalidate_write(&cache, next.memory_base,
+                (void)skr_block_cache_invalidate_write(&cache, result->memory_address,
                                                        access->width, &invalidated);
                 result->invalidated_blocks += invalidated;
             }

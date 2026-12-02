@@ -19,6 +19,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
       "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]}
     },
+    "xed:01675f3d42ff74e1568d6da6": {
+      "comment": "AMD64 System LOCK REX.W 0F AB selects checked qword RAM with a signed register bit offset and returns the original bit in CF.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_locked_bts_register"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_locked_bts_register"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_locked_bts_register"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_locked_bts_register"]}
+    },
     "xed:03a06e0b6a5c32f9bd697589": {
       "comment": "AMD64 JNO supports the unprefixed rel32 form.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
