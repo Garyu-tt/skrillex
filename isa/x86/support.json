@@ -964,6 +964,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
+    "xed:89e76ef4e3d76142cff06922": {
+      "comment": "AMD64 system supports C0 /5 for byte registers, including AH without REX and the extended byte registers with REX.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_shr_byte_immediate"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_shr_byte_immediate"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_shr_byte_immediate"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_shr_byte_immediate"]}
+    },
     "xed:8afbdd6e54addde4fe6fd19f": {
       "comment": "AMD64 JL supports the unprefixed rel32 form.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},

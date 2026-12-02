@@ -333,7 +333,13 @@ They retire the reset with CF clear and the selected qword still zero.
 Both retire unlocked memory `BTS` at `0xffffffff812737c4` on
 instruction 780,943,564 and set bit 17 of the stack qword at
 `0xffffffff83403cc8`. They reach `SHR R8B,6` at `0xffffffff82385c67`
-after 780,946,150 guest instructions.
+after 780,946,150 guest instructions. Both retire the shift at
+780,946,151 with R8 `0xffff0a00`, CF clear and ZF set. The USIR
+interpreter continues through Linux's jump-label sort and reaches
+`2e 2e 2e 31 c0` at `0xffffffff823a5911` after 814,231,109 instructions
+with the original boot parameters and 814,231,020 with the three E820
+ranges supplied before the kernel copies the zero page.
+[WSL Linux jump-label initialization](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/kernel/jump_label.c).
 [Intel SDM, rotate count and flags](https://cdrdv2-public.intel.com/789581/325383-sdm-vol-2abcd.pdf#page=1263).
 [WSL Linux printk ring buffer](https://raw.githubusercontent.com/microsoft/WSL2-Linux-Kernel/linux-msft-wsl-6.18.33.2/kernel/printk/printk_ringbuffer.c).
 
