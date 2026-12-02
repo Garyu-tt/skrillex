@@ -291,7 +291,12 @@ clears R12B and sets ZF. Both runners continue decoding the first
 OR writes back the zero byte and recalculates logical flags. Both
 runners copy the `Linux version` banner into the reserved printk
 text block and reach `66 90` at `0xffffffff81370a3b`
-after 780,925,334 guest instructions.
+after 780,925,334 guest instructions. The two-byte NOP preserves
+registers and flags. Both runners finalize the first printk record
+with sequence zero and length 166. Its text matches the kernel
+banner without the trailing newline. They reach the memory `SETE`
+at `0xffffffff81375e66` after 780,925,478 guest instructions.
+[WSL Linux printk ring buffer](https://raw.githubusercontent.com/microsoft/WSL2-Linux-Kernel/linux-msft-wsl-6.18.33.2/kernel/printk/printk_ringbuffer.c).
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index
