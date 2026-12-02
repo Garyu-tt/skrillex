@@ -731,6 +731,69 @@ static void verify_narrow_mmio(SkrX64RunMode mode) {
     assert(leaf_ad(&fixture, DATA_VA + PAGE) == 0);
 }
 
+static void verify_immediate_stores(SkrX64RunMode mode) {
+    const uint8_t ram_code[] = {
+        0x48, 0xc7, 0x03, 0x78, 0x56, 0x34, 0x92, /* mov qword [rbx],signext(0x92345678) */
+        0xc7, 0x42, 4, 0xc0, 0x03, 0x44, 0x80,   /* mov dword [rdx+4],0x804403c0 */
+        0xc3
+    };
+    const uint8_t qword[] = {0x78, 0x56, 0x34, 0x92, 0xff, 0xff, 0xff, 0xff};
+    const uint8_t dword[] = {0xc0, 0x03, 0x44, 0x80};
+    Fixture fixture;
+    init_fixture(&fixture);
+    memcpy(fixture.code[0], ram_code, sizeof ram_code);
+    uint8_t expected[2][PAGE];
+    memcpy(expected, fixture.data, sizeof expected);
+    uint64_t registers[16] = {
+        [0] = UINT64_C(0xa1975482cf496318),
+        [2] = DATA_VA + 0x100, [3] = DATA_VA + PAGE - 4
+    };
+    SkrX64RunResult result;
+    uint64_t second_entry = get_entry(&fixture, 3, DATA_VA + PAGE);
+    put_entry(&fixture, 3, DATA_VA + PAGE, second_entry & ~PTE_WRITE);
+    assert(run(&fixture, CODE_VA, registers, mode, &result) == SKR_X64_RUN_PAGE_FAULT);
+    assert(!result.instructions && result.guest_pc == CODE_VA);
+    assert(result.memory_address == DATA_VA + PAGE && result.memory_width == 8);
+    assert(result.mmu.page_fault_error ==
+           (SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_WRITE | SKR_X64_MMU_PF_USER));
+    assert(!memcmp(expected, fixture.data, sizeof expected));
+    assert(!leaf_ad(&fixture, DATA_VA) && !leaf_ad(&fixture, DATA_VA + PAGE));
+
+    put_entry(&fixture, 3, DATA_VA + PAGE, second_entry);
+    assert(run(&fixture, CODE_VA, registers, mode, &result) == SKR_X64_RUN_OK);
+    assert(result.instructions == 3 && result.guest_pc == CODE_VA + sizeof ram_code);
+    assert(!result.mmio_accesses && !memcmp(result.machine.registers, registers, sizeof registers));
+    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks > 0);
+    memcpy(expected[0] + PAGE - 4, qword, 4);
+    memcpy(expected[1], qword + 4, 4);
+    memcpy(expected[0] + 0x104, dword, sizeof dword);
+    assert(!memcmp(expected, fixture.data, sizeof expected));
+    assert(leaf_ad(&fixture, DATA_VA) == (PTE_ACCESSED | PTE_DIRTY));
+    assert(leaf_ad(&fixture, DATA_VA + PAGE) == (PTE_ACCESSED | PTE_DIRTY));
+
+    const uint8_t mmio_code[] = {
+        0xc6, 0x43, 1, 0xe7,           /* mov byte [rbx+1],0xe7 */
+        0x66, 0xc7, 0x43, 4, 0x21, 0x84, /* mov word [rbx+4],0x8421 */
+        0xc3
+    };
+    const uint8_t expected_mmio[] = {0x61, 0xe7, 0xa7, 0xba, 0x21, 0x84, 0x95, 0xe6};
+    NarrowMmio device = {.bytes = {0x61, 0xb4, 0xa7, 0xba, 0xc3, 0x19, 0x95, 0xe6}};
+    init_fixture(&fixture);
+    memcpy(fixture.code[0], mmio_code, sizeof mmio_code);
+    assert(skr_machine_map_mmio(&fixture.machine, MMIO_PA, sizeof device.bytes,
+                                SKR_MACHINE_READ | SKR_MACHINE_WRITE, &device,
+                                narrow_mmio_read, narrow_mmio_write) == SKR_MACHINE_OK);
+    put_entry(&fixture, 3, DATA_VA, MMIO_PA | PTE_PRESENT | PTE_WRITE | PTE_USER | PTE_NX);
+    registers[3] = DATA_VA;
+    assert(run(&fixture, CODE_VA, registers, mode, &result) == SKR_X64_RUN_OK);
+    assert(result.instructions == 3 && result.guest_pc == CODE_VA + sizeof mmio_code);
+    assert(result.mmio_accesses == 2 && device.writes == 2 && device.reads == 0);
+    assert(!memcmp(device.bytes, expected_mmio, sizeof expected_mmio));
+    assert(!memcmp(result.machine.registers, registers, sizeof registers));
+    assert(leaf_ad(&fixture, DATA_VA) == (PTE_ACCESSED | PTE_DIRTY));
+    assert(!leaf_ad(&fixture, DATA_VA + PAGE));
+}
+
 static void verify_memory_add_mmio_stops(SkrX64RunMode mode) {
     Fixture fixture;
     init_fixture(&fixture);
@@ -922,6 +985,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_executable_leaf_alias(mode);
     verify_memory_add_mmio_stops(mode);
     verify_narrow_mmio(mode);
+    verify_immediate_stores(mode);
     verify_split_mmio_stops(mode);
     verify_budget_after_cached_block(mode);
     verify_pte_remap(mode);
@@ -934,11 +998,13 @@ int main(void) {
         verify_all(SKR_X64_RUN_NATIVE);
         puts("AMD64 paged execution, cross-page transactions and precise faults: PASS (AArch64)");
         puts("AMD64 byte and word MOV, partial registers, paged RAM and MMIO: PASS (AArch64)");
+        puts("AMD64 C6/C7 immediate stores to checked paged RAM and MMIO: PASS (AArch64)");
         puts("AMD64 checked RAM ADD, precise write faults and MMIO rejection: PASS (AArch64)");
         puts("AMD64 STI/HLT, IRQ wake and IRETQ: PASS (AArch64)");
     } else {
         puts("AMD64 paged execution, cross-page transactions and precise faults: PASS (USIR)");
         puts("AMD64 byte and word MOV, partial registers, paged RAM and MMIO: PASS (USIR)");
+        puts("AMD64 C6/C7 immediate stores to checked paged RAM and MMIO: PASS (USIR)");
         puts("AMD64 checked RAM ADD, precise write faults and MMIO rejection: PASS (USIR)");
         puts("AMD64 STI/HLT, IRQ wake and IRETQ: PASS (USIR)");
     }

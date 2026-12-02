@@ -19,6 +19,18 @@ enum {
     PF_HANDLER_END = PF_HANDLER + 5,
     BACKWARD_CALL = 0x90,
     BACKWARD_RETURN = BACKWARD_CALL + 5,
+    POP_R8 = 0x98,
+    POP_RSP = POP_R8 + 2,
+    MOVS_BYTE = 0xa0,
+    MOVS_WORD = 0xa4,
+    MOVS_DWORD = 0xa8,
+    MOVS_QWORD = 0xac,
+    REP_MOVS_BYTE = 0xb0,
+    REP_MOVS_QWORD = 0xb4,
+    REP_MOVS_WORD = 0xc0,
+    REP_MOVS_DWORD = 0xc4,
+    MOVS_FS = 0xb8,
+    MOVS_GS = 0xbc,
     BOOT_CS = 8,
     BOOT_SS = 16,
     TARGET_CS = 24,
@@ -62,6 +74,7 @@ enum {
 #define SELECTOR_WORD (UINT64_C(0x9ba687e105f40000) | TARGET_CS)
 #define PUSHED_REGISTER UINT64_C(0x196be22f45fd007c)
 #define SENTINEL UINT64_C(0xa5a5a5a5a5a5a5a5)
+#define RFLAGS_DF (UINT64_C(1) << 10)
 #define RFLAGS (SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF | UINT64_C(0x441))
 
 static const uint8_t guest_code[] = {
@@ -84,7 +97,21 @@ static const uint8_t guest_code[] = {
     0xf4,                                           /* hlt */
     [PF_HANDLER_END] = 0xcc,
     [BACKWARD_CALL] = 0xe8, 0xab, 0xff, 0xff, 0xff, /* call subroutine with negative rel32 */
-    [BACKWARD_RETURN] = 0xcc
+    [BACKWARD_RETURN] = 0xcc,
+    [POP_R8] = 0x41, 0x58,
+    [POP_RSP] = 0x5c,
+    0xcc,
+    [MOVS_BYTE] = 0xa4,
+    [MOVS_WORD] = 0x66, 0xa5,
+    [MOVS_DWORD] = 0xa5,
+    [MOVS_QWORD] = 0x48, 0xa5,
+    [REP_MOVS_BYTE] = 0xf3, 0xa4,
+    [REP_MOVS_QWORD] = 0xf3, 0x48, 0xa5,
+    [REP_MOVS_WORD] = 0xf3, 0x66, 0xa5,
+    [REP_MOVS_DWORD] = 0xf3, 0xa5,
+    [MOVS_FS] = 0x64, 0xa4,
+    [MOVS_GS] = 0x65, 0xa4,
+    0xcc
 };
 
 static const SkrX64MmuConfig paging = {
@@ -408,6 +435,161 @@ static void verify_far_return_descriptor_fault(SkrX64RunMode mode) {
     assert(read_le(machine, STACK_PA0 + frame_start + 8, 8) == SELECTOR_WORD);
 }
 
+static void verify_pop_register(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    const uint64_t replacement_rsp = STACK_VA0 + 0x110;
+    const uint64_t rsp = STACK_VA1 - 4;
+    SkrX64SystemState state = initial_state(CODE_VA + POP_R8, rsp, 0);
+    SkrX64RunResult result;
+    write64(&fixture.machine, leaf_address(STACK_VA1), 0);
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+    verify_unhandled_fault(&state, &result, CODE_VA + POP_R8, rsp, STACK_VA1, 0);
+    assert(state.registers[8] == PUSHED_REGISTER && result.memory_width == 8);
+
+    write64(&fixture.machine, leaf_address(STACK_VA1), STACK_PA1 | STACK_LEAF);
+    write64(&fixture.machine, STACK_PA1 + 4, replacement_rsp);
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == CODE_VA + POP_RSP);
+    assert(state.registers[8] == SENTINEL && state.registers[4] == rsp + 8);
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == CODE_VA + POP_RSP + 1);
+    assert(state.registers[4] == replacement_rsp && state.rflags == RFLAGS);
+}
+
+static void verify_movs_widths_and_segments(SkrX64RunMode mode) {
+    const struct { unsigned instruction, length, width; uint64_t base; unsigned count; } cases[] = {
+        {MOVS_BYTE, 1, 1, 0, 0}, {MOVS_WORD, 2, 2, 0, 0},
+        {MOVS_DWORD, 1, 4, 0, 0}, {MOVS_QWORD, 2, 8, 0, 0},
+        {MOVS_FS, 2, 1, GDT_VA0, 0}, {MOVS_GS, 2, 1, GDT_VA1, 0},
+        {REP_MOVS_WORD, 3, 2, 0, 2}, {REP_MOVS_DWORD, 2, 4, 0, 2}
+    };
+    const size_t offset = 0x100;
+    const uint64_t source_value = UINT64_C(0x9b437611eadda268);
+    for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
+        Fixture fixture;
+        init_fixture(&fixture);
+        write64(&fixture.machine, GDT_PA0 + offset, source_value ^ 0xffu);
+        write64(&fixture.machine, GDT_PA1 + offset, source_value);
+        uint64_t source = cases[sample].base ? offset : GDT_VA1 + offset;
+        uint64_t destination = STACK_VA0 + offset;
+        const uint64_t rip = CODE_VA + cases[sample].instruction;
+        SkrX64SystemState state = initial_state(rip, STACK_VA1, 0);
+        state.rflags &= ~RFLAGS_DF;
+        state.segment_bases.fs = GDT_VA0;
+        state.segment_bases.gs = GDT_VA1;
+        state.registers[1] = cases[sample].count;
+        state.registers[6] = source;
+        state.registers[7] = destination;
+        SkrX64RunResult result;
+        assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == rip + cases[sample].length);
+        unsigned copied = cases[sample].width * (cases[sample].count ? cases[sample].count : 1);
+        assert(state.registers[1] == 0 && state.registers[6] == source + copied);
+        assert(state.registers[7] == destination + copied && state.rflags == (RFLAGS & ~RFLAGS_DF));
+        uint64_t expected = cases[sample].base == GDT_VA0 ? source_value ^ 0xffu : source_value;
+        uint64_t mask = UINT64_MAX >> (64 - 8 * copied);
+        assert(read_le(&fixture.machine, STACK_PA0 + offset, 8) == ((expected & mask) | (SENTINEL & ~mask)));
+    }
+}
+
+static void verify_rep_movs_direction_and_zero_count(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    const size_t offset = 0x100;
+    const uint64_t buffer = STACK_VA0 + offset;
+    const uint64_t rip = CODE_VA + REP_MOVS_BYTE;
+    const uint8_t input[] = {0x13, 0x28, 0x37, 0x4b, 0x56};
+    const uint8_t copied[] = {0x4b, 0x4b, 0x4b, 0x4b, 0x56};
+    memcpy(fixture.stack[0] + offset, input, sizeof input);
+    SkrX64SystemState state = initial_state(rip, STACK_VA1, 0);
+    state.registers[1] = 3;
+    state.registers[6] = buffer + 3;
+    state.registers[7] = buffer + 2;
+    SkrX64RunResult result;
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == rip + 2 && state.rflags == RFLAGS);
+    assert(state.registers[1] == 0 && state.registers[6] == buffer && state.registers[7] == buffer - 1);
+    assert(!memcmp(fixture.stack[0] + offset, copied, sizeof copied));
+
+    const uint64_t source = UINT64_C(0x0000800000000000);
+    const uint64_t destination = UINT64_C(0xffff7fffffffffff);
+    state = initial_state(rip, STACK_VA1, 0);
+    state.registers[6] = source;
+    state.registers[7] = destination;
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == rip + 2 && state.rflags == RFLAGS);
+    assert(!state.cr2 && state.registers[1] == 0 && state.registers[6] == source && state.registers[7] == destination);
+}
+
+static void verify_rep_movs_split_fault_and_resume(SkrX64RunMode mode) {
+    const uint64_t first = UINT64_C(0x1020304050607080);
+    const uint64_t second = UINT64_C(0xf1e2d3c4b5a69788);
+    Fixture fixture;
+    init_fixture(&fixture);
+    const SkrMachine *machine = &fixture.machine;
+    const uint64_t source = GDT_VA1 + 0x100;
+    const uint64_t destination = STACK_VA1 - 12;
+    const uint64_t rip = CODE_VA + REP_MOVS_QWORD;
+    write64(machine, GDT_PA1 + 0x100, first);
+    write64(machine, GDT_PA1 + 0x108, second);
+    write64(machine, leaf_address(STACK_VA1), 0);
+
+    SkrX64SystemState state = initial_state(rip, STACK_VA1, 0);
+    state.rflags &= ~RFLAGS_DF;
+    state.registers[1] = 2;
+    state.registers[6] = source;
+    state.registers[7] = destination;
+    SkrX64RunResult result;
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+    assert(result.instructions == 0 && state.rip == rip && state.rflags == (RFLAGS & ~RFLAGS_DF));
+    assert(result.mmu_status == SKR_X64_MMU_PAGE_FAULT && result.interrupt_vector == PF_VECTOR);
+    assert(result.mmu.page_fault_error == SKR_X64_MMU_PF_WRITE && state.cr2 == STACK_VA1);
+    assert(result.mmu.linear_address == STACK_VA1 && result.memory_address == STACK_VA1 && result.memory_width == 8);
+    assert(state.registers[1] == 1 && state.registers[6] == source + 8 && state.registers[7] == destination + 8);
+    assert(read_le(machine, STACK_PA0 + PAGE - 12, 8) == first);
+    assert(read_le(machine, STACK_PA0 + PAGE - 4, 4) == (uint32_t)SENTINEL);
+    assert(read_le(machine, STACK_PA1, 8) == SENTINEL);
+
+    write64(machine, GDT_PA1 + 0x100, 0);
+    write64(machine, leaf_address(STACK_VA1), STACK_PA1 | STACK_LEAF);
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == rip + 3 && state.rflags == (RFLAGS & ~RFLAGS_DF));
+    assert(state.registers[1] == 0 && state.registers[6] == source + 16 && state.registers[7] == destination + 16);
+    assert(read_le(machine, STACK_PA0 + PAGE - 12, 8) == first);
+    assert(read_le(machine, STACK_PA0 + PAGE - 4, 4) == (uint32_t)second);
+    assert(read_le(machine, STACK_PA1, 4) == second >> 32);
+    assert(read_le(machine, STACK_PA1 + 4, 4) == (uint32_t)SENTINEL);
+}
+
+static void verify_rep_movs_work_quantum(SkrX64RunMode mode) {
+    enum { QUANTUM = 1024, START = 0x100 };
+    Fixture fixture;
+    init_fixture(&fixture);
+    memset(fixture.gdt[1] + START, 0x3c, QUANTUM + 1);
+    const uint64_t rip = CODE_VA + REP_MOVS_BYTE;
+    const uint64_t source = GDT_VA1 + START;
+    const uint64_t destination = STACK_VA0 + START;
+    SkrX64SystemState state = initial_state(rip, STACK_VA1, 0);
+    state.rflags &= ~RFLAGS_DF;
+    state.registers[1] = QUANTUM + 1;
+    state.registers[6] = source;
+    state.registers[7] = destination;
+
+    SkrX64RunResult result;
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 0 && state.rip == rip);
+    assert(state.registers[1] == 1 && state.registers[6] == source + QUANTUM);
+    assert(state.registers[7] == destination + QUANTUM);
+    assert(!memcmp(fixture.gdt[1] + START, fixture.stack[0] + START, QUANTUM));
+    assert(fixture.stack[0][START + QUANTUM] == 0xa5);
+
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == rip + 2);
+    assert(state.registers[1] == 0 && state.registers[6] == source + QUANTUM + 1);
+    assert(state.registers[7] == destination + QUANTUM + 1 && fixture.stack[0][START + QUANTUM] == 0x3c);
+}
+
 static void verify_application_ret_stays_terminal(SkrX64RunMode mode) {
     const uint8_t near_ret[] = {0xc3};
     SkrX64RunResult result;
@@ -424,15 +606,20 @@ static void verify_stack(SkrX64RunMode mode) {
     verify_noncanonical_near_targets(mode);
     verify_far_return_stack_read_fault(mode);
     verify_far_return_descriptor_fault(mode);
+    verify_pop_register(mode);
+    verify_movs_widths_and_segments(mode);
+    verify_rep_movs_direction_and_zero_count(mode);
+    verify_rep_movs_split_fault_and_resume(mode);
+    verify_rep_movs_work_quantum(mode);
     verify_application_ret_stays_terminal(mode);
 }
 
 int main(void) {
     verify_stack(SKR_X64_RUN_REFERENCE);
-    puts("AMD64 system -> USIR -> PUSH, CALL, RET, RETFQ and precise stack faults: PASS");
+    puts("AMD64 system -> USIR -> stack transfers, MOVS and precise faults: PASS");
     if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
         verify_stack(SKR_X64_RUN_NATIVE);
-        puts("AMD64 system -> AArch64 -> PUSH, CALL, RET, RETFQ and precise stack faults: PASS");
+        puts("AMD64 system -> AArch64 -> stack transfers, MOVS and precise faults: PASS");
     }
     return 0;
 }

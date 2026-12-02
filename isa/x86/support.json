@@ -19,12 +19,26 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
+    "xed:051e556e991a46ed3bc0907d": {
+      "comment": "AMD64 C6 /0 writes an imm8 into the selected byte of its GPR.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_narrow_register_immediates"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_narrow_register_immediates"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_narrow_register_immediates"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_narrow_register_immediates"]}
+    },
     "xed:09477276699c3a338e3e179e": {
       "comment": "AMD64 2D supports EAX and RAX with imm32.",
       "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_accumulator_and_shift"]},
       "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_accumulator_and_shift"]},
       "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_accumulator_and_shift"]},
       "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_accumulator_and_shift"]}
+    },
+    "xed:09c33f0ca0711783258ef15f": {
+      "comment": "AMD64 System F3 REP MOVSQ repeats checked qword moves with restartable progress on page faults.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_string_move_decode", "test:tests/x64_system_stack_regression.c::verify_rep_movs_split_fault_and_resume"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_string_move_decode", "test:tests/x64_system_stack_regression.c::verify_rep_movs_split_fault_and_resume"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The System dispatcher executes this instruction directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_string_move_decode", "test:tests/x64_system_stack_regression.c::verify_rep_movs_split_fault_and_resume"]}
     },
     "xed:09d51b82d41b6aaf5a4ea45a": {
       "comment": "Unprefixed IA-32 A3 stores EAX to moffs32. The PE32 test exercises heap and TEB writes.",
@@ -46,6 +60,20 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture"]},
       "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/translated_pe_regression.c::memory_pipeline"]},
       "verification": {"state": "partial", "evidence": ["test:tests/translated_pe_regression.c::memory_pipeline"]}
+    },
+    "xed:104ba193e46d20ff8982aef2": {
+      "comment": "AMD64 System MOVSD A5 copies one checked dword with 64-bit addresses.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_string_move_decode", "test:tests/x64_system_stack_regression.c::verify_movs_widths_and_segments"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_string_move_decode", "test:tests/x64_system_stack_regression.c::verify_movs_widths_and_segments"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The System dispatcher executes this instruction directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_string_move_decode", "test:tests/x64_system_stack_regression.c::verify_movs_widths_and_segments"]}
+    },
+    "xed:104f3db0ff140c87342231aa": {
+      "comment": "AMD64 System MOVSW copies one checked word with 64-bit addresses.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_string_move_decode", "test:tests/x64_system_stack_regression.c::verify_movs_widths_and_segments"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_string_move_decode", "test:tests/x64_system_stack_regression.c::verify_movs_widths_and_segments"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The System dispatcher executes this instruction directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_string_move_decode", "test:tests/x64_system_stack_regression.c::verify_movs_widths_and_segments"]}
     },
     "xed:10b553d5ddaed792d8e3d2c2": {
       "comment": "AMD64 8A loads one checked byte into a register slice, with optional REX and System FS/GS.",
@@ -165,6 +193,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/x64_lift_regression.c::check_alu"]},
       "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture", "test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]},
       "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture", "test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]}
+    },
+    "xed:317b90c5e79fdf9b8ffa51f4": {
+      "comment": "AMD64 C6 /0 writes an imm8 through checked memory and MMIO.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_immediate_memory_moves", "test:tests/x64_paged_regression.c::verify_immediate_stores"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_immediate_memory_moves", "test:tests/x64_paged_regression.c::verify_immediate_stores"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_immediate_memory_moves", "test:tests/x64_paged_regression.c::verify_immediate_stores"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_immediate_memory_moves", "test:tests/x64_paged_regression.c::verify_immediate_stores"]}
     },
     "xed:33ea8335674223daebfe528d": {
       "comment": "AMD64 System PUSH 68 sign-extends imm32 and writes a checked qword.",
@@ -397,6 +432,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]}
     },
+    "xed:840ba937e8ca129b763df2e6": {
+      "comment": "AMD64 System F3 REP MOVSB uses the 64-bit count and indices, including backwards overlap and zero count.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_string_move_decode", "test:tests/x64_system_stack_regression.c::verify_rep_movs_direction_and_zero_count"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_string_move_decode", "test:tests/x64_system_stack_regression.c::verify_rep_movs_direction_and_zero_count"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The System dispatcher executes this instruction directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_string_move_decode", "test:tests/x64_system_stack_regression.c::verify_rep_movs_direction_and_zero_count"]}
+    },
     "xed:86844205f92a1d4dbe6fffdd": {
       "comment": "AMD64 JB supports the unprefixed rel8 form.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
@@ -481,6 +523,20 @@
       "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_dec_not"]},
       "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_dec_not"]}
     },
+    "xed:9cdc9e309c77719133f7643b": {
+      "comment": "AMD64 System POP from a checked qword stack operand supports all GPR destinations and optional REX.B.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_pop_decode", "test:tests/x64_system_stack_regression.c::verify_pop_register"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_pop_decode", "test:tests/x64_system_stack_regression.c::verify_pop_register"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The System dispatcher executes this instruction directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_pop_decode", "test:tests/x64_system_stack_regression.c::verify_pop_register"]}
+    },
+    "xed:9f5d14b1d066ef48b42da491": {
+      "comment": "AMD64 System MOVSB copies one checked byte with 64-bit addresses and optional FS or GS source.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_string_move_decode", "test:tests/x64_system_stack_regression.c::verify_movs_widths_and_segments"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_string_move_decode", "test:tests/x64_system_stack_regression.c::verify_movs_widths_and_segments"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The System dispatcher executes this instruction directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_string_move_decode", "test:tests/x64_system_stack_regression.c::verify_movs_widths_and_segments"]}
+    },
     "xed:a08e9e84d972f69d3f17869e": {
       "comment": "AMD64 83 CMP supports 32- and 64-bit register destinations. The operand sign-extends imm8. CMP writes flags and preserves the destination register.",
       "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
@@ -510,11 +566,18 @@
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
     "xed:a61a62b8f5500c5e9a122536": {
-      "comment": "AMD64 C7 /0 supports register destinations and the REX.W sign-extended immediate.",
-      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_immediate_moves"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_immediate_moves"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_immediate_moves"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_immediate_moves"]}
+      "comment": "AMD64 C7 /0 supports register destinations and the REX.W sign-extended immediate. AMD64 also supports the C7 /0 immediate write to a 16-bit GPR slice.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_immediate_moves", "test:tests/x64_lift_regression.c::check_narrow_register_immediates"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_immediate_moves", "test:tests/x64_lift_regression.c::check_narrow_register_immediates"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_immediate_moves", "test:tests/x64_lift_regression.c::check_narrow_register_immediates"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_immediate_moves", "test:tests/x64_lift_regression.c::check_narrow_register_immediates"]}
+    },
+    "xed:a6417ad651547cc9db8a043a": {
+      "comment": "AMD64 System F3 REP MOVSW repeats checked word moves with 64-bit count and indices.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_string_move_decode", "test:tests/x64_system_stack_regression.c::verify_movs_widths_and_segments"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_string_move_decode", "test:tests/x64_system_stack_regression.c::verify_movs_widths_and_segments"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The System dispatcher executes this instruction directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_string_move_decode", "test:tests/x64_system_stack_regression.c::verify_movs_widths_and_segments"]}
     },
     "xed:aa384657bd61ed5fbe8f4bf8": {
       "comment": "AMD64 0x09 supports 32- and 64-bit register operands.",
@@ -699,11 +762,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]}
     },
     "xed:e76c35fa13e0b5d21616c920": {
-      "comment": "Unprefixed IA-32 C7 /0 stores imm32 to memory. A native guest code write invalidates a previously cached block.",
-      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/translated_pe_regression.c::memory_pipeline"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/translated_pe_regression.c::memory_pipeline"]}
+      "comment": "Unprefixed IA-32 C7 /0 stores imm32 to memory. A native guest code write invalidates a previously cached block. AMD64 C7 /0 writes a word, dword or qword, including RIP-relative and REX.W sign-extended forms.",
+      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/x64_lift_regression.c::check_immediate_memory_moves", "test:tests/x64_paged_regression.c::verify_immediate_stores"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/x64_lift_regression.c::check_immediate_memory_moves", "test:tests/x64_paged_regression.c::verify_immediate_stores"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/translated_pe_regression.c::memory_pipeline", "test:tests/x64_lift_regression.c::check_immediate_memory_moves", "test:tests/x64_paged_regression.c::verify_immediate_stores"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_pe_regression.c::memory_pipeline", "test:tests/x64_lift_regression.c::check_immediate_memory_moves", "test:tests/x64_paged_regression.c::verify_immediate_stores"]}
     },
     "xed:e991d4c2afa709bed89f5ea2": {
       "comment": "AMD64 JNB supports the unprefixed rel32 form.",
@@ -754,6 +817,13 @@
       "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes the stack instruction directly."},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_push_call_and_return", "test:tests/x64_system_stack_regression.c::verify_push_call_write_faults"]}
     },
+    "xed:f3148013019c342e64d1c2f4": {
+      "comment": "AMD64 System MOVSQ copies one checked qword with 64-bit addresses.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_string_move_decode", "test:tests/x64_system_stack_regression.c::verify_movs_widths_and_segments"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_string_move_decode", "test:tests/x64_system_stack_regression.c::verify_movs_widths_and_segments"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The System dispatcher executes this instruction directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_string_move_decode", "test:tests/x64_system_stack_regression.c::verify_movs_widths_and_segments"]}
+    },
     "xed:f44930ab8a5c0b1bf05f3240": {
       "comment": "AMD64 81 ADD supports 32- and 64-bit register destinations. The 64-bit form sign-extends imm32.",
       "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
@@ -775,6 +845,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_test_compare"]},
       "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_test_compare"]}
     },
+    "xed:f5f8f22abffb8170b37311d1": {
+      "comment": "AMD64 System F3 REP MOVSD A5 repeats checked dword moves with 64-bit count and indices.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_string_move_decode", "test:tests/x64_system_stack_regression.c::verify_movs_widths_and_segments"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_string_move_decode", "test:tests/x64_system_stack_regression.c::verify_movs_widths_and_segments"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The System dispatcher executes this instruction directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_string_move_decode", "test:tests/x64_system_stack_regression.c::verify_movs_widths_and_segments"]}
+    },
     "xed:fb69374d6e49d4ae99718749": {
       "comment": "Unprefixed HLT at CPL0 advances RIP and waits for an eligible local-APIC interrupt.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_halt_and_wake"]},
@@ -793,7 +870,7 @@
   "notes": [
     "The overlay records exact XED entries exercised by IA-32 and AMD64 runtime tests. Partial claims describe only the verified operand widths, prefixes, register or memory variants, and guest modes.",
     "AMD64 evidence includes register and arithmetic comparisons with native x86 flags, all short and near Jcc, and native dword/qword MOV through checked Machine RAM under QEMU. The dword form also drives the opt-in VirtIO-MMIO test. CPL3 C3 reads its guest return address through user paging.",
-    "AMD64 system tests cover CLI, STI, HLT, IRETQ, LIDT, LGDT, SGDT, MOV from CR2, MOV to or from CR0 and CR3, register MOV for segment selectors, same-ring far JMP, and register LTR and STR in the portable dispatcher. IRETQ also has cross-CPL return evidence. Fast system-call coverage includes MSR setup, SYSCALL, 64-bit SYSRET, FS and GS memory operands, and SWAPGS. CPUID and INVLPG run in the System dispatcher. Guest CR0.WP and EFER.NXE changes affect subsequent address translation and survive dispatch-budget boundaries. Unprefixed AMD64 CLD and STD use the shared USIR flag operation, including the generated AArch64 path. AMD64 LEA uses ModR/M and SIB arithmetic without touching the effective address. AMD64 register DEC, NOT and group-1 immediate arithmetic use the shared integer flags. Checked RAM ADD covers cross-page write faults, paging-entry aliases and exclusion of MMIO. System PUSH, near CALL/RET and same-CPL0 RETFQ use checked RAM with precise stack fault tests. AMD64 byte and word MOV preserve unrelated register bits in RAM and MMIO paths. Accumulator immediate operations and register SHR have matching reference and AArch64 flag evidence.",
+    "AMD64 system tests cover CLI, STI, HLT, IRETQ, LIDT, LGDT, SGDT, MOV from CR2, MOV to or from CR0 and CR3, register MOV for segment selectors, same-ring far JMP, and register LTR and STR in the portable dispatcher. IRETQ also has cross-CPL return evidence. Fast system-call coverage includes MSR setup, SYSCALL, 64-bit SYSRET, FS and GS memory operands, and SWAPGS. CPUID and INVLPG run in the System dispatcher. Guest CR0.WP and EFER.NXE changes affect subsequent address translation and survive dispatch-budget boundaries. Unprefixed AMD64 CLD and STD use the shared USIR flag operation, including the generated AArch64 path. AMD64 LEA uses ModR/M and SIB arithmetic without touching the effective address. AMD64 register DEC, NOT and group-1 immediate arithmetic use the shared integer flags. Checked RAM ADD covers cross-page write faults, paging-entry aliases and exclusion of MMIO. System PUSH, near CALL/RET and same-CPL0 RETFQ use checked RAM with precise stack fault tests. AMD64 byte and word MOV preserve unrelated register bits in RAM and MMIO paths. Accumulator immediate operations and register SHR have matching reference and AArch64 flag evidence. Immediate byte through qword MOV stores run through the checked RAM and MMIO paths. System POP and MOVS execute through the shared dispatcher, including restartable REP across page faults.",
     "IA-32 native evidence includes PE32 memory MOV, LEA, a boundary fault and a native guest code write that invalidates a cached block.",
     "Unlisted legacy interpreter behavior remains unreviewed under this exact-entry evidence contract and is not silently promoted from release notes."
   ],

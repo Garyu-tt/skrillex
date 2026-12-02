@@ -35,7 +35,9 @@ typedef enum SkrX64SystemOpcode {
     SKR_X64_SYSTEM_SYSRETQ,
     SKR_X64_SYSTEM_SWAPGS,
     SKR_X64_SYSTEM_CPUID,
-    SKR_X64_SYSTEM_INVLPG
+    SKR_X64_SYSTEM_INVLPG,
+    SKR_X64_SYSTEM_MOVE_STRING,
+    SKR_X64_SYSTEM_POP_REGISTER
 } SkrX64SystemOpcode;
 
 typedef enum SkrX64SegmentRegister {
@@ -54,6 +56,9 @@ typedef struct SkrX64SystemInstruction {
     uint64_t immediate;
     unsigned register_index;
     SkrX64SegmentRegister segment_register;
+    SkrX64AddressSegment source_segment;
+    uint8_t width;  /* String element width in bytes. */
+    uint8_t repeat; /* F3 REP on a string instruction. */
     unsigned operand16;
     unsigned incomplete;
 } SkrX64SystemInstruction;

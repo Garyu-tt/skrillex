@@ -85,6 +85,21 @@ translated blocks for a canonical operand. A noncanonical operand retires
 as a no-op. CPL3 execution stops with a privilege diagnostic.
 [Intel SDM, INVLPG](https://cdrdv2-public.intel.com/671110/325383-sdm-vol-2abcd.pdf#page=643).
 
+The System dispatcher supports qword `POP` into any AMD64 general-purpose
+register. The stack read is checked across pages before the result and
+the updated RSP become visible. For `POP RSP`, the popped value is the final RSP.
+
+The System dispatcher copies MOVS byte, word, dword and qword elements
+between RAM operands with 64-bit addresses. DF sets the index direction.
+FS and GS select the source segment base. REP skips all data accesses
+when RCX is zero. Each completed element commits memory and updates
+RSI, RDI and RCX. A fault leaves RIP on the string instruction so it can
+resume with the remaining elements. The dispatcher checks interrupts
+between iterations under the current interrupt shadow. Long REP sequences
+can yield at the instruction budget boundary with zero retired instructions.
+[Intel SDM, MOVS](https://cdrdv2-public.intel.com/858447/253667-088-sdm-vol-2b.pdf#page=113),
+[Intel SDM, REP](https://cdrdv2-public.intel.com/929354/253667-093-sdm-vol-2b.pdf#page=572).
+
 `CLD` and `STD` use the shared AMD64 lift at CPL0 and CPL3. The prepared
 entry regression starts at offset `0x200` with RSI pointing at boot
 parameters, follows `CLD` with `CLI`, and stops at `HLT`. The test exercises
@@ -94,10 +109,13 @@ the first two instructions of the Linux 6.12 compressed kernel's 64-bit entry.
 
 A separate probe uses the installed WSL2 6.18.33.2 `bzImage` entry bytes
 with prepared paging and a boot parameter page populated from that header.
-Both AMD64 execution modes run 112 instructions. The guest relocates GDTR,
-reloads CS through `LRETQ`, follows two nested calls, clears a 16-byte stack
-local and assembles the gate for IDT vector 29. The next stop is `REP MOVSQ`
-at file offset `0x106f890`, with two qwords ready to copy to the IDT.
+Both AMD64 execution modes run 148 instructions. The guest relocates GDTR,
+reloads CS through `LRETQ`, clears a 16-byte stack local and copies the gate
+for IDT vector 29 through `REP MOVSQ`. It loads IDTR with base `0x1183050`
+and limit `0x1ff`, clears one dword in the boot parameters and follows the
+compressed kernel's CPUID fallback. The next stop is `MOV RAX,CR4` at file
+offset `0x4276` and guest RIP `0x100276`. An Intel KVM trace independently
+verifies the same boundary and the IDT bytes.
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index

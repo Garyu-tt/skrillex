@@ -180,6 +180,10 @@ SkrX64RunStatus skr_x64_run_machine_paged(const SkrMachine *machine,
  * IRETQ each use one. HLT returns HALTED while awaiting an eligible IRQ.
  * State is in/out: after a runtime stop it describes the last committed
  * boundary, including the interrupt shadow needed to resume later.
+ * MOVS with 64-bit addresses commits one RAM-to-RAM element at a time.
+ * REP keeps RIP at the instruction until RCX reaches zero. A page fault
+ * preserves completed elements and their updated RSI, RDI and RCX. Long
+ * REP sequences can return BUDGET_EXHAUSTED before any instruction retires.
  * Supply bit 1 in RFLAGS. Modeled flags are arithmetic, DF, IF and RF.
  * Guest interrupt handlers and resumed instructions use the same code span.
  * LIDT loads a ten-byte RAM descriptor and persists IDTR in state. The
@@ -200,8 +204,9 @@ SkrX64RunStatus skr_x64_run_machine_paged(const SkrMachine *machine,
  * and operands use user page permissions. IRQ and #PF can return to CPL0
  * through TSS.RSP0 or IST. Recognized privileged instructions at CPL3 stop
  * before retirement. System PUSH and direct E8 CALL write checked qwords to
- * the guest stack. C3 RET reads its target in both supported rings. The 48 CB
- * far return consumes two qwords and loads a same-ring CPL0 code descriptor.
+ * the guest stack. POP and C3 RET read checked qwords in both supported rings.
+ * The 48 CB far return consumes two qwords and loads a same-ring CPL0
+ * code descriptor.
  * The guest can program EFER.SCE, STAR, LSTAR and FMASK through RDMSR/WRMSR.
  * SYSCALL and SYSRETQ transfer control directly and preserve the guest RSP.
  * The guest can program the canonical FS/GS bases and kernel GS through MSRs.

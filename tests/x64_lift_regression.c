@@ -508,6 +508,116 @@ static void check_dword_memory(UsirProgram *program) {
     assert(machine.registers[0] == UINT64_C(0x11223344));
 }
 
+static void check_immediate_memory_moves(UsirProgram *program) {
+    const uint64_t pc = UINT64_C(0x1400fffff);
+    const uint64_t register_value = UINT64_C(0xd91a6f42e2c70a5d);
+    const uint64_t flags = FLAG(CARRY) | FLAG(DIRECTION);
+    const uint64_t defined = FLAG(CARRY) | FLAG(ZERO);
+    const struct {
+        uint8_t bytes[13];
+        size_t length;
+        unsigned width;
+        uint64_t address, value;
+    } cases[] = {
+        /* mov dword [rdi+0x3c],0x92345678 */
+        {{0xc7, 0x87, 0x3c, 0, 0, 0, 0x78, 0x56, 0x34, 0x92}, 10, 4,
+          UINT64_C(0x938700003c), UINT64_C(0x92345678)},
+        /* mov qword [rip-29],sign-extended 0x89abcdef */
+        {{0x48, 0xc7, 0x05, 0xe3, 0xff, 0xff, 0xff, 0xef, 0xcd, 0xab, 0x89}, 11, 8,
+          pc - 18, UINT64_C(0xffffffff89abcdef)},
+        /* mov word [r12+r9*4-16],0xf180 */
+        {{0x66, 0x43, 0xc7, 0x44, 0x8c, 0xf0, 0x80, 0xf1}, 8, 2, 0x600c, 0xf180},
+        /* mov byte [rip-8],0xd9 */
+        {{0xc6, 0x05, 0xf8, 0xff, 0xff, 0xff, 0xd9}, 7, 1, pc - 1, 0xd9},
+        /* Absolute SIB displacement has no RIP bias. REX.W overrides 66. */
+        {{0x66, 0x48, 0xc7, 0x04, 0x25, 0x0c, 1, 0, 0, 0x21, 0x43, 0x65, 0x07}, 13, 8,
+          0x10c, UINT64_C(0x07654321)}
+    };
+    for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
+        SkrX64LiftResult result;
+        assert(skr_x64_lift_block(cases[sample].bytes, sizeof cases[sample].bytes, pc,
+                                  program, &result) == USIR_STATUS_OK);
+        assert(result.end == SKR_X64_LIFT_MEMORY_INSTRUCTION && result.instruction_count == 1);
+        assert(result.bytes_consumed == cases[sample].length && result.fallthrough_pc == pc + cases[sample].length);
+        const SkrX64MemoryAccess *access = &result.memory_access;
+        assert(access->width == cases[sample].width && access->is_store && access->is_immediate_store);
+        assert(!access->is_read_modify_write && access->store_value == cases[sample].value);
+        assert(access->segment == SKR_X64_ADDRESS_FLAT);
+
+        uint8_t ram[10], untouched[sizeof ram], expected[sizeof ram];
+        memset(ram, 0xa5, sizeof ram);
+        memcpy(untouched, ram, sizeof untouched);
+        memcpy(expected, ram, sizeof expected);
+        for (unsigned byte = 0; byte < access->width; ++byte)
+            expected[1 + byte] = (uint8_t)(cases[sample].value >> (byte * 8));
+        const uint64_t registers[32] = {
+            [0] = register_value, [7] = UINT64_C(0x9387000000), [9] = 7, [12] = 0x6000
+        };
+        UsirMachine machine = {
+            .flags = flags, .defined_flags = defined, .memory = ram, .memory_size = sizeof ram,
+            .memory_base = cases[sample].address - 1
+        };
+        memcpy(machine.registers, registers, sizeof registers);
+        assert(skr_x64_memory_address(access, &machine) == cases[sample].address);
+        UsirMachine fault = machine;
+        fault.memory_size = access->width;
+        assert(usir_execute(program, &fault, NULL) == USIR_STATUS_MEMORY_FAULT);
+        assert(!fault.exited && !memcmp(ram, untouched, sizeof ram));
+        assert(!memcmp(fault.registers, registers, sizeof registers));
+        assert(fault.flags == flags && fault.defined_flags == defined);
+        assert(usir_execute(program, &machine, NULL) == USIR_STATUS_OK);
+        assert(machine.exited && machine.next_pc == pc + cases[sample].length);
+        assert(!memcmp(machine.registers, registers, sizeof registers));
+        assert(machine.flags == flags && machine.defined_flags == defined);
+        assert(!memcmp(ram, expected, sizeof ram));
+
+        for (size_t length = 1; length < cases[sample].length; ++length) {
+            assert(skr_x64_lift_block(cases[sample].bytes, length, pc, program, &result) ==
+                   USIR_STATUS_UNSUPPORTED);
+            assert(result.needs_more && !result.instruction_count && !result.bytes_consumed);
+            assert(!result.memory_access.width && !program->instruction_count);
+        }
+    }
+
+    /* The System dispatcher applies the segment base and supplies a buffer at zero. */
+    const uint8_t gs_store[] = {0x65, 0xc7, 0x05, 0xf5, 0xff, 0xff, 0xff, 0x67, 0x45, 0x23, 0x01};
+    SkrX64LiftResult result;
+    assert(skr_x64_lift_system_block(gs_store, sizeof gs_store, pc, 1, program, &result) == USIR_STATUS_OK);
+    assert(result.memory_access.segment == SKR_X64_ADDRESS_GS && result.memory_access.is_immediate_store);
+    uint8_t ram[] = {0x5a, 0x5a, 0x5a, 0x5a, 0x5a};
+    UsirMachine machine = {.memory = ram, .memory_size = sizeof ram};
+    assert(skr_x64_memory_address(&result.memory_access, &machine) == pc);
+    assert(usir_execute(program, &machine, NULL) == USIR_STATUS_OK);
+    const uint8_t expected[] = {0x67, 0x45, 0x23, 0x01, 0x5a};
+    assert(!memcmp(ram, expected, sizeof ram) && machine.next_pc == pc + sizeof gs_store);
+    assert(skr_x64_lift_block(gs_store, sizeof gs_store, pc, program, &result) == USIR_STATUS_UNSUPPORTED);
+    assert(!result.needs_more);
+}
+
+static void check_narrow_register_immediates(UsirProgram *program) {
+    const uint8_t bytes[] = {
+        0xc6, 0xc4, 0xd4,                   /* mov ah,0xd4 */
+        0x40, 0xc6, 0xc4, 0x43,             /* mov spl,0x43 */
+        0x66, 0x41, 0xc7, 0xc1, 0xbc, 0x9a, /* mov r9w,0x9abc */
+        0xc7, 0xc1, 0, 0, 0, 0x80,          /* mov ecx,0x80000000 */
+        0xc3
+    };
+    UsirMachine machine = {
+        .registers = {[0] = UINT64_C(0x123456789abccdef), [1] = UINT64_MAX,
+                      [4] = UINT64_C(0x123456789abccdef), [9] = UINT64_C(0xfedcba9876543210)},
+        .flags = FLAG(DIRECTION), .defined_flags = FLAG(DIRECTION) | FLAG(CARRY)
+    };
+    SkrX64LiftResult result;
+    assert(skr_x64_lift_block(bytes, sizeof bytes, 0, program, &result) == USIR_STATUS_OK);
+    assert(result.instruction_count == 5 && result.end == SKR_X64_LIFT_RETURN);
+    assert(usir_execute(program, &machine, NULL) == USIR_STATUS_OK);
+    assert(machine.registers[0] == UINT64_C(0x123456789abcd4ef));
+    assert(machine.registers[1] == UINT64_C(0x80000000));
+    assert(machine.registers[4] == UINT64_C(0x123456789abccd43));
+    assert(machine.registers[9] == UINT64_C(0xfedcba9876549abc));
+    assert(machine.flags == FLAG(DIRECTION) && machine.defined_flags == (FLAG(DIRECTION) | FLAG(CARRY)));
+}
+
 static void check_segment_overrides(UsirProgram *program) {
     const uint64_t pc = UINT64_C(0x1400fffff);
     const uint64_t value = UINT64_C(0x0123456789abcdef);
@@ -613,6 +723,86 @@ static void check_system_instruction_decode(UsirProgram *program) {
     assert(result.end == SKR_X64_LIFT_RETURN);
 }
 
+static void check_string_move_decode(UsirProgram *program) {
+    static const struct {
+        uint8_t bytes[6];
+        size_t length;
+        uint8_t width, repeat;
+        SkrX64AddressSegment source_segment;
+    } cases[] = {
+        {{0xa4},                         1, 1, 0, SKR_X64_ADDRESS_FLAT},
+        {{0xa5},                         1, 4, 0, SKR_X64_ADDRESS_FLAT},
+        {{0x48, 0xa5},                   2, 8, 0, SKR_X64_ADDRESS_FLAT},
+        {{0xf3, 0xa4},                   2, 1, 1, SKR_X64_ADDRESS_FLAT},
+        {{0xf3, 0x48, 0xa4},             3, 1, 1, SKR_X64_ADDRESS_FLAT},
+        {{0xf3, 0x48, 0xa5},             3, 8, 1, SKR_X64_ADDRESS_FLAT},
+        {{0x66, 0xa5},                   2, 2, 0, SKR_X64_ADDRESS_FLAT},
+        {{0x66, 0xf3, 0xa4},             3, 1, 1, SKR_X64_ADDRESS_FLAT},
+        {{0x64, 0xa4},                   2, 1, 0, SKR_X64_ADDRESS_FS},
+        {{0x64, 0xf3, 0x66, 0xa5},       4, 2, 1, SKR_X64_ADDRESS_FS},
+        {{0xf3, 0x65, 0xa5},             3, 4, 1, SKR_X64_ADDRESS_GS},
+        {{0x66, 0x65, 0xf3, 0x48, 0xa5}, 5, 8, 1, SKR_X64_ADDRESS_GS}
+    };
+    for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
+        for (size_t length = 1; length < cases[sample].length; ++length) {
+            SkrX64SystemInstruction partial = skr_x64_decode_system(cases[sample].bytes, length, 0);
+            assert(partial.opcode == SKR_X64_SYSTEM_NONE && partial.incomplete && !partial.length);
+        }
+        SkrX64SystemInstruction decoded = skr_x64_decode_system(cases[sample].bytes,
+                                                               sizeof cases[sample].bytes, 0);
+        assert(decoded.opcode == SKR_X64_SYSTEM_MOVE_STRING && !decoded.incomplete);
+        assert(decoded.length == cases[sample].length && decoded.width == cases[sample].width);
+        assert(decoded.repeat == cases[sample].repeat && decoded.source_segment == cases[sample].source_segment);
+
+        SkrX64LiftResult application;
+        assert(skr_x64_lift_block(cases[sample].bytes, cases[sample].length, 0,
+                                  program, &application) == USIR_STATUS_UNSUPPORTED);
+        assert(!application.instruction_count && !application.needs_more);
+    }
+
+    static const uint8_t unsupported[][4] = {
+        {0xf2, 0xa4},                    /* REPNE profile boundary. */
+        {0xf3, 0x67, 0x48, 0xa5},       /* Address-size override. */
+        {0xf0, 0xa4},                    /* LOCK. */
+        {0xf3, 0xf3, 0xa4},             /* Duplicate REP. */
+        {0x64, 0x65, 0xa5},             /* Duplicate segment group. */
+        {0x48, 0xf3, 0xa5},             /* Legacy prefix following REX. */
+        {0xf3, 0x0f, 0xa2},             /* REP does not dispatch CPUID. */
+        {0x64, 0x48, 0xff, 0x28}        /* FS does not dispatch far JMP. */
+    };
+    for (size_t sample = 0; sample < sizeof unsupported / sizeof unsupported[0]; ++sample) {
+        SkrX64SystemInstruction decoded = skr_x64_decode_system(unsupported[sample],
+                                                               sizeof unsupported[sample], 0);
+        assert(decoded.opcode == SKR_X64_SYSTEM_NONE && !decoded.incomplete && !decoded.length);
+    }
+
+    const uint8_t boundary[] = {0x90, 0xf3, 0x48, 0xa5};
+    SkrX64LiftResult result;
+    assert(skr_x64_lift_system_block(boundary, sizeof boundary, 0, 2, program, &result) == USIR_STATUS_OK);
+    assert(result.instruction_count == 1 && result.bytes_consumed == 1 && result.stop_opcode == 0xf3);
+    assert(result.end == SKR_X64_LIFT_UNSUPPORTED && !result.needs_more);
+}
+
+static void check_pop_decode(UsirProgram *program) {
+    for (unsigned reg = 0; reg < 16; ++reg) {
+        const uint8_t bytes[] = {0x41, (uint8_t)(0x58 | (reg & 7u))};
+        const size_t start = reg < 8 ? 1 : 0;
+        SkrX64SystemInstruction decoded = skr_x64_decode_system(bytes + start, sizeof bytes - start, 0);
+        assert(decoded.opcode == SKR_X64_SYSTEM_POP_REGISTER && decoded.register_index == reg);
+        assert(decoded.length == sizeof bytes - start && !decoded.incomplete);
+        assert(skr_x64_lift_block(bytes + start, sizeof bytes - start, 0, program, NULL) ==
+               USIR_STATUS_UNSUPPORTED);
+    }
+    const uint8_t rex_pop[] = {0x48, 0x5c}; /* POP RSP with a redundant REX.W. */
+    SkrX64SystemInstruction decoded = skr_x64_decode_system(rex_pop, sizeof rex_pop, 0);
+    assert(decoded.opcode == SKR_X64_SYSTEM_POP_REGISTER && decoded.register_index == 4);
+    assert(decoded.length == sizeof rex_pop && !decoded.incomplete);
+    assert(skr_x64_decode_system(rex_pop, 1, 0).incomplete);
+    const uint8_t word_pop[] = {0x66, 0x41, 0x5c};
+    decoded = skr_x64_decode_system(word_pop, sizeof word_pop, 0);
+    assert(decoded.opcode == SKR_X64_SYSTEM_NONE && !decoded.incomplete);
+}
+
 static void check_rejected(UsirProgram *program) {
     static const struct {
         uint8_t bytes[8];
@@ -622,11 +812,12 @@ static void check_rejected(UsirProgram *program) {
         {{0x48, 0xb8, 1, 2, 3, 4, 5, 6}, 8}, /* truncated imm64 */
         {{0x49, 0x89}, 2},                     /* truncated ModRM */
         {{0x66, 0x41, 0x01, 0x08}, 4},         /* 16-bit memory ADD */
-        {{0x48, 0xc7, 0x00, 1, 2, 3, 4}, 7}, /* immediate memory MOV */
+        {{0x48, 0xc7, 0x08, 1, 2, 3, 4}, 7}, /* C7 /1 memory */
         {{0x67, 0x48, 0x8b, 0x00}, 4},         /* address-size override */
         {{0x64, 0x48, 0x8b, 0x00}, 4},         /* FS override */
         {{0x4a, 0x31, 0x08}, 3},               /* memory XOR */
         {{0x48, 0xc7, 0xc8, 1, 2, 3, 4}, 7}, /* C7 /1 */
+        {{0xc6, 0xc8, 0x80}, 3},              /* C6 /1 */
         {{0x48, 0xc7, 0xc0, 1, 2}, 5},        /* truncated C7 /0 immediate */
         {{0x48, 0x48, 0x8b, 0xc0}, 4},        /* repeated REX */
         {{0x48, 0xc3}, 2},                     /* profiled RET is unprefixed */
@@ -674,11 +865,18 @@ int main(void) {
     check_memory_moves(&program);
     check_memory_boundaries(&program);
     check_dword_memory(&program);
+    check_immediate_memory_moves(&program);
+    check_narrow_register_immediates(&program);
     check_segment_overrides(&program);
     check_system_instruction_decode(&program);
+    check_string_move_decode(&program);
+    check_pop_decode(&program);
     check_rejected(&program);
     usir_program_free(&program);
     puts("x86-64 register, flags, isolated memory and high-PC dispatch: PASS");
     puts("AMD64 System Mode FS/GS memory overrides and SWAPGS decode: PASS");
+    puts("AMD64 System Mode MOVS and REP decode, prefix limits and incomplete fetch: PASS");
+    puts("AMD64 System Mode qword POP register decoding: PASS");
+    puts("AMD64 immediate MOV to registers and memory, including RIP-relative: PASS");
     return 0;
 }
