@@ -156,8 +156,12 @@ The prepared image next reaches its first decompressed ELF-byte store.
 After 534,175 instructions, the store at `RIP=0x4b807f2` faults on the
 unmapped output address `0x1000000`. The Linux IDT entry uses a
 long-mode trap gate. The dispatcher stages the error code and saved
-state before entering the handler. On Intel/KVM the guest installs the
-missing output mapping, returns with `IRETQ`, and retries the store.
+state before entering the handler. The guest evaluates a register `SETE`
+and installs the missing output mapping in its own page tables. It
+returns with `IRETQ` and retries the store, writing `0x7f` on
+instruction 534,438. The first four output bytes form the ELF signature
+at instruction 534,540. Intel/KVM independently verifies the fault
+frame, the new mapping and the resulting bytes.
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index

@@ -481,6 +481,73 @@ enum {
     TEST_DF = 1u << USIR_FLAG_DIRECTION
 };
 
+static void verify_register_setcc(SkrX64RunMode mode) {
+    const uint64_t required[] = {TEST_OF, TEST_CF, TEST_ZF, TEST_CF | TEST_ZF, TEST_SF,
+                                 TEST_PF, TEST_SF | TEST_OF, TEST_ZF | TEST_SF | TEST_OF};
+    const uint64_t predicates = TEST_CF | TEST_PF | TEST_ZF | TEST_SF | TEST_OF;
+    const uint64_t rax = UINT64_C(0x112233445566a278);
+    for (uint64_t values = 0; values <= predicates; ++values) {
+        if (values & ~predicates) continue;
+        const int carry = (values & TEST_CF) != 0;
+        const int parity = (values & TEST_PF) != 0;
+        const int zero = (values & TEST_ZF) != 0;
+        const int sign = (values & TEST_SF) != 0;
+        const int overflow = (values & TEST_OF) != 0;
+        const int expected[] = {
+            overflow, !overflow, carry, !carry, zero, !zero, carry || zero, !(carry || zero),
+            sign, !sign, parity, !parity, sign != overflow, sign == overflow,
+            zero || sign != overflow, !zero && sign == overflow
+        };
+        for (unsigned condition = 0; condition < 16; ++condition) {
+            const uint8_t bytes[] = {0x0f, (uint8_t)(0x90 + condition), 0xc0, 0xc3};
+            const uint64_t flags = values | TEST_AF | TEST_DF;
+            const uint64_t defined = required[condition >> 1] | TEST_DF;
+            UsirMachine machine = {
+                .registers = {[0] = rax, [4] = UINT64_C(0xcb5691de7052489c)},
+                .flags = flags, .defined_flags = defined
+            };
+            const uint64_t rsp = machine.registers[4];
+            execute_flag_test(bytes, sizeof bytes, mode, &machine);
+            assert(machine.registers[0] == ((rax & ~UINT64_C(0xff)) | (uint64_t)expected[condition]));
+            assert(machine.registers[4] == rsp);
+            assert(machine.flags == flags && machine.defined_flags == defined);
+        }
+    }
+
+    const struct { uint8_t code[5]; unsigned length, reg, shift; } lanes[] = {
+        {{0x0f, 0x94, 0xc4, 0xc3}, 4, 0, 8},       /* sete ah */
+        {{0x0f, 0x94, 0xff, 0xc3}, 4, 3, 8},       /* sete bh, ignored ModR/M.reg */
+        {{0x44, 0x0f, 0x94, 0xc4, 0xc3}, 5, 4, 0}, /* sete spl, ignored REX.R */
+        {{0x41, 0x0f, 0x94, 0xc0, 0xc3}, 5, 8, 0}, /* sete r8b */
+        {{0x41, 0x0f, 0x94, 0xc4, 0xc3}, 5, 12, 0} /* sete r12b */
+    };
+    for (size_t sample = 0; sample < sizeof lanes / sizeof lanes[0]; ++sample) {
+        for (unsigned zero = 0; zero <= 1; ++zero) {
+            const uint64_t flags = TEST_AF | TEST_CF | (zero ? TEST_ZF : 0);
+            UsirMachine machine = {
+                .registers = {[0] = rax, [3] = UINT64_C(0x5152535455565758),
+                              [4] = UINT64_C(0xa1975482cf496318), [8] = UINT64_C(0x8877665544332211),
+                              [12] = UINT64_C(0x12348765abcdef68)},
+                .flags = flags, .defined_flags = TEST_ZF | TEST_AF
+            };
+            UsirMachine expected = machine;
+            unsigned reg = lanes[sample].reg, shift = lanes[sample].shift;
+            expected.registers[reg] &= ~(UINT64_C(0xff) << shift);
+            expected.registers[reg] |= (uint64_t)zero << shift;
+            execute_flag_test(lanes[sample].code, lanes[sample].length, mode, &machine);
+            assert(!memcmp(machine.registers, expected.registers, sizeof machine.registers));
+            assert(machine.flags == expected.flags && machine.defined_flags == expected.defined_flags);
+        }
+    }
+
+    const uint8_t sete[] = {0x0f, 0x94, 0xc0, 0xc3};
+    UsirMachine machine = {.registers = {[0] = rax}, .flags = TEST_ZF | TEST_DF, .defined_flags = TEST_DF};
+    const UsirMachine before = machine;
+    execute_flag_test_status(sete, sizeof sete, mode, USIR_STATUS_UNDEFINED_VALUE, &machine);
+    assert(!memcmp(machine.registers, before.registers, sizeof machine.registers));
+    assert(machine.flags == before.flags && machine.defined_flags == before.defined_flags);
+}
+
 static void verify_single_bit_shifts(SkrX64RunMode mode) {
     const uint8_t shl[] = {0xd1, 0xe0, 0xc3};       /* shl eax,1; ret */
     const uint8_t shr[] = {0x48, 0xd1, 0xe8, 0xc3}; /* shr rax,1; ret */
@@ -1029,6 +1096,7 @@ int main(int argc, char **argv) {
     verify_effective_address(SKR_X64_RUN_REFERENCE);
     verify_register_dec_not(SKR_X64_RUN_REFERENCE);
     verify_sbb_flags_and_widths(SKR_X64_RUN_REFERENCE);
+    verify_register_setcc(SKR_X64_RUN_REFERENCE);
     verify_single_bit_shifts(SKR_X64_RUN_REFERENCE);
     verify_register_immediate_groups(SKR_X64_RUN_REFERENCE);
     verify_accumulator_and_shift(SKR_X64_RUN_REFERENCE);
@@ -1049,6 +1117,7 @@ int main(int argc, char **argv) {
         verify_effective_address(SKR_X64_RUN_NATIVE);
         verify_register_dec_not(SKR_X64_RUN_NATIVE);
         verify_sbb_flags_and_widths(SKR_X64_RUN_NATIVE);
+        verify_register_setcc(SKR_X64_RUN_NATIVE);
         verify_single_bit_shifts(SKR_X64_RUN_NATIVE);
         verify_register_immediate_groups(SKR_X64_RUN_NATIVE);
         verify_accumulator_and_shift(SKR_X64_RUN_NATIVE);
@@ -1063,6 +1132,7 @@ int main(int argc, char **argv) {
         puts("PE32+ and static ELF64 AMD64 path: USIR reference PASS");
     }
     puts("AMD64 SBB borrows, register widths and undefined carry: PASS");
+    puts("AMD64 SETcc predicates, byte lanes and flags: PASS");
     puts("AMD64 arithmetic right shifts, masked counts and flags: PASS");
     return 0;
 }

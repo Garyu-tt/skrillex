@@ -7,6 +7,7 @@ typedef enum InstructionKind {
     X64_MOV_REGISTER,
     X64_MOV_EXTEND,
     X64_CMOV,
+    X64_SETCC,
     X64_MEMORY,
     X64_LEA,
     X64_ALU_REGISTER,
@@ -326,6 +327,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     if (opcode == 0x0f && position == size) return DECODE_INCOMPLETE;
     const unsigned secondary = opcode == 0x0f ? code[position] : 0;
     const int cmov = (secondary & 0xf0u) == 0x40u;
+    const int setcc = (secondary & 0xf0u) == 0x90u;
     const int long_nop = secondary == 0x1f;
     const int movzx = secondary == 0xb6 || secondary == 0xb7;
     const int movsxd = opcode == 0x63;
@@ -350,7 +352,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
          !test_group && !register_destination_alu && !sbb_modrm && !cmov && !extend_move) ||
         (operand16 && !sized_move && !sized_compare && !immediate_group && opcode != 0xf7 &&
          opcode != 0xa9 && !register_destination_alu && !sbb_modrm && !sbb_accumulator &&
-         !cmov && !long_nop && !extend_move))
+         !cmov && !setcc && !long_nop && !extend_move))
         return DECODE_UNSUPPORTED;
 
     DecodedInstruction decoded = {0};
@@ -543,6 +545,15 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             decoded.source_shift = opcode & 2u ? rm_shift : reg_shift;
             decoded.compare_only = (unsigned)compare;
         }
+    } else if (setcc) {
+        ++position;
+        if (position == size) return DECODE_INCOMPLETE;
+        const unsigned modrm = code[position++];
+        if ((modrm >> 6) != 3u) return DECODE_UNSUPPORTED;
+        decoded.kind = X64_SETCC;
+        decoded.condition = secondary & 15u;
+        decoded.destination = (modrm & 7u) | rm_extension;
+        decoded.destination_shift = byte_register_shift(&decoded.destination, rex);
     } else if (cmov || long_nop || extend_move) {
         if (opcode == 0x0f) ++position;
         if (position == size) return DECODE_INCOMPLETE;
@@ -810,6 +821,15 @@ static int lift_conditional_move(UsirProgram *program, const DecodedInstruction 
     return write_move_register(program, width, dest, 0, selected);
 }
 
+static int lift_setcc(UsirProgram *program, const DecodedInstruction *instruction) {
+    const UsirValue inputs[] = {branch_condition(program, instruction->condition),
+                                 constant(program, 8, 1), constant(program, 8, 0)};
+    UsirValue selected = usir_emit_value(program, USIR_OP_SELECT,
+                                         usir_type_integer(8), inputs, 3, 0, 0);
+    return write_move_register(program, 8, instruction->destination,
+                               instruction->destination_shift, selected);
+}
+
 static int set_flag_when(UsirProgram *program, UsirValue condition, UsirFlag flag, UsirValue value) {
     if (!condition) return set_flag(program, flag, value);
     UsirValue inputs[] = {condition, value};
@@ -991,6 +1011,8 @@ static int lift_register_effect(UsirProgram *program,
         return lift_conditional_move(program, instruction,
                                      read_move_register(program, instruction->width,
                                                         instruction->source, 0));
+    case X64_SETCC:
+        return lift_setcc(program, instruction);
     case X64_LEA:
         return set_register(program, instruction->destination,
                             emit_effective_address(program, &instruction->memory_access,
