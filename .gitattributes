@@ -1,0 +1,3 @@
+# Keep upstream notice bytes intact, including their original whitespace.
+third_party/*.LICENSE.txt -text -whitespace
+LICENSE -text

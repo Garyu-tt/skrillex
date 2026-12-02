@@ -1,0 +1,326 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+
+# Skrillex Machine and execution profiles
+
+The guest instruction set, guest ABI, machine model and host acceleration
+are independent choices. Skrillex Machine owns the physical address map.
+Frontends lift guest instructions into USIR. A CPU backend consumes USIR and a
+graphics backend consumes shader and resource operations through its own
+submission interface. Host-specific code selects executable-memory,
+presentation and device I/O adapters.
+
+| Profile | Executable boundary | Further requirements |
+|---|---|---|
+| Application Mode | PE32 reference runtime and a freestanding AMD64 PE32+/ELF64 runner. Both 64-bit loaders map independent R, RX and RW ranges, including zero-filled BSS. | Guest calling convention, dynamic loading, OS ABI adaptation and threads. |
+| System Mode | A flat or paged AMD64 guest sets up VirtIO-MMIO and reads a block sector. The system profile enforces guest user paging and supports IRETQ, IRQ or #PF on TSS.RSP0 or IST, and fast system calls with guest FS and GS bases. | x86 reset, FSGSBASE instructions, TSS I/O bitmap, TLB and PCID, other exception vectors and nested faults, level routing, clocks, PCI and firmware boot. |
+| Installation Mode | Deterministic AMD64 entry-block compilation writes a versioned artifact with exact guest bytes and AArch64 code. Verification recompiles with the current backend and compares the entire artifact. | A whole-program inventory, relocations, a persistently reusable trust boundary, semantic deduplication and AOT/JIT handoff for dynamic blocks. |
+
+## Address map and device execution
+
+RAM regions declare read, write and execute rights. A nonempty access must fit
+entirely in one region. MMIO callbacks receive offsets within their own
+region. The address map uses full-width physical addresses and detects range
+overflow before exposing a pointer or invoking a callback. Callers provide RAM
+storage and serialize access. The application profile uses a flat guest
+address map. `skr_x64_run_machine_paged` adds translation from linear to
+physical addresses before instruction fetch and data access.
+
+An AMD64 data block contains one dword or qword MOV. The runtime validates
+permissions, rejects spans outside the AMD64 48-bit canonical ranges and
+stages the whole RAM operand. A successful store publishes
+the whole operand and invalidates overlapping addresses in the native block
+cache. A failed access preserves the destination and points to the faulting
+instruction. The application path accepts RAM spans. The flat Machine I/O
+profile accepts synchronous MMIO explicitly. It performs device accesses
+through checked bus callbacks and conservatively clears cached native blocks
+after a successful callback, since the device can write through DMA.
+
+The page-table probe checks 48-bit canonical addresses, 4 KiB and 2 MiB
+pages, feature-gated 1 GiB pages, U/S, R/W, NX and CR0.WP. The paged profile
+reports the instruction start, the faulting linear byte and the page-fault
+bits. Fetch across a page boundary uses executable physical RAM. It stops
+at the first inaccessible byte and lets a completed prefix or terminator
+run without publishing an unused fetch fault. A data store spanning pages
+publishes all its bytes after both translations and their RAM permissions
+succeed. Split MMIO accesses stop before a device callback. Cache entries
+are cleared after paged stores because an alias can change code or a
+page-table entry. The remap regression re-enters the same linear address
+and executes code from its replacement physical page.
+
+Decoder lookahead probes page tables without changing them. The runner sets
+Accessed for the bytes of a block selected within the remaining instruction
+budget. It rereads code after an A-bit change so executable aliases see the
+new bytes. For RAM operands it checks every span and paging-entry write before
+publishing any operand effects. A read observes A bits before loading an
+aliased table entry. A RAM store sets Dirty before publishing its bytes, so an
+explicit store to its own paging entry can clear the bits. MMIO publishes its
+translation effects before invoking a device, including when the device
+rejects the request. `skr_x64_mmu_touch` remains available for an explicit
+single-page operation. Speculative A-bit timing and TLB behavior remain
+outside this serialized execution profile. [Intel SDM,
+volume 3A, sections 5.7–5.8](https://www.intel.com/content/www/us/en/content-details/874249/intel-64-and-ia-32-architectures-software-developer-s-manual-volume-3a-system-programming-guide-part-1.html).
+
+MOV to and from CR3 use the four-level CPL0 profile with PCID disabled.
+Write validation rejects reserved high bits before changing CR3. Readback
+includes the physical root and PWT/PCD, with other low bits cleared. Each
+successful write, including a write of the same value, invalidates the
+native block cache before the next fetch. The next walk checks backing
+for the new root and uses it for code, data, and interrupt delivery. The
+active CR3 persists across calls. MOV from CR2 and both CR3 forms leave
+arithmetic flags undefined. [Intel SDM, MOV to and from control registers](https://cdrdv2-public.intel.com/868141/253667-089-sdm-vol-2b.pdf#page=41), [Intel SDM, four-level CR3](https://cdrdv2-public.intel.com/874249/253668-090-sdm-vol-3a.pdf#page=131).
+
+The CPL0 dispatcher supports register MOV to and from CR0. In the prepared
+long-mode profile, PE, ET, NE and PG read as set. A write can change WP
+and ignores the written ET bit. Other changes stop before retirement.
+WP disabled permits supervisor writes through a guest read-only page
+entry. CPL3 still uses user write permissions. A successful CR0 write
+clears native blocks and persists the new WP for subsequent calls.
+[Intel SDM, CR0 and WP](https://cdrdv2-public.intel.com/874249/253668-090-sdm-vol-3a.pdf#page=74).
+
+The CPL0 dispatcher reads and writes CR4 in the four-level paging profile.
+PAE must stay set. PGE can change and persists across calls. The current
+uncached walk sees changes to global and ordinary entries in the same way.
+A write requesting LA57, PCID or another unsupported control stops before
+retirement. Successful writes invalidate native blocks. Arithmetic flags
+have the same undefined-state contract as MOV involving CR0 and CR3.
+[Intel SDM, four-level paging controls](https://cdrdv2-public.intel.com/874249/253668-090-sdm-vol-3a.pdf#page=113).
+
+The CPL0 dispatcher accepts the 64-bit ModR/M memory form of INVLPG with
+optional REX register extensions. It computes the operand address without
+accessing it or updating its paging entries.
+The runner always walks guest page tables afresh and conservatively clears
+translated blocks for a canonical operand. A noncanonical operand retires
+as a no-op. CPL3 execution stops with a privilege diagnostic.
+[Intel SDM, INVLPG](https://cdrdv2-public.intel.com/671110/325383-sdm-vol-2abcd.pdf#page=643).
+
+The System dispatcher supports qword `POP` into any AMD64 general-purpose
+register. The stack read is checked across pages before the result and
+the updated RSP become visible. For `POP RSP`, the popped value is the final RSP.
+`POPFQ` uses the same checked stack read to load arithmetic flags and DF.
+CPL0 can load IF. CPL3 keeps the active IF at IOPL 0. RF clears and bit 1
+reads as one. A request to enable an unmodeled writable mode stops before
+the stack changes. An indirect near `JMP r64` checks the target before
+committing RIP. The next fetch enforces the target page's execute permission.
+
+The System dispatcher copies MOVS byte, word, dword and qword elements
+between RAM operands with 64-bit addresses. DF sets the index direction.
+FS and GS select the source segment base. REP skips all data accesses
+when RCX is zero. Each completed element commits memory and updates
+RSI, RDI and RCX. A fault leaves RIP on the string instruction so it can
+resume with the remaining elements. The dispatcher checks interrupts
+between iterations under the current interrupt shadow. Long REP sequences
+can yield at the instruction budget boundary with zero retired instructions.
+[Intel SDM, MOVS](https://cdrdv2-public.intel.com/858447/253667-088-sdm-vol-2b.pdf#page=113),
+[Intel SDM, REP](https://cdrdv2-public.intel.com/929354/253667-093-sdm-vol-2b.pdf#page=572).
+
+`CLD` and `STD` use the shared AMD64 lift at CPL0 and CPL3. The prepared
+entry regression starts at offset `0x200` with RSI pointing at boot
+parameters, follows `CLD` with `CLI`, and stops at `HLT`. The test exercises
+the first two instructions of the Linux 6.12 compressed kernel's 64-bit entry.
+[Linux x86 boot protocol](https://docs.kernel.org/6.12/arch/x86/boot.html#id19),
+[Linux 6.12 startup_64](https://github.com/torvalds/linux/blob/v6.12/arch/x86/boot/compressed/head_64.S#L286-L299).
+
+A separate probe uses the installed WSL2 6.18.33.2 `bzImage` entry bytes
+with prepared paging and a boot parameter page populated from that header.
+Both AMD64 execution modes run 216 instructions. The guest loads the
+early IDT, reads and writes CR4, then returns from paging preparation.
+The backward `REP MOVSQ` copies `0x1085000` bytes of the prepared image
+before the guest reloads GDTR and jumps into the relocated code.
+The probe checks the complete copied span and restart progress during
+the copy. Intel KVM independently verifies the same transfer and entry
+point. The next stop is the BSS-clearing `REP STOSQ` at file offset
+`0x106bdc7` and relocated guest RIP `0x4b7fdc7`.
+
+The split-ring implementation validates descriptor chains and checked RAM
+permissions before dispatching a device handler. It handles 16-bit index
+rollover and can report an interrupt request after publishing a used record.
+The read-only block backend implements `VIRTIO_BLK_T_IN`. VirtIO-MMIO v2
+negotiates `VERSION_1` and `RO`, handles 64-bit queue addresses, gates queue
+service on `DRIVER_OK` and exposes the interrupt level and acknowledgment.
+The test guest builds its own descriptors and queue in RAM above 4 GiB,
+reads a 512-byte sector, and acknowledges the used-buffer interrupt.
+The integration test also runs with AArch64-generated CPU blocks under QEMU
+and nonidentity linear mappings for code, RAM, VirtIO and the local APIC.
+VirtIO descriptors contain physical DMA addresses. [OASIS VirtIO 1.3](https://docs.oasis-open.org/virtio/virtio/v1.3/virtio-v1.3.html).
+
+The xAPIC models a single vCPU with fixed edge vectors, TPR/PPR priority,
+pending IRR bits, in-service ISR bits and EOI through a physical MMIO page.
+A synchronous host router can submit a vector at dispatcher boundaries.
+The system test observes the VirtIO assertion and routes it to the local APIC.
+The runner accepts the vector when IF permits delivery and enters the guest's
+handler. The handler observes ISR, acknowledges VirtIO, writes EOI and
+executes IRETQ. Level-triggered routing, LAPIC timers and interprocessor
+interrupts remain separate work. [Intel SDM, volume 3A](https://www.intel.com/content/www/us/en/content-details/874249/intel-64-and-ia-32-architectures-software-developer-s-manual-volume-3a-system-programming-guide-part-1.html).
+
+`skr_x64_run_system` accepts an initial IDTR and CS/SS from the caller.
+The prepared profile starts at ring 0. An active GDT also permits a saved
+ring-3 state. LIDT reads a ten-byte descriptor from paged RAM and preserves the
+loaded limit and canonical base across calls. It handles 64-bit interrupt
+gates and can switch to a stack selected by IST. Entry aligns RSP down to
+16 bytes and stages the five-qword RIP, CS, RFLAGS, original RSP and SS frame
+before accepting the vector. A failed gate or stack check leaves the vector
+pending and the frame untouched. IRETQ checks and restores that frame without
+acknowledging the local APIC. Undefined arithmetic flags are written as
+zero when represented in a concrete frame. [Intel SDM, 64-bit stack
+frame](https://cdrdv2-public.intel.com/874240/325462-090-sdm-vol-1-2abcd-3abcd-4.pdf#page=3355).
+
+LGDT and SGDT load and store a ten-byte descriptor-table operand in
+paged RAM. LGDT preserves the canonical base and inclusive limit across
+execution calls. SGDT checks both pages and all paging-entry changes
+before publishing a split store. With an active GDT, `REX.W FF /5` reads a
+ten-byte far pointer from paged RAM and loads CS and RIP. Register-direct
+`MOV SS, r16` loads SS at CPL0 and blocks delivery until the following
+instruction retires. Register-direct `MOV r16/r32/r64, Sreg` reads each
+of ES, CS, SS, DS, FS and GS.
+CS must describe present nonconforming 64-bit code. SS accepts present
+writable data or a null selector at CPL0. IRQ and #PF entry load the code
+selector from the gate. IRETQ checks and restores the saved selectors.
+The CPU state preserves CS and SS across execution calls. Setting a clear
+descriptor Accessed bit preflights write access to its full eight-byte
+span, then publishes the bit together with paging effects. Failed validation
+preserves the current selectors, frame and descriptor bytes.
+[Intel SDM, instruction reference](https://www.intel.com/content/www/us/en/content-details/858444/intel-64-and-ia-32-architectures-software-developer-s-manual-combined-volumes-2a-2b-2c-and-2d-instruction-set-reference-a-z.html).
+
+Register-direct MOV loads DS, ES, FS and GS at CPL0 and CPL3. Non-null GDT
+selectors use the cached permissions and base of a present data or readable
+code descriptor. A null selector skips the table and preserves its visible
+RPL bits. On explicit null loads this Intel-style profile clears the active
+FS or GS base. On IRETQ to CPL3 it clears unusable visible data selectors
+while preserving the active FS and GS bases. These two cases were replayed
+on Intel through KVM. [Intel SDM, MOV](https://cdrdv2-public.intel.com/929354/253667-093-sdm-vol-2b.pdf#page=39) ·
+[Intel SDM, IRETQ](https://cdrdv2-public.intel.com/929353/253666-093-sdm-vol-2a.pdf#page=613).
+
+Register-direct LTR loads the selector and caches the 64-bit TSS base and
+effective limit from a 16-byte GDT descriptor. It preflights the descriptor
+read and write before setting Busy and changing TR. Register-direct STR
+reads the visible selector to a 16-, 32- or 64-bit register. The full TR
+persists across calls. [Intel SDM, LTR](https://cdrdv2-public.intel.com/874240/325462-090-sdm-vol-1-2abcd-3abcd-4.pdf#page=1276).
+
+An interrupt gate with IST 1–7 reads the current stack pointer from the
+cached TSS base, checks it, and saves the interrupted SS:RSP on that stack.
+The live SS is preserved at the same privilege level. A replay on an Intel
+Core processor through KVM checked both a software gate and an injected IRQ.
+For entry from CPL3 to CPL0, a gate with IST zero selects TSS.RSP0, and
+the live kernel SS becomes null. A nonzero IST takes precedence over RSP0.
+The runner stages the frame, descriptor and paging effects before accepting
+the interrupt. A failed TSS read or stack check leaves the vector pending.
+[AMD64 Architecture Programmer’s Manual, volume 2](https://www.amd.com/content/dam/amd/en/documents/processor-tech-docs/programmer-references/24593.pdf#page=100).
+
+A kernel IRETQ frame can restore CPL3 with present long-mode code and
+writable stack descriptors from the active GDT. CS and SS must both select
+ring 3, and the saved RIP and RSP must be canonical. The next guest fetch
+and data accesses use U/S permissions at every level of the page walk.
+IDT, GDT, TSS and the kernel frame use supervisor permissions. An unprefixed
+System `PUSH` writes a checked qword from a register or sign-extended
+immediate. Direct near `CALL` writes the following RIP before transferring
+control. Near `RET` consumes the return qword at either supported CPL.
+Same-ring CPL0 `RETFQ` consumes two qwords for RIP and CS and uses the
+low 16 bits of the selector. The stack and GDT checks complete before
+publishing the new `RIP`, `RSP` and `CS`.
+[Intel SDM, PUSH](https://cdrdv2-public.intel.com/929354/253667-093-sdm-vol-2b.pdf#page=530) ·
+[Intel SDM, RET](https://cdrdv2-public.intel.com/929354/253667-093-sdm-vol-2b.pdf#page=584).
+The existing CPL0 synthetic fixtures can still use their RET completion.
+Recognized privileged instructions in user code stop with a privilege
+diagnostic before retiring. The profile assumes UMIP and IOPL are zero.
+[Intel SDM, 64-bit interrupt stack frame](https://cdrdv2-public.intel.com/874240/325462-090-sdm-vol-1-2abcd-3abcd-4.pdf#page=3355).
+
+The guest can read and write EFER, STAR, LSTAR and FMASK at CPL0.
+EFER reports already-active long mode and the current NXE bit. If the
+initial paging configuration supports NX, the guest can change NXE with
+WRMSR. A successful change clears native blocks and persists across calls.
+A set NX page bit denies instruction fetch when NXE is active and counts
+as reserved when NXE is clear. Long mode stays active. SYSCALL saves the next
+RIP in RCX and the modeled flags in R11 with RF clear. It masks active flags
+through FMASK and enters CPL0 using the guest LSTAR and STAR values. SYSRETQ
+checks the canonical RCX target, restores flags from R11 within the modeled
+mask, and installs the CPL3 selectors derived from STAR. The instructions
+preserve RSP and make no stack frame. The guest handler chooses any stack
+change and implements the ABI. The bounded user context requires an active
+GDT, which SYSRETQ does not read. [Intel SDM, SYSCALL and SYSRET](https://cdrdv2-public.intel.com/929354/253667-093-sdm-vol-2b.pdf#page=708).
+
+The guest can read and write IA32_FS_BASE, IA32_GS_BASE and
+IA32_KERNEL_GS_BASE through privileged RDMSR and WRMSR. A noncanonical
+write leaves the current base intact. SWAPGS exchanges GS and its
+kernel backup at CPL0. SYSCALL and SYSRETQ preserve these bases, so the
+guest can use SWAPGS at both ends of a kernel entry.
+
+The System decoder accepts one FS or GS prefix for scalar dword and qword
+ModR/M memory MOV, including SIB and RIP-relative addressing. The
+dispatcher adds the live segment base modulo 2^64 and checks the resulting
+linear span with the current page permissions. Each translated instruction
+uses the staged operand at offset zero, so a change of segment base needs
+no recompilation. [Intel SDM, 64-bit segmentation](https://cdrdv2-public.intel.com/868137/325462-089-sdm-vol-1-2abcd-3abcd-4.pdf#page=3201) · [Intel SDM, SWAPGS](https://cdrdv2-public.intel.com/874240/325462-090-sdm-vol-1-2abcd-3abcd-4.pdf#page=1981).
+
+CPUID is available at CPL0 and CPL3. The synthetic vendor is
+`SkrillexCPU!`, with basic range through leaf 7 and extended range through
+`0x80000008`. Leaf 1 reports MSR access and the prepared PAE paging
+profile with PGE. Leaf 7 and unmodeled leaves return zero. Extended leaf
+`0x80000001` reports SYSCALL and long mode. NX and 1 GiB page support
+come from the initial guest paging configuration. Changing NXE leaves
+the reported NX capability intact. Leaf `0x80000008` reports the
+configured physical width and a 48-bit linear width. Replies use EAX, EBX,
+ECX and EDX and zero-extend each output. No host capabilities are queried.
+[Intel SDM, CPUID](https://cdrdv2-public.intel.com/929353/253666-093-sdm-vol-2a.pdf#page=321) · [AMD, extended address-size leaf](https://www.amd.com/content/dam/amd/en/documents/processor-tech-docs/programmer-references/56255_OSRR.pdf#page=68).
+
+A fetch or operand page fault updates CR2 and enters IDT vector 14 with the
+faulting RIP, an error code before the usual frame and RF set in the saved
+RFLAGS. The guest can read CR2 with MOV r64,CR2, repair the mapping, advance
+RSP past the error code and retry the instruction through IRETQ. A fault
+while the page-fault handler is active stops with diagnostics and preserves
+the first frame. A failure during delivery also preserves the original
+paging diagnostics. [Intel SDM, page fault](https://cdrdv2-public.intel.com/843856/253668-sdm-vol-3a-dec-24.pdf#page=145), [Intel SDM, saved RF](https://cdrdv2-public.intel.com/843857/253669-sdm-vol-3b-dec-24.pdf#page=153).
+
+CLI, STI, HLT, IRETQ, LIDT, LGDT, SGDT, LTR, STR, segment and control-register
+operations, and the fast system-call instructions use the portable dispatcher.
+Guest handler code uses
+the normal USIR or AArch64 path between checked device accesses. MOV SS and
+an STI that sets IF from zero defer pending interrupts until after the next
+instruction, including across a budget stop. HLT preserves the next RIP
+and waits for an eligible interrupt. These controls consume one instruction each. Interrupt and
+exception entry consume zero. The serialized state can be resumed with a
+new budget or after the caller raises a vector. Other exception vectors,
+asynchronous multiprocessor timing and intermediate rings are outside this
+profile.
+
+## Offline entry compilation
+
+```sh
+make host x64-fixtures
+build/skrillex --prepare-x64 build/SkrillexX64-test.exe entry.skraot
+build/skrillex --verify-x64-aot build/SkrillexX64-test.elf entry.skraot
+```
+
+The two fixture containers share the same entry address and first block.
+The artifact binds the version and ABI, guest address, exact decoded
+source, instruction count and emitted bytes. The CLI creates a new file.
+Verification compares it with a fresh lift, optimization and emission. The
+runtime currently executes freshly emitted blocks from its in-memory JIT
+cache. This gate establishes reproducibility of the saved block. Trusted
+reuse and measured installation-time benefit remain unverified.
+
+The existing offline learned bitwise pass proposes transformations. Its
+independent truth-table proof prevents unverified proposals from becoming
+optimization rules. USIR, architectural effects and device protocols retain
+deterministic semantics.
+
+## Platform and dependency choices
+
+Use an x86/AMD64 compatibility profile whose CPU features can be enabled
+from verified ISA evidence. Silvermont/Airmont gives a baseline for test
+selection. Cortex-A57 and Tegra X1 GM20B define the first measured target.
+GeForce 830M is a Maxwell-era compatibility reference. VirtIO device profiles
+express interfaces and capabilities. An independent
+guest driver can use those interfaces while the host selects its own hardware
+oriented backend. GPU performance should come from the available host GPU
+and measured pipelines.
+
+| Component | Role and portability |
+|---|---|
+| deko3d and UAM | Keep the existing Switch-specific submission and offline Maxwell compilation adapters. The three Switch smoke applications cover dispatch, readback and triangle presentation. [deko3d](https://github.com/devkitPro/deko3d) · [UAM](https://github.com/devkitPro/uam). |
+| Linux DRM/KMS, Mesa and Nouveau/NVK | Linux is an independent host target for GPU submission and presentation. NVK uses the Linux kernel interface. Its documented NVIDIA generation range alone gives no execution evidence for this Switch software stack. Review any shader compiler extraction independently of the kernel driver. [DRM/KMS](https://docs.kernel.org/gpu/drm-kms.html) · [NVK](https://docs.mesa3d.org/drivers/nvk.html). |
+| envytools | Use public register and instruction documentation for Maxwell investigations and comparison with emitted code. Review per-file licensing before importing implementation or generated tables. [envytools](https://envytools.readthedocs.io/en/latest/). |
+| VirtIO-GPU, VirGL and Venus | Keep the guest protocol above host drivers. VirGL targets a host OpenGL renderer. Venus transports Vulkan through a host renderer with platform prerequisites. Each path needs a real queue-to-renderer round trip with compatibility tests. [VirtIO GPU specification](https://docs.oasis-open.org/virtio/virtio/v1.3/virtio-v1.3.html) · [VirGL](https://docs.mesa3d.org/drivers/virgl.html) · [Venus](https://docs.mesa3d.org/drivers/venus.html). |
+| QEMU, OVMF and SeaBIOS | Use QEMU as an external system reference. Select a pinned firmware and reproducible guest image once reset, MMU, interrupt and bus prerequisites exist. QEMU has GPLv2 licensing, so inspect exact file terms before incorporating code. [QEMU system emulation](https://www.qemu.org/docs/master/system/introduction.html) · [QEMU license](https://www.qemu.org/docs/master/about/license.html) · [OVMF](https://github.com/tianocore/edk2/tree/master/OvmfPkg) · [SeaBIOS](https://www.seabios.org/). |
+
+These are component candidates and architecture references. Current builds
+retain their existing verified dependencies and accompanying notices.

@@ -1,0 +1,232 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#ifndef SKRILLEX_X64_RUN_H
+#define SKRILLEX_X64_RUN_H
+
+#include "skrillex/native_code.h"
+#include "skrillex/machine.h"
+#include "skrillex/x64_interrupt.h"
+#include "skrillex/x64_lapic.h"
+#include "skrillex/x64_mmu.h"
+#include "skrillex/x64_syscall.h"
+
+typedef enum SkrX64RunMode {
+    SKR_X64_RUN_REFERENCE = 0,
+    SKR_X64_RUN_NATIVE
+} SkrX64RunMode;
+
+typedef enum SkrX64RunStatus {
+    SKR_X64_RUN_OK = 0,
+    SKR_X64_RUN_INVALID_ARGUMENT,
+    SKR_X64_RUN_NATIVE_UNAVAILABLE,
+    SKR_X64_RUN_OUT_OF_MEMORY,
+    SKR_X64_RUN_INVALID_PC,
+    SKR_X64_RUN_UNSUPPORTED_GUEST,
+    SKR_X64_RUN_BUDGET_EXHAUSTED,
+    SKR_X64_RUN_TRANSLATION_FAILED,
+    SKR_X64_RUN_EXECUTION_FAILED,
+    SKR_X64_RUN_MEMORY_FAULT,
+    SKR_X64_RUN_PAGE_FAULT,
+    SKR_X64_RUN_INTERRUPT_FAULT,
+    SKR_X64_RUN_HALTED,
+    SKR_X64_RUN_PRIVILEGE_FAULT,
+    SKR_X64_RUN_SYSCALL_FAULT
+} SkrX64RunStatus;
+
+typedef struct SkrX64RunResult {
+    UsirMachine machine;
+    uint64_t guest_pc;
+    size_t instructions;
+    size_t native_blocks;
+    size_t cache_hits;
+    size_t invalidated_blocks;
+    size_t mmio_accesses;
+    uint64_t memory_address;
+    uint8_t memory_width;
+    unsigned stop_opcode;
+    UsirStatus ir_status;
+    SkrNativeCodeStatus native_status;
+    SkrMachineStatus memory_status;
+    SkrX64MmuStatus mmu_status;
+    SkrX64MmuResult mmu;
+    SkrX64InterruptStatus interrupt_status;
+    SkrX64InterruptResult interrupt;
+    size_t interrupt_entries;
+    size_t interrupt_returns;
+    unsigned interrupt_vector; /* Latest vector considered for entry. */
+    size_t exception_entries;
+    size_t cr3_writes;
+    SkrX64SyscallStatus syscall_status;
+    size_t syscall_entries;
+    size_t syscall_returns;
+} SkrX64RunResult;
+
+#define SKR_X64_SYSTEM_DEFINED_FLAGS ((UINT64_C(1) << USIR_FLAG_COUNT) - 1)
+#define SKR_X64_SYSTEM_RFLAGS_MASK (UINT64_C(0xed7) | SKR_X64_INTERRUPT_RFLAGS_RF)
+
+#define SKR_X64_MSR_FS_BASE UINT32_C(0xc0000100)
+#define SKR_X64_MSR_GS_BASE UINT32_C(0xc0000101)
+#define SKR_X64_MSR_KERNEL_GS_BASE UINT32_C(0xc0000102)
+
+typedef struct SkrX64SegmentBases {
+    uint64_t fs;
+    uint64_t gs;
+    uint64_t kernel_gs;
+} SkrX64SegmentBases;
+
+typedef struct SkrX64SystemState {
+    uint64_t registers[16];
+    uint64_t rip;
+    uint64_t rflags;
+    uint64_t defined_flags; /* USIR flag indices. Use SKR_X64_SYSTEM_DEFINED_FLAGS at reset. */
+    unsigned interrupt_shadow; /* One instruction remains after STI or MOV SS. */
+    unsigned halted; /* RIP already points beyond HLT. */
+    uint64_t idtr_base;
+    uint16_t idtr_limit;
+    unsigned idtr_loaded; /* Zero seeds the descriptor from the configuration. */
+    uint64_t cr2;
+    uint64_t page_fault_return_rsp; /* Frame position after discarding the error code. */
+    unsigned page_fault_active;
+    uint64_t cr3;
+    unsigned cr3_loaded; /* Zero seeds the register from the paging configuration. */
+    uint64_t gdtr_base;
+    uint16_t gdtr_limit;
+    unsigned gdtr_loaded; /* Zero uses the optional descriptor table in system.idt. */
+    uint16_t cs;
+    uint16_t ss;
+    unsigned segments_loaded; /* Zero seeds the selectors from system.idt. */
+    SkrX64TaskRegister tr; /* A zero selector uses the optional initial TR. */
+    SkrX64SyscallMsrs syscall; /* Zero initializes the fast system-call MSRs. */
+    SkrX64SegmentBases segment_bases; /* Canonical FS, GS and kernel GS bases. */
+    unsigned write_protect; /* Active CR0.WP after mmu_controls_loaded. */
+    unsigned nx_enabled; /* Active EFER.NXE after mmu_controls_loaded. */
+    unsigned mmu_controls_loaded; /* Zero seeds the controls from the paging configuration. */
+    uint16_t es;
+    uint16_t ds;
+    uint16_t fs;
+    uint16_t gs;
+    unsigned supervisor_data_segments; /* Cached permissions at ModR/M indices ES=0, DS=3, FS=4, GS=5. */
+    uint64_t cr4;
+    unsigned cr4_loaded; /* Zero seeds CR4 from the paging configuration. */
+} SkrX64SystemState;
+
+typedef void (*SkrX64RouteInterrupts)(void *context, SkrX64Lapic *lapic);
+
+typedef struct SkrX64SystemConfig {
+    SkrX64InterruptConfig idt; /* The runner supplies its own RFLAGS mask. */
+    SkrX64Lapic *lapic;
+    SkrX64RouteInterrupts route_interrupts;
+    void *route_context;
+} SkrX64SystemConfig;
+
+/*
+ * Run an immutable, contiguous freestanding AMD64 code span from guest entry.
+ * Registers and flags start at zero. A near RET completes this entry routine
+ * with RAX as its result. Native mode propagates failures. No guest stack,
+ * memory access or operating system services are provided by this entry point.
+ */
+SkrX64RunStatus skr_x64_run_code(const uint8_t *code, size_t code_size,
+                                 uint64_t code_start, uint64_t entry,
+                                 size_t instruction_budget, SkrX64RunMode mode,
+                                 SkrX64RunResult *result);
+
+/*
+ * Use a serialized physical bus for instruction fetch and staged data access.
+ * The executable interval must be contained in one RAM mapping. Data
+ * operands can target RAM only. Pass NULL for zero-initialized registers.
+ */
+SkrX64RunStatus skr_x64_run_machine(const SkrMachine *machine,
+                                    uint64_t code_start, size_t code_size,
+                                    uint64_t entry,
+                                    const uint64_t initial_registers[16],
+                                    size_t instruction_budget, SkrX64RunMode mode,
+                                    SkrX64RunResult *result);
+
+/*
+ * Opt in to serialized device access in the flat Machine profile. An isolated
+ * MOV to or from MMIO is a checked bus operation. Native fragments are used
+ * for RAM and register blocks only. Memory-destination ADD requires RAM.
+ * CPU and DMA activity must be serialized.
+ */
+SkrX64RunStatus skr_x64_run_machine_io(const SkrMachine *machine,
+                                       uint64_t code_start, size_t code_size,
+                                       uint64_t entry,
+                                       const uint64_t initial_registers[16],
+                                       size_t instruction_budget, SkrX64RunMode mode,
+                                       SkrX64RunResult *result);
+
+/*
+ * Execute a bounded linear code interval through four-level guest paging.
+ * Decoding probes without A/D effects. Execution sets Accessed on selected
+ * fetch pages and on checked operands, and Dirty on write leaves. A RAM
+ * operand and the corresponding paging changes are staged across both
+ * spans before any write. MMIO uses one translated page and updates paging
+ * entries before the serialized device callback. No TLB is used.
+ * On PAGE_FAULT, guest_pc is the instruction start and mmu.linear_address
+ * identifies the failing fetch or data address.
+ */
+SkrX64RunStatus skr_x64_run_machine_paged(const SkrMachine *machine,
+                                          const SkrX64MmuConfig *paging,
+                                          unsigned cpl, uint64_t code_start,
+                                          size_t code_size, uint64_t entry,
+                                          const uint64_t initial_registers[16],
+                                          size_t instruction_budget, SkrX64RunMode mode,
+                                          SkrX64RunResult *result);
+
+/*
+ * Run the serialized CPL0/CPL3 paging profile with a single mapped xAPIC. The
+ * optional router can submit pending fixed edge vectors before dispatcher
+ * boundaries. It runs synchronously and may observe MMIO device state.
+ * CLI, STI, HLT and REX.W IRETQ are handled at instruction boundaries. STI
+ * keeps pending interrupts blocked until the next instruction retires when
+ * IF was clear. An interrupt entry uses no instruction budget. HLT and
+ * IRETQ each use one. HLT returns HALTED while awaiting an eligible IRQ.
+ * State is in/out: after a runtime stop it describes the last committed
+ * boundary, including the interrupt shadow needed to resume later.
+ * MOVS with 64-bit addresses commits one RAM-to-RAM element at a time.
+ * REP keeps RIP at the instruction until RCX reaches zero. A page fault
+ * preserves completed elements and their updated RSI, RDI and RCX. Long
+ * REP sequences can return BUDGET_EXHAUSTED before any instruction retires.
+ * Supply bit 1 in RFLAGS. Modeled flags are arithmetic, DF, IF and RF.
+ * Guest interrupt handlers and resumed instructions use the same code span.
+ * LIDT loads a ten-byte RAM descriptor and persists IDTR in state. The
+ * runner delivers a single active #PF through vector 14 with an error code
+ * and exposes CR2 through MOV r64,CR2. The handler discards the error code
+ * before IRETQ. A fault during an active #PF handler stops with diagnostics.
+ * MOV to/from CR3 uses the four-level, no-PCID profile. A successful write
+ * persists CR3 and invalidates native blocks before the next fetch. The
+ * MOV forms for CR2 and CR3 leave arithmetic flags undefined.
+ * MOV to/from CR4 persists PAE and PGE for the same four-level profile.
+ * LGDT and SGDT use ten-byte paged RAM operands. Register MOV can read
+ * CS and SS or load SS. REX.W far JMP loads CS and RIP from a ten-byte
+ * paged RAM pointer. MOV SS defers pending interrupts for one instruction.
+ * With an active GDT, interrupt entry and IRETQ can change ring-0 selectors.
+ * State preserves the current CS and SS across calls.
+ * Register LTR loads TR and marks its 64-bit TSS descriptor busy. Register
+ * STR reads its selector. An IST gate can use the current TSS for its stack.
+ * With an active GDT, a CPL0 IRETQ can restore a CPL3 frame. User instructions
+ * and operands use user page permissions. IRQ and #PF can return to CPL0
+ * through TSS.RSP0 or IST. Recognized privileged instructions at CPL3 stop
+ * before retirement. System PUSH and direct E8 CALL write checked qwords to
+ * the guest stack. POP and C3 RET read checked qwords in both supported rings.
+ * The 48 CB far return consumes two qwords and loads a same-ring CPL0
+ * code descriptor.
+ * The guest can program EFER.SCE, STAR, LSTAR and FMASK through RDMSR/WRMSR.
+ * SYSCALL and SYSRETQ transfer control directly and preserve the guest RSP.
+ * The guest can program the canonical FS/GS bases and kernel GS through MSRs.
+ * SWAPGS exchanges GS and kernel GS at CPL0. System memory MOV accepts FS/GS
+ * overrides and applies the current base before checking guest page rights.
+ * MOV CR0 can change write protection within the prepared long-mode profile.
+ * EFER.NXE can change when supported by the initial paging configuration.
+ * CPUID queries the bounded guest CPU profile at CPL0 or CPL3. CPL0 INVLPG
+ * invalidates native blocks for a canonical operand without accessing its page.
+ */
+SkrX64RunStatus skr_x64_run_system(const SkrMachine *machine,
+                                  const SkrX64MmuConfig *paging,
+                                  const SkrX64SystemConfig *system,
+                                  uint64_t code_start, size_t code_size,
+                                  SkrX64SystemState *state,
+                                  size_t instruction_budget, SkrX64RunMode mode,
+                                  SkrX64RunResult *result);
+const char *skr_x64_run_status_name(SkrX64RunStatus status);
+
+#endif

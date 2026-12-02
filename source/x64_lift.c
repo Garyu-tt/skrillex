@@ -1,0 +1,901 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "x64_lift_internal.h"
+
+typedef enum InstructionKind {
+    X64_NOP,
+    X64_MOV_IMMEDIATE,
+    X64_MOV_REGISTER,
+    X64_MEMORY,
+    X64_LEA,
+    X64_ALU_REGISTER,
+    X64_ALU_IMMEDIATE,
+    X64_SHIFT,
+    X64_SET_DIRECTION,
+    X64_JMP,
+    X64_JCC,
+    X64_RETURN
+} InstructionKind;
+
+typedef enum IntegerFlags {
+    X64_FLAGS_ALU,
+    X64_FLAGS_PRESERVE_CARRY,
+    X64_FLAGS_UNCHANGED
+} IntegerFlags;
+
+typedef struct DecodedInstruction {
+    InstructionKind kind;
+    size_t length;
+    unsigned width;
+    unsigned destination;
+    unsigned source;
+    unsigned destination_shift;
+    unsigned source_shift;
+    unsigned condition;
+    uint64_t immediate;
+    UsirOpcode operation;
+    IntegerFlags integer_flags;
+    unsigned compare_only;
+    unsigned compare_immediate;
+    unsigned compare_memory_source;
+    SkrX64MemoryAccess memory_access;
+} DecodedInstruction;
+
+static uint64_t read_le(const uint8_t *bytes, unsigned count) {
+    uint64_t value = 0;
+    for (unsigned index = 0; index < count; ++index)
+        value |= (uint64_t)bytes[index] << (8u * index);
+    return value;
+}
+
+static uint64_t sign_extend(uint64_t value, unsigned width) {
+    uint64_t sign = UINT64_C(1) << (width - 1);
+    return (value ^ sign) - sign;
+}
+
+static UsirOpcode register_alu(unsigned opcode) {
+    switch (opcode) {
+    case 0x01: case 0x03: return USIR_OP_IADD;
+    case 0x09: case 0x0b: return USIR_OP_IOR;
+    case 0x21: case 0x23: return USIR_OP_IAND;
+    case 0x29: case 0x2b: return USIR_OP_ISUB;
+    case 0x31: case 0x33: return USIR_OP_IXOR;
+    case 0x38: case 0x39: case 0x3a: case 0x3b: return USIR_OP_ISUB;
+    case 0x84: case 0x85: return USIR_OP_IAND;
+    default: return USIR_OP_INVALID;
+    }
+}
+
+static UsirOpcode immediate_alu(unsigned group) {
+    static const UsirOpcode operations[] = {
+        USIR_OP_IADD, USIR_OP_IOR, USIR_OP_INVALID, USIR_OP_INVALID,
+        USIR_OP_IAND, USIR_OP_ISUB, USIR_OP_IXOR, USIR_OP_ISUB
+    };
+    return operations[group];
+}
+
+static int decode_memory_address(const uint8_t *code, size_t size,
+                                 size_t *position, unsigned modrm,
+                                 unsigned rex, uint64_t instruction_pc,
+                                 unsigned trailing_bytes,
+                                 SkrX64MemoryAccess *out) {
+    unsigned mod = modrm >> 6;
+    unsigned base = modrm & 7u;
+    int rip_relative = mod == 0 && base == 5;
+    SkrX64MemoryAccess address = {
+        .base_register = SKR_X64_NO_ADDRESS_REGISTER,
+        .index_register = SKR_X64_NO_ADDRESS_REGISTER,
+    };
+
+    if (base == 4) {
+        if (*position == size) return 0;
+        unsigned sib = code[(*position)++];
+        base = sib & 7u;
+        unsigned index = ((sib >> 3) & 7u) | ((rex & 2u) << 2);
+        if (index != 4) {
+            address.index_register = (uint8_t)index;
+            address.scale_shift = (uint8_t)(sib >> 6);
+        }
+    }
+
+    /* For mod=00 the raw base field 101 is special even with REX.B. */
+    if (mod != 0 || base != 5)
+        address.base_register = (uint8_t)(base | ((rex & 1u) << 3));
+    if (mod != 0 || address.base_register == SKR_X64_NO_ADDRESS_REGISTER) {
+        unsigned count = mod == 1 ? 1 : 4;
+        if (size - *position < count) return 0;
+        address.displacement = sign_extend(read_le(code + *position, count), count * 8);
+        *position += count;
+    }
+    if (rip_relative) address.displacement += instruction_pc + (uint64_t)*position + trailing_bytes;
+
+    *out = address;
+    return 1;
+}
+
+SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
+                                             uint64_t pc) {
+    SkrX64SystemInstruction decoded = {0};
+    if (!size) return decoded;
+    switch (code[0]) {
+        case 0xfa:
+            return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_CLI, .length = 1};
+        case 0xfb:
+            return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_STI, .length = 1};
+        case 0xf4:
+            return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_HLT, .length = 1};
+        case 0xc3:
+            return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_RETURN_NEAR, .length = 1};
+        case 0x9d:
+            return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_POP_FLAGS, .length = 1};
+    }
+    if (size >= 2 && code[0] == 0x48 && code[1] == 0xcf)
+        return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_IRETQ, .length = 2};
+
+    size_t position = 0;
+    unsigned operand16 = 0;
+    uint8_t repeat = 0;
+    SkrX64AddressSegment source_segment = SKR_X64_ADDRESS_FLAT;
+    for (;;) {
+        const unsigned prefix = code[position];
+        if (prefix == 0x66 && !operand16) operand16 = 1;
+        else if (prefix == 0xf3 && !repeat) repeat = 1;
+        else if ((prefix == 0x64 || prefix == 0x65) && source_segment == SKR_X64_ADDRESS_FLAT)
+            source_segment = prefix == 0x64 ? SKR_X64_ADDRESS_FS : SKR_X64_ADDRESS_GS;
+        else break;
+        if (++position == size) goto incomplete;
+    }
+    unsigned rex = 0;
+    if ((code[position] & 0xf0u) == 0x40u) {
+        rex = code[position++];
+        if (position == size) goto incomplete;
+    }
+    const unsigned primary = code[position++];
+    if ((primary == 0xa4 || primary == 0xa5) && (!rex || rex == 0x48)) {
+        decoded.opcode = SKR_X64_SYSTEM_MOVE_STRING;
+        decoded.length = position;
+        decoded.width = primary == 0xa4 ? 1 : rex ? 8 : operand16 ? 2 : 4;
+        decoded.repeat = repeat;
+        decoded.source_segment = source_segment;
+        return decoded;
+    }
+    if (repeat || source_segment != SKR_X64_ADDRESS_FLAT) return decoded;
+    if (!operand16 && primary >= 0x50 && primary <= 0x5f) {
+        decoded.opcode = (primary & 8u) ? SKR_X64_SYSTEM_POP_REGISTER : SKR_X64_SYSTEM_PUSH_REGISTER;
+        decoded.register_index = (primary & 7u) | ((rex & 1u) << 3);
+        decoded.length = position;
+        return decoded;
+    }
+    if (!operand16 && !rex && (primary == 0x6a || primary == 0x68 || primary == 0xe8)) {
+        const unsigned count = primary == 0x6a ? 1 : 4;
+        if (size - position < count) goto incomplete;
+        decoded.opcode = primary == 0xe8 ? SKR_X64_SYSTEM_CALL_NEAR : SKR_X64_SYSTEM_PUSH_IMMEDIATE;
+        decoded.immediate = sign_extend(read_le(code + position, count), count * 8);
+        decoded.length = position + count;
+        return decoded;
+    }
+    if (!operand16 && rex == 0x48 && primary == 0xcb)
+        return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_RETURN_FAR, .length = position};
+    if (primary == 0x8c || primary == 0x8e || (!operand16 && primary == 0xff)) {
+        if (rex & 4u) return decoded;
+        if (position == size) goto incomplete;
+        const unsigned modrm = code[position++];
+        const unsigned segment = (modrm >> 3) & 7u;
+        if (primary == 0xff) {
+            if ((modrm >> 6) == 3u && segment == 4u) {
+                decoded.opcode = SKR_X64_SYSTEM_JUMP_NEAR_REGISTER;
+                decoded.register_index = (modrm & 7u) | ((rex & 1u) << 3);
+            } else {
+                if ((modrm >> 6) == 3u || segment != 5u || !(rex & 8u)) return decoded;
+                if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0, &decoded.address))
+                    goto incomplete;
+                decoded.opcode = SKR_X64_SYSTEM_JUMP_FAR;
+            }
+        } else {
+            if ((modrm >> 6) != 3u || segment > SKR_X64_SEG_GS ||
+                (primary == 0x8e && segment == SKR_X64_SEG_CS))
+                return decoded;
+            if (primary == 0x8c) decoded.opcode = SKR_X64_SYSTEM_READ_SEGMENT;
+            else if (segment == SKR_X64_SEG_SS) decoded.opcode = SKR_X64_SYSTEM_WRITE_SS;
+            else decoded.opcode = SKR_X64_SYSTEM_WRITE_DATA_SEGMENT;
+            decoded.register_index = (modrm & 7u) | ((rex & 1u) << 3);
+            decoded.segment_register = (SkrX64SegmentRegister)segment;
+            decoded.operand16 = operand16 && !(rex & 8u);
+        }
+        decoded.length = position;
+        return decoded;
+    }
+    if (primary != 0x0f) return decoded;
+    if (position == size) goto incomplete;
+    const unsigned opcode = code[position++];
+    if (!operand16 && !rex) {
+        switch (opcode) {
+            case 0x05: decoded.opcode = SKR_X64_SYSTEM_SYSCALL; break;
+            case 0x30: decoded.opcode = SKR_X64_SYSTEM_WRMSR; break;
+            case 0x32: decoded.opcode = SKR_X64_SYSTEM_RDMSR; break;
+            case 0xa2: decoded.opcode = SKR_X64_SYSTEM_CPUID; break;
+        }
+    } else if (!operand16 && (rex & 8u) && opcode == 0x07) {
+        decoded.opcode = SKR_X64_SYSTEM_SYSRETQ;
+    }
+    if (decoded.opcode != SKR_X64_SYSTEM_NONE) {
+        decoded.length = position;
+        return decoded;
+    }
+    if ((operand16 && opcode != 0x00) ||
+        (opcode != 0x00 && opcode != 0x01 && opcode != 0x20 && opcode != 0x22) ||
+        (rex & 4u))
+        return decoded;
+    if (position == size) goto incomplete;
+    const unsigned modrm = code[position++];
+    if (opcode == 0x01 && modrm == 0xf8 && !rex && !operand16)
+        return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_SWAPGS, .length = position};
+    if (opcode == 0x00 && (modrm >> 6) == 3u) {
+        unsigned group = (modrm >> 3) & 7u;
+        if (group == 1) {
+            decoded.opcode = SKR_X64_SYSTEM_READ_TR;
+            decoded.operand16 = operand16 && !(rex & 8u);
+        } else if (group == 3 && !operand16) {
+            decoded.opcode = SKR_X64_SYSTEM_LOAD_TR;
+        }
+    } else if (opcode == 0x01 && (modrm >> 6) != 3u) {
+        SkrX64SystemOpcode system;
+        switch ((modrm >> 3) & 7u) {
+            case 0: system = SKR_X64_SYSTEM_SGDT; break;
+            case 2: system = SKR_X64_SYSTEM_LGDT; break;
+            case 3: system = SKR_X64_SYSTEM_LIDT; break;
+            case 7: system = SKR_X64_SYSTEM_INVLPG; break;
+            default: return decoded;
+        }
+        if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0, &decoded.address))
+            goto incomplete;
+        decoded.opcode = system;
+    } else if ((opcode == 0x20 || opcode == 0x22) && (modrm & 0xf8u) == 0xc0u) {
+        decoded.opcode = opcode == 0x20 ? SKR_X64_SYSTEM_READ_CR0 : SKR_X64_SYSTEM_WRITE_CR0;
+    } else if (opcode == 0x20 && (modrm & 0xf8u) == 0xd0u) {
+        decoded.opcode = SKR_X64_SYSTEM_READ_CR2;
+    } else if ((opcode == 0x20 || opcode == 0x22) && (modrm & 0xf8u) == 0xd8u) {
+        decoded.opcode = opcode == 0x20 ? SKR_X64_SYSTEM_READ_CR3 : SKR_X64_SYSTEM_WRITE_CR3;
+    } else if ((opcode == 0x20 || opcode == 0x22) && (modrm & 0xf8u) == 0xe0u) {
+        decoded.opcode = opcode == 0x20 ? SKR_X64_SYSTEM_READ_CR4 : SKR_X64_SYSTEM_WRITE_CR4;
+    }
+    if (decoded.opcode != SKR_X64_SYSTEM_NONE) {
+        decoded.length = position;
+        decoded.register_index = (modrm & 7u) | ((rex & 1u) << 3);
+    }
+    return decoded;
+
+incomplete:
+    decoded.incomplete = 1;
+    return decoded;
+}
+
+typedef enum DecodeStatus {
+    DECODE_SUPPORTED,
+    DECODE_UNSUPPORTED,
+    DECODE_INCOMPLETE
+} DecodeStatus;
+
+static unsigned byte_register_shift(unsigned *index, unsigned rex) {
+    if (rex || *index < 4) return 0;
+    *index -= 4;
+    return 8;
+}
+
+static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instruction_pc,
+                            int system_mode, DecodedInstruction *out) {
+    size_t position = 1;
+    unsigned rex = 0;
+    unsigned opcode = code[0];
+    unsigned segment = SKR_X64_ADDRESS_FLAT;
+    unsigned operand16 = 0;
+    for (;;) {
+        if (opcode == 0x66 && !operand16) operand16 = 1;
+        else if (system_mode && segment == SKR_X64_ADDRESS_FLAT &&
+                 (opcode == 0x64 || opcode == 0x65))
+            segment = opcode == 0x64 ? SKR_X64_ADDRESS_FS : SKR_X64_ADDRESS_GS;
+        else break;
+        if (position == size) return DECODE_INCOMPLETE;
+        opcode = code[position++];
+    }
+    if ((opcode & 0xf0u) == 0x40u) {
+        if (position == size) return DECODE_INCOMPLETE;
+        rex = opcode;
+        opcode = code[position++];
+    }
+    const int byte_move = opcode == 0x88 || opcode == 0x8a || opcode == 0xc6;
+    const int sized_move = opcode == 0x89 || opcode == 0x8b || opcode == 0xc7;
+    const int move = byte_move || sized_move;
+    const int byte_compare = opcode == 0x38 || opcode == 0x3a || opcode == 0x84;
+    const int sized_compare = opcode == 0x39 || opcode == 0x3b || opcode == 0x85;
+    const int compare = byte_compare || sized_compare;
+    const int sized_group = opcode == 0x81 || opcode == 0x83;
+    const int immediate_group = opcode == 0x80 || sized_group;
+    const int byte_operand = byte_move || byte_compare || opcode == 0x80;
+    if ((segment != SKR_X64_ADDRESS_FLAT && !move && !compare && !immediate_group) ||
+        (operand16 && !sized_move && !sized_compare && !sized_group))
+        return DECODE_UNSUPPORTED;
+
+    DecodedInstruction decoded = {0};
+    decoded.width = byte_operand ? 8 : rex & 8u ? 64 : operand16 ? 16 : 32;
+    unsigned reg_extension = (rex & 4u) << 1;
+    unsigned rm_extension = (rex & 1u) << 3;
+    if (opcode >= 0xb8 && opcode <= 0xbf) {
+        unsigned count = decoded.width / 8;
+        if (size - position < count) return DECODE_INCOMPLETE;
+        decoded.kind = X64_MOV_IMMEDIATE;
+        decoded.destination = (opcode - 0xb8) | rm_extension;
+        decoded.immediate = read_le(code + position, count);
+        position += count;
+    } else if (opcode == 0x8d) {
+        if (position == size) return DECODE_INCOMPLETE;
+        unsigned modrm = code[position++];
+        if ((modrm >> 6) == 3u) return DECODE_UNSUPPORTED;
+        if (!decode_memory_address(code, size, &position, modrm, rex,
+                                   instruction_pc, 0, &decoded.memory_access))
+            return DECODE_INCOMPLETE;
+        decoded.kind = X64_LEA;
+        decoded.destination = ((modrm >> 3) & 7u) | reg_extension;
+    } else if ((opcode & 0xc7u) == 0x05u) {
+        unsigned group = (opcode >> 3) & 7u;
+        decoded.operation = immediate_alu(group);
+        if (decoded.operation == USIR_OP_INVALID) return DECODE_UNSUPPORTED;
+        if (size - position < 4) return DECODE_INCOMPLETE;
+        decoded.kind = X64_ALU_IMMEDIATE;
+        decoded.compare_only = group == 7;
+        decoded.immediate = sign_extend(read_le(code + position, 4), 32);
+        position += 4;
+    } else if (opcode == 0xc1) {
+        if (position == size) return DECODE_INCOMPLETE;
+        unsigned modrm = code[position++];
+        const unsigned operation = (modrm & 0xf8u);
+        if (operation != 0xe0u && operation != 0xe8u) return DECODE_UNSUPPORTED;
+        if (position == size) return DECODE_INCOMPLETE;
+        decoded.kind = X64_SHIFT;
+        decoded.operation = operation == 0xe0u ? USIR_OP_SHL : USIR_OP_LSHR;
+        decoded.destination = (modrm & 7u) | rm_extension;
+        decoded.immediate = code[position++] & (decoded.width - 1);
+    } else if (immediate_group) {
+        if (position == size) return DECODE_INCOMPLETE;
+        unsigned modrm = code[position++];
+        unsigned group = (modrm >> 3) & 7u;
+        const int to_memory = (modrm >> 6) != 3u;
+        if ((to_memory || operand16 || opcode == 0x80) && group != 7)
+            return DECODE_UNSUPPORTED;
+        if (!to_memory && segment != SKR_X64_ADDRESS_FLAT) return DECODE_UNSUPPORTED;
+        decoded.operation = immediate_alu(group);
+        if (decoded.operation == USIR_OP_INVALID) return DECODE_UNSUPPORTED;
+        const unsigned count = opcode == 0x81 ? (decoded.width == 16 ? 2 : 4) : 1;
+        if (to_memory) {
+            if (!decode_memory_address(code, size, &position, modrm, rex,
+                                       instruction_pc, count, &decoded.memory_access))
+                return DECODE_INCOMPLETE;
+            decoded.kind = X64_MEMORY;
+            decoded.memory_access.width = (uint8_t)(decoded.width / 8);
+            decoded.memory_access.segment = (uint8_t)segment;
+            decoded.memory_access.is_read_only_alu = 1;
+            decoded.compare_immediate = 1;
+        } else {
+            decoded.kind = X64_ALU_IMMEDIATE;
+            decoded.destination = (modrm & 7u) | rm_extension;
+            if (byte_operand)
+                decoded.destination_shift = byte_register_shift(&decoded.destination, rex);
+        }
+        if (size - position < count) return DECODE_INCOMPLETE;
+        decoded.immediate = sign_extend(read_le(code + position, count), count * 8);
+        decoded.compare_only = group == 7;
+        position += count;
+    } else if (opcode == 0xf7 || opcode == 0xff) {
+        if (position == size) return DECODE_INCOMPLETE;
+        unsigned modrm = code[position++];
+        if ((modrm >> 6) != 3u) return DECODE_UNSUPPORTED;
+        unsigned group = (modrm >> 3) & 7u;
+        decoded.kind = X64_ALU_IMMEDIATE;
+        decoded.destination = (modrm & 7u) | rm_extension;
+        if (opcode == 0xff && group == 1) {
+            decoded.operation = USIR_OP_ISUB;
+            decoded.immediate = 1;
+            decoded.integer_flags = X64_FLAGS_PRESERVE_CARRY;
+        } else if (opcode == 0xf7 && group == 2) {
+            decoded.operation = USIR_OP_IXOR;
+            decoded.immediate = UINT64_MAX;
+            decoded.integer_flags = X64_FLAGS_UNCHANGED;
+        } else {
+            return DECODE_UNSUPPORTED;
+        }
+    } else if (opcode == 0xc6 || opcode == 0xc7) {
+        if (position == size) return DECODE_INCOMPLETE;
+        unsigned modrm = code[position++];
+        if (modrm & 0x38u) return DECODE_UNSUPPORTED;
+
+        const unsigned count = decoded.width < 32 ? decoded.width / 8 : 4;
+        const int to_memory = (modrm >> 6) != 3u;
+        if (to_memory) {
+            if (!decode_memory_address(code, size, &position, modrm, rex,
+                                       instruction_pc, count, &decoded.memory_access))
+                return DECODE_INCOMPLETE;
+        } else if (segment != SKR_X64_ADDRESS_FLAT) {
+            return DECODE_UNSUPPORTED;
+        }
+        if (size - position < count) return DECODE_INCOMPLETE;
+        uint64_t immediate = read_le(code + position, count);
+        if (decoded.width == 64) immediate = sign_extend(immediate, 32);
+        position += count;
+
+        if (to_memory) {
+            decoded.kind = X64_MEMORY;
+            decoded.memory_access.width = (uint8_t)(decoded.width / 8);
+            decoded.memory_access.is_store = 1;
+            decoded.memory_access.segment = (uint8_t)segment;
+            decoded.memory_access.is_immediate_store = 1;
+            decoded.memory_access.store_value = immediate;
+        } else {
+            decoded.kind = X64_MOV_IMMEDIATE;
+            decoded.destination = (modrm & 7u) | rm_extension;
+            if (byte_move) decoded.destination_shift = byte_register_shift(&decoded.destination, rex);
+            decoded.immediate = immediate;
+        }
+    } else if (move ||
+               (decoded.operation = register_alu(opcode)) != USIR_OP_INVALID) {
+        if (position == size) return DECODE_INCOMPLETE;
+        unsigned modrm = code[position++];
+        unsigned rm = (modrm & 7u) | rm_extension;
+        unsigned reg = ((modrm >> 3) & 7u) | reg_extension;
+        const unsigned reg_shift = byte_operand ? byte_register_shift(&reg, rex) : 0;
+        if ((modrm & 0xc0u) != 0xc0u) {
+            if (!move && !compare && opcode != 0x01) return DECODE_UNSUPPORTED;
+            if (!decode_memory_address(code, size, &position, modrm, rex,
+                                       instruction_pc, 0, &decoded.memory_access))
+                return DECODE_INCOMPLETE;
+            decoded.kind = X64_MEMORY;
+            decoded.source = decoded.destination = reg;
+            decoded.source_shift = decoded.destination_shift = reg_shift;
+            decoded.memory_access.width = (uint8_t)(decoded.width / 8);
+            decoded.memory_access.is_store = !compare && (opcode & 2u) == 0;
+            decoded.memory_access.is_read_modify_write = opcode == 0x01;
+            decoded.memory_access.is_read_only_alu = (uint8_t)compare;
+            decoded.memory_access.data_register = (uint8_t)reg;
+            decoded.memory_access.segment = (uint8_t)segment;
+            decoded.memory_access.register_shift = (uint8_t)reg_shift;
+            decoded.compare_memory_source = (opcode & 2u) != 0;
+        } else if (segment != SKR_X64_ADDRESS_FLAT) {
+            return DECODE_UNSUPPORTED;
+        } else {
+            const unsigned rm_shift = byte_operand ? byte_register_shift(&rm, rex) : 0;
+            decoded.kind = move ? X64_MOV_REGISTER : X64_ALU_REGISTER;
+            decoded.destination = opcode & 2u ? reg : rm;
+            decoded.source = opcode & 2u ? rm : reg;
+            decoded.destination_shift = opcode & 2u ? reg_shift : rm_shift;
+            decoded.source_shift = opcode & 2u ? rm_shift : reg_shift;
+            decoded.compare_only = (unsigned)compare;
+        }
+    } else if (!rex && (opcode == 0xe9 || opcode == 0xeb || opcode == 0x0f ||
+                       (opcode & 0xf0u) == 0x70u)) {
+        unsigned count = 1;
+        if (opcode == 0xe9 || opcode == 0xeb) {
+            decoded.kind = X64_JMP;
+            count = opcode == 0xe9 ? 4 : 1;
+        } else {
+            decoded.kind = X64_JCC;
+            if (opcode == 0x0f) {
+                if (position == size) return DECODE_INCOMPLETE;
+                if ((code[position] & 0xf0u) != 0x80u) return DECODE_UNSUPPORTED;
+                opcode = code[position++];
+                count = 4;
+            }
+            decoded.condition = opcode & 15u;
+        }
+        if (size - position < count) return DECODE_INCOMPLETE;
+        decoded.immediate = sign_extend(read_le(code + position, count), count * 8);
+        position += count;
+    } else if (!rex && (opcode == 0xfc || opcode == 0xfd)) {
+        decoded.kind = X64_SET_DIRECTION;
+        decoded.immediate = opcode == 0xfd;
+    } else if (!rex && (opcode == 0x90 || opcode == 0xc3)) {
+        decoded.kind = opcode == 0xc3 ? X64_RETURN : X64_NOP;
+    } else {
+        return DECODE_UNSUPPORTED;
+    }
+    decoded.length = position;
+    *out = decoded;
+    return DECODE_SUPPORTED;
+}
+
+static UsirValue constant(UsirProgram *program, unsigned width, uint64_t value) {
+    return usir_emit_value(program, USIR_OP_CONSTANT, usir_type_integer(width),
+                           NULL, 0, value, 0);
+}
+
+static UsirValue read_register(UsirProgram *program, unsigned width,
+                               unsigned index) {
+    return usir_emit_value(program, USIR_OP_GET_REGISTER,
+                           usir_type_integer(width), NULL, 0, 0, index);
+}
+
+static int set_register(UsirProgram *program, unsigned index, UsirValue value) {
+    return value && usir_emit_effect(program, USIR_OP_SET_REGISTER,
+                                    &value, 1, 0, index) == USIR_STATUS_OK;
+}
+
+static UsirValue read_move_register(UsirProgram *program, unsigned width,
+                                    unsigned index, unsigned shift) {
+    if (width >= 32) return read_register(program, width, index);
+    return usir_emit_value(program, USIR_OP_GET_REGISTER_SLICE, usir_type_integer(width),
+                           NULL, 0, shift, index);
+}
+
+static int write_move_register(UsirProgram *program, unsigned width, unsigned index,
+                               unsigned shift, UsirValue value) {
+    if (width >= 32) return set_register(program, index, value);
+    return value && usir_emit_effect(program, USIR_OP_SET_REGISTER_SLICE,
+                                     &value, 1, shift, index) == USIR_STATUS_OK;
+}
+
+static int set_flag(UsirProgram *program, UsirFlag flag, UsirValue value) {
+    return value && usir_emit_effect(program, USIR_OP_SET_FLAG,
+                                    &value, 1, 0, (uint32_t)flag) == USIR_STATUS_OK;
+}
+
+static UsirValue binary(UsirProgram *program, UsirOpcode operation,
+                        unsigned width, UsirValue left, UsirValue right) {
+    UsirValue inputs[] = {left, right};
+    return usir_emit_value(program, operation, usir_type_integer(width),
+                           inputs, 2, 0, 0);
+}
+
+uint64_t skr_x64_memory_address(const SkrX64MemoryAccess *access,
+                                const UsirMachine *machine) {
+    uint64_t address = access->displacement;
+    if (access->base_register != SKR_X64_NO_ADDRESS_REGISTER)
+        address += machine->registers[access->base_register];
+    if (access->index_register != SKR_X64_NO_ADDRESS_REGISTER)
+        address += machine->registers[access->index_register] << access->scale_shift;
+    return address;
+}
+
+static UsirValue emit_effective_address(UsirProgram *program,
+                                        const SkrX64MemoryAccess *access, unsigned width) {
+    UsirValue sum = 0;
+    if (access->base_register != SKR_X64_NO_ADDRESS_REGISTER) {
+        sum = read_register(program, width, access->base_register);
+        if (!sum) return 0;
+    }
+    if (access->index_register != SKR_X64_NO_ADDRESS_REGISTER) {
+        UsirValue index = access->base_register == access->index_register
+                              ? sum : read_register(program, width, access->index_register);
+        if (!index) return 0;
+        for (unsigned shift = 0; shift < access->scale_shift; ++shift) {
+            index = binary(program, USIR_OP_IADD, width, index, index);
+            if (!index) return 0;
+        }
+        sum = sum ? binary(program, USIR_OP_IADD, width, sum, index) : index;
+        if (!sum) return 0;
+    }
+    if (sum && !access->displacement) return sum;
+    uint64_t offset = width == 32 ? (uint32_t)access->displacement : access->displacement;
+    UsirValue displacement = constant(program, width, offset);
+    if (!displacement) return 0;
+    return sum ? binary(program, USIR_OP_IADD, width, sum, displacement)
+               : displacement;
+}
+
+static UsirValue emit_integer_alu(UsirProgram *program, unsigned width,
+                                 UsirOpcode operation, IntegerFlags flags,
+                                 UsirValue left, UsirValue right);
+
+static int lift_memory(UsirProgram *program, const DecodedInstruction *instruction) {
+    const SkrX64MemoryAccess *access = &instruction->memory_access;
+    /* The dispatcher projects a checked FS/GS operand to buffer offset zero. */
+    UsirValue address = access->segment == SKR_X64_ADDRESS_FLAT
+                            ? emit_effective_address(program, access, 64) : constant(program, 64, 0);
+    if (!address) return 0;
+    UsirValue prior = 0;
+    if (!access->is_store || access->is_read_modify_write) {
+        prior = usir_emit_value(
+            program, USIR_OP_LOAD, usir_type_integer(instruction->width),
+            &address, 1, 0, 0);
+        if (access->is_read_only_alu) {
+            const unsigned width = instruction->width;
+            UsirValue other = instruction->compare_immediate
+                ? constant(program, width, instruction->immediate & (UINT64_MAX >> (64 - width)))
+                : read_move_register(program, width, instruction->source, instruction->source_shift);
+            UsirValue left = instruction->compare_memory_source ? other : prior;
+            UsirValue right = instruction->compare_memory_source ? prior : other;
+            return emit_integer_alu(program, width, instruction->operation, X64_FLAGS_ALU,
+                                    left, right) != 0;
+        }
+        if (!access->is_store)
+            return write_move_register(program, instruction->width, instruction->destination,
+                                       instruction->destination_shift, prior);
+    }
+    UsirValue value = access->is_immediate_store
+                          ? constant(program, instruction->width, access->store_value)
+                          : read_move_register(program, instruction->width, instruction->source,
+                                               instruction->source_shift);
+    if (access->is_read_modify_write)
+        value = emit_integer_alu(program, instruction->width, instruction->operation,
+                                 X64_FLAGS_ALU, prior, value);
+    UsirValue inputs[] = {address, value};
+    return value && usir_emit_effect(program, USIR_OP_STORE, inputs, 2, 0, 0) ==
+                        USIR_STATUS_OK;
+}
+
+static UsirValue read_flag(UsirProgram *program, UsirFlag flag) {
+    return usir_emit_value(program, USIR_OP_GET_FLAG, usir_type_integer(1),
+                           NULL, 0, 0, (uint32_t)flag);
+}
+
+static UsirValue branch_condition(UsirProgram *program, unsigned condition) {
+    UsirValue value;
+    UsirValue other;
+    /* Each odd x86 condition code negates the preceding even condition. */
+    switch (condition >> 1) {
+    case 0: value = read_flag(program, USIR_FLAG_OVERFLOW); break;
+    case 1: value = read_flag(program, USIR_FLAG_CARRY); break;
+    case 2: value = read_flag(program, USIR_FLAG_ZERO); break;
+    case 3:
+        value = read_flag(program, USIR_FLAG_CARRY);
+        other = read_flag(program, USIR_FLAG_ZERO);
+        value = binary(program, USIR_OP_IOR, 1, value, other);
+        break;
+    case 4: value = read_flag(program, USIR_FLAG_SIGN); break;
+    case 5: value = read_flag(program, USIR_FLAG_PARITY); break;
+    default:
+        value = read_flag(program, USIR_FLAG_SIGN);
+        other = read_flag(program, USIR_FLAG_OVERFLOW);
+        value = binary(program, USIR_OP_IXOR, 1, value, other);
+        if (condition >= 14) {
+            other = read_flag(program, USIR_FLAG_ZERO);
+            value = binary(program, USIR_OP_IOR, 1, value, other);
+        }
+        break;
+    }
+    if (value && (condition & 1u)) {
+        UsirValue one = constant(program, 1, 1);
+        if (!one) return 0;
+        value = binary(program, USIR_OP_IXOR, 1, value, one);
+    }
+    return value;
+}
+
+static int set_common_flags(UsirProgram *program, unsigned width, UsirValue value) {
+    UsirType i1 = usir_type_integer(1);
+    UsirValue zero = constant(program, width, 0);
+    if (!zero) return 0;
+    UsirValue zf = binary(program, USIR_OP_ICMP_EQ, 1, value, zero);
+    UsirValue sf = usir_emit_value(program, USIR_OP_EXTRACT_BIT, i1,
+                                   &value, 1, width - 1, 0);
+    UsirValue pf = usir_emit_value(program, USIR_OP_PARITY8, i1, &value, 1, 0, 0);
+    return set_flag(program, USIR_FLAG_ZERO, zf) &&
+           set_flag(program, USIR_FLAG_SIGN, sf) &&
+           set_flag(program, USIR_FLAG_PARITY, pf);
+}
+
+static UsirValue emit_integer_alu(UsirProgram *program, unsigned width,
+                                 UsirOpcode operation, IntegerFlags flags,
+                                 UsirValue left, UsirValue right) {
+    if (!left || !right) return 0;
+    UsirValue value = binary(program, operation, width, left, right);
+    if (flags == X64_FLAGS_UNCHANGED) return value;
+    if (!value || !set_common_flags(program, width, value)) return 0;
+
+    if (operation == USIR_OP_IADD || operation == USIR_OP_ISUB) {
+        UsirType i1 = usir_type_integer(1);
+        UsirValue inputs[] = {left, right, value};
+        if (flags != X64_FLAGS_PRESERVE_CARRY) {
+            UsirValue cf = operation == USIR_OP_IADD
+                               ? usir_emit_value(program, USIR_OP_CARRY_ADD, i1, inputs, 3, 0, 0)
+                               : binary(program, USIR_OP_ICMP_ULT, 1, left, right);
+            if (!set_flag(program, USIR_FLAG_CARRY, cf)) return 0;
+        }
+        UsirOpcode overflow = operation == USIR_OP_IADD
+                                  ? USIR_OP_OVERFLOW_ADD : USIR_OP_OVERFLOW_SUB;
+        UsirValue of = usir_emit_value(program, overflow, i1, inputs, 3, 0, 0);
+        UsirValue af = usir_emit_value(program, USIR_OP_AUX_CARRY, i1, inputs, 3, 0, 0);
+        if (!set_flag(program, USIR_FLAG_OVERFLOW, of) ||
+            !set_flag(program, USIR_FLAG_AUXILIARY, af))
+            return 0;
+    } else {
+        UsirValue zero = constant(program, 1, 0);
+        if (!set_flag(program, USIR_FLAG_CARRY, zero) ||
+            !set_flag(program, USIR_FLAG_OVERFLOW, zero) ||
+            usir_emit_effect(program, USIR_OP_UNDEFINE_FLAG,
+                             NULL, 0, 0, USIR_FLAG_AUXILIARY) != USIR_STATUS_OK)
+            return 0;
+    }
+    return value;
+}
+
+static int lift_alu(UsirProgram *program, const DecodedInstruction *instruction) {
+    const unsigned width = instruction->width;
+    const unsigned dest = instruction->destination;
+    UsirValue left = read_move_register(program, width, dest, instruction->destination_shift);
+    UsirValue right;
+    if (instruction->kind == X64_ALU_IMMEDIATE) {
+        right = constant(program, width, instruction->immediate & (UINT64_MAX >> (64 - width)));
+    } else {
+        right = instruction->source == dest && instruction->source_shift == instruction->destination_shift
+            ? left : read_move_register(program, width, instruction->source, instruction->source_shift);
+    }
+    UsirValue value = emit_integer_alu(program, width, instruction->operation,
+                                       instruction->integer_flags, left, right);
+    return value && (instruction->compare_only || set_register(program, dest, value));
+}
+
+static int lift_shift(UsirProgram *program, const DecodedInstruction *instruction) {
+    const unsigned width = instruction->width;
+    const unsigned dest = instruction->destination;
+    const unsigned count = (unsigned)instruction->immediate;
+    const UsirValue old = read_register(program, width, dest);
+    if (!old || !count) return set_register(program, dest, old);
+
+    const UsirValue amount = constant(program, width, count);
+    if (!amount) return 0;
+    const int left = instruction->operation == USIR_OP_SHL;
+    const UsirValue shifted = binary(program, instruction->operation, width, old, amount);
+    if (!shifted || !set_common_flags(program, width, shifted)) return 0;
+    const UsirType i1 = usir_type_integer(1);
+    const UsirValue carry = usir_emit_value(program, USIR_OP_EXTRACT_BIT, i1,
+                                           &old, 1, left ? width - count : count - 1, 0);
+    if (!set_flag(program, USIR_FLAG_CARRY, carry) ||
+        usir_emit_effect(program, USIR_OP_UNDEFINE_FLAG, NULL, 0, 0,
+                         USIR_FLAG_AUXILIARY) != USIR_STATUS_OK)
+        return 0;
+    if (count == 1) {
+        UsirValue overflow = usir_emit_value(program, USIR_OP_EXTRACT_BIT, i1,
+                                            left ? &shifted : &old, 1, width - 1, 0);
+        if (left) overflow = binary(program, USIR_OP_IXOR, 1, overflow, carry);
+        if (!set_flag(program, USIR_FLAG_OVERFLOW, overflow)) return 0;
+    } else if (usir_emit_effect(program, USIR_OP_UNDEFINE_FLAG, NULL, 0, 0,
+                                USIR_FLAG_OVERFLOW) != USIR_STATUS_OK) {
+        return 0;
+    }
+    return set_register(program, dest, shifted);
+}
+
+static int lift_register_effect(UsirProgram *program,
+                                const DecodedInstruction *instruction) {
+    switch (instruction->kind) {
+    case X64_MOV_IMMEDIATE:
+        return write_move_register(program, instruction->width, instruction->destination,
+                                   instruction->destination_shift,
+                                   constant(program, instruction->width, instruction->immediate));
+    case X64_MOV_REGISTER:
+        return write_move_register(program, instruction->width, instruction->destination,
+                                   instruction->destination_shift,
+                                   read_move_register(program, instruction->width, instruction->source,
+                                                      instruction->source_shift));
+    case X64_LEA:
+        return set_register(program, instruction->destination,
+                            emit_effective_address(program, &instruction->memory_access,
+                                                   instruction->width));
+    case X64_ALU_REGISTER:
+    case X64_ALU_IMMEDIATE:
+        return lift_alu(program, instruction);
+    case X64_SHIFT:
+        return lift_shift(program, instruction);
+    case X64_SET_DIRECTION:
+        return set_flag(program, USIR_FLAG_DIRECTION,
+                        constant(program, 1, instruction->immediate));
+    default:
+        return 1;
+    }
+}
+
+typedef enum LiftProfile {
+    X64_FLAT,
+    X64_SYSTEM
+} LiftProfile;
+
+static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
+                                   uint64_t guest_pc, size_t instruction_limit,
+                                   LiftProfile profile, UsirProgram *program,
+                                   SkrX64LiftResult *result) {
+    SkrX64LiftResult local_result;
+    if (!result) result = &local_result;
+    *result = (SkrX64LiftResult){.fallthrough_pc = guest_pc, .branch_pc = guest_pc};
+    if (program) usir_program_reset(program);
+    if (!code || !code_size || !program || !instruction_limit ||
+        instruction_limit > SKR_X64_MAX_BLOCK_INSTRUCTIONS) {
+        result->status = USIR_STATUS_INVALID_PROGRAM;
+        return result->status;
+    }
+
+    size_t position = 0;
+    UsirValue condition = 0;
+    while (position < code_size && result->instruction_count < instruction_limit) {
+        result->stop_offset = position;
+        result->stop_opcode = code[position];
+        DecodedInstruction instruction;
+        DecodeStatus decoded = decode(code + position, code_size - position,
+                                      guest_pc + (uint64_t)position, profile != X64_FLAT,
+                                      &instruction);
+        if (decoded != DECODE_SUPPORTED ||
+            (profile == X64_SYSTEM && instruction.kind == X64_RETURN)) {
+            result->needs_more = decoded == DECODE_INCOMPLETE;
+            result->end = SKR_X64_LIFT_UNSUPPORTED;
+            if (!result->instruction_count) {
+                result->status = USIR_STATUS_UNSUPPORTED;
+                return result->status;
+            }
+            break;
+        }
+        if (instruction.kind == X64_MEMORY && result->instruction_count) {
+            /* Publish the prefix independently of a possibly faulting operand. */
+            result->end = SKR_X64_LIFT_MEMORY_BOUNDARY;
+            break;
+        }
+        position += instruction.length;
+        ++result->instruction_count;
+        result->fallthrough_pc = guest_pc + (uint64_t)position;
+        result->branch_pc = result->fallthrough_pc;
+        if (instruction.kind == X64_MEMORY) {
+            if (!lift_memory(program, &instruction)) goto emit_failed;
+            result->end = SKR_X64_LIFT_MEMORY_INSTRUCTION;
+            result->memory_access = instruction.memory_access;
+            break;
+        }
+        if (instruction.kind == X64_JMP || instruction.kind == X64_JCC ||
+            instruction.kind == X64_RETURN) {
+            if (instruction.kind == X64_JCC) {
+                result->end = SKR_X64_LIFT_CONDITIONAL_BRANCH;
+                condition = branch_condition(program, instruction.condition);
+                if (!condition) goto emit_failed;
+            } else {
+                result->end = instruction.kind == X64_JMP
+                                  ? SKR_X64_LIFT_DIRECT_BRANCH : SKR_X64_LIFT_RETURN;
+            }
+            result->branch_pc += instruction.immediate;
+            break;
+        }
+        if (!lift_register_effect(program, &instruction)) goto emit_failed;
+    }
+
+    if (result->end == SKR_X64_LIFT_INPUT_END) {
+        result->stop_offset = position;
+        result->stop_opcode = position < code_size ? code[position] : 0;
+        if (position < code_size) result->end = SKR_X64_LIFT_INSTRUCTION_LIMIT;
+    }
+    result->bytes_consumed = position;
+    UsirValue address = constant(program, 64, result->branch_pc);
+    if (!address) goto emit_failed;
+    UsirStatus status;
+    if (condition) {
+        UsirValue fallthrough = constant(program, 64, result->fallthrough_pc);
+        if (!fallthrough) goto emit_failed;
+        UsirValue inputs[] = {condition, address, fallthrough};
+        status = usir_emit_effect(program, USIR_OP_DISPATCH_IF, inputs, 3, 0, 0);
+    } else {
+        status = usir_emit_effect(program, USIR_OP_DISPATCH, &address, 1, 0, 0);
+    }
+    if (status != USIR_STATUS_OK) goto emit_failed;
+    return USIR_STATUS_OK;
+
+emit_failed:
+    result->status = program->status;
+    usir_program_reset(program);
+    result->bytes_consumed = 0;
+    result->instruction_count = 0;
+    result->memory_access.width = 0;
+    return result->status;
+}
+
+UsirStatus skr_x64_lift_block_limit(const uint8_t *code, size_t code_size,
+                                    uint64_t guest_pc, size_t instruction_limit,
+                                    UsirProgram *program, SkrX64LiftResult *result) {
+    return lift_block_limit(code, code_size, guest_pc, instruction_limit,
+                            X64_FLAT, program, result);
+}
+
+UsirStatus skr_x64_lift_system_block(const uint8_t *code, size_t code_size,
+                                    uint64_t guest_pc, size_t instruction_limit,
+                                    UsirProgram *program,
+                                    SkrX64LiftResult *result) {
+    return lift_block_limit(code, code_size, guest_pc, instruction_limit, X64_SYSTEM, program, result);
+}
+
+UsirStatus skr_x64_lift_block(const uint8_t *code, size_t code_size,
+                            uint64_t guest_pc, UsirProgram *program,
+                            SkrX64LiftResult *result) {
+    return skr_x64_lift_block_limit(code, code_size, guest_pc,
+                                   SKR_X64_MAX_BLOCK_INSTRUCTIONS, program, result);
+}

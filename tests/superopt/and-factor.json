@@ -1,0 +1,13 @@
+{
+  "format": "skrillex.bitwise-dag.v1",
+  "inputs": ["x", "y", "z"],
+  "nodes": [
+    ["INPUT", "x"],
+    ["INPUT", "y"],
+    ["INPUT", "z"],
+    ["IAND", 0, 1],
+    ["IAND", 0, 2],
+    ["IOR", 3, 4]
+  ],
+  "output": 5
+}

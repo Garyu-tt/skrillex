@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Frame SPIR-V binary instructions and annotate them with core catalog IDs."""
+
+from __future__ import annotations
+
+import argparse
+from dataclasses import asdict, dataclass
+import json
+from pathlib import Path
+import struct
+import sys
+
+if __package__:
+    from .spirv_model import SpirvFormatError, parse_json_bytes
+else:
+    from spirv_model import SpirvFormatError, parse_json_bytes
+
+
+MAGIC = 0x07230203
+HEADER_BYTES = 20
+MAX_MODULE_BYTES = 4 * 1024 * 1024
+MAX_CATALOG_BYTES = 16 * 1024 * 1024
+MAX_INSTRUCTIONS = 100_000
+
+
+@dataclass(frozen=True)
+class Instruction:
+    byte_offset: int
+    word_count: int
+    opcode: int
+    catalog_id: str | None
+    opname: str | None
+    operand_words: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class Module:
+    byte_order: str
+    version_major: int
+    version_minor: int
+    generator: int
+    id_bound: int
+    instructions: tuple[Instruction, ...]
+
+
+def catalog_opcodes(catalog: object) -> dict[int, tuple[str, str]]:
+    entries = catalog.get("instructions") if isinstance(catalog, dict) else None
+    if not isinstance(entries, list) or len(entries) > 65536:
+        raise SpirvFormatError("invalid catalog instruction inventory")
+    result: dict[int, tuple[str, str]] = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise SpirvFormatError("invalid catalog instruction record")
+        opcode, identifier, name = (entry.get(field) for field in ("opcode", "id", "opname"))
+        if (type(opcode) is not int or not 0 <= opcode <= 0xFFFF
+                or identifier != f"spirv:opcode:{opcode}"
+                or not isinstance(name, str) or not name.startswith("Op")
+                or opcode in result):
+            raise SpirvFormatError("invalid or duplicate catalog opcode record")
+        result[opcode] = (identifier, name)
+    return result
+
+
+def decode_module(data: bytes, opcodes: dict[int, tuple[str, str]]) -> Module:
+    if len(data) > MAX_MODULE_BYTES:
+        raise SpirvFormatError("SPIR-V module exceeds the decoder byte limit")
+    if len(data) < HEADER_BYTES or len(data) % 4:
+        raise SpirvFormatError("SPIR-V module must contain a complete five-word header and whole words")
+
+    if data[:4] == struct.pack("<I", MAGIC):
+        byte_order, prefix = "little", "<"
+    elif data[:4] == struct.pack(">I", MAGIC):
+        byte_order, prefix = "big", ">"
+    else:
+        raise SpirvFormatError("invalid SPIR-V magic word")
+
+    _, version, generator, bound, schema = struct.unpack_from(prefix + "5I", data)
+    major, minor = (version >> 16) & 0xFF, (version >> 8) & 0xFF
+    if version & 0xFF0000FF or major != 1 or minor > 6:
+        raise SpirvFormatError(f"unsupported SPIR-V version word 0x{version:08x}")
+    if not bound or schema:
+        raise SpirvFormatError("SPIR-V header requires a nonzero id bound and zero schema")
+
+    offset = HEADER_BYTES
+    instructions = []
+    word = struct.Struct(prefix + "I")
+    while offset < len(data):
+        if len(instructions) == MAX_INSTRUCTIONS:
+            raise SpirvFormatError("SPIR-V module exceeds the decoder instruction limit")
+        (first,) = word.unpack_from(data, offset)
+        count, opcode = first >> 16, first & 0xFFFF
+        end = offset + count * word.size
+        if not count or end > len(data):
+            raise SpirvFormatError(f"invalid instruction word count {count} at byte {offset}")
+        identity = opcodes.get(opcode)
+        identifier, name = identity if identity else (None, None)
+        operands = struct.unpack_from(f"{prefix}{count - 1}I", data, offset + 4)
+        instructions.append(Instruction(offset, count, opcode, identifier,
+                                        name, operands))
+        offset = end
+    return Module(byte_order, major, minor, generator, bound, tuple(instructions))
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--catalog", type=Path, required=True)
+    parser.add_argument("module", type=Path)
+    args = parser.parse_args(argv)
+    try:
+        with args.catalog.open("rb") as stream:
+            catalog = stream.read(MAX_CATALOG_BYTES + 1)
+        if len(catalog) > MAX_CATALOG_BYTES:
+            raise SpirvFormatError("SPIR-V catalog exceeds the decoder byte limit")
+        opcodes = catalog_opcodes(parse_json_bytes(catalog, str(args.catalog)))
+        with args.module.open("rb") as stream:
+            data = stream.read(MAX_MODULE_BYTES + 1)
+        module = decode_module(data, opcodes)
+        print(json.dumps(asdict(module), ensure_ascii=True))
+    except (OSError, RecursionError, SpirvFormatError) as error:
+        print(f"SPIR-V decode error: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

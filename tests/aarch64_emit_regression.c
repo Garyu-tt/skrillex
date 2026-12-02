@@ -1,0 +1,1222 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#if defined(__aarch64__) && defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#endif
+
+#include "skrillex/aarch64_emit.h"
+#include "skrillex/x86_lift.h"
+
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#if defined(__aarch64__) && defined(__linux__)
+#include <sys/mman.h>
+
+static void *map_generated(const uint8_t *code, size_t code_size) {
+    void *memory = mmap(NULL, code_size, PROT_READ | PROT_WRITE,
+                        MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    assert(memory != MAP_FAILED);
+    memcpy(memory, code, code_size);
+    assert(mprotect(memory, code_size, PROT_READ | PROT_EXEC) == 0);
+    __builtin___clear_cache((char *)memory, (char *)memory + code_size);
+    return memory;
+}
+
+static uint64_t execute_generated(const uint8_t *code, size_t code_size) {
+    void *memory = map_generated(code, code_size);
+    typedef uint64_t (*GeneratedFunction)(void);
+    GeneratedFunction function;
+    _Static_assert(sizeof function == sizeof memory,
+                   "function and object pointers must have equal size");
+    memcpy(&function, &memory, sizeof function);
+    uint64_t returned = function();
+    assert(munmap(memory, code_size) == 0);
+    return returned;
+}
+
+typedef struct ExecutableMachine {
+    void *memory;
+    size_t code_size;
+    SkrAarch64MachineFunction function;
+} ExecutableMachine;
+
+static ExecutableMachine prepare_generated_machine(const uint8_t *code,
+                                                   size_t code_size) {
+    ExecutableMachine executable;
+    executable.memory = map_generated(code, code_size);
+    executable.code_size = code_size;
+    _Static_assert(sizeof executable.function == sizeof executable.memory,
+                   "function and object pointers must have equal size");
+    memcpy(&executable.function, &executable.memory,
+           sizeof executable.function);
+    return executable;
+}
+
+static void release_generated_machine(ExecutableMachine *executable) {
+    assert(munmap(executable->memory, executable->code_size) == 0);
+    executable->memory = NULL;
+    executable->code_size = 0;
+    executable->function = NULL;
+}
+
+static UsirStatus execute_generated_machine(const uint8_t *code,
+                                            size_t code_size,
+                                            UsirMachine *machine) {
+    ExecutableMachine executable =
+        prepare_generated_machine(code, code_size);
+    UsirStatus status = executable.function(machine);
+    release_generated_machine(&executable);
+    return status;
+}
+#endif
+
+static UsirValue constant(UsirProgram *program, UsirType type,
+                          uint64_t value) {
+    return usir_emit_value(program, USIR_OP_CONSTANT, type, NULL, 0, value, 0);
+}
+
+static UsirValue binary(UsirProgram *program, UsirOpcode opcode,
+                        UsirType type, UsirValue left, UsirValue right) {
+    UsirValue inputs[2] = {left, right};
+    return usir_emit_value(program, opcode, type, inputs, 2, 0, 0);
+}
+
+static void finish(UsirProgram *program, UsirValue value) {
+    assert(usir_emit_effect(program, USIR_OP_RETURN, &value, 1, 0, 0) ==
+           USIR_STATUS_OK);
+}
+
+static uint32_t read_le32(const uint8_t *bytes) {
+    return (uint32_t)bytes[0] | (uint32_t)bytes[1] << 8 |
+           (uint32_t)bytes[2] << 16 | (uint32_t)bytes[3] << 24;
+}
+
+static void expect_words(const uint8_t *code, size_t code_size,
+                         const uint32_t *words, size_t word_count) {
+    assert(code_size == word_count * 4);
+    for (size_t index = 0; index < word_count; ++index)
+        assert(read_le32(code + index * 4) == words[index]);
+}
+
+static void expect_word_sequence(const uint8_t *code, size_t code_size,
+                                 const uint32_t *words,
+                                 size_t word_count) {
+    assert(code_size % 4 == 0);
+    assert(word_count <= code_size / 4);
+    for (size_t start = 0; start + word_count <= code_size / 4;
+         ++start) {
+        size_t index = 0;
+        while (index < word_count &&
+               read_le32(code + (start + index) * 4) == words[index])
+            ++index;
+        if (index == word_count)
+            return;
+    }
+    fputs("expected AArch64 word sequence was not emitted\n", stderr);
+    abort();
+}
+
+static uint8_t *emit_machine_code(const UsirProgram *program,
+                                  size_t *code_size) {
+    SkrAarch64EmitResult result;
+    assert(skr_aarch64_emit_machine(program, NULL, 0, &result) ==
+           SKR_AARCH64_EMIT_OK);
+    uint8_t *code = malloc(result.code_size);
+    assert(code);
+    assert(skr_aarch64_emit_machine(program, code, result.code_size,
+                                    &result) ==
+           SKR_AARCH64_EMIT_OK);
+    *code_size = result.code_size;
+    return code;
+}
+
+static void dispatch_to(UsirProgram *program, uint32_t target) {
+    UsirValue target_value =
+        constant(program, usir_type_integer(32), target);
+    assert(target_value);
+    assert(usir_emit_effect(program, USIR_OP_DISPATCH, &target_value, 1,
+                            0, 0) == USIR_STATUS_OK);
+}
+
+static void build_memory_copy_program(UsirProgram *program, unsigned bits,
+                                      uint32_t source_address,
+                                      uint32_t destination_address) {
+    UsirType i32 = usir_type_integer(32);
+    UsirType value_type = usir_type_integer(bits);
+    UsirValue source = constant(program, i32, source_address);
+    assert(source);
+    UsirValue loaded = usir_emit_value(
+        program, USIR_OP_LOAD, value_type, &source, 1, 0, 0);
+    assert(loaded);
+    UsirValue destination = constant(program, i32, destination_address);
+    assert(destination);
+    UsirValue store_inputs[2] = {destination, loaded};
+    assert(usir_emit_effect(program, USIR_OP_STORE, store_inputs, 2, 0,
+                            0) == USIR_STATUS_OK);
+    dispatch_to(program, UINT32_C(0x1234abcd));
+    assert(usir_validate(program, NULL, 0) == USIR_STATUS_OK);
+}
+
+static void build_memory_store_program(UsirProgram *program, unsigned bits,
+                                       uint32_t destination_address,
+                                       uint32_t value) {
+    UsirType i32 = usir_type_integer(32);
+    UsirType value_type = usir_type_integer(bits);
+    UsirValue destination = constant(program, i32, destination_address);
+    UsirValue stored = constant(program, value_type, value);
+    assert(destination && stored);
+    UsirValue store_inputs[2] = {destination, stored};
+    assert(usir_emit_effect(program, USIR_OP_STORE, store_inputs, 2, 0,
+                            0) == USIR_STATUS_OK);
+    dispatch_to(program, UINT32_C(0x1234abcd));
+    assert(usir_validate(program, NULL, 0) == USIR_STATUS_OK);
+}
+
+#if defined(__aarch64__) && defined(__linux__)
+static uint32_t random_word(uint32_t *state) {
+    *state = *state * UINT32_C(1664525) + UINT32_C(1013904223);
+    return *state;
+}
+
+static void random_machine(UsirMachine *machine, uint32_t *random,
+                           uint64_t defined_flags) {
+    memset(machine, 0, sizeof *machine);
+    for (unsigned index = 0; index < 32; ++index)
+        machine->registers[index] =
+            ((uint64_t)random_word(random) << 32) | random_word(random);
+    machine->flags = random_word(random) &
+                     ((UINT64_C(1) << USIR_FLAG_COUNT) - 1);
+    machine->defined_flags = defined_flags;
+    machine->next_pc = random_word(random);
+    machine->exception = random_word(random);
+    machine->exited = 1;
+}
+
+static void assert_machine_state_equal(const UsirMachine *generated,
+                                       const UsirMachine *reference) {
+    assert(memcmp(generated->registers, reference->registers,
+                  sizeof reference->registers) == 0);
+    assert(generated->flags == reference->flags);
+    assert(generated->defined_flags == reference->defined_flags);
+    assert(generated->memory_size == reference->memory_size);
+    assert(generated->next_pc == reference->next_pc);
+    assert(generated->exception == reference->exception);
+    assert(generated->exited == reference->exited);
+    assert(generated->memory_base == reference->memory_base);
+}
+
+static void assert_machine_equal(const UsirMachine *generated,
+                                 const UsirMachine *reference) {
+    assert_machine_state_equal(generated, reference);
+    assert(generated->memory == reference->memory);
+}
+#endif
+
+static void scalar_i32_fixture(void) {
+    static const uint32_t expected[] = {
+        UINT32_C(0x528acf01), UINT32_C(0x72a24681),
+        UINT32_C(0x52822222), UINT32_C(0x72a22222),
+        UINT32_C(0x0b020023), UINT32_C(0x4b020064),
+        UINT32_C(0x0a010085), UINT32_C(0x2a0200a6),
+        UINT32_C(0x4a0100c7), UINT32_C(0x1b027ce8),
+        UINT32_C(0x2a0803e0), UINT32_C(0xd65f03c0)};
+    UsirProgram program;
+    usir_program_init(&program);
+    UsirType i32 = usir_type_integer(32);
+    UsirValue a = constant(&program, i32, UINT32_C(0x12345678));
+    UsirValue b = constant(&program, i32, UINT32_C(0x11111111));
+    UsirValue add = binary(&program, USIR_OP_IADD, i32, a, b);
+    UsirValue sub = binary(&program, USIR_OP_ISUB, i32, add, b);
+    UsirValue and_value = binary(&program, USIR_OP_IAND, i32, sub, a);
+    UsirValue or_value = binary(&program, USIR_OP_IOR, i32, and_value, b);
+    UsirValue xor_value = binary(&program, USIR_OP_IXOR, i32, or_value, a);
+    UsirValue product = binary(&program, USIR_OP_IMUL, i32, xor_value, b);
+    assert(a && b && add && sub && and_value && or_value && xor_value &&
+           product);
+    finish(&program, product);
+
+    SkrAarch64EmitResult result;
+    assert(skr_aarch64_emit(&program, NULL, 0, &result) ==
+           SKR_AARCH64_EMIT_OK);
+    assert(result.code_size == sizeof expected);
+    assert(result.instruction_count ==
+           sizeof expected / sizeof expected[0]);
+    uint8_t code[sizeof expected];
+    memset(code, 0, sizeof code);
+    assert(skr_aarch64_emit(&program, code, sizeof code, &result) ==
+           SKR_AARCH64_EMIT_OK);
+    expect_words(code, result.code_size, expected,
+                 sizeof expected / sizeof expected[0]);
+#if defined(__aarch64__) && defined(__linux__)
+    uint32_t native = UINT32_C(0x12345678);
+    const uint32_t operand = UINT32_C(0x11111111);
+    native += operand;
+    native -= operand;
+    native &= UINT32_C(0x12345678);
+    native |= operand;
+    native ^= UINT32_C(0x12345678);
+    native *= operand;
+    assert(execute_generated(code, result.code_size) == native);
+#endif
+    usir_program_free(&program);
+}
+
+static void scalar_i64_fixture(void) {
+    static const uint32_t expected[] = {
+        UINT32_C(0xd29bde01), UINT32_C(0xf2b35781),
+        UINT32_C(0xf2cacf01), UINT32_C(0xf2e24681),
+        UINT32_C(0xd2800062), UINT32_C(0x9b027c23),
+        UINT32_C(0xaa0303e0), UINT32_C(0xd65f03c0)};
+    UsirProgram program;
+    usir_program_init(&program);
+    UsirType i64 = usir_type_integer(64);
+    UsirValue value =
+        constant(&program, i64, UINT64_C(0x123456789abcdef0));
+    UsirValue three = constant(&program, i64, 3);
+    UsirValue product = binary(&program, USIR_OP_IMUL, i64, value, three);
+    assert(value && three && product);
+    finish(&program, product);
+    uint8_t code[sizeof expected];
+    SkrAarch64EmitResult result;
+    assert(skr_aarch64_emit(&program, code, sizeof code, &result) ==
+           SKR_AARCH64_EMIT_OK);
+    expect_words(code, result.code_size, expected,
+                 sizeof expected / sizeof expected[0]);
+#if defined(__aarch64__) && defined(__linux__)
+    assert(execute_generated(code, result.code_size) ==
+           UINT64_C(0x123456789abcdef0) * UINT64_C(3));
+#endif
+    usir_program_free(&program);
+}
+
+static void rejection_fixture(void) {
+    UsirProgram program;
+    SkrAarch64EmitResult result;
+    usir_program_init(&program);
+    UsirType i32 = usir_type_integer(32);
+
+    UsirValue unsupported = usir_emit_value(
+        &program, USIR_OP_GPU_THREAD_ID, i32, NULL, 0, 0, 0);
+    assert(unsupported);
+    finish(&program, unsupported);
+    assert(skr_aarch64_emit(&program, NULL, 0, &result) ==
+           SKR_AARCH64_EMIT_UNSUPPORTED_OPCODE);
+    assert(result.failing_instruction == 0 &&
+           result.failing_opcode == USIR_OP_GPU_THREAD_ID);
+
+    usir_program_reset(&program);
+    UsirValue narrow =
+        constant(&program, usir_type_integer(8), UINT64_C(0xff));
+    assert(narrow);
+    finish(&program, narrow);
+    assert(skr_aarch64_emit(&program, NULL, 0, &result) ==
+           SKR_AARCH64_EMIT_UNSUPPORTED_TYPE);
+
+    usir_program_reset(&program);
+    assert(usir_emit_effect(&program, USIR_OP_RETURN, NULL, 0, 0, 0) ==
+           USIR_STATUS_OK);
+    assert(skr_aarch64_emit(&program, NULL, 0, &result) ==
+           SKR_AARCH64_EMIT_UNSUPPORTED_FORM);
+
+    usir_program_reset(&program);
+    UsirValue value = constant(&program, i32, 1);
+    assert(value);
+    finish(&program, value);
+    uint8_t short_buffer[8];
+    memset(short_buffer, 0xa5, sizeof short_buffer);
+    assert(skr_aarch64_emit(&program, short_buffer, sizeof short_buffer,
+                            &result) ==
+           SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
+    assert(result.code_size == 12);
+    for (size_t index = 0; index < sizeof short_buffer; ++index)
+        assert(short_buffer[index] == 0xa5);
+
+    usir_program_reset(&program);
+    for (unsigned index = 0; index <= SKR_AARCH64_MAX_SSA_VALUES; ++index) {
+        value = constant(&program, i32, index);
+        assert(value);
+    }
+    finish(&program, value);
+    assert(skr_aarch64_emit(&program, NULL, 0, &result) ==
+           SKR_AARCH64_EMIT_REGISTER_EXHAUSTED);
+    assert(result.failing_instruction == SKR_AARCH64_MAX_SSA_VALUES);
+    usir_program_free(&program);
+}
+
+static void stateful_lift_fixture(void) {
+    static const uint8_t x86[] = {
+        0xb8, 0x78, 0x56, 0x34, 0x12, /* mov eax,12345678h */
+        0x89, 0xc1                    /* mov ecx,eax */
+    };
+    static const uint32_t expected[] = {
+        UINT32_C(0xaa0003f1), UINT32_C(0xb9012e3f),
+        UINT32_C(0xb9012a3f), UINT32_C(0xd10083ff),
+        UINT32_C(0x528acf09), UINT32_C(0x72a24689),
+        UINT32_C(0xf90003e9), UINT32_C(0xf94003e9),
+        UINT32_C(0xf9000229), UINT32_C(0xb9400229),
+        UINT32_C(0xf90007e9), UINT32_C(0xf94007e9),
+        UINT32_C(0xf9000629), UINT32_C(0x528000e9),
+        UINT32_C(0x72a00809), UINT32_C(0xf9000be9),
+        UINT32_C(0xf9400be9), UINT32_C(0xf9009229),
+        UINT32_C(0x5280002a), UINT32_C(0xb9012e2a),
+        UINT32_C(0x910083ff), UINT32_C(0x52800000),
+        UINT32_C(0xd65f03c0)};
+    UsirProgram program;
+    SkrX86LiftResult lift;
+    usir_program_init(&program);
+    assert(skr_x86_lift_block(x86, sizeof x86, UINT32_C(0x00400000),
+                              &program, &lift) == USIR_STATUS_OK);
+    assert(lift.instruction_count == 2 &&
+           lift.bytes_consumed == sizeof x86);
+    assert(lift.end == SKR_X86_LIFT_INPUT_END &&
+           lift.fallthrough_pc == UINT32_C(0x00400007));
+
+    SkrAarch64EmitResult result;
+    assert(skr_aarch64_emit_machine(&program, NULL, 0, &result) ==
+           SKR_AARCH64_EMIT_OK);
+    assert(result.code_size == sizeof expected);
+    assert(result.instruction_count ==
+           sizeof expected / sizeof expected[0]);
+    uint8_t code[sizeof expected];
+    assert(skr_aarch64_emit_machine(&program, code, sizeof code, &result) ==
+           SKR_AARCH64_EMIT_OK);
+    expect_words(code, result.code_size, expected,
+                 sizeof expected / sizeof expected[0]);
+    assert(code[0] == 0xf1 && code[1] == 0x03 &&
+           code[2] == 0x00 && code[3] == 0xaa);
+
+    UsirMachine reference;
+    memset(&reference, 0, sizeof reference);
+    for (unsigned index = 0; index < 32; ++index)
+        reference.registers[index] =
+            UINT64_C(0xfeed000000000000) | index;
+    reference.flags = UINT64_C(0x55);
+    reference.defined_flags = UINT64_C(0x7f);
+    reference.next_pc = UINT64_C(0xdeadbeef);
+    reference.exception = 99;
+    reference.exited = 1;
+    UsirMachine generated = reference;
+    assert(usir_execute(&program, &reference, NULL) == USIR_STATUS_OK);
+#if defined(__aarch64__) && defined(__linux__)
+    assert(execute_generated_machine(code, result.code_size, &generated) ==
+           USIR_STATUS_OK);
+    assert(memcmp(generated.registers, reference.registers,
+                  sizeof reference.registers) == 0);
+    assert(generated.flags == reference.flags);
+    assert(generated.defined_flags == reference.defined_flags);
+    assert(generated.memory == reference.memory);
+    assert(generated.memory_size == reference.memory_size);
+    assert(generated.memory_base == reference.memory_base);
+    assert(generated.next_pc == reference.next_pc);
+    assert(generated.exception == reference.exception);
+    assert(generated.exited == reference.exited);
+#else
+    (void)generated;
+#endif
+
+    uint8_t short_output[sizeof expected - 1];
+    memset(short_output, 0xa5, sizeof short_output);
+    assert(skr_aarch64_emit_machine(&program, short_output,
+                                    sizeof short_output, &result) ==
+           SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
+    assert(result.code_size == sizeof expected);
+    for (size_t index = 0; index < sizeof short_output; ++index)
+        assert(short_output[index] == 0xa5);
+    usir_program_free(&program);
+}
+
+static void stateful_rejection_fixture(void) {
+    UsirProgram program;
+    usir_program_init(&program);
+    UsirType i32 = usir_type_integer(32);
+    UsirValue one = constant(&program, i32, 1);
+    assert(one);
+    assert(usir_emit_effect(&program, USIR_OP_SET_REGISTER, &one, 1, 0, 0) ==
+           USIR_STATUS_OK);
+    UsirValue thread_id = usir_emit_value(
+        &program, USIR_OP_GPU_THREAD_ID, i32, NULL, 0, 0, 0);
+    assert(thread_id);
+    finish(&program, thread_id);
+
+    uint8_t output[64];
+    memset(output, 0x5a, sizeof output);
+    SkrAarch64EmitResult result;
+    assert(skr_aarch64_emit_machine(&program, output, sizeof output,
+                                    &result) ==
+           SKR_AARCH64_EMIT_UNSUPPORTED_OPCODE);
+    assert(result.failing_instruction == 2 &&
+           result.failing_opcode == USIR_OP_GPU_THREAD_ID);
+    for (size_t index = 0; index < sizeof output; ++index)
+        assert(output[index] == 0x5a);
+
+    for (int opcode = USIR_OP_INVALID; opcode < USIR_OP_COUNT; ++opcode) {
+        int expected = opcode == USIR_OP_CONSTANT ||
+                       opcode == USIR_OP_GET_REGISTER ||
+                       opcode == USIR_OP_SET_REGISTER ||
+                       opcode == USIR_OP_GET_REGISTER_SLICE ||
+                       opcode == USIR_OP_SET_REGISTER_SLICE ||
+                       opcode == USIR_OP_GET_FLAG ||
+                       opcode == USIR_OP_SET_FLAG ||
+                       opcode == USIR_OP_UNDEFINE_FLAG ||
+                       opcode == USIR_OP_IADD ||
+                       opcode == USIR_OP_ISUB ||
+                       opcode == USIR_OP_IAND ||
+                       opcode == USIR_OP_IOR ||
+                       opcode == USIR_OP_IXOR ||
+                       opcode == USIR_OP_SHL ||
+                       opcode == USIR_OP_LSHR ||
+                       opcode == USIR_OP_ICMP_EQ ||
+                       opcode == USIR_OP_ICMP_ULT ||
+                       opcode == USIR_OP_CARRY_ADD ||
+                       opcode == USIR_OP_OVERFLOW_ADD ||
+                       opcode == USIR_OP_OVERFLOW_SUB ||
+                       opcode == USIR_OP_AUX_CARRY ||
+                       opcode == USIR_OP_PARITY8 ||
+                       opcode == USIR_OP_EXTRACT_BIT ||
+                       opcode == USIR_OP_LOAD ||
+                       opcode == USIR_OP_STORE ||
+                       opcode == USIR_OP_DISPATCH ||
+                       opcode == USIR_OP_DISPATCH_IF;
+        assert(skr_aarch64_machine_opcode_is_supported(
+                   (UsirOpcode)opcode) == expected);
+    }
+
+    usir_program_reset(&program);
+    UsirValue target = 0;
+    for (unsigned index = 0;
+         index <= SKR_AARCH64_MACHINE_MAX_SSA_VALUES; ++index) {
+        target = constant(&program, i32, index);
+        assert(target);
+    }
+    assert(usir_emit_effect(&program, USIR_OP_DISPATCH, &target, 1, 0, 0) ==
+           USIR_STATUS_OK);
+    assert(skr_aarch64_emit_machine(&program, NULL, 0, &result) ==
+           SKR_AARCH64_EMIT_REGISTER_EXHAUSTED);
+    usir_program_free(&program);
+}
+
+static void stateful_shift_fixture(UsirOpcode opcode) {
+    for (unsigned width = 32; width <= 64; width *= 2) {
+        const UsirType type = usir_type_integer(width);
+        const uint64_t counts[] = {0, 1, width - 1, width, width + 1,
+                                   UINT64_C(0x100000003), UINT64_MAX};
+        const uint64_t word = UINT64_C(0xfedcba9887654321);
+        const uint64_t initial_output = UINT64_C(0x123456789abcdef0);
+        UsirProgram program;
+        usir_program_init(&program);
+        UsirValue input = usir_emit_value(&program, USIR_OP_GET_REGISTER, type,
+                                          NULL, 0, 0, 0);
+        UsirValue count = usir_emit_value(&program, USIR_OP_GET_REGISTER, type,
+                                          NULL, 0, 0, 1);
+        assert(input && count);
+        UsirValue shifted = binary(&program, opcode, type, input, count);
+        assert(shifted && usir_emit_effect(&program, USIR_OP_SET_REGISTER,
+                                           &shifted, 1, 0, 2) == USIR_STATUS_OK);
+        dispatch_to(&program, UINT32_C(0x2000));
+
+        size_t code_size;
+        uint8_t *code = emit_machine_code(&program, &code_size);
+        uint32_t operation = opcode == USIR_OP_SHL ? UINT32_C(0x1aca2129) : UINT32_C(0x1aca2529);
+        if (width == 64) operation |= UINT32_C(0x80000000);
+        expect_word_sequence(code, code_size, &operation, 1);
+#if defined(__aarch64__) && defined(__linux__)
+        ExecutableMachine executable = prepare_generated_machine(code, code_size);
+#endif
+        for (size_t index = 0; index < sizeof counts / sizeof counts[0]; ++index) {
+            uint64_t operand = width == 32 ? (uint32_t)word : word;
+            uint64_t shift = width == 32 ? (uint32_t)counts[index] : counts[index];
+            UsirStatus status = shift < width ? USIR_STATUS_OK : USIR_STATUS_UNDEFINED_VALUE;
+            uint64_t expected = initial_output;
+            if (status == USIR_STATUS_OK) {
+                expected = opcode == USIR_OP_SHL ? operand << shift : operand >> shift;
+                if (width == 32) expected = (uint32_t)expected;
+            }
+            UsirMachine reference = {0};
+            reference.registers[0] = word;
+            reference.registers[1] = counts[index];
+            reference.registers[2] = initial_output;
+#if defined(__aarch64__) && defined(__linux__)
+            UsirMachine generated = reference;
+#endif
+            assert(usir_execute(&program, &reference, NULL) == status);
+            assert(reference.registers[2] == expected);
+#if defined(__aarch64__) && defined(__linux__)
+            assert(executable.function(&generated) == status);
+            assert_machine_equal(&generated, &reference);
+#endif
+        }
+#if defined(__aarch64__) && defined(__linux__)
+        release_generated_machine(&executable);
+#endif
+        free(code);
+        usir_program_free(&program);
+    }
+}
+
+static void stateful_narrow_alu_fixture(void) {
+    enum {
+        CF = 1u << USIR_FLAG_CARRY, PF = 1u << USIR_FLAG_PARITY, AF = 1u << USIR_FLAG_AUXILIARY,
+        ZF = 1u << USIR_FLAG_ZERO, SF = 1u << USIR_FLAG_SIGN, OF = 1u << USIR_FLAG_OVERFLOW,
+        DF = 1u << USIR_FLAG_DIRECTION
+    };
+    for (unsigned width = 8; width <= 16; width *= 2) {
+        const UsirType type = usir_type_integer(width);
+        const UsirType i1 = usir_type_integer(1);
+        const uint64_t sign = UINT64_C(1) << (width - 1);
+        const uint64_t mask = (sign << 1) - 1;
+        const uint64_t adjacent = UINT64_C(0xa5cc4321abcdef12) & ~(mask << 8);
+        const struct {
+            uint64_t left, right, difference, flags;
+        } cases[] = {
+            {0, 1, mask, CF | PF | AF | SF},
+            {sign - 1, mask, sign, CF | SF | OF | (width == 8 ? 0 : PF)},
+            {3, 3, 0, PF | ZF},
+            {0x12, 3, 0x0f, PF | AF},
+            {sign | 3, sign | 1, 2, 0}
+        };
+        UsirProgram program;
+        usir_program_init(&program);
+        UsirValue address = constant(&program, usir_type_integer(64), 0x201);
+        UsirValue left = usir_emit_value(&program, USIR_OP_LOAD, type, &address, 1, 0, 0);
+        UsirValue right = usir_emit_value(&program, USIR_OP_GET_REGISTER_SLICE, type, NULL, 0, 8, 1);
+        UsirValue expected = usir_emit_value(&program, USIR_OP_GET_REGISTER_SLICE, type, NULL, 0, 8, 2);
+        assert(left && right && expected);
+        UsirValue difference = binary(&program, USIR_OP_ISUB, type, left, right);
+        UsirValue masked = binary(&program, USIR_OP_IAND, type, left, right);
+        UsirValue zero = constant(&program, type, 0);
+        assert(difference && masked && zero);
+        UsirValue arithmetic[] = {left, right, difference};
+        const UsirValue flags[USIR_FLAG_COUNT] = {
+            [USIR_FLAG_CARRY] = binary(&program, USIR_OP_ICMP_ULT, i1, left, right),
+            [USIR_FLAG_PARITY] = usir_emit_value(&program, USIR_OP_PARITY8, i1, &difference, 1, 0, 0),
+            [USIR_FLAG_AUXILIARY] = usir_emit_value(&program, USIR_OP_AUX_CARRY, i1, arithmetic, 3, 0, 0),
+            [USIR_FLAG_ZERO] = binary(&program, USIR_OP_ICMP_EQ, i1, difference, zero),
+            [USIR_FLAG_SIGN] = usir_emit_value(&program, USIR_OP_EXTRACT_BIT, i1, &difference, 1, width - 1, 0),
+            [USIR_FLAG_OVERFLOW] = usir_emit_value(&program, USIR_OP_OVERFLOW_SUB, i1, arithmetic, 3, 0, 0),
+            /* Verify the spilled difference is truncated before a full comparison. */
+            [USIR_FLAG_DIRECTION] = binary(&program, USIR_OP_ICMP_EQ, i1, difference, expected)
+        };
+        for (unsigned flag = 0; flag < USIR_FLAG_COUNT; ++flag)
+            assert(flags[flag] && usir_emit_effect(&program, USIR_OP_SET_FLAG, &flags[flag], 1, 0, flag) ==
+                                      USIR_STATUS_OK);
+        assert(usir_emit_effect(&program, USIR_OP_SET_REGISTER_SLICE, &masked, 1, 8, 3) == USIR_STATUS_OK);
+        dispatch_to(&program, UINT32_C(0x2000));
+
+        size_t code_size;
+        uint8_t *code = emit_machine_code(&program, &code_size);
+#if defined(__aarch64__) && defined(__linux__)
+        ExecutableMachine executable = prepare_generated_machine(code, code_size);
+#endif
+        for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
+            uint8_t ram[] = {0x5a, (uint8_t)cases[sample].left, (uint8_t)(cases[sample].left >> 8), 0xa5};
+            UsirMachine reference = {
+                .registers = {[1] = adjacent | (cases[sample].right << 8),
+                              [2] = adjacent | (cases[sample].difference << 8), [3] = adjacent | (mask << 8)},
+                .flags = (UINT64_C(1) << USIR_FLAG_COUNT) - 1,
+                .memory_base = 0x200, .memory = ram, .memory_size = sizeof ram
+            };
+#if defined(__aarch64__) && defined(__linux__)
+            UsirMachine generated = reference;
+#endif
+            assert(usir_execute(&program, &reference, NULL) == USIR_STATUS_OK);
+            assert(reference.flags == (cases[sample].flags | DF));
+            assert(reference.defined_flags == (UINT64_C(1) << USIR_FLAG_COUNT) - 1);
+            assert(reference.registers[3] == (adjacent | ((cases[sample].left & cases[sample].right) << 8)));
+#if defined(__aarch64__) && defined(__linux__)
+            assert(executable.function(&generated) == USIR_STATUS_OK);
+            assert_machine_equal(&generated, &reference);
+#endif
+        }
+#if defined(__aarch64__) && defined(__linux__)
+        release_generated_machine(&executable);
+#endif
+        free(code);
+        usir_program_free(&program);
+    }
+}
+
+static void stateful_register_slice_rejection_fixture(void) {
+    for (unsigned width = 8; width <= 16; width *= 2) {
+        const unsigned offset = 64 - width;
+        UsirProgram program;
+        usir_program_init(&program);
+        UsirValue slice = usir_emit_value(&program, USIR_OP_GET_REGISTER_SLICE,
+                                          usir_type_integer(width), NULL, 0, offset, 0);
+        assert(slice && usir_emit_effect(&program, USIR_OP_SET_REGISTER_SLICE,
+                                         &slice, 1, offset, 31) == USIR_STATUS_OK);
+        dispatch_to(&program, UINT32_C(0x2000));
+        SkrAarch64EmitResult result;
+        assert(skr_aarch64_emit_machine(&program, NULL, 0, &result) == SKR_AARCH64_EMIT_OK);
+        for (size_t index = 0; index < 2; ++index) {
+            program.instructions[index].immediate = offset + 1;
+            assert(skr_aarch64_emit_machine(&program, NULL, 0, &result) ==
+                   SKR_AARCH64_EMIT_INVALID_PROGRAM);
+            program.instructions[index].immediate = offset;
+        }
+        usir_program_free(&program);
+    }
+}
+
+static void stateful_memory_type_fixture(void) {
+    UsirProgram program;
+    usir_program_init(&program);
+    UsirValue address = constant(
+        &program, usir_type_integer(16), UINT32_C(0x1000));
+    assert(address);
+    UsirValue loaded = usir_emit_value(
+        &program, USIR_OP_LOAD, usir_type_integer(64), &address, 1, 0, 0);
+    assert(loaded);
+    dispatch_to(&program, UINT32_C(0x2000));
+    assert(usir_validate(&program, NULL, 0) == USIR_STATUS_OK);
+
+    uint8_t output[128];
+    memset(output, 0xa5, sizeof output);
+    SkrAarch64EmitResult result;
+    assert(skr_aarch64_emit_machine(&program, output, sizeof output,
+                                    &result) ==
+           SKR_AARCH64_EMIT_UNSUPPORTED_TYPE);
+    assert(result.failing_instruction == 1 &&
+           result.failing_opcode == USIR_OP_LOAD);
+    for (size_t index = 0; index < sizeof output; ++index)
+        assert(output[index] == 0xa5);
+    usir_program_free(&program);
+}
+
+static void stateful_memory_qword_fixture(void) {
+    UsirProgram program;
+    usir_program_init(&program);
+    UsirType i64 = usir_type_integer(64);
+    UsirValue address = usir_emit_value(&program, USIR_OP_GET_REGISTER, i64,
+                                        NULL, 0, 0, 0);
+    const uint64_t value = UINT64_C(0xe1786a5240312abc);
+    UsirValue input = constant(&program, i64, value);
+    const UsirValue store[] = {address, input};
+    assert(address && input);
+    assert(usir_emit_effect(&program, USIR_OP_STORE, store, 2, 0, 0) ==
+           USIR_STATUS_OK);
+    UsirValue output = usir_emit_value(&program, USIR_OP_LOAD, i64, &address, 1, 0, 0);
+    assert(output && usir_emit_effect(&program, USIR_OP_SET_REGISTER,
+                                      &output, 1, 0, 1) == USIR_STATUS_OK);
+    dispatch_to(&program, UINT32_C(0x2000));
+    size_t code_size;
+    uint8_t *code = emit_machine_code(&program, &code_size);
+    for (unsigned wraps = 0; wraps <= 1; ++wraps) {
+        uint8_t ref_bytes[17], gen_bytes[17];
+        memset(ref_bytes, 0xa5, sizeof ref_bytes);
+        memcpy(gen_bytes, ref_bytes, sizeof gen_bytes);
+        UsirMachine reference = {0};
+        reference.memory = ref_bytes + 1;
+        reference.memory_size = sizeof ref_bytes - 1;
+        reference.memory_base = UINT64_MAX - 7;
+        reference.registers[0] = reference.memory_base + wraps;
+        UsirMachine generated = reference;
+        generated.memory = gen_bytes + 1;
+        UsirStatus status = wraps ? USIR_STATUS_MEMORY_FAULT : USIR_STATUS_OK;
+        assert(usir_execute(&program, &reference, NULL) == status);
+        assert(reference.registers[1] == (wraps ? 0 : value));
+        for (unsigned byte = 0; byte < 8; ++byte)
+            assert(ref_bytes[1 + byte] == (wraps ? 0xa5 : (uint8_t)(value >> (byte * 8))));
+        assert(ref_bytes[0] == 0xa5 && ref_bytes[9] == 0xa5);
+#if defined(__aarch64__) && defined(__linux__)
+        assert(execute_generated_machine(code, code_size, &generated) == status);
+        assert_machine_state_equal(&generated, &reference);
+        assert(!memcmp(gen_bytes, ref_bytes, sizeof gen_bytes));
+#else
+        (void)generated;
+#endif
+    }
+    free(code);
+    usir_program_free(&program);
+}
+
+static void stateful_memory_success_fixture(void) {
+    static const unsigned widths[] = {8, 16, 32};
+    static const uint32_t load_i16_words[] = {
+        UINT32_C(0x3940014b), /* ldrb w11,[x10] */
+        UINT32_C(0x3940054c), /* ldrb w12,[x10,#1] */
+        UINT32_C(0x2a0c216b)  /* orr w11,w11,w12,lsl #8 */
+    };
+    static const uint32_t store_i16_words[] = {
+        UINT32_C(0x3900014b), /* strb w11,[x10] */
+        UINT32_C(0x53087d6b), /* lsr w11,w11,#8 */
+        UINT32_C(0x3900054b)  /* strb w11,[x10,#1] */
+    };
+    static const uint32_t width_i16_words[] = {
+        UINT32_C(0xf100099f), /* cmp x12,#2 */
+        UINT32_C(0x54000042)  /* b.hs +8 */
+    };
+
+    for (size_t width_index = 0;
+         width_index < sizeof widths / sizeof widths[0];
+         ++width_index) {
+        unsigned bits = widths[width_index];
+        unsigned bytes = bits / 8;
+        const uint64_t base = UINT64_C(0x1000);
+        const size_t memory_size = 31;
+        const size_t source_offset = memory_size - bytes;
+        const size_t destination_offset = 17;
+        UsirProgram program;
+        usir_program_init(&program);
+        build_memory_copy_program(
+            &program, bits, (uint32_t)(base + source_offset),
+            (uint32_t)(base + destination_offset));
+        size_t code_size;
+        uint8_t *code = emit_machine_code(&program, &code_size);
+
+        if (bits == 16) {
+            expect_word_sequence(
+                code, code_size, load_i16_words,
+                sizeof load_i16_words / sizeof load_i16_words[0]);
+            expect_word_sequence(
+                code, code_size, store_i16_words,
+                sizeof store_i16_words / sizeof store_i16_words[0]);
+            expect_word_sequence(
+                code, code_size, width_i16_words,
+                sizeof width_i16_words / sizeof width_i16_words[0]);
+        }
+
+        uint8_t reference_memory[32];
+        uint8_t generated_memory[32];
+        for (size_t index = 0; index < sizeof reference_memory; ++index)
+            reference_memory[index] = (uint8_t)(index * 7 + 3);
+        memcpy(generated_memory, reference_memory,
+               sizeof generated_memory);
+        uint8_t source_bytes[4] = {0};
+        memcpy(source_bytes, reference_memory + source_offset, bytes);
+
+        UsirMachine reference = {0};
+        reference.memory = reference_memory;
+        reference.memory_size = memory_size;
+        reference.memory_base = base;
+        reference.next_pc = UINT64_C(0xfeedface);
+        reference.exception = UINT32_C(0x5a5a5a5a);
+        reference.exited = 1;
+        UsirMachine generated = reference;
+        generated.memory = generated_memory;
+        assert(usir_execute(&program, &reference, NULL) ==
+               USIR_STATUS_OK);
+        assert(memcmp(reference_memory + destination_offset,
+                      source_bytes, bytes) == 0);
+#if defined(__aarch64__) && defined(__linux__)
+        assert(execute_generated_machine(code, code_size, &generated) ==
+               USIR_STATUS_OK);
+        assert_machine_state_equal(&generated, &reference);
+        assert(memcmp(generated_memory, reference_memory,
+                      sizeof generated_memory) == 0);
+#else
+        (void)generated;
+#endif
+
+        if (width_index == 0) {
+            uint8_t *short_output = malloc(code_size - 1);
+            assert(short_output);
+            memset(short_output, 0xa5, code_size - 1);
+            SkrAarch64EmitResult result;
+            assert(skr_aarch64_emit_machine(
+                       &program, short_output, code_size - 1, &result) ==
+                   SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
+            assert(result.code_size == code_size);
+            for (size_t index = 0; index < code_size - 1; ++index)
+                assert(short_output[index] == 0xa5);
+            free(short_output);
+        }
+
+        free(code);
+        usir_program_free(&program);
+    }
+}
+
+static void stateful_memory_constant_store_fixture(void) {
+    static const unsigned widths[] = {8, 16, 32};
+    const uint64_t base = UINT64_C(0x2000);
+    const size_t memory_size = 31;
+    const uint32_t stored_value = UINT32_C(0xa1b2c3d4);
+
+    for (size_t width_index = 0;
+         width_index < sizeof widths / sizeof widths[0];
+         ++width_index) {
+        unsigned bits = widths[width_index];
+        unsigned bytes = bits / 8;
+        size_t destination_offset = memory_size - bytes;
+        UsirProgram program;
+        usir_program_init(&program);
+        build_memory_store_program(
+            &program, bits, (uint32_t)(base + destination_offset),
+            stored_value);
+        size_t code_size;
+        uint8_t *code = emit_machine_code(&program, &code_size);
+
+        uint8_t reference_memory[32];
+        uint8_t generated_memory[32];
+        memset(reference_memory, 0x5c, sizeof reference_memory);
+        memcpy(generated_memory, reference_memory,
+               sizeof generated_memory);
+        UsirMachine reference = {0};
+        reference.memory = reference_memory;
+        reference.memory_size = memory_size;
+        reference.memory_base = base;
+        reference.exception = UINT32_C(0x77777777);
+        reference.exited = 1;
+        UsirMachine generated = reference;
+        generated.memory = generated_memory;
+
+        assert(usir_execute(&program, &reference, NULL) ==
+               USIR_STATUS_OK);
+        for (unsigned byte = 0; byte < bytes; ++byte)
+            assert(reference_memory[destination_offset + byte] ==
+                   (uint8_t)(stored_value >> (byte * 8)));
+        assert(reference_memory[memory_size] == 0x5c);
+#if defined(__aarch64__) && defined(__linux__)
+        assert(execute_generated_machine(code, code_size, &generated) ==
+               USIR_STATUS_OK);
+        assert_machine_state_equal(&generated, &reference);
+        assert(memcmp(generated_memory, reference_memory,
+                      sizeof generated_memory) == 0);
+#else
+        (void)generated;
+#endif
+        free(code);
+        usir_program_free(&program);
+    }
+}
+
+static void stateful_memory_fault_fixture(void) {
+    typedef struct MemoryFaultCase {
+        uint32_t address;
+        size_t memory_size;
+        unsigned bits;
+        int null_memory;
+        int load_fault;
+    } MemoryFaultCase;
+    static const MemoryFaultCase cases[] = {
+        {UINT32_C(0x1000), 16, 32, 1, 1},
+        {UINT32_C(0x0fff), 16, 8, 0, 1},
+        {UINT32_C(0x1010), 16, 8, 0, 1},
+        {UINT32_C(0x100f), 16, 16, 0, 0},
+        {UINT32_C(0x100e), 16, 32, 0, 0}
+    };
+    const uint64_t base = UINT64_C(0x1000);
+
+    for (size_t case_index = 0;
+         case_index < sizeof cases / sizeof cases[0]; ++case_index) {
+        const MemoryFaultCase *test = &cases[case_index];
+        UsirProgram program;
+        usir_program_init(&program);
+        if (case_index == 0) {
+            UsirValue flag = usir_emit_value(
+                &program, USIR_OP_GET_FLAG, usir_type_integer(1), NULL,
+                0, 0, USIR_FLAG_ZERO);
+            assert(flag);
+        }
+        if (test->load_fault)
+            build_memory_copy_program(&program, test->bits, test->address,
+                                      UINT32_C(0x1004));
+        else
+            build_memory_store_program(&program, test->bits,
+                                       test->address,
+                                       UINT32_C(0xa1b2c3d4));
+        size_t code_size;
+        uint8_t *code = emit_machine_code(&program, &code_size);
+
+        uint8_t reference_memory[16];
+        uint8_t generated_memory[16];
+        uint8_t original_memory[16];
+        for (size_t index = 0; index < sizeof reference_memory; ++index)
+            reference_memory[index] = (uint8_t)(0xd0 + index);
+        memcpy(generated_memory, reference_memory,
+               sizeof generated_memory);
+        memcpy(original_memory, reference_memory,
+               sizeof original_memory);
+
+        UsirMachine reference = {0};
+        reference.memory = test->null_memory ? NULL : reference_memory;
+        reference.memory_size = test->memory_size;
+        reference.memory_base = base;
+        reference.defined_flags =
+            UINT64_C(1) << USIR_FLAG_ZERO;
+        reference.next_pc = UINT64_C(0x1122334455667788);
+        reference.exception = UINT32_C(0xa5a5a5a5);
+        reference.exited = 1;
+        UsirMachine generated = reference;
+        generated.memory =
+            test->null_memory ? NULL : generated_memory;
+
+        assert(usir_execute(&program, &reference, NULL) ==
+               USIR_STATUS_MEMORY_FAULT);
+        assert(memcmp(reference_memory, original_memory,
+                      sizeof reference_memory) == 0);
+#if defined(__aarch64__) && defined(__linux__)
+        ExecutableMachine executable =
+            prepare_generated_machine(code, code_size);
+        assert(executable.function(&generated) ==
+               USIR_STATUS_MEMORY_FAULT);
+        /* A second fault proves that the shared error exit restored SP. */
+        assert(executable.function(&generated) ==
+               USIR_STATUS_MEMORY_FAULT);
+        if (case_index == 0) {
+            UsirMachine undefined_reference = reference;
+            undefined_reference.defined_flags = 0;
+            undefined_reference.exception = UINT32_C(0x5a5a5a5a);
+            undefined_reference.exited = 1;
+            UsirMachine undefined_generated = undefined_reference;
+            assert(usir_execute(&program, &undefined_reference, NULL) ==
+                   USIR_STATUS_UNDEFINED_VALUE);
+            assert(executable.function(&undefined_generated) ==
+                   USIR_STATUS_UNDEFINED_VALUE);
+            assert_machine_equal(&undefined_generated,
+                                 &undefined_reference);
+        }
+        release_generated_machine(&executable);
+        assert_machine_state_equal(&generated, &reference);
+        assert(memcmp(generated_memory, original_memory,
+                      sizeof generated_memory) == 0);
+#else
+        (void)generated;
+#endif
+        free(code);
+        usir_program_free(&program);
+    }
+}
+
+static void stateful_spill_fixture(void) {
+    uint8_t x86[64 * 2];
+    for (unsigned index = 0; index < 64; ++index) {
+        size_t offset = (size_t)index * 2;
+        x86[offset] = 0x01;     /* add eax,ecx */
+        x86[offset + 1] = 0xc8;
+    }
+
+    UsirProgram program;
+    SkrX86LiftResult lift;
+    usir_program_init(&program);
+    assert(skr_x86_lift_block(x86, sizeof x86, UINT32_C(0x00500000),
+                              &program, &lift) == USIR_STATUS_OK);
+    assert(lift.instruction_count == 64 &&
+           lift.bytes_consumed == sizeof x86);
+    assert(program.value_count > 512);
+    size_t code_size;
+    uint8_t *code = emit_machine_code(&program, &code_size);
+
+    UsirMachine reference;
+    memset(&reference, 0, sizeof reference);
+    reference.registers[0] = UINT32_C(0x12345678);
+    reference.registers[1] = UINT32_C(0x01020304);
+    reference.defined_flags =
+        (UINT64_C(1) << USIR_FLAG_COUNT) - 1;
+    reference.exception = 123;
+    reference.exited = 1;
+    UsirMachine generated = reference;
+    assert(usir_execute(&program, &reference, NULL) == USIR_STATUS_OK);
+#if defined(__aarch64__) && defined(__linux__)
+    assert(execute_generated_machine(code, code_size, &generated) ==
+           USIR_STATUS_OK);
+    assert_machine_equal(&generated, &reference);
+#else
+    (void)generated;
+#endif
+    free(code);
+    usir_program_free(&program);
+}
+
+#if defined(__aarch64__) && defined(__linux__)
+static void compare_random_program(const UsirProgram *program,
+                                   uint32_t *random,
+                                   unsigned iterations) {
+    size_t code_size;
+    uint8_t *code = emit_machine_code(program, &code_size);
+    ExecutableMachine executable =
+        prepare_generated_machine(code, code_size);
+    uint64_t all_defined =
+        (UINT64_C(1) << USIR_FLAG_COUNT) - 1;
+    for (unsigned iteration = 0; iteration < iterations; ++iteration) {
+        UsirMachine reference;
+        random_machine(&reference, random, all_defined);
+        UsirMachine generated = reference;
+        UsirStatus expected = usir_execute(program, &reference, NULL);
+        UsirStatus actual = executable.function(&generated);
+        assert(actual == expected);
+        assert_machine_equal(&generated, &reference);
+    }
+    release_generated_machine(&executable);
+    free(code);
+}
+
+static void randomized_alu_fixture(void) {
+    static const uint8_t register_opcodes[] = {
+        0x01, 0x03, 0x09, 0x0b, 0x21, 0x23, 0x29,
+        0x2b, 0x31, 0x33, 0x39, 0x3b, 0x85};
+    static const uint8_t immediate_opcodes[] = {
+        0x05, 0x0d, 0x25, 0x2d, 0x35, 0x3d};
+    uint32_t random = UINT32_C(0x6d2b79f5);
+
+    for (size_t operation = 0;
+         operation < sizeof register_opcodes; ++operation) {
+        uint8_t opcode = register_opcodes[operation];
+        uint8_t x86[2] = {opcode, (opcode & 2) ? 0xc1 : 0xc8};
+        UsirProgram program;
+        SkrX86LiftResult lift;
+        usir_program_init(&program);
+        assert(skr_x86_lift_block(x86, sizeof x86, UINT32_C(0x00400000),
+                                  &program, &lift) == USIR_STATUS_OK);
+        assert(lift.instruction_count == 1);
+        compare_random_program(&program, &random, 64);
+        usir_program_free(&program);
+    }
+
+    for (size_t operation = 0;
+         operation < sizeof immediate_opcodes; ++operation) {
+        uint32_t immediate = random_word(&random);
+        uint8_t x86[5] = {
+            immediate_opcodes[operation],
+            (uint8_t)immediate,
+            (uint8_t)(immediate >> 8),
+            (uint8_t)(immediate >> 16),
+            (uint8_t)(immediate >> 24)};
+        UsirProgram program;
+        SkrX86LiftResult lift;
+        usir_program_init(&program);
+        assert(skr_x86_lift_block(x86, sizeof x86, UINT32_C(0x00410000),
+                                  &program, &lift) == USIR_STATUS_OK);
+        assert(lift.instruction_count == 1);
+        compare_random_program(&program, &random, 64);
+        usir_program_free(&program);
+    }
+}
+
+static uint64_t condition_flags(unsigned bits) {
+    uint64_t flags = 0;
+    if (bits & 1) flags |= UINT64_C(1) << USIR_FLAG_CARRY;
+    if (bits & 2) flags |= UINT64_C(1) << USIR_FLAG_PARITY;
+    if (bits & 4) flags |= UINT64_C(1) << USIR_FLAG_ZERO;
+    if (bits & 8) flags |= UINT64_C(1) << USIR_FLAG_SIGN;
+    if (bits & 16) flags |= UINT64_C(1) << USIR_FLAG_OVERFLOW;
+    if (bits & 32) flags |= UINT64_C(1) << USIR_FLAG_DIRECTION;
+    return flags;
+}
+
+static void randomized_jcc_fixture(int near_form) {
+    uint32_t random = UINT32_C(0x9e3779b9);
+    uint64_t all_defined =
+        (UINT64_C(1) << USIR_FLAG_COUNT) - 1;
+    for (unsigned condition = 0; condition < 16; ++condition) {
+        uint8_t short_x86[] = {(uint8_t)(0x70 + condition), 5};
+        uint8_t near_x86[] = {0x0f, (uint8_t)(0x80 + condition),
+                             0xf0, 0xff, 0xff, 0xff};
+        const uint8_t *x86 = near_form ? near_x86 : short_x86;
+        size_t guest_size = near_form ? sizeof near_x86 : sizeof short_x86;
+        UsirProgram program;
+        SkrX86LiftResult lift;
+        usir_program_init(&program);
+        assert(skr_x86_lift_block(x86, guest_size, UINT32_C(0x00600000),
+                                  &program, &lift) == USIR_STATUS_OK);
+        size_t code_size;
+        uint8_t *code = emit_machine_code(&program, &code_size);
+        ExecutableMachine executable =
+            prepare_generated_machine(code, code_size);
+        for (unsigned bits = 0; bits < 64; ++bits) {
+            UsirMachine reference;
+            random_machine(&reference, &random, all_defined);
+            reference.flags = condition_flags(bits);
+            UsirMachine generated = reference;
+            assert(usir_execute(&program, &reference, NULL) ==
+                   USIR_STATUS_OK);
+            assert(executable.function(&generated) == USIR_STATUS_OK);
+            assert_machine_equal(&generated, &reference);
+        }
+        release_generated_machine(&executable);
+        free(code);
+        usir_program_free(&program);
+    }
+}
+
+static void direct_jump_fixture(void) {
+    static const uint8_t short_x86[] = {0xeb, 0x7f};
+    static const uint8_t near_x86[] = {0xe9, 0xf0, 0xff, 0xff, 0xff};
+    const uint8_t *blocks[] = {short_x86, near_x86};
+    const size_t lengths[] = {sizeof short_x86, sizeof near_x86};
+    const uint32_t starts[] = {UINT32_MAX - 1, 0};
+    const uint32_t targets[] = {127, UINT32_MAX - 10};
+    for (size_t i = 0; i < 2; ++i) {
+        UsirProgram program;
+        usir_program_init(&program);
+        assert(skr_x86_lift_block(blocks[i], lengths[i], starts[i], &program,
+                                  NULL) == USIR_STATUS_OK);
+        size_t code_size;
+        uint8_t *code = emit_machine_code(&program, &code_size);
+        UsirMachine reference = {0};
+        UsirMachine native = reference;
+        assert(usir_execute(&program, &reference, NULL) == USIR_STATUS_OK);
+        assert(execute_generated_machine(code, code_size, &native) ==
+               USIR_STATUS_OK);
+        assert(reference.next_pc == targets[i]);
+        assert_machine_equal(&native, &reference);
+        free(code);
+        usir_program_free(&program);
+    }
+}
+
+static void undefined_flag_fixture(void) {
+    static const uint8_t branches[] = {0x74, 0x76}; /* JZ and JBE */
+    uint32_t random = UINT32_C(0xa511e9b3);
+    uint64_t all_defined =
+        (UINT64_C(1) << USIR_FLAG_COUNT) - 1;
+    for (size_t branch = 0; branch < sizeof branches; ++branch) {
+        uint8_t x86[7] = {
+            0xb8, 0x78, 0x56, 0x34, 0x12, /* mov eax,12345678h */
+            branches[branch], 5};
+        UsirProgram program;
+        SkrX86LiftResult lift;
+        usir_program_init(&program);
+        assert(skr_x86_lift_block(x86, sizeof x86, UINT32_C(0x00700000),
+                                  &program, &lift) == USIR_STATUS_OK);
+        size_t code_size;
+        uint8_t *code = emit_machine_code(&program, &code_size);
+        ExecutableMachine executable =
+            prepare_generated_machine(code, code_size);
+        for (unsigned iteration = 0; iteration < 32; ++iteration) {
+            UsirMachine reference;
+            random_machine(&reference, &random,
+                           all_defined &
+                               ~(UINT64_C(1) << USIR_FLAG_ZERO));
+            UsirMachine generated = reference;
+            assert(usir_execute(&program, &reference, NULL) ==
+                   USIR_STATUS_UNDEFINED_VALUE);
+            assert(executable.function(&generated) ==
+                   USIR_STATUS_UNDEFINED_VALUE);
+            assert_machine_equal(&generated, &reference);
+        }
+        release_generated_machine(&executable);
+        free(code);
+        usir_program_free(&program);
+    }
+}
+#endif
+
+int main(void) {
+    scalar_i32_fixture();
+    scalar_i64_fixture();
+    rejection_fixture();
+    stateful_lift_fixture();
+    stateful_rejection_fixture();
+    stateful_shift_fixture(USIR_OP_LSHR);
+    stateful_shift_fixture(USIR_OP_SHL);
+    stateful_narrow_alu_fixture();
+    stateful_register_slice_rejection_fixture();
+    stateful_memory_type_fixture();
+    stateful_memory_qword_fixture();
+    stateful_memory_success_fixture();
+    stateful_memory_constant_store_fixture();
+    stateful_memory_fault_fixture();
+    stateful_spill_fixture();
+#if defined(__aarch64__) && defined(__linux__)
+    randomized_alu_fixture();
+    randomized_jcc_fixture(0);
+    randomized_jcc_fixture(1);
+    direct_jump_fixture();
+    undefined_flag_fixture();
+#endif
+    puts("AArch64 scalar and stateful USIR emission fixtures: PASS");
+    return 0;
+}

@@ -1,0 +1,83 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#ifndef SKRILLEX_X64_LIFT_INTERNAL_H
+#define SKRILLEX_X64_LIFT_INTERNAL_H
+
+#include "skrillex/x64_lift.h"
+
+typedef enum SkrX64SystemOpcode {
+    SKR_X64_SYSTEM_NONE,
+    SKR_X64_SYSTEM_CLI,
+    SKR_X64_SYSTEM_STI,
+    SKR_X64_SYSTEM_HLT,
+    SKR_X64_SYSTEM_IRETQ,
+    SKR_X64_SYSTEM_LIDT,
+    SKR_X64_SYSTEM_LGDT,
+    SKR_X64_SYSTEM_SGDT,
+    SKR_X64_SYSTEM_READ_CR0,
+    SKR_X64_SYSTEM_WRITE_CR0,
+    SKR_X64_SYSTEM_READ_CR2,
+    SKR_X64_SYSTEM_READ_CR3,
+    SKR_X64_SYSTEM_WRITE_CR3,
+    SKR_X64_SYSTEM_READ_SEGMENT,
+    SKR_X64_SYSTEM_WRITE_DATA_SEGMENT,
+    SKR_X64_SYSTEM_WRITE_SS,
+    SKR_X64_SYSTEM_JUMP_FAR,
+    SKR_X64_SYSTEM_LOAD_TR,
+    SKR_X64_SYSTEM_READ_TR,
+    SKR_X64_SYSTEM_PUSH_REGISTER,
+    SKR_X64_SYSTEM_PUSH_IMMEDIATE,
+    SKR_X64_SYSTEM_CALL_NEAR,
+    SKR_X64_SYSTEM_RETURN_NEAR,
+    SKR_X64_SYSTEM_RETURN_FAR,
+    SKR_X64_SYSTEM_RDMSR,
+    SKR_X64_SYSTEM_WRMSR,
+    SKR_X64_SYSTEM_SYSCALL,
+    SKR_X64_SYSTEM_SYSRETQ,
+    SKR_X64_SYSTEM_SWAPGS,
+    SKR_X64_SYSTEM_CPUID,
+    SKR_X64_SYSTEM_INVLPG,
+    SKR_X64_SYSTEM_MOVE_STRING,
+    SKR_X64_SYSTEM_POP_REGISTER,
+    SKR_X64_SYSTEM_READ_CR4,
+    SKR_X64_SYSTEM_WRITE_CR4,
+    SKR_X64_SYSTEM_POP_FLAGS,
+    SKR_X64_SYSTEM_JUMP_NEAR_REGISTER
+} SkrX64SystemOpcode;
+
+typedef enum SkrX64SegmentRegister {
+    SKR_X64_SEG_ES,
+    SKR_X64_SEG_CS,
+    SKR_X64_SEG_SS,
+    SKR_X64_SEG_DS,
+    SKR_X64_SEG_FS,
+    SKR_X64_SEG_GS
+} SkrX64SegmentRegister;
+
+typedef struct SkrX64SystemInstruction {
+    SkrX64SystemOpcode opcode;
+    size_t length;
+    SkrX64MemoryAccess address;
+    uint64_t immediate;
+    unsigned register_index;
+    SkrX64SegmentRegister segment_register;
+    SkrX64AddressSegment source_segment;
+    uint8_t width;  /* String element width in bytes. */
+    uint8_t repeat; /* F3 REP on a string instruction. */
+    unsigned operand16;
+    unsigned incomplete;
+} SkrX64SystemInstruction;
+
+/* The system dispatcher handles these instructions outside the USIR lifter. */
+SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
+                                             uint64_t pc);
+
+/*
+ * System Mode permits FS/GS memory MOV. The dispatcher handles architectural
+ * near RET using the guest stack.
+ */
+UsirStatus skr_x64_lift_system_block(const uint8_t *code, size_t code_size,
+                                    uint64_t guest_pc, size_t instruction_limit,
+                                    UsirProgram *program,
+                                    SkrX64LiftResult *result);
+
+#endif

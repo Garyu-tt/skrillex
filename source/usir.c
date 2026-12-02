@@ -1,0 +1,826 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "skrillex/usir.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static UsirType make_type(unsigned kind, unsigned bits, unsigned lanes,
+                          unsigned address_space) {
+    UsirType type;
+    type.bits = (uint16_t)bits;
+    type.lanes = (uint16_t)lanes;
+    type.kind = (uint8_t)kind;
+    type.address_space = (uint8_t)address_space;
+    return type;
+}
+
+UsirType usir_type_void(void) { return make_type(USIR_TYPE_VOID, 0, 0, 0); }
+UsirType usir_type_integer(unsigned bits) {
+    return make_type(USIR_TYPE_INTEGER, bits, 1, 0);
+}
+UsirType usir_type_float(unsigned bits) {
+    return make_type(USIR_TYPE_FLOAT, bits, 1, 0);
+}
+UsirType usir_type_vector(UsirType element, unsigned lanes) {
+    return make_type(USIR_TYPE_VECTOR, element.bits, lanes,
+                     element.address_space);
+}
+UsirType usir_type_address(unsigned bits, unsigned address_space) {
+    return make_type(USIR_TYPE_ADDRESS, bits, 1, address_space);
+}
+int usir_type_equal(UsirType left, UsirType right) {
+    return left.bits == right.bits && left.lanes == right.lanes &&
+           left.kind == right.kind &&
+           left.address_space == right.address_space;
+}
+
+static void set_error(UsirProgram *program, UsirStatus status,
+                      const char *message) {
+    if (!program) return;
+    program->status = status;
+    if (message) {
+        (void)snprintf(program->error, sizeof program->error, "%s", message);
+    } else {
+        program->error[0] = '\0';
+    }
+}
+
+void usir_program_init(UsirProgram *program) {
+    if (program) memset(program, 0, sizeof *program);
+}
+
+void usir_program_reset(UsirProgram *program) {
+    if (!program) return;
+    program->instruction_count = 0;
+    program->value_count = 0;
+    program->status = USIR_STATUS_OK;
+    program->error[0] = '\0';
+}
+
+void usir_program_free(UsirProgram *program) {
+    if (!program) return;
+    free(program->instructions);
+    free(program->value_types);
+    memset(program, 0, sizeof *program);
+}
+
+static int reserve_instructions(UsirProgram *program, size_t needed) {
+    if (needed <= program->instruction_capacity) return 1;
+    size_t capacity = program->instruction_capacity
+                          ? program->instruction_capacity
+                          : 32;
+    while (capacity < needed) {
+        if (capacity > SIZE_MAX / 2) return 0;
+        capacity *= 2;
+    }
+    if (capacity > SIZE_MAX / sizeof *program->instructions) return 0;
+    void *memory = realloc(program->instructions,
+                           capacity * sizeof *program->instructions);
+    if (!memory) return 0;
+    program->instructions = memory;
+    program->instruction_capacity = capacity;
+    return 1;
+}
+
+static int reserve_values(UsirProgram *program, size_t needed) {
+    if (needed <= program->value_capacity) return 1;
+    size_t capacity = program->value_capacity ? program->value_capacity : 32;
+    while (capacity < needed) {
+        if (capacity > SIZE_MAX / 2) return 0;
+        capacity *= 2;
+    }
+    if (capacity > SIZE_MAX / sizeof *program->value_types) return 0;
+    void *memory = realloc(program->value_types,
+                           capacity * sizeof *program->value_types);
+    if (!memory) return 0;
+    program->value_types = memory;
+    program->value_capacity = capacity;
+    return 1;
+}
+
+static int valid_emit_request(UsirProgram *program, UsirOpcode opcode,
+                              unsigned input_count,
+                              const UsirValue *inputs) {
+    if (!program || opcode <= USIR_OP_INVALID || opcode >= USIR_OP_COUNT ||
+        input_count > USIR_MAX_INPUTS || (input_count && !inputs)) {
+        set_error(program, USIR_STATUS_INVALID_PROGRAM,
+                  "invalid USIR emit request");
+        return 0;
+    }
+    for (unsigned index = 0; index < input_count; ++index) {
+        if (!inputs[index] || inputs[index] > program->value_count) {
+            set_error(program, USIR_STATUS_INVALID_PROGRAM,
+                      "USIR input does not name an existing value");
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static UsirInstruction *append_instruction(UsirProgram *program,
+                                            UsirOpcode opcode,
+                                            UsirType type,
+                                            const UsirValue *inputs,
+                                            unsigned input_count,
+                                            uint64_t immediate,
+                                            uint32_t auxiliary,
+                                            int has_result) {
+    if (!valid_emit_request(program, opcode, input_count, inputs)) return NULL;
+    if (program->instruction_count == SIZE_MAX ||
+        (has_result && (program->value_count == SIZE_MAX ||
+                        program->value_count >= UINT32_MAX))) {
+        set_error(program, USIR_STATUS_OUT_OF_MEMORY,
+                  "USIR program exceeds its representable size");
+        return NULL;
+    }
+    size_t value_needed = program->value_count + (has_result ? 1u : 0u);
+    if (!reserve_instructions(program, program->instruction_count + 1) ||
+        !reserve_values(program, value_needed)) {
+        set_error(program, USIR_STATUS_OUT_OF_MEMORY,
+                  "unable to grow USIR program");
+        return NULL;
+    }
+    UsirInstruction *instruction =
+        &program->instructions[program->instruction_count++];
+    memset(instruction, 0, sizeof *instruction);
+    instruction->opcode = (uint16_t)opcode;
+    instruction->type = type;
+    instruction->input_count = (uint8_t)input_count;
+    instruction->immediate = immediate;
+    instruction->auxiliary = auxiliary;
+    for (unsigned index = 0; index < input_count; ++index)
+        instruction->inputs[index] = inputs[index];
+    if (has_result) {
+        instruction->result = (UsirValue)++program->value_count;
+        program->value_types[instruction->result - 1] = type;
+    }
+    set_error(program, USIR_STATUS_OK, NULL);
+    return instruction;
+}
+
+UsirValue usir_emit_value(UsirProgram *program, UsirOpcode opcode,
+                          UsirType type, const UsirValue *inputs,
+                          unsigned input_count, uint64_t immediate,
+                          uint32_t auxiliary) {
+    if (type.kind == USIR_TYPE_VOID) {
+        set_error(program, USIR_STATUS_INVALID_PROGRAM,
+                  "a value instruction cannot have void type");
+        return 0;
+    }
+    UsirInstruction *instruction =
+        append_instruction(program, opcode, type, inputs, input_count,
+                           immediate, auxiliary, 1);
+    return instruction ? instruction->result : 0;
+}
+
+UsirStatus usir_emit_effect(UsirProgram *program, UsirOpcode opcode,
+                            const UsirValue *inputs, unsigned input_count,
+                            uint64_t immediate, uint32_t auxiliary) {
+    return append_instruction(program, opcode, usir_type_void(), inputs,
+                              input_count, immediate, auxiliary, 0)
+               ? USIR_STATUS_OK
+               : program ? program->status : USIR_STATUS_INVALID_PROGRAM;
+}
+
+static void validation_error(char *error, size_t capacity, size_t index,
+                             const char *message) {
+    if (!error || !capacity) return;
+    (void)snprintf(error, capacity, "instruction %zu: %s", index, message);
+}
+
+static int integer_type(UsirType type) {
+    return type.kind == USIR_TYPE_INTEGER && type.lanes == 1 && type.bits > 0 &&
+           type.bits <= 64;
+}
+
+static int address_type(UsirType type) {
+    return type.lanes == 1 && type.bits > 0 && type.bits <= 64 &&
+           (type.kind == USIR_TYPE_INTEGER || type.kind == USIR_TYPE_ADDRESS);
+}
+
+static int flat_address_type(UsirType type) {
+    return address_type(type) && type.address_space == 0;
+}
+
+static int byte_integer_type(UsirType type) {
+    return integer_type(type) && type.bits % 8 == 0;
+}
+
+static UsirType input_type(const UsirProgram *program,
+                           const UsirInstruction *instruction,
+                           unsigned input) {
+    if (input >= instruction->input_count || !instruction->inputs[input] ||
+        instruction->inputs[input] > program->value_count)
+        return usir_type_void();
+    return program->value_types[instruction->inputs[input] - 1];
+}
+
+static int binary_same_integer(const UsirProgram *program,
+                               const UsirInstruction *instruction) {
+    return instruction->input_count == 2 && integer_type(instruction->type) &&
+           usir_type_equal(input_type(program, instruction, 0),
+                           instruction->type) &&
+           usir_type_equal(input_type(program, instruction, 1),
+                           instruction->type);
+}
+
+static int is_terminator(UsirOpcode opcode) {
+    return opcode == USIR_OP_DISPATCH || opcode == USIR_OP_DISPATCH_IF ||
+           opcode == USIR_OP_RETURN || opcode == USIR_OP_RAISE;
+}
+
+static int opcode_produces_value(UsirOpcode opcode) {
+    switch (opcode) {
+    case USIR_OP_CONSTANT:
+    case USIR_OP_GET_REGISTER:
+    case USIR_OP_GET_REGISTER_SLICE:
+    case USIR_OP_GET_FLAG:
+    case USIR_OP_IADD:
+    case USIR_OP_ISUB:
+    case USIR_OP_IMUL:
+    case USIR_OP_IAND:
+    case USIR_OP_IOR:
+    case USIR_OP_IXOR:
+    case USIR_OP_SHL:
+    case USIR_OP_LSHR:
+    case USIR_OP_ASHR:
+    case USIR_OP_ICMP_EQ:
+    case USIR_OP_ICMP_ULT:
+    case USIR_OP_ICMP_SLT:
+    case USIR_OP_SELECT:
+    case USIR_OP_CARRY_ADD:
+    case USIR_OP_OVERFLOW_ADD:
+    case USIR_OP_OVERFLOW_SUB:
+    case USIR_OP_AUX_CARRY:
+    case USIR_OP_PARITY8:
+    case USIR_OP_EXTRACT_BIT:
+    case USIR_OP_LOAD:
+    case USIR_OP_ATOMIC_RMW:
+    case USIR_OP_FADD:
+    case USIR_OP_FSUB:
+    case USIR_OP_FMUL:
+    case USIR_OP_FDIV:
+    case USIR_OP_VECTOR_SPLAT:
+    case USIR_OP_VECTOR_EXTRACT:
+    case USIR_OP_VECTOR_INSERT:
+    case USIR_OP_VECTOR_SHUFFLE:
+    case USIR_OP_GPU_THREAD_ID:
+    case USIR_OP_GPU_RESOURCE_LOAD:
+    case USIR_OP_GPU_TEXTURE_SAMPLE:
+        return 1;
+    case USIR_OP_SET_REGISTER:
+    case USIR_OP_SET_REGISTER_SLICE:
+    case USIR_OP_SET_FLAG:
+    case USIR_OP_UNDEFINE_FLAG:
+    case USIR_OP_STORE:
+    case USIR_OP_FENCE:
+    case USIR_OP_DISPATCH:
+    case USIR_OP_DISPATCH_IF:
+    case USIR_OP_RETURN:
+    case USIR_OP_RAISE:
+    case USIR_OP_GPU_BARRIER:
+    case USIR_OP_GPU_RESOURCE_STORE:
+        return 0;
+    default:
+        return -1;
+    }
+}
+
+UsirStatus usir_validate(const UsirProgram *program, char *error,
+                         size_t error_capacity) {
+    if (error && error_capacity) error[0] = '\0';
+    if (!program || !program->instruction_count) {
+        validation_error(error, error_capacity, 0, "program is empty");
+        return USIR_STATUS_INVALID_PROGRAM;
+    }
+    if (!program->instructions ||
+        (program->value_count && !program->value_types) ||
+        program->instruction_count > program->instruction_capacity ||
+        program->value_count > program->value_capacity ||
+        program->value_count >= SIZE_MAX ||
+        program->value_count > UINT32_MAX) {
+        validation_error(error, error_capacity, 0,
+                         "program storage tables are missing or inconsistent");
+        return USIR_STATUS_INVALID_PROGRAM;
+    }
+    size_t seen_values = 0;
+    int terminated = 0;
+    for (size_t index = 0; index < program->instruction_count; ++index) {
+        const UsirInstruction *instruction = &program->instructions[index];
+        UsirOpcode opcode = (UsirOpcode)instruction->opcode;
+        if (terminated) {
+            validation_error(error, error_capacity, index,
+                             "instruction follows a terminator");
+            return USIR_STATUS_INVALID_PROGRAM;
+        }
+        if (opcode <= USIR_OP_INVALID || opcode >= USIR_OP_COUNT ||
+            instruction->input_count > USIR_MAX_INPUTS) {
+            validation_error(error, error_capacity, index,
+                             "invalid opcode or input count");
+            return USIR_STATUS_INVALID_PROGRAM;
+        }
+        int produces_value = opcode_produces_value(opcode);
+        if (produces_value < 0 ||
+            !!instruction->result != produces_value) {
+            validation_error(error, error_capacity, index,
+                             "opcode has the wrong result/effect form");
+            return USIR_STATUS_INVALID_PROGRAM;
+        }
+        for (unsigned input = 0; input < instruction->input_count; ++input) {
+            if (!instruction->inputs[input] ||
+                instruction->inputs[input] > seen_values) {
+                validation_error(error, error_capacity, index,
+                                 "input is not a dominating SSA value");
+                return USIR_STATUS_INVALID_PROGRAM;
+            }
+        }
+        if (instruction->result) {
+            ++seen_values;
+            if (instruction->result != seen_values ||
+                instruction->type.kind == USIR_TYPE_VOID ||
+                seen_values > program->value_count ||
+                !usir_type_equal(program->value_types[seen_values - 1],
+                                 instruction->type)) {
+                validation_error(error, error_capacity, index,
+                                 "invalid result id or result type");
+                return USIR_STATUS_INVALID_PROGRAM;
+            }
+        } else if (instruction->type.kind != USIR_TYPE_VOID) {
+            validation_error(error, error_capacity, index,
+                             "effect instruction must have void type");
+            return USIR_STATUS_INVALID_PROGRAM;
+        }
+
+        int valid = 1;
+        switch (opcode) {
+        case USIR_OP_CONSTANT:
+            valid = instruction->input_count == 0 &&
+                    (integer_type(instruction->type) ||
+                     address_type(instruction->type));
+            break;
+        case USIR_OP_GET_REGISTER:
+            valid = instruction->input_count == 0 &&
+                    integer_type(instruction->type) &&
+                    instruction->auxiliary < 32;
+            break;
+        case USIR_OP_SET_REGISTER:
+            valid = !instruction->result && instruction->input_count == 1 &&
+                    integer_type(input_type(program, instruction, 0)) &&
+                    instruction->auxiliary < 32;
+            break;
+        case USIR_OP_GET_REGISTER_SLICE:
+        case USIR_OP_SET_REGISTER_SLICE: {
+            const int write = opcode == USIR_OP_SET_REGISTER_SLICE;
+            UsirType slice = write ? input_type(program, instruction, 0) : instruction->type;
+            valid = instruction->input_count == write && integer_type(slice) &&
+                    (slice.bits == 8 || slice.bits == 16) &&
+                    instruction->immediate <= 64u - slice.bits && instruction->auxiliary < 32;
+            break;
+        }
+        case USIR_OP_GET_FLAG:
+            valid = instruction->input_count == 0 &&
+                    usir_type_equal(instruction->type, usir_type_integer(1)) &&
+                    instruction->auxiliary < USIR_FLAG_COUNT;
+            break;
+        case USIR_OP_SET_FLAG:
+            valid = !instruction->result && instruction->input_count == 1 &&
+                    usir_type_equal(input_type(program, instruction, 0),
+                                    usir_type_integer(1)) &&
+                    instruction->auxiliary < USIR_FLAG_COUNT;
+            break;
+        case USIR_OP_UNDEFINE_FLAG:
+            valid = !instruction->result && instruction->input_count == 0 &&
+                    instruction->auxiliary < USIR_FLAG_COUNT;
+            break;
+        case USIR_OP_IADD:
+        case USIR_OP_ISUB:
+        case USIR_OP_IMUL:
+        case USIR_OP_IAND:
+        case USIR_OP_IOR:
+        case USIR_OP_IXOR:
+        case USIR_OP_SHL:
+        case USIR_OP_LSHR:
+        case USIR_OP_ASHR:
+            valid = binary_same_integer(program, instruction);
+            break;
+        case USIR_OP_ICMP_EQ:
+        case USIR_OP_ICMP_ULT:
+        case USIR_OP_ICMP_SLT: {
+            UsirType left = input_type(program, instruction, 0);
+            valid = instruction->input_count == 2 && integer_type(left) &&
+                    usir_type_equal(left,
+                                    input_type(program, instruction, 1)) &&
+                    usir_type_equal(instruction->type,
+                                    usir_type_integer(1));
+            break;
+        }
+        case USIR_OP_SELECT:
+            valid = instruction->input_count == 3 &&
+                    usir_type_equal(input_type(program, instruction, 0),
+                                    usir_type_integer(1)) &&
+                    usir_type_equal(input_type(program, instruction, 1),
+                                    instruction->type) &&
+                    usir_type_equal(input_type(program, instruction, 2),
+                                    instruction->type);
+            break;
+        case USIR_OP_CARRY_ADD:
+        case USIR_OP_OVERFLOW_ADD:
+        case USIR_OP_OVERFLOW_SUB:
+        case USIR_OP_AUX_CARRY: {
+            UsirType value = input_type(program, instruction, 0);
+            valid = instruction->input_count == 3 && integer_type(value) &&
+                    usir_type_equal(value,
+                                    input_type(program, instruction, 1)) &&
+                    usir_type_equal(value,
+                                    input_type(program, instruction, 2)) &&
+                    usir_type_equal(instruction->type,
+                                    usir_type_integer(1));
+            break;
+        }
+        case USIR_OP_PARITY8:
+            valid = instruction->input_count == 1 &&
+                    integer_type(input_type(program, instruction, 0)) &&
+                    usir_type_equal(instruction->type,
+                                    usir_type_integer(1));
+            break;
+        case USIR_OP_EXTRACT_BIT: {
+            UsirType value = input_type(program, instruction, 0);
+            valid = instruction->input_count == 1 && integer_type(value) &&
+                    instruction->immediate < value.bits &&
+                    usir_type_equal(instruction->type,
+                                    usir_type_integer(1));
+            break;
+        }
+        case USIR_OP_LOAD:
+            valid = instruction->input_count == 1 &&
+                    byte_integer_type(instruction->type) &&
+                    flat_address_type(input_type(program, instruction, 0));
+            break;
+        case USIR_OP_STORE:
+            valid = !instruction->result && instruction->input_count == 2 &&
+                    flat_address_type(input_type(program, instruction, 0)) &&
+                    byte_integer_type(input_type(program, instruction, 1));
+            break;
+        case USIR_OP_DISPATCH:
+            valid = !instruction->result && instruction->input_count == 1 &&
+                    integer_type(input_type(program, instruction, 0));
+            break;
+        case USIR_OP_DISPATCH_IF:
+            valid = !instruction->result && instruction->input_count == 3 &&
+                    usir_type_equal(input_type(program, instruction, 0),
+                                    usir_type_integer(1)) &&
+                    integer_type(input_type(program, instruction, 1)) &&
+                    usir_type_equal(input_type(program, instruction, 1),
+                                    input_type(program, instruction, 2));
+            break;
+        case USIR_OP_RETURN:
+            valid = !instruction->result && instruction->input_count <= 1;
+            break;
+        case USIR_OP_RAISE:
+            valid = !instruction->result && instruction->input_count == 0;
+            break;
+        default:
+            valid = 1;
+            break;
+        }
+        if (!valid) {
+            validation_error(error, error_capacity, index,
+                             "opcode operands or result type are invalid");
+            return USIR_STATUS_INVALID_PROGRAM;
+        }
+        if (is_terminator(opcode)) terminated = 1;
+    }
+    if (seen_values != program->value_count) {
+        validation_error(error, error_capacity, program->instruction_count,
+                         "program value table is inconsistent");
+        return USIR_STATUS_INVALID_PROGRAM;
+    }
+    if (!terminated) {
+        validation_error(error, error_capacity, program->instruction_count,
+                         "program has no terminator");
+        return USIR_STATUS_NO_TERMINATOR;
+    }
+    return USIR_STATUS_OK;
+}
+
+static uint64_t width_mask(unsigned bits) {
+    return bits >= 64 ? UINT64_MAX
+                      : bits ? (UINT64_C(1) << bits) - 1 : 0;
+}
+
+static uint64_t truncate_value(uint64_t value, UsirType type) {
+    if ((type.kind == USIR_TYPE_INTEGER || type.kind == USIR_TYPE_ADDRESS) &&
+        type.bits && type.bits <= 64)
+        return value & width_mask(type.bits);
+    return value;
+}
+
+static uint64_t signed_less(uint64_t left, uint64_t right, unsigned bits) {
+    uint64_t mask = width_mask(bits);
+    uint64_t sign = UINT64_C(1) << (bits - 1);
+    return (uint64_t)(((left & mask) ^ sign) < ((right & mask) ^ sign));
+}
+
+static uint64_t arithmetic_shift_right(uint64_t value, uint64_t shift,
+                                       unsigned bits) {
+    uint64_t mask = width_mask(bits);
+    uint64_t sign = UINT64_C(1) << (bits - 1);
+    value &= mask;
+    if (!shift) return value;
+    uint64_t result = value >> shift;
+    if (value & sign) result |= mask ^ (mask >> shift);
+    return result;
+}
+
+static unsigned even_parity8(uint64_t value) {
+    unsigned parity = 1;
+    for (unsigned bit = 0; bit < 8; ++bit)
+        parity ^= (unsigned)(value >> bit) & 1u;
+    return parity;
+}
+
+int usir_opcode_is_executable(UsirOpcode opcode) {
+    switch (opcode) {
+    case USIR_OP_CONSTANT:
+    case USIR_OP_GET_REGISTER:
+    case USIR_OP_SET_REGISTER:
+    case USIR_OP_GET_REGISTER_SLICE:
+    case USIR_OP_SET_REGISTER_SLICE:
+    case USIR_OP_GET_FLAG:
+    case USIR_OP_SET_FLAG:
+    case USIR_OP_UNDEFINE_FLAG:
+    case USIR_OP_IADD:
+    case USIR_OP_ISUB:
+    case USIR_OP_IMUL:
+    case USIR_OP_IAND:
+    case USIR_OP_IOR:
+    case USIR_OP_IXOR:
+    case USIR_OP_SHL:
+    case USIR_OP_LSHR:
+    case USIR_OP_ASHR:
+    case USIR_OP_ICMP_EQ:
+    case USIR_OP_ICMP_ULT:
+    case USIR_OP_ICMP_SLT:
+    case USIR_OP_SELECT:
+    case USIR_OP_CARRY_ADD:
+    case USIR_OP_OVERFLOW_ADD:
+    case USIR_OP_OVERFLOW_SUB:
+    case USIR_OP_AUX_CARRY:
+    case USIR_OP_PARITY8:
+    case USIR_OP_EXTRACT_BIT:
+    case USIR_OP_LOAD:
+    case USIR_OP_STORE:
+    case USIR_OP_DISPATCH:
+    case USIR_OP_DISPATCH_IF:
+    case USIR_OP_RETURN:
+    case USIR_OP_RAISE:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+static uint8_t *memory_at(const UsirMachine *machine, uint64_t address,
+                          unsigned bytes) {
+    if (!machine->memory || !bytes || address < machine->memory_base ||
+        (uint64_t)(bytes - 1) > UINT64_MAX - address)
+        return NULL;
+    uint64_t offset = address - machine->memory_base;
+    if (offset > machine->memory_size ||
+        bytes > machine->memory_size - (size_t)offset)
+        return NULL;
+    return machine->memory + (size_t)offset;
+}
+
+UsirStatus usir_execute(const UsirProgram *program, UsirMachine *machine,
+                        uint64_t *return_value) {
+    char error[192];
+    UsirStatus validation = usir_validate(program, error, sizeof error);
+    if (validation != USIR_STATUS_OK) return validation;
+    if (!machine) return USIR_STATUS_INVALID_PROGRAM;
+    for (size_t index = 0; index < program->instruction_count; ++index) {
+        UsirOpcode opcode =
+            (UsirOpcode)program->instructions[index].opcode;
+        if (!usir_opcode_is_executable(opcode))
+            return USIR_STATUS_UNSUPPORTED;
+    }
+    uint64_t *values = calloc(program->value_count + 1, sizeof *values);
+    if (!values) return USIR_STATUS_OUT_OF_MEMORY;
+    machine->exited = 0;
+    machine->exception = 0;
+    UsirStatus status = USIR_STATUS_OK;
+    for (size_t index = 0; index < program->instruction_count; ++index) {
+        const UsirInstruction *instruction = &program->instructions[index];
+        UsirOpcode opcode = (UsirOpcode)instruction->opcode;
+        uint64_t input[USIR_MAX_INPUTS] = {0, 0, 0, 0};
+        for (unsigned item = 0; item < instruction->input_count; ++item)
+            input[item] = values[instruction->inputs[item]];
+        uint64_t result = 0;
+        UsirType type = instruction->type;
+        unsigned bits = type.bits;
+        uint64_t mask = bits && bits <= 64 ? width_mask(bits) : UINT64_MAX;
+        switch (opcode) {
+        case USIR_OP_CONSTANT:
+            result = instruction->immediate;
+            break;
+        case USIR_OP_GET_REGISTER:
+            result = machine->registers[instruction->auxiliary];
+            break;
+        case USIR_OP_GET_REGISTER_SLICE:
+            result = machine->registers[instruction->auxiliary] >> instruction->immediate;
+            break;
+        case USIR_OP_SET_REGISTER: {
+            UsirType value_type =
+                program->value_types[instruction->inputs[0] - 1];
+            machine->registers[instruction->auxiliary] =
+                truncate_value(input[0], value_type);
+            break;
+        }
+        case USIR_OP_SET_REGISTER_SLICE: {
+            const UsirType slice = program->value_types[instruction->inputs[0] - 1];
+            const uint64_t field = width_mask(slice.bits) << instruction->immediate;
+            uint64_t *reg = &machine->registers[instruction->auxiliary];
+            *reg = (*reg & ~field) | ((input[0] << instruction->immediate) & field);
+            break;
+        }
+        case USIR_OP_GET_FLAG: {
+            uint64_t bit = UINT64_C(1) << instruction->auxiliary;
+            if (!(machine->defined_flags & bit)) {
+                status = USIR_STATUS_UNDEFINED_VALUE;
+                goto done;
+            }
+            result = !!(machine->flags & bit);
+            break;
+        }
+        case USIR_OP_SET_FLAG: {
+            uint64_t bit = UINT64_C(1) << instruction->auxiliary;
+            if (input[0] & 1) machine->flags |= bit;
+            else machine->flags &= ~bit;
+            machine->defined_flags |= bit;
+            break;
+        }
+        case USIR_OP_UNDEFINE_FLAG:
+            machine->defined_flags &=
+                ~(UINT64_C(1) << instruction->auxiliary);
+            break;
+        case USIR_OP_IADD:
+            result = (input[0] + input[1]) & mask;
+            break;
+        case USIR_OP_ISUB:
+            result = (input[0] - input[1]) & mask;
+            break;
+        case USIR_OP_IMUL:
+            result = (input[0] * input[1]) & mask;
+            break;
+        case USIR_OP_IAND:
+            result = input[0] & input[1];
+            break;
+        case USIR_OP_IOR:
+            result = input[0] | input[1];
+            break;
+        case USIR_OP_IXOR:
+            result = input[0] ^ input[1];
+            break;
+        case USIR_OP_SHL:
+        case USIR_OP_LSHR:
+        case USIR_OP_ASHR:
+            if (input[1] >= bits) {
+                status = USIR_STATUS_UNDEFINED_VALUE;
+                goto done;
+            }
+            if (opcode == USIR_OP_SHL) result = (input[0] << input[1]) & mask;
+            else if (opcode == USIR_OP_LSHR) result = input[0] >> input[1];
+            else result = arithmetic_shift_right(input[0], input[1], bits);
+            break;
+        case USIR_OP_ICMP_EQ:
+            result = input[0] == input[1];
+            break;
+        case USIR_OP_ICMP_ULT:
+            result = input[0] < input[1];
+            break;
+        case USIR_OP_ICMP_SLT: {
+            UsirType operand =
+                program->value_types[instruction->inputs[0] - 1];
+            result = signed_less(input[0], input[1], operand.bits);
+            break;
+        }
+        case USIR_OP_SELECT:
+            result = input[0] ? input[1] : input[2];
+            break;
+        case USIR_OP_CARRY_ADD: {
+            UsirType operand =
+                program->value_types[instruction->inputs[0] - 1];
+            uint64_t operand_mask = width_mask(operand.bits);
+            result = input[0] > operand_mask - input[1];
+            break;
+        }
+        case USIR_OP_OVERFLOW_ADD: {
+            UsirType operand =
+                program->value_types[instruction->inputs[0] - 1];
+            result = ((~(input[0] ^ input[1]) & (input[0] ^ input[2])) >>
+                      (operand.bits - 1)) &
+                     1;
+            break;
+        }
+        case USIR_OP_OVERFLOW_SUB: {
+            UsirType operand =
+                program->value_types[instruction->inputs[0] - 1];
+            result = (((input[0] ^ input[1]) & (input[0] ^ input[2])) >>
+                      (operand.bits - 1)) &
+                     1;
+            break;
+        }
+        case USIR_OP_AUX_CARRY:
+            result = ((input[0] ^ input[1] ^ input[2]) >> 4) & 1;
+            break;
+        case USIR_OP_PARITY8:
+            result = even_parity8(input[0]);
+            break;
+        case USIR_OP_EXTRACT_BIT:
+            result = (input[0] >> instruction->immediate) & 1;
+            break;
+        case USIR_OP_LOAD: {
+            unsigned bytes = bits / 8;
+            const uint8_t *src = memory_at(machine, input[0], bytes);
+            if (!src) {
+                status = USIR_STATUS_MEMORY_FAULT;
+                goto done;
+            }
+            for (unsigned byte = 0; byte < bytes; ++byte)
+                result |= (uint64_t)src[byte] << (byte * 8);
+            break;
+        }
+        case USIR_OP_STORE: {
+            UsirType value_type =
+                program->value_types[instruction->inputs[1] - 1];
+            unsigned bytes = value_type.bits / 8;
+            uint8_t *dst = memory_at(machine, input[0], bytes);
+            if (!dst) {
+                status = USIR_STATUS_MEMORY_FAULT;
+                goto done;
+            }
+            for (unsigned byte = 0; byte < bytes; ++byte)
+                dst[byte] = (uint8_t)(input[1] >> (byte * 8));
+            break;
+        }
+        case USIR_OP_DISPATCH:
+            machine->next_pc = input[0];
+            machine->exited = 1;
+            goto done;
+        case USIR_OP_DISPATCH_IF:
+            machine->next_pc = input[0] ? input[1] : input[2];
+            machine->exited = 1;
+            goto done;
+        case USIR_OP_RETURN:
+            if (return_value)
+                *return_value = instruction->input_count ? input[0] : 0;
+            machine->exited = 1;
+            goto done;
+        case USIR_OP_RAISE:
+            machine->exception = instruction->auxiliary;
+            machine->exited = 1;
+            goto done;
+        default:
+            status = USIR_STATUS_UNSUPPORTED;
+            goto done;
+        }
+        if (instruction->result)
+            values[instruction->result] = truncate_value(result, type);
+    }
+done:
+    free(values);
+    return status;
+}
+
+const char *usir_opcode_name(UsirOpcode opcode) {
+    static const char *const names[USIR_OP_COUNT] = {
+        "invalid",       "constant",       "get_register",
+        "set_register",  "get_flag",       "set_flag",
+        "undefine_flag", "iadd",           "isub",
+        "imul",          "iand",           "ior",
+        "ixor",          "shl",            "lshr",
+        "ashr",          "icmp_eq",        "icmp_ult",
+        "icmp_slt",      "select",         "carry_add",
+        "overflow_add",  "overflow_sub",   "aux_carry",
+        "parity8",       "extract_bit",    "load",
+        "store",         "atomic_rmw",     "fence",
+        "fadd",          "fsub",           "fmul",
+        "fdiv",          "vector_splat",   "vector_extract",
+        "vector_insert", "vector_shuffle", "dispatch",
+        "dispatch_if",   "return",         "raise",
+        "gpu_thread_id", "gpu_barrier",    "gpu_resource_load",
+        "gpu_resource_store", "gpu_texture_sample", "get_register_slice",
+        "set_register_slice"};
+    return opcode >= 0 && opcode < USIR_OP_COUNT ? names[opcode] : "invalid";
+}
+
+const char *usir_status_name(UsirStatus status) {
+    static const char *const names[] = {
+        "ok",          "out_of_memory",  "invalid_program",
+        "unsupported", "memory_fault",   "undefined_value",
+        "no_terminator"};
+    return status >= USIR_STATUS_OK && status <= USIR_STATUS_NO_TERMINATOR
+               ? names[status]
+               : "unknown_status";
+}
