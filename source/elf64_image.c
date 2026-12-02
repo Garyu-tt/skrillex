@@ -32,7 +32,9 @@ enum {
     ELF_GNU_NOTE_PREFIX_SIZE = 16,
     ELF_AMD64_ADDRESS_SIZE = 8,
     ELF_GNU_PROPERTY_WORD_ENTRY_SIZE = 16,
+    ELF_GNU_PROPERTY_MAX_ENTRIES = 3,
     ELF_GNU_PROPERTY_X86_ISA_1_BASELINE = 1,
+    ELF_GNU_PROPERTY_X86_FEATURE_2_X86 = 1,
     ELF_SFRAME_MAGIC = 0xdee2,
     ELF_SFRAME_VERSION = 3,
     ELF_SFRAME_AMD64_LE = 3,
@@ -45,6 +47,8 @@ enum {
 };
 
 static const uint32_t elf_gnu_property_x86_isa_1_needed = UINT32_C(0xc0008002);
+static const uint32_t elf_gnu_property_x86_feature_2_used = UINT32_C(0xc0010001);
+static const uint32_t elf_gnu_property_x86_isa_1_used = UINT32_C(0xc0010002);
 
 static uint16_t le16(const uint8_t *bytes) {
     return (uint16_t)((uint16_t)bytes[0] | (uint16_t)bytes[1] << 8);
@@ -138,14 +142,26 @@ static SkrElf64Status validate_gnu_property(const uint8_t *note, uint64_t note_s
         descriptor_size != note_size - ELF_GNU_NOTE_PREFIX_SIZE)
         return SKR_ELF64_INVALID_FORMAT;
 
-    /* Accept only the baseline declaration emitted by ld -z x86-64-baseline. */
+    /* A baseline requirement may be followed by the two GNU assembler usage notes. */
     const uint8_t *property = note + ELF_GNU_NOTE_PREFIX_SIZE;
-    if (descriptor_size != ELF_GNU_PROPERTY_WORD_ENTRY_SIZE ||
+    if (descriptor_size % ELF_GNU_PROPERTY_WORD_ENTRY_SIZE ||
+        descriptor_size > ELF_GNU_PROPERTY_MAX_ENTRIES * ELF_GNU_PROPERTY_WORD_ENTRY_SIZE ||
         le32(property) != elf_gnu_property_x86_isa_1_needed)
         return SKR_ELF64_UNSUPPORTED;
-    if (le32(property + 4) != sizeof(uint32_t)) return SKR_ELF64_INVALID_FORMAT;
-    if (le32(property + 8) != ELF_GNU_PROPERTY_X86_ISA_1_BASELINE)
-        return SKR_ELF64_UNSUPPORTED;
+    uint32_t previous_type = 0;
+    for (size_t offset = 0; offset < descriptor_size; offset += ELF_GNU_PROPERTY_WORD_ENTRY_SIZE) {
+        const uint8_t *entry = property + offset;
+        uint32_t type = le32(entry);
+        if (type <= previous_type || le32(entry + 4) != sizeof(uint32_t))
+            return SKR_ELF64_INVALID_FORMAT;
+        if (type != elf_gnu_property_x86_isa_1_needed &&
+            type != elf_gnu_property_x86_feature_2_used && type != elf_gnu_property_x86_isa_1_used)
+            return SKR_ELF64_UNSUPPORTED;
+        uint32_t expected = type == elf_gnu_property_x86_feature_2_used
+                              ? ELF_GNU_PROPERTY_X86_FEATURE_2_X86 : ELF_GNU_PROPERTY_X86_ISA_1_BASELINE;
+        if (le32(entry + 8) != expected) return SKR_ELF64_UNSUPPORTED;
+        previous_type = type;
+    }
     return SKR_ELF64_OK;
 }
 

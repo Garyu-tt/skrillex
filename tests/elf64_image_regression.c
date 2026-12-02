@@ -434,21 +434,77 @@ static void check_gnu_property(void) {
     assert(skr_elf64_load(file, sizeof file, &image) == SKR_ELF64_INVALID_FORMAT);
 
     make_property_fixture(file);
-    put_le(file + MULTI_PROPERTY + 32, PROPERTY_NOTE_SIZE + 16, 8);
-    put_le(file + MULTI_PROPERTY + 40, PROPERTY_NOTE_SIZE + 16, 8);
-    put_le(file + PROPERTY_NOTE_OFFSET + 4, 32, 4);
-    put_le(file + PROPERTY_NOTE_OFFSET + 32, UINT32_C(0xc0010002), 4);
-    put_le(file + PROPERTY_NOTE_OFFSET + 36, 4, 4);
-    put_le(file + PROPERTY_NOTE_OFFSET + 40, 1, 4);
-    assert(skr_elf64_load(file, sizeof file, &image) == SKR_ELF64_UNSUPPORTED);
-
-    make_property_fixture(file);
     put_le(file + MULTI_CODE + 32, PROPERTY_NOTE_SIZE, 8);
     memcpy(file + LOAD_OFFSET, file + PROPERTY_NOTE_OFFSET, PROPERTY_NOTE_SIZE);
     write_program(file + MULTI_PROPERTY, GNU_PROPERTY, 4, LOAD_OFFSET, image_base + 0x1000,
                   PROPERTY_NOTE_SIZE, PROPERTY_NOTE_SIZE, 8);
     assert(skr_elf64_load(file, sizeof file, &image) == SKR_ELF64_UNSUPPORTED);
     assert(!image.bytes && !image.segment_count);
+}
+
+enum {
+    PROPERTY_FEATURE_USAGE = PROPERTY_NOTE_OFFSET + PROPERTY_NOTE_SIZE,
+    PROPERTY_ISA_USAGE = PROPERTY_FEATURE_USAGE + 16,
+    PROPERTY_USED_NOTE_SIZE = PROPERTY_NOTE_SIZE + 32
+};
+
+static void make_property_usage_fixture(uint8_t file[MULTI_FILE_SIZE]) {
+    make_property_fixture(file);
+    uint64_t note_base = image_base + PROPERTY_NOTE_OFFSET;
+    write_program(file + MULTI_NOTE, 4, 4, PROPERTY_NOTE_OFFSET, note_base,
+                  PROPERTY_USED_NOTE_SIZE, PROPERTY_USED_NOTE_SIZE, 8);
+    write_program(file + MULTI_PROPERTY, GNU_PROPERTY, 4, PROPERTY_NOTE_OFFSET, note_base,
+                  PROPERTY_USED_NOTE_SIZE, PROPERTY_USED_NOTE_SIZE, 8);
+    put_le(file + PROPERTY_NOTE_OFFSET + 4, 48, 4);
+    put_le(file + PROPERTY_FEATURE_USAGE, UINT32_C(0xc0010001), 4);
+    put_le(file + PROPERTY_FEATURE_USAGE + 4, 4, 4);
+    put_le(file + PROPERTY_FEATURE_USAGE + 8, 1, 4);
+    put_le(file + PROPERTY_ISA_USAGE, UINT32_C(0xc0010002), 4);
+    put_le(file + PROPERTY_ISA_USAGE + 4, 4, 4);
+    put_le(file + PROPERTY_ISA_USAGE + 8, 1, 4);
+}
+
+static void check_gnu_property_usage(void) {
+    uint8_t file[MULTI_FILE_SIZE];
+    make_property_usage_fixture(file);
+    SkrElf64Image image = {0};
+    assert(skr_elf64_load(file, sizeof file, &image) == SKR_ELF64_OK);
+    assert(image.segment_count == 4 && image.code_size == LOAD_SIZE);
+    assert(image.segments[0].permissions == SKR_ELF64_SEGMENT_READ);
+    assert(!memcmp(image.segments[0].bytes + PROPERTY_NOTE_OFFSET,
+                   file + PROPERTY_NOTE_OFFSET, PROPERTY_USED_NOTE_SIZE));
+    skr_elf64_free(&image);
+
+    put_le(file + MULTI_NOTE + 32, PROPERTY_NOTE_SIZE + 16, 8);
+    put_le(file + MULTI_NOTE + 40, PROPERTY_NOTE_SIZE + 16, 8);
+    put_le(file + MULTI_PROPERTY + 32, PROPERTY_NOTE_SIZE + 16, 8);
+    put_le(file + MULTI_PROPERTY + 40, PROPERTY_NOTE_SIZE + 16, 8);
+    put_le(file + PROPERTY_NOTE_OFFSET + 4, 32, 4);
+    assert(skr_elf64_load(file, sizeof file, &image) == SKR_ELF64_OK);
+    skr_elf64_free(&image);
+    put_le(file + PROPERTY_FEATURE_USAGE, UINT32_C(0xc0010002), 4);
+    assert(skr_elf64_load(file, sizeof file, &image) == SKR_ELF64_OK);
+    skr_elf64_free(&image);
+
+    const struct {
+        size_t offset;
+        uint32_t value;
+        SkrElf64Status status;
+    } cases[] = {
+        {PROPERTY_NOTE_OFFSET + 16, UINT32_C(0xc0010001), SKR_ELF64_UNSUPPORTED},
+        {PROPERTY_FEATURE_USAGE + 8, 3, SKR_ELF64_UNSUPPORTED},
+        {PROPERTY_ISA_USAGE, UINT32_C(0xc0010001), SKR_ELF64_INVALID_FORMAT},
+        {PROPERTY_ISA_USAGE, UINT32_C(0xc0008002), SKR_ELF64_INVALID_FORMAT},
+        {PROPERTY_ISA_USAGE, UINT32_C(0xc0010003), SKR_ELF64_UNSUPPORTED},
+        {PROPERTY_ISA_USAGE + 4, 8, SKR_ELF64_INVALID_FORMAT},
+        {PROPERTY_ISA_USAGE + 8, 3, SKR_ELF64_UNSUPPORTED}
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
+        make_property_usage_fixture(file);
+        put_le(file + cases[i].offset, cases[i].value, 4);
+        assert(skr_elf64_load(file, sizeof file, &image) == cases[i].status);
+        assert(!image.bytes && !image.segment_count);
+    }
 }
 
 static void check_sframe(void) {
@@ -744,6 +800,7 @@ int main(void) {
     check_supported_metadata_and_alignments();
     check_unwind_header();
     check_gnu_property();
+    check_gnu_property_usage();
     check_sframe();
     check_relro_mapping();
     check_invalid_relro();

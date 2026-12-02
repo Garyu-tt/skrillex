@@ -56,9 +56,10 @@ typedef struct SkrElf64Image {
  * One read-only PT_GNU_SFRAME may describe bounded AMD64 SFrame v3 data
  * without an auxiliary header within an initialized read-only PT_LOAD.
  * One read-only PT_GNU_PROPERTY may describe an initialized GNU note in a
- * read-only PT_LOAD. Its sole property must be GNU_PROPERTY_X86_ISA_1_NEEDED
- * with exactly the x86-64-baseline bit. Instruction support is checked by
- * the runner independently of this annotation.
+ * read-only PT_LOAD. The note must declare x86-64-baseline as its only
+ * required ISA. It may also record GNU assembler's informational x86
+ * feature and x86-64-baseline ISA usage. The runner checks instruction
+ * support independently of these annotations.
  * One PT_GNU_RELRO may mark initialized data or zero fill in one RW PT_LOAD
  * read-only. Its end must be 4 KiB aligned. Protection starts at the beginning
  * of the first guest page, clipped to the start of the containing PT_LOAD.
