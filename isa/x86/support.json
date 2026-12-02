@@ -544,6 +544,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
       "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]}
     },
+    "xed:57793677860ba51be9b58f1f": {
+      "comment": "AMD64 80 /6 XOR updates the selected register byte. REX selects the low-byte register namespace.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_xor_immediate_byte"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_xor_immediate_byte"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_xor_immediate_byte"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_xor_immediate_byte"]}
+    },
     "xed:58fe99e7460e49490825e6db": {
       "comment": "AMD64 CMOVL supports word, dword and qword operands in the shared conditional move path.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_cmov_conditions", "test:tests/x64_paged_regression.c::verify_paged_cmov_false_read_fault", "test:tests/x64_paged_regression.c::verify_segmented_cmov"]},

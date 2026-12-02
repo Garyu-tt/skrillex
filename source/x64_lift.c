@@ -490,10 +490,12 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         unsigned group = (modrm >> 3) & 7u;
         const int to_memory = (modrm >> 6) != 3u;
         const int sbb = immediate_group && group == 3;
+        const int byte_register_xor = opcode == 0x80 && group == 6 && !to_memory;
         const int qword_and = opcode == 0x83 && group == 4 && to_memory && decoded.width == 64;
         const int rmw_group = sbb || (opcode == 0x80 && group == 4) ||
                               (opcode == 0x83 && (group == 0 || group == 5)) || qword_and;
-        if (!test_group && (to_memory || operand16 || opcode == 0x80) && group != 7 && !rmw_group)
+        if (!test_group && (to_memory || operand16 || opcode == 0x80) &&
+            group != 7 && !rmw_group && !byte_register_xor)
             return DECODE_UNSUPPORTED;
         if (!to_memory && segment != SKR_X64_ADDRESS_FLAT) return DECODE_UNSUPPORTED;
         if (opcode == 0xf7 && group == 3 && !to_memory) {

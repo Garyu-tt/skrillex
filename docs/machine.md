@@ -235,7 +235,13 @@ The kernel then adds PGE. Both runners retain the sequence `0x20`,
 after 779,884,030 guest instructions. Both runners then retire the
 multiply with RAX zero and CF and OF clear. They complete the
 BSS-clearing routine and reach `XOR DIL,0x80` at `0xffffffff837c8b74`
-after 780,912,639 instructions.
+after 780,912,639 instructions. Separate sentinel-filled replays confirm
+that the guest clears every byte of the 5,980,160-byte BSS and BRK ranges.
+The byte XOR changes RDI from `0xb0` to `0x30`. Linux installs its early
+IDT and reading the boot parameters at `0xffff888000090000` raises a
+not-present supervisor read fault. Both runners deliver vector 14 with
+error code 0 and stop at the handler's memory `INC` at
+`0xffffffff837c8481` after 780,916,403 guest instructions.
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index

@@ -1056,6 +1056,83 @@ static void verify_system_word_xor(SkrX64RunMode mode) {
     }
 }
 
+static void verify_system_register_xor_immediate_byte(SkrX64RunMode mode) {
+    const uint64_t upper = UINT64_C(0x9a8b7c6d5e4f0000);
+    const uint64_t parity = UINT64_C(1) << 2;
+    const uint64_t auxiliary = UINT64_C(1) << 4;
+    const uint64_t zero = UINT64_C(1) << 6;
+    const uint64_t sign = UINT64_C(1) << 7;
+    const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED;
+    const uint64_t computed = CMP_CF | CMP_PF | CMP_ZF | CMP_SF | CMP_OF;
+    const struct {
+        uint8_t code[5];
+        unsigned length, destination;
+        uint64_t initial, expected, flags;
+    } cases[] = {
+        {{0x40, 0x80, 0xf7, 0x80}, 4, 7, upper | 0x44b0, upper | 0x4430, parity}, /* Linux XOR DIL,0x80 */
+        {{0x80, 0xf0, 0x7f}, 3, 0, upper | 0x44a0, upper | 0x44df, sign},         /* AL */
+        {{0x80, 0xf4, 0x02}, 3, 0, upper | 0x2344, upper | 0x2144, parity},       /* AH */
+        {{0x40, 0x80, 0xf4, 0xb4}, 4, 4, DATA_VA | 0x3b4, DATA_VA | 0x300, parity | zero}, /* SPL */
+        {{0x80, 0xf7, 0xff}, 3, 3, upper | 0x03b4, upper | 0xfcb4, parity | sign},         /* BH */
+        {{0x41, 0x80, 0xf0, 0xff}, 4, 8, upper | 0x66b4, upper | 0x664b, parity},   /* R8B */
+        {{0x45, 0x80, 0xf7, 0x80}, 4, 15, upper | 0x6603, upper | 0x6683, sign},    /* R15B, REX.R ignored */
+        {{0x66, 0x4a, 0x80, 0xf6, 0x80}, 5, 6, upper | 0x4420, upper | 0x44a0, parity | sign} /* SIL */
+    };
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrX64Lapic lapic = {0};
+    assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+    const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+    for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
+        const unsigned length = cases[sample].length;
+        const unsigned destination = cases[sample].destination;
+        memcpy(fixture.code[0], cases[sample].code, length);
+        for (unsigned seed = 0; seed < 3; ++seed) {
+            const uint64_t direction = seed == 1 ? UINT64_C(1) << 10 : 0;
+            const uint64_t direction_defined = seed != 2 ? CMP_DF : 0;
+            const uint64_t initial_flags = UINT64_C(0x8d5) ^ cases[sample].flags;
+            SkrX64SystemState state = {
+                .registers = {[0] = upper | 0x2233, [4] = DATA_VA + PAGE, [7] = upper | 0x4455},
+                .rip = CODE_VA,
+                .rflags = fixed | direction | initial_flags,
+                .defined_flags = CMP_AF | direction_defined | (seed != 2 ? computed : 0)
+            };
+            state.registers[destination] = cases[sample].initial;
+            uint64_t expected[16];
+            memcpy(expected, state.registers, sizeof expected);
+            expected[destination] = cases[sample].expected;
+            SkrX64RunResult result;
+            assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                                      length, &state, 1, mode, &result) ==
+                   SKR_X64_RUN_BUDGET_EXHAUSTED);
+            assert(result.instructions == 1 && state.rip == CODE_VA + length);
+            assert(!memcmp(state.registers, expected, sizeof expected));
+            assert((state.rflags & ~auxiliary) == (fixed | direction | cases[sample].flags));
+            assert(state.defined_flags == (computed | direction_defined));
+            if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+        }
+    }
+
+    UsirProgram program;
+    usir_program_init(&program);
+    SkrX64LiftResult lift;
+    for (size_t length = 1; length < cases[0].length; ++length) {
+        assert(skr_x64_lift_block(cases[0].code, length, CODE_VA, &program, &lift) ==
+               USIR_STATUS_UNSUPPORTED);
+        assert(lift.needs_more && !lift.instruction_count && !program.instruction_count);
+    }
+    const struct { uint8_t code[5]; unsigned length; } rejected[] = {
+        {{0x80, 0x37, 0x80}, 3},             /* Memory destination. */
+        {{0xf0, 0x40, 0x80, 0xf7, 0x80}, 5}  /* LOCK on a register destination. */
+    };
+    for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
+        assert(skr_x64_lift_block(rejected[sample].code, rejected[sample].length,
+                                  CODE_VA, &program, &lift) == USIR_STATUS_UNSUPPORTED);
+        assert(!lift.needs_more && !lift.instruction_count && !program.instruction_count);
+    }
+    usir_program_free(&program);
+}
+
 static void verify_system_register_bt_immediate(SkrX64RunMode mode) {
     const uint64_t zero = UINT64_C(1) << 6;
     const uint64_t direction = UINT64_C(1) << 10;
@@ -2485,6 +2562,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_narrow_mmio(mode);
     verify_immediate_stores(mode);
     verify_system_word_xor(mode);
+    verify_system_register_xor_immediate_byte(mode);
     verify_system_register_bt_immediate(mode);
     verify_system_register_bts_immediate(mode);
     verify_system_register_imul(mode);
@@ -2531,6 +2609,7 @@ int main(void) {
         puts("AMD64 register-destination ADD/SUB with checked memory source: PASS (AArch64)");
         puts("AMD64 checked RAM ADD/SUB, precise write faults and MMIO rejection: PASS (AArch64)");
         puts("AMD64 qword immediate AND, split writes, PTE aliases and MMIO rejection: PASS (AArch64)");
+        puts("AMD64 byte register immediate XOR lanes and flag effects: PASS (AArch64)");
         puts("AMD64 register-immediate BT widths, flags and decode limits: PASS (AArch64)");
         puts("AMD64 register-immediate BTS bit insertion, widths and flag effects: PASS (AArch64)");
         puts("AMD64 two-operand register IMUL widths, signed overflow and flags: PASS (AArch64)");
@@ -2552,6 +2631,7 @@ int main(void) {
         puts("AMD64 register-destination ADD/SUB with checked memory source: PASS (USIR)");
         puts("AMD64 checked RAM ADD/SUB, precise write faults and MMIO rejection: PASS (USIR)");
         puts("AMD64 qword immediate AND, split writes, PTE aliases and MMIO rejection: PASS (USIR)");
+        puts("AMD64 byte register immediate XOR lanes and flag effects: PASS (USIR)");
         puts("AMD64 register-immediate BT widths, flags and decode limits: PASS (USIR)");
         puts("AMD64 register-immediate BTS bit insertion, widths and flag effects: PASS (USIR)");
         puts("AMD64 two-operand register IMUL widths, signed overflow and flags: PASS (USIR)");
