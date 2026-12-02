@@ -779,6 +779,69 @@ static void verify_cl_shifts(SkrX64RunMode mode) {
     assert(machine.registers[1] == UINT64_C(0x2000000000000002));
 }
 
+static void verify_arithmetic_right_shift(SkrX64RunMode mode) {
+    const uint64_t old_flags = TEST_CF | TEST_AF | TEST_OF | TEST_DF;
+    const uint64_t old_defined = TEST_PF | TEST_OF | TEST_DF;
+    const uint64_t shift_defined = TEST_CF | TEST_PF | TEST_ZF | TEST_SF | TEST_DF;
+    for (unsigned wide = 0; wide <= 1; ++wide) {
+        const unsigned width = wide ? 64 : 32;
+        const size_t start = !wide;
+        const uint64_t sign = UINT64_C(1) << (width - 1);
+        const uint64_t top_two = sign | (sign >> 1);
+        const uint64_t top_three = top_two | (sign >> 2);
+        const uint64_t mask = wide ? UINT64_MAX : UINT32_MAX;
+        const uint64_t upper = wide ? 0 : UINT64_C(0x8756432100000000);
+        const struct { unsigned count; uint64_t input, output, flags; } cases[] = {
+            {0, sign | 0x25, sign | 0x25, 0},
+            {width, sign | 0x25, sign | 0x25, 0},
+            {1, sign | 1, top_two, TEST_CF | TEST_PF | TEST_SF},
+            {1, 3, 1, TEST_CF},
+            {width + 1, sign | 1, top_two, TEST_CF | TEST_PF | TEST_SF},
+            {2, sign | 2, top_three, TEST_CF | TEST_PF | TEST_SF},
+            {2, sign | 1, top_three, TEST_PF | TEST_SF},
+            {2, 2, 0, TEST_CF | TEST_PF | TEST_ZF},
+            {255, top_two | 1, mask, TEST_CF | TEST_PF | TEST_SF}
+        };
+        for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
+            const uint8_t literal[] = {0x48, 0xc1, 0xf9, (uint8_t)cases[sample].count, 0xc3}; /* SAR (R|E)CX,imm8 */
+            const uint8_t dynamic[] = {0x48, 0xd3, 0xf8, 0xc3}; /* SAR (R|E)AX,CL */
+            const uint8_t single[] = {0x48, 0xd1, 0xf9, 0xc3};  /* SAR (R|E)CX,1 */
+            const uint8_t *forms[] = {literal, dynamic, single};
+            const size_t lengths[] = {sizeof literal, sizeof dynamic, sizeof single};
+            const size_t form_count = cases[sample].count == 1 ? 3 : 2;
+            for (size_t form = 0; form < form_count; ++form) {
+                const unsigned destination = forms[form] == dynamic ? 0 : 1;
+                UsirMachine machine = {
+                    .registers = {[0] = EXPECTED_RAX,
+                                  [1] = UINT64_C(0xbadc0ffee1d2c300) | cases[sample].count},
+                    .flags = old_flags, .defined_flags = old_defined
+                };
+                machine.registers[destination] = upper | cases[sample].input;
+                uint64_t expected[32];
+                memcpy(expected, machine.registers, sizeof expected);
+                expected[destination] = cases[sample].output;
+                execute_flag_test(forms[form] + start, lengths[form] - start, mode, &machine);
+                assert(!memcmp(expected, machine.registers, sizeof expected));
+                const unsigned count = cases[sample].count & (width - 1);
+                if (!count) {
+                    assert(machine.flags == old_flags && machine.defined_flags == old_defined);
+                } else {
+                    assert(machine.defined_flags == (shift_defined | (count == 1 ? TEST_OF : 0)));
+                    assert((machine.flags & machine.defined_flags) == (cases[sample].flags | TEST_DF));
+                }
+            }
+        }
+    }
+
+    const uint8_t alias[] = {0x48, 0xd3, 0xf9, 0xc3}; /* SAR RCX,CL */
+    UsirMachine machine = {.registers = {[1] = UINT64_C(0x8000000000000002)},
+                           .flags = TEST_DF, .defined_flags = TEST_DF};
+    execute_flag_test(alias, sizeof alias, mode, &machine);
+    assert(machine.registers[1] == UINT64_C(0xe000000000000000));
+    assert(machine.defined_flags == shift_defined);
+    assert((machine.flags & shift_defined) == (TEST_CF | TEST_PF | TEST_SF | TEST_DF));
+}
+
 static void verify_negate_accumulator_test_nop(SkrX64RunMode mode) {
     static const struct {
         uint8_t code[10];
@@ -971,6 +1034,7 @@ int main(int argc, char **argv) {
     verify_accumulator_and_shift(SKR_X64_RUN_REFERENCE);
     verify_left_shift(SKR_X64_RUN_REFERENCE);
     verify_cl_shifts(SKR_X64_RUN_REFERENCE);
+    verify_arithmetic_right_shift(SKR_X64_RUN_REFERENCE);
     verify_negate_accumulator_test_nop(SKR_X64_RUN_REFERENCE);
     verify_narrow_register_compares(SKR_X64_RUN_REFERENCE);
     verify_register_test_compare(SKR_X64_RUN_REFERENCE);
@@ -990,6 +1054,7 @@ int main(int argc, char **argv) {
         verify_accumulator_and_shift(SKR_X64_RUN_NATIVE);
         verify_left_shift(SKR_X64_RUN_NATIVE);
         verify_cl_shifts(SKR_X64_RUN_NATIVE);
+        verify_arithmetic_right_shift(SKR_X64_RUN_NATIVE);
         verify_negate_accumulator_test_nop(SKR_X64_RUN_NATIVE);
         verify_narrow_register_compares(SKR_X64_RUN_NATIVE);
         verify_register_test_compare(SKR_X64_RUN_NATIVE);
@@ -998,5 +1063,6 @@ int main(int argc, char **argv) {
         puts("PE32+ and static ELF64 AMD64 path: USIR reference PASS");
     }
     puts("AMD64 SBB borrows, register widths and undefined carry: PASS");
+    puts("AMD64 arithmetic right shifts, masked counts and flags: PASS");
     return 0;
 }

@@ -396,9 +396,11 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         if (position == size) return DECODE_INCOMPLETE;
         unsigned modrm = code[position++];
         const unsigned operation = (modrm & 0xf8u);
-        if (operation != 0xe0u && operation != 0xe8u) return DECODE_UNSUPPORTED;
+        if (operation != 0xe0u && operation != 0xe8u && operation != 0xf8u)
+            return DECODE_UNSUPPORTED;
         decoded.kind = X64_SHIFT;
-        decoded.operation = operation == 0xe0u ? USIR_OP_SHL : USIR_OP_LSHR;
+        decoded.operation = operation == 0xe0u ? USIR_OP_SHL
+                            : operation == 0xe8u ? USIR_OP_LSHR : USIR_OP_ASHR;
         decoded.destination = (modrm & 7u) | rm_extension;
         if (opcode == 0xd3) {
             decoded.shift_from_cl = 1;
@@ -897,6 +899,15 @@ static int lift_alu(UsirProgram *program, const DecodedInstruction *instruction)
                      write_move_register(program, width, dest, instruction->destination_shift, value));
 }
 
+static UsirValue shift_overflow_at_one(UsirProgram *program, const DecodedInstruction *instruction,
+                                       UsirValue old, UsirValue shifted, UsirValue carry) {
+    if (instruction->operation == USIR_OP_ASHR) return constant(program, 1, 0);
+    const int left = instruction->operation == USIR_OP_SHL;
+    UsirValue sign = usir_emit_value(program, USIR_OP_EXTRACT_BIT, usir_type_integer(1),
+                                     left ? &shifted : &old, 1, instruction->width - 1, 0);
+    return left ? binary(program, USIR_OP_IXOR, 1, sign, carry) : sign;
+}
+
 static int lift_shift_cl(UsirProgram *program, const DecodedInstruction *instruction,
                          UsirValue old) {
     const unsigned width = instruction->width;
@@ -920,9 +931,7 @@ static int lift_shift_cl(UsirProgram *program, const DecodedInstruction *instruc
     const UsirValue carry_source = binary(program, USIR_OP_LSHR, width, old, carry_distance);
     const UsirValue carry = usir_emit_value(program, USIR_OP_EXTRACT_BIT, i1,
                                            &carry_source, 1, 0, 0);
-    UsirValue overflow = usir_emit_value(program, USIR_OP_EXTRACT_BIT, i1,
-                                        left ? &shifted : &old, 1, width - 1, 0);
-    if (left) overflow = binary(program, USIR_OP_IXOR, 1, overflow, carry);
+    const UsirValue overflow = shift_overflow_at_one(program, instruction, old, shifted, carry);
     return set_flag_when(program, nonzero, USIR_FLAG_CARRY, carry) &&
            set_flag_when(program, single, USIR_FLAG_OVERFLOW, overflow) &&
            usir_emit_effect(program, USIR_OP_UNDEFINE_FLAG_IF, &multiple, 1,
@@ -953,9 +962,7 @@ static int lift_shift(UsirProgram *program, const DecodedInstruction *instructio
                          USIR_FLAG_AUXILIARY) != USIR_STATUS_OK)
         return 0;
     if (count == 1) {
-        UsirValue overflow = usir_emit_value(program, USIR_OP_EXTRACT_BIT, i1,
-                                            left ? &shifted : &old, 1, width - 1, 0);
-        if (left) overflow = binary(program, USIR_OP_IXOR, 1, overflow, carry);
+        const UsirValue overflow = shift_overflow_at_one(program, instruction, old, shifted, carry);
         if (!set_flag(program, USIR_FLAG_OVERFLOW, overflow)) return 0;
     } else if (usir_emit_effect(program, USIR_OP_UNDEFINE_FLAG, NULL, 0, 0,
                                 USIR_FLAG_OVERFLOW) != USIR_STATUS_OK) {

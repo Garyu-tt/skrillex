@@ -126,6 +126,7 @@ int skr_aarch64_machine_opcode_is_supported(UsirOpcode opcode) {
     case USIR_OP_IXOR:
     case USIR_OP_SHL:
     case USIR_OP_LSHR:
+    case USIR_OP_ASHR:
     case USIR_OP_ICMP_EQ:
     case USIR_OP_ICMP_ULT:
     case USIR_OP_SELECT:
@@ -442,6 +443,7 @@ static SkrAarch64EmitStatus preflight_machine(
             break;
         case USIR_OP_SHL:
         case USIR_OP_LSHR:
+        case USIR_OP_ASHR:
             if (!scalar_width(instruction->type))
                 return unsupported_machine_type(result, index, opcode,
                                                 "stateful shift type is not i32/i64");
@@ -955,8 +957,10 @@ static void emit_machine_shift(uint8_t *output, size_t *offset,
     emit_word(output, offset, UINT32_C(0xf100015f) | bits << 10); /* cmp x10,#bits */
     emit_valid_or_fault(output, offset, 3, plan->undefined_error_offset); /* b.lo */
     const uint32_t base = bits == 64 ? UINT32_C(0x9ac02000) : UINT32_C(0x1ac02000);
-    const uint32_t direction = instruction->opcode == USIR_OP_LSHR ? UINT32_C(0x400) : 0;
-    emit_word(output, offset, base | direction | UINT32_C(10) << 16 | UINT32_C(9) << 5 | 9u);
+    uint32_t operation = base;
+    if (instruction->opcode == USIR_OP_LSHR) operation |= UINT32_C(0x400); /* LSRV */
+    if (instruction->opcode == USIR_OP_ASHR) operation |= UINT32_C(0x800); /* ASRV */
+    emit_word(output, offset, operation | UINT32_C(10) << 16 | UINT32_C(9) << 5 | 9u);
     emit_spill_store(output, offset, 9, instruction->result);
 }
 
@@ -1241,6 +1245,7 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
             break;
         case USIR_OP_SHL:
         case USIR_OP_LSHR:
+        case USIR_OP_ASHR:
             emit_machine_shift(output, &offset, instruction, &plan);
             break;
         case USIR_OP_ICMP_EQ:

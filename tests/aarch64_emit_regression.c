@@ -558,6 +558,7 @@ static void stateful_rejection_fixture(void) {
                        opcode == USIR_OP_IXOR ||
                        opcode == USIR_OP_SHL ||
                        opcode == USIR_OP_LSHR ||
+                       opcode == USIR_OP_ASHR ||
                        opcode == USIR_OP_ICMP_EQ ||
                        opcode == USIR_OP_ICMP_ULT ||
                        opcode == USIR_OP_SELECT ||
@@ -594,9 +595,11 @@ static void stateful_rejection_fixture(void) {
 static void stateful_shift_fixture(UsirOpcode opcode) {
     for (unsigned width = 32; width <= 64; width *= 2) {
         const UsirType type = usir_type_integer(width);
-        const uint64_t counts[] = {0, 1, width - 1, width, width + 1,
+        const uint64_t counts[] = {0, 1, 2, width - 1, width, width + 1,
                                    UINT64_C(0x100000003), UINT64_MAX};
-        const uint64_t word = UINT64_C(0xfedcba9887654321);
+        const uint64_t words[] = {UINT64_C(0xfedcba9887654321), UINT64_C(0x7654321076543210)};
+        const uint64_t mask = width == 64 ? UINT64_MAX : UINT32_MAX;
+        const uint64_t sign = UINT64_C(1) << (width - 1);
         const uint64_t initial_output = UINT64_C(0x123456789abcdef0);
         UsirProgram program;
         usir_program_init(&program);
@@ -612,34 +615,42 @@ static void stateful_shift_fixture(UsirOpcode opcode) {
 
         size_t code_size;
         uint8_t *code = emit_machine_code(&program, &code_size);
-        uint32_t operation = opcode == USIR_OP_SHL ? UINT32_C(0x1aca2129) : UINT32_C(0x1aca2529);
+        uint32_t operation = opcode == USIR_OP_SHL ? UINT32_C(0x1aca2129) :
+                             opcode == USIR_OP_LSHR ? UINT32_C(0x1aca2529) : UINT32_C(0x1aca2929);
         if (width == 64) operation |= UINT32_C(0x80000000);
         expect_word_sequence(code, code_size, &operation, 1);
 #if defined(__aarch64__) && defined(__linux__)
         ExecutableMachine executable = prepare_generated_machine(code, code_size);
 #endif
-        for (size_t index = 0; index < sizeof counts / sizeof counts[0]; ++index) {
-            uint64_t operand = width == 32 ? (uint32_t)word : word;
-            uint64_t shift = width == 32 ? (uint32_t)counts[index] : counts[index];
-            UsirStatus status = shift < width ? USIR_STATUS_OK : USIR_STATUS_UNDEFINED_VALUE;
-            uint64_t expected = initial_output;
-            if (status == USIR_STATUS_OK) {
-                expected = opcode == USIR_OP_SHL ? operand << shift : operand >> shift;
-                if (width == 32) expected = (uint32_t)expected;
+        for (size_t word = 0; word < sizeof words / sizeof words[0]; ++word) {
+            uint64_t operand = words[word] & mask;
+            for (size_t index = 0; index < sizeof counts / sizeof counts[0]; ++index) {
+                uint64_t shift = counts[index] & mask;
+                UsirStatus status = shift < width ? USIR_STATUS_OK : USIR_STATUS_UNDEFINED_VALUE;
+                uint64_t expected = initial_output;
+                if (status == USIR_STATUS_OK) {
+                    if (opcode == USIR_OP_SHL)
+                        expected = (operand << shift) & mask;
+                    else if (opcode == USIR_OP_ASHR && (operand & sign))
+                        expected = ~((~operand & mask) >> shift) & mask;
+                    else
+                        expected = operand >> shift;
+                }
+                UsirMachine reference = {.flags = 0x65, .defined_flags = 0x6f};
+                reference.registers[0] = words[word];
+                reference.registers[1] = counts[index];
+                reference.registers[2] = initial_output;
+#if defined(__aarch64__) && defined(__linux__)
+                UsirMachine generated = reference;
+#endif
+                assert(usir_execute(&program, &reference, NULL) == status);
+                assert(reference.registers[2] == expected);
+                assert(reference.flags == 0x65 && reference.defined_flags == 0x6f);
+#if defined(__aarch64__) && defined(__linux__)
+                assert(executable.function(&generated) == status);
+                assert_machine_equal(&generated, &reference);
+#endif
             }
-            UsirMachine reference = {0};
-            reference.registers[0] = word;
-            reference.registers[1] = counts[index];
-            reference.registers[2] = initial_output;
-#if defined(__aarch64__) && defined(__linux__)
-            UsirMachine generated = reference;
-#endif
-            assert(usir_execute(&program, &reference, NULL) == status);
-            assert(reference.registers[2] == expected);
-#if defined(__aarch64__) && defined(__linux__)
-            assert(executable.function(&generated) == status);
-            assert_machine_equal(&generated, &reference);
-#endif
         }
 #if defined(__aarch64__) && defined(__linux__)
         release_generated_machine(&executable);
@@ -1383,6 +1394,7 @@ int main(void) {
     stateful_rejection_fixture();
     stateful_shift_fixture(USIR_OP_LSHR);
     stateful_shift_fixture(USIR_OP_SHL);
+    stateful_shift_fixture(USIR_OP_ASHR);
     stateful_narrow_alu_fixture(USIR_OP_ISUB);
     stateful_narrow_alu_fixture(USIR_OP_IADD);
     stateful_select_and_flag_guard_fixture();

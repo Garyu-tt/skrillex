@@ -147,7 +147,15 @@ for an ACPI RSDP in `[0xe0000,0x100000)`. The prepared input has no
 RSDP there. A subsequent run segment verifies `MOVSXD` in the
 allocator and the DEFLATE jump table, the allocator's dword increment,
 a logical shift by one, and the Huffman setup's word decrement at
-instruction 494,762. Intel KVM independently verifies these checkpoints.
+instruction 494,762. The arithmetic right shift at instruction 515,728
+reduces RCX from `0x800` to `0x200`. The next instruction stores
+`0x200` as a Huffman table entry. Intel KVM independently verifies
+these checkpoints.
+
+The prepared image next reaches its first decompressed ELF-byte store.
+After 534,175 instructions, the store at `RIP=0x4b807f2` faults on the
+unmapped output address `0x1000000`. The guest's page-fault handler
+has not entered at this checkpoint.
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index

@@ -537,6 +537,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_cmp_test_reads", "test:tests/x64_paged_regression.c::verify_paged_read_alu_faults"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_cmp_test_reads", "test:tests/x64_paged_regression.c::verify_paged_read_alu_faults"]}
     },
+    "xed:6cb83f721db60e6035182746": {
+      "comment": "AMD64 register SAR D3 /7 reads the count from CL at dword or qword width.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_arithmetic_right_shift"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_arithmetic_right_shift"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_arithmetic_right_shift"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_arithmetic_right_shift"]}
+    },
     "xed:6efd8507c3a3b9d674de2163": {
       "comment": "AMD64 System FF /4 jumps to a canonical address from a general-purpose register with optional REX.B.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_register_jump", "test:tests/x64_system_stack_regression.c::verify_register_jump_deferred_fetch"]},
@@ -550,6 +557,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_stos_widths_and_direction", "test:tests/x64_system_stack_regression.c::verify_rep_stos_zero_count_and_quantum"]},
       "translation": {"state": "missing", "evidence": [], "rationale": "The System dispatcher executes this instruction directly."},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_stos_widths_and_direction", "test:tests/x64_system_stack_regression.c::verify_rep_stos_zero_count_and_quantum"]}
+    },
+    "xed:7280e82f0b92347b0585ad9a": {
+      "comment": "AMD64 register SAR D1 /7 shifts by one at dword or qword width.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_arithmetic_right_shift"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_arithmetic_right_shift"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_arithmetic_right_shift"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_arithmetic_right_shift"]}
     },
     "xed:733bbd0a7c0b8ebb16310219": {
       "comment": "AMD64 80 /4 AND updates the selected register byte.",
@@ -900,6 +914,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_single_bit_shifts"]},
       "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_single_bit_shifts"]},
       "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_single_bit_shifts"]}
+    },
+    "xed:a7f9511e422472aaedddf089": {
+      "comment": "AMD64 register SAR C1 /7 reads the immediate count at dword or qword width.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_arithmetic_right_shift"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_arithmetic_right_shift"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_arithmetic_right_shift"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_arithmetic_right_shift"]}
     },
     "xed:aa384657bd61ed5fbe8f4bf8": {
       "comment": "AMD64 0x09 supports 32- and 64-bit register operands.",
