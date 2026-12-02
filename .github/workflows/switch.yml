@@ -66,7 +66,7 @@ jobs:
           set -euo pipefail
           make switch
           test "$(dd if=build/Skrillex-Universal.nro bs=1 skip=16 count=4 2>/dev/null)" = NRO0
-          git archive --format=tar.gz --prefix=skrillex/ -o build/Skrillex-Universal-source.tar.gz HEAD
+          git -c safe.directory="$GITHUB_WORKSPACE" archive --format=tar.gz --prefix=skrillex/ -o build/Skrillex-Universal-source.tar.gz HEAD
           (cd build && sha256sum Skrillex-Universal.nro Skrillex-Universal-source.tar.gz > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
