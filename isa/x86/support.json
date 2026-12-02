@@ -705,6 +705,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_byte_and_registers"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_byte_and_registers"]}
     },
+    "xed:73a1fdb5e22cc0798bd9f54f": {
+      "comment": "AMD64 two-operand 0F AF multiplies dword and qword registers and sets CF/OF when the signed product does not fit the destination width.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_imul"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_imul"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_imul"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_imul"]}
+    },
     "xed:752cc0a4158575fa9434fb2e": {
       "comment": "AMD64 83 /3 SBB consumes incoming CF in its register-destination form.",
       "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]},

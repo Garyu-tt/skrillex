@@ -1198,6 +1198,102 @@ static void verify_system_register_bts_immediate(SkrX64RunMode mode) {
     usir_program_free(&program);
 }
 
+static void verify_system_register_imul(SkrX64RunMode mode) {
+    const uint64_t sign64 = UINT64_C(0x8000000000000000);
+    const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED;
+    const uint64_t carry_overflow = UINT64_C(0x801);
+    const uint64_t undefined = UINT64_C(0xd4); /* PF/AF/ZF/SF */
+    const struct {
+        uint8_t code[5];
+        unsigned length, destination, source, overflow;
+        uint64_t old_destination, old_source, product;
+    } cases[] = {
+        {{0x48, 0x0f, 0xaf, 0xc1}, 4, 0, 1, 0, /* Linux memset IMUL RAX,RCX */
+         UINT64_C(0x0101010101010101), 0, 0},
+        {{0x48, 0x0f, 0xaf, 0xc1}, 4, 0, 1, 0,
+         UINT64_C(0x0101010101010101), 0x7f, UINT64_C(0x7f7f7f7f7f7f7f7f)},
+        {{0x48, 0x0f, 0xaf, 0xc1}, 4, 0, 1, 1,
+         UINT64_C(0x0101010101010101), 0x80, UINT64_C(0x8080808080808080)},
+        {{0x48, 0x0f, 0xaf, 0xc1}, 4, 0, 1, 1, sign64, UINT64_MAX, sign64},
+        {{0x48, 0x0f, 0xaf, 0xc1}, 4, 0, 1, 0, sign64, 1, sign64},
+        {{0x48, 0x0f, 0xaf, 0xc1}, 4, 0, 1, 0, sign64 - 1, UINT64_MAX, sign64 + 1},
+        {{0x48, 0x0f, 0xaf, 0xc1}, 4, 0, 1, 1,
+         UINT32_MAX, UINT32_MAX, UINT64_C(0xfffffffe00000001)},
+        {{0x48, 0x0f, 0xaf, 0xc1}, 4, 0, 1, 1,
+         UINT64_C(0xffffffff00000001), UINT64_C(0xffffffff00000001), UINT64_C(0xfffffffe00000001)},
+        {{0x48, 0x0f, 0xaf, 0xc1}, 4, 0, 1, 0,
+         UINT64_C(0xfffffffe), UINT64_C(0xffffffff80000000), UINT64_C(0x8000000100000000)},
+        {{0x44, 0x0f, 0xaf, 0xd1}, 4, 10, 1, 1, /* REX.R */
+         UINT64_C(0x112233447fffffff), UINT64_C(0xaabbccdd00000002), UINT64_C(0xfffffffe)},
+        {{0x41, 0x0f, 0xaf, 0xc9}, 4, 1, 9, 1, /* REX.B */
+         UINT64_C(0x1122334480000000), UINT64_C(0xaabbccddffffffff), UINT64_C(0x80000000)},
+        {{0x41, 0x0f, 0xaf, 0xc9}, 4, 1, 9, 0,
+         UINT64_C(0x1122334480000000), UINT64_C(0xaabbccdd00000001), UINT64_C(0x80000000)},
+        {{0x45, 0x0f, 0xaf, 0xc0}, 4, 8, 8, 0, /* R8D squares its original low 32 bits. */
+         UINT64_C(0x11223344fffffff9), UINT64_C(0x11223344fffffff9), 49},
+        {{0x4d, 0x0f, 0xaf, 0xdb}, 4, 11, 11, 1, sign64, sign64, 0},
+        {{0x66, 0x4d, 0x0f, 0xaf, 0xc1}, 5, 8, 9, 0, /* REX.W wins. */
+         UINT64_C(0x100000001), UINT64_C(0x100), UINT64_C(0x10000000100)}
+    };
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrX64Lapic lapic = {0};
+    assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+    const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+    for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
+        const unsigned length = cases[sample].length;
+        const unsigned destination = cases[sample].destination;
+        memcpy(fixture.code[0], cases[sample].code, length);
+        for (unsigned seed = 0; seed < 3; ++seed) {
+            const uint64_t direction_flag = seed == 1 ? UINT64_C(1) << 10 : 0;
+            const uint64_t direction_defined = seed != 2 ? CMP_DF : 0;
+            const uint64_t expected_status = cases[sample].overflow ? carry_overflow : 0;
+            SkrX64SystemState state = {
+                .registers = {[4] = DATA_VA + PAGE},
+                .rip = CODE_VA,
+                .rflags = fixed | direction_flag | undefined | (expected_status ^ carry_overflow),
+                .defined_flags = direction_defined | CMP_PF | CMP_AF | CMP_ZF | CMP_SF |
+                                 (seed == 2 ? 0 : CMP_CF | CMP_OF)
+            };
+            state.registers[destination] = cases[sample].old_destination;
+            state.registers[cases[sample].source] = cases[sample].old_source;
+            uint64_t expected[16];
+            memcpy(expected, state.registers, sizeof expected);
+            expected[destination] = cases[sample].product;
+            SkrX64RunResult result;
+            assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                                      length, &state, 1, mode, &result) ==
+                   SKR_X64_RUN_BUDGET_EXHAUSTED);
+            assert(result.instructions == 1 && state.rip == CODE_VA + length);
+            assert(!memcmp(state.registers, expected, sizeof expected));
+            assert((state.rflags & ~undefined) == (fixed | direction_flag | expected_status));
+            assert(state.defined_flags == (CMP_CF | CMP_OF | direction_defined));
+            if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+        }
+    }
+
+    UsirProgram program;
+    usir_program_init(&program);
+    SkrX64LiftResult lift;
+    for (size_t length = 1; length < cases[0].length; ++length) {
+        assert(skr_x64_lift_block(cases[0].code, length, CODE_VA, &program, &lift) ==
+               USIR_STATUS_UNSUPPORTED);
+        assert(lift.needs_more && !lift.instruction_count && !program.instruction_count);
+    }
+    const struct { uint8_t code[5]; unsigned length; } rejected[] = {
+        {{0x0f, 0xaf, 0x01}, 3},             /* Memory source, dword. */
+        {{0x48, 0x0f, 0xaf, 0x01}, 4},       /* Memory source, qword. */
+        {{0x66, 0x0f, 0xaf, 0xc1}, 4},       /* Word operand. */
+        {{0xf0, 0x48, 0x0f, 0xaf, 0xc1}, 5}  /* LOCK on a register destination. */
+    };
+    for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
+        assert(skr_x64_lift_block(rejected[sample].code, rejected[sample].length,
+                                  CODE_VA, &program, &lift) == USIR_STATUS_UNSUPPORTED);
+        assert(!lift.needs_more && !lift.instruction_count && !program.instruction_count);
+    }
+    usir_program_free(&program);
+}
+
 static void verify_system_accumulator_pair_sign_extension(SkrX64RunMode mode) {
     const uint64_t old_rdx = UINT64_C(0x7654321089abcdef);
     const uint64_t flags = SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0xc91);
@@ -2391,6 +2487,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_system_word_xor(mode);
     verify_system_register_bt_immediate(mode);
     verify_system_register_bts_immediate(mode);
+    verify_system_register_imul(mode);
     verify_system_accumulator_pair_sign_extension(mode);
     verify_system_accumulator_widening(mode);
     verify_system_register_inc(mode);
@@ -2436,6 +2533,7 @@ int main(void) {
         puts("AMD64 qword immediate AND, split writes, PTE aliases and MMIO rejection: PASS (AArch64)");
         puts("AMD64 register-immediate BT widths, flags and decode limits: PASS (AArch64)");
         puts("AMD64 register-immediate BTS bit insertion, widths and flag effects: PASS (AArch64)");
+        puts("AMD64 two-operand register IMUL widths, signed overflow and flags: PASS (AArch64)");
         puts("AMD64 CWD/CDQ/CQO register widths and flag preservation: PASS (AArch64)");
         puts("AMD64 CBW/CWDE/CDQE accumulator widths and flag preservation: PASS (AArch64)");
         puts("AMD64 register INC/DEC, overflow and carry preservation: PASS (AArch64)");
@@ -2456,6 +2554,7 @@ int main(void) {
         puts("AMD64 qword immediate AND, split writes, PTE aliases and MMIO rejection: PASS (USIR)");
         puts("AMD64 register-immediate BT widths, flags and decode limits: PASS (USIR)");
         puts("AMD64 register-immediate BTS bit insertion, widths and flag effects: PASS (USIR)");
+        puts("AMD64 two-operand register IMUL widths, signed overflow and flags: PASS (USIR)");
         puts("AMD64 CWD/CDQ/CQO register widths and flag preservation: PASS (USIR)");
         puts("AMD64 CBW/CWDE/CDQE accumulator widths and flag preservation: PASS (USIR)");
         puts("AMD64 register INC/DEC, overflow and carry preservation: PASS (USIR)");

@@ -15,6 +15,7 @@ typedef enum InstructionKind {
     X64_ALU_REGISTER,
     X64_ALU_IMMEDIATE,
     X64_MULTIPLY_IMMEDIATE,
+    X64_MULTIPLY_REGISTER,
     X64_BIT_TEST_IMMEDIATE,
     X64_BIT_TEST_SET_IMMEDIATE,
     X64_SIGN_ACCUMULATOR_PAIR,
@@ -378,6 +379,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const int test_group = opcode == 0xf6 || opcode == 0xf7;
     const int cmp_al = opcode == 0x3c;
     const int multiply_immediate = opcode == 0x69 || opcode == 0x6b;
+    const int multiply_register = secondary == 0xaf;
     const int bit_test_immediate = opcode == 0x0f && code[position] == 0xba;
     const int extend_accumulator = opcode == 0x98;
     const int sign_accumulator_pair = opcode == 0x99;
@@ -390,7 +392,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         (operand16 && !sized_move && !sized_compare && !immediate_group && opcode != 0xf7 &&
          opcode != 0xa9 && !register_destination_alu && !sbb_modrm && !sub_modrm && !sbb_accumulator &&
          !cmov && !setcc && !long_nop && !extend_move && !cmp_al && !xor_modrm && !bit_test_immediate &&
-         !extend_accumulator && !sign_accumulator_pair && !(multiply_immediate && (rex & 8u))))
+         !extend_accumulator && !sign_accumulator_pair &&
+         !((multiply_immediate || multiply_register) && (rex & 8u))))
         return DECODE_UNSUPPORTED;
 
     DecodedInstruction decoded = {0};
@@ -404,17 +407,20 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         decoded.destination = (opcode - 0xb8) | rm_extension;
         decoded.immediate = read_le(code + position, count);
         position += count;
-    } else if (multiply_immediate) {
+    } else if (multiply_immediate || multiply_register) {
+        if (multiply_register) ++position; /* 0F AF */
         if (position == size) return DECODE_INCOMPLETE;
         const unsigned modrm = code[position++];
         if ((modrm >> 6) != 3u) return DECODE_UNSUPPORTED;
-        const unsigned count = opcode == 0x6b ? 1 : 4;
-        if (size - position < count) return DECODE_INCOMPLETE;
-        decoded.kind = X64_MULTIPLY_IMMEDIATE;
+        decoded.kind = multiply_immediate ? X64_MULTIPLY_IMMEDIATE : X64_MULTIPLY_REGISTER;
         decoded.destination = ((modrm >> 3) & 7u) | reg_extension;
         decoded.source = (modrm & 7u) | rm_extension;
-        decoded.immediate = sign_extend(read_le(code + position, count), count * 8);
-        position += count;
+        if (multiply_immediate) {
+            const unsigned count = opcode == 0x6b ? 1 : 4;
+            if (size - position < count) return DECODE_INCOMPLETE;
+            decoded.immediate = sign_extend(read_le(code + position, count), count * 8);
+            position += count;
+        }
     } else if (bit_test_immediate) {
         ++position; /* 0F BA */
         if (position == size) return DECODE_INCOMPLETE;
@@ -1005,15 +1011,62 @@ static UsirValue multiply_immediate_overflow(UsirProgram *program, unsigned widt
     return binary(program, USIR_OP_IOR, 1, below, above);
 }
 
-static int lift_multiply_immediate(UsirProgram *program, const DecodedInstruction *instruction) {
+static UsirValue multiply_qword_high(UsirProgram *program, UsirValue left, UsirValue right) {
+    const UsirValue split = constant(program, 64, 32);
+    const UsirValue mask = constant(program, 64, UINT32_MAX);
+    const UsirValue left_high = binary(program, USIR_OP_ASHR, 64, left, split);
+    const UsirValue right_high = binary(program, USIR_OP_ASHR, 64, right, split);
+    const UsirValue left_low = binary(program, USIR_OP_IAND, 64, left, mask);
+    const UsirValue right_low = binary(program, USIR_OP_IAND, 64, right, mask);
+
+    /* Each signed high half times an unsigned low half fits i64 even after
+       adding an unsigned 32-bit carry. Recover each carry with a signed shift. */
+    const UsirValue low_product = binary(program, USIR_OP_IMUL, 64, left_low, right_low);
+    const UsirValue low_carry = binary(program, USIR_OP_LSHR, 64, low_product, split);
+    const UsirValue left_cross = binary(program, USIR_OP_IMUL, 64, left_high, right_low);
+    const UsirValue left_sum = binary(program, USIR_OP_IADD, 64, left_cross, low_carry);
+    const UsirValue left_carry = binary(program, USIR_OP_ASHR, 64, left_sum, split);
+    const UsirValue left_remainder = binary(program, USIR_OP_IAND, 64, left_sum, mask);
+    const UsirValue right_cross = binary(program, USIR_OP_IMUL, 64, left_low, right_high);
+    const UsirValue right_sum = binary(program, USIR_OP_IADD, 64, right_cross, left_remainder);
+    const UsirValue right_carry = binary(program, USIR_OP_ASHR, 64, right_sum, split);
+    const UsirValue carries = binary(program, USIR_OP_IADD, 64, left_carry, right_carry);
+    const UsirValue high_product = binary(program, USIR_OP_IMUL, 64, left_high, right_high);
+    return binary(program, USIR_OP_IADD, 64, high_product, carries);
+}
+
+static UsirValue multiply_register_overflow(UsirProgram *program, unsigned width,
+                                            UsirValue left, UsirValue right, UsirValue product) {
+    UsirValue full_or_high;
+    UsirValue sign_extension;
+    if (width == 32) {
+        const UsirType i64 = usir_type_integer(64);
+        const UsirValue wide_left = usir_emit_value(program, USIR_OP_SIGN_EXTEND, i64, &left, 1, 0, 0);
+        const UsirValue wide_right = usir_emit_value(program, USIR_OP_SIGN_EXTEND, i64, &right, 1, 0, 0);
+        full_or_high = binary(program, USIR_OP_IMUL, 64, wide_left, wide_right);
+        sign_extension = usir_emit_value(program, USIR_OP_SIGN_EXTEND, i64, &product, 1, 0, 0);
+    } else {
+        full_or_high = multiply_qword_high(program, left, right);
+        sign_extension = binary(program, USIR_OP_ASHR, 64, product, constant(program, 64, 63));
+    }
+    const UsirValue fits = binary(program, USIR_OP_ICMP_EQ, 1, full_or_high, sign_extension);
+    return binary(program, USIR_OP_IXOR, 1, fits, constant(program, 1, 1));
+}
+
+static int lift_multiply(UsirProgram *program, const DecodedInstruction *instruction) {
     const unsigned width = instruction->width;
     const UsirValue source = read_register(program, width, instruction->source);
-    const UsirValue factor = constant(program, width,
-        instruction->immediate & (UINT64_MAX >> (64 - width)));
+    const int immediate = instruction->kind == X64_MULTIPLY_IMMEDIATE;
+    const UsirValue factor = immediate
+        ? constant(program, width, instruction->immediate & (UINT64_MAX >> (64 - width)))
+        : instruction->destination == instruction->source
+            ? source : read_register(program, width, instruction->destination);
     const UsirValue value = binary(program, USIR_OP_IMUL, width, source, factor);
-    const UsirValue overflow = multiply_immediate_overflow(program, width, source,
-                                                          instruction->immediate);
-    if (!value || !set_flag(program, USIR_FLAG_CARRY, overflow) ||
+    if (!value) return 0;
+    const UsirValue overflow = immediate
+        ? multiply_immediate_overflow(program, width, source, instruction->immediate)
+        : multiply_register_overflow(program, width, source, factor, value);
+    if (!set_flag(program, USIR_FLAG_CARRY, overflow) ||
         !set_flag(program, USIR_FLAG_OVERFLOW, overflow)) return 0;
     static const UsirFlag undefined[] = {
         USIR_FLAG_SIGN, USIR_FLAG_ZERO, USIR_FLAG_AUXILIARY, USIR_FLAG_PARITY
@@ -1151,7 +1204,8 @@ static int lift_register_effect(UsirProgram *program,
     case X64_NEGATE:
         return lift_alu(program, instruction);
     case X64_MULTIPLY_IMMEDIATE:
-        return lift_multiply_immediate(program, instruction);
+    case X64_MULTIPLY_REGISTER:
+        return lift_multiply(program, instruction);
     case X64_BIT_TEST_IMMEDIATE:
     case X64_BIT_TEST_SET_IMMEDIATE:
         return lift_bit_test_immediate(program, instruction);

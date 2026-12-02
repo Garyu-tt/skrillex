@@ -232,7 +232,10 @@ The kernel then adds PGE. Both runners retain the sequence `0x20`,
 `0xffffffff81250e7c` after 779,883,970 guest instructions. Both accept
 `CR0=0x80050033` and enter the kernel's C startup. The next stop is
 `IMUL RAX,RCX` inside the BSS-clearing routine at `0xffffffff8239d3d1`
-after 779,884,030 guest instructions.
+after 779,884,030 guest instructions. Both runners then retire the
+multiply with RAX zero and CF and OF clear. They complete the
+BSS-clearing routine and reach `XOR DIL,0x80` at `0xffffffff837c8b74`
+after 780,912,639 instructions.
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index
