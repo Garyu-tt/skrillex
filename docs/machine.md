@@ -159,6 +159,8 @@ ZF and DF are preserved. The same checked access covers split pages.
 System qword memory `BT` uses that signed index calculation for a
 read-only operand. It can read a write-protected mapping and leaves
 the data and page Dirty bits unchanged.
+System `LOCK BTR` clears the selected qword bit and uses the same
+checked write even if the bit was already zero.
 [Intel SDM, BTS](https://cdrdv2-public.intel.com/825743/325462-sdm-vol-1-2abcd-3abcd-4.pdf#page=722).
 
 The System dispatcher copies MOVS byte, word, dword and qword elements
@@ -327,6 +329,9 @@ and OF undefined. Both reach the qword memory `BT` at
 `0x191` selects bit 17 of the qword at `0xffffffff8377c7e0`.
 Both runners read its zero value into CF at 780,943,522 and reach
 `LOCK BTR` at `0xffffffff812737aa` after 780,943,557 instructions.
+They retire the reset with CF clear and the selected qword still zero.
+Both reach the unlocked memory `BTS` at `0xffffffff812737c4` after
+780,943,563 guest instructions.
 [Intel SDM, rotate count and flags](https://cdrdv2-public.intel.com/789581/325383-sdm-vol-2abcd.pdf#page=1263).
 [WSL Linux printk ring buffer](https://raw.githubusercontent.com/microsoft/WSL2-Linux-Kernel/linux-msft-wsl-6.18.33.2/kernel/printk/printk_ringbuffer.c).
 

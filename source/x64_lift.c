@@ -364,11 +364,11 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     if (opcode == 0x0f && position == size) return DECODE_INCOMPLETE;
     const unsigned secondary = opcode == 0x0f ? code[position] : 0;
     const int locked_compare_exchange = locked && secondary == 0xb1 && (rex & 8u);
-    const int locked_bit_test_set = locked && secondary == 0xab && (rex & 8u);
+    const int locked_bit_modify = locked && (secondary == 0xab || secondary == 0xb3) && (rex & 8u);
     const int memory_bit_test = system_mode && !locked && secondary == 0xa3 && (rex & 8u);
     const int locked_byte_immediate = locked && opcode == 0x80;
     if (locked && (operand16 || segment != SKR_X64_ADDRESS_FLAT ||
-                   (opcode != 0xff && !locked_compare_exchange && !locked_bit_test_set &&
+                   (opcode != 0xff && !locked_compare_exchange && !locked_bit_modify &&
                     !locked_byte_immediate)))
         return DECODE_UNSUPPORTED;
     const int cmov = (secondary & 0xf0u) == 0x40u;
@@ -421,8 +421,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     decoded.width = byte_operand ? 8 : rex & 8u ? 64 : operand16 ? 16 : 32;
     unsigned reg_extension = (rex & 4u) << 1;
     unsigned rm_extension = (rex & 1u) << 3;
-    if (locked_compare_exchange || locked_bit_test_set || memory_bit_test) {
-        ++position; /* 0F B1 / 0F AB / 0F A3 */
+    if (locked_compare_exchange || locked_bit_modify || memory_bit_test) {
+        ++position; /* Two-byte memory opcode. */
         if (position == size) return DECODE_INCOMPLETE;
         const unsigned modrm = code[position++];
         if ((modrm >> 6) == 3u) return DECODE_UNSUPPORTED;
@@ -436,10 +436,11 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         decoded.memory_access.is_read_modify_write = !memory_bit_test;
         decoded.memory_access.is_read_only_alu = memory_bit_test;
         decoded.compare_exchange = locked_compare_exchange;
-        if (locked_bit_test_set || memory_bit_test) {
+        if (locked_bit_modify || memory_bit_test) {
             decoded.memory_access.is_bit_string = 1;
             decoded.memory_access.data_register = (uint8_t)decoded.source;
         }
+        if (locked_bit_modify) decoded.operation = secondary == 0xb3 ? USIR_OP_IXOR : USIR_OP_IOR;
     } else if (opcode >= 0xb8 && opcode <= 0xbf) {
         unsigned count = decoded.width / 8;
         if (size - position < count) return DECODE_INCOMPLETE;
@@ -932,7 +933,8 @@ static int emit_bit_test_flags(UsirProgram *program, UsirValue bit) {
 }
 
 static int lift_memory_bit_test(UsirProgram *program, UsirValue address,
-                                UsirValue prior, const SkrX64MemoryAccess *access) {
+                                UsirValue prior, const SkrX64MemoryAccess *access,
+                                UsirOpcode operation) {
     const UsirValue index = read_register(program, 64, access->data_register);
     const UsirValue shift = binary(program, USIR_OP_IAND, 64, index, constant(program, 64, 63));
     const UsirValue mask = binary(program, USIR_OP_SHL, 64, constant(program, 64, 1), shift);
@@ -940,7 +942,9 @@ static int lift_memory_bit_test(UsirProgram *program, UsirValue address,
     const UsirValue old_bit = binary(program, USIR_OP_ICMP_EQ, 1, selected, mask);
     if (!emit_bit_test_flags(program, old_bit)) return 0;
     if (!access->is_store) return 1;
-    const UsirValue value = binary(program, USIR_OP_IOR, 64, prior, mask);
+    /* XOR clears only an already-set selected bit. */
+    const UsirValue operand = operation == USIR_OP_IXOR ? selected : mask;
+    const UsirValue value = binary(program, operation, 64, prior, operand);
     const UsirValue store[] = {address, value};
     return value && usir_emit_effect(program, USIR_OP_STORE, store, 2, 0, 0) == USIR_STATUS_OK;
 }
@@ -960,7 +964,7 @@ static int lift_memory(UsirProgram *program, const DecodedInstruction *instructi
         if (instruction->compare_exchange)
             return lift_compare_exchange(program, address, prior, instruction->source);
         if (access->is_bit_string)
-            return lift_memory_bit_test(program, address, prior, access);
+            return lift_memory_bit_test(program, address, prior, access, instruction->operation);
         if (access->load_register_width) return lift_extend_move(program, instruction, prior);
         if (access->is_read_only_alu && instruction->conditional_move)
             return lift_conditional_move(program, instruction, prior);

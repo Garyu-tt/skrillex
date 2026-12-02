@@ -299,6 +299,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_single_bit_shifts"]},
       "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_single_bit_shifts"]}
     },
+    "xed:2df903358d463ae8483b56d0": {
+      "comment": "AMD64 System LOCK REX.W 0F B3 clears a bit in checked qword RAM using a signed register offset and returns its old value in CF.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_locked_btr_register"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_locked_btr_register"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_locked_btr_register"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_locked_btr_register"]}
+    },
     "xed:2fec3bd3cd06cb96f97fbc84": {
       "comment": "AMD64 CMOVB supports word, dword and qword operands in the shared conditional move path.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_cmov_conditions", "test:tests/x64_paged_regression.c::verify_paged_cmov_false_read_fault", "test:tests/x64_paged_regression.c::verify_segmented_cmov"]},
