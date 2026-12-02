@@ -391,11 +391,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]}
     },
     "xed:3bf5db75ef26fd5e6f9cb150": {
-      "comment": "AMD64 IMUL 6B with sign-extended imm8 supports dword and qword register operands.",
-      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_imul_immediate"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_imul_immediate"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_imul_immediate"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_imul_immediate"]}
+      "comment": "AMD64 IMUL 6B sign-extends imm8 and accepts a dword or qword register or checked RAM source.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_imul_immediate", "test:tests/x64_paged_regression.c::verify_paged_memory_source_imul"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_imul_immediate", "test:tests/x64_paged_regression.c::verify_paged_memory_source_imul"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_imul_immediate", "test:tests/x64_paged_regression.c::verify_paged_memory_source_imul"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_imul_immediate", "test:tests/x64_paged_regression.c::verify_paged_memory_source_imul"]}
     },
     "xed:3ceae41ffecd728ab9f806d0": {
       "comment": "AMD64 1A SBB consumes incoming CF in its register-destination form.",
@@ -734,11 +734,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_byte_and_registers"]}
     },
     "xed:73a1fdb5e22cc0798bd9f54f": {
-      "comment": "AMD64 two-operand 0F AF multiplies dword and qword registers and sets CF/OF when the signed product does not fit the destination width.",
-      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_imul"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_imul"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_imul"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_imul"]}
+      "comment": "AMD64 two-operand 0F AF multiplies dword or qword register and checked RAM sources. CF and OF are set when the signed product does not fit.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_imul", "test:tests/x64_paged_regression.c::verify_paged_memory_source_imul"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_imul", "test:tests/x64_paged_regression.c::verify_paged_memory_source_imul"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_imul", "test:tests/x64_paged_regression.c::verify_paged_memory_source_imul"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_imul", "test:tests/x64_paged_regression.c::verify_paged_memory_source_imul"]}
     },
     "xed:752cc0a4158575fa9434fb2e": {
       "comment": "AMD64 83 /3 SBB consumes incoming CF in its register-destination form.",
@@ -1014,11 +1014,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_cl_shifts", "test:tests/aarch64_emit_regression.c::stateful_select_and_flag_guard_fixture"]}
     },
     "xed:981f1276013eb3b9635790a2": {
-      "comment": "AMD64 IMUL 69 with sign-extended imm32 supports dword and qword register operands.",
-      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_imul_immediate"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_imul_immediate"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_imul_immediate"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_imul_immediate"]}
+      "comment": "AMD64 IMUL 69 accepts a dword or qword register or checked RAM source. It sign-extends imm32 for a qword result.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_imul_immediate", "test:tests/x64_paged_regression.c::verify_paged_memory_source_imul"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_imul_immediate", "test:tests/x64_paged_regression.c::verify_paged_memory_source_imul"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_imul_immediate", "test:tests/x64_paged_regression.c::verify_paged_memory_source_imul"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_imul_immediate", "test:tests/x64_paged_regression.c::verify_paged_memory_source_imul"]}
     },
     "xed:99f2f50a9f2629dfe6112db0": {
       "comment": "AMD64 CPL0 LGDT reads a ten-byte ModR/M RAM operand and persists GDTR.",

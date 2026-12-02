@@ -402,7 +402,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         opcode == 0x28 || opcode == 0x2a || cmp_al;
     if ((segment != SKR_X64_ADDRESS_FLAT && !move && !compare && !immediate_group &&
          !test_group && !register_destination_alu && !sbb_modrm && !sub_modrm && !cmov &&
-         !extend_move && opcode != 0xff) ||
+         !extend_move && !multiply_immediate && !multiply_register && opcode != 0xff) ||
         (operand16 && !sized_move && !sized_compare && !immediate_group && opcode != 0xf7 &&
          opcode != 0xa9 && !register_destination_alu && !sbb_modrm && !sub_modrm && !sbb_accumulator &&
          !cmov && !setcc && !long_nop && !extend_move && !cmp_al && !xor_modrm && !bit_test_immediate &&
@@ -443,12 +443,25 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         if (multiply_register) ++position; /* 0F AF */
         if (position == size) return DECODE_INCOMPLETE;
         const unsigned modrm = code[position++];
-        if ((modrm >> 6) != 3u) return DECODE_UNSUPPORTED;
-        decoded.kind = multiply_immediate ? X64_MULTIPLY_IMMEDIATE : X64_MULTIPLY_REGISTER;
+        const unsigned count = !multiply_immediate ? 0 : opcode == 0x6b ? 1 : 4;
         decoded.destination = ((modrm >> 3) & 7u) | reg_extension;
-        decoded.source = (modrm & 7u) | rm_extension;
-        if (multiply_immediate) {
-            const unsigned count = opcode == 0x6b ? 1 : 4;
+        decoded.alu_uses_immediate = multiply_immediate;
+        if ((modrm >> 6) != 3u) {
+            if (!decode_memory_address(code, size, &position, modrm, rex,
+                                       instruction_pc, count, &decoded.memory_access))
+                return DECODE_INCOMPLETE;
+            decoded.kind = X64_MEMORY;
+            decoded.operation = USIR_OP_IMUL;
+            decoded.memory_access.width = (uint8_t)(decoded.width / 8);
+            decoded.memory_access.data_register = (uint8_t)decoded.destination;
+            decoded.memory_access.segment = (uint8_t)segment;
+            decoded.memory_access.is_read_only_alu = 1;
+        } else {
+            if (segment != SKR_X64_ADDRESS_FLAT) return DECODE_UNSUPPORTED;
+            decoded.kind = multiply_immediate ? X64_MULTIPLY_IMMEDIATE : X64_MULTIPLY_REGISTER;
+            decoded.source = (modrm & 7u) | rm_extension;
+        }
+        if (count) {
             if (size - position < count) return DECODE_INCOMPLETE;
             decoded.immediate = sign_extend(read_le(code + position, count), count * 8);
             position += count;
@@ -844,6 +857,9 @@ static UsirValue emit_integer_alu(UsirProgram *program, unsigned width,
 static int lift_conditional_move(UsirProgram *program, const DecodedInstruction *instruction,
                                  UsirValue source);
 
+static int lift_multiply(UsirProgram *program, const DecodedInstruction *instruction,
+                         UsirValue source);
+
 static int lift_extend_move(UsirProgram *program, const DecodedInstruction *instruction,
                             UsirValue source) {
     if (!source) return 0;
@@ -919,6 +935,7 @@ static int lift_memory(UsirProgram *program, const DecodedInstruction *instructi
         if (access->is_read_only_alu && instruction->conditional_move)
             return lift_conditional_move(program, instruction, prior);
         if (access->is_read_only_alu) {
+            if (instruction->operation == USIR_OP_IMUL) return lift_multiply(program, instruction, prior);
             UsirValue other = instruction->alu_uses_immediate
                 ? constant(program, width, instruction->immediate & (UINT64_MAX >> (64 - width)))
                 : read_move_register(program, width, instruction->source, instruction->source_shift);
@@ -1158,14 +1175,15 @@ static UsirValue multiply_register_overflow(UsirProgram *program, unsigned width
     return binary(program, USIR_OP_IXOR, 1, fits, constant(program, 1, 1));
 }
 
-static int lift_multiply(UsirProgram *program, const DecodedInstruction *instruction) {
+static int lift_multiply(UsirProgram *program, const DecodedInstruction *instruction,
+                         UsirValue source) {
     const unsigned width = instruction->width;
-    const UsirValue source = read_register(program, width, instruction->source);
-    const int immediate = instruction->kind == X64_MULTIPLY_IMMEDIATE;
+    const int immediate = instruction->alu_uses_immediate;
+    const int same_register = instruction->kind == X64_MULTIPLY_REGISTER &&
+                              instruction->destination == instruction->source;
     const UsirValue factor = immediate
         ? constant(program, width, instruction->immediate & (UINT64_MAX >> (64 - width)))
-        : instruction->destination == instruction->source
-            ? source : read_register(program, width, instruction->destination);
+        : same_register ? source : read_register(program, width, instruction->destination);
     const UsirValue value = binary(program, USIR_OP_IMUL, width, source, factor);
     if (!value) return 0;
     const UsirValue overflow = immediate
@@ -1303,7 +1321,8 @@ static int lift_register_effect(UsirProgram *program,
         return lift_alu(program, instruction);
     case X64_MULTIPLY_IMMEDIATE:
     case X64_MULTIPLY_REGISTER:
-        return lift_multiply(program, instruction);
+        return lift_multiply(program, instruction,
+                             read_register(program, instruction->width, instruction->source));
     case X64_BIT_TEST_IMMEDIATE:
     case X64_BIT_TEST_SET_IMMEDIATE:
         return lift_bit_test_immediate(program, instruction);

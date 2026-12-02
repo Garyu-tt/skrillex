@@ -790,8 +790,8 @@ static void verify_imul_immediate(SkrX64RunMode mode) {
     const struct { uint8_t bytes[6]; size_t length; unsigned needs_more; } rejected[] = {
         {{0x66, 0x6b, 0xff, 0x38}, 4, 0}, /* 16-bit operand */
         {{0x66, 0x69, 0xff, 0x38, 0}, 5, 0},
-        {{0x6b, 0x3f, 0x38}, 3, 0},       /* memory operand */
-        {{0x69, 0x3f, 0x38, 0, 0, 0}, 6, 0},
+        {{0x6b, 0x3f}, 2, 1},             /* memory operand with missing imm8 */
+        {{0x69, 0x3f, 0x38, 0, 0}, 5, 1}, /* memory operand with truncated imm32 */
         {{0x6b, 0xff}, 2, 1},             /* missing imm8 */
         {{0x48, 0x69, 0xff, 0x38, 0, 0}, 6, 1} /* truncated imm32 */
     };
