@@ -182,10 +182,11 @@ SkrX64RunStatus skr_x64_run_machine_paged(const SkrMachine *machine,
  * IRETQ each use one. HLT returns HALTED while awaiting an eligible IRQ.
  * State is in/out: after a runtime stop it describes the last committed
  * boundary, including the interrupt shadow needed to resume later.
- * MOVS with 64-bit addresses commits one RAM-to-RAM element at a time.
- * REP keeps RIP at the instruction until RCX reaches zero. A page fault
- * preserves completed elements and their updated RSI, RDI and RCX. Long
- * REP sequences can return BUDGET_EXHAUSTED before any instruction retires.
+ * MOVS and STOS with 64-bit addresses commit one checked RAM element at
+ * a time. REP keeps RIP at the instruction until RCX reaches zero. A
+ * page fault preserves completed elements and their updated indices
+ * and count. Long REP sequences can return BUDGET_EXHAUSTED before any
+ * instruction retires.
  * Supply bit 1 in RFLAGS. Modeled flags are arithmetic, DF, IF and RF.
  * Guest interrupt handlers and resumed instructions use the same code span.
  * LIDT loads a ten-byte RAM descriptor and persists IDTR in state. The

@@ -48,7 +48,7 @@ typedef struct SkrX64MemoryAccess {
     uint8_t is_read_modify_write; /* An ADD reads the operand before its staged store. */
     uint8_t register_shift; /* Eight for AH, CH, DH or BH. */
     uint8_t is_immediate_store;
-    uint8_t is_read_only_alu; /* CMP and TEST consume a checked RAM read. */
+    uint8_t is_read_only_alu; /* The ALU instruction consumes a checked RAM read. */
     uint64_t store_value; /* Immediate operand at the destination width. */
 } SkrX64MemoryAccess;
 

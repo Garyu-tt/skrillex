@@ -587,10 +587,10 @@ static SkrX64SyscallStatus execute_msr(SystemCpu *cpu, const AddressSpace *space
     return SKR_X64_SYSCALL_OK;
 }
 
-static SkrX64RunStatus execute_string_move(const AddressSpace *space,
-                                          const SkrX64SystemInstruction *instruction,
-                                          SystemCpu *cpu, SkrBlockCache *cache,
-                                          SkrX64RunResult *result) {
+static SkrX64RunStatus execute_string_element(const AddressSpace *space,
+                                             const SkrX64SystemInstruction *instruction,
+                                             SystemCpu *cpu, SkrBlockCache *cache,
+                                             SkrX64RunResult *result) {
     uint64_t *registers = result->machine.registers;
     if (instruction->repeat && registers[1] == 0) return SKR_X64_RUN_OK;
 
@@ -600,6 +600,7 @@ static SkrX64RunStatus execute_string_move(const AddressSpace *space,
         return SKR_X64_RUN_EXECUTION_FAILED;
     }
 
+    const int copy = instruction->opcode == SKR_X64_SYSTEM_MOVE_STRING;
     uint64_t source_address = registers[6];
     if (instruction->source_segment == SKR_X64_ADDRESS_FS)
         source_address += cpu->segment_bases.fs;
@@ -611,17 +612,22 @@ static SkrX64RunStatus execute_string_move(const AddressSpace *space,
     DataStage source = {0}, destination = {0};
     AccessFault fault = {0};
     const uint8_t width = instruction->width;
-    if (!stage_data(&ram, source_address, width, DATA_READ, &source, &fault) ||
+    if ((copy && !stage_data(&ram, source_address, width, DATA_READ, &source, &fault)) ||
         !stage_data(&ram, registers[7], width, DATA_WRITE, &destination, &fault))
         return report_access_fault(result, &fault, width, SKR_X64_RUN_MEMORY_FAULT);
 
     /* Commit one complete element before publishing the next restart state. */
-    read_staged_data(&source);
-    memcpy(destination.bytes, source.bytes, width);
+    if (copy) {
+        read_staged_data(&source);
+        memcpy(destination.bytes, source.bytes, width);
+    } else {
+        for (unsigned byte = 0; byte < width; ++byte)
+            destination.bytes[byte] = (uint8_t)(registers[0] >> (8u * byte));
+    }
     write_staged_data(&destination);
     invalidate_all_blocks(cache, result);
     uint64_t step = (result->machine.flags & direction_flag) ? UINT64_C(0) - width : width;
-    registers[6] += step;
+    if (copy) registers[6] += step;
     registers[7] += step;
     if (instruction->repeat) --registers[1];
     return SKR_X64_RUN_OK;
@@ -647,6 +653,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_RETURN_NEAR:
         case SKR_X64_SYSTEM_JUMP_NEAR_REGISTER:
         case SKR_X64_SYSTEM_MOVE_STRING:
+        case SKR_X64_SYSTEM_STORE_STRING:
         case SKR_X64_SYSTEM_SYSCALL:
         case SKR_X64_SYSTEM_CPUID:
             break;
@@ -764,8 +771,8 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             uint64_t target = result->machine.registers[instruction->register_index];
             if (!canonical_span(target, 1)) return bad_control_target(result, target);
             arch.rip = target;
-        } else if (opcode == SKR_X64_SYSTEM_MOVE_STRING) {
-            SkrX64RunStatus status = execute_string_move(space, instruction, cpu, cache, result);
+        } else if (opcode == SKR_X64_SYSTEM_MOVE_STRING || opcode == SKR_X64_SYSTEM_STORE_STRING) {
+            SkrX64RunStatus status = execute_string_element(space, instruction, cpu, cache, result);
             if (status != SKR_X64_RUN_OK) return status;
             result->ir_status = USIR_STATUS_OK;
             if (instruction->repeat && result->machine.registers[1] != 0)
@@ -1046,7 +1053,8 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             if (status != SKR_X64_RUN_OK) goto memory_fault;
             result->stop_opcode = 0;
             /* Long REP instructions yield with their restart state even if none retired. */
-            if (system_instruction.opcode == SKR_X64_SYSTEM_MOVE_STRING &&
+            if ((system_instruction.opcode == SKR_X64_SYSTEM_MOVE_STRING ||
+                 system_instruction.opcode == SKR_X64_SYSTEM_STORE_STRING) &&
                 result->guest_pc == pc && ++pending_string_steps == X64_STRING_ITERATION_QUANTUM) {
                 status = SKR_X64_RUN_BUDGET_EXHAUSTED;
                 goto finish;

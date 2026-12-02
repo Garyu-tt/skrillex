@@ -104,14 +104,17 @@ committing RIP. The next fetch enforces the target page's execute permission.
 
 The System dispatcher copies MOVS byte, word, dword and qword elements
 between RAM operands with 64-bit addresses. DF sets the index direction.
-FS and GS select the source segment base. REP skips all data accesses
+FS and GS select the source segment base. STOS uses the same checked
+destination path and takes its element from AL, AX, EAX or RAX. It
+updates RDI and preserves RSI. REP skips all data accesses
 when RCX is zero. Each completed element commits memory and updates
-RSI, RDI and RCX. A fault leaves RIP on the string instruction so it can
+the indices and, for REP, RCX. A fault leaves RIP on the string instruction so it can
 resume with the remaining elements. The dispatcher checks interrupts
 between iterations under the current interrupt shadow. Long REP sequences
 can yield at the instruction budget boundary with zero retired instructions.
 [Intel SDM, MOVS](https://cdrdv2-public.intel.com/858447/253667-088-sdm-vol-2b.pdf#page=113),
-[Intel SDM, REP](https://cdrdv2-public.intel.com/929354/253667-093-sdm-vol-2b.pdf#page=572).
+[Intel SDM, REP](https://cdrdv2-public.intel.com/929354/253667-093-sdm-vol-2b.pdf#page=572),
+[Intel SDM, STOS](https://cdrdv2-public.intel.com/774492/325383-sdm-vol-2abcd.pdf#page=1401).
 
 `CLD` and `STD` use the shared AMD64 lift at CPL0 and CPL3. The prepared
 entry regression starts at offset `0x200` with RSI pointing at boot
@@ -122,14 +125,17 @@ the first two instructions of the Linux 6.12 compressed kernel's 64-bit entry.
 
 A separate probe uses the installed WSL2 6.18.33.2 `bzImage` entry bytes
 with prepared paging and a boot parameter page populated from that header.
-Both AMD64 execution modes run 216 instructions. The guest loads the
+Both AMD64 execution modes run 328,201 instructions. The guest loads the
 early IDT, reads and writes CR4, then returns from paging preparation.
 The backward `REP MOVSQ` copies `0x1085000` bytes of the prepared image
 before the guest reloads GDTR and jumps into the relocated code.
-The probe checks the complete copied span and restart progress during
-the copy. Intel KVM independently verifies the same transfer and entry
-point. The next stop is the BSS-clearing `REP STOSQ` at file offset
-`0x106bdc7` and relocated guest RIP `0x4b7fdc7`.
+`REP STOSQ` then clears `0x239b8` bytes of BSS and the guest reloads
+IDTR with base `0x4b9b050` and limit `0x1ff`. The identity-map helper
+uses the guest byte loop to clear the `0x20000`-byte page-table pool.
+The probe checks the entire copied image and both cleared spans. Intel
+KVM independently verifies these checkpoints. The next stop is
+`ADD RAX,[RIP+disp32]` at file offset `0x1071d89` and relocated
+guest RIP `0x4b85d89`.
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index
