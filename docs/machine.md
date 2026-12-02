@@ -187,7 +187,10 @@ startup stage and reach `PUSHFQ` at `0x1250ea0` after 779,880,691
 guest instructions. Both runners then save `RFLAGS=0x93` at
 `0x3403f38` and execute the startup's 16-bit `XOR DI,DI`. They
 reach `BT EDX,12` at `0x37b5db4` after 779,880,731 instructions
-with matching registers and flags.
+with matching registers and flags. `BT` clears CF for this EDX value
+and preserves ZF. Both runners take the same branch and begin building
+the early page tables. They reach `CDQ` at `0x37b5f46` after
+779,880,791 guest instructions.
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index

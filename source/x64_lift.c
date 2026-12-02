@@ -15,6 +15,7 @@ typedef enum InstructionKind {
     X64_ALU_REGISTER,
     X64_ALU_IMMEDIATE,
     X64_MULTIPLY_IMMEDIATE,
+    X64_BIT_TEST_IMMEDIATE,
     X64_NEGATE,
     X64_SHIFT,
     X64_SET_DIRECTION,
@@ -371,6 +372,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const int test_group = opcode == 0xf6 || opcode == 0xf7;
     const int cmp_al = opcode == 0x3c;
     const int multiply_immediate = opcode == 0x69 || opcode == 0x6b;
+    const int bit_test_immediate = opcode == 0x0f && code[position] == 0xba;
     const int byte_operand =
         byte_move || byte_compare || opcode == 0x80 || opcode == 0xa8 || opcode == 0xf6 ||
         opcode == 0x18 || opcode == 0x1a || opcode == 0x1c ||
@@ -379,7 +381,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
          !test_group && !register_destination_alu && !sbb_modrm && !sub_modrm && !cmov && !extend_move) ||
         (operand16 && !sized_move && !sized_compare && !immediate_group && opcode != 0xf7 &&
          opcode != 0xa9 && !register_destination_alu && !sbb_modrm && !sub_modrm && !sbb_accumulator &&
-         !cmov && !setcc && !long_nop && !extend_move && !cmp_al && !xor_modrm &&
+         !cmov && !setcc && !long_nop && !extend_move && !cmp_al && !xor_modrm && !bit_test_immediate &&
          !(multiply_immediate && (rex & 8u))))
         return DECODE_UNSUPPORTED;
 
@@ -405,6 +407,16 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         decoded.source = (modrm & 7u) | rm_extension;
         decoded.immediate = sign_extend(read_le(code + position, count), count * 8);
         position += count;
+    } else if (bit_test_immediate) {
+        ++position; /* 0F BA */
+        if (position == size) return DECODE_INCOMPLETE;
+        const unsigned modrm = code[position++];
+        if ((modrm >> 6) != 3u || ((modrm >> 3) & 7u) != 4u)
+            return DECODE_UNSUPPORTED;
+        if (position == size) return DECODE_INCOMPLETE;
+        decoded.kind = X64_BIT_TEST_IMMEDIATE;
+        decoded.source = (modrm & 7u) | rm_extension;
+        decoded.immediate = code[position++] & (decoded.width - 1);
     } else if (opcode == 0x8d) {
         if (position == size) return DECODE_INCOMPLETE;
         unsigned modrm = code[position++];
@@ -997,6 +1009,22 @@ static int lift_multiply_immediate(UsirProgram *program, const DecodedInstructio
     return set_register(program, instruction->destination, value);
 }
 
+static int lift_bit_test_immediate(UsirProgram *program, const DecodedInstruction *instruction) {
+    UsirValue source = read_move_register(program, instruction->width, instruction->source, 0);
+    if (!source) return 0;
+    UsirValue bit = usir_emit_value(program, USIR_OP_EXTRACT_BIT, usir_type_integer(1),
+                                    &source, 1, instruction->immediate, 0);
+    if (!set_flag(program, USIR_FLAG_CARRY, bit)) return 0;
+    static const UsirFlag undefined[] = {
+        USIR_FLAG_OVERFLOW, USIR_FLAG_SIGN, USIR_FLAG_AUXILIARY, USIR_FLAG_PARITY
+    };
+    for (size_t i = 0; i < sizeof undefined / sizeof undefined[0]; ++i) {
+        if (usir_emit_effect(program, USIR_OP_UNDEFINE_FLAG,
+                             NULL, 0, 0, undefined[i]) != USIR_STATUS_OK) return 0;
+    }
+    return 1;
+}
+
 static UsirValue shift_overflow_at_one(UsirProgram *program, const DecodedInstruction *instruction,
                                        UsirValue old, UsirValue shifted, UsirValue carry) {
     if (instruction->operation == USIR_OP_ASHR) return constant(program, 1, 0);
@@ -1101,6 +1129,8 @@ static int lift_register_effect(UsirProgram *program,
         return lift_alu(program, instruction);
     case X64_MULTIPLY_IMMEDIATE:
         return lift_multiply_immediate(program, instruction);
+    case X64_BIT_TEST_IMMEDIATE:
+        return lift_bit_test_immediate(program, instruction);
     case X64_SHIFT:
         return lift_shift(program, instruction);
     case X64_SET_DIRECTION:

@@ -1174,6 +1174,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
       "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]}
     },
+    "xed:be3e554a425ce0b20e3ea6a5": {
+      "comment": "AMD64 0F BA /4 with a register operand tests an immediate bit index modulo the word, dword or qword width.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_bt_immediate"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_bt_immediate"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_bt_immediate"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_bt_immediate"]}
+    },
     "xed:c0bca9fc7643b6b7ea1c59aa": {
       "comment": "AMD64 MOVSX sign-extends byte or word register sources without changing flags.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_move_extension_widths"]},
