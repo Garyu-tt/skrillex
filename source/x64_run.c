@@ -431,6 +431,11 @@ static SkrX64RunStatus bad_control_target(SkrX64RunResult *result, uint64_t targ
     return SKR_X64_RUN_EXECUTION_FAILED;
 }
 
+static int is_near_call(SkrX64SystemOpcode opcode) {
+    return opcode == SKR_X64_SYSTEM_CALL_NEAR || opcode == SKR_X64_SYSTEM_CALL_NEAR_REGISTER ||
+           opcode == SKR_X64_SYSTEM_CALL_NEAR_MEMORY;
+}
+
 static SkrX64RunStatus execute_near_stack(const AddressSpace *space,
                                          const SkrX64SystemInstruction *instruction,
                                          SkrX64InterruptState *arch, SkrBlockCache *cache,
@@ -439,9 +444,23 @@ static SkrX64RunStatus execute_near_stack(const AddressSpace *space,
     const int returning = opcode == SKR_X64_SYSTEM_RETURN_NEAR;
     const int pop_flags = opcode == SKR_X64_SYSTEM_POP_FLAGS;
     const int pop = returning || pop_flags || opcode == SKR_X64_SYSTEM_POP_REGISTER;
-    const int call = opcode == SKR_X64_SYSTEM_CALL_NEAR;
+    const int call = is_near_call(opcode);
+    const int call_memory = opcode == SKR_X64_SYSTEM_CALL_NEAR_MEMORY;
     const uint64_t return_pc = arch->rip + instruction->length;
-    const uint64_t call_target = return_pc + instruction->immediate;
+    uint64_t call_target = return_pc + instruction->immediate;
+    DataStage target = {0};
+    if (opcode == SKR_X64_SYSTEM_CALL_NEAR_REGISTER) {
+        call_target = result->machine.registers[instruction->register_index];
+    } else if (call_memory) {
+        /* An RSP-based operand uses the stack pointer before the push. */
+        const uint64_t linear = skr_x64_memory_address(&instruction->address, &result->machine);
+        AccessFault target_fault = {0};
+        result->memory_width = sizeof(uint64_t);
+        if (!stage_data(space, linear, sizeof(uint64_t), DATA_READ, &target, &target_fault) || target.is_mmio)
+            return report_access_fault(result, &target_fault, sizeof(uint64_t), SKR_X64_RUN_MEMORY_FAULT);
+        copy_staged_data(&target, 1);
+        call_target = load_qword(target.bytes);
+    }
     if (call && !canonical_span(call_target, 1)) return bad_control_target(result, call_target);
 
     const uint64_t address = pop ? arch->rsp : arch->rsp - sizeof(uint64_t);
@@ -488,6 +507,8 @@ static SkrX64RunStatus execute_near_stack(const AddressSpace *space,
             value = result->machine.registers[instruction->register_index];
         for (unsigned byte = 0; byte < sizeof value; ++byte)
             stage.bytes[byte] = (uint8_t)(value >> (byte * 8));
+        /* Both operands have passed preflight, including when their RAM overlaps. */
+        if (call_memory) skr_x64_mmu_apply_ad(&target.updates);
         write_staged_data(&stage);
         invalidate_all_blocks(cache, result);
         arch->rsp = address;
@@ -650,6 +671,8 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_POP_FLAGS:
         case SKR_X64_SYSTEM_PUSH_IMMEDIATE:
         case SKR_X64_SYSTEM_CALL_NEAR:
+        case SKR_X64_SYSTEM_CALL_NEAR_REGISTER:
+        case SKR_X64_SYSTEM_CALL_NEAR_MEMORY:
         case SKR_X64_SYSTEM_RETURN_NEAR:
         case SKR_X64_SYSTEM_JUMP_NEAR_REGISTER:
         case SKR_X64_SYSTEM_MOVE_STRING:
@@ -763,7 +786,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             invalidate_all_blocks(cache, result);
         } else if (opcode == SKR_X64_SYSTEM_PUSH_REGISTER || opcode == SKR_X64_SYSTEM_POP_REGISTER ||
                    opcode == SKR_X64_SYSTEM_PUSH_IMMEDIATE ||
-                   opcode == SKR_X64_SYSTEM_CALL_NEAR || opcode == SKR_X64_SYSTEM_RETURN_NEAR ||
+                   is_near_call(opcode) || opcode == SKR_X64_SYSTEM_RETURN_NEAR ||
                    opcode == SKR_X64_SYSTEM_POP_FLAGS) {
             SkrX64RunStatus status = execute_near_stack(space, instruction, &arch, cache, result);
             if (status != SKR_X64_RUN_OK) return status;
@@ -845,7 +868,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             if (opcode == SKR_X64_SYSTEM_WRITE_CR3) ++result->cr3_writes;
         }
         if (opcode != SKR_X64_SYSTEM_JUMP_FAR && opcode != SKR_X64_SYSTEM_RETURN_FAR &&
-            opcode != SKR_X64_SYSTEM_CALL_NEAR && opcode != SKR_X64_SYSTEM_RETURN_NEAR &&
+            !is_near_call(opcode) && opcode != SKR_X64_SYSTEM_RETURN_NEAR &&
             opcode != SKR_X64_SYSTEM_JUMP_NEAR_REGISTER)
             arch.rip += instruction->length;
         arch.rflags &= ~SKR_X64_INTERRUPT_RFLAGS_RF;

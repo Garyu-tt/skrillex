@@ -101,6 +101,9 @@ CPL0 can load IF. CPL3 keeps the active IF at IOPL 0. RF clears and bit 1
 reads as one. A request to enable an unmodeled writable mode stops before
 the stack changes. An indirect near `JMP r64` checks the target before
 committing RIP. The next fetch enforces the target page's execute permission.
+Near `CALL r/m64` latches the register or checked RAM target before
+committing the return-address push. The target read and stack write
+are staged together. `CALL [RSP]` addresses the original stack pointer.
 
 The System dispatcher copies MOVS byte, word, dword and qword elements
 between RAM operands with 64-bit addresses. DF sets the index direction.
@@ -125,17 +128,19 @@ the first two instructions of the Linux 6.12 compressed kernel's 64-bit entry.
 
 A separate probe uses the installed WSL2 6.18.33.2 `bzImage` entry bytes
 with prepared paging and a boot parameter page populated from that header.
-Both AMD64 execution modes run 328,201 instructions. The guest loads the
+Both AMD64 execution modes run 329,086 instructions. The guest loads the
 early IDT, reads and writes CR4, then returns from paging preparation.
 The backward `REP MOVSQ` copies `0x1085000` bytes of the prepared image
 before the guest reloads GDTR and jumps into the relocated code.
 `REP STOSQ` then clears `0x239b8` bytes of BSS and the guest reloads
 IDTR with base `0x4b9b050` and limit `0x1ff`. The identity-map helper
 uses the guest byte loop to clear the `0x20000`-byte page-table pool.
-The probe checks the entire copied image and both cleared spans. Intel
-KVM independently verifies these checkpoints. The next stop is
-`ADD RAX,[RIP+disp32]` at file offset `0x1071d89` and relocated
-guest RIP `0x4b85d89`.
+The guest builds its own four-level identity map and writes CR3 with
+`0x4bc1000`. The probe checks the full page pool and resumes with the old
+root temporarily unavailable, confirming that the new map supplies the
+following instruction fetches. Intel KVM verifies the handoff independently.
+The next stop is `AND byte [RDI+0x211],0xfd` at file offset `0x106f059`
+and relocated guest RIP `0x4b83059`.
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index
@@ -260,7 +265,8 @@ no recompilation. [Intel SDM, 64-bit segmentation](https://cdrdv2-public.intel.c
 CPUID is available at CPL0 and CPL3. The synthetic vendor is
 `SkrillexCPU!`, with basic range through leaf 7 and extended range through
 `0x80000008`. Leaf 1 reports MSR access and the prepared PAE paging
-profile with PGE. Leaf 7 and unmodeled leaves return zero. Extended leaf
+profile with PGE and conditional moves. Leaf 7 and unmodeled leaves
+return zero. Extended leaf
 `0x80000001` reports SYSCALL and long mode. NX and 1 GiB page support
 come from the initial guest paging configuration. Changing NXE leaves
 the reported NX capability intact. Leaf `0x80000008` reports the

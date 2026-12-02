@@ -273,6 +273,8 @@ static int opcode_produces_value(UsirOpcode opcode) {
     case USIR_OP_SET_REGISTER_SLICE:
     case USIR_OP_SET_FLAG:
     case USIR_OP_UNDEFINE_FLAG:
+    case USIR_OP_SET_FLAG_IF:
+    case USIR_OP_UNDEFINE_FLAG_IF:
     case USIR_OP_STORE:
     case USIR_OP_FENCE:
     case USIR_OP_DISPATCH:
@@ -393,6 +395,16 @@ UsirStatus usir_validate(const UsirProgram *program, char *error,
             valid = !instruction->result && instruction->input_count == 0 &&
                     instruction->auxiliary < USIR_FLAG_COUNT;
             break;
+        case USIR_OP_SET_FLAG_IF:
+        case USIR_OP_UNDEFINE_FLAG_IF: {
+            const int write = opcode == USIR_OP_SET_FLAG_IF;
+            const UsirType i1 = usir_type_integer(1);
+            valid = instruction->input_count == 1 + write &&
+                    usir_type_equal(input_type(program, instruction, 0), i1) &&
+                    (!write || usir_type_equal(input_type(program, instruction, 1), i1)) &&
+                    instruction->auxiliary < USIR_FLAG_COUNT;
+            break;
+        }
         case USIR_OP_IADD:
         case USIR_OP_ISUB:
         case USIR_OP_IMUL:
@@ -550,6 +562,8 @@ int usir_opcode_is_executable(UsirOpcode opcode) {
     case USIR_OP_GET_FLAG:
     case USIR_OP_SET_FLAG:
     case USIR_OP_UNDEFINE_FLAG:
+    case USIR_OP_SET_FLAG_IF:
+    case USIR_OP_UNDEFINE_FLAG_IF:
     case USIR_OP_IADD:
     case USIR_OP_ISUB:
     case USIR_OP_IMUL:
@@ -653,16 +667,20 @@ UsirStatus usir_execute(const UsirProgram *program, UsirMachine *machine,
             result = !!(machine->flags & bit);
             break;
         }
-        case USIR_OP_SET_FLAG: {
+        case USIR_OP_SET_FLAG:
+        case USIR_OP_SET_FLAG_IF: {
+            const int conditional = opcode == USIR_OP_SET_FLAG_IF;
+            if (conditional && !input[0]) break;
             uint64_t bit = UINT64_C(1) << instruction->auxiliary;
-            if (input[0] & 1) machine->flags |= bit;
+            if (input[conditional] & 1) machine->flags |= bit;
             else machine->flags &= ~bit;
             machine->defined_flags |= bit;
             break;
         }
         case USIR_OP_UNDEFINE_FLAG:
-            machine->defined_flags &=
-                ~(UINT64_C(1) << instruction->auxiliary);
+        case USIR_OP_UNDEFINE_FLAG_IF:
+            if (opcode == USIR_OP_UNDEFINE_FLAG || input[0])
+                machine->defined_flags &= ~(UINT64_C(1) << instruction->auxiliary);
             break;
         case USIR_OP_IADD:
             result = (input[0] + input[1]) & mask;
@@ -811,7 +829,7 @@ const char *usir_opcode_name(UsirOpcode opcode) {
         "dispatch_if",   "return",         "raise",
         "gpu_thread_id", "gpu_barrier",    "gpu_resource_load",
         "gpu_resource_store", "gpu_texture_sample", "get_register_slice",
-        "set_register_slice"};
+        "set_register_slice", "set_flag_if", "undefine_flag_if"};
     return opcode >= 0 && opcode < USIR_OP_COUNT ? names[opcode] : "invalid";
 }
 

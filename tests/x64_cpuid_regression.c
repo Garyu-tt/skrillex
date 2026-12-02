@@ -22,7 +22,7 @@ static void check_basic(const SkrX64MmuConfig *paging) {
     assert(vendor.eax == 7 && memcmp(bytes, "SkrillexCPU!", sizeof bytes) == 0);
     check_result(skr_x64_cpuid(paging, 0, UINT32_MAX), vendor);
 
-    const SkrX64CpuidResult version = {.eax = UINT32_C(0x600), .edx = UINT32_C(0x2060)};
+    const SkrX64CpuidResult version = {.eax = UINT32_C(0x600), .edx = UINT32_C(0xa060)};
     check_result(skr_x64_cpuid(paging, 1, 0), version);
     check_result(skr_x64_cpuid(paging, 1, UINT32_MAX), version);
 

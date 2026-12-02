@@ -16,6 +16,12 @@ vocabulary includes scalar arithmetic and comparisons, register and flag
 state, memory, control flow, atomics/fences, floating point, vectors, and GPU
 resource/workgroup operations.
 
+The conditional flag effects `SET_FLAG_IF` and `UNDEFINE_FLAG_IF`
+take an `i1` predicate first. A false predicate preserves the flag and
+its definedness. A true predicate writes a defined `i1` value or clears
+definedness, respectively. AMD64 variable shifts use these effects to
+preserve the incoming flags for a masked zero count.
+
 Vocabulary is not implementation. The portable executor currently implements
 the scalar integer, flag, byte-aligned load/store, dispatch, return, and raise
 families reported by `usir_opcode_is_executable()`. Floating-point, vector,

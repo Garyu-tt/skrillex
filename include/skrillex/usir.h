@@ -118,6 +118,10 @@ typedef enum UsirOpcode {
     USIR_OP_GET_REGISTER_SLICE,
     USIR_OP_SET_REGISTER_SLICE,
 
+    /* Update a flag only when the first i1 operand is true. */
+    USIR_OP_SET_FLAG_IF,
+    USIR_OP_UNDEFINE_FLAG_IF,
+
     USIR_OP_COUNT
 } UsirOpcode;
 

@@ -43,6 +43,11 @@ enum {
     REP_STOS_WORD = 0xf0,
     REP_STOS_DWORD = 0xf4,
     REP_STOS_QWORD = 0xf8,
+    INDIRECT_CALL_REGISTER = 0x100,
+    INDIRECT_CALL_STACK = 0x108,
+    INDIRECT_CALL_OVERLAP = 0x110,
+    INDIRECT_CALL_MEMORY = 0x118,
+    INDIRECT_CALL_RIP = 0x120,
     BOOT_CS = 8,
     BOOT_SS = 16,
     TARGET_CS = 24,
@@ -136,6 +141,16 @@ static const uint8_t guest_code[] = {
     [REP_STOS_WORD] = 0xf3, 0x66, 0xab,
     [REP_STOS_DWORD] = 0xf3, 0xab,
     [REP_STOS_QWORD] = 0xf3, 0x48, 0xab,
+    0xcc,
+    [INDIRECT_CALL_REGISTER] = 0x41, 0xff, 0xd3,                   /* call r11 */
+    0xcc,
+    [INDIRECT_CALL_STACK] = 0xff, 0x14, 0x24,                     /* call [rsp] */
+    0xcc,
+    [INDIRECT_CALL_OVERLAP] = 0xff, 0x54, 0x24, 0xf8,              /* call [rsp-8] */
+    0xcc,
+    [INDIRECT_CALL_MEMORY] = 0xff, 0x13,                          /* call [rbx] */
+    0xcc,
+    [INDIRECT_CALL_RIP] = 0xff, 0x15, 0xda, 0x1f, 0, 0,            /* call [STACK_VA1+0x100] */
     0xcc
 };
 
@@ -626,6 +641,212 @@ static void verify_register_jump_deferred_fetch(SkrX64RunMode mode) {
     assert(read_le(&fixture.machine, leaf_address(STACK_VA1), 8) == (STACK_PA1 | STACK_LEAF));
 }
 
+static void verify_indirect_call_round_trip(SkrX64RunMode mode) {
+    const uint64_t rsp = STACK_VA0 + 0x400;
+    const uint64_t return_slot = STACK_PA0 + 0x3f8;
+    const uint64_t target = CODE_VA + SUBROUTINE;
+    const struct { unsigned instruction, length; uint64_t pointer_slot; } cases[] = {
+        {INDIRECT_CALL_REGISTER, 3, 0},
+        {INDIRECT_CALL_STACK, 3, STACK_PA0 + 0x400},
+        {INDIRECT_CALL_OVERLAP, 4, STACK_PA0 + 0x3f8},
+        {INDIRECT_CALL_RIP, 6, STACK_PA1 + 0x100}
+    };
+    for (unsigned cpl = 0; cpl <= 3; cpl += 3) {
+        for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
+            Fixture fixture;
+            init_fixture(&fixture);
+            const SkrMachine *machine = &fixture.machine;
+            const uint64_t rip = CODE_VA + cases[sample].instruction;
+            const uint64_t return_pc = rip + cases[sample].length;
+            const uint64_t slot = cases[sample].pointer_slot;
+            SkrX64SystemState state = initial_state(rip, rsp, cpl);
+            if (slot) write64(machine, slot, target);
+            else state.registers[11] = target;
+            const uint16_t cs = state.cs, ss = state.ss;
+            uint64_t registers[16];
+            memcpy(registers, state.registers, sizeof registers);
+            SkrX64RunResult result;
+
+            assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+            assert(result.instructions == 1 && state.rip == target && state.cs == cs && state.ss == ss);
+            assert(state.rflags == RFLAGS && state.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
+            registers[4] = rsp - 8;
+            assert(!memcmp(state.registers, registers, sizeof registers));
+            assert(read_le(machine, return_slot, 8) == return_pc);
+            assert(read_le(machine, return_slot - 8, 8) == SENTINEL);
+            if (slot && slot != return_slot) assert(read_le(machine, slot, 8) == target);
+            assert(read_le(machine, leaf_address(STACK_VA0), 8) ==
+                   (STACK_PA0 | STACK_LEAF | PTE_ACCESSED | PTE_DIRTY));
+            if (cases[sample].instruction == INDIRECT_CALL_RIP)
+                assert(read_le(machine, leaf_address(STACK_VA1), 8) == (STACK_PA1 | STACK_LEAF | PTE_ACCESSED));
+
+            assert(run(&fixture, &state, 2, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+            assert(result.instructions == 2 && state.rip == return_pc && state.rflags == RFLAGS);
+            registers[4] = rsp;
+            registers[10] = return_pc; /* The subroutine observed its pushed return address. */
+            assert(!memcmp(state.registers, registers, sizeof registers));
+            if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks > 0);
+        }
+    }
+}
+
+static void verify_indirect_call_precise_faults(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    const SkrMachine *machine = &fixture.machine;
+    const uint64_t rip = CODE_VA + INDIRECT_CALL_MEMORY;
+    const uint64_t rsp = STACK_VA0 + 0x400;
+    const uint64_t target = CODE_VA + SUBROUTINE;
+    const uint64_t noncanonical = UINT64_C(0x0000800000000000);
+    const uint64_t pointer = GDT_VA0 + 0x100;
+    const uint64_t stack0_leaf = STACK_PA0 | STACK_LEAF;
+    const uint64_t stack1_leaf = STACK_PA1 | STACK_LEAF;
+    const uint64_t source_leaf = GDT_PA0 | GDT_LEAF;
+    write64(machine, GDT_PA0 + 0x100, noncanonical);
+    SkrX64SystemState state;
+    SkrX64RunResult result;
+
+    for (unsigned memory = 0; memory <= 1; ++memory) {
+        const uint64_t entry = memory ? rip : CODE_VA + INDIRECT_CALL_REGISTER;
+        state = initial_state(entry, rsp, 0);
+        state.registers[3] = pointer;
+        state.registers[11] = noncanonical;
+        const SkrX64SystemState before = state;
+        assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_EXECUTION_FAILED);
+        assert(!result.instructions && !result.exception_entries && state.rip == entry);
+        assert(result.memory_status == SKR_MACHINE_RANGE && result.memory_address == noncanonical);
+        assert(state.rflags == RFLAGS && !memcmp(state.registers, before.registers, sizeof state.registers));
+        assert(read_le(machine, leaf_address(GDT_VA0), 8) == source_leaf);
+        assert(read_le(machine, leaf_address(STACK_VA0), 8) == stack0_leaf);
+        assert(read_le(machine, STACK_PA0 + 0x3f8, 8) == SENTINEL);
+    }
+
+    state = initial_state(rip, rsp, 0);
+    state.registers[3] = STACK_VA1 - 4;
+    write64(machine, leaf_address(STACK_VA1), 0);
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+    verify_unhandled_fault(&state, &result, rip, rsp, STACK_VA1, 0);
+    assert(result.memory_address == STACK_VA1 && result.memory_width == 8);
+    assert(read_le(machine, leaf_address(STACK_VA0), 8) == stack0_leaf);
+    assert(read_le(machine, STACK_PA0 + 0x3f8, 8) == SENTINEL);
+
+    write64(machine, GDT_PA0 + 0x100, target);
+    state = initial_state(rip, rsp, 3);
+    state.registers[3] = pointer;
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+    assert(result.interrupt_status == SKR_X64_INTERRUPT_INVALID_GATE && !result.instructions);
+    assert(result.mmu_status == SKR_X64_MMU_PAGE_FAULT && state.cr2 == pointer);
+    assert(result.mmu.page_fault_error == (SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_USER));
+    assert(state.rip == rip && state.registers[4] == rsp && state.rflags == RFLAGS);
+    assert(read_le(machine, leaf_address(GDT_VA0), 8) == source_leaf);
+    assert(read_le(machine, leaf_address(STACK_VA0), 8) == stack0_leaf);
+
+    const uint64_t split_rsp = STACK_VA1 + 4;
+    state = initial_state(rip, split_rsp, 0);
+    state.registers[3] = pointer;
+    write64(machine, leaf_address(STACK_VA1), stack1_leaf & ~PTE_WRITE);
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+    verify_unhandled_fault(&state, &result, rip, split_rsp, STACK_VA1, SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_WRITE);
+    assert(result.memory_address == STACK_VA1 && result.memory_width == 8);
+    assert(read_le(machine, leaf_address(GDT_VA0), 8) == source_leaf);
+    assert(read_le(machine, leaf_address(STACK_VA0), 8) == stack0_leaf);
+    assert(read_le(machine, leaf_address(STACK_VA1), 8) == (stack1_leaf & ~PTE_WRITE));
+    assert(read_le(machine, STACK_PA0 + PAGE - 8, 8) == SENTINEL);
+    assert(read_le(machine, STACK_PA1, 8) == SENTINEL);
+
+    write64(machine, leaf_address(STACK_VA1), stack1_leaf);
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == target && state.registers[4] == split_rsp - 8);
+    assert(read_le(machine, leaf_address(GDT_VA0), 8) == (source_leaf | PTE_ACCESSED));
+    assert(read_le(machine, leaf_address(STACK_VA0), 8) == (stack0_leaf | PTE_ACCESSED | PTE_DIRTY));
+    assert(read_le(machine, leaf_address(STACK_VA1), 8) == (stack1_leaf | PTE_ACCESSED | PTE_DIRTY));
+    assert(read_le(machine, STACK_PA0 + PAGE - 4, 4) == (uint32_t)(rip + 2));
+    assert(read_le(machine, STACK_PA1, 4) == ((rip + 2) >> 32));
+}
+
+static void verify_indirect_call_deferred_fetch(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    const SkrMachine *machine = &fixture.machine;
+    const uint64_t target = CODE_VA + PAGE;
+    const uint64_t rip = target - 16;
+    const uint64_t rsp = STACK_VA0 + 0x400;
+    assert(skr_machine_map_ram(&fixture.machine, CODE_PA + PAGE - 16,
+                               fixture.code + INDIRECT_CALL_STACK, 16,
+                               SKR_MACHINE_READ | SKR_MACHINE_EXECUTE) == SKR_MACHINE_OK);
+    write64(machine, STACK_PA0 + 0x400, target);
+    SkrX64SystemState state = initial_state(rip, rsp, 0);
+    SkrX64RunResult result;
+
+    assert(run_at(&fixture, rip, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == target && state.registers[4] == rsp - 8);
+    assert(read_le(machine, STACK_PA0 + 0x3f8, 8) == rip + 3);
+    assert(run_at(&fixture, rip, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+    verify_unhandled_fault(&state, &result, target, rsp - 8, target,
+                           SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_INSTRUCTION);
+    assert(read_le(machine, STACK_PA0 + 0x3f8, 8) == rip + 3);
+}
+
+static int observe_indirect_call_mmio_read(void *context, uint64_t offset, uint8_t *bytes, size_t size) {
+    (void)offset;
+    unsigned *calls = context;
+    ++*calls;
+    memset(bytes, 0, size);
+    return 1;
+}
+
+static int observe_indirect_call_mmio_write(void *context, uint64_t offset, const uint8_t *bytes, size_t size) {
+    (void)offset;
+    (void)bytes;
+    (void)size;
+    unsigned *calls = context;
+    ++*calls;
+    return 1;
+}
+
+static void verify_indirect_call_ram_only(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    const SkrMachine *machine = &fixture.machine;
+    const uint64_t rip = CODE_VA + INDIRECT_CALL_MEMORY;
+    const uint64_t physical = UINT64_C(0x870000000);
+    const uint64_t mmio = STACK_GUARD + 0x400;
+    const uint64_t target = CODE_VA + SUBROUTINE;
+    unsigned calls = 0;
+    assert(skr_machine_map_mmio(&fixture.machine, physical, PAGE, SKR_MACHINE_READ | SKR_MACHINE_WRITE,
+                                &calls, observe_indirect_call_mmio_read,
+                                observe_indirect_call_mmio_write) == SKR_MACHINE_OK);
+    write64(machine, leaf_address(STACK_GUARD), physical | STACK_LEAF);
+    write64(machine, STACK_PA1 + 0x400, target);
+    for (unsigned source_is_mmio = 0; source_is_mmio <= 1; ++source_is_mmio) {
+        uint64_t rsp = source_is_mmio ? STACK_VA0 + 0x400 : mmio + 8;
+        SkrX64SystemState state = initial_state(rip, rsp, 0);
+        state.registers[3] = source_is_mmio ? mmio : STACK_VA1 + 0x400;
+        const SkrX64SystemState before = state;
+        SkrX64RunResult result;
+        assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_MEMORY_FAULT);
+        assert(result.memory_status == SKR_MACHINE_NOT_RAM && result.memory_address == mmio);
+        assert(result.memory_width == 8 && !result.instructions && !result.mmio_accesses && !calls);
+        assert(state.rip == rip && state.rflags == RFLAGS && state.defined_flags == before.defined_flags);
+        assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+        assert(read_le(machine, leaf_address(STACK_GUARD), 8) == (physical | STACK_LEAF));
+        assert(read_le(machine, leaf_address(STACK_VA0), 8) == (STACK_PA0 | STACK_LEAF));
+        assert(read_le(machine, leaf_address(STACK_VA1), 8) == (STACK_PA1 | STACK_LEAF));
+        assert(read_le(machine, STACK_PA0 + 0x3f8, 8) == SENTINEL);
+        assert(read_le(machine, STACK_PA1 + 0x400, 8) == target);
+    }
+}
+
+static void verify_application_indirect_call_boundary(SkrX64RunMode mode) {
+    const unsigned entries[] = {INDIRECT_CALL_REGISTER, INDIRECT_CALL_STACK};
+    for (size_t sample = 0; sample < sizeof entries / sizeof entries[0]; ++sample) {
+        SkrX64RunResult result;
+        assert(skr_x64_run_code(guest_code + entries[sample], 3, CODE_VA, CODE_VA, 1, mode, &result) ==
+               SKR_X64_RUN_UNSUPPORTED_GUEST);
+        assert(!result.instructions && !result.machine.registers[4] && result.guest_pc == CODE_VA);
+    }
+}
+
 static void verify_movs_widths_and_segments(SkrX64RunMode mode) {
     const struct { unsigned instruction, length, width; uint64_t base; unsigned count; } cases[] = {
         {MOVS_BYTE, 1, 1, 0, 0}, {MOVS_WORD, 2, 2, 0, 0},
@@ -957,6 +1178,11 @@ static void verify_stack(SkrX64RunMode mode) {
     verify_popfq_precise_faults(mode);
     verify_register_jump(mode);
     verify_register_jump_deferred_fetch(mode);
+    verify_indirect_call_round_trip(mode);
+    verify_indirect_call_precise_faults(mode);
+    verify_indirect_call_deferred_fetch(mode);
+    verify_indirect_call_ram_only(mode);
+    verify_application_indirect_call_boundary(mode);
     verify_movs_widths_and_segments(mode);
     verify_rep_movs_direction_and_zero_count(mode);
     verify_rep_movs_split_fault_and_resume(mode);
@@ -972,11 +1198,13 @@ int main(void) {
     verify_stack(SKR_X64_RUN_REFERENCE);
     puts("AMD64 system -> USIR -> stack transfers, MOVS and precise faults: PASS");
     puts("AMD64 system -> USIR -> POPFQ privilege and register JMP: PASS");
+    puts("AMD64 system -> USIR -> indirect CALL, restart and deferred fetch: PASS");
     puts("AMD64 system -> USIR -> STOS widths, restart and work quantum: PASS");
     if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
         verify_stack(SKR_X64_RUN_NATIVE);
         puts("AMD64 system -> AArch64 -> stack transfers, MOVS and precise faults: PASS");
         puts("AMD64 system -> AArch64 -> POPFQ privilege and register JMP: PASS");
+        puts("AMD64 system -> AArch64 -> indirect CALL, restart and deferred fetch: PASS");
         puts("AMD64 system -> AArch64 -> STOS widths, restart and work quantum: PASS");
     }
     return 0;
