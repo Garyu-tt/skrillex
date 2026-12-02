@@ -16,6 +16,9 @@ enum {
     EFER_WRITE = 66,
     EFER_SECOND_READ = 68,
     CPUID_OFFSET = 70,
+    CR4_READ = 80,
+    CR4_WRITE = 84,
+    CR4_READ_RSP = 88,
     BOOT_ENTRY_OFFSET = 0x200,
     BOOT_CS = 0x10,
     BOOT_DS = 0x18,
@@ -78,6 +81,9 @@ static const uint8_t control_code[] = {
     [EFER_WRITE] = 0x0f, 0x30,
     [EFER_SECOND_READ] = 0x0f, 0x32,
     [CPUID_OFFSET] = 0x0f, 0xa2,
+    [CR4_READ] = 0x41, 0x0f, 0x20, 0xe0,       /* mov r8,cr4 */
+    [CR4_WRITE] = 0x41, 0x0f, 0x22, 0xe1,      /* mov cr4,r9 */
+    [CR4_READ_RSP] = 0x0f, 0x20, 0xe4,         /* mov rsp,cr4 */
     [BOOT_ENTRY_OFFSET] = 0xfc, 0xfa, 0xf4 /* cld; cli; hlt */
 };
 
@@ -399,12 +405,66 @@ static void verify_linux_boot_entry(SkrX64RunMode mode) {
     assert(read64(machine, leaf_address(DATA_VA)) == (DATA_VA | PTE_PRESENT | PTE_WRITE));
 }
 
+static void verify_cr4_dispatch(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrX64MmuConfig seeded = prepared;
+    seeded.cr4 = SKR_X64_CR4_PAE | SKR_X64_CR4_PGE;
+    SkrX64SystemState state = initial_state(0, CODE_VA + CR4_READ);
+    state.registers[9] = SKR_X64_CR4_PAE;
+    SkrX64RunResult result;
+
+    assert(run(&fixture, &seeded, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(state.cr4_loaded && state.cr4 == seeded.cr4 && state.registers[8] == seeded.cr4);
+    assert(result.instructions == 1 && state.rip == CODE_VA + CR4_WRITE);
+    assert(state.defined_flags == (UINT64_C(1) << USIR_FLAG_DIRECTION));
+    assert(state.rflags == (INITIAL_RFLAGS & ~UINT64_C(0x41)));
+
+    assert(run(&fixture, &seeded, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == CODE_VA + CR4_READ_RSP);
+    assert(seeded.cr4 == (SKR_X64_CR4_PAE | SKR_X64_CR4_PGE) && state.cr4 == SKR_X64_CR4_PAE);
+    assert(run(&fixture, &seeded, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.registers[4] == SKR_X64_CR4_PAE);
+
+    const uint64_t rejected[] = {0, SKR_X64_CR4_PGE, UINT64_C(0x1060),
+                                 SKR_X64_CR4_PAE | (UINT64_C(1) << 17)};
+    for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
+        state = initial_state(0, CODE_VA + CR4_WRITE);
+        state.registers[9] = rejected[sample];
+        const SkrX64SystemState before = state;
+        assert(run(&fixture, &seeded, &state, 1, mode, &result) == SKR_X64_RUN_EXECUTION_FAILED);
+        assert(result.mmu_status == SKR_X64_MMU_INVALID_CONFIG && !result.instructions);
+        assert(state.rip == before.rip && state.cr4 == seeded.cr4);
+        assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
+        assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+    }
+
+    const unsigned privileged[] = {CR4_READ, CR4_WRITE};
+    for (size_t sample = 0; sample < sizeof privileged / sizeof privileged[0]; ++sample) {
+        state = initial_state(3, CODE_VA + privileged[sample]);
+        const SkrX64SystemState before = state;
+        assert(run(&fixture, &seeded, &state, 1, mode, &result) == SKR_X64_RUN_PRIVILEGE_FAULT);
+        assert(!result.instructions && state.rip == before.rip && state.cr4 == seeded.cr4);
+        assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
+        assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+    }
+
+    state = initial_state(0, CODE_VA + CR4_READ);
+    state.cr4_loaded = 1;
+    assert(run(&fixture, &seeded, &state, 1, mode, &result) == SKR_X64_RUN_INVALID_ARGUMENT);
+    assert(result.mmu_status == SKR_X64_MMU_INVALID_CONFIG && !result.instructions && state.cr4 == 0);
+    state.cr4_loaded = 2;
+    state.cr4 = SKR_X64_CR4_PAE;
+    assert(run(&fixture, &seeded, &state, 1, mode, &result) == SKR_X64_RUN_INVALID_ARGUMENT);
+}
+
 static void verify_all(SkrX64RunMode mode) {
     verify_write_protect(mode);
     verify_user_cannot_bypass_write_protect(mode);
     verify_guest_nxe(mode);
     verify_invalid_controls(mode);
     verify_linux_boot_entry(mode);
+    verify_cr4_dispatch(mode);
 }
 
 int main(void) {
@@ -415,5 +475,6 @@ int main(void) {
         puts("AMD64 system -> AArch64 -> guest CR0.WP and EFER.NXE: PASS");
     }
     puts("AMD64 kernel entry +0x200 CLD/CLI/HLT: PASS");
+    puts("AMD64 System CR4 readback, persistence and precise rejections: PASS");
     return 0;
 }

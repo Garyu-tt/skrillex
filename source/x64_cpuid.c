@@ -19,7 +19,7 @@ SkrX64CpuidResult skr_x64_cpuid(const SkrX64MmuConfig *paging,
         break;
     case 1:
         result.eax = UINT32_C(6) << 8; /* Family 6, model and stepping zero. */
-        result.edx = (UINT32_C(1) << 5) | (UINT32_C(1) << 6); /* MSR, PAE */
+        result.edx = (UINT32_C(1) << 5) | (UINT32_C(1) << 6) | (UINT32_C(1) << 13); /* MSR, PAE, PGE */
         break;
     case UINT32_C(0x80000000):
         result.eax = UINT32_C(0x80000008);

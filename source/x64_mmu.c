@@ -52,6 +52,22 @@ SkrX64MmuStatus skr_x64_mmu_load_cr3(SkrX64MmuConfig *config, uint64_t value) {
     return SKR_X64_MMU_OK;
 }
 
+static int valid_cr4(uint64_t value) {
+    return (value & ~SKR_X64_CR4_PGE) == SKR_X64_CR4_PAE;
+}
+
+uint64_t skr_x64_mmu_read_cr4(const SkrX64MmuConfig *config) {
+    if (!config) return 0;
+    return config->cr4 ? config->cr4 : SKR_X64_CR4_PAE;
+}
+
+SkrX64MmuStatus skr_x64_mmu_load_cr4(SkrX64MmuConfig *config, uint64_t value) {
+    if (!config) return SKR_X64_MMU_INVALID_ARGUMENT;
+    if (!valid_cr4(value)) return SKR_X64_MMU_INVALID_CONFIG;
+    config->cr4 = value;
+    return SKR_X64_MMU_OK;
+}
+
 static int canonical48(uint64_t linear) {
     uint64_t upper = linear >> 47;
     return upper == 0 || upper == UINT64_C(0x1ffff);
@@ -86,7 +102,8 @@ static SkrX64MmuStatus walk_pages(const SkrMachine *machine,
     if (!machine || !config || cpl > 3 || (unsigned)access > SKR_X64_MMU_EXECUTE)
         return SKR_X64_MMU_INVALID_ARGUMENT;
     const uint64_t physical_mask = physical_address_mask(config->physical_address_bits);
-    if (!physical_mask || (config->cr3 & ~physical_mask))
+    if (!physical_mask || (config->cr3 & ~physical_mask) ||
+        !valid_cr4(skr_x64_mmu_read_cr4(config)))
         return SKR_X64_MMU_INVALID_CONFIG;
     if (!canonical48(linear)) return SKR_X64_MMU_NONCANONICAL;
 

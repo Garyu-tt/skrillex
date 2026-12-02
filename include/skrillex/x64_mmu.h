@@ -38,6 +38,7 @@ typedef struct SkrX64MmuConfig {
     unsigned write_protect;   /* CR0.WP */
     unsigned nx_enabled;      /* EFER.NXE */
     unsigned allow_1g_pages;  /* CPUID Page1GB */
+    uint64_t cr4;             /* Zero uses the prepared default, CR4.PAE. */
 } SkrX64MmuConfig;
 
 typedef struct SkrX64MmuResult {
@@ -54,6 +55,8 @@ typedef struct SkrX64MmuResult {
 #define SKR_X64_CR0_NE (UINT64_C(1) << 5)
 #define SKR_X64_CR0_WP (UINT64_C(1) << 16)
 #define SKR_X64_CR0_PG (UINT64_C(1) << 31)
+#define SKR_X64_CR4_PAE (UINT64_C(1) << 5)
+#define SKR_X64_CR4_PGE (UINT64_C(1) << 7)
 
 /*
  * Read the prepared long-mode CR0 image. PE, ET, NE and PG read as one,
@@ -74,6 +77,15 @@ SkrX64MmuStatus skr_x64_mmu_load_cr0(SkrX64MmuConfig *config, uint64_t value);
  * configurations are accepted separately.
  */
 SkrX64MmuStatus skr_x64_mmu_load_cr3(SkrX64MmuConfig *config, uint64_t value);
+
+/*
+ * Read the prepared CR4 image (PAE if the config's CR4 is zero). A null
+ * config returns zero. A guest write must keep PAE set and may change PGE.
+ * The uncached walk treats global and ordinary pages alike. All other CR4
+ * bits must be zero. A failed write leaves config unchanged.
+ */
+uint64_t skr_x64_mmu_read_cr4(const SkrX64MmuConfig *config);
+SkrX64MmuStatus skr_x64_mmu_load_cr4(SkrX64MmuConfig *config, uint64_t value);
 
 /*
  * Probe one linear byte in ordinary 48-bit, four-level guest paging. The

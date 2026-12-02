@@ -624,6 +624,72 @@ static void verify_accumulator_and_shift(SkrX64RunMode mode) {
     }
 }
 
+static void verify_left_shift(SkrX64RunMode mode) {
+    const uint64_t old_flags = TEST_CF | TEST_AF | TEST_OF | TEST_DF;
+    const uint64_t defined = TEST_CF | TEST_PF | TEST_ZF | TEST_SF | TEST_DF;
+    for (unsigned wide = 0; wide <= 1; ++wide) {
+        const unsigned width = wide ? 64 : 32;
+        const size_t start = wide ? 0 : 1;
+        const unsigned reg = wide ? 11 : 0;
+        const uint64_t sign = UINT64_C(1) << (width - 1);
+        const uint64_t upper = wide ? 0 : UINT64_C(0x8756432100000000);
+        const struct { unsigned count; uint64_t input, output, flags; } cases[] = {
+            {0, sign | 3, sign | 3, old_flags},
+            {width, sign | 3, sign | 3, old_flags},
+            {width + 1, sign | 1, 2, TEST_DF | TEST_CF | TEST_OF},
+            {1, sign >> 1, sign, TEST_DF | TEST_PF | TEST_SF | TEST_OF},
+            {1, sign | (sign >> 1), sign, TEST_DF | TEST_CF | TEST_PF | TEST_SF},
+            {2, sign >> 1, 0, TEST_DF | TEST_CF | TEST_PF | TEST_ZF},
+            {255, 3, sign, TEST_DF | TEST_CF | TEST_PF | TEST_SF}
+        };
+        for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
+            const uint8_t bytes[] = {0x49, 0xc1, wide ? 0xe3 : 0xe0, (uint8_t)cases[sample].count, 0xc3};
+            UsirMachine machine = {.flags = old_flags, .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS};
+            machine.registers[reg] = upper | cases[sample].input;
+            execute_flag_test(bytes + start, sizeof bytes - start, mode, &machine);
+            unsigned count = cases[sample].count & (width - 1);
+            uint64_t expected_defined = count == 0 ? SKR_X64_SYSTEM_DEFINED_FLAGS
+                                                  : defined | (count == 1 ? TEST_OF : 0);
+            assert(machine.registers[reg] == cases[sample].output);
+            assert(machine.defined_flags == expected_defined);
+            assert((machine.flags & expected_defined) == cases[sample].flags);
+        }
+    }
+}
+
+static void verify_narrow_register_compares(SkrX64RunMode mode) {
+    const uint8_t cmp[] = {0x40, 0x38, 0xc4, 0xc3};
+    const uint8_t test[] = {0x40, 0x84, 0xc4, 0xc3};
+    for (unsigned rex = 0; rex <= 1; ++rex) {
+        const size_t start = !rex;
+        UsirMachine machine = {
+            .registers = {[0] = UINT64_C(0x8899aabbccdd8001), [4] = UINT64_C(0x12345001)},
+            .flags = TEST_DF,
+        };
+        execute_flag_test(cmp + start, sizeof cmp - start, mode, &machine);
+        assert(machine.registers[0] == UINT64_C(0x8899aabbccdd8001));
+        assert(machine.registers[4] == UINT64_C(0x12345001));
+        const uint64_t flags = rex ? TEST_PF | TEST_ZF : TEST_AF | TEST_OF;
+        assert((machine.flags & (SKR_X64_SYSTEM_DEFINED_FLAGS & ~TEST_DF)) == flags);
+
+        execute_flag_test(test + start, sizeof test - start, mode, &machine);
+        assert(machine.registers[0] == UINT64_C(0x8899aabbccdd8001));
+        assert(machine.registers[4] == UINT64_C(0x12345001));
+        assert((machine.defined_flags & (SKR_X64_SYSTEM_DEFINED_FLAGS & ~TEST_DF)) ==
+               (SKR_X64_SYSTEM_DEFINED_FLAGS & ~(TEST_DF | TEST_AF)));
+        assert((machine.flags & machine.defined_flags & ~TEST_DF) ==
+               (rex ? 0 : TEST_PF | TEST_ZF));
+    }
+    const uint8_t test_word[] = {0x66, 0x85, 0xc8, 0xc3};
+    UsirMachine machine = {
+        .registers = {[0] = UINT64_C(0xaabbccddee128000), [1] = UINT64_C(0x1122334455668000)}
+    };
+    execute_flag_test(test_word, sizeof test_word, mode, &machine);
+    assert(machine.registers[0] == UINT64_C(0xaabbccddee128000));
+    assert(machine.registers[1] == UINT64_C(0x1122334455668000));
+    assert((machine.flags & machine.defined_flags) == (TEST_PF | TEST_SF));
+}
+
 static void verify_register_test_compare(SkrX64RunMode mode) {
     for (unsigned wide = 0; wide <= 1; ++wide) {
         const uint64_t sign = wide ? UINT64_C(0x8000000000000000) : UINT64_C(0x80000000);
@@ -751,6 +817,8 @@ int main(int argc, char **argv) {
     verify_register_dec_not(SKR_X64_RUN_REFERENCE);
     verify_register_immediate_groups(SKR_X64_RUN_REFERENCE);
     verify_accumulator_and_shift(SKR_X64_RUN_REFERENCE);
+    verify_left_shift(SKR_X64_RUN_REFERENCE);
+    verify_narrow_register_compares(SKR_X64_RUN_REFERENCE);
     verify_register_test_compare(SKR_X64_RUN_REFERENCE);
     if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
         verify_stops(SKR_X64_RUN_NATIVE);
@@ -764,6 +832,8 @@ int main(int argc, char **argv) {
         verify_register_dec_not(SKR_X64_RUN_NATIVE);
         verify_register_immediate_groups(SKR_X64_RUN_NATIVE);
         verify_accumulator_and_shift(SKR_X64_RUN_NATIVE);
+        verify_left_shift(SKR_X64_RUN_NATIVE);
+        verify_narrow_register_compares(SKR_X64_RUN_NATIVE);
         verify_register_test_compare(SKR_X64_RUN_NATIVE);
         puts("PE32+ and static ELF64 AMD64 path: native AArch64 PASS");
     } else {

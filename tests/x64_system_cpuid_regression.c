@@ -46,6 +46,7 @@ enum {
 #define INITIAL_CR2 UINT64_C(0x1234abcde)
 #define CPUID_MSR (UINT32_C(1) << 5)
 #define CPUID_PAE (UINT32_C(1) << 6)
+#define CPUID_PGE (UINT32_C(1) << 13)
 #define CPUID_SYSCALL (UINT32_C(1) << 11)
 #define CPUID_NX (UINT32_C(1) << 20)
 #define CPUID_1G (UINT32_C(1) << 26)
@@ -199,7 +200,7 @@ static void verify_leaf(Fixture *fixture, const SkrX64MmuConfig *paging, unsigne
 static void verify_cpuid_leaves(Fixture *fixture, unsigned cpl, SkrX64RunMode mode) {
     const Query queries[] = {
         {0, UINT32_MAX, 7, UINT32_C(0x69726b53), UINT32_C(0x21555043), UINT32_C(0x78656c6c)},
-        {1, 17, UINT32_C(0x600), 0, 0, CPUID_MSR | CPUID_PAE},
+        {1, 17, UINT32_C(0x600), 0, 0, CPUID_MSR | CPUID_PAE | CPUID_PGE},
         {.leaf = 2},
         {.leaf = 7},
         {.leaf = 7, .subleaf = UINT32_MAX},

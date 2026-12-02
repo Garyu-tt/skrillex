@@ -794,6 +794,169 @@ static void verify_immediate_stores(SkrX64RunMode mode) {
     assert(!leaf_ad(&fixture, DATA_VA + PAGE));
 }
 
+enum {
+    CMP_CF = 1u << USIR_FLAG_CARRY,
+    CMP_PF = 1u << USIR_FLAG_PARITY,
+    CMP_AF = 1u << USIR_FLAG_AUXILIARY,
+    CMP_ZF = 1u << USIR_FLAG_ZERO,
+    CMP_SF = 1u << USIR_FLAG_SIGN,
+    CMP_OF = 1u << USIR_FLAG_OVERFLOW,
+    CMP_DF = 1u << USIR_FLAG_DIRECTION
+};
+
+static const uint8_t cmp_test_prepare_flags[] = {0xfd, 0x01, 0xd1}; /* STD; ADD ecx,edx */
+
+static void verify_paged_cmp_test_reads(SkrX64RunMode mode) {
+    const struct {
+        uint8_t code[7];
+        unsigned length, width, flags;
+        uint64_t memory;
+        int is_test;
+    } cases[] = {
+        {{0x38, 0x23}, 2, 1, CMP_CF | CMP_PF | CMP_SF | CMP_OF, 1, 0}, /* cmp [rbx],ah */
+        {{0x3a, 0x23}, 2, 1, CMP_AF | CMP_OF, 1, 0},                  /* cmp ah,[rbx] */
+        {{0x40, 0x3a, 0x23}, 3, 1, CMP_PF | CMP_ZF, 1, 0},            /* cmp spl,[rbx] */
+        {{0x48, 0x39, 3}, 3, 8, 0, UINT64_C(0xa1975482cf4980c3), 0},  /* cmp [rbx],rax */
+        {{0x48, 0x3b, 3}, 3, 8, CMP_CF | CMP_PF | CMP_AF | CMP_SF,
+         UINT64_C(0xa1975482cf4980c3), 0},                            /* cmp rax,[rbx] */
+        {{0x80, 0x3b, 0xff}, 3, 1, CMP_PF | CMP_ZF, 0xff, 0},
+        {{0x66, 0x81, 0x3b, 0x34, 0x92}, 5, 2, CMP_PF | CMP_ZF, 0x9234, 0},
+        {{0x81, 0x3b, 0x78, 0x56, 0x34, 0x92}, 6, 4, CMP_PF | CMP_ZF, UINT32_C(0x92345678), 0},
+        {{0x48, 0x81, 0x3b, 0x78, 0x56, 0x34, 0x92}, 7, 8, CMP_PF | CMP_ZF,
+         UINT64_C(0xffffffff92345678), 0},
+        {{0x48, 0x83, 0x3b, 0x80}, 4, 8, CMP_PF | CMP_ZF, UINT64_C(0xffffffffffffff80), 0},
+        {{0x84, 0x23}, 2, 1, CMP_PF | CMP_ZF, 1, 1},                 /* test [rbx],ah */
+        {{0x40, 0x84, 0x23}, 3, 1, 0, 1, 1},                         /* test [rbx],spl */
+        {{0x66, 0x85, 3}, 3, 2, CMP_PF | CMP_SF, 0x8000, 1},
+        {{0x85, 3}, 2, 4, CMP_PF | CMP_SF, UINT32_C(0x80000000), 1},
+        {{0x48, 0x85, 3}, 3, 8, CMP_PF | CMP_SF, UINT64_C(0x8000000000000000), 1}
+    };
+
+    for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
+        Fixture fixture;
+        init_fixture(&fixture);
+        const unsigned width = cases[sample].width;
+        const size_t first = PAGE - (width == 1 ? 1 : width / 2);
+        const size_t op = sizeof cmp_test_prepare_flags;
+        memcpy(fixture.code[0], cmp_test_prepare_flags, op);
+        memcpy(fixture.code[0] + op, cases[sample].code, cases[sample].length);
+        fixture.code[0][op + cases[sample].length] = 0xc3;
+        for (unsigned byte = 0; byte < width; ++byte) {
+            size_t index = first + byte;
+            fixture.data[index / PAGE][index % PAGE] = (uint8_t)(cases[sample].memory >> (byte * 8));
+        }
+        uint8_t before[2][PAGE];
+        memcpy(before, fixture.data, sizeof before);
+        put_entry(&fixture, 3, DATA_VA, get_entry(&fixture, 3, DATA_VA) & ~PTE_WRITE);
+        put_entry(&fixture, 3, DATA_VA + PAGE, get_entry(&fixture, 3, DATA_VA + PAGE) & ~PTE_WRITE);
+        uint64_t registers[16] = {
+            [0] = UINT64_C(0xa1975482cf4980c2), [1] = UINT32_MAX,
+            [2] = 1, [3] = DATA_VA + first, [4] = UINT64_C(0x1234567887654301)
+        };
+        SkrX64RunResult result;
+        assert(run(&fixture, CODE_VA, registers, mode, &result) == SKR_X64_RUN_OK);
+        assert(result.instructions == 4 && result.guest_pc == CODE_VA + op + cases[sample].length + 1);
+        registers[1] = 0; /* The ADD used to seed flags is the sole register write. */
+        assert(!memcmp(result.machine.registers, registers, sizeof registers));
+        const uint64_t defined = SKR_X64_SYSTEM_DEFINED_FLAGS &
+                                 ~(cases[sample].is_test ? (uint64_t)CMP_AF : 0);
+        assert(result.machine.defined_flags == defined);
+        assert((result.machine.flags & defined) == (cases[sample].flags | CMP_DF));
+        assert(!memcmp(before, fixture.data, sizeof before));
+        assert(leaf_ad(&fixture, DATA_VA) == PTE_ACCESSED);
+        assert(leaf_ad(&fixture, DATA_VA + PAGE) == (width == 1 ? 0 : PTE_ACCESSED));
+        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks >= 3);
+    }
+}
+
+static void verify_paged_cmp_test_faults(SkrX64RunMode mode) {
+    const uint8_t opcodes[] = {0x3b, 0x85}; /* cmp rax,[rbx]; test [rbx],rax */
+    const uint64_t before_flags = CMP_CF | CMP_PF | CMP_AF | CMP_ZF | CMP_DF;
+    for (size_t sample = 0; sample < sizeof opcodes; ++sample) {
+        Fixture fixture;
+        init_fixture(&fixture);
+        const size_t op = sizeof cmp_test_prepare_flags;
+        memcpy(fixture.code[0], cmp_test_prepare_flags, op);
+        const uint8_t code[] = {0x48, opcodes[sample], 3, 0xc3};
+        memcpy(fixture.code[0] + op, code, sizeof code);
+        uint8_t before[2][PAGE];
+        memcpy(before, fixture.data, sizeof before);
+        unsigned calls = 0;
+        assert(skr_machine_map_mmio(&fixture.machine, MMIO_PA, PAGE,
+                                    SKR_MACHINE_READ | SKR_MACHINE_WRITE, &calls,
+                                    observed_read, observed_write) == SKR_MACHINE_OK);
+        const uint64_t first_entry = get_entry(&fixture, 3, DATA_VA);
+        const uint64_t fault_address = DATA_VA + PAGE;
+        for (unsigned mmio = 0; mmio <= 1; ++mmio) {
+            uint64_t entry = mmio ? MMIO_PA | PTE_PRESENT | PTE_USER | PTE_NX : 0;
+            put_entry(&fixture, 3, fault_address, entry);
+            uint64_t registers[16] = {
+                [0] = UINT64_C(0x8877665544332211), [1] = UINT32_MAX,
+                [2] = 1, [3] = fault_address - (mmio ? 0 : 4)
+            };
+            SkrX64RunResult result;
+            const SkrX64RunStatus expected = mmio ? SKR_X64_RUN_MEMORY_FAULT : SKR_X64_RUN_PAGE_FAULT;
+            assert(run(&fixture, CODE_VA, registers, mode, &result) == expected);
+            assert(result.instructions == 2 && result.guest_pc == CODE_VA + op);
+            assert(result.memory_address == fault_address && result.memory_width == 8);
+            if (mmio) {
+                assert(result.mmu_status == SKR_X64_MMU_OK && result.memory_status == SKR_MACHINE_NOT_RAM);
+            } else {
+                assert(result.mmu_status == SKR_X64_MMU_PAGE_FAULT && result.mmu.linear_address == fault_address);
+                assert(result.mmu.page_fault_error == SKR_X64_MMU_PF_USER);
+            }
+            registers[1] = 0;
+            assert(!memcmp(result.machine.registers, registers, sizeof registers));
+            assert(result.machine.flags == before_flags);
+            assert(result.machine.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
+            assert(!memcmp(before, fixture.data, sizeof before) && !calls && !result.mmio_accesses);
+            assert(get_entry(&fixture, 3, DATA_VA) == first_entry);
+            assert(get_entry(&fixture, 3, fault_address) == entry);
+        }
+    }
+}
+
+static void verify_segmented_cmp_test(SkrX64RunMode mode) {
+    const uint8_t code[] = {0x64, 0x3a, 0x23,        /* cmp ah,fs:[rbx] */
+                            0x65, 0x40, 0x84, 0x23,  /* test gs:[rbx],spl */
+                            0xf4};
+    Fixture fixture;
+    init_fixture(&fixture);
+    memcpy(fixture.code[0], code, sizeof code);
+    fixture.data[0][0xa0] = 0x80;
+    fixture.data[1][0xc0] = 1;
+    uint8_t before[2][PAGE];
+    memcpy(before, fixture.data, sizeof before);
+    SkrX64Lapic lapic = {0};
+    assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+    const SkrX64SystemConfig system = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+    SkrX64SystemState state = {
+        .registers = {[0] = UINT64_C(0x11223344556680c2), [3] = 0x70,
+                      [4] = UINT64_C(0x1234567887654301)},
+        .rip = CODE_VA, .rflags = SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0x411),
+        .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS,
+        .segment_bases = {.fs = DATA_VA + 0x30, .gs = DATA_VA + PAGE + 0x50}
+    };
+    const SkrX64SystemState initial = state;
+    SkrX64RunResult result;
+    assert(skr_x64_run_system(&fixture.machine, &fixture.config, &system, CODE_VA, sizeof code,
+                              &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == CODE_VA + 3);
+    assert(state.rflags == (SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0x444)));
+    assert(state.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
+    assert(leaf_ad(&fixture, DATA_VA) == PTE_ACCESSED && !leaf_ad(&fixture, DATA_VA + PAGE));
+
+    assert(skr_x64_run_system(&fixture.machine, &fixture.config, &system, CODE_VA, sizeof code,
+                              &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == CODE_VA + 7);
+    assert((state.rflags & ~UINT64_C(0x10)) == (SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0x400)));
+    assert(state.defined_flags == (SKR_X64_SYSTEM_DEFINED_FLAGS & ~(uint64_t)CMP_AF));
+    assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
+    assert(!memcmp(before, fixture.data, sizeof before));
+    assert(leaf_ad(&fixture, DATA_VA) == PTE_ACCESSED && leaf_ad(&fixture, DATA_VA + PAGE) == PTE_ACCESSED);
+    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks > 0);
+}
+
 static void verify_memory_add_mmio_stops(SkrX64RunMode mode) {
     Fixture fixture;
     init_fixture(&fixture);
@@ -986,6 +1149,9 @@ static void verify_all(SkrX64RunMode mode) {
     verify_memory_add_mmio_stops(mode);
     verify_narrow_mmio(mode);
     verify_immediate_stores(mode);
+    verify_paged_cmp_test_reads(mode);
+    verify_paged_cmp_test_faults(mode);
+    verify_segmented_cmp_test(mode);
     verify_split_mmio_stops(mode);
     verify_budget_after_cached_block(mode);
     verify_pte_remap(mode);
@@ -999,12 +1165,14 @@ int main(void) {
         puts("AMD64 paged execution, cross-page transactions and precise faults: PASS (AArch64)");
         puts("AMD64 byte and word MOV, partial registers, paged RAM and MMIO: PASS (AArch64)");
         puts("AMD64 C6/C7 immediate stores to checked paged RAM and MMIO: PASS (AArch64)");
+        puts("AMD64 CMP/TEST checked memory reads and flags: PASS (AArch64)");
         puts("AMD64 checked RAM ADD, precise write faults and MMIO rejection: PASS (AArch64)");
         puts("AMD64 STI/HLT, IRQ wake and IRETQ: PASS (AArch64)");
     } else {
         puts("AMD64 paged execution, cross-page transactions and precise faults: PASS (USIR)");
         puts("AMD64 byte and word MOV, partial registers, paged RAM and MMIO: PASS (USIR)");
         puts("AMD64 C6/C7 immediate stores to checked paged RAM and MMIO: PASS (USIR)");
+        puts("AMD64 CMP/TEST checked memory reads and flags: PASS (USIR)");
         puts("AMD64 checked RAM ADD, precise write faults and MMIO rejection: PASS (USIR)");
         puts("AMD64 STI/HLT, IRQ wake and IRETQ: PASS (USIR)");
     }

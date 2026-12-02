@@ -77,6 +77,14 @@ entry. CPL3 still uses user write permissions. A successful CR0 write
 clears native blocks and persists the new WP for subsequent calls.
 [Intel SDM, CR0 and WP](https://cdrdv2-public.intel.com/874249/253668-090-sdm-vol-3a.pdf#page=74).
 
+The CPL0 dispatcher reads and writes CR4 in the four-level paging profile.
+PAE must stay set. PGE can change and persists across calls. The current
+uncached walk sees changes to global and ordinary entries in the same way.
+A write requesting LA57, PCID or another unsupported control stops before
+retirement. Successful writes invalidate native blocks. Arithmetic flags
+have the same undefined-state contract as MOV involving CR0 and CR3.
+[Intel SDM, four-level paging controls](https://cdrdv2-public.intel.com/874249/253668-090-sdm-vol-3a.pdf#page=113).
+
 The CPL0 dispatcher accepts the 64-bit ModR/M memory form of INVLPG with
 optional REX register extensions. It computes the operand address without
 accessing it or updating its paging entries.
@@ -88,6 +96,11 @@ as a no-op. CPL3 execution stops with a privilege diagnostic.
 The System dispatcher supports qword `POP` into any AMD64 general-purpose
 register. The stack read is checked across pages before the result and
 the updated RSP become visible. For `POP RSP`, the popped value is the final RSP.
+`POPFQ` uses the same checked stack read to load arithmetic flags and DF.
+CPL0 can load IF. CPL3 keeps the active IF at IOPL 0. RF clears and bit 1
+reads as one. A request to enable an unmodeled writable mode stops before
+the stack changes. An indirect near `JMP r64` checks the target before
+committing RIP. The next fetch enforces the target page's execute permission.
 
 The System dispatcher copies MOVS byte, word, dword and qword elements
 between RAM operands with 64-bit addresses. DF sets the index direction.
@@ -109,13 +122,14 @@ the first two instructions of the Linux 6.12 compressed kernel's 64-bit entry.
 
 A separate probe uses the installed WSL2 6.18.33.2 `bzImage` entry bytes
 with prepared paging and a boot parameter page populated from that header.
-Both AMD64 execution modes run 148 instructions. The guest relocates GDTR,
-reloads CS through `LRETQ`, clears a 16-byte stack local and copies the gate
-for IDT vector 29 through `REP MOVSQ`. It loads IDTR with base `0x1183050`
-and limit `0x1ff`, clears one dword in the boot parameters and follows the
-compressed kernel's CPUID fallback. The next stop is `MOV RAX,CR4` at file
-offset `0x4276` and guest RIP `0x100276`. An Intel KVM trace independently
-verifies the same boundary and the IDT bytes.
+Both AMD64 execution modes run 216 instructions. The guest loads the
+early IDT, reads and writes CR4, then returns from paging preparation.
+The backward `REP MOVSQ` copies `0x1085000` bytes of the prepared image
+before the guest reloads GDTR and jumps into the relocated code.
+The probe checks the complete copied span and restart progress during
+the copy. Intel KVM independently verifies the same transfer and entry
+point. The next stop is the BSS-clearing `REP STOSQ` at file offset
+`0x106bdc7` and relocated guest RIP `0x4b7fdc7`.
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index
@@ -240,7 +254,7 @@ no recompilation. [Intel SDM, 64-bit segmentation](https://cdrdv2-public.intel.c
 CPUID is available at CPL0 and CPL3. The synthetic vendor is
 `SkrillexCPU!`, with basic range through leaf 7 and extended range through
 `0x80000008`. Leaf 1 reports MSR access and the prepared PAE paging
-profile. Leaf 7 and unmodeled leaves return zero. Extended leaf
+profile with PGE. Leaf 7 and unmodeled leaves return zero. Extended leaf
 `0x80000001` reports SYSCALL and long mode. NX and 1 GiB page support
 come from the initial guest paging configuration. Changing NXE leaves
 the reported NX capability intact. Leaf `0x80000008` reports the

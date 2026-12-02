@@ -11,6 +11,7 @@
 #define A (UINT64_C(1) << 5)
 #define D (UINT64_C(1) << 6)
 #define PS (UINT64_C(1) << 7)
+#define G (UINT64_C(1) << 8)
 #define NX (UINT64_C(1) << 63)
 
 enum { PAGE_BYTES = 4096 };
@@ -116,6 +117,69 @@ static void test_cr0_load_and_permissions(void) {
     expect_pf(&fixture, lower_address, SKR_X64_MMU_WRITE, 3, user_write_fault);
     assert(config->cr3 == (table_base | UINT64_C(0xfff)));
     assert(config->physical_address_bits == 52 && config->nx_enabled && config->allow_1g_pages);
+}
+
+static void test_cr4_load_validation(void) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrX64MmuConfig *config = &fixture.config;
+    const uint64_t boot_mask = UINT64_C(0x1060);
+    const uint64_t global = SKR_X64_CR4_PAE | SKR_X64_CR4_PGE;
+    assert(skr_x64_mmu_read_cr4(NULL) == 0);
+    assert(skr_x64_mmu_load_cr4(NULL, SKR_X64_CR4_PAE) == SKR_X64_MMU_INVALID_ARGUMENT);
+    assert(!config->cr4 && skr_x64_mmu_read_cr4(config) == SKR_X64_CR4_PAE);
+
+    const uint64_t boot_value = skr_x64_mmu_read_cr4(config) & boot_mask;
+    assert(boot_value == SKR_X64_CR4_PAE);
+    assert(skr_x64_mmu_load_cr4(config, boot_value) == SKR_X64_MMU_OK);
+    assert(config->cr4 == boot_value && skr_x64_mmu_read_cr4(config) == boot_value);
+    assert(skr_x64_mmu_load_cr4(config, global) == SKR_X64_MMU_OK);
+    assert(skr_x64_mmu_read_cr4(config) == global);
+
+    const SkrX64MmuConfig before = *config;
+    assert(skr_x64_mmu_load_cr4(config, 0) == SKR_X64_MMU_INVALID_CONFIG);
+    assert(skr_x64_mmu_load_cr4(config, boot_mask) == SKR_X64_MMU_INVALID_CONFIG);
+    for (unsigned bit = 0; bit < 64; ++bit) {
+        const uint64_t mask = UINT64_C(1) << bit;
+        if (mask == SKR_X64_CR4_PGE) continue;
+        assert(skr_x64_mmu_load_cr4(config, global ^ mask) == SKR_X64_MMU_INVALID_CONFIG);
+        assert(skr_x64_mmu_read_cr4(config) == global && config->cr4 == before.cr4);
+        assert(config->cr3 == before.cr3 && config->physical_address_bits == before.physical_address_bits);
+        assert(config->write_protect == before.write_protect && config->nx_enabled == before.nx_enabled);
+        assert(config->allow_1g_pages == before.allow_1g_pages);
+    }
+    assert(skr_x64_mmu_load_cr4(config, SKR_X64_CR4_PAE) == SKR_X64_MMU_OK);
+    assert(skr_x64_mmu_read_cr4(config) == SKR_X64_CR4_PAE);
+
+    /* A caller-supplied nonzero image must also match four-level paging. */
+    const uint64_t invalid[] = {SKR_X64_CR4_PGE, boot_mask, SKR_X64_CR4_PAE | (UINT64_C(1) << 17)};
+    for (size_t sample = 0; sample < sizeof invalid / sizeof invalid[0]; ++sample) {
+        SkrX64MmuConfig malformed = *config;
+        malformed.cr4 = invalid[sample];
+        SkrX64MmuResult result;
+        assert(skr_x64_mmu_probe(&fixture.machine, &malformed, lower_address, SKR_X64_MMU_READ, 0,
+                                 &result) == SKR_X64_MMU_INVALID_CONFIG);
+        assert(result.linear_address == lower_address && !result.table_address && !result.page_fault_error);
+    }
+}
+
+static void test_cr4_global_pages_are_uncached(void) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    const uint64_t remapped_frame = leaf_frame + PAGE_BYTES;
+    for (unsigned pge = 0; pge <= 1; ++pge) {
+        const uint64_t control = SKR_X64_CR4_PAE | (pge ? SKR_X64_CR4_PGE : 0);
+        assert(skr_x64_mmu_load_cr4(&fixture.config, control) == SKR_X64_MMU_OK);
+        put_entry(&fixture, 3, lower_address, leaf_frame | P | RW | US | G);
+        expect_frame(&fixture, lower_address, SKR_X64_MMU_READ, 3,
+                     leaf_frame | UINT64_C(0xcab), PAGE_BYTES);
+
+        put_entry(&fixture, 3, lower_address, remapped_frame | P | US | G);
+        expect_frame(&fixture, lower_address, SKR_X64_MMU_READ, 3,
+                     remapped_frame | UINT64_C(0xcab), PAGE_BYTES);
+        expect_pf(&fixture, lower_address, SKR_X64_MMU_WRITE, 0,
+                  SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_WRITE);
+    }
 }
 
 static void test_cr3_load_validation(void) {
@@ -494,6 +558,9 @@ int main(void) {
     test_cr3_load_validation();
     test_cr3_load_and_root_backing();
     puts("AMD64 CR3 reserved bits, readback and deferred root access: PASS");
+    test_cr4_load_validation();
+    test_cr4_global_pages_are_uncached();
+    puts("AMD64 CR4 PAE/PGE validation and uncached global paging: PASS");
     test_ad_success();
     test_ad_large_pages_and_repeated_entry();
     test_ad_failures();
