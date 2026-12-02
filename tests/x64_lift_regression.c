@@ -520,7 +520,7 @@ static void check_segment_overrides(UsirProgram *program) {
     SkrX64LiftResult result;
 
     /* mov eax, fs:[rip - 7] includes the FS prefix in the following RIP. */
-    assert(skr_x64_lift_system_block(load, sizeof load, pc, 1, 1, program, &result) ==
+    assert(skr_x64_lift_system_block(load, sizeof load, pc, 1, program, &result) ==
            USIR_STATUS_OK);
     assert(result.end == SKR_X64_LIFT_MEMORY_INSTRUCTION && result.bytes_consumed == sizeof load);
     assert(result.memory_access.segment == SKR_X64_ADDRESS_FS && result.memory_access.width == 4 &&
@@ -533,7 +533,7 @@ static void check_segment_overrides(UsirProgram *program) {
     machine.registers[9] = value;
     machine.registers[12] = 7;
     machine.registers[13] = 0x6000;
-    assert(skr_x64_lift_system_block(store, sizeof store, pc, 1, 0, program, &result) ==
+    assert(skr_x64_lift_system_block(store, sizeof store, pc, 1, program, &result) ==
            USIR_STATUS_OK);
     assert(result.end == SKR_X64_LIFT_MEMORY_INSTRUCTION && result.bytes_consumed == sizeof store);
     assert(result.memory_access.segment == SKR_X64_ADDRESS_GS && result.memory_access.width == 8 &&
@@ -547,7 +547,7 @@ static void check_segment_overrides(UsirProgram *program) {
     /* mov fs:[-4], rax may resolve to a valid span after adding FS.base. */
     memset(ram, 0, sizeof ram);
     machine.registers[0] = value;
-    assert(skr_x64_lift_system_block(wrapped, sizeof wrapped, pc, 1, 0, program, &result) ==
+    assert(skr_x64_lift_system_block(wrapped, sizeof wrapped, pc, 1, program, &result) ==
            USIR_STATUS_OK);
     assert(result.memory_access.segment == SKR_X64_ADDRESS_FS && result.memory_access.width == 8);
     assert(skr_x64_memory_address(&result.memory_access, &machine) == UINT64_MAX - 3);
@@ -555,12 +555,12 @@ static void check_segment_overrides(UsirProgram *program) {
     assert(!memcmp(ram, expected, sizeof ram));
 
     for (size_t size = 1; size < sizeof load; ++size) {
-        assert(skr_x64_lift_system_block(load, size, pc, 1, 1, program, &result) ==
+        assert(skr_x64_lift_system_block(load, size, pc, 1, program, &result) ==
                USIR_STATUS_UNSUPPORTED);
         assert(result.needs_more && result.stop_opcode == 0x64 && !result.instruction_count);
     }
     for (size_t size = 1; size < sizeof store; ++size) {
-        assert(skr_x64_lift_system_block(store, size, pc, 1, 0, program, &result) ==
+        assert(skr_x64_lift_system_block(store, size, pc, 1, program, &result) ==
                USIR_STATUS_UNSUPPORTED);
         assert(result.needs_more && result.stop_opcode == 0x65 && !result.instruction_count);
     }
@@ -578,12 +578,12 @@ static void check_segment_overrides(UsirProgram *program) {
         {0x65, 0x48, 0x01, 0x08}  /* Memory ALU. */
     };
     for (size_t i = 0; i < sizeof unsupported / sizeof unsupported[0]; ++i) {
-        assert(skr_x64_lift_system_block(unsupported[i], sizeof unsupported[i], pc, 1, 0,
+        assert(skr_x64_lift_system_block(unsupported[i], sizeof unsupported[i], pc, 1,
                                          program, &result) == USIR_STATUS_UNSUPPORTED);
         assert(!result.needs_more && !result.instruction_count);
     }
     const uint8_t boundary[] = {0x90, 0x64, 0x89, 0x08};
-    assert(skr_x64_lift_system_block(boundary, sizeof boundary, pc, 2, 1, program, &result) ==
+    assert(skr_x64_lift_system_block(boundary, sizeof boundary, pc, 2, program, &result) ==
            USIR_STATUS_OK);
     assert(result.end == SKR_X64_LIFT_MEMORY_BOUNDARY && result.bytes_consumed == 1 &&
            result.stop_opcode == 0x64 && !result.memory_access.width);
@@ -604,10 +604,12 @@ static void check_system_instruction_decode(UsirProgram *program) {
 
     const uint8_t ret[] = {0xc3};
     SkrX64LiftResult result;
-    assert(skr_x64_lift_system_block(ret, sizeof ret, 0, 1, 1, program, &result) ==
+    assert(skr_x64_lift_system_block(ret, sizeof ret, 0, 1, program, &result) ==
            USIR_STATUS_UNSUPPORTED);
     assert(!result.needs_more && !result.instruction_count);
-    assert(skr_x64_lift_system_block(ret, sizeof ret, 0, 1, 0, program, &result) == USIR_STATUS_OK);
+    decoded = skr_x64_decode_system(ret, sizeof ret, 0);
+    assert(decoded.opcode == SKR_X64_SYSTEM_RETURN_NEAR && decoded.length == 1);
+    assert(skr_x64_lift_block(ret, sizeof ret, 0, program, &result) == USIR_STATUS_OK);
     assert(result.end == SKR_X64_LIFT_RETURN);
 }
 
