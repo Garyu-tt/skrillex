@@ -128,6 +128,11 @@ the first two instructions of the Linux 6.12 compressed kernel's 64-bit entry.
 
 A separate probe uses the installed WSL2 6.18.33.2 `bzImage` entry bytes
 with prepared paging and a boot parameter page populated from that header.
+The host command `build/skrillex --inspect-linux PATH` checks a Linux
+x86-64 `bzImage` header and reports the protected-mode span, 64-bit entry
+file offset, compressed payload span and placement metadata. It reads
+only the setup header and uses the complete file length for range checks.
+[Linux x86 boot protocol](https://docs.kernel.org/6.12/arch/x86/boot.html).
 Both AMD64 execution modes run through the first DEFLATE Huffman setup.
 The guest loads the
 early IDT, reads and writes CR4, then returns from paging preparation.
