@@ -167,6 +167,18 @@ SkrX64InterruptStatus skr_x64_interrupt_load_tr(const SkrMachine *machine,
                                                 SkrX64InterruptResult *result);
 
 /*
+ * Return to a same-ring CPL0 code descriptor in an active GDT. The 64-bit
+ * frame contains RIP and a qword whose low 16 bits select CS. Stack read
+ * effects and the descriptor Accessed bit are staged before updating
+ * RIP, CS and RSP. SS and RFLAGS retain their input values.
+ */
+SkrX64InterruptStatus skr_x64_interrupt_retfq(const SkrMachine *machine,
+                                              const SkrX64MmuConfig *paging,
+                                              const SkrX64InterruptConfig *config,
+                                              SkrX64InterruptState *state,
+                                              SkrX64InterruptResult *result);
+
+/*
  * Restore RIP, RSP, RFLAGS, CS and SS from a long-mode frame at CPL0. With
  * an active GDT, return to CPL0 or CPL3. CS must select a present 64-bit
  * non-conforming code descriptor at the return ring. A non-null SS must

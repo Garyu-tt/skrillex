@@ -199,7 +199,9 @@ SkrX64RunStatus skr_x64_run_machine_paged(const SkrMachine *machine,
  * With an active GDT, a CPL0 IRETQ can restore a CPL3 frame. User instructions
  * and operands use user page permissions. IRQ and #PF can return to CPL0
  * through TSS.RSP0 or IST. Recognized privileged instructions at CPL3 stop
- * before retirement. The user near C3 RET reads its target from the user stack.
+ * before retirement. System PUSH and direct E8 CALL write checked qwords to
+ * the guest stack. C3 RET reads its target in both supported rings. The 48 CB
+ * far return consumes two qwords and loads a same-ring CPL0 code descriptor.
  * The guest can program EFER.SCE, STAR, LSTAR and FMASK through RDMSR/WRMSR.
  * SYSCALL and SYSRETQ transfer control directly and preserve the guest RSP.
  * The guest can program the canonical FS/GS bases and kernel GS through MSRs.

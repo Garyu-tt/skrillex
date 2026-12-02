@@ -94,10 +94,10 @@ the first two instructions of the Linux 6.12 compressed kernel's 64-bit entry.
 
 A separate probe uses the installed WSL2 6.18.33.2 `bzImage` entry bytes
 with prepared paging and a boot parameter page populated from that header.
-Both AMD64 execution modes run 23 instructions through GDTR relocation and
-`LGDT`. The guest's unaligned `ADD [RAX+2], RAX` relocates the descriptor
-base while preserving its limit. The next stop is `PUSH 0x10` at file
-offset `0x425a` in that build.
+Both AMD64 execution modes run 50 instructions. The guest relocates GDTR,
+reloads CS through two pushes and `LRETQ`, then follows two nested near
+calls. The next stop is `MOV [RCX], R8B` at file offset `0x106f800` in
+that build.
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index
@@ -143,8 +143,9 @@ of ES, CS, SS, DS, FS and GS.
 CS must describe present nonconforming 64-bit code. SS accepts present
 writable data or a null selector at CPL0. IRQ and #PF entry load the code
 selector from the gate. IRETQ checks and restores the saved selectors.
-The CPU state preserves CS and SS across execution calls. A descriptor's
-Accessed bit and paging effects are staged together. Failed validation
+The CPU state preserves CS and SS across execution calls. Setting a clear
+descriptor Accessed bit preflights write access to its full eight-byte
+span, then publishes the bit together with paging effects. Failed validation
 preserves the current selectors, frame and descriptor bytes.
 [Intel SDM, instruction reference](https://www.intel.com/content/www/us/en/content-details/858444/intel-64-and-ia-32-architectures-software-developer-s-manual-combined-volumes-2a-2b-2c-and-2d-instruction-set-reference-a-z.html).
 
@@ -178,7 +179,14 @@ writable stack descriptors from the active GDT. CS and SS must both select
 ring 3, and the saved RIP and RSP must be canonical. The next guest fetch
 and data accesses use U/S permissions at every level of the page walk.
 IDT, GDT, TSS and the kernel frame use supervisor permissions. An unprefixed
-CPL3 near RET reads a qword from the user stack and continues at that RIP.
+System `PUSH` writes a checked qword from a register or sign-extended
+immediate. Direct near `CALL` writes the following RIP before transferring
+control. Near `RET` consumes the return qword at either supported CPL.
+Same-ring CPL0 `RETFQ` consumes two qwords for RIP and CS and uses the
+low 16 bits of the selector. The stack and GDT checks complete before
+publishing the new `RIP`, `RSP` and `CS`.
+[Intel SDM, PUSH](https://cdrdv2-public.intel.com/929354/253667-093-sdm-vol-2b.pdf#page=530) ·
+[Intel SDM, RET](https://cdrdv2-public.intel.com/929354/253667-093-sdm-vol-2b.pdf#page=584).
 The existing CPL0 synthetic fixtures can still use their RET completion.
 Recognized privileged instructions in user code stop with a privilege
 diagnostic before retiring. The profile assumes UMIP and IOPL are zero.

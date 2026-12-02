@@ -261,11 +261,15 @@ static SkrX64InterruptStatus stage_descriptor(const SkrMachine *machine,
     }
     descriptor->read_updates = read.updates;
     if (bytes[DESCRIPTOR_ACCESS] & SEG_ACCESSED) return SKR_X64_INTERRUPT_OK;
+    /* The implicit Accessed update checks write access to the full descriptor. */
     StagedRange write = {0};
-    status = stage_range(machine, paging, address + DESCRIPTOR_ACCESS, 1, 1, &write, result);
+    status = stage_range(machine, paging, address, DESCRIPTOR_SIZE, 1, &write, result);
     if (status != SKR_X64_INTERRUPT_OK) return status;
+    const RamSpan *first = &write.spans[0];
     descriptor->write_updates = write.updates;
-    descriptor->accessed = write.spans[0].destination;
+    descriptor->accessed = first->size > DESCRIPTOR_ACCESS
+                               ? first->destination + DESCRIPTOR_ACCESS
+                               : write.spans[1].destination + (DESCRIPTOR_ACCESS - first->size);
     return SKR_X64_INTERRUPT_OK;
 }
 
@@ -544,6 +548,47 @@ SkrX64InterruptStatus skr_x64_interrupt_enter_page_fault(const SkrMachine *machi
     }
     return enter_interrupt(machine, paging, config, NULL, SKR_X64_INTERRUPT_PAGE_FAULT_VECTOR,
                            &error_code, state, result);
+}
+
+SkrX64InterruptStatus skr_x64_interrupt_retfq(const SkrMachine *machine,
+                                              const SkrX64MmuConfig *paging,
+                                              const SkrX64InterruptConfig *config,
+                                              SkrX64InterruptState *state,
+                                              SkrX64InterruptResult *result) {
+    SkrX64InterruptResult local;
+    if (!result) result = &local;
+    *result = (SkrX64InterruptResult){0};
+    if (!machine || !paging || !config || !state || !valid_selectors(config) ||
+        (config->cs & SELECTOR_RPL) || !config->gdtr_loaded)
+        return SKR_X64_INTERRUPT_INVALID_ARGUMENT;
+
+    enum { FAR_FRAME_SIZE = 16 };
+    if (!canonical_span(state->rsp, FAR_FRAME_SIZE))
+        return fault_at(result, state->rsp, SKR_X64_INTERRUPT_INVALID_FRAME);
+    StagedRange stack = {0};
+    SkrX64InterruptStatus status = stage_range(machine, paging, state->rsp, FAR_FRAME_SIZE,
+                                                0, &stack, result);
+    if (status != SKR_X64_INTERRUPT_OK) return status;
+    uint8_t frame[FAR_FRAME_SIZE];
+    read_staged(&stack, frame);
+    const uint16_t selector = (uint16_t)load_le(frame + FRAME_CS, 2);
+    if (!gdt_selector_at_cpl(selector, 0, 0))
+        return fault_at(result, state->rsp + FRAME_CS, SKR_X64_INTERRUPT_INVALID_FRAME);
+    const uint64_t target = load_le(frame + FRAME_RIP, 8);
+    if (!canonical_span(target, 1))
+        return fault_at(result, target, SKR_X64_INTERRUPT_INVALID_FRAME);
+
+    StagedDescriptor cs = {0};
+    status = stage_descriptor(machine, paging, config, selector, SEGMENT_CODE,
+                              &stack.updates, NULL, &cs, result);
+    if (status != SKR_X64_INTERRUPT_OK) return status;
+    skr_x64_mmu_apply_ad(&stack.updates);
+    skr_x64_mmu_apply_ad(&cs.read_updates);
+    apply_descriptor_accessed(&cs);
+    state->rip = target;
+    state->cs = selector;
+    state->rsp += FAR_FRAME_SIZE;
+    return SKR_X64_INTERRUPT_OK;
 }
 
 SkrX64InterruptStatus skr_x64_interrupt_iretq(const SkrMachine *machine,

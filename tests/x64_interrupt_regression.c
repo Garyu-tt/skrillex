@@ -502,7 +502,7 @@ static void check_descriptor_write_protect(void) {
     SkrX64InterruptState state = initial();
     SkrX64InterruptResult result;
     assert(enter(&fixture, &state, &result) == SKR_X64_INTERRUPT_PAGE_FAULT);
-    assert(result.linear_address == GDT + 13 && result.mmu_status == SKR_X64_MMU_PAGE_FAULT);
+    assert(result.linear_address == GDT + KERNEL_CS && result.mmu_status == SKR_X64_MMU_PAGE_FAULT);
     assert(result.mmu.page_fault_error == (SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_WRITE));
     assert(fixture.gdt[13] == 0x9a);
     equal_state(state, initial());
@@ -526,7 +526,7 @@ static void check_descriptor_write_protect(void) {
     install_gdt(&fixture, SKR_MACHINE_READ, WRITE);
     state = initial();
     assert(enter(&fixture, &state, &result) == SKR_X64_INTERRUPT_MACHINE_FAULT);
-    assert(result.linear_address == GDT + 13 && result.machine_status == SKR_MACHINE_PERMISSION);
+    assert(result.linear_address == GDT + KERNEL_CS && result.machine_status == SKR_MACHINE_PERMISSION);
     assert(fixture.gdt[13] == 0x9a);
     equal_state(state, initial());
     check_unwritten(&fixture);
@@ -581,22 +581,57 @@ static void check_return_descriptors(void) {
 }
 
 static void check_split_descriptor(void) {
-    Fixture fixture;
-    init(&fixture, SKR_MACHINE_READ | SKR_MACHINE_WRITE);
-    install_gdt(&fixture, SKR_MACHINE_READ | SKR_MACHINE_WRITE, 0);
-    uint8_t upper[PAGE_SIZE] = {0};
     const uint64_t upper_pa = GDT_PA + 2 * PAGE_SIZE;
-    assert(skr_machine_map_ram(&fixture.machine, upper_pa, upper, PAGE_SIZE,
-                               SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
-    put(pte(&fixture, GDT + PAGE_SIZE), upper_pa | PRESENT | WRITE, 8);
-    fixture.config.gdtr_base = GDT + PAGE_SIZE - 12;
-    memcpy(fixture.gdt + PAGE_SIZE - 4, fixture.gdt + 8, 4);
-    memcpy(upper, fixture.gdt + 12, 4);
-    SkrX64InterruptState state = initial();
-    assert(enter(&fixture, &state, NULL) == SKR_X64_INTERRUPT_OK);
-    assert(upper[1] == 0x9b);
-    assert((*pte(&fixture, GDT) & (ACCESSED | DIRTY)) == ACCESSED);
-    assert((*pte(&fixture, GDT + PAGE_SIZE) & (ACCESSED | DIRTY)) == (ACCESSED | DIRTY));
+    const unsigned ram_permissions = SKR_MACHINE_READ | SKR_MACHINE_WRITE;
+    for (size_t first = 4; first <= 6; first += 2) {
+        Fixture fixture;
+        uint8_t upper[PAGE_SIZE] = {0};
+        const uint64_t address = GDT + PAGE_SIZE - first;
+        /* Accessed is in the writable page in both layouts. */
+        const uint64_t lower_flags = first == 4 ? PRESENT : PRESENT | WRITE;
+        const uint64_t upper_flags = first == 4 ? PRESENT | WRITE : PRESENT;
+        init(&fixture, ram_permissions);
+        install_gdt(&fixture, ram_permissions, 0);
+        assert(skr_machine_map_ram(&fixture.machine, upper_pa, upper, PAGE_SIZE,
+                                   ram_permissions) == SKR_MACHINE_OK);
+        put(pte(&fixture, GDT), GDT_PA | lower_flags, 8);
+        put(pte(&fixture, GDT + PAGE_SIZE), upper_pa | upper_flags, 8);
+        fixture.config.gdtr_base = address - KERNEL_CS;
+        uint8_t bytes[8];
+        uint8_t *lower = fixture.gdt + PAGE_SIZE - first;
+        memcpy(bytes, fixture.gdt + KERNEL_CS, sizeof bytes);
+        memcpy(lower, bytes, first);
+        memcpy(upper, bytes + first, sizeof bytes - first);
+        uint8_t *accessed = first == 4 ? upper + 1 : lower + 5;
+
+        SkrX64InterruptState state = initial();
+        SkrX64InterruptResult result;
+        assert(enter(&fixture, &state, &result) == SKR_X64_INTERRUPT_PAGE_FAULT);
+        const uint64_t fault_address = first == 4 ? address : GDT + PAGE_SIZE;
+        assert(result.linear_address == fault_address && result.mmu.linear_address == fault_address);
+        assert(result.mmu.page_fault_error == (SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_WRITE));
+        equal_state(state, initial());
+        check_unwritten(&fixture);
+        assert(!(*pte(&fixture, GDT + PAGE_SIZE) & (ACCESSED | DIRTY)));
+        assert(memcmp(lower, bytes, first) == 0);
+        assert(memcmp(upper, bytes + first, sizeof bytes - first) == 0);
+
+        *accessed |= 1;
+        assert(enter(&fixture, &state, NULL) == SKR_X64_INTERRUPT_OK);
+        assert((*pte(&fixture, GDT) & (ACCESSED | DIRTY)) == ACCESSED);
+        assert((*pte(&fixture, GDT + PAGE_SIZE) & (ACCESSED | DIRTY)) == ACCESSED);
+
+        *accessed &= (uint8_t)~1u;
+        put(pte(&fixture, GDT), GDT_PA | PRESENT | WRITE, 8);
+        put(pte(&fixture, GDT + PAGE_SIZE), upper_pa | PRESENT | WRITE, 8);
+        state = initial();
+        assert(enter(&fixture, &state, NULL) == SKR_X64_INTERRUPT_OK);
+        bytes[5] |= 1;
+        assert(memcmp(lower, bytes, first) == 0);
+        assert(memcmp(upper, bytes + first, sizeof bytes - first) == 0);
+        assert((*pte(&fixture, GDT) & (ACCESSED | DIRTY)) == (ACCESSED | DIRTY));
+        assert((*pte(&fixture, GDT + PAGE_SIZE) & (ACCESSED | DIRTY)) == (ACCESSED | DIRTY));
+    }
 }
 
 static void check_descriptor_stack_alias(void) {
@@ -650,10 +685,10 @@ static void check_segment_loads(void) {
     assert(result.linear_address == GDT + HANDLER_SS);
 
     assert(load_ss(&fixture, KERNEL_SS, &result) == SKR_X64_INTERRUPT_PAGE_FAULT);
-    assert(result.linear_address == GDT + KERNEL_SS + 5);
+    assert(result.linear_address == GDT + KERNEL_SS);
     assert(result.mmu.page_fault_error == (SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_WRITE));
     assert(load_cs(&fixture, KERNEL_CS, &result) == SKR_X64_INTERRUPT_PAGE_FAULT);
-    assert(result.linear_address == GDT + KERNEL_CS + 5);
+    assert(result.linear_address == GDT + KERNEL_CS);
     check_unwritten(&fixture);
     assert(fixture.gdt[KERNEL_CS + 5] == 0x9a && fixture.gdt[KERNEL_SS + 5] == 0x92);
 

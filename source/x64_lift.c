@@ -54,6 +54,8 @@ static UsirOpcode register_alu(unsigned opcode) {
     case 0x21: case 0x23: return USIR_OP_IAND;
     case 0x29: case 0x2b: return USIR_OP_ISUB;
     case 0x31: case 0x33: return USIR_OP_IXOR;
+    case 0x39: case 0x3b: return USIR_OP_ISUB;
+    case 0x85: return USIR_OP_IAND;
     default: return USIR_OP_INVALID;
     }
 }
@@ -116,6 +118,8 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
             return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_STI, .length = 1};
         case 0xf4:
             return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_HLT, .length = 1};
+        case 0xc3:
+            return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_RETURN_NEAR, .length = 1};
     }
     if (size >= 2 && code[0] == 0x48 && code[1] == 0xcf)
         return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_IRETQ, .length = 2};
@@ -129,6 +133,22 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         if (position == size) goto incomplete;
     }
     const unsigned primary = code[position++];
+    if (!operand16 && primary >= 0x50 && primary <= 0x57) {
+        decoded.opcode = SKR_X64_SYSTEM_PUSH_REGISTER;
+        decoded.register_index = (primary - 0x50) | ((rex & 1u) << 3);
+        decoded.length = position;
+        return decoded;
+    }
+    if (!operand16 && !rex && (primary == 0x6a || primary == 0x68 || primary == 0xe8)) {
+        const unsigned count = primary == 0x6a ? 1 : 4;
+        if (size - position < count) goto incomplete;
+        decoded.opcode = primary == 0xe8 ? SKR_X64_SYSTEM_CALL_NEAR : SKR_X64_SYSTEM_PUSH_IMMEDIATE;
+        decoded.immediate = sign_extend(read_le(code + position, count), count * 8);
+        decoded.length = position + count;
+        return decoded;
+    }
+    if (!operand16 && rex == 0x48 && primary == 0xcb)
+        return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_RETURN_FAR, .length = position};
     if (primary == 0x8c || primary == 0x8e || (!operand16 && primary == 0xff && (rex & 8u))) {
         if (rex & 4u) return decoded;
         if (position == size) goto incomplete;
@@ -321,6 +341,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
                                ? X64_MOV_REGISTER : X64_ALU_REGISTER;
             decoded.destination = opcode & 2u ? reg : rm;
             decoded.source = opcode & 2u ? rm : reg;
+            decoded.compare_only = opcode == 0x39 || opcode == 0x3b || opcode == 0x85;
         }
     } else if (!rex && (opcode == 0xe9 || opcode == 0xeb || opcode == 0x0f ||
                        (opcode & 0xf0u) == 0x70u)) {
@@ -572,8 +593,7 @@ static int lift_register_effect(UsirProgram *program,
 
 typedef enum LiftProfile {
     X64_FLAT,
-    X64_SYSTEM_KERNEL,
-    X64_SYSTEM_USER
+    X64_SYSTEM
 } LiftProfile;
 
 static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
@@ -600,7 +620,7 @@ static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
                                       guest_pc + (uint64_t)position, profile != X64_FLAT,
                                       &instruction);
         if (decoded != DECODE_SUPPORTED ||
-            (profile == X64_SYSTEM_USER && instruction.kind == X64_RETURN)) {
+            (profile == X64_SYSTEM && instruction.kind == X64_RETURN)) {
             result->needs_more = decoded == DECODE_INCOMPLETE;
             result->end = SKR_X64_LIFT_UNSUPPORTED;
             if (!result->instruction_count) {
@@ -678,10 +698,9 @@ UsirStatus skr_x64_lift_block_limit(const uint8_t *code, size_t code_size,
 
 UsirStatus skr_x64_lift_system_block(const uint8_t *code, size_t code_size,
                                     uint64_t guest_pc, size_t instruction_limit,
-                                    int user_mode, UsirProgram *program,
+                                    UsirProgram *program,
                                     SkrX64LiftResult *result) {
-    return lift_block_limit(code, code_size, guest_pc, instruction_limit,
-                            user_mode ? X64_SYSTEM_USER : X64_SYSTEM_KERNEL, program, result);
+    return lift_block_limit(code, code_size, guest_pc, instruction_limit, X64_SYSTEM, program, result);
 }
 
 UsirStatus skr_x64_lift_block(const uint8_t *code, size_t code_size,

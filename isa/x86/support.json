@@ -145,6 +145,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture", "test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]},
       "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture", "test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]}
     },
+    "xed:33ea8335674223daebfe528d": {
+      "comment": "AMD64 System PUSH 68 sign-extends imm32 and writes a checked qword.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_push_call_and_return"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_push_call_and_return"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes the stack instruction directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_push_call_and_return"]}
+    },
     "xed:3611f199be1ea875b4f01972": {
       "comment": "AMD64 FF /1 register DEC subtracts one at 32 or 64 bits and preserves CF including its defined state.",
       "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_dec_not"]},
@@ -167,11 +174,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::immediate_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture"]}
     },
     "xed:404f4cdd97e88fb714ce3677": {
-      "comment": "AMD64 System CPL3 unprefixed C3 pops a canonical target from the user stack. Freestanding C3 completes the entry routine.",
-      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_dispatch", "test:tests/x64_system_privilege_regression.c::verify_user_data_and_return"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_privilege_regression.c::verify_user_data_and_return"]},
+      "comment": "AMD64 System CPL3 unprefixed C3 pops a canonical target from the user stack. Freestanding C3 completes the entry routine. AMD64 System C3 consumes a stack qword at CPL0 or CPL3.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_dispatch", "test:tests/x64_system_privilege_regression.c::verify_user_data_and_return", "test:tests/x64_system_stack_regression.c::verify_push_call_and_return"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_privilege_regression.c::verify_user_data_and_return", "test:tests/x64_system_stack_regression.c::verify_push_call_and_return"]},
       "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes user RET directly."},
-      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_privilege_regression.c::verify_user_data_and_return"]}
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_privilege_regression.c::verify_user_data_and_return", "test:tests/x64_system_stack_regression.c::verify_push_call_and_return"]}
     },
     "xed:40f46d6182da45ace59189cf": {
       "comment": "MOV r32,r32 opcode 89 register form is tested through reference execution, AArch64 stateful emission, and the block cache; other GPRv widths and modes are not claimed. AMD64 89 supports 32- and 64-bit register operands.",
@@ -202,11 +209,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_cross_page_add_transaction", "test:tests/x64_paged_regression.c::verify_add_leaf_alias", "test:tests/x64_paged_regression.c::verify_memory_add_mmio_stops"]}
     },
     "xed:527fbc996e63de35a763c1c2": {
-      "comment": "CMP r32,r32 opcode 39 register alternative is tested; the same XED entry also contains a memory alternative and other widths.",
-      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture"]}
+      "comment": "CMP r32,r32 opcode 39 register alternative is tested; the same XED entry also contains a memory alternative and other widths. AMD64 39 compares 32- or 64-bit registers.",
+      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/translated_x64_regression.c::verify_register_test_compare"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/translated_x64_regression.c::verify_register_test_compare"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture", "test:tests/translated_x64_regression.c::verify_register_test_compare"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture", "test:tests/translated_x64_regression.c::verify_register_test_compare"]}
     },
     "xed:4bef0cc871585e8de101185d": {
       "comment": "AMD64 CPL0 LIDT reads a ten-byte ModR/M RAM operand and persists IDTR.",
@@ -257,6 +264,13 @@
       "translation": {"state": "missing", "evidence": [], "rationale": "The System dispatcher executes this instruction directly."},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_system_cpuid_regression.c::verify_cpuid_leaves"]}
     },
+    "xed:67d42c1e234b6164a89c45de": {
+      "comment": "AMD64 System 48 CB performs a checked same-ring CPL0 far return using two qwords and an active GDT.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_push_call_and_return", "test:tests/x64_system_stack_regression.c::verify_far_return_descriptor_fault", "test:tests/x64_system_stack_regression.c::verify_far_return_stack_read_fault"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_push_call_and_return", "test:tests/x64_system_stack_regression.c::verify_far_return_descriptor_fault", "test:tests/x64_system_stack_regression.c::verify_far_return_stack_read_fault"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes the stack instruction directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_push_call_and_return", "test:tests/x64_system_stack_regression.c::verify_far_return_descriptor_fault", "test:tests/x64_system_stack_regression.c::verify_far_return_stack_read_fault"]}
+    },
     "xed:69c98c9b16aadf388009bae1": {
       "comment": "AMD64 JNBE supports the unprefixed rel8 form.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
@@ -306,6 +320,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
+    "xed:7ea68fe3d0d93bab16b5be65": {
+      "comment": "AMD64 System unprefixed E8 writes the following RIP and transfers by signed rel32.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_push_call_and_return", "test:tests/x64_system_stack_regression.c::verify_push_call_write_faults", "test:tests/x64_system_stack_regression.c::verify_backward_call"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_push_call_and_return", "test:tests/x64_system_stack_regression.c::verify_push_call_write_faults", "test:tests/x64_system_stack_regression.c::verify_backward_call"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes the stack instruction directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_push_call_and_return", "test:tests/x64_system_stack_regression.c::verify_push_call_write_faults", "test:tests/x64_system_stack_regression.c::verify_backward_call"]}
+    },
     "xed:7ead16f764856b721f1571d6": {
       "comment": "AMD64 JNP supports the unprefixed rel32 form.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
@@ -347,6 +368,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
+    },
+    "xed:86994d08c2fcd532bb111870": {
+      "comment": "AMD64 System PUSH 50+rd writes the pre-instruction register value as a qword with optional REX.B.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_push_call_and_return"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_push_call_and_return"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes the stack instruction directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_push_call_and_return"]}
     },
     "xed:86cac086929558e3a66d311a": {
       "comment": "AMD64 JL supports the unprefixed rel8 form.",
@@ -573,11 +601,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture", "test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]}
     },
     "xed:d73ad244b834376dd86149ee": {
-      "comment": "TEST r32,r32 opcode 85 register form is tested; other GPRv widths and modes are not claimed.",
-      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture"]}
+      "comment": "TEST r32,r32 opcode 85 register form is tested; other GPRv widths and modes are not claimed. AMD64 85 tests 32- or 64-bit registers.",
+      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/translated_x64_regression.c::verify_register_test_compare"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/translated_x64_regression.c::verify_register_test_compare"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture", "test:tests/translated_x64_regression.c::verify_register_test_compare"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture", "test:tests/translated_x64_regression.c::verify_register_test_compare"]}
     },
     "xed:debe391558e3abed98e314d2": {
       "comment": "AMD64 0x03 supports 32- and 64-bit register operands.",
@@ -656,6 +684,13 @@
       "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher reads control registers directly."},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_system_fault_regression.c::verify_fault_recovery", "test:tests/x64_system_cr3_regression.c::verify_switches", "test:tests/x64_system_mmu_controls_regression.c::verify_write_protect"]}
     },
+    "xed:f2dfcdd356a9c8ae6853a054": {
+      "comment": "AMD64 System PUSH 6A sign-extends imm8 and writes a checked qword.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_push_call_and_return", "test:tests/x64_system_stack_regression.c::verify_push_call_write_faults"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_push_call_and_return", "test:tests/x64_system_stack_regression.c::verify_push_call_write_faults"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes the stack instruction directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_push_call_and_return", "test:tests/x64_system_stack_regression.c::verify_push_call_write_faults"]}
+    },
     "xed:f44930ab8a5c0b1bf05f3240": {
       "comment": "AMD64 81 ADD supports 32- and 64-bit register destinations. The 64-bit form sign-extends imm32.",
       "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
@@ -670,6 +705,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
+    "xed:f4ac044f525c9971867d95b8": {
+      "comment": "AMD64 3B compares two 32- or 64-bit registers and writes flags.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_test_compare"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_test_compare"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_test_compare"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_test_compare"]}
+    },
     "xed:fb69374d6e49d4ae99718749": {
       "comment": "Unprefixed HLT at CPL0 advances RIP and waits for an eligible local-APIC interrupt.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_halt_and_wake"]},
@@ -681,7 +723,7 @@
   "notes": [
     "The overlay records exact XED entries exercised by IA-32 and AMD64 runtime tests. Partial claims describe only the verified operand widths, prefixes, register or memory variants, and guest modes.",
     "AMD64 evidence includes register and arithmetic comparisons with native x86 flags, all short and near Jcc, and native dword/qword MOV through checked Machine RAM under QEMU. The dword form also drives the opt-in VirtIO-MMIO test. CPL3 C3 reads its guest return address through user paging.",
-    "AMD64 system tests cover CLI, STI, HLT, IRETQ, LIDT, LGDT, SGDT, MOV from CR2, MOV to or from CR0 and CR3, register MOV for segment selectors, same-ring far JMP, and register LTR and STR in the portable dispatcher. IRETQ also has cross-CPL return evidence. Fast system-call coverage includes MSR setup, SYSCALL, 64-bit SYSRET, FS and GS memory operands, and SWAPGS. CPUID and INVLPG run in the System dispatcher. Guest CR0.WP and EFER.NXE changes affect subsequent address translation and survive dispatch-budget boundaries. Unprefixed AMD64 CLD and STD use the shared USIR flag operation, including the generated AArch64 path. AMD64 LEA uses ModR/M and SIB arithmetic without touching the effective address. AMD64 register DEC, NOT and group-1 immediate arithmetic use the shared integer flags. Checked RAM ADD covers cross-page write faults, paging-entry aliases and exclusion of MMIO.",
+    "AMD64 system tests cover CLI, STI, HLT, IRETQ, LIDT, LGDT, SGDT, MOV from CR2, MOV to or from CR0 and CR3, register MOV for segment selectors, same-ring far JMP, and register LTR and STR in the portable dispatcher. IRETQ also has cross-CPL return evidence. Fast system-call coverage includes MSR setup, SYSCALL, 64-bit SYSRET, FS and GS memory operands, and SWAPGS. CPUID and INVLPG run in the System dispatcher. Guest CR0.WP and EFER.NXE changes affect subsequent address translation and survive dispatch-budget boundaries. Unprefixed AMD64 CLD and STD use the shared USIR flag operation, including the generated AArch64 path. AMD64 LEA uses ModR/M and SIB arithmetic without touching the effective address. AMD64 register DEC, NOT and group-1 immediate arithmetic use the shared integer flags. Checked RAM ADD covers cross-page write faults, paging-entry aliases and exclusion of MMIO. System PUSH, near CALL/RET and same-CPL0 RETFQ use checked RAM with precise stack fault tests.",
     "IA-32 native evidence includes PE32 memory MOV, LEA, a boundary fault and a native guest code write that invalidates a cached block.",
     "Unlisted legacy interpreter behavior remains unreviewed under this exact-entry evidence contract and is not silently promoted from release notes."
   ],

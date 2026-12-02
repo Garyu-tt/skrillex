@@ -24,7 +24,11 @@ typedef enum SkrX64SystemOpcode {
     SKR_X64_SYSTEM_JUMP_FAR,
     SKR_X64_SYSTEM_LOAD_TR,
     SKR_X64_SYSTEM_READ_TR,
-    SKR_X64_SYSTEM_USER_RET,
+    SKR_X64_SYSTEM_PUSH_REGISTER,
+    SKR_X64_SYSTEM_PUSH_IMMEDIATE,
+    SKR_X64_SYSTEM_CALL_NEAR,
+    SKR_X64_SYSTEM_RETURN_NEAR,
+    SKR_X64_SYSTEM_RETURN_FAR,
     SKR_X64_SYSTEM_RDMSR,
     SKR_X64_SYSTEM_WRMSR,
     SKR_X64_SYSTEM_SYSCALL,
@@ -47,6 +51,7 @@ typedef struct SkrX64SystemInstruction {
     SkrX64SystemOpcode opcode;
     size_t length;
     SkrX64MemoryAccess address;
+    uint64_t immediate;
     unsigned register_index;
     SkrX64SegmentRegister segment_register;
     unsigned operand16;
@@ -58,12 +63,12 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
                                              uint64_t pc);
 
 /*
- * System Mode permits FS/GS memory MOV. A CPL3 RET consumes a checked stack
- * operand in the dispatcher instead of ending a freestanding block.
+ * System Mode permits FS/GS memory MOV. The dispatcher handles architectural
+ * near RET using the guest stack.
  */
 UsirStatus skr_x64_lift_system_block(const uint8_t *code, size_t code_size,
                                     uint64_t guest_pc, size_t instruction_limit,
-                                    int user_mode, UsirProgram *program,
+                                    UsirProgram *program,
                                     SkrX64LiftResult *result);
 
 #endif
