@@ -152,7 +152,7 @@ contract for checked dword and qword RAM and preserve CF.
 System byte `LOCK OR` with an immediate uses the same contract and
 computes the logical flags from the byte result.
 [Intel SDM, CMPXCHG](https://cdrdv2-public.intel.com/868137/325462-089-sdm-vol-1-2abcd-3abcd-4.pdf#page=890).
-System `LOCK BTS r/m64,r64` uses the signed register offset to select
+System `BTS r/m64,r64`, with or without `LOCK`, uses the signed register offset to select
 the qword before checking the RAM write. It sets the bit selected by
 the low six bits of the offset and copies its previous value to CF.
 ZF and DF are preserved. The same checked access covers split pages.
@@ -330,8 +330,10 @@ and OF undefined. Both reach the qword memory `BT` at
 Both runners read its zero value into CF at 780,943,522 and reach
 `LOCK BTR` at `0xffffffff812737aa` after 780,943,557 instructions.
 They retire the reset with CF clear and the selected qword still zero.
-Both reach the unlocked memory `BTS` at `0xffffffff812737c4` after
-780,943,563 guest instructions.
+Both retire unlocked memory `BTS` at `0xffffffff812737c4` on
+instruction 780,943,564 and set bit 17 of the stack qword at
+`0xffffffff83403cc8`. They reach `SHR R8B,6` at `0xffffffff82385c67`
+after 780,946,150 guest instructions.
 [Intel SDM, rotate count and flags](https://cdrdv2-public.intel.com/789581/325383-sdm-vol-2abcd.pdf#page=1263).
 [WSL Linux printk ring buffer](https://raw.githubusercontent.com/microsoft/WSL2-Linux-Kernel/linux-msft-wsl-6.18.33.2/kernel/printk/printk_ringbuffer.c).
 

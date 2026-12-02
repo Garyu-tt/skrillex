@@ -1241,7 +1241,7 @@ static void verify_paged_locked_bts_register(SkrX64RunMode mode) {
     const struct { uint8_t bytes[5]; unsigned length; } rejected[] = {
         {{0xf0, 0x48, 0x0f, 0xab, 0xc0}, 5}, /* Register destination. */
         {{0xf0, 0x0f, 0xab, 0x00}, 4},       /* Dword destination. */
-        {{0x48, 0x0f, 0xab, 0x00}, 4}        /* Unlocked form. */
+        {{0x66, 0x0f, 0xab, 0x00}, 4}        /* Word destination. */
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
         memcpy(fixture.code[0], rejected[sample].bytes, rejected[sample].length);
