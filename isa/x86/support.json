@@ -194,6 +194,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/translated_pe_regression.c::memory_pipeline", "test:tests/translated_x64_regression.c::verify_machine_memory", "test:tests/x64_virtio_machine_regression.c::verify_virtio", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip", "test:tests/x64_paged_regression.c::verify_narrow_memory_views", "test:tests/x64_paged_regression.c::verify_cross_page_word_mov", "test:tests/x64_paged_regression.c::verify_segmented_narrow_mov", "test:tests/x64_paged_regression.c::verify_narrow_mmio"]},
       "verification": {"state": "partial", "evidence": ["test:tests/translated_pe_regression.c::memory_pipeline", "test:tests/translated_x64_regression.c::verify_machine_memory", "test:tests/x64_virtio_machine_regression.c::verify_virtio", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip", "test:tests/x64_paged_regression.c::verify_narrow_memory_views", "test:tests/x64_paged_regression.c::verify_cross_page_word_mov", "test:tests/x64_paged_regression.c::verify_segmented_narrow_mov", "test:tests/x64_paged_regression.c::verify_narrow_mmio"]}
     },
+    "xed:1a786ca5f6cf69848660349d": {
+      "comment": "AMD64 System LOCK FF /0 INC updates checked dword or qword RAM under the single-vCPU machine contract and preserves CF.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_locked_memory_inc_dec"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_locked_memory_inc_dec", "test:tests/x64_system_mmu_controls_regression.c::verify_split_memory_inc_dec", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_inc_dec_aliases"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_locked_memory_inc_dec", "test:tests/x64_system_mmu_controls_regression.c::verify_split_memory_inc_dec"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_locked_memory_inc_dec", "test:tests/x64_system_mmu_controls_regression.c::verify_split_memory_inc_dec", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_inc_dec_aliases"]}
+    },
     "xed:1aec3bdba4adc63fb1dd17f0": {
       "comment": "AMD64 System MOV accepts a register source for ES, SS, DS, FS and GS. MOV SS at CPL0 defers delivery; data selectors use visible and cached descriptor state.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_system_segments_regression.c::verify_segments", "test:tests/x64_system_segments_regression.c::verify_startup_segment_clearing", "test:tests/x64_system_segments_regression.c::verify_gdt_data_segments"]},
@@ -1075,6 +1082,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
       "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
       "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]}
+    },
+    "xed:a38ce8ba085d554981415b5d": {
+      "comment": "AMD64 System LOCK FF /1 DEC updates checked dword or qword RAM under the single-vCPU machine contract and preserves CF.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_locked_memory_inc_dec"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_locked_memory_inc_dec", "test:tests/x64_system_mmu_controls_regression.c::verify_split_memory_inc_dec", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_inc_dec_aliases"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_locked_memory_inc_dec", "test:tests/x64_system_mmu_controls_regression.c::verify_split_memory_inc_dec"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_locked_memory_inc_dec", "test:tests/x64_system_mmu_controls_regression.c::verify_split_memory_inc_dec", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_inc_dec_aliases"]}
     },
     "xed:a40fd78b14e721bacc63d347": {
       "comment": "AMD64 system LTR loads the task register from a register selector and sets TSS descriptor Busy.",

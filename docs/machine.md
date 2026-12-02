@@ -142,7 +142,8 @@ mismatch require write permission over the entire operand and stage a
 write. A failed comparison copies the old qword to RAX. The compare
 sets arithmetic flags from the original RAX and qword. The single-vCPU
 profile relies on the existing external serialization of Machine and
-its backing memory.
+its backing memory. System `LOCK INC` and `LOCK DEC` use the same
+contract for checked dword and qword RAM and preserve CF.
 [Intel SDM, CMPXCHG](https://cdrdv2-public.intel.com/868137/325462-089-sdm-vol-1-2abcd-3abcd-4.pdf#page=890).
 
 The System dispatcher copies MOVS byte, word, dword and qword elements
@@ -263,8 +264,11 @@ on instruction 780,918,606. The qword at `0xffffffff835bc0c0` changes
 from zero to `0xffffffff8340e940` with ZF set. Both then reach the
 word memory OR at `0xffffffff837f93ad` after 780,918,751 instructions.
 That operation sets the low bit of the word at `0xffffffff8378186e`.
-Both runners then reach `LOCK INC DWORD PTR [RBX+0x58]` at
-`0xffffffff813e966e` after 780,918,837 guest instructions.
+Both runners then retire `LOCK INC DWORD PTR [RBX+0x58]` at
+`0xffffffff813e966e` on instruction 780,918,838, incrementing the
+dword at `0xffffffff835bf4b8` from zero to one. The next stop is
+`LOCK BTS QWORD PTR [RIP+disp32],RAX` at `0xffffffff837ef007`
+after 780,920,193 guest instructions.
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index

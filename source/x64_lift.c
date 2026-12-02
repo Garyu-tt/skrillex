@@ -361,8 +361,9 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     }
     if (opcode == 0x0f && position == size) return DECODE_INCOMPLETE;
     const unsigned secondary = opcode == 0x0f ? code[position] : 0;
-    if (locked && (secondary != 0xb1 || !(rex & 8u) || operand16 ||
-                   segment != SKR_X64_ADDRESS_FLAT))
+    const int locked_compare_exchange = locked && secondary == 0xb1 && (rex & 8u);
+    if (locked && (operand16 || segment != SKR_X64_ADDRESS_FLAT ||
+                   (opcode != 0xff && !locked_compare_exchange)))
         return DECODE_UNSUPPORTED;
     const int cmov = (secondary & 0xf0u) == 0x40u;
     const int setcc = (secondary & 0xf0u) == 0x90u;
@@ -411,7 +412,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     decoded.width = byte_operand ? 8 : rex & 8u ? 64 : operand16 ? 16 : 32;
     unsigned reg_extension = (rex & 4u) << 1;
     unsigned rm_extension = (rex & 1u) << 3;
-    if (locked) {
+    if (locked_compare_exchange) {
         ++position; /* 0F B1 */
         if (position == size) return DECODE_INCOMPLETE;
         const unsigned modrm = code[position++];
@@ -580,6 +581,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             decoded.memory_access.is_read_modify_write = 1;
             decoded.alu_uses_immediate = 1;
         } else {
+            if (locked) return DECODE_UNSUPPORTED;
             decoded.kind = X64_ALU_IMMEDIATE;
             decoded.destination = (modrm & 7u) | rm_extension;
         }
