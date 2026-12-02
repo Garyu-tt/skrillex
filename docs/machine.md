@@ -132,8 +132,8 @@ The checked RAM read-modify-write path accepts the AMD64 qword
 `AND r/m64,imm8` and the dword and qword memory forms of `OR r/m,imm8`.
 It sign-extends the immediate and checks the whole operand before
 changing data, flags or paging entries. A paging-entry alias reads
-the staged access bits before applying the mask. The word register-to-RAM
-`OR` uses the same path and updates only the selected destination word.
+the staged access bits before applying the mask. The byte and word
+register-to-RAM `OR` forms use the same path and update the selected width.
 [Intel SDM, AND](https://cdrdv2-public.intel.com/789575/253666-sdm-vol-2a.pdf#page=188).
 The dword and qword memory forms of `INC` and `DEC` share this staged
 write path. They preserve the value and definedness of CF. In System
@@ -287,7 +287,11 @@ the early printk formatter and reach `XOR R12B,R12B` at
 `0xffffffff8238749d` after 780,920,656 instructions. The byte XOR
 clears R12B and sets ZF. Both runners continue decoding the first
 `%s` conversion and reach `OR BYTE PTR [RCX],AL` at
-`0xffffffff82387509` after 780,920,784 guest instructions.
+`0xffffffff82387509` after 780,920,784 guest instructions. The checked
+OR writes back the zero byte and recalculates logical flags. Both
+runners copy the `Linux version` banner into the reserved printk
+text block and reach `66 90` at `0xffffffff81370a3b`
+after 780,925,334 guest instructions.
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index

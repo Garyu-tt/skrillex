@@ -747,6 +747,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_imul", "test:tests/x64_paged_regression.c::verify_paged_memory_source_imul"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_imul", "test:tests/x64_paged_regression.c::verify_paged_memory_source_imul"]}
     },
+    "xed:74816a22ac6daf632b67752a": {
+      "comment": "AMD64 unlocked 08 /r updates checked byte RAM from a legacy or REX-selected register byte.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_memory_byte_register_or"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_memory_byte_register_or"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_memory_byte_register_or"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_memory_byte_register_or"]}
+    },
     "xed:752cc0a4158575fa9434fb2e": {
       "comment": "AMD64 83 /3 SBB consumes incoming CF in its register-destination form.",
       "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]},
