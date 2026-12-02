@@ -386,9 +386,19 @@ static void check_unwind_header(void) {
     assert(skr_elf64_load(file, sizeof file, &image) == SKR_ELF64_INVALID_FORMAT);
     put_le(file + MULTI_STACK, 0, 4);
 
-    write_program(file + MULTI_NOTE, GNU_EH_FRAME, 4, LOAD_OFFSET, image_base + 0x1000,
-                  LOAD_SIZE, LOAD_SIZE, 4);
-    assert(skr_elf64_load(file, sizeof file, &image) == SKR_ELF64_UNSUPPORTED);
+    put_le(file + MULTI_CODE + 32, 0x20, 8);
+    put_le(file + MULTI_CODE + 40, 0x40, 8);
+    write_program(file + MULTI_NOTE, GNU_EH_FRAME, 4, LOAD_OFFSET + 8, image_base + 0x1008,
+                  0x14, 0x14, 4);
+    assert(skr_elf64_load(file, sizeof file, &image) == SKR_ELF64_OK);
+    assert(image.segment_count == 4 && image.code_start == image_base + 0x1000 && image.code_size == 0x20);
+    assert(image.segments[1].size == 0x40);
+    assert(image.segments[1].permissions == (SKR_ELF64_SEGMENT_READ | SKR_ELF64_SEGMENT_EXECUTE));
+    skr_elf64_free(&image);
+
+    put_le(file + MULTI_NOTE + 32, 0x1c, 8);
+    put_le(file + MULTI_NOTE + 40, 0x1c, 8);
+    assert(skr_elf64_load(file, sizeof file, &image) == SKR_ELF64_INVALID_FORMAT);
     write_program(file + MULTI_NOTE, GNU_EH_FRAME, 4, MULTI_DATA_OFFSET, image_base + 0x3000,
                   MULTI_DATA_SIZE, MULTI_DATA_SIZE, 4);
     assert(skr_elf64_load(file, sizeof file, &image) == SKR_ELF64_UNSUPPORTED);

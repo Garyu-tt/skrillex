@@ -55,7 +55,7 @@ typedef struct SkrElf64Image {
  * PT_GNU_STACK without file data or addresses. Its reserve request may
  * be at most SKR_ELF64_MAX_STACK_RESERVE_BYTES, the size of the separate
  * non-executable Application Mode stack. One read-only PT_GNU_EH_FRAME may
- * describe a nonempty range of initialized bytes within a read-only PT_LOAD.
+ * describe a nonempty range of initialized bytes within an R or RX PT_LOAD.
  * One read-only PT_GNU_SFRAME may describe bounded AMD64 SFrame v3 data
  * without an auxiliary header within an initialized read-only PT_LOAD.
  * One read-only PT_GNU_PROPERTY may describe an initialized GNU note in a

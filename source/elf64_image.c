@@ -123,13 +123,15 @@ static const SkrElf64Segment *find_file_mapping(const SkrElf64Image *image,
     return NULL;
 }
 
-static SkrElf64Status validate_read_only_mapping(const SkrElf64Image *image,
+static SkrElf64Status validate_metadata_mapping(const SkrElf64Image *image,
                                                  const uint64_t raw_offsets[],
-                                                 const uint8_t *program) {
+                                                 const uint8_t *program,
+                                                 unsigned additional_permissions) {
     const SkrElf64Segment *segment = find_file_mapping(
         image, raw_offsets, le64(program + 8), le64(program + 32), le64(program + 16));
     if (!segment) return SKR_ELF64_INVALID_FORMAT;
-    return segment->permissions == SKR_ELF64_SEGMENT_READ ? SKR_ELF64_OK : SKR_ELF64_UNSUPPORTED;
+    return (segment->permissions & ~additional_permissions) == SKR_ELF64_SEGMENT_READ
+               ? SKR_ELF64_OK : SKR_ELF64_UNSUPPORTED;
 }
 
 static SkrElf64Status validate_gnu_property(const uint8_t *note, uint64_t note_size) {
@@ -384,18 +386,19 @@ SkrElf64Status skr_elf64_load(const uint8_t *file, size_t file_size,
                                    program_size, le64(phdr + 16)))
         return SKR_ELF64_INVALID_FORMAT;
     if (eh_frame) {
-        SkrElf64Status status = validate_read_only_mapping(&image, raw_offsets, eh_frame);
+        SkrElf64Status status = validate_metadata_mapping(&image, raw_offsets, eh_frame,
+                                                          SKR_ELF64_SEGMENT_EXECUTE);
         if (status != SKR_ELF64_OK) return status;
     }
     if (gnu_property) {
-        SkrElf64Status status = validate_read_only_mapping(&image, raw_offsets, gnu_property);
+        SkrElf64Status status = validate_metadata_mapping(&image, raw_offsets, gnu_property, 0);
         if (status != SKR_ELF64_OK) return status;
         status = validate_gnu_property(file + (size_t)le64(gnu_property + 8),
                                        le64(gnu_property + 32));
         if (status != SKR_ELF64_OK) return status;
     }
     if (sframe) {
-        SkrElf64Status status = validate_read_only_mapping(&image, raw_offsets, sframe);
+        SkrElf64Status status = validate_metadata_mapping(&image, raw_offsets, sframe, 0);
         if (status != SKR_ELF64_OK) return status;
         status = validate_sframe(file + (size_t)le64(sframe + 8), (size_t)le64(sframe + 32));
         if (status != SKR_ELF64_OK) return status;
