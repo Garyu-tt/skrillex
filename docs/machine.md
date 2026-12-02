@@ -219,9 +219,11 @@ paging loop and activate the new CR3 at `0x387a000`. Both reach the
 indirect jump through the kernel's high-half entry pointer at
 `0x37c82ce` after 779,883,846 guest instructions. The jump loads
 `0xffffffff81250d4f` from `0x3a06eb1` under the new CR3.
-Both runners fetch and execute four instructions in the high-half kernel.
-They stop at `BTS ECX,4` at `0xffffffff81250d5c` after 779,883,851
-guest instructions.
+Both runners fetch and execute the high-half kernel code. The register
+`BTS ECX,4` at `0xffffffff81250d5c` sets ECX to `0x30` and puts the
+old value of the bit, zero, in CF. It retires at instruction 779,883,852.
+The next instruction, `MOV CR4,RCX` at `0xffffffff81250d60`, requests
+CR4.PSE in addition to the active PAE bit.
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index

@@ -446,6 +446,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
       "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]}
     },
+    "xed:4db0206050f9e356493275b9": {
+      "comment": "AMD64 0F BA /5 with a register operand tests and sets an immediate bit index modulo the word, dword or qword width.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_bts_immediate"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_bts_immediate"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_bts_immediate"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_bts_immediate"]}
+    },
     "xed:4e58d6a577dd7bf785ea5490": {
       "comment": "AMD64 CMOVBE supports word, dword and qword operands in the shared conditional move path.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_cmov_conditions", "test:tests/x64_paged_regression.c::verify_paged_cmov_false_read_fault", "test:tests/x64_paged_regression.c::verify_segmented_cmov"]},

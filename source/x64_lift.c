@@ -16,6 +16,7 @@ typedef enum InstructionKind {
     X64_ALU_IMMEDIATE,
     X64_MULTIPLY_IMMEDIATE,
     X64_BIT_TEST_IMMEDIATE,
+    X64_BIT_TEST_SET_IMMEDIATE,
     X64_SIGN_ACCUMULATOR_PAIR,
     X64_NEGATE,
     X64_SHIFT,
@@ -418,10 +419,11 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         ++position; /* 0F BA */
         if (position == size) return DECODE_INCOMPLETE;
         const unsigned modrm = code[position++];
-        if ((modrm >> 6) != 3u || ((modrm >> 3) & 7u) != 4u)
+        const unsigned extension = (modrm >> 3) & 7u;
+        if ((modrm >> 6) != 3u || (extension != 4u && extension != 5u))
             return DECODE_UNSUPPORTED;
         if (position == size) return DECODE_INCOMPLETE;
-        decoded.kind = X64_BIT_TEST_IMMEDIATE;
+        decoded.kind = extension == 4u ? X64_BIT_TEST_IMMEDIATE : X64_BIT_TEST_SET_IMMEDIATE;
         decoded.source = (modrm & 7u) | rm_extension;
         decoded.immediate = code[position++] & (decoded.width - 1);
     } else if (extend_accumulator) {
@@ -1024,7 +1026,9 @@ static int lift_multiply_immediate(UsirProgram *program, const DecodedInstructio
 }
 
 static int lift_bit_test_immediate(UsirProgram *program, const DecodedInstruction *instruction) {
-    UsirValue source = read_move_register(program, instruction->width, instruction->source, 0);
+    const unsigned width = instruction->width;
+    const unsigned reg = instruction->source;
+    UsirValue source = read_move_register(program, width, reg, 0);
     if (!source) return 0;
     UsirValue bit = usir_emit_value(program, USIR_OP_EXTRACT_BIT, usir_type_integer(1),
                                     &source, 1, instruction->immediate, 0);
@@ -1035,6 +1039,11 @@ static int lift_bit_test_immediate(UsirProgram *program, const DecodedInstructio
     for (size_t i = 0; i < sizeof undefined / sizeof undefined[0]; ++i) {
         if (usir_emit_effect(program, USIR_OP_UNDEFINE_FLAG,
                              NULL, 0, 0, undefined[i]) != USIR_STATUS_OK) return 0;
+    }
+    if (instruction->kind == X64_BIT_TEST_SET_IMMEDIATE) {
+        UsirValue mask = constant(program, width, UINT64_C(1) << instruction->immediate);
+        UsirValue value = binary(program, USIR_OP_IOR, width, source, mask);
+        return write_move_register(program, width, reg, 0, value);
     }
     return 1;
 }
@@ -1144,6 +1153,7 @@ static int lift_register_effect(UsirProgram *program,
     case X64_MULTIPLY_IMMEDIATE:
         return lift_multiply_immediate(program, instruction);
     case X64_BIT_TEST_IMMEDIATE:
+    case X64_BIT_TEST_SET_IMMEDIATE:
         return lift_bit_test_immediate(program, instruction);
     case X64_SIGN_ACCUMULATOR_PAIR: {
         const unsigned width = instruction->width;
