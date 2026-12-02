@@ -307,11 +307,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
     "xed:315aef72e0f4bfc2621d28d8": {
-      "comment": "XOR r32,r32 opcode 31 register form is tested; other GPRv widths and modes are not claimed. AMD64 0x31 supports 32- and 64-bit register operands.",
-      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/x64_lift_regression.c::check_alu"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/x64_lift_regression.c::check_alu"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture", "test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture", "test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]}
+      "comment": "Opcode 31 supports the IA-32 dword register form and AMD64 word, dword and qword register forms. A word update preserves the high 48 bits of its destination.",
+      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/x64_lift_regression.c::check_alu", "test:tests/x64_paged_regression.c::verify_system_word_xor"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/x64_lift_regression.c::check_alu", "test:tests/x64_paged_regression.c::verify_system_word_xor"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture", "test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic", "test:tests/x64_paged_regression.c::verify_system_word_xor", "test:tests/aarch64_emit_regression.c::stateful_narrow_xor_fixture"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture", "test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic", "test:tests/x64_paged_regression.c::verify_system_word_xor"]}
     },
     "xed:317b90c5e79fdf9b8ffa51f4": {
       "comment": "AMD64 C6 /0 writes an imm8 through checked memory and MMIO.",
@@ -775,6 +775,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_dispatch"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_dispatch"]}
     },
+    "xed:805aad18d0f0f5c0fe64434f": {
+      "comment": "AMD64 System 66 9C copies the low word of the flags to checked RAM using the full RSP.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_pushf_split_faults_and_retry"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_pushf_split_faults_and_retry", "test:tests/x64_system_stack_regression.c::verify_pushf_ram_only"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The System dispatcher executes this instruction directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_pushf_split_faults_and_retry", "test:tests/x64_system_stack_regression.c::verify_pushf_ram_only"]}
+    },
     "xed:815be26974c2a71ffed37d55": {
       "comment": "AMD64 0x0B supports 32- and 64-bit register operands.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu"]},
@@ -1188,6 +1195,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
+    "xed:c2309732c867f74c0c749675": {
+      "comment": "AMD64 System 9C pushes the qword flags image with RF and VM clear through a staged RAM write.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_pushf_split_faults_and_retry"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_pushf_split_faults_and_retry", "test:tests/x64_system_stack_regression.c::verify_pushf_ram_only"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The System dispatcher executes this instruction directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_pushf_split_faults_and_retry", "test:tests/x64_system_stack_regression.c::verify_pushf_ram_only"]}
+    },
     "xed:c3335f65002b3ab8984604b6": {
       "comment": "AMD64 25 supports EAX and RAX with imm32.",
       "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_accumulator_and_shift"]},
@@ -1469,11 +1483,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_cmov_conditions", "test:tests/x64_paged_regression.c::verify_paged_cmov_false_read_fault", "test:tests/x64_paged_regression.c::verify_segmented_cmov"]}
     },
     "xed:f0bb01227df5648030b4ff9f": {
-      "comment": "AMD64 0x33 supports 32- and 64-bit register operands.",
-      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]}
+      "comment": "AMD64 opcode 33 supports word, dword and qword register forms. A word update preserves the high 48 bits of its destination.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/x64_paged_regression.c::verify_system_word_xor"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/x64_paged_regression.c::verify_system_word_xor"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic", "test:tests/x64_paged_regression.c::verify_system_word_xor", "test:tests/aarch64_emit_regression.c::stateful_narrow_xor_fixture"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic", "test:tests/x64_paged_regression.c::verify_system_word_xor"]}
     },
     "xed:f0c7eecda01bfeb684fdce2d": {
       "comment": "AMD64 A8 TEST updates logical flags from AL and imm8.",

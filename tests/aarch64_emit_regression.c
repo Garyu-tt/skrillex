@@ -823,6 +823,82 @@ static void stateful_narrow_alu_fixture(UsirOpcode operation) {
     }
 }
 
+static void stateful_narrow_xor_fixture(void) {
+    enum {
+        PF = 1u << USIR_FLAG_PARITY, AF = 1u << USIR_FLAG_AUXILIARY,
+        ZF = 1u << USIR_FLAG_ZERO, SF = 1u << USIR_FLAG_SIGN,
+        DF = 1u << USIR_FLAG_DIRECTION, ALL_FLAGS = (1u << USIR_FLAG_COUNT) - 1
+    };
+    for (unsigned width = 8; width <= 16; width *= 2) {
+        const UsirType type = usir_type_integer(width);
+        const UsirType i1 = usir_type_integer(1);
+        const uint64_t sign = UINT64_C(1) << (width - 1);
+        const uint64_t mask = (sign << 1) - 1;
+        const uint64_t high = UINT64_C(0x0123456789abcdef) & ~mask;
+        const struct { uint64_t left, right; unsigned flags; } cases[] = {
+            {mask, mask, PF | ZF},
+            {sign | 1, 0, SF | (width == 8 ? PF : 0)},
+            {0xff, 0, PF | (width == 8 ? SF : 0)},
+            {2, 3, 0}
+        };
+        UsirProgram program;
+        usir_program_init(&program);
+        UsirValue left = usir_emit_value(&program, USIR_OP_GET_REGISTER_SLICE, type, NULL, 0, 0, 0);
+        UsirValue right = usir_emit_value(&program, USIR_OP_GET_REGISTER_SLICE, type, NULL, 0, 0, 1);
+        UsirValue result = binary(&program, USIR_OP_IXOR, type, left, right);
+        UsirValue cleared = constant(&program, i1, 0);
+        UsirValue zero = constant(&program, type, 0);
+        assert(result && cleared && zero);
+        const UsirValue flags[USIR_FLAG_COUNT] = {
+            [USIR_FLAG_CARRY] = cleared,
+            [USIR_FLAG_PARITY] = usir_emit_value(&program, USIR_OP_PARITY8, i1, &result, 1, 0, 0),
+            [USIR_FLAG_ZERO] = binary(&program, USIR_OP_ICMP_EQ, i1, result, zero),
+            [USIR_FLAG_SIGN] = usir_emit_value(&program, USIR_OP_EXTRACT_BIT, i1, &result, 1, width - 1, 0),
+            [USIR_FLAG_OVERFLOW] = cleared
+        };
+        for (unsigned flag = 0; flag < USIR_FLAG_COUNT; ++flag) {
+            if (flags[flag])
+                assert(usir_emit_effect(&program, USIR_OP_SET_FLAG, &flags[flag], 1, 0, flag) ==
+                       USIR_STATUS_OK);
+        }
+        assert(usir_emit_effect(&program, USIR_OP_UNDEFINE_FLAG, NULL, 0, 0, USIR_FLAG_AUXILIARY) ==
+               USIR_STATUS_OK);
+        assert(usir_emit_effect(&program, USIR_OP_SET_REGISTER_SLICE, &result, 1, 0, 0) ==
+               USIR_STATUS_OK);
+        dispatch_to(&program, 0x2000);
+
+        size_t code_size;
+        uint8_t *code = emit_machine_code(&program, &code_size);
+        const uint32_t eor = UINT32_C(0x4a0a012b);
+        expect_word_sequence(code, code_size, &eor, 1);
+#if defined(__aarch64__) && defined(__linux__)
+        ExecutableMachine executable = prepare_generated_machine(code, code_size);
+#endif
+        for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
+            UsirMachine reference = {
+                .registers = {high | cases[sample].left, ~mask | cases[sample].right},
+                .flags = ALL_FLAGS, .defined_flags = ALL_FLAGS
+            };
+#if defined(__aarch64__) && defined(__linux__)
+            UsirMachine generated = reference;
+#endif
+            assert(usir_execute(&program, &reference, NULL) == USIR_STATUS_OK);
+            assert(reference.registers[0] == (high | (cases[sample].left ^ cases[sample].right)));
+            assert(reference.flags == (cases[sample].flags | AF | DF));
+            assert(reference.defined_flags == (ALL_FLAGS & ~AF));
+#if defined(__aarch64__) && defined(__linux__)
+            assert(executable.function(&generated) == USIR_STATUS_OK);
+            assert_machine_equal(&generated, &reference);
+#endif
+        }
+#if defined(__aarch64__) && defined(__linux__)
+        release_generated_machine(&executable);
+#endif
+        free(code);
+        usir_program_free(&program);
+    }
+}
+
 static void stateful_select_and_flag_guard_fixture(void) {
     enum { CF = 1u << USIR_FLAG_CARRY, OF = 1u << USIR_FLAG_OVERFLOW,
            DF = 1u << USIR_FLAG_DIRECTION };
@@ -1466,6 +1542,7 @@ int main(void) {
     stateful_shift_fixture(USIR_OP_ASHR);
     stateful_narrow_alu_fixture(USIR_OP_ISUB);
     stateful_narrow_alu_fixture(USIR_OP_IADD);
+    stateful_narrow_xor_fixture();
     stateful_select_and_flag_guard_fixture();
     stateful_register_slice_rejection_fixture();
     stateful_memory_type_fixture();

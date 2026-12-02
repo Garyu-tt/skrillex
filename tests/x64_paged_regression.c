@@ -899,6 +899,81 @@ static void verify_paged_memory_sub_transaction(SkrX64RunMode mode) {
     }
 }
 
+static void verify_system_word_xor(SkrX64RunMode mode) {
+    const uint64_t upper_a = UINT64_C(0x1122334455660000);
+    const uint64_t upper_b = UINT64_C(0xfedcba9876540000);
+    const uint64_t parity = UINT64_C(1) << 2;
+    const uint64_t auxiliary = UINT64_C(1) << 4;
+    const uint64_t zero = UINT64_C(1) << 6;
+    const uint64_t sign = UINT64_C(1) << 7;
+    const uint64_t direction = UINT64_C(1) << 10;
+    const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED | direction;
+    const uint64_t initial_flags = fixed | UINT64_C(0x8d5); /* CF/PF/AF/ZF/SF/OF */
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrX64Lapic lapic = {0};
+    assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+    const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+    const struct {
+        uint8_t code[4];
+        unsigned length, destination, source;
+        uint64_t left, right, value, flags;
+    } cases[] = {
+        {{0x66, 0x31, 0xff}, 3, 7, 7,
+         upper_a | 0xabcd, upper_a | 0xabcd, upper_a, parity | zero}, /* Linux XOR DI,DI */
+        {{0x66, 0x45, 0x31, 0xea}, 4, 10, 13,
+         upper_a | 0x8200, upper_b | 3, upper_a | 0x8203, sign | parity},
+        {{0x66, 0x45, 0x33, 0xea}, 4, 13, 10,
+         upper_b | 3, upper_a | 0x8200, upper_b | 0x8203, sign | parity},
+        {{0x66, 0x44, 0x31, 0xfa}, 4, 2, 15,
+         upper_a | 0x8200, upper_b | 1, upper_a | 0x8201, sign}, /* REX.R only */
+        {{0x66, 0x41, 0x33, 0xd2}, 4, 2, 10,
+         upper_a | 0x8200, upper_b | 1, upper_a | 0x8201, sign}, /* REX.B only */
+        {{0x66, 0x48, 0x31, 0xff}, 4, 7, 7, upper_a, upper_a, 0, parity | zero}
+    };
+    for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
+        const unsigned length = cases[sample].length;
+        memcpy(fixture.code[0], cases[sample].code, length);
+        fixture.code[0][length] = 0xf4; /* HLT */
+        SkrX64SystemState state = {
+            .registers = {[4] = DATA_VA + PAGE},
+            .rip = CODE_VA, .rflags = initial_flags,
+            .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
+        };
+        state.registers[cases[sample].destination] = cases[sample].left;
+        state.registers[cases[sample].source] = cases[sample].right;
+        uint64_t expected[16];
+        memcpy(expected, state.registers, sizeof expected);
+        expected[cases[sample].destination] = cases[sample].value;
+        SkrX64RunResult result;
+        assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                                  length + 1, &state, 8, mode, &result) == SKR_X64_RUN_HALTED);
+        assert(result.instructions == 2 && state.rip == CODE_VA + length + 1);
+        assert(!memcmp(state.registers, expected, sizeof expected));
+        assert((state.rflags & ~auxiliary) == (fixed | cases[sample].flags));
+        assert(state.defined_flags == (SKR_X64_SYSTEM_DEFINED_FLAGS & ~(uint64_t)CMP_AF));
+        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks > 0);
+    }
+
+    for (unsigned opcode = 0x31; opcode <= 0x33; opcode += 2) {
+        const uint8_t code[] = {0x66, (uint8_t)opcode, 0x07}; /* word memory forms */
+        memcpy(fixture.code[0], code, sizeof code);
+        SkrX64SystemState state = {
+            .registers = {[0] = 42, [4] = DATA_VA + PAGE, [7] = DATA_VA},
+            .rip = CODE_VA, .rflags = initial_flags,
+            .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
+        };
+        SkrX64RunResult result;
+        assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                                  sizeof code, &state, 8, mode, &result) ==
+               SKR_X64_RUN_UNSUPPORTED_GUEST);
+        assert(!result.instructions && state.rip == CODE_VA && state.rflags == initial_flags);
+        assert(state.registers[0] == 42 && state.registers[7] == DATA_VA);
+        assert(state.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
+        assert(!leaf_ad(&fixture, DATA_VA));
+    }
+}
+
 static void verify_test_immediate_registers(SkrX64RunMode mode) {
     const struct { uint8_t code[7]; size_t length; unsigned flags; } cases[] = {
         {{0xf6, 0xc4, 0x80}, 3, CMP_SF},                       /* test ah,0x80 */
@@ -1883,6 +1958,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_memory_alu_mmio_stops(mode, 0x29);
     verify_narrow_mmio(mode);
     verify_immediate_stores(mode);
+    verify_system_word_xor(mode);
     verify_test_immediate_registers(mode);
     verify_paged_cmp_test_reads(mode);
     verify_paged_register_alu_memory_source(mode);

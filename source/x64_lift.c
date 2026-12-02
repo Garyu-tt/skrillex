@@ -178,6 +178,9 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_LEAVE,
                                          .length = position, .operand16 = operand16 && !(rex & 8u)};
     }
+    if (!rex && primary == 0x9c)
+        return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_PUSH_FLAGS,
+                                         .length = position, .operand16 = operand16};
     if (!operand16 && primary >= 0x50 && primary <= 0x5f) {
         decoded.opcode = (primary & 8u) ? SKR_X64_SYSTEM_POP_REGISTER : SKR_X64_SYSTEM_PUSH_REGISTER;
         decoded.register_index = (primary & 7u) | ((rex & 1u) << 3);
@@ -358,6 +361,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const int sbb_modrm = opcode >= 0x18 && opcode <= 0x1b;
     const int sbb_accumulator = opcode == 0x1c || opcode == 0x1d;
     const int sub_modrm = opcode >= 0x28 && opcode <= 0x2b;
+    const int xor_modrm = opcode == 0x31 || opcode == 0x33;
     const int register_destination_alu =
         opcode == 0x03 || opcode == 0x0b || opcode == 0x23 ||
         ((sbb_modrm || sub_modrm) && (opcode & 2u));
@@ -375,7 +379,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
          !test_group && !register_destination_alu && !sbb_modrm && !sub_modrm && !cmov && !extend_move) ||
         (operand16 && !sized_move && !sized_compare && !immediate_group && opcode != 0xf7 &&
          opcode != 0xa9 && !register_destination_alu && !sbb_modrm && !sub_modrm && !sbb_accumulator &&
-         !cmov && !setcc && !long_nop && !extend_move && !cmp_al &&
+         !cmov && !setcc && !long_nop && !extend_move && !cmp_al && !xor_modrm &&
          !(multiply_immediate && (rex & 8u))))
         return DECODE_UNSUPPORTED;
 

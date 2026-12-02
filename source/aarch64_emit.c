@@ -488,8 +488,7 @@ static SkrAarch64EmitStatus preflight_machine(
         case USIR_OP_IAND:
         case USIR_OP_IOR:
         case USIR_OP_IXOR:
-            if (!machine_scalar(instruction->type) &&
-                (opcode == USIR_OP_IXOR || !machine_memory_bytes(instruction->type)))
+            if (!machine_scalar(instruction->type) && !machine_memory_bytes(instruction->type))
                 return unsupported_machine_type(
                     result, index, opcode,
                     "unsupported stateful logical type");

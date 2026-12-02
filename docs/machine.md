@@ -100,6 +100,10 @@ the updated RSP become visible. For `POP RSP`, the popped value is the final RSP
 before updating RSP and RBP. The 16-bit form advances RSP by two bytes and
 replaces the low word of RBP. A failed read preserves both registers.
 [Intel SDM, LEAVE](https://cdrdv2-public.intel.com/868140/253666-089-sdm-vol-2a.pdf#page=660).
+`PUSHFQ` and `PUSHF` store eight or two bytes through the checked RAM
+stack path. The saved flags image clears RF and VM. A failed store
+preserves RSP, flags and both pages' contents and access bits.
+[Intel SDM, PUSHF/PUSHFQ](https://www.intel.com/content/dam/www/public/us/en/documents/manuals/64-ia-32-architectures-software-developer-vol-2b-manual.pdf#page=518).
 `POPFQ` uses the same checked stack read to load arithmetic flags and DF.
 CPL0 can load IF. CPL3 keeps the active IF at IOPL 0. RF clears and bit 1
 reads as one. A request to enable an unmodeled writable mode stops before
@@ -180,7 +184,10 @@ multiplies the three ELF64 program headers by 56 bytes and executes
 both retire `LEAVE` at `0x1202712`, restoring RSP to `0x3403f20`
 and RBP to `0x3403f38`. Both then pass the far return to the next
 startup stage and reach `PUSHFQ` at `0x1250ea0` after 779,880,691
-guest instructions.
+guest instructions. Both runners then save `RFLAGS=0x93` at
+`0x3403f38` and execute the startup's 16-bit `XOR DI,DI`. They
+reach `BT EDX,12` at `0x37b5db4` after 779,880,731 instructions
+with matching registers and flags.
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index
