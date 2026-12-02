@@ -324,6 +324,38 @@ static void invalidate_all_blocks(SkrBlockCache *cache, SkrX64RunResult *result)
     skr_block_cache_clear(cache);
 }
 
+static void release_native_block(void *resource, void *context) {
+    SkrNativeCodeStatus *failure = context;
+    const SkrNativeCodeStatus status = skr_native_code_release(resource, NULL);
+    if (*failure == SKR_NATIVE_CODE_OK) *failure = status;
+}
+
+static SkrNativeCodeStatus execute_cacheable_native(
+    SkrBlockCache *cache, const SkrBlockCacheKey *key, const SkrX64LiftResult *lift,
+    const uint8_t *code, size_t code_size, UsirMachine *next, SkrNativeCodeResult *execution,
+    SkrNativeCodeStatus *cleanup_failure) {
+    SkrNativeCode *prepared = NULL;
+    SkrNativeCodeStatus status = skr_native_code_prepare_machine(code, code_size,
+                                                                 &prepared, execution);
+    if (status != SKR_NATIVE_CODE_OK) return status;
+
+    const SkrBlockCacheResource resource = {
+        .value = prepared,
+        .bytes = execution->allocation_size,
+        .release = release_native_block,
+        .context = cleanup_failure
+    };
+    status = skr_native_code_execute_prepared_machine(prepared, next, execution);
+    if (status == SKR_NATIVE_CODE_OK && execution->machine_status == USIR_STATUS_OK &&
+        next->exited && !next->exception &&
+        skr_block_cache_put_resource(cache, key, (const uint8_t *)lift,
+                                     sizeof *lift, &resource) == SKR_BLOCK_CACHE_OK)
+        return status;
+
+    const SkrNativeCodeStatus cleanup = skr_native_code_release(prepared, NULL);
+    return cleanup == SKR_NATIVE_CODE_OK ? status : cleanup;
+}
+
 static void commit_interrupt(const SkrX64InterruptState *arch, SystemCpu *cpu,
                              SkrBlockCache *cache, SkrX64RunResult *result) {
     publish_interrupt_state(arch, result, cpu);
@@ -918,10 +950,11 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
     UsirProgram program;
     usir_program_init(&program);
     SkrBlockCache cache = SKR_BLOCK_CACHE_INITIALIZER;
+    SkrNativeCodeStatus cache_cleanup = SKR_NATIVE_CODE_OK;
     uint8_t *scratch = NULL;
     SkrX64RunStatus status = SKR_X64_RUN_OK;
     if (mode == SKR_X64_RUN_NATIVE) {
-        scratch = malloc(sizeof(SkrX64LiftResult) + X64_CODE_CAPACITY);
+        scratch = malloc(X64_CODE_CAPACITY);
         if (!scratch || skr_block_cache_init(&cache, X64_CACHE_ENTRIES,
                                               X64_CACHE_BYTES) != SKR_BLOCK_CACHE_OK) {
             status = SKR_X64_RUN_OUT_OF_MEMORY;
@@ -969,6 +1002,10 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
     }
     size_t pending_string_steps = 0;
     while (result->instructions < instruction_budget) {
+        if (cache_cleanup != SKR_NATIVE_CODE_OK) {
+            status = SKR_X64_RUN_EXECUTION_FAILED;
+            goto finish;
+        }
         if (space->system) {
             status = poll_interrupt(space, &cpu, &cache, result);
             if (status != SKR_X64_RUN_OK) goto finish;
@@ -1027,7 +1064,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             goto finish;
         }
         if (found) {
-            if (view.payload_size <= sizeof lift) {
+            if (view.payload_size != sizeof lift || !view.resource) {
                 status = SKR_X64_RUN_TRANSLATION_FAILED;
                 goto finish;
             }
@@ -1164,26 +1201,41 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             next.memory_size = access->width;
         }
         if (mode == SKR_X64_RUN_NATIVE) {
-            if (!found) {
+            SkrNativeCodeResult execution;
+            if (found) {
+                result->native_status = skr_native_code_execute_prepared_machine(
+                    view.resource, &next, &execution);
+            } else {
                 result->ir_status = skr_usir_fold_constants(&program, NULL);
                 if (result->ir_status == USIR_STATUS_OK)
                     result->ir_status = skr_usir_eliminate_dead_values(&program, NULL);
                 SkrAarch64EmitResult emission;
                 if (result->ir_status != USIR_STATUS_OK ||
-                    skr_aarch64_emit_machine(&program, scratch + sizeof lift,
+                    skr_aarch64_emit_machine(&program, scratch,
                                              X64_CODE_CAPACITY, &emission) !=
                         SKR_AARCH64_EMIT_OK) {
                     status = SKR_X64_RUN_TRANSLATION_FAILED;
                     goto finish;
                 }
-                memcpy(scratch, &lift, sizeof lift);
-                view.payload = scratch;
-                view.payload_size = sizeof lift + emission.code_size;
+                const int cacheable = lift.end != SKR_X64_LIFT_UNSUPPORTED &&
+                    (lift.end != SKR_X64_LIFT_INSTRUCTION_LIMIT ||
+                     limit == SKR_X64_MAX_BLOCK_INSTRUCTIONS);
+                if (cacheable) {
+                    result->native_status = execute_cacheable_native(
+                        &cache, &key, &lift, scratch, emission.code_size, &next, &execution,
+                        &cache_cleanup);
+                } else {
+                    result->native_status = skr_native_code_execute_machine(
+                        scratch, emission.code_size, &next, &execution);
+                }
+                if (result->native_status == SKR_NATIVE_CODE_ALLOCATION_FAILED &&
+                    !execution.executed && (cacheable || skr_block_cache_entry_count(&cache))) {
+                    invalidate_all_blocks(&cache, result);
+                    if (cache_cleanup == SKR_NATIVE_CODE_OK)
+                        result->native_status = skr_native_code_execute_machine(
+                            scratch, emission.code_size, &next, &execution);
+                }
             }
-            SkrNativeCodeResult execution;
-            result->native_status = skr_native_code_execute_machine(
-                view.payload + sizeof lift, view.payload_size - sizeof lift, &next,
-                &execution);
             result->ir_status = execution.machine_status;
             if (result->native_status == SKR_NATIVE_CODE_UNAVAILABLE) {
                 status = SKR_X64_RUN_NATIVE_UNAVAILABLE;
@@ -1191,6 +1243,10 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             }
         } else {
             result->ir_status = usir_execute(&program, &next, NULL);
+        }
+        if (cache_cleanup != SKR_NATIVE_CODE_OK) {
+            status = SKR_X64_RUN_EXECUTION_FAILED;
+            goto finish;
         }
         if (result->native_status != SKR_NATIVE_CODE_OK ||
             result->ir_status != USIR_STATUS_OK || !next.exited || next.exception) {
@@ -1202,10 +1258,6 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         if (mode == SKR_X64_RUN_NATIVE) {
             ++result->native_blocks;
             if (found) ++result->cache_hits;
-            else if (lift.end != SKR_X64_LIFT_UNSUPPORTED &&
-                     (lift.end != SKR_X64_LIFT_INSTRUCTION_LIMIT ||
-                      limit == SKR_X64_MAX_BLOCK_INSTRUCTIONS))
-                (void)skr_block_cache_put(&cache, &key, view.payload, view.payload_size);
         }
         if (access->is_store) {
             write_staged_data(&stage);
@@ -1282,6 +1334,12 @@ finish:
     }
 done:
     skr_block_cache_destroy(&cache);
+    if (cache_cleanup != SKR_NATIVE_CODE_OK) {
+        result->native_status = cache_cleanup;
+        if (status == SKR_X64_RUN_OK || status == SKR_X64_RUN_BUDGET_EXHAUSTED ||
+            status == SKR_X64_RUN_HALTED)
+            status = SKR_X64_RUN_EXECUTION_FAILED;
+    }
     usir_program_free(&program);
     free(scratch);
     return status;

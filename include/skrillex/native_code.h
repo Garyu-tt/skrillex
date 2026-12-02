@@ -41,6 +41,8 @@ typedef struct SkrNativeCodeResult {
     unsigned executed;
 } SkrNativeCodeResult;
 
+typedef struct SkrNativeCode SkrNativeCode;
+
 /*
  * Reports the execution mechanism compiled for this process.  A Switch build
  * may still receive SKR_NATIVE_CODE_UNAVAILABLE from execute when Horizon or
@@ -70,6 +72,31 @@ SkrNativeCodeStatus skr_native_code_execute_machine(
     const uint8_t *code,
     size_t code_size,
     UsirMachine *machine,
+    SkrNativeCodeResult *result);
+
+/*
+ * Copy trusted emitter bytes into an executable mapping. On success, the
+ * caller owns *prepared and may discard the input bytes. The output slot must
+ * be initialized to NULL and remains unchanged on failure.
+ */
+SkrNativeCodeStatus skr_native_code_prepare_machine(
+    const uint8_t *code,
+    size_t code_size,
+    SkrNativeCode **prepared,
+    SkrNativeCodeResult *result);
+
+/* Execute the prepared mapping with the same machine semantics as above. */
+SkrNativeCodeStatus skr_native_code_execute_prepared_machine(
+    const SkrNativeCode *prepared,
+    UsirMachine *machine,
+    SkrNativeCodeResult *result);
+
+/*
+ * Consume the owner, even on a cleanup error. NULL is accepted. Call only
+ * after all invocations using the mapping have finished.
+ */
+SkrNativeCodeStatus skr_native_code_release(
+    SkrNativeCode *prepared,
     SkrNativeCodeResult *result);
 
 const char *skr_native_code_status_name(SkrNativeCodeStatus status);

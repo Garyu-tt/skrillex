@@ -28,6 +28,25 @@ static void invalid_argument_fixture(void) {
                ret, (size_t)SKR_NATIVE_CODE_MAX_SIZE + 4, &machine,
                &result) == SKR_NATIVE_CODE_SIZE_LIMIT);
     assert(!result.executed && memcmp(&machine, &original, sizeof machine) == 0);
+
+    SkrNativeCode *prepared = NULL;
+    assert(skr_native_code_prepare_machine(ret, sizeof ret, NULL, &result) ==
+           SKR_NATIVE_CODE_INVALID_ARGUMENT);
+    assert(skr_native_code_prepare_machine(NULL, sizeof ret, &prepared, &result) ==
+           SKR_NATIVE_CODE_INVALID_ARGUMENT);
+    assert(skr_native_code_prepare_machine(ret, 0, &prepared, &result) ==
+           SKR_NATIVE_CODE_INVALID_ARGUMENT);
+    assert(skr_native_code_prepare_machine(ret, 3, &prepared, &result) ==
+           SKR_NATIVE_CODE_INVALID_ARGUMENT);
+    assert(skr_native_code_prepare_machine(
+               ret, (size_t)SKR_NATIVE_CODE_MAX_SIZE + 4, &prepared, &result) ==
+           SKR_NATIVE_CODE_SIZE_LIMIT);
+    assert(!prepared && !result.executed && !result.allocation_size);
+    assert(skr_native_code_execute_prepared_machine(NULL, &machine, &result) ==
+           SKR_NATIVE_CODE_INVALID_ARGUMENT);
+    assert(!result.executed && memcmp(&machine, &original, sizeof machine) == 0);
+    assert(skr_native_code_release(NULL, NULL) == SKR_NATIVE_CODE_OK);
+
     assert(strcmp(skr_native_code_status_name(SKR_NATIVE_CODE_OK), "ok") == 0);
     assert(strcmp(skr_native_code_capability_name(
                       SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE),
@@ -81,6 +100,41 @@ static void lifted_machine_fixture(void) {
         assert(result.executed && result.machine_status == USIR_STATUS_OK);
         assert(memcmp(&native, &reference, sizeof native) == 0);
     }
+
+    SkrNativeCode *prepared = NULL;
+    assert(skr_native_code_prepare_machine(code, emit.code_size, &prepared, &result) == status);
+    assert(!result.executed);
+    if (status == SKR_NATIVE_CODE_OK) {
+        assert(prepared && result.allocation_size >= emit.code_size);
+        const size_t allocation_size = result.allocation_size;
+        const SkrNativeCode *const owner = prepared;
+        assert(skr_native_code_prepare_machine(code, emit.code_size, &prepared, &result) ==
+               SKR_NATIVE_CODE_INVALID_ARGUMENT);
+        assert(prepared == owner && !result.executed);
+        assert(skr_native_code_execute_prepared_machine(prepared, NULL, &result) ==
+               SKR_NATIVE_CODE_INVALID_ARGUMENT);
+        assert(!result.executed);
+
+        memset(code, 0, emit.code_size);
+        free(code);
+        code = NULL;
+        for (unsigned i = 0; i < 2; ++i) {
+            native = initial;
+            native.registers[2] = i + 1;
+            reference = native;
+            assert(usir_execute(&program, &reference, NULL) == USIR_STATUS_OK);
+            assert(skr_native_code_execute_prepared_machine(prepared, &native, &result) ==
+                   SKR_NATIVE_CODE_OK);
+            assert(result.executed && result.machine_status == USIR_STATUS_OK);
+            assert(result.allocation_size == allocation_size);
+            assert(memcmp(&native, &reference, sizeof native) == 0);
+        }
+        assert(skr_native_code_release(prepared, &result) == SKR_NATIVE_CODE_OK);
+        assert(!result.executed && result.allocation_size == allocation_size);
+    } else {
+        assert(!prepared);
+    }
+
     free(code);
     usir_program_free(&program);
 }
@@ -110,6 +164,14 @@ static void invalid_return_fixture(void) {
     assert(status == SKR_NATIVE_CODE_INVALID_RETURN);
     assert(result.executed);
     assert(memcmp(&machine, &original, sizeof machine) == 0);
+
+    SkrNativeCode *prepared = NULL;
+    assert(skr_native_code_prepare_machine(invalid_return, sizeof invalid_return,
+                                           &prepared, NULL) == SKR_NATIVE_CODE_OK);
+    assert(skr_native_code_execute_prepared_machine(prepared, &machine, &result) ==
+           SKR_NATIVE_CODE_INVALID_RETURN);
+    assert(result.executed && memcmp(&machine, &original, sizeof machine) == 0);
+    assert(skr_native_code_release(prepared, NULL) == SKR_NATIVE_CODE_OK);
 }
 
 int main(void) {
@@ -117,5 +179,6 @@ int main(void) {
     lifted_machine_fixture();
     invalid_return_fixture();
     puts("native AArch64 execution boundary fixtures: PASS");
+    puts("AArch64 prepared native code reuse and ownership: PASS");
     return 0;
 }
