@@ -1537,7 +1537,7 @@ static void verify_system_register_inc(SkrX64RunMode mode) {
 
     const struct { uint8_t bytes[3]; unsigned length; } rejected[] = {
         {{0x66, 0xff, 0xc0}, 3}, /* Word INC. */
-        {{0xff, 0x00}, 2},       /* Memory INC. */
+        {{0x66, 0xff, 0x00}, 3}, /* Word memory INC. */
         {{0xfe, 0xc0}, 2}        /* Byte INC. */
     };
     UsirProgram program;
