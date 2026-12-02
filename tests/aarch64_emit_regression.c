@@ -291,6 +291,95 @@ static void scalar_i64_fixture(void) {
     usir_program_free(&program);
 }
 
+static void integer_extension_fixture(UsirOpcode opcode) {
+    const int is_signed = opcode == USIR_OP_SIGN_EXTEND;
+    UsirProgram program;
+    usir_program_init(&program);
+    UsirType i32 = usir_type_integer(32), i64 = usir_type_integer(64);
+    UsirValue input = constant(&program, i32, UINT64_C(0xffedcba980000001));
+    UsirValue widened = usir_emit_value(&program, opcode, i64, &input, 1, 0, 0);
+    assert(input && widened);
+    finish(&program, widened);
+    uint8_t scalar_code[64];
+    SkrAarch64EmitResult emission;
+    assert(skr_aarch64_emit(&program, scalar_code, sizeof scalar_code, &emission) ==
+           SKR_AARCH64_EMIT_OK);
+    const uint32_t scalar_extension = is_signed ? UINT32_C(0x93407c22)
+                                                : UINT32_C(0x53007c22);
+    expect_word_sequence(scalar_code, emission.code_size, &scalar_extension, 1);
+    UsirMachine machine = {0};
+    uint64_t returned;
+    assert(usir_execute(&program, &machine, &returned) == USIR_STATUS_OK);
+    assert(returned == (is_signed ? UINT64_C(0xffffffff80000001) : UINT64_C(0x80000001)));
+#if defined(__aarch64__) && defined(__linux__)
+    assert(execute_generated(scalar_code, emission.code_size) == returned);
+#endif
+
+    const unsigned widths[] = {8, 16, 32, 64};
+    const uint64_t source_register = UINT64_C(0xdeadbeef80feb5ff);
+    const uint64_t destination_register = UINT64_C(0xfedcba9876543210);
+    for (size_t in = 0; in + 1 < sizeof widths / sizeof widths[0]; ++in) {
+        for (size_t out = in + 1; out < sizeof widths / sizeof widths[0]; ++out) {
+            usir_program_reset(&program);
+            unsigned low_bit = widths[in] < 32 ? 8 : 0;
+            input = usir_emit_value(&program,
+                low_bit ? USIR_OP_GET_REGISTER_SLICE : USIR_OP_GET_REGISTER,
+                usir_type_integer(widths[in]), NULL, 0, low_bit, 3);
+            widened = usir_emit_value(&program, opcode,
+                                        usir_type_integer(widths[out]), &input, 1, 0, 0);
+            assert(input && widened);
+            const int narrow_write = widths[out] == 16;
+            assert(usir_emit_effect(&program,
+                narrow_write ? USIR_OP_SET_REGISTER_SLICE : USIR_OP_SET_REGISTER,
+                &widened, 1, 0, 5) == USIR_STATUS_OK);
+            dispatch_to(&program, 0x1234);
+
+            UsirMachine before = {.flags = 0x51, .defined_flags = 0x6f};
+            before.registers[3] = source_register;
+            before.registers[5] = destination_register;
+            UsirMachine reference = before;
+            assert(usir_execute(&program, &reference, NULL) == USIR_STATUS_OK);
+            uint64_t source_mask = (UINT64_C(1) << widths[in]) - 1;
+            uint64_t expected = (source_register >> low_bit) & source_mask;
+            if (is_signed && (expected & (UINT64_C(1) << (widths[in] - 1))))
+                expected |= ~source_mask;
+            if (widths[out] < 64)
+                expected &= (UINT64_C(1) << widths[out]) - 1;
+            if (narrow_write) expected |= destination_register & ~UINT64_C(0xffff);
+            assert(reference.registers[5] == expected && reference.next_pc == 0x1234);
+            assert(reference.flags == before.flags && reference.defined_flags == before.defined_flags);
+
+            size_t code_size;
+            uint8_t *code = emit_machine_code(&program, &code_size);
+            uint32_t base = !is_signed ? UINT32_C(0x53000129) :
+                            widths[out] == 64 ? UINT32_C(0x93400129) : UINT32_C(0x13000129);
+            const uint32_t words[] = {base | (widths[in] - 1u) << 10, UINT32_C(0x53003d29)};
+            expect_word_sequence(code, code_size, words, is_signed && narrow_write ? 2 : 1);
+#if defined(__aarch64__) && defined(__linux__)
+            UsirMachine native = before;
+            assert(execute_generated_machine(code, code_size, &native) == USIR_STATUS_OK);
+            assert_machine_state_equal(&native, &reference);
+#endif
+            free(code);
+        }
+    }
+
+    const unsigned invalid[][4] = {
+        {8, 8, 0, 0}, {16, 8, 0, 0}, {1, 16, 0, 0}, {24, 32, 0, 0},
+        {32, 40, 0, 0}, {8, 16, 1, 0}, {8, 16, 0, 1}
+    };
+    for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
+        usir_program_reset(&program);
+        input = constant(&program, usir_type_integer(invalid[i][0]), 0xff);
+        widened = usir_emit_value(&program, opcode,
+            usir_type_integer(invalid[i][1]), &input, 1, invalid[i][2], invalid[i][3]);
+        assert(input && widened);
+        finish(&program, widened);
+        assert(usir_validate(&program, NULL, 0) == USIR_STATUS_INVALID_PROGRAM);
+    }
+    usir_program_free(&program);
+}
+
 static void rejection_fixture(void) {
     UsirProgram program;
     SkrAarch64EmitResult result;
@@ -472,6 +561,8 @@ static void stateful_rejection_fixture(void) {
                        opcode == USIR_OP_ICMP_EQ ||
                        opcode == USIR_OP_ICMP_ULT ||
                        opcode == USIR_OP_SELECT ||
+                       opcode == USIR_OP_ZERO_EXTEND ||
+                       opcode == USIR_OP_SIGN_EXTEND ||
                        opcode == USIR_OP_CARRY_ADD ||
                        opcode == USIR_OP_OVERFLOW_ADD ||
                        opcode == USIR_OP_OVERFLOW_SUB ||
@@ -1285,6 +1376,8 @@ static void undefined_flag_fixture(void) {
 int main(void) {
     scalar_i32_fixture();
     scalar_i64_fixture();
+    integer_extension_fixture(USIR_OP_ZERO_EXTEND);
+    integer_extension_fixture(USIR_OP_SIGN_EXTEND);
     rejection_fixture();
     stateful_lift_fixture();
     stateful_rejection_fixture();

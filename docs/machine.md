@@ -128,7 +128,8 @@ the first two instructions of the Linux 6.12 compressed kernel's 64-bit entry.
 
 A separate probe uses the installed WSL2 6.18.33.2 `bzImage` entry bytes
 with prepared paging and a boot parameter page populated from that header.
-Both AMD64 execution modes run 329,086 instructions. The guest loads the
+Both AMD64 execution modes run through the first DEFLATE Huffman setup.
+The guest loads the
 early IDT, reads and writes CR4, then returns from paging preparation.
 The backward `REP MOVSQ` copies `0x1085000` bytes of the prepared image
 before the guest reloads GDTR and jumps into the relocated code.
@@ -139,8 +140,14 @@ The guest builds its own four-level identity map and writes CR3 with
 `0x4bc1000`. The probe checks the full page pool and resumes with the old
 root temporarily unavailable, confirming that the new map supplies the
 following instruction fetches. Intel KVM verifies the handoff independently.
-The next stop is `AND byte [RDI+0x211],0xfd` at file offset `0x106f059`
-and relocated guest RIP `0x4b83059`.
+The decompressor clears the boot-parameter bit with `AND byte
+[RDI+0x211],0xfd` at instruction 329,087. It reads boot parameters
+with `MOVZX`, checks for EFI, and scans all 8,192 candidate addresses
+for an ACPI RSDP in `[0xe0000,0x100000)`. The prepared input has no
+RSDP there. A subsequent run segment verifies `MOVSXD` in the
+allocator and the DEFLATE jump table, the allocator's dword increment,
+a logical shift by one, and the Huffman setup's word decrement at
+instruction 494,762. Intel KVM independently verifies these checkpoints.
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index

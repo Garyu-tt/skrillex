@@ -207,6 +207,12 @@ static int byte_integer_type(UsirType type) {
     return integer_type(type) && type.bits % 8 == 0;
 }
 
+static int extension_integer_type(UsirType type) {
+    return integer_type(type) &&
+           (type.bits == 8 || type.bits == 16 ||
+            type.bits == 32 || type.bits == 64);
+}
+
 static UsirType input_type(const UsirProgram *program,
                            const UsirInstruction *instruction,
                            unsigned input) {
@@ -249,6 +255,8 @@ static int opcode_produces_value(UsirOpcode opcode) {
     case USIR_OP_ICMP_ULT:
     case USIR_OP_ICMP_SLT:
     case USIR_OP_SELECT:
+    case USIR_OP_ZERO_EXTEND:
+    case USIR_OP_SIGN_EXTEND:
     case USIR_OP_CARRY_ADD:
     case USIR_OP_OVERFLOW_ADD:
     case USIR_OP_OVERFLOW_SUB:
@@ -416,6 +424,15 @@ UsirStatus usir_validate(const UsirProgram *program, char *error,
         case USIR_OP_ASHR:
             valid = binary_same_integer(program, instruction);
             break;
+        case USIR_OP_ZERO_EXTEND:
+        case USIR_OP_SIGN_EXTEND: {
+            UsirType source = input_type(program, instruction, 0);
+            valid = instruction->input_count == 1 && !instruction->immediate &&
+                    !instruction->auxiliary && extension_integer_type(source) &&
+                    extension_integer_type(instruction->type) &&
+                    source.bits < instruction->type.bits;
+            break;
+        }
         case USIR_OP_ICMP_EQ:
         case USIR_OP_ICMP_ULT:
         case USIR_OP_ICMP_SLT: {
@@ -577,6 +594,8 @@ int usir_opcode_is_executable(UsirOpcode opcode) {
     case USIR_OP_ICMP_ULT:
     case USIR_OP_ICMP_SLT:
     case USIR_OP_SELECT:
+    case USIR_OP_ZERO_EXTEND:
+    case USIR_OP_SIGN_EXTEND:
     case USIR_OP_CARRY_ADD:
     case USIR_OP_OVERFLOW_ADD:
     case USIR_OP_OVERFLOW_SUB:
@@ -726,6 +745,15 @@ UsirStatus usir_execute(const UsirProgram *program, UsirMachine *machine,
         case USIR_OP_SELECT:
             result = input[0] ? input[1] : input[2];
             break;
+        case USIR_OP_ZERO_EXTEND:
+            result = input[0]; /* SSA operand values are already width-normalized. */
+            break;
+        case USIR_OP_SIGN_EXTEND: {
+            unsigned bits = input_type(program, instruction, 0).bits;
+            uint64_t sign = UINT64_C(1) << (bits - 1);
+            result = (input[0] ^ sign) - sign;
+            break;
+        }
         case USIR_OP_CARRY_ADD: {
             UsirType operand =
                 program->value_types[instruction->inputs[0] - 1];
@@ -829,7 +857,8 @@ const char *usir_opcode_name(UsirOpcode opcode) {
         "dispatch_if",   "return",         "raise",
         "gpu_thread_id", "gpu_barrier",    "gpu_resource_load",
         "gpu_resource_store", "gpu_texture_sample", "get_register_slice",
-        "set_register_slice", "set_flag_if", "undefine_flag_if"};
+        "set_register_slice", "set_flag_if", "undefine_flag_if",
+        "zero_extend", "sign_extend"};
     return opcode >= 0 && opcode < USIR_OP_COUNT ? names[opcode] : "invalid";
 }
 

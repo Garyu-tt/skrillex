@@ -222,6 +222,20 @@
       "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
       "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]}
     },
+    "xed:2668ec25be53aee056a64f5a": {
+      "comment": "AMD64 80 /3 SBB consumes incoming CF in its register-destination form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]}
+    },
+    "xed:27ce87296f41a2c905d0d288": {
+      "comment": "AMD64 register MOVSXD sign-extends dwords with REX.W and copies at destination width without REX.W.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_move_extension_widths"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_move_extension_widths"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_move_extension_widths"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_move_extension_widths"]}
+    },
     "xed:2902fe3f38c0fed95c4394ca": {
       "comment": "AMD64 35 supports EAX and RAX with imm32.",
       "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_accumulator_and_shift"]},
@@ -235,6 +249,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
       "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
       "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]}
+    },
+    "xed:2dd6f2cd62262a227534f204": {
+      "comment": "AMD64 D1 /5 SHR supports dword and qword register destinations with an implicit count of one.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_single_bit_shifts"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_single_bit_shifts"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_single_bit_shifts"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_single_bit_shifts"]}
     },
     "xed:2fec3bd3cd06cb96f97fbc84": {
       "comment": "AMD64 CMOVB supports word, dword and qword operands in the shared conditional move path.",
@@ -306,6 +327,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_direction_flag", "test:tests/translated_x64_regression.c::verify_direction_defined"]},
       "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_direction_flag", "test:tests/translated_x64_regression.c::verify_direction_defined"]}
     },
+    "xed:3ceae41ffecd728ab9f806d0": {
+      "comment": "AMD64 1A SBB consumes incoming CF in its register-destination form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]}
+    },
     "xed:3eca9bc104bb2460c15e4586": {
       "comment": "ADD EAX,imm32 is tested; the wider XED GPRv entry remains only partially covered. AMD64 05 supports EAX and RAX with imm32.",
       "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::immediate_alu_fixture", "test:tests/translated_x64_regression.c::verify_accumulator_and_shift"]},
@@ -362,6 +390,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_narrow_register_moves"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_narrow_register_moves"]}
     },
+    "xed:511e14cd118e563ff1b178b2": {
+      "comment": "AMD64 MOVSX sign-extends a checked byte memory read without changing flags.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_move_extension_widths", "test:tests/x64_paged_regression.c::verify_move_extension_mmio"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_move_extension_widths", "test:tests/x64_paged_regression.c::verify_move_extension_mmio"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_move_extension_widths", "test:tests/x64_paged_regression.c::verify_move_extension_mmio"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_move_extension_widths", "test:tests/x64_paged_regression.c::verify_move_extension_mmio"]}
+    },
     "xed:51c9c41401908478e44f8e39": {
       "comment": "AMD64 01 adds a 32- or 64-bit register to checked RAM, publishing the result and flags after the full write is validated.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_cross_page_add_transaction", "test:tests/x64_paged_regression.c::verify_add_leaf_alias", "test:tests/x64_paged_regression.c::verify_memory_add_mmio_stops"]},
@@ -396,6 +431,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_stos_widths_and_direction"]},
       "translation": {"state": "missing", "evidence": [], "rationale": "The System dispatcher executes this instruction directly."},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_stos_widths_and_direction"]}
+    },
+    "xed:55c763333d29482b67981502": {
+      "comment": "AMD64 83 /3 SBB with a word RAM destination writes only after the whole operand passes checks.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_split_word_sbb"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_split_word_sbb"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_split_word_sbb"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_split_word_sbb"]}
     },
     "xed:58fe99e7460e49490825e6db": {
       "comment": "AMD64 CMOVL supports word, dword and qword operands in the shared conditional move path.",
@@ -439,6 +481,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
+    "xed:5fe5462def1c444666e6b2c3": {
+      "comment": "AMD64 MOVZX reads a word into a 32- or 64-bit register.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_move_extension_widths", "test:tests/x64_paged_regression.c::verify_paged_move_extension_split_faults", "test:tests/x64_paged_regression.c::verify_segmented_movzx", "test:tests/x64_paged_regression.c::verify_move_extension_mmio"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_move_extension_widths", "test:tests/x64_paged_regression.c::verify_paged_move_extension_split_faults", "test:tests/x64_paged_regression.c::verify_segmented_movzx", "test:tests/x64_paged_regression.c::verify_move_extension_mmio"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_move_extension_widths", "test:tests/x64_paged_regression.c::verify_paged_move_extension_split_faults", "test:tests/x64_paged_regression.c::verify_segmented_movzx", "test:tests/x64_paged_regression.c::verify_move_extension_mmio"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_move_extension_widths", "test:tests/x64_paged_regression.c::verify_paged_move_extension_split_faults", "test:tests/x64_paged_regression.c::verify_segmented_movzx", "test:tests/x64_paged_regression.c::verify_move_extension_mmio"]}
+    },
     "xed:6022d95bfa47bb35525f1b50": {
       "comment": "AMD64 CMOVL supports word, dword and qword operands in the shared conditional move path.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_cmov_conditions", "test:tests/x64_paged_regression.c::verify_paged_cmov_false_read_fault", "test:tests/x64_paged_regression.c::verify_segmented_cmov"]},
@@ -452,6 +501,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_cpuid_regression.c::verify_cpuid_leaves"]},
       "translation": {"state": "missing", "evidence": [], "rationale": "The System dispatcher executes this instruction directly."},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_system_cpuid_regression.c::verify_cpuid_leaves"]}
+    },
+    "xed:64cc51e298063d14bbe648ae": {
+      "comment": "AMD64 1C SBB consumes incoming CF in its register-destination form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]}
     },
     "xed:67d42c1e234b6164a89c45de": {
       "comment": "AMD64 System 48 CB performs a checked same-ring CPL0 far return using two qwords and an active GDT.",
@@ -495,6 +551,20 @@
       "translation": {"state": "missing", "evidence": [], "rationale": "The System dispatcher executes this instruction directly."},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_stos_widths_and_direction", "test:tests/x64_system_stack_regression.c::verify_rep_stos_zero_count_and_quantum"]}
     },
+    "xed:733bbd0a7c0b8ebb16310219": {
+      "comment": "AMD64 80 /4 AND updates the selected register byte.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_byte_and_registers"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_byte_and_registers"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_byte_and_registers"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_byte_and_registers"]}
+    },
+    "xed:752cc0a4158575fa9434fb2e": {
+      "comment": "AMD64 83 /3 SBB consumes incoming CF in its register-destination form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]}
+    },
     "xed:75ff827833166d764e285105": {
       "comment": "AMD64 CMOVNS supports word, dword and qword operands in the shared conditional move path.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_cmov_conditions", "test:tests/x64_paged_regression.c::verify_paged_cmov_false_read_fault", "test:tests/x64_paged_regression.c::verify_segmented_cmov"]},
@@ -508,6 +578,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
       "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
       "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]}
+    },
+    "xed:780820dce2b5ec59cb1c82b5": {
+      "comment": "AMD64 1B SBB consumes incoming CF in its register-destination form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]}
     },
     "xed:79aaa91f285607a02de94daf": {
       "comment": "Unprefixed IA-32 89 stores r32 to memory. The native PE32 test exercises a non-aligned stack write. AMD64 89 stores dwords and qwords through ModR/M and SIB. The VirtIO test uses dword queue and MMIO writes. System Mode also supports one FS or GS override of the same memory form. AMD64 66 89 stores a checked word, including page crossings and System FS/GS.",
@@ -586,6 +663,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]}
     },
+    "xed:8243e5b07e6cb1119cec207e": {
+      "comment": "AMD64 83 /5 SUB sign-extends imm8 and stages a checked RAM write.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_rip_relative_immediate_add_sub"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_rip_relative_immediate_add_sub"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_rip_relative_immediate_add_sub"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_rip_relative_immediate_add_sub"]}
+    },
     "xed:82e27a8e4e524e87687e5cda": {
       "comment": "AMD64 JO supports the unprefixed rel8 form.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
@@ -648,6 +732,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip", "test:tests/x64_system_mmu_controls_regression.c::verify_guest_nxe"]},
       "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes the MSR write directly."},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip", "test:tests/x64_system_mmu_controls_regression.c::verify_guest_nxe"]}
+    },
+    "xed:8e1cdb66a76ee543f3108017": {
+      "comment": "AMD64 MOVSXD supports checked dword reads with 32-bit and 64-bit destinations.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_move_extension_widths", "test:tests/x64_paged_regression.c::verify_paged_move_extension_split_faults"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_move_extension_widths", "test:tests/x64_paged_regression.c::verify_paged_move_extension_split_faults"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_move_extension_widths", "test:tests/x64_paged_regression.c::verify_paged_move_extension_split_faults"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_move_extension_widths", "test:tests/x64_paged_regression.c::verify_paged_move_extension_split_faults"]}
     },
     "xed:8e2809c33237cdac5762dcf5": {
       "comment": "AMD64 JB supports the unprefixed rel32 form.",
@@ -803,12 +894,26 @@
       "translation": {"state": "missing", "evidence": [], "rationale": "The System dispatcher executes this instruction directly."},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_string_move_decode", "test:tests/x64_system_stack_regression.c::verify_movs_widths_and_segments"]}
     },
+    "xed:a67357bdf04069d9c364f48f": {
+      "comment": "AMD64 D1 /4 SHL supports dword and qword register destinations with an implicit count of one.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_single_bit_shifts"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_single_bit_shifts"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_single_bit_shifts"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_single_bit_shifts"]}
+    },
     "xed:aa384657bd61ed5fbe8f4bf8": {
       "comment": "AMD64 0x09 supports 32- and 64-bit register operands.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu"]},
       "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu"]},
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]}
+    },
+    "xed:aac9d3648f36a3c24a7c75c6": {
+      "comment": "AMD64 1D SBB consumes incoming CF in its register-destination form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]}
     },
     "xed:ab5ee9d302a183344a285d4b": {
       "comment": "AMD64 3D compares EAX or RAX with imm32 without altering the register.",
@@ -894,6 +999,20 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
+    "xed:bca3749a6857401a0ab7efd5": {
+      "comment": "AMD64 MOVZX widens a byte or word register source without changing flags.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_move_extension_widths"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_move_extension_widths"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_move_extension_widths"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_move_extension_widths"]}
+    },
+    "xed:c0bca9fc7643b6b7ea1c59aa": {
+      "comment": "AMD64 MOVSX sign-extends byte or word register sources without changing flags.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_move_extension_widths"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_move_extension_widths"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_move_extension_widths"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_move_extension_widths"]}
+    },
     "xed:c144dc83b4927ddb5acda505": {
       "comment": "AMD64 system REX.W SYSRET returns from CPL0 to a canonical CPL3 target using RCX, R11 and STAR.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip"]},
@@ -928,6 +1047,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_cmp_test_reads", "test:tests/x64_paged_regression.c::verify_segmented_read_alu", "test:tests/translated_x64_regression.c::verify_narrow_register_compares"]},
       "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_cmp_test_reads", "test:tests/x64_paged_regression.c::verify_segmented_read_alu", "test:tests/translated_x64_regression.c::verify_narrow_register_compares"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_cmp_test_reads", "test:tests/x64_paged_regression.c::verify_segmented_read_alu", "test:tests/translated_x64_regression.c::verify_narrow_register_compares"]}
+    },
+    "xed:c5bfb3764df6cb366f2eb236": {
+      "comment": "AMD64 19 SBB consumes incoming CF in its register-destination form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]}
     },
     "xed:c5c3c57cfdd0a5467d876e00": {
       "comment": "AMD64 System F3 AB repeats checked EAX stores with a 64-bit destination index and count.",
@@ -985,6 +1111,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_cmp_test_reads", "test:tests/x64_paged_regression.c::verify_segmented_read_alu"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_cmp_test_reads", "test:tests/x64_paged_regression.c::verify_segmented_read_alu"]}
     },
+    "xed:cbb64f51c0bc1f51da3071db": {
+      "comment": "AMD64 80 /4 AND uses a staged one-byte RAM write and rejects MMIO.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_byte_and_ram", "test:tests/x64_system_mmu_controls_regression.c::verify_byte_and_mmio"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_byte_and_ram", "test:tests/x64_system_mmu_controls_regression.c::verify_byte_and_mmio"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_byte_and_ram", "test:tests/x64_system_mmu_controls_regression.c::verify_byte_and_mmio"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_byte_and_ram", "test:tests/x64_system_mmu_controls_regression.c::verify_byte_and_mmio"]}
+    },
     "xed:cbfe530809b285820421c5b1": {
       "comment": "AMD64 JBE supports the unprefixed rel8 form.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
@@ -1012,6 +1145,20 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/x64_lift_regression.c::check_alu"]},
       "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture", "test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]},
       "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture", "test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic"]}
+    },
+    "xed:d1d4b6318013852418485820": {
+      "comment": "AMD64 18 SBB consumes incoming CF in its register-destination form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]}
+    },
+    "xed:d264939f4fb11e28b3b20d3e": {
+      "comment": "AMD64 MOVZX reads a byte into a 16-, 32- or 64-bit register.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_move_extension_widths", "test:tests/x64_paged_regression.c::verify_segmented_movzx", "test:tests/x64_paged_regression.c::verify_move_extension_mmio"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_move_extension_widths", "test:tests/x64_paged_regression.c::verify_segmented_movzx", "test:tests/x64_paged_regression.c::verify_move_extension_mmio"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_move_extension_widths", "test:tests/x64_paged_regression.c::verify_segmented_movzx", "test:tests/x64_paged_regression.c::verify_move_extension_mmio"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_move_extension_widths", "test:tests/x64_paged_regression.c::verify_segmented_movzx", "test:tests/x64_paged_regression.c::verify_move_extension_mmio"]}
     },
     "xed:d6562e8ee8e8efcda8881be8": {
       "comment": "AMD64 88 stores one register byte to checked RAM or staged MMIO.",
@@ -1188,6 +1335,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
+    "xed:f49837f54dc72ab36b84e6af": {
+      "comment": "AMD64 MOVSX sign-extends a word memory source into a 32- or 64-bit register.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_move_extension_widths", "test:tests/x64_paged_regression.c::verify_paged_move_extension_split_faults", "test:tests/x64_paged_regression.c::verify_move_extension_mmio"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_move_extension_widths", "test:tests/x64_paged_regression.c::verify_paged_move_extension_split_faults", "test:tests/x64_paged_regression.c::verify_move_extension_mmio"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_move_extension_widths", "test:tests/x64_paged_regression.c::verify_paged_move_extension_split_faults", "test:tests/x64_paged_regression.c::verify_move_extension_mmio"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_move_extension_widths", "test:tests/x64_paged_regression.c::verify_paged_move_extension_split_faults", "test:tests/x64_paged_regression.c::verify_move_extension_mmio"]}
+    },
     "xed:f4ac044f525c9971867d95b8": {
       "comment": "AMD64 3B compares two 32- or 64-bit registers and writes flags. AMD64 3B also compares a register against a checked RAM word, dword or qword.",
       "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_test_compare", "test:tests/x64_paged_regression.c::verify_paged_cmp_test_reads", "test:tests/x64_paged_regression.c::verify_paged_read_alu_faults"]},
@@ -1202,6 +1356,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_left_shift", "test:tests/aarch64_emit_regression.c::stateful_shift_fixture"]},
       "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_left_shift", "test:tests/aarch64_emit_regression.c::stateful_shift_fixture"]}
     },
+    "xed:f548251e68e178b0af2cd502": {
+      "comment": "AMD64 81 /3 SBB consumes incoming CF in its register-destination form.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]}
+    },
     "xed:f5f8f22abffb8170b37311d1": {
       "comment": "AMD64 System F3 REP MOVSD A5 repeats checked dword moves with 64-bit count and indices.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_string_move_decode", "test:tests/x64_system_stack_regression.c::verify_movs_widths_and_segments"]},
@@ -1215,6 +1376,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_cmov_conditions", "test:tests/x64_paged_regression.c::verify_paged_cmov_false_read_fault", "test:tests/x64_paged_regression.c::verify_segmented_cmov"]},
       "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_cmov_conditions", "test:tests/x64_paged_regression.c::verify_paged_cmov_false_read_fault", "test:tests/x64_paged_regression.c::verify_segmented_cmov"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_cmov_conditions", "test:tests/x64_paged_regression.c::verify_paged_cmov_false_read_fault", "test:tests/x64_paged_regression.c::verify_segmented_cmov"]}
+    },
+    "xed:fb2d8670eb0f2fba1d8e5274": {
+      "comment": "AMD64 83 /0 ADD sign-extends imm8 and stages a checked RAM write.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_rip_relative_immediate_add_sub"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_rip_relative_immediate_add_sub"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_rip_relative_immediate_add_sub"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_rip_relative_immediate_add_sub"]}
     },
     "xed:fb69374d6e49d4ae99718749": {
       "comment": "Unprefixed HLT at CPL0 advances RIP and waits for an eligible local-APIC interrupt.",

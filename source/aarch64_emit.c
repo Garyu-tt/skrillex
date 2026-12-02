@@ -98,6 +98,8 @@ int skr_aarch64_opcode_is_supported(UsirOpcode opcode) {
     case USIR_OP_IAND:
     case USIR_OP_IOR:
     case USIR_OP_IXOR:
+    case USIR_OP_ZERO_EXTEND:
+    case USIR_OP_SIGN_EXTEND:
     case USIR_OP_RETURN:
         return 1;
     default:
@@ -127,6 +129,8 @@ int skr_aarch64_machine_opcode_is_supported(UsirOpcode opcode) {
     case USIR_OP_ICMP_EQ:
     case USIR_OP_ICMP_ULT:
     case USIR_OP_SELECT:
+    case USIR_OP_ZERO_EXTEND:
+    case USIR_OP_SIGN_EXTEND:
     case USIR_OP_CARRY_ADD:
     case USIR_OP_OVERFLOW_ADD:
     case USIR_OP_OVERFLOW_SUB:
@@ -190,7 +194,11 @@ static SkrAarch64EmitStatus preflight(const UsirProgram *program,
         case USIR_OP_IAND:
         case USIR_OP_IOR:
         case USIR_OP_IXOR:
-            if (!scalar_width(instruction->type))
+        case USIR_OP_ZERO_EXTEND:
+        case USIR_OP_SIGN_EXTEND:
+            if (!scalar_width(instruction->type) ||
+                ((opcode == USIR_OP_ZERO_EXTEND || opcode == USIR_OP_SIGN_EXTEND) &&
+                 !scalar_width(value_type(program, instruction->inputs[0]))))
                 return fail_emit(result, SKR_AARCH64_EMIT_UNSUPPORTED_TYPE,
                                  index, opcode,
                                  "integer operation type is not i32 or i64");
@@ -423,7 +431,11 @@ static SkrAarch64EmitStatus preflight_machine(
             emitted = 2;
             break;
         case USIR_OP_GET_REGISTER_SLICE:
+        case USIR_OP_ZERO_EXTEND:
             emitted = 3;
+            break;
+        case USIR_OP_SIGN_EXTEND:
+            emitted = instruction->type.bits == 16 ? 4 : 3;
             break;
         case USIR_OP_SET_REGISTER_SLICE:
             emitted = 4;
@@ -699,6 +711,23 @@ static uint32_t ubfm_word(unsigned bits, unsigned destination,
     return base | (uint32_t)immediate_rotate << 16 |
            (uint32_t)immediate_mask << 10 |
            (uint32_t)source << 5 | (uint32_t)destination;
+}
+
+static void emit_integer_extension(uint8_t *output, size_t *offset,
+                                    const UsirInstruction *instruction,
+                                    unsigned destination, unsigned source, unsigned bits) {
+    const unsigned result_bits = instruction->type.bits;
+    if (instruction->opcode == USIR_OP_ZERO_EXTEND) {
+        /* A W write also clears the upper half of its X register. */
+        emit_word(output, offset, ubfm_word(32, destination, source, 0, bits - 1));
+        return;
+    }
+    const unsigned width = result_bits == 64 ? 64 : 32;
+    /* SBFM uses the same fields as UBFM with bit 30 clear. */
+    emit_word(output, offset, ubfm_word(width, destination, source, 0, bits - 1) &
+                              ~UINT32_C(0x40000000));
+    if (result_bits == 16)
+        emit_word(output, offset, ubfm_word(32, destination, destination, 0, 15));
 }
 
 static void emit_machine_get_register_slice(
@@ -1113,6 +1142,12 @@ SkrAarch64EmitStatus skr_aarch64_emit(const UsirProgram *program,
         case USIR_OP_IXOR:
             emit_binary(output, &offset, instruction);
             break;
+        case USIR_OP_ZERO_EXTEND:
+        case USIR_OP_SIGN_EXTEND:
+            emit_integer_extension(output, &offset, instruction,
+                instruction->result, instruction->inputs[0],
+                value_type(program, instruction->inputs[0]).bits);
+            break;
         case USIR_OP_RETURN:
             emit_return(output, &offset, program, instruction);
             break;
@@ -1165,6 +1200,13 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
             break;
         case USIR_OP_GET_REGISTER_SLICE:
             emit_machine_get_register_slice(output, &offset, instruction);
+            break;
+        case USIR_OP_ZERO_EXTEND:
+        case USIR_OP_SIGN_EXTEND:
+            emit_spill_load(output, &offset, 9, instruction->inputs[0]);
+            emit_integer_extension(output, &offset, instruction, 9, 9,
+                value_type(program, instruction->inputs[0]).bits);
+            emit_spill_store(output, &offset, 9, instruction->result);
             break;
         case USIR_OP_SET_REGISTER_SLICE:
             emit_machine_set_register_slice(output, &offset, instruction,

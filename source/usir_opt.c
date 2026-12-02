@@ -69,7 +69,7 @@ static int fold_same_operand(const UsirInstruction *instruction,
     }
 }
 
-static int fold_value(const UsirInstruction *instruction,
+static int fold_value(const UsirProgram *program, const UsirInstruction *instruction,
                       const unsigned char *known, const uint64_t *values,
                       uint64_t *folded) {
     UsirOpcode opcode = (UsirOpcode)instruction->opcode;
@@ -89,6 +89,13 @@ static int fold_value(const UsirInstruction *instruction,
         input[index] = values[instruction->inputs[index]];
 
     switch (opcode) {
+    case USIR_OP_ZERO_EXTEND: *folded = input[0]; return 1;
+    case USIR_OP_SIGN_EXTEND: {
+        unsigned bits = program->value_types[instruction->inputs[0] - 1].bits;
+        uint64_t sign = UINT64_C(1) << (bits - 1);
+        *folded = (((input[0] ^ sign) - sign) & mask);
+        return 1;
+    }
     case USIR_OP_IADD: *folded = (input[0] + input[1]) & mask; return 1;
     case USIR_OP_ISUB: *folded = (input[0] - input[1]) & mask; return 1;
     case USIR_OP_IMUL: *folded = (input[0] * input[1]) & mask; return 1;
@@ -219,7 +226,7 @@ UsirStatus skr_usir_fold_constants(UsirProgram *program,
             continue;
         }
         uint64_t folded = 0;
-        int can_fold = fold_value(instruction, known, values, &folded);
+        int can_fold = fold_value(program, instruction, known, values, &folded);
         if (!can_fold)
             can_fold = fold_flag_primitive(program, instruction, known,
                                            values, &folded);
@@ -251,6 +258,8 @@ static int removable_value(UsirOpcode opcode) {
     case USIR_OP_ICMP_ULT:
     case USIR_OP_ICMP_SLT:
     case USIR_OP_SELECT:
+    case USIR_OP_ZERO_EXTEND:
+    case USIR_OP_SIGN_EXTEND:
     case USIR_OP_CARRY_ADD:
     case USIR_OP_OVERFLOW_ADD:
     case USIR_OP_OVERFLOW_SUB:

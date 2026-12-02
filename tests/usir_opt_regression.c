@@ -250,12 +250,40 @@ static void same_operand_fixture(void) {
     usir_program_free(&program);
 }
 
+static void integer_extension_optimization_fixture(UsirOpcode opcode) {
+    UsirProgram program;
+    usir_program_init(&program);
+    UsirType i64 = usir_type_integer(64);
+    UsirValue narrow = constant(&program, usir_type_integer(8), UINT64_C(0xdeadbeef81));
+    UsirValue reg = usir_emit_value(&program, USIR_OP_GET_REGISTER, usir_type_integer(32),
+                                    NULL, 0, 0, 1);
+    UsirValue dead = usir_emit_value(&program, opcode, i64, &reg, 1, 0, 0);
+    UsirValue live = usir_emit_value(&program, opcode, i64, &narrow, 1, 0, 0);
+    assert(narrow && reg && dead && live);
+    assert(usir_emit_effect(&program, USIR_OP_RETURN, &live, 1, 0, 0) == USIR_STATUS_OK);
+    UsirMachine machine = {0};
+    uint64_t expected = opcode == USIR_OP_SIGN_EXTEND ? UINT64_C(0xffffffffffffff81) : 0x81;
+    assert(execute(&program, &machine, USIR_STATUS_OK) == expected);
+
+    SkrUsirOptimizeResult result;
+    assert(skr_usir_fold_constants(&program, &result) == USIR_STATUS_OK);
+    assert(result.folded_instructions == 1 && program.instructions[3].opcode == USIR_OP_CONSTANT);
+    assert(program.instructions[3].immediate == expected);
+    size_t removed;
+    assert(skr_usir_eliminate_dead_values(&program, &removed) == USIR_STATUS_OK);
+    assert(removed == 3 && program.instruction_count == 2);
+    assert(execute(&program, &machine, USIR_STATUS_OK) == expected);
+    usir_program_free(&program);
+}
+
 int main(void) {
     differential_constants_fixture();
     state_and_undefined_fixture();
     flag_primitive_fixture();
     dead_values_fixture();
     same_operand_fixture();
+    integer_extension_optimization_fixture(USIR_OP_ZERO_EXTEND);
+    integer_extension_optimization_fixture(USIR_OP_SIGN_EXTEND);
     puts("USIR conservative constant folding fixtures: PASS");
     return 0;
 }

@@ -122,6 +122,10 @@ typedef enum UsirOpcode {
     USIR_OP_SET_FLAG_IF,
     USIR_OP_UNDEFINE_FLAG_IF,
 
+    /* Widen one i8/i16/i32 value to a larger i16/i32/i64 integer. */
+    USIR_OP_ZERO_EXTEND,
+    USIR_OP_SIGN_EXTEND,
+
     USIR_OP_COUNT
 } UsirOpcode;
 

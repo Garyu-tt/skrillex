@@ -251,8 +251,15 @@ static SkrMachineStatus execute_mmio(const SkrMachine *machine,
     uint64_t value;
     SkrMachineStatus status = skr_machine_read_le(machine, address, access->width, &value);
     if (status != SKR_MACHINE_OK) return status;
-    if (access->width < 4) {
-        const uint64_t mask = (UINT64_C(1) << (access->width * 8)) - 1;
+    const unsigned destination_width = access->load_register_width
+        ? access->load_register_width : access->width;
+    if (access->load_sign_extend) {
+        const uint64_t sign = UINT64_C(1) << (access->width * 8 - 1);
+        value = (value ^ sign) - sign;
+        if (destination_width < 8) value &= UINT64_MAX >> (64 - destination_width * 8);
+    }
+    if (destination_width < 4) {
+        const uint64_t mask = (UINT64_C(1) << (destination_width * 8)) - 1;
         *reg = (*reg & ~(mask << access->register_shift)) | (value << access->register_shift);
     } else {
         *reg = value;
@@ -1095,7 +1102,13 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                 access->data_register >= 16 || access->segment > SKR_X64_ADDRESS_GS ||
                 (access->register_shift && (access->width != 1 || access->register_shift != 8)) ||
                 (access->is_read_only_alu && access->is_store) ||
-                (access->is_read_modify_write && (!access->is_store || access->width < 4))) {
+                (access->load_sign_extend && !access->load_register_width) ||
+                (access->load_register_width &&
+                 (access->is_store || access->is_read_only_alu || access->register_shift ||
+                  access->load_register_width <= access->width ||
+                  (access->load_register_width != 2 && access->load_register_width != 4 &&
+                   access->load_register_width != 8))) ||
+                (access->is_read_modify_write && !access->is_store)) {
                 status = SKR_X64_RUN_TRANSLATION_FAILED;
                 goto finish;
             }

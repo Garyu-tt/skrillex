@@ -22,6 +22,12 @@ its definedness. A true predicate writes a defined `i1` value or clears
 definedness, respectively. AMD64 variable shifts use these effects to
 preserve the incoming flags for a masked zero count.
 
+`ZERO_EXTEND` and `SIGN_EXTEND` take one i8, i16 or i32 SSA value and
+produce a wider i16, i32 or i64 value, preserving its unsigned or signed
+value respectively. Neither changes architectural state. AMD64
+`MOVZX`, `MOVSX` and `MOVSXD` use these operations after reading
+widened sources at their original width.
+
 Vocabulary is not implementation. The portable executor currently implements
 the scalar integer, flag, byte-aligned load/store, dispatch, return, and raise
 families reported by `usir_opcode_is_executable()`. Floating-point, vector,

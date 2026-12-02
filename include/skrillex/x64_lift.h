@@ -45,10 +45,12 @@ typedef struct SkrX64MemoryAccess {
     uint8_t is_store;
     uint8_t data_register;
     uint8_t segment;
-    uint8_t is_read_modify_write; /* An ADD reads the operand before its staged store. */
+    uint8_t is_read_modify_write; /* Reads the RAM operand before its staged store. */
     uint8_t register_shift; /* Eight for AH, CH, DH or BH. */
     uint8_t is_immediate_store;
     uint8_t is_read_only_alu; /* The ALU instruction consumes a checked RAM read. */
+    uint8_t load_register_width; /* Widening destination bytes, or zero for an ordinary access. */
+    uint8_t load_sign_extend;
     uint64_t store_value; /* Immediate operand at the destination width. */
 } SkrX64MemoryAccess;
 
@@ -69,7 +71,7 @@ typedef struct SkrX64LiftResult {
 /*
  * Lift a bounded x86-64 block into an initialized USIR program. Supported
  * forms include 32/64-bit register integer operations, direct relative
- * JMP/Jcc, NOP, 8/16/32/64-bit MOV and memory-destination ADD with a register source.
+ * JMP/Jcc, NOP, MOV and widening moves, and checked RAM read-modify-write integer operations.
  * Narrow MOV preserves the destination bits outside the operand.
  * A 32-bit register write zero-extends to the full 64-bit guest register.
  * The register array follows x86 encoding order. Each memory instruction
