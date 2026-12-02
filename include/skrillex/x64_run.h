@@ -37,7 +37,7 @@ typedef struct SkrX64RunResult {
     uint64_t guest_pc;
     size_t instructions;
     size_t native_blocks;
-    size_t cache_hits;
+    size_t cache_hits; /* Reused reference or native translations that executed. */
     size_t invalidated_blocks;
     size_t mmio_accesses;
     uint64_t memory_address;

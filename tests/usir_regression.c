@@ -120,9 +120,86 @@ static void core_ir_fixture(void) {
     assert(usir_validate(&program, error, sizeof error) == USIR_STATUS_OK);
     memset(&machine, 0, sizeof machine);
     assert(usir_execute(&program, &machine, NULL) == USIR_STATUS_UNSUPPORTED);
+    UsirPreparedProgram *prepared = NULL;
+    size_t owned_bytes = 41;
+    assert(usir_prepare_execution(&program, &prepared, &owned_bytes) ==
+           USIR_STATUS_UNSUPPORTED);
+    assert(!prepared && owned_bytes == 41 && program.instruction_count == 2);
     assert(!usir_opcode_is_executable(USIR_OP_GPU_THREAD_ID));
     assert(usir_opcode_is_executable(USIR_OP_IADD));
     usir_program_free(&program);
+}
+
+static void prepared_execution_fixture(void) {
+    UsirProgram program;
+    usir_program_init(&program);
+    UsirPreparedProgram *prepared = NULL;
+    size_t owned_bytes = 41;
+    assert(usir_prepare_execution(&program, &prepared, &owned_bytes) ==
+           USIR_STATUS_INVALID_PROGRAM);
+    assert(!prepared && owned_bytes == 41);
+
+    UsirType i64 = usir_type_integer(64);
+    UsirValue address = usir_emit_value(&program, USIR_OP_GET_REGISTER, i64, NULL, 0, 0, 0);
+    UsirValue data = usir_emit_value(&program, USIR_OP_GET_REGISTER, i64, NULL, 0, 0, 1);
+    assert(address && data);
+    assert(usir_emit_effect(&program, USIR_OP_SET_REGISTER, &data, 1, 0, 2) == USIR_STATUS_OK);
+    const UsirValue store[] = {address, data};
+    assert(usir_emit_effect(&program, USIR_OP_STORE, store, 2, 0, 0) == USIR_STATUS_OK);
+    assert(usir_prepare_execution(&program, &prepared, &owned_bytes) == USIR_STATUS_NO_TERMINATOR);
+    assert(!prepared && owned_bytes == 41 && program.instruction_count == 4);
+    assert(usir_emit_effect(&program, USIR_OP_RETURN, &data, 1, 0, 0) == USIR_STATUS_OK);
+
+    const size_t buffer_bytes = program.instruction_capacity * sizeof *program.instructions +
+                                program.value_capacity * sizeof *program.value_types;
+    assert(usir_prepare_execution(&program, &prepared, &owned_bytes) == USIR_STATUS_OK);
+    assert(prepared && owned_bytes >= buffer_bytes + 3 * sizeof(uint64_t));
+    assert(!program.instructions && !program.instruction_capacity &&
+           !program.value_types && !program.value_capacity);
+    assert(!program.instruction_count && !program.value_count && program.status == USIR_STATUS_OK);
+
+    assert(usir_emit_effect(&program, USIR_OP_RETURN, NULL, 0, 0, 0) == USIR_STATUS_OK);
+    const UsirPreparedProgram *owner = prepared;
+    const size_t before_bytes = owned_bytes;
+    assert(usir_prepare_execution(&program, &prepared, &owned_bytes) ==
+           USIR_STATUS_INVALID_PROGRAM);
+    assert(prepared == owner && owned_bytes == before_bytes && program.instruction_count == 1);
+    UsirPreparedProgram *empty = NULL;
+    assert(usir_prepare_execution(&program, &empty, NULL) == USIR_STATUS_OK);
+    assert(usir_execute_prepared(empty, NULL, NULL) == USIR_STATUS_INVALID_PROGRAM);
+    usir_program_free(&program);
+
+    const uint64_t base = UINT64_C(0x100000100);
+    uint8_t memory[16] = {0};
+    UsirMachine machine = {
+        .memory = memory, .memory_size = sizeof memory, .memory_base = base,
+        .exception = 17, .exited = 1
+    };
+    uint64_t returned = UINT64_MAX;
+    assert(usir_execute_prepared(NULL, &machine, &returned) == USIR_STATUS_INVALID_PROGRAM);
+    assert(machine.exception == 17 && machine.exited == 1 && returned == UINT64_MAX);
+    machine.registers[0] = base;
+    machine.registers[1] = UINT64_C(0x1234);
+    assert(usir_execute_prepared(prepared, &machine, &returned) == USIR_STATUS_OK);
+    assert(machine.exited && !machine.exception && machine.registers[2] == UINT64_C(0x1234));
+    assert(returned == UINT64_C(0x1234) && memory[0] == 0x34 && memory[1] == 0x12);
+
+    machine.registers[0] = base + 9;
+    machine.registers[1] = UINT64_C(0x5678);
+    assert(usir_execute_prepared(prepared, &machine, &returned) == USIR_STATUS_MEMORY_FAULT);
+    assert(!machine.exited && !machine.exception && machine.registers[2] == UINT64_C(0x5678));
+    assert(returned == UINT64_C(0x1234) && memory[9] == 0);
+
+    machine.registers[0] = base + 8;
+    machine.registers[1] = UINT64_C(0x9abc);
+    assert(usir_execute_prepared(prepared, &machine, &returned) == USIR_STATUS_OK);
+    assert(machine.exited && !machine.exception && machine.registers[2] == UINT64_C(0x9abc));
+    assert(returned == UINT64_C(0x9abc) && memory[8] == 0xbc && memory[9] == 0x9a);
+    assert(usir_execute_prepared(empty, &machine, &returned) == USIR_STATUS_OK);
+    assert(machine.exited && !returned);
+    usir_free_prepared(empty);
+    usir_free_prepared(prepared);
+    usir_free_prepared(NULL);
 }
 
 static uint64_t execute_binary_value(UsirOpcode opcode, unsigned bits,
@@ -761,6 +838,7 @@ static void fallback_fixture(void) {
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     core_ir_fixture();
+    prepared_execution_fixture();
     flat_memory_range_fixture();
     portable_signed_integer_fixture();
     validation_boundary_fixture();
@@ -775,5 +853,6 @@ int main(void) {
     direct_branch_fixture();
     fallback_fixture();
     puts("USIR core and differential IA-32 lift fixtures: PASS");
+    puts("USIR prepared scalar execution, ownership and restart: PASS");
     return 0;
 }

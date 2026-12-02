@@ -356,6 +356,32 @@ static SkrNativeCodeStatus execute_cacheable_native(
     return cleanup == SKR_NATIVE_CODE_OK ? status : cleanup;
 }
 
+static void release_reference_block(void *resource, void *context) {
+    (void)context;
+    usir_free_prepared(resource);
+}
+
+static UsirStatus execute_cacheable_reference(
+    SkrBlockCache *cache, const SkrBlockCacheKey *key, const SkrX64LiftResult *lift,
+    UsirProgram *program, UsirMachine *next) {
+    UsirPreparedProgram *prepared = NULL;
+    size_t bytes = 0;
+    if (usir_prepare_execution(program, &prepared, &bytes) != USIR_STATUS_OK)
+        return usir_execute(program, next, NULL);
+
+    const SkrBlockCacheResource resource = {
+        .value = prepared,
+        .bytes = bytes,
+        .release = release_reference_block
+    };
+    const UsirStatus status = usir_execute_prepared(prepared, next, NULL);
+    if (status != USIR_STATUS_OK || !next->exited || next->exception ||
+        skr_block_cache_put_resource(cache, key, (const uint8_t *)lift,
+                                     sizeof *lift, &resource) != SKR_BLOCK_CACHE_OK)
+        usir_free_prepared(prepared);
+    return status;
+}
+
 static void commit_interrupt(const SkrX64InterruptState *arch, SystemCpu *cpu,
                              SkrBlockCache *cache, SkrX64RunResult *result) {
     publish_interrupt_state(arch, result, cpu);
@@ -950,13 +976,14 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
     UsirProgram program;
     usir_program_init(&program);
     SkrBlockCache cache = SKR_BLOCK_CACHE_INITIALIZER;
+    const int cache_ready = skr_block_cache_init(&cache, X64_CACHE_ENTRIES,
+                                                 X64_CACHE_BYTES) == SKR_BLOCK_CACHE_OK;
     SkrNativeCodeStatus cache_cleanup = SKR_NATIVE_CODE_OK;
     uint8_t *scratch = NULL;
     SkrX64RunStatus status = SKR_X64_RUN_OK;
     if (mode == SKR_X64_RUN_NATIVE) {
         scratch = malloc(X64_CODE_CAPACITY);
-        if (!scratch || skr_block_cache_init(&cache, X64_CACHE_ENTRIES,
-                                              X64_CACHE_BYTES) != SKR_BLOCK_CACHE_OK) {
+        if (!scratch || !cache_ready) {
             status = SKR_X64_RUN_OUT_OF_MEMORY;
             goto done;
         }
@@ -1057,7 +1084,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         size_t limit = remaining < SKR_X64_MAX_BLOCK_INSTRUCTIONS
                            ? remaining : SKR_X64_MAX_BLOCK_INSTRUCTIONS;
         if (cpu.shadow) limit = 1;
-        if (!system_opcode && mode == SKR_X64_RUN_NATIVE &&
+        if (!system_opcode && cache_ready &&
             skr_block_cache_lookup_prefix(&cache, &key, &view, &found) !=
                 SKR_BLOCK_CACHE_OK) {
             status = SKR_X64_RUN_TRANSLATION_FAILED;
@@ -1200,6 +1227,9 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             next.memory_base = access->segment == SKR_X64_ADDRESS_FLAT ? effective : 0;
             next.memory_size = access->width;
         }
+        const int cacheable = cache_ready && lift.end != SKR_X64_LIFT_UNSUPPORTED &&
+            (lift.end != SKR_X64_LIFT_INSTRUCTION_LIMIT ||
+             limit == SKR_X64_MAX_BLOCK_INSTRUCTIONS);
         if (mode == SKR_X64_RUN_NATIVE) {
             SkrNativeCodeResult execution;
             if (found) {
@@ -1217,9 +1247,6 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                     status = SKR_X64_RUN_TRANSLATION_FAILED;
                     goto finish;
                 }
-                const int cacheable = lift.end != SKR_X64_LIFT_UNSUPPORTED &&
-                    (lift.end != SKR_X64_LIFT_INSTRUCTION_LIMIT ||
-                     limit == SKR_X64_MAX_BLOCK_INSTRUCTIONS);
                 if (cacheable) {
                     result->native_status = execute_cacheable_native(
                         &cache, &key, &lift, scratch, emission.code_size, &next, &execution,
@@ -1241,6 +1268,10 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                 status = SKR_X64_RUN_NATIVE_UNAVAILABLE;
                 goto finish;
             }
+        } else if (found) {
+            result->ir_status = usir_execute_prepared(view.resource, &next, NULL);
+        } else if (cacheable) {
+            result->ir_status = execute_cacheable_reference(&cache, &key, &lift, &program, &next);
         } else {
             result->ir_status = usir_execute(&program, &next, NULL);
         }
@@ -1255,13 +1286,11 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                          ? SKR_X64_RUN_MEMORY_FAULT : SKR_X64_RUN_EXECUTION_FAILED;
             goto finish;
         }
-        if (mode == SKR_X64_RUN_NATIVE) {
-            ++result->native_blocks;
-            if (found) ++result->cache_hits;
-        }
+        if (mode == SKR_X64_RUN_NATIVE) ++result->native_blocks;
+        if (found) ++result->cache_hits;
         if (access->is_store) {
             write_staged_data(&stage);
-            if (mode == SKR_X64_RUN_NATIVE && !space->paging) {
+            if (cache_ready && !space->paging) {
                 size_t invalidated = 0;
                 (void)skr_block_cache_invalidate_write(&cache, next.memory_base,
                                                        access->width, &invalidated);

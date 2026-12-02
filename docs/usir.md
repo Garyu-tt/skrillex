@@ -48,6 +48,12 @@ comparison and arithmetic right shift. Undefined flag reads and out-of-range
 shifts stop with `USIR_STATUS_UNDEFINED_VALUE`; memory faults do not silently
 wrap host addresses.
 
+Scalar consumers can prepare an executable USIR program once. Preparation
+validates it, transfers the program buffers and allocates its reusable SSA
+workspace. The prepared object stays valid across runtime faults and is used
+by one caller at a time. Both execution entry points share the scalar
+interpreter and retain effects completed before a runtime fault.
+
 ## Current IA-32 lift
 
 `skr_x86_lift_block()` lifts a bounded prefix of an IA-32 basic block. The

@@ -5,6 +5,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+struct UsirPreparedProgram {
+    UsirProgram program;
+    uint64_t values[];
+};
+
 static UsirType make_type(unsigned kind, unsigned bits, unsigned lanes,
                           unsigned address_space) {
     UsirType type;
@@ -626,20 +631,18 @@ static uint8_t *memory_at(const UsirMachine *machine, uint64_t address,
     return machine->memory + (size_t)offset;
 }
 
-UsirStatus usir_execute(const UsirProgram *program, UsirMachine *machine,
-                        uint64_t *return_value) {
-    char error[192];
-    UsirStatus validation = usir_validate(program, error, sizeof error);
-    if (validation != USIR_STATUS_OK) return validation;
-    if (!machine) return USIR_STATUS_INVALID_PROGRAM;
+static UsirStatus validate_executable(const UsirProgram *program) {
     for (size_t index = 0; index < program->instruction_count; ++index) {
         UsirOpcode opcode =
             (UsirOpcode)program->instructions[index].opcode;
         if (!usir_opcode_is_executable(opcode))
             return USIR_STATUS_UNSUPPORTED;
     }
-    uint64_t *values = calloc(program->value_count + 1, sizeof *values);
-    if (!values) return USIR_STATUS_OUT_OF_MEMORY;
+    return USIR_STATUS_OK;
+}
+
+static UsirStatus execute_scalar(const UsirProgram *program, UsirMachine *machine,
+                                  uint64_t *return_value, uint64_t *values) {
     machine->exited = 0;
     machine->exception = 0;
     UsirStatus status = USIR_STATUS_OK;
@@ -835,8 +838,67 @@ UsirStatus usir_execute(const UsirProgram *program, UsirMachine *machine,
             values[instruction->result] = truncate_value(result, type);
     }
 done:
+    return status;
+}
+
+UsirStatus usir_execute(const UsirProgram *program, UsirMachine *machine,
+                        uint64_t *return_value) {
+    UsirStatus status = usir_validate(program, NULL, 0);
+    if (status != USIR_STATUS_OK) return status;
+    if (!machine) return USIR_STATUS_INVALID_PROGRAM;
+    status = validate_executable(program);
+    if (status != USIR_STATUS_OK) return status;
+
+    const size_t count = program->value_count + 1;
+    if (count > SIZE_MAX / sizeof(uint64_t)) return USIR_STATUS_OUT_OF_MEMORY;
+    uint64_t *values = malloc(count * sizeof *values);
+    if (!values) return USIR_STATUS_OUT_OF_MEMORY;
+    status = execute_scalar(program, machine, return_value, values);
     free(values);
     return status;
+}
+
+UsirStatus usir_prepare_execution(UsirProgram *program,
+                                  UsirPreparedProgram **prepared,
+                                  size_t *owned_bytes) {
+    if (!prepared || *prepared) return USIR_STATUS_INVALID_PROGRAM;
+    UsirStatus status = usir_validate(program, NULL, 0);
+    if (status != USIR_STATUS_OK) return status;
+    status = validate_executable(program);
+    if (status != USIR_STATUS_OK) return status;
+
+    const size_t count = program->value_count + 1;
+    if (count > (SIZE_MAX - sizeof(UsirPreparedProgram)) / sizeof(uint64_t) ||
+        program->instruction_capacity > SIZE_MAX / sizeof *program->instructions ||
+        program->value_capacity > SIZE_MAX / sizeof *program->value_types)
+        return USIR_STATUS_OUT_OF_MEMORY;
+    const size_t allocation = sizeof(UsirPreparedProgram) + count * sizeof(uint64_t);
+    const size_t instructions = program->instruction_capacity * sizeof *program->instructions;
+    const size_t types = program->value_capacity * sizeof *program->value_types;
+    if (instructions > SIZE_MAX - allocation || types > SIZE_MAX - allocation - instructions)
+        return USIR_STATUS_OUT_OF_MEMORY;
+
+    UsirPreparedProgram *owned = malloc(allocation);
+    if (!owned) return USIR_STATUS_OUT_OF_MEMORY;
+    owned->program = *program;
+    usir_program_init(program);
+    *prepared = owned;
+    if (owned_bytes) *owned_bytes = allocation + instructions + types;
+    return USIR_STATUS_OK;
+}
+
+UsirStatus usir_execute_prepared(UsirPreparedProgram *prepared,
+                                 UsirMachine *machine,
+                                 uint64_t *return_value) {
+    if (!prepared || !machine) return USIR_STATUS_INVALID_PROGRAM;
+    /* Each SSA input is dominated by a value written during this invocation. */
+    return execute_scalar(&prepared->program, machine, return_value, prepared->values);
+}
+
+void usir_free_prepared(UsirPreparedProgram *prepared) {
+    if (!prepared) return;
+    usir_program_free(&prepared->program);
+    free(prepared);
 }
 
 const char *usir_opcode_name(UsirOpcode opcode) {
