@@ -156,6 +156,9 @@ System `LOCK BTS r/m64,r64` uses the signed register offset to select
 the qword before checking the RAM write. It sets the bit selected by
 the low six bits of the offset and copies its previous value to CF.
 ZF and DF are preserved. The same checked access covers split pages.
+System qword memory `BT` uses that signed index calculation for a
+read-only operand. It can read a write-protected mapping and leaves
+the data and page Dirty bits unchanged.
 [Intel SDM, BTS](https://cdrdv2-public.intel.com/825743/325462-sdm-vol-1-2abcd-3abcd-4.pdf#page=722).
 
 The System dispatcher copies MOVS byte, word, dword and qword elements
@@ -320,7 +323,10 @@ byte at `0xffffffff8377c7bf` from zero to two. The next stop is
 `ROL AX,8` at `0xffffffff81270826` after 780,943,230 instructions.
 They retire the rotate at 780,943,231 with AX `0x3030`, CF clear
 and OF undefined. Both reach the qword memory `BT` at
-`0xffffffff81273793` after 780,943,521 guest instructions.
+`0xffffffff81273793` after 780,943,521 guest instructions. Index
+`0x191` selects bit 17 of the qword at `0xffffffff8377c7e0`.
+Both runners read its zero value into CF at 780,943,522 and reach
+`LOCK BTR` at `0xffffffff812737aa` after 780,943,557 instructions.
 [Intel SDM, rotate count and flags](https://cdrdv2-public.intel.com/789581/325383-sdm-vol-2abcd.pdf#page=1263).
 [WSL Linux printk ring buffer](https://raw.githubusercontent.com/microsoft/WSL2-Linux-Kernel/linux-msft-wsl-6.18.33.2/kernel/printk/printk_ringbuffer.c).
 

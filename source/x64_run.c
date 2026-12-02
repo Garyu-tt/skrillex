@@ -1254,7 +1254,8 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                   (access->load_register_width != 2 && access->load_register_width != 4 &&
                    access->load_register_width != 8))) ||
                 (access->is_read_modify_write && !access->is_store) ||
-                (access->is_bit_string && (access->width != 8 || !access->is_read_modify_write ||
+                (access->is_bit_string && (access->width != 8 ||
+                                           (!access->is_read_modify_write && !access->is_read_only_alu) ||
                                            access->segment != SKR_X64_ADDRESS_FLAT))) {
                 status = SKR_X64_RUN_TRANSLATION_FAILED;
                 goto finish;

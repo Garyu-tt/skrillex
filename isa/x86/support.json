@@ -432,6 +432,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_move_fixture", "test:tests/aarch64_emit_regression.c::stateful_lift_fixture", "test:tests/x64_lift_regression.c::check_register_moves", "test:tests/translated_x64_regression.c::verify_loop", "test:tests/x64_paged_regression.c::verify_narrow_register_moves"]},
       "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_move_fixture", "test:tests/aarch64_emit_regression.c::stateful_lift_fixture", "test:tests/universal_pipeline_regression.c::main", "test:tests/x64_lift_regression.c::check_register_moves", "test:tests/translated_x64_regression.c::verify_loop", "test:tests/x64_paged_regression.c::verify_narrow_register_moves"]}
     },
+    "xed:42a9537eaf5cd859d1a57fe7": {
+      "comment": "AMD64 System REX.W 0F A3 tests a checked qword RAM bit string using a signed register index and writes CF.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_memory_bit_test"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_memory_bit_test"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_memory_bit_test"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_memory_bit_test"]}
+    },
     "xed:471183823e1520914110585d": {
       "comment": "AMD64 REX.W 83 /4 sign-extends imm8 and stages a checked qword AND to RAM.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_qword_and_transaction"]},

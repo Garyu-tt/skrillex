@@ -31,10 +31,10 @@ Unlisted catalog entries are counted as `missing`. Claims are keyed by stable en
 
 | Stage | Missing | Partial | Implemented, unverified | Verified | Unsupported by design |
 |---|---:|---:|---:|---:|---:|
-| Decode | 979 | 255 | 0 | 0 | 0 |
-| Semantics | 979 | 255 | 0 | 0 | 0 |
-| Translation | 1030 | 204 | 0 | 0 | 0 |
-| Full verification | 979 | 255 | 0 | 0 | 0 |
+| Decode | 978 | 256 | 0 | 0 | 0 |
+| Semantics | 978 | 256 | 0 | 0 | 0 |
+| Translation | 1029 | 205 | 0 | 0 | 0 |
+| Full verification | 978 | 256 | 0 | 0 | 0 |
 
 ## Largest extension groups
 
