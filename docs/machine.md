@@ -168,6 +168,11 @@ instruction 534,438. The first four output bytes form the ELF signature
 at instruction 534,540. Intel/KVM independently verifies the fault
 frame, the new mapping and the resulting bytes.
 
+A reference run continues the original image until the guest
+decompressor has written all 62,013,508 bytes of the gzip member.
+The output matches independent zlib decompression. The next reported
+boundary is inside ELF program-header processing.
+
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index
 rollover and can report an interrupt request after publishing a used record.

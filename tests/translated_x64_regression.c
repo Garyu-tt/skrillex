@@ -710,6 +710,39 @@ static void verify_register_immediate_groups(SkrX64RunMode mode) {
     assert(machine.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
 }
 
+static void verify_cmp_al_immediate(SkrX64RunMode mode) {
+    const uint64_t upper_rax = UINT64_C(0xa123456789abde00);
+    const struct { uint8_t al, immediate; unsigned flags; } cases[] = {
+        {0x10, 0x0f, TEST_AF},                         /* Linux CMP, difference 0x01 */
+        {0x0e, 0x0f, TEST_CF | TEST_PF | TEST_AF | TEST_SF}, /* unsigned borrow, 0xff */
+        {0x0f, 0x0f, TEST_PF | TEST_ZF},               /* equality, even parity */
+        {0x80, 0x01, TEST_AF | TEST_OF},               /* signed underflow, 0x7f */
+        {0x7f, 0xff, TEST_CF | TEST_SF | TEST_OF}       /* signed overflow, 0x80 */
+    };
+    const size_t lengths[] = {3, 4, 4, 5};
+    for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
+        const uint8_t immediate = cases[sample].immediate;
+        const uint8_t encodings[][5] = {
+            {0x3c, immediate, 0xc3},
+            {0x66, 0x3c, immediate, 0xc3},
+            {0x49, 0x3c, immediate, 0xc3},
+            {0x66, 0x49, 0x3c, immediate, 0xc3}
+        };
+        const uint64_t rax = upper_rax | cases[sample].al;
+        for (size_t encoding = 0; encoding < sizeof lengths / sizeof lengths[0]; ++encoding) {
+            UsirMachine machine = {
+                .registers = {[0] = rax, [8] = EXPECTED_RAX},
+                .flags = SKR_X64_SYSTEM_DEFINED_FLAGS,
+                .defined_flags = TEST_DF
+            };
+            execute_flag_test(encodings[encoding], lengths[encoding], mode, &machine);
+            assert(machine.registers[0] == rax && machine.registers[8] == EXPECTED_RAX);
+            assert(machine.flags == (cases[sample].flags | TEST_DF));
+            assert(machine.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
+        }
+    }
+}
+
 static void verify_accumulator_and_shift(SkrX64RunMode mode) {
     const uint64_t imm32 = UINT64_C(0x80000000);
     const uint64_t old_flags = TEST_CF | TEST_AF | TEST_SF | TEST_OF | TEST_DF;
@@ -1099,6 +1132,7 @@ int main(int argc, char **argv) {
     verify_register_setcc(SKR_X64_RUN_REFERENCE);
     verify_single_bit_shifts(SKR_X64_RUN_REFERENCE);
     verify_register_immediate_groups(SKR_X64_RUN_REFERENCE);
+    verify_cmp_al_immediate(SKR_X64_RUN_REFERENCE);
     verify_accumulator_and_shift(SKR_X64_RUN_REFERENCE);
     verify_left_shift(SKR_X64_RUN_REFERENCE);
     verify_cl_shifts(SKR_X64_RUN_REFERENCE);
@@ -1120,6 +1154,7 @@ int main(int argc, char **argv) {
         verify_register_setcc(SKR_X64_RUN_NATIVE);
         verify_single_bit_shifts(SKR_X64_RUN_NATIVE);
         verify_register_immediate_groups(SKR_X64_RUN_NATIVE);
+        verify_cmp_al_immediate(SKR_X64_RUN_NATIVE);
         verify_accumulator_and_shift(SKR_X64_RUN_NATIVE);
         verify_left_shift(SKR_X64_RUN_NATIVE);
         verify_cl_shifts(SKR_X64_RUN_NATIVE);

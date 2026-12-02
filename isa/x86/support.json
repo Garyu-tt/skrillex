@@ -663,6 +663,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_cmov_conditions", "test:tests/x64_paged_regression.c::verify_paged_cmov_false_read_fault", "test:tests/x64_paged_regression.c::verify_segmented_cmov"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_cmov_conditions", "test:tests/x64_paged_regression.c::verify_paged_cmov_false_read_fault", "test:tests/x64_paged_regression.c::verify_segmented_cmov"]}
     },
+    "xed:76ed974fffb2744b3566e1e4": {
+      "comment": "AMD64 3C compares AL with imm8 and preserves the full accumulator.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_cmp_al_immediate"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_cmp_al_immediate"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_cmp_al_immediate"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_cmp_al_immediate"]}
+    },
     "xed:7700d0c7d144368758091f71": {
       "comment": "AMD64 81 AND supports 32- and 64-bit register destinations. The 64-bit form sign-extends imm32.",
       "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},

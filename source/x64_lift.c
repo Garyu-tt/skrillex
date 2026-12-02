@@ -348,15 +348,16 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         ((sbb_modrm || sub_modrm) && !(opcode & 2u));
     const int immediate_group = opcode == 0x80 || opcode == 0x81 || opcode == 0x83;
     const int test_group = opcode == 0xf6 || opcode == 0xf7;
+    const int cmp_al = opcode == 0x3c;
     const int byte_operand =
         byte_move || byte_compare || opcode == 0x80 || opcode == 0xa8 || opcode == 0xf6 ||
         opcode == 0x18 || opcode == 0x1a || opcode == 0x1c ||
-        opcode == 0x28 || opcode == 0x2a;
+        opcode == 0x28 || opcode == 0x2a || cmp_al;
     if ((segment != SKR_X64_ADDRESS_FLAT && !move && !compare && !immediate_group &&
          !test_group && !register_destination_alu && !sbb_modrm && !sub_modrm && !cmov && !extend_move) ||
         (operand16 && !sized_move && !sized_compare && !immediate_group && opcode != 0xf7 &&
          opcode != 0xa9 && !register_destination_alu && !sbb_modrm && !sub_modrm && !sbb_accumulator &&
-         !cmov && !setcc && !long_nop && !extend_move))
+         !cmov && !setcc && !long_nop && !extend_move && !cmp_al))
         return DECODE_UNSUPPORTED;
 
     DecodedInstruction decoded = {0};
@@ -379,7 +380,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             return DECODE_INCOMPLETE;
         decoded.kind = X64_LEA;
         decoded.destination = ((modrm >> 3) & 7u) | reg_extension;
-    } else if ((opcode & 0xc7u) == 0x05u || sbb_accumulator) {
+    } else if ((opcode & 0xc7u) == 0x05u || sbb_accumulator || cmp_al) {
         unsigned group = (opcode >> 3) & 7u;
         decoded.operation = immediate_alu(group);
         if (decoded.operation == USIR_OP_INVALID) return DECODE_UNSUPPORTED;
