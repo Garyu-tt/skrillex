@@ -621,6 +621,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_inc"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_inc"]}
     },
+    "xed:5f6e06aac57c465276f0a03a": {
+      "comment": "AMD64 32 XOR updates a register byte, with legacy high-byte and REX-selected register lanes.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_xor_byte"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_xor_byte"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_xor_byte"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_xor_byte"]}
+    },
     "xed:5fe5462def1c444666e6b2c3": {
       "comment": "AMD64 MOVZX reads a word into a 32- or 64-bit register.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_move_extension_widths", "test:tests/x64_paged_regression.c::verify_paged_move_extension_split_faults", "test:tests/x64_paged_regression.c::verify_segmented_movzx", "test:tests/x64_paged_regression.c::verify_move_extension_mmio"]},
@@ -1376,6 +1383,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
       "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
       "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]}
+    },
+    "xed:c6f69cb4189c85e2b87511a3": {
+      "comment": "AMD64 30 XOR updates a register byte, with legacy high-byte and REX-selected register lanes.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_xor_byte"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_xor_byte"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_xor_byte"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_xor_byte"]}
     },
     "xed:c733374e15199fa32f2923de": {
       "comment": "AMD64 JNO supports the unprefixed rel8 form.",

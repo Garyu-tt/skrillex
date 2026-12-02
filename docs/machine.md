@@ -284,7 +284,10 @@ instructions, in the kernel path that derives time from jiffies. The
 checked RAM multiply reads `0xfffedb08` and returns
 `0x3d08ba269b4800` with CF and OF clear. Both runners continue into
 the early printk formatter and reach `XOR R12B,R12B` at
-`0xffffffff8238749d` after 780,920,656 instructions.
+`0xffffffff8238749d` after 780,920,656 instructions. The byte XOR
+clears R12B and sets ZF. Both runners continue decoding the first
+`%s` conversion and reach `OR BYTE PTR [RCX],AL` at
+`0xffffffff82387509` after 780,920,784 guest instructions.
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index
