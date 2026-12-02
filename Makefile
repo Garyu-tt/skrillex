@@ -80,7 +80,7 @@ $(BUILD_DIR)/emitter: tests/aarch64_emit_regression.c $(CORE) $(EMITTER) $(HEADE
 $(BUILD_DIR)/native: tests/native_code_regression.c $(CORE) $(EMITTER) $(NATIVE) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
-$(BUILD_DIR)/translated-pe: tests/translated_pe_regression.c $(TRANSLATION) $(X64) source/main.c $(HEADERS) | $(BUILD_DIR)
+$(BUILD_DIR)/translated-pe: tests/translated_pe_regression.c $(TRANSLATION) $(X64) $(LINUX_BZIMAGE) source/main.c $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $(filter-out source/main.c,$(filter %.c,$^)) $(LDFLAGS) -lm -o "$@"
 
 $(BUILD_DIR)/memory-transaction: tests/x86_memory_transaction_regression.c $(filter-out $(NATIVE),$(TRANSLATION)) $(HEADERS) | $(BUILD_DIR)
@@ -176,7 +176,7 @@ $(BUILD_DIR)/aarch64/emitter: tests/aarch64_emit_regression.c $(CORE) $(EMITTER)
 $(BUILD_DIR)/aarch64/native: tests/native_code_regression.c $(CORE) $(EMITTER) $(NATIVE) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
-$(BUILD_DIR)/aarch64/translated-pe: tests/translated_pe_regression.c $(TRANSLATION) $(X64) source/main.c $(HEADERS) | $(BUILD_DIR)/aarch64
+$(BUILD_DIR)/aarch64/translated-pe: tests/translated_pe_regression.c $(TRANSLATION) $(X64) $(LINUX_BZIMAGE) source/main.c $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -static $(filter-out source/main.c,$(filter %.c,$^)) $(LDFLAGS) -lm -o "$@"
 
 $(BUILD_DIR)/aarch64/translated-x64: tests/translated_x64_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
