@@ -122,6 +122,12 @@ starts with the faulting RIP, so `IRETQ` can retry directly. The runner
 stops if divide error recurs before any instruction retires.
 [Intel SDM, IDIV](https://cdrdv2-public.intel.com/868140/253666-089-sdm-vol-2a.pdf#page=559).
 
+The checked RAM read-modify-write path accepts the AMD64 qword
+`AND r/m64,imm8`. It sign-extends the immediate and checks the whole
+operand before changing data, flags or paging entries. A paging-entry
+alias reads the staged access bits before applying the mask.
+[Intel SDM, AND](https://cdrdv2-public.intel.com/789575/253666-sdm-vol-2a.pdf#page=188).
+
 The System dispatcher copies MOVS byte, word, dword and qword elements
 between RAM operands with 64-bit addresses. DF sets the index direction.
 FS and GS select the source segment base. STOS uses the same checked
@@ -203,7 +209,10 @@ the early page tables. They reach `CDQ` at `0x37b5f46` after
 with matching registers and a quotient and remainder of zero.
 Both execute `INC R8D` at `0x37b5f90`, preserve CF and finish a loop
 that populates early page tables. They reach the qword `AND` at
-`0x37b5fbd` after 779,881,127 guest instructions.
+`0x37b5fbd` after 779,881,127 guest instructions. The instruction changes
+the first targeted entry at `0x343c000` from `0x1e3` to `0x1e2`.
+Both runners then reach `CDQE` at `0x37b5ff2` after 779,881,406
+guest instructions.
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index

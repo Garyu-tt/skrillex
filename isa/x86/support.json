@@ -418,6 +418,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_move_fixture", "test:tests/aarch64_emit_regression.c::stateful_lift_fixture", "test:tests/x64_lift_regression.c::check_register_moves", "test:tests/translated_x64_regression.c::verify_loop", "test:tests/x64_paged_regression.c::verify_narrow_register_moves"]},
       "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_move_fixture", "test:tests/aarch64_emit_regression.c::stateful_lift_fixture", "test:tests/universal_pipeline_regression.c::main", "test:tests/x64_lift_regression.c::check_register_moves", "test:tests/translated_x64_regression.c::verify_loop", "test:tests/x64_paged_regression.c::verify_narrow_register_moves"]}
     },
+    "xed:471183823e1520914110585d": {
+      "comment": "AMD64 REX.W 83 /4 sign-extends imm8 and stages a checked qword AND to RAM.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_qword_and_transaction"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_qword_and_transaction", "test:tests/x64_paged_regression.c::verify_qword_and_leaf_alias", "test:tests/x64_paged_regression.c::verify_qword_and_mmio_stops"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_qword_and_transaction", "test:tests/x64_paged_regression.c::verify_qword_and_leaf_alias"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_qword_and_transaction", "test:tests/x64_paged_regression.c::verify_qword_and_leaf_alias", "test:tests/x64_paged_regression.c::verify_qword_and_mmio_stops"]}
+    },
     "xed:487ef322c3d7717ce938082e": {
       "comment": "AMD64 CMOVNL supports word, dword and qword operands in the shared conditional move path.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_cmov_conditions", "test:tests/x64_paged_regression.c::verify_paged_cmov_false_read_fault", "test:tests/x64_paged_regression.c::verify_segmented_cmov"]},
