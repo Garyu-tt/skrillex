@@ -1293,6 +1293,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
+    "xed:c1fba703317d7b5066630c62": {
+      "comment": "AMD64 unlocked 66 09 /r updates checked word RAM using a word register source.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_word_register_or"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_word_register_or"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_word_register_or"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_word_register_or"]}
+    },
     "xed:c2309732c867f74c0c749675": {
       "comment": "AMD64 System 9C pushes the qword flags image with RF and VM clear through a staged RAM write.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_pushf_split_faults_and_retry"]},

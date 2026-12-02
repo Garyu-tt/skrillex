@@ -132,7 +132,8 @@ The checked RAM read-modify-write path accepts the AMD64 qword
 `AND r/m64,imm8` and the dword and qword memory forms of `OR r/m,imm8`.
 It sign-extends the immediate and checks the whole operand before
 changing data, flags or paging entries. A paging-entry alias reads
-the staged access bits before applying the mask.
+the staged access bits before applying the mask. The word register-to-RAM
+`OR` uses the same path and updates only the selected destination word.
 [Intel SDM, AND](https://cdrdv2-public.intel.com/789575/253666-sdm-vol-2a.pdf#page=188).
 The dword and qword memory forms of `INC` and `DEC` share this staged
 write path. They preserve the value and definedness of CF.
@@ -261,6 +262,9 @@ retire `LOCK CMPXCHG QWORD PTR [RBX],RDX` at `0xffffffff823a5920`
 on instruction 780,918,606. The qword at `0xffffffff835bc0c0` changes
 from zero to `0xffffffff8340e940` with ZF set. Both then reach the
 word memory OR at `0xffffffff837f93ad` after 780,918,751 instructions.
+That operation sets the low bit of the word at `0xffffffff8378186e`.
+Both runners then reach `LOCK INC DWORD PTR [RBX+0x58]` at
+`0xffffffff813e966e` after 780,918,837 guest instructions.
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index
