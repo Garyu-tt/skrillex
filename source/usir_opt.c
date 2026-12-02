@@ -240,6 +240,7 @@ static int removable_value(UsirOpcode opcode) {
     switch (opcode) {
     case USIR_OP_CONSTANT:
     case USIR_OP_GET_REGISTER:
+    case USIR_OP_GET_REGISTER_SLICE:
     case USIR_OP_IADD:
     case USIR_OP_ISUB:
     case USIR_OP_IMUL:

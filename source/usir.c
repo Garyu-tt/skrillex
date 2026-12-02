@@ -234,6 +234,7 @@ static int opcode_produces_value(UsirOpcode opcode) {
     switch (opcode) {
     case USIR_OP_CONSTANT:
     case USIR_OP_GET_REGISTER:
+    case USIR_OP_GET_REGISTER_SLICE:
     case USIR_OP_GET_FLAG:
     case USIR_OP_IADD:
     case USIR_OP_ISUB:
@@ -269,6 +270,7 @@ static int opcode_produces_value(UsirOpcode opcode) {
     case USIR_OP_GPU_TEXTURE_SAMPLE:
         return 1;
     case USIR_OP_SET_REGISTER:
+    case USIR_OP_SET_REGISTER_SLICE:
     case USIR_OP_SET_FLAG:
     case USIR_OP_UNDEFINE_FLAG:
     case USIR_OP_STORE:
@@ -367,6 +369,15 @@ UsirStatus usir_validate(const UsirProgram *program, char *error,
                     integer_type(input_type(program, instruction, 0)) &&
                     instruction->auxiliary < 32;
             break;
+        case USIR_OP_GET_REGISTER_SLICE:
+        case USIR_OP_SET_REGISTER_SLICE: {
+            const int write = opcode == USIR_OP_SET_REGISTER_SLICE;
+            UsirType slice = write ? input_type(program, instruction, 0) : instruction->type;
+            valid = instruction->input_count == write && integer_type(slice) &&
+                    (slice.bits == 8 || slice.bits == 16) &&
+                    instruction->immediate <= 64u - slice.bits && instruction->auxiliary < 32;
+            break;
+        }
         case USIR_OP_GET_FLAG:
             valid = instruction->input_count == 0 &&
                     usir_type_equal(instruction->type, usir_type_integer(1)) &&
@@ -534,6 +545,8 @@ int usir_opcode_is_executable(UsirOpcode opcode) {
     case USIR_OP_CONSTANT:
     case USIR_OP_GET_REGISTER:
     case USIR_OP_SET_REGISTER:
+    case USIR_OP_GET_REGISTER_SLICE:
+    case USIR_OP_SET_REGISTER_SLICE:
     case USIR_OP_GET_FLAG:
     case USIR_OP_SET_FLAG:
     case USIR_OP_UNDEFINE_FLAG:
@@ -614,11 +627,21 @@ UsirStatus usir_execute(const UsirProgram *program, UsirMachine *machine,
         case USIR_OP_GET_REGISTER:
             result = machine->registers[instruction->auxiliary];
             break;
+        case USIR_OP_GET_REGISTER_SLICE:
+            result = machine->registers[instruction->auxiliary] >> instruction->immediate;
+            break;
         case USIR_OP_SET_REGISTER: {
             UsirType value_type =
                 program->value_types[instruction->inputs[0] - 1];
             machine->registers[instruction->auxiliary] =
                 truncate_value(input[0], value_type);
+            break;
+        }
+        case USIR_OP_SET_REGISTER_SLICE: {
+            const UsirType slice = program->value_types[instruction->inputs[0] - 1];
+            const uint64_t field = width_mask(slice.bits) << instruction->immediate;
+            uint64_t *reg = &machine->registers[instruction->auxiliary];
+            *reg = (*reg & ~field) | ((input[0] << instruction->immediate) & field);
             break;
         }
         case USIR_OP_GET_FLAG: {
@@ -787,7 +810,8 @@ const char *usir_opcode_name(UsirOpcode opcode) {
         "vector_insert", "vector_shuffle", "dispatch",
         "dispatch_if",   "return",         "raise",
         "gpu_thread_id", "gpu_barrier",    "gpu_resource_load",
-        "gpu_resource_store", "gpu_texture_sample"};
+        "gpu_resource_store", "gpu_texture_sample", "get_register_slice",
+        "set_register_slice"};
     return opcode >= 0 && opcode < USIR_OP_COUNT ? names[opcode] : "invalid";
 }
 

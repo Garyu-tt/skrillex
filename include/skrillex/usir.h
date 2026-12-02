@@ -114,6 +114,10 @@ typedef enum UsirOpcode {
     USIR_OP_GPU_RESOURCE_STORE,
     USIR_OP_GPU_TEXTURE_SAMPLE,
 
+    /* Read or replace an i8/i16 bit range. immediate is its low bit. */
+    USIR_OP_GET_REGISTER_SLICE,
+    USIR_OP_SET_REGISTER_SLICE,
+
     USIR_OP_COUNT
 } UsirOpcode;
 

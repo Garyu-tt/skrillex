@@ -241,11 +241,20 @@ static SkrX64RunStatus report_access_fault(SkrX64RunResult *result,
 static SkrMachineStatus execute_mmio(const SkrMachine *machine,
                                       const SkrX64MemoryAccess *access,
                                       uint64_t address, UsirMachine *next) {
+    uint64_t *reg = &next->registers[access->data_register];
     if (access->is_store)
         return skr_machine_write_le(machine, address, access->width,
-                                     next->registers[access->data_register]);
-    return skr_machine_read_le(machine, address, access->width,
-                                &next->registers[access->data_register]);
+                                     *reg >> access->register_shift);
+    uint64_t value;
+    SkrMachineStatus status = skr_machine_read_le(machine, address, access->width, &value);
+    if (status != SKR_MACHINE_OK) return status;
+    if (access->width < 4) {
+        const uint64_t mask = (UINT64_C(1) << (access->width * 8)) - 1;
+        *reg = (*reg & ~(mask << access->register_shift)) | (value << access->register_shift);
+    } else {
+        *reg = value;
+    }
+    return SKR_MACHINE_OK;
 }
 
 static const uint8_t rflags_bits[USIR_FLAG_COUNT] = {
@@ -955,9 +964,10 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         if (access->width) {
             if (lift.instruction_count != 1 ||
                 lift.end != SKR_X64_LIFT_MEMORY_INSTRUCTION ||
-                (access->width != 4 && access->width != 8) ||
+                (access->width != 1 && access->width != 2 && access->width != 4 && access->width != 8) ||
                 access->data_register >= 16 || access->segment > SKR_X64_ADDRESS_GS ||
-                (access->is_read_modify_write && !access->is_store)) {
+                (access->register_shift && (access->width != 1 || access->register_shift != 8)) ||
+                (access->is_read_modify_write && (!access->is_store || access->width < 4))) {
                 status = SKR_X64_RUN_TRANSLATION_FAILED;
                 goto finish;
             }

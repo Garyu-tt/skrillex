@@ -455,6 +455,8 @@ static void stateful_rejection_fixture(void) {
         int expected = opcode == USIR_OP_CONSTANT ||
                        opcode == USIR_OP_GET_REGISTER ||
                        opcode == USIR_OP_SET_REGISTER ||
+                       opcode == USIR_OP_GET_REGISTER_SLICE ||
+                       opcode == USIR_OP_SET_REGISTER_SLICE ||
                        opcode == USIR_OP_GET_FLAG ||
                        opcode == USIR_OP_SET_FLAG ||
                        opcode == USIR_OP_UNDEFINE_FLAG ||
@@ -463,6 +465,7 @@ static void stateful_rejection_fixture(void) {
                        opcode == USIR_OP_IAND ||
                        opcode == USIR_OP_IOR ||
                        opcode == USIR_OP_IXOR ||
+                       opcode == USIR_OP_LSHR ||
                        opcode == USIR_OP_ICMP_EQ ||
                        opcode == USIR_OP_ICMP_ULT ||
                        opcode == USIR_OP_CARRY_ADD ||
@@ -491,6 +494,78 @@ static void stateful_rejection_fixture(void) {
     assert(skr_aarch64_emit_machine(&program, NULL, 0, &result) ==
            SKR_AARCH64_EMIT_REGISTER_EXHAUSTED);
     usir_program_free(&program);
+}
+
+static void stateful_lshr_fixture(void) {
+    for (unsigned width = 32; width <= 64; width *= 2) {
+        const UsirType type = usir_type_integer(width);
+        const uint64_t counts[] = {0, 1, width - 1, width, width + 1,
+                                   UINT64_C(0x100000003), UINT64_MAX};
+        const uint64_t word = UINT64_C(0xfedcba9887654321);
+        const uint64_t initial_output = UINT64_C(0x123456789abcdef0);
+        UsirProgram program;
+        usir_program_init(&program);
+        UsirValue input = usir_emit_value(&program, USIR_OP_GET_REGISTER, type,
+                                          NULL, 0, 0, 0);
+        UsirValue count = usir_emit_value(&program, USIR_OP_GET_REGISTER, type,
+                                          NULL, 0, 0, 1);
+        assert(input && count);
+        UsirValue shifted = binary(&program, USIR_OP_LSHR, type, input, count);
+        assert(shifted && usir_emit_effect(&program, USIR_OP_SET_REGISTER,
+                                           &shifted, 1, 0, 2) == USIR_STATUS_OK);
+        dispatch_to(&program, UINT32_C(0x2000));
+
+        size_t code_size;
+        uint8_t *code = emit_machine_code(&program, &code_size);
+#if defined(__aarch64__) && defined(__linux__)
+        ExecutableMachine executable = prepare_generated_machine(code, code_size);
+#endif
+        for (size_t index = 0; index < sizeof counts / sizeof counts[0]; ++index) {
+            uint64_t operand = width == 32 ? (uint32_t)word : word;
+            uint64_t shift = width == 32 ? (uint32_t)counts[index] : counts[index];
+            UsirStatus status = shift < width ? USIR_STATUS_OK : USIR_STATUS_UNDEFINED_VALUE;
+            UsirMachine reference = {0};
+            reference.registers[0] = word;
+            reference.registers[1] = counts[index];
+            reference.registers[2] = initial_output;
+#if defined(__aarch64__) && defined(__linux__)
+            UsirMachine generated = reference;
+#endif
+            assert(usir_execute(&program, &reference, NULL) == status);
+            assert(reference.registers[2] == (shift < width ? operand >> shift : initial_output));
+#if defined(__aarch64__) && defined(__linux__)
+            assert(executable.function(&generated) == status);
+            assert_machine_equal(&generated, &reference);
+#endif
+        }
+#if defined(__aarch64__) && defined(__linux__)
+        release_generated_machine(&executable);
+#endif
+        free(code);
+        usir_program_free(&program);
+    }
+}
+
+static void stateful_register_slice_rejection_fixture(void) {
+    for (unsigned width = 8; width <= 16; width *= 2) {
+        const unsigned offset = 64 - width;
+        UsirProgram program;
+        usir_program_init(&program);
+        UsirValue slice = usir_emit_value(&program, USIR_OP_GET_REGISTER_SLICE,
+                                          usir_type_integer(width), NULL, 0, offset, 0);
+        assert(slice && usir_emit_effect(&program, USIR_OP_SET_REGISTER_SLICE,
+                                         &slice, 1, offset, 31) == USIR_STATUS_OK);
+        dispatch_to(&program, UINT32_C(0x2000));
+        SkrAarch64EmitResult result;
+        assert(skr_aarch64_emit_machine(&program, NULL, 0, &result) == SKR_AARCH64_EMIT_OK);
+        for (size_t index = 0; index < 2; ++index) {
+            program.instructions[index].immediate = offset + 1;
+            assert(skr_aarch64_emit_machine(&program, NULL, 0, &result) ==
+                   SKR_AARCH64_EMIT_INVALID_PROGRAM);
+            program.instructions[index].immediate = offset;
+        }
+        usir_program_free(&program);
+    }
 }
 
 static void stateful_memory_type_fixture(void) {
@@ -1034,6 +1109,8 @@ int main(void) {
     rejection_fixture();
     stateful_lift_fixture();
     stateful_rejection_fixture();
+    stateful_lshr_fixture();
+    stateful_register_slice_rejection_fixture();
     stateful_memory_type_fixture();
     stateful_memory_qword_fixture();
     stateful_memory_success_fixture();

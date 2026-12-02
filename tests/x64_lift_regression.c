@@ -572,7 +572,7 @@ static void check_segment_overrides(UsirProgram *program) {
     static const uint8_t unsupported[][4] = {
         {0x64, 0x65, 0x89, 0x08}, /* Duplicate segment prefix. */
         {0x48, 0x64, 0x89, 0x08}, /* Segment prefix after REX. */
-        {0x64, 0x66, 0x89, 0x08}, /* 16-bit operand. */
+        {0x64, 0x66, 0x01, 0x08}, /* 16-bit memory ADD. */
         {0x65, 0x67, 0x89, 0x08}, /* 32-bit addressing. */
         {0x64, 0x48, 0x89, 0xc0}, /* Register operand. */
         {0x65, 0x48, 0x01, 0x08}  /* Memory ALU. */
@@ -621,7 +621,7 @@ static void check_rejected(UsirProgram *program) {
         {{0x48}, 1},                           /* truncated REX */
         {{0x48, 0xb8, 1, 2, 3, 4, 5, 6}, 8}, /* truncated imm64 */
         {{0x49, 0x89}, 2},                     /* truncated ModRM */
-        {{0x66, 0x41, 0x89, 0x08}, 4},         /* 16-bit memory MOV */
+        {{0x66, 0x41, 0x01, 0x08}, 4},         /* 16-bit memory ADD */
         {{0x48, 0xc7, 0x00, 1, 2, 3, 4}, 7}, /* immediate memory MOV */
         {{0x67, 0x48, 0x8b, 0x00}, 4},         /* address-size override */
         {{0x64, 0x48, 0x8b, 0x00}, 4},         /* FS override */
@@ -630,7 +630,7 @@ static void check_rejected(UsirProgram *program) {
         {{0x48, 0xc7, 0xc0, 1, 2}, 5},        /* truncated C7 /0 immediate */
         {{0x48, 0x48, 0x8b, 0xc0}, 4},        /* repeated REX */
         {{0x48, 0xc3}, 2},                     /* profiled RET is unprefixed */
-        {{0x66, 0x89, 0xc0}, 3},               /* 16-bit operand prefix */
+        {{0x66, 0x01, 0xc0}, 3},               /* 16-bit register ADD */
         {{0xeb}, 1},                           /* truncated JMP rel8 */
         {{0xe9, 1, 2, 3}, 4},                  /* truncated JMP rel32 */
         {{0x74}, 1},                           /* truncated Jcc rel8 */

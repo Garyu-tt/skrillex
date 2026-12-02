@@ -107,6 +107,8 @@ int skr_aarch64_machine_opcode_is_supported(UsirOpcode opcode) {
     case USIR_OP_CONSTANT:
     case USIR_OP_GET_REGISTER:
     case USIR_OP_SET_REGISTER:
+    case USIR_OP_GET_REGISTER_SLICE:
+    case USIR_OP_SET_REGISTER_SLICE:
     case USIR_OP_GET_FLAG:
     case USIR_OP_SET_FLAG:
     case USIR_OP_UNDEFINE_FLAG:
@@ -115,6 +117,7 @@ int skr_aarch64_machine_opcode_is_supported(UsirOpcode opcode) {
     case USIR_OP_IAND:
     case USIR_OP_IOR:
     case USIR_OP_IXOR:
+    case USIR_OP_LSHR:
     case USIR_OP_ICMP_EQ:
     case USIR_OP_ICMP_ULT:
     case USIR_OP_CARRY_ADD:
@@ -412,6 +415,19 @@ static SkrAarch64EmitStatus preflight_machine(
                     "stateful register write type is not i32/i64");
             emitted = 2;
             break;
+        case USIR_OP_GET_REGISTER_SLICE:
+            emitted = 3;
+            break;
+        case USIR_OP_SET_REGISTER_SLICE:
+            emitted = 4;
+            break;
+        case USIR_OP_LSHR:
+            if (!scalar_width(instruction->type))
+                return unsupported_machine_type(result, index, opcode,
+                                                "stateful shift type is not i32/i64");
+            emitted = 7;
+            plan->has_undefined_exit = 1;
+            break;
         case USIR_OP_GET_FLAG:
             if (!machine_i1(instruction->type))
                 return unsupported_machine_type(
@@ -668,6 +684,26 @@ static uint32_t ubfm_word(unsigned bits, unsigned destination,
            (uint32_t)source << 5 | (uint32_t)destination;
 }
 
+static void emit_machine_get_register_slice(
+    uint8_t *output, size_t *offset, const UsirInstruction *instruction) {
+    const size_t reg = (size_t)instruction->auxiliary * sizeof(uint64_t);
+    const unsigned low = (unsigned)instruction->immediate;
+    emit_word(output, offset, memory_unsigned_word(UINT32_C(0xf9400000), 9, 17, reg, 3));
+    emit_word(output, offset, ubfm_word(64, 9, 9, low, low + instruction->type.bits - 1));
+    emit_spill_store(output, offset, 9, instruction->result);
+}
+
+static void emit_machine_set_register_slice(
+    uint8_t *output, size_t *offset, const UsirInstruction *instruction, unsigned bits) {
+    const size_t reg = (size_t)instruction->auxiliary * sizeof(uint64_t);
+    const unsigned rotate = (64u - (unsigned)instruction->immediate) & 63u;
+    emit_word(output, offset, memory_unsigned_word(UINT32_C(0xf9400000), 9, 17, reg, 3));
+    emit_spill_load(output, offset, 10, instruction->inputs[0]);
+    emit_word(output, offset, UINT32_C(0xb3400000) | rotate << 16 | (bits - 1) << 10 |
+                                UINT32_C(10) << 5 | 9u); /* bfi x9,x10,#low,#bits */
+    emit_word(output, offset, memory_unsigned_word(UINT32_C(0xf9000000), 9, 17, reg, 3));
+}
+
 static uint32_t branch_word(size_t source_offset, size_t target_offset) {
     int64_t displacement =
         ((int64_t)target_offset - (int64_t)source_offset) / 4;
@@ -846,6 +882,18 @@ static void emit_valid_or_fault(uint8_t *output, size_t *offset,
               UINT32_C(0x54000000) | UINT32_C(2) << 5 |
                   (uint32_t)valid_condition);
     emit_word(output, offset, branch_word(*offset, fault_offset));
+}
+
+static void emit_machine_lshr(uint8_t *output, size_t *offset,
+                              const UsirInstruction *instruction, const MachinePlan *plan) {
+    const unsigned bits = instruction->type.bits;
+    emit_spill_load(output, offset, 9, instruction->inputs[0]);
+    emit_spill_load(output, offset, 10, instruction->inputs[1]);
+    emit_word(output, offset, UINT32_C(0xf100015f) | bits << 10); /* cmp x10,#bits */
+    emit_valid_or_fault(output, offset, 3, plan->undefined_error_offset); /* b.lo */
+    const uint32_t base = bits == 64 ? UINT32_C(0x9ac02400) : UINT32_C(0x1ac02400);
+    emit_word(output, offset, base | UINT32_C(10) << 16 | UINT32_C(9) << 5 | 9u);
+    emit_spill_store(output, offset, 9, instruction->result);
 }
 
 static void emit_machine_memory_address(
@@ -1080,6 +1128,13 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
         case USIR_OP_SET_REGISTER:
             emit_machine_set_register(output, &offset, instruction);
             break;
+        case USIR_OP_GET_REGISTER_SLICE:
+            emit_machine_get_register_slice(output, &offset, instruction);
+            break;
+        case USIR_OP_SET_REGISTER_SLICE:
+            emit_machine_set_register_slice(output, &offset, instruction,
+                value_type(program, instruction->inputs[0]).bits);
+            break;
         case USIR_OP_GET_FLAG:
             emit_machine_get_flag(output, &offset, instruction, &plan);
             break;
@@ -1095,6 +1150,9 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
         case USIR_OP_IOR:
         case USIR_OP_IXOR:
             emit_machine_binary(output, &offset, instruction);
+            break;
+        case USIR_OP_LSHR:
+            emit_machine_lshr(output, &offset, instruction, &plan);
             break;
         case USIR_OP_ICMP_EQ:
         case USIR_OP_ICMP_ULT:

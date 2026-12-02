@@ -94,10 +94,10 @@ the first two instructions of the Linux 6.12 compressed kernel's 64-bit entry.
 
 A separate probe uses the installed WSL2 6.18.33.2 `bzImage` entry bytes
 with prepared paging and a boot parameter page populated from that header.
-Both AMD64 execution modes run 50 instructions. The guest relocates GDTR,
-reloads CS through two pushes and `LRETQ`, then follows two nested near
-calls. The next stop is `MOV [RCX], R8B` at file offset `0x106f800` in
-that build.
+Both AMD64 execution modes run 112 instructions. The guest relocates GDTR,
+reloads CS through `LRETQ`, follows two nested calls, clears a 16-byte stack
+local and assembles the gate for IDT vector 29. The next stop is `REP MOVSQ`
+at file offset `0x106f890`, with two qwords ready to copy to the IDT.
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index
