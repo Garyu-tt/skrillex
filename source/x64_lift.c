@@ -542,11 +542,21 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     } else if (opcode == 0xff) {
         if (position == size) return DECODE_INCOMPLETE;
         unsigned modrm = code[position++];
-        if ((modrm >> 6) != 3u) return DECODE_UNSUPPORTED;
         const unsigned group = (modrm >> 3) & 7u;
         if (group > 1) return DECODE_UNSUPPORTED;
-        decoded.kind = X64_ALU_IMMEDIATE;
-        decoded.destination = (modrm & 7u) | rm_extension;
+        if ((modrm >> 6) != 3u) {
+            if (!decode_memory_address(code, size, &position, modrm, rex,
+                                       instruction_pc, 0, &decoded.memory_access))
+                return DECODE_INCOMPLETE;
+            decoded.kind = X64_MEMORY;
+            decoded.memory_access.width = (uint8_t)(decoded.width / 8);
+            decoded.memory_access.is_store = 1;
+            decoded.memory_access.is_read_modify_write = 1;
+            decoded.alu_uses_immediate = 1;
+        } else {
+            decoded.kind = X64_ALU_IMMEDIATE;
+            decoded.destination = (modrm & 7u) | rm_extension;
+        }
         decoded.operation = group ? USIR_OP_ISUB : USIR_OP_IADD;
         decoded.immediate = 1;
         decoded.integer_flags = X64_FLAGS_PRESERVE_CARRY;

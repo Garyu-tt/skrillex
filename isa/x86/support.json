@@ -761,6 +761,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/translated_pe_regression.c::memory_pipeline", "test:tests/translated_x64_regression.c::verify_machine_memory", "test:tests/x64_virtio_machine_regression.c::verify_virtio", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip", "test:tests/x64_paged_regression.c::verify_narrow_memory_views", "test:tests/x64_paged_regression.c::verify_cross_page_word_mov", "test:tests/x64_paged_regression.c::verify_segmented_narrow_mov", "test:tests/x64_paged_regression.c::verify_narrow_mmio"]},
       "verification": {"state": "partial", "evidence": ["test:tests/translated_pe_regression.c::memory_pipeline", "test:tests/translated_x64_regression.c::verify_machine_memory", "test:tests/x64_virtio_machine_regression.c::verify_virtio", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip", "test:tests/x64_paged_regression.c::verify_narrow_memory_views", "test:tests/x64_paged_regression.c::verify_cross_page_word_mov", "test:tests/x64_paged_regression.c::verify_segmented_narrow_mov", "test:tests/x64_paged_regression.c::verify_narrow_mmio"]}
     },
+    "xed:7aaccc9ea25db3f9b49c17ee": {
+      "comment": "AMD64 unlocked FF /1 DEC updates checked dword or qword RAM and preserves CF.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_rip_relative_memory_inc_dec"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_rip_relative_memory_inc_dec", "test:tests/x64_system_mmu_controls_regression.c::verify_split_memory_inc_dec", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_inc_dec_aliases"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_rip_relative_memory_inc_dec", "test:tests/x64_system_mmu_controls_regression.c::verify_split_memory_inc_dec"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_rip_relative_memory_inc_dec", "test:tests/x64_system_mmu_controls_regression.c::verify_split_memory_inc_dec", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_inc_dec_aliases"]}
+    },
     "xed:7b31ab2daa8349aef7aed9d3": {
       "comment": "AMD64 CPL0 0F 22 writes CR0, CR3 or CR4 with register-direct ModR/M. CR0 retains MP/AM on this profile. In four-level paging CR4 requires PAE and retains PSE and PGE.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_system_cr3_regression.c::verify_switches", "test:tests/x64_system_mmu_controls_regression.c::verify_write_protect", "test:tests/x64_system_mmu_controls_regression.c::verify_cr4_dispatch", "test:tests/x64_mmu_regression.c::test_cr4_load_validation", "test:tests/x64_system_mmu_controls_regression.c::verify_cr0_mp_am_startup"]},
@@ -1187,6 +1194,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_negate_accumulator_test_nop"]},
       "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_negate_accumulator_test_nop"]},
       "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_negate_accumulator_test_nop"]}
+    },
+    "xed:b8dbe17506c8bf6aa776b572": {
+      "comment": "AMD64 unlocked FF /0 INC updates checked dword or qword RAM and preserves CF.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_rip_relative_memory_inc_dec"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_rip_relative_memory_inc_dec", "test:tests/x64_system_mmu_controls_regression.c::verify_split_memory_inc_dec", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_inc_dec_aliases"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_rip_relative_memory_inc_dec", "test:tests/x64_system_mmu_controls_regression.c::verify_split_memory_inc_dec"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_rip_relative_memory_inc_dec", "test:tests/x64_system_mmu_controls_regression.c::verify_split_memory_inc_dec", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_inc_dec_aliases"]}
     },
     "xed:b9d0967b2be9a1ff091bbf9f": {
       "comment": "AMD64 83 OR supports 32- and 64-bit register destinations. The operand sign-extends imm8.",

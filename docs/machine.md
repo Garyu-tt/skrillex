@@ -133,6 +133,8 @@ The checked RAM read-modify-write path accepts the AMD64 qword
 operand before changing data, flags or paging entries. A paging-entry
 alias reads the staged access bits before applying the mask.
 [Intel SDM, AND](https://cdrdv2-public.intel.com/789575/253666-sdm-vol-2a.pdf#page=188).
+The dword and qword memory forms of `INC` and `DEC` share this staged
+write path. They preserve the value and definedness of CF.
 
 The System dispatcher copies MOVS byte, word, dword and qword elements
 between RAM operands with 64-bit addresses. DF sets the index direction.
@@ -240,8 +242,12 @@ that the guest clears every byte of the 5,980,160-byte BSS and BRK ranges.
 The byte XOR changes RDI from `0xb0` to `0x30`. Linux installs its early
 IDT and reading the boot parameters at `0xffff888000090000` raises a
 not-present supervisor read fault. Both runners deliver vector 14 with
-error code 0 and stop at the handler's memory `INC` at
-`0xffffffff837c8481` after 780,916,403 guest instructions.
+error code 0. The handler's memory `INC` raises its recursion counter
+at instruction 780,916,404. The guest maps `0xffff888000090000` to
+physical `0x90000` and executes `IRETQ` on instruction 780,916,583.
+Both runners retry the original boot-parameter load successfully on the
+next instruction and reach `OR DWORD PTR [RBX+0x4c],2` at
+`0xffffffff813ea7c3` after 780,918,256 guest instructions.
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index
