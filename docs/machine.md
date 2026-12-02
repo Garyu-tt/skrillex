@@ -136,6 +136,13 @@ the staged access bits before applying the mask.
 [Intel SDM, AND](https://cdrdv2-public.intel.com/789575/253666-sdm-vol-2a.pdf#page=188).
 The dword and qword memory forms of `INC` and `DEC` share this staged
 write path. They preserve the value and definedness of CF.
+System `LOCK CMPXCHG r/m64,r64` uses that path for RAM. Both match and
+mismatch require write permission over the entire operand and stage a
+write. A failed comparison copies the old qword to RAX. The compare
+sets arithmetic flags from the original RAX and qword. The single-vCPU
+profile relies on the existing external serialization of Machine and
+its backing memory.
+[Intel SDM, CMPXCHG](https://cdrdv2-public.intel.com/868137/325462-089-sdm-vol-1-2abcd-3abcd-4.pdf#page=890).
 
 The System dispatcher copies MOVS byte, word, dword and qword elements
 between RAM operands with 64-bit addresses. DF sets the index direction.
@@ -250,8 +257,10 @@ Both runners retry the original boot-parameter load successfully on the
 next instruction and reach `OR DWORD PTR [RBX+0x4c],2` at
 `0xffffffff813ea7c3` after 780,918,256 guest instructions. The OR
 writes `2` to `0xffffffff835ba4cc`, which was zero. Both runners
-stop at `LOCK CMPXCHG QWORD PTR [RBX],RDX` at `0xffffffff823a5920`
-after 780,918,605 guest instructions.
+retire `LOCK CMPXCHG QWORD PTR [RBX],RDX` at `0xffffffff823a5920`
+on instruction 780,918,606. The qword at `0xffffffff835bc0c0` changes
+from zero to `0xffffffff8340e940` with ZF set. Both then reach the
+word memory OR at `0xffffffff837f93ad` after 780,918,751 instructions.
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index

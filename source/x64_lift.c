@@ -51,6 +51,7 @@ typedef struct DecodedInstruction {
     unsigned alu_uses_immediate;
     unsigned alu_memory_source;
     unsigned conditional_move;
+    unsigned compare_exchange;
     unsigned shift_from_cl;
     SkrX64MemoryAccess memory_access;
 } DecodedInstruction;
@@ -338,6 +339,12 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     unsigned opcode = code[0];
     unsigned segment = SKR_X64_ADDRESS_FLAT;
     unsigned operand16 = 0;
+    const int locked = opcode == 0xf0;
+    if (locked) {
+        if (!system_mode) return DECODE_UNSUPPORTED;
+        if (position == size) return DECODE_INCOMPLETE;
+        opcode = code[position++];
+    }
     for (;;) {
         if (opcode == 0x66 && !operand16) operand16 = 1;
         else if (system_mode && segment == SKR_X64_ADDRESS_FLAT &&
@@ -354,6 +361,9 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     }
     if (opcode == 0x0f && position == size) return DECODE_INCOMPLETE;
     const unsigned secondary = opcode == 0x0f ? code[position] : 0;
+    if (locked && (secondary != 0xb1 || !(rex & 8u) || operand16 ||
+                   segment != SKR_X64_ADDRESS_FLAT))
+        return DECODE_UNSUPPORTED;
     const int cmov = (secondary & 0xf0u) == 0x40u;
     const int setcc = (secondary & 0xf0u) == 0x90u;
     const int long_nop = secondary == 0x1f;
@@ -400,7 +410,21 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     decoded.width = byte_operand ? 8 : rex & 8u ? 64 : operand16 ? 16 : 32;
     unsigned reg_extension = (rex & 4u) << 1;
     unsigned rm_extension = (rex & 1u) << 3;
-    if (opcode >= 0xb8 && opcode <= 0xbf) {
+    if (locked) {
+        ++position; /* 0F B1 */
+        if (position == size) return DECODE_INCOMPLETE;
+        const unsigned modrm = code[position++];
+        if ((modrm >> 6) == 3u) return DECODE_UNSUPPORTED;
+        if (!decode_memory_address(code, size, &position, modrm, rex,
+                                   instruction_pc, 0, &decoded.memory_access))
+            return DECODE_INCOMPLETE;
+        decoded.kind = X64_MEMORY;
+        decoded.source = ((modrm >> 3) & 7u) | reg_extension;
+        decoded.memory_access.width = 8;
+        decoded.memory_access.is_store = 1;
+        decoded.memory_access.is_read_modify_write = 1;
+        decoded.compare_exchange = 1;
+    } else if (opcode >= 0xb8 && opcode <= 0xbf) {
         unsigned count = decoded.width / 8;
         if (size - position < count) return DECODE_INCOMPLETE;
         decoded.kind = X64_MOV_IMMEDIATE;
@@ -811,6 +835,28 @@ static int lift_extend_move(UsirProgram *program, const DecodedInstruction *inst
     return write_move_register(program, instruction->width, instruction->destination, 0, value);
 }
 
+static int lift_compare_exchange(UsirProgram *program, UsirValue address,
+                                 UsirValue prior, unsigned source_register) {
+    const UsirType i64 = usir_type_integer(64);
+    const UsirValue accumulator = read_register(program, 64, 0);
+    const UsirValue source = read_register(program, 64, source_register);
+    if (!source || !emit_integer_alu(program, 64, USIR_OP_ISUB, X64_FLAGS_ALU,
+                                      accumulator, prior))
+        return 0;
+    const UsirValue matched = binary(program, USIR_OP_ICMP_EQ, 1, accumulator, prior);
+    const UsirValue memory_choice[] = {matched, source, prior};
+    const UsirValue accumulator_choice[] = {matched, accumulator, prior};
+    const UsirValue store[] = {
+        address, usir_emit_value(program, USIR_OP_SELECT, i64, memory_choice, 3, 0, 0)
+    };
+    const UsirValue next_accumulator =
+        usir_emit_value(program, USIR_OP_SELECT, i64, accumulator_choice, 3, 0, 0);
+    /* A failed comparison also writes the checked destination. */
+    return store[1] && next_accumulator &&
+           usir_emit_effect(program, USIR_OP_STORE, store, 2, 0, 0) == USIR_STATUS_OK &&
+           set_register(program, 0, next_accumulator);
+}
+
 static int lift_memory(UsirProgram *program, const DecodedInstruction *instruction) {
     const SkrX64MemoryAccess *access = &instruction->memory_access;
     const unsigned width = instruction->width;
@@ -823,6 +869,8 @@ static int lift_memory(UsirProgram *program, const DecodedInstruction *instructi
         prior = usir_emit_value(
             program, USIR_OP_LOAD, usir_type_integer(access->width * 8u),
             &address, 1, 0, 0);
+        if (instruction->compare_exchange)
+            return lift_compare_exchange(program, address, prior, instruction->source);
         if (access->load_register_width) return lift_extend_move(program, instruction, prior);
         if (access->is_read_only_alu && instruction->conditional_move)
             return lift_conditional_move(program, instruction, prior);

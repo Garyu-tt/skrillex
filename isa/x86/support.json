@@ -523,6 +523,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_accumulator_pair_sign_extension"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_accumulator_pair_sign_extension"]}
     },
+    "xed:54c6e2101e04d55a94540765": {
+      "comment": "AMD64 System LOCK REX.W 0F B1 compares and exchanges checked qword RAM under the single-vCPU machine contract.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_locked_cmpxchg_memory"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_locked_cmpxchg_memory", "test:tests/x64_system_mmu_controls_regression.c::verify_locked_cmpxchg_split", "test:tests/x64_system_mmu_controls_regression.c::verify_locked_cmpxchg_alias_and_mmio"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_locked_cmpxchg_memory", "test:tests/x64_system_mmu_controls_regression.c::verify_locked_cmpxchg_split"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_locked_cmpxchg_memory", "test:tests/x64_system_mmu_controls_regression.c::verify_locked_cmpxchg_split", "test:tests/x64_system_mmu_controls_regression.c::verify_locked_cmpxchg_alias_and_mmio"]}
+    },
     "xed:558659c877cbe866e02d8379": {
       "comment": "AMD64 System AB stores EAX through checked RAM and updates the 64-bit destination index.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_stos_widths_and_direction"]},
