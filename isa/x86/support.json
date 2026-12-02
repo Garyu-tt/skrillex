@@ -460,6 +460,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups", "test:tests/x64_paged_regression.c::verify_paged_cmp_test_reads", "test:tests/x64_paged_regression.c::verify_paged_read_alu_faults"]},
       "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups", "test:tests/x64_paged_regression.c::verify_paged_cmp_test_reads", "test:tests/x64_paged_regression.c::verify_paged_read_alu_faults"]}
     },
+    "xed:50886679276f090efd770a07": {
+      "comment": "AMD64 98 CWDE sign-extends AX into EAX and zeroes the upper half of RAX.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_accumulator_widening"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_accumulator_widening"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_accumulator_widening"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_accumulator_widening"]}
+    },
     "xed:50dc521309117906cfc60876": {
       "comment": "AMD64 8A moves a register byte and preserves the other destination bits.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_narrow_register_moves"]},
@@ -627,6 +634,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
+    },
+    "xed:6b1d0dc2ab9f962af1541fae": {
+      "comment": "AMD64 REX.W 98 CDQE sign-extends EAX into RAX.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_accumulator_widening"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_accumulator_widening"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_accumulator_widening"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_accumulator_widening"]}
     },
     "xed:6baa97525613b3b94826dd80": {
       "comment": "AMD64 29 SUB stages a checked word, dword or qword RAM write.",
@@ -1418,6 +1432,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_accumulator_and_shift"]},
       "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_accumulator_and_shift"]},
       "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_accumulator_and_shift"]}
+    },
+    "xed:de068611c800687b6b96d9b9": {
+      "comment": "AMD64 66 98 CBW sign-extends AL into AX and preserves the high 48 bits of RAX.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_accumulator_widening"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_accumulator_widening"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_accumulator_widening"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_accumulator_widening"]}
     },
     "xed:debe391558e3abed98e314d2": {
       "comment": "AMD64 0x03 supports 32- and 64-bit register operands. AMD64 03 uses the shared arithmetic lift for register operands, including word-width selection.",

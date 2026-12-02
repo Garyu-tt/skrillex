@@ -212,7 +212,10 @@ that populates early page tables. They reach the qword `AND` at
 `0x37b5fbd` after 779,881,127 guest instructions. The instruction changes
 the first targeted entry at `0x343c000` from `0x1e3` to `0x1e2`.
 Both runners then reach `CDQE` at `0x37b5ff2` after 779,881,406
-guest instructions.
+guest instructions. With `CDQE` available, they complete the early
+paging loop and activate the new CR3 at `0x387a000`. Both reach the
+indirect jump through the kernel's high-half entry pointer at
+`0x37c82ce` after 779,883,846 guest instructions.
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index

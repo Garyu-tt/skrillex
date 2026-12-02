@@ -379,6 +379,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const int cmp_al = opcode == 0x3c;
     const int multiply_immediate = opcode == 0x69 || opcode == 0x6b;
     const int bit_test_immediate = opcode == 0x0f && code[position] == 0xba;
+    const int extend_accumulator = opcode == 0x98;
     const int sign_accumulator_pair = opcode == 0x99;
     const int byte_operand =
         byte_move || byte_compare || opcode == 0x80 || opcode == 0xa8 || opcode == 0xf6 ||
@@ -389,7 +390,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         (operand16 && !sized_move && !sized_compare && !immediate_group && opcode != 0xf7 &&
          opcode != 0xa9 && !register_destination_alu && !sbb_modrm && !sub_modrm && !sbb_accumulator &&
          !cmov && !setcc && !long_nop && !extend_move && !cmp_al && !xor_modrm && !bit_test_immediate &&
-         !sign_accumulator_pair && !(multiply_immediate && (rex & 8u))))
+         !extend_accumulator && !sign_accumulator_pair && !(multiply_immediate && (rex & 8u))))
         return DECODE_UNSUPPORTED;
 
     DecodedInstruction decoded = {0};
@@ -424,6 +425,10 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         decoded.kind = X64_BIT_TEST_IMMEDIATE;
         decoded.source = (modrm & 7u) | rm_extension;
         decoded.immediate = code[position++] & (decoded.width - 1);
+    } else if (extend_accumulator) {
+        decoded.kind = X64_MOV_EXTEND;
+        decoded.source_width = decoded.width / 2;
+        decoded.operation = USIR_OP_SIGN_EXTEND;
     } else if (sign_accumulator_pair) {
         decoded.kind = X64_SIGN_ACCUMULATOR_PAIR;
     } else if (opcode == 0x8d) {
