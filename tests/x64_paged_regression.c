@@ -1564,14 +1564,86 @@ static void verify_budget_after_cached_block(SkrX64RunMode mode) {
         assert(result.native_blocks == 2 && result.cache_hits == 0);
 }
 
-static void verify_pte_remap(SkrX64RunMode mode) {
+static void verify_ram_store_preserves_cache(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    const uint8_t loop[] = {
+        0x48, 0x89, 0x03,       /* mov [rbx],rax */
+        0x48, 0x83, 0xc0, 0x01, /* add rax,1 */
+        0x83, 0xe9, 0x01,       /* sub ecx,1 */
+        0x75, 0xf4,             /* jnz to the store */
+        0xc3
+    };
+    memcpy(fixture.code[0], loop, sizeof loop);
+    const uint64_t initial_value = UINT64_C(0x0123456789abcdef);
+    uint64_t registers[16] = {[0] = initial_value, [1] = 8, [3] = DATA_VA + 16};
+    SkrX64RunResult result;
+
+    assert(run(&fixture, CODE_VA, registers, mode, &result) == SKR_X64_RUN_OK);
+    assert(result.instructions == 8 * 4 + 1 && result.guest_pc == CODE_VA + sizeof loop);
+    assert(result.machine.registers[0] == initial_value + 8 && result.machine.registers[1] == 0);
+    uint64_t stored;
+    assert(skr_machine_read_le(&fixture.machine, DATA_PA0 + 16, 8, &stored) == SKR_MACHINE_OK);
+    assert(stored == initial_value + 7);
+    assert(leaf_ad(&fixture, DATA_VA) == (PTE_ACCESSED | PTE_DIRTY));
+    if (mode == SKR_X64_RUN_NATIVE)
+        assert(result.cache_hits > 0 && result.invalidated_blocks == 0);
+}
+
+static void verify_code_write_alias_refetch(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    const uint64_t target = CODE_VA + PAGE;
+    const uint64_t control = CODE_VA + 16;
+    const uint64_t patch = CODE_VA + 32;
+    uint8_t executable[PAGE] = {0xb9, 0x44, 0x33, 0x22, 0x11}; /* mov ecx,0x11223344 */
+    jump_to(executable + 5, target + 5, control);
+    assert(skr_machine_map_ram(&fixture.machine, REPLACEMENT_PA, executable, sizeof executable,
+                               SKR_MACHINE_READ | SKR_MACHINE_WRITE | SKR_MACHINE_EXECUTE) ==
+           SKR_MACHINE_OK);
+    put_entry(&fixture, 3, target, REPLACEMENT_PA | PTE_PRESENT | PTE_USER);
+    put_entry(&fixture, 3, TABLE_ALIAS_VA,
+              REPLACEMENT_PA | PTE_PRESENT | PTE_WRITE | PTE_USER | PTE_NX);
+
+    jump_to(fixture.code[0], CODE_VA, target);
+    const uint8_t control_code[] = {
+        0x83, 0xea, 0x01, /* sub edx,1 */
+        0x74, 0x0b,       /* jz to the patch */
+        0x78, 0x05        /* js to the return */
+    };
+    memcpy(fixture.code[0] + 16, control_code, sizeof control_code);
+    jump_to(fixture.code[0] + 16 + sizeof control_code, control + sizeof control_code, target);
+    fixture.code[0][28] = 0xc3;
+    const uint8_t patch_code[] = {0x89, 0xce, 0x89, 0x03}; /* mov esi,ecx; mov [rbx],eax */
+    memcpy(fixture.code[0] + 32, patch_code, sizeof patch_code);
+    jump_to(fixture.code[0] + 32 + sizeof patch_code, patch + sizeof patch_code, target);
+
+    /* Execute the original twice, patch only its immediate via the other VA, then revisit it. */
+    const uint64_t updated = UINT64_C(0x55667788);
+    uint64_t registers[16] = {[0] = updated, [2] = 2, [3] = TABLE_ALIAS_VA + 1};
+    SkrX64RunResult result;
+    assert(run(&fixture, CODE_VA, registers, mode, &result) == SKR_X64_RUN_OK);
+    assert(result.guest_pc == CODE_VA + 29 && result.machine.registers[2] == UINT32_MAX);
+    assert(result.machine.registers[6] == UINT64_C(0x11223344));
+    assert(result.machine.registers[1] == updated);
+    uint64_t stored;
+    assert(skr_machine_read_le(&fixture.machine, REPLACEMENT_PA + 1, 4, &stored) == SKR_MACHINE_OK);
+    assert(stored == updated && executable[0] == 0xb9 && executable[5] == 0xe9);
+    assert(leaf_ad(&fixture, target) == PTE_ACCESSED);
+    assert(leaf_ad(&fixture, TABLE_ALIAS_VA) == (PTE_ACCESSED | PTE_DIRTY));
+    if (mode == SKR_X64_RUN_NATIVE)
+        assert(result.cache_hits > 0 && result.invalidated_blocks == 0);
+}
+
+static void verify_pte_remap(SkrX64RunMode mode, int executable) {
     Fixture fixture;
     init_fixture(&fixture);
     uint64_t target = CODE_VA + PAGE;
     uint64_t stub = CODE_VA + 16;
     uint64_t leaf_offset = ((target >> 12) & UINT64_C(0x1ff)) * 8;
     uint64_t leaf_table = TABLE_PA + 3 * PAGE;
-    uint64_t replacement_entry = REPLACEMENT_PA | PTE_PRESENT | PTE_USER;
+    uint64_t replacement_entry = PTE_PRESENT | PTE_USER |
+                                 (executable ? REPLACEMENT_PA : CODE_PA1 | PTE_NX);
     put_entry(&fixture, 3, TABLE_ALIAS_VA,
               leaf_table | PTE_PRESENT | PTE_WRITE | PTE_USER | PTE_NX);
 
@@ -1591,16 +1663,26 @@ static void verify_pte_remap(SkrX64RunMode mode) {
 
     uint64_t registers[16] = {[0] = replacement_entry, [3] = TABLE_ALIAS_VA + leaf_offset};
     SkrX64RunResult result;
-    assert(run(&fixture, CODE_VA, registers, mode, &result) == SKR_X64_RUN_OK);
-    assert(result.instructions == 7 && result.guest_pc == target + 6);
-    assert(result.machine.registers[0] == UINT64_C(0x55667788));
+    SkrX64RunStatus status = run(&fixture, CODE_VA, registers, mode, &result);
+    if (executable) {
+        assert(status == SKR_X64_RUN_OK);
+        assert(result.instructions == 7 && result.guest_pc == target + 6);
+        assert(result.machine.registers[0] == UINT64_C(0x55667788));
+    } else {
+        /* Revoke execute on the original physical frame without modifying its code bytes. */
+        assert(status == SKR_X64_RUN_PAGE_FAULT && result.mmu_status == SKR_X64_MMU_PAGE_FAULT);
+        assert(result.instructions == 5 && result.guest_pc == target);
+        assert(result.mmu.linear_address == target);
+        assert(result.mmu.page_fault_error == (SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_USER |
+                                               SKR_X64_MMU_PF_INSTRUCTION));
+        assert(result.machine.registers[0] == replacement_entry);
+    }
     assert(result.machine.registers[1] == UINT64_C(0x11223344));
-    if (mode == SKR_X64_RUN_NATIVE)
-        assert(result.native_blocks == 5 && result.invalidated_blocks >= 3);
+    if (mode == SKR_X64_RUN_NATIVE) assert(result.invalidated_blocks == 0);
     uint64_t entry;
     assert(skr_machine_read_le(&fixture.machine, leaf_table + leaf_offset, 8, &entry) ==
            SKR_MACHINE_OK);
-    assert(entry == (replacement_entry | PTE_ACCESSED));
+    assert(entry == (replacement_entry | (executable ? PTE_ACCESSED : 0)));
 }
 
 static void verify_halt_and_wake(SkrX64RunMode mode) {
@@ -1692,7 +1774,10 @@ static void verify_all(SkrX64RunMode mode) {
     verify_move_extension_mmio(mode);
     verify_split_mmio_stops(mode);
     verify_budget_after_cached_block(mode);
-    verify_pte_remap(mode);
+    verify_ram_store_preserves_cache(mode);
+    verify_code_write_alias_refetch(mode);
+    verify_pte_remap(mode, 1);
+    verify_pte_remap(mode, 0);
     verify_halt_and_wake(mode);
 }
 
@@ -1701,6 +1786,7 @@ int main(void) {
     if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
         verify_all(SKR_X64_RUN_NATIVE);
         puts("AMD64 paged execution, cross-page transactions and precise faults: PASS (AArch64)");
+        puts("AMD64 paged cache reuse, executable alias refetch and PTE changes: PASS (AArch64)");
         puts("AMD64 byte and word MOV, partial registers, paged RAM and MMIO: PASS (AArch64)");
         puts("AMD64 C6/C7 immediate stores to checked paged RAM and MMIO: PASS (AArch64)");
         puts("AMD64 CMP/TEST checked memory reads and flags: PASS (AArch64)");
@@ -1714,6 +1800,7 @@ int main(void) {
         puts("AMD64 STI/HLT, IRQ wake and IRETQ: PASS (AArch64)");
     } else {
         puts("AMD64 paged execution, cross-page transactions and precise faults: PASS (USIR)");
+        puts("AMD64 paged stores, executable alias refetch and PTE changes: PASS (USIR)");
         puts("AMD64 byte and word MOV, partial registers, paged RAM and MMIO: PASS (USIR)");
         puts("AMD64 C6/C7 immediate stores to checked paged RAM and MMIO: PASS (USIR)");
         puts("AMD64 CMP/TEST checked memory reads and flags: PASS (USIR)");

@@ -1002,6 +1002,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         } else {
             guest_bytes = code + offset;
         }
+        /* Paged hits are matched against a fresh executable view, including aliases. */
         SkrBlockCacheKey key = {SKR_GUEST_ARCH_AMD64, 64, pc, guest_bytes, available};
         SkrBlockCacheView view = {0};
         int found = 0;
@@ -1208,16 +1209,11 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         }
         if (access->is_store) {
             write_staged_data(&stage);
-            if (mode == SKR_X64_RUN_NATIVE) {
-                if (space->paging) {
-                    /* A virtual store may alias code or change its page tables. */
-                    invalidate_all_blocks(&cache, result);
-                } else {
-                    size_t invalidated = 0;
-                    (void)skr_block_cache_invalidate_write(&cache, next.memory_base,
-                                                           access->width, &invalidated);
-                    result->invalidated_blocks += invalidated;
-                }
+            if (mode == SKR_X64_RUN_NATIVE && !space->paging) {
+                size_t invalidated = 0;
+                (void)skr_block_cache_invalidate_write(&cache, next.memory_base,
+                                                       access->width, &invalidated);
+                result->invalidated_blocks += invalidated;
             }
         }
         next.memory = NULL;
