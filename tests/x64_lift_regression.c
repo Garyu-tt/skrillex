@@ -783,6 +783,47 @@ static void check_string_move_decode(UsirProgram *program) {
     assert(result.end == SKR_X64_LIFT_UNSUPPORTED && !result.needs_more);
 }
 
+static void check_endbr64_decode(UsirProgram *program) {
+    const uint64_t pc = UINT64_C(0x140000ffe);
+    const uint8_t bytes[] = {0xf3, 0x0f, 0x1e, 0xfa, 0xb8, 0x78, 0x56, 0x34, 0x12, 0xc3};
+    const uint8_t endbr32[] = {0xf3, 0x0f, 0x1e, 0xfb};
+    SkrX64LiftResult result;
+    for (size_t length = 1; length < 4; ++length) {
+        assert(skr_x64_lift_block(bytes, length, pc, program, &result) ==
+               USIR_STATUS_UNSUPPORTED);
+        assert(result.needs_more && result.stop_opcode == 0xf3 && !result.stop_offset);
+        assert(!result.bytes_consumed && !result.instruction_count && !program->instruction_count);
+    }
+    assert(skr_x64_lift_block(endbr32, sizeof endbr32, pc, program, &result) ==
+           USIR_STATUS_UNSUPPORTED);
+    assert(!result.needs_more && !result.bytes_consumed && !program->instruction_count);
+
+    UsirMachine initial = {
+        .registers = {[0] = UINT64_C(0xfeedfaceffffffff), [15] = UINT64_C(0x1122334455667788)},
+        .flags = FLAG(CARRY) | FLAG(ZERO) | FLAG(DIRECTION),
+        .defined_flags = FLAG(ZERO) | FLAG(OVERFLOW) | FLAG(DIRECTION)
+    };
+    UsirMachine machine = initial;
+    assert(skr_x64_lift_block_limit(bytes, sizeof bytes, pc, 1, program, &result) ==
+           USIR_STATUS_OK);
+    assert(result.end == SKR_X64_LIFT_INSTRUCTION_LIMIT && result.instruction_count == 1 &&
+           result.bytes_consumed == 4 && result.stop_offset == 4 && result.stop_opcode == 0xb8);
+    assert(usir_execute(program, &machine, NULL) == USIR_STATUS_OK);
+    assert(machine.exited && machine.next_pc == pc + 4);
+    assert(!memcmp(machine.registers, initial.registers, sizeof machine.registers));
+    assert(machine.flags == initial.flags && machine.defined_flags == initial.defined_flags);
+
+    machine = initial;
+    assert(skr_x64_lift_block(bytes, sizeof bytes, pc, program, &result) == USIR_STATUS_OK);
+    assert(result.end == SKR_X64_LIFT_RETURN && result.instruction_count == 3 &&
+           result.bytes_consumed == sizeof bytes);
+    assert(usir_execute(program, &machine, NULL) == USIR_STATUS_OK);
+    assert(machine.exited && machine.next_pc == pc + sizeof bytes);
+    initial.registers[0] = UINT64_C(0x12345678);
+    assert(!memcmp(machine.registers, initial.registers, sizeof machine.registers));
+    assert(machine.flags == initial.flags && machine.defined_flags == initial.defined_flags);
+}
+
 static void check_pop_decode(UsirProgram *program) {
     for (unsigned reg = 0; reg < 16; ++reg) {
         const uint8_t bytes[] = {0x41, (uint8_t)(0x58 | (reg & 7u))};
@@ -870,6 +911,7 @@ int main(void) {
     check_segment_overrides(&program);
     check_system_instruction_decode(&program);
     check_string_move_decode(&program);
+    check_endbr64_decode(&program);
     check_pop_decode(&program);
     check_rejected(&program);
     usir_program_free(&program);

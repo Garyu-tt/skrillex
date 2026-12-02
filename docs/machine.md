@@ -170,8 +170,10 @@ frame, the new mapping and the resulting bytes.
 
 A reference run continues the original image until the guest
 decompressor has written all 62,013,508 bytes of the gzip member.
-The output matches independent zlib decompression. The next reported
-boundary is inside ELF program-header processing.
+The output matches independent zlib decompression. The guest then
+multiplies the three ELF64 program headers by 56 bytes and executes
+`ENDBR64` in the loaded kernel text. The next reported stop is
+`LEAVE` at guest RIP `0x1202712`.
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index

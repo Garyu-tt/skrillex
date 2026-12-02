@@ -121,6 +121,7 @@ int skr_aarch64_machine_opcode_is_supported(UsirOpcode opcode) {
     case USIR_OP_UNDEFINE_FLAG_IF:
     case USIR_OP_IADD:
     case USIR_OP_ISUB:
+    case USIR_OP_IMUL:
     case USIR_OP_IAND:
     case USIR_OP_IOR:
     case USIR_OP_IXOR:
@@ -477,6 +478,12 @@ static SkrAarch64EmitStatus preflight_machine(
                     result, index, opcode,
                     "stateful arithmetic type is not i8/i16/i32/i64");
             emitted = 4 + (instruction->type.bits < 32);
+            break;
+        case USIR_OP_IMUL:
+            if (!scalar_width(instruction->type))
+                return unsupported_machine_type(result, index, opcode,
+                                                "stateful multiply type is not i32/i64");
+            emitted = 4;
             break;
         case USIR_OP_IAND:
         case USIR_OP_IOR:
@@ -1238,6 +1245,7 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
             break;
         case USIR_OP_IADD:
         case USIR_OP_ISUB:
+        case USIR_OP_IMUL:
         case USIR_OP_IAND:
         case USIR_OP_IOR:
         case USIR_OP_IXOR:

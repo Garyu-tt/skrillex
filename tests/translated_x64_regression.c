@@ -743,6 +743,70 @@ static void verify_cmp_al_immediate(SkrX64RunMode mode) {
     }
 }
 
+static void verify_imul_immediate(SkrX64RunMode mode) {
+    const uint64_t overflow = TEST_CF | TEST_OF;
+    const uint64_t sign64 = UINT64_C(0x8000000000000000);
+    const struct {
+        uint8_t bytes[8];
+        size_t length;
+        unsigned destination, source;
+        uint64_t input, product, flags;
+    } cases[] = {
+        {{0x6b, 0xff, 0x38, 0xc3}, 4, 7, 7,
+         UINT64_C(0xfedcba9800000003), 168, 0}, /* Linux: imul edi,edi,56 */
+        {{0x45, 0x6b, 0xd4, 0xfd, 0xc3}, 5, 10, 12,
+         UINT64_C(0xabcdef0100000007), UINT64_C(0xffffffeb), 0}, /* imul r10d,r12d,-3 */
+        {{0x69, 0xc2, 0xff, 0xff, 0xff, 0xff, 0xc3}, 7, 0, 2,
+         UINT64_C(0xfedcba9880000000), UINT64_C(0x80000000), overflow},
+        {{0x69, 0xc2, 0xff, 0xff, 0xff, 0xff, 0xc3}, 7, 0, 2,
+         UINT64_C(0xfedcba987fffffff), UINT64_C(0x80000001), 0},
+        {{0x4d, 0x6b, 0xcc, 0xff, 0xc3}, 5, 9, 12, sign64, sign64, overflow},
+        {{0x4d, 0x6b, 0xcc, 0xff, 0xc3}, 5, 9, 12, sign64 - 1, sign64 + 1, 0},
+        {{0x4d, 0x69, 0xc1, 0, 0, 0, 0x80, 0xc3}, 8, 8, 9,
+         3, UINT64_C(0xfffffffe80000000), 0}, /* imul r8,r9,-2147483648 */
+        {{0x4d, 0x6b, 0xcc, 0x00, 0xc3}, 5, 9, 12, sign64, 0, 0},
+        {{0x4d, 0x6b, 0xcc, 0x02, 0xc3}, 5, 9, 12, sign64, 0, overflow}
+    };
+    for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
+        const unsigned destination = cases[sample].destination;
+        for (unsigned set = 0; set <= 1; ++set) {
+            const uint64_t direction = set ? TEST_DF : 0;
+            UsirMachine machine = {
+                .flags = set ? SKR_X64_SYSTEM_DEFINED_FLAGS : 0,
+                .defined_flags = set ? SKR_X64_SYSTEM_DEFINED_FLAGS
+                                     : SKR_X64_SYSTEM_DEFINED_FLAGS & ~(overflow | TEST_DF)
+            };
+            machine.registers[destination] = UINT64_MAX;
+            machine.registers[cases[sample].source] = cases[sample].input;
+            UsirMachine expected = machine;
+            expected.registers[destination] = cases[sample].product;
+            execute_flag_test(cases[sample].bytes, cases[sample].length, mode, &machine);
+            assert(!memcmp(machine.registers, expected.registers, sizeof machine.registers));
+            assert(machine.defined_flags == (overflow | direction));
+            assert((machine.flags & machine.defined_flags) == (cases[sample].flags | direction));
+        }
+    }
+
+    const struct { uint8_t bytes[6]; size_t length; unsigned needs_more; } rejected[] = {
+        {{0x66, 0x6b, 0xff, 0x38}, 4, 0}, /* 16-bit operand */
+        {{0x66, 0x69, 0xff, 0x38, 0}, 5, 0},
+        {{0x6b, 0x3f, 0x38}, 3, 0},       /* memory operand */
+        {{0x69, 0x3f, 0x38, 0, 0, 0}, 6, 0},
+        {{0x6b, 0xff}, 2, 1},             /* missing imm8 */
+        {{0x48, 0x69, 0xff, 0x38, 0, 0}, 6, 1} /* truncated imm32 */
+    };
+    UsirProgram program;
+    usir_program_init(&program);
+    for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
+        SkrX64LiftResult lift;
+        assert(skr_x64_lift_block(rejected[sample].bytes, rejected[sample].length,
+                                  CODE_ADDRESS, &program, &lift) == USIR_STATUS_UNSUPPORTED);
+        assert(lift.end == SKR_X64_LIFT_UNSUPPORTED && lift.needs_more == rejected[sample].needs_more);
+        assert(!lift.bytes_consumed && !program.instruction_count);
+    }
+    usir_program_free(&program);
+}
+
 static void verify_accumulator_and_shift(SkrX64RunMode mode) {
     const uint64_t imm32 = UINT64_C(0x80000000);
     const uint64_t old_flags = TEST_CF | TEST_AF | TEST_SF | TEST_OF | TEST_DF;
@@ -1133,6 +1197,7 @@ int main(int argc, char **argv) {
     verify_single_bit_shifts(SKR_X64_RUN_REFERENCE);
     verify_register_immediate_groups(SKR_X64_RUN_REFERENCE);
     verify_cmp_al_immediate(SKR_X64_RUN_REFERENCE);
+    verify_imul_immediate(SKR_X64_RUN_REFERENCE);
     verify_accumulator_and_shift(SKR_X64_RUN_REFERENCE);
     verify_left_shift(SKR_X64_RUN_REFERENCE);
     verify_cl_shifts(SKR_X64_RUN_REFERENCE);
@@ -1155,6 +1220,7 @@ int main(int argc, char **argv) {
         verify_single_bit_shifts(SKR_X64_RUN_NATIVE);
         verify_register_immediate_groups(SKR_X64_RUN_NATIVE);
         verify_cmp_al_immediate(SKR_X64_RUN_NATIVE);
+        verify_imul_immediate(SKR_X64_RUN_NATIVE);
         verify_accumulator_and_shift(SKR_X64_RUN_NATIVE);
         verify_left_shift(SKR_X64_RUN_NATIVE);
         verify_cl_shifts(SKR_X64_RUN_NATIVE);

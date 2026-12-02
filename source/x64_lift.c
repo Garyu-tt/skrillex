@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "x64_lift_internal.h"
 
+#include <string.h>
+
 typedef enum InstructionKind {
     X64_NOP,
     X64_MOV_IMMEDIATE,
@@ -12,6 +14,7 @@ typedef enum InstructionKind {
     X64_LEA,
     X64_ALU_REGISTER,
     X64_ALU_IMMEDIATE,
+    X64_MULTIPLY_IMMEDIATE,
     X64_NEGATE,
     X64_SHIFT,
     X64_SET_DIRECTION,
@@ -305,6 +308,16 @@ static unsigned byte_register_shift(unsigned *index, unsigned rex) {
 
 static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instruction_pc,
                             int system_mode, DecodedInstruction *out) {
+    if (code[0] == 0xf3) {
+        static const uint8_t endbr64[] = {0xf3, 0x0f, 0x1e, 0xfa};
+        const size_t count = size < sizeof endbr64 ? size : sizeof endbr64;
+        if (memcmp(code, endbr64, count) != 0) return DECODE_UNSUPPORTED;
+        if (count < sizeof endbr64) return DECODE_INCOMPLETE;
+        /* CET is disabled in this AMD64 profile. */
+        *out = (DecodedInstruction){.kind = X64_NOP, .length = sizeof endbr64};
+        return DECODE_SUPPORTED;
+    }
+
     size_t position = 1;
     unsigned rex = 0;
     unsigned opcode = code[0];
@@ -349,6 +362,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const int immediate_group = opcode == 0x80 || opcode == 0x81 || opcode == 0x83;
     const int test_group = opcode == 0xf6 || opcode == 0xf7;
     const int cmp_al = opcode == 0x3c;
+    const int multiply_immediate = opcode == 0x69 || opcode == 0x6b;
     const int byte_operand =
         byte_move || byte_compare || opcode == 0x80 || opcode == 0xa8 || opcode == 0xf6 ||
         opcode == 0x18 || opcode == 0x1a || opcode == 0x1c ||
@@ -357,7 +371,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
          !test_group && !register_destination_alu && !sbb_modrm && !sub_modrm && !cmov && !extend_move) ||
         (operand16 && !sized_move && !sized_compare && !immediate_group && opcode != 0xf7 &&
          opcode != 0xa9 && !register_destination_alu && !sbb_modrm && !sub_modrm && !sbb_accumulator &&
-         !cmov && !setcc && !long_nop && !extend_move && !cmp_al))
+         !cmov && !setcc && !long_nop && !extend_move && !cmp_al &&
+         !(multiply_immediate && (rex & 8u))))
         return DECODE_UNSUPPORTED;
 
     DecodedInstruction decoded = {0};
@@ -370,6 +385,17 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         decoded.kind = X64_MOV_IMMEDIATE;
         decoded.destination = (opcode - 0xb8) | rm_extension;
         decoded.immediate = read_le(code + position, count);
+        position += count;
+    } else if (multiply_immediate) {
+        if (position == size) return DECODE_INCOMPLETE;
+        const unsigned modrm = code[position++];
+        if ((modrm >> 6) != 3u) return DECODE_UNSUPPORTED;
+        const unsigned count = opcode == 0x6b ? 1 : 4;
+        if (size - position < count) return DECODE_INCOMPLETE;
+        decoded.kind = X64_MULTIPLY_IMMEDIATE;
+        decoded.destination = ((modrm >> 3) & 7u) | reg_extension;
+        decoded.source = (modrm & 7u) | rm_extension;
+        decoded.immediate = sign_extend(read_le(code + position, count), count * 8);
         position += count;
     } else if (opcode == 0x8d) {
         if (position == size) return DECODE_INCOMPLETE;
@@ -923,6 +949,46 @@ static int lift_alu(UsirProgram *program, const DecodedInstruction *instruction)
                      write_move_register(program, width, dest, instruction->destination_shift, value));
 }
 
+static UsirValue multiply_immediate_overflow(UsirProgram *program, unsigned width,
+                                              UsirValue source, uint64_t multiplier) {
+    if (!multiplier) return constant(program, 1, 0);
+    const uint64_t sign = UINT64_C(1) << (width - 1);
+    const uint64_t max = sign - 1;
+    const int negative = (multiplier >> 63) != 0;
+    const uint64_t magnitude = negative ? 0 - multiplier : multiplier;
+    const uint64_t lower_magnitude = (negative ? max : sign) / magnitude;
+    uint64_t upper = (negative ? sign : max) / magnitude;
+    if (upper > max) upper = max;
+    /* Bias signed operands into unsigned order. Only sources in this range fit. */
+    const UsirValue biased = binary(program, USIR_OP_IXOR, width, source,
+                                   constant(program, width, sign));
+    const UsirValue below = binary(program, USIR_OP_ICMP_ULT, 1, biased,
+                                  constant(program, width, sign - lower_magnitude));
+    const UsirValue above = binary(program, USIR_OP_ICMP_ULT, 1,
+                                  constant(program, width, sign + upper), biased);
+    return binary(program, USIR_OP_IOR, 1, below, above);
+}
+
+static int lift_multiply_immediate(UsirProgram *program, const DecodedInstruction *instruction) {
+    const unsigned width = instruction->width;
+    const UsirValue source = read_register(program, width, instruction->source);
+    const UsirValue factor = constant(program, width,
+        instruction->immediate & (UINT64_MAX >> (64 - width)));
+    const UsirValue value = binary(program, USIR_OP_IMUL, width, source, factor);
+    const UsirValue overflow = multiply_immediate_overflow(program, width, source,
+                                                          instruction->immediate);
+    if (!value || !set_flag(program, USIR_FLAG_CARRY, overflow) ||
+        !set_flag(program, USIR_FLAG_OVERFLOW, overflow)) return 0;
+    static const UsirFlag undefined[] = {
+        USIR_FLAG_SIGN, USIR_FLAG_ZERO, USIR_FLAG_AUXILIARY, USIR_FLAG_PARITY
+    };
+    for (size_t i = 0; i < sizeof undefined / sizeof undefined[0]; ++i) {
+        if (usir_emit_effect(program, USIR_OP_UNDEFINE_FLAG,
+                             NULL, 0, 0, undefined[i]) != USIR_STATUS_OK) return 0;
+    }
+    return set_register(program, instruction->destination, value);
+}
+
 static UsirValue shift_overflow_at_one(UsirProgram *program, const DecodedInstruction *instruction,
                                        UsirValue old, UsirValue shifted, UsirValue carry) {
     if (instruction->operation == USIR_OP_ASHR) return constant(program, 1, 0);
@@ -1025,6 +1091,8 @@ static int lift_register_effect(UsirProgram *program,
     case X64_ALU_IMMEDIATE:
     case X64_NEGATE:
         return lift_alu(program, instruction);
+    case X64_MULTIPLY_IMMEDIATE:
+        return lift_multiply_immediate(program, instruction);
     case X64_SHIFT:
         return lift_shift(program, instruction);
     case X64_SET_DIRECTION:

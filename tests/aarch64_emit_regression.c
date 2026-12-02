@@ -553,6 +553,7 @@ static void stateful_rejection_fixture(void) {
                        opcode == USIR_OP_UNDEFINE_FLAG_IF ||
                        opcode == USIR_OP_IADD ||
                        opcode == USIR_OP_ISUB ||
+                       opcode == USIR_OP_IMUL ||
                        opcode == USIR_OP_IAND ||
                        opcode == USIR_OP_IOR ||
                        opcode == USIR_OP_IXOR ||
@@ -579,6 +580,17 @@ static void stateful_rejection_fixture(void) {
     }
 
     usir_program_reset(&program);
+    UsirType i16 = usir_type_integer(16);
+    UsirValue narrow = constant(&program, i16, 3);
+    assert(narrow && binary(&program, USIR_OP_IMUL, i16, narrow, narrow));
+    dispatch_to(&program, UINT32_C(0x2000));
+    assert(skr_aarch64_emit_machine(&program, output, sizeof output, &result) ==
+           SKR_AARCH64_EMIT_UNSUPPORTED_TYPE);
+    assert(result.failing_instruction == 1 && result.failing_opcode == USIR_OP_IMUL);
+    for (size_t index = 0; index < sizeof output; ++index)
+        assert(output[index] == 0x5a);
+
+    usir_program_reset(&program);
     UsirValue target = 0;
     for (unsigned index = 0;
          index <= SKR_AARCH64_MACHINE_MAX_SSA_VALUES; ++index) {
@@ -590,6 +602,62 @@ static void stateful_rejection_fixture(void) {
     assert(skr_aarch64_emit_machine(&program, NULL, 0, &result) ==
            SKR_AARCH64_EMIT_REGISTER_EXHAUSTED);
     usir_program_free(&program);
+}
+
+static void stateful_multiply_fixture(void) {
+    const uint64_t operands[][2] = {
+        {0x123, 0x38},
+        {UINT64_MAX, 0x38},
+        {UINT64_C(0x80000000), 3},
+        {UINT64_C(0x8000000000000000), 2},
+        {UINT64_C(0x0000000100000001), UINT64_C(0x0000000100000000)}
+    };
+    for (unsigned width = 32; width <= 64; width *= 2) {
+        const UsirType type = usir_type_integer(width);
+        const uint64_t mask = width == 64 ? UINT64_MAX : UINT32_MAX;
+        UsirProgram program;
+        usir_program_init(&program);
+        const UsirValue left = usir_emit_value(&program, USIR_OP_GET_REGISTER, type,
+                                               NULL, 0, 0, 0);
+        const UsirValue right = usir_emit_value(&program, USIR_OP_GET_REGISTER, type,
+                                                NULL, 0, 0, 1);
+        assert(left && right);
+        const UsirValue product = binary(&program, USIR_OP_IMUL, type, left, right);
+        assert(product && usir_emit_effect(&program, USIR_OP_SET_REGISTER,
+                                           &product, 1, 0, 2) == USIR_STATUS_OK);
+        dispatch_to(&program, UINT32_C(0x2000));
+
+        size_t code_size;
+        uint8_t *code = emit_machine_code(&program, &code_size);
+        const uint32_t instruction = width == 64 ? UINT32_C(0x9b0a7d2b)
+                                                 : UINT32_C(0x1b0a7d2b);
+        expect_word_sequence(code, code_size, &instruction, 1);
+#if defined(__aarch64__) && defined(__linux__)
+        ExecutableMachine executable = prepare_generated_machine(code, code_size);
+#endif
+        for (size_t i = 0; i < sizeof operands / sizeof operands[0]; ++i) {
+            UsirMachine reference = {
+                .registers = {operands[i][0], operands[i][1], UINT64_MAX},
+                .flags = 0x65, .defined_flags = 0x6f
+            };
+#if defined(__aarch64__) && defined(__linux__)
+            UsirMachine generated = reference;
+#endif
+            assert(usir_execute(&program, &reference, NULL) == USIR_STATUS_OK);
+            assert(reference.registers[2] == ((operands[i][0] * operands[i][1]) & mask));
+            assert(reference.flags == 0x65 && reference.defined_flags == 0x6f);
+            assert(reference.next_pc == 0x2000 && reference.exited && !reference.exception);
+#if defined(__aarch64__) && defined(__linux__)
+            assert(executable.function(&generated) == USIR_STATUS_OK);
+            assert_machine_equal(&generated, &reference);
+#endif
+        }
+#if defined(__aarch64__) && defined(__linux__)
+        release_generated_machine(&executable);
+#endif
+        free(code);
+        usir_program_free(&program);
+    }
 }
 
 static void stateful_shift_fixture(UsirOpcode opcode) {
@@ -1392,6 +1460,7 @@ int main(void) {
     rejection_fixture();
     stateful_lift_fixture();
     stateful_rejection_fixture();
+    stateful_multiply_fixture();
     stateful_shift_fixture(USIR_OP_LSHR);
     stateful_shift_fixture(USIR_OP_SHL);
     stateful_shift_fixture(USIR_OP_ASHR);

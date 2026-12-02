@@ -369,6 +369,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]},
       "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc"]}
     },
+    "xed:3bf5db75ef26fd5e6f9cb150": {
+      "comment": "AMD64 IMUL 6B with sign-extended imm8 supports dword and qword register operands.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_imul_immediate"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_imul_immediate"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_imul_immediate"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_imul_immediate"]}
+    },
     "xed:3ceae41ffecd728ab9f806d0": {
       "comment": "AMD64 1A SBB consumes incoming CF in its register-destination form.",
       "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]},
@@ -900,6 +907,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_cl_shifts", "test:tests/aarch64_emit_regression.c::stateful_select_and_flag_guard_fixture"]},
       "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_cl_shifts", "test:tests/aarch64_emit_regression.c::stateful_select_and_flag_guard_fixture"]},
       "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_cl_shifts", "test:tests/aarch64_emit_regression.c::stateful_select_and_flag_guard_fixture"]}
+    },
+    "xed:981f1276013eb3b9635790a2": {
+      "comment": "AMD64 IMUL 69 with sign-extended imm32 supports dword and qword register operands.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_imul_immediate"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_imul_immediate"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_imul_immediate"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_imul_immediate"]}
     },
     "xed:99f2f50a9f2629dfe6112db0": {
       "comment": "AMD64 CPL0 LGDT reads a ten-byte ModR/M RAM operand and persists GDTR.",
