@@ -159,6 +159,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_cmov_conditions", "test:tests/x64_paged_regression.c::verify_paged_cmov_false_read_fault", "test:tests/x64_paged_regression.c::verify_segmented_cmov"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_cmov_conditions", "test:tests/x64_paged_regression.c::verify_paged_cmov_false_read_fault", "test:tests/x64_paged_regression.c::verify_segmented_cmov"]}
     },
+    "xed:1671d8855497d25b5cea754b": {
+      "comment": "AMD64 System LEAVE reads a checked RAM stack operand at RBP with 64-bit addressing and a qword or word operand.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_leave_split_fault_and_retry"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_leave_split_fault_and_retry", "test:tests/x64_system_stack_regression.c::verify_leave_ram_only"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The System dispatcher executes this instruction directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_leave_split_fault_and_retry", "test:tests/x64_system_stack_regression.c::verify_leave_ram_only"]}
+    },
     "xed:16abca4390729ae6b5c8fca8": {
       "comment": "AMD64 JNZ supports the unprefixed rel8 form.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},

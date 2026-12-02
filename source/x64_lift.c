@@ -174,6 +174,10 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         return decoded;
     }
     if (repeat || source_segment != SKR_X64_ADDRESS_FLAT) return decoded;
+    if (primary == 0xc9) {
+        return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_LEAVE,
+                                         .length = position, .operand16 = operand16 && !(rex & 8u)};
+    }
     if (!operand16 && primary >= 0x50 && primary <= 0x5f) {
         decoded.opcode = (primary & 8u) ? SKR_X64_SYSTEM_POP_REGISTER : SKR_X64_SYSTEM_PUSH_REGISTER;
         decoded.register_index = (primary & 7u) | ((rex & 1u) << 3);

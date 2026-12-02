@@ -508,7 +508,8 @@ static SkrX64RunStatus execute_near_stack(const AddressSpace *space,
     const SkrX64SystemOpcode opcode = instruction->opcode;
     const int returning = opcode == SKR_X64_SYSTEM_RETURN_NEAR;
     const int pop_flags = opcode == SKR_X64_SYSTEM_POP_FLAGS;
-    const int pop = returning || pop_flags || opcode == SKR_X64_SYSTEM_POP_REGISTER;
+    const int leave = opcode == SKR_X64_SYSTEM_LEAVE;
+    const int pop = returning || pop_flags || leave || opcode == SKR_X64_SYSTEM_POP_REGISTER;
     const int call = is_near_call(opcode);
     const int call_memory = opcode == SKR_X64_SYSTEM_CALL_NEAR_MEMORY;
     const uint64_t return_pc = arch->rip + instruction->length;
@@ -528,14 +529,16 @@ static SkrX64RunStatus execute_near_stack(const AddressSpace *space,
     }
     if (call && !canonical_span(call_target, 1)) return bad_control_target(result, call_target);
 
-    const uint64_t address = pop ? arch->rsp : arch->rsp - sizeof(uint64_t);
+    const unsigned width = leave && instruction->operand16 ? 2 : sizeof(uint64_t);
+    const uint64_t stack_pointer = leave ? result->machine.registers[5] : arch->rsp;
+    const uint64_t address = pop ? stack_pointer : stack_pointer - width;
     result->memory_address = address;
-    result->memory_width = sizeof(uint64_t);
+    result->memory_width = (uint8_t)width;
     DataStage stage = {0};
     AccessFault fault = {0};
-    if (!stage_data(space, address, sizeof(uint64_t), pop ? DATA_READ : DATA_WRITE,
+    if (!stage_data(space, address, width, pop ? DATA_READ : DATA_WRITE,
                     &stage, &fault) || stage.is_mmio)
-        return report_access_fault(result, &fault, sizeof(uint64_t), SKR_X64_RUN_MEMORY_FAULT);
+        return report_access_fault(result, &fault, (uint8_t)width, SKR_X64_RUN_MEMORY_FAULT);
 
     if (pop) {
         copy_staged_data(&stage, 1);
@@ -556,9 +559,12 @@ static SkrX64RunStatus execute_near_stack(const AddressSpace *space,
             import_rflags(&result->machine, arch->rflags, SKR_X64_SYSTEM_DEFINED_FLAGS);
         }
         skr_x64_mmu_apply_ad(&stage.updates);
-        arch->rsp += sizeof(uint64_t);
+        arch->rsp = address + width;
         if (returning)
             arch->rip = value;
+        else if (leave)
+            result->machine.registers[5] = width == 2
+                ? (stack_pointer & ~UINT64_C(0xffff)) | (uint16_t)value : value;
         else if (!pop_flags) {
             if (instruction->register_index == 4)
                 arch->rsp = value;
@@ -734,6 +740,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_PUSH_REGISTER:
         case SKR_X64_SYSTEM_POP_REGISTER:
         case SKR_X64_SYSTEM_POP_FLAGS:
+        case SKR_X64_SYSTEM_LEAVE:
         case SKR_X64_SYSTEM_PUSH_IMMEDIATE:
         case SKR_X64_SYSTEM_CALL_NEAR:
         case SKR_X64_SYSTEM_CALL_NEAR_REGISTER:
@@ -852,7 +859,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         } else if (opcode == SKR_X64_SYSTEM_PUSH_REGISTER || opcode == SKR_X64_SYSTEM_POP_REGISTER ||
                    opcode == SKR_X64_SYSTEM_PUSH_IMMEDIATE ||
                    is_near_call(opcode) || opcode == SKR_X64_SYSTEM_RETURN_NEAR ||
-                   opcode == SKR_X64_SYSTEM_POP_FLAGS) {
+                   opcode == SKR_X64_SYSTEM_POP_FLAGS || opcode == SKR_X64_SYSTEM_LEAVE) {
             SkrX64RunStatus status = execute_near_stack(space, instruction, &arch, cache, result);
             if (status != SKR_X64_RUN_OK) return status;
         } else if (opcode == SKR_X64_SYSTEM_JUMP_NEAR_REGISTER) {

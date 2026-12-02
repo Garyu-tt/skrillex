@@ -96,6 +96,10 @@ as a no-op. CPL3 execution stops with a privilege diagnostic.
 The System dispatcher supports qword `POP` into any AMD64 general-purpose
 register. The stack read is checked across pages before the result and
 the updated RSP become visible. For `POP RSP`, the popped value is the final RSP.
+`LEAVE` reads the saved frame pointer from checked RAM at the original RBP
+before updating RSP and RBP. The 16-bit form advances RSP by two bytes and
+replaces the low word of RBP. A failed read preserves both registers.
+[Intel SDM, LEAVE](https://cdrdv2-public.intel.com/868140/253666-089-sdm-vol-2a.pdf#page=660).
 `POPFQ` uses the same checked stack read to load arithmetic flags and DF.
 CPL0 can load IF. CPL3 keeps the active IF at IOPL 0. RF clears and bit 1
 reads as one. A request to enable an unmodeled writable mode stops before
@@ -172,8 +176,11 @@ A reference run continues the original image until the guest
 decompressor has written all 62,013,508 bytes of the gzip member.
 The output matches independent zlib decompression. The guest then
 multiplies the three ELF64 program headers by 56 bytes and executes
-`ENDBR64` in the loaded kernel text. The next reported stop is
-`LEAVE` at guest RIP `0x1202712`.
+`ENDBR64` in the loaded kernel text. USIR and native AArch64 under QEMU
+both retire `LEAVE` at `0x1202712`, restoring RSP to `0x3403f20`
+and RBP to `0x3403f38`. Both then pass the far return to the next
+startup stage and reach `PUSHFQ` at `0x1250ea0` after 779,880,691
+guest instructions.
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index
