@@ -664,11 +664,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_arithmetic_right_shift"]}
     },
     "xed:6efd8507c3a3b9d674de2163": {
-      "comment": "AMD64 System FF /4 jumps to a canonical address from a general-purpose register with optional REX.B.",
-      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_register_jump", "test:tests/x64_system_stack_regression.c::verify_register_jump_deferred_fetch"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_register_jump", "test:tests/x64_system_stack_regression.c::verify_register_jump_deferred_fetch"]},
+      "comment": "AMD64 System FF /4 jumps to a canonical address from a qword register or checked RAM operand. Instruction fetch checks the destination separately.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_register_jump", "test:tests/x64_system_stack_regression.c::verify_register_jump_deferred_fetch", "test:tests/x64_system_stack_regression.c::verify_indirect_jump_memory"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_register_jump", "test:tests/x64_system_stack_regression.c::verify_register_jump_deferred_fetch", "test:tests/x64_system_stack_regression.c::verify_indirect_jump_precise_faults", "test:tests/x64_system_stack_regression.c::verify_indirect_jump_deferred_fetch", "test:tests/x64_system_stack_regression.c::verify_indirect_jump_ram_only"]},
       "translation": {"state": "missing", "evidence": [], "rationale": "The System dispatcher executes this instruction directly."},
-      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_register_jump", "test:tests/x64_system_stack_regression.c::verify_register_jump_deferred_fetch"]}
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_register_jump", "test:tests/x64_system_stack_regression.c::verify_register_jump_deferred_fetch", "test:tests/x64_system_stack_regression.c::verify_indirect_jump_memory", "test:tests/x64_system_stack_regression.c::verify_indirect_jump_precise_faults", "test:tests/x64_system_stack_regression.c::verify_indirect_jump_deferred_fetch", "test:tests/x64_system_stack_regression.c::verify_indirect_jump_ram_only"]}
     },
     "xed:70471d9321bd5f05e3e0e72b": {
       "comment": "AMD64 SETNBE writes the selected register byte from the condition flags.",

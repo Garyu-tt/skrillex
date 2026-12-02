@@ -107,8 +107,10 @@ preserves RSP, flags and both pages' contents and access bits.
 `POPFQ` uses the same checked stack read to load arithmetic flags and DF.
 CPL0 can load IF. CPL3 keeps the active IF at IOPL 0. RF clears and bit 1
 reads as one. A request to enable an unmodeled writable mode stops before
-the stack changes. An indirect near `JMP r64` checks the target before
-committing RIP. The next fetch enforces the target page's execute permission.
+the stack changes. Indirect near `JMP r/m64` checks the canonical target
+before committing RIP. The memory form stages a qword read from checked
+RAM and commits its paging updates only after validating the pointer.
+The next fetch enforces execute permission under the active CR3.
 Near `CALL r/m64` latches the register or checked RAM target before
 committing the return-address push. The target read and stack write
 are staged together. `CALL [RSP]` addresses the original stack pointer.
@@ -215,7 +217,11 @@ Both runners then reach `CDQE` at `0x37b5ff2` after 779,881,406
 guest instructions. With `CDQE` available, they complete the early
 paging loop and activate the new CR3 at `0x387a000`. Both reach the
 indirect jump through the kernel's high-half entry pointer at
-`0x37c82ce` after 779,883,846 guest instructions.
+`0x37c82ce` after 779,883,846 guest instructions. The jump loads
+`0xffffffff81250d4f` from `0x3a06eb1` under the new CR3.
+Both runners fetch and execute four instructions in the high-half kernel.
+They stop at `BTS ECX,4` at `0xffffffff81250d5c` after 779,883,851
+guest instructions.
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index

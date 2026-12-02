@@ -210,19 +210,18 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         const unsigned modrm = code[position++];
         const unsigned segment = (modrm >> 3) & 7u;
         if (primary == 0xff) {
-            if (segment == 2u) {
+            if (segment == 2u || segment == 4u) {
                 if ((modrm >> 6) == 3u) {
-                    decoded.opcode = SKR_X64_SYSTEM_CALL_NEAR_REGISTER;
+                    decoded.opcode = segment == 2u ? SKR_X64_SYSTEM_CALL_NEAR_REGISTER
+                                                    : SKR_X64_SYSTEM_JUMP_NEAR_REGISTER;
                     decoded.register_index = (modrm & 7u) | ((rex & 1u) << 3);
                 } else {
                     if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0,
                                                &decoded.address))
                         goto incomplete;
-                    decoded.opcode = SKR_X64_SYSTEM_CALL_NEAR_MEMORY;
+                    decoded.opcode = segment == 2u ? SKR_X64_SYSTEM_CALL_NEAR_MEMORY
+                                                    : SKR_X64_SYSTEM_JUMP_NEAR_MEMORY;
                 }
-            } else if ((modrm >> 6) == 3u && segment == 4u) {
-                decoded.opcode = SKR_X64_SYSTEM_JUMP_NEAR_REGISTER;
-                decoded.register_index = (modrm & 7u) | ((rex & 1u) << 3);
             } else {
                 if ((modrm >> 6) == 3u || segment != 5u || !(rex & 8u)) return decoded;
                 if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0, &decoded.address))

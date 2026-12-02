@@ -57,6 +57,9 @@ enum {
     IDIV_EDX = 0x140,
     DE_HANDLER = 0x144,
     DE_IRETQ = DE_HANDLER + 6,
+    INDIRECT_JUMP_RIP = 0x150,
+    INDIRECT_JUMP_SIB = 0x158,
+    INDIRECT_JUMP_BASE = 0x160,
     BOOT_CS = 8,
     BOOT_SS = 16,
     TARGET_CS = 24,
@@ -176,7 +179,10 @@ static const uint8_t guest_code[] = {
     [IDIV_EDX] = 0xf7, 0xfa,
     0xcc,
     [DE_HANDLER] = 0x41, 0xbc, 5, 0, 0, 0,         /* mov r12d,5 */
-    [DE_IRETQ] = 0x48, 0xcf
+    [DE_IRETQ] = 0x48, 0xcf,
+    [INDIRECT_JUMP_RIP] = 0xff, 0x25, 0xaa, 0x1f, 0, 0,            /* jmp [STACK_VA1+0x100] */
+    [INDIRECT_JUMP_SIB] = 0x43, 0xff, 0x64, 0xd5, 0x04,            /* jmp [r13+r10*8+4] */
+    [INDIRECT_JUMP_BASE] = 0xff, 0x23                              /* jmp [rbx] */
 };
 
 static const SkrX64MmuConfig paging = {
@@ -778,6 +784,146 @@ static void verify_register_jump_deferred_fetch(SkrX64RunMode mode) {
     assert(read_le(&fixture.machine, leaf_address(STACK_VA1), 8) == (STACK_PA1 | STACK_LEAF));
 }
 
+static void verify_indirect_jump_memory(SkrX64RunMode mode) {
+    const uint64_t rip = CODE_VA + INDIRECT_JUMP_RIP;
+    const uint64_t target = CODE_VA + JMP_TARGET;
+    const uint64_t rsp = STACK_VA0 + 0x400;
+    for (unsigned cpl = 0; cpl <= 3; cpl += 3) {
+        Fixture fixture;
+        init_fixture(&fixture);
+        const SkrMachine *machine = &fixture.machine;
+        write64(machine, STACK_PA1 + 0x100, target);
+        const uint64_t pointer_leaf = (STACK_PA1 | STACK_LEAF) & ~PTE_WRITE;
+        write64(machine, leaf_address(STACK_VA1), pointer_leaf);
+        write64(machine, leaf_address(STACK_VA0), 0);
+
+        SkrX64SystemState state = initial_state(rip, rsp, cpl);
+        state.defined_flags &= ~(UINT64_C(1) << USIR_FLAG_PARITY);
+        const SkrX64SystemState before = state;
+        SkrX64RunResult result;
+        assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == target);
+        assert(result.memory_address == STACK_VA1 + 0x100 && result.memory_width == 8);
+        assert(state.cs == before.cs && state.ss == before.ss);
+        assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+        assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
+        assert(read_le(machine, leaf_address(STACK_VA1), 8) == (pointer_leaf | PTE_ACCESSED));
+        assert(!read_le(machine, leaf_address(STACK_VA0), 8));
+        assert(read_le(machine, STACK_PA1 + 0x100, 8) == target);
+        assert(read_le(machine, STACK_PA0 + 0x3f8, 8) == SENTINEL);
+
+        assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == target + 1);
+        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks > 0);
+    }
+
+    SkrX64RunResult result;
+    assert(skr_x64_run_code(guest_code + INDIRECT_JUMP_RIP, 6, rip, rip, 1, mode, &result) ==
+           SKR_X64_RUN_UNSUPPORTED_GUEST);
+    assert(!result.instructions && result.guest_pc == rip);
+}
+
+static void verify_indirect_jump_precise_faults(SkrX64RunMode mode) {
+    const uint64_t rip = CODE_VA + INDIRECT_JUMP_SIB;
+    const uint64_t target = CODE_VA + JMP_TARGET;
+    const uint64_t noncanonical = UINT64_C(0x0000800089abcdef);
+    const uint64_t pointer = STACK_VA1 - 4;
+    const uint64_t rsp = STACK_VA0 + 0x400;
+    const uint64_t first_slot = STACK_PA0 + PAGE - 4;
+    const uint64_t low_leaf = (STACK_PA0 | STACK_LEAF) & ~PTE_WRITE;
+    const uint64_t high_leaf = (STACK_PA1 | STACK_LEAF) & ~PTE_WRITE;
+    for (unsigned cpl = 0; cpl <= 3; cpl += 3) {
+        Fixture fixture;
+        init_fixture(&fixture);
+        const SkrMachine *machine = &fixture.machine;
+        const uint64_t denied = cpl ? high_leaf & ~PTE_USER : 0;
+        const uint32_t error = cpl ? SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_USER : 0;
+        write64(machine, leaf_address(STACK_VA0), low_leaf);
+        write64(machine, leaf_address(STACK_VA1), denied);
+        assert(skr_machine_write_le(machine, first_slot, 4, (uint32_t)noncanonical) == SKR_MACHINE_OK);
+        assert(skr_machine_write_le(machine, STACK_PA1, 4, noncanonical >> 32) == SKR_MACHINE_OK);
+        SkrX64SystemState state = initial_state(rip, rsp, cpl);
+        state.registers[10] = 3;
+        state.registers[13] = pointer - 28;
+        const SkrX64SystemState before = state;
+        SkrX64RunResult result;
+
+        assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+        assert(!result.instructions && !result.exception_entries && state.rip == rip);
+        assert(result.interrupt_status == SKR_X64_INTERRUPT_INVALID_GATE && result.interrupt_vector == PF_VECTOR);
+        assert(result.mmu_status == SKR_X64_MMU_PAGE_FAULT && result.mmu.page_fault_error == error);
+        assert(state.cr2 == STACK_VA1 && result.mmu.linear_address == STACK_VA1);
+        assert(result.memory_address == STACK_VA1 && result.memory_width == 8);
+        assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+        assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
+        assert(read_le(machine, leaf_address(STACK_VA0), 8) == low_leaf);
+        assert(read_le(machine, leaf_address(STACK_VA1), 8) == denied);
+
+        write64(machine, leaf_address(STACK_VA1), high_leaf);
+        state = before;
+        assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_EXECUTION_FAILED);
+        assert(!result.instructions && !result.exception_entries && state.rip == rip && !state.cr2);
+        assert(result.memory_status == SKR_MACHINE_RANGE && result.memory_address == noncanonical);
+        assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+        assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
+        assert(read_le(machine, leaf_address(STACK_VA0), 8) == low_leaf);
+        assert(read_le(machine, leaf_address(STACK_VA1), 8) == high_leaf);
+        assert(read_le(machine, first_slot, 4) == (uint32_t)noncanonical);
+        assert(read_le(machine, STACK_PA1, 4) == noncanonical >> 32);
+
+        assert(skr_machine_write_le(machine, first_slot, 4, (uint32_t)target) == SKR_MACHINE_OK);
+        assert(skr_machine_write_le(machine, STACK_PA1, 4, target >> 32) == SKR_MACHINE_OK);
+        assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == target);
+        assert(result.memory_address == pointer && result.memory_width == 8);
+        assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+        assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
+        assert(read_le(machine, leaf_address(STACK_VA0), 8) == (low_leaf | PTE_ACCESSED));
+        assert(read_le(machine, leaf_address(STACK_VA1), 8) == (high_leaf | PTE_ACCESSED));
+        assert(read_le(machine, first_slot, 4) == (uint32_t)target);
+        assert(read_le(machine, STACK_PA1, 4) == target >> 32);
+        assert(read_le(machine, STACK_PA0 + 0x3f8, 8) == SENTINEL);
+    }
+}
+
+static void verify_indirect_jump_deferred_fetch(SkrX64RunMode mode) {
+    const size_t jump_length = 2;
+    const uint64_t target = STACK_VA0;
+    const uint64_t rip = target - jump_length;
+    const uint64_t rsp = STACK_GUARD + 0x100;
+    const uint64_t target_leaf = STACK_PA0 | STACK_LEAF;
+    for (unsigned cpl = 0; cpl <= 3; cpl += 3) {
+        Fixture fixture;
+        init_fixture(&fixture);
+        const SkrMachine *machine = &fixture.machine;
+        assert(skr_machine_map_ram(&fixture.machine, CODE_PA + PAGE - jump_length,
+                                   fixture.code + INDIRECT_JUMP_BASE, jump_length,
+                                   SKR_MACHINE_READ | SKR_MACHINE_EXECUTE) == SKR_MACHINE_OK);
+        write64(machine, STACK_PA1 + 0x100, target);
+        SkrX64SystemState state = initial_state(rip, rsp, cpl);
+        state.registers[3] = STACK_VA1 + 0x100;
+        const SkrX64SystemState before = state;
+        SkrX64RunResult result;
+
+        assert(run_at(&fixture, rip, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == target && !state.cr2);
+        assert(read_le(machine, leaf_address(target), 8) == target_leaf);
+        assert(read_le(machine, leaf_address(STACK_VA1), 8) == (STACK_PA1 | STACK_LEAF | PTE_ACCESSED));
+
+        assert(run_at(&fixture, rip, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+        assert(!result.instructions && !result.exception_entries && state.rip == target);
+        assert(result.interrupt_status == SKR_X64_INTERRUPT_INVALID_GATE && result.interrupt_vector == PF_VECTOR);
+        assert(result.mmu_status == SKR_X64_MMU_PAGE_FAULT && state.cr2 == target);
+        const uint32_t error = SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_INSTRUCTION |
+                               (cpl ? SKR_X64_MMU_PF_USER : 0);
+        assert(result.mmu.linear_address == target && result.mmu.page_fault_error == error);
+        assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+        assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
+        assert(read_le(machine, leaf_address(target), 8) == target_leaf);
+        assert(read_le(machine, STACK_PA1 + 0x100, 8) == target);
+    }
+}
+
 static void verify_indirect_call_round_trip(SkrX64RunMode mode) {
     const uint64_t rsp = STACK_VA0 + 0x400;
     const uint64_t return_slot = STACK_PA0 + 0x3f8;
@@ -972,6 +1118,41 @@ static void verify_indirect_call_ram_only(SkrX64RunMode mode) {
         assert(read_le(machine, STACK_PA0 + 0x3f8, 8) == SENTINEL);
         assert(read_le(machine, STACK_PA1 + 0x400, 8) == target);
     }
+}
+
+static void verify_indirect_jump_ram_only(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    const SkrMachine *machine = &fixture.machine;
+    const uint64_t rip = CODE_VA + INDIRECT_JUMP_BASE;
+    const uint64_t physical = UINT64_C(0x870000000);
+    const uint64_t mmio = STACK_GUARD + 0x400;
+    const uint64_t target = CODE_VA + JMP_TARGET;
+    unsigned calls = 0;
+    assert(skr_machine_map_mmio(&fixture.machine, physical, PAGE, SKR_MACHINE_READ | SKR_MACHINE_WRITE,
+                               &calls, observe_stack_mmio_read, observe_stack_mmio_write) ==
+           SKR_MACHINE_OK);
+    write64(machine, leaf_address(STACK_GUARD), physical | STACK_LEAF);
+    write64(machine, STACK_PA1 + 0x400, target);
+    SkrX64SystemState state = initial_state(rip, mmio + 8, 0);
+    state.registers[3] = mmio;
+    SkrX64SystemState before = state;
+    SkrX64RunResult result;
+
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_MEMORY_FAULT);
+    assert(result.memory_status == SKR_MACHINE_NOT_RAM && result.memory_address == mmio);
+    assert(result.memory_width == 8 && !result.instructions && !result.mmio_accesses && !calls);
+    assert(state.rip == rip && !memcmp(state.registers, before.registers, sizeof state.registers));
+    assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
+    assert(read_le(machine, leaf_address(STACK_GUARD), 8) == (physical | STACK_LEAF));
+
+    state.registers[3] = STACK_VA1 + 0x400;
+    before = state;
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == target && !result.mmio_accesses && !calls);
+    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+    assert(read_le(machine, leaf_address(STACK_GUARD), 8) == (physical | STACK_LEAF));
+    assert(read_le(machine, STACK_PA1 + 0x400, 8) == target);
 }
 
 static void verify_application_indirect_call_boundary(SkrX64RunMode mode) {
@@ -1491,6 +1672,10 @@ static void verify_stack(SkrX64RunMode mode) {
     verify_popfq_precise_faults(mode);
     verify_register_jump(mode);
     verify_register_jump_deferred_fetch(mode);
+    verify_indirect_jump_memory(mode);
+    verify_indirect_jump_precise_faults(mode);
+    verify_indirect_jump_deferred_fetch(mode);
+    verify_indirect_jump_ram_only(mode);
     verify_indirect_call_round_trip(mode);
     verify_indirect_call_precise_faults(mode);
     verify_indirect_call_deferred_fetch(mode);
@@ -1517,6 +1702,7 @@ int main(void) {
     verify_stack(SKR_X64_RUN_REFERENCE);
     puts("AMD64 system -> USIR -> stack transfers, MOVS and precise faults: PASS");
     puts("AMD64 system -> USIR -> POPFQ privilege and register JMP: PASS");
+    puts("AMD64 system -> USIR -> indirect memory JMP and precise faults: PASS");
     puts("AMD64 system -> USIR -> indirect CALL, restart and deferred fetch: PASS");
     puts("AMD64 system -> USIR -> LEAVE widths and precise stack faults: PASS");
     puts("AMD64 system -> USIR -> PUSHFQ/PUSHF flags and precise stack faults: PASS");
@@ -1526,6 +1712,7 @@ int main(void) {
         verify_stack(SKR_X64_RUN_NATIVE);
         puts("AMD64 system -> AArch64 -> stack transfers, MOVS and precise faults: PASS");
         puts("AMD64 system -> AArch64 -> POPFQ privilege and register JMP: PASS");
+        puts("AMD64 system -> AArch64 -> indirect memory JMP and precise faults: PASS");
         puts("AMD64 system -> AArch64 -> indirect CALL, restart and deferred fetch: PASS");
         puts("AMD64 system -> AArch64 -> LEAVE widths and precise stack faults: PASS");
         puts("AMD64 system -> AArch64 -> PUSHFQ/PUSHF flags and precise stack faults: PASS");
