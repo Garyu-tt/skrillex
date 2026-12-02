@@ -125,6 +125,7 @@ static void test_cr4_load_validation(void) {
     SkrX64MmuConfig *config = &fixture.config;
     const uint64_t boot_mask = UINT64_C(0x1060);
     const uint64_t global = SKR_X64_CR4_PAE | SKR_X64_CR4_PGE;
+    const uint64_t extended = global | SKR_X64_CR4_PSE;
     assert(skr_x64_mmu_read_cr4(NULL) == 0);
     assert(skr_x64_mmu_load_cr4(NULL, SKR_X64_CR4_PAE) == SKR_X64_MMU_INVALID_ARGUMENT);
     assert(!config->cr4 && skr_x64_mmu_read_cr4(config) == SKR_X64_CR4_PAE);
@@ -135,15 +136,20 @@ static void test_cr4_load_validation(void) {
     assert(config->cr4 == boot_value && skr_x64_mmu_read_cr4(config) == boot_value);
     assert(skr_x64_mmu_load_cr4(config, global) == SKR_X64_MMU_OK);
     assert(skr_x64_mmu_read_cr4(config) == global);
+    assert(skr_x64_mmu_load_cr4(config, boot_value | SKR_X64_CR4_PSE) == SKR_X64_MMU_OK);
+    assert(skr_x64_mmu_read_cr4(config) == (boot_value | SKR_X64_CR4_PSE));
+    assert(skr_x64_mmu_load_cr4(config, extended) == SKR_X64_MMU_OK);
+    assert(skr_x64_mmu_read_cr4(config) == extended);
 
     const SkrX64MmuConfig before = *config;
     assert(skr_x64_mmu_load_cr4(config, 0) == SKR_X64_MMU_INVALID_CONFIG);
     assert(skr_x64_mmu_load_cr4(config, boot_mask) == SKR_X64_MMU_INVALID_CONFIG);
+    assert(skr_x64_mmu_load_cr4(config, SKR_X64_CR4_PSE) == SKR_X64_MMU_INVALID_CONFIG);
     for (unsigned bit = 0; bit < 64; ++bit) {
         const uint64_t mask = UINT64_C(1) << bit;
-        if (mask == SKR_X64_CR4_PGE) continue;
-        assert(skr_x64_mmu_load_cr4(config, global ^ mask) == SKR_X64_MMU_INVALID_CONFIG);
-        assert(skr_x64_mmu_read_cr4(config) == global && config->cr4 == before.cr4);
+        if (mask & (SKR_X64_CR4_PSE | SKR_X64_CR4_PGE)) continue;
+        assert(skr_x64_mmu_load_cr4(config, extended ^ mask) == SKR_X64_MMU_INVALID_CONFIG);
+        assert(skr_x64_mmu_read_cr4(config) == extended && config->cr4 == before.cr4);
         assert(config->cr3 == before.cr3 && config->physical_address_bits == before.physical_address_bits);
         assert(config->write_protect == before.write_protect && config->nx_enabled == before.nx_enabled);
         assert(config->allow_1g_pages == before.allow_1g_pages);
@@ -321,36 +327,41 @@ static void test_permissions(void) {
 static void test_large_pages(void) {
     Fixture fixture;
     init_fixture(&fixture);
-    unsigned reserved = SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_RESERVED;
-    uint64_t upper = upper_address;
-    install_path(&fixture, upper, leaf_frame);
+    const unsigned reserved = SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_RESERVED;
+    const uint64_t upper = upper_address;
+    const uint64_t two_mib = UINT64_C(1) << 21;
+    const uint64_t two_mib_frame = UINT64_C(0x000802468ac00000);
+    const uint64_t one_gib = UINT64_C(1) << 30;
+    const uint64_t one_gib_frame = UINT64_C(0x000210c040000000);
+    for (unsigned pse = 0; pse <= 1; ++pse) {
+        const uint64_t control = SKR_X64_CR4_PAE | (pse ? SKR_X64_CR4_PSE : 0);
+        assert(skr_x64_mmu_load_cr4(&fixture.config, control) == SKR_X64_MMU_OK);
+        install_path(&fixture, upper, leaf_frame);
+        expect_frame(&fixture, upper, SKR_X64_MMU_READ, 3,
+                     leaf_frame | (upper & (PAGE_BYTES - 1)), PAGE_BYTES);
+        put_entry(&fixture, 2, upper, two_mib_frame | P | RW | US | PS |
+                                    (UINT64_C(1) << 12));
+        expect_frame(&fixture, upper, SKR_X64_MMU_READ, 3,
+                     two_mib_frame | (upper & (two_mib - 1)), two_mib);
+        put_entry(&fixture, 2, upper, two_mib_frame | P | RW | US | PS |
+                                    (UINT64_C(1) << 20));
+        expect_pf(&fixture, upper, SKR_X64_MMU_READ, 0, reserved);
 
-    uint64_t two_mib = UINT64_C(1) << 21;
-    uint64_t two_mib_frame = UINT64_C(0x000802468ac00000);
-    put_entry(&fixture, 2, upper, two_mib_frame | P | RW | US | PS |
-                                (UINT64_C(1) << 12));
-    expect_frame(&fixture, upper, SKR_X64_MMU_READ, 3,
-                 two_mib_frame | (upper & (two_mib - 1)), two_mib);
-    put_entry(&fixture, 2, upper, two_mib_frame | P | RW | US | PS |
-                                (UINT64_C(1) << 20));
-    expect_pf(&fixture, upper, SKR_X64_MMU_READ, 0, reserved);
-
-    uint64_t one_gib = UINT64_C(1) << 30;
-    uint64_t one_gib_frame = UINT64_C(0x000210c040000000);
-    put_entry(&fixture, 1, upper, one_gib_frame | P | RW | US | PS | NX |
-                                (UINT64_C(1) << 12));
-    expect_frame(&fixture, upper, SKR_X64_MMU_READ, 3,
-                 one_gib_frame | (upper & (one_gib - 1)), one_gib);
-    expect_pf(&fixture, upper, SKR_X64_MMU_EXECUTE, 0,
-              SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_INSTRUCTION);
-    fixture.config.allow_1g_pages = 0;
-    expect_pf(&fixture, upper, SKR_X64_MMU_READ, 0, reserved);
-    fixture.config.allow_1g_pages = 1;
-    put_entry(&fixture, 1, upper, one_gib_frame | P | RW | US | PS |
-                                (UINT64_C(1) << 29));
-    expect_pf(&fixture, upper, SKR_X64_MMU_READ, 0, reserved);
-    put_entry(&fixture, 0, upper, next_table(0) | P | RW | US | PS);
-    expect_pf(&fixture, upper, SKR_X64_MMU_READ, 0, reserved);
+        put_entry(&fixture, 1, upper, one_gib_frame | P | RW | US | PS | NX |
+                                    (UINT64_C(1) << 12));
+        expect_frame(&fixture, upper, SKR_X64_MMU_READ, 3,
+                     one_gib_frame | (upper & (one_gib - 1)), one_gib);
+        expect_pf(&fixture, upper, SKR_X64_MMU_EXECUTE, 0,
+                  SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_INSTRUCTION);
+        fixture.config.allow_1g_pages = 0;
+        expect_pf(&fixture, upper, SKR_X64_MMU_READ, 0, reserved);
+        fixture.config.allow_1g_pages = 1;
+        put_entry(&fixture, 1, upper, one_gib_frame | P | RW | US | PS |
+                                    (UINT64_C(1) << 29));
+        expect_pf(&fixture, upper, SKR_X64_MMU_READ, 0, reserved);
+        put_entry(&fixture, 0, upper, next_table(0) | P | RW | US | PS);
+        expect_pf(&fixture, upper, SKR_X64_MMU_READ, 0, reserved);
+    }
 }
 
 static void map_table_levels(Fixture *fixture, unsigned count,

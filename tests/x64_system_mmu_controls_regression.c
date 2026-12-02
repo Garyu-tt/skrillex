@@ -28,6 +28,10 @@ enum {
     ARITHMETIC_RIP_ADD = 0x120,
     ARITHMETIC_RIP_LENGTH = 7,
     ARITHMETIC_RIP_SUB = ARITHMETIC_RIP_ADD + ARITHMETIC_RIP_LENGTH,
+    CR4_LINUX_READ = 0x140,
+    CR4_LINUX_BTS = CR4_LINUX_READ + 3,
+    CR4_LINUX_WRITE = CR4_LINUX_BTS + 4,
+    CR4_LINUX_READBACK = CR4_LINUX_WRITE + 3,
     BOOT_ENTRY_OFFSET = 0x200,
     BOOT_CS = 0x10,
     BOOT_DS = 0x18,
@@ -102,6 +106,10 @@ static const uint8_t control_code[] = {
     [SBB_WORD_MEMORY] = 0x66, 0x83, 0x1b, 1,    /* sbb word [rbx],1 */
     [ARITHMETIC_RIP_ADD] = 0x83, 0x05, 0, 0, 0, 0, 1, /* add dword [rip+disp32],1 */
     [ARITHMETIC_RIP_SUB] = 0x83, 0x2d, 0, 0, 0, 0, 1, /* sub dword [rip+disp32],1 */
+    [CR4_LINUX_READ] = 0x0f, 0x20, 0xe1,      /* mov rcx,cr4 */
+    [CR4_LINUX_BTS] = 0x0f, 0xba, 0xe9, 4,    /* bts ecx,4 */
+    [CR4_LINUX_WRITE] = 0x0f, 0x22, 0xe1,     /* mov cr4,rcx */
+    [CR4_LINUX_READBACK] = 0x0f, 0x20, 0xe0,  /* mov rax,cr4 */
     [BOOT_ENTRY_OFFSET] = 0xfc, 0xfa, 0xf4 /* cld; cli; hlt */
 };
 
@@ -643,7 +651,7 @@ static void verify_cr4_dispatch(SkrX64RunMode mode) {
     assert(run(&fixture, &seeded, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
     assert(result.instructions == 1 && state.registers[4] == SKR_X64_CR4_PAE);
 
-    const uint64_t rejected[] = {0, SKR_X64_CR4_PGE, UINT64_C(0x1060),
+    const uint64_t rejected[] = {0, SKR_X64_CR4_PGE, SKR_X64_CR4_PSE, UINT64_C(0x1060),
                                  SKR_X64_CR4_PAE | (UINT64_C(1) << 17)};
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
         state = initial_state(0, CODE_VA + CR4_WRITE);
@@ -675,6 +683,29 @@ static void verify_cr4_dispatch(SkrX64RunMode mode) {
     assert(run(&fixture, &seeded, &state, 1, mode, &result) == SKR_X64_RUN_INVALID_ARGUMENT);
 }
 
+static void verify_cr4_pse_startup(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrX64MmuConfig seeded = prepared;
+    seeded.cr4 = SKR_X64_CR4_PAE | SKR_X64_CR4_PGE;
+    const uint64_t expected = seeded.cr4 | SKR_X64_CR4_PSE;
+    SkrX64SystemState state = initial_state(0, CODE_VA + CR4_LINUX_READ);
+    SkrX64RunResult result;
+
+    assert(run(&fixture, &seeded, &state, 2, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 2 && state.rip == CODE_VA + CR4_LINUX_WRITE);
+    assert(state.registers[1] == expected && state.cr4_loaded && state.cr4 == seeded.cr4);
+    assert(run(&fixture, &seeded, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == CODE_VA + CR4_LINUX_READBACK);
+    assert(state.cr4 == expected && seeded.cr4 == (SKR_X64_CR4_PAE | SKR_X64_CR4_PGE));
+    assert(run(&fixture, &seeded, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.cr4 == expected && state.registers[0] == expected);
+
+    state = initial_state(0, CODE_VA + CR4_LINUX_READBACK);
+    assert(run(&fixture, &seeded, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.cr4 == seeded.cr4 && state.registers[0] == seeded.cr4);
+}
+
 static void verify_all(SkrX64RunMode mode) {
     verify_write_protect(mode);
     verify_user_cannot_bypass_write_protect(mode);
@@ -687,6 +718,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_invalid_controls(mode);
     verify_linux_boot_entry(mode);
     verify_cr4_dispatch(mode);
+    verify_cr4_pse_startup(mode);
 }
 
 int main(void) {

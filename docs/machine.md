@@ -78,8 +78,9 @@ clears native blocks and persists the new WP for subsequent calls.
 [Intel SDM, CR0 and WP](https://cdrdv2-public.intel.com/874249/253668-090-sdm-vol-3a.pdf#page=74).
 
 The CPL0 dispatcher reads and writes CR4 in the four-level paging profile.
-PAE must stay set. PGE can change and persists across calls. The current
-uncached walk sees changes to global and ordinary entries in the same way.
+PAE must stay set. PSE and PGE persist across calls. Page sizes in the
+four-level walk still follow the PS bits in paging entries. The uncached
+walk sees changes to global and ordinary entries in the same way.
 A write requesting LA57, PCID or another unsupported control stops before
 retirement. Successful writes invalidate native blocks. Arithmetic flags
 have the same undefined-state contract as MOV involving CR0 and CR3.
@@ -222,8 +223,10 @@ indirect jump through the kernel's high-half entry pointer at
 Both runners fetch and execute the high-half kernel code. The register
 `BTS ECX,4` at `0xffffffff81250d5c` sets ECX to `0x30` and puts the
 old value of the bit, zero, in CF. It retires at instruction 779,883,852.
-The next instruction, `MOV CR4,RCX` at `0xffffffff81250d60`, requests
-CR4.PSE in addition to the active PAE bit.
+The next instruction, `MOV CR4,RCX` at `0xffffffff81250d60`, adds PSE.
+The kernel then adds PGE. Both runners retain the sequence `0x20`,
+`0x30`, `0xb0` across dispatch boundaries and reach `MOV CR0,RAX` at
+`0xffffffff81250e7c` after 779,883,970 guest instructions.
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index
