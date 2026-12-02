@@ -364,8 +364,10 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const unsigned secondary = opcode == 0x0f ? code[position] : 0;
     const int locked_compare_exchange = locked && secondary == 0xb1 && (rex & 8u);
     const int locked_bit_test_set = locked && secondary == 0xab && (rex & 8u);
+    const int locked_byte_immediate = locked && opcode == 0x80;
     if (locked && (operand16 || segment != SKR_X64_ADDRESS_FLAT ||
-                   (opcode != 0xff && !locked_compare_exchange && !locked_bit_test_set)))
+                   (opcode != 0xff && !locked_compare_exchange && !locked_bit_test_set &&
+                    !locked_byte_immediate)))
         return DECODE_UNSUPPORTED;
     const int cmov = (secondary & 0xf0u) == 0x40u;
     const int setcc = (secondary & 0xf0u) == 0x90u;
@@ -537,12 +539,14 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         unsigned modrm = code[position++];
         unsigned group = (modrm >> 3) & 7u;
         const int to_memory = (modrm >> 6) != 3u;
+        const int locked_byte_or = locked_byte_immediate && group == 1 && to_memory;
+        if (locked_byte_immediate && !locked_byte_or) return DECODE_UNSUPPORTED;
         const int sbb = immediate_group && group == 3;
         const int byte_register_xor = opcode == 0x80 && group == 6 && !to_memory;
         const int byte_memory_sub = opcode == 0x80 && group == 5 && to_memory;
         const int qword_and = opcode == 0x83 && group == 4 && to_memory && decoded.width == 64;
         const int memory_or = opcode == 0x83 && group == 1 && to_memory && decoded.width >= 32;
-        const int rmw_group = sbb || (opcode == 0x80 && group == 4) || byte_memory_sub ||
+        const int rmw_group = sbb || (opcode == 0x80 && group == 4) || byte_memory_sub || locked_byte_or ||
                               (opcode == 0x83 && (group == 0 || group == 5)) || qword_and || memory_or;
         if (!test_group && (to_memory || operand16 || opcode == 0x80) &&
             group != 7 && !rmw_group && !byte_register_xor)

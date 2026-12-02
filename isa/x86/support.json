@@ -1006,6 +1006,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_register_alu_memory_source", "test:tests/x64_paged_regression.c::verify_paged_read_alu_faults", "test:tests/x64_paged_regression.c::verify_segmented_read_alu"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_register_alu_memory_source", "test:tests/x64_paged_regression.c::verify_paged_read_alu_faults", "test:tests/x64_paged_regression.c::verify_segmented_read_alu"]}
     },
+    "xed:933b04be86d27b97709e47be": {
+      "comment": "AMD64 System LOCK 80 /1 updates checked byte RAM under the serialized single-vCPU Machine contract.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_locked_memory_byte_or"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_locked_memory_byte_or"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_locked_memory_byte_or"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_locked_memory_byte_or"]}
+    },
     "xed:94a1f1c0c8ad934f8d5abe17": {
       "comment": "AMD64 CMOVNO supports word, dword and qword operands in the shared conditional move path.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_cmov_conditions", "test:tests/x64_paged_regression.c::verify_paged_cmov_false_read_fault", "test:tests/x64_paged_regression.c::verify_segmented_cmov"]},

@@ -149,6 +149,8 @@ sets arithmetic flags from the original RAX and qword. The single-vCPU
 profile relies on the existing external serialization of Machine and
 its backing memory. System `LOCK INC` and `LOCK DEC` use the same
 contract for checked dword and qword RAM and preserve CF.
+System byte `LOCK OR` with an immediate uses the same contract and
+computes the logical flags from the byte result.
 [Intel SDM, CMPXCHG](https://cdrdv2-public.intel.com/868137/325462-089-sdm-vol-1-2abcd-3abcd-4.pdf#page=890).
 System `LOCK BTS r/m64,r64` uses the signed register offset to select
 the qword before checking the RAM write. It sets the bit selected by
@@ -303,9 +305,11 @@ banner without the trailing newline. They retire memory `SETE` at
 `0xffffffff83403c67` with flags unchanged. They retire the byte memory
 `SUB` at `0xffffffff81370de4` on instruction 780,925,713 and decrement
 the printk byte counter at `0xffffffff83ce1c5a` from one to zero.
-Both advance to six finalized printk descriptors and stop at
+Both advance to six finalized printk descriptors and reach
 `LOCK OR BYTE PTR [RIP+disp32],2` at `0xffffffff837d0351` after
-780,943,188 guest instructions.
+780,943,188 guest instructions. They retire the instruction and set the
+byte at `0xffffffff8377c7bf` from zero to two. The next stop is
+`ROL AX,8` at `0xffffffff81270826` after 780,943,230 instructions.
 [WSL Linux printk ring buffer](https://raw.githubusercontent.com/microsoft/WSL2-Linux-Kernel/linux-msft-wsl-6.18.33.2/kernel/printk/printk_ringbuffer.c).
 
 The split-ring implementation validates descriptor chains and checked RAM
