@@ -401,7 +401,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         opcode == 0x18 || opcode == 0x1a || opcode == 0x1c ||
         opcode == 0x28 || opcode == 0x2a || cmp_al;
     if ((segment != SKR_X64_ADDRESS_FLAT && !move && !compare && !immediate_group &&
-         !test_group && !register_destination_alu && !sbb_modrm && !sub_modrm && !cmov && !extend_move) ||
+         !test_group && !register_destination_alu && !sbb_modrm && !sub_modrm && !cmov &&
+         !extend_move && opcode != 0xff) ||
         (operand16 && !sized_move && !sized_compare && !immediate_group && opcode != 0xf7 &&
          opcode != 0xa9 && !register_destination_alu && !sbb_modrm && !sub_modrm && !sbb_accumulator &&
          !cmov && !setcc && !long_nop && !extend_move && !cmp_al && !xor_modrm && !bit_test_immediate &&
@@ -582,11 +583,12 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
                 return DECODE_INCOMPLETE;
             decoded.kind = X64_MEMORY;
             decoded.memory_access.width = (uint8_t)(decoded.width / 8);
+            decoded.memory_access.segment = (uint8_t)segment;
             decoded.memory_access.is_store = 1;
             decoded.memory_access.is_read_modify_write = 1;
             decoded.alu_uses_immediate = 1;
         } else {
-            if (locked) return DECODE_UNSUPPORTED;
+            if (locked || segment != SKR_X64_ADDRESS_FLAT) return DECODE_UNSUPPORTED;
             decoded.kind = X64_ALU_IMMEDIATE;
             decoded.destination = (modrm & 7u) | rm_extension;
         }

@@ -136,7 +136,8 @@ the staged access bits before applying the mask. The word register-to-RAM
 `OR` uses the same path and updates only the selected destination word.
 [Intel SDM, AND](https://cdrdv2-public.intel.com/789575/253666-sdm-vol-2a.pdf#page=188).
 The dword and qword memory forms of `INC` and `DEC` share this staged
-write path. They preserve the value and definedness of CF.
+write path. They preserve the value and definedness of CF. In System
+Mode, FS and GS may select the base for these unlocked memory operands.
 System `LOCK CMPXCHG r/m64,r64` uses that path for RAM. Both match and
 mismatch require write permission over the entire operand and stage a
 write. A failed comparison copies the old qword to RAX. The compare
@@ -276,7 +277,10 @@ dword at `0xffffffff835bf4b8` from zero to one. They retire
 instruction 780,920,194 and set the qword at `0xffffffff8377f260`
 from zero to one with CF clear and ZF preserved. The next stop is
 the GS-relative memory `INC` at `0xffffffff8135430a` after
-780,920,530 guest instructions.
+780,920,530 guest instructions. Both runners then increment the per-CPU
+dword at `0xffffffff83c51030` from one to two. They reach the RIP-relative
+memory-source `IMUL` at `0xffffffff82399771` after 780,920,548
+instructions, in the kernel path that derives time from jiffies.
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index
