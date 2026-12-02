@@ -70,11 +70,14 @@ active CR3 persists across calls. MOV from CR2 and both CR3 forms leave
 arithmetic flags undefined. [Intel SDM, MOV to and from control registers](https://cdrdv2-public.intel.com/868141/253667-089-sdm-vol-2b.pdf#page=41), [Intel SDM, four-level CR3](https://cdrdv2-public.intel.com/874249/253668-090-sdm-vol-3a.pdf#page=131).
 
 The CPL0 dispatcher supports register MOV to and from CR0. In the prepared
-long-mode profile, PE, ET, NE and PG read as set. A write can change WP
-and ignores the written ET bit. Other changes stop before retirement.
+long-mode profile, PE, ET, NE and PG read as set. A write can change WP,
+MP and AM. ET reads as one regardless of the written bit. A write requesting
+other changes stops before retirement.
 WP disabled permits supervisor writes through a guest read-only page
 entry. CPL3 still uses user write permissions. A successful CR0 write
-clears native blocks and persists the new WP for subsequent calls.
+clears native blocks and persists WP, MP and AM for subsequent calls.
+MP and AM affect readback in this profile. FPU and alignment-check
+exception behavior are outside the current profile.
 [Intel SDM, CR0 and WP](https://cdrdv2-public.intel.com/874249/253668-090-sdm-vol-3a.pdf#page=74).
 
 The CPL0 dispatcher reads and writes CR4 in the four-level paging profile.
@@ -226,7 +229,10 @@ old value of the bit, zero, in CF. It retires at instruction 779,883,852.
 The next instruction, `MOV CR4,RCX` at `0xffffffff81250d60`, adds PSE.
 The kernel then adds PGE. Both runners retain the sequence `0x20`,
 `0x30`, `0xb0` across dispatch boundaries and reach `MOV CR0,RAX` at
-`0xffffffff81250e7c` after 779,883,970 guest instructions.
+`0xffffffff81250e7c` after 779,883,970 guest instructions. Both accept
+`CR0=0x80050033` and enter the kernel's C startup. The next stop is
+`IMUL RAX,RCX` inside the BSS-clearing routine at `0xffffffff8239d3d1`
+after 779,884,030 guest instructions.
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index

@@ -1438,6 +1438,7 @@ finish:
         space->state->gs = cpu.data_selectors[SKR_X64_SEG_GS];
         space->state->supervisor_data_segments = cpu.supervisor_data_segments;
         space->state->write_protect = space->paging->write_protect;
+        space->state->cr0_extra_flags = space->paging->cr0_extra_flags;
         space->state->nx_enabled = space->paging->nx_enabled;
         space->state->mmu_controls_loaded = 1;
     }
@@ -1563,10 +1564,12 @@ SkrX64RunStatus skr_x64_run_system(const SkrMachine *machine,
     }
     SkrX64MmuConfig active = *paging;
     active.write_protect = state->mmu_controls_loaded ? state->write_protect : !!paging->write_protect;
+    if (state->mmu_controls_loaded) active.cr0_extra_flags = state->cr0_extra_flags;
     active.nx_enabled = state->mmu_controls_loaded ? state->nx_enabled : !!paging->nx_enabled;
     uint64_t cr3 = state->cr3_loaded ? state->cr3 : paging->cr3;
     uint64_t cr4 = state->cr4_loaded ? state->cr4 : skr_x64_mmu_read_cr4(paging);
-    SkrX64MmuStatus mmu_status = skr_x64_mmu_load_cr4(&active, cr4);
+    SkrX64MmuStatus mmu_status = (active.cr0_extra_flags & ~SKR_X64_CR0_EXTRA_FLAGS)
+        ? SKR_X64_MMU_INVALID_CONFIG : skr_x64_mmu_load_cr4(&active, cr4);
     if (mmu_status == SKR_X64_MMU_OK)
         mmu_status = skr_x64_mmu_load_cr3(&active, cr3);
     if (mmu_status != SKR_X64_MMU_OK) {

@@ -88,6 +88,7 @@ static void test_cr0_load_and_permissions(void) {
     SkrX64MmuConfig *config = &fixture.config;
     const uint64_t fixed = UINT64_C(0x80000031);
     const uint64_t write_protected = UINT64_C(0x80010031);
+    const uint64_t linux_startup = UINT64_C(0x80050033);
     const uint32_t write_fault = SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_WRITE;
     const uint32_t user_write_fault = write_fault | SKR_X64_MMU_PF_USER;
     put_entry(&fixture, 3, lower_address, leaf_frame | P | US);
@@ -103,20 +104,42 @@ static void test_cr0_load_and_permissions(void) {
                  leaf_frame | UINT64_C(0xcab), PAGE_BYTES);
     expect_pf(&fixture, lower_address, SKR_X64_MMU_WRITE, 3, user_write_fault);
 
+    assert(skr_x64_mmu_load_cr0(config, linux_startup) == SKR_X64_MMU_OK);
+    assert(skr_x64_mmu_read_cr0(config) == linux_startup);
+    assert(config->write_protect && config->cr0_extra_flags == SKR_X64_CR0_EXTRA_FLAGS);
+    expect_pf(&fixture, lower_address, SKR_X64_MMU_WRITE, 0, write_fault);
+    expect_pf(&fixture, lower_address, SKR_X64_MMU_WRITE, 3, user_write_fault);
+
+    const uint64_t unprotected = linux_startup & ~SKR_X64_CR0_WP;
+    assert(skr_x64_mmu_load_cr0(config, unprotected) == SKR_X64_MMU_OK);
+    assert(skr_x64_mmu_read_cr0(config) == unprotected);
+    expect_frame(&fixture, lower_address, SKR_X64_MMU_WRITE, 0,
+                 leaf_frame | UINT64_C(0xcab), PAGE_BYTES);
+    expect_pf(&fixture, lower_address, SKR_X64_MMU_WRITE, 3, user_write_fault);
+
     for (unsigned bit = 0; bit < 64; ++bit) {
         const uint64_t mask = UINT64_C(1) << bit;
-        if (mask == SKR_X64_CR0_ET || mask == SKR_X64_CR0_WP) continue;
+        if (mask & (SKR_X64_CR0_ET | SKR_X64_CR0_WP | SKR_X64_CR0_EXTRA_FLAGS)) continue;
         assert(skr_x64_mmu_load_cr0(config, write_protected ^ mask) ==
                SKR_X64_MMU_INVALID_CONFIG);
-        assert(skr_x64_mmu_read_cr0(config) == fixed);
+        assert(skr_x64_mmu_read_cr0(config) == unprotected);
     }
 
+    assert(skr_x64_mmu_load_cr0(config, fixed | SKR_X64_CR0_MP) == SKR_X64_MMU_OK);
+    assert(skr_x64_mmu_read_cr0(config) == (fixed | SKR_X64_CR0_MP));
+    assert(skr_x64_mmu_load_cr0(config, fixed | SKR_X64_CR0_AM) == SKR_X64_MMU_OK);
+    assert(skr_x64_mmu_read_cr0(config) == (fixed | SKR_X64_CR0_AM));
     assert(skr_x64_mmu_load_cr0(config, write_protected) == SKR_X64_MMU_OK);
     assert(skr_x64_mmu_read_cr0(config) == write_protected);
     expect_pf(&fixture, lower_address, SKR_X64_MMU_WRITE, 0, write_fault);
     expect_pf(&fixture, lower_address, SKR_X64_MMU_WRITE, 3, user_write_fault);
     assert(config->cr3 == (table_base | UINT64_C(0xfff)));
     assert(config->physical_address_bits == 52 && config->nx_enabled && config->allow_1g_pages);
+
+    config->cr0_extra_flags = SKR_X64_CR0_WP;
+    SkrX64MmuResult result;
+    assert(skr_x64_mmu_probe(&fixture.machine, config, lower_address,
+                             SKR_X64_MMU_READ, 0, &result) == SKR_X64_MMU_INVALID_CONFIG);
 }
 
 static void test_cr4_load_validation(void) {

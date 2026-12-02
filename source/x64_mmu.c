@@ -33,14 +33,16 @@ static uint64_t physical_address_mask(unsigned bits) {
 uint64_t skr_x64_mmu_read_cr0(const SkrX64MmuConfig *config) {
     if (!config) return 0;
     return CR0_REQUIRED | SKR_X64_CR0_ET |
-           (config->write_protect ? SKR_X64_CR0_WP : 0);
+           (config->write_protect ? SKR_X64_CR0_WP : 0) |
+           (config->cr0_extra_flags & SKR_X64_CR0_EXTRA_FLAGS);
 }
 
 SkrX64MmuStatus skr_x64_mmu_load_cr0(SkrX64MmuConfig *config, uint64_t value) {
     if (!config) return SKR_X64_MMU_INVALID_ARGUMENT;
-    if ((value & ~(SKR_X64_CR0_ET | SKR_X64_CR0_WP)) != CR0_REQUIRED)
+    if ((value & ~(SKR_X64_CR0_ET | SKR_X64_CR0_WP | SKR_X64_CR0_EXTRA_FLAGS)) != CR0_REQUIRED)
         return SKR_X64_MMU_INVALID_CONFIG;
     config->write_protect = (value & SKR_X64_CR0_WP) != 0;
+    config->cr0_extra_flags = value & SKR_X64_CR0_EXTRA_FLAGS;
     return SKR_X64_MMU_OK;
 }
 
@@ -103,6 +105,7 @@ static SkrX64MmuStatus walk_pages(const SkrMachine *machine,
         return SKR_X64_MMU_INVALID_ARGUMENT;
     const uint64_t physical_mask = physical_address_mask(config->physical_address_bits);
     if (!physical_mask || (config->cr3 & ~physical_mask) ||
+        (config->cr0_extra_flags & ~SKR_X64_CR0_EXTRA_FLAGS) ||
         !valid_cr4(skr_x64_mmu_read_cr4(config)))
         return SKR_X64_MMU_INVALID_CONFIG;
     if (!canonical48(linear)) return SKR_X64_MMU_NONCANONICAL;

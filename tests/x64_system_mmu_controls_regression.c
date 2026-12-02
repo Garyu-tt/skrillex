@@ -32,6 +32,7 @@ enum {
     CR4_LINUX_BTS = CR4_LINUX_READ + 3,
     CR4_LINUX_WRITE = CR4_LINUX_BTS + 4,
     CR4_LINUX_READBACK = CR4_LINUX_WRITE + 3,
+    CR0_FWAIT = 0x160,
     BOOT_ENTRY_OFFSET = 0x200,
     BOOT_CS = 0x10,
     BOOT_DS = 0x18,
@@ -110,6 +111,7 @@ static const uint8_t control_code[] = {
     [CR4_LINUX_BTS] = 0x0f, 0xba, 0xe9, 4,    /* bts ecx,4 */
     [CR4_LINUX_WRITE] = 0x0f, 0x22, 0xe1,     /* mov cr4,rcx */
     [CR4_LINUX_READBACK] = 0x0f, 0x20, 0xe0,  /* mov rax,cr4 */
+    [CR0_FWAIT] = 0x9b,
     [BOOT_ENTRY_OFFSET] = 0xfc, 0xfa, 0xf4 /* cld; cli; hlt */
 };
 
@@ -265,6 +267,81 @@ static void verify_write_protect(SkrX64RunMode mode) {
     assert(state.write_protect && state.nx_enabled);
     assert(!memcmp(before, fixture.data, sizeof before));
     assert(read64(machine, leaf_address(DATA_VA)) == leaf);
+}
+
+static void verify_cr0_mp_am_startup(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrX64RunResult result;
+    const uint64_t linux_startup = UINT64_C(0x80050033);
+    SkrX64SystemState state = initial_state(0, CODE_VA);
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == CODE_VA + CR0_WRITE_OFFSET);
+    assert(state.registers[8] == (CR0_BASE | SKR_X64_CR0_WP) && !state.cr0_extra_flags);
+
+    state.registers[0] = linux_startup;
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == CODE_VA + CR0_READBACK_OFFSET);
+    assert(state.mmu_controls_loaded && state.write_protect && state.nx_enabled);
+    assert(state.cr0_extra_flags == SKR_X64_CR0_EXTRA_FLAGS);
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.registers[9] == linux_startup);
+    assert(state.cr0_extra_flags == SKR_X64_CR0_EXTRA_FLAGS);
+
+    state.rip = CODE_VA + CR0_WRITE_OFFSET;
+    state.registers[0] = CR0_BASE | (UINT64_C(1) << 3); /* CR0.TS */
+    const SkrX64SystemState before = state;
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_EXECUTION_FAILED);
+    assert(!result.instructions && result.mmu_status == SKR_X64_MMU_INVALID_CONFIG);
+    assert(state.rip == before.rip && state.rflags == before.rflags && state.cr2 == before.cr2);
+    assert(state.defined_flags == before.defined_flags && state.write_protect == before.write_protect);
+    assert(state.cr0_extra_flags == before.cr0_extra_flags && state.nx_enabled == before.nx_enabled);
+    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+
+    state.rip = CODE_VA + CR0_FWAIT;
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
+    assert(!result.instructions && state.rip == CODE_VA + CR0_FWAIT && result.stop_opcode == 0x9b);
+    assert(state.cr0_extra_flags == SKR_X64_CR0_EXTRA_FLAGS && state.write_protect);
+}
+
+static void verify_cr0_extra_flags_seed(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrX64RunResult result;
+    SkrX64MmuConfig seeded = prepared;
+    seeded.write_protect = 0;
+    seeded.cr0_extra_flags = SKR_X64_CR0_AM;
+    SkrX64SystemState state = initial_state(0, CODE_VA);
+    assert(run(&fixture, &seeded, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.registers[8] == (CR0_BASE | SKR_X64_CR0_AM));
+    assert(state.mmu_controls_loaded && !state.write_protect && state.cr0_extra_flags == SKR_X64_CR0_AM);
+
+    state = initial_state(3, CODE_VA + WRITE_ALLOWED_OFFSET);
+    state.registers[3] = USER_DATA_VA + DATA_OFFSET + 1;
+    uint64_t user_entry = USER_DATA_PA | PTE_PRESENT | PTE_USER | PTE_WRITE;
+    write64(&fixture.machine, leaf_address(USER_DATA_VA), user_entry);
+    assert(run(&fixture, &seeded, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.cr0_extra_flags == SKR_X64_CR0_AM);
+    assert(result.memory_address == USER_DATA_VA + DATA_OFFSET + 1 && result.memory_width == 8);
+    assert(read64(&fixture.machine, USER_DATA_PA + DATA_OFFSET + 1) == STORED_DATA);
+    assert(read64(&fixture.machine, leaf_address(USER_DATA_VA)) ==
+           (user_entry | PTE_ACCESSED | PTE_DIRTY));
+    state.rip = CODE_VA + WRITE_ALLOWED_OFFSET;
+    state.rflags |= UINT64_C(1) << 18; /* RFLAGS.AC is outside the profile. */
+    assert(run(&fixture, &seeded, &state, 1, mode, &result) == SKR_X64_RUN_INVALID_ARGUMENT);
+    assert(!result.instructions && state.rip == CODE_VA + WRITE_ALLOWED_OFFSET);
+
+    seeded.cr0_extra_flags = SKR_X64_CR0_WP;
+    state = initial_state(0, CODE_VA);
+    assert(run(&fixture, &seeded, &state, 1, mode, &result) == SKR_X64_RUN_INVALID_ARGUMENT);
+    assert(!result.instructions && result.mmu_status == SKR_X64_MMU_INVALID_CONFIG);
+    assert(!state.mmu_controls_loaded && state.rip == CODE_VA);
+
+    state.mmu_controls_loaded = 1;
+    state.cr0_extra_flags = SKR_X64_CR0_WP;
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_INVALID_ARGUMENT);
+    assert(!result.instructions && result.mmu_status == SKR_X64_MMU_INVALID_CONFIG);
+    assert(state.rip == CODE_VA && state.cr0_extra_flags == SKR_X64_CR0_WP);
 }
 
 static void verify_user_cannot_bypass_write_protect(SkrX64RunMode mode) {
@@ -708,6 +785,8 @@ static void verify_cr4_pse_startup(SkrX64RunMode mode) {
 
 static void verify_all(SkrX64RunMode mode) {
     verify_write_protect(mode);
+    verify_cr0_mp_am_startup(mode);
+    verify_cr0_extra_flags_seed(mode);
     verify_user_cannot_bypass_write_protect(mode);
     verify_byte_and_registers(mode);
     verify_byte_and_ram(mode);
@@ -729,6 +808,7 @@ int main(void) {
         puts("AMD64 system -> AArch64 -> guest CR0.WP and EFER.NXE: PASS");
     }
     puts("AMD64 kernel entry +0x200 CLD/CLI/HLT: PASS");
+    puts("AMD64 System CR0.MP/AM Linux write, readback and persistence: PASS");
     puts("AMD64 System CR4 readback, persistence and precise rejections: PASS");
     puts("AMD64 byte AND immediate, precise RAM RMW and MMIO suppression: PASS");
     puts("AMD64 split-page word SBB and precise write rejection: PASS");

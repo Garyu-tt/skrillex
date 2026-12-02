@@ -108,6 +108,7 @@ typedef struct SkrX64SystemState {
     unsigned supervisor_data_segments; /* Cached permissions at ModR/M indices ES=0, DS=3, FS=4, GS=5. */
     uint64_t cr4;
     unsigned cr4_loaded; /* Zero seeds CR4 from the paging configuration. */
+    uint64_t cr0_extra_flags; /* Active CR0.MP and CR0.AM after mmu_controls_loaded. */
 } SkrX64SystemState;
 
 typedef void (*SkrX64RouteInterrupts)(void *context, SkrX64Lapic *lapic);
@@ -197,7 +198,7 @@ SkrX64RunStatus skr_x64_run_machine_paged(const SkrMachine *machine,
  * MOV to/from CR3 uses the four-level, no-PCID profile. A successful write
  * persists CR3 and invalidates native blocks before the next fetch. The
  * MOV forms for CR2 and CR3 leave arithmetic flags undefined.
- * MOV to/from CR4 persists PAE and PGE for the same four-level profile.
+ * MOV to/from CR4 persists PAE, PSE and PGE for the same four-level profile.
  * LGDT and SGDT use ten-byte paged RAM operands. Register MOV can read
  * CS and SS or load SS. REX.W far JMP loads CS and RIP from a ten-byte
  * paged RAM pointer. MOV SS defers pending interrupts for one instruction.
@@ -218,7 +219,8 @@ SkrX64RunStatus skr_x64_run_machine_paged(const SkrMachine *machine,
  * The guest can program the canonical FS/GS bases and kernel GS through MSRs.
  * SWAPGS exchanges GS and kernel GS at CPL0. System memory MOV accepts FS/GS
  * overrides and applies the current base before checking guest page rights.
- * MOV CR0 can change write protection within the prepared long-mode profile.
+ * MOV CR0 can change write protection within the prepared long-mode profile
+ * and retain MP and AM for readback.
  * EFER.NXE can change when supported by the initial paging configuration.
  * CPUID queries the bounded guest CPU profile at CPL0 or CPL3. CPL0 INVLPG
  * invalidates native blocks for a canonical operand without accessing its page.
