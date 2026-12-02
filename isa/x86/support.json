@@ -950,6 +950,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
+    "xed:8c00ec69818534dbba2c299a": {
+      "comment": "AMD64 unlocked 80 /5 updates checked byte RAM and sets arithmetic flags from the byte subtraction.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_memory_sub_immediate_byte"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_memory_sub_immediate_byte", "test:tests/x64_paged_regression.c::verify_paged_memory_sub_immediate_byte_faults"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_memory_sub_immediate_byte"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_memory_sub_immediate_byte", "test:tests/x64_paged_regression.c::verify_paged_memory_sub_immediate_byte_faults"]}
+    },
     "xed:8c856bb8606967fc535b7639": {
       "comment": "AMD64 system WRMSR programs the modeled fast system-call and segment-base MSRs at CPL0, including guest writes to EFER.NXE.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_system_syscall_regression.c::verify_round_trip", "test:tests/x64_system_fs_gs_regression.c::verify_round_trip", "test:tests/x64_system_mmu_controls_regression.c::verify_guest_nxe"]},

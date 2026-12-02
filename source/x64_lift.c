@@ -539,9 +539,10 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         const int to_memory = (modrm >> 6) != 3u;
         const int sbb = immediate_group && group == 3;
         const int byte_register_xor = opcode == 0x80 && group == 6 && !to_memory;
+        const int byte_memory_sub = opcode == 0x80 && group == 5 && to_memory;
         const int qword_and = opcode == 0x83 && group == 4 && to_memory && decoded.width == 64;
         const int memory_or = opcode == 0x83 && group == 1 && to_memory && decoded.width >= 32;
-        const int rmw_group = sbb || (opcode == 0x80 && group == 4) ||
+        const int rmw_group = sbb || (opcode == 0x80 && group == 4) || byte_memory_sub ||
                               (opcode == 0x83 && (group == 0 || group == 5)) || qword_and || memory_or;
         if (!test_group && (to_memory || operand16 || opcode == 0x80) &&
             group != 7 && !rmw_group && !byte_register_xor)
