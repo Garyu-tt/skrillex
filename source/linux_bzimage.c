@@ -4,33 +4,50 @@
 #include <string.h>
 
 /* https://docs.kernel.org/6.12/arch/x86/boot.html */
+/* https://docs.kernel.org/arch/x86/zero-page.html */
 enum {
     SECTOR_BYTES = 512,
     PARAGRAPH_BYTES = 16,
     DEFAULT_SETUP_SECTORS = 4,
     MIN_PROTOCOL = 0x020c,
     KERNEL_INFO_PROTOCOL = 0x020f,
+    E820_COUNT = 0x1e8,
     SETUP_SECTORS = 0x1f1,
     SYSTEM_SIZE = 0x1f4,
     BOOT_FLAG = 0x1fe,
     HEADER_JUMP = 0x200,
     HEADER_MAGIC = 0x202,
     PROTOCOL = 0x206,
+    TYPE_OF_LOADER = 0x210,
     LOAD_FLAGS = 0x211,
+    INITRD_ADDRESS = 0x218,
+    INITRD_SIZE = 0x21c,
+    EXT_LOADER_VERSION = 0x226,
+    EXT_LOADER_TYPE = 0x227,
+    COMMAND_LINE_ADDRESS = 0x228,
     KERNEL_ALIGNMENT = 0x230,
     RELOCATABLE_KERNEL = 0x234,
     MIN_ALIGNMENT = 0x235,
     XLOAD_FLAGS = 0x236,
+    HARDWARE_SUBARCH = 0x23c,
+    HARDWARE_SUBARCH_DATA = 0x240,
     PAYLOAD_OFFSET = 0x248,
     PAYLOAD_LENGTH = 0x24c,
+    SETUP_DATA = 0x250,
     PREFERRED_ADDRESS = 0x258,
     INIT_SIZE = 0x260,
     HANDOVER_OFFSET = 0x264,
     KERNEL_INFO_OFFSET = 0x268,
+    E820_TABLE = 0x2d0,
+    E820_ENTRY_BYTES = 20,
+    UNASSIGNED_LOADER = 0xff,
     LOADED_HIGH = 1u << 0,
     XLF_KERNEL_64 = 1u << 0,
     ENTRY64 = 0x200
 };
+
+_Static_assert(E820_TABLE + E820_ENTRY_BYTES * SKR_LINUX_E820_MAX_ENTRIES <=
+               SKR_LINUX_BOOT_PARAMS_BYTES, "E820 table fits in boot_params");
 
 static uint16_t le16(const uint8_t *bytes) {
     return (uint16_t)((uint16_t)bytes[0] | (uint16_t)bytes[1] << 8);
@@ -42,6 +59,13 @@ static uint32_t le32(const uint8_t *bytes) {
 
 static uint64_t le64(const uint8_t *bytes) {
     return (uint64_t)le32(bytes) | (uint64_t)le32(bytes + 4) << 32;
+}
+
+static void put_le(uint8_t *bytes, uint64_t value, size_t width) {
+    for (size_t byte = 0; byte < width; ++byte) {
+        bytes[byte] = (uint8_t)value;
+        value >>= 8;
+    }
 }
 
 SkrLinuxBzImageStatus skr_linux_bzimage_inspect_header(const uint8_t *header,
@@ -98,6 +122,52 @@ SkrLinuxBzImageStatus skr_linux_bzimage_inspect_header(const uint8_t *header,
         .relocatable_kernel = header[RELOCATABLE_KERNEL],
         .min_alignment = header[MIN_ALIGNMENT]
     };
+    return SKR_LINUX_BZIMAGE_OK;
+}
+
+SkrLinuxBzImageStatus skr_linux_bzimage_build_zero_page(
+    const uint8_t *header, size_t header_size, size_t file_size,
+    const SkrLinuxE820Entry *entries, size_t entry_count, uint32_t command_line_address,
+    uint8_t zero_page[SKR_LINUX_BOOT_PARAMS_BYTES]) {
+    if (!zero_page || !entries || entry_count < 2 || entry_count > SKR_LINUX_E820_MAX_ENTRIES)
+        return SKR_LINUX_BZIMAGE_INVALID_ARGUMENT;
+
+    SkrLinuxBzImage image;
+    SkrLinuxBzImageStatus status =
+        skr_linux_bzimage_inspect_header(header, header_size, file_size, &image);
+    if (status != SKR_LINUX_BZIMAGE_OK) return status;
+
+    uint8_t page[SKR_LINUX_BOOT_PARAMS_BYTES] = {0};
+    uint64_t previous_end = 0;
+    int has_ram = 0;
+    for (size_t index = 0; index < entry_count; ++index) {
+        const SkrLinuxE820Entry *entry = &entries[index];
+        if (!entry->size || entry->size > UINT64_MAX - entry->address ||
+            entry->address < previous_end ||
+            (entry->type != SKR_LINUX_E820_RAM && entry->type != SKR_LINUX_E820_RESERVED))
+            return SKR_LINUX_BZIMAGE_INVALID_ARGUMENT;
+        previous_end = entry->address + entry->size;
+        has_ram |= entry->type == SKR_LINUX_E820_RAM;
+
+        uint8_t *encoded = page + E820_TABLE + index * E820_ENTRY_BYTES;
+        put_le(encoded, entry->address, 8);
+        put_le(encoded + 8, entry->size, 8);
+        put_le(encoded + 16, entry->type, 4);
+    }
+    if (!has_ram) return SKR_LINUX_BZIMAGE_INVALID_ARGUMENT;
+
+    memcpy(page + SETUP_SECTORS, header + SETUP_SECTORS, image.setup_header_end - SETUP_SECTORS);
+    page[TYPE_OF_LOADER] = UNASSIGNED_LOADER;
+    page[EXT_LOADER_VERSION] = 0;
+    page[EXT_LOADER_TYPE] = 0;
+    put_le(page + INITRD_ADDRESS, 0, 4);
+    put_le(page + INITRD_SIZE, 0, 4);
+    put_le(page + COMMAND_LINE_ADDRESS, command_line_address, 4);
+    put_le(page + HARDWARE_SUBARCH, 0, 4);
+    put_le(page + HARDWARE_SUBARCH_DATA, 0, 8);
+    put_le(page + SETUP_DATA, 0, 8);
+    page[E820_COUNT] = (uint8_t)entry_count;
+    memcpy(zero_page, page, sizeof page);
     return SKR_LINUX_BZIMAGE_OK;
 }
 

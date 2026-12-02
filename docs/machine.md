@@ -186,6 +186,14 @@ x86-64 `bzImage` header and reports the protected-mode span, 64-bit entry
 file offset, compressed payload span and placement metadata. It reads
 only the setup header and uses the complete file length for range checks.
 [Linux x86 boot protocol](https://docs.kernel.org/6.12/arch/x86/boot.html).
+The `skr_linux_bzimage_build_zero_page` API builds the direct 64-bit entry
+`boot_params` page from a validated setup header and caller-supplied RAM
+and reserved E820 ranges. Invalid or overlapping entries leave the output
+untouched. An alternate replay seeds the prepared 80 MiB machine with
+three ranges before the guest copies the zero page. USIR and AArch64 under
+QEMU both reproduce the exact map at physical `0x3c8a620`, independently
+of the input at `0x90000`.
+[Linux zero-page layout](https://docs.kernel.org/arch/x86/zero-page.html).
 Both AMD64 execution modes run through the first DEFLATE Huffman setup.
 The guest loads the
 early IDT, reads and writes CR4, then returns from paging preparation.

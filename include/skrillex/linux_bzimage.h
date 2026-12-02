@@ -6,7 +6,13 @@
 #include <stdint.h>
 
 /* Enough bytes through the largest positive setup-header jump target. */
-enum { SKR_LINUX_BZIMAGE_HEADER_BYTES = 0x281 };
+enum {
+    SKR_LINUX_BZIMAGE_HEADER_BYTES = 0x281,
+    SKR_LINUX_BOOT_PARAMS_BYTES = 4096,
+    SKR_LINUX_E820_MAX_ENTRIES = 128,
+    SKR_LINUX_E820_RAM = 1,
+    SKR_LINUX_E820_RESERVED = 2
+};
 
 typedef enum SkrLinuxBzImageStatus {
     SKR_LINUX_BZIMAGE_OK = 0,
@@ -33,6 +39,12 @@ typedef struct SkrLinuxBzImage {
     uint8_t min_alignment;
 } SkrLinuxBzImage;
 
+typedef struct SkrLinuxE820Entry {
+    uint64_t address;
+    uint64_t size;
+    uint32_t type;
+} SkrLinuxE820Entry;
+
 /*
  * Inspect the header of a Linux x86-64 bzImage with boot protocol 2.12 or
  * later. Supply the initial header bytes and the complete file size.
@@ -45,6 +57,24 @@ SkrLinuxBzImageStatus skr_linux_bzimage_inspect_header(const uint8_t *header,
                                                        size_t header_size,
                                                        size_t file_size,
                                                        SkrLinuxBzImage *out);
+
+/*
+ * Build a PC boot_params page for the direct 64-bit entry using a bzImage
+ * setup header and a caller-supplied physical memory map. Supply 2 to 128
+ * sorted, disjoint RAM or reserved ranges with nonzero sizes and representable
+ * exclusive ends. At least one range must describe usable RAM.
+ *
+ * A nonzero command-line address points to a NUL-terminated string in guest
+ * memory below 4 GiB. Zero leaves the field unset. The caller supplies and
+ * identity maps the boot page and any command-line buffer. The page uses
+ * the unassigned loader ID and empty initrd and setup_data fields.
+ * Failure leaves all output bytes unchanged.
+ */
+SkrLinuxBzImageStatus skr_linux_bzimage_build_zero_page(
+    const uint8_t *header, size_t header_size, size_t file_size,
+    const SkrLinuxE820Entry *entries, size_t entry_count, uint32_t command_line_address,
+    uint8_t zero_page[SKR_LINUX_BOOT_PARAMS_BYTES]);
+
 const char *skr_linux_bzimage_status_name(SkrLinuxBzImageStatus status);
 
 #endif
