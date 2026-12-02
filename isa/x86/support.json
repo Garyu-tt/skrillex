@@ -335,11 +335,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
     "xed:315aef72e0f4bfc2621d28d8": {
-      "comment": "Opcode 31 supports the IA-32 dword register form and AMD64 word, dword and qword register forms. A word update preserves the high 48 bits of its destination.",
-      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/x64_lift_regression.c::check_alu", "test:tests/x64_paged_regression.c::verify_system_word_xor"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/x64_lift_regression.c::check_alu", "test:tests/x64_paged_regression.c::verify_system_word_xor"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture", "test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic", "test:tests/x64_paged_regression.c::verify_system_word_xor", "test:tests/aarch64_emit_regression.c::stateful_narrow_xor_fixture"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture", "test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic", "test:tests/x64_paged_regression.c::verify_system_word_xor"]}
+      "comment": "Opcode 31 supports the IA-32 dword register form and AMD64 word, dword and qword register forms. A word update preserves the high 48 bits of its destination. The AMD64 register form also accepts leading CS overrides before an optional REX prefix.",
+      "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/x64_lift_regression.c::check_alu", "test:tests/x64_paged_regression.c::verify_system_word_xor", "test:tests/x64_system_mmu_controls_regression.c::verify_cs_padded_register_xor"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/x64_lift_regression.c::check_alu", "test:tests/x64_paged_regression.c::verify_system_word_xor", "test:tests/x64_system_mmu_controls_regression.c::verify_cs_padded_register_xor"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture", "test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic", "test:tests/x64_paged_regression.c::verify_system_word_xor", "test:tests/aarch64_emit_regression.c::stateful_narrow_xor_fixture", "test:tests/x64_system_mmu_controls_regression.c::verify_cs_padded_register_xor"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture", "test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic", "test:tests/x64_paged_regression.c::verify_system_word_xor", "test:tests/x64_system_mmu_controls_regression.c::verify_cs_padded_register_xor"]}
     },
     "xed:317b90c5e79fdf9b8ffa51f4": {
       "comment": "AMD64 C6 /0 writes an imm8 through checked memory and MMIO.",
@@ -643,11 +643,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_inc"]}
     },
     "xed:5f6e06aac57c465276f0a03a": {
-      "comment": "AMD64 32 XOR updates a register byte, with legacy high-byte and REX-selected register lanes.",
-      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_xor_byte"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_xor_byte"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_xor_byte"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_xor_byte"]}
+      "comment": "AMD64 32 XOR updates a register byte, with legacy high-byte and REX-selected register lanes. The AMD64 register form also accepts leading CS overrides before an optional REX prefix.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_xor_byte", "test:tests/x64_system_mmu_controls_regression.c::verify_cs_padded_register_xor"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_xor_byte", "test:tests/x64_system_mmu_controls_regression.c::verify_cs_padded_register_xor"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_xor_byte", "test:tests/x64_system_mmu_controls_regression.c::verify_cs_padded_register_xor"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_xor_byte", "test:tests/x64_system_mmu_controls_regression.c::verify_cs_padded_register_xor"]}
     },
     "xed:5fe5462def1c444666e6b2c3": {
       "comment": "AMD64 MOVZX reads a word into a 32- or 64-bit register.",
@@ -1448,11 +1448,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_setcc", "test:tests/x64_system_mmu_controls_regression.c::verify_memory_setcc"]}
     },
     "xed:c6f69cb4189c85e2b87511a3": {
-      "comment": "AMD64 30 XOR updates a register byte, with legacy high-byte and REX-selected register lanes.",
-      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_xor_byte"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_xor_byte"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_xor_byte"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_xor_byte"]}
+      "comment": "AMD64 30 XOR updates a register byte, with legacy high-byte and REX-selected register lanes. The AMD64 register form also accepts leading CS overrides before an optional REX prefix.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_xor_byte", "test:tests/x64_system_mmu_controls_regression.c::verify_cs_padded_register_xor"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_xor_byte", "test:tests/x64_system_mmu_controls_regression.c::verify_cs_padded_register_xor"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_xor_byte", "test:tests/x64_system_mmu_controls_regression.c::verify_cs_padded_register_xor"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_xor_byte", "test:tests/x64_system_mmu_controls_regression.c::verify_cs_padded_register_xor"]}
     },
     "xed:c733374e15199fa32f2923de": {
       "comment": "AMD64 JNO supports the unprefixed rel8 form.",
@@ -1700,11 +1700,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_cmov_conditions", "test:tests/x64_paged_regression.c::verify_paged_cmov_false_read_fault", "test:tests/x64_paged_regression.c::verify_segmented_cmov"]}
     },
     "xed:f0bb01227df5648030b4ff9f": {
-      "comment": "AMD64 opcode 33 supports word, dword and qword register forms. A word update preserves the high 48 bits of its destination.",
-      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/x64_paged_regression.c::verify_system_word_xor"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/x64_paged_regression.c::verify_system_word_xor"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic", "test:tests/x64_paged_regression.c::verify_system_word_xor", "test:tests/aarch64_emit_regression.c::stateful_narrow_xor_fixture"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic", "test:tests/x64_paged_regression.c::verify_system_word_xor"]}
+      "comment": "AMD64 opcode 33 supports word, dword and qword register forms. A word update preserves the high 48 bits of its destination. The AMD64 register form also accepts leading CS overrides before an optional REX prefix.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/x64_paged_regression.c::verify_system_word_xor", "test:tests/x64_system_mmu_controls_regression.c::verify_cs_padded_register_xor"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/x64_paged_regression.c::verify_system_word_xor", "test:tests/x64_system_mmu_controls_regression.c::verify_cs_padded_register_xor"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic", "test:tests/x64_paged_regression.c::verify_system_word_xor", "test:tests/aarch64_emit_regression.c::stateful_narrow_xor_fixture", "test:tests/x64_system_mmu_controls_regression.c::verify_cs_padded_register_xor"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu", "test:tests/translated_x64_regression.c::verify_native_arithmetic", "test:tests/x64_paged_regression.c::verify_system_word_xor", "test:tests/x64_system_mmu_controls_regression.c::verify_cs_padded_register_xor"]}
     },
     "xed:f0c7eecda01bfeb684fdce2d": {
       "comment": "AMD64 A8 TEST updates logical flags from AL and imm8.",

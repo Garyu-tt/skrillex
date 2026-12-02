@@ -3,6 +3,8 @@
 
 #include <string.h>
 
+enum { X64_MAX_INSTRUCTION_BYTES = 15 };
+
 typedef enum InstructionKind {
     X64_NOP,
     X64_MOV_IMMEDIATE,
@@ -342,12 +344,19 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     unsigned segment = SKR_X64_ADDRESS_FLAT;
     unsigned operand16 = 0;
     const int locked = opcode == 0xf0;
+    const int cs_padding = opcode == 0x2e;
+    while (cs_padding && opcode == 0x2e) {
+        /* There must still be room for both the XOR opcode and ModR/M. */
+        if (position >= X64_MAX_INSTRUCTION_BYTES - 1) return DECODE_UNSUPPORTED;
+        if (position == size) return DECODE_INCOMPLETE;
+        opcode = code[position++];
+    }
     if (locked) {
         if (!system_mode) return DECODE_UNSUPPORTED;
         if (position == size) return DECODE_INCOMPLETE;
         opcode = code[position++];
     }
-    for (;;) {
+    while (!cs_padding) {
         if (opcode == 0x66 && !operand16) operand16 = 1;
         else if (system_mode && segment == SKR_X64_ADDRESS_FLAT &&
                  (opcode == 0x64 || opcode == 0x65))
@@ -357,10 +366,12 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         opcode = code[position++];
     }
     if ((opcode & 0xf0u) == 0x40u) {
+        if (cs_padding && position >= X64_MAX_INSTRUCTION_BYTES - 1) return DECODE_UNSUPPORTED;
         if (position == size) return DECODE_INCOMPLETE;
         rex = opcode;
         opcode = code[position++];
     }
+    if (cs_padding && (opcode < 0x30 || opcode > 0x33)) return DECODE_UNSUPPORTED;
     if (opcode == 0x0f && position == size) return DECODE_INCOMPLETE;
     const unsigned secondary = opcode == 0x0f ? code[position] : 0;
     const int locked_compare_exchange = locked && secondary == 0xb1 && (rex & 8u);
@@ -679,7 +690,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         const unsigned reg_shift = byte_operand ? byte_register_shift(&reg, rex) : 0;
         if (sbb_modrm) decoded.integer_flags = X64_FLAGS_SUBTRACT_BORROW;
         if ((modrm & 0xc0u) != 0xc0u) {
-            if (!move && !compare && !register_destination_alu && !register_source_rmw)
+            if (cs_padding || (!move && !compare && !register_destination_alu && !register_source_rmw))
                 return DECODE_UNSUPPORTED;
             if (!decode_memory_address(code, size, &position, modrm, rex,
                                        instruction_pc, 0, &decoded.memory_access))

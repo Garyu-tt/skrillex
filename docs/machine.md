@@ -338,7 +338,18 @@ after 780,946,150 guest instructions. Both retire the shift at
 interpreter continues through Linux's jump-label sort and reaches
 `2e 2e 2e 31 c0` at `0xffffffff823a5911` after 814,231,109 instructions
 with the original boot parameters and 814,231,020 with the three E820
-ranges supplied before the kernel copies the zero page.
+ranges supplied before the kernel copies the zero page. The interpreter
+and native runner each resume from both checkpoints, retire the five-byte
+instruction, clear RAX and set PF and ZF. AMD64 register XOR accepts
+leading CS overrides and an optional following REX prefix within the
+15-byte instruction limit. The paged regression also verifies an exact
+instruction-fetch fault and retry when this sequence crosses a page.
+The interpreter reaches `AND DWORD PTR [RIP+disp32],-2` at
+`0xffffffff837c984e` after 817,079,263 instructions with the original
+boot parameters. With E820, the interpreter instead reaches the Linux
+PCI configuration probe's `OUT DX,EAX` at `0xffffffff82366d06` after
+817,080,010 instructions with DX `0xcf8` and EAX `0x80001000`.
+[Intel SDM, segment overrides in 64-bit mode](https://cdrdv2-public.intel.com/843820/325462-sdm-vol-1-2abcd-3abcd-4-1.pdf#page=74).
 [WSL Linux jump-label initialization](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/kernel/jump_label.c).
 [Intel SDM, rotate count and flags](https://cdrdv2-public.intel.com/789581/325383-sdm-vol-2abcd.pdf#page=1263).
 [WSL Linux printk ring buffer](https://raw.githubusercontent.com/microsoft/WSL2-Linux-Kernel/linux-msft-wsl-6.18.33.2/kernel/printk/printk_ringbuffer.c).
