@@ -528,11 +528,11 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         if (position == size) return DECODE_INCOMPLETE;
         unsigned modrm = code[position++];
         if ((modrm >> 6) != 3u) return DECODE_UNSUPPORTED;
-        unsigned group = (modrm >> 3) & 7u;
+        const unsigned group = (modrm >> 3) & 7u;
+        if (group > 1) return DECODE_UNSUPPORTED;
         decoded.kind = X64_ALU_IMMEDIATE;
         decoded.destination = (modrm & 7u) | rm_extension;
-        if (group != 1) return DECODE_UNSUPPORTED;
-        decoded.operation = USIR_OP_ISUB;
+        decoded.operation = group ? USIR_OP_ISUB : USIR_OP_IADD;
         decoded.immediate = 1;
         decoded.integer_flags = X64_FLAGS_PRESERVE_CARRY;
     } else if (opcode == 0xc6 || opcode == 0xc7) {

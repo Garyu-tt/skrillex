@@ -201,8 +201,9 @@ and preserves ZF. Both runners take the same branch and begin building
 the early page tables. They reach `CDQ` at `0x37b5f46` after
 779,880,791 guest instructions, then execute `CDQ` and `IDIV R12D`
 with matching registers and a quotient and remainder of zero.
-Both continue to `INC R8D` at `0x37b5f90` after 779,880,811
-guest instructions.
+Both execute `INC R8D` at `0x37b5f90`, preserve CF and finish a loop
+that populates early page tables. They reach the qword `AND` at
+`0x37b5fbd` after 779,881,127 guest instructions.
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index

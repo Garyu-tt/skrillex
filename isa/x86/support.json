@@ -565,6 +565,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
+    "xed:5eee3e3e80dcc45774574538": {
+      "comment": "AMD64 FF /0 increments a dword or qword register, preserving CF and its definedness.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_inc"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_inc"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_inc"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_inc"]}
+    },
     "xed:5fe5462def1c444666e6b2c3": {
       "comment": "AMD64 MOVZX reads a word into a 32- or 64-bit register.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_move_extension_widths", "test:tests/x64_paged_regression.c::verify_paged_move_extension_split_faults", "test:tests/x64_paged_regression.c::verify_segmented_movzx", "test:tests/x64_paged_regression.c::verify_move_extension_mmio"]},
