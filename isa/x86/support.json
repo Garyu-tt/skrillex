@@ -495,6 +495,13 @@
       "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes the segment instruction directly."},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_system_segments_regression.c::verify_segments", "test:tests/x64_system_segments_regression.c::verify_startup_segment_clearing", "test:tests/x64_system_segments_regression.c::verify_gdt_data_segments"]}
     },
+    "xed:54921e5c2cac2198a7697d2b": {
+      "comment": "AMD64 REX.W 99 CQO sign-extends RAX into the RDX:RAX register pair.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_accumulator_pair_sign_extension"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_accumulator_pair_sign_extension"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_accumulator_pair_sign_extension"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_accumulator_pair_sign_extension"]}
+    },
     "xed:558659c877cbe866e02d8379": {
       "comment": "AMD64 System AB stores EAX through checked RAM and updates the 64-bit destination index.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_stos_widths_and_direction"]},
@@ -1013,6 +1020,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
+    "xed:a50a5f2bbd9cc7650b4f1504": {
+      "comment": "AMD64 System F7 /7 supports dword register divisors and precise vector 0 delivery on division by zero or quotient overflow.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_signed_dword_division"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_signed_dword_division", "test:tests/x64_system_stack_regression.c::verify_divide_error_and_retry"]},
+      "translation": {"state": "missing", "evidence": [], "rationale": "The System dispatcher executes this instruction directly."},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_signed_dword_division", "test:tests/x64_system_stack_regression.c::verify_divide_error_and_retry", "test:tests/x64_interrupt_regression.c::check_divide_error_roundtrip"]}
+    },
     "xed:a582c97369c29c473ea763f5": {
       "comment": "AMD64 register F7 /3 NEG uses width-aware subtraction from zero.",
       "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_negate_accumulator_test_nop"]},
@@ -1405,6 +1419,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
+    "xed:e0d7700955b7a2e12589c849": {
+      "comment": "AMD64 99 CDQ sign-extends EAX into EDX:EAX and zeroes the upper half of RDX.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_accumulator_pair_sign_extension"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_accumulator_pair_sign_extension"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_accumulator_pair_sign_extension"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_accumulator_pair_sign_extension"]}
+    },
     "xed:e491f730192d9c59fd500d62": {
       "comment": "SUB r32,r32 opcode 29 register form is tested; other GPRv widths and modes are not claimed. AMD64 0x29 supports 32- and 64-bit register operands.",
       "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/x64_lift_regression.c::check_alu"]},
@@ -1600,6 +1621,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_narrow_register_moves"]},
       "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_narrow_register_moves"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_narrow_register_moves"]}
+    },
+    "xed:ff537644f50bac07599015cc": {
+      "comment": "AMD64 66 99 CWD sign-extends AX into DX:AX and preserves the upper 48 bits of RDX.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_accumulator_pair_sign_extension"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_accumulator_pair_sign_extension"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_accumulator_pair_sign_extension"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_accumulator_pair_sign_extension"]}
     }
   },
   "notes": [

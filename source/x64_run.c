@@ -41,6 +41,7 @@ typedef struct SystemCpu {
     unsigned supervisor_data_segments;
     uint64_t cr2;
     uint64_t page_fault_return_rsp;
+    size_t last_divide_error_retirement;
     unsigned page_fault_active;
     unsigned interrupt_enabled;
     unsigned shadow;
@@ -435,6 +436,24 @@ static SkrX64RunStatus deliver_page_fault(const AddressSpace *space, SystemCpu *
     return SKR_X64_RUN_OK;
 }
 
+static SkrX64RunStatus deliver_divide_error(const AddressSpace *space, SystemCpu *cpu,
+                                            SkrBlockCache *cache, SkrX64RunResult *result) {
+    result->interrupt_vector = SKR_X64_INTERRUPT_DIVIDE_ERROR_VECTOR;
+    if (cpu->last_divide_error_retirement == result->instructions)
+        return SKR_X64_RUN_DIVIDE_FAULT;
+
+    SkrX64InterruptState arch = interrupt_state(result, cpu);
+    result->interrupt_status = skr_x64_interrupt_enter_divide_error(
+        space->machine, space->paging, &cpu->idt, &arch, &result->interrupt);
+    if (result->interrupt_status != SKR_X64_INTERRUPT_OK)
+        return SKR_X64_RUN_INTERRUPT_FAULT;
+
+    cpu->last_divide_error_retirement = result->instructions;
+    commit_interrupt(&arch, cpu, cache, result);
+    ++result->exception_entries;
+    return SKR_X64_RUN_OK;
+}
+
 static SkrX64RunStatus load_table_register(const AddressSpace *space,
                                           const SkrX64MemoryAccess *access,
                                           uint64_t *table_base, uint16_t *table_limit,
@@ -729,6 +748,29 @@ static SkrX64RunStatus execute_string_element(const AddressSpace *space,
     return SKR_X64_RUN_OK;
 }
 
+static int divide_signed_dword(UsirMachine *machine, unsigned divisor_register) {
+    uint64_t *registers = machine->registers;
+    const uint64_t dividend_bits = ((uint64_t)(uint32_t)registers[2] << 32) |
+                                   (uint32_t)registers[0];
+    const uint32_t divisor_bits = (uint32_t)registers[divisor_register];
+    if (!divisor_bits) return 0;
+
+    /* Divide magnitudes so even the minimum signed dividend is representable. */
+    const int dividend_negative = dividend_bits >> 63;
+    const int divisor_negative = divisor_bits >> 31;
+    const uint64_t dividend = dividend_negative ? UINT64_C(0) - dividend_bits : dividend_bits;
+    const uint32_t divisor = divisor_negative ? UINT32_C(0) - divisor_bits : divisor_bits;
+    const uint64_t quotient = dividend / divisor;
+    const int quotient_negative = dividend_negative != divisor_negative;
+    if (quotient > (quotient_negative ? UINT64_C(0x80000000) : INT32_MAX)) return 0;
+
+    const uint32_t remainder = (uint32_t)(dividend % divisor);
+    registers[0] = (uint32_t)(quotient_negative ? UINT64_C(0) - quotient : quotient);
+    registers[2] = dividend_negative ? UINT32_C(0) - remainder : remainder;
+    machine->defined_flags &= UINT64_C(1) << USIR_FLAG_DIRECTION;
+    return 1;
+}
+
 static SkrX64RunStatus execute_system(const AddressSpace *space,
                                       const SkrX64SystemInstruction *instruction,
                                       SystemCpu *cpu, SkrBlockCache *cache,
@@ -746,6 +788,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_POP_FLAGS:
         case SKR_X64_SYSTEM_LEAVE:
         case SKR_X64_SYSTEM_PUSH_FLAGS:
+        case SKR_X64_SYSTEM_DIVIDE_SIGNED_DWORD:
         case SKR_X64_SYSTEM_PUSH_IMMEDIATE:
         case SKR_X64_SYSTEM_CALL_NEAR:
         case SKR_X64_SYSTEM_CALL_NEAR_REGISTER:
@@ -867,6 +910,9 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                    opcode == SKR_X64_SYSTEM_POP_FLAGS || opcode == SKR_X64_SYSTEM_LEAVE) {
             SkrX64RunStatus status = execute_near_stack(space, instruction, &arch, cache, result);
             if (status != SKR_X64_RUN_OK) return status;
+        } else if (opcode == SKR_X64_SYSTEM_DIVIDE_SIGNED_DWORD) {
+            if (!divide_signed_dword(&result->machine, instruction->register_index))
+                return deliver_divide_error(space, cpu, cache, result);
         } else if (opcode == SKR_X64_SYSTEM_JUMP_NEAR_REGISTER) {
             uint64_t target = result->machine.registers[instruction->register_index];
             if (!canonical_span(target, 1)) return bad_control_target(result, target);
@@ -1005,7 +1051,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         memcpy(result->machine.registers, initial_registers,
                16 * sizeof result->machine.registers[0]);
     result->machine.defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS;
-    SystemCpu cpu = {0};
+    SystemCpu cpu = {.last_divide_error_retirement = SIZE_MAX};
     if (space->state) {
         import_rflags(&result->machine, space->state->rflags, space->state->defined_flags);
         cpu.idt = space->system->idt;
@@ -1521,7 +1567,7 @@ const char *skr_x64_run_status_name(SkrX64RunStatus status) {
         "guest instruction budget exhausted", "translation failed", "execution failed",
         "guest memory fault", "guest page fault", "guest interrupt or segment fault",
         "guest halted until an eligible interrupt", "guest privilege fault",
-        "guest system call or MSR fault"
+        "guest system call or MSR fault", "guest divide error recurred without retirement"
     };
     return (unsigned)status < sizeof names / sizeof names[0] ? names[status]
                                                               : "unknown";

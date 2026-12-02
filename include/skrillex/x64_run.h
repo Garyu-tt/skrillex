@@ -29,7 +29,8 @@ typedef enum SkrX64RunStatus {
     SKR_X64_RUN_INTERRUPT_FAULT,
     SKR_X64_RUN_HALTED,
     SKR_X64_RUN_PRIVILEGE_FAULT,
-    SKR_X64_RUN_SYSCALL_FAULT
+    SKR_X64_RUN_SYSCALL_FAULT,
+    SKR_X64_RUN_DIVIDE_FAULT /* Divide error recurred without retiring an instruction. */
 } SkrX64RunStatus;
 
 typedef struct SkrX64RunResult {

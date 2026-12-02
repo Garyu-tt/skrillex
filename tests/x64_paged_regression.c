@@ -1048,6 +1048,58 @@ static void verify_system_register_bt_immediate(SkrX64RunMode mode) {
     usir_program_free(&program);
 }
 
+static void verify_system_accumulator_pair_sign_extension(SkrX64RunMode mode) {
+    const uint64_t old_rdx = UINT64_C(0x7654321089abcdef);
+    const uint64_t flags = SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0xc91);
+    const uint64_t modeled_flags = CMP_CF | CMP_AF | CMP_SF | CMP_OF | CMP_DF;
+    const struct { uint8_t bytes[3]; unsigned length, width; } cases[] = {
+        {{0x66, 0x99}, 2, 16},        /* CWD */
+        {{0x99}, 1, 32},              /* Linux CDQ */
+        {{0x48, 0x99}, 2, 64},        /* CQO */
+        {{0x66, 0x4f, 0x99}, 3, 64}  /* REX.W wins and REX.R/X/B have no operands to extend. */
+    };
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrX64Lapic lapic = {0};
+    assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+    const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+    for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
+        const unsigned width = cases[sample].width;
+        const unsigned length = cases[sample].length;
+        const uint64_t sign = UINT64_C(1) << (width - 1);
+        const uint64_t mask = UINT64_MAX >> (64 - width);
+        const uint64_t input[] = {
+            0, (UINT64_C(0xfedcba9876543210) & ~mask) | (sign - 1),
+            (UINT64_C(0x123456789abcdef0) & ~mask) | sign
+        };
+        memcpy(fixture.code[0], cases[sample].bytes, length);
+        for (size_t value = 0; value < sizeof input / sizeof input[0]; ++value) {
+            const uint64_t defined = value == 0 ? SKR_X64_SYSTEM_DEFINED_FLAGS
+                                                : CMP_AF | CMP_ZF | CMP_DF;
+            SkrX64SystemState state = {
+                .registers = {[0] = input[value], [2] = old_rdx, [4] = DATA_VA + PAGE,
+                              [8] = UINT64_C(0x0123456789abcdef), [10] = UINT64_C(0x89abcdef01234567)},
+                .rip = CODE_VA, .rflags = flags, .defined_flags = defined
+            };
+            uint64_t expected[16];
+            memcpy(expected, state.registers, sizeof expected);
+            expected[2] = (width == 16 ? old_rdx & ~mask : 0) | (value == 2 ? mask : 0);
+            SkrX64RunResult result;
+            assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                                      length, &state, 1, mode, &result) ==
+                   SKR_X64_RUN_BUDGET_EXHAUSTED);
+            assert(result.instructions == 1 && state.rip == CODE_VA + length);
+            assert(!memcmp(state.registers, expected, sizeof expected));
+            assert(result.machine.flags == modeled_flags && state.defined_flags == defined);
+            /* System Mode serializes undefined status bits as zero. */
+            const uint64_t visible_flags = value == 0 ? flags
+                : SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0x410);
+            assert(state.rflags == visible_flags);
+            if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+        }
+    }
+}
+
 static void verify_test_immediate_registers(SkrX64RunMode mode) {
     const struct { uint8_t code[7]; size_t length; unsigned flags; } cases[] = {
         {{0xf6, 0xc4, 0x80}, 3, CMP_SF},                       /* test ah,0x80 */
@@ -2034,6 +2086,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_immediate_stores(mode);
     verify_system_word_xor(mode);
     verify_system_register_bt_immediate(mode);
+    verify_system_accumulator_pair_sign_extension(mode);
     verify_test_immediate_registers(mode);
     verify_paged_cmp_test_reads(mode);
     verify_paged_register_alu_memory_source(mode);
@@ -2074,6 +2127,7 @@ int main(void) {
         puts("AMD64 register-destination ADD/SUB with checked memory source: PASS (AArch64)");
         puts("AMD64 checked RAM ADD/SUB, precise write faults and MMIO rejection: PASS (AArch64)");
         puts("AMD64 register-immediate BT widths, flags and decode limits: PASS (AArch64)");
+        puts("AMD64 CWD/CDQ/CQO register widths and flag preservation: PASS (AArch64)");
         puts("AMD64 STI/HLT, IRQ wake and IRETQ: PASS (AArch64)");
     } else {
         puts("AMD64 paged execution, cross-page transactions and precise faults: PASS (USIR)");
@@ -2089,6 +2143,7 @@ int main(void) {
         puts("AMD64 register-destination ADD/SUB with checked memory source: PASS (USIR)");
         puts("AMD64 checked RAM ADD/SUB, precise write faults and MMIO rejection: PASS (USIR)");
         puts("AMD64 register-immediate BT widths, flags and decode limits: PASS (USIR)");
+        puts("AMD64 CWD/CDQ/CQO register widths and flag preservation: PASS (USIR)");
         puts("AMD64 STI/HLT, IRQ wake and IRETQ: PASS (USIR)");
     }
     return 0;

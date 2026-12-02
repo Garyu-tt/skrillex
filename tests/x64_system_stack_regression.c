@@ -52,6 +52,11 @@ enum {
     LEAVE_WORD = 0x12c,
     PUSHFQ = 0x130,
     PUSHF = 0x134,
+    IDIV_R12D = 0x138,
+    IDIV_EAX = 0x13c,
+    IDIV_EDX = 0x140,
+    DE_HANDLER = 0x144,
+    DE_IRETQ = DE_HANDLER + 6,
     BOOT_CS = 8,
     BOOT_SS = 16,
     TARGET_CS = 24,
@@ -163,7 +168,15 @@ static const uint8_t guest_code[] = {
     [PUSHFQ] = 0x9c,
     0xcc,
     [PUSHF] = 0x66, 0x9c,
-    0xcc
+    0xcc,
+    [IDIV_R12D] = 0x41, 0xf7, 0xfc,
+    0xcc,
+    [IDIV_EAX] = 0xf7, 0xf8,
+    0xcc,
+    [IDIV_EDX] = 0xf7, 0xfa,
+    0xcc,
+    [DE_HANDLER] = 0x41, 0xbc, 5, 0, 0, 0,         /* mov r12d,5 */
+    [DE_IRETQ] = 0x48, 0xcf
 };
 
 static const SkrX64MmuConfig paging = {
@@ -485,6 +498,118 @@ static void verify_far_return_descriptor_fault(SkrX64RunMode mode) {
     assert(read_le(machine, frame - 8, 8) == SENTINEL);
     assert(read_le(machine, STACK_PA0 + frame_start, 8) == CODE_VA + TARGET);
     assert(read_le(machine, STACK_PA0 + frame_start + 8, 8) == SELECTOR_WORD);
+}
+
+static void verify_signed_dword_division(SkrX64RunMode mode) {
+    static const struct {
+        unsigned offset, length;
+        uint64_t dividend;
+        uint32_t divisor, quotient, remainder;
+    } cases[] = {
+        {IDIV_R12D, 3, 19, 5, 3, 4},
+        {IDIV_R12D, 3, (uint64_t)-19, 5, (uint32_t)-3, (uint32_t)-4},
+        {IDIV_R12D, 3, 19, (uint32_t)-5, (uint32_t)-3, 4},
+        {IDIV_R12D, 3, (uint64_t)-19, (uint32_t)-5, 3, (uint32_t)-4},
+        {IDIV_R12D, 3, 0, UINT32_C(0x80000000), 0, 0},
+        {IDIV_R12D, 3, UINT64_C(0x80000000), (uint32_t)-1, UINT32_C(0x80000000), 0},
+        {IDIV_R12D, 3, UINT64_C(0x00000000fffffffe), 2, INT32_MAX, 0},
+        {IDIV_R12D, 3, UINT64_C(0x4000000000000000), UINT32_C(0x80000000), UINT32_C(0x80000000), 0},
+        {IDIV_EAX, 2, 7, 7, 1, 0},
+        {IDIV_EDX, 2, UINT64_MAX, (uint32_t)-1, 1, 0}
+    };
+    Fixture fixture;
+    init_fixture(&fixture);
+    for (unsigned cpl = 0; cpl <= 3; cpl += 3) {
+        for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+            const uint64_t rip = CODE_VA + cases[i].offset;
+            SkrX64SystemState state = initial_state(rip, STACK_GUARD - 16, cpl);
+            state.rflags |= SKR_X64_INTERRUPT_RFLAGS_RF;
+            state.registers[0] = (uint32_t)cases[i].dividend | UINT64_C(0x1234567800000000);
+            state.registers[2] = (cases[i].dividend >> 32) | UINT64_C(0x8765432100000000);
+            state.registers[12] = cases[i].divisor | UINT64_C(0xdeadbeef00000000);
+            uint64_t expected[16];
+            memcpy(expected, state.registers, sizeof expected);
+            expected[0] = cases[i].quotient;
+            expected[2] = cases[i].remainder;
+
+            SkrX64RunResult result;
+            assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+            assert(result.instructions == 1 && !result.exception_entries);
+            assert(state.rip == rip + cases[i].length);
+            assert(!memcmp(state.registers, expected, sizeof expected));
+            assert(state.rflags == (RFLAGS & (RFLAGS_DF | SKR_X64_INTERRUPT_RFLAGS_IF |
+                                             SKR_X64_INTERRUPT_RFLAGS_FIXED)));
+            assert(state.defined_flags == (UINT64_C(1) << USIR_FLAG_DIRECTION));
+        }
+    }
+}
+
+static void set_divide_error_gate(Fixture *fixture, uint64_t handler) {
+    const uint64_t low = (handler & 0xffff) | ((uint64_t)BOOT_CS << 16) |
+                         (UINT64_C(0x8e) << 40) | ((handler & UINT64_C(0xffff0000)) << 32);
+    write64(&fixture->machine, IDT_PA, low);
+    write64(&fixture->machine, IDT_PA + 8, handler >> 32);
+}
+
+static void verify_divide_error_and_retry(SkrX64RunMode mode) {
+    static const struct { uint64_t dividend; uint32_t divisor; } faults[] = {
+        {19, 0},
+        {UINT64_C(0x80000000), 1},
+        {UINT64_C(0xffffffff7fffffff), 1},
+        {UINT64_C(0x8000000000000000), (uint32_t)-1}
+    };
+    Fixture fixture;
+    init_fixture(&fixture);
+    const uint64_t rip = CODE_VA + IDIV_R12D;
+    const uint64_t rsp = STACK_VA0 + 0x100;
+    const uint64_t cr2 = UINT64_C(0x1002000);
+    const uint64_t frame = STACK_PA0 + 0x100 - 5 * sizeof(uint64_t);
+    SkrX64RunResult result;
+    for (size_t i = 0; i < sizeof faults / sizeof faults[0]; ++i) {
+        SkrX64SystemState state = initial_state(rip, rsp, 0);
+        state.registers[0] = (uint32_t)faults[i].dividend;
+        state.registers[2] = (uint32_t)(faults[i].dividend >> 32);
+        state.registers[12] = faults[i].divisor;
+        state.cr2 = cr2;
+        const SkrX64SystemState before = state;
+        assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+        assert(!result.instructions && !result.exception_entries);
+        assert(result.interrupt_vector == SKR_X64_INTERRUPT_DIVIDE_ERROR_VECTOR);
+        assert(result.interrupt_status == SKR_X64_INTERRUPT_INVALID_GATE);
+        assert(state.rip == rip && state.cr2 == cr2 && state.rflags == before.rflags &&
+               state.defined_flags == before.defined_flags);
+        assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+        assert(read_le(&fixture.machine, frame, 8) == SENTINEL);
+    }
+
+    set_divide_error_gate(&fixture, CODE_VA + DE_HANDLER);
+    SkrX64SystemState state = initial_state(rip, rsp, 0);
+    state.cr2 = cr2;
+    state.registers[0] = 19;
+    state.registers[12] = 0;
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && result.exception_entries == 1);
+    assert(state.rip == CODE_VA + DE_IRETQ && state.cr2 == cr2 && state.registers[0] == 19 &&
+           state.registers[2] == 0 && state.registers[12] == 5 && state.registers[4] == rsp - 40);
+    const uint64_t saved[] = {rip, BOOT_CS, RFLAGS | SKR_X64_INTERRUPT_RFLAGS_RF, rsp, BOOT_SS};
+    for (size_t slot = 0; slot < sizeof saved / sizeof saved[0]; ++slot)
+        assert(read_le(&fixture.machine, frame + slot * 8, 8) == saved[slot]);
+    assert(read_le(&fixture.machine, frame - 8, 8) == SENTINEL);
+
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.interrupt_returns == 1 && state.rip == rip && state.registers[4] == rsp);
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && !result.exception_entries && state.rip == rip + 3);
+    assert(state.registers[0] == 3 && state.registers[2] == 4 && state.cr2 == cr2);
+
+    set_divide_error_gate(&fixture, rip);
+    state = initial_state(rip, rsp, 0);
+    state.cr2 = cr2;
+    state.registers[12] = 0;
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_DIVIDE_FAULT);
+    assert(!result.instructions && result.exception_entries == 1 && state.rip == rip);
+    assert(state.registers[4] == rsp - 40 && state.cr2 == cr2);
+    assert(read_le(&fixture.machine, frame - 8, 8) == SENTINEL);
 }
 
 static void verify_pop_register(SkrX64RunMode mode) {
@@ -1375,6 +1500,8 @@ static void verify_stack(SkrX64RunMode mode) {
     verify_leave_ram_only(mode);
     verify_pushf_split_faults_and_retry(mode);
     verify_pushf_ram_only(mode);
+    verify_signed_dword_division(mode);
+    verify_divide_error_and_retry(mode);
     verify_movs_widths_and_segments(mode);
     verify_rep_movs_direction_and_zero_count(mode);
     verify_rep_movs_split_fault_and_resume(mode);
@@ -1393,6 +1520,7 @@ int main(void) {
     puts("AMD64 system -> USIR -> indirect CALL, restart and deferred fetch: PASS");
     puts("AMD64 system -> USIR -> LEAVE widths and precise stack faults: PASS");
     puts("AMD64 system -> USIR -> PUSHFQ/PUSHF flags and precise stack faults: PASS");
+    puts("AMD64 system -> USIR -> signed dword division and precise divide error: PASS");
     puts("AMD64 system -> USIR -> STOS widths, restart and work quantum: PASS");
     if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
         verify_stack(SKR_X64_RUN_NATIVE);
@@ -1401,6 +1529,7 @@ int main(void) {
         puts("AMD64 system -> AArch64 -> indirect CALL, restart and deferred fetch: PASS");
         puts("AMD64 system -> AArch64 -> LEAVE widths and precise stack faults: PASS");
         puts("AMD64 system -> AArch64 -> PUSHFQ/PUSHF flags and precise stack faults: PASS");
+        puts("AMD64 system -> AArch64 -> signed dword division and precise divide error: PASS");
         puts("AMD64 system -> AArch64 -> STOS widths, restart and work quantum: PASS");
     }
     return 0;

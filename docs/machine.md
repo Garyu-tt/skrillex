@@ -113,6 +113,15 @@ Near `CALL r/m64` latches the register or checked RAM target before
 committing the return-address push. The target read and stack write
 are staged together. `CALL [RSP]` addresses the original stack pointer.
 
+`CWD`, `CDQ` and `CQO` sign-extend the accumulator into its register
+pair through USIR. System `IDIV r32` divides the signed `EDX:EAX`
+dividend and commits the quotient to EAX and remainder to EDX together.
+Dividing by zero or overflowing the quotient enters vector 0 without
+retiring the instruction or modifying CR2. The checked exception frame
+starts with the faulting RIP, so `IRETQ` can retry directly. The runner
+stops if divide error recurs before any instruction retires.
+[Intel SDM, IDIV](https://cdrdv2-public.intel.com/868140/253666-089-sdm-vol-2a.pdf#page=559).
+
 The System dispatcher copies MOVS byte, word, dword and qword elements
 between RAM operands with 64-bit addresses. DF sets the index direction.
 FS and GS select the source segment base. STOS uses the same checked
@@ -190,7 +199,10 @@ reach `BT EDX,12` at `0x37b5db4` after 779,880,731 instructions
 with matching registers and flags. `BT` clears CF for this EDX value
 and preserves ZF. Both runners take the same branch and begin building
 the early page tables. They reach `CDQ` at `0x37b5f46` after
-779,880,791 guest instructions.
+779,880,791 guest instructions, then execute `CDQ` and `IDIV R12D`
+with matching registers and a quotient and remainder of zero.
+Both continue to `INC R8D` at `0x37b5f90` after 779,880,811
+guest instructions.
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index

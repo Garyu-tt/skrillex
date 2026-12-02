@@ -16,6 +16,7 @@ typedef enum InstructionKind {
     X64_ALU_IMMEDIATE,
     X64_MULTIPLY_IMMEDIATE,
     X64_BIT_TEST_IMMEDIATE,
+    X64_SIGN_ACCUMULATOR_PAIR,
     X64_NEGATE,
     X64_SHIFT,
     X64_SET_DIRECTION,
@@ -182,6 +183,11 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     if (!rex && primary == 0x9c)
         return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_PUSH_FLAGS,
                                          .length = position, .operand16 = operand16};
+    if (primary == 0xf7 && !operand16 && !(rex & 8u) && position < size &&
+        (code[position] & 0xf8u) == 0xf8u)
+        return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_DIVIDE_SIGNED_DWORD,
+                                         .length = position + 1,
+                                         .register_index = (code[position] & 7u) | ((rex & 1u) << 3)};
     if (!operand16 && primary >= 0x50 && primary <= 0x5f) {
         decoded.opcode = (primary & 8u) ? SKR_X64_SYSTEM_POP_REGISTER : SKR_X64_SYSTEM_PUSH_REGISTER;
         decoded.register_index = (primary & 7u) | ((rex & 1u) << 3);
@@ -373,6 +379,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const int cmp_al = opcode == 0x3c;
     const int multiply_immediate = opcode == 0x69 || opcode == 0x6b;
     const int bit_test_immediate = opcode == 0x0f && code[position] == 0xba;
+    const int sign_accumulator_pair = opcode == 0x99;
     const int byte_operand =
         byte_move || byte_compare || opcode == 0x80 || opcode == 0xa8 || opcode == 0xf6 ||
         opcode == 0x18 || opcode == 0x1a || opcode == 0x1c ||
@@ -382,7 +389,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         (operand16 && !sized_move && !sized_compare && !immediate_group && opcode != 0xf7 &&
          opcode != 0xa9 && !register_destination_alu && !sbb_modrm && !sub_modrm && !sbb_accumulator &&
          !cmov && !setcc && !long_nop && !extend_move && !cmp_al && !xor_modrm && !bit_test_immediate &&
-         !(multiply_immediate && (rex & 8u))))
+         !sign_accumulator_pair && !(multiply_immediate && (rex & 8u))))
         return DECODE_UNSUPPORTED;
 
     DecodedInstruction decoded = {0};
@@ -417,6 +424,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         decoded.kind = X64_BIT_TEST_IMMEDIATE;
         decoded.source = (modrm & 7u) | rm_extension;
         decoded.immediate = code[position++] & (decoded.width - 1);
+    } else if (sign_accumulator_pair) {
+        decoded.kind = X64_SIGN_ACCUMULATOR_PAIR;
     } else if (opcode == 0x8d) {
         if (position == size) return DECODE_INCOMPLETE;
         unsigned modrm = code[position++];
@@ -1131,6 +1140,20 @@ static int lift_register_effect(UsirProgram *program,
         return lift_multiply_immediate(program, instruction);
     case X64_BIT_TEST_IMMEDIATE:
         return lift_bit_test_immediate(program, instruction);
+    case X64_SIGN_ACCUMULATOR_PAIR: {
+        const unsigned width = instruction->width;
+        UsirValue source = read_move_register(program, width, 0, 0);
+        if (!source) return 0;
+        UsirValue sign = usir_emit_value(program, USIR_OP_EXTRACT_BIT, usir_type_integer(1),
+                                        &source, 1, width - 1, 0);
+        UsirValue ones = constant(program, width, UINT64_MAX >> (64 - width));
+        UsirValue zero = constant(program, width, 0);
+        if (!sign || !ones || !zero) return 0;
+        UsirValue inputs[] = {sign, ones, zero};
+        UsirValue value = usir_emit_value(program, USIR_OP_SELECT, usir_type_integer(width),
+                                         inputs, 3, 0, 0);
+        return write_move_register(program, width, 2, 0, value);
+    }
     case X64_SHIFT:
         return lift_shift(program, instruction);
     case X64_SET_DIRECTION:

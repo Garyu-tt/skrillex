@@ -13,6 +13,7 @@ extern "C" {
 #define SKR_X64_INTERRUPT_RFLAGS_IF (UINT64_C(1) << 9)
 #define SKR_X64_INTERRUPT_RFLAGS_RF (UINT64_C(1) << 16)
 #define SKR_X64_INTERRUPT_RFLAGS_MASK UINT64_C(0x257fd7)
+#define SKR_X64_INTERRUPT_DIVIDE_ERROR_VECTOR 0u
 #define SKR_X64_INTERRUPT_PAGE_FAULT_VECTOR 14u
 
 typedef enum SkrX64InterruptStatus {
@@ -100,6 +101,16 @@ SkrX64InterruptStatus skr_x64_interrupt_enter_pending(const SkrMachine *machine,
                                                       SkrX64Lapic *lapic, unsigned vector,
                                                       SkrX64InterruptState *state,
                                                       SkrX64InterruptResult *result);
+
+/*
+ * Deliver #DE at the faulting RIP. The five-qword frame starts with RIP and
+ * saves RF set. The flags mask must allow RF. The caller owns fault nesting.
+ */
+SkrX64InterruptStatus skr_x64_interrupt_enter_divide_error(const SkrMachine *machine,
+                                                           const SkrX64MmuConfig *paging,
+                                                           const SkrX64InterruptConfig *config,
+                                                           SkrX64InterruptState *state,
+                                                           SkrX64InterruptResult *result);
 
 /*
  * Deliver a page fault through the same gate and stack profile.
