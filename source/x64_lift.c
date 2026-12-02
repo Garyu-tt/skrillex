@@ -66,7 +66,7 @@ static UsirOpcode register_alu(unsigned opcode) {
     case 0x09: case 0x0b: return USIR_OP_IOR;
     case 0x18: case 0x19: case 0x1a: case 0x1b: return USIR_OP_ISUB;
     case 0x21: case 0x23: return USIR_OP_IAND;
-    case 0x29: case 0x2b: return USIR_OP_ISUB;
+    case 0x28: case 0x29: case 0x2a: case 0x2b: return USIR_OP_ISUB;
     case 0x31: case 0x33: return USIR_OP_IXOR;
     case 0x38: case 0x39: case 0x3a: case 0x3b: return USIR_OP_ISUB;
     case 0x84: case 0x85: return USIR_OP_IAND;
@@ -340,18 +340,22 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const int compare = byte_compare || sized_compare;
     const int sbb_modrm = opcode >= 0x18 && opcode <= 0x1b;
     const int sbb_accumulator = opcode == 0x1c || opcode == 0x1d;
+    const int sub_modrm = opcode >= 0x28 && opcode <= 0x2b;
     const int register_destination_alu =
-        opcode == 0x03 || opcode == 0x0b || opcode == 0x23 || opcode == 0x2b ||
-        (sbb_modrm && (opcode & 2u));
+        opcode == 0x03 || opcode == 0x0b || opcode == 0x23 ||
+        ((sbb_modrm || sub_modrm) && (opcode & 2u));
+    const int register_source_rmw = opcode == 0x01 ||
+        ((sbb_modrm || sub_modrm) && !(opcode & 2u));
     const int immediate_group = opcode == 0x80 || opcode == 0x81 || opcode == 0x83;
     const int test_group = opcode == 0xf6 || opcode == 0xf7;
     const int byte_operand =
         byte_move || byte_compare || opcode == 0x80 || opcode == 0xa8 || opcode == 0xf6 ||
-        opcode == 0x18 || opcode == 0x1a || opcode == 0x1c;
+        opcode == 0x18 || opcode == 0x1a || opcode == 0x1c ||
+        opcode == 0x28 || opcode == 0x2a;
     if ((segment != SKR_X64_ADDRESS_FLAT && !move && !compare && !immediate_group &&
-         !test_group && !register_destination_alu && !sbb_modrm && !cmov && !extend_move) ||
+         !test_group && !register_destination_alu && !sbb_modrm && !sub_modrm && !cmov && !extend_move) ||
         (operand16 && !sized_move && !sized_compare && !immediate_group && opcode != 0xf7 &&
-         opcode != 0xa9 && !register_destination_alu && !sbb_modrm && !sbb_accumulator &&
+         opcode != 0xa9 && !register_destination_alu && !sbb_modrm && !sub_modrm && !sbb_accumulator &&
          !cmov && !setcc && !long_nop && !extend_move))
         return DECODE_UNSUPPORTED;
 
@@ -516,7 +520,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         const unsigned reg_shift = byte_operand ? byte_register_shift(&reg, rex) : 0;
         if (sbb_modrm) decoded.integer_flags = X64_FLAGS_SUBTRACT_BORROW;
         if ((modrm & 0xc0u) != 0xc0u) {
-            if (!move && !compare && !register_destination_alu && opcode != 0x01 && !sbb_modrm)
+            if (!move && !compare && !register_destination_alu && !register_source_rmw)
                 return DECODE_UNSUPPORTED;
             if (!decode_memory_address(code, size, &position, modrm, rex,
                                        instruction_pc, 0, &decoded.memory_access))
@@ -526,8 +530,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             decoded.source_shift = decoded.destination_shift = reg_shift;
             decoded.memory_access.width = (uint8_t)(decoded.width / 8);
             decoded.memory_access.is_store = !compare && (opcode & 2u) == 0;
-            decoded.memory_access.is_read_modify_write = opcode == 0x01 ||
-                (sbb_modrm && decoded.memory_access.is_store);
+            decoded.memory_access.is_read_modify_write = (uint8_t)register_source_rmw;
             decoded.memory_access.is_read_only_alu = (uint8_t)(compare || register_destination_alu);
             decoded.memory_access.data_register = (uint8_t)reg;
             decoded.memory_access.segment = (uint8_t)segment;

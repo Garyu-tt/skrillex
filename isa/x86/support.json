@@ -593,6 +593,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
+    "xed:6baa97525613b3b94826dd80": {
+      "comment": "AMD64 29 SUB stages a checked word, dword or qword RAM write.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_memory_sub_transaction", "test:tests/x64_paged_regression.c::verify_cross_page_ad_failure"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_memory_sub_transaction", "test:tests/x64_paged_regression.c::verify_cross_page_ad_failure"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_memory_sub_transaction", "test:tests/x64_paged_regression.c::verify_cross_page_ad_failure"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_memory_sub_transaction", "test:tests/x64_paged_regression.c::verify_cross_page_ad_failure"]}
+    },
     "xed:6bda767936ae3d6c5117ea17": {
       "comment": "AMD64 85 computes TEST from checked RAM and a word, dword or qword register.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_cmp_test_reads", "test:tests/x64_paged_regression.c::verify_paged_read_alu_faults"]},
@@ -683,6 +690,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_cr3_regression.c::verify_switches", "test:tests/x64_system_cr3_regression.c::verify_rejected_cr3", "test:tests/x64_system_mmu_controls_regression.c::verify_write_protect", "test:tests/x64_system_mmu_controls_regression.c::verify_cr4_dispatch", "test:tests/x64_mmu_regression.c::test_cr4_load_validation"]},
       "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher writes CR0, CR3 or CR4 directly."},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_system_cr3_regression.c::verify_switches", "test:tests/x64_system_fault_regression.c::verify_fault_in_switched_context", "test:tests/x64_system_mmu_controls_regression.c::verify_write_protect", "test:tests/x64_system_mmu_controls_regression.c::verify_cr4_dispatch", "test:tests/x64_mmu_regression.c::test_cr4_load_validation"]}
+    },
+    "xed:7b82c706696eda5310036176": {
+      "comment": "AMD64 2A SUB reads checked byte RAM and writes the selected register byte.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_memory_sub_transaction"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_memory_sub_transaction"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_memory_sub_transaction"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_memory_sub_transaction"]}
     },
     "xed:7b95de55f7d60d38c0ac69df": {
       "comment": "AMD64 83 AND supports 32- and 64-bit register destinations. The operand sign-extends imm8.",
@@ -991,6 +1005,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_single_bit_shifts"]},
       "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_single_bit_shifts"]},
       "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_single_bit_shifts"]}
+    },
+    "xed:a7062e136e40aa4c7234805d": {
+      "comment": "AMD64 28 SUB writes the result to checked byte RAM.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_memory_sub_transaction"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_memory_sub_transaction"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_memory_sub_transaction"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_memory_sub_transaction"]}
     },
     "xed:a7f9511e422472aaedddf089": {
       "comment": "AMD64 register SAR C1 /7 reads the immediate count at dword or qword width.",
