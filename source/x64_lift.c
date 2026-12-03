@@ -26,6 +26,7 @@ typedef enum InstructionKind {
     X64_NEGATE,
     X64_SHIFT,
     X64_ROTATE_LEFT_IMMEDIATE,
+    X64_ROTATE_RIGHT_IMMEDIATE,
     X64_SET_DIRECTION,
     X64_JMP,
     X64_JCC,
@@ -619,9 +620,9 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         unsigned modrm = code[position++];
         const unsigned operation = (modrm & 0xf8u);
         decoded.destination = (modrm & 7u) | rm_extension;
-        if (opcode == 0xc1 && operation == 0xc0u) {
+        if (opcode == 0xc1 && (operation == 0xc0u || operation == 0xc8u)) {
             if (position == size) return DECODE_INCOMPLETE;
-            decoded.kind = X64_ROTATE_LEFT_IMMEDIATE;
+            decoded.kind = operation == 0xc0u ? X64_ROTATE_LEFT_IMMEDIATE : X64_ROTATE_RIGHT_IMMEDIATE;
             decoded.immediate = code[position++] & (decoded.width == 64 ? 63u : 31u);
             goto complete;
         }
@@ -1526,8 +1527,9 @@ static int lift_shift(UsirProgram *program, const DecodedInstruction *instructio
     return set_register(program, dest, shifted);
 }
 
-static int lift_rotate_left_immediate(UsirProgram *program, const DecodedInstruction *instruction) {
+static int lift_rotate_immediate(UsirProgram *program, const DecodedInstruction *instruction) {
     const unsigned width = instruction->width;
+    const int rightward = instruction->kind == X64_ROTATE_RIGHT_IMMEDIATE;
     const unsigned value_width = width == 16 ? 64 : width;
     const unsigned dest = instruction->destination;
     const unsigned count = (unsigned)instruction->immediate;
@@ -1538,11 +1540,13 @@ static int lift_rotate_left_immediate(UsirProgram *program, const DecodedInstruc
     /* A full word rotation retains the operand and still updates CF. */
     const unsigned distance = count & (width - 1);
     const UsirType i1 = usir_type_integer(1);
-    const UsirValue carry = usir_emit_value(program, USIR_OP_EXTRACT_BIT, i1,
-                                           &old, 1, (width - distance) & (width - 1), 0);
+    const unsigned carry_bit = rightward ? (distance + width - 1) & (width - 1)
+                                         : (width - distance) & (width - 1);
+    const UsirValue carry = usir_emit_value(program, USIR_OP_EXTRACT_BIT, i1, &old, 1, carry_bit, 0);
     if (!set_flag(program, USIR_FLAG_CARRY, carry)) return 0;
     if (count == 1) {
-        const UsirValue sign = usir_emit_value(program, USIR_OP_EXTRACT_BIT, i1, &old, 1, width - 2, 0);
+        const unsigned sign_bit = rightward ? width - 1 : width - 2;
+        const UsirValue sign = usir_emit_value(program, USIR_OP_EXTRACT_BIT, i1, &old, 1, sign_bit, 0);
         if (!set_flag(program, USIR_FLAG_OVERFLOW, binary(program, USIR_OP_IXOR, 1, sign, carry)))
             return 0;
     } else if (usir_emit_effect(program, USIR_OP_UNDEFINE_FLAG, NULL, 0, 0,
@@ -1553,10 +1557,11 @@ static int lift_rotate_left_immediate(UsirProgram *program, const DecodedInstruc
 
     const UsirValue word_mask = width == 16 ? constant(program, value_width, UINT64_C(0xffff)) : 0;
     const UsirValue source = width == 16 ? binary(program, USIR_OP_IAND, value_width, old, word_mask) : old;
+    const unsigned left_distance = rightward ? width - distance : distance;
     const UsirValue left = binary(program, USIR_OP_SHL, value_width, source,
-                                   constant(program, value_width, distance));
+                                   constant(program, value_width, left_distance));
     const UsirValue right = binary(program, USIR_OP_LSHR, value_width, source,
-                                    constant(program, value_width, width - distance));
+                                    constant(program, value_width, width - left_distance));
     UsirValue value = binary(program, USIR_OP_IOR, value_width, left, right);
     if (width == 16) {
         const UsirValue upper = binary(program, USIR_OP_IAND, value_width, old,
@@ -1624,7 +1629,8 @@ static int lift_register_effect(UsirProgram *program,
     case X64_SHIFT:
         return lift_shift(program, instruction);
     case X64_ROTATE_LEFT_IMMEDIATE:
-        return lift_rotate_left_immediate(program, instruction);
+    case X64_ROTATE_RIGHT_IMMEDIATE:
+        return lift_rotate_immediate(program, instruction);
     case X64_SET_DIRECTION:
         return set_flag(program, USIR_FLAG_DIRECTION,
                         constant(program, 1, instruction->immediate));

@@ -2331,7 +2331,7 @@ static void verify_system_register_xor_byte(SkrX64RunMode mode) {
     }
 }
 
-static void verify_system_register_rol_immediate(SkrX64RunMode mode) {
+static void verify_system_register_rotate_immediate(SkrX64RunMode mode) {
     const uint64_t upper = UINT64_C(0xffeeddcc45670000);
     const uint64_t wide = UINT64_C(0xffeeddcc80000001);
     const uint64_t sign64 = UINT64_C(0x8000000000000001);
@@ -2362,7 +2362,17 @@ static void verify_system_register_rol_immediate(SkrX64RunMode mode) {
         {{0x48, 0xc1, 0xc0, 0x01}, 4, 0, sign64, 3, 0x801, defined_rotate},
         {{0x48, 0xc1, 0xc0, 0x3f}, 4, 0, sign64, UINT64_C(0xc000000000000000), 0x000, CMP_CF},
         {{0x48, 0xc1, 0xc0, 0x40}, 4, 0, sign64, sign64, 0x801, 0},
-        {{0x66, 0x49, 0xc1, 0xc0, 0x41}, 5, 8, sign64, 3, 0x801, defined_rotate}
+        {{0x66, 0x49, 0xc1, 0xc0, 0x41}, 5, 8, sign64, 3, 0x801, defined_rotate},
+        {{0xc1, 0xce, 0x0c}, 3, 6, UINT64_C(0x000000000b39148d), UINT64_C(0x0000000048d0b391), 0x000, CMP_CF},
+        {{0x41, 0xc1, 0xc8, 0x08}, 4, 8, UINT64_C(0x00000000f02d608b), UINT64_C(0x000000008bf02d60), 0x001, CMP_CF},
+        {{0xc1, 0xc8, 0x01}, 3, 0, UINT64_C(0xffeeddcc80000001), UINT64_C(0x00000000c0000000), 0x001, defined_rotate},
+        {{0xc1, 0xc8, 0x01}, 3, 0, UINT64_C(0xffeeddcc00000001), UINT64_C(0x0000000080000000), 0x801, defined_rotate},
+        {{0xc1, 0xc8, 0x20}, 3, 0, UINT64_C(0xffeeddcc80000001), UINT64_C(0x0000000080000001), 0x801, 0},
+        {{0x48, 0xc1, 0xc8, 0x01}, 4, 0, UINT64_C(0x8000000000000001), UINT64_C(0xc000000000000000), 0x001, defined_rotate},
+        {{0x48, 0xc1, 0xc8, 0x01}, 4, 0, UINT64_C(0x0000000000000001), UINT64_C(0x8000000000000000), 0x801, defined_rotate},
+        {{0x48, 0xc1, 0xc8, 0x3f}, 4, 0, UINT64_C(0x8000000000000001), UINT64_C(0x0000000000000003), 0x000, CMP_CF},
+        {{0x66, 0xc1, 0xc8, 0x10}, 4, 0, UINT64_C(0xffeeddcc45678000), UINT64_C(0xffeeddcc45678000), 0x001, CMP_CF},
+        {{0x66, 0xc1, 0xc8, 0x11}, 4, 0, UINT64_C(0xffeeddcc45678001), UINT64_C(0xffeeddcc4567c000), 0x001, CMP_CF},
     };
     Fixture fixture;
     init_fixture(&fixture);
@@ -2401,7 +2411,7 @@ static void verify_system_register_rol_immediate(SkrX64RunMode mode) {
 
     static const struct { uint8_t bytes[5]; unsigned length; } rejected[] = {
         {{0x66, 0xc1, 0x00, 0x08}, 4},       /* Memory ROL. */
-        {{0x66, 0xc1, 0xc8, 0x08}, 4},       /* ROR. */
+        {{0x66, 0xc1, 0x08, 0x08}, 4},       /* Memory ROR. */
         {{0xd1, 0xc0}, 2},                   /* Implicit count. */
         {{0xd3, 0xc0}, 2},                   /* CL count. */
         {{0x66, 0xc1, 0xe0, 0x08}, 4},       /* Word SHL. */
@@ -4086,7 +4096,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_system_register_xor_byte(mode);
     verify_system_register_and_byte(mode);
     verify_system_operand_size_nop(mode);
-    verify_system_register_rol_immediate(mode);
+    verify_system_register_rotate_immediate(mode);
     verify_system_register_shr_byte_immediate(mode);
     verify_system_register_bt_immediate(mode);
     verify_system_register_bts_immediate(mode);
@@ -4150,7 +4160,7 @@ int main(void) {
         puts("AMD64 byte register XOR, REX lanes and flags: PASS (AArch64)");
         puts("AMD64 byte register AND, REX lanes and logical flags: PASS (AArch64)");
         puts("AMD64 operand-size NOP, exact fetch and state preservation: PASS (AArch64)");
-        puts("AMD64 immediate register ROL widths, count masks and flags: PASS (AArch64)");
+        puts("AMD64 immediate register ROL/ROR widths, count masks and flags: PASS (AArch64)");
         puts("AMD64 byte register immediate SHR, lanes, count masks and flags: PASS (AArch64)");
         puts("AMD64 register-immediate BT widths, flags and decode limits: PASS (AArch64)");
         puts("AMD64 register-immediate BTS bit insertion, widths and flag effects: PASS (AArch64)");
@@ -4187,7 +4197,7 @@ int main(void) {
         puts("AMD64 byte register XOR, REX lanes and flags: PASS (USIR)");
         puts("AMD64 byte register AND, REX lanes and logical flags: PASS (USIR)");
         puts("AMD64 operand-size NOP, exact fetch and state preservation: PASS (USIR)");
-        puts("AMD64 immediate register ROL widths, count masks and flags: PASS (USIR)");
+        puts("AMD64 immediate register ROL/ROR widths, count masks and flags: PASS (USIR)");
         puts("AMD64 byte register immediate SHR, lanes, count masks and flags: PASS (USIR)");
         puts("AMD64 register-immediate BT widths, flags and decode limits: PASS (USIR)");
         puts("AMD64 register-immediate BTS bit insertion, widths and flag effects: PASS (USIR)");
