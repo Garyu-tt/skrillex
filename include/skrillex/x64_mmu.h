@@ -39,6 +39,7 @@ typedef struct SkrX64MmuConfig {
     unsigned nx_enabled;      /* EFER.NXE */
     unsigned allow_1g_pages;  /* CPUID Page1GB */
     uint64_t cr4;             /* Zero uses the prepared default, CR4.PAE. */
+    uint64_t cr0_extra_flags; /* CR0.MP and CR0.AM for readback. */
 } SkrX64MmuConfig;
 
 typedef struct SkrX64MmuResult {
@@ -51,18 +52,23 @@ typedef struct SkrX64MmuResult {
 } SkrX64MmuResult;
 
 #define SKR_X64_CR0_PE (UINT64_C(1) << 0)
+#define SKR_X64_CR0_MP (UINT64_C(1) << 1)
 #define SKR_X64_CR0_ET (UINT64_C(1) << 4)
 #define SKR_X64_CR0_NE (UINT64_C(1) << 5)
 #define SKR_X64_CR0_WP (UINT64_C(1) << 16)
+#define SKR_X64_CR0_AM (UINT64_C(1) << 18)
 #define SKR_X64_CR0_PG (UINT64_C(1) << 31)
+#define SKR_X64_CR0_EXTRA_FLAGS (SKR_X64_CR0_MP | SKR_X64_CR0_AM)
+#define SKR_X64_CR4_PSE (UINT64_C(1) << 4)
 #define SKR_X64_CR4_PAE (UINT64_C(1) << 5)
 #define SKR_X64_CR4_PGE (UINT64_C(1) << 7)
 
 /*
- * Read the prepared long-mode CR0 image. PE, ET, NE and PG read as one,
- * and WP follows the active config. A null config returns zero.
- * Guest writes may change WP. ET writes are ignored. Other bits must
- * match the prepared image. A failed write leaves config unchanged.
+ * Read the prepared long-mode CR0 image. PE, ET, NE and PG read as one.
+ * WP controls supervisor write protection. MP and AM affect readback
+ * only. A null config returns zero. Guest writes may change WP, MP and
+ * AM. ET writes are ignored. Other bits must match the prepared image.
+ * A failed write leaves config unchanged.
  */
 uint64_t skr_x64_mmu_read_cr0(const SkrX64MmuConfig *config);
 SkrX64MmuStatus skr_x64_mmu_load_cr0(SkrX64MmuConfig *config, uint64_t value);
@@ -80,9 +86,10 @@ SkrX64MmuStatus skr_x64_mmu_load_cr3(SkrX64MmuConfig *config, uint64_t value);
 
 /*
  * Read the prepared CR4 image (PAE if the config's CR4 is zero). A null
- * config returns zero. A guest write must keep PAE set and may change PGE.
- * The uncached walk treats global and ordinary pages alike. All other CR4
- * bits must be zero. A failed write leaves config unchanged.
+ * config returns zero. A guest write must keep PAE set and may change PSE
+ * and PGE. Four-level page sizes come from the paging entries and the active
+ * 1-GiB page capability. The uncached walk treats global and ordinary pages
+ * alike. All other CR4 bits must be zero. A failed write leaves config unchanged.
  */
 uint64_t skr_x64_mmu_read_cr4(const SkrX64MmuConfig *config);
 SkrX64MmuStatus skr_x64_mmu_load_cr4(SkrX64MmuConfig *config, uint64_t value);

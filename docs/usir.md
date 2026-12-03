@@ -16,6 +16,18 @@ vocabulary includes scalar arithmetic and comparisons, register and flag
 state, memory, control flow, atomics/fences, floating point, vectors, and GPU
 resource/workgroup operations.
 
+The conditional flag effects `SET_FLAG_IF` and `UNDEFINE_FLAG_IF`
+take an `i1` predicate first. A false predicate preserves the flag and
+its definedness. A true predicate writes a defined `i1` value or clears
+definedness, respectively. AMD64 variable shifts use these effects to
+preserve the incoming flags for a masked zero count.
+
+`ZERO_EXTEND` and `SIGN_EXTEND` take one i8, i16 or i32 SSA value and
+produce a wider i16, i32 or i64 value, preserving its unsigned or signed
+value respectively. Neither changes architectural state. AMD64
+`MOVZX`, `MOVSX` and `MOVSXD` use these operations after reading
+widened sources at their original width.
+
 Vocabulary is not implementation. The portable executor currently implements
 the scalar integer, flag, byte-aligned load/store, dispatch, return, and raise
 families reported by `usir_opcode_is_executable()`. Floating-point, vector,
@@ -35,6 +47,12 @@ The reference executor uses explicitly portable unsigned formulas for signed
 comparison and arithmetic right shift. Undefined flag reads and out-of-range
 shifts stop with `USIR_STATUS_UNDEFINED_VALUE`; memory faults do not silently
 wrap host addresses.
+
+Scalar consumers can prepare an executable USIR program once. Preparation
+validates it, transfers the program buffers and allocates its reusable SSA
+workspace. The prepared object stays valid across runtime faults and is used
+by one caller at a time. Both execution entry points share the scalar
+interpreter and retain effects completed before a runtime fault.
 
 ## Current IA-32 lift
 

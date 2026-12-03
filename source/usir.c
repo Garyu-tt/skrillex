@@ -5,6 +5,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+struct UsirPreparedProgram {
+    UsirProgram program;
+    uint64_t values[];
+};
+
 static UsirType make_type(unsigned kind, unsigned bits, unsigned lanes,
                           unsigned address_space) {
     UsirType type;
@@ -207,6 +212,12 @@ static int byte_integer_type(UsirType type) {
     return integer_type(type) && type.bits % 8 == 0;
 }
 
+static int extension_integer_type(UsirType type) {
+    return integer_type(type) &&
+           (type.bits == 8 || type.bits == 16 ||
+            type.bits == 32 || type.bits == 64);
+}
+
 static UsirType input_type(const UsirProgram *program,
                            const UsirInstruction *instruction,
                            unsigned input) {
@@ -249,6 +260,8 @@ static int opcode_produces_value(UsirOpcode opcode) {
     case USIR_OP_ICMP_ULT:
     case USIR_OP_ICMP_SLT:
     case USIR_OP_SELECT:
+    case USIR_OP_ZERO_EXTEND:
+    case USIR_OP_SIGN_EXTEND:
     case USIR_OP_CARRY_ADD:
     case USIR_OP_OVERFLOW_ADD:
     case USIR_OP_OVERFLOW_SUB:
@@ -273,6 +286,8 @@ static int opcode_produces_value(UsirOpcode opcode) {
     case USIR_OP_SET_REGISTER_SLICE:
     case USIR_OP_SET_FLAG:
     case USIR_OP_UNDEFINE_FLAG:
+    case USIR_OP_SET_FLAG_IF:
+    case USIR_OP_UNDEFINE_FLAG_IF:
     case USIR_OP_STORE:
     case USIR_OP_FENCE:
     case USIR_OP_DISPATCH:
@@ -393,6 +408,16 @@ UsirStatus usir_validate(const UsirProgram *program, char *error,
             valid = !instruction->result && instruction->input_count == 0 &&
                     instruction->auxiliary < USIR_FLAG_COUNT;
             break;
+        case USIR_OP_SET_FLAG_IF:
+        case USIR_OP_UNDEFINE_FLAG_IF: {
+            const int write = opcode == USIR_OP_SET_FLAG_IF;
+            const UsirType i1 = usir_type_integer(1);
+            valid = instruction->input_count == 1 + write &&
+                    usir_type_equal(input_type(program, instruction, 0), i1) &&
+                    (!write || usir_type_equal(input_type(program, instruction, 1), i1)) &&
+                    instruction->auxiliary < USIR_FLAG_COUNT;
+            break;
+        }
         case USIR_OP_IADD:
         case USIR_OP_ISUB:
         case USIR_OP_IMUL:
@@ -404,6 +429,15 @@ UsirStatus usir_validate(const UsirProgram *program, char *error,
         case USIR_OP_ASHR:
             valid = binary_same_integer(program, instruction);
             break;
+        case USIR_OP_ZERO_EXTEND:
+        case USIR_OP_SIGN_EXTEND: {
+            UsirType source = input_type(program, instruction, 0);
+            valid = instruction->input_count == 1 && !instruction->immediate &&
+                    !instruction->auxiliary && extension_integer_type(source) &&
+                    extension_integer_type(instruction->type) &&
+                    source.bits < instruction->type.bits;
+            break;
+        }
         case USIR_OP_ICMP_EQ:
         case USIR_OP_ICMP_ULT:
         case USIR_OP_ICMP_SLT: {
@@ -550,6 +584,8 @@ int usir_opcode_is_executable(UsirOpcode opcode) {
     case USIR_OP_GET_FLAG:
     case USIR_OP_SET_FLAG:
     case USIR_OP_UNDEFINE_FLAG:
+    case USIR_OP_SET_FLAG_IF:
+    case USIR_OP_UNDEFINE_FLAG_IF:
     case USIR_OP_IADD:
     case USIR_OP_ISUB:
     case USIR_OP_IMUL:
@@ -563,6 +599,8 @@ int usir_opcode_is_executable(UsirOpcode opcode) {
     case USIR_OP_ICMP_ULT:
     case USIR_OP_ICMP_SLT:
     case USIR_OP_SELECT:
+    case USIR_OP_ZERO_EXTEND:
+    case USIR_OP_SIGN_EXTEND:
     case USIR_OP_CARRY_ADD:
     case USIR_OP_OVERFLOW_ADD:
     case USIR_OP_OVERFLOW_SUB:
@@ -593,20 +631,18 @@ static uint8_t *memory_at(const UsirMachine *machine, uint64_t address,
     return machine->memory + (size_t)offset;
 }
 
-UsirStatus usir_execute(const UsirProgram *program, UsirMachine *machine,
-                        uint64_t *return_value) {
-    char error[192];
-    UsirStatus validation = usir_validate(program, error, sizeof error);
-    if (validation != USIR_STATUS_OK) return validation;
-    if (!machine) return USIR_STATUS_INVALID_PROGRAM;
+static UsirStatus validate_executable(const UsirProgram *program) {
     for (size_t index = 0; index < program->instruction_count; ++index) {
         UsirOpcode opcode =
             (UsirOpcode)program->instructions[index].opcode;
         if (!usir_opcode_is_executable(opcode))
             return USIR_STATUS_UNSUPPORTED;
     }
-    uint64_t *values = calloc(program->value_count + 1, sizeof *values);
-    if (!values) return USIR_STATUS_OUT_OF_MEMORY;
+    return USIR_STATUS_OK;
+}
+
+static UsirStatus execute_scalar(const UsirProgram *program, UsirMachine *machine,
+                                  uint64_t *return_value, uint64_t *values) {
     machine->exited = 0;
     machine->exception = 0;
     UsirStatus status = USIR_STATUS_OK;
@@ -653,16 +689,20 @@ UsirStatus usir_execute(const UsirProgram *program, UsirMachine *machine,
             result = !!(machine->flags & bit);
             break;
         }
-        case USIR_OP_SET_FLAG: {
+        case USIR_OP_SET_FLAG:
+        case USIR_OP_SET_FLAG_IF: {
+            const int conditional = opcode == USIR_OP_SET_FLAG_IF;
+            if (conditional && !input[0]) break;
             uint64_t bit = UINT64_C(1) << instruction->auxiliary;
-            if (input[0] & 1) machine->flags |= bit;
+            if (input[conditional] & 1) machine->flags |= bit;
             else machine->flags &= ~bit;
             machine->defined_flags |= bit;
             break;
         }
         case USIR_OP_UNDEFINE_FLAG:
-            machine->defined_flags &=
-                ~(UINT64_C(1) << instruction->auxiliary);
+        case USIR_OP_UNDEFINE_FLAG_IF:
+            if (opcode == USIR_OP_UNDEFINE_FLAG || input[0])
+                machine->defined_flags &= ~(UINT64_C(1) << instruction->auxiliary);
             break;
         case USIR_OP_IADD:
             result = (input[0] + input[1]) & mask;
@@ -708,6 +748,15 @@ UsirStatus usir_execute(const UsirProgram *program, UsirMachine *machine,
         case USIR_OP_SELECT:
             result = input[0] ? input[1] : input[2];
             break;
+        case USIR_OP_ZERO_EXTEND:
+            result = input[0]; /* SSA operand values are already width-normalized. */
+            break;
+        case USIR_OP_SIGN_EXTEND: {
+            unsigned bits = input_type(program, instruction, 0).bits;
+            uint64_t sign = UINT64_C(1) << (bits - 1);
+            result = (input[0] ^ sign) - sign;
+            break;
+        }
         case USIR_OP_CARRY_ADD: {
             UsirType operand =
                 program->value_types[instruction->inputs[0] - 1];
@@ -789,8 +838,67 @@ UsirStatus usir_execute(const UsirProgram *program, UsirMachine *machine,
             values[instruction->result] = truncate_value(result, type);
     }
 done:
+    return status;
+}
+
+UsirStatus usir_execute(const UsirProgram *program, UsirMachine *machine,
+                        uint64_t *return_value) {
+    UsirStatus status = usir_validate(program, NULL, 0);
+    if (status != USIR_STATUS_OK) return status;
+    if (!machine) return USIR_STATUS_INVALID_PROGRAM;
+    status = validate_executable(program);
+    if (status != USIR_STATUS_OK) return status;
+
+    const size_t count = program->value_count + 1;
+    if (count > SIZE_MAX / sizeof(uint64_t)) return USIR_STATUS_OUT_OF_MEMORY;
+    uint64_t *values = malloc(count * sizeof *values);
+    if (!values) return USIR_STATUS_OUT_OF_MEMORY;
+    status = execute_scalar(program, machine, return_value, values);
     free(values);
     return status;
+}
+
+UsirStatus usir_prepare_execution(UsirProgram *program,
+                                  UsirPreparedProgram **prepared,
+                                  size_t *owned_bytes) {
+    if (!prepared || *prepared) return USIR_STATUS_INVALID_PROGRAM;
+    UsirStatus status = usir_validate(program, NULL, 0);
+    if (status != USIR_STATUS_OK) return status;
+    status = validate_executable(program);
+    if (status != USIR_STATUS_OK) return status;
+
+    const size_t count = program->value_count + 1;
+    if (count > (SIZE_MAX - sizeof(UsirPreparedProgram)) / sizeof(uint64_t) ||
+        program->instruction_capacity > SIZE_MAX / sizeof *program->instructions ||
+        program->value_capacity > SIZE_MAX / sizeof *program->value_types)
+        return USIR_STATUS_OUT_OF_MEMORY;
+    const size_t allocation = sizeof(UsirPreparedProgram) + count * sizeof(uint64_t);
+    const size_t instructions = program->instruction_capacity * sizeof *program->instructions;
+    const size_t types = program->value_capacity * sizeof *program->value_types;
+    if (instructions > SIZE_MAX - allocation || types > SIZE_MAX - allocation - instructions)
+        return USIR_STATUS_OUT_OF_MEMORY;
+
+    UsirPreparedProgram *owned = malloc(allocation);
+    if (!owned) return USIR_STATUS_OUT_OF_MEMORY;
+    owned->program = *program;
+    usir_program_init(program);
+    *prepared = owned;
+    if (owned_bytes) *owned_bytes = allocation + instructions + types;
+    return USIR_STATUS_OK;
+}
+
+UsirStatus usir_execute_prepared(UsirPreparedProgram *prepared,
+                                 UsirMachine *machine,
+                                 uint64_t *return_value) {
+    if (!prepared || !machine) return USIR_STATUS_INVALID_PROGRAM;
+    /* Each SSA input is dominated by a value written during this invocation. */
+    return execute_scalar(&prepared->program, machine, return_value, prepared->values);
+}
+
+void usir_free_prepared(UsirPreparedProgram *prepared) {
+    if (!prepared) return;
+    usir_program_free(&prepared->program);
+    free(prepared);
 }
 
 const char *usir_opcode_name(UsirOpcode opcode) {
@@ -811,7 +919,8 @@ const char *usir_opcode_name(UsirOpcode opcode) {
         "dispatch_if",   "return",         "raise",
         "gpu_thread_id", "gpu_barrier",    "gpu_resource_load",
         "gpu_resource_store", "gpu_texture_sample", "get_register_slice",
-        "set_register_slice"};
+        "set_register_slice", "set_flag_if", "undefine_flag_if",
+        "zero_extend", "sign_extend"};
     return opcode >= 0 && opcode < USIR_OP_COUNT ? names[opcode] : "invalid";
 }
 

@@ -13,6 +13,9 @@
 #endif
 #ifdef SKR_ENABLE_TRANSLATION
 #include "skrillex/elf64_image.h"
+#ifndef __SWITCH__
+#include "skrillex/linux_bzimage.h"
+#endif
 #include "skrillex/pe64_image.h"
 #include "skrillex/x64_aot.h"
 #include "skrillex/x64_run.h"
@@ -1689,6 +1692,49 @@ static int run_x64_file(const char *path,SkrX64RunMode mode){
  return process_x64_file(path,mode,NULL,0);
 }
 
+#ifndef __SWITCH__
+static int inspect_linux_file(const char *path) {
+    FILE *file = fopen(path, "rb");
+    if (!file) {
+        fprintf(stderr, "Linux bzImage open failed: %s\n", path);
+        return 2;
+    }
+
+    long length = -1;
+    if (fseek(file, 0, SEEK_END) == 0) length = ftell(file);
+    if (length < 0 || (uintmax_t)length > SIZE_MAX || fseek(file, 0, SEEK_SET) != 0) {
+        fclose(file);
+        fprintf(stderr, "Linux bzImage size unavailable: %s\n", path);
+        return 2;
+    }
+    uint8_t header[SKR_LINUX_BZIMAGE_HEADER_BYTES];
+    const size_t header_size = fread(header, 1, sizeof header, file);
+    const int read_failed = ferror(file);
+    fclose(file);
+    if (read_failed) {
+        fprintf(stderr, "Linux bzImage header read failed: %s\n", path);
+        return 2;
+    }
+
+    SkrLinuxBzImage info;
+    const SkrLinuxBzImageStatus status =
+        skr_linux_bzimage_inspect_header(header, header_size, (size_t)length, &info);
+    if (status != SKR_LINUX_BZIMAGE_OK) {
+        fprintf(stderr, "Linux bzImage rejected: %s\n", skr_linux_bzimage_status_name(status));
+        return 2;
+    }
+    printf("Linux x86-64 bzImage protocol=0x%04x setup_sectors=%u setup_header_end=0x%zx\n",
+           (unsigned)info.protocol_version, (unsigned)info.setup_sectors, info.setup_header_end);
+    printf("protected_offset=0x%zx protected_size=0x%zx entry_offset=0x%zx\n",
+           info.protected_offset, info.protected_size, info.entry_offset);
+    printf("payload_offset=0x%zx payload_size=0x%zx preferred_address=0x%" PRIx64
+           " kernel_alignment=0x%" PRIx32 " init_size=0x%" PRIx32 "\n",
+           info.payload_offset, info.payload_size, info.preferred_address,
+           info.kernel_alignment, info.init_size);
+    return 0;
+}
+#endif
+
 static size_t try_translate_guest(SkrX86Translator *translator,unsigned budget){
  if(fault||!image||ip<base||ip-base>=size)return 0;
  uint32_t start=ip;
@@ -1798,6 +1844,10 @@ int main(void){consoleInit(NULL);PadState pad;padConfigureInput(1,HidNpadStyleSe
 #else
 int main(int argc,char**argv){
 #ifdef SKR_ENABLE_TRANSLATION
+ if(argc>1&&!strcmp(argv[1],"--inspect-linux")){
+  if(argc!=3){fprintf(stderr,"Usage: %s --inspect-linux <x86-64 bzImage path>\n",argv[0]);return 2;}
+  return inspect_linux_file(argv[2]);
+ }
  if(argc>1&&(!strcmp(argv[1],"--prepare-x64")||!strcmp(argv[1],"--verify-x64-aot"))){
   if(argc!=4){fprintf(stderr,"Usage: %s %s <PE32+ or ELF64 path> <AOT path>\n",argv[0],argv[1]);return 2;}
   return process_x64_file(argv[2],SKR_X64_RUN_REFERENCE,argv[3],

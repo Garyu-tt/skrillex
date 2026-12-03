@@ -39,19 +39,27 @@ typedef struct SkrBlockCacheKey {
     size_t source_size;
 } SkrBlockCacheKey;
 
+typedef struct SkrBlockCacheResource {
+    void *value;
+    size_t bytes;
+    void (*release)(void *value, void *context);
+    void *context;
+} SkrBlockCacheResource;
+
 /* Pointers in a view remain valid until the next cache mutation or destroy. */
 typedef struct SkrBlockCacheView {
     const uint8_t *source;
     size_t source_size;
     const uint8_t *payload;
     size_t payload_size;
+    void *resource;
 } SkrBlockCacheView;
 
 struct SkrBlockCacheEntry;
 
 /*
- * A bounded, deterministic LRU cache. The byte limit covers owned source and
- * payload bytes (not entry metadata). This object is not thread-safe; callers
+ * A bounded, deterministic LRU cache. The byte limit covers the source,
+ * payload and declared resource sizes (excluding entry metadata). Callers
  * must provide external synchronization when sharing it between threads.
  */
 typedef struct SkrBlockCache {
@@ -76,6 +84,20 @@ SkrBlockCacheStatus skr_block_cache_put(SkrBlockCache *cache,
                                         const SkrBlockCacheKey *key,
                                         const uint8_t *payload,
                                         size_t payload_size);
+
+/*
+ * Copies the source and payload and accepts an optional owned resource.
+ * A supplied resource needs a value and a release callback. Its declared
+ * byte size may be zero. Ownership transfers only on success. A view borrows
+ * the resource until the entry is removed, which calls release exactly once
+ * with the supplied context. The caller keeps any borrowed context valid
+ * through that call. The callback must not operate on the cache that calls it.
+ */
+SkrBlockCacheStatus skr_block_cache_put_resource(SkrBlockCache *cache,
+                                                 const SkrBlockCacheKey *key,
+                                                 const uint8_t *payload,
+                                                 size_t payload_size,
+                                                 const SkrBlockCacheResource *resource);
 
 /* A successful call sets found to zero or one. Hits become most-recently used. */
 SkrBlockCacheStatus skr_block_cache_lookup(SkrBlockCache *cache,

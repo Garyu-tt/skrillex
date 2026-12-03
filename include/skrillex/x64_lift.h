@@ -32,9 +32,12 @@ typedef enum SkrX64AddressSegment {
  * The effective offset is displacement + base + (index << scale_shift),
  * modulo 2^64. An absent register contributes zero. RIP-relative plans
  * include the following RIP in displacement and have no base register.
+ * A bit string also adds 8 * floor(signed bit offset / 64). The bit offset
+ * comes from data_register.
  * The machine supplies the register state immediately before the access.
  * System Mode applies the selected segment base when checking linear memory
- * and gives the isolated FS/GS instruction an operand buffer at address zero.
+ * and gives isolated FS/GS and bit-string instructions an operand buffer at
+ * address zero.
  */
 typedef struct SkrX64MemoryAccess {
     uint64_t displacement;
@@ -45,10 +48,14 @@ typedef struct SkrX64MemoryAccess {
     uint8_t is_store;
     uint8_t data_register;
     uint8_t segment;
-    uint8_t is_read_modify_write; /* An ADD reads the operand before its staged store. */
+    uint8_t is_read_modify_write; /* Reads the RAM operand before its staged store. */
     uint8_t register_shift; /* Eight for AH, CH, DH or BH. */
     uint8_t is_immediate_store;
-    uint8_t is_read_only_alu; /* CMP and TEST consume a checked RAM read. */
+    uint8_t is_read_only_alu; /* The ALU instruction consumes a checked RAM read. */
+    uint8_t load_register_width; /* Widening destination bytes, or zero for an ordinary access. */
+    uint8_t load_sign_extend;
+    uint8_t is_bit_string; /* Qword RAM operand with a signed bit offset in data_register. */
+    uint8_t is_ram_only; /* This operand cannot be dispatched to an MMIO device. */
     uint64_t store_value; /* Immediate operand at the destination width. */
 } SkrX64MemoryAccess;
 
@@ -69,7 +76,7 @@ typedef struct SkrX64LiftResult {
 /*
  * Lift a bounded x86-64 block into an initialized USIR program. Supported
  * forms include 32/64-bit register integer operations, direct relative
- * JMP/Jcc, NOP, 8/16/32/64-bit MOV and memory-destination ADD with a register source.
+ * JMP/Jcc, NOP, MOV and widening moves, and checked RAM read-modify-write integer operations.
  * Narrow MOV preserves the destination bits outside the operand.
  * A 32-bit register write zero-extends to the full 64-bit guest register.
  * The register array follows x86 encoding order. Each memory instruction

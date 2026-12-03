@@ -6,6 +6,7 @@
 #include "skrillex/native_code.h"
 
 #include <errno.h>
+#include <stdlib.h>
 #include <string.h>
 
 #if defined(__SWITCH__)
@@ -17,6 +18,14 @@
 #endif
 
 typedef UsirStatus (*SkrNativeMachineFunction)(UsirMachine *machine);
+
+struct SkrNativeCode {
+    void *executable;
+    size_t allocation_size;
+#if defined(__SWITCH__)
+    Jit jit;
+#endif
+};
 
 static void reset_result(SkrNativeCodeResult *result) {
     memset(result, 0, sizeof *result);
@@ -43,17 +52,10 @@ SkrNativeCodeCapability skr_native_code_capability(void) {
 #endif
 }
 
-#if defined(__SWITCH__) || (defined(__aarch64__) && defined(__linux__))
-static int valid_machine_status(UsirStatus status) {
-    return (unsigned)status <= (unsigned)USIR_STATUS_NO_TERMINATOR;
-}
-#endif
-
 #if defined(__aarch64__) && defined(__linux__) && !defined(__SWITCH__)
-static SkrNativeCodeStatus execute_linux(const uint8_t *code,
-                                         size_t code_size,
-                                         UsirMachine *machine,
-                                         SkrNativeCodeResult *result) {
+static SkrNativeCodeStatus open_code(const uint8_t *code, size_t code_size,
+                                     SkrNativeCode *prepared,
+                                     SkrNativeCodeResult *result) {
     long page_query = sysconf(_SC_PAGESIZE);
     if (page_query <= 0)
         return fail_result(result, SKR_NATIVE_CODE_PLATFORM_ERROR,
@@ -79,32 +81,11 @@ static SkrNativeCodeStatus execute_linux(const uint8_t *code,
     }
     __builtin___clear_cache((char *)mapping, (char *)mapping + code_size);
 
-    SkrNativeMachineFunction function;
-    _Static_assert(sizeof function == sizeof mapping,
-                   "function and object pointers must have equal size");
-    memcpy(&function, &mapping, sizeof function);
-    UsirMachine candidate = *machine;
-    UsirStatus returned = function(&candidate);
-    result->executed = 1;
-    result->machine_status = returned;
-    SkrNativeCodeStatus status = SKR_NATIVE_CODE_OK;
-    if (!valid_machine_status(returned)) {
-        status = SKR_NATIVE_CODE_INVALID_RETURN;
-    } else {
-        *machine = candidate;
-    }
-
-    if (munmap(mapping, allocation_size) != 0) {
-        result->status = SKR_NATIVE_CODE_CLEANUP_FAILED;
-        result->platform_error = (uint64_t)errno;
-        return result->status;
-    }
-    result->status = status;
-    return status;
+    prepared->executable = mapping;
+    prepared->allocation_size = allocation_size;
+    return SKR_NATIVE_CODE_OK;
 }
-#endif
-
-#if defined(__SWITCH__)
+#elif defined(__SWITCH__)
 static SkrNativeCodeStatus switch_create_status(Result rc) {
     if (rc == MAKERESULT(Module_Libnx, LibnxError_JitUnavailable))
         return SKR_NATIVE_CODE_UNAVAILABLE;
@@ -113,10 +94,9 @@ static SkrNativeCodeStatus switch_create_status(Result rc) {
     return SKR_NATIVE_CODE_PLATFORM_ERROR;
 }
 
-static SkrNativeCodeStatus execute_switch(const uint8_t *code,
-                                          size_t code_size,
-                                          UsirMachine *machine,
-                                          SkrNativeCodeResult *result) {
+static SkrNativeCodeStatus open_code(const uint8_t *code, size_t code_size,
+                                     SkrNativeCode *prepared,
+                                     SkrNativeCodeResult *result) {
     const size_t page_size = 0x1000;
     if (code_size > SIZE_MAX - (page_size - 1))
         return fail_result(result, SKR_NATIVE_CODE_SIZE_LIMIT, 0);
@@ -124,52 +104,85 @@ static SkrNativeCodeStatus execute_switch(const uint8_t *code,
                              ~(page_size - 1);
     result->allocation_size = allocation_size;
 
-    Jit jit;
-    Result rc = jitCreate(&jit, allocation_size);
+    Jit *jit = &prepared->jit;
+    Result rc = jitCreate(jit, allocation_size);
     if (R_FAILED(rc))
         return fail_result(result, switch_create_status(rc), (uint64_t)rc);
-    rc = jitTransitionToWritable(&jit);
+    rc = jitTransitionToWritable(jit);
     if (R_FAILED(rc)) {
-        Result close_rc = jitClose(&jit);
-        (void)close_rc;
+        (void)jitClose(jit);
         return fail_result(result, SKR_NATIVE_CODE_PROTECTION_FAILED,
                            (uint64_t)rc);
     }
-    memcpy(jitGetRwAddr(&jit), code, code_size);
-    rc = jitTransitionToExecutable(&jit);
+    memcpy(jitGetRwAddr(jit), code, code_size);
+    rc = jitTransitionToExecutable(jit);
     if (R_FAILED(rc)) {
-        Result close_rc = jitClose(&jit);
-        (void)close_rc;
+        (void)jitClose(jit);
         return fail_result(result, SKR_NATIVE_CODE_PROTECTION_FAILED,
                            (uint64_t)rc);
     }
 
-    void *executable = jitGetRxAddr(&jit);
-    SkrNativeMachineFunction function;
-    _Static_assert(sizeof function == sizeof executable,
-                   "function and object pointers must have equal size");
-    memcpy(&function, &executable, sizeof function);
-    UsirMachine candidate = *machine;
-    UsirStatus returned = function(&candidate);
-    result->executed = 1;
-    result->machine_status = returned;
-    SkrNativeCodeStatus status = SKR_NATIVE_CODE_OK;
-    if (!valid_machine_status(returned)) {
-        status = SKR_NATIVE_CODE_INVALID_RETURN;
-    } else {
-        *machine = candidate;
-    }
-
-    rc = jitClose(&jit);
-    if (R_FAILED(rc)) {
-        result->status = SKR_NATIVE_CODE_CLEANUP_FAILED;
-        result->platform_error = (uint64_t)rc;
-        return result->status;
-    }
-    result->status = status;
-    return status;
+    prepared->executable = jitGetRxAddr(jit);
+    prepared->allocation_size = allocation_size;
+    return SKR_NATIVE_CODE_OK;
+}
+#else
+static SkrNativeCodeStatus open_code(const uint8_t *code, size_t code_size,
+                                     SkrNativeCode *prepared,
+                                     SkrNativeCodeResult *result) {
+    (void)code;
+    (void)code_size;
+    (void)prepared;
+    return fail_result(result, SKR_NATIVE_CODE_UNAVAILABLE, 0);
 }
 #endif
+
+static SkrNativeCodeStatus invoke_code(const SkrNativeCode *prepared,
+                                       UsirMachine *machine,
+                                       SkrNativeCodeResult *result) {
+#if defined(__SWITCH__) || (defined(__aarch64__) && defined(__linux__))
+    SkrNativeMachineFunction function;
+    _Static_assert(sizeof function == sizeof prepared->executable,
+                   "function and object pointers must have equal size");
+    memcpy(&function, &prepared->executable, sizeof function);
+    result->allocation_size = prepared->allocation_size;
+    UsirMachine candidate = *machine;
+    const UsirStatus returned = function(&candidate);
+    result->executed = 1;
+    result->machine_status = returned;
+    if ((unsigned)returned > (unsigned)USIR_STATUS_NO_TERMINATOR)
+        return fail_result(result, SKR_NATIVE_CODE_INVALID_RETURN, 0);
+    *machine = candidate;
+    return SKR_NATIVE_CODE_OK;
+#else
+    (void)prepared;
+    (void)machine;
+    return fail_result(result, SKR_NATIVE_CODE_UNAVAILABLE, 0);
+#endif
+}
+
+static SkrNativeCodeStatus close_code(SkrNativeCode *prepared,
+                                      SkrNativeCodeResult *result) {
+    result->allocation_size = prepared->allocation_size;
+#if defined(__SWITCH__)
+    Result rc = jitClose(&prepared->jit);
+    if (R_FAILED(rc))
+        return fail_result(result, SKR_NATIVE_CODE_CLEANUP_FAILED, (uint64_t)rc);
+#elif defined(__aarch64__) && defined(__linux__)
+    if (munmap(prepared->executable, prepared->allocation_size) != 0)
+        return fail_result(result, SKR_NATIVE_CODE_CLEANUP_FAILED, (uint64_t)errno);
+#endif
+    return SKR_NATIVE_CODE_OK;
+}
+
+static SkrNativeCodeStatus validate_code(const uint8_t *code, size_t code_size,
+                                         SkrNativeCodeResult *result) {
+    if (!code || !code_size || code_size % 4)
+        return fail_result(result, SKR_NATIVE_CODE_INVALID_ARGUMENT, 0);
+    if (code_size > SKR_NATIVE_CODE_MAX_SIZE)
+        return fail_result(result, SKR_NATIVE_CODE_SIZE_LIMIT, 0);
+    return SKR_NATIVE_CODE_OK;
+}
 
 SkrNativeCodeStatus skr_native_code_execute_machine(
     const uint8_t *code, size_t code_size, UsirMachine *machine,
@@ -177,18 +190,64 @@ SkrNativeCodeStatus skr_native_code_execute_machine(
     SkrNativeCodeResult local_result;
     if (!result) result = &local_result;
     reset_result(result);
-    if (!code || !code_size || code_size % 4 || !machine)
+    if (!machine)
         return fail_result(result, SKR_NATIVE_CODE_INVALID_ARGUMENT, 0);
-    if (code_size > SKR_NATIVE_CODE_MAX_SIZE)
-        return fail_result(result, SKR_NATIVE_CODE_SIZE_LIMIT, 0);
+    SkrNativeCodeStatus status = validate_code(code, code_size, result);
+    if (status != SKR_NATIVE_CODE_OK) return status;
 
-#if defined(__SWITCH__)
-    return execute_switch(code, code_size, machine, result);
-#elif defined(__aarch64__) && defined(__linux__)
-    return execute_linux(code, code_size, machine, result);
-#else
-    return fail_result(result, SKR_NATIVE_CODE_UNAVAILABLE, 0);
-#endif
+    SkrNativeCode prepared;
+    status = open_code(code, code_size, &prepared, result);
+    if (status != SKR_NATIVE_CODE_OK) return status;
+    status = invoke_code(&prepared, machine, result);
+    SkrNativeCodeStatus cleanup = close_code(&prepared, result);
+    return cleanup == SKR_NATIVE_CODE_OK ? status : cleanup;
+}
+
+SkrNativeCodeStatus skr_native_code_prepare_machine(
+    const uint8_t *code, size_t code_size, SkrNativeCode **prepared,
+    SkrNativeCodeResult *result) {
+    SkrNativeCodeResult local_result;
+    if (!result) result = &local_result;
+    reset_result(result);
+    if (!prepared || *prepared)
+        return fail_result(result, SKR_NATIVE_CODE_INVALID_ARGUMENT, 0);
+    SkrNativeCodeStatus status = validate_code(code, code_size, result);
+    if (status != SKR_NATIVE_CODE_OK) return status;
+    if (result->capability == SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE)
+        return fail_result(result, SKR_NATIVE_CODE_UNAVAILABLE, 0);
+
+    SkrNativeCode *owned = malloc(sizeof *owned);
+    if (!owned) return fail_result(result, SKR_NATIVE_CODE_ALLOCATION_FAILED, 0);
+    status = open_code(code, code_size, owned, result);
+    if (status != SKR_NATIVE_CODE_OK) {
+        free(owned);
+        return status;
+    }
+    *prepared = owned;
+    return SKR_NATIVE_CODE_OK;
+}
+
+SkrNativeCodeStatus skr_native_code_execute_prepared_machine(
+    const SkrNativeCode *prepared, UsirMachine *machine,
+    SkrNativeCodeResult *result) {
+    SkrNativeCodeResult local_result;
+    if (!result) result = &local_result;
+    reset_result(result);
+    if (!prepared || !machine)
+        return fail_result(result, SKR_NATIVE_CODE_INVALID_ARGUMENT, 0);
+    return invoke_code(prepared, machine, result);
+}
+
+SkrNativeCodeStatus skr_native_code_release(SkrNativeCode *prepared,
+                                           SkrNativeCodeResult *result) {
+    SkrNativeCodeResult local_result;
+    if (!result) result = &local_result;
+    reset_result(result);
+    if (!prepared) return SKR_NATIVE_CODE_OK;
+
+    const SkrNativeCodeStatus status = close_code(prepared, result);
+    free(prepared);
+    return status;
 }
 
 const char *skr_native_code_status_name(SkrNativeCodeStatus status) {

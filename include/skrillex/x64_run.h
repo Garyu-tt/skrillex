@@ -29,7 +29,9 @@ typedef enum SkrX64RunStatus {
     SKR_X64_RUN_INTERRUPT_FAULT,
     SKR_X64_RUN_HALTED,
     SKR_X64_RUN_PRIVILEGE_FAULT,
-    SKR_X64_RUN_SYSCALL_FAULT
+    SKR_X64_RUN_SYSCALL_FAULT,
+    SKR_X64_RUN_DIVIDE_FAULT, /* Divide error recurred without retiring an instruction. */
+    SKR_X64_RUN_PORT_IO_FAULT
 } SkrX64RunStatus;
 
 typedef struct SkrX64RunResult {
@@ -37,7 +39,7 @@ typedef struct SkrX64RunResult {
     uint64_t guest_pc;
     size_t instructions;
     size_t native_blocks;
-    size_t cache_hits;
+    size_t cache_hits; /* Reused reference or native translations that executed. */
     size_t invalidated_blocks;
     size_t mmio_accesses;
     uint64_t memory_address;
@@ -58,6 +60,10 @@ typedef struct SkrX64RunResult {
     SkrX64SyscallStatus syscall_status;
     size_t syscall_entries;
     size_t syscall_returns;
+    size_t port_io_accesses; /* Successfully retired scalar IN/OUT instructions. */
+    SkrMachineStatus port_io_status; /* Status of the last attempted port transaction. */
+    uint16_t port_io_port;
+    uint8_t port_io_width;
 } SkrX64RunResult;
 
 #define SKR_X64_SYSTEM_DEFINED_FLAGS ((UINT64_C(1) << USIR_FLAG_COUNT) - 1)
@@ -107,15 +113,24 @@ typedef struct SkrX64SystemState {
     unsigned supervisor_data_segments; /* Cached permissions at ModR/M indices ES=0, DS=3, FS=4, GS=5. */
     uint64_t cr4;
     unsigned cr4_loaded; /* Zero seeds CR4 from the paging configuration. */
+    uint64_t cr0_extra_flags; /* Active CR0.MP and CR0.AM after mmu_controls_loaded. */
 } SkrX64SystemState;
 
 typedef void (*SkrX64RouteInterrupts)(void *context, SkrX64Lapic *lapic);
+
+/* A serialized guest I/O port transaction, with width 1, 2 or 4 bytes.
+ * For OUT, *value holds the truncated accumulator. For IN, fill *value on
+ * success. A rejected access must have no device side effects. */
+typedef SkrMachineStatus (*SkrX64PortIo)(void *context, uint16_t port,
+                                       unsigned width, unsigned write, uint32_t *value);
 
 typedef struct SkrX64SystemConfig {
     SkrX64InterruptConfig idt; /* The runner supplies its own RFLAGS mask. */
     SkrX64Lapic *lapic;
     SkrX64RouteInterrupts route_interrupts;
     void *route_context;
+    SkrX64PortIo port_io; /* Optional CPL0 bus. NULL leaves ports unmapped. */
+    void *port_io_context;
 } SkrX64SystemConfig;
 
 /*
@@ -182,10 +197,11 @@ SkrX64RunStatus skr_x64_run_machine_paged(const SkrMachine *machine,
  * IRETQ each use one. HLT returns HALTED while awaiting an eligible IRQ.
  * State is in/out: after a runtime stop it describes the last committed
  * boundary, including the interrupt shadow needed to resume later.
- * MOVS with 64-bit addresses commits one RAM-to-RAM element at a time.
- * REP keeps RIP at the instruction until RCX reaches zero. A page fault
- * preserves completed elements and their updated RSI, RDI and RCX. Long
- * REP sequences can return BUDGET_EXHAUSTED before any instruction retires.
+ * MOVS and STOS with 64-bit addresses commit one checked RAM element at
+ * a time. REP keeps RIP at the instruction until RCX reaches zero. A
+ * page fault preserves completed elements and their updated indices
+ * and count. Long REP sequences can return BUDGET_EXHAUSTED before any
+ * instruction retires.
  * Supply bit 1 in RFLAGS. Modeled flags are arithmetic, DF, IF and RF.
  * Guest interrupt handlers and resumed instructions use the same code span.
  * LIDT loads a ten-byte RAM descriptor and persists IDTR in state. The
@@ -195,7 +211,7 @@ SkrX64RunStatus skr_x64_run_machine_paged(const SkrMachine *machine,
  * MOV to/from CR3 uses the four-level, no-PCID profile. A successful write
  * persists CR3 and invalidates native blocks before the next fetch. The
  * MOV forms for CR2 and CR3 leave arithmetic flags undefined.
- * MOV to/from CR4 persists PAE and PGE for the same four-level profile.
+ * MOV to/from CR4 persists PAE, PSE and PGE for the same four-level profile.
  * LGDT and SGDT use ten-byte paged RAM operands. Register MOV can read
  * CS and SS or load SS. REX.W far JMP loads CS and RIP from a ten-byte
  * paged RAM pointer. MOV SS defers pending interrupts for one instruction.
@@ -206,8 +222,9 @@ SkrX64RunStatus skr_x64_run_machine_paged(const SkrMachine *machine,
  * With an active GDT, a CPL0 IRETQ can restore a CPL3 frame. User instructions
  * and operands use user page permissions. IRQ and #PF can return to CPL0
  * through TSS.RSP0 or IST. Recognized privileged instructions at CPL3 stop
- * before retirement. System PUSH and direct E8 CALL write checked qwords to
- * the guest stack. POP and C3 RET read checked qwords in both supported rings.
+ * before retirement. System PUSH and near CALL write checked qwords to the
+ * guest stack, including calls through a register or a checked RAM pointer.
+ * POP and C3 RET read checked qwords in both supported rings.
  * The 48 CB far return consumes two qwords and loads a same-ring CPL0
  * code descriptor.
  * The guest can program EFER.SCE, STAR, LSTAR and FMASK through RDMSR/WRMSR.
@@ -215,7 +232,8 @@ SkrX64RunStatus skr_x64_run_machine_paged(const SkrMachine *machine,
  * The guest can program the canonical FS/GS bases and kernel GS through MSRs.
  * SWAPGS exchanges GS and kernel GS at CPL0. System memory MOV accepts FS/GS
  * overrides and applies the current base before checking guest page rights.
- * MOV CR0 can change write protection within the prepared long-mode profile.
+ * MOV CR0 can change write protection within the prepared long-mode profile
+ * and retain MP and AM for readback.
  * EFER.NXE can change when supported by the initial paging configuration.
  * CPUID queries the bounded guest CPU profile at CPL0 or CPL3. CPL0 INVLPG
  * invalidates native blocks for a canonical operand without accessing its page.

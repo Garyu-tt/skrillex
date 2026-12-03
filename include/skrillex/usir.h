@@ -118,6 +118,14 @@ typedef enum UsirOpcode {
     USIR_OP_GET_REGISTER_SLICE,
     USIR_OP_SET_REGISTER_SLICE,
 
+    /* Update a flag only when the first i1 operand is true. */
+    USIR_OP_SET_FLAG_IF,
+    USIR_OP_UNDEFINE_FLAG_IF,
+
+    /* Widen one i8/i16/i32 value to a larger i16/i32/i64 integer. */
+    USIR_OP_ZERO_EXTEND,
+    USIR_OP_SIGN_EXTEND,
+
     USIR_OP_COUNT
 } UsirOpcode;
 
@@ -158,6 +166,8 @@ typedef struct UsirMachine {
     uint64_t memory_base;
 } UsirMachine;
 
+typedef struct UsirPreparedProgram UsirPreparedProgram;
+
 UsirType usir_type_void(void);
 UsirType usir_type_integer(unsigned bits);
 UsirType usir_type_float(unsigned bits);
@@ -189,6 +199,29 @@ UsirStatus usir_validate(const UsirProgram *program,
 UsirStatus usir_execute(const UsirProgram *program,
                         UsirMachine *machine,
                         uint64_t *return_value);
+
+/*
+ * Validate a scalar program, take ownership of its buffers, and allocate
+ * reusable SSA storage. The output slot must be initialized to NULL. On
+ * success program is reinitialized and owned_bytes, if supplied, receives the
+ * retained allocation sizes. On failure these outputs and program are
+ * unchanged.
+ */
+UsirStatus usir_prepare_execution(UsirProgram *program,
+                                  UsirPreparedProgram **prepared,
+                                  size_t *owned_bytes);
+
+/*
+ * Execute without allocating or validating again. Machine effects and the
+ * return value follow usir_execute, including effects before a runtime
+ * error. Calls using the same prepared object must not overlap.
+ */
+UsirStatus usir_execute_prepared(UsirPreparedProgram *prepared,
+                                 UsirMachine *machine,
+                                 uint64_t *return_value);
+
+/* Free the prepared program and its SSA storage. NULL is accepted. */
+void usir_free_prepared(UsirPreparedProgram *prepared);
 
 int usir_opcode_is_executable(UsirOpcode opcode);
 const char *usir_opcode_name(UsirOpcode opcode);

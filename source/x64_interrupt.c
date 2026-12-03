@@ -8,6 +8,9 @@
 enum {
     GATE_SIZE = 16,
     GATE_IST = 7u,
+    GATE_TYPE_MASK = 0x9fu,
+    GATE_PRESENT_INTERRUPT = 0x8eu,
+    GATE_PRESENT_TRAP = 0x8fu,
     DESCRIPTOR_SIZE = 8,
     TSS_DESCRIPTOR_SIZE = 16,
     DESCRIPTOR_ACCESS = 5,
@@ -400,6 +403,7 @@ static SkrX64InterruptStatus enter_interrupt(const SkrMachine *machine,
                                              const SkrX64MmuConfig *paging,
                                              const SkrX64InterruptConfig *config,
                                              SkrX64Lapic *lapic, unsigned vector,
+                                             int fault_class,
                                              const uint32_t *error_code,
                                              SkrX64InterruptState *state,
                                              SkrX64InterruptResult *result) {
@@ -409,7 +413,7 @@ static SkrX64InterruptStatus enter_interrupt(const SkrMachine *machine,
     if (!machine || !paging || !config || !state || vector > 255 ||
         !valid_selectors(config) || !canonical_span(state->rip, 1))
         return SKR_X64_INTERRUPT_INVALID_ARGUMENT;
-    const uint64_t saved_flags = state->rflags | (error_code ? SKR_X64_INTERRUPT_RFLAGS_RF : 0);
+    const uint64_t saved_flags = state->rflags | (fault_class ? SKR_X64_INTERRUPT_RFLAGS_RF : 0);
     if (!valid_rflags(saved_flags, config))
         return SKR_X64_INTERRUPT_INVALID_ARGUMENT;
 
@@ -429,10 +433,13 @@ static SkrX64InterruptStatus enter_interrupt(const SkrMachine *machine,
     uint8_t gate[GATE_SIZE];
     read_staged(&idt, gate);
     /* Gate DPL is consulted for a software INT. */
+    const unsigned gate_type = gate[5] & GATE_TYPE_MASK;
     const unsigned ist = gate[4] & GATE_IST;
     const int cpl_change = (config->cs & SELECTOR_RPL) != 0;
     const int switch_stack = cpl_change || ist;
-    if ((gate[4] & ~GATE_IST) || (gate[5] & 0x9f) != 0x8e || load_le(gate + 12, 4) ||
+    if ((gate[4] & ~GATE_IST) ||
+        (gate_type != GATE_PRESENT_INTERRUPT && gate_type != GATE_PRESENT_TRAP) ||
+        load_le(gate + 12, 4) ||
         (switch_stack && (!config->gdtr_loaded || !task_gdt_selector(config->tr.selector))))
         return fault_at(result, gate_address, SKR_X64_INTERRUPT_INVALID_GATE);
     uint16_t target_cs = (uint16_t)load_le(gate + 2, 2);
@@ -505,8 +512,9 @@ static SkrX64InterruptStatus enter_interrupt(const SkrMachine *machine,
     state->rsp = frame_address;
     state->cs = target_cs;
     state->ss = cpl_change ? 0 : config->ss;
-    state->rflags &= ~(SKR_X64_INTERRUPT_RFLAGS_IF | RFLAGS_TF | RFLAGS_NT |
-                       SKR_X64_INTERRUPT_RFLAGS_RF);
+    state->rflags &= ~(RFLAGS_TF | RFLAGS_NT | SKR_X64_INTERRUPT_RFLAGS_RF);
+    if (gate_type == GATE_PRESENT_INTERRUPT)
+        state->rflags &= ~SKR_X64_INTERRUPT_RFLAGS_IF;
     return SKR_X64_INTERRUPT_OK;
 }
 
@@ -516,7 +524,7 @@ SkrX64InterruptStatus skr_x64_interrupt_enter(const SkrMachine *machine,
                                               unsigned vector,
                                               SkrX64InterruptState *state,
                                               SkrX64InterruptResult *result) {
-    return enter_interrupt(machine, paging, config, NULL, vector, NULL, state, result);
+    return enter_interrupt(machine, paging, config, NULL, vector, 0, NULL, state, result);
 }
 
 SkrX64InterruptStatus skr_x64_interrupt_enter_pending(const SkrMachine *machine,
@@ -529,7 +537,16 @@ SkrX64InterruptStatus skr_x64_interrupt_enter_pending(const SkrMachine *machine,
         if (result) *result = (SkrX64InterruptResult){0};
         return SKR_X64_INTERRUPT_INVALID_ARGUMENT;
     }
-    return enter_interrupt(machine, paging, config, lapic, vector, NULL, state, result);
+    return enter_interrupt(machine, paging, config, lapic, vector, 0, NULL, state, result);
+}
+
+SkrX64InterruptStatus skr_x64_interrupt_enter_divide_error(const SkrMachine *machine,
+                                                           const SkrX64MmuConfig *paging,
+                                                           const SkrX64InterruptConfig *config,
+                                                           SkrX64InterruptState *state,
+                                                           SkrX64InterruptResult *result) {
+    return enter_interrupt(machine, paging, config, NULL, SKR_X64_INTERRUPT_DIVIDE_ERROR_VECTOR,
+                           1, NULL, state, result);
 }
 
 SkrX64InterruptStatus skr_x64_interrupt_enter_page_fault(const SkrMachine *machine,
@@ -547,7 +564,7 @@ SkrX64InterruptStatus skr_x64_interrupt_enter_page_fault(const SkrMachine *machi
         return SKR_X64_INTERRUPT_INVALID_ARGUMENT;
     }
     return enter_interrupt(machine, paging, config, NULL, SKR_X64_INTERRUPT_PAGE_FAULT_VECTOR,
-                           &error_code, state, result);
+                           1, &error_code, state, result);
 }
 
 SkrX64InterruptStatus skr_x64_interrupt_retfq(const SkrMachine *machine,

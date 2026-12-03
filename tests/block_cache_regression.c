@@ -203,12 +203,122 @@ static void prefix_and_image_fixture(void) {
     skr_block_cache_destroy(&cache);
 }
 
+static void record_release(void *value, void *context) {
+    unsigned *count = value;
+    ++*count;
+    if (context) {
+        unsigned *context_count = context;
+        ++*context_count;
+    }
+}
+
+static void resource_budget_and_replacement_fixture(void) {
+    SkrBlockCache cache = SKR_BLOCK_CACHE_INITIALIZER;
+    assert(skr_block_cache_init(&cache, 2, 20) == SKR_BLOCK_CACHE_OK);
+    const uint8_t bytes[] = {1, 2};
+    const uint8_t payload[] = {9};
+    SkrBlockCacheKey a = key(SKR_GUEST_ARCH_AMD64, 64, 100, bytes, sizeof bytes);
+    SkrBlockCacheKey b = key(SKR_GUEST_ARCH_AMD64, 64, 200, bytes, sizeof bytes);
+    SkrBlockCacheKey c = key(SKR_GUEST_ARCH_AMD64, 64, 300, bytes, sizeof bytes);
+    unsigned released_a = 0, released_b = 0, released_c = 0;
+    unsigned released_replacement = 0, released_rejected = 0;
+    unsigned accepted_context = 0, rejected_context = 0;
+    const SkrBlockCacheResource resource_a = {&released_a, 5, record_release, &accepted_context};
+    const SkrBlockCacheResource resource_b = {&released_b, 5, record_release, &accepted_context};
+    const SkrBlockCacheResource resource_c = {&released_c, 0, record_release, NULL};
+    const SkrBlockCacheResource replacement = {
+        &released_replacement, 10, record_release, &accepted_context
+    };
+    SkrBlockCacheResource rejected = {&released_rejected, 18, record_release, &rejected_context};
+
+    assert(skr_block_cache_put_resource(&cache, &a, payload, sizeof payload, &resource_a) ==
+           SKR_BLOCK_CACHE_OK);
+    assert(skr_block_cache_put_resource(&cache, &b, payload, sizeof payload, &resource_b) ==
+           SKR_BLOCK_CACHE_OK);
+    assert(skr_block_cache_byte_count(&cache) == 16);
+    SkrBlockCacheView view;
+    int found;
+    assert(skr_block_cache_lookup_prefix(&cache, &a, &view, &found) == SKR_BLOCK_CACHE_OK);
+    assert(found && view.resource == &released_a);
+
+    assert(skr_block_cache_put_resource(&cache, &a, payload, sizeof payload, &rejected) ==
+           SKR_BLOCK_CACHE_ENTRY_TOO_LARGE);
+    rejected.bytes = SIZE_MAX;
+    assert(skr_block_cache_put_resource(&cache, &a, payload, sizeof payload, &rejected) ==
+           SKR_BLOCK_CACHE_ENTRY_TOO_LARGE);
+    const SkrBlockCacheResource invalid = {NULL, 0, record_release, NULL};
+    assert(skr_block_cache_put_resource(&cache, &a, payload, sizeof payload, &invalid) ==
+           SKR_BLOCK_CACHE_INVALID_ARGUMENT);
+    assert(!released_rejected && !released_a && !released_b && !accepted_context && !rejected_context);
+    assert(skr_block_cache_entry_count(&cache) == 2 && skr_block_cache_byte_count(&cache) == 16);
+    rejected.release(rejected.value, rejected.context);
+
+    /* A third entry fits within the byte limit but exceeds the entry limit. */
+    assert(skr_block_cache_put_resource(&cache, &c, payload, sizeof payload, &resource_c) ==
+           SKR_BLOCK_CACHE_OK);
+    assert(!released_a && released_b == 1 && !released_c);
+    assert(skr_block_cache_byte_count(&cache) == 11);
+    assert(lookup(&cache, &c, &view) && view.resource == &released_c);
+    assert(!lookup(&cache, &b, &view) && !view.resource);
+
+    /* The replacement fits by itself but also evicts A to meet the byte limit. */
+    assert(skr_block_cache_put_resource(&cache, &c, payload, sizeof payload, &replacement) ==
+           SKR_BLOCK_CACHE_OK);
+    assert(released_a == 1 && released_b == 1 && released_c == 1 && !released_replacement);
+    assert(skr_block_cache_entry_count(&cache) == 1 && skr_block_cache_byte_count(&cache) == 13);
+    assert(lookup(&cache, &c, &view) && view.resource == &released_replacement);
+    assert(skr_block_cache_put(&cache, &c, payload, sizeof payload) == SKR_BLOCK_CACHE_OK);
+    assert(released_replacement == 1 && skr_block_cache_byte_count(&cache) == 3);
+    assert(lookup(&cache, &c, &view) && !view.resource);
+    skr_block_cache_destroy(&cache);
+    assert(released_a == 1 && released_b == 1 && released_c == 1);
+    assert(released_replacement == 1 && released_rejected == 1);
+    assert(accepted_context == 3 && rejected_context == 1);
+}
+
+static void resource_invalidation_and_teardown_fixture(void) {
+    SkrBlockCache cache = SKR_BLOCK_CACHE_INITIALIZER;
+    assert(skr_block_cache_init(&cache, 4, 32) == SKR_BLOCK_CACHE_OK);
+    const uint8_t bytes[] = {1};
+    const uint8_t changed[] = {2};
+    unsigned releases[4] = {0};
+    unsigned contexts[4] = {0};
+    for (size_t index = 0; index < 3; ++index) {
+        SkrBlockCacheKey entry = key(SKR_GUEST_ARCH_AMD64, 64, 100 + index, bytes, sizeof bytes);
+        const SkrBlockCacheResource resource = {&releases[index], 4, record_release, &contexts[index]};
+        assert(skr_block_cache_put_resource(&cache, &entry, bytes, sizeof bytes, &resource) ==
+               SKR_BLOCK_CACHE_OK);
+    }
+    assert(skr_block_cache_byte_count(&cache) == 18);
+    size_t invalidated;
+    assert(skr_block_cache_invalidate_write(&cache, 100, 1, &invalidated) == SKR_BLOCK_CACHE_OK);
+    assert(invalidated == 1 && releases[0] == 1 && !releases[1] && !releases[2]);
+    assert(contexts[0] == 1 && !contexts[1] && !contexts[2]);
+    assert(skr_block_cache_revalidate_image(&cache, 101, bytes, sizeof bytes) == 0);
+    assert(!releases[1]);
+    assert(skr_block_cache_revalidate_image(&cache, 101, changed, sizeof changed) == 1);
+    assert(releases[1] == 1 && !releases[2] && skr_block_cache_byte_count(&cache) == 6);
+    skr_block_cache_clear(&cache);
+    assert(releases[2] == 1 && skr_block_cache_byte_count(&cache) == 0);
+
+    SkrBlockCacheKey last = key(SKR_GUEST_ARCH_AMD64, 64, 300, bytes, sizeof bytes);
+    const SkrBlockCacheResource last_resource = {&releases[3], 4, record_release, &contexts[3]};
+    assert(skr_block_cache_put_resource(&cache, &last, bytes, sizeof bytes, &last_resource) ==
+           SKR_BLOCK_CACHE_OK);
+    skr_block_cache_destroy(&cache);
+    skr_block_cache_destroy(&cache);
+    for (size_t index = 0; index < 4; ++index)
+        assert(releases[index] == 1 && contexts[index] == 1);
+}
+
 int main(void) {
     exact_key_and_ownership_fixture();
     lru_and_replacement_fixture();
     invalidation_fixture();
     address_boundary_and_invalid_fixture();
     prefix_and_image_fixture();
+    resource_budget_and_replacement_fixture();
+    resource_invalidation_and_teardown_fixture();
     puts("block cache regression: ok");
     return 0;
 }

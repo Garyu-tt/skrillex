@@ -13,6 +13,7 @@ typedef struct SkrBlockCacheEntry {
     size_t source_size;
     uint8_t *payload;
     size_t payload_size;
+    SkrBlockCacheResource resource;
 } SkrBlockCacheEntry;
 
 static int cache_is_ready(const SkrBlockCache *cache) {
@@ -54,11 +55,8 @@ static size_t find_entry(const SkrBlockCache *cache,
 }
 
 static void remove_entry(SkrBlockCache *cache, size_t index) {
-    SkrBlockCacheEntry *entry = &cache->entries[index];
-    size_t owned = entry->source_size + entry->payload_size;
-    free(entry->source);
-    free(entry->payload);
-    cache->bytes_used -= owned;
+    SkrBlockCacheEntry entry = cache->entries[index];
+    cache->bytes_used -= entry.source_size + entry.payload_size + entry.resource.bytes;
     if (index + 1 < cache->entry_count) {
         memmove(&cache->entries[index], &cache->entries[index + 1],
                 (cache->entry_count - index - 1) * sizeof *cache->entries);
@@ -66,6 +64,10 @@ static void remove_entry(SkrBlockCache *cache, size_t index) {
     --cache->entry_count;
     memset(&cache->entries[cache->entry_count], 0,
            sizeof *cache->entries);
+    free(entry.source);
+    free(entry.payload);
+    if (entry.resource.release)
+        entry.resource.release(entry.resource.value, entry.resource.context);
 }
 
 static void promote_entry(SkrBlockCache *cache, size_t index) {
@@ -107,14 +109,25 @@ SkrBlockCacheStatus skr_block_cache_put(SkrBlockCache *cache,
                                         const SkrBlockCacheKey *key,
                                         const uint8_t *payload,
                                         size_t payload_size) {
+    return skr_block_cache_put_resource(cache, key, payload, payload_size, NULL);
+}
+
+SkrBlockCacheStatus skr_block_cache_put_resource(SkrBlockCache *cache,
+                                                 const SkrBlockCacheKey *key,
+                                                 const uint8_t *payload,
+                                                 size_t payload_size,
+                                                 const SkrBlockCacheResource *resource) {
     if (!cache_is_ready(cache) || !key_is_valid(key) || !payload ||
-        !payload_size) {
+        !payload_size || (resource && (!resource->value || !resource->release))) {
         return SKR_BLOCK_CACHE_INVALID_ARGUMENT;
     }
     if (key->source_size > SIZE_MAX - payload_size)
         return SKR_BLOCK_CACHE_ENTRY_TOO_LARGE;
+    SkrBlockCacheResource retained = resource ? *resource : (SkrBlockCacheResource){0};
     size_t owned = key->source_size + payload_size;
-    if (owned > cache->max_bytes) return SKR_BLOCK_CACHE_ENTRY_TOO_LARGE;
+    if (owned > cache->max_bytes || retained.bytes > cache->max_bytes - owned)
+        return SKR_BLOCK_CACHE_ENTRY_TOO_LARGE;
+    owned += retained.bytes;
 
     uint8_t *source_copy = malloc(key->source_size);
     if (!source_copy) return SKR_BLOCK_CACHE_OUT_OF_MEMORY;
@@ -126,6 +139,16 @@ SkrBlockCacheStatus skr_block_cache_put(SkrBlockCache *cache,
     memcpy(source_copy, key->source, key->source_size);
     memcpy(payload_copy, payload, payload_size);
 
+    SkrBlockCacheEntry entry = {
+        .guest_architecture = key->guest_architecture,
+        .guest_mode = key->guest_mode,
+        .guest_pc = key->guest_pc,
+        .source = source_copy,
+        .source_size = key->source_size,
+        .payload = payload_copy,
+        .payload_size = payload_size,
+        .resource = retained
+    };
     size_t existing = find_entry(cache, key);
     if (existing < cache->entry_count) remove_entry(cache, existing);
     while (cache->entry_count >= cache->max_entries ||
@@ -133,14 +156,6 @@ SkrBlockCacheStatus skr_block_cache_put(SkrBlockCache *cache,
         remove_entry(cache, 0);
     }
 
-    SkrBlockCacheEntry entry;
-    entry.guest_architecture = key->guest_architecture;
-    entry.guest_mode = key->guest_mode;
-    entry.guest_pc = key->guest_pc;
-    entry.source = source_copy;
-    entry.source_size = key->source_size;
-    entry.payload = payload_copy;
-    entry.payload_size = payload_size;
     cache->entries[cache->entry_count++] = entry;
     cache->bytes_used += owned;
     return SKR_BLOCK_CACHE_OK;
@@ -177,6 +192,7 @@ static SkrBlockCacheStatus lookup(SkrBlockCache *cache,
     view->source_size = entry->source_size;
     view->payload = entry->payload;
     view->payload_size = entry->payload_size;
+    view->resource = entry->resource.value;
     *found = 1;
     promote_entry(cache, index);
     return SKR_BLOCK_CACHE_OK;

@@ -12,7 +12,10 @@ enum {
     AARCH64_MACHINE_NEXT_PC_OFFSET = 288,
     AARCH64_MACHINE_EXCEPTION_OFFSET = 296,
     AARCH64_MACHINE_EXITED_OFFSET = 300,
-    AARCH64_MACHINE_MEMORY_BASE_OFFSET = 304
+    AARCH64_MACHINE_MEMORY_BASE_OFFSET = 304,
+    AARCH64_MACHINE_SET_FLAG_WORDS = 9,
+    AARCH64_MACHINE_UNDEFINE_FLAG_WORDS = 4,
+    AARCH64_MACHINE_FLAG_GUARD_WORDS = 2
 };
 
 #if UINTPTR_MAX == UINT64_MAX
@@ -95,6 +98,8 @@ int skr_aarch64_opcode_is_supported(UsirOpcode opcode) {
     case USIR_OP_IAND:
     case USIR_OP_IOR:
     case USIR_OP_IXOR:
+    case USIR_OP_ZERO_EXTEND:
+    case USIR_OP_SIGN_EXTEND:
     case USIR_OP_RETURN:
         return 1;
     default:
@@ -112,15 +117,22 @@ int skr_aarch64_machine_opcode_is_supported(UsirOpcode opcode) {
     case USIR_OP_GET_FLAG:
     case USIR_OP_SET_FLAG:
     case USIR_OP_UNDEFINE_FLAG:
+    case USIR_OP_SET_FLAG_IF:
+    case USIR_OP_UNDEFINE_FLAG_IF:
     case USIR_OP_IADD:
     case USIR_OP_ISUB:
+    case USIR_OP_IMUL:
     case USIR_OP_IAND:
     case USIR_OP_IOR:
     case USIR_OP_IXOR:
     case USIR_OP_SHL:
     case USIR_OP_LSHR:
+    case USIR_OP_ASHR:
     case USIR_OP_ICMP_EQ:
     case USIR_OP_ICMP_ULT:
+    case USIR_OP_SELECT:
+    case USIR_OP_ZERO_EXTEND:
+    case USIR_OP_SIGN_EXTEND:
     case USIR_OP_CARRY_ADD:
     case USIR_OP_OVERFLOW_ADD:
     case USIR_OP_OVERFLOW_SUB:
@@ -184,7 +196,11 @@ static SkrAarch64EmitStatus preflight(const UsirProgram *program,
         case USIR_OP_IAND:
         case USIR_OP_IOR:
         case USIR_OP_IXOR:
-            if (!scalar_width(instruction->type))
+        case USIR_OP_ZERO_EXTEND:
+        case USIR_OP_SIGN_EXTEND:
+            if (!scalar_width(instruction->type) ||
+                ((opcode == USIR_OP_ZERO_EXTEND || opcode == USIR_OP_SIGN_EXTEND) &&
+                 !scalar_width(value_type(program, instruction->inputs[0]))))
                 return fail_emit(result, SKR_AARCH64_EMIT_UNSUPPORTED_TYPE,
                                  index, opcode,
                                  "integer operation type is not i32 or i64");
@@ -417,13 +433,18 @@ static SkrAarch64EmitStatus preflight_machine(
             emitted = 2;
             break;
         case USIR_OP_GET_REGISTER_SLICE:
+        case USIR_OP_ZERO_EXTEND:
             emitted = 3;
+            break;
+        case USIR_OP_SIGN_EXTEND:
+            emitted = instruction->type.bits == 16 ? 4 : 3;
             break;
         case USIR_OP_SET_REGISTER_SLICE:
             emitted = 4;
             break;
         case USIR_OP_SHL:
         case USIR_OP_LSHR:
+        case USIR_OP_ASHR:
             if (!scalar_width(instruction->type))
                 return unsupported_machine_type(result, index, opcode,
                                                 "stateful shift type is not i32/i64");
@@ -439,35 +460,35 @@ static SkrAarch64EmitStatus preflight_machine(
             plan->has_undefined_exit = 1;
             break;
         case USIR_OP_SET_FLAG:
-            if (!machine_i1(
-                    value_type(program, instruction->inputs[0])))
-                return unsupported_machine_type(
-                    result, index, opcode,
-                    "stateful flag write type is not i1");
-            emitted = 9;
+        case USIR_OP_SET_FLAG_IF:
+            emitted = AARCH64_MACHINE_SET_FLAG_WORDS;
+            if (opcode == USIR_OP_SET_FLAG_IF)
+                emitted += AARCH64_MACHINE_FLAG_GUARD_WORDS;
             break;
         case USIR_OP_UNDEFINE_FLAG:
-            emitted = 4;
+        case USIR_OP_UNDEFINE_FLAG_IF:
+            emitted = AARCH64_MACHINE_UNDEFINE_FLAG_WORDS;
+            if (opcode == USIR_OP_UNDEFINE_FLAG_IF)
+                emitted += AARCH64_MACHINE_FLAG_GUARD_WORDS;
             break;
         case USIR_OP_IADD:
-            if (!scalar_width(instruction->type))
-                return unsupported_machine_type(
-                    result, index, opcode,
-                    "stateful addition type is not i32/i64");
-            emitted = 4;
-            break;
         case USIR_OP_ISUB:
             if (!machine_memory_bytes(instruction->type))
                 return unsupported_machine_type(
                     result, index, opcode,
-                    "stateful subtraction type is not i8/i16/i32/i64");
+                    "stateful arithmetic type is not i8/i16/i32/i64");
             emitted = 4 + (instruction->type.bits < 32);
+            break;
+        case USIR_OP_IMUL:
+            if (!scalar_width(instruction->type))
+                return unsupported_machine_type(result, index, opcode,
+                                                "stateful multiply type is not i32/i64");
+            emitted = 4;
             break;
         case USIR_OP_IAND:
         case USIR_OP_IOR:
         case USIR_OP_IXOR:
-            if (!machine_scalar(instruction->type) &&
-                (opcode != USIR_OP_IAND || !machine_memory_bytes(instruction->type)))
+            if (!machine_scalar(instruction->type) && !machine_memory_bytes(instruction->type))
                 return unsupported_machine_type(
                     result, index, opcode,
                     "unsupported stateful logical type");
@@ -477,21 +498,24 @@ static SkrAarch64EmitStatus preflight_machine(
         case USIR_OP_ICMP_ULT:
         case USIR_OP_CARRY_ADD: {
             const UsirType operand = value_type(program, instruction->inputs[0]);
-            const int supported = opcode == USIR_OP_CARRY_ADD ? scalar_width(operand)
-                                                              : machine_memory_bytes(operand) != 0;
-            if (!machine_i1(instruction->type) || !supported)
+            if (!machine_i1(instruction->type) || !machine_memory_bytes(operand))
                 return unsupported_machine_type(
                     result, index, opcode,
                     "unsupported stateful comparison or carry type");
             emitted = 5;
             break;
         }
+        case USIR_OP_SELECT:
+            if (!machine_memory_bytes(instruction->type))
+                return unsupported_machine_type(
+                    result, index, opcode,
+                    "stateful select type is not i8/i16/i32/i64");
+            emitted = 6;
+            break;
         case USIR_OP_OVERFLOW_ADD:
         case USIR_OP_OVERFLOW_SUB: {
             const UsirType operand = value_type(program, instruction->inputs[0]);
-            const int supported = opcode == USIR_OP_OVERFLOW_ADD ? scalar_width(operand)
-                                                                 : machine_memory_bytes(operand) != 0;
-            if (!machine_i1(instruction->type) || !supported)
+            if (!machine_i1(instruction->type) || !machine_memory_bytes(operand))
                 return unsupported_machine_type(
                     result, index, opcode,
                     "unsupported stateful overflow type");
@@ -697,6 +721,23 @@ static uint32_t ubfm_word(unsigned bits, unsigned destination,
            (uint32_t)source << 5 | (uint32_t)destination;
 }
 
+static void emit_integer_extension(uint8_t *output, size_t *offset,
+                                    const UsirInstruction *instruction,
+                                    unsigned destination, unsigned source, unsigned bits) {
+    const unsigned result_bits = instruction->type.bits;
+    if (instruction->opcode == USIR_OP_ZERO_EXTEND) {
+        /* A W write also clears the upper half of its X register. */
+        emit_word(output, offset, ubfm_word(32, destination, source, 0, bits - 1));
+        return;
+    }
+    const unsigned width = result_bits == 64 ? 64 : 32;
+    /* SBFM uses the same fields as UBFM with bit 30 clear. */
+    emit_word(output, offset, ubfm_word(width, destination, source, 0, bits - 1) &
+                              ~UINT32_C(0x40000000));
+    if (result_bits == 16)
+        emit_word(output, offset, ubfm_word(32, destination, destination, 0, 15));
+}
+
 static void emit_machine_get_register_slice(
     uint8_t *output, size_t *offset, const UsirInstruction *instruction) {
     const size_t reg = (size_t)instruction->auxiliary * sizeof(uint64_t);
@@ -750,10 +791,9 @@ static uint32_t movz_x_word(unsigned destination, uint16_t immediate) {
 }
 
 static void emit_machine_set_flag(
-    uint8_t *output, size_t *offset, const UsirInstruction *instruction) {
-    unsigned flag = instruction->auxiliary;
+    uint8_t *output, size_t *offset, unsigned flag, UsirValue value) {
     uint16_t mask = (uint16_t)(1u << flag);
-    emit_spill_load(output, offset, 9, instruction->inputs[0]);
+    emit_spill_load(output, offset, 9, value);
     emit_word(output, offset,
               memory_unsigned_word(UINT32_C(0xf9400000), 10, 17,
                                    AARCH64_MACHINE_FLAGS_OFFSET, 3));
@@ -776,6 +816,12 @@ static void emit_machine_set_flag(
     emit_word(output, offset,
               memory_unsigned_word(UINT32_C(0xf9000000), 10, 17,
                                    AARCH64_MACHINE_DEFINED_FLAGS_OFFSET, 3));
+}
+
+static void emit_machine_flag_guard(uint8_t *output, size_t *offset,
+                                    UsirValue condition, unsigned body_words) {
+    emit_spill_load(output, offset, 9, condition);
+    emit_word(output, offset, UINT32_C(0x34000009) | (body_words + 1u) << 5); /* cbz w9 */
 }
 
 static void emit_machine_undefine_flag(
@@ -801,7 +847,7 @@ static void emit_machine_binary(
     uint32_t word = binary_base(opcode, machine_register_width(instruction->type));
     word |= UINT32_C(10) << 16 | UINT32_C(9) << 5 | UINT32_C(11);
     emit_word(output, offset, word);
-    if (opcode == USIR_OP_ISUB && instruction->type.bits < 32)
+    if ((opcode == USIR_OP_IADD || opcode == USIR_OP_ISUB) && instruction->type.bits < 32)
         emit_word(output, offset, ubfm_word(32, 11, 11, 0, instruction->type.bits - 1));
     emit_spill_store(output, offset, 11, instruction->result);
 }
@@ -819,21 +865,31 @@ static void emit_machine_comparison_or_flag(
     UsirOpcode opcode = (UsirOpcode)instruction->opcode;
     emit_spill_load(output, offset, 9, instruction->inputs[0]);
     emit_spill_load(output, offset, 10, instruction->inputs[1]);
-    uint32_t arithmetic;
-    unsigned condition;
-    if (opcode == USIR_OP_CARRY_ADD) {
-        arithmetic = UINT32_C(0x2b000000);
-        condition = 2u;
+    if (opcode == USIR_OP_CARRY_ADD && bits < 32) {
+        /* The narrow carry is the first bit above the operand width. */
+        emit_word(output, offset, UINT32_C(0x0b0a012b)); /* add w11,w9,w10 */
+        emit_word(output, offset, ubfm_word(32, 11, 11, bits, bits));
     } else {
-        arithmetic = UINT32_C(0x6b000000);
-        condition = opcode == USIR_OP_ICMP_EQ ? 0u
-                    : 3u; /* unsigned lower */
+        const int carry = opcode == USIR_OP_CARRY_ADD;
+        uint32_t arithmetic = carry ? UINT32_C(0x2b000000) : UINT32_C(0x6b000000);
+        unsigned condition = carry ? 2u : (opcode == USIR_OP_ICMP_EQ ? 0u : 3u);
+        if (bits == 64) arithmetic |= UINT32_C(0x80000000);
+        emit_word(output, offset,
+                  arithmetic | UINT32_C(10) << 16 |
+                      UINT32_C(9) << 5 | UINT32_C(31));
+        emit_word(output, offset, cset_word(11, condition));
     }
-    if (bits == 64) arithmetic |= UINT32_C(0x80000000);
-    emit_word(output, offset,
-              arithmetic | UINT32_C(10) << 16 |
-                  UINT32_C(9) << 5 | UINT32_C(31));
-    emit_word(output, offset, cset_word(11, condition));
+    emit_spill_store(output, offset, 11, instruction->result);
+}
+
+static void emit_machine_select(
+    uint8_t *output, size_t *offset, const UsirInstruction *instruction) {
+    emit_spill_load(output, offset, 9, instruction->inputs[0]);
+    emit_spill_load(output, offset, 10, instruction->inputs[1]);
+    emit_spill_load(output, offset, 11, instruction->inputs[2]);
+    emit_word(output, offset, UINT32_C(0x7100013f)); /* cmp w9,#0 */
+    const uint32_t sf = instruction->type.bits == 64 ? UINT32_C(0x80000000) : 0;
+    emit_word(output, offset, sf | UINT32_C(0x1a8b114b)); /* csel w/x11,w/x10,w/x11,ne */
     emit_spill_store(output, offset, 11, instruction->result);
 }
 
@@ -907,8 +963,10 @@ static void emit_machine_shift(uint8_t *output, size_t *offset,
     emit_word(output, offset, UINT32_C(0xf100015f) | bits << 10); /* cmp x10,#bits */
     emit_valid_or_fault(output, offset, 3, plan->undefined_error_offset); /* b.lo */
     const uint32_t base = bits == 64 ? UINT32_C(0x9ac02000) : UINT32_C(0x1ac02000);
-    const uint32_t direction = instruction->opcode == USIR_OP_LSHR ? UINT32_C(0x400) : 0;
-    emit_word(output, offset, base | direction | UINT32_C(10) << 16 | UINT32_C(9) << 5 | 9u);
+    uint32_t operation = base;
+    if (instruction->opcode == USIR_OP_LSHR) operation |= UINT32_C(0x400); /* LSRV */
+    if (instruction->opcode == USIR_OP_ASHR) operation |= UINT32_C(0x800); /* ASRV */
+    emit_word(output, offset, operation | UINT32_C(10) << 16 | UINT32_C(9) << 5 | 9u);
     emit_spill_store(output, offset, 9, instruction->result);
 }
 
@@ -1094,6 +1152,12 @@ SkrAarch64EmitStatus skr_aarch64_emit(const UsirProgram *program,
         case USIR_OP_IXOR:
             emit_binary(output, &offset, instruction);
             break;
+        case USIR_OP_ZERO_EXTEND:
+        case USIR_OP_SIGN_EXTEND:
+            emit_integer_extension(output, &offset, instruction,
+                instruction->result, instruction->inputs[0],
+                value_type(program, instruction->inputs[0]).bits);
+            break;
         case USIR_OP_RETURN:
             emit_return(output, &offset, program, instruction);
             break;
@@ -1147,6 +1211,13 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
         case USIR_OP_GET_REGISTER_SLICE:
             emit_machine_get_register_slice(output, &offset, instruction);
             break;
+        case USIR_OP_ZERO_EXTEND:
+        case USIR_OP_SIGN_EXTEND:
+            emit_spill_load(output, &offset, 9, instruction->inputs[0]);
+            emit_integer_extension(output, &offset, instruction, 9, 9,
+                value_type(program, instruction->inputs[0]).bits);
+            emit_spill_store(output, &offset, 9, instruction->result);
+            break;
         case USIR_OP_SET_REGISTER_SLICE:
             emit_machine_set_register_slice(output, &offset, instruction,
                 value_type(program, instruction->inputs[0]).bits);
@@ -1155,13 +1226,25 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
             emit_machine_get_flag(output, &offset, instruction, &plan);
             break;
         case USIR_OP_SET_FLAG:
-            emit_machine_set_flag(output, &offset, instruction);
+        case USIR_OP_SET_FLAG_IF: {
+            const int conditional = instruction->opcode == USIR_OP_SET_FLAG_IF;
+            if (conditional)
+                emit_machine_flag_guard(output, &offset, instruction->inputs[0],
+                                        AARCH64_MACHINE_SET_FLAG_WORDS);
+            emit_machine_set_flag(output, &offset, instruction->auxiliary,
+                                  instruction->inputs[conditional]);
             break;
+        }
         case USIR_OP_UNDEFINE_FLAG:
+        case USIR_OP_UNDEFINE_FLAG_IF:
+            if (instruction->opcode == USIR_OP_UNDEFINE_FLAG_IF)
+                emit_machine_flag_guard(output, &offset, instruction->inputs[0],
+                                        AARCH64_MACHINE_UNDEFINE_FLAG_WORDS);
             emit_machine_undefine_flag(output, &offset, instruction);
             break;
         case USIR_OP_IADD:
         case USIR_OP_ISUB:
+        case USIR_OP_IMUL:
         case USIR_OP_IAND:
         case USIR_OP_IOR:
         case USIR_OP_IXOR:
@@ -1169,6 +1252,7 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
             break;
         case USIR_OP_SHL:
         case USIR_OP_LSHR:
+        case USIR_OP_ASHR:
             emit_machine_shift(output, &offset, instruction, &plan);
             break;
         case USIR_OP_ICMP_EQ:
@@ -1177,6 +1261,9 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
             emit_machine_comparison_or_flag(
                 output, &offset, instruction,
                 value_type(program, instruction->inputs[0]).bits);
+            break;
+        case USIR_OP_SELECT:
+            emit_machine_select(output, &offset, instruction);
             break;
         case USIR_OP_OVERFLOW_ADD:
         case USIR_OP_OVERFLOW_SUB:
