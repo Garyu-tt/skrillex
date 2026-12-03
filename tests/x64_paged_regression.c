@@ -2096,7 +2096,7 @@ static void verify_system_register_xor_immediate_byte(SkrX64RunMode mode) {
         assert(lift.needs_more && !lift.instruction_count && !program.instruction_count);
     }
     const struct { uint8_t code[5]; unsigned length; } rejected[] = {
-        {{0x80, 0x37, 0x80}, 3},             /* Memory destination. */
+        {{0x66, 0x80, 0x37, 0x80}, 4},       /* Prefixed memory destination. */
         {{0xf0, 0x40, 0x80, 0xf7, 0x80}, 5}  /* LOCK on a register destination. */
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {

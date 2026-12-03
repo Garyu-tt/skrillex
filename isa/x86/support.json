@@ -26,6 +26,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_locked_bts_register"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_locked_bts_register"]}
     },
+    "xed:03115eedc5fe782eb885a90b": {
+      "comment": "AMD64 System unlocked 80 /6 updates a checked flat RAM byte with immediate XOR and sets logical flags.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_memory_byte_immediate_xor"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_memory_byte_immediate_xor"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_memory_byte_immediate_xor"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_memory_byte_immediate_xor"]}
+    },
     "xed:03a06e0b6a5c32f9bd697589": {
       "comment": "AMD64 JNO supports the unprefixed rel32 form.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},

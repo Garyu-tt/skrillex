@@ -455,6 +455,11 @@ Both runners keep R14 unchanged and set PF and ZF when executing
 `OR R14B,CL` during page allocator CPU-hotplug registration. The next
 stop is `XOR BYTE PTR [R12+0x50],0x06` at `0xffffffff82392ead`, after
 824,294,499 E820 or 824,300,273 initramfs instructions.
+Both runners retire this byte XOR inside `insn_get_prefixes`, changing
+the local operand width from four to two when Linux decodes `66 90`.
+They next reach `ADD BYTE PTR [R12+5],1` at `0xffffffff82392e4d` after
+824,294,503 or 824,300,277 instructions, respectively.
+[WSL Linux instruction prefix decoder](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/arch/x86/lib/insn.c#L116-L153).
 [WSL Linux page allocator CPU-hotplug registration](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/mm/page_alloc.c#L5885-L5903).
 [WSL Linux DMAR detection](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/drivers/iommu/intel/dmar.c#L863-L890).
 [WSL Linux paging and zone initialization](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/arch/x86/mm/init_64.c#L787-L800).
