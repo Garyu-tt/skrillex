@@ -450,7 +450,7 @@ static SkrPe64Status load_image(const uint8_t *file, size_t file_size,
     if (!in_range(section_offset, (size_t)sections * PE_SECTION_SIZE, header_size))
         return SKR_PE64_INVALID_FORMAT;
 
-    SkrPe64Image image = {.size = image_size, .base = base,
+    SkrPe64Image image = {.header_size = header_size, .size = image_size, .base = base,
                           .entry = base + entry_rva, .section_count = sections};
     uint32_t raw_offsets[SKR_PE64_MAX_SECTIONS];
     uint32_t virtual_end = header_size, raw_end = header_size;

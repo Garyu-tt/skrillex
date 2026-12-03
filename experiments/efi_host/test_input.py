@@ -45,6 +45,27 @@ def main(runner, control):
         struct.pack_into("<i", multi, 0x1208, 0x3000 - 0x200c)
         probe.write_bytes(multi)
         check(2, "after 1 instructions", 52)
+        asm = Path(__file__).with_name("loaded_headers.S")
+        obj = probe.with_suffix(".o")
+        binary = probe.with_suffix(".bin")
+        for symbol, status, message in [
+            ("", 0, "EFI return 0x0"),
+            ("WRITE_HEADER", 2, "fault"),
+            ("ENTER_HEADER", 2, "outside code"),
+            ("ABOVE_HEADER", 2, "fault"),
+        ]:
+            args = ["--defsym", symbol + "=1"] if symbol else []
+            subprocess.run(["as", "--64", *args, "-o", obj, asm], check=True)
+            subprocess.run(["objcopy", "-O", "binary", "-j", ".text", obj, binary], check=True)
+            payload = binary.read_bytes()
+            fixture = bytearray(image)
+            section = pe + 24 + struct.unpack_from("<H", image, pe + 20)[0]
+            raw_size, raw = struct.unpack_from("<II", image, section + 16)
+            assert len(payload) <= raw_size
+            struct.pack_into("<I", fixture, section + 8, len(payload))
+            fixture[raw:raw + len(payload)] = payload
+            probe.write_bytes(fixture)
+            check(status, message)
         enlarged = bytearray(image)
         struct.pack_into("<I", enlarged, pe + 24 + 56, 12288)
         probe.write_bytes(enlarged)

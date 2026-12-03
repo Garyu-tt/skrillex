@@ -11,7 +11,7 @@
 /* Opt-in host EFI profile with one leaf page table. Guest addresses are identity mapped.
  * Eight pages outside the PE image: four paging, tables, thunks, stack, arena. */
 enum { PAGE = 4096, PT = 0x1000, TABLE = 0x5000, THUNK = 0x6000,
-       STACK = 0x7000, ARENA = 0x8000, MAPPING_END = 512 * PAGE, END = THUNK + 8 };
+       STACK = 0x7000, ARENA = 0x8000, MAPPING_END = 512 * PAGE, IMAGE_HANDLE = 0x10000, LOADED_IMAGE = TABLE + 512, END = THUNK + 8 };
 
 /* The entire relocation window is disjoint from the low RAM and LAPIC. */
 _Static_assert(SKR_PE64_EFI_RELOCATION_BASE >= ARENA + PAGE &&
@@ -33,6 +33,33 @@ static void header(uint8_t *p, uint64_t signature, unsigned size) {
             crc = (crc >> 1) ^ ((crc & 1) ? UINT32_C(0xedb88320) : 0);
     }
     put(p+16,4,~crc);
+}
+
+/* Single image loaded from memory. All pointers below are guest addresses. */
+static uint64_t open_protocol(const SkrMachine *ram, const uint64_t r[16]) {
+    static const uint8_t loaded_guid[16] = {
+        0xa1,0x31,0x1b,0x5b,0x62,0x95,0xd2,0x11,0x8e,0x3f,0,0xa0,0xc9,0x69,0x72,0x3b
+    };
+    const uint64_t invalid = (UINT64_C(1)<<63) | 2;
+    const uint64_t unsupported = (UINT64_C(1)<<63) | 3;
+    uint64_t controller, attr;
+    const uint8_t *guid;
+    uint8_t *out;
+    if (r[4] > UINT64_MAX-55 || skr_machine_read_le(ram,r[4]+40,8,&controller) ||
+        skr_machine_read_le(ram,r[4]+48,4,&attr) || !r[1] || !r[2] ||
+        skr_machine_ram_span(ram,r[2],16,SKR_MACHINE_READ,&guid)) return invalid;
+    if (attr != 1 && attr != 2 && attr != 4 && attr != 8 && attr != 16 &&
+        attr != 32 && attr != 48) return invalid;
+    if (attr != 4 && (!r[8] || skr_machine_ram_write_span(ram,r[8],8,&out))) return invalid;
+    if ((attr >= 8 && !r[9]) || ((attr == 8 || attr == 16 || attr == 48) && !controller) ||
+        (attr == 8 && controller == r[1])) return invalid;
+    if (r[1] != IMAGE_HANDLE || memcmp(guid,loaded_guid,16) || attr != 2 ||
+        r[9] != IMAGE_HANDLE || controller) {
+        if (attr != 4) put(out,8,0);
+        return unsupported;
+    }
+    put(out,8,LOADED_IMAGE);
+    return 0;
 }
 
 static int launch(SkrPe64Image *image) {
@@ -64,6 +91,15 @@ static int launch(SkrPe64Image *image) {
         if (addr != THUNK) flags |= UINT64_C(1)<<63;
         put(pt+3*PAGE+8*(addr/PAGE),8,addr|flags);
     }
+    /* The parser bounds headers by the file, image and first section.
+     * Expose only those bytes, including on the final partial page. */
+    if (skr_machine_map_ram(&cpu,image->base,image->bytes,image->header_size,R) ||
+        skr_machine_map_ram(&service_ram,image->base,image->bytes,image->header_size,R))
+        return 2;
+    for (size_t offset = 0; offset < image->header_size; offset += PAGE) {
+        uint64_t addr = image->base + offset;
+        put(pt+3*PAGE+8*(addr/PAGE),8,addr | 5 | (UINT64_C(1)<<63));
+    }
     for (size_t i = 0; i < image->section_count; ++i) {
         const SkrPe64Section *section = &image->sections[i];
         if (section->base % PAGE) {
@@ -90,6 +126,15 @@ static int launch(SkrPe64Image *image) {
         put(tables+bs+40+8*i,8,THUNK+i);
         thunks[i] = 0xc3;
     }
+    put(tables+bs+0x118,8,THUNK+3);
+    thunks[3] = 0xc3;
+    uint8_t *loaded = tables + (LOADED_IMAGE - TABLE);
+    put(loaded,4,0x1000);
+    put(loaded+16,8,TABLE);
+    put(loaded+64,8,image->base);
+    put(loaded+72,8,image->size);
+    put(loaded+80,4,1); /* EfiLoaderCode */
+    put(loaded+84,4,2); /* EfiLoaderData */
     header(tables,UINT64_C(0x5453595320494249),120);
     header(tables+bs,UINT64_C(0x56524553544f4f42),376);
     /* User code/data descriptors for the System runner's CPL3 profile. */
@@ -99,7 +144,7 @@ static int launch(SkrPe64Image *image) {
     SkrX64MmuConfig paging = {.cr3=PT,.physical_address_bits=48,.write_protect=1,.nx_enabled=1};
     SkrX64SystemConfig sys = {.lapic=&lapic,.idt={.gdtr_loaded=1,.gdtr_base=TABLE+1024,.gdtr_limit=23}};
     SkrX64SystemState state = {.rip=image->entry,.rflags=2,.cs=11,.ss=19,.segments_loaded=1,
-        .registers={[1]=0x10000,[2]=TABLE,[4]=STACK+PAGE-40}};
+        .registers={[1]=IMAGE_HANDLE,[2]=TABLE,[4]=STACK+PAGE-40}};
     size_t retired = 0;
     unsigned calls[3] = {0};
     for (unsigned step = 0; step < 4096; ++step) {
@@ -108,7 +153,9 @@ static int launch(SkrPe64Image *image) {
                    state.registers[0],calls[0],calls[1],calls[2],pages.key);
             return state.registers[0] || state.registers[4] != STACK+PAGE-32;
         }
-        if (state.rip >= THUNK && state.rip < THUNK+3) {
+        if (state.rip == THUNK+3) {
+            state.registers[0] = open_protocol(&service_ram,state.registers);
+        } else if (state.rip >= THUNK && state.rip < THUNK+3) {
             unsigned i = (unsigned)(state.rip-THUNK);
             ++calls[i];
             state.registers[0] = skr_efi_call_page_service(&pages,40+8*i,state.registers);
