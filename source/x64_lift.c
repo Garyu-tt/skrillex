@@ -81,7 +81,7 @@ static uint64_t sign_extend(uint64_t value, unsigned width) {
 static UsirOpcode register_alu(unsigned opcode) {
     switch (opcode) {
     case 0x01: case 0x03: return USIR_OP_IADD;
-    case 0x08: case 0x09: case 0x0b: return USIR_OP_IOR;
+    case 0x08: case 0x09: case 0x0a: case 0x0b: return USIR_OP_IOR;
     case 0x18: case 0x19: case 0x1a: case 0x1b: return USIR_OP_ISUB;
     case 0x20: case 0x21: case 0x22: case 0x23: return USIR_OP_IAND;
     case 0x28: case 0x29: case 0x2a: case 0x2b: return USIR_OP_ISUB;
@@ -449,14 +449,14 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const int sbb_accumulator = opcode == 0x1c || opcode == 0x1d;
     const int sub_modrm = opcode >= 0x28 && opcode <= 0x2b;
     const int xor_modrm = opcode == 0x31 || opcode == 0x33;
-    const int byte_or = opcode == 0x08;
+    const int byte_or = opcode == 0x08 || opcode == 0x0a;
     const int word_memory_alu = (opcode == 0x01 || opcode == 0x09) && operand16 && !(rex & 8u);
     const int register_destination_alu =
         opcode == 0x03 || opcode == 0x0b || opcode == 0x23 ||
         ((opcode == 0x22 || opcode == 0x33) && !operand16 && segment == SKR_X64_ADDRESS_FLAT) ||
         ((sbb_modrm || sub_modrm) && (opcode & 2u));
     const int qword_memory_or = opcode == 0x09 && (rex & 8u);
-    const int register_source_rmw = opcode == 0x01 || byte_or || word_memory_alu || qword_memory_or ||
+    const int register_source_rmw = opcode == 0x01 || opcode == 0x08 || word_memory_alu || qword_memory_or ||
         ((sbb_modrm || sub_modrm) && !(opcode & 2u));
     const int immediate_group = opcode == 0x80 || opcode == 0x81 || opcode == 0x83;
     const int test_group = opcode == 0xf6 || opcode == 0xf7;
@@ -797,7 +797,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             decoded.memory_access.register_shift = (uint8_t)reg_shift;
             decoded.alu_memory_source = (opcode & 2u) != 0;
             decoded.compare_only = (unsigned)compare;
-        } else if (locked || segment != SKR_X64_ADDRESS_FLAT || byte_or || word_memory_alu) {
+        } else if (locked || segment != SKR_X64_ADDRESS_FLAT || word_memory_alu) {
             return DECODE_UNSUPPORTED;
         } else {
             const unsigned rm_shift = byte_operand ? byte_register_shift(&rm, rex) : 0;

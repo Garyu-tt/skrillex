@@ -152,6 +152,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_register_moves", "test:tests/x64_paged_regression.c::verify_narrow_register_moves"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_register_moves", "test:tests/x64_paged_regression.c::verify_narrow_register_moves"]}
     },
+    "xed:121e85d3f7c812bccb408e2a": {
+      "comment": "AMD64 08 OR updates the selected byte register from a register and sets logical flags.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_or_byte"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_or_byte"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_or_byte"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_or_byte"]}
+    },
     "xed:137d8e3cfcc7d3387cecfbd5": {
       "comment": "Unprefixed IA-32 LEA uses 32-bit addressing. AMD64 supports 64-bit ModR/M and SIB addressing, including RIP-relative displacements, with 32-bit or REX.W 64-bit register results.",
       "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::effective_address_fixture", "test:tests/translated_x64_regression.c::verify_effective_address"]},
@@ -1341,6 +1348,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_operand_size_nop"]},
       "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_operand_size_nop"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_operand_size_nop"]}
+    },
+    "xed:b2f8084df7f270d6a587c210": {
+      "comment": "AMD64 0A OR updates a byte register from a register using the register field as destination.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_or_byte"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_or_byte"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_or_byte"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_or_byte"]}
     },
     "xed:b44f74cb50cd2f122ce9a9b8": {
       "comment": "AMD64 CMOVS supports word, dword and qword operands in the shared conditional move path.",

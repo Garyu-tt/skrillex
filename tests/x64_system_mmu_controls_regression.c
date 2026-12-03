@@ -816,7 +816,7 @@ static void verify_memory_byte_register_or(SkrX64RunMode mode) {
     assert(!memcmp(result.machine.registers, registers, sizeof registers));
     if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks >= 1);
 
-    const uint8_t rejected[][3] = {{0x08, 0xc1}, {0x0a, 0x01}, {0xf0, 0x08, 0x01}};
+    const uint8_t rejected[][3] = {{0xf0, 0x08, 0xc1}, {0x0a, 0x01}, {0xf0, 0x08, 0x01}};
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
         memcpy(fixture.control + OR_BYTE_MEMORY, rejected[sample], sizeof rejected[sample]);
         SkrX64SystemState state = initial_state(0, rip);
