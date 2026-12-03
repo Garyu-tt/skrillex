@@ -637,7 +637,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             decoded.immediate = code[position++] & (decoded.width == 64 ? 63u : 31u);
             goto complete;
         }
-        if (operand16 || (operation != 0xe0u && operation != 0xe8u && operation != 0xf8u))
+        if ((operand16 && !(opcode == 0xc1 && operation == 0xe8u && !rex)) ||
+            (operation != 0xe0u && operation != 0xe8u && operation != 0xf8u))
             return DECODE_UNSUPPORTED;
         decoded.kind = X64_SHIFT;
         decoded.operation = operation == 0xe0u ? USIR_OP_SHL
@@ -646,7 +647,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             decoded.shift_from_cl = 1;
         } else if (opcode == 0xc1) {
             if (position == size) return DECODE_INCOMPLETE;
-            decoded.immediate = code[position++] & (decoded.width - 1);
+            decoded.immediate = code[position++] & (decoded.width == 64 ? 63u : 31u);
         } else {
             decoded.immediate = 1;
         }
@@ -1480,28 +1481,28 @@ static int lift_shift_cl(UsirProgram *program, const DecodedInstruction *instruc
            set_register(program, instruction->destination, shifted);
 }
 
-static int lift_shift_right_byte(UsirProgram *program, const DecodedInstruction *instruction) {
+static int lift_shift_right_narrow(UsirProgram *program, const DecodedInstruction *instruction) {
     const unsigned count = (unsigned)instruction->immediate;
     if (!count) return 1;
     const unsigned lane = instruction->destination_shift;
     const unsigned dest = instruction->destination;
-    const uint64_t lane_mask = UINT64_C(0xff) << lane;
+    const uint64_t lane_mask = ((UINT64_C(1) << instruction->width) - 1) << lane;
     const UsirValue old = read_register(program, 64, dest);
     const UsirValue source = binary(program, USIR_OP_IAND, 64, old, constant(program, 64, lane_mask));
     const UsirValue shifted = binary(program, USIR_OP_LSHR, 64, source, constant(program, 64, lane + count));
-    /* A nonzero logical right shift leaves the sign bit of the byte clear. */
+    /* A nonzero logical right shift leaves the sign bit of the result clear. */
     if (!shifted || !set_common_flags(program, 64, shifted, 0) ||
         usir_emit_effect(program, USIR_OP_UNDEFINE_FLAG, NULL, 0, 0, USIR_FLAG_AUXILIARY) != USIR_STATUS_OK)
         return 0;
     const UsirType i1 = usir_type_integer(1);
-    if (count < 8) {
+    if (count < instruction->width) {
         const UsirValue carry = usir_emit_value(program, USIR_OP_EXTRACT_BIT, i1, &old, 1, lane + count - 1, 0);
         if (!set_flag(program, USIR_FLAG_CARRY, carry)) return 0;
     } else if (usir_emit_effect(program, USIR_OP_UNDEFINE_FLAG, NULL, 0, 0, USIR_FLAG_CARRY) != USIR_STATUS_OK) {
         return 0;
     }
     if (count == 1) {
-        const UsirValue overflow = usir_emit_value(program, USIR_OP_EXTRACT_BIT, i1, &old, 1, lane + 7, 0);
+        const UsirValue overflow = usir_emit_value(program, USIR_OP_EXTRACT_BIT, i1, &old, 1, lane + instruction->width - 1, 0);
         if (!set_flag(program, USIR_FLAG_OVERFLOW, overflow)) return 0;
     } else if (usir_emit_effect(program, USIR_OP_UNDEFINE_FLAG, NULL, 0, 0, USIR_FLAG_OVERFLOW) != USIR_STATUS_OK) {
         return 0;
@@ -1513,7 +1514,7 @@ static int lift_shift_right_byte(UsirProgram *program, const DecodedInstruction 
 
 static int lift_shift(UsirProgram *program, const DecodedInstruction *instruction) {
     const unsigned width = instruction->width;
-    if (width == 8) return lift_shift_right_byte(program, instruction);
+    if (width == 8 || width == 16) return lift_shift_right_narrow(program, instruction);
     const unsigned dest = instruction->destination;
     const unsigned count = (unsigned)instruction->immediate;
     const UsirValue old = read_register(program, width, dest);

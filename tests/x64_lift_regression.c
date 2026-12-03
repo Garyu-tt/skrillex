@@ -643,6 +643,40 @@ static void check_word_accumulator_and(UsirProgram *program) {
     assert(lift.needs_more && !lift.instruction_count);
 }
 
+static void check_word_shr(UsirProgram *program) {
+    const unsigned counts[] = {0, 1, 3, 15, 16, 31, 32, 35};
+    const uint64_t upper = UINT64_C(0x123456789abc0000);
+    const unsigned word = 0x8005;
+    for (unsigned i = 0; i < sizeof counts / sizeof counts[0]; ++i) {
+        uint8_t bytes[] = {0x66, 0xc1, 0xea, (uint8_t)counts[i], 0xc3};
+        unsigned count = counts[i] & 31u;
+        unsigned value = word >> count;
+        uint64_t defined = FLAG(DIRECTION) | FLAG(CARRY) | FLAG(OVERFLOW) |
+            FLAG(AUXILIARY) | FLAG(ZERO) | FLAG(SIGN) | FLAG(PARITY);
+        UsirMachine machine = {.registers = {[2] = upper | word}, .flags = defined,
+                               .defined_flags = defined};
+        uint64_t flags = defined;
+        if (count) {
+            defined &= ~FLAG(AUXILIARY);
+            if (count != 1) defined &= ~FLAG(OVERFLOW);
+            if (count >= 16) defined &= ~FLAG(CARRY);
+            flags = FLAG(DIRECTION);
+            if (!value) flags |= FLAG(ZERO);
+            unsigned parity = 0;
+            for (unsigned bit = 0; bit < 8; ++bit) parity ^= (value >> bit) & 1u;
+            if (!parity) flags |= FLAG(PARITY);
+            if ((word >> (count-1)) & 1u) flags |= FLAG(CARRY);
+            if (count == 1) flags |= FLAG(OVERFLOW);
+        }
+        SkrX64LiftResult lift;
+        assert(skr_x64_lift_block(bytes,sizeof bytes,0x1000,program,&lift) == USIR_STATUS_OK);
+        assert(lift.instruction_count == 2 && lift.bytes_consumed == sizeof bytes);
+        assert(usir_execute(program,&machine,NULL) == USIR_STATUS_OK);
+        assert(machine.registers[2] == (upper | value));
+        assert(machine.defined_flags == defined && (machine.flags & defined) == (flags & defined));
+    }
+}
+
 static void check_byte_register_moves(UsirProgram *program) {
     const uint64_t pc = UINT64_C(0xffffffff82387576);
     static const struct { uint8_t bytes[5]; unsigned length, reg, shift; uint8_t value; } cases[] = {
@@ -991,6 +1025,7 @@ int main(void) {
     check_immediate_memory_moves(&program);
     check_word_extended_register_or(&program);
     check_word_accumulator_and(&program);
+    check_word_shr(&program);
     check_byte_register_moves(&program);
     check_narrow_register_immediates(&program);
     check_segment_overrides(&program);
