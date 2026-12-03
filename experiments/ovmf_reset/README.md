@@ -13,15 +13,15 @@ From the repository root on Linux:
     /tmp/ovmf-reset-fetch "$CODE"
     python3 experiments/ovmf_reset/qemu_trace.py "$CODE" "$VARS" /tmp/ovmf-reset-fetch
 
-The QEMU comparison covers reset and all 14 retired instructions through
-F000:FE99. Each boundary records IP, CR0, CS and DS (selector, cached base
-and limit), EFLAGS, eight GPRs and the next three ROM bytes. AF is excluded
+The QEMU comparison covers reset and all 16 retired instructions through
+F000:FEA4. Each boundary records IP, CR0, CS and DS (selector, cached base
+and limit), EFLAGS, eight GPRs, GDTR base and limit, and the next three ROM bytes. AF is excluded
 after TEST because its value is architecturally undefined.
 
 The RX CODE window is [0xffc84000, 0x100000000). From FF10 the block
 loads DI, follows relative branches, copies EAX to ESP, clears IF, loads
-DS from BX and sets BX to FEC8. Execution stops before LGDT at FE99.
-Both engines read its six-byte CS:[BX] operand at FFFFFEC8 as
-3F 00 D0 FE FF FF. Paging remains off. The regression checks ROM
+DS from BX and sets BX to FEC8. LGDT at FE99 reads the six-byte CS:[BX] operand at FFFFFEC8. Both
+engines reach FE9E with GDTR base FFFFFED0 and limit 003F. MOV EAX,23h
+then reaches FEA4. The interpreter stops before MOV CR0,EAX. Paging remains off. The regression checks ROM
 boundaries and digest, register-width preservation, CLI, the untaken JZ,
 a truncated instruction and rejection of reset CR0 by the paged System.
