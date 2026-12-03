@@ -58,6 +58,13 @@ firmware or a compatible boot-services bridge, and a boot disk that both
 GRUB and the Arch kernel can read. The direct bzImage replay remains
 valuable while the GRUB path is implemented separately.
 
+The read-only EFI Block I/O backend now encodes the x86-64 revision-1
+protocol and media records, and preflights bounded sector reads into
+guest RAM without dispatching MMIO. It does not install a protocol,
+provide callable firmware stubs, translate guest virtual buffers, or
+make GRUB callable. The host and AArch64 Block I/O unit fixture is
+separate from either of the reference boots below.
+
 ## Reference boot verified with QEMU and OVMF
 
 A disk-only QEMU 10.2.1 / OVMF run loaded the standalone GRUB 2.14
