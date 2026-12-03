@@ -155,7 +155,7 @@ def exercise(image, foreign_image, cert):
         reject("revoked", isolated.authorize, image)
 
 
-def main(probe):
+def main(probe, scenario=exercise):
     fixture = probe.read_bytes()
     if digest(fixture).hex() != PROBE_SHA:
         raise ValueError("expected exported synthetic EFI page probe")
@@ -169,7 +169,7 @@ def main(probe):
                             "-sha256", "-days", "1", "-subj", "/CN=lab-"+name,
                             "-keyout", key, "-out", cert], check=True, stderr=subprocess.DEVNULL)
             subprocess.run(["sbsign", "--key", key, "--cert", cert, "--output", signed, probe], check=True)
-        exercise((root/"trusted.efi").read_bytes(), (root/"foreign.efi").read_bytes(),
+        scenario((root/"trusted.efi").read_bytes(), (root/"foreign.efi").read_bytes(),
                  (root/"trusted.pem").read_bytes())
 
 
