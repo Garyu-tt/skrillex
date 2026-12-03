@@ -373,7 +373,11 @@ and `0x100000–0x4ffffff`, and a reserved range `0x9f000–0xfffff`.
 The original boot parameters produce one `BIOS-e801` map record.
 Both replays next reach `ADC ESI,0` in the static-call trampoline path
 at `0xffffffff812643d6` after 817,141,572 and 817,158,297 instructions,
-respectively.
+respectively. Both runners retire the ADD-with-carry with ESI still two
+and CF and ZF clear. The next unsupported form is 32-bit
+`LOCK CMPXCHG DWORD PTR [RDI],EDX` at `0xffffffff823aaac7`, reached after
+818,108,943 instructions with the original parameters and 818,125,668
+with E820 in both runners.
 [WSL Linux static-call trampoline path](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/arch/x86/kernel/static_call.c#L131-L143).
 [Intel SDM, segment overrides in 64-bit mode](https://cdrdv2-public.intel.com/843820/325462-sdm-vol-1-2abcd-3abcd-4-1.pdf#page=74).
 [WSL Linux jump-label initialization](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/kernel/jump_label.c).

@@ -34,6 +34,7 @@ typedef enum IntegerFlags {
     X64_FLAGS_ALU,
     X64_FLAGS_PRESERVE_CARRY,
     X64_FLAGS_UNCHANGED,
+    X64_FLAGS_ADD_CARRY,
     X64_FLAGS_SUBTRACT_BORROW
 } IntegerFlags;
 
@@ -586,6 +587,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         const int to_memory = (modrm >> 6) != 3u;
         const int byte_memory_or = opcode == 0x80 && group == 1 && to_memory;
         if (locked_byte_immediate && !byte_memory_or) return DECODE_UNSUPPORTED;
+        const int adc = opcode == 0x83 && group == 2 && !to_memory && decoded.width == 32;
         const int sbb = immediate_group && group == 3;
         const int byte_register_xor = opcode == 0x80 && group == 6 && !to_memory;
         const int byte_memory_sub = opcode == 0x80 && group == 5 && to_memory;
@@ -612,8 +614,9 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             goto complete;
         }
         if (test_group && group != 0) return DECODE_UNSUPPORTED;
-        decoded.operation = test_group ? USIR_OP_IAND : immediate_alu(group);
+        decoded.operation = test_group ? USIR_OP_IAND : adc ? USIR_OP_IADD : immediate_alu(group);
         if (decoded.operation == USIR_OP_INVALID) return DECODE_UNSUPPORTED;
+        if (adc) decoded.integer_flags = X64_FLAGS_ADD_CARRY;
         if (sbb) decoded.integer_flags = X64_FLAGS_SUBTRACT_BORROW;
         const unsigned count = opcode == 0x81 || opcode == 0xf7
             ? (decoded.width == 16 ? 2 : 4) : 1;
@@ -1122,29 +1125,33 @@ static UsirValue emit_integer_alu(UsirProgram *program, unsigned width,
                                  UsirOpcode operation, IntegerFlags flags,
                                  UsirValue left, UsirValue right) {
     if (!left || !right) return 0;
-    UsirValue value = binary(program, operation, width, left, right);
+    const UsirValue ordinary = binary(program, operation, width, left, right);
+    UsirValue value = ordinary;
     if (flags == X64_FLAGS_UNCHANGED) return value;
-    UsirValue borrow = 0;
-    if (flags == X64_FLAGS_SUBTRACT_BORROW) {
-        borrow = read_flag(program, USIR_FLAG_CARRY);
-        UsirValue one = constant(program, width, 1);
-        UsirValue with_borrow = binary(program, USIR_OP_ISUB, width, value, one);
-        UsirValue inputs[] = {borrow, with_borrow, value};
+    UsirValue carry_in = 0;
+    if (flags == X64_FLAGS_ADD_CARRY || flags == X64_FLAGS_SUBTRACT_BORROW) {
+        carry_in = read_flag(program, USIR_FLAG_CARRY);
+        const UsirValue one = constant(program, width, 1);
+        const UsirValue adjusted = binary(program, operation, width, ordinary, one);
+        const UsirValue inputs[] = {carry_in, adjusted, ordinary};
         value = usir_emit_value(program, USIR_OP_SELECT, usir_type_integer(width), inputs, 3, 0, 0);
     }
     if (!value || !set_common_flags(program, width, value, 0)) return 0;
 
     if (operation == USIR_OP_IADD || operation == USIR_OP_ISUB) {
         UsirType i1 = usir_type_integer(1);
-        UsirValue inputs[] = {left, right, value};
+        const UsirValue inputs[] = {left, right, value};
         if (flags != X64_FLAGS_PRESERVE_CARRY) {
+            const UsirValue carry_inputs[] = {left, right, ordinary};
             UsirValue cf = operation == USIR_OP_IADD
-                               ? usir_emit_value(program, USIR_OP_CARRY_ADD, i1, inputs, 3, 0, 0)
+                               ? usir_emit_value(program, USIR_OP_CARRY_ADD, i1, carry_inputs, 3, 0, 0)
                                : binary(program, USIR_OP_ICMP_ULT, 1, left, right);
-            if (borrow) {
-                /* The incoming borrow adds an unsigned underflow exactly when left == right. */
-                UsirValue equal = binary(program, USIR_OP_ICMP_EQ, 1, left, right);
-                UsirValue extra = binary(program, USIR_OP_IAND, 1, borrow, equal);
+            if (carry_in) {
+                /* The extra step wraps at all ones for ADC, or at zero for SBB. */
+                const int add = flags == X64_FLAGS_ADD_CARRY;
+                const UsirValue boundary = add ? constant(program, width, UINT64_MAX >> (64 - width)) : right;
+                const UsirValue equal = binary(program, USIR_OP_ICMP_EQ, 1, add ? ordinary : left, boundary);
+                const UsirValue extra = binary(program, USIR_OP_IAND, 1, carry_in, equal);
                 cf = binary(program, USIR_OP_IOR, 1, cf, extra);
             }
             if (!set_flag(program, USIR_FLAG_CARRY, cf)) return 0;

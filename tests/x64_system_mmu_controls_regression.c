@@ -50,6 +50,9 @@ enum {
     AND_DWORD_RIP = 0x1d0,
     ADD_WORD_MEMORY = 0x1d8,
     ADD_WORD_MEMORY_LENGTH = 4,
+    ADC_SEED_CMP = 0x1e0,
+    ADC_ESI = ADC_SEED_CMP + 3,
+    ADC_EXTENDED = 0x1e8,
     BOOT_ENTRY_OFFSET = 0x200,
     INC_MEMORY_RIP = 0x481,
     DEC_MEMORY_RIP = 0x4af,
@@ -142,6 +145,9 @@ static const uint8_t control_code[] = {
     [LOCK_DEC_QWORD] = 0xf0, 0x48, 0xff, 0x0b, /* lock dec qword [rbx] */
     [AND_DWORD_RIP] = 0x83, 0x25, 0x33, 0x50, 0xc4, 0xff, 0xfe, /* and dword [rip-0x3bafcd],-2 */
     [ADD_WORD_MEMORY] = 0x66, 0x01, 0x58, 0x10, /* add word [rax+0x10],bx */
+    [ADC_SEED_CMP] = 0x83, 0xf8, 0x01, /* cmp eax,1 */
+    [ADC_ESI] = 0x83, 0xd6, 0x00,      /* adc esi,0 */
+    [ADC_EXTENDED] = 0x41, 0x83, 0xd0, 0x80, /* adc r8d,-128 */
     [BOOT_ENTRY_OFFSET] = 0xfc, 0xfa, 0xf4,    /* cld; cli; hlt */
     [INC_MEMORY_RIP] = 0xff, 0x05, 0x79, 0x3b, 0x0f, 0x00, /* inc dword [rip+0xf3b79] */
     [DEC_MEMORY_RIP] = 0xff, 0x0d, 0x4b, 0x3b, 0x0f, 0x00  /* dec dword [rip+0xf3b4b] */
@@ -1524,6 +1530,96 @@ static void verify_split_word_memory_register_add(SkrX64RunMode mode) {
     if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
 }
 
+static void verify_register_adc_immediate_dword(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    const uint64_t upper = UINT64_C(0xcfd137a900000000);
+    const uint64_t preserved = SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF | RFLAGS_DF;
+    const uint64_t carry_and_direction = (UINT64_C(1) << USIR_FLAG_CARRY) |
+                                         (UINT64_C(1) << USIR_FLAG_DIRECTION);
+    const struct { uint32_t prior, value; uint8_t immediate, carry; uint64_t flags; } cases[] = {
+        {2, 2, 0, 0, 0x000}, /* Linux ADC ESI,0 with CF clear. */
+        {2, 3, 0, 1, 0x004},
+        {UINT32_MAX, 0, 0, 1, 0x055},
+        {UINT32_MAX, 0, 1, 0, 0x055},
+        {UINT32_C(0x7fffffff), UINT32_C(0x80000000), 0, 1, 0x894},
+        {0, UINT32_MAX, 0xff, 0, 0x084},
+        {0, 0, 0xff, 1, 0x055},
+        {UINT32_MAX, UINT32_MAX, 0xff, 1, 0x095},
+        {UINT32_C(0x80000000), UINT32_C(0x7fffffff), 0xff, 0, 0x805},
+        {15, 16, 0, 1, 0x010}
+    };
+    for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
+        fixture.control[ADC_ESI + 2] = cases[sample].immediate;
+        const uint64_t rip = CODE_VA + ADC_ESI;
+        SkrX64SystemState state = initial_state(0, rip);
+        state.registers[6] = upper | cases[sample].prior;
+        state.rflags = (ALU_INITIAL_RFLAGS & ~UINT64_C(1)) | cases[sample].carry;
+        if (sample & 1u) state.defined_flags = carry_and_direction;
+        uint64_t expected[16];
+        memcpy(expected, state.registers, sizeof expected);
+        expected[6] = cases[sample].value;
+        SkrX64RunResult result;
+        assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == rip + 3 && !result.memory_width);
+        assert(state.rflags == (preserved | cases[sample].flags));
+        assert(state.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
+        assert(!memcmp(state.registers, expected, sizeof expected));
+        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+    }
+
+    fixture.control[ADC_ESI + 2] = 0;
+    for (unsigned carry = 0; carry <= 1; ++carry) {
+        SkrX64SystemState state = initial_state(0, CODE_VA + ADC_SEED_CMP);
+        state.registers[0] = 1 - carry;
+        state.registers[6] = upper | 2;
+        state.rflags = preserved | !carry; /* CMP supplies the opposite CF. */
+        uint64_t expected[16];
+        memcpy(expected, state.registers, sizeof expected);
+        expected[6] = 2 + carry;
+        SkrX64RunResult result;
+        assert(run(&fixture, &prepared, &state, 2, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 2 && state.rip == CODE_VA + ADC_ESI + 3);
+        assert(state.rflags == (preserved | (carry ? UINT64_C(4) : 0)));
+        assert(state.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
+        assert(!memcmp(state.registers, expected, sizeof expected));
+        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+    }
+
+    SkrX64SystemState state = initial_state(0, CODE_VA + ADC_EXTENDED);
+    state.registers[8] = upper | 0x80;
+    state.rflags = preserved;
+    uint64_t expected[16];
+    memcpy(expected, state.registers, sizeof expected);
+    expected[8] = 0;
+    SkrX64RunResult result;
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == CODE_VA + ADC_EXTENDED + 4);
+    assert(state.rflags == (preserved | UINT64_C(0x45)));
+    assert(state.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
+    assert(!memcmp(state.registers, expected, sizeof expected));
+
+    static const uint8_t rejected[][6] = {
+        {0x83, 0x10, 0x00},             /* Memory ADC. */
+        {0xf0, 0x83, 0xd6, 0x00},       /* LOCK. */
+        {0x66, 0x83, 0xd6, 0x00},       /* Word ADC. */
+        {0x48, 0x83, 0xd6, 0x00},       /* Qword ADC. */
+        {0x81, 0xd6, 0, 0, 0, 0},       /* Imm32 ADC. */
+        {0x15, 0, 0, 0, 0}             /* Accumulator ADC. */
+    };
+    for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
+        memcpy(fixture.control + ADC_EXTENDED, rejected[sample], sizeof rejected[sample]);
+        state = initial_state(0, CODE_VA + ADC_EXTENDED);
+        state.registers[0] = DATA_VA + DATA_OFFSET;
+        const SkrX64SystemState before = state;
+        assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
+        assert(!result.instructions && result.stop_opcode == rejected[sample][0] && state.rip == before.rip);
+        assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
+        assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+        assert(read64(&fixture.machine, DATA_PA + DATA_OFFSET) == INITIAL_DATA);
+    }
+}
+
 static void set_efer_operand(SkrX64SystemState *state, uint64_t value) {
     state->registers[0] = (uint32_t)value | UINT64_C(0x91fe263500000000);
     state->registers[1] = SKR_X64_MSR_EFER;
@@ -2102,6 +2198,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_split_memory_and_immediate_dword(mode);
     verify_word_memory_register_add(mode);
     verify_split_word_memory_register_add(mode);
+    verify_register_adc_immediate_dword(mode);
     verify_rip_relative_memory_inc_dec(mode);
     verify_split_memory_inc_dec(mode, 0);
     verify_memory_inc_dec_aliases(mode, 0);
@@ -2137,6 +2234,7 @@ int main(void) {
     puts("AMD64 RIP-relative immediate RAM ADD/SUB and precise write rejection: PASS");
     puts("AMD64 dword immediate AND, RIP-relative addressing and precise writes: PASS");
     puts("AMD64 word register ADD to RAM, flags and precise split writes: PASS");
+    puts("AMD64 dword register ADC immediate, carry input and arithmetic flags: PASS");
     puts("AMD64 memory INC/DEC carry, split writes, PTE aliases and MMIO: PASS");
     puts("AMD64 serialized LOCK INC/DEC, carry, split faults and MMIO: PASS");
     puts("AMD64 serialized LOCK CMPXCHG qword, flags, split faults and aliases: PASS");

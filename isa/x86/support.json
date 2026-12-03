@@ -579,6 +579,13 @@
       "translation": {"state": "missing", "evidence": [], "rationale": "The system dispatcher executes the segment instruction directly."},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_system_segments_regression.c::verify_segments", "test:tests/x64_system_segments_regression.c::verify_startup_segment_clearing", "test:tests/x64_system_segments_regression.c::verify_gdt_data_segments"]}
     },
+    "xed:53ff53f117096fdd8b1a6fc6": {
+      "comment": "AMD64 83 /2 adds a sign-extended immediate and incoming carry to a dword register and updates arithmetic flags.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_register_adc_immediate_dword"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_register_adc_immediate_dword"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_register_adc_immediate_dword"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_register_adc_immediate_dword"]}
+    },
     "xed:54921e5c2cac2198a7697d2b": {
       "comment": "AMD64 REX.W 99 CQO sign-extends RAX into the RDX:RAX register pair.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_accumulator_pair_sign_extension"]},
