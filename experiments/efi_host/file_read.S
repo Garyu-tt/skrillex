@@ -52,6 +52,71 @@ open name,1
 test rax,rax
 jne fail
 mov r15,[rsp+80]
+.ifdef FILE_INFO
+sub rsp,160
+mov qword ptr [rsp+40],0
+xor r9d,r9d
+call query_info
+mov rdi,0x8000000000000005
+cmp rax,rdi
+jne info_fail
+cmp qword ptr [rsp+40],100
+jne info_fail
+mov qword ptr [rsp+40],99
+lea r9,[rsp+48]
+mov byte ptr [r9],0x55
+mov byte ptr [r9+100],0x66
+call query_info
+cmp rax,rdi
+jne info_fail
+cmp byte ptr [rsp+48],0x55
+jne info_fail
+cmp qword ptr [rsp+40],100
+jne info_fail
+lea r9,[rsp+48]
+call query_info
+test rax,rax
+jne info_fail
+cmp qword ptr [rsp+40],100
+jne info_fail
+lea rsi,[rsp+48]
+lea rdi,[rip+expected_info]
+mov ecx,100
+compare_info:
+mov al,[rsi]
+cmp al,[rdi]
+jne info_fail
+inc rsi
+inc rdi
+dec ecx
+jne compare_info
+cmp byte ptr [rsp+148],0x66
+jne info_fail
+add rsp,160
+jmp close_file
+info_fail:
+add rsp,160
+jmp fail
+query_info:
+mov rcx,r15
+lea rdx,[rip+info_guid]
+lea r8,[rsp+48]
+jmp [r15+64]
+info_guid: .byte 0x92,0x6e,0x57,9,0x3f,0x6d,0xd2,0x11,0x8e,0x39,0,0xa0,0xc9,0x69,0x72,0x3b
+expected_info:
+.quad 100,5,512
+.macro timestamp month,day,hour,minute,second
+.short 2024
+.byte \month,\day,\hour,\minute,\second,0
+.long 0
+.short 0x07ff,0
+.endm
+timestamp 2,29,12,34,56
+timestamp 3,1,0,0,0
+timestamp 3,2,6,7,8
+.quad 0x21
+.short 80,82,79,66,69,46,84,88,84,0
+.endif
 .macro read count
 mov eax,\count
 call do_read
@@ -120,6 +185,7 @@ read 1
 cmp qword ptr [rsp+88],0
 jne fail
 .endif
+close_file:
 mov rcx,r15
 call [r15+16]
 test rax,rax
