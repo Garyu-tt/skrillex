@@ -458,6 +458,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const int qword_memory_or = opcode == 0x09 && (rex & 8u);
     const int register_source_rmw = opcode == 0x01 || byte_or || word_memory_alu || qword_memory_or ||
         ((sbb_modrm || sub_modrm) && !(opcode & 2u));
+    const int segmented_qword_add = system_mode && opcode == 0x01 && (rex & 8u);
     const int immediate_group = opcode == 0x80 || opcode == 0x81 || opcode == 0x83;
     const int test_group = opcode == 0xf6 || opcode == 0xf7;
     const int or_al = opcode == 0x0c;
@@ -474,7 +475,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         opcode == 0x20 || opcode == 0x22 || opcode == 0x28 || opcode == 0x2a ||
         opcode == 0x30 || opcode == 0x32 || or_al || cmp_al;
     if ((segment != SKR_X64_ADDRESS_FLAT && !move && !compare && !immediate_group &&
-         !test_group && !register_destination_alu && !sbb_modrm && !sub_modrm && !cmov &&
+         !test_group && !register_destination_alu && !segmented_qword_add &&
+         !sbb_modrm && !sub_modrm && !cmov &&
          !extend_move && !multiply_immediate && !multiply_register && opcode != 0xff) ||
         (operand16 && !sized_move && !sized_compare && !immediate_group && opcode != 0xf7 &&
          opcode != 0xa9 && !register_destination_alu && !sbb_modrm && !sub_modrm && !sbb_accumulator &&

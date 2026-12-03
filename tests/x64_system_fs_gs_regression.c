@@ -617,6 +617,57 @@ static void verify_segment_memory_inc_dec_faults(SkrX64RunMode mode) {
     assert(read64(machine, leaf_address(GS_VA)) == lapic_leaf);
 }
 
+static void verify_gs_qword_add(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    const uint8_t bytes[] = {0x65, 0x49, 0x01, 0x07}; /* Linux: add qword gs:[r15], rax */
+    memcpy(fixture.kernel.code + KERNEL_GS_INC, bytes, sizeof bytes);
+    const SkrMachine *machine = &fixture.machine;
+    const uint64_t first = FS_PA | PTE_PRESENT | PTE_WRITE | PTE_NX;
+    const uint64_t second = GS_PA | PTE_PRESENT | PTE_NX;
+    const uint64_t first_end = FS_PA + PAGE_SIZE - 8;
+    write64(machine, leaf_address(FS_VA), first);
+    write64(machine, leaf_address(GS_VA), second);
+    write64(machine, IDT_PA + PF_VECTOR * 16, 0);
+    write64(machine, first_end, UINT64_C(0xffffffff76543210));
+    write64(machine, GS_PA, UINT64_C(0xaabbccdd7fffffff));
+    SkrX64SystemState state = segment_inc_dec_state(KERNEL_GS_INC);
+    state.registers[0] = 1;
+    state.registers[15] = GS_VA - 4 - GS_BASE;
+    const SkrX64SystemState before = state;
+    SkrX64RunResult result;
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+    assert(result.mmu_status == SKR_X64_MMU_PAGE_FAULT && state.cr2 == GS_VA);
+    assert(result.mmu.page_fault_error == (SKR_X64_MMU_PF_WRITE | SKR_X64_MMU_PF_PRESENT));
+    assert(result.instructions == 0 && state.rip == before.rip && state.rflags == before.rflags);
+    assert(state.defined_flags == before.defined_flags);
+    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+    assert(read64(machine, first_end) == UINT64_C(0xffffffff76543210));
+    assert(read64(machine, GS_PA) == UINT64_C(0xaabbccdd7fffffff));
+    assert(read64(machine, leaf_address(FS_VA)) == first);
+    assert(read64(machine, leaf_address(GS_VA)) == second);
+
+    write64(machine, leaf_address(GS_VA), second | PTE_WRITE);
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == before.rip + sizeof bytes);
+    assert(result.memory_address == GS_VA - 4 && result.memory_width == 8);
+    assert(state.rflags == ((USER_FLAGS & ~UINT64_C(0x41)) | UINT64_C(0x894)));
+    assert(state.defined_flags == before.defined_flags);
+    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+    assert(read64(machine, first_end) == UINT64_C(0x76543210));
+    assert(read64(machine, GS_PA) == UINT64_C(0xaabbccdd80000000));
+    assert(read64(machine, leaf_address(FS_VA)) == (first | PTE_ACCESSED | PTE_DIRTY));
+    assert(read64(machine, leaf_address(GS_VA)) == (second | PTE_WRITE | PTE_ACCESSED | PTE_DIRTY));
+
+    write64(machine, leaf_address(GS_VA), SKR_X64_LAPIC_BASE | PTE_PRESENT | PTE_WRITE);
+    state = before;
+    state.registers[15] = GS_VA + SKR_X64_LAPIC_TPR - GS_BASE;
+    fixture.lapic.tpr = 0x50;
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_MEMORY_FAULT);
+    assert(result.instructions == 0 && result.mmio_accesses == 0);
+    assert(result.memory_status == SKR_MACHINE_NOT_RAM && fixture.lapic.tpr == 0x50);
+}
+
 static void verify_noncanonical_bases(SkrX64RunMode mode) {
     Fixture fixture;
     init_fixture(&fixture);
@@ -670,6 +721,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_segment_fault(mode);
     verify_segment_memory_inc_dec(mode);
     verify_segment_memory_inc_dec_faults(mode);
+    verify_gs_qword_add(mode);
     verify_noncanonical_bases(mode);
     verify_swapgs_cache_reuse(mode);
 }

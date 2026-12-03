@@ -763,13 +763,22 @@ static void check_segment_overrides(UsirProgram *program) {
     assert(skr_x64_lift_block(store, sizeof store, pc, program, &result) == USIR_STATUS_UNSUPPORTED);
     assert(!result.needs_more);
 
+    const uint8_t add[] = {0x65, 0x49, 0x01, 0x07};
+    machine.registers[15] = 0x30;
+    assert(skr_x64_lift_system_block(add, sizeof add, pc, 1, program, &result) ==
+           USIR_STATUS_OK);
+    assert(result.memory_access.segment == SKR_X64_ADDRESS_GS && result.memory_access.width == 8 &&
+           result.memory_access.is_read_modify_write && result.memory_access.is_store);
+    assert(skr_x64_memory_address(&result.memory_access, &machine) == 0x30);
+    assert(skr_x64_lift_block(add, sizeof add, pc, program, &result) == USIR_STATUS_UNSUPPORTED);
+
     static const uint8_t unsupported[][4] = {
         {0x64, 0x65, 0x89, 0x08}, /* Duplicate segment prefix. */
         {0x48, 0x64, 0x89, 0x08}, /* Segment prefix after REX. */
         {0x64, 0x66, 0x01, 0x08}, /* 16-bit memory ADD. */
         {0x65, 0x67, 0x89, 0x08}, /* 32-bit addressing. */
         {0x64, 0x48, 0x89, 0xc0}, /* Register operand. */
-        {0x65, 0x48, 0x01, 0x08}  /* Memory ALU. */
+        {0x65, 0x48, 0x09, 0x08}  /* Other memory ALU. */
     };
     for (size_t i = 0; i < sizeof unsupported / sizeof unsupported[0]; ++i) {
         assert(skr_x64_lift_system_block(unsupported[i], sizeof unsupported[i], pc, 1,
