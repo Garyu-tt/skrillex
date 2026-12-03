@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "skrillex/x64_run.h"
+#include "skrillex/pe64_image.h"
+#include "pe64_fixture.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -324,15 +326,20 @@ static SkrX64SystemState initial_state(uint64_t rip, uint64_t rsp, unsigned cpl)
     };
 }
 
-static SkrX64RunStatus run_at(Fixture *fixture, uint64_t code_start, SkrX64SystemState *state,
+static SkrX64RunStatus run_window(Fixture *fixture, uint64_t code_start, size_t code_size, SkrX64SystemState *state,
                               size_t budget, SkrX64RunMode mode, SkrX64RunResult *result) {
     const SkrX64SystemConfig system = {
         .idt = {.idtr_base = IDT_VA, .limit = IDT_LIMIT, .cs = BOOT_CS, .ss = BOOT_SS,
                 .gdtr_base = GDT_BASE, .gdtr_limit = GDT_LIMIT, .gdtr_loaded = 1},
         .lapic = &fixture->lapic
     };
-    return skr_x64_run_system(&fixture->machine, &paging, &system, code_start, sizeof guest_code,
+    return skr_x64_run_system(&fixture->machine, &paging, &system, code_start, code_size,
                                state, budget, mode, result);
+}
+
+static SkrX64RunStatus run_at(Fixture *fixture, uint64_t code_start, SkrX64SystemState *state,
+                              size_t budget, SkrX64RunMode mode, SkrX64RunResult *result) {
+    return run_window(fixture, code_start, sizeof guest_code, state, budget, mode, result);
 }
 
 static SkrX64RunStatus run(Fixture *fixture, SkrX64SystemState *state, size_t budget,
@@ -384,6 +391,115 @@ static void verify_efi_get_memory_map(void) {
             assert(fixture.stack[0][MAP + 40] == 0xa5);
         }
     }
+}
+
+static void verify_efi_pe_map_roundtrip(void) {
+    static const uint8_t application[] = {
+        0x53, /* push   rbx */
+        0x48, 0x81, 0xec, 0x80, 0x00, 0x00, 0x00, /* sub    rsp,0x80 */
+        0x48, 0x8b, 0x5a, 0x60, /* mov    rbx,QWORD PTR [rdx+0x60] */
+        0xb8, 0x00, 0x00, 0x01, 0x00, /* mov    eax,0x10000 */
+        0x48, 0x39, 0xc1, /* cmp    rcx,rax */
+        0x0f, 0x85, 0x06, 0x01, 0x00, 0x00, /* jne    120 <fail> */
+        0xb8, 0x27, 0x00, 0x00, 0x00, /* mov    eax,0x27 */
+        0x48, 0x89, 0x44, 0x24, 0x28, /* mov    QWORD PTR [rsp+0x28],rax */
+        0x48, 0x8d, 0x4c, 0x24, 0x28, /* lea    rcx,[rsp+0x28] */
+        0x48, 0x8d, 0x54, 0x24, 0x48, /* lea    rdx,[rsp+0x48] */
+        0x4c, 0x8d, 0x44, 0x24, 0x30, /* lea    r8,[rsp+0x30] */
+        0x4c, 0x8d, 0x4c, 0x24, 0x38, /* lea    r9,[rsp+0x38] */
+        0x48, 0x8d, 0x44, 0x24, 0x40, /* lea    rax,[rsp+0x40] */
+        0x48, 0x89, 0x44, 0x24, 0x20, /* mov    QWORD PTR [rsp+0x20],rax */
+        0xff, 0x53, 0x38, /* call   QWORD PTR [rbx+0x38] */
+        0x49, 0xba, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, /* movabs r10,0x8000000000000005 */
+        0x4c, 0x39, 0xd0, /* cmp    rax,r10 */
+        0x0f, 0x85, 0xc8, 0x00, 0x00, 0x00, /* jne    120 <fail> */
+        0x4c, 0x8b, 0x54, 0x24, 0x28, /* mov    r10,QWORD PTR [rsp+0x28] */
+        0xb8, 0x28, 0x00, 0x00, 0x00, /* mov    eax,0x28 */
+        0x49, 0x39, 0xc2, /* cmp    r10,rax */
+        0x0f, 0x85, 0xb5, 0x00, 0x00, 0x00, /* jne    120 <fail> */
+        0x48, 0x8d, 0x4c, 0x24, 0x28, /* lea    rcx,[rsp+0x28] */
+        0x48, 0x8d, 0x54, 0x24, 0x48, /* lea    rdx,[rsp+0x48] */
+        0x4c, 0x8d, 0x44, 0x24, 0x30, /* lea    r8,[rsp+0x30] */
+        0x4c, 0x8d, 0x4c, 0x24, 0x38, /* lea    r9,[rsp+0x38] */
+        0x48, 0x8d, 0x44, 0x24, 0x40, /* lea    rax,[rsp+0x40] */
+        0x48, 0x89, 0x44, 0x24, 0x20, /* mov    QWORD PTR [rsp+0x20],rax */
+        0xff, 0x53, 0x38, /* call   QWORD PTR [rbx+0x38] */
+        0x48, 0x85, 0xc0, /* test   rax,rax */
+        0x0f, 0x85, 0x8b, 0x00, 0x00, 0x00, /* jne    120 <fail> */
+        0x4c, 0x8b, 0x54, 0x24, 0x28, /* mov    r10,QWORD PTR [rsp+0x28] */
+        0xb8, 0x28, 0x00, 0x00, 0x00, /* mov    eax,0x28 */
+        0x49, 0x39, 0xc2, /* cmp    r10,rax */
+        0x75, 0x7c, /* jne    120 <fail> */
+        0x4c, 0x8b, 0x54, 0x24, 0x30, /* mov    r10,QWORD PTR [rsp+0x30] */
+        0xb8, 0x01, 0x00, 0x00, 0x00, /* mov    eax,0x1 */
+        0x49, 0x39, 0xc2, /* cmp    r10,rax */
+        0x75, 0x6d, /* jne    120 <fail> */
+        0x4c, 0x8b, 0x54, 0x24, 0x38, /* mov    r10,QWORD PTR [rsp+0x38] */
+        0xb8, 0x28, 0x00, 0x00, 0x00, /* mov    eax,0x28 */
+        0x49, 0x39, 0xc2, /* cmp    r10,rax */
+        0x75, 0x5e, /* jne    120 <fail> */
+        0x44, 0x8b, 0x54, 0x24, 0x40, /* mov    r10d,DWORD PTR [rsp+0x40] */
+        0xb8, 0x01, 0x00, 0x00, 0x00, /* mov    eax,0x1 */
+        0x49, 0x39, 0xc2, /* cmp    r10,rax */
+        0x75, 0x4f, /* jne    120 <fail> */
+        0x4c, 0x8b, 0x54, 0x24, 0x48, /* mov    r10,QWORD PTR [rsp+0x48] */
+        0xb8, 0x07, 0x00, 0x00, 0x00, /* mov    eax,0x7 */
+        0x49, 0x39, 0xc2, /* cmp    r10,rax */
+        0x75, 0x40, /* jne    120 <fail> */
+        0x4c, 0x8b, 0x54, 0x24, 0x50, /* mov    r10,QWORD PTR [rsp+0x50] */
+        0xb8, 0x00, 0x00, 0x04, 0x00, /* mov    eax,0x40000 */
+        0x49, 0x39, 0xc2, /* cmp    r10,rax */
+        0x75, 0x31, /* jne    120 <fail> */
+        0x4c, 0x8b, 0x54, 0x24, 0x58, /* mov    r10,QWORD PTR [rsp+0x58] */
+        0xb8, 0x00, 0x00, 0x00, 0x00, /* mov    eax,0x0 */
+        0x49, 0x39, 0xc2, /* cmp    r10,rax */
+        0x75, 0x22, /* jne    120 <fail> */
+        0x4c, 0x8b, 0x54, 0x24, 0x60, /* mov    r10,QWORD PTR [rsp+0x60] */
+        0xb8, 0x01, 0x00, 0x00, 0x00, /* mov    eax,0x1 */
+        0x49, 0x39, 0xc2, /* cmp    r10,rax */
+        0x75, 0x13, /* jne    120 <fail> */
+        0x4c, 0x8b, 0x54, 0x24, 0x68, /* mov    r10,QWORD PTR [rsp+0x68] */
+        0xb8, 0x00, 0x00, 0x00, 0x00, /* mov    eax,0x0 */
+        0x49, 0x39, 0xc2, /* cmp    r10,rax */
+        0x75, 0x04, /* jne    120 <fail> */
+        0x31, 0xc0, /* xor    eax,eax */
+        0xeb, 0x05, /* jmp    125 <done> */
+        0xb8, 0x01, 0x00, 0x00, 0x00, /* mov    eax,0x1 */
+        0x48, 0x81, 0xc4, 0x80, 0x00, 0x00, 0x00, /* add    rsp,0x80 */
+        0x5b, /* pop    rbx */
+        0xc3, /* ret */
+    };
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrMachine *machine = &fixture.machine;
+    uint8_t file[1024], conventional_ram[PAGE] = {0};
+    make_pe_image(file, application, sizeof application, CODE_VA + 0x10000, 10);
+    SkrPe64Image image = {0};
+    assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_OK);
+    const uint64_t app_pa = CODE_PA + PAGE;
+    assert(skr_machine_map_ram(machine, app_pa, image.sections[0].bytes, image.code_size,
+                               SKR_MACHINE_READ | SKR_MACHINE_EXECUTE) == SKR_MACHINE_OK);
+    write64(machine, leaf_address(image.code_start), app_pa | PTE_PRESENT | PTE_USER);
+    assert(skr_machine_map_ram(machine, 0x40000, conventional_ram, PAGE,
+                               SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    write64(machine, STACK_PA0 + 512 + 96, STACK_VA0);
+    write64(machine, STACK_PA0 + 56, CODE_VA + EFI_GET_MEMORY_MAP);
+    const uint64_t entry_rsp = STACK_VA1 + 520;
+    const uint64_t return_pc = CODE_VA + EFI_CALL + 7;
+    write64(machine, STACK_PA1 + 520, return_pc);
+    SkrX64SystemState state = initial_state(image.entry, entry_rsp, 3);
+    state.registers[1] = 0x10000;
+    state.registers[2] = STACK_VA0 + 512;
+    unsigned calls = 0;
+    for (unsigned step = 0; state.rip != return_pc; ++step) {
+        assert(step < 180);
+        if (state.rip == CODE_VA + EFI_GET_MEMORY_MAP) ++calls;
+        SkrX64RunResult result;
+        assert(run_window(&fixture, CODE_VA, image.code_start + image.code_size - CODE_VA,
+                          &state, 1, SKR_X64_RUN_REFERENCE, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    }
+    assert(calls == 2 && state.registers[0] == 0 && state.registers[4] == entry_rsp + 8);
+    skr_pe64_free(&image);
 }
 
 static void verify_push_call_and_return(SkrX64RunMode mode, unsigned cpl) {
@@ -2090,6 +2206,8 @@ static void verify_stack(SkrX64RunMode mode) {
 }
 
 int main(void) {
+    verify_efi_pe_map_roundtrip();
+    puts("AMD64 PE32+ EFI guest: GetMemoryMap retry and descriptor verification: PASS");
     verify_efi_get_memory_map();
     puts("AMD64 EFI GetMemoryMap: short buffer and one RAM descriptor: PASS");
     verify_stack(SKR_X64_RUN_REFERENCE);
