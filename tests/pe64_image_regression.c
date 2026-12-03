@@ -153,6 +153,45 @@ static void make_multisection_fixture(uint8_t file[MULTI_FILE_SIZE]) {
     memset(file + 0x800, 0x69, 0x200);
 }
 
+static void check_efi_relocations(void) {
+    uint8_t file[MULTI_FILE_SIZE];
+    make_multisection_fixture(file);
+    put_le(file + PE + 22, 0x22, 2); /* relocations present */
+    put_le(file + SECTION + 8, 12, 4);
+    uint8_t *directory = file + OPTIONAL + 112 + 5 * 8;
+    put_le(directory, 0x3000, 4);
+    put_le(directory + 4, 24, 4);
+    uint8_t *block = file + 0x600;
+    for (unsigned i = 0; i < 2; ++i) {
+        put_le(block + i * 12, i ? 0x4000 : CODE_RVA, 4);
+        put_le(block + i * 12 + 4, 12, 4);
+        put_le(block + i * 12 + 8, 0xa001, 2); /* unaligned DIR64 */
+        put_le(block + i * 12 + 10, 0x0fff, 2); /* ABSOLUTE: offset ignored */
+    }
+    SkrPe64Image image = {0};
+    assert(skr_pe64_load(file, sizeof file, &image) == SKR_PE64_UNSUPPORTED);
+    put_le(file + OPTIONAL + 68, 10, 2);
+    assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_OK);
+    assert(image.base == image_base && image.entry == image_base + CODE_RVA + 1);
+    assert(!memcmp(image.bytes + CODE_RVA, file + 0x400, 12));
+    assert(!memcmp(image.bytes + 0x4000, file + 0x800, 0x200));
+    skr_pe64_free(&image);
+
+    put_le(block + 8, 0xa005, 2); /* crosses the end of .text */
+    assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_INVALID_FORMAT);
+    put_le(block + 8, 0x3001, 2);
+    assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_UNSUPPORTED);
+    put_le(block + 8, 0xa001, 2);
+    put_le(block + 4, 0, 4);
+    assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_INVALID_FORMAT);
+    put_le(block + 4, 10, 4); /* next block is unaligned */
+    assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_INVALID_FORMAT);
+    put_le(block + 4, 12, 4);
+    put_le(directory + 4, 23, 4); /* truncated second block */
+    assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_INVALID_FORMAT);
+    assert(!image.bytes);
+}
+
 static void check_multisection_image(void) {
     uint8_t file[MULTI_FILE_SIZE];
     make_multisection_fixture(file);
@@ -909,6 +948,7 @@ int main(void) {
     check_image();
     check_zero_fill_and_top_of_address_space();
     check_multisection_image();
+    check_efi_relocations();
     check_compact_image();
     check_compact_alignment();
     check_invalid_sections();
