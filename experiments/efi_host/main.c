@@ -64,7 +64,45 @@ static uint64_t open_protocol(const SkrMachine *ram, const uint64_t r[16]) {
 
 enum { DEFAULT_STEPS = 4096, MAX_STEPS = 65536 };
 
-static int launch(SkrPe64Image *image, uint8_t *arena, unsigned arena_pages, unsigned budget) {
+/* Experimental capture of OutputString only. Keep the CHAR16 transcript in
+ * guest order and escape control characters when presenting it to the host. */
+enum { CON_OUT = TABLE + 640, OUTPUT_THUNK = THUNK + 7, MAX_TEXT = 4096 };
+typedef struct {
+    uint16_t units[MAX_TEXT];
+    size_t used;
+} TextOutput;
+
+static uint64_t output_string(TextOutput *out, const SkrMachine *ram,
+                              uint64_t self, uint64_t address) {
+    const uint64_t device_error = (UINT64_C(1) << 63) | 7;
+    size_t end = out->used;
+    if (self != CON_OUT || !address || (address & 1)) return device_error;
+    for (;;) {
+        uint64_t unit;
+        if (skr_machine_read_le(ram,address,2,&unit)) return device_error;
+        if (!unit) {
+            out->used = end;
+            return 0;
+        }
+        if (end == MAX_TEXT || address > UINT64_MAX - 2) return device_error;
+        out->units[end++] = (uint16_t)unit;
+        address += 2;
+    }
+}
+
+static void print_text(const TextOutput *out) {
+    if (!out->used) return;
+    fputs("EFI ConOut: ",stdout);
+    for (size_t i = 0; i < out->used; ++i) {
+        unsigned c = out->units[i];
+        if (c == '\\') fputs("\\\\",stdout);
+        else if (c >= 32 && c <= 126) putchar((int)c);
+        else printf("\\u%04x",c);
+    }
+    putchar('\n');
+}
+
+static int launch(SkrPe64Image *image, uint8_t *arena, unsigned arena_pages, unsigned budget, TextOutput *out) {
     uint8_t pt[4*PAGE] = {0}, tables[PAGE] = {0}, thunks[PAGE] = {0};
     uint8_t stack[PAGE] = {0};
     unsigned arena_bytes = arena_pages * PAGE;
@@ -128,6 +166,9 @@ static int launch(SkrPe64Image *image, uint8_t *arena, unsigned arena_pages, uns
         }
     }
     const unsigned bs = 128;
+    put(tables+64,8,CON_OUT);
+    put(tables+(CON_OUT-TABLE)+8,8,OUTPUT_THUNK);
+    thunks[7] = 0xc3;
     put(tables+96,8,TABLE+bs);
     for (unsigned i = 0; i < 3; ++i) {
         put(tables+bs+40+8*i,8,THUNK+i);
@@ -164,7 +205,9 @@ static int launch(SkrPe64Image *image, uint8_t *arena, unsigned arena_pages, uns
             return state.registers[0] || state.registers[4] != STACK+PAGE-32;
         }
         if (step == budget) break;
-        if (state.rip == THUNK+5 || state.rip == THUNK+6) {
+        if (state.rip == OUTPUT_THUNK) {
+            state.registers[0] = output_string(out,&service_ram,state.registers[1],state.registers[2]);
+        } else if (state.rip == THUNK+5 || state.rip == THUNK+6) {
             unsigned slot = state.rip == THUNK+5 ? SKR_EFI_ALLOCATE_POOL_SLOT : SKR_EFI_FREE_POOL_SLOT;
             state.registers[0] = skr_efi_call_page_service(&pages,slot,state.registers);
         } else if (state.rip == THUNK+3) {
@@ -272,7 +315,9 @@ int main(int argc, char **argv) {
     fclose(f);
     if (!loaded) return 2;
     uint8_t *arena = calloc(arena_pages,PAGE);
-    int result = arena ? launch(&image,arena,(unsigned)arena_pages,(unsigned)budget) : 2;
+    TextOutput output = {0};
+    int result = arena ? launch(&image,arena,(unsigned)arena_pages,(unsigned)budget,&output) : 2;
+    print_text(&output);
     free(arena);
     skr_pe64_free(&image);
     return result;

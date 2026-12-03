@@ -49,6 +49,7 @@ def main(runner, control):
         obj = probe.with_suffix(".o")
         binary = probe.with_suffix(".bin")
         for symbol, status, message in [
+            ("TEXT", 0, "EFI ConOut: Hi\\u001b[\\u000d\\u000a" + "\n"),
             ("POOL", 0, "key=3"),
             ("MAX_ADDRESS", 0, "EFI return 0x0"),
             ("", 0, "EFI return 0x0"),
@@ -57,6 +58,8 @@ def main(runner, control):
             ("ABOVE_HEADER", 2, "fault"),
         ]:
             source = asm.with_name("max_address.S") if symbol == "MAX_ADDRESS" else asm
+            if symbol == "TEXT":
+                source = asm.with_name("output.S")
             if symbol == "POOL":
                 source = asm.with_name("pool.S")
             args = ["--defsym", symbol + "=1"] if symbol else []
