@@ -91,7 +91,7 @@ SkrX64SyscallStatus skr_x64_syscall_write_msr(SkrX64SyscallMsrs *msrs,
         msrs->lstar = value;
         break;
     case SKR_X64_MSR_CSTAR:
-        /* Preserve the full register; this profile does not execute compat SYSCALL. */
+        if (!canonical48(value)) return SKR_X64_SYSCALL_INVALID_TARGET;
         msrs->cstar = value;
         break;
     case SKR_X64_MSR_FMASK:

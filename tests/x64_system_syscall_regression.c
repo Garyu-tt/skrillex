@@ -399,6 +399,10 @@ static void verify_invalid_syscalls_and_msrs(SkrX64RunMode mode) {
     state.registers[1] = MSR_LSTAR;
     state.registers[2] = NONCANONICAL >> 32;
     verify_syscall_stop(&fixture, &state, SKR_X64_SYSCALL_INVALID_TARGET, mode);
+    state.registers[1] = SKR_X64_MSR_CSTAR;
+    state.syscall.cstar = LSTAR_VALUE;
+    verify_syscall_stop(&fixture, &state, SKR_X64_SYSCALL_INVALID_TARGET, mode);
+    assert(state.syscall.cstar == LSTAR_VALUE);
     state.registers[0] = 0;
     state.registers[1] = MSR_FMASK;
     state.registers[2] = 1;

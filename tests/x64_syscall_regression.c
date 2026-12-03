@@ -77,6 +77,10 @@ static void check_msrs(void) {
     assert(value == 0);
     const uint64_t cstar = UINT64_C(0xffffffff81002330);
     assert(skr_x64_syscall_write_msr(&msrs, 0, SKR_X64_MSR_CSTAR, cstar) == SKR_X64_SYSCALL_OK);
+    assert(skr_x64_syscall_write_msr(&msrs, 0, SKR_X64_MSR_CSTAR,
+                                     LOW_NONCANONICAL) == SKR_X64_SYSCALL_INVALID_TARGET);
+    assert(skr_x64_syscall_write_msr(&msrs, 0, SKR_X64_MSR_CSTAR,
+                                     HIGH_NONCANONICAL) == SKR_X64_SYSCALL_INVALID_TARGET);
     assert(skr_x64_syscall_read_msr(&msrs, 0, SKR_X64_MSR_CSTAR, &value) == SKR_X64_SYSCALL_OK);
     assert(value == cstar && msrs.lstar == HIGH_CANONICAL);
     assert(skr_x64_syscall_write_msr(&msrs, 0, SKR_X64_MSR_FMASK, UINT32_MAX) == SKR_X64_SYSCALL_OK);
