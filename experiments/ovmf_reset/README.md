@@ -11,20 +11,18 @@ From the repository root on Linux:
 
     cc -std=c11 -Wall -Wextra -Werror -pedantic -Iinclude experiments/ovmf_reset/fetch.c source/machine.c source/x64_mmu.c -lcrypto -o /tmp/ovmf-reset-fetch
     /tmp/ovmf-reset-fetch "$CODE"
-    python3 experiments/ovmf_reset/qemu_trace.py "$CODE" "$VARS"
+    python3 experiments/ovmf_reset/qemu_trace.py "$CODE" "$VARS" /tmp/ovmf-reset-fetch
 
-The QEMU output columns are phase, EIP, EAX, CR0, CS selector, hidden CS base
-and CS limit. A paused single-vCPU TCG guest executes one step through a local
-stdio debugger. It has no disk or NIC and gets a temporary copy of VARS.
+QEMU steps 16 instructions over its local stdio debugger. The first five
+boundaries (reset and four retired instructions) are compared to the C
+interpreter. Columns show step, IP, EAX, CR0, CS selector, hidden base,
+limit and EFLAGS. AF is excluded from comparison after TEST. Other GPRs
+are checked for changes relative to each engine's initial state.
 
-The physical-bus test maps only the exact CODE file RX at [0xffc84000,
-0x100000000). It checks denied writes and unmapped neighboring addresses.
-Using the reference reset address, it fetches 16 bytes through SkrMachine.
-The first instruction is MOV EAX,CR0. The current MMU rejects reset CR0
-because its paged System profile requires PE, NE and PG. There is no reset
-CS hidden-base fetch in that executor. The separate reset interpreter retires the unprefixed MOV r32,CR0 using the
-physical bus and CS cache limit. Both QEMU and the reset experiment reach
-IP=0xfff3 with EAX=0x60000010. The reset experiment stops before A8 01
-(TEST AL,1); the SHA-256 of the mapped ROM still matches. The host regression
-also checks a truncated CS limit, protected-mode rejection, and a different
-CR0 value using the same ROM. No other reset instruction is implemented.
+The pinned CODE is mapped RX at [0xffc84000, 0x100000000). The reset entry
+executes MOV EAX,CR0, TEST AL,1, JZ rel8 (taken), then JMP rel16 at FFFC.
+The jump reaches FF10 with paging still off. The next bytes BF 42 50
+(MOV DI,5042h) are unsupported. Execution stops before that instruction.
+The regression also checks the untaken JZ, a destination outside the CS
+limit, a truncated instruction, an alternate CR0 and the final ROM hash.
+The paged System runner continues to reject reset CR0.
