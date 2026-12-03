@@ -1280,11 +1280,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_sbb_flags_and_widths"]}
     },
     "xed:ab5ee9d302a183344a285d4b": {
-      "comment": "AMD64 3D compares EAX or RAX with imm32 without altering the register.",
-      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_accumulator_and_shift"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_accumulator_and_shift"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_accumulator_and_shift"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_accumulator_and_shift"]}
+      "comment": "AMD64 3D compares AX with imm16 or compares EAX and RAX with imm32. The accumulator is preserved.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_accumulator_and_shift", "test:tests/x64_paged_regression.c::verify_system_register_cmp_ax_immediate"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_accumulator_and_shift", "test:tests/x64_paged_regression.c::verify_system_register_cmp_ax_immediate"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_accumulator_and_shift", "test:tests/x64_paged_regression.c::verify_system_register_cmp_ax_immediate"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_accumulator_and_shift", "test:tests/x64_paged_regression.c::verify_system_register_cmp_ax_immediate"]}
     },
     "xed:aedf60eb9c2b4a725bc2601e": {
       "comment": "AMD64 F7 /0 TEST reads a register or checked RAM and supports word, dword and qword operands, including REX.W sign extension.",

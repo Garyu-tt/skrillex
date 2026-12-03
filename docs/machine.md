@@ -356,7 +356,11 @@ With the optional empty PCI configuration controller attached, both runners
 write `0x80001000` to `CF8` and read `0xffff` into AX from `CFC`. The
 original-parameter replay reaches `CMP AX,0x8086` at `0xffffffff837c99fc`
 after 817,080,105 instructions. The E820 replay reaches the same instruction
-after 817,080,017 instructions.
+after 817,080,017 instructions. Both runners preserve RAX `0x8000ffff`
+and clear CF and ZF when they retire this comparison. With the original
+boot parameters, they then reach `ADD WORD PTR [RAX+0x10],BX` at
+`0xffffffff81370e92` after 817,136,461 instructions. With E820, the
+same instruction follows 817,137,735 retired instructions.
 [Intel SDM, segment overrides in 64-bit mode](https://cdrdv2-public.intel.com/843820/325462-sdm-vol-1-2abcd-3abcd-4-1.pdf#page=74).
 [WSL Linux jump-label initialization](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/kernel/jump_label.c).
 [Intel SDM, rotate count and flags](https://cdrdv2-public.intel.com/789581/325383-sdm-vol-2abcd.pdf#page=1263).

@@ -2656,6 +2656,67 @@ static void verify_system_register_inc(SkrX64RunMode mode) {
     usir_program_free(&program);
 }
 
+static void verify_system_register_cmp_ax_immediate(SkrX64RunMode mode) {
+    const uint64_t upper = UINT64_C(0xffeeddcc45670000);
+    const uint64_t preserved = SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF |
+                               UINT64_C(0x400);
+    const struct {
+        uint8_t bytes[7];
+        size_t length;
+        uint64_t accumulator, flags;
+    } cases[] = {
+        {{0x66, 0x3d, 0x86, 0x80}, 4, UINT64_C(0x8000ffff), 0x000}, /* Linux absent PCI vendor. */
+        {{0x66, 0x3d, 0x86, 0x80}, 4, upper | 0x8086, 0x044},
+        {{0x66, 0x3d, 0x86, 0x80}, 4, upper | 0x0000, 0x011},
+        {{0x66, 0x3d, 0x86, 0x80}, 4, upper | 0x0085, 0x015},
+        {{0x66, 0x3d, 0x86, 0x80}, 4, upper | 0x0086, 0x885},
+        {{0x66, 0x3d, 0x86, 0x80}, 4, upper | 0x8000, 0x091},
+        {{0x3c, 0x86}, 2, upper | 0xab86, 0x044},                   /* Existing AL form. */
+        {{0x3d, 0x86, 0x80, 0, 0}, 5, UINT64_C(0xffeeddcc00008086), 0x044}, /* EAX. */
+        {{0x48, 0x3d, 0x86, 0x80, 0xff, 0xff}, 6, UINT64_C(0xffffffffffff8086), 0x044},
+        {{0x66, 0x48, 0x3d, 0x86, 0x80, 0xff, 0xff}, 7, UINT64_C(0xffffffffffff8086), 0x044}
+    };
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrX64Lapic lapic = {0};
+    assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+    const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+    for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
+        const size_t length = cases[sample].length;
+        memcpy(fixture.code[0], cases[sample].bytes, length);
+        SkrX64SystemState state = {
+            .registers = {[0] = cases[sample].accumulator, [4] = DATA_VA + PAGE,
+                          [8] = UINT64_C(0x1234567890abcdef)},
+            .rip = CODE_VA, .rflags = preserved | UINT64_C(0x8d5),
+            .defined_flags = (sample & 1u) ? SKR_X64_SYSTEM_DEFINED_FLAGS : CMP_DF
+        };
+        const SkrX64SystemState before = state;
+        SkrX64RunResult result;
+        assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                                  length, &state, 1, mode, &result) ==
+               SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == CODE_VA + length && !result.memory_width);
+        assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+        assert(state.rflags == (preserved | cases[sample].flags));
+        assert(state.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
+        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+    }
+
+    UsirProgram program;
+    usir_program_init(&program);
+    SkrX64LiftResult lift;
+    for (size_t length = 1; length < cases[0].length; ++length) {
+        assert(skr_x64_lift_block(cases[0].bytes, length, CODE_VA, &program, &lift) ==
+               USIR_STATUS_UNSUPPORTED);
+        assert(lift.needs_more && !lift.instruction_count && !program.instruction_count);
+    }
+    const uint8_t unrelated_word_accumulator[] = {0x66, 0x05, 0x86, 0x80}; /* ADD AX,imm16. */
+    assert(skr_x64_lift_block(unrelated_word_accumulator, sizeof unrelated_word_accumulator,
+                              CODE_VA, &program, &lift) == USIR_STATUS_UNSUPPORTED);
+    assert(!lift.needs_more && !lift.instruction_count && !program.instruction_count);
+    usir_program_free(&program);
+}
+
 static void verify_test_immediate_registers(SkrX64RunMode mode) {
     const struct { uint8_t code[7]; size_t length; unsigned flags; } cases[] = {
         {{0xf6, 0xc4, 0x80}, 3, CMP_SF},                       /* test ah,0x80 */
@@ -3685,6 +3746,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_system_accumulator_pair_sign_extension(mode);
     verify_system_accumulator_widening(mode);
     verify_system_register_inc(mode);
+    verify_system_register_cmp_ax_immediate(mode);
     verify_test_immediate_registers(mode);
     verify_paged_cmp_test_reads(mode);
     verify_paged_register_alu_memory_source(mode);
@@ -3717,6 +3779,7 @@ int main(void) {
         puts("AMD64 byte and word MOV, partial registers, paged RAM and MMIO: PASS (AArch64)");
         puts("AMD64 C6/C7 immediate stores to checked paged RAM and MMIO: PASS (AArch64)");
         puts("AMD64 CMP/TEST checked memory reads and flags: PASS (AArch64)");
+        puts("AMD64 accumulator CMP imm16, operand widths and flags: PASS (AArch64)");
         puts("AMD64 CMOVcc widths, predicates and checked reads: PASS (AArch64)");
         puts("AMD64 MOVZX register lanes and exact-width paged reads: PASS (AArch64)");
         puts("AMD64 MOVSX/MOVSXD signed lanes and checked reads: PASS (AArch64)");
@@ -3749,6 +3812,7 @@ int main(void) {
         puts("AMD64 byte and word MOV, partial registers, paged RAM and MMIO: PASS (USIR)");
         puts("AMD64 C6/C7 immediate stores to checked paged RAM and MMIO: PASS (USIR)");
         puts("AMD64 CMP/TEST checked memory reads and flags: PASS (USIR)");
+        puts("AMD64 accumulator CMP imm16, operand widths and flags: PASS (USIR)");
         puts("AMD64 CMOVcc widths, predicates and checked reads: PASS (USIR)");
         puts("AMD64 MOVZX register lanes and exact-width paged reads: PASS (USIR)");
         puts("AMD64 MOVSX/MOVSXD signed lanes and checked reads: PASS (USIR)");
