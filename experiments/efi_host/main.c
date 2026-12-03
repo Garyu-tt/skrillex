@@ -4,6 +4,9 @@
 #include "skrillex/x64_run.h"
 
 #include "fat12_fixture.h"
+#ifdef SKR_TEST_FRAGMENT_VOLUME
+#include "fat12_fragment.h"
+#endif
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -310,18 +313,24 @@ static uint64_t fixture_file_call(FixtureFiles *files, const SkrMachine *ram,
 }
 
 static uint64_t volume_transfer(const SkrMachine *ram, const uint64_t r[16], int write) {
+#ifdef SKR_TEST_FRAGMENT_VOLUME
+    const uint8_t *media = fragment_volume;
+    const size_t sectors = sizeof fragment_volume / BLOCK_SIZE;
+#else
+    const uint8_t *media = volume;
+    const size_t sectors = sizeof volume / BLOCK_SIZE;
+#endif
     uint64_t buffer;
     if (r[1] != BLOCK_IO || r[4] > UINT64_MAX-40 ||
         skr_machine_read_le(ram,r[4]+40,8,&buffer)) return EFI_ERROR_CODE(2);
     if ((uint32_t)r[2] != MEDIA_ID) return EFI_ERROR_CODE(13);
     if (write) return EFI_ERROR_CODE(8);
     if (r[9] % BLOCK_SIZE) return EFI_ERROR_CODE(4);
-    const size_t sectors = sizeof volume / BLOCK_SIZE;
     if (r[8] >= sectors || r[9]/BLOCK_SIZE > sectors-r[8]) return EFI_ERROR_CODE(2);
     if (!r[9]) return 0;
     uint8_t *dst;
     if (skr_machine_ram_write_span(ram,buffer,(size_t)r[9],&dst)) return EFI_ERROR_CODE(2);
-    memcpy(dst,volume+r[8]*BLOCK_SIZE,(size_t)r[9]);
+    memcpy(dst,media+r[8]*BLOCK_SIZE,(size_t)r[9]);
     return 0;
 }
 
