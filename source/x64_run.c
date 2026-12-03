@@ -1082,6 +1082,14 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             if (segment == SKR_X64_SEG_GS) cpu->segment_bases.gs = descriptor.base;
             /* A descriptor's Accessed bit may alias code or a page-table entry. */
             if (selector >> 3) invalidate_all_blocks(cache, result);
+        } else if (opcode == SKR_X64_SYSTEM_LOAD_LDTR) {
+            const uint16_t selector = (uint16_t)result->machine.registers[instruction->register_index];
+            /* This profile never loads an LDT. A null GDT selector keeps it invalid
+             * and must not read the descriptor table. Non-null loads are unsupported. */
+            if (selector & ~3u) {
+                result->ir_status = USIR_STATUS_UNSUPPORTED;
+                return SKR_X64_RUN_UNSUPPORTED_GUEST;
+            }
         } else if (opcode == SKR_X64_SYSTEM_LOAD_TR) {
             uint16_t selector = (uint16_t)result->machine.registers[instruction->register_index];
             SkrX64TaskRegister tr;

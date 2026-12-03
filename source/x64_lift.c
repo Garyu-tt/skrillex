@@ -314,6 +314,8 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         if (group == 1) {
             decoded.opcode = SKR_X64_SYSTEM_READ_TR;
             decoded.operand16 = operand16 && !(rex & 8u);
+        } else if (group == 2 && !operand16) {
+            decoded.opcode = SKR_X64_SYSTEM_LOAD_LDTR;
         } else if (group == 3 && !operand16) {
             decoded.opcode = SKR_X64_SYSTEM_LOAD_TR;
         }
