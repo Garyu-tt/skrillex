@@ -1166,20 +1166,21 @@ static void verify_memory_bit_test(SkrX64RunMode mode) {
     }
 }
 
-static void verify_memory_bit_immediate_set(SkrX64RunMode mode) {
+static void verify_memory_bit_immediate_modify(SkrX64RunMode mode, unsigned reset) {
     const uint64_t rip = CODE_VA + BTS_MEMORY, address = USER_DATA_VA - 4;
     const uint64_t first = DATA_PA | PTE_PRESENT | PTE_WRITE;
     const uint64_t second = USER_DATA_PA | PTE_PRESENT;
     const uint64_t defined = (UINT64_C(1) << USIR_FLAG_CARRY) |
                              (UINT64_C(1) << USIR_FLAG_ZERO) |
                              (UINT64_C(1) << USIR_FLAG_DIRECTION);
-    uint8_t opcode[] = {0x48, 0x0f, 0xba, 0x2a, 0x0d}; /* Linux BTS QWORD PTR [RDX],13. */
+    uint8_t opcode[] = {0x48, 0x0f, 0xba, reset ? 0x32 : 0x2a, 0x0d}; /* BTR/BTS QWORD PTR [RDX],13. */
     Fixture fixture;
     init_fixture(&fixture);
     SkrMachine *machine = &fixture.machine;
     memcpy(fixture.control + BTS_MEMORY, opcode, sizeof opcode);
     memset(fixture.data, 0, PAGE_SIZE);
     memset(fixture.user_data, 0x5a, PAGE_SIZE);
+    if (reset) fixture.data[PAGE_SIZE - 3] = 0x20;
     uint8_t low[PAGE_SIZE], high[PAGE_SIZE];
     memcpy(low, fixture.data, PAGE_SIZE);
     memcpy(high, fixture.user_data, PAGE_SIZE);
@@ -1209,10 +1210,10 @@ static void verify_memory_bit_immediate_set(SkrX64RunMode mode) {
         assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
         assert(result.instructions == 1 && state.rip == rip + sizeof opcode);
         assert(result.memory_address == address && result.memory_width == 8);
-        assert((state.rflags & UINT64_C(0x643)) == ((initial.rflags & UINT64_C(0x642)) | already_set));
+        assert((state.rflags & UINT64_C(0x643)) == ((initial.rflags & UINT64_C(0x642)) | (already_set ^ reset)));
         assert(state.defined_flags == defined);
         assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
-        low[PAGE_SIZE - 3] = 0x20;
+        low[PAGE_SIZE - 3] = reset ? 0 : 0x20;
         assert(!memcmp(fixture.data, low, PAGE_SIZE) && !memcmp(fixture.user_data, high, PAGE_SIZE));
         assert(read64(machine, leaf_address(DATA_VA)) == (first | PTE_ACCESSED | PTE_DIRTY));
         assert(read64(machine, leaf_address(USER_DATA_VA)) == (second | PTE_WRITE | PTE_ACCESSED | PTE_DIRTY));
@@ -2977,7 +2978,8 @@ static void verify_all(SkrX64RunMode mode) {
     verify_memory_qword_register_or(mode);
     verify_locked_memory_byte_or(mode);
     verify_memory_bit_test(mode);
-    verify_memory_bit_immediate_set(mode);
+    verify_memory_bit_immediate_modify(mode, 0);
+    verify_memory_bit_immediate_modify(mode, 1);
     verify_memory_bit_set(mode);
     verify_memory_setcc(mode);
     verify_split_word_sbb(mode);
@@ -3028,7 +3030,7 @@ int main(void) {
     puts("AMD64 serialized LOCK OR byte immediate, precise RAM RMW and flags: PASS");
     puts("AMD64 checked RAM BT bit-string offsets, flags and split read faults: PASS");
     puts("AMD64 checked RAM BTS without LOCK, signed offsets and split write faults: PASS");
-    puts("AMD64 immediate qword RAM BTS, modulo bit offset and precise split writes: PASS");
+    puts("AMD64 immediate qword RAM BTS/BTR, modulo bit offset and precise split writes: PASS");
     puts("AMD64 checked RAM SETcc predicates, write-only backing and precise faults: PASS");
     puts("AMD64 split-page word SBB and precise write rejection: PASS");
     puts("AMD64 RIP-relative immediate RAM ADD/SUB and precise write rejection: PASS");
