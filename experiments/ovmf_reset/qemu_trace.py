@@ -15,7 +15,7 @@ if hashlib.sha256(code.read_bytes()).hexdigest() != digest:
 local = subprocess.run([sys.argv[3], str(code)], capture_output=True, text=True,
                        check=True, timeout=5).stdout.splitlines()
 states = [[int(x,16) for x in line.split()[2:]] for line in local if line.startswith("state ")]
-if len(states)!=17:
+if len(states)!=19:
     raise RuntimeError("missing reset interpreter states")
 with tempfile.TemporaryDirectory() as tmp:
     bank = Path(tmp) / "vars.fd"
@@ -79,6 +79,8 @@ with tempfile.TemporaryDirectory() as tmp:
             current.extend(reg(name) for name in ("EAX","ECX","EDX","EBX","ESP","EBP","ESI","EDI"))
             gdt=re.search(r"GDT=\s*([0-9a-fA-F]+)\s+([0-9a-fA-F]+)",regs)
             current.extend(int(x,16) for x in gdt.groups())
+            cs_flags=int(re.search(r"\bCS =\w+ \w+ \w+ (\w+)",regs)[1],16)
+            current.append((cs_flags>>22)&1)
             current.append(memory(cs[1]+ip,3))
             expected=states[step].copy()
             if step>=2:
@@ -87,13 +89,15 @@ with tempfile.TemporaryDirectory() as tmp:
             if current!=expected:
                 raise RuntimeError(f"step {step}: {current} != {expected}")
             print("matched",step,*(f"{v:x}" for v in current))
-            if step==len(states)-1:
+            if step==14:
                 addr=cs[1]+(reg("EBX")&0xffff)
-                observed=f"operand {addr:08x} {memory(addr,6):012x}"
-                if observed not in local:
-                    raise RuntimeError(observed)
-                print(observed)
-            elif not request("s")[0].startswith(("T05","S05")):
+                if f"operand {addr:08x} {memory(addr,6):012x}" not in local:
+                    raise RuntimeError("LGDT operand mismatch")
+            if step==17:
+                selector=int.from_bytes(bytes.fromhex(f"{memory(cs[1]+ip+6,2):04x}"),"little")
+                address=int(gdt[1],16)+(selector&0xfff8)
+                print(f"descriptor {address:08x} {memory(address,8):016x}")
+            if step+1<len(states) and not request("s")[0].startswith(("T05","S05")):
                 raise RuntimeError("single step did not stop")
     finally:
         signal.alarm(0)
