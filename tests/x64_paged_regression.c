@@ -1219,6 +1219,67 @@ static void verify_paged_word_register_or(SkrX64RunMode mode) {
     usir_program_free(&program);
 }
 
+static void verify_paged_locked_xadd(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    const uint8_t exact[] = {0xf0, 0x48, 0x0f, 0xc1, 0x07}; /* lock xadd [rdi],rax */
+    const uint64_t address = DATA_VA + PAGE - 4;
+    const uint64_t first = DATA_PA0 | PTE_PRESENT | PTE_WRITE | PTE_NX;
+    const uint64_t second = DATA_PA1 | PTE_PRESENT | PTE_WRITE | PTE_NX;
+    SkrX64Lapic lapic = {0};
+    assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+    const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+    memcpy(fixture.code[0], exact, sizeof exact);
+    put_entry(&fixture, 3, CODE_VA, CODE_PA0 | PTE_PRESENT);
+    put_entry(&fixture, 3, DATA_VA, first);
+    put_entry(&fixture, 3, DATA_VA + PAGE, second & ~PTE_WRITE);
+    memset(fixture.data[0] + PAGE - 4, 0xff, 4);
+    memset(fixture.data[1], 0xff, 4);
+    const SkrX64SystemState initial = {
+        .registers = {[0] = 1, [7] = address},
+        .rip = CODE_VA, .rflags = SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0x800),
+        .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
+    };
+    SkrX64SystemState state = initial;
+    SkrX64RunResult result;
+    assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                              sizeof exact, &state, 1, mode, &result) ==
+           SKR_X64_RUN_INTERRUPT_FAULT);
+    assert(result.instructions == 0 && state.rip == CODE_VA && state.registers[0] == 1);
+    assert(state.rflags == initial.rflags && result.memory_address == DATA_VA + PAGE);
+    assert((result.mmu.page_fault_error & 3u) == 3u);
+    for (unsigned i = 0; i < 4; ++i) {
+        assert(fixture.data[0][PAGE - 4 + i] == 0xff);
+        assert(fixture.data[1][i] == 0xff);
+    }
+    put_entry(&fixture, 3, DATA_VA + PAGE, second);
+    state = initial;
+    assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                              sizeof exact, &state, 1, mode, &result) ==
+           SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == CODE_VA + sizeof exact);
+    assert(state.registers[0] == UINT64_MAX && state.registers[7] == address);
+    assert(state.rflags == (SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0x55)));
+    for (unsigned i = 0; i < 4; ++i) {
+        assert(!fixture.data[0][PAGE - 4 + i]);
+        assert(!fixture.data[1][i]);
+    }
+
+    /* The source register also holds the effective address for this dword case. */
+    const uint8_t aliased[] = {0xf0, 0x0f, 0xc1, 0x00}; /* lock xadd [rax],eax */
+    memcpy(fixture.code[0], aliased, sizeof aliased);
+    assert(skr_machine_write_le(&fixture.machine, DATA_PA0, 4, 7) == SKR_MACHINE_OK);
+    state = initial;
+    state.registers[0] = DATA_VA;
+    assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                              sizeof aliased, &state, 1, mode, &result) ==
+           SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(state.registers[0] == 7);
+    uint64_t value;
+    assert(skr_machine_read_le(&fixture.machine, DATA_PA0, 4, &value) == SKR_MACHINE_OK);
+    assert(value == (uint32_t)(DATA_VA + 7));
+}
+
 static void verify_paged_locked_bts_register(SkrX64RunMode mode) {
     const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED;
     const uint64_t undefined = UINT64_C(0x894); /* PF/AF/SF/OF */
@@ -4067,6 +4128,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_paged_memory_or_immediate(mode);
     verify_paged_word_register_or(mode);
     verify_system_locked_memory_and_byte(mode);
+    verify_paged_locked_xadd(mode);
     verify_paged_locked_bts_register(mode);
     verify_paged_locked_btr_register(mode);
     verify_paged_memory_source_imul(mode);
