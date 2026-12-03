@@ -404,6 +404,18 @@ initrd replay reaches the same instruction after 818,196,612 instructions.
 Both runners retire the accumulator OR with `AL=0x80` and SF set.
 The initialization proceeds to `OR AH,1` at `0xffffffff837e7ab2`
 after 818,186,293, 818,196,088, or 818,196,653 instructions, respectively.
+The byte-group OR then updates AH to `0xff` with PF and SF set. The
+replays with E820 build the direct map and switch to CR3 `0x3436000`.
+The initrd replay publishes `0xffff888004c00000` and
+`0xffff888004c0006f` as `initrd_start` and `initrd_end`, respectively.
+The new page tables map the interval to the 111-byte fixture in physical
+RAM. The original boot parameters reach Linux's `extend_brk` BUG at
+`0xffffffff837c95f3` after 818,933,225 instructions. The alternate RAM
+map provides a suitable page-table allocation and passes that branch.
+The USIR replays with E820 first stop on `f3 48 0f bc c9` at
+`0xffffffff81ad4bd5` after 820,319,871 guest instructions without initrd
+and 820,325,239 with initrd.
+[WSL Linux early page allocator](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/arch/x86/mm/init.c#L117-L148).
 [WSL Linux CR4 and PTE mask initialization](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/arch/x86/mm/init.c#L201-L228).
 [WSL Linux memblock filtering](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/mm/memblock.c#L1075-L1087).
 [WSL Linux PAT fallback](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/arch/x86/mm/pat/memtype.c#L197-L208).

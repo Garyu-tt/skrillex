@@ -985,7 +985,7 @@ static void verify_paged_memory_or_immediate(SkrX64RunMode mode) {
         if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks >= 3);
     }
 
-    const uint8_t register_or[] = {0x80, 0xc8, 0x02}; /* OR AL,imm8. */
+    const uint8_t register_or[] = {0x66, 0x83, 0xc8, 0x02}; /* OR AX,sign-extended imm8. */
     UsirProgram program;
     usir_program_init(&program);
     SkrX64LiftResult lift;
@@ -1852,6 +1852,77 @@ static void verify_system_word_xor(SkrX64RunMode mode) {
         assert(state.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
         assert(!leaf_ad(&fixture, DATA_VA));
     }
+}
+
+static void verify_system_register_or_immediate_byte(SkrX64RunMode mode) {
+    const uint64_t upper = UINT64_C(0xffeeddcc45670000);
+    const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF |
+                           UINT64_C(0x400);
+    const struct {
+        uint8_t bytes[4];
+        unsigned length, destination;
+        uint64_t input, initial_flags, output, flags;
+    } cases[] = {
+        {{0x80, 0xcc, 1}, 3, 0, UINT64_C(0x7ffffffffffffeff), 0x46,
+         UINT64_C(0x7fffffffffffffff), 0x86}, /* Linux OR AH,1. */
+        {{0x80, 0xcf, 0x04}, 3, 3, upper | 0x5169, fixed | 0x8d5,
+         upper | 0x5569, fixed | 0x04}, /* OR BH,4. */
+        {{0x80, 0xc8, 0}, 3, 0, upper | 0x3300, fixed | 0x8d5,
+         upper | 0x3300, fixed | 0x44}, /* OR AL,0 uses byte flags. */
+        {{0x44, 0x80, 0xcc, 1}, 4, 4, DATA_VA | 0x382, fixed | 0x8d5,
+         DATA_VA | 0x383, fixed | 0x80}, /* REX.R leaves /1 and selects SPL. */
+        {{0x41, 0x80, 0xcc, 0x80}, 4, 12, upper | 0x1201, fixed | 0x8d5,
+         upper | 0x1281, fixed | 0x84} /* REX.B selects R12B. */
+    };
+    const uint64_t defined = SKR_X64_SYSTEM_DEFINED_FLAGS & ~(uint64_t)CMP_AF;
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrX64Lapic lapic = {0};
+    assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+    const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+    for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
+        const unsigned length = cases[sample].length;
+        memcpy(fixture.code[0], cases[sample].bytes, length);
+        SkrX64SystemState state = {
+            .registers = {[0] = upper | 0x2233, [4] = DATA_VA + PAGE,
+                          [12] = UINT64_C(0x1234567890abcdef)},
+            .rip = CODE_VA, .rflags = cases[sample].initial_flags,
+            .defined_flags = (sample & 1u) ? SKR_X64_SYSTEM_DEFINED_FLAGS : CMP_DF
+        };
+        const unsigned destination = cases[sample].destination;
+        state.registers[destination] = cases[sample].input;
+        uint64_t expected[16];
+        memcpy(expected, state.registers, sizeof expected);
+        expected[destination] = cases[sample].output;
+        SkrX64RunResult result;
+        assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                                  length, &state, 1, mode, &result) ==
+               SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == CODE_VA + length && !result.memory_width);
+        assert(!memcmp(state.registers, expected, sizeof expected));
+        assert((state.rflags & ~UINT64_C(0x10)) == cases[sample].flags);
+        assert(state.defined_flags == defined);
+        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+    }
+
+    UsirProgram program;
+    usir_program_init(&program);
+    SkrX64LiftResult lift;
+    for (size_t length = 1; length < cases[0].length; ++length) {
+        assert(skr_x64_lift_block(cases[0].bytes, length, CODE_VA, &program, &lift) ==
+               USIR_STATUS_UNSUPPORTED);
+        assert(lift.needs_more && !lift.instruction_count && !program.instruction_count);
+    }
+    const uint8_t rejected[][4] = {
+        {0xf0, 0x80, 0xcc, 1}, /* LOCK on a register. */
+        {0x64, 0x80, 0xcc, 1}  /* FS prefix on a register. */
+    };
+    for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
+        assert(skr_x64_lift_block(rejected[sample], sizeof rejected[sample], CODE_VA, &program, &lift) ==
+               USIR_STATUS_UNSUPPORTED);
+        assert(!lift.needs_more && !lift.instruction_count && !program.instruction_count);
+    }
+    usir_program_free(&program);
 }
 
 static void verify_system_register_xor_immediate_byte(SkrX64RunMode mode) {
@@ -3905,6 +3976,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_immediate_stores(mode);
     verify_system_word_xor(mode);
     verify_system_register_xor_immediate_byte(mode);
+    verify_system_register_or_immediate_byte(mode);
     verify_system_register_xor_byte(mode);
     verify_system_register_and_byte(mode);
     verify_system_operand_size_nop(mode);
@@ -3967,6 +4039,7 @@ int main(void) {
         puts("AMD64 locked qword BTR, old bit and precise checked writes: PASS (AArch64)");
         puts("AMD64 memory-source IMUL, split reads and overflow: PASS (AArch64)");
         puts("AMD64 byte register immediate XOR lanes and flag effects: PASS (AArch64)");
+        puts("AMD64 byte register immediate OR lanes and logical flags: PASS (AArch64)");
         puts("AMD64 byte register XOR, REX lanes and flags: PASS (AArch64)");
         puts("AMD64 byte register AND, REX lanes and logical flags: PASS (AArch64)");
         puts("AMD64 operand-size NOP, exact fetch and state preservation: PASS (AArch64)");
@@ -4002,6 +4075,7 @@ int main(void) {
         puts("AMD64 locked qword BTR, old bit and precise checked writes: PASS (USIR)");
         puts("AMD64 memory-source IMUL, split reads and overflow: PASS (USIR)");
         puts("AMD64 byte register immediate XOR lanes and flag effects: PASS (USIR)");
+        puts("AMD64 byte register immediate OR lanes and logical flags: PASS (USIR)");
         puts("AMD64 byte register XOR, REX lanes and flags: PASS (USIR)");
         puts("AMD64 byte register AND, REX lanes and logical flags: PASS (USIR)");
         puts("AMD64 operand-size NOP, exact fetch and state preservation: PASS (USIR)");

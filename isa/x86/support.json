@@ -1902,6 +1902,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_narrow_register_moves"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_narrow_register_moves"]}
     },
+    "xed:fe19a21507dd03966730e76d": {
+      "comment": "AMD64 80 /1 OR updates a register byte with imm8. REX selects the low-byte register namespace.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_or_immediate_byte"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_or_immediate_byte"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_or_immediate_byte"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_or_immediate_byte"]}
+    },
     "xed:ff537644f50bac07599015cc": {
       "comment": "AMD64 66 99 CWD sign-extends AX into DX:AX and preserves the upper 48 bits of RDX.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_accumulator_pair_sign_extension"]},
