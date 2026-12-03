@@ -117,6 +117,7 @@ SkrLinuxBzImageStatus skr_linux_bzimage_inspect_header(const uint8_t *header,
         .preferred_address = le64(header + PREFERRED_ADDRESS),
         .kernel_alignment = le32(header + KERNEL_ALIGNMENT),
         .init_size = le32(header + INIT_SIZE),
+        .initrd_addr_max = le32(header + INITRD_ADDRESS_MAX),
         .protocol_version = protocol,
         .xloadflags = xloadflags,
         .setup_sectors = setup,
@@ -181,7 +182,7 @@ SkrLinuxBzImageStatus skr_linux_bzimage_build_zero_page_options(
             return SKR_LINUX_BZIMAGE_INVALID_ARGUMENT;
         /* Widening makes the sum and page roundup safe, including an end at 4 GiB. */
         const uint64_t end = (uint64_t)requested.initrd_address + requested.initrd_size;
-        if (end - 1 > le32(header + INITRD_ADDRESS_MAX))
+        if (end - 1 > image.initrd_addr_max)
             return SKR_LINUX_BZIMAGE_INVALID_ARGUMENT;
         const uint64_t rounded_end = (end + PAGE_BYTES - 1) & ~(uint64_t)(PAGE_BYTES - 1);
         if (!e820_covers_ram(entries, entry_count, requested.initrd_address, rounded_end))

@@ -193,6 +193,10 @@ The host command `build/skrillex --inspect-linux PATH` checks a Linux
 x86-64 `bzImage` header and reports the protected-mode span, 64-bit entry
 file offset, compressed payload span and placement metadata. It reads
 only the setup header and uses the complete file length for range checks.
+It also prints `initrd_addr_max`, the inclusive last physical byte of a
+low initrd. This limit alone does not establish an available E820 RAM
+range. Run `make check-linux-cli` to verify the report and truncated-image
+rejection without downloading a kernel.
 [Linux x86 boot protocol](https://docs.kernel.org/6.12/arch/x86/boot.html).
 The `skr_linux_bzimage_build_zero_page` API builds the direct 64-bit entry
 `boot_params` page from a validated setup header and caller-supplied RAM

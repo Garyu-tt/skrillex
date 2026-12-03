@@ -1731,6 +1731,7 @@ static int inspect_linux_file(const char *path) {
            " kernel_alignment=0x%" PRIx32 " init_size=0x%" PRIx32 "\n",
            info.payload_offset, info.payload_size, info.preferred_address,
            info.kernel_alignment, info.init_size);
+    printf("initrd_addr_max=0x%08" PRIx32 "\n", info.initrd_addr_max);
     return 0;
 }
 #endif
