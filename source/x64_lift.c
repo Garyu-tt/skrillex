@@ -386,7 +386,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     if (cs_padding && (opcode < 0x30 || opcode > 0x33)) return DECODE_UNSUPPORTED;
     if (opcode == 0x0f && position == size) return DECODE_INCOMPLETE;
     const unsigned secondary = opcode == 0x0f ? code[position] : 0;
-    const int locked_compare_exchange = locked && secondary == 0xb1 && (rex & 8u);
+    const int locked_compare_exchange = locked && secondary == 0xb1;
     const int memory_bit_modify = system_mode && (rex & 8u) &&
                                   (secondary == 0xab || (locked && secondary == 0xb3));
     const int memory_bit_test = system_mode && !locked && secondary == 0xa3 && (rex & 8u);
@@ -456,7 +456,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             return DECODE_INCOMPLETE;
         decoded.kind = X64_MEMORY;
         decoded.source = ((modrm >> 3) & 7u) | reg_extension;
-        decoded.memory_access.width = 8;
+        decoded.memory_access.width = (uint8_t)(decoded.width / 8);
         decoded.memory_access.is_store = !memory_bit_test;
         decoded.memory_access.is_read_modify_write = !memory_bit_test;
         decoded.memory_access.is_read_only_alu = memory_bit_test;
@@ -937,19 +937,24 @@ static int lift_extend_move(UsirProgram *program, const DecodedInstruction *inst
 }
 
 static int lift_compare_exchange(UsirProgram *program, UsirValue address,
-                                 UsirValue prior, unsigned source_register) {
+                                 UsirValue prior, unsigned width, unsigned source_register) {
+    const UsirType operand_type = usir_type_integer(width);
     const UsirType i64 = usir_type_integer(64);
-    const UsirValue accumulator = read_register(program, 64, 0);
-    const UsirValue source = read_register(program, 64, source_register);
-    if (!source || !emit_integer_alu(program, 64, USIR_OP_ISUB, X64_FLAGS_ALU,
+    const UsirValue accumulator = read_register(program, width, 0);
+    const UsirValue source = read_register(program, width, source_register);
+    if (!source || !emit_integer_alu(program, width, USIR_OP_ISUB, X64_FLAGS_ALU,
                                       accumulator, prior))
         return 0;
     const UsirValue matched = binary(program, USIR_OP_ICMP_EQ, 1, accumulator, prior);
     const UsirValue memory_choice[] = {matched, source, prior};
-    const UsirValue accumulator_choice[] = {matched, accumulator, prior};
     const UsirValue store[] = {
-        address, usir_emit_value(program, USIR_OP_SELECT, i64, memory_choice, 3, 0, 0)
+        address, usir_emit_value(program, USIR_OP_SELECT, operand_type, memory_choice, 3, 0, 0)
     };
+    /* A match preserves all of RAX. Only a mismatch writes EAX or RAX. */
+    const UsirValue full_accumulator = width == 64 ? accumulator : read_register(program, 64, 0);
+    const UsirValue observed = width == 64 ? prior
+        : usir_emit_value(program, USIR_OP_ZERO_EXTEND, i64, &prior, 1, 0, 0);
+    const UsirValue accumulator_choice[] = {matched, full_accumulator, observed};
     const UsirValue next_accumulator =
         usir_emit_value(program, USIR_OP_SELECT, i64, accumulator_choice, 3, 0, 0);
     /* A failed comparison also writes the checked destination. */
@@ -1000,7 +1005,7 @@ static int lift_memory(UsirProgram *program, const DecodedInstruction *instructi
             program, USIR_OP_LOAD, usir_type_integer(access->width * 8u),
             &address, 1, 0, 0);
         if (instruction->compare_exchange)
-            return lift_compare_exchange(program, address, prior, instruction->source);
+            return lift_compare_exchange(program, address, prior, width, instruction->source);
         if (access->is_bit_string)
             return lift_memory_bit_test(program, address, prior, access, instruction->operation);
         if (access->load_register_width) return lift_extend_move(program, instruction, prior);

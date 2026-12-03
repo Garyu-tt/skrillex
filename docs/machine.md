@@ -142,10 +142,11 @@ arithmetic flags at byte width.
 The dword and qword memory forms of `INC` and `DEC` share this staged
 write path. They preserve the value and definedness of CF. In System
 Mode, FS and GS may select the base for these unlocked memory operands.
-System `LOCK CMPXCHG r/m64,r64` uses that path for RAM. Both match and
-mismatch require write permission over the entire operand and stage a
-write. A failed comparison copies the old qword to RAX. The compare
-sets arithmetic flags from the original RAX and qword. The single-vCPU
+System `LOCK CMPXCHG` uses that path for dword and qword RAM. Both match
+and mismatch require write permission over the entire operand and stage
+a write. A match preserves all of RAX. A mismatch copies the prior
+qword or zero-extended prior dword to RAX. The compare sets arithmetic
+flags at the operand width. The single-vCPU
 profile relies on the existing external serialization of Machine and
 its backing memory. System `LOCK INC` and `LOCK DEC` use the same
 contract for checked dword and qword RAM and preserve CF.
@@ -377,7 +378,12 @@ respectively. Both runners retire the ADD-with-carry with ESI still two
 and CF and ZF clear. The next unsupported form is 32-bit
 `LOCK CMPXCHG DWORD PTR [RDI],EDX` at `0xffffffff823aaac7`, reached after
 818,108,943 instructions with the original parameters and 818,125,668
-with E820 in both runners.
+with E820 in both runners. The locked compare-and-exchange then updates
+Linux's `resource_lock` at `0xffffffff83cde090` from zero to `0xff` with
+ZF set. Both runners complete registration of `System ROM` and reach
+`AND DX,0x80` in the PAT fallback at `0xffffffff812aa4b0`, after
+818,155,291 original or 818,164,967 E820 instructions.
+[WSL Linux ROM resource registration](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/arch/x86/kernel/probe_roms.c#L218-L224).
 [WSL Linux static-call trampoline path](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/arch/x86/kernel/static_call.c#L131-L143).
 [Intel SDM, segment overrides in 64-bit mode](https://cdrdv2-public.intel.com/843820/325462-sdm-vol-1-2abcd-3abcd-4-1.pdf#page=74).
 [WSL Linux jump-label initialization](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/kernel/jump_label.c).
