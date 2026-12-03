@@ -811,7 +811,7 @@ static void verify_locked_memory_byte_or(SkrX64RunMode mode) {
     assert(!result.instructions && !memcmp(fixture.data, expected, sizeof expected));
     const uint8_t rejected[][4] = {
         {0xf0, 0x80, 0xc8, 1}, /* Register destination. */
-        {0xf0, 0x80, 0x23, 1}, /* LOCK AND byte. */
+        {0xf0, 0x80, 0x33, 1}, /* LOCK XOR byte. */
         {0xf0, 0x83, 0x0b, 1}  /* LOCK OR dword. */
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {

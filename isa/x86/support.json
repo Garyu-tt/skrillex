@@ -1363,6 +1363,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
       "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]}
     },
+    "xed:b5489bfbb5f5a7dc2484cdd4": {
+      "comment": "AMD64 System LOCK 80 /4 masks a checked RAM byte under the serialized single-vCPU machine contract and updates logical flags.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_locked_memory_and_byte"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_locked_memory_and_byte"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_locked_memory_and_byte"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_locked_memory_and_byte"]}
+    },
     "xed:b79fcaedd891f42144b15551": {
       "comment": "AMD64 0x21 supports 32- and 64-bit register operands.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_alu"]},

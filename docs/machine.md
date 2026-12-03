@@ -152,8 +152,8 @@ its backing memory. System `LOCK INC` and `LOCK DEC` use the same
 contract for checked dword and qword RAM and preserve CF.
 System `LOCK ADD` with a register source uses the same contract for
 checked dword and qword RAM and updates arithmetic flags at operand width.
-System byte `LOCK OR` with an immediate uses the same contract and
-computes the logical flags from the byte result.
+System byte `LOCK OR` and `LOCK AND` with an immediate use the same
+contract and compute logical flags from the byte result.
 [Intel SDM, CMPXCHG](https://cdrdv2-public.intel.com/868137/325462-089-sdm-vol-1-2abcd-3abcd-4.pdf#page=890).
 System `BTS r/m64,r64`, with or without `LOCK`, uses the signed register offset to select
 the qword before checking the RAM write. It sets the bit selected by
@@ -430,7 +430,12 @@ reaches `LOCK ADD QWORD PTR [RIP+disp32],RDI` at `0xffffffff8158e81d`
 after 822,221,877 or 822,227,636 instructions, respectively. Both runners
 increment `nr_memmap_boot_pages` from zero to 512 and then reach a locked
 byte AND at `0xffffffff837e83c2` after 822,222,052 or 822,227,811
-instructions, respectively.
+instructions, respectively. Both runners retire two locked byte ANDs in
+`paging_init`, clearing node zero in the `N_MEMORY` and `N_NORMAL_MEMORY`
+masks before setting up zones. They reach `OR QWORD PTR [RSI],RAX` at
+`0xffffffff81acb86a` after 822,258,108 E820 instructions or 822,263,867
+with initrd.
+[WSL Linux paging and zone initialization](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/arch/x86/mm/init_64.c#L787-L800).
 [WSL Linux accounting for boot metadata pages](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/mm/vmstat.c#L981-L995).
 [Intel SDM, BMI1-disabled BSF fallback](https://cdrdv2-public.intel.com/835757/325383-sdm-vol-2abcd.pdf#page=1459).
 [WSL Linux sparse memory buffer allocation](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/mm/sparse.c#L414-L450).

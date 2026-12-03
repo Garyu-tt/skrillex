@@ -995,6 +995,111 @@ static void verify_paged_memory_or_immediate(SkrX64RunMode mode) {
     usir_program_free(&program);
 }
 
+static void verify_system_locked_memory_and_byte(SkrX64RunMode mode) {
+    const uint64_t linux_rip = UINT64_C(0xffffffff837e83c2);
+    const uint64_t first = UINT64_C(0xffffffff83782a80);
+    const uint64_t second = UINT64_C(0xffffffff83782a00);
+    const uint8_t bytes[] = {
+        0xf0, 0x80, 0x25, 0xb6, 0xa6, 0xf9, 0xff, 0xfe,
+        0xf0, 0x80, 0x25, 0x2e, 0xa6, 0xf9, 0xff, 0xfe
+    };
+    const uint64_t leaf = DATA_PA0 | PTE_PRESENT | PTE_WRITE | PTE_NX;
+    const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF |
+                           UINT64_C(0x400);
+    const uint64_t defined = SKR_X64_SYSTEM_DEFINED_FLAGS & ~(uint64_t)CMP_AF;
+    Fixture fixture;
+    init_fixture(&fixture);
+    for (unsigned level = 0; level < 3; ++level)
+        put_entry(&fixture, level, linux_rip, (TABLE_PA + (level + 1) * PAGE) | PTE_PRESENT | PTE_WRITE);
+    put_entry(&fixture, 3, linux_rip, CODE_PA0 | PTE_PRESENT);
+    uint8_t *code = fixture.code[0] + (linux_rip & (PAGE - 1));
+    memcpy(code, bytes, sizeof bytes);
+    fixture.data[0][first & (PAGE - 1)] = 0;
+    fixture.data[0][second & (PAGE - 1)] = 0;
+    uint8_t expected[PAGE];
+    memcpy(expected, fixture.data[0], sizeof expected);
+
+    SkrX64Lapic lapic = {0};
+    assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+    const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+    const SkrX64SystemState initial = {
+        .registers = {[0] = UINT64_C(0x1122334455667788), [4] = DATA_VA + PAGE},
+        .rip = linux_rip, .rflags = fixed | UINT64_C(0x8d5), .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
+    };
+    const struct { unsigned instruction; uint64_t address; uint8_t input, output; unsigned flags; } cases[] = {
+        {0, first, 0, 0, 0x44}, {8, second, 0, 0, 0x44}, {0, first, 0x83, 0x82, 0x84}
+    };
+    for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
+        const uint64_t addr = cases[sample].address;
+        const size_t slot = addr & (PAGE - 1);
+        fixture.data[0][slot] = cases[sample].input;
+        expected[slot] = cases[sample].output;
+        put_entry(&fixture, 3, addr, leaf);
+        SkrX64SystemState state = initial;
+        state.rip += cases[sample].instruction;
+        SkrX64RunResult result;
+        assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, linux_rip,
+                                  sizeof bytes, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == linux_rip + cases[sample].instruction + 8);
+        assert(result.memory_address == addr && result.memory_width == 1);
+        assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
+        assert((state.rflags & ~UINT64_C(0x10)) == (fixed | cases[sample].flags));
+        assert(state.defined_flags == defined);
+        assert(!memcmp(fixture.data[0], expected, sizeof expected));
+        assert(get_entry(&fixture, 3, addr) == (leaf | PTE_ACCESSED | PTE_DIRTY));
+        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+    }
+
+    unsigned calls = 0;
+    assert(skr_machine_map_mmio(&fixture.machine, MMIO_PA, PAGE, SKR_MACHINE_READ | SKR_MACHINE_WRITE,
+                               &calls, observed_read, observed_write) == SKR_MACHINE_OK);
+    const uint64_t mmio_leaf = MMIO_PA | PTE_PRESENT | PTE_WRITE | PTE_NX;
+    const uint64_t denied[] = {0, leaf & ~PTE_WRITE, mmio_leaf};
+    for (size_t fault = 0; fault < sizeof denied / sizeof denied[0]; ++fault) {
+        put_entry(&fixture, 3, first, denied[fault]);
+        SkrX64SystemState state = initial;
+        SkrX64RunResult result;
+        const int device = denied[fault] == mmio_leaf;
+        assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, linux_rip,
+                                  sizeof bytes, &state, 1, mode, &result) ==
+               (device ? SKR_X64_RUN_MEMORY_FAULT : SKR_X64_RUN_INTERRUPT_FAULT));
+        assert(!result.instructions && !result.exception_entries && state.rip == linux_rip);
+        assert(result.memory_address == first && result.memory_width == 1);
+        if (device) {
+            assert(result.memory_status == SKR_MACHINE_NOT_RAM);
+        } else {
+            assert(result.mmu_status == SKR_X64_MMU_PAGE_FAULT && state.cr2 == first);
+            assert(result.mmu.page_fault_error ==
+                   (SKR_X64_MMU_PF_WRITE | (denied[fault] ? SKR_X64_MMU_PF_PRESENT : 0)));
+        }
+        assert(!calls && !result.mmio_accesses);
+        assert(state.rflags == initial.rflags && state.defined_flags == initial.defined_flags);
+        assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
+        assert(!memcmp(fixture.data[0], expected, sizeof expected));
+        assert(get_entry(&fixture, 3, first) == denied[fault]);
+    }
+
+    const uint8_t rejected[][5] = {
+        {0xf0, 0x80, 0xe0, 0xfe},       /* Register destination. */
+        {0xf0, 0x64, 0x80, 0x20, 0xfe}, /* FS prefix. */
+        {0xf0, 0x66, 0x80, 0x20, 0xfe}, /* Operand-size prefix. */
+        {0xf0, 0x83, 0x20, 0xfe},       /* Dword memory AND. */
+        {0xf0, 0x80, 0x30, 0xfe}        /* Other locked byte group. */
+    };
+    for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
+        memcpy(code, rejected[sample], sizeof rejected[sample]);
+        SkrX64SystemState state = initial;
+        SkrX64RunResult result;
+        assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, linux_rip,
+                                  sizeof bytes, &state, 1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
+        assert(!result.instructions && result.stop_opcode == 0xf0 && state.rip == linux_rip);
+        assert(state.rflags == initial.rflags && state.defined_flags == initial.defined_flags);
+        assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
+        assert(!memcmp(fixture.data[0], expected, sizeof expected));
+        assert(!calls && !result.mmio_accesses && get_entry(&fixture, 3, first) == mmio_leaf);
+    }
+}
+
 static void verify_paged_word_register_or(SkrX64RunMode mode) {
     const uint64_t defined = SKR_X64_SYSTEM_DEFINED_FLAGS & ~(uint64_t)CMP_AF;
     const uint64_t linux_rip = UINT64_C(0xffffffff837f93ad);
@@ -3951,6 +4056,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_qword_and_transaction(mode);
     verify_paged_memory_or_immediate(mode);
     verify_paged_word_register_or(mode);
+    verify_system_locked_memory_and_byte(mode);
     verify_paged_locked_bts_register(mode);
     verify_paged_locked_btr_register(mode);
     verify_paged_memory_source_imul(mode);
@@ -4035,6 +4141,7 @@ int main(void) {
         puts("AMD64 qword immediate AND, split writes, PTE aliases and MMIO rejection: PASS (AArch64)");
         puts("AMD64 checked RAM immediate OR, signed immediates and flags: PASS (AArch64)");
         puts("AMD64 checked RAM word register OR, split writes and flags: PASS (AArch64)");
+        puts("AMD64 serialized LOCK AND byte immediate, exact RAM write and flags: PASS (AArch64)");
         puts("AMD64 locked qword BTS, signed bit offsets and checked writes: PASS (AArch64)");
         puts("AMD64 locked qword BTR, old bit and precise checked writes: PASS (AArch64)");
         puts("AMD64 memory-source IMUL, split reads and overflow: PASS (AArch64)");
@@ -4071,6 +4178,7 @@ int main(void) {
         puts("AMD64 qword immediate AND, split writes, PTE aliases and MMIO rejection: PASS (USIR)");
         puts("AMD64 checked RAM immediate OR, signed immediates and flags: PASS (USIR)");
         puts("AMD64 checked RAM word register OR, split writes and flags: PASS (USIR)");
+        puts("AMD64 serialized LOCK AND byte immediate, exact RAM write and flags: PASS (USIR)");
         puts("AMD64 locked qword BTS, signed bit offsets and checked writes: PASS (USIR)");
         puts("AMD64 locked qword BTR, old bit and precise checked writes: PASS (USIR)");
         puts("AMD64 memory-source IMUL, split reads and overflow: PASS (USIR)");
