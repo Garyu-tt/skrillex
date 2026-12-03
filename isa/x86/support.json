@@ -1608,6 +1608,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_narrow_memory_views", "test:tests/x64_paged_regression.c::verify_segmented_narrow_mov", "test:tests/x64_paged_regression.c::verify_narrow_mmio"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_narrow_memory_views", "test:tests/x64_paged_regression.c::verify_segmented_narrow_mov", "test:tests/x64_paged_regression.c::verify_narrow_mmio"]}
     },
+    "xed:d6d0a37b7e235c6fd308eca4": {
+      "comment": "AMD64 System unlocked 80 /1 updates a checked byte in RAM and recalculates logical flags.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_memory_or_immediate"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_memory_or_immediate"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_memory_or_immediate"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_memory_or_immediate"]}
+    },
     "xed:d73ad244b834376dd86149ee": {
       "comment": "TEST r32,r32 opcode 85 register form is tested; other GPRv widths and modes are not claimed. AMD64 85 tests 32- or 64-bit registers. AMD64 85 also supports 16-bit register operands in the shared width-aware flag path.",
       "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::register_alu_fixture", "test:tests/translated_x64_regression.c::verify_register_test_compare", "test:tests/x64_paged_regression.c::verify_paged_cmp_test_reads", "test:tests/translated_x64_regression.c::verify_narrow_register_compares"]},

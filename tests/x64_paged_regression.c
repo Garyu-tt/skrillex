@@ -901,6 +901,9 @@ static void verify_paged_memory_or_immediate(SkrX64RunMode mode) {
         size_t first;
         uint64_t operand, value, flags;
     } cases[] = {
+        {{0x80, 0x48, 0x13, 0x02}, 4, 1, 0, 0x13, PAGE - 1, 0xc0, 0xc2, CMP_SF}, /* Linux printk. */
+        {{0x80, 0x4b, 0x00, 0x00}, 4, 1, 3, 0, 0x50, 0, 0, CMP_PF | CMP_ZF},
+        {{0x80, 0x4b, 0x00, 0x80}, 4, 1, 3, 0, 0x80, 1, 0x81, CMP_PF | CMP_SF},
         {{0x83, 0x4b, 0x4c, 0x02}, 4, 4, 3, 0x4c, 0x4c, 0, 2, 0}, /* Linux OR DWORD [RBX+0x4c],2 */
         {{0x83, 0x0b, 0x00}, 3, 4, 3, 0, 0x80, 0, 0, CMP_PF | CMP_ZF},
         {{0x83, 0x0b, 0x80}, 3, 4, 3, 0, PAGE - 2, 1, UINT32_C(0xffffff81), CMP_PF | CMP_SF},
@@ -932,18 +935,21 @@ static void verify_paged_memory_or_immediate(SkrX64RunMode mode) {
         const uint64_t second_entry = get_entry(&fixture, 3, DATA_VA + PAGE);
         SkrX64RunResult result;
         unsigned calls = 0;
-        if (split) {
+        if (split || width == 1) {
+            const uint64_t fault_address = split ? DATA_VA + PAGE : DATA_VA + first;
+            const uint64_t fault_leaf = split ? DATA_VA + PAGE : DATA_VA;
+            const uint64_t original_leaf = split ? second_entry : first_entry;
             assert(skr_machine_map_mmio(&fixture.machine, MMIO_PA, PAGE,
                                         SKR_MACHINE_READ | SKR_MACHINE_WRITE, &calls,
                                         observed_read, observed_write) == SKR_MACHINE_OK);
             const uint64_t mmio = MMIO_PA | PTE_PRESENT | PTE_WRITE | PTE_USER | PTE_NX;
-            const uint64_t denied[] = {0, second_entry & ~PTE_WRITE, mmio};
+            const uint64_t denied[] = {0, original_leaf & ~PTE_WRITE, mmio};
             for (size_t fault = 0; fault < sizeof denied / sizeof denied[0]; ++fault) {
-                put_entry(&fixture, 3, DATA_VA + PAGE, denied[fault]);
+                put_entry(&fixture, 3, fault_leaf, denied[fault]);
                 const int device = denied[fault] == mmio;
                 assert(run(&fixture, CODE_VA, registers, mode, &result) ==
                        (device ? SKR_X64_RUN_MEMORY_FAULT : SKR_X64_RUN_PAGE_FAULT));
-                assert(result.memory_address == DATA_VA + PAGE && result.memory_width == width);
+                assert(result.memory_address == fault_address && result.memory_width == width);
                 if (device) {
                     assert(result.mmu_status == SKR_X64_MMU_OK);
                     assert(result.memory_status == SKR_MACHINE_NOT_RAM && !result.mmio_accesses);
@@ -957,10 +963,10 @@ static void verify_paged_memory_or_immediate(SkrX64RunMode mode) {
                 assert(result.machine.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
                 assert(!memcmp(result.machine.registers, after_registers, sizeof after_registers));
                 assert(!memcmp(expected, fixture.data, sizeof expected));
-                assert(get_entry(&fixture, 3, DATA_VA) == first_entry);
-                assert(get_entry(&fixture, 3, DATA_VA + PAGE) == denied[fault]);
+                assert(get_entry(&fixture, 3, DATA_VA) == (split ? first_entry : denied[fault]));
+                assert(get_entry(&fixture, 3, DATA_VA + PAGE) == (split ? denied[fault] : second_entry));
             }
-            put_entry(&fixture, 3, DATA_VA + PAGE, second_entry);
+            put_entry(&fixture, 3, fault_leaf, original_leaf);
         }
         assert(run(&fixture, CODE_VA, registers, mode, &result) == SKR_X64_RUN_OK);
         assert(!calls && !result.mmio_accesses);
@@ -978,6 +984,15 @@ static void verify_paged_memory_or_immediate(SkrX64RunMode mode) {
         assert(!memcmp(expected, fixture.data, sizeof expected));
         if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks >= 3);
     }
+
+    const uint8_t register_or[] = {0x80, 0xc8, 0x02}; /* OR AL,imm8. */
+    UsirProgram program;
+    usir_program_init(&program);
+    SkrX64LiftResult lift;
+    assert(skr_x64_lift_block(register_or, sizeof register_or, CODE_VA, &program, &lift) ==
+           USIR_STATUS_UNSUPPORTED);
+    assert(!lift.needs_more && !lift.instruction_count && !program.instruction_count);
+    usir_program_free(&program);
 }
 
 static void verify_paged_word_register_or(SkrX64RunMode mode) {
