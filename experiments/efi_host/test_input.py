@@ -83,7 +83,7 @@ def main(runner, control):
             fixture = bytearray(image)
             section = pe + 24 + struct.unpack_from("<H", image, pe + 20)[0]
             raw_size, raw = struct.unpack_from("<II", image, section + 16)
-            if symbol in ("FILE_POSITION", "FILE_INFO", "ROOT_READ"):
+            if symbol in ("FILE_POSITION", "FILE_INFO", "ROOT_READ", "HANDLE"):
                 # Two file sectors, still within the original RX guest page.
                 assert raw + raw_size == len(fixture) and raw_size == 512
                 raw_size = 1024

@@ -37,7 +37,7 @@ static void header(uint8_t *p, uint64_t signature, unsigned size) {
 }
 
 enum { BLOCK_IO = TABLE + 768, MEDIA = BLOCK_IO + 64, DISK_HANDLE = TABLE+920, DISK_PATH = TABLE+944, MEDIA_ID = 1,
-       LOCATE = THUNK + 9, READ_BLOCKS, WRITE_BLOCKS, LOCATE_HANDLES, OPEN_VOLUME, FILE_OPEN, FILE_CLOSE, FILE_READ, FILE_WRITE, FILE_GET_POSITION, FILE_SET_POSITION, FILE_GET_INFO,
+       LOCATE = THUNK + 9, READ_BLOCKS, WRITE_BLOCKS, LOCATE_HANDLES, OPEN_VOLUME, FILE_OPEN, FILE_CLOSE, FILE_READ, FILE_WRITE, FILE_GET_POSITION, FILE_SET_POSITION, FILE_GET_INFO, LOCATE_HANDLE,
        FS = TABLE+1280, ROOT_FILE = TABLE+1312, PROBE_FILE = TABLE+1440, BLOCK_SIZE = 512 };
 #define EFI_ERROR_CODE(n) ((UINT64_C(1)<<63) | (n))
 
@@ -108,6 +108,29 @@ static uint64_t locate_volume(const SkrMachine *ram, const uint64_t r[16]) {
     uint64_t address = disk_interface(guid);
     if (r[2] || !address) return EFI_ERROR_CODE(14);
     put(out,8,address);
+    return 0;
+}
+
+/* LocateHandle uses the caller's storage; BufferSize counts bytes on x64. */
+static uint64_t locate_handle(const SkrMachine *ram, const uint64_t r[16]) {
+    uint64_t capacity, address;
+    uint8_t *size, *buffer;
+    const uint8_t *guid;
+    if (r[1] > 2) return EFI_ERROR_CODE(2);
+    if (r[1] != 2) return EFI_ERROR_CODE(3);
+    if (r[4] > UINT64_MAX-40 || skr_machine_read_le(ram,r[4]+40,8,&address) ||
+        skr_machine_read_le(ram,r[9],8,&capacity) ||
+        skr_machine_ram_write_span(ram,r[9],8,&size) ||
+        skr_machine_ram_span(ram,r[2],16,SKR_MACHINE_READ,&guid)) return EFI_ERROR_CODE(2);
+    if (!disk_interface(guid)) return EFI_ERROR_CODE(14);
+    if (capacity < 8) {
+        put(size,8,8);
+        return EFI_ERROR_CODE(5);
+    }
+    if ((address >= r[9] ? address-r[9] : r[9]-address) < 8 ||
+        skr_machine_ram_write_span(ram,address,8,&buffer)) return EFI_ERROR_CODE(2);
+    put(buffer,8,DISK_HANDLE);
+    put(size,8,8);
     return 0;
 }
 
@@ -444,6 +467,8 @@ static int launch(SkrPe64Image *image, uint8_t *arena, unsigned arena_pages, uns
     }
     for (unsigned method=OPEN_VOLUME;method<=FILE_GET_INFO;++method) thunks[method-THUNK]=0xc3;
     memcpy(tables+(DISK_PATH-TABLE),disk_path,sizeof disk_path);
+    put(tables+bs+0xb0,8,LOCATE_HANDLE);
+    thunks[LOCATE_HANDLE-THUNK] = 0xc3;
     put(tables+bs+0x138,8,LOCATE_HANDLES);
     thunks[LOCATE_HANDLES-THUNK] = 0xc3;
     put(tables+bs+0x140,8,LOCATE);
@@ -497,6 +522,8 @@ static int launch(SkrPe64Image *image, uint8_t *arena, unsigned arena_pages, uns
         if (step == budget) break;
         if (state.rip >= OPEN_VOLUME && state.rip <= FILE_GET_INFO) {
             state.registers[0] = fixture_file_call(&files,&service_ram,(unsigned)state.rip,state.registers);
+        } else if (state.rip == LOCATE_HANDLE) {
+            state.registers[0] = locate_handle(&service_ram,state.registers);
         } else if (state.rip == LOCATE_HANDLES) {
             state.registers[0] = locate_disk_handles(&pages,state.registers);
         } else if (state.rip == LOCATE) {
