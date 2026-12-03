@@ -37,7 +37,7 @@ static void header(uint8_t *p, uint64_t signature, unsigned size) {
 }
 
 enum { BLOCK_IO = TABLE + 768, MEDIA = BLOCK_IO + 64, DISK_HANDLE = TABLE+920, DISK_PATH = TABLE+944, MEDIA_ID = 1,
-       LOCATE = THUNK + 9, READ_BLOCKS, WRITE_BLOCKS, LOCATE_HANDLES, OPEN_VOLUME, FILE_OPEN, FILE_CLOSE, FILE_READ, FILE_WRITE,
+       LOCATE = THUNK + 9, READ_BLOCKS, WRITE_BLOCKS, LOCATE_HANDLES, OPEN_VOLUME, FILE_OPEN, FILE_CLOSE, FILE_READ, FILE_WRITE, FILE_GET_POSITION, FILE_SET_POSITION,
        FS = TABLE+1280, ROOT_FILE = TABLE+1312, PROBE_FILE = TABLE+1440, BLOCK_SIZE = 512 };
 #define EFI_ERROR_CODE(n) ((UINT64_C(1)<<63) | (n))
 
@@ -138,7 +138,8 @@ static uint64_t locate_disk_handles(SkrEfiPages *pages, const uint64_t r[16]) {
 /* One live root and one reader for the fixed FAT12 fixture per launch. */
 typedef struct {
     unsigned root_open, file_open;
-    size_t offset, length, position;
+    size_t offset, length;
+    uint64_t position;
 } FixtureFiles;
 
 static uint64_t fixture_file_call(FixtureFiles *files, const SkrMachine *ram,
@@ -157,6 +158,17 @@ static uint64_t fixture_file_call(FixtureFiles *files, const SkrMachine *ram,
     if (method == FILE_CLOSE) {
         if (root) files->root_open = 0;
         else files->file_open = 0;
+        return 0;
+    }
+    if (method == FILE_GET_POSITION) {
+        if (root) return EFI_ERROR_CODE(3);
+        if (skr_machine_ram_write_span(ram,r[2],8,&out)) return EFI_ERROR_CODE(2);
+        put(out,8,files->position);
+        return 0;
+    }
+    if (method == FILE_SET_POSITION) {
+        if (root) return r[2] == 0 ? 0 : EFI_ERROR_CODE(3);
+        files->position = r[2] == UINT64_MAX ? files->length : r[2];
         return 0;
     }
     if (method == FILE_WRITE) return EFI_ERROR_CODE(8);
@@ -195,7 +207,8 @@ static uint64_t fixture_file_call(FixtureFiles *files, const SkrMachine *ram,
     uint64_t requested;
     if (skr_machine_read_le(ram,r[2],8,&requested) ||
         skr_machine_ram_write_span(ram,r[2],8,&out)) return EFI_ERROR_CODE(2);
-    size_t count = files->length-files->position;
+    if (files->position > files->length) return EFI_ERROR_CODE(7);
+    size_t count = files->length-(size_t)files->position;
     if (requested < count) count = (size_t)requested;
     if (count) {
         uint8_t *dst;
@@ -359,8 +372,10 @@ static int launch(SkrPe64Image *image, uint8_t *arena, unsigned arena_pages, uns
         put(protocol+16,8,FILE_CLOSE);
         put(protocol+32,8,FILE_READ);
         put(protocol+40,8,FILE_WRITE);
+        put(protocol+48,8,FILE_GET_POSITION);
+        put(protocol+56,8,FILE_SET_POSITION);
     }
-    for (unsigned method=OPEN_VOLUME;method<=FILE_WRITE;++method) thunks[method-THUNK]=0xc3;
+    for (unsigned method=OPEN_VOLUME;method<=FILE_SET_POSITION;++method) thunks[method-THUNK]=0xc3;
     memcpy(tables+(DISK_PATH-TABLE),disk_path,sizeof disk_path);
     put(tables+bs+0x138,8,LOCATE_HANDLES);
     thunks[LOCATE_HANDLES-THUNK] = 0xc3;
@@ -413,7 +428,7 @@ static int launch(SkrPe64Image *image, uint8_t *arena, unsigned arena_pages, uns
             return state.registers[0] || state.registers[4] != STACK+PAGE-32;
         }
         if (step == budget) break;
-        if (state.rip >= OPEN_VOLUME && state.rip <= FILE_WRITE) {
+        if (state.rip >= OPEN_VOLUME && state.rip <= FILE_SET_POSITION) {
             state.registers[0] = fixture_file_call(&files,&service_ram,(unsigned)state.rip,state.registers);
         } else if (state.rip == LOCATE_HANDLES) {
             state.registers[0] = locate_disk_handles(&pages,state.registers);
