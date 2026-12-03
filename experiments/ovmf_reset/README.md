@@ -13,16 +13,15 @@ From the repository root on Linux:
     /tmp/ovmf-reset-fetch "$CODE"
     python3 experiments/ovmf_reset/qemu_trace.py "$CODE" "$VARS" /tmp/ovmf-reset-fetch
 
-QEMU steps 16 instructions over its local stdio debugger. The first five
-boundaries (reset and four retired instructions) are compared to the C
-interpreter. Columns show step, IP, EAX, CR0, CS selector, hidden base,
-limit and EFLAGS. AF is excluded from comparison after TEST. Other GPRs
-are checked for changes relative to each engine's initial state.
+The QEMU comparison covers reset and all 14 retired instructions through
+F000:FE99. Each boundary records IP, CR0, CS and DS (selector, cached base
+and limit), EFLAGS, eight GPRs and the next three ROM bytes. AF is excluded
+after TEST because its value is architecturally undefined.
 
-The pinned CODE is mapped RX at [0xffc84000, 0x100000000). The reset entry
-executes MOV EAX,CR0, TEST AL,1, JZ rel8 (taken), then JMP rel16 at FFFC.
-The jump reaches FF10 with paging still off. The next bytes BF 42 50
-(MOV DI,5042h) are unsupported. Execution stops before that instruction.
-The regression also checks the untaken JZ, a destination outside the CS
-limit, a truncated instruction, an alternate CR0 and the final ROM hash.
-The paged System runner continues to reject reset CR0.
+The RX CODE window is [0xffc84000, 0x100000000). From FF10 the block
+loads DI, follows relative branches, copies EAX to ESP, clears IF, loads
+DS from BX and sets BX to FEC8. Execution stops before LGDT at FE99.
+Both engines read its six-byte CS:[BX] operand at FFFFFEC8 as
+3F 00 D0 FE FF FF. Paging remains off. The regression checks ROM
+boundaries and digest, register-width preservation, CLI, the untaken JZ,
+a truncated instruction and rejection of reset CR0 by the paged System.
