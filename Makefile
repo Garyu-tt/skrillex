@@ -113,7 +113,7 @@ $(BUILD_DIR)/uefi-x64-services: tests/uefi_x64_services_regression.c source/uefi
 $(BUILD_DIR)/x64-lift: tests/x64_lift_regression.c source/x64_lift.c source/usir.c $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
-$(BUILD_DIR)/translated-x64: tests/translated_x64_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+$(BUILD_DIR)/translated-x64: tests/translated_x64_regression.c tests/pe64_fixture.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/machine: tests/machine_regression.c $(MACHINE) $(HEADERS) | $(BUILD_DIR)
@@ -182,7 +182,7 @@ $(BUILD_DIR)/x64-system-cpuid: tests/x64_system_cpuid_regression.c $(X64_TEST) $
 $(BUILD_DIR)/x64-system-mmu-controls: tests/x64_system_mmu_controls_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
-$(BUILD_DIR)/x64-system-stack: tests/x64_system_stack_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+$(BUILD_DIR)/x64-system-stack: tests/x64_system_stack_regression.c tests/pe64_fixture.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/x64-system-port-io: tests/x64_system_port_io_regression.c $(X64_TEST) $(X64_PCI_CONFIG) $(HEADERS) | $(BUILD_DIR)
@@ -200,7 +200,7 @@ $(BUILD_DIR)/aarch64/native: tests/native_code_regression.c $(CORE) $(EMITTER) $
 $(BUILD_DIR)/aarch64/translated-pe: tests/translated_pe_regression.c $(TRANSLATION) $(X64) $(LINUX_BZIMAGE) source/main.c $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -static $(filter-out source/main.c,$(filter %.c,$^)) $(LDFLAGS) -lm -o "$@"
 
-$(BUILD_DIR)/aarch64/translated-x64: tests/translated_x64_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+$(BUILD_DIR)/aarch64/translated-x64: tests/translated_x64_regression.c tests/pe64_fixture.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/linux-bzimage: tests/linux_bzimage_regression.c $(LINUX_BZIMAGE) $(HEADERS) | $(BUILD_DIR)/aarch64
@@ -284,7 +284,7 @@ $(BUILD_DIR)/aarch64/x64-system-cpuid: tests/x64_system_cpuid_regression.c $(X64
 $(BUILD_DIR)/aarch64/x64-system-mmu-controls: tests/x64_system_mmu_controls_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
-$(BUILD_DIR)/aarch64/x64-system-stack: tests/x64_system_stack_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+$(BUILD_DIR)/aarch64/x64-system-stack: tests/x64_system_stack_regression.c tests/pe64_fixture.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/x64-system-port-io: tests/x64_system_port_io_regression.c $(X64_TEST) $(X64_PCI_CONFIG) $(HEADERS) | $(BUILD_DIR)/aarch64
