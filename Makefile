@@ -436,3 +436,7 @@ $(BUILD_DIR)/Skrillex-Universal.nro: $(BUILD_DIR)/Skrillex-Universal.elf $(BUILD
 # Opt-in fixed-image AMD64 EFI experiment.
 $(BUILD_DIR)/efi-host: experiments/efi_host/main.c source/efi_pages.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+# Linux only: fixed one-section EFI probe, explicitly trusted signer.
+$(BUILD_DIR)/efi-host-signed: experiments/efi_host/main.c experiments/efi_host/signed_probe.c source/efi_pages.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -DSKR_EFI_SIGNED_PROBE $(filter %.c,$^) $(LDFLAGS) -o "$@"

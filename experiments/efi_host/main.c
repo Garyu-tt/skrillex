@@ -3,6 +3,9 @@
 #include "skrillex/pe64_image.h"
 #include "skrillex/x64_run.h"
 
+#ifdef SKR_EFI_SIGNED_PROBE
+#include "signed_probe.h"
+#endif
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -305,6 +308,15 @@ done:
 }
 
 int main(int argc, char **argv) {
+#ifdef SKR_EFI_SIGNED_PROBE
+    if (argc != 4) {
+        fputs("usage: efi-host-signed signer.pem 40 probe.efi\n",stderr);
+        return 2;
+    }
+    const char *certificate = argv[1];
+    ++argv;
+    --argc;
+#endif
     if (argc < 3 || argc > 5) { fprintf(stderr,"usage: %s RAM-limit-KiB fixture.efi [arena-pages [step-budget]]\n",argv[0]); return 2; }
     char *end;
     unsigned long arena_pages = 1;
@@ -332,6 +344,12 @@ int main(int argc, char **argv) {
     }
     FILE *f = fopen(argv[2],"rb");
     if (!f) { perror(argv[2]); return 2; }
+#ifdef SKR_EFI_SIGNED_PROBE
+    FILE *snapshot = verify_signed_probe(f,certificate);
+    fclose(f);
+    if (!snapshot) return 2;
+    f = snapshot;
+#endif
     SkrPe64Image image = {0};
     int loaded = load_file(f,limit*1024-overhead,&image);
     fclose(f);

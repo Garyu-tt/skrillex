@@ -357,6 +357,11 @@ static SkrPe64Status load_image(const uint8_t *file, size_t file_size,
                           PE_DIRECTORY_SIZE)
         return SKR_PE64_INVALID_FORMAT;
     if (directory_count > PE_DIRECTORY_COUNT) return SKR_PE64_UNSUPPORTED;
+#ifdef SKR_EFI_SIGNED_PROBE
+    if (efi_application && (directory_count != 16 ||
+        !le32(optional + PE64_HEADER_SIZE + 4 * PE_DIRECTORY_SIZE)))
+        return SKR_PE64_INVALID_FORMAT;
+#endif
     uint32_t reloc_rva = 0, reloc_size = 0;
     uint32_t export_rva = 0, export_size = 0;
     uint32_t imports_rva = 0, imports_size = 0;
@@ -369,6 +374,27 @@ static SkrPe64Status load_image(const uint8_t *file, size_t file_size,
         uint32_t rva = le32(directory), size = le32(directory + 4);
         if (!rva && !size) continue;
         switch (i) {
+#ifdef SKR_EFI_SIGNED_PROBE
+        case 4: { /* Security directory: a file offset, never a guest RVA. */
+            if (!efi_application || sections != 1 || optional_size != 240 ||
+                directory_count != 16 || le32(optional + 60) != 512 ||
+                optional_offset + optional_size + 40 > 512 ||
+                rva != 1024 || size < 9 || size > 65536 ||
+                !in_range(rva,size,file_size) || size != file_size-rva ||
+                (size & 7)) return SKR_PE64_INVALID_FORMAT;
+            const uint8_t *section = optional + optional_size;
+            if (le32(section+20) != 512 || le32(section+16) != 512)
+                return SKR_PE64_INVALID_FORMAT;
+            const uint8_t *entry = file+rva;
+            uint32_t length = le32(entry);
+            if (length <= 8 || length > size || size-length >= 8 ||
+                le16(entry+4) != 0x0200 || le16(entry+6) != 2)
+                return SKR_PE64_INVALID_FORMAT;
+            for (uint32_t j=length; j<size; ++j)
+                if (entry[j]) return SKR_PE64_INVALID_FORMAT;
+            break;
+        }
+#endif
         case PE_EXPORT_DIRECTORY:
             if (!rva || rva % 4 || size < PE_EXPORT_HEADER_SIZE)
                 return SKR_PE64_INVALID_FORMAT;
