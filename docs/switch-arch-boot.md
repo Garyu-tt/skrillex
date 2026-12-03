@@ -162,8 +162,15 @@ the guest stop, RIP, and bytes. Exit 10 means execution stopped without the
 probe's expected EFI return; neither loading the image nor retiring startup
 instructions proves that GRUB printed the marker or booted a kernel.
 
-This probe has no disk, console, firmware handles, or memory allocator. Its
-opt-in `GetMemoryMap` service returns a static descriptor for the one
-scratch RAM range. A real loader needs a complete, changing firmware map,
-protocols, allocations and `ExitBootServices`; the static descriptor is
-only for bring-up and cannot be used to pass an OS boot test.
+The probe has no disk, real device handles, or memory allocator. Its
+opt-in `GetMemoryMap` service returns a static descriptor for one scratch RAM
+range. The Simple Text Output diagnostic appends a bounded, ASCII-transliterated
+transcript to guest RAM; unsupported console functions remain stubs. The
+probe escapes control bytes in the captured transcript, rather than issuing
+terminal actions.
+
+With the example image, real GRUB reached its own
+`grub_efi_mm_add_regions` diagnostic ("cannot allocate memory for memory map").
+A boot loader still needs a complete, changing firmware map, protocols,
+allocation services and `ExitBootServices`. This diagnostic is not an OS
+boot test.

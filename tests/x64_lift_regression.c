@@ -937,6 +937,32 @@ static void check_pop_decode(UsirProgram *program) {
     assert(decoded.opcode == SKR_X64_SYSTEM_NONE && !decoded.incomplete);
 }
 
+static void check_word_shr(UsirProgram *program) {
+    const uint64_t original=UINT64_C(0xa1b2c3d4e5f68005);
+    const uint64_t start_flags=FLAG(DIRECTION)|FLAG(SIGN)|FLAG(AUXILIARY);
+    const uint64_t all=start_flags|FLAG(CARRY)|FLAG(PARITY)|FLAG(ZERO)|FLAG(OVERFLOW);
+    const struct { unsigned count; uint16_t word; uint64_t flags, undefined; } cases[]={
+        {0,0x8005,start_flags,0},
+        {1,0x4002,FLAG(DIRECTION)|FLAG(CARRY)|FLAG(OVERFLOW),FLAG(AUXILIARY)},
+        {3,0x1000,FLAG(DIRECTION)|FLAG(CARRY)|FLAG(PARITY),FLAG(AUXILIARY)|FLAG(OVERFLOW)},
+        {15,1,FLAG(DIRECTION),FLAG(AUXILIARY)|FLAG(OVERFLOW)},
+        {16,0,FLAG(DIRECTION)|FLAG(ZERO)|FLAG(PARITY),FLAG(AUXILIARY)|FLAG(OVERFLOW)|FLAG(CARRY)},
+        {31,0,FLAG(DIRECTION)|FLAG(ZERO)|FLAG(PARITY),FLAG(AUXILIARY)|FLAG(OVERFLOW)|FLAG(CARRY)},
+        {32,0x8005,start_flags,0},
+        {33,0x4002,FLAG(DIRECTION)|FLAG(CARRY)|FLAG(OVERFLOW),FLAG(AUXILIARY)}
+    };
+    for (size_t j=0;j<sizeof cases/sizeof cases[0];++j) {
+        const uint8_t code[]={0x66,0x41,0xc1,0xe8,(uint8_t)cases[j].count,0xc3};
+        UsirMachine m={.registers={[0]=123,[8]=original},.flags=start_flags,.defined_flags=all};
+        SkrX64LiftResult lift;
+        assert(skr_x64_lift_block(code,sizeof code,0x40e545,program,&lift)==USIR_STATUS_OK);
+        assert(lift.instruction_count==2 && usir_execute(program,&m,NULL)==USIR_STATUS_OK);
+        assert(m.registers[8]==((original&~UINT64_C(0xffff))|cases[j].word));
+        assert(m.registers[0]==123 && m.defined_flags==(all&~cases[j].undefined));
+        assert((m.flags&m.defined_flags)==cases[j].flags);
+    }
+}
+
 static void check_rejected(UsirProgram *program) {
     static const struct {
         uint8_t bytes[8];
@@ -1008,6 +1034,7 @@ int main(void) {
     check_string_move_decode(&program);
     check_endbr64_decode(&program);
     check_pop_decode(&program);
+    check_word_shr(&program);
     check_rejected(&program);
     usir_program_free(&program);
     puts("x86-64 register, flags, isolated memory and high-PC dispatch: PASS");

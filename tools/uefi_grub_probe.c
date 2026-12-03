@@ -15,8 +15,34 @@ enum { PAGE=4096, PT=0x100000, STACK=0x200000, STACK_SIZE=65536,
        IMAGE=0x400000, STUB=0x9000000, DATA=STUB+PAGE,
        RAM=DATA+PAGE, RETURN=STUB+0x800 };
 
+enum { TEXT=0x900, TEXT_MODE=0x980, CAPTURE=0xa00, CAPACITY=512, TEXT_CODE=0x200 };
+_Static_assert(DATA+CAPTURE==0x9001a00 && CAPACITY==512, "console thunks require fixed scratch address");
+_Static_assert((unsigned)SKR_UEFI_X64_SERVICE_CODE_BYTES<=TEXT_CODE, "UEFI console overlaps boot services");
+
+/* Microsoft x64 OutputString: RDX is a guest UTF-16 string. Append bounded
+ * ASCII diagnostics (non-ASCII becomes '?') to a guest RAM scratch buffer.
+ * Guest memory uses normal x86 checks; no host API, callbacks or I/O. */
+static const uint8_t output_string[]={
+    0x48, 0x85, 0xd2, 0x74, 0x37, 0x41, 0xb8, 0x00, 0x1a, 0x00,
+    0x09, 0x4d, 0x8b, 0x08, 0x49, 0x81, 0xf9, 0x00, 0x02, 0x00,
+    0x00, 0x73, 0x1f, 0x0f, 0xb7, 0x02, 0x85, 0xc0, 0x74, 0x18,
+    0x83, 0xf8, 0x7f, 0x76, 0x05, 0xb8, 0x3f, 0x00, 0x00, 0x00,
+    0x43, 0x88, 0x44, 0x08, 0x08, 0x49, 0xff, 0xc1, 0x48, 0x83,
+    0xc2, 0x02, 0xeb, 0xd8, 0x4d, 0x89, 0x08, 0x31, 0xc0, 0xc3,
+    0x48, 0xb8, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80,
+    0xc3,
+};
+_Static_assert(STUB+TEXT_CODE+sizeof output_string<=RETURN, "console thunk exceeds RX scratch");
+
 static void put(uint8_t *p, uint64_t value) {
     for (unsigned i=0;i<8;++i,value>>=8) p[i]=(uint8_t)value;
+}
+
+/* Cheap diagnostics for comparing identical runs, not a MAC. */
+static uint64_t fold(uint64_t h,const void *bytes,size_t n) {
+    const uint8_t *p=bytes;
+    for (size_t j=0;j<n;++j) h=(h^p[j])*UINT64_C(1099511628211);
+    return h;
 }
 
 static int map(SkrMachine *m,uint64_t address,uint8_t *bytes,size_t size,unsigned access) {
@@ -67,13 +93,22 @@ static int probe(const SkrPe64Image *image,SkrX64RunMode mode) {
     }
     uint64_t slots[SKR_UEFI_X64_BOOT_SLOT_COUNT];
     const SkrUefiX64SystemPointers pointers={
-        .vendor=DATA+0x400,.runtime_services=DATA+0x500,.boot_services=DATA+0x200
+        .vendor=DATA+0x400,.runtime_services=DATA+0x500,.boot_services=DATA+0x200,
+        .con_out_handle=DATA+0x710,.con_out=DATA+TEXT,
+        .stderr_handle=DATA+0x710,.stderr_protocol=DATA+TEXT
     };
     SkrUefiX64Entry entry;
     if (!skr_uefi_x64_prepare_static_map_services(STUB,RAM,1,code,slots) ||
         !skr_uefi_x64_boot_table(slots,data+0x200) || !skr_uefi_x64_system_table(&pointers,data) ||
         !skr_uefi_x64_prepare_entry(DATA+0x700,DATA,STACK+STACK_SIZE,RETURN,&entry))
         return 4;
+    for (unsigned j=0;j<9;++j) put(data+TEXT+j*8,STUB);
+    put(data+TEXT+8,STUB+TEXT_CODE); /* OutputString */
+    put(data+TEXT+72,DATA+TEXT_MODE);
+    data[TEXT_MODE]=1; /* MaxMode, then Mode=0 */
+    data[TEXT_MODE+8]=7; /* Attribute */
+    data[TEXT_MODE+20]=1; /* CursorVisible */
+    memcpy(code+TEXT_CODE,output_string,sizeof output_string);
     code[RETURN-STUB]=0xf4;
     memcpy(stack+STACK_SIZE-sizeof entry.stack,entry.stack,sizeof entry.stack);
     const SkrX64MmuConfig pg={.cr3=PT,.physical_address_bits=48,.write_protect=1};
@@ -100,6 +135,32 @@ static int probe(const SkrPe64Image *image,SkrX64RunMode mode) {
         for (size_t j=offset;j<image->size && j-offset<12;++j) printf("%02x",image->bytes[j]);
         putchar('\n');
     }
+    uint64_t sum=UINT64_C(14695981039346656037);
+    sum=fold(sum,tables,sizeof tables);
+    sum=fold(sum,stack,sizeof stack);
+    sum=fold(sum,data,sizeof data);
+    sum=fold(sum,free_page,sizeof free_page);
+    for (size_t j=0;j<image->section_count;++j) {
+        const SkrPe64Section *section=image->sections+j;
+        if (section->permissions&SKR_PE64_SECTION_WRITE)
+            sum=fold(sum,section->bytes,section->size);
+    }
+    printf("guest-ram-fnv1a=%016" PRIx64 " lapic-fnv1a=%016" PRIx64 "\n",
+           sum,fold(UINT64_C(14695981039346656037),&lapic,sizeof lapic));
+    printf("guest-rflags=%016" PRIx64 " defined=%016" PRIx64 " gprs=",
+           state.rflags,state.defined_flags);
+    for (unsigned j=0;j<16;++j) printf("%s%016" PRIx64,j?",":"",state.registers[j]);
+    putchar('\n');
+    uint64_t captured=0;
+    for (unsigned j=0;j<8;++j) captured|=(uint64_t)data[CAPTURE+j]<<(8*j);
+    if (captured>CAPACITY) return 5;
+    printf("guest-console[%zu]=", (size_t)captured);
+    for (size_t j=0;j<(size_t)captured;++j) {
+        const unsigned byte=data[CAPTURE+8+j];
+        if (byte>=0x20 && byte<0x7f && byte!=0x5c) putchar((int)byte);
+        else printf("\\x%02x",byte);
+    }
+    putchar('\n');
     return status==SKR_X64_RUN_HALTED && state.rip==RETURN+1 ? 0 : 10;
 }
 
