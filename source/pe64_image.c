@@ -461,6 +461,12 @@ static SkrPe64Status load_image(const uint8_t *file, size_t file_size,
         uint32_t raw_size = le32(section + 16);
         uint32_t raw_offset = le32(section + 20);
         uint32_t flags = le32(section + 36);
+        /* Retain the dedicated EFI relocation directory as read-only data. */
+        const uint32_t discardable = UINT32_C(0x02000000);
+        if (efi_application && flags == (PE_SECTION_READ | PE_SECTION_DATA | discardable) &&
+            !memcmp(section, ".reloc", 7) && !section[7] && reloc_rva &&
+            rva == reloc_rva && virtual_size == reloc_size && raw_size >= reloc_size)
+            flags &= ~discardable;
         int executable = (flags & PE_SECTION_EXECUTE) != 0;
         int writable = (flags & PE_SECTION_WRITE) != 0;
         if ((flags & ~PE_SECTION_FLAGS_ALLOWED) || !(flags & PE_SECTION_READ) ||
