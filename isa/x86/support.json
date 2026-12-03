@@ -89,6 +89,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::conditional_branch_fixture", "test:tests/aarch64_emit_regression.c::randomized_jcc_fixture", "test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
       "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::conditional_branch_fixture", "test:tests/aarch64_emit_regression.c::randomized_jcc_fixture", "test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
+    "xed:0c77706d616d13d9b53e5ff2": {
+      "comment": "AMD64 system OUT transfers AL to the DX port through the optional CPL0 port callback.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_port_io_regression.c::verify_scalar_forms"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_port_io_regression.c::verify_scalar_forms"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_system_port_io_regression.c::verify_scalar_forms"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_port_io_regression.c::verify_scalar_forms"]}
+    },
     "xed:0d685aca98b4f6df59182425": {
       "comment": "Unprefixed IA-32 A1 loads EAX from moffs32. The PE32 test exercises a TEB read and a boundary fault.",
       "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture"]},
@@ -109,6 +116,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_cl_shifts", "test:tests/aarch64_emit_regression.c::stateful_select_and_flag_guard_fixture"]},
       "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_cl_shifts", "test:tests/aarch64_emit_regression.c::stateful_select_and_flag_guard_fixture"]},
       "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_cl_shifts", "test:tests/aarch64_emit_regression.c::stateful_select_and_flag_guard_fixture"]}
+    },
+    "xed:0f2cbb8ded0264c3429bdd96": {
+      "comment": "AMD64 system IN transfers AL from an imm8 port through the optional CPL0 port callback.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_port_io_regression.c::verify_scalar_forms"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_port_io_regression.c::verify_scalar_forms"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_system_port_io_regression.c::verify_scalar_forms"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_port_io_regression.c::verify_scalar_forms"]}
     },
     "xed:104ba193e46d20ff8982aef2": {
       "comment": "AMD64 System MOVSD A5 copies one checked dword with 64-bit addresses.",
@@ -144,6 +158,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::effective_address_fixture", "test:tests/translated_x64_regression.c::verify_effective_address"]},
       "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::effective_address_fixture", "test:tests/translated_pe_regression.c::memory_pipeline", "test:tests/translated_x64_regression.c::verify_effective_address"]},
       "verification": {"state": "partial", "evidence": ["test:tests/translated_pe_regression.c::memory_pipeline", "test:tests/translated_x64_regression.c::verify_effective_address"]}
+    },
+    "xed:13a3e987b421e66ed671867e": {
+      "comment": "AMD64 system OUT transfers AX or EAX to the DX port through the optional CPL0 port callback.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_port_io_regression.c::verify_scalar_forms"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_port_io_regression.c::verify_scalar_forms"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_system_port_io_regression.c::verify_scalar_forms"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_port_io_regression.c::verify_scalar_forms"]}
     },
     "xed:13e9b56d8d51b0a4df3fee01": {
       "comment": "AMD64 CMOVNB supports word, dword and qword operands in the shared conditional move path.",
@@ -256,6 +277,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
       "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
       "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]}
+    },
+    "xed:248949b4d1b8351505a3faf3": {
+      "comment": "AMD64 system IN transfers AX or EAX from the DX port through the optional CPL0 port callback.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_port_io_regression.c::verify_scalar_forms"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_port_io_regression.c::verify_scalar_forms"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_system_port_io_regression.c::verify_scalar_forms"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_port_io_regression.c::verify_scalar_forms"]}
     },
     "xed:25b894b0dd0765eae35acb51": {
       "comment": "AMD64 SETLE writes the condition result to a register byte or through a checked RAM byte store.",
@@ -754,6 +782,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_arithmetic_right_shift"]},
       "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_arithmetic_right_shift"]}
     },
+    "xed:72a392690ccdb6fadbeb8752": {
+      "comment": "AMD64 system OUT transfers AX or EAX to an imm8 port through the optional CPL0 port callback.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_port_io_regression.c::verify_scalar_forms"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_port_io_regression.c::verify_scalar_forms"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_system_port_io_regression.c::verify_scalar_forms"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_port_io_regression.c::verify_scalar_forms"]}
+    },
     "xed:733bbd0a7c0b8ebb16310219": {
       "comment": "AMD64 80 /4 AND updates the selected register byte.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_byte_and_registers"]},
@@ -879,6 +914,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
+    },
+    "xed:7ebb1bdc5a9b2c4f7a6c6c13": {
+      "comment": "AMD64 system IN transfers AL from the DX port through the optional CPL0 port callback.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_port_io_regression.c::verify_scalar_forms"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_port_io_regression.c::verify_scalar_forms"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_system_port_io_regression.c::verify_scalar_forms"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_port_io_regression.c::verify_scalar_forms"]}
     },
     "xed:7f33cc5503bff709ab0b20f3": {
       "comment": "AMD64 CMOVP supports word, dword and qword operands in the shared conditional move path.",
@@ -1166,6 +1208,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
+    },
+    "xed:a4b0b9701c991c4cebc9a909": {
+      "comment": "AMD64 system IN transfers AX or EAX from an imm8 port through the optional CPL0 port callback.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_port_io_regression.c::verify_scalar_forms"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_port_io_regression.c::verify_scalar_forms"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_system_port_io_regression.c::verify_scalar_forms"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_port_io_regression.c::verify_scalar_forms"]}
     },
     "xed:a50a5f2bbd9cc7650b4f1504": {
       "comment": "AMD64 System F7 /7 supports dword register divisors and precise vector 0 delivery on division by zero or quotient overflow.",
@@ -1642,6 +1691,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/x64_lift_regression.c::check_immediate_memory_moves", "test:tests/x64_paged_regression.c::verify_immediate_stores"]},
       "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::memory_move_fixture", "test:tests/translated_pe_regression.c::memory_pipeline", "test:tests/x64_lift_regression.c::check_immediate_memory_moves", "test:tests/x64_paged_regression.c::verify_immediate_stores"]},
       "verification": {"state": "partial", "evidence": ["test:tests/translated_pe_regression.c::memory_pipeline", "test:tests/x64_lift_regression.c::check_immediate_memory_moves", "test:tests/x64_paged_regression.c::verify_immediate_stores"]}
+    },
+    "xed:e8132831094745010ca47c33": {
+      "comment": "AMD64 system OUT transfers AL to an imm8 port through the optional CPL0 port callback.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_port_io_regression.c::verify_scalar_forms"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_port_io_regression.c::verify_scalar_forms"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_system_port_io_regression.c::verify_scalar_forms"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_port_io_regression.c::verify_scalar_forms"]}
     },
     "xed:e991d4c2afa709bed89f5ea2": {
       "comment": "AMD64 JNB supports the unprefixed rel32 form.",

@@ -352,10 +352,29 @@ PCI configuration probe's `OUT DX,EAX` at `0xffffffff82366d06` after
 From the original checkpoint, both runners retire the dword AND at
 817,079,264 and change `0x00008001` to `0x00008000` at `0xffffffff8340e888`.
 They reach the same PCI access after 817,080,098 instructions.
+With the optional empty PCI configuration controller attached, both runners
+write `0x80001000` to `CF8` and read `0xffff` into AX from `CFC`. The
+original-parameter replay reaches `CMP AX,0x8086` at `0xffffffff837c99fc`
+after 817,080,105 instructions. The E820 replay reaches the same instruction
+after 817,080,017 instructions.
 [Intel SDM, segment overrides in 64-bit mode](https://cdrdv2-public.intel.com/843820/325462-sdm-vol-1-2abcd-3abcd-4-1.pdf#page=74).
 [WSL Linux jump-label initialization](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/kernel/jump_label.c).
 [Intel SDM, rotate count and flags](https://cdrdv2-public.intel.com/789581/325383-sdm-vol-2abcd.pdf#page=1263).
 [WSL Linux printk ring buffer](https://raw.githubusercontent.com/microsoft/WSL2-Linux-Kernel/linux-msft-wsl-6.18.33.2/kernel/printk/printk_ringbuffer.c).
+
+The System runner dispatches scalar AMD64 `IN` and `OUT` in CPL0 through
+the optional `SkrX64SystemConfig.port_io` callback. Port numbers come from
+DX or an unsigned immediate byte. Transfers use one, two or four bytes.
+A rejected transaction leaves the instruction unretired and reports the
+port, width and callback status. Bind `skr_x64_empty_pci_config_access`
+to a zero-initialized `SkrX64EmptyPciConfig` to model legacy PCI
+configuration mechanism 1 with an empty bus. Enabled data cycles to
+absent functions return one bits across the transfer width and discard
+writes. The caller owns the address latch across runner invocations and
+can dispatch unclaimed cycles to other guest devices. This single-vCPU
+profile uses CPL0 port permissions. String I/O, I/O permission bitmaps,
+and real PCI functions remain outside this profile.
+[Intel register semantics for CF8 and CFC](https://www.intel.com/content/dam/doc/datasheet/e8501-chipset-north-bridge-datasheet.pdf#page=56).
 
 The split-ring implementation validates descriptor chains and checked RAM
 permissions before dispatching a device handler. It handles 16-bit index

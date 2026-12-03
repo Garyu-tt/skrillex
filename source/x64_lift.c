@@ -183,6 +183,17 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         return decoded;
     }
     if (repeat || source_segment != SKR_X64_ADDRESS_FLAT) return decoded;
+    const int immediate_port = primary >= 0xe4 && primary <= 0xe7;
+    const int dx_port = primary >= 0xec && primary <= 0xef;
+    if (!rex && (immediate_port || dx_port)) {
+        if (immediate_port && position == size) goto incomplete;
+        decoded.opcode = (primary & 2u) ? SKR_X64_SYSTEM_PORT_OUT : SKR_X64_SYSTEM_PORT_IN;
+        decoded.port_from_dx = dx_port;
+        if (immediate_port) decoded.immediate = code[position++];
+        decoded.length = position;
+        decoded.width = !(primary & 1u) ? 1 : operand16 ? 2 : 4;
+        return decoded;
+    }
     if (primary == 0xc9) {
         return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_LEAVE,
                                          .length = position, .operand16 = operand16 && !(rex & 8u)};

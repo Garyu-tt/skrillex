@@ -30,7 +30,8 @@ typedef enum SkrX64RunStatus {
     SKR_X64_RUN_HALTED,
     SKR_X64_RUN_PRIVILEGE_FAULT,
     SKR_X64_RUN_SYSCALL_FAULT,
-    SKR_X64_RUN_DIVIDE_FAULT /* Divide error recurred without retiring an instruction. */
+    SKR_X64_RUN_DIVIDE_FAULT, /* Divide error recurred without retiring an instruction. */
+    SKR_X64_RUN_PORT_IO_FAULT
 } SkrX64RunStatus;
 
 typedef struct SkrX64RunResult {
@@ -59,6 +60,10 @@ typedef struct SkrX64RunResult {
     SkrX64SyscallStatus syscall_status;
     size_t syscall_entries;
     size_t syscall_returns;
+    size_t port_io_accesses; /* Successfully retired scalar IN/OUT instructions. */
+    SkrMachineStatus port_io_status; /* Status of the last attempted port transaction. */
+    uint16_t port_io_port;
+    uint8_t port_io_width;
 } SkrX64RunResult;
 
 #define SKR_X64_SYSTEM_DEFINED_FLAGS ((UINT64_C(1) << USIR_FLAG_COUNT) - 1)
@@ -113,11 +118,19 @@ typedef struct SkrX64SystemState {
 
 typedef void (*SkrX64RouteInterrupts)(void *context, SkrX64Lapic *lapic);
 
+/* A serialized guest I/O port transaction, with width 1, 2 or 4 bytes.
+ * For OUT, *value holds the truncated accumulator. For IN, fill *value on
+ * success. A rejected access must have no device side effects. */
+typedef SkrMachineStatus (*SkrX64PortIo)(void *context, uint16_t port,
+                                       unsigned width, unsigned write, uint32_t *value);
+
 typedef struct SkrX64SystemConfig {
     SkrX64InterruptConfig idt; /* The runner supplies its own RFLAGS mask. */
     SkrX64Lapic *lapic;
     SkrX64RouteInterrupts route_interrupts;
     void *route_context;
+    SkrX64PortIo port_io; /* Optional CPL0 bus. NULL leaves ports unmapped. */
+    void *port_io_context;
 } SkrX64SystemConfig;
 
 /*

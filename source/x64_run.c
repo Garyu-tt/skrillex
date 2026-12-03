@@ -891,6 +891,25 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             registers[3] = identity.ebx;
             registers[1] = identity.ecx;
             registers[2] = identity.edx;
+        } else if (opcode == SKR_X64_SYSTEM_PORT_IN || opcode == SKR_X64_SYSTEM_PORT_OUT) {
+            uint64_t *registers = result->machine.registers;
+            const unsigned write = opcode == SKR_X64_SYSTEM_PORT_OUT;
+            const unsigned width = instruction->width;
+            const uint64_t mask = UINT32_MAX >> (32u - width * 8u);
+            const uint16_t port = (uint16_t)(instruction->port_from_dx
+                ? registers[2] : instruction->immediate);
+            uint32_t value = write ? (uint32_t)(registers[0] & mask) : 0;
+            result->port_io_port = port;
+            result->port_io_width = instruction->width;
+            result->port_io_status = space->system->port_io
+                ? space->system->port_io(space->system->port_io_context, port, width, write, &value)
+                : SKR_MACHINE_UNMAPPED;
+            if (result->port_io_status != SKR_MACHINE_OK) return SKR_X64_RUN_PORT_IO_FAULT;
+            if (!write) {
+                const uint64_t retained = width == 4 ? 0 : registers[0] & ~mask;
+                registers[0] = retained | (value & mask);
+            }
+            ++result->port_io_accesses;
         } else if (opcode == SKR_X64_SYSTEM_INVLPG) {
             uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
             /* The operand identifies an address. Page walks are already uncached. */
@@ -1596,7 +1615,8 @@ const char *skr_x64_run_status_name(SkrX64RunStatus status) {
         "guest instruction budget exhausted", "translation failed", "execution failed",
         "guest memory fault", "guest page fault", "guest interrupt or segment fault",
         "guest halted until an eligible interrupt", "guest privilege fault",
-        "guest system call or MSR fault", "guest divide error recurred without retirement"
+        "guest system call or MSR fault", "guest divide error recurred without retirement",
+        "guest port I/O fault"
     };
     return (unsigned)status < sizeof names / sizeof names[0] ? names[status]
                                                               : "unknown";
