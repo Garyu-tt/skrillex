@@ -10,10 +10,13 @@ import tempfile
 
 code, template = map(Path, sys.argv[1:3])
 digest = "1a46295574430cfb7f825ee3e4dc64b052acbef08e310377ed7c64cb757a9dc1"
-if hashlib.sha256(code.read_bytes()).hexdigest() != digest:
+rom = code.read_bytes()
+if hashlib.sha256(rom).hexdigest() != digest:
     sys.exit("unexpected OVMF CODE")
-rom=code.read_bytes(); base=2**32-len(rom)
+base=2**32-len(rom)
 with tempfile.TemporaryDirectory() as tmp:
+    code = Path(tmp) / "code.fd"
+    code.write_bytes(rom)
     bank = Path(tmp) / "vars.fd"
     bank.write_bytes(template.read_bytes())
     command = ["qemu-system-x86_64", "-S", "-gdb", "stdio", "-nodefaults", "-nic", "none",
@@ -79,6 +82,37 @@ with tempfile.TemporaryDirectory() as tmp:
             assert len(block) == 256
             tables.extend(block)
         subprocess.run([sys.argv[3], *controls.groups()], input=tables, check=True)
+        if len(sys.argv) == 5:
+            # The captured register text and authenticated ROM are immutable.
+            def reg(snapshot, name):
+                return int(re.search(r"\b" + name + r"\s*=([0-9a-fA-F]+)", snapshot)[1], 16)
+            names = "RAX RCX RDX RBX RSP RBP RSI RDI R8 R9 R10 R11 R12 R13 R14 R15".split()
+            rip = reg(regs,"RIP")
+            # The three validated entries above select the top 2 MiB leaf.
+            leaf = int.from_bytes(tables[0x5ff8:0x6000],"little")
+            assert leaf == 0xffe000e3
+            physical = (leaf & 0x000fffffffe00000) | (rip & 0x1fffff)
+            assert physical == rip and base <= physical < 2**32-1
+            instruction = rom[physical-base:physical-base+2]
+            rc, physical_dump = request("qRcmd," + f"xp /2bx 0x{physical:x}".encode().hex())
+            assert rc == "OK"
+            assert bytes(int(x,16) for x in re.findall(r"0x([0-9a-fA-F]{2})\b",physical_dump)) == instruction == bytes.fromhex("85db")
+            def inspect(gprs, flags):
+                args = [sys.argv[4], *(f"{v:x}" for v in [rip,flags,*gprs])]
+                result = subprocess.check_output(args,input=instruction).split()
+                return tuple(int(x,16) for x in result)
+            gprs = [reg(regs,n) for n in names]
+            prediction = inspect(gprs,reg(regs,"RFL"))
+            assert request("s")[0].startswith(("T05","S05"))
+            rc, after = request("qRcmd,"+b"info registers".hex())
+            assert rc=="OK" and gprs == [reg(after,n) for n in names]
+            assert prediction == (reg(after,"RIP"),reg(after,"RFL") & ~0x10)
+            print(after)
+            print(f"QEMU and pure IR: RIP {rip:#x} -> {prediction[0]:#x}, RFLAGS excluding AF {prediction[1]:#x}")
+            # Discriminating control: the measured zero operand already had ZF/PF set.
+            other = gprs.copy()
+            other[3] = 0xffffffff80000001
+            assert inspect(other,0x847) == (rip+2,0x82)
     finally:
         signal.alarm(0)
         proc.kill()
