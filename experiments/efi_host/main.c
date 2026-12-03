@@ -3,6 +3,7 @@
 #include "skrillex/pe64_image.h"
 #include "skrillex/x64_run.h"
 
+#include "fat12_fixture.h"
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -66,6 +67,39 @@ enum { DEFAULT_STEPS = 4096, MAX_STEPS = 65536 };
 
 /* Experimental capture of OutputString only. Keep the CHAR16 transcript in
  * guest order and escape control characters when presenting it to the host. */
+enum { BLOCK_IO = TABLE + 768, MEDIA = BLOCK_IO + 64, MEDIA_ID = 1,
+       LOCATE = THUNK + 9, READ_BLOCKS, WRITE_BLOCKS, BLOCK_SIZE = 512 };
+#define EFI_ERROR_CODE(n) ((UINT64_C(1)<<63) | (n))
+
+static uint64_t locate_volume(const SkrMachine *ram, const uint64_t r[16]) {
+    static const uint8_t block_guid[] = {
+        0x21,0x5b,0x4e,0x96,0x59,0x64,0xd2,0x11,0x8e,0x39,0,0xa0,0xc9,0x69,0x72,0x3b
+    };
+    const uint8_t *guid;
+    uint8_t *out;
+    if (skr_machine_ram_span(ram,r[1],16,SKR_MACHINE_READ,&guid) ||
+        skr_machine_ram_write_span(ram,r[8],8,&out)) return EFI_ERROR_CODE(2);
+    if (r[2] || memcmp(guid,block_guid,16)) return EFI_ERROR_CODE(14);
+    put(out,8,BLOCK_IO);
+    return 0;
+}
+
+static uint64_t volume_transfer(const SkrMachine *ram, const uint64_t r[16], int write) {
+    uint64_t buffer;
+    if (r[1] != BLOCK_IO || r[4] > UINT64_MAX-40 ||
+        skr_machine_read_le(ram,r[4]+40,8,&buffer)) return EFI_ERROR_CODE(2);
+    if ((uint32_t)r[2] != MEDIA_ID) return EFI_ERROR_CODE(13);
+    if (write) return EFI_ERROR_CODE(8);
+    if (r[9] % BLOCK_SIZE) return EFI_ERROR_CODE(4);
+    const size_t sectors = sizeof volume / BLOCK_SIZE;
+    if (r[8] >= sectors || r[9]/BLOCK_SIZE > sectors-r[8]) return EFI_ERROR_CODE(2);
+    if (!r[9]) return 0;
+    uint8_t *dst;
+    if (skr_machine_ram_write_span(ram,buffer,(size_t)r[9],&dst)) return EFI_ERROR_CODE(2);
+    memcpy(dst,volume+r[8]*BLOCK_SIZE,(size_t)r[9]);
+    return 0;
+}
+
 enum { CON_OUT = TABLE + 640, OUTPUT_THUNK = THUNK + 7, MAX_TEXT = 4096 };
 typedef struct {
     uint16_t units[MAX_TEXT];
@@ -192,6 +226,19 @@ static int launch(SkrPe64Image *image, uint8_t *arena, unsigned arena_pages, uns
     put(tables+(CON_OUT-TABLE)+8,8,OUTPUT_THUNK);
     thunks[7] = 0xc3;
     put(tables+96,8,TABLE+bs);
+    put(tables+bs+0x140,8,LOCATE);
+    uint8_t *block = tables + (BLOCK_IO-TABLE);
+    put(block,8,0x10000); /* EFI_BLOCK_IO_PROTOCOL_REVISION */
+    put(block+8,8,MEDIA);
+    put(block+24,8,READ_BLOCKS);
+    put(block+32,8,WRITE_BLOCKS);
+    uint8_t *media = tables + (MEDIA-TABLE);
+    put(media,4,MEDIA_ID);
+    media[5] = 1; /* MediaPresent */
+    media[7] = 1; /* ReadOnly */
+    put(media+12,4,BLOCK_SIZE);
+    put(media+24,8,sizeof volume/BLOCK_SIZE-1);
+    thunks[LOCATE-THUNK] = thunks[READ_BLOCKS-THUNK] = thunks[WRITE_BLOCKS-THUNK] = 0xc3;
     for (unsigned i = 0; i < 3; ++i) {
         put(tables+bs+40+8*i,8,THUNK+i);
         thunks[i] = 0xc3;
@@ -227,7 +274,11 @@ static int launch(SkrPe64Image *image, uint8_t *arena, unsigned arena_pages, uns
             return state.registers[0] || state.registers[4] != STACK+PAGE-32;
         }
         if (step == budget) break;
-        if (state.rip == OUTPUT_THUNK) {
+        if (state.rip == LOCATE) {
+            state.registers[0] = locate_volume(&service_ram,state.registers);
+        } else if (state.rip == READ_BLOCKS || state.rip == WRITE_BLOCKS) {
+            state.registers[0] = volume_transfer(&service_ram,state.registers,state.rip == WRITE_BLOCKS);
+        } else if (state.rip == OUTPUT_THUNK) {
             state.registers[0] = output_string(out,&service_ram,state.registers[1],state.registers[2]);
         } else if (state.rip == THUNK+5 || state.rip == THUNK+6) {
             unsigned slot = state.rip == THUNK+5 ? SKR_EFI_ALLOCATE_POOL_SLOT : SKR_EFI_FREE_POOL_SLOT;

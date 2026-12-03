@@ -111,7 +111,7 @@ $(BUILD_DIR)/x64-aot: tests/x64_aot_regression.c $(X64_AOT) $(HEADERS) | $(BUILD
 $(BUILD_DIR)/virtio-split: tests/virtio_split_regression.c $(VIRTIO_SPLIT) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
-$(BUILD_DIR)/virtio-block: tests/virtio_block_regression.c $(VIRTIO_BLOCK) $(HEADERS) | $(BUILD_DIR)
+$(BUILD_DIR)/virtio-block: tests/virtio_block_regression.c experiments/efi_host/fat12_fixture.h $(VIRTIO_BLOCK) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/virtio-mmio: tests/virtio_mmio_regression.c $(VIRTIO_MMIO) $(HEADERS) | $(BUILD_DIR)
@@ -201,7 +201,7 @@ $(BUILD_DIR)/aarch64/x64-aot: tests/x64_aot_regression.c $(X64_AOT) $(HEADERS) |
 $(BUILD_DIR)/aarch64/virtio-split: tests/virtio_split_regression.c $(VIRTIO_SPLIT) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
-$(BUILD_DIR)/aarch64/virtio-block: tests/virtio_block_regression.c $(VIRTIO_BLOCK) $(HEADERS) | $(BUILD_DIR)/aarch64
+$(BUILD_DIR)/aarch64/virtio-block: tests/virtio_block_regression.c experiments/efi_host/fat12_fixture.h $(VIRTIO_BLOCK) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/virtio-mmio: tests/virtio_mmio_regression.c $(VIRTIO_MMIO) $(HEADERS) | $(BUILD_DIR)/aarch64
@@ -434,5 +434,5 @@ $(BUILD_DIR)/Skrillex-Universal.nro: $(BUILD_DIR)/Skrillex-Universal.elf $(BUILD
 	"$(DEVKITPRO)/tools/bin/elf2nro" "$<" "$@" --nacp="$(word 2,$^)"
 
 # Opt-in fixed-image AMD64 EFI experiment.
-$(BUILD_DIR)/efi-host: experiments/efi_host/main.c source/efi_pages.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+$(BUILD_DIR)/efi-host: experiments/efi_host/main.c experiments/efi_host/fat12_fixture.h source/efi_pages.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
