@@ -217,10 +217,18 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
                                          .length = position + 1,
                                          .register_index = (code[position] & 7u) | ((rex & 1u) << 3)};
     if (primary == 0xf7 && !operand16 && !(rex & 8u) && position < size &&
-        (code[position] & 0xf8u) == 0xf8u)
-        return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_DIVIDE_SIGNED_DWORD,
-                                         .length = position + 1,
-                                         .register_index = (code[position] & 7u) | ((rex & 1u) << 3)};
+        (code[position] & 0x38u) == 0x38u) {
+        const unsigned modrm = code[position++];
+        if ((modrm >> 6) == 3u)
+            return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_DIVIDE_SIGNED_DWORD,
+                                             .length = position,
+                                             .register_index = (modrm & 7u) | ((rex & 1u) << 3)};
+        if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0, &decoded.address))
+            goto incomplete;
+        decoded.opcode = SKR_X64_SYSTEM_DIVIDE_SIGNED_DWORD_MEMORY;
+        decoded.length = position;
+        return decoded;
+    }
     if (!operand16 && primary >= 0x50 && primary <= 0x5f) {
         decoded.opcode = (primary & 8u) ? SKR_X64_SYSTEM_POP_REGISTER : SKR_X64_SYSTEM_PUSH_REGISTER;
         decoded.register_index = (primary & 7u) | ((rex & 1u) << 3);

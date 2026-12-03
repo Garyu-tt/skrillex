@@ -74,6 +74,7 @@ enum {
     MUL_RDX = 0x194,
     MUL_RAX = 0x198,
     MUL_R14 = 0x19c,
+    IDIV_MEMORY = 0x1a0,
     BOOT_CS = 8,
     BOOT_SS = 16,
     TARGET_CS = 24,
@@ -213,7 +214,8 @@ static const uint8_t guest_code[] = {
     [IMUL_R14] = 0x49, 0xf7, 0xee,
     [MUL_RDX] = 0x48, 0xf7, 0xe2,                                  /* Linux MUL RDX. */
     [MUL_RAX] = 0x48, 0xf7, 0xe0,
-    [MUL_R14] = 0x49, 0xf7, 0xe6
+    [MUL_R14] = 0x49, 0xf7, 0xe6,
+    [IDIV_MEMORY] = 0xf7, 0x7d, 0xc8                            /* Linux IDIV [RBP-0x38]. */
 };
 
 static const SkrX64MmuConfig paging = {
@@ -579,6 +581,52 @@ static void verify_signed_dword_division(SkrX64RunMode mode) {
             assert(state.defined_flags == (UINT64_C(1) << USIR_FLAG_DIRECTION));
         }
     }
+}
+
+static void verify_signed_memory_dword_division(SkrX64RunMode mode) {
+    const uint64_t rip = CODE_VA + IDIV_MEMORY, address = STACK_VA1 - 2;
+    const uint64_t first = STACK_PA0 | (STACK_LEAF & ~PTE_WRITE);
+    const uint64_t second = STACK_PA1 | (STACK_LEAF & ~PTE_WRITE);
+    const uint64_t low_slot = STACK_PA0 + PAGE - 8;
+    const uint64_t sentinel = UINT64_C(0x0005a5a5a5a5a5a5);
+    const uint64_t high_slot = UINT64_C(0x5a5a5a5a5a5a0000);
+    Fixture fixture;
+    init_fixture(&fixture);
+    const SkrMachine *machine = &fixture.machine;
+    write64(machine, low_slot, sentinel);
+    write64(machine, STACK_PA1, high_slot);
+    write64(machine, leaf_address(STACK_VA0), first);
+    write64(machine, leaf_address(STACK_VA1), 0);
+    SkrX64SystemState initial = initial_state(rip, STACK_VA0 + 0x100, 0);
+    initial.registers[0] = UINT64_C(0xaabbccdfffffffed); /* -19 in EDX:EAX. */
+    initial.registers[2] = UINT64_MAX;
+    initial.registers[5] = address + 0x38;
+    SkrX64SystemState state = initial;
+    SkrX64RunResult result;
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+    assert(result.interrupt_vector == SKR_X64_INTERRUPT_PAGE_FAULT_VECTOR && !result.instructions);
+    assert(result.mmu.linear_address == STACK_VA1 && result.mmu.page_fault_error == 0);
+    assert(state.rip == rip && state.cr2 == STACK_VA1 && state.defined_flags == initial.defined_flags);
+    assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
+    assert(read_le(machine, leaf_address(STACK_VA0), 8) == first);
+
+    write64(machine, leaf_address(STACK_VA1), second);
+    state = initial;
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == rip + 3);
+    assert(result.memory_address == address && result.memory_width == 4);
+    assert(state.registers[0] == UINT32_C(0xfffffffd) && state.registers[2] == UINT32_C(0xfffffffc));
+    assert(state.defined_flags == (UINT64_C(1) << USIR_FLAG_DIRECTION));
+    assert(read_le(machine, leaf_address(STACK_VA0), 8) == (first | PTE_ACCESSED));
+    assert(read_le(machine, leaf_address(STACK_VA1), 8) == (second | PTE_ACCESSED));
+    assert(read_le(machine, low_slot, 8) == sentinel && read_le(machine, STACK_PA1, 8) == high_slot);
+
+    write64(machine, low_slot, sentinel & UINT64_C(0x0000ffffffffffff));
+    state = initial;
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+    assert(result.interrupt_vector == SKR_X64_INTERRUPT_DIVIDE_ERROR_VECTOR && !result.instructions);
+    assert(state.rip == rip && state.cr2 == initial.cr2 && state.defined_flags == initial.defined_flags);
+    assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
 }
 
 static void verify_unsigned_qword_division(SkrX64RunMode mode) {
@@ -1954,6 +2002,7 @@ static void verify_stack(SkrX64RunMode mode) {
     verify_unsigned_qword_division(mode);
     verify_qword_multiplication(mode);
     verify_unsigned_dword_division(mode);
+    verify_signed_memory_dword_division(mode);
     verify_unsigned_qword_divide_error_and_retry(mode);
     verify_movs_widths_and_segments(mode);
     verify_rep_movs_direction_and_zero_count(mode);
@@ -1978,6 +2027,7 @@ int main(void) {
     puts("AMD64 system -> USIR -> unsigned qword division and precise divide error: PASS");
     puts("AMD64 qword MUL/IMUL full products, source aliases and flags: PASS");
     puts("AMD64 system -> USIR -> unsigned dword division and precise divide error: PASS");
+    puts("AMD64 signed memory dword IDIV with precise read and divide faults: PASS");
     puts("AMD64 system -> USIR -> STOS widths, restart and work quantum: PASS");
     if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
         verify_stack(SKR_X64_RUN_NATIVE);

@@ -779,11 +779,10 @@ static void multiply_qword(UsirMachine *machine, unsigned source_register, int s
                              overflow_flags;
 }
 
-static int divide_signed_dword(UsirMachine *machine, unsigned divisor_register) {
+static int divide_signed_dword(UsirMachine *machine, uint32_t divisor_bits) {
     uint64_t *registers = machine->registers;
     const uint64_t dividend_bits = ((uint64_t)(uint32_t)registers[2] << 32) |
                                    (uint32_t)registers[0];
-    const uint32_t divisor_bits = (uint32_t)registers[divisor_register];
     if (!divisor_bits) return 0;
 
     /* Divide magnitudes so even the minimum signed dividend is representable. */
@@ -871,6 +870,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_MULTIPLY_SIGNED_QWORD:
         case SKR_X64_SYSTEM_MULTIPLY_UNSIGNED_QWORD:
         case SKR_X64_SYSTEM_DIVIDE_SIGNED_DWORD:
+        case SKR_X64_SYSTEM_DIVIDE_SIGNED_DWORD_MEMORY:
         case SKR_X64_SYSTEM_DIVIDE_UNSIGNED_DWORD:
         case SKR_X64_SYSTEM_DIVIDE_UNSIGNED_QWORD:
         case SKR_X64_SYSTEM_PUSH_IMMEDIATE:
@@ -1018,8 +1018,26 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                    opcode == SKR_X64_SYSTEM_MULTIPLY_UNSIGNED_QWORD) {
             multiply_qword(&result->machine, instruction->register_index,
                            opcode == SKR_X64_SYSTEM_MULTIPLY_SIGNED_QWORD);
-        } else if (opcode == SKR_X64_SYSTEM_DIVIDE_SIGNED_DWORD) {
-            if (!divide_signed_dword(&result->machine, instruction->register_index))
+        } else if (opcode == SKR_X64_SYSTEM_DIVIDE_SIGNED_DWORD ||
+                   opcode == SKR_X64_SYSTEM_DIVIDE_SIGNED_DWORD_MEMORY) {
+            uint32_t divisor;
+            if (opcode == SKR_X64_SYSTEM_DIVIDE_SIGNED_DWORD_MEMORY) {
+                const uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
+                DataStage stage = {0};
+                AccessFault fault = {0};
+                result->memory_address = address;
+                result->memory_width = 4;
+                if (!stage_data(space, address, 4, DATA_READ, &stage, &fault) || stage.is_mmio)
+                    return report_access_fault(result, &fault, 4, SKR_X64_RUN_MEMORY_FAULT);
+                /* A checked read precedes the arithmetic (including a divide error). */
+                read_staged_data(&stage);
+                divisor = 0;
+                for (unsigned byte = 0; byte < 4; ++byte)
+                    divisor |= (uint32_t)stage.bytes[byte] << (8u * byte);
+            } else {
+                divisor = (uint32_t)result->machine.registers[instruction->register_index];
+            }
+            if (!divide_signed_dword(&result->machine, divisor))
                 return deliver_divide_error(space, cpu, cache, result);
         } else if (opcode == SKR_X64_SYSTEM_DIVIDE_UNSIGNED_DWORD) {
             if (!divide_unsigned_dword(&result->machine, instruction->register_index))
