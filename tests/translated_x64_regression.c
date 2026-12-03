@@ -79,6 +79,60 @@ static void make_pe(uint8_t image[1024], const uint8_t *code, size_t code_size) 
     memcpy(image + 0x200, code, code_size);
 }
 
+static void check_efi_entry(void) {
+    static const uint8_t code[] = {
+        0x48, 0x8b, 0x02,             /* mov rax,[rdx]: Signature */
+        0x48, 0x89, 0x44, 0x24, 8,    /* mov [rsp+8],rax */
+        0x48, 0x8b, 0x42, 8,          /* mov rax,[rdx+8]: Revision, HeaderSize */
+        0x48, 0x89, 0x44, 0x24, 16,   /* mov [rsp+16],rax */
+        0x48, 0x8b, 0x42, 16,         /* mov rax,[rdx+16]: CRC32, Reserved */
+        0x48, 0x89, 0x44, 0x24, 24,   /* mov [rsp+24],rax */
+        0x48, 0xb8, 0, 0, 1, 0, 0, 0, 0, 0, /* mov rax,expected handle */
+        0x48, 0x29, 0xc8,             /* sub rax,rcx: zero iff handle matches */
+        0xc3
+    };
+    uint8_t file[1024], stack[64] = {0}, system_table[120] = {0};
+    const uint64_t stack_base = 0x30000, table = 0x20000, handle = 0x10000;
+    const uint64_t magic = UINT64_C(0x5453595320494249);
+    make_pe(file, code, sizeof code);
+    SkrPe64Image image = {0};
+    assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_UNSUPPORTED);
+    put(file + 0x98 + 68, 2, 10); /* EFI application */
+    assert(skr_pe64_load(file, sizeof file, &image) == SKR_PE64_UNSUPPORTED);
+    assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_OK);
+    SkrMachine machine = {0};
+    /* UEFI 2.10 sections 4.2 and 4.3.1. Only Hdr is populated. */
+    put(system_table, 8, magic);
+    put(system_table + 8, 4, 0x00020064);
+    put(system_table + 12, 4, sizeof system_table);
+    uint32_t crc = UINT32_MAX;
+    for (size_t i = 0; i < sizeof system_table; ++i) {
+        crc ^= system_table[i];
+        for (unsigned bit = 0; bit < 8; ++bit)
+            crc = (crc >> 1) ^ ((crc & 1) ? UINT32_C(0xedb88320) : 0);
+    }
+    crc = ~crc;
+    assert(crc == UINT32_C(0x628dbdab)); /* Independent zlib.crc32 vector. */
+    put(system_table + 16, 4, crc);
+    assert(skr_machine_map_ram(&machine, image.code_start, image.sections[0].bytes,
+                               image.code_size, SKR_MACHINE_READ | SKR_MACHINE_EXECUTE) == SKR_MACHINE_OK);
+    assert(skr_machine_map_ram(&machine, table, system_table, sizeof system_table, SKR_MACHINE_READ) == SKR_MACHINE_OK);
+    assert(skr_machine_map_ram(&machine, stack_base, stack, sizeof stack,
+                               SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    uint64_t registers[16] = {[1] = handle, [2] = table, [4] = stack_base + 24};
+    SkrX64RunResult result;
+    for (unsigned mismatch = 0; mismatch <= 1; ++mismatch) {
+        registers[1] = handle - mismatch;
+        memset(stack, 0, sizeof stack);
+        assert(skr_x64_run_machine(&machine, image.code_start, image.code_size, image.entry,
+                                   registers, 16, SKR_X64_RUN_REFERENCE, &result) == SKR_X64_RUN_OK);
+        assert(result.machine.registers[0] == mismatch);
+        assert(!memcmp(stack + 32, system_table, 24));
+    }
+    skr_pe64_free(&image);
+    puts("AMD64 EFI application: image handle and system table header: PASS");
+}
+
 static void make_elf(uint8_t image[4096 + sizeof guest_code]) {
     memset(image, 0, 4096 + sizeof guest_code);
     memcpy(image, "\x7f""ELF\x02\x01\x01", 7);
@@ -1172,6 +1226,7 @@ int main(int argc, char **argv) {
         size_t written = fwrite(data, 1, length, file);
         return fclose(file) || written != length ? 2 : 0;
     }
+    check_efi_entry();
     make_pe(pe, guest_code, sizeof guest_code);
     make_elf(elf);
     SkrPe64Image pe_image = {0};
