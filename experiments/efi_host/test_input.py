@@ -12,8 +12,8 @@ def main(runner, control):
     with tempfile.TemporaryDirectory() as directory:
         probe = Path(directory) / "input.efi"
 
-        def check(status, message):
-            result = subprocess.run([runner, "40", probe], capture_output=True, text=True)
+        def check(status, message, kib=40):
+            result = subprocess.run([runner, str(kib), probe], capture_output=True, text=True)
             assert result.returncode == status, result
             assert message in result.stdout + result.stderr, result
 
@@ -21,6 +21,30 @@ def main(runner, control):
         check(0, "EFI return 0x0")
         probe.write_bytes(image + bytes(512))
         check(0, "EFI return 0x0")
+        # Enter on the second RX page, read R data, and store/read a RW word.
+        multi = bytearray(0x1800)
+        multi[:512] = image[:512]
+        opt = pe + 24
+        sections = opt + struct.unpack_from("<H", image, pe + 20)[0]
+        struct.pack_into("<H", multi, pe + 6, 3)
+        struct.pack_into("<I", multi, opt + 16, 0x2000)
+        struct.pack_into("<I", multi, opt + 56, 0x5000)
+        for i, (name, size, rva, raw, offset, flags) in enumerate([
+            (b".text", 0x1013, 0x1000, 0x1200, 0x200, 0x60000020),
+            (b".rdata", 4, 0x3000, 0x200, 0x1400, 0x40000040),
+            (b".data", 4, 0x4000, 0x200, 0x1600, 0xc0000040),
+        ]):
+            struct.pack_into("<8sIIII12xI", multi, sections + 40*i,
+                             name, size, rva, raw, offset, flags)
+        multi[0x1200:0x1213] = bytes.fromhex(
+            "8b 05 fa 0f 00 00 89 05 f4 1f 00 00 2b 05 ee 1f 00 00 c3")
+        struct.pack_into("<I", multi, 0x1400, 123)
+        probe.write_bytes(multi)
+        check(0, "EFI return 0x0", 52)
+        # Redirect the same store into the read-only section.
+        struct.pack_into("<i", multi, 0x1208, 0x3000 - 0x200c)
+        probe.write_bytes(multi)
+        check(2, "after 1 instructions", 52)
         enlarged = bytearray(image)
         struct.pack_into("<I", enlarged, pe + 24 + 56, 12288)
         probe.write_bytes(enlarged)
