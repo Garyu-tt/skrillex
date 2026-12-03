@@ -15,7 +15,7 @@ if hashlib.sha256(code.read_bytes()).hexdigest() != digest:
 local = subprocess.run([sys.argv[3], str(code)], capture_output=True, text=True,
                        check=True, timeout=5).stdout.splitlines()
 states = [[int(x,16) for x in line.split()[2:]] for line in local if line.startswith("state ")]
-if len(states)!=15:
+if len(states)!=17:
     raise RuntimeError("missing reset interpreter states")
 with tempfile.TemporaryDirectory() as tmp:
     bank = Path(tmp) / "vars.fd"
@@ -77,6 +77,8 @@ with tempfile.TemporaryDirectory() as tmp:
                 return int(data,16)
             current=[ip,reg("CR0"),*cs,reg("EFL"),*segment("DS")]
             current.extend(reg(name) for name in ("EAX","ECX","EDX","EBX","ESP","EBP","ESI","EDI"))
+            gdt=re.search(r"GDT=\s*([0-9a-fA-F]+)\s+([0-9a-fA-F]+)",regs)
+            current.extend(int(x,16) for x in gdt.groups())
             current.append(memory(cs[1]+ip,3))
             expected=states[step].copy()
             if step>=2:

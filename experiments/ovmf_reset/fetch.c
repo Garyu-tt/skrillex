@@ -18,7 +18,8 @@ static const unsigned char expected_digest[32] = {
 typedef struct {
     uint32_t gpr[8], flags, cr0, cs_base, cs_limit;
     uint16_t cs, ip, ds;
-    uint32_t ds_base, ds_limit;
+    uint32_t ds_base, ds_limit, gdtr_base;
+    uint16_t gdtr_limit;
 } ResetCpu;
 
 enum Step { RETIRED, MODE_UNSUPPORTED, FETCH_FAULT, OPCODE_UNSUPPORTED };
@@ -32,7 +33,13 @@ static enum Step reset_step(const SkrMachine *bus, ResetCpu *cpu) {
     unsigned op=insn[0], length;
     if (op>=0xb8 && op<=0xbf) length=3;
     else switch (op) {
-    case 0x66: case 0x0f: case 0xe9: length=3; break;
+    case 0x2e: length=5; break;
+    case 0x66:
+        if (cpu->cs_limit-cpu->ip<1 ||
+            skr_machine_ram_span(bus,address,2,SKR_MACHINE_EXECUTE,&insn)) return FETCH_FAULT;
+        length=(insn[1]>=0xb8 && insn[1]<=0xbf) ? 6 : 3;
+        break;
+    case 0x0f: case 0xe9: length=3; break;
     case 0xfa: length=1; break;
     case 0x8e: case 0xeb: case 0xa8: case 0x74: length=2; break;
     default: return OPCODE_UNSUPPORTED;
@@ -40,12 +47,25 @@ static enum Step reset_step(const SkrMachine *bus, ResetCpu *cpu) {
     if (length-1>cpu->cs_limit-cpu->ip ||
         skr_machine_ram_span(bus,address,length,SKR_MACHINE_EXECUTE,&insn)) return FETCH_FAULT;
     uint16_t next=(uint16_t)(cpu->ip+length);
-    if (op==0x0f) {
+    if (op==0x2e) {
+        /* CS override, 32-bit operand size, 16-bit [BX] addressing. */
+        if (memcmp(insn+1,"\x66\x0f\x01\x17",4)) return OPCODE_UNSUPPORTED;
+        uint16_t offset=(uint16_t)cpu->gpr[3];
+        const uint8_t *desc;
+        if (offset>cpu->cs_limit || cpu->cs_limit-offset<5 ||
+            skr_machine_ram_span(bus,(uint64_t)cpu->cs_base+offset,6,SKR_MACHINE_READ,&desc))
+            return FETCH_FAULT;
+        cpu->gdtr_limit=(uint16_t)(desc[0] | (unsigned)desc[1]<<8);
+        cpu->gdtr_base=desc[2] | (uint32_t)desc[3]<<8 | (uint32_t)desc[4]<<16 | (uint32_t)desc[5]<<24;
+    } else if (op==0x0f) {
         if (insn[1]!=0x20 || (insn[2]&0xf8)!=0xc0) return OPCODE_UNSUPPORTED;
         cpu->gpr[insn[2]&7]=cpu->cr0;
     } else if (op>=0xb8 && op<=0xbf) {
         unsigned dst=op-0xb8;
         cpu->gpr[dst]=(cpu->gpr[dst]&0xffff0000u) | insn[1] | ((uint32_t)insn[2]<<8);
+    } else if (op==0x66 && length==6) {
+        cpu->gpr[insn[1]-0xb8]=insn[2] | (uint32_t)insn[3]<<8 |
+                               (uint32_t)insn[4]<<16 | (uint32_t)insn[5]<<24;
     } else if (op==0x66) {
         if (insn[1]!=0x89 || (insn[2]&0xc0)!=0xc0) return OPCODE_UNSUPPORTED;
         cpu->gpr[insn[2]&7]=cpu->gpr[(insn[2]>>3)&7];
@@ -107,7 +127,7 @@ int main(int argc, char **argv) {
         return 1;
     puts("Paged System: reset CR0 rejected (INVALID_CONFIG)");
     ResetCpu cpu={.cs=0xf000,.cs_base=(uint32_t)cs_cache_base,.cs_limit=0xffff,
-                  .gpr={[2]=0x60fb1},.ds_limit=0xffff,.flags=2,.ip=(uint16_t)ip,.cr0=0x60000010};
+                  .gpr={[2]=0x60fb1},.ds_limit=0xffff,.gdtr_limit=0xffff,.flags=2,.ip=(uint16_t)ip,.cr0=0x60000010};
     ResetCpu test=cpu;
     test.cs_limit=test.ip+1;
     if (reset_step(&bus,&test)!=FETCH_FAULT || test.ip!=ip || test.gpr[0]) return 1;
@@ -137,18 +157,22 @@ int main(int argc, char **argv) {
     test.ip=0xfe90;
     test.flags|=0x200;
     if (reset_step(&bus,&test)!=RETIRED || test.flags!=2) return 1;
-    for (unsigned retired=0;retired<=14;++retired) {
+    test=cpu;
+    test.ip=0xfe99;
+    test.gpr[3]=0xfffb;
+    if (reset_step(&bus,&test)!=FETCH_FAULT || test.ip!=0xfe99 || test.gdtr_base || test.gdtr_limit!=0xffff) return 1;
+    for (unsigned retired=0;retired<=16;++retired) {
         printf("state %u %04x %08x %04x %08x %04x %08x %04x %08x %04x",
                retired,cpu.ip,cpu.cr0,cpu.cs,cpu.cs_base,cpu.cs_limit,cpu.flags,
                cpu.ds,cpu.ds_base,cpu.ds_limit);
         for (unsigned i=0;i<8;++i) printf(" %08x",cpu.gpr[i]);
         if (skr_machine_ram_span(&bus,(uint64_t)cpu.cs_base+cpu.ip,3,SKR_MACHINE_EXECUTE,&span)) return 1;
-        printf(" %02x%02x%02x\n",span[0],span[1],span[2]);
-        if (retired<14 && reset_step(&bus,&cpu)!=RETIRED) return 1;
+        printf(" %08x %04x %02x%02x%02x\n",cpu.gdtr_base,cpu.gdtr_limit,span[0],span[1],span[2]);
+        if (retired<16 && reset_step(&bus,&cpu)!=RETIRED) return 1;
     }
-    if (cpu.ip!=0xfe99 || reset_step(&bus,&cpu)!=OPCODE_UNSUPPORTED || cpu.ip!=0xfe99 ||
+    if (cpu.ip!=0xfea4 || reset_step(&bus,&cpu)!=OPCODE_UNSUPPORTED || cpu.ip!=0xfea4 ||
         !SHA256(code,sizeof code,digest) || memcmp(digest,expected_digest,32)) return 1;
-    /* Inspect the forthcoming CS:[BX] operand without loading GDTR. */
+    /* Inspect the loaded CS:[BX] operand without loading GDTR. */
     uint64_t operand=(uint64_t)cpu.cs_base+(uint16_t)cpu.gpr[3];
     if (skr_machine_ram_span(&bus,operand,6,SKR_MACHINE_READ,&span)) return 1;
     printf("operand %08x ",(unsigned)operand);
