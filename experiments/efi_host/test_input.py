@@ -51,6 +51,7 @@ def main(runner, control):
         for symbol, status, message in [
             ("TEXT", 0, "EFI ConOut: Hi\\u001b[\\u000d\\u000a" + "\n"),
             ("FILE", 0, "EFI return 0x0"),
+            ("FILE_POSITION", 0, "EFI return 0x0"),
             ("HANDLE", 0, "EFI return 0x0"),
             ("BLOCK", 0, "EFI return 0x0"),
             ("POOL", 0, "key=3"),
@@ -63,7 +64,7 @@ def main(runner, control):
             ("ABOVE_HEADER", 2, "fault"),
         ]:
             source = asm.with_name("max_address.S") if symbol in ("UPPER", "LARGE", "MAX_ADDRESS") else asm
-            if symbol == "FILE":
+            if symbol in ("FILE", "FILE_POSITION"):
                 source = asm.with_name("file_read.S")
             if symbol == "HANDLE":
                 source = asm.with_name("disk_handle.S")
@@ -80,6 +81,13 @@ def main(runner, control):
             fixture = bytearray(image)
             section = pe + 24 + struct.unpack_from("<H", image, pe + 20)[0]
             raw_size, raw = struct.unpack_from("<II", image, section + 16)
+            if symbol == "FILE_POSITION":
+                # Two file sectors, still within the original RX guest page.
+                assert raw + raw_size == len(fixture) and raw_size == 512
+                raw_size = 1024
+                fixture.extend(bytes(512))
+                struct.pack_into("<I", fixture, section + 16, raw_size)
+                struct.pack_into("<I", fixture, pe + 24 + 4, raw_size)
             assert len(payload) <= raw_size
             struct.pack_into("<I", fixture, section + 8, len(payload))
             fixture[raw:raw + len(payload)] = payload
