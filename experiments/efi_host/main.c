@@ -97,23 +97,67 @@ static int launch(SkrPe64Image *image) {
     return 2;
 }
 
+/* Preflight only the declared image allocation. The EFI loader still validates
+ * the complete file, including section placement, permissions and directories. */
+static uint32_t read32(const uint8_t *p) {
+    return (uint32_t)p[0] | (uint32_t)p[1]<<8 | (uint32_t)p[2]<<16 | (uint32_t)p[3]<<24;
+}
+
+static int load_file(FILE *f, size_t budget, SkrPe64Image *image) {
+    if (fseek(f,0,SEEK_END)) return 0;
+    long length = ftell(f);
+    if (length < 0 || fseek(f,0,SEEK_SET)) return 0;
+    if ((unsigned long)length > SKR_PE64_MAX_FILE_BYTES) {
+        fprintf(stderr,"EFI file exceeds %u bytes\n",(unsigned)SKR_PE64_MAX_FILE_BYTES);
+        return 0;
+    }
+    size_t n = (size_t)length;
+    if (n < 64) { fprintf(stderr,"truncated DOS header\n"); return 0; }
+    uint8_t *file = malloc(n);
+    if (!file) return 0;
+    int ok = 0;
+    if (fread(file,1,n,f) != n || fgetc(f) != EOF || ferror(f)) {
+        fprintf(stderr,"EFI file read failed or length changed\n");
+        goto done;
+    }
+    size_t pe = read32(file+60);
+    if (memcmp(file,"MZ",2) || pe < 64 || pe > n || n-pe < 24 ||
+        memcmp(file+pe,"PE\0\0",4)) goto invalid;
+    const uint8_t *opt = file+pe+24;
+    size_t opt_size = file[pe+20] | (unsigned)file[pe+21]<<8;
+    if (opt_size < 60 || opt_size > n-pe-24 || opt[0] != 0x0b || opt[1] != 2) goto invalid;
+    uint32_t required = read32(opt+56);
+    if (required > budget) {
+        fprintf(stderr,"EFI SizeOfImage=%" PRIu32 " exceeds image budget=%zu bytes\n",required,budget);
+        goto done;
+    }
+    SkrPe64Status status = skr_pe64_load_efi_application(file,n,image);
+    if (status != SKR_PE64_OK)
+        fprintf(stderr,"EFI PE loader: %s\n",skr_pe64_status_name(status));
+    ok = status == SKR_PE64_OK;
+    goto done;
+invalid:
+    fprintf(stderr,"invalid EFI PE32+ header\n");
+done:
+    free(file);
+    return ok;
+}
+
 int main(int argc, char **argv) {
     if (argc != 3) { fprintf(stderr,"usage: %s RAM-limit-KiB fixture.efi\n",argv[0]); return 2; }
     char *end;
     unsigned long limit = strtoul(argv[1],&end,10);
-    if (!*argv[1] || *end || limit < 40 || limit > 256) {
-        fprintf(stderr,"fixed profile requires a RAM limit of 40..256 KiB\n"); return 2;
+    const unsigned overhead = 8 * PAGE;
+    const unsigned max_kib = (SKR_PE64_MAX_IMAGE_BYTES + overhead) / 1024;
+    if (!*argv[1] || *end || limit < 40 || limit > max_kib) {
+        fprintf(stderr,"EFI RAM limit must be 40..%u KiB\n",max_kib); return 2;
     }
-    uint8_t file[1024];
     FILE *f = fopen(argv[2],"rb");
-    if (!f) return 2;
-    int ok = fread(file,1,sizeof file,f)==sizeof file && fgetc(f)==EOF && !ferror(f);
-    fclose(f);
-    /* Bound SizeOfImage before the PE loader allocates its private buffer. */
-    const uint8_t offset[] = {0x80,0,0,0}, size[] = {0,0x20,0,0};
-    if (!ok || memcmp(file+60,offset,4) || memcmp(file+0x98+56,size,4)) return 2;
+    if (!f) { perror(argv[2]); return 2; }
     SkrPe64Image image = {0};
-    if (skr_pe64_load_efi_application(file,sizeof file,&image) != SKR_PE64_OK) return 2;
+    int loaded = load_file(f,limit*1024-overhead,&image);
+    fclose(f);
+    if (!loaded) return 2;
     int result = launch(&image);
     skr_pe64_free(&image);
     return result;
