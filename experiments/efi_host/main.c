@@ -143,7 +143,9 @@ static int launch(SkrPe64Image *image) {
     put(stack+PAGE-40,8,END);
     SkrX64MmuConfig paging = {.cr3=PT,.physical_address_bits=48,.write_protect=1,.nx_enabled=1};
     SkrX64SystemConfig sys = {.lapic=&lapic,.idt={.gdtr_loaded=1,.gdtr_base=TABLE+1024,.gdtr_limit=23}};
-    SkrX64SystemState state = {.rip=image->entry,.rflags=2,.cs=11,.ss=19,.segments_loaded=1,
+    SkrX64SystemState state = {.rip=image->entry,.rflags=2,
+        .defined_flags=UINT64_C(1)<<USIR_FLAG_DIRECTION, /* EFI enters with DF clear. */
+        .cs=11,.ss=19,.segments_loaded=1,
         .registers={[1]=IMAGE_HANDLE,[2]=TABLE,[4]=STACK+PAGE-40}};
     size_t retired = 0;
     unsigned calls[3] = {0};

@@ -45,17 +45,18 @@ def main(runner, control):
         struct.pack_into("<i", multi, 0x1208, 0x3000 - 0x200c)
         probe.write_bytes(multi)
         check(2, "after 1 instructions", 52)
-        asm = Path(__file__).with_name("loaded_headers.S")
+        directory_path = Path(__file__).parent
         obj = probe.with_suffix(".o")
         binary = probe.with_suffix(".bin")
-        for symbol, status, message in [
-            ("", 0, "EFI return 0x0"),
-            ("WRITE_HEADER", 2, "fault"),
-            ("ENTER_HEADER", 2, "outside code"),
-            ("ABOVE_HEADER", 2, "fault"),
+        for source, symbol, status, message in [
+            ("entry_direction.S", "", 0, "EFI return 0x0"),
+            ("loaded_headers.S", "", 0, "EFI return 0x0"),
+            ("loaded_headers.S", "WRITE_HEADER", 2, "fault"),
+            ("loaded_headers.S", "ENTER_HEADER", 2, "outside code"),
+            ("loaded_headers.S", "ABOVE_HEADER", 2, "fault"),
         ]:
             args = ["--defsym", symbol + "=1"] if symbol else []
-            subprocess.run(["as", "--64", *args, "-o", obj, asm], check=True)
+            subprocess.run(["as", "--64", *args, "-o", obj, directory_path / source], check=True)
             subprocess.run(["objcopy", "-O", "binary", "-j", ".text", obj, binary], check=True)
             payload = binary.read_bytes()
             fixture = bytearray(image)
