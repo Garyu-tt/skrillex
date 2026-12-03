@@ -1,11 +1,16 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 .intel_syntax noprefix
+.ifdef LARGE
+.set pages,8208
+.set base,0x100000
+.else
 .ifdef UPPER
 .set pages,64
 .set base,0x100000
 .else
 .set pages,6
 .set base,0x8000
+.endif
 .endif
 .text
 mov rbx,[rdx+96]

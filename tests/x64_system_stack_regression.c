@@ -543,6 +543,16 @@ static void verify_efi_page_errors(void) {
     assert(read_le(&machine, out+64, 4) == 7 && read_le(&machine, out+88, 8) == 2);
 }
 
+static void verify_efi_boundary_backing(void) {
+    const uint64_t base = 0x1ff000;
+    uint8_t ram[2*PAGE] = {0};
+    SkrMachine machine = {0};
+    SkrEfiPages pages = {0};
+    assert(skr_efi_pages_map(&pages,&machine,base,ram,2) == SKR_MACHINE_OK);
+    write64(&machine,base+PAGE-8,11);
+    write64(&machine,base+PAGE,22);
+    assert(ram[PAGE-8] == 11 && ram[PAGE] == 22);
+}
 static void verify_exact_code_pages(void) {
     static uint8_t ram[64 * PAGE];
     uint8_t outputs[256] = {0};
@@ -2436,6 +2446,7 @@ int main(int argc, char **argv) {
     }
     if (argc != 1) return 2;
     verify_efi_page_errors();
+    verify_efi_boundary_backing();
     verify_exact_code_pages();
     verify_registered_efi_pages(NULL);
     puts("EFI page registry: guest allocation, RAM access, maps and release: PASS");

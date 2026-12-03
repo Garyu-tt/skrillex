@@ -114,12 +114,22 @@ uint64_t skr_efi_get_memory_map(const SkrEfiPages *pages,
     uint8_t *size_out = writable(machine, size, 8);
     if (!size_out ||
         skr_machine_read_le(machine, size, 8, &capacity) != SKR_MACHINE_OK) return EFI_ERROR(INVALID);
-    uint8_t descriptors[SKR_EFI_MAX_PAGES * DESCRIPTOR_BYTES] = {0};
-    size_t used = 0;
+    size_t used = DESCRIPTOR_BYTES;
+    for (unsigned i = 1; i < pages->count; ++i)
+        if (pages->allocated[i] != pages->allocated[i-1]) used += DESCRIPTOR_BYTES;
+    if (capacity < used) {
+        store_le(size_out, 8, used);
+        return EFI_ERROR(SHORT_BUFFER);
+    }
+    uint8_t *dst = writable(machine, map, used), *key_out = writable(machine, key, 8);
+    uint8_t *stride_out = writable(machine, stride, 8), *version_out = writable(machine, version, 4);
+    if (!dst || !key_out || !stride_out || !version_out) return EFI_ERROR(INVALID);
+    memset(dst,0,used);
+    used = 0;
     for (unsigned first = 0; first < pages->count;) {
         unsigned end = first + 1;
         while (end < pages->count && pages->allocated[end] == pages->allocated[first]) ++end;
-        uint8_t *d = descriptors + used;
+        uint8_t *d = dst + used;
         unsigned type = pages->allocated[first] ? LOADER_DATA : CONVENTIONAL;
         if (pages->allocated[first] == CODE_OWNER) type = LOADER_CODE;
         store_le(d, 4, type);
@@ -128,14 +138,6 @@ uint64_t skr_efi_get_memory_map(const SkrEfiPages *pages,
         used += DESCRIPTOR_BYTES;
         first = end;
     }
-    if (capacity < used) {
-        store_le(size_out, 8, used);
-        return EFI_ERROR(SHORT_BUFFER);
-    }
-    uint8_t *dst = writable(machine, map, used), *key_out = writable(machine, key, 8);
-    uint8_t *stride_out = writable(machine, stride, 8), *version_out = writable(machine, version, 4);
-    if (!dst || !key_out || !stride_out || !version_out) return EFI_ERROR(INVALID);
-    memcpy(dst, descriptors, used);
     store_le(size_out, 8, used);
     store_le(key_out, 8, pages->key);
     store_le(stride_out, 8, DESCRIPTOR_BYTES);
