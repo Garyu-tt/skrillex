@@ -65,6 +65,12 @@ provide callable firmware stubs, translate guest virtual buffers, or
 make GRUB callable. The host and AArch64 Block I/O unit fixture is
 separate from either of the reference boots below.
 
+There is also a serializer for the x64 EFI System Table and Boot Services
+table, with checked guest pointers and IEEE CRC32 headers. It emits wire
+records only: callers must supply already mapped guest addresses and
+executable service stubs. It does not expose a guest firmware entry point
+or make the Arch GRUB binary runnable inside Skrillex yet.
+
 ## Reference boot verified with QEMU and OVMF
 
 A disk-only QEMU 10.2.1 / OVMF run loaded the standalone GRUB 2.14

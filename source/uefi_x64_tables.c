@@ -1,0 +1,87 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "skrillex/uefi_x64_tables.h"
+
+#include <stddef.h>
+#include <string.h>
+
+#define GUEST_LOW_LIMIT (UINT64_C(1) << 47)
+
+static void put(uint8_t *out, unsigned width, uint64_t value) {
+    for (unsigned byte = 0; byte < width; ++byte) {
+        out[byte] = (uint8_t)value;
+        value >>= 8;
+    }
+}
+
+static uint32_t crc32(const uint8_t *bytes, size_t count) {
+    uint32_t state = UINT32_MAX;
+    for (size_t byte = 0; byte < count; ++byte) {
+        state ^= bytes[byte];
+        for (unsigned bit = 0; bit < 8; ++bit)
+            state = (state >> 1) ^ ((state & 1u) ? UINT32_C(0xedb88320) : 0u);
+    }
+    return ~state;
+}
+
+static void header(uint8_t *table, uint64_t signature, uint32_t bytes) {
+    put(table, 8, signature);
+    put(table + 8, 4, SKR_UEFI_X64_REVISION_2_0);
+    put(table + 12, 4, bytes);
+    /* CRC32 and Reserved were initialized to zero. */
+    put(table + 16, 4, crc32(table, bytes));
+}
+
+static int span(uint64_t address, uint64_t bytes, unsigned align) {
+    return address && address < GUEST_LOW_LIMIT && !(address & (align - 1)) &&
+           bytes <= GUEST_LOW_LIMIT - address;
+}
+
+static int console(uint64_t handle, uint64_t protocol) {
+    return (!handle && !protocol) || (span(handle, 1, 1) && span(protocol, 8, 8));
+}
+
+int skr_uefi_x64_system_table(const SkrUefiX64SystemPointers *p,
+                              uint8_t out[SKR_UEFI_X64_SYSTEM_BYTES]) {
+    if (!p || !out || !span(p->vendor, 2, 2) ||
+        !console(p->con_in_handle, p->con_in) ||
+        !console(p->con_out_handle, p->con_out) ||
+        !console(p->stderr_handle, p->stderr_protocol) ||
+        !span(p->runtime_services, SKR_UEFI_X64_HEADER_BYTES, 8) ||
+        !span(p->boot_services, SKR_UEFI_X64_BOOT_BYTES, 8) ||
+        ((!p->config_count) != (!p->config_table)) ||
+        p->config_count > GUEST_LOW_LIMIT / SKR_UEFI_X64_CONFIG_ENTRY_BYTES ||
+        (p->config_count && !span(p->config_table,
+          p->config_count * SKR_UEFI_X64_CONFIG_ENTRY_BYTES, 8)))
+        return 0;
+
+    uint8_t table[SKR_UEFI_X64_SYSTEM_BYTES] = {0};
+    put(table + 24, 8, p->vendor);
+    put(table + 32, 4, p->firmware_revision);
+    put(table + 40, 8, p->con_in_handle);
+    put(table + 48, 8, p->con_in);
+    put(table + 56, 8, p->con_out_handle);
+    put(table + 64, 8, p->con_out);
+    put(table + 72, 8, p->stderr_handle);
+    put(table + 80, 8, p->stderr_protocol);
+    put(table + 88, 8, p->runtime_services);
+    put(table + 96, 8, p->boot_services);
+    put(table + 104, 8, p->config_count);
+    put(table + 112, 8, p->config_table);
+    header(table, SKR_UEFI_X64_SYSTEM_SIGNATURE, sizeof table);
+    memcpy(out, table, sizeof table);
+    return 1;
+}
+
+int skr_uefi_x64_boot_table(const uint64_t slots[SKR_UEFI_X64_BOOT_SLOT_COUNT],
+                            uint8_t out[SKR_UEFI_X64_BOOT_BYTES]) {
+    if (!slots || !out) return 0;
+    uint8_t table[SKR_UEFI_X64_BOOT_BYTES] = {0};
+    for (unsigned i = 0; i < SKR_UEFI_X64_BOOT_SLOT_COUNT; ++i) {
+        if (i == SKR_UEFI_X64_BS_RESERVED ? slots[i] != 0 : !span(slots[i], 1, 1))
+            return 0;
+        put(table + SKR_UEFI_X64_HEADER_BYTES + 8 * i, 8, slots[i]);
+    }
+    header(table, SKR_UEFI_X64_BOOT_SIGNATURE, sizeof table);
+    memcpy(out, table, sizeof table);
+    return 1;
+}
