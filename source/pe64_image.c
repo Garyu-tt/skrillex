@@ -16,6 +16,7 @@ enum {
     PE_IMPORT_DIRECTORY = 1,
     PE_RESOURCE_DIRECTORY = 2,
     PE_EXCEPTION_DIRECTORY = 3,
+    PE_RELOCATION_DIRECTORY = 5,
     PE_DEBUG_DIRECTORY = 6,
     PE_EXPORT_HEADER_SIZE = 40,
     PE_RESOURCE_TABLE_HEADER_SIZE = 16,
@@ -46,6 +47,7 @@ enum {
     PE_DLL_FLAGS_ALLOWED = 0x0100 | 0x0400 | 0x8000
 };
 
+#define PE_SECTION_DISCARDABLE UINT32_C(0x02000000)
 #define PE_SECTION_CODE UINT32_C(0x00000020)
 #define PE_SECTION_DATA UINT32_C(0x00000040)
 #define PE_SECTION_BSS UINT32_C(0x00000080)
@@ -286,8 +288,61 @@ static SkrPe64Status validate_debug_build_id(const uint8_t *file, const SkrPe64I
     return SKR_PE64_OK;
 }
 
-static SkrPe64Status load_fixed(const uint8_t *file, size_t file_size,
-                                SkrPe64Image *out, int efi) {
+/* Microsoft PE base relocation blocks. The fixture profile admits only
+ * ordered nonoverlapping local DIR64 pointers and ABSOLUTE padding.
+ */
+static SkrPe64Status apply_efi_relocations(const uint8_t *table, size_t table_size,
+                                           uint32_t directory, uint64_t preferred,
+                                           SkrPe64Image *image) {
+    size_t cursor = 0, prior_end = 0;
+    uint32_t prior_page = 0;
+    int have_page = 0, have_dir64 = 0;
+    while (cursor < table_size) {
+        if (!in_range(cursor, 8, table_size)) return SKR_PE64_INVALID_FORMAT;
+        const uint32_t page = le32(table + cursor);
+        const uint32_t block = le32(table + cursor + 4);
+        if (page % 4096 || page >= image->size || (have_page && page <= prior_page) ||
+            block < 8 || block % 4 || !in_range(cursor, block, table_size))
+            return SKR_PE64_INVALID_FORMAT;
+        prior_page = page;
+        have_page = 1;
+        for (size_t field = cursor + 8; field < cursor + block; field += 2) {
+            const unsigned fix = le16(table + field);
+            if (!(fix >> 12)) continue;
+            if ((fix >> 12) != 10u) return SKR_PE64_UNSUPPORTED;
+            const size_t target = page + (fix & 4095u);
+            if (!in_range(target, 8, image->size) || target < prior_end ||
+                (target < directory + table_size && directory < target + 8))
+                return SKR_PE64_INVALID_FORMAT;
+            int initialized = 0;
+            for (size_t section = 0; section < image->section_count; ++section) {
+                const SkrPe64Section *mapped = &image->sections[section];
+                const size_t rva = (size_t)(mapped->base - image->base);
+                if (target >= rva && in_range(target - rva, 8, mapped->file_size)) {
+                    initialized = 1;
+                    break;
+                }
+            }
+            if (!initialized) return SKR_PE64_INVALID_FORMAT;
+            uint8_t *bytes = image->bytes + target;
+            const uint64_t old = le64(bytes);
+            if (old < preferred || old - preferred >= image->size)
+                return SKR_PE64_UNSUPPORTED;
+            uint64_t shifted = image->base + (old - preferred);
+            for (unsigned byte = 0; byte < 8; ++byte, shifted >>= 8)
+                bytes[byte] = (uint8_t)shifted;
+            prior_end = target + 8;
+            have_dir64 = 1;
+        }
+        cursor += block;
+    }
+    return have_dir64 ? SKR_PE64_OK : SKR_PE64_UNSUPPORTED;
+}
+
+enum PeProfile { PE_WINDOWS, PE_EFI_FIXED, PE_EFI_RELOCATABLE };
+
+static SkrPe64Status load_image(const uint8_t *file, size_t file_size,
+                                SkrPe64Image *out, enum PeProfile mode, uint64_t requested_base) {
     if (!file || !out || out->bytes) return SKR_PE64_INVALID_ARGUMENT;
     if (file_size > SKR_PE64_MAX_FILE_BYTES) return SKR_PE64_UNSUPPORTED;
     if (file_size < DOS_HEADER_SIZE || le16(file) != 0x5a4d)
@@ -324,13 +379,21 @@ static SkrPe64Status load_fixed(const uint8_t *file, size_t file_size,
     uint32_t imports_rva = 0, imports_size = 0;
     uint32_t resource_rva = 0, resource_size = 0;
     uint32_t exception_rva = 0, exception_size = 0;
-    uint32_t debug_rva = 0;
+    uint32_t debug_rva = 0, reloc_rva = 0, reloc_size = 0;
     for (uint32_t i = 0; i < directory_count; ++i) {
         const uint8_t *directory =
             optional + PE64_HEADER_SIZE + i * PE_DIRECTORY_SIZE;
         uint32_t rva = le32(directory), size = le32(directory + 4);
         if (!rva && !size) continue;
-        if (efi) return SKR_PE64_UNSUPPORTED;
+        if (mode == PE_EFI_FIXED) return SKR_PE64_UNSUPPORTED;
+        if (mode == PE_EFI_RELOCATABLE) {
+            if (i != PE_RELOCATION_DIRECTORY) return SKR_PE64_UNSUPPORTED;
+            if (!rva || rva % 4 || size < 12 || size % 4)
+                return SKR_PE64_INVALID_FORMAT;
+            reloc_rva = rva;
+            reloc_size = size;
+            continue;
+        }
         switch (i) {
         case PE_EXPORT_DIRECTORY:
             if (!rva || rva % 4 || size < PE_EXPORT_HEADER_SIZE)
@@ -370,7 +433,8 @@ static SkrPe64Status load_fixed(const uint8_t *file, size_t file_size,
     }
 
     uint32_t entry_rva = le32(optional + 16);
-    uint64_t base = le64(optional + 24);
+    const uint64_t preferred = le64(optional + 24);
+    const uint64_t base = mode == PE_EFI_RELOCATABLE ? requested_base : preferred;
     uint32_t section_alignment = le32(optional + 32);
     uint32_t file_alignment = le32(optional + 36);
     int low_alignment = section_alignment < PE_AMD64_PAGE_SIZE;
@@ -378,9 +442,11 @@ static SkrPe64Status load_fixed(const uint8_t *file, size_t file_size,
     uint32_t header_size = le32(optional + 60);
     uint16_t subsystem = le16(optional + 68);
     uint16_t dll_characteristics = le16(optional + 70);
-    if ((efi ? (subsystem != PE_EFI_APPLICATION || !(characteristics & 1u) ||
-                dll_characteristics != 0u) :
-               (subsystem != PE_WINDOWS_CUI && subsystem != PE_WINDOWS_GUI)) ||
+    const int reloc_stripped = (characteristics & 1u) != 0;
+    if ((mode == PE_WINDOWS ? (subsystem != PE_WINDOWS_CUI && subsystem != PE_WINDOWS_GUI) :
+         (subsystem != PE_EFI_APPLICATION || dll_characteristics != 0u ||
+          ((mode == PE_EFI_FIXED) != reloc_stripped) ||
+          (mode == PE_EFI_RELOCATABLE && !reloc_rva))) ||
         (dll_characteristics & ~PE_DLL_FLAGS_ALLOWED) || le32(optional + 104))
         return SKR_PE64_UNSUPPORTED;
     if (!power_of_two(file_alignment) || !power_of_two(section_alignment) ||
@@ -397,7 +463,9 @@ static SkrPe64Status load_fixed(const uint8_t *file, size_t file_size,
         header_size % file_alignment || header_size > image_size ||
         !in_range(0, header_size, file_size))
         return SKR_PE64_INVALID_FORMAT;
-    if (base > max_address || image_size - 1 > max_address - base)
+    if (base > max_address || image_size - 1 > max_address - base ||
+        preferred > max_address || image_size - 1 > max_address - preferred ||
+        (mode == PE_EFI_RELOCATABLE && preferred % 65536))
         return SKR_PE64_UNSUPPORTED;
 
     size_t section_offset = optional_offset + optional_size;
@@ -417,7 +485,9 @@ static SkrPe64Status load_fixed(const uint8_t *file, size_t file_size,
         uint32_t flags = le32(section + 36);
         int executable = (flags & PE_SECTION_EXECUTE) != 0;
         int writable = (flags & PE_SECTION_WRITE) != 0;
-        if ((flags & ~PE_SECTION_FLAGS_ALLOWED) || !(flags & PE_SECTION_READ) ||
+        const uint32_t allowed = PE_SECTION_FLAGS_ALLOWED |
+            (mode == PE_EFI_RELOCATABLE && !executable && !writable ? PE_SECTION_DISCARDABLE : 0u);
+        if ((flags & ~allowed) || !(flags & PE_SECTION_READ) ||
             (executable && writable) || executable != ((flags & PE_SECTION_CODE) != 0) ||
             (!executable && !(flags & (PE_SECTION_DATA | PE_SECTION_BSS))) ||
             le32(section + 24) || le32(section + 28) ||
@@ -489,18 +559,33 @@ static SkrPe64Status load_fixed(const uint8_t *file, size_t file_size,
         if (section->file_size)
             memcpy(section->bytes, file + raw_offsets[i], section->file_size);
     }
+    if (mode == PE_EFI_RELOCATABLE) {
+        const uint8_t *table = read_only_file_range(file, &image, raw_offsets, reloc_rva, reloc_size);
+        SkrPe64Status status = table ? apply_efi_relocations(table, reloc_size, reloc_rva,
+                                                              preferred, &image)
+                                     : SKR_PE64_INVALID_FORMAT;
+        if (status != SKR_PE64_OK) {
+            free(image.bytes);
+            return status;
+        }
+    }
     *out = image;
     return SKR_PE64_OK;
 }
 
 SkrPe64Status skr_pe64_load(const uint8_t *file, size_t file_size,
                             SkrPe64Image *out) {
-    return load_fixed(file, file_size, out, 0);
+    return load_image(file, file_size, out, PE_WINDOWS, 0);
 }
 
 SkrPe64Status skr_pe64_load_efi_fixed(const uint8_t *file, size_t file_size,
                                       SkrPe64Image *out) {
-    return load_fixed(file, file_size, out, 1);
+    return load_image(file, file_size, out, PE_EFI_FIXED, 0);
+}
+
+SkrPe64Status skr_pe64_load_efi_at(const uint8_t *file, size_t file_size,
+                                   uint64_t load_base, SkrPe64Image *out) {
+    return load_image(file, file_size, out, PE_EFI_RELOCATABLE, load_base);
 }
 
 void skr_pe64_free(SkrPe64Image *image) {

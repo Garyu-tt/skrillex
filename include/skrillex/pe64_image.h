@@ -81,6 +81,12 @@ SkrPe64Status skr_pe64_load(const uint8_t *file, size_t file_size,
  */
 SkrPe64Status skr_pe64_load_efi_fixed(const uint8_t *file, size_t file_size,
                                       SkrPe64Image *out);
+/* Checked, restricted AMD64 EFI DIR64 profile. Only initialized local
+ * pointers, nonoverlapping ordered fixups and ABSOLUTE padding are handled.
+ * On failure no relocated image is returned; input bytes are not mutated.
+ */
+SkrPe64Status skr_pe64_load_efi_at(const uint8_t *file, size_t file_size,
+                                   uint64_t load_base, SkrPe64Image *out);
 void skr_pe64_free(SkrPe64Image *image);
 const char *skr_pe64_status_name(SkrPe64Status status);
 

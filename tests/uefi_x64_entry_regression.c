@@ -11,33 +11,37 @@ static void put(uint8_t *p, uint64_t value, unsigned n) {
     for (unsigned i = 0; i < n; ++i, value >>= 8) p[i] = (uint8_t)value;
 }
 
-static void check(SkrX64RunMode mode) {
+static void check(SkrX64RunMode mode, int relocate) {
     const uint64_t base = 0x400000, table_address = 0x200000;
+    const uint64_t loaded = relocate ? 0x690000 : base;
     const uint64_t handle = 0x210000, stack_top = 0x310000, return_pc = 0x220000;
-    const uint8_t code[] = {
+    uint8_t code[] = {
+        0x49, 0xba, 0, 0, 0, 0, 0, 0, 0, 0,  /* mov r10, preferred image entry */
         0x48, 0x8b, 0x02,             /* mov rax, [rdx] - system table signature */
         0x48, 0x31, 0xc8,             /* xor rax, rcx   - image handle */
         0x4c, 0x8b, 0x04, 0x24,       /* mov r8, [rsp] - return address */
         0x4c, 0x31, 0xc0,             /* xor rax, r8 */
         0x4c, 0x8b, 0x4c, 0x24, 0x20, /* mov r9, [rsp+32] - last home slot */
         0x4c, 0x31, 0xc8,             /* xor rax, r9 */
+        0x4c, 0x31, 0xd0,             /* xor rax, r10 (relocated absolute pointer) */
         0xc3                          /* flat fixture exit, not firmware return */
     };
-    uint8_t file[0x400] = {0};
+    put(code + 2, base + 0x1000, 8);
+    uint8_t file[0x600] = {0};
     uint8_t *pe = file + 0x80, *opt = pe + 24, *sec = opt + 0xf0;
     put(file, 0x5a4d, 2);
     put(file + 60, 0x80, 4);
     put(pe, 0x4550, 4);
     put(pe + 4, 0x8664, 2);
-    put(pe + 6, 1, 2);
+    put(pe + 6, relocate ? 2 : 1, 2);
     put(pe + 20, 0xf0, 2);
-    put(pe + 22, 3, 2);
+    put(pe + 22, relocate ? 2 : 3, 2);
     put(opt, 0x20b, 2);
     put(opt + 16, 0x1000, 4);
     put(opt + 24, base, 8);
     put(opt + 32, 0x1000, 4);
     put(opt + 36, 0x200, 4);
-    put(opt + 56, 0x2000, 4);
+    put(opt + 56, relocate ? 0x3000 : 0x2000, 4);
     put(opt + 60, 0x200, 4);
     put(opt + 68, 10, 2);
     memcpy(sec, ".text", 5);
@@ -47,9 +51,26 @@ static void check(SkrX64RunMode mode) {
     put(sec + 20, 0x200, 4);
     put(sec + 36, 0x60000020, 4);
     memcpy(file + 0x200, code, sizeof code);
+    if (relocate) {
+        put(opt + 108, 16, 4);
+        put(opt + 112 + 5 * 8, 0x2000, 4);
+        put(opt + 112 + 5 * 8 + 4, 12, 4);
+        memcpy(sec + 40, ".reloc", 6);
+        put(sec + 40 + 8, 12, 4);
+        put(sec + 40 + 12, 0x2000, 4);
+        put(sec + 40 + 16, 0x200, 4);
+        put(sec + 40 + 20, 0x400, 4);
+        put(sec + 40 + 36, 0x42000040, 4);
+        put(file + 0x400, 0x1000, 4);
+        put(file + 0x404, 12, 4);
+        put(file + 0x408, 0xa002, 2);
+    }
 
     SkrPe64Image image = {0};
-    assert(skr_pe64_load_efi_fixed(file, sizeof file, &image) == SKR_PE64_OK);
+    const SkrPe64Status status = relocate
+        ? skr_pe64_load_efi_at(file, sizeof file, loaded, &image)
+        : skr_pe64_load_efi_fixed(file, 0x400, &image);
+    assert(status == SKR_PE64_OK);
     uint8_t table[SKR_UEFI_X64_SYSTEM_BYTES];
     const SkrUefiX64SystemPointers pointers = {
         .vendor = 0x230000, .runtime_services = 0x240000, .boot_services = 0x250000
@@ -77,16 +98,21 @@ static void check(SkrX64RunMode mode) {
     SkrX64RunResult result;
     assert(skr_x64_run_machine(&machine, image.code_start, image.code_size, image.entry,
                               entry.registers, 20, mode, &result) == SKR_X64_RUN_OK);
-    assert(result.machine.registers[0] == (SKR_UEFI_X64_SYSTEM_SIGNATURE ^ handle ^ return_pc));
+    assert(result.machine.registers[10] == loaded + 0x1000);
+    assert(result.machine.registers[0] ==
+           (SKR_UEFI_X64_SYSTEM_SIGNATURE ^ handle ^ return_pc ^ (loaded + 0x1000)));
     assert(result.machine.registers[8] == return_pc && result.machine.registers[9] == 0);
     if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks > 0);
     skr_pe64_free(&image);
 }
 
 int main(void) {
-    check(SKR_X64_RUN_REFERENCE);
-    if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE)
-        check(SKR_X64_RUN_NATIVE);
-    puts("Fixed EFI fixture: PE application profile and Microsoft x64 entry ABI: PASS");
+    check(SKR_X64_RUN_REFERENCE, 0);
+    check(SKR_X64_RUN_REFERENCE, 1);
+    if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
+        check(SKR_X64_RUN_NATIVE, 0);
+        check(SKR_X64_RUN_NATIVE, 1);
+    }
+    puts("EFI fixtures: fixed/relocated PE application and Microsoft x64 entry ABI: PASS");
     return 0;
 }
