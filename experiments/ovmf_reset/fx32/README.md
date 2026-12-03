@@ -46,3 +46,18 @@ Run after the QEMU fixture above, from this directory:
 
 Reference: Intel SDM volume 2, FXSAVE and FXRSTOR, legacy memory operand
 encoding and Protected Mode Exceptions.
+
+Run `sh check_xm.sh` on unprivileged x86-64 Linux/glibc. The integer-only
+register DIVSS subset covers exact normal results with a power-of-two divisor
+and unmasked division of a normal value by zero with OSXMMEXCPT set. The
+Linux signal context checks the native 8/2 result retained in XMM0 at the
+subsequent 4/0 fault, its instruction address, trap number and sticky ZE.
+The three-dword same-ring guest frame is checked independently in the model.
+Unsupported inputs, including unmasked division by zero with OSXMMEXCPT
+clear, stop the model. No firmware CPUID or CR4 profile is changed.
+
+In a separate QEMU 10.0.13 TCG measurement, guest STMXCSR immediately
+before DIVSS returned 0x1d80. With CR4 0x200 and 0x600 the divide both
+times fell through with positive infinity and MXCSR 0x1d84; the first
+logged vector 6 occurred at the later control UD2. This run provides no
+reference for delivery at DIVSS in either mode.
