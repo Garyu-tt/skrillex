@@ -532,7 +532,8 @@ static void verify_efi_page_errors(void) {
     uint8_t before[sizeof outputs];
     memcpy(before, outputs, sizeof before);
     assert(skr_efi_allocate_pages(&pages, 0, 2, 2, out) == UINT64_C(0x8000000000000009));
-    assert(skr_efi_allocate_pages(&pages, 1, 2, 1, out) == UINT64_C(0x8000000000000003));
+    assert(skr_efi_allocate_pages(&pages, 1, 2, 1, out) == UINT64_C(0x8000000000000009));
+    assert(skr_efi_allocate_pages(&pages, 2, 2, 1, out) == UINT64_C(0x8000000000000003));
     assert(skr_efi_free_pages(&pages, base, 2) == UINT64_C(0x800000000000000e));
     assert(skr_efi_get_memory_map(&pages, out+8, out+64, out+16, out+24, out+32) == 0);
     assert(!memcmp(before, outputs, sizeof before) && pages.key == 2);

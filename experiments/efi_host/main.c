@@ -9,7 +9,7 @@
 #include <string.h>
 
 /* Opt-in host EFI profile with one leaf page table. Guest addresses are identity mapped.
- * Eight pages outside the PE image: four paging, tables, thunks, stack, arena. */
+ * Seven fixed pages plus the explicitly budgeted arena outside the PE image. */
 enum { PAGE = 4096, PT = 0x1000, TABLE = 0x5000, THUNK = 0x6000,
        STACK = 0x7000, ARENA = 0x8000, MAPPING_END = 512 * PAGE, IMAGE_HANDLE = 0x10000, LOADED_IMAGE = TABLE + 512, END = THUNK + 8 };
 
@@ -62,14 +62,15 @@ static uint64_t open_protocol(const SkrMachine *ram, const uint64_t r[16]) {
     return 0;
 }
 
-static int launch(SkrPe64Image *image) {
+static int launch(SkrPe64Image *image, uint8_t *arena, unsigned arena_pages) {
     uint8_t pt[4*PAGE] = {0}, tables[PAGE] = {0}, thunks[PAGE] = {0};
-    uint8_t stack[PAGE] = {0}, arena[PAGE] = {0};
+    uint8_t stack[PAGE] = {0};
+    unsigned arena_bytes = arena_pages * PAGE;
     SkrMachine cpu = {0}, service_ram = {0};
     SkrEfiPages pages = {0};
     SkrX64Lapic lapic = {0};
     enum { R = SKR_MACHINE_READ, W = SKR_MACHINE_WRITE, X = SKR_MACHINE_EXECUTE };
-    if (image->base < ARENA + PAGE || image->base >= MAPPING_END ||
+    if (image->base < ARENA + arena_bytes || image->base >= MAPPING_END ||
         image->size > MAPPING_END - image->base) {
         fprintf(stderr,"EFI image outside available page-table range\n");
         return 2;
@@ -78,18 +79,22 @@ static int launch(SkrPe64Image *image) {
         skr_machine_map_ram(&cpu,TABLE,tables,sizeof tables,R) ||
         skr_machine_map_ram(&cpu,THUNK,thunks,sizeof thunks,R|X) ||
         skr_machine_map_ram(&cpu,STACK,stack,sizeof stack,R|W) ||
-        skr_machine_map_ram(&cpu,ARENA,arena,sizeof arena,R|W) ||
+        skr_machine_map_ram(&cpu,ARENA,arena,arena_bytes,R|W) ||
         skr_machine_map_ram(&service_ram,STACK,stack,sizeof stack,R|W) ||
-        skr_efi_pages_map(&pages,&service_ram,ARENA,arena,1) ||
+        skr_efi_pages_map(&pages,&service_ram,ARENA,arena,arena_pages) ||
         skr_x64_lapic_map(&lapic,&cpu,SKR_X64_LAPIC_BASE)) return 2;
 
     for (unsigned i = 0; i < 3; ++i) put(pt+i*PAGE,8,(PT+(i+1)*PAGE)|7);
-    const unsigned mapped[] = { TABLE, THUNK, STACK, ARENA };
+    const unsigned mapped[] = { TABLE, THUNK, STACK };
     for (unsigned i = 0; i < sizeof mapped/sizeof mapped[0]; ++i) {
         unsigned addr = mapped[i];
-        uint64_t flags = addr == STACK || addr == ARENA ? 7 : 5;
+        uint64_t flags = addr == STACK ? 7 : 5;
         if (addr != THUNK) flags |= UINT64_C(1)<<63;
         put(pt+3*PAGE+8*(addr/PAGE),8,addr|flags);
+    }
+    for (unsigned offset = 0; offset < arena_bytes; offset += PAGE) {
+        unsigned addr = ARENA + offset;
+        put(pt+3*PAGE+8*(addr/PAGE),8,addr | 7 | (UINT64_C(1)<<63));
     }
     /* The parser bounds headers by the file, image and first section.
      * Expose only those bytes, including on the final partial page. */
@@ -225,12 +230,21 @@ done:
 }
 
 int main(int argc, char **argv) {
-    if (argc != 3) { fprintf(stderr,"usage: %s RAM-limit-KiB fixture.efi\n",argv[0]); return 2; }
+    if (argc != 3 && argc != 4) { fprintf(stderr,"usage: %s RAM-limit-KiB fixture.efi [arena-pages]\n",argv[0]); return 2; }
     char *end;
+    unsigned long arena_pages = 1;
+    if (argc == 4) {
+        arena_pages = strtoul(argv[3],&end,10);
+        if (!*argv[3] || *end || !arena_pages ||
+            arena_pages > (SKR_PE64_EFI_RELOCATION_BASE - ARENA) / PAGE) {
+            fprintf(stderr,"arena must fit between the stack and the image window\n");
+            return 2;
+        }
+    }
     unsigned long limit = strtoul(argv[1],&end,10);
-    const unsigned overhead = 8 * PAGE;
+    const unsigned overhead = (7u + (unsigned)arena_pages) * PAGE;
     const unsigned max_kib = (SKR_PE64_MAX_IMAGE_BYTES + overhead) / 1024;
-    if (!*argv[1] || *end || limit < 40 || limit > max_kib) {
+    if (!*argv[1] || *end || limit < 40 || limit > max_kib || limit * 1024 < overhead) {
         fprintf(stderr,"EFI RAM limit must be 40..%u KiB\n",max_kib); return 2;
     }
     FILE *f = fopen(argv[2],"rb");
@@ -239,7 +253,9 @@ int main(int argc, char **argv) {
     int loaded = load_file(f,limit*1024-overhead,&image);
     fclose(f);
     if (!loaded) return 2;
-    int result = launch(&image);
+    uint8_t *arena = calloc(arena_pages,PAGE);
+    int result = arena ? launch(&image,arena,(unsigned)arena_pages) : 2;
+    free(arena);
     skr_pe64_free(&image);
     return result;
 }

@@ -12,8 +12,8 @@ def main(runner, control):
     with tempfile.TemporaryDirectory() as directory:
         probe = Path(directory) / "input.efi"
 
-        def check(status, message, kib=40):
-            result = subprocess.run([runner, str(kib), probe], capture_output=True, text=True)
+        def check(status, message, kib=40, extra=()):
+            result = subprocess.run([runner, str(kib), probe, *extra], capture_output=True, text=True)
             assert result.returncode == status, result
             assert message in result.stdout + result.stderr, result
 
@@ -49,13 +49,15 @@ def main(runner, control):
         obj = probe.with_suffix(".o")
         binary = probe.with_suffix(".bin")
         for symbol, status, message in [
+            ("MAX_ADDRESS", 0, "EFI return 0x0"),
             ("", 0, "EFI return 0x0"),
             ("WRITE_HEADER", 2, "fault"),
             ("ENTER_HEADER", 2, "outside code"),
             ("ABOVE_HEADER", 2, "fault"),
         ]:
+            source = asm.with_name("max_address.S") if symbol == "MAX_ADDRESS" else asm
             args = ["--defsym", symbol + "=1"] if symbol else []
-            subprocess.run(["as", "--64", *args, "-o", obj, asm], check=True)
+            subprocess.run(["as", "--64", *args, "-o", obj, source], check=True)
             subprocess.run(["objcopy", "-O", "binary", "-j", ".text", obj, binary], check=True)
             payload = binary.read_bytes()
             fixture = bytearray(image)
@@ -65,7 +67,11 @@ def main(runner, control):
             struct.pack_into("<I", fixture, section + 8, len(payload))
             fixture[raw:raw + len(payload)] = payload
             probe.write_bytes(fixture)
-            check(status, message)
+            if symbol == "MAX_ADDRESS":
+                check(2, "exceeds image budget", 56, ("6",))
+                check(status, message, 60, ("6",))
+            else:
+                check(status, message)
         enlarged = bytearray(image)
         struct.pack_into("<I", enlarged, pe + 24 + 56, 12288)
         probe.write_bytes(enlarged)

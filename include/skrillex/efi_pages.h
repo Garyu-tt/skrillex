@@ -17,7 +17,7 @@ typedef struct SkrEfiPages {
  * Calls use identity-mapped guest physical addresses, serialized by the caller. */
 SkrMachineStatus skr_efi_pages_map(SkrEfiPages *pages, SkrMachine *machine,
                                    uint64_t base, uint8_t *ram, unsigned count);
-/* UEFI 2.10 section 7.2. Only AllocateAnyPages + EfiLoaderData are supported. */
+/* UEFI 2.10 section 7.2. AllocateAnyPages and AllocateMaxAddress for EfiLoaderData. */
 uint64_t skr_efi_allocate_pages(SkrEfiPages *pages,
                                 uint64_t mode, uint64_t type, uint64_t count, uint64_t output);
 uint64_t skr_efi_free_pages(SkrEfiPages *pages, uint64_t address, uint64_t count);

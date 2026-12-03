@@ -28,11 +28,16 @@ static void store_le(uint8_t *dst, unsigned width, uint64_t value) {
 uint64_t skr_efi_allocate_pages(SkrEfiPages *pages,
                                 uint64_t mode, uint64_t type, uint64_t count, uint64_t output) {
     if (!pages || !pages->count || !count) return EFI_ERROR(INVALID);
-    if (mode != 0 || type != LOADER_DATA) return EFI_ERROR(UNSUPPORTED);
+    if (mode > 1 || type != LOADER_DATA) return EFI_ERROR(UNSUPPORTED);
     uint8_t *dst = writable(pages->machine, output, 8);
     if (!dst) return EFI_ERROR(INVALID);
+    uint64_t maximum = UINT64_MAX;
+    if (mode == 1 && skr_machine_read_le(pages->machine, output, 8, &maximum) != SKR_MACHINE_OK)
+        return EFI_ERROR(INVALID);
     unsigned available = 0;
     for (unsigned i = 0; i < pages->count; ++i) {
+        uint64_t last_byte = pages->base + (i + 1u) * SKR_EFI_PAGE_BYTES - 1u;
+        if (last_byte > maximum) break;
         available = pages->allocated[i] ? 0 : available + 1;
         if (available == count) {
             unsigned first = i + 1 - available;
