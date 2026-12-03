@@ -1,5 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 .intel_syntax noprefix
+.ifdef UPPER
+.set pages,64
+.set base,0x100000
+.else
+.set pages,6
+.set base,0x8000
+.endif
 .text
 mov rbx,[rdx+96]
 sub rsp,184
@@ -9,20 +16,20 @@ test rax,rax
 jne fail
 cmp dword ptr [rsp+96],7
 jne fail
-cmp qword ptr [rsp+120],6
+cmp qword ptr [rsp+120],pages
 jne fail
 cmp qword ptr [rsp+64],1
 jne fail
 /* The highest byte of page six is one byte past the supplied ceiling. */
-mov qword ptr [rsp+48],0xdffe
-mov r8d,6
+mov qword ptr [rsp+48],base+4096*pages-2
+mov r8d,pages
 call allocate
 call check_error
-cmp qword ptr [rsp+48],0xdffe
+cmp qword ptr [rsp+48],base+4096*pages-2
 jne fail
 mov eax,0xffffffff
 mov [rsp+48],rax
-mov r8d,7
+mov r8d,pages+1
 call allocate
 call check_error
 call get_map
@@ -32,17 +39,17 @@ cmp qword ptr [rsp+64],1
 jne fail
 cmp dword ptr [rsp+96],7
 jne fail
-cmp qword ptr [rsp+120],6
+cmp qword ptr [rsp+120],pages
 jne fail
-mov qword ptr [rsp+48],0xdfff
-mov r8d,6
+mov qword ptr [rsp+48],base+4096*pages-1
+mov r8d,pages
 call allocate
 test rax,rax
 jne fail
 mov rdi,[rsp+48]
-cmp rdi,0x8000
+cmp rdi,base
 jne fail
-mov ecx,6
+mov ecx,pages
 touch_page:
 mov [rdi+4092],ecx
 cmp [rdi+4092],ecx
@@ -57,9 +64,9 @@ cmp qword ptr [rsp+64],2
 jne fail
 cmp dword ptr [rsp+96],2
 jne fail
-cmp qword ptr [rsp+104],0x8000
+cmp qword ptr [rsp+104],base
 jne fail
-cmp qword ptr [rsp+120],6
+cmp qword ptr [rsp+120],pages
 jne fail
 xor eax,eax
 finish:
