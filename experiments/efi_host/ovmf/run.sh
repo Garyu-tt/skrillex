@@ -122,9 +122,10 @@ import re
 for label in ("trusted", "foreign", "revoked"):
     lines = Path(label + ".log").read_bytes().decode("ascii", "replace").splitlines()
     for line in lines:
-        if line.startswith(("dbx ", "Authenticated dbx", "After append", "LoadImage=", "StartImage=", "CHILD ENTERED")):
+        if line.startswith(("SecureBoot query ", "SecureBoot result ", "dbx ", "Authenticated dbx", "After append", "LoadImage=", "StartImage=", "CHILD ENTERED")):
             print(label, line, flush=True)
-    required = ["SecureBoot read status=0 value=1 size=1", "SetupMode read status=0 value=0 size=1",
+    required = ["SecureBoot query status=8000000000000005 size=1 attributes=NULL data=NULL",
+                "SecureBoot result status=0 size=1 attributes=6 byte=1", "SetupMode read status=0 value=0 size=1",
                 "SecureBoot=1 SetupMode=0"]
     if label == "revoked" and not {"Installed KEK matches CMS signer", "Authenticated dbx append=0", "dbx ESL readback matched", "After append SecureBoot=1 SetupMode=0"}.issubset(lines):
         raise SystemExit("OVMF did not confirm the authenticated append: " + repr(lines[-20:]))

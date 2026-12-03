@@ -45,9 +45,16 @@ EFI_STATUS efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st) {
     UINT8 secure = 0, setup = 1;
     UINTN len = 1;
     InitializeLib(image, st);
-    EFI_STATUS rc = uefi_call_wrapper(RT->GetVariable,5,L"SecureBoot",&global,NULL,&len,&secure);
-    Print(L"SecureBoot read status=%lx value=%d size=%d\r\n", (UINT64)rc, (UINTN)secure, len);
-    if (EFI_ERROR(rc) || secure != 1 || len != 1) return EFI_ABORTED;
+    UINT32 attributes = 0xffffffff;
+    secure = 0xa5;
+    len = 0;
+    EFI_STATUS rc = uefi_call_wrapper(RT->GetVariable,5,L"SecureBoot",&global,NULL,&len,NULL);
+    Print(L"SecureBoot query status=%lx size=%d attributes=NULL data=NULL\r\n", (UINT64)rc, len);
+    if (rc != EFI_BUFFER_TOO_SMALL || len != sizeof secure) return EFI_ABORTED;
+    rc = uefi_call_wrapper(RT->GetVariable,5,L"SecureBoot",&global,&attributes,&len,&secure);
+    Print(L"SecureBoot result status=%lx size=%d attributes=%x byte=%d\r\n", (UINT64)rc, len, attributes, (UINTN)secure);
+    if (rc != EFI_SUCCESS || secure != 1 || len != sizeof secure ||
+        attributes != (EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_RUNTIME_ACCESS)) return EFI_ABORTED;
     len = 1;
     rc = uefi_call_wrapper(RT->GetVariable,5,L"SetupMode",&global,NULL,&len,&setup);
     Print(L"SetupMode read status=%lx value=%d size=%d\r\n", (UINT64)rc, (UINTN)setup, len);
