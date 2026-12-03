@@ -140,3 +140,30 @@ Do not pass a kernel or initramfs directly to QEMU.
 The Arch reference mounted the ISO from `/dev/sr0`, mounted its SquashFS
 root and ran Arch's systemd as PID 1. This is a live Arch boot in QEMU,
 not an installed Arch root and not a boot inside Skrillex.
+
+### Bounded real GRUB entry probe (not a boot)
+
+Given an Arch package with GRUB 2:2.16-1 and x86_64-efi modules, create a
+minimal, genuine GRUB image in a scratch directory (not on the Switch):
+
+```sh
+printf '%s\n' 'echo SKR_GRUB_REAL' > marker.cfg
+grub-mkimage -O x86_64-efi -d /usr/lib/grub/x86_64-efi \
+  -p /boot/grub -c marker.cfg -o BOOTX64.EFI normal echo part_gpt fat
+make build/uefi-grub-probe
+build/uefi-grub-probe BOOTX64.EFI
+```
+
+The example image SHA-256 is
+`7f1609db16ff6069c29d80a9b005038ca24d53fd179c7307197bbb68cbac64b3`.
+The probe uses the checked EFI relocation loader, maps each section according
+to its attributes, and enters the guest at the x64 EFI entry point. It reports
+the guest stop, RIP, and bytes. Exit 10 means execution stopped without the
+probe's expected EFI return; neither loading the image nor retiring startup
+instructions proves that GRUB printed the marker or booted a kernel.
+
+This probe has no disk, console, firmware handles, or memory allocator. Its
+opt-in `GetMemoryMap` service returns a static descriptor for the one
+scratch RAM range. A real loader needs a complete, changing firmware map,
+protocols, allocations and `ExitBootServices`; the static descriptor is
+only for bring-up and cannot be used to pass an OS boot test.

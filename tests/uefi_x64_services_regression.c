@@ -32,6 +32,32 @@ static void call_service(SkrX64RunMode mode, unsigned slot, unsigned length,
     put(code+12,DATA+0x400,4);
     put(code+17,length,4);
     put(code+23,DATA+0x440,4);
+    const int is_map=slot==SKR_UEFI_X64_BS_GET_MEMORY_MAP;
+    if (is_map) {
+        const uint8_t call_map[]={
+            0x4c,0x8b,0x5a,0x60,      /* BootServices table */
+            0x4d,0x8b,0x9b,0,0,0,0,   /* GetMemoryMap pointer */
+            0xb9,0,0,0,0,            /* MemoryMapSize ptr */
+            0xba,0,0,0,0,            /* descriptor buffer ptr */
+            0x41,0xb8,0,0,0,0,       /* MapKey ptr */
+            0x41,0xb9,0,0,0,0,       /* DescriptorSize ptr */
+            0xb8,0,0,0,0,            /* DescriptorVersion ptr */
+            0x48,0x83,0xec,0x28,
+            0x48,0x89,0x44,0x24,0x20, /* 5th argument above home space */
+            0x41,0xff,0xd3,
+            0x48,0x83,0xc4,0x28,
+            0xc3
+        };
+        memcpy(code,call_map,sizeof call_map);
+        put(code+7,SKR_UEFI_X64_HEADER_BYTES+slot*8,4);
+        put(code+12,length==255 ? 0 : DATA+0x600,4);
+        put(code+17,length==0 || length==41 ? 0 : DATA+0x640,4);
+        put(code+23,DATA+0x608,4);
+        put(code+29,DATA+0x610,4);
+        put(code+34,DATA+0x618,4);
+        memset(data+0x600,0x5a,0x80);
+        put(data+0x600,length,8);
+    }
     memcpy(data+0x400,"123456789",9);
     put(data+0x440,0x11223344,4);
 
@@ -39,6 +65,16 @@ static void call_service(SkrX64RunMode mode, unsigned slot, unsigned length,
     assert(!skr_uefi_x64_prepare_services(CODE+SERVICE_OFFSET+1,
                                          code+SERVICE_OFFSET,slots));
     assert(skr_uefi_x64_prepare_services(CODE+SERVICE_OFFSET,code+SERVICE_OFFSET,slots));
+    if (is_map) {
+        assert(!skr_uefi_x64_prepare_static_map_services(CODE+SERVICE_OFFSET,
+                    0x123001,12,code+SERVICE_OFFSET,slots));
+        assert(!skr_uefi_x64_prepare_static_map_services(CODE+SERVICE_OFFSET,
+                    0x123000,UINT64_MAX,code+SERVICE_OFFSET,slots));
+        assert(!skr_uefi_x64_prepare_static_map_services(CODE+SERVICE_OFFSET,
+                    (UINT64_C(1)<<48)-4096,2,code+SERVICE_OFFSET,slots));
+        assert(skr_uefi_x64_prepare_static_map_services(CODE+SERVICE_OFFSET,
+                    0x1000000,256,code+SERVICE_OFFSET,slots));
+    }
     assert(skr_uefi_x64_boot_table(slots,data+0x200));
     const SkrUefiX64SystemPointers pointers={.vendor=DATA+0x460,
             .runtime_services=DATA+0x480,.boot_services=DATA+0x200};
@@ -81,6 +117,21 @@ static void call_service(SkrX64RunMode mode, unsigned slot, unsigned length,
     uint64_t answer=0;
     assert(skr_machine_read_le(&machine,DATA+0x440,4,&answer)==SKR_MACHINE_OK);
     assert(answer==expected_crc);
+    if (is_map) {
+        uint64_t v=0;
+        assert(skr_machine_read_le(&machine,DATA+0x600,8,&v)==SKR_MACHINE_OK);
+        assert(v==(length==41 || length==255 ? length : 40));
+        const uint64_t values[]={7,0x1000000,0,256,8};
+        for (unsigned j=0;j<5;++j) {
+            assert(skr_machine_read_le(&machine,DATA+0x640+j*8,8,&v)==SKR_MACHINE_OK);
+            assert(v==(expected_efi ? UINT64_C(0x5a5a5a5a5a5a5a5a) : values[j]));
+        }
+        const uint64_t meta[]={1,40,UINT64_C(0x5a5a5a5a00000001)};
+        for (unsigned j=0;j<3;++j) {
+            assert(skr_machine_read_le(&machine,DATA+0x608+j*8,8,&v)==SKR_MACHINE_OK);
+            assert(v==(expected_efi ? UINT64_C(0x5a5a5a5a5a5a5a5a) : meta[j]));
+        }
+    }
     if (mode==SKR_X64_RUN_NATIVE) assert(result.native_blocks>0);
 }
 
@@ -89,11 +140,16 @@ static void check(SkrX64RunMode mode) {
     call_service(mode,SKR_UEFI_X64_BS_CALCULATE_CRC32,0,UINT64_C(0x8000000000000002),0x11223344);
     call_service(mode,SKR_UEFI_X64_BS_CALCULATE_CRC32,65537,UINT64_C(0x8000000000000002),0x11223344);
     call_service(mode,SKR_UEFI_X64_BS_HANDLE_PROTOCOL,9,UINT64_C(0x8000000000000003),0x11223344);
+    call_service(mode,SKR_UEFI_X64_BS_GET_MEMORY_MAP,0,UINT64_C(0x8000000000000005),0x11223344);
+    call_service(mode,SKR_UEFI_X64_BS_GET_MEMORY_MAP,39,UINT64_C(0x8000000000000005),0x11223344);
+    call_service(mode,SKR_UEFI_X64_BS_GET_MEMORY_MAP,40,0,0x11223344);
+    call_service(mode,SKR_UEFI_X64_BS_GET_MEMORY_MAP,41,UINT64_C(0x8000000000000002),0x11223344);
+    call_service(mode,SKR_UEFI_X64_BS_GET_MEMORY_MAP,255,UINT64_C(0x8000000000000002),0x11223344);
 }
 int main(void) {
     check(SKR_X64_RUN_REFERENCE);
     if (skr_native_code_capability()!=SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE)
         check(SKR_X64_RUN_NATIVE);
-    puts("EFI guest indirect call/RET and bounded CalculateCrc32: PASS");
+    puts("EFI guest indirect call/RET and bounded CalculateCrc32 / static GetMemoryMap: PASS");
     return 0;
 }

@@ -2,7 +2,7 @@
 #include "skrillex/uefi_x64_services.h"
 #include <string.h>
 
-enum { CRC_OFFSET = 16 };
+enum { CRC_OFFSET = 16, MAP_OFFSET = 128, MAP_PHYS = 0x90, MAP_PAGES = 0x98 };
 
 /* movabs rax, EFI_UNSUPPORTED; ret */
 static const uint8_t unavailable[] = {
@@ -28,6 +28,33 @@ static const uint8_t calculate_crc32[] = {
     0x00, 0x00, 0x80, 0xc3,
 };
 
+/* Static GetMemoryMap fixture, Microsoft x64 ABI: arguments in
+ * RCX/RDX/R8/R9 and [RSP+40]. The two RIP-relative quantities at the end
+ * are physical_start and page_count. Small buffers only get required size.
+ */
+static const uint8_t get_memory_map[] = {
+    0x48, 0x85, 0xc9, 0x74, 0x7b, 0x48, 0x8b, 0x01, 0x48, 0x83,
+    0xf8, 0x28, 0x72, 0x5f, 0x48, 0x85, 0xd2, 0x74, 0x6d, 0x4d,
+    0x85, 0xc0, 0x74, 0x68, 0x4d, 0x85, 0xc9, 0x74, 0x63, 0x4c,
+    0x8b, 0x54, 0x24, 0x28, 0x4d, 0x85, 0xd2, 0x74, 0x59, 0xb8,
+    0x07, 0x00, 0x00, 0x00, 0x48, 0x89, 0x02, 0x48, 0x8b, 0x05,
+    0x5a, 0x00, 0x00, 0x00, 0x48, 0x89, 0x42, 0x08, 0x31, 0xc0,
+    0x48, 0x89, 0x42, 0x10, 0x48, 0x8b, 0x05, 0x51, 0x00, 0x00,
+    0x00, 0x48, 0x89, 0x42, 0x18, 0xb8, 0x08, 0x00, 0x00, 0x00,
+    0x48, 0x89, 0x42, 0x20, 0xb8, 0x01, 0x00, 0x00, 0x00, 0x49,
+    0x89, 0x00, 0x41, 0x89, 0x02, 0xb8, 0x28, 0x00, 0x00, 0x00,
+    0x49, 0x89, 0x01, 0x48, 0x89, 0x01, 0x31, 0xc0, 0xc3, 0xb8,
+    0x28, 0x00, 0x00, 0x00, 0x48, 0x89, 0x01, 0x48, 0xb8, 0x05,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0xc3, 0x48, 0xb8,
+    0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0xc3, 0xf4,
+    0xf4, 0xf4, 0xf4, 0xf4, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+};
+
+_Static_assert(CRC_OFFSET + sizeof calculate_crc32 <= MAP_OFFSET,
+               "service code overlaps memory map");
+_Static_assert(MAP_OFFSET + sizeof get_memory_map <= SKR_UEFI_X64_SERVICE_CODE_BYTES,
+               "memory map stub exceeds service page");
 _Static_assert(sizeof unavailable <= CRC_OFFSET, "UEFI fixture code overlaps");
 _Static_assert(CRC_OFFSET + sizeof calculate_crc32 <= SKR_UEFI_X64_SERVICE_CODE_BYTES,
                "UEFI fixture code too large");
@@ -45,5 +72,25 @@ int skr_uefi_x64_prepare_services(uint64_t base,
     for (unsigned i = 0; i < SKR_UEFI_X64_BOOT_SLOT_COUNT; ++i)
         slots[i] = i == SKR_UEFI_X64_BS_RESERVED ? 0 : base;
     slots[SKR_UEFI_X64_BS_CALCULATE_CRC32] = base + CRC_OFFSET;
+    return 1;
+}
+
+static void store64(uint8_t *p, uint64_t value) {
+    for (unsigned i = 0; i < 8; ++i, value >>= 8) p[i] = (uint8_t)value;
+}
+
+int skr_uefi_x64_prepare_static_map_services(uint64_t base,
+    uint64_t physical_start, uint64_t page_count,
+    uint8_t code[SKR_UEFI_X64_SERVICE_CODE_BYTES],
+    uint64_t slots[SKR_UEFI_X64_BOOT_SLOT_COUNT]) {
+    const uint64_t physical_limit = UINT64_C(1) << 48;
+    if (!page_count || (physical_start & 4095u) || physical_start >= physical_limit ||
+        page_count > (physical_limit - physical_start) / 4096 ||
+        !skr_uefi_x64_prepare_services(base, code, slots))
+        return 0;
+    memcpy(code + MAP_OFFSET, get_memory_map, sizeof get_memory_map);
+    store64(code + MAP_OFFSET + MAP_PHYS, physical_start);
+    store64(code + MAP_OFFSET + MAP_PAGES, page_count);
+    slots[SKR_UEFI_X64_BS_GET_MEMORY_MAP] = base + MAP_OFFSET;
     return 1;
 }

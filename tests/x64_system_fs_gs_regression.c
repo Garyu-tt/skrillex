@@ -715,6 +715,50 @@ static void verify_swapgs_cache_reuse(SkrX64RunMode mode) {
     if (mode == SKR_X64_RUN_NATIVE) assert(result.cache_hits >= 2);
 }
 
+static void verify_absolute_accumulator_mov(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    const uint64_t address=GS_VA+DATA_OFFSET;
+    uint8_t bytes[]={0x48,0xa1,0,0,0,0,0,0,0,0};
+    for (unsigned i=0;i<8;++i) bytes[i+2]=(uint8_t)(address>>(i*8));
+    memcpy(fixture.kernel.code+KERNEL_GS_INC,bytes,sizeof bytes);
+    const SkrMachine *machine=&fixture.machine;
+    const uint64_t value=UINT64_C(0x9a8b7c6d5e4f3021);
+    write64(machine,GS_PA+DATA_OFFSET,value);
+    SkrX64SystemState state=segment_inc_dec_state(KERNEL_GS_INC);
+    SkrX64RunResult r;
+    assert(run(&fixture,&state,1,mode,&r)==SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(r.instructions==1 && r.memory_address==address && r.memory_width==8);
+    assert(state.registers[0]==value && state.rflags==USER_FLAGS);
+    bytes[1]=0xa3;
+    memcpy(fixture.kernel.code+KERNEL_GS_INC,bytes,sizeof bytes);
+    state=segment_inc_dec_state(KERNEL_GS_INC);
+    state.registers[0]=~value;
+    assert(run(&fixture,&state,1,mode,&r)==SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(r.instructions==1 && r.memory_address==address && r.memory_width==8);
+    assert(read64(machine,GS_PA+DATA_OFFSET)==~value && state.rflags==USER_FLAGS);
+    state=segment_inc_dec_state(KERNEL_GS_INC);
+    memcpy(fixture.kernel.code+KERNEL_GS_INC,bytes+1,sizeof bytes-1); /* Store EAX. */
+    state.registers[0]=value;
+    assert(run(&fixture,&state,1,mode,&r)==SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(r.instructions==1 && r.memory_width==4);
+    const uint64_t mixed=(~value & UINT64_C(0xffffffff00000000))|(uint32_t)value;
+    assert(read64(machine,GS_PA+DATA_OFFSET)==mixed);
+    fixture.kernel.code[KERNEL_GS_INC]=0xa1; /* Loading EAX clears RAX[63:32]. */
+    state=segment_inc_dec_state(KERNEL_GS_INC);
+    state.registers[0]=~value;
+    assert(run(&fixture,&state,1,mode,&r)==SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(state.registers[0]==(uint32_t)value && state.rflags==USER_FLAGS);
+    memcpy(fixture.kernel.code+KERNEL_GS_INC,bytes,sizeof bytes);
+    write64(machine,leaf_address(GS_VA),GS_PA|PTE_PRESENT|PTE_NX);
+    write64(machine,IDT_PA+PF_VECTOR*16,0);
+    state=segment_inc_dec_state(KERNEL_GS_INC);
+    state.registers[0]=value;
+    assert(run(&fixture,&state,1,mode,&r)==SKR_X64_RUN_INTERRUPT_FAULT);
+    assert(!r.instructions && state.cr2==address);
+    assert(read64(machine,GS_PA+DATA_OFFSET)==mixed && state.rflags==USER_FLAGS);
+}
+
 static void verify_all(SkrX64RunMode mode) {
     verify_round_trip(mode);
     verify_segment_offset_wrap(mode);
@@ -722,6 +766,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_segment_memory_inc_dec(mode);
     verify_segment_memory_inc_dec_faults(mode);
     verify_gs_qword_add(mode);
+    verify_absolute_accumulator_mov(mode);
     verify_noncanonical_bases(mode);
     verify_swapgs_cache_reuse(mode);
 }

@@ -492,7 +492,18 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     decoded.width = byte_operand ? 8 : rex & 8u ? 64 : operand16 ? 16 : 32;
     unsigned reg_extension = (rex & 4u) << 1;
     unsigned rm_extension = (rex & 1u) << 3;
-    if (locked_compare_exchange || locked_exchange_add || memory_bit_modify || memory_bit_test) {
+    if (system_mode && !locked && (!rex || rex == 0x48) && !operand16 &&
+        segment == SKR_X64_ADDRESS_FLAT && (opcode == 0xa1 || opcode == 0xa3)) {
+        if (size - position < 8) return DECODE_INCOMPLETE;
+        decoded.kind = X64_MEMORY;
+        decoded.memory_access = (SkrX64MemoryAccess){
+            .displacement = read_le(code + position, 8),
+            .base_register = SKR_X64_NO_ADDRESS_REGISTER,
+            .index_register = SKR_X64_NO_ADDRESS_REGISTER,
+            .width = (uint8_t)(decoded.width / 8), .is_store = opcode == 0xa3, .data_register = 0
+        };
+        position += 8;
+    } else if (locked_compare_exchange || locked_exchange_add || memory_bit_modify || memory_bit_test) {
         ++position; /* Two-byte memory opcode. */
         if (position == size) return DECODE_INCOMPLETE;
         const unsigned modrm = code[position++];
