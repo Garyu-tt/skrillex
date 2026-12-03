@@ -47,7 +47,7 @@ AARCH64_TESTS = emitter native translated-pe translated-x64 linux-bzimage machin
 
 .PHONY: all host check check-aarch64 check-isa switch cpu-fixture switch-gpu \
 	shader-compute shader-compute-input switch-gpu-spirv switch-gpu-spirv-input \
-	check-shader check-superopt x64-fixtures x64-aot-fixture check-x64-cli
+	check-shader check-superopt x64-fixtures x64-aot-fixture check-x64-cli check-linux-cli
 all: host
 host: $(BUILD_DIR)/skrillex
 
@@ -329,7 +329,17 @@ check-x64-cli: host x64-fixtures x64-aot-fixture
 	"$(BUILD_DIR)/skrillex" --verify-x64-aot "$(BUILD_DIR)/SkrillexX64-test.elf" \
 		"$(BUILD_DIR)/SkrillexX64-entry.skraot"
 
-check: host $(addprefix $(BUILD_DIR)/,$(HOST_TESTS)) check-x64-cli
+check-linux-cli: host $(BUILD_DIR)/linux-bzimage
+	"$(BUILD_DIR)/linux-bzimage" --write-fixture "$(BUILD_DIR)/linux-cli-fixture.bzImage"
+	"$(BUILD_DIR)/skrillex" --inspect-linux "$(BUILD_DIR)/linux-cli-fixture.bzImage" > "$(BUILD_DIR)/linux-cli.log"
+	grep -Fx 'protected_offset=0x1000 protected_size=0x600 entry_offset=0x1200' "$(BUILD_DIR)/linux-cli.log"
+	grep -Fx 'initrd_addr_max=0x04c00fff' "$(BUILD_DIR)/linux-cli.log"
+	dd if="$(BUILD_DIR)/linux-cli-fixture.bzImage" of="$(BUILD_DIR)/linux-cli-truncated.bzImage" bs=4096 count=1 2>/dev/null
+	@status=0; "$(BUILD_DIR)/skrillex" --inspect-linux "$(BUILD_DIR)/linux-cli-truncated.bzImage" \
+		> "$(BUILD_DIR)/linux-cli-truncated.log" 2> "$(BUILD_DIR)/linux-cli-truncated.err" || status=$$?; \
+		test "$$status" = 2 && test ! -s "$(BUILD_DIR)/linux-cli-truncated.log"
+
+check: host $(addprefix $(BUILD_DIR)/,$(HOST_TESTS)) check-x64-cli check-linux-cli
 	"$(BUILD_DIR)/skrillex"
 	@set -e; for test in $(HOST_TESTS); do "$(BUILD_DIR)/$$test"; done
 

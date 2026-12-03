@@ -88,6 +88,7 @@ static size_t make_image(uint8_t file[IMAGE_BYTES], uint8_t setup_sectors) {
     put_le(file + PAYLOAD_LENGTH, PAYLOAD_BYTES, 4);
     put_le(file + PREF_ADDRESS, preferred_address, 8);
     put_le(file + INIT_SIZE, RUNTIME_BYTES, 4);
+    put_le(file + INITRD_ADDRESS_MAX, UINT32_C(0x04c00fff), 4);
     file[protected_offset + ENTRY_DISPLACEMENT] = 0xfc;
     file[protected_offset + PAYLOAD_DISPLACEMENT] = 0x1f;
     file[protected_offset + PAYLOAD_DISPLACEMENT + 1] = 0x8b;
@@ -124,6 +125,7 @@ static void verify_modern_layout(void) {
         assert(image.preferred_address == preferred_address && image.kernel_alignment == ALIGNMENT);
         assert(image.relocatable_kernel == 1 && image.min_alignment == 12);
         assert(image.init_size == RUNTIME_BYTES);
+        assert(image.initrd_addr_max == UINT32_C(0x04c00fff));
     }
 }
 
@@ -468,7 +470,17 @@ static void verify_invalid_zero_page_map(void) {
     expect_zero_page_failure(file, HEADER_END, sizeof file, no_ram, 2, invalid);
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    if (argc == 3 && !strcmp(argv[1], "--write-fixture")) {
+        uint8_t file[IMAGE_BYTES];
+        make_image(file, EXPLICIT_SETUP_SECTORS);
+        FILE *out = fopen(argv[2], "wb");
+        if (!out) return 1;
+        size_t written = fwrite(file, 1, sizeof file, out);
+        int failed = fclose(out);
+        return written != sizeof file || failed != 0;
+    }
+    if (argc != 1) return 2;
     verify_modern_layout();
     verify_header_extent_and_absent_payload();
     verify_truncated_ranges();

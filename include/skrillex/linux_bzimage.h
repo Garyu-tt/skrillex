@@ -37,6 +37,7 @@ typedef struct SkrLinuxBzImage {
     uint8_t loadflags;
     uint8_t relocatable_kernel;
     uint8_t min_alignment;
+    uint32_t initrd_addr_max; /* Inclusive last physical byte for a low initrd. */
 } SkrLinuxBzImage;
 
 typedef struct SkrLinuxE820Entry {
