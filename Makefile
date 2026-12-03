@@ -432,3 +432,7 @@ $(BUILD_DIR)/Skrillex-Universal.nacp: Makefile | $(BUILD_DIR)
 
 $(BUILD_DIR)/Skrillex-Universal.nro: $(BUILD_DIR)/Skrillex-Universal.elf $(BUILD_DIR)/Skrillex-Universal.nacp
 	"$(DEVKITPRO)/tools/bin/elf2nro" "$<" "$@" --nacp="$(word 2,$^)"
+
+# Opt-in fixed-image AMD64 EFI experiment.
+$(BUILD_DIR)/efi-host: experiments/efi_host/main.c source/efi_pages.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"

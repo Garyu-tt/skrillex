@@ -93,3 +93,26 @@ uint64_t skr_efi_get_memory_map(const SkrEfiPages *pages,
     store_le(version_out, 4, 1);
     return 0;
 }
+
+uint64_t skr_efi_call_page_service(SkrEfiPages *pages, unsigned slot,
+                                   const uint64_t registers[16]) {
+    if (!pages || !pages->count || !registers) return EFI_ERROR(INVALID);
+    switch (slot) {
+    case SKR_EFI_ALLOCATE_PAGES_SLOT:
+        return skr_efi_allocate_pages(pages, registers[1], registers[2], registers[8], registers[9]);
+    case SKR_EFI_FREE_PAGES_SLOT:
+        return skr_efi_free_pages(pages, registers[1], registers[2]);
+    case SKR_EFI_GET_MEMORY_MAP_SLOT: {
+        /* Return address plus four home slots precede argument five. */
+        const uint8_t *arg;
+        if (registers[4] > UINT64_MAX - 40 ||
+            skr_machine_ram_span(pages->machine, registers[4] + 40, 8, SKR_MACHINE_READ,
+                                 &arg) != SKR_MACHINE_OK) return EFI_ERROR(INVALID);
+        uint64_t version = 0;
+        for (unsigned i = 0; i < 8; ++i) version |= (uint64_t)arg[i] << (8 * i);
+        return skr_efi_get_memory_map(pages, registers[1], registers[2], registers[8],
+                                      registers[9], version);
+    }
+    default: return EFI_ERROR(UNSUPPORTED);
+    }
+}
