@@ -462,6 +462,9 @@ They next reach `ADD BYTE PTR [R12+5],1` at `0xffffffff82392e4d` after
 Both runners increment the prefix counter byte from zero to one and
 continue to `BTR QWORD PTR [RAX],13` at `0xffffffff815ebb48` after
 824,511,048 E820 instructions or 824,516,887 with the smoke initramfs.
+This stop is in `__free_pages_core`, where Linux clears the reserved
+bit in page descriptors before passing a block to the page allocator.
+[WSL Linux release of early pages](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/mm/page_alloc.c#L1519-L1549).
 [WSL Linux instruction prefix decoder](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/arch/x86/lib/insn.c#L116-L153).
 [WSL Linux page allocator CPU-hotplug registration](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/mm/page_alloc.c#L5885-L5903).
 [WSL Linux DMAR detection](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/drivers/iommu/intel/dmar.c#L863-L890).
@@ -514,6 +517,17 @@ The runner accepts the vector when IF permits delivery and enters the guest's
 handler. The handler observes ISR, acknowledges VirtIO, writes EOI and
 executes IRETQ. Level-triggered routing, LAPIC timers and interprocessor
 interrupts remain separate work. [Intel SDM, volume 3A](https://www.intel.com/content/www/us/en/content-details/874249/intel-64-and-ia-32-architectures-software-developer-s-manual-volume-3a-system-programming-guide-part-1.html).
+
+`SkrX64SystemConfig.interrupt_source` selects a serialized external IRQ
+controller for delivery. A source-only machine may omit the local APIC.
+The runner checks IF and the STI shadow before asking for a vector. An
+observational `peek` offers the vector, and `accept` claims it only after
+the runner has checked the IDT, stack and frame writes. A rejected claim
+leaves the frame, paging bits and CPU state intact for retry. The same
+vector can be delivered again after IRETQ without a LAPIC EOI. The
+router receives a null LAPIC pointer on a source-only machine. The
+regression uses a deterministic test controller and covers HLT wakeup,
+failed entry and repeated interrupts.
 
 `skr_x64_run_system` accepts an initial IDTR and CS/SS from the caller.
 The prepared profile starts at ring 0. An active GDT also permits a saved

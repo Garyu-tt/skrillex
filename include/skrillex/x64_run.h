@@ -124,6 +124,8 @@ typedef struct SkrX64SystemState {
     SkrX64DebugState debug;
 } SkrX64SystemState;
 
+/* Run before each interrupt poll. Lapic is NULL when an external source is
+ * configured without one; such a router can service its own context. */
 typedef void (*SkrX64RouteInterrupts)(void *context, SkrX64Lapic *lapic);
 
 /* A serialized guest I/O port transaction, with width 1, 2 or 4 bytes.
@@ -139,6 +141,9 @@ typedef struct SkrX64SystemConfig {
     void *route_context;
     SkrX64PortIo port_io; /* Optional CPL0 bus. NULL leaves ports unmapped. */
     void *port_io_context;
+    /* Optional sole delivery source. It may coexist with mapped LAPIC MMIO,
+     * but overrides LAPIC polling and permits lapic to be NULL. */
+    const SkrX64InterruptSource *interrupt_source;
 } SkrX64SystemConfig;
 
 /*
@@ -196,9 +201,10 @@ SkrX64RunStatus skr_x64_run_machine_paged(const SkrMachine *machine,
                                           SkrX64RunResult *result);
 
 /*
- * Run the serialized CPL0/CPL3 paging profile with a single mapped xAPIC. The
- * optional router can submit pending fixed edge vectors before dispatcher
- * boundaries. It runs synchronously and may observe MMIO device state.
+ * Run the serialized CPL0/CPL3 paging profile with a mapped xAPIC by default.
+ * An optional transactional interrupt source can replace LAPIC delivery and
+ * permits no LAPIC to be configured. The optional router runs synchronously
+ * before each source poll and may observe serialized device state.
  * CLI, STI, HLT and REX.W IRETQ are handled at instruction boundaries. STI
  * keeps pending interrupts blocked until the next instruction retires when
  * IF was clear. An interrupt entry uses no instruction budget. HLT and

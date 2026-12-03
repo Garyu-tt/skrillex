@@ -65,6 +65,22 @@ typedef struct SkrX64InterruptResult {
     SkrMachineStatus machine_status;
 } SkrX64InterruptResult;
 
+/*
+ * A serialized external interrupt controller. Peek is observational: it
+ * returns one and writes the currently offered vector, or returns zero while
+ * preserving both the source and the output. Accept atomically claims the
+ * expected vector at interrupt-entry commit. A zero return from accept must
+ * have no source side effects. The caller serializes both callbacks.
+ */
+typedef int (*SkrX64InterruptPeek)(void *context, uint8_t *vector);
+typedef int (*SkrX64InterruptAccept)(void *context, unsigned vector);
+
+typedef struct SkrX64InterruptSource {
+    void *context;
+    SkrX64InterruptPeek peek;
+    SkrX64InterruptAccept accept;
+} SkrX64InterruptSource;
+
 typedef struct SkrX64DataDescriptor {
     uint32_t base;
     unsigned supervisor_only;
@@ -89,6 +105,17 @@ SkrX64InterruptStatus skr_x64_interrupt_enter(const SkrMachine *machine,
                                               unsigned vector,
                                               SkrX64InterruptState *state,
                                               SkrX64InterruptResult *result);
+
+/*
+ * Enter and accept a vector from a generic serialized interrupt source. All
+ * gate, descriptor, TSS and frame accesses are staged before accept is called.
+ * If the source no longer offers the vector, return NOT_PENDING without
+ * publishing paging bits, a frame, CPU state or source changes.
+ */
+SkrX64InterruptStatus skr_x64_interrupt_enter_source(
+    const SkrMachine *machine, const SkrX64MmuConfig *paging,
+    const SkrX64InterruptConfig *config, const SkrX64InterruptSource *source,
+    unsigned vector, SkrX64InterruptState *state, SkrX64InterruptResult *result);
 
 /*
  * Enter and accept the expected vector from the local APIC as one operation.
