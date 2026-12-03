@@ -402,7 +402,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const int memory_bit_test = system_mode && !locked && secondary == 0xa3 && (rex & 8u);
     const int locked_byte_immediate = locked && opcode == 0x80;
     if (locked && (operand16 || segment != SKR_X64_ADDRESS_FLAT ||
-                   (opcode != 0xff && !locked_compare_exchange && !memory_bit_modify &&
+                   (opcode != 0x01 && opcode != 0xff && !locked_compare_exchange && !memory_bit_modify &&
                     !locked_byte_immediate)))
         return DECODE_UNSUPPORTED;
     const int cmov = (secondary & 0xf0u) == 0x40u;
@@ -743,7 +743,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             decoded.memory_access.register_shift = (uint8_t)reg_shift;
             decoded.alu_memory_source = (opcode & 2u) != 0;
             decoded.compare_only = (unsigned)compare;
-        } else if (segment != SKR_X64_ADDRESS_FLAT || byte_or || word_memory_alu) {
+        } else if (locked || segment != SKR_X64_ADDRESS_FLAT || byte_or || word_memory_alu) {
             return DECODE_UNSUPPORTED;
         } else {
             const unsigned rm_shift = byte_operand ? byte_register_shift(&rm, rex) : 0;

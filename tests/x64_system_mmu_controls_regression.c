@@ -1537,6 +1537,141 @@ static void verify_split_word_memory_register_add(SkrX64RunMode mode) {
     if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
 }
 
+static void verify_locked_memory_register_add(SkrX64RunMode mode) {
+    const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF | RFLAGS_DF;
+    const uint64_t leaf = DATA_PA | PTE_PRESENT | PTE_WRITE;
+    const unsigned offset = BOOT_ENTRY_OFFSET + 0x45; /* Align the unchanged RIP-relative target. */
+    const uint64_t rip = CODE_VA + offset;
+    const uint8_t linux_code[] = {0xf0, 0x48, 0x01, 0x3d, 0x5b, 0xbe, 0x81, 0x02};
+    Fixture fixture;
+    init_fixture(&fixture);
+    const SkrMachine *machine = &fixture.machine;
+    const uint64_t address = rip + sizeof linux_code + UINT64_C(0x0281be5b);
+    const uint64_t slot = DATA_PA + (address & (PAGE_SIZE - 1));
+    memcpy(fixture.control + offset, linux_code, sizeof linux_code);
+    write64(machine, TABLE_PA + 2 * PAGE_SIZE + index_offset(address, 21),
+            (TABLE_PA + 3 * PAGE_SIZE) | PTE_PRESENT | PTE_WRITE);
+    write64(machine, leaf_address(address), leaf);
+    write64(machine, slot, 0);
+    SkrX64SystemState state = initial_state(0, rip);
+    state.registers[7] = 0x200;
+    state.rflags = ALU_INITIAL_RFLAGS;
+    state.defined_flags = UINT64_C(1) << USIR_FLAG_DIRECTION;
+    SkrX64SystemState before = state;
+    SkrX64RunResult result;
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == rip + sizeof linux_code);
+    assert(result.memory_address == address && result.memory_width == 8);
+    assert(state.rflags == (fixed | UINT64_C(0x04)) && state.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
+    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+    assert(read64(machine, slot) == 0x200);
+    assert(read64(machine, slot - 8) == UINT64_C(0xa5a5a5a5a5a5a5a5));
+    assert(read64(machine, slot + 8) == UINT64_C(0xa5a5a5a5a5a5a5a5));
+    assert(read64(machine, leaf_address(address)) == (leaf | PTE_ACCESSED | PTE_DIRTY));
+    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+
+    const uint8_t dword[] = {0xf0, 0x45, 0x01, 0x17}; /* LOCK ADD [R15],R10D. */
+    memcpy(fixture.control + offset, dword, sizeof dword);
+    write64(machine, leaf_address(DATA_VA), leaf);
+    write64(machine, DATA_PA + DATA_OFFSET, UINT64_C(0xaabbccdd7fffffff));
+    state = initial_state(0, rip);
+    state.registers[10] = UINT64_C(0x1122334400000001);
+    state.registers[15] = DATA_VA + DATA_OFFSET;
+    before = state;
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == rip + sizeof dword);
+    assert(result.memory_address == DATA_VA + DATA_OFFSET && result.memory_width == 4);
+    assert(state.rflags == (fixed | UINT64_C(0x894)) && state.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
+    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+    assert(read64(machine, DATA_PA + DATA_OFFSET) == UINT64_C(0xaabbccdd80000000));
+    assert(read64(machine, leaf_address(DATA_VA)) == (leaf | PTE_ACCESSED | PTE_DIRTY));
+    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+
+    const uint8_t rejected[][5] = {
+        {0xf0, 0x48, 0x01, 0xd0},       /* Register destination. */
+        {0xf0, 0x66, 0x01, 0x13},       /* Word memory ADD. */
+        {0xf0, 0x64, 0x48, 0x01, 0x13}, /* FS prefix. */
+        {0xf0, 0x48, 0x03, 0x13},       /* Register destination with memory source. */
+        {0xf0, 0x00, 0x13},             /* Byte memory ADD. */
+        {0xf0, 0x48, 0x83, 0x03, 0x01}  /* Immediate memory ADD. */
+    };
+    write64(machine, leaf_address(DATA_VA), leaf);
+    for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
+        memcpy(fixture.control + offset, rejected[sample], sizeof rejected[sample]);
+        state = initial_state(0, rip);
+        before = state;
+        assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
+        assert(!result.instructions && result.stop_opcode == 0xf0 && state.rip == rip);
+        assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
+        assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+        assert(read64(machine, DATA_PA + DATA_OFFSET) == UINT64_C(0xaabbccdd80000000));
+        assert(read64(machine, leaf_address(DATA_VA)) == leaf);
+    }
+}
+
+static void verify_split_locked_memory_register_add(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    const SkrMachine *machine = &fixture.machine;
+    const unsigned offset = BOOT_ENTRY_OFFSET + 0x40;
+    const uint64_t rip = CODE_VA + offset;
+    const uint8_t bytes[] = {0xf0, 0x48, 0x01, 0x13}; /* LOCK ADD [RBX],RDX. */
+    memcpy(fixture.control + offset, bytes, sizeof bytes);
+    const uint64_t first_slot = DATA_PA + PAGE_SIZE - 8;
+    const uint64_t first_value = UINT64_C(0xffffffffa5a5a5a5);
+    const uint64_t second_value = UINT64_C(0x5a5a5a5affffffff);
+    const uint64_t first = DATA_PA | PTE_PRESENT | PTE_WRITE;
+    const uint64_t second = USER_DATA_PA | PTE_PRESENT;
+    write64(machine, first_slot, first_value);
+    write64(machine, USER_DATA_PA, second_value);
+    write64(machine, leaf_address(DATA_VA), first);
+    SkrX64SystemState state = initial_state(0, rip);
+    state.registers[3] = USER_DATA_VA - 4;
+    state.registers[2] = 1;
+    state.rflags = ALU_INITIAL_RFLAGS;
+    for (unsigned present = 0; present <= 1; ++present) {
+        const uint64_t denied = present ? second : 0;
+        const uint32_t error = SKR_X64_MMU_PF_WRITE | (present ? SKR_X64_MMU_PF_PRESENT : 0);
+        write64(machine, leaf_address(USER_DATA_VA), denied);
+        assert(verify_page_fault(&fixture, &state, USER_DATA_VA, error, mode) == 8);
+        assert(state.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
+        assert(read64(machine, leaf_address(DATA_VA)) == first);
+        assert(read64(machine, leaf_address(USER_DATA_VA)) == denied);
+        assert(read64(machine, first_slot) == first_value && read64(machine, USER_DATA_PA) == second_value);
+    }
+
+    unsigned calls = 0;
+    const uint64_t mmio = UINT64_C(0x860000000);
+    const uint64_t mmio_leaf = mmio | PTE_PRESENT | PTE_WRITE;
+    assert(skr_machine_map_mmio(&fixture.machine, mmio, PAGE_SIZE,
+                               SKR_MACHINE_READ | SKR_MACHINE_WRITE, &calls,
+                               observe_and_mmio_read, observe_and_mmio_write) == SKR_MACHINE_OK);
+    write64(machine, leaf_address(USER_DATA_VA), mmio_leaf);
+    const SkrX64SystemState before = state;
+    SkrX64RunResult result;
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_MEMORY_FAULT);
+    assert(result.memory_status == SKR_MACHINE_NOT_RAM && result.memory_width == 8);
+    assert(result.memory_address == USER_DATA_VA && !result.instructions && !result.mmio_accesses && !calls);
+    assert(state.rip == before.rip && state.rflags == before.rflags && state.defined_flags == before.defined_flags);
+    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+    assert(read64(machine, leaf_address(DATA_VA)) == first);
+    assert(read64(machine, leaf_address(USER_DATA_VA)) == mmio_leaf);
+    assert(read64(machine, first_slot) == first_value && read64(machine, USER_DATA_PA) == second_value);
+
+    write64(machine, leaf_address(USER_DATA_VA), second | PTE_WRITE);
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == rip + sizeof bytes);
+    assert(result.memory_address == USER_DATA_VA - 4 && result.memory_width == 8);
+    const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF | RFLAGS_DF;
+    assert(state.rflags == (fixed | UINT64_C(0x55)) && state.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
+    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+    assert(read64(machine, first_slot) == UINT64_C(0x00000000a5a5a5a5));
+    assert(read64(machine, USER_DATA_PA) == UINT64_C(0x5a5a5a5a00000000));
+    assert(read64(machine, leaf_address(DATA_VA)) == (first | PTE_ACCESSED | PTE_DIRTY));
+    assert(read64(machine, leaf_address(USER_DATA_VA)) == (second | PTE_WRITE | PTE_ACCESSED | PTE_DIRTY));
+    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+}
+
 static void verify_register_adc_immediate_dword(SkrX64RunMode mode) {
     Fixture fixture;
     init_fixture(&fixture);
@@ -2462,6 +2597,8 @@ static void verify_all(SkrX64RunMode mode) {
     verify_split_memory_and_immediate_dword(mode);
     verify_word_memory_register_add(mode);
     verify_split_word_memory_register_add(mode);
+    verify_locked_memory_register_add(mode);
+    verify_split_locked_memory_register_add(mode);
     verify_register_adc_immediate_dword(mode);
     verify_accumulator_al_or_immediate(mode);
     verify_register_bsf(mode);
@@ -2502,6 +2639,7 @@ int main(void) {
     puts("AMD64 RIP-relative immediate RAM ADD/SUB and precise write rejection: PASS");
     puts("AMD64 dword immediate AND, RIP-relative addressing and precise writes: PASS");
     puts("AMD64 word register ADD to RAM, flags and precise split writes: PASS");
+    puts("AMD64 serialized LOCK ADD register to dword/qword RAM, flags and split faults: PASS");
     puts("AMD64 dword register ADC immediate, carry input and arithmetic flags: PASS");
     puts("AMD64 accumulator OR AL,imm8, partial register and logical flags: PASS");
     puts("AMD64 register BSF widths, BMI1-disabled F3 fallback and defined flags: PASS");

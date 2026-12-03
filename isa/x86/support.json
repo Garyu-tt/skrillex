@@ -985,6 +985,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_rip_relative_immediate_add_sub"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_rip_relative_immediate_add_sub"]}
     },
+    "xed:82d78a07d95640c0bae2a594": {
+      "comment": "AMD64 System LOCK 01 adds a register source to checked dword or qword RAM under the serialized single-vCPU machine contract.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_locked_memory_register_add"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_locked_memory_register_add", "test:tests/x64_system_mmu_controls_regression.c::verify_split_locked_memory_register_add"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_locked_memory_register_add"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_locked_memory_register_add", "test:tests/x64_system_mmu_controls_regression.c::verify_split_locked_memory_register_add"]}
+    },
     "xed:82e27a8e4e524e87687e5cda": {
       "comment": "AMD64 JO supports the unprefixed rel8 form.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},

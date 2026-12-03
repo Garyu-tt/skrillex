@@ -150,6 +150,8 @@ flags at the operand width. The single-vCPU
 profile relies on the existing external serialization of Machine and
 its backing memory. System `LOCK INC` and `LOCK DEC` use the same
 contract for checked dword and qword RAM and preserve CF.
+System `LOCK ADD` with a register source uses the same contract for
+checked dword and qword RAM and updates arithmetic flags at operand width.
 System byte `LOCK OR` with an immediate uses the same contract and
 computes the logical flags from the byte result.
 [Intel SDM, CMPXCHG](https://cdrdv2-public.intel.com/868137/325462-089-sdm-vol-1-2abcd-3abcd-4.pdf#page=890).
@@ -425,7 +427,11 @@ Both runners divide `RDX:RAX` by `0x1000` and get remainder `0xfff`.
 The quotient points into the buffer for that boot configuration. Linux
 then maps all 512 backing pages for the first SPARSEMEM section and
 reaches `LOCK ADD QWORD PTR [RIP+disp32],RDI` at `0xffffffff8158e81d`
-after 822,221,877 or 822,227,636 instructions, respectively.
+after 822,221,877 or 822,227,636 instructions, respectively. Both runners
+increment `nr_memmap_boot_pages` from zero to 512 and then reach a locked
+byte AND at `0xffffffff837e83c2` after 822,222,052 or 822,227,811
+instructions, respectively.
+[WSL Linux accounting for boot metadata pages](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/mm/vmstat.c#L981-L995).
 [Intel SDM, BMI1-disabled BSF fallback](https://cdrdv2-public.intel.com/835757/325383-sdm-vol-2abcd.pdf#page=1459).
 [WSL Linux sparse memory buffer allocation](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/mm/sparse.c#L414-L450).
 [WSL Linux early page allocator](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/arch/x86/mm/init.c#L117-L148).
