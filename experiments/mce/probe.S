@@ -42,6 +42,16 @@ resume:
     jmp resume
 handler:
     mov %rsp,%rbx
+    .ifdef BANK_READBACK
+    mov $0x17a,%ecx
+    rdmsr
+    mov %eax,0x5010
+    mov %edx,0x5014
+    mov $0x401,%ecx
+    rdmsr
+    mov %eax,0x5018
+    mov %edx,0x501c
+    .endif
     mov $0x4d434531,%eax
     hlt
     jmp .
