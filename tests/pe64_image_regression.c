@@ -177,12 +177,25 @@ static void check_efi_relocations(void) {
     assert(!memcmp(image.bytes + 0x4000, file + 0x800, 0x200));
     skr_pe64_free(&image);
 
+    uint8_t *reloc_section = file + SECTION + 40;
+    put_le(reloc_section + 36, 0x42000040, 4);
+    assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_UNSUPPORTED);
+    memcpy(reloc_section, ".reloc", 7);
+    put_le(reloc_section + 36, 0xc2000040, 4);
+    assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_UNSUPPORTED);
+    put_le(reloc_section + 36, 0x62000020, 4);
+    assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_UNSUPPORTED);
+    put_le(reloc_section + 36, 0x42000040, 4);
+    put_le(directory, 0x3004, 4);
+    assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_UNSUPPORTED);
+    put_le(directory, 0x3000, 4);
     put_le(file + OPTIONAL + 24, 0, 8);
     put_le(file + 0x401, 0x4001, 8);
     put_le(file + 0x801, CODE_RVA, 8);
     assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_OK);
     assert(image.base == SKR_PE64_EFI_RELOCATION_BASE);
     assert(image.entry == image.base + CODE_RVA + 1);
+    assert(image.sections[1].permissions == SKR_PE64_SECTION_READ);
     uint8_t expected[8];
     put_le(expected, image.base + 0x4001, 8);
     assert(!memcmp(image.bytes + CODE_RVA + 1, expected, 8));
@@ -200,6 +213,7 @@ static void check_efi_relocations(void) {
     put_le(block + 4, 10, 4); /* next block is unaligned */
     assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_INVALID_FORMAT);
     put_le(block + 4, 12, 4);
+    put_le(reloc_section + 36, 0x40000040, 4);
     put_le(directory + 4, 23, 4); /* truncated second block */
     assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_INVALID_FORMAT);
     assert(!image.bytes);
