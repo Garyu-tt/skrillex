@@ -457,8 +457,9 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const int bit_test_immediate = opcode == 0x0f && code[position] == 0xba;
     const int extend_accumulator = opcode == 0x98;
     const int sign_accumulator_pair = opcode == 0x99;
+    const int byte_register_immediate = opcode >= 0xb0 && opcode <= 0xb7;
     const int byte_operand =
-        byte_move || byte_compare || byte_or || opcode == 0x80 || opcode == 0xa8 || opcode == 0xf6 ||
+        byte_register_immediate || byte_move || byte_compare || byte_or || opcode == 0x80 || opcode == 0xa8 || opcode == 0xf6 ||
         opcode == 0x18 || opcode == 0x1a || opcode == 0x1c ||
         opcode == 0x20 || opcode == 0x22 || opcode == 0x28 || opcode == 0x2a ||
         opcode == 0x30 || opcode == 0x32 || or_al || cmp_al;
@@ -469,7 +470,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
          opcode != 0xa9 && !register_destination_alu && !sbb_modrm && !sub_modrm && !sbb_accumulator &&
          !cmov && !setcc && !long_nop && !extend_move && !cmp_al && opcode != 0x3d &&
          !xor_modrm && !bit_test_immediate && !bit_scan_forward && !bit_scan_reverse &&
-         !byte_or && !word_memory_alu && !extend_accumulator && !sign_accumulator_pair &&
+         !byte_or && !word_memory_alu && !byte_register_immediate && !extend_accumulator &&
+         !sign_accumulator_pair &&
          !(opcode == 0x90 && !rex) && opcode != 0xc1 &&
          !((multiply_immediate || multiply_register) && (rex & 8u))))
         return DECODE_UNSUPPORTED;
@@ -498,11 +500,13 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             decoded.memory_access.data_register = (uint8_t)decoded.source;
         }
         if (memory_bit_modify) decoded.operation = secondary == 0xb3 ? USIR_OP_IXOR : USIR_OP_IOR;
-    } else if (opcode >= 0xb8 && opcode <= 0xbf) {
+    } else if (opcode >= 0xb0 && opcode <= 0xbf) {
         unsigned count = decoded.width / 8;
         if (size - position < count) return DECODE_INCOMPLETE;
         decoded.kind = X64_MOV_IMMEDIATE;
-        decoded.destination = (opcode - 0xb8) | rm_extension;
+        decoded.destination = (opcode & 7u) | rm_extension;
+        if (byte_register_immediate)
+            decoded.destination_shift = byte_register_shift(&decoded.destination, rex);
         decoded.immediate = read_le(code + position, count);
         position += count;
     } else if (multiply_immediate || multiply_register) {

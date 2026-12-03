@@ -594,6 +594,40 @@ static void check_immediate_memory_moves(UsirProgram *program) {
     assert(!result.needs_more);
 }
 
+static void check_byte_register_moves(UsirProgram *program) {
+    const uint64_t pc = UINT64_C(0xffffffff82387576);
+    static const struct { uint8_t bytes[5]; unsigned length, reg, shift; uint8_t value; } cases[] = {
+        {{0xb0, 0x7a, 0xc3}, 2, 0, 0, 0x7a},          /* AL */
+        {{0xb4, 0xe7, 0xc3}, 2, 0, 8, 0xe7},          /* AH */
+        {{0xb7, 0x15, 0xc3}, 2, 3, 8, 0x15},          /* BH */
+        {{0x40, 0xb4, 0x28, 0xc3}, 3, 4, 0, 0x28},    /* SPL */
+        {{0x41, 0xb4, 0x02, 0xc3}, 3, 12, 0, 0x02},   /* Linux R12B */
+        {{0x49, 0xb7, 0x29, 0xc3}, 3, 15, 0, 0x29},   /* R15B, REX.W ignored */
+        {{0x66, 0x41, 0xb0, 0xf1, 0xc3}, 4, 8, 0, 0xf1}
+    };
+    for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
+        UsirMachine machine = {.flags = FLAG(CARRY) | FLAG(ZERO),
+                               .defined_flags = FLAG(CARRY) | FLAG(ZERO) | FLAG(DIRECTION)};
+        for (unsigned index = 0; index < 16; ++index)
+            machine.registers[index] = UINT64_C(0x8877665544332211) + index;
+        UsirMachine expected = machine;
+        const unsigned reg = cases[sample].reg, shift = cases[sample].shift;
+        expected.registers[reg] &= ~(UINT64_C(0xff) << shift);
+        expected.registers[reg] |= (uint64_t)cases[sample].value << shift;
+        SkrX64LiftResult lift;
+        assert(skr_x64_lift_block(cases[sample].bytes, cases[sample].length + 1,
+                                  pc, program, &lift) == USIR_STATUS_OK);
+        assert(lift.instruction_count == 2 && lift.bytes_consumed == cases[sample].length + 1);
+        assert(usir_execute(program, &machine, NULL) == USIR_STATUS_OK);
+        assert(machine.exited && machine.next_pc == pc + cases[sample].length + 1);
+        assert(!memcmp(machine.registers, expected.registers, sizeof machine.registers));
+        assert(machine.flags == expected.flags && machine.defined_flags == expected.defined_flags);
+        assert(skr_x64_lift_block(cases[sample].bytes, cases[sample].length - 1,
+                                  pc, program, &lift) == USIR_STATUS_UNSUPPORTED);
+        assert(lift.needs_more && !lift.instruction_count);
+    }
+}
+
 static void check_narrow_register_immediates(UsirProgram *program) {
     const uint8_t bytes[] = {
         0xc6, 0xc4, 0xd4,                   /* mov ah,0xd4 */
@@ -906,6 +940,7 @@ int main(void) {
     check_memory_boundaries(&program);
     check_dword_memory(&program);
     check_immediate_memory_moves(&program);
+    check_byte_register_moves(&program);
     check_narrow_register_immediates(&program);
     check_segment_overrides(&program);
     check_system_instruction_decode(&program);
@@ -919,5 +954,6 @@ int main(void) {
     puts("AMD64 System Mode MOVS and REP decode, prefix limits and incomplete fetch: PASS");
     puts("AMD64 System Mode qword POP register decoding: PASS");
     puts("AMD64 immediate MOV to registers and memory, including RIP-relative: PASS");
+    puts("AMD64 immediate byte MOV register lanes and preserved flags: PASS");
     return 0;
 }
