@@ -16,6 +16,7 @@ enum {
     PE_IMPORT_DIRECTORY = 1,
     PE_RESOURCE_DIRECTORY = 2,
     PE_EXCEPTION_DIRECTORY = 3,
+    PE_BASE_RELOC_DIRECTORY = 5,
     PE_DEBUG_DIRECTORY = 6,
     PE_EXPORT_HEADER_SIZE = 40,
     PE_RESOURCE_TABLE_HEADER_SIZE = 16,
@@ -89,6 +90,36 @@ static const uint8_t *read_only_file_range(const uint8_t *file, const SkrPe64Ima
             return file + raw_offsets[i] + (size_t)offset;
     }
     return NULL;
+}
+
+/* Fixed-base EFI loading: delta is zero. DIR64 still needs a complete
+ * mapped 8-byte operand; ABSOLUTE is padding and has no target. */
+static SkrPe64Status validate_base_relocations(const uint8_t *file, const SkrPe64Image *image,
+                                               const uint32_t offsets[], uint32_t rva, uint32_t size) {
+    const uint8_t *dir = read_only_file_range(file, image, offsets, rva, size);
+    if (!dir) return SKR_PE64_INVALID_FORMAT;
+    for (size_t pos = 0; pos < size;) {
+        if (pos % 4 || size - pos < 8) return SKR_PE64_INVALID_FORMAT;
+        uint32_t page = le32(dir + pos), block = le32(dir + pos + 4);
+        if (page % PE_AMD64_PAGE_SIZE || page >= image->size ||
+            block < 8 || block % 2 || block > size - pos) return SKR_PE64_INVALID_FORMAT;
+        for (size_t off = 8; off < block; off += 2) {
+            uint16_t entry = le16(dir + pos + off);
+            unsigned type = entry >> 12;
+            if (!type) continue;
+            if (type != 10) return SKR_PE64_UNSUPPORTED;
+            uint64_t target = image->base + page + (entry & 0xfffu);
+            size_t i;
+            for (i = 0; i < image->section_count; ++i) {
+                const SkrPe64Section *section = &image->sections[i];
+                if (target >= section->base && section->size >= 8 &&
+                    target - section->base <= section->size - 8) break;
+            }
+            if (i == image->section_count) return SKR_PE64_INVALID_FORMAT;
+        }
+        pos += block;
+    }
+    return SKR_PE64_OK;
 }
 
 static const uint8_t *skip_export_name(const uint8_t *name, const uint8_t *end) {
@@ -320,6 +351,7 @@ static SkrPe64Status load_image(const uint8_t *file, size_t file_size,
                           PE_DIRECTORY_SIZE)
         return SKR_PE64_INVALID_FORMAT;
     if (directory_count > PE_DIRECTORY_COUNT) return SKR_PE64_UNSUPPORTED;
+    uint32_t reloc_rva = 0, reloc_size = 0;
     uint32_t export_rva = 0, export_size = 0;
     uint32_t imports_rva = 0, imports_size = 0;
     uint32_t resource_rva = 0, resource_size = 0;
@@ -356,6 +388,13 @@ static SkrPe64Status load_image(const uint8_t *file, size_t file_size,
                 return SKR_PE64_INVALID_FORMAT;
             exception_rva = rva;
             exception_size = size;
+            break;
+        case PE_BASE_RELOC_DIRECTORY:
+            if (!efi_application) return SKR_PE64_UNSUPPORTED;
+            if (!rva || rva % 4 || size < 8 || (characteristics & 1u))
+                return SKR_PE64_INVALID_FORMAT;
+            reloc_rva = rva;
+            reloc_size = size;
             break;
         case PE_DEBUG_DIRECTORY:
             if (!rva || rva % 4 || !size || size % PE_DEBUG_ENTRY_SIZE)
@@ -456,6 +495,10 @@ static SkrPe64Status load_image(const uint8_t *file, size_t file_size,
     if (image.entry < image.code_start ||
         image.entry - image.code_start >= image.code_size)
         return SKR_PE64_INVALID_FORMAT;
+    if (reloc_rva) {
+        SkrPe64Status status = validate_base_relocations(file, &image, raw_offsets, reloc_rva, reloc_size);
+        if (status != SKR_PE64_OK) return status;
+    }
     if (export_rva) {
         SkrPe64Status status = validate_export_directory(file, &image, raw_offsets,
                                                         export_rva, export_size);
