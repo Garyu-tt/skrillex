@@ -8,10 +8,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Fixed, opt-in single-RX-section profile. Guest addresses are identity mapped.
+/* Opt-in host EFI profile with one leaf page table. Guest addresses are identity mapped.
  * Eight pages outside the PE image: four paging, tables, thunks, stack, arena. */
 enum { PAGE = 4096, PT = 0x1000, TABLE = 0x5000, THUNK = 0x6000,
-       STACK = 0x7000, ARENA = 0x8000, TEXT = 0x11000, END = THUNK + 8 };
+       STACK = 0x7000, ARENA = 0x8000, MAPPING_END = 512 * PAGE, END = THUNK + 8 };
 
 /* The entire relocation window is disjoint from the low RAM and LAPIC. */
 _Static_assert(SKR_PE64_EFI_RELOCATION_BASE >= ARENA + PAGE &&
@@ -42,12 +42,14 @@ static int launch(SkrPe64Image *image) {
     SkrEfiPages pages = {0};
     SkrX64Lapic lapic = {0};
     enum { R = SKR_MACHINE_READ, W = SKR_MACHINE_WRITE, X = SKR_MACHINE_EXECUTE };
-    if (image->code_start != TEXT || image->section_count != 1 || image->sections[0].size > PAGE)
+    if (image->base < ARENA + PAGE || image->base >= MAPPING_END ||
+        image->size > MAPPING_END - image->base) {
+        fprintf(stderr,"EFI image outside available page-table range\n");
         return 2;
+    }
     if (skr_machine_map_ram(&cpu,PT,pt,sizeof pt,R|W) ||
         skr_machine_map_ram(&cpu,TABLE,tables,sizeof tables,R) ||
         skr_machine_map_ram(&cpu,THUNK,thunks,sizeof thunks,R|X) ||
-        skr_machine_map_ram(&cpu,TEXT,image->sections[0].bytes,image->code_size,R|X) ||
         skr_machine_map_ram(&cpu,STACK,stack,sizeof stack,R|W) ||
         skr_machine_map_ram(&cpu,ARENA,arena,sizeof arena,R|W) ||
         skr_machine_map_ram(&service_ram,STACK,stack,sizeof stack,R|W) ||
@@ -55,12 +57,32 @@ static int launch(SkrPe64Image *image) {
         skr_x64_lapic_map(&lapic,&cpu,SKR_X64_LAPIC_BASE)) return 2;
 
     for (unsigned i = 0; i < 3; ++i) put(pt+i*PAGE,8,(PT+(i+1)*PAGE)|7);
-    const unsigned mapped[] = { TABLE, THUNK, STACK, ARENA, TEXT };
+    const unsigned mapped[] = { TABLE, THUNK, STACK, ARENA };
     for (unsigned i = 0; i < sizeof mapped/sizeof mapped[0]; ++i) {
         unsigned addr = mapped[i];
         uint64_t flags = addr == STACK || addr == ARENA ? 7 : 5;
-        if (addr != THUNK && addr != TEXT) flags |= UINT64_C(1)<<63;
+        if (addr != THUNK) flags |= UINT64_C(1)<<63;
         put(pt+3*PAGE+8*(addr/PAGE),8,addr|flags);
+    }
+    for (size_t i = 0; i < image->section_count; ++i) {
+        const SkrPe64Section *section = &image->sections[i];
+        if (section->base % PAGE) {
+            fprintf(stderr,"EFI section requires a page-aligned start\n");
+            return 2;
+        }
+        int writable = (section->permissions & SKR_PE64_SECTION_WRITE) != 0;
+        int executable = (section->permissions & SKR_PE64_SECTION_EXECUTE) != 0;
+        unsigned permissions = R | (writable ? W : 0) | (executable ? X : 0);
+        size_t extent = executable ? section->file_size : section->size;
+        if (skr_machine_map_ram(&cpu,section->base,section->bytes,extent,permissions) ||
+            skr_machine_map_ram(&service_ram,section->base,section->bytes,extent,permissions & ~X))
+            return 2;
+        uint64_t flags = 5 | (writable ? 2 : 0);
+        if (!executable) flags |= UINT64_C(1) << 63;
+        for (size_t offset = 0; offset < extent; offset += PAGE) {
+            uint64_t addr = section->base + offset;
+            put(pt+3*PAGE+8*(addr/PAGE),8,addr|flags);
+        }
     }
     const unsigned bs = 128;
     put(tables+96,8,TABLE+bs);
@@ -78,6 +100,7 @@ static int launch(SkrPe64Image *image) {
     SkrX64SystemConfig sys = {.lapic=&lapic,.idt={.gdtr_loaded=1,.gdtr_base=TABLE+1024,.gdtr_limit=23}};
     SkrX64SystemState state = {.rip=image->entry,.rflags=2,.cs=11,.ss=19,.segments_loaded=1,
         .registers={[1]=0x10000,[2]=TABLE,[4]=STACK+PAGE-40}};
+    size_t retired = 0;
     unsigned calls[3] = {0};
     for (unsigned step = 0; step < 4096; ++step) {
         if (state.rip == END) {
@@ -89,12 +112,18 @@ static int launch(SkrPe64Image *image) {
             unsigned i = (unsigned)(state.rip-THUNK);
             ++calls[i];
             state.registers[0] = skr_efi_call_page_service(&pages,40+8*i,state.registers);
-        } else if (state.rip < TEXT || state.rip-TEXT >= image->code_size) return 2;
+        } else if (state.rip < image->code_start || state.rip-image->code_start >= image->code_size) {
+            fprintf(stderr,"EFI stopped at 0x%" PRIx64 " after %zu instructions: outside code\n",
+                    state.rip, retired);
+            return 2;
+        }
         SkrX64RunResult result;
         SkrX64RunStatus status = skr_x64_run_system(&cpu,&paging,&sys,THUNK,
-            TEXT+image->code_size-THUNK,&state,1,SKR_X64_RUN_REFERENCE,&result);
+            image->code_start+image->code_size-THUNK,&state,1,SKR_X64_RUN_REFERENCE,&result);
+        retired += result.instructions;
         if (status != SKR_X64_RUN_BUDGET_EXHAUSTED) {
-            fprintf(stderr,"EFI stopped at 0x%" PRIx64 ": %s\n",state.rip,skr_x64_run_status_name(status));
+            fprintf(stderr,"EFI stopped at 0x%" PRIx64 " after %zu instructions: %s (opcode 0x%x)\n",
+                    result.guest_pc,retired,skr_x64_run_status_name(status),result.stop_opcode);
             return 2;
         }
     }
