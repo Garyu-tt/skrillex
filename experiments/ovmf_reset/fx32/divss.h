@@ -2,6 +2,7 @@
 #ifndef SKR_RESET_DIVSS_H
 #define SKR_RESET_DIVSS_H
 #include "gp32.h"
+#include "divss_operands.h"
 
 /* Flat protected32 register form. Exact normal / signed power-of-two with
  * normal result, or normal / signed zero. Other arithmetic stops. */
@@ -17,7 +18,7 @@ static inline enum Gp32Result divss_step(Gp32Cpu *s,const SkrMachine *bus) {
     uint8_t *dst=lanes->xmm[(op[3]>>3)&7];
     uint32_t a=fx_field(dst,4), b=fx_field(lanes->xmm[op[3]&7],4);
     int ea=(a>>23)&255, eb=(b>>23)&255;
-    if (!ea || ea==255 || eb==255 || (b&0x7fffff)) return GP32_STOPPED;
+    if (!divss_profile_operands(a,b)) return GP32_STOPPED;
     uint32_t result=(a^b)&0x80000000u;
     if (eb==0) {
         if ((lanes->mxcsr&(1u<<9)) || !(cpu->cr4&0x400)) return GP32_STOPPED;
