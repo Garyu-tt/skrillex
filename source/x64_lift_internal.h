@@ -39,6 +39,8 @@ typedef enum SkrX64SystemOpcode {
     SKR_X64_SYSTEM_INVLPG,
     SKR_X64_SYSTEM_MOVE_STRING,
     SKR_X64_SYSTEM_POP_REGISTER,
+    SKR_X64_SYSTEM_READ_DR,
+    SKR_X64_SYSTEM_WRITE_DR,
     SKR_X64_SYSTEM_READ_CR4,
     SKR_X64_SYSTEM_WRITE_CR4,
     SKR_X64_SYSTEM_POP_FLAGS,
@@ -74,6 +76,7 @@ typedef struct SkrX64SystemInstruction {
     SkrX64MemoryAccess address;
     uint64_t immediate;
     unsigned register_index;
+    unsigned debug_register;
     SkrX64SegmentRegister segment_register;
     SkrX64AddressSegment source_segment;
     uint8_t width;  /* String or port data width in bytes. */

@@ -302,7 +302,8 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         return decoded;
     }
     if ((operand16 && opcode != 0x00) ||
-        (opcode != 0x00 && opcode != 0x01 && opcode != 0x20 && opcode != 0x22) ||
+        (opcode != 0x00 && opcode != 0x01 && opcode != 0x20 && opcode != 0x22 &&
+         opcode != 0x21 && opcode != 0x23) ||
         (rex & 4u))
         return decoded;
     if (position == size) goto incomplete;
@@ -331,6 +332,9 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0, &decoded.address))
             goto incomplete;
         decoded.opcode = system;
+    } else if ((opcode == 0x21 || opcode == 0x23) && (modrm >> 6) == 3u) {
+        decoded.opcode = opcode == 0x21 ? SKR_X64_SYSTEM_READ_DR : SKR_X64_SYSTEM_WRITE_DR;
+        decoded.debug_register = (modrm >> 3) & 7u;
     } else if ((opcode == 0x20 || opcode == 0x22) && (modrm & 0xf8u) == 0xc0u) {
         decoded.opcode = opcode == 0x20 ? SKR_X64_SYSTEM_READ_CR0 : SKR_X64_SYSTEM_WRITE_CR0;
     } else if (opcode == 0x20 && (modrm & 0xf8u) == 0xd0u) {

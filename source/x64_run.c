@@ -36,6 +36,7 @@ typedef struct AddressSpace {
 typedef struct SystemCpu {
     SkrX64InterruptConfig idt;
     SkrX64SyscallMsrs syscall;
+    SkrX64DebugState debug;
     SkrX64SegmentBases segment_bases;
     uint16_t data_selectors[SKR_X64_SEG_GS + 1];
     unsigned supervisor_data_segments;
@@ -848,6 +849,33 @@ static int divide_unsigned_qword(UsirMachine *machine, unsigned divisor_register
     return 1;
 }
 
+#define DEBUG_STATUS_FIXED UINT32_C(0xffff0ff0)
+#define DEBUG_STATUS_WRITABLE UINT32_C(0x0000e00f)
+#define DEBUG_CONTROL_FIXED UINT32_C(0x00000400)
+#define DEBUG_CONTROL_INACTIVE UINT32_C(0xffff0300)
+#define DEBUG_CONTROL_ACTIVE UINT32_C(0x000020ff)
+
+static int debug_move(SkrX64DebugState *debug, unsigned index, int write, uint64_t *reg) {
+    /* The current CR4 profile keeps DE=0: DR4 and DR5 alias DR6 and DR7. */
+    if (index == 4 || index == 5) index += 2;
+    if (index < 4) {
+        if (write) debug->address[index] = *reg;
+        else *reg = debug->address[index];
+    } else if (index == 6) {
+        if (write) {
+            if (*reg >> 32) return 0;
+            debug->status = (uint32_t)*reg & DEBUG_STATUS_WRITABLE;
+        } else *reg = debug->status | DEBUG_STATUS_FIXED;
+    } else {
+        if (write) {
+            /* Do not silently accept modes that need #DB delivery. */
+            if (*reg >> 32 || (*reg & DEBUG_CONTROL_ACTIVE)) return 0;
+            debug->control = (uint32_t)*reg & DEBUG_CONTROL_INACTIVE;
+        } else *reg = debug->control | DEBUG_CONTROL_FIXED;
+    }
+    return 1;
+}
+
 static SkrX64RunStatus execute_system(const AddressSpace *space,
                                       const SkrX64SystemInstruction *instruction,
                                       SystemCpu *cpu, SkrBlockCache *cache,
@@ -1114,6 +1142,15 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             uint64_t upper = instruction->operand16 ? *destination & ~UINT64_C(0xffff) : 0;
             *destination = upper | selector;
             if (instruction->register_index == 4) arch.rsp = *destination;
+        } else if (opcode == SKR_X64_SYSTEM_READ_DR || opcode == SKR_X64_SYSTEM_WRITE_DR) {
+            uint64_t *reg = &result->machine.registers[instruction->register_index];
+            if (!debug_move(&cpu->debug, instruction->debug_register,
+                            opcode == SKR_X64_SYSTEM_WRITE_DR, reg)) {
+                result->ir_status = USIR_STATUS_UNSUPPORTED;
+                return SKR_X64_RUN_UNSUPPORTED_GUEST;
+            }
+            if (opcode == SKR_X64_SYSTEM_READ_DR && instruction->register_index == 4)
+                arch.rsp = *reg;
         } else if (opcode == SKR_X64_SYSTEM_READ_CR0 ||
                    opcode == SKR_X64_SYSTEM_READ_CR2 || opcode == SKR_X64_SYSTEM_READ_CR3 ||
                    opcode == SKR_X64_SYSTEM_READ_CR4) {
@@ -1204,6 +1241,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         import_rflags(&result->machine, space->state->rflags, space->state->defined_flags);
         cpu.idt = space->system->idt;
         cpu.syscall = space->state->syscall;
+        cpu.debug = space->state->debug;
         cpu.segment_bases = space->state->segment_bases;
         cpu.data_selectors[SKR_X64_SEG_ES] = space->state->es;
         cpu.data_selectors[SKR_X64_SEG_DS] = space->state->ds;
@@ -1561,6 +1599,7 @@ finish:
         space->state->segments_loaded = 1;
         space->state->tr = cpu.idt.tr;
         space->state->syscall = cpu.syscall;
+        space->state->debug = cpu.debug;
         space->state->segment_bases = cpu.segment_bases;
         space->state->es = cpu.data_selectors[SKR_X64_SEG_ES];
         space->state->ds = cpu.data_selectors[SKR_X64_SEG_DS];
@@ -1670,6 +1709,8 @@ SkrX64RunStatus skr_x64_run_system(const SkrMachine *machine,
         (state->page_fault_active && !canonical_span(state->page_fault_return_rsp, 1)) ||
         state->interrupt_shadow > 1 || state->halted > 1 || state->syscall.sce > 1 ||
         state->mmu_controls_loaded > 1 || state->cr4_loaded > 1 ||
+        (state->debug.status & ~DEBUG_STATUS_WRITABLE) ||
+        (state->debug.control & ~DEBUG_CONTROL_INACTIVE) ||
         (state->mmu_controls_loaded && (state->write_protect > 1 || state->nx_enabled > 1 ||
                                        (state->nx_enabled && !paging->nx_enabled))) ||
         !canonical_span(state->segment_bases.fs, 1) ||

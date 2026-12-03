@@ -390,14 +390,47 @@ static void verify_null_lldt(SkrX64RunMode mode) {
     }
 }
 
+static void verify_inactive_debug_registers(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    const uint8_t bytes[] = {
+        0x41, 0x0f, 0x23, 0xc6, /* mov dr0,r14 */
+        0x41, 0x0f, 0x21, 0xc7, /* mov r15,dr0 */
+        0x0f, 0x21, 0xe0,       /* mov rax,dr4 (aliases dr6) */
+        0x0f, 0x23, 0xfe,       /* mov dr7,rsi */
+        0x0f, 0x21, 0xe9,       /* mov rcx,dr5 (aliases dr7) */
+        0x0f, 0x23, 0xfa        /* mov dr7,rdx (active config rejected) */
+    };
+    memcpy(fixture.code, bytes, sizeof bytes);
+    SkrX64SystemState state = {
+        .registers = {[2] = 0x401, [6] = 0x700, [14] = CODE_VA + 7},
+        .rip = CODE_VA, .rflags = INITIAL_RFLAGS, .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
+    };
+    SkrX64RunResult result;
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.debug.address[0] == CODE_VA + 7);
+    assert(run(&fixture, &state, 4, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(state.registers[15] == CODE_VA + 7 && state.registers[0] == UINT64_C(0xffff0ff0));
+    assert(state.registers[1] == 0x700 && state.debug.control == 0x300);
+    assert(state.rip == CODE_VA + sizeof bytes - 3);
+    const SkrX64DebugState before = state.debug;
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
+    assert(result.instructions == 0 && state.rip == CODE_VA + sizeof bytes - 3);
+    assert(!memcmp(&state.debug, &before, sizeof before));
+    assert(state.rflags == INITIAL_RFLAGS && state.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
+}
+
 int main(void) {
     verify_tss(SKR_X64_RUN_REFERENCE);
     verify_null_lldt(SKR_X64_RUN_REFERENCE);
+    verify_inactive_debug_registers(SKR_X64_RUN_REFERENCE);
+    puts("AMD64 inactive virtual debug registers: PASS");
     puts("AMD64 null LLDT and privilege checks: PASS");
     puts("AMD64 system -> USIR -> guest LTR/STR, LAPIC IST and IRETQ: PASS");
     if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
         verify_tss(SKR_X64_RUN_NATIVE);
         verify_null_lldt(SKR_X64_RUN_NATIVE);
+        verify_inactive_debug_registers(SKR_X64_RUN_NATIVE);
         puts("AMD64 system -> AArch64 -> guest LTR/STR, LAPIC IST and IRETQ: PASS");
     }
     return 0;
