@@ -32,3 +32,17 @@ payloads, MXCSR, all XMM bytes, and software-owned bytes 464..511.
 It re-encodes the captured image and compares all bytes. The first fault must be #GP(0) at physical F0000 plus the
 bad_alignment symbol. It runs on a separate synthetic ROM. The official
 OVMF reference and firmware capability profile are unchanged.
+
+The isolated step.h executor accepts only unprefixed 0F AE 05/0D disp32
+with flat 32-bit CS/DS, CPL0 and paging off. The harness supplies test-only
+FXSR, SSE and OSFXSR inputs. The official reset CPU does not inherit them.
+A host stop records the fault condition before retiring the instruction.
+No guest exception handler is invoked. The full operand must fit in one RAM
+mapping, with execute permission for code and directional access for data.
+Run after the QEMU fixture above, from this directory:
+
+    cc -std=c11 -Wall -Wextra -Werror -pedantic -I../../../include step_check.c ../../../source/machine.c -o /tmp/fx-step
+    /tmp/fx-step /tmp/fx32.out
+
+Reference: Intel SDM volume 2, FXSAVE and FXRSTOR, legacy memory operand
+encoding and Protected Mode Exceptions.
