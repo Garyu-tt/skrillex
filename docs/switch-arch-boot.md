@@ -57,3 +57,45 @@ Skrillex pieces are the ARM64 host launch frontend, the guest EFI
 firmware or a compatible boot-services bridge, and a boot disk that both
 GRUB and the Arch kernel can read. The direct bzImage replay remains
 valuable while the GRUB path is implemented separately.
+
+## Reference boot verified with QEMU and OVMF
+
+A disk-only QEMU 10.2.1 / OVMF run loaded the standalone GRUB 2.14
+executable from a FAT32 ESP on a GPT image. No QEMU `-kernel`, `-initrd`
+or network boot option was used. The serial log showed the firmware
+starting the disk's boot option, the GRUB menu, Linux identifying the
+`BOOT_IMAGE=/vmlinuz-linux` argument, and then:
+
+```text
+Run /init as init process
+SKRILLEX_INIT_OK
+```
+
+This control used the x86-64 WSL test kernel
+`6.18.33.2-microsoft-standard-WSL2` and the minimal archive from
+`tools/linux/make_smoke_initramfs.py`. The second GPT partition was
+empty: the smoke `/init` runs in RAM. The menu label names the intended
+Arch profile, not the kernel actually used for this control. This
+verifies the produced EFI bundle in QEMU, not Skrillex firmware or
+booting Arch on the physical Switch.
+
+To reproduce the control, use a **new regular file** as a GPT disk image
+with a FAT32 ESP containing the whole bundle tree. Create a second
+partition with the PARTUUID supplied to the bundle generator. Copy the
+OVMF variable template to a writable regular file in the test directory
+and launch with:
+
+```sh
+qemu-system-x86_64 -M q35 -accel tcg -m 1024 -smp 2 \
+  -drive if=pflash,format=raw,unit=0,readonly=on,file=/path/to/OVMF_CODE_4M.fd \
+  -drive if=pflash,format=raw,unit=1,file=guest-vars.fd \
+  -drive if=none,id=guestdisk,format=raw,file=guest.img,snapshot=on \
+  -device ide-hd,drive=guestdisk,bootindex=1 -boot strict=on \
+  -display none -monitor none -serial file:serial.log -nic none -no-reboot
+```
+
+A matching `SKRILLEX_INIT_OK` line is the test success condition. The
+minimal smoke process deliberately waits instead of powering off; stop
+the virtual machine after the marker. Validating actual Arch additionally
+requires its own matching kernel and initramfs, a populated root partition
+and proof that the guest boots from it.
