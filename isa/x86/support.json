@@ -1692,6 +1692,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
+    "xed:e056a27a5744703e6a97d316": {
+      "comment": "AMD64 System REX.W F7 /6 divides the unsigned RDX:RAX pair by a qword register. Zero divisor and quotient overflow enter the modeled divide-error path.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_unsigned_qword_division"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_unsigned_qword_division", "test:tests/x64_system_stack_regression.c::verify_unsigned_qword_divide_error_and_retry"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_unsigned_qword_division"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_unsigned_qword_division", "test:tests/x64_system_stack_regression.c::verify_unsigned_qword_divide_error_and_retry"]}
+    },
     "xed:e0d7700955b7a2e12589c849": {
       "comment": "AMD64 99 CDQ sign-extends EAX into EDX:EAX and zeroes the upper half of RDX.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_accumulator_pair_sign_extension"]},

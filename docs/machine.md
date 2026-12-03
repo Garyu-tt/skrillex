@@ -421,6 +421,11 @@ zero and allocates `NODE_DATA(0)`. In `sparse_buffer_alloc`, both runners
 then reach `DIV RDI` at `0xffffffff8162ea36` after 821,923,487 instructions
 without initrd and 821,929,246 with it. The initrd replay allocates the
 vmemmap buffer at `0x04a00000`, ending at the reserved initrd page.
+Both runners divide `RDX:RAX` by `0x1000` and get remainder `0xfff`.
+The quotient points into the buffer for that boot configuration. Linux
+then maps all 512 backing pages for the first SPARSEMEM section and
+reaches `LOCK ADD QWORD PTR [RIP+disp32],RDI` at `0xffffffff8158e81d`
+after 822,221,877 or 822,227,636 instructions, respectively.
 [Intel SDM, BMI1-disabled BSF fallback](https://cdrdv2-public.intel.com/835757/325383-sdm-vol-2abcd.pdf#page=1459).
 [WSL Linux sparse memory buffer allocation](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/mm/sparse.c#L414-L450).
 [WSL Linux early page allocator](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/arch/x86/mm/init.c#L117-L148).

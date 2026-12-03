@@ -782,6 +782,40 @@ static int divide_signed_dword(UsirMachine *machine, unsigned divisor_register) 
     return 1;
 }
 
+static int divide_unsigned_qword(UsirMachine *machine, unsigned divisor_register) {
+    uint64_t *registers = machine->registers;
+    const uint64_t divisor = registers[divisor_register];
+    const uint64_t high = registers[2];
+    const uint64_t low = registers[0];
+    /* This also rejects a zero divisor without evaluating host division. */
+    if (high >= divisor) return 0;
+
+    uint64_t quotient;
+    uint64_t remainder;
+    if (!high) {
+        quotient = low / divisor;
+        remainder = low % divisor;
+    } else {
+        quotient = 0;
+        remainder = high;
+        for (unsigned bit = 64; bit; --bit) {
+            /* Preserve the 65th remainder bit before the portable left shift. */
+            const unsigned carry = (unsigned)(remainder >> 63);
+            remainder = (remainder << 1) | ((low >> (bit - 1)) & 1u);
+            quotient <<= 1;
+            if (carry || remainder >= divisor) {
+                remainder -= divisor;
+                quotient |= 1;
+            }
+        }
+    }
+
+    registers[0] = quotient;
+    registers[2] = remainder;
+    machine->defined_flags &= UINT64_C(1) << USIR_FLAG_DIRECTION;
+    return 1;
+}
+
 static SkrX64RunStatus execute_system(const AddressSpace *space,
                                       const SkrX64SystemInstruction *instruction,
                                       SystemCpu *cpu, SkrBlockCache *cache,
@@ -802,6 +836,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_LEAVE:
         case SKR_X64_SYSTEM_PUSH_FLAGS:
         case SKR_X64_SYSTEM_DIVIDE_SIGNED_DWORD:
+        case SKR_X64_SYSTEM_DIVIDE_UNSIGNED_QWORD:
         case SKR_X64_SYSTEM_PUSH_IMMEDIATE:
         case SKR_X64_SYSTEM_CALL_NEAR:
         case SKR_X64_SYSTEM_CALL_NEAR_REGISTER:
@@ -945,6 +980,9 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             if (status != SKR_X64_RUN_OK) return status;
         } else if (opcode == SKR_X64_SYSTEM_DIVIDE_SIGNED_DWORD) {
             if (!divide_signed_dword(&result->machine, instruction->register_index))
+                return deliver_divide_error(space, cpu, cache, result);
+        } else if (opcode == SKR_X64_SYSTEM_DIVIDE_UNSIGNED_QWORD) {
+            if (!divide_unsigned_qword(&result->machine, instruction->register_index))
                 return deliver_divide_error(space, cpu, cache, result);
         } else if (near_jump) {
             uint64_t target;

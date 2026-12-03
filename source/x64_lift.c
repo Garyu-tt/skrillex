@@ -203,6 +203,10 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     if (!rex && primary == 0x9c)
         return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_PUSH_FLAGS,
                                          .length = position, .operand16 = operand16};
+    if (primary == 0xf7 && (rex & 8u) && position < size && (code[position] & 0xf8u) == 0xf0u)
+        return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_DIVIDE_UNSIGNED_QWORD,
+                                         .length = position + 1,
+                                         .register_index = (code[position] & 7u) | ((rex & 1u) << 3)};
     if (primary == 0xf7 && !operand16 && !(rex & 8u) && position < size &&
         (code[position] & 0xf8u) == 0xf8u)
         return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_DIVIDE_SIGNED_DWORD,

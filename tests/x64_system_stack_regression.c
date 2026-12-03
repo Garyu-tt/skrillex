@@ -60,6 +60,12 @@ enum {
     INDIRECT_JUMP_RIP = 0x150,
     INDIRECT_JUMP_SIB = 0x158,
     INDIRECT_JUMP_BASE = 0x160,
+    DIV_RDI = 0x168,
+    DIV_RAX = 0x16c,
+    DIV_RDX = 0x170,
+    DIV_DE_HANDLER = 0x174,
+    DIV_DE_IRETQ = DIV_DE_HANDLER + 5,
+    DIV_R12 = 0x17c,
     BOOT_CS = 8,
     BOOT_SS = 16,
     TARGET_CS = 24,
@@ -182,7 +188,16 @@ static const uint8_t guest_code[] = {
     [DE_IRETQ] = 0x48, 0xcf,
     [INDIRECT_JUMP_RIP] = 0xff, 0x25, 0xaa, 0x1f, 0, 0,            /* jmp [STACK_VA1+0x100] */
     [INDIRECT_JUMP_SIB] = 0x43, 0xff, 0x64, 0xd5, 0x04,            /* jmp [r13+r10*8+4] */
-    [INDIRECT_JUMP_BASE] = 0xff, 0x23                              /* jmp [rbx] */
+    [INDIRECT_JUMP_BASE] = 0xff, 0x23,                             /* jmp [rbx] */
+    [DIV_RDI] = 0x48, 0xf7, 0xf7,                                 /* div rdi */
+    0xcc,
+    [DIV_RAX] = 0x48, 0xf7, 0xf0,                                 /* div rax */
+    0xcc,
+    [DIV_RDX] = 0x48, 0xf7, 0xf2,                                 /* div rdx */
+    0xcc,
+    [DIV_DE_HANDLER] = 0xbf, 5, 0, 0, 0,                          /* mov edi,5 */
+    [DIV_DE_IRETQ] = 0x48, 0xcf,
+    [DIV_R12] = 0x49, 0xf7, 0xf4                                  /* div r12 */
 };
 
 static const SkrX64MmuConfig paging = {
@@ -550,6 +565,54 @@ static void verify_signed_dword_division(SkrX64RunMode mode) {
     }
 }
 
+static void verify_unsigned_qword_division(SkrX64RunMode mode) {
+    static const uint8_t linux_div_rdi[] = {0x48, 0xf7, 0xf7};
+    static const struct {
+        unsigned offset, divisor_register;
+        uint64_t high, low, divisor, quotient, remainder;
+    } cases[] = {
+        {DIV_RDI, 7, 0, 100, 9, 11, 1},
+        {DIV_RDI, 7, 1, 0, 3, UINT64_C(0x5555555555555555), 1},
+        {DIV_RDI, 7, UINT64_C(0x123456789abcdef0), UINT64_C(0xfedcba9876543210),
+         UINT64_C(0xf0f0f0f0f0f0f0f0), UINT64_C(0x13579be02468ace0),
+         UINT64_C(0x2020202020202010)},
+        {DIV_RDI, 7, UINT64_C(0x8000000000000000), UINT64_C(0xfedcba9876543210),
+         UINT64_C(0x8000000000000001), UINT64_MAX, UINT64_C(0x7edcba9876543211)},
+        {DIV_RAX, 0, 0, UINT64_C(0x9b437611eadda268), UINT64_C(0x9b437611eadda268),
+         1, 0},
+        {DIV_R12, 12, 0, 123, 10, 12, 3}
+    };
+    assert(!memcmp(guest_code + DIV_RDI, linux_div_rdi, sizeof linux_div_rdi));
+    Fixture fixture;
+    init_fixture(&fixture);
+    for (unsigned cpl = 0; cpl <= 3; cpl += 3) {
+        for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
+            const uint64_t rip = CODE_VA + cases[sample].offset;
+            SkrX64SystemState state = initial_state(rip, STACK_GUARD - 16, cpl);
+            if (sample & 1) state.rflags &= ~RFLAGS_DF;
+            state.rflags |= SKR_X64_INTERRUPT_RFLAGS_RF;
+            state.registers[0] = cases[sample].low;
+            state.registers[2] = cases[sample].high;
+            state.registers[cases[sample].divisor_register] = cases[sample].divisor;
+            uint64_t expected[16];
+            memcpy(expected, state.registers, sizeof expected);
+            expected[0] = cases[sample].quotient;
+            expected[2] = cases[sample].remainder;
+            const uint64_t expected_rflags = SKR_X64_INTERRUPT_RFLAGS_FIXED |
+                                             SKR_X64_INTERRUPT_RFLAGS_IF |
+                                             (state.rflags & RFLAGS_DF);
+
+            SkrX64RunResult result;
+            assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+            assert(result.instructions == 1 && !result.exception_entries);
+            assert(state.rip == rip + 3 && result.guest_pc == state.rip);
+            assert(!memcmp(state.registers, expected, sizeof expected));
+            assert(state.rflags == expected_rflags);
+            assert(state.defined_flags == (UINT64_C(1) << USIR_FLAG_DIRECTION));
+        }
+    }
+}
+
 static void set_divide_error_gate(Fixture *fixture, uint64_t handler) {
     const uint64_t low = (handler & 0xffff) | ((uint64_t)BOOT_CS << 16) |
                          (UINT64_C(0x8e) << 40) | ((handler & UINT64_C(0xffff0000)) << 32);
@@ -614,6 +677,88 @@ static void verify_divide_error_and_retry(SkrX64RunMode mode) {
     state.registers[12] = 0;
     assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_DIVIDE_FAULT);
     assert(!result.instructions && result.exception_entries == 1 && state.rip == rip);
+    assert(state.registers[4] == rsp - 40 && state.cr2 == cr2);
+    assert(read_le(&fixture.machine, frame - 8, 8) == SENTINEL);
+}
+
+static void verify_unsigned_qword_divide_error_and_retry(SkrX64RunMode mode) {
+    static const struct {
+        unsigned offset, divisor_register;
+        uint64_t high, low, divisor;
+    } faults[] = {
+        {DIV_RDI, 7, 0, 19, 0},
+        {DIV_RDI, 7, 5, UINT64_MAX, 5},
+        {DIV_RDI, 7, 6, 0, 5},
+        {DIV_RAX, 0, 0, 0, 0},
+        {DIV_RDX, 2, 0, UINT64_MAX, 0},
+        {DIV_RDX, 2, 1, UINT64_MAX, 1}
+    };
+    const uint64_t rsp = STACK_VA0 + 0x100;
+    const uint64_t frame = STACK_PA0 + 0x100 - 5 * sizeof(uint64_t);
+    const uint64_t cr2 = UINT64_C(0x1002000);
+    for (unsigned cpl = 0; cpl <= 3; cpl += 3) {
+        Fixture fixture;
+        init_fixture(&fixture);
+        for (size_t sample = 0; sample < sizeof faults / sizeof faults[0]; ++sample) {
+            const uint64_t rip = CODE_VA + faults[sample].offset;
+            SkrX64SystemState state = initial_state(rip, rsp, cpl);
+            state.rflags |= SKR_X64_INTERRUPT_RFLAGS_RF;
+            state.defined_flags &= ~(UINT64_C(1) << USIR_FLAG_PARITY);
+            state.registers[0] = faults[sample].low;
+            state.registers[2] = faults[sample].high;
+            state.registers[faults[sample].divisor_register] = faults[sample].divisor;
+            state.cr2 = cr2;
+            const SkrX64SystemState before = state;
+            SkrX64RunResult result;
+            assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+            assert(!result.instructions && !result.exception_entries);
+            assert(result.interrupt_vector == SKR_X64_INTERRUPT_DIVIDE_ERROR_VECTOR);
+            assert(result.interrupt_status == SKR_X64_INTERRUPT_INVALID_GATE);
+            assert(state.rip == rip && state.cr2 == cr2 && state.rflags == before.rflags);
+            assert(state.defined_flags == before.defined_flags);
+            assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+            assert(read_le(&fixture.machine, frame, 8) == SENTINEL);
+        }
+    }
+
+    Fixture fixture;
+    init_fixture(&fixture);
+    const uint64_t rip = CODE_VA + DIV_RDI;
+    set_divide_error_gate(&fixture, CODE_VA + DIV_DE_HANDLER);
+    SkrX64SystemState state = initial_state(rip, rsp, 0);
+    state.cr2 = cr2;
+    state.registers[0] = 19;
+    state.registers[2] = 0;
+    state.registers[7] = 0;
+    SkrX64RunResult result;
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && result.exception_entries == 1);
+    assert(state.rip == CODE_VA + DIV_DE_IRETQ && state.cr2 == cr2);
+    assert(state.registers[0] == 19 && state.registers[2] == 0 && state.registers[7] == 5);
+    assert(state.registers[4] == rsp - 40);
+    const uint64_t saved[] = {rip, BOOT_CS, RFLAGS | SKR_X64_INTERRUPT_RFLAGS_RF, rsp, BOOT_SS};
+    for (size_t slot = 0; slot < sizeof saved / sizeof saved[0]; ++slot)
+        assert(read_le(&fixture.machine, frame + slot * 8, 8) == saved[slot]);
+    assert(read_le(&fixture.machine, frame - 8, 8) == SENTINEL);
+
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.interrupt_returns == 1 && state.rip == rip && state.registers[4] == rsp);
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && !result.exception_entries && state.rip == rip + 3);
+    assert(state.registers[0] == 3 && state.registers[2] == 4 && state.registers[7] == 5);
+    assert(state.rflags == (SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF |
+                            RFLAGS_DF));
+    assert(state.defined_flags == (UINT64_C(1) << USIR_FLAG_DIRECTION));
+
+    set_divide_error_gate(&fixture, rip);
+    state = initial_state(rip, rsp, 0);
+    state.cr2 = cr2;
+    state.registers[0] = 19;
+    state.registers[2] = 0;
+    state.registers[7] = 0;
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_DIVIDE_FAULT);
+    assert(!result.instructions && result.exception_entries == 1 && state.rip == rip);
+    assert(state.registers[0] == 19 && state.registers[2] == 0 && state.registers[7] == 0);
     assert(state.registers[4] == rsp - 40 && state.cr2 == cr2);
     assert(read_le(&fixture.machine, frame - 8, 8) == SENTINEL);
 }
@@ -1687,6 +1832,8 @@ static void verify_stack(SkrX64RunMode mode) {
     verify_pushf_ram_only(mode);
     verify_signed_dword_division(mode);
     verify_divide_error_and_retry(mode);
+    verify_unsigned_qword_division(mode);
+    verify_unsigned_qword_divide_error_and_retry(mode);
     verify_movs_widths_and_segments(mode);
     verify_rep_movs_direction_and_zero_count(mode);
     verify_rep_movs_split_fault_and_resume(mode);
@@ -1707,6 +1854,7 @@ int main(void) {
     puts("AMD64 system -> USIR -> LEAVE widths and precise stack faults: PASS");
     puts("AMD64 system -> USIR -> PUSHFQ/PUSHF flags and precise stack faults: PASS");
     puts("AMD64 system -> USIR -> signed dword division and precise divide error: PASS");
+    puts("AMD64 system -> USIR -> unsigned qword division and precise divide error: PASS");
     puts("AMD64 system -> USIR -> STOS widths, restart and work quantum: PASS");
     if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
         verify_stack(SKR_X64_RUN_NATIVE);
@@ -1717,6 +1865,7 @@ int main(void) {
         puts("AMD64 system -> AArch64 -> LEAVE widths and precise stack faults: PASS");
         puts("AMD64 system -> AArch64 -> PUSHFQ/PUSHF flags and precise stack faults: PASS");
         puts("AMD64 system -> AArch64 -> signed dword division and precise divide error: PASS");
+        puts("AMD64 system -> AArch64 -> unsigned qword division and precise divide error: PASS");
         puts("AMD64 system -> AArch64 -> STOS widths, restart and work quantum: PASS");
     }
     return 0;
