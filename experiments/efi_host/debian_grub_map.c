@@ -19,6 +19,11 @@ enum { PAGE = 4096, ROOT = 0x1000, LEAF0 = 0x4000, LEAF1 = 0x9000,
        EXTRA_TABLES = 0x300000, ARENA = 0x400000, LARGE_END = ARENA + PAGE * SKR_EFI_MAX_PAGES,
        LEAF_BYTES = PAGE * 512, EXTRA_COUNT = (LARGE_END - ARENA + LEAF_BYTES - 1) / LEAF_BYTES };
 
+#ifdef SKR_DEBIAN_ENTRY
+#include "debian_entry.inc"
+#include <openssl/sha.h>
+#endif
+
 static uint64_t leaf(unsigned index) {
     if (index == 0) return LEAF0;
     if (index == 1) return LEAF1;
@@ -70,6 +75,10 @@ static int inspect_paging(SkrMachine *map, const SkrPe64Image *image, uint8_t *a
     for (size_t i=0;i<sizeof absent/sizeof absent[0];++i)
         if (skr_x64_mmu_probe(map,&config,absent[i],SKR_X64_MMU_READ,3,&walk) != SKR_X64_MMU_PAGE_FAULT ||
             (walk.page_fault_error & SKR_X64_MMU_PF_PRESENT)) return 1;
+#ifdef SKR_DEBIAN_ENTRY
+    if (!arena || charged != IMAGE_BUDGET + (3+5+EXTRA_COUNT+SKR_EFI_MAX_PAGES)*PAGE) return 1;
+    return first_entry(map,image,&config,services);
+#endif
     if (arena) {
         uint64_t first, tail;
         const uint64_t slot = 0x7000;
@@ -138,6 +147,18 @@ int main(int argc, char **argv) {
         info.st_size != SNAPSHOT_SIZE) return 2;
     const uint8_t *snapshot = mmap(NULL,SNAPSHOT_SIZE,PROT_READ,MAP_PRIVATE,(int)fd,0);
     if (snapshot == MAP_FAILED) return 2;
+#ifdef SKR_DEBIAN_ENTRY
+    /* Restrict the internal executable even if invoked outside the verifier. */
+    static const unsigned char expected[SHA256_DIGEST_LENGTH] = {
+        0x97,0x0b,0xcc,0xf3,0x0d,0x50,0xa1,0x0b,0x6f,0x85,0x59,0x47,0x4a,0x8d,0xe0,0xf6,
+        0x12,0x18,0x43,0x1c,0x0f,0x96,0x9a,0x22,0x23,0x1f,0x8c,0x85,0x42,0x57,0x35,0x65
+    };
+    unsigned char digest[SHA256_DIGEST_LENGTH];
+    if (!SHA256(snapshot,SNAPSHOT_SIZE,digest) || memcmp(digest,expected,sizeof digest)) {
+        munmap((void *)snapshot,SNAPSHOT_SIZE);
+        return 2;
+    }
+#endif
     SkrPe64Image image = {0};
     SkrPe64Status status = skr_pe64_load_efi_application(snapshot,SNAPSHOT_SIZE,&image);
     int rc = 1;

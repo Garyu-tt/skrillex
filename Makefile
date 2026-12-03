@@ -444,3 +444,7 @@ $(BUILD_DIR)/efi-host-signed: experiments/efi_host/main.c experiments/efi_host/s
 # Host-only physical image map inspection. No CPU or EFI runner is linked.
 $(BUILD_DIR)/debian-grub-map: experiments/efi_host/debian_grub_map.c source/efi_pages.c source/pe64_image.c source/machine.c source/x64_mmu.c $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -DSKR_EFI_DEBIAN_MAP_ONLY $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+# Opt-in Linux reference execution of the pinned Debian image only.
+$(BUILD_DIR)/debian-grub-entry: experiments/efi_host/debian_grub_map.c experiments/efi_host/debian_entry.inc source/efi_pages.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -DSKR_EFI_DEBIAN_MAP_ONLY -DSKR_DEBIAN_ENTRY $(filter %.c,$^) $(LDFLAGS) -lcrypto -o "$@"
