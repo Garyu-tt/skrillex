@@ -594,6 +594,28 @@ static void check_immediate_memory_moves(UsirProgram *program) {
     assert(!result.needs_more);
 }
 
+static void check_word_extended_register_or(UsirProgram *program) {
+    const uint8_t bytes[] = {0x66, 0x41, 0x81, 0xcd, 0xf5, 0x40, 0xc3}; /* Linux OR R13W,0x40f5. */
+    const uint64_t pc = UINT64_C(0xffffffff8127120c);
+    const uint64_t defined = FLAG(CARRY) | FLAG(OVERFLOW) | FLAG(PARITY) |
+                             FLAG(ZERO) | FLAG(SIGN) | FLAG(DIRECTION);
+    UsirMachine machine = {
+        .registers = {[5] = UINT64_C(0xfeedface), [13] = UINT64_C(0xaabbccddeeff8002)},
+        .flags = FLAG(CARRY) | FLAG(OVERFLOW) | FLAG(DIRECTION),
+        .defined_flags = FLAG(CARRY) | FLAG(OVERFLOW) | FLAG(DIRECTION)
+    };
+    SkrX64LiftResult lift;
+    assert(skr_x64_lift_block(bytes, sizeof bytes, pc, program, &lift) == USIR_STATUS_OK);
+    assert(lift.instruction_count == 2 && lift.bytes_consumed == sizeof bytes);
+    assert(usir_execute(program, &machine, NULL) == USIR_STATUS_OK);
+    assert(machine.registers[5] == UINT64_C(0xfeedface));
+    assert(machine.registers[13] == UINT64_C(0xaabbccddeeffc0f7));
+    assert((machine.flags & defined) == (FLAG(DIRECTION) | FLAG(SIGN)));
+    assert(machine.defined_flags == defined);
+    assert(skr_x64_lift_block(bytes, 5, pc, program, &lift) == USIR_STATUS_UNSUPPORTED);
+    assert(lift.needs_more && !lift.instruction_count);
+}
+
 static void check_word_accumulator_and(UsirProgram *program) {
     const uint8_t bytes[] = {0x66, 0x25, 0x00, 0xb0, 0xc3}; /* Linux AND AX,0xb000. */
     const uint64_t pc = UINT64_C(0xffffffff81271200);
@@ -968,6 +990,7 @@ int main(void) {
     check_memory_boundaries(&program);
     check_dword_memory(&program);
     check_immediate_memory_moves(&program);
+    check_word_extended_register_or(&program);
     check_word_accumulator_and(&program);
     check_byte_register_moves(&program);
     check_narrow_register_immediates(&program);
@@ -985,5 +1008,6 @@ int main(void) {
     puts("AMD64 immediate MOV to registers and memory, including RIP-relative: PASS");
     puts("AMD64 immediate byte MOV register lanes and preserved flags: PASS");
     puts("AMD64 word accumulator AND preserves upper bits and updates logical flags: PASS");
+    puts("AMD64 word immediate OR preserves extended register upper bits: PASS");
     return 0;
 }
