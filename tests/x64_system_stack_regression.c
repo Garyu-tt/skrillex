@@ -521,6 +521,14 @@ static void verify_efi_page_errors(void) {
     assert(skr_efi_get_memory_map(&pages, out+8, out+64, out+16, out+24, out+32) == 0);
     assert(read_le(&machine, out+64, 4) == 2 && read_le(&machine, out+104, 4) == 7);
     assert(read_le(&machine, out+112, 8) == base+PAGE);
+    uint64_t args[16] = {[1] = out+8, [2] = out+64, [8] = out+16, [9] = out+24};
+    args[4] = UINT64_MAX - 39;
+    assert(skr_efi_call_page_service(&pages, SKR_EFI_GET_MEMORY_MAP_SLOT, args) ==
+           UINT64_C(0x8000000000000002));
+    args[4] = out + sizeof outputs;
+    assert(skr_efi_call_page_service(&pages, SKR_EFI_GET_MEMORY_MAP_SLOT, args) ==
+           UINT64_C(0x8000000000000002));
+    assert(skr_efi_call_page_service(&pages, 0, args) == UINT64_C(0x8000000000000003));
     uint8_t before[sizeof outputs];
     memcpy(before, outputs, sizeof before);
     assert(skr_efi_allocate_pages(&pages, 0, 2, 2, out) == UINT64_C(0x8000000000000009));
@@ -534,7 +542,7 @@ static void verify_efi_page_errors(void) {
     assert(read_le(&machine, out+64, 4) == 7 && read_le(&machine, out+88, 8) == 2);
 }
 
-static void verify_registered_efi_pages(void) {
+static void verify_registered_efi_pages(const char *export_path) {
     static const uint8_t application[] = {
         0x53, /* push   rbx */
         0x48, 0x81, 0xec, 0x80, 0x00, 0x00, 0x00, /* sub    rsp,0x80 */
@@ -624,18 +632,25 @@ static void verify_registered_efi_pages(void) {
         0x5b, /* pop    rbx */
         0xc3, /* ret */
     };
+    uint8_t file[1024];
+    make_pe_image(file, application, sizeof application, export_path ? 0x10000 : CODE_VA + 0x10000, 10);
+    if (export_path) {
+        FILE *out = fopen(export_path, "wbx");
+        assert(out && fwrite(file, 1, sizeof file, out) == sizeof file);
+        assert(fclose(out) == 0);
+        return;
+    }
     Fixture fixture;
     init_fixture(&fixture);
     SkrMachine *machine = &fixture.machine;
     const uint64_t arena = CODE_VA + 0x18000, stack = arena + PAGE;
-    uint8_t ram[PAGE], stack_bytes[PAGE] = {0}, file[1024];
+    uint8_t ram[PAGE], stack_bytes[PAGE] = {0};
     SkrEfiPages pages = {0};
     assert(skr_efi_pages_map(&pages, machine, arena, ram, 1) == SKR_MACHINE_OK);
     assert(skr_machine_map_ram(machine, stack, stack_bytes, PAGE,
                                SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
     write64(machine, leaf_address(arena), arena | STACK_LEAF);
     write64(machine, leaf_address(stack), stack | STACK_LEAF);
-    make_pe_image(file, application, sizeof application, CODE_VA + 0x10000, 10);
     SkrPe64Image image = {0};
     assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_OK);
     assert(skr_machine_map_ram(machine, CODE_PA + PAGE, image.sections[0].bytes, image.code_size,
@@ -659,10 +674,7 @@ static void verify_registered_efi_pages(void) {
         if (state.rip >= CODE_VA + thunk && state.rip < CODE_VA + thunk + 3) {
             unsigned service = (unsigned)(state.rip - CODE_VA - thunk);
             ++calls[service];
-            if (service == 0) r[0] = skr_efi_allocate_pages(&pages, r[1], r[2], r[8], r[9]);
-            else if (service == 1) r[0] = skr_efi_free_pages(&pages, r[1], r[2]);
-            else r[0] = skr_efi_get_memory_map(&pages, r[1], r[2], r[8], r[9],
-                                                read_le(machine, r[4] + 40, 8));
+            r[0] = skr_efi_call_page_service(&pages, SKR_EFI_ALLOCATE_PAGES_SLOT + 8 * service, r);
         }
         SkrX64RunResult result;
         assert(run_window(&fixture, CODE_VA, image.code_start + image.code_size - CODE_VA,
@@ -2377,9 +2389,14 @@ static void verify_stack(SkrX64RunMode mode) {
     verify_application_ret_stays_terminal(mode);
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    if (argc == 3 && !strcmp(argv[1],"--write-efi-page-probe")) {
+        verify_registered_efi_pages(argv[2]);
+        return 0;
+    }
+    if (argc != 1) return 2;
     verify_efi_page_errors();
-    verify_registered_efi_pages();
+    verify_registered_efi_pages(NULL);
     puts("EFI page registry: guest allocation, RAM access, maps and release: PASS");
     verify_efi_pe_map_roundtrip();
     puts("AMD64 PE32+ EFI guest: GetMemoryMap retry and descriptor verification: PASS");

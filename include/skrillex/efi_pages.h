@@ -24,4 +24,12 @@ uint64_t skr_efi_free_pages(SkrEfiPages *pages, uint64_t address, uint64_t count
 uint64_t skr_efi_get_memory_map(const SkrEfiPages *pages,
                                 uint64_t size, uint64_t map, uint64_t key,
                                 uint64_t stride, uint64_t version);
+/* Offsets in the x64 EFI_BOOT_SERVICES table. The launcher selects a slot
+ * only after resolving a guest service entry. Stack and output pointers must
+ * be in an identity-mapped guest ABI address space owned by that launcher.
+ * Return the EFI status for RAX; the runner handles the guest RET. */
+enum { SKR_EFI_ALLOCATE_PAGES_SLOT = 40, SKR_EFI_FREE_PAGES_SLOT = 48,
+       SKR_EFI_GET_MEMORY_MAP_SLOT = 56 };
+uint64_t skr_efi_call_page_service(SkrEfiPages *pages, unsigned slot,
+                                   const uint64_t registers[16]);
 #endif
