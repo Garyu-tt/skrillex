@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "skrillex/x64_run.h"
 #include "skrillex/pe64_image.h"
+#include "skrillex/efi_pages.h"
 #include "pe64_fixture.h"
 
 #include <assert.h>
@@ -501,6 +502,183 @@ static void verify_efi_pe_map_roundtrip(void) {
                           &state, 1, SKR_X64_RUN_REFERENCE, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
     }
     assert(calls == 2 && state.registers[0] == 0 && state.registers[4] == entry_rsp + 8);
+    skr_pe64_free(&image);
+}
+
+static void verify_efi_page_errors(void) {
+    SkrMachine machine = {0};
+    SkrEfiPages pages = {0};
+    uint8_t ram[2 * PAGE], outputs[256] = {0};
+    const uint64_t base = 0x40000, out = 0x80000;
+    assert(skr_machine_map_ram(&machine, out, outputs, sizeof outputs,
+                               SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    assert(skr_efi_pages_map(&pages, &machine, out, ram, 2) == SKR_MACHINE_OVERLAP);
+    assert(!pages.count && !pages.key);
+    assert(skr_efi_pages_map(&pages, &machine, base, ram, 2) == SKR_MACHINE_OK);
+    assert(skr_efi_allocate_pages(&pages, 0, 2, 1, out) == 0);
+    assert(read_le(&machine, out, 8) == base && pages.key == 2);
+    write64(&machine, out + 8, 40);
+    assert(skr_efi_get_memory_map(&pages, out+8, 0, 0, 0, 0) == UINT64_C(0x8000000000000005));
+    assert(read_le(&machine, out+8, 8) == 80);
+    assert(skr_efi_get_memory_map(&pages, out+8, out+64, out+16, out+24, out+32) == 0);
+    assert(read_le(&machine, out+64, 4) == 2 && read_le(&machine, out+104, 4) == 7);
+    assert(read_le(&machine, out+112, 8) == base+PAGE);
+    uint8_t before[sizeof outputs];
+    memcpy(before, outputs, sizeof before);
+    assert(skr_efi_allocate_pages(&pages, 0, 2, 2, out) == UINT64_C(0x8000000000000009));
+    assert(skr_efi_allocate_pages(&pages, 1, 2, 1, out) == UINT64_C(0x8000000000000003));
+    assert(skr_efi_free_pages(&pages, base, 2) == UINT64_C(0x800000000000000e));
+    assert(skr_efi_get_memory_map(&pages, out+8, out+64, out+16, out+24, out+32) == 0);
+    assert(!memcmp(before, outputs, sizeof before) && pages.key == 2);
+    assert(skr_efi_free_pages(&pages, base, 1) == 0);
+    assert(skr_efi_get_memory_map(&pages, out+8, out+64, out+16, out+24, out+32) == 0);
+    assert(read_le(&machine, out+8, 8) == 40 && read_le(&machine, out+16, 8) == 3);
+    assert(read_le(&machine, out+64, 4) == 7 && read_le(&machine, out+88, 8) == 2);
+}
+
+static void verify_registered_efi_pages(void) {
+    static const uint8_t application[] = {
+        0x53, /* push   rbx */
+        0x48, 0x81, 0xec, 0x80, 0x00, 0x00, 0x00, /* sub    rsp,0x80 */
+        0x48, 0x8b, 0x5a, 0x60, /* mov    rbx,QWORD PTR [rdx+0x60] */
+        0xb8, 0x28, 0x00, 0x00, 0x00, /* mov    eax,0x28 */
+        0x48, 0x89, 0x44, 0x24, 0x28, /* mov    QWORD PTR [rsp+0x28],rax */
+        0x48, 0x8d, 0x4c, 0x24, 0x28, /* lea    rcx,[rsp+0x28] */
+        0x48, 0x8d, 0x54, 0x24, 0x48, /* lea    rdx,[rsp+0x48] */
+        0x4c, 0x8d, 0x44, 0x24, 0x30, /* lea    r8,[rsp+0x30] */
+        0x4c, 0x8d, 0x4c, 0x24, 0x38, /* lea    r9,[rsp+0x38] */
+        0x48, 0x8d, 0x44, 0x24, 0x40, /* lea    rax,[rsp+0x40] */
+        0x48, 0x89, 0x44, 0x24, 0x20, /* mov    QWORD PTR [rsp+0x20],rax */
+        0xff, 0x53, 0x38, /* call   QWORD PTR [rbx+0x38] */
+        0x48, 0x85, 0xc0, /* test   rax,rax */
+        0x0f, 0x85, 0x1d, 0x01, 0x00, 0x00, /* jne    15d <fail> */
+        0x4c, 0x8b, 0x54, 0x24, 0x48, /* mov    r10,QWORD PTR [rsp+0x48] */
+        0xb8, 0x07, 0x00, 0x00, 0x00, /* mov    eax,0x7 */
+        0x49, 0x39, 0xc2, /* cmp    r10,rax */
+        0x0f, 0x85, 0x0a, 0x01, 0x00, 0x00, /* jne    15d <fail> */
+        0x4c, 0x8b, 0x54, 0x24, 0x30, /* mov    r10,QWORD PTR [rsp+0x30] */
+        0xb8, 0x01, 0x00, 0x00, 0x00, /* mov    eax,0x1 */
+        0x49, 0x39, 0xc2, /* cmp    r10,rax */
+        0x0f, 0x85, 0xf7, 0x00, 0x00, 0x00, /* jne    15d <fail> */
+        0x31, 0xc9, /* xor    ecx,ecx */
+        0xba, 0x02, 0x00, 0x00, 0x00, /* mov    edx,0x2 */
+        0x41, 0xb8, 0x01, 0x00, 0x00, 0x00, /* mov    r8d,0x1 */
+        0x4c, 0x8d, 0x4c, 0x24, 0x70, /* lea    r9,[rsp+0x70] */
+        0xff, 0x53, 0x28, /* call   QWORD PTR [rbx+0x28] */
+        0x48, 0x85, 0xc0, /* test   rax,rax */
+        0x0f, 0x85, 0xd9, 0x00, 0x00, 0x00, /* jne    15d <fail> */
+        0x48, 0x8b, 0x54, 0x24, 0x70, /* mov    rdx,QWORD PTR [rsp+0x70] */
+        0xb8, 0x78, 0x56, 0x34, 0x12, /* mov    eax,0x12345678 */
+        0x48, 0x89, 0x02, /* mov    QWORD PTR [rdx],rax */
+        0x4c, 0x8b, 0x12, /* mov    r10,QWORD PTR [rdx] */
+        0x49, 0x39, 0xc2, /* cmp    r10,rax */
+        0x0f, 0x85, 0xc0, 0x00, 0x00, 0x00, /* jne    15d <fail> */
+        0xb8, 0x28, 0x00, 0x00, 0x00, /* mov    eax,0x28 */
+        0x48, 0x89, 0x44, 0x24, 0x28, /* mov    QWORD PTR [rsp+0x28],rax */
+        0x48, 0x8d, 0x4c, 0x24, 0x28, /* lea    rcx,[rsp+0x28] */
+        0x48, 0x8d, 0x54, 0x24, 0x48, /* lea    rdx,[rsp+0x48] */
+        0x4c, 0x8d, 0x44, 0x24, 0x30, /* lea    r8,[rsp+0x30] */
+        0x4c, 0x8d, 0x4c, 0x24, 0x38, /* lea    r9,[rsp+0x38] */
+        0x48, 0x8d, 0x44, 0x24, 0x40, /* lea    rax,[rsp+0x40] */
+        0x48, 0x89, 0x44, 0x24, 0x20, /* mov    QWORD PTR [rsp+0x20],rax */
+        0xff, 0x53, 0x38, /* call   QWORD PTR [rbx+0x38] */
+        0x48, 0x85, 0xc0, /* test   rax,rax */
+        0x0f, 0x85, 0x8c, 0x00, 0x00, 0x00, /* jne    15d <fail> */
+        0x4c, 0x8b, 0x54, 0x24, 0x48, /* mov    r10,QWORD PTR [rsp+0x48] */
+        0xb8, 0x02, 0x00, 0x00, 0x00, /* mov    eax,0x2 */
+        0x49, 0x39, 0xc2, /* cmp    r10,rax */
+        0x75, 0x7d, /* jne    15d <fail> */
+        0x4c, 0x8b, 0x54, 0x24, 0x30, /* mov    r10,QWORD PTR [rsp+0x30] */
+        0xb8, 0x02, 0x00, 0x00, 0x00, /* mov    eax,0x2 */
+        0x49, 0x39, 0xc2, /* cmp    r10,rax */
+        0x75, 0x6e, /* jne    15d <fail> */
+        0x48, 0x8b, 0x4c, 0x24, 0x70, /* mov    rcx,QWORD PTR [rsp+0x70] */
+        0x48, 0x8b, 0x44, 0x24, 0x50, /* mov    rax,QWORD PTR [rsp+0x50] */
+        0x48, 0x39, 0xc8, /* cmp    rax,rcx */
+        0x75, 0x5f, /* jne    15d <fail> */
+        0xba, 0x01, 0x00, 0x00, 0x00, /* mov    edx,0x1 */
+        0xff, 0x53, 0x30, /* call   QWORD PTR [rbx+0x30] */
+        0x48, 0x85, 0xc0, /* test   rax,rax */
+        0x75, 0x52, /* jne    15d <fail> */
+        0xb8, 0x28, 0x00, 0x00, 0x00, /* mov    eax,0x28 */
+        0x48, 0x89, 0x44, 0x24, 0x28, /* mov    QWORD PTR [rsp+0x28],rax */
+        0x48, 0x8d, 0x4c, 0x24, 0x28, /* lea    rcx,[rsp+0x28] */
+        0x48, 0x8d, 0x54, 0x24, 0x48, /* lea    rdx,[rsp+0x48] */
+        0x4c, 0x8d, 0x44, 0x24, 0x30, /* lea    r8,[rsp+0x30] */
+        0x4c, 0x8d, 0x4c, 0x24, 0x38, /* lea    r9,[rsp+0x38] */
+        0x48, 0x8d, 0x44, 0x24, 0x40, /* lea    rax,[rsp+0x40] */
+        0x48, 0x89, 0x44, 0x24, 0x20, /* mov    QWORD PTR [rsp+0x20],rax */
+        0xff, 0x53, 0x38, /* call   QWORD PTR [rbx+0x38] */
+        0x48, 0x85, 0xc0, /* test   rax,rax */
+        0x75, 0x22, /* jne    15d <fail> */
+        0x4c, 0x8b, 0x54, 0x24, 0x48, /* mov    r10,QWORD PTR [rsp+0x48] */
+        0xb8, 0x07, 0x00, 0x00, 0x00, /* mov    eax,0x7 */
+        0x49, 0x39, 0xc2, /* cmp    r10,rax */
+        0x75, 0x13, /* jne    15d <fail> */
+        0x4c, 0x8b, 0x54, 0x24, 0x30, /* mov    r10,QWORD PTR [rsp+0x30] */
+        0xb8, 0x03, 0x00, 0x00, 0x00, /* mov    eax,0x3 */
+        0x49, 0x39, 0xc2, /* cmp    r10,rax */
+        0x75, 0x04, /* jne    15d <fail> */
+        0x31, 0xc0, /* xor    eax,eax */
+        0xeb, 0x05, /* jmp    162 <done> */
+        0xb8, 0x01, 0x00, 0x00, 0x00, /* mov    eax,0x1 */
+        0x48, 0x81, 0xc4, 0x80, 0x00, 0x00, 0x00, /* add    rsp,0x80 */
+        0x5b, /* pop    rbx */
+        0xc3, /* ret */
+    };
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrMachine *machine = &fixture.machine;
+    const uint64_t arena = CODE_VA + 0x18000, stack = arena + PAGE;
+    uint8_t ram[PAGE] = {0}, stack_bytes[PAGE] = {0}, file[1024];
+    SkrEfiPages pages = {0};
+    assert(skr_efi_pages_map(&pages, machine, arena, ram, 1) == SKR_MACHINE_OK);
+    assert(skr_machine_map_ram(machine, stack, stack_bytes, PAGE,
+                               SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    write64(machine, leaf_address(arena), arena | STACK_LEAF);
+    write64(machine, leaf_address(stack), stack | STACK_LEAF);
+    make_pe_image(file, application, sizeof application, CODE_VA + 0x10000, 10);
+    SkrPe64Image image = {0};
+    assert(skr_pe64_load_efi_fixed(file, sizeof file, &image) == SKR_PE64_UNSUPPORTED);
+    put(file + 0x98 + 70, 2, 0); /* Fixed-base EFI profile. */
+    assert(skr_pe64_load_efi_fixed(file, sizeof file, &image) == SKR_PE64_OK);
+    assert(skr_machine_map_ram(machine, CODE_PA + PAGE, image.sections[0].bytes, image.code_size,
+                               SKR_MACHINE_READ | SKR_MACHINE_EXECUTE) == SKR_MACHINE_OK);
+    write64(machine, leaf_address(image.code_start), (CODE_PA + PAGE) | PTE_PRESENT | PTE_USER);
+
+    /* Test dispatcher: intercept three service addresses and let each guest RET execute. */
+    const unsigned thunk = EFI_CALL + 8;
+    memset(fixture.code + thunk, 0xc3, 3);
+    for (unsigned i = 0; i < 3; ++i) write64(machine, stack + 40 + 8*i, CODE_VA + thunk + i);
+    write64(machine, stack + 512 + 96, stack);
+    uint64_t entry_rsp = stack + PAGE - 40, return_pc = CODE_VA + EFI_CALL + 7;
+    write64(machine, entry_rsp, return_pc);
+    SkrX64SystemState state = initial_state(image.entry, entry_rsp, 3);
+    state.registers[1] = 0x10000;
+    state.registers[2] = stack + 512;
+    unsigned calls[3] = {0};
+    for (unsigned step = 0; state.rip != return_pc; ++step) {
+        assert(step < 200);
+        uint64_t *r = state.registers;
+        if (state.rip >= CODE_VA + thunk && state.rip < CODE_VA + thunk + 3) {
+            unsigned service = (unsigned)(state.rip - CODE_VA - thunk);
+            ++calls[service];
+            if (service == 0) {
+                r[0] = skr_efi_allocate_pages(&pages, r[1], r[2], r[8], r[9]);
+                assert(r[0] == 0 && read_le(machine, r[9], 8) == arena);
+                for (unsigned offset = 0; offset < PAGE; offset += 8)
+                    assert(read_le(machine, arena + offset, 8) == 0);
+            } else if (service == 1) r[0] = skr_efi_free_pages(&pages, r[1], r[2]);
+            else r[0] = skr_efi_get_memory_map(&pages, r[1], r[2], r[8], r[9],
+                                                read_le(machine, r[4] + 40, 8));
+        }
+        SkrX64RunResult result;
+        assert(run_window(&fixture, CODE_VA, image.code_start + image.code_size - CODE_VA,
+                          &state, 1, SKR_X64_RUN_REFERENCE, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    }
+    assert(calls[0] == 1 && calls[1] == 1 && calls[2] == 3);
+    assert(state.registers[0] == 0 && state.registers[4] == entry_rsp + 8);
+    assert(read_le(machine, arena, 8) == 0x12345678);
     skr_pe64_free(&image);
 }
 
@@ -2208,6 +2386,9 @@ static void verify_stack(SkrX64RunMode mode) {
 }
 
 int main(void) {
+    verify_efi_page_errors();
+    verify_registered_efi_pages();
+    puts("EFI page registry: guest allocation, RAM access, maps and release: PASS");
     verify_efi_pe_map_roundtrip();
     puts("AMD64 PE32+ EFI guest: GetMemoryMap retry and descriptor verification: PASS");
     verify_efi_get_memory_map();
