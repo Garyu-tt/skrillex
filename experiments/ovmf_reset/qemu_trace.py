@@ -15,7 +15,7 @@ if hashlib.sha256(code.read_bytes()).hexdigest() != digest:
 local = subprocess.run([sys.argv[3], str(code)], capture_output=True, text=True,
                        check=True, timeout=5).stdout.splitlines()
 states = [[int(x,16) for x in line.split()[2:]] for line in local if line.startswith("state ")]
-if len(states)!=19:
+if len(states)!=20:
     raise RuntimeError("missing reset interpreter states")
 with tempfile.TemporaryDirectory() as tmp:
     bank = Path(tmp) / "vars.fd"
@@ -97,6 +97,15 @@ with tempfile.TemporaryDirectory() as tmp:
                 selector=int.from_bytes(bytes.fromhex(f"{memory(cs[1]+ip+6,2):04x}"),"little")
                 address=int(gdt[1],16)+(selector&0xfff8)
                 print(f"descriptor {address:08x} {memory(address,8):016x}")
+            if step==19:
+                if reg("CR4")!=0 or memory(cs[1]+ip,3)!=0x0f22e0:
+                    raise RuntimeError("unexpected CR4 boundary")
+                if not request("s")[0].startswith(("T05","S05")):
+                    raise RuntimeError("reference CR4 step failed")
+                rc,after=request("qRcmd," + b"info registers".hex())
+                if rc!="OK" or "CR4=00000640" not in after or "EIP=fffffeb7" not in after:
+                    raise RuntimeError(after)
+                print("QEMU only: CR4=00000640 EIP=fffffeb7")
             if step+1<len(states) and not request("s")[0].startswith(("T05","S05")):
                 raise RuntimeError("single step did not stop")
     finally:

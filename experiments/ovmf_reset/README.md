@@ -13,8 +13,8 @@ From the repository root on Linux:
     /tmp/ovmf-reset-fetch "$CODE"
     python3 experiments/ovmf_reset/qemu_trace.py "$CODE" "$VARS" /tmp/ovmf-reset-fetch
 
-The QEMU comparison covers reset and all 18 retired instructions through
-0010:FFFFFEAF. Each boundary records IP, CR0, CS and DS (selector, cached base
+The QEMU comparison covers reset and all 19 retired instructions through
+0010:FFFFFEB4. Each boundary records IP, CR0, CS and DS (selector, cached base
 and limit), EFLAGS, eight GPRs, GDTR base and limit, and the next three ROM bytes. AF is excluded
 after TEST because its value is architecturally undefined.
 
@@ -25,7 +25,13 @@ engines reach FE9E with GDTR base FFFFFED0 and limit 003F. MOV EAX,23h
 then reaches FEA4. MOV CR0,EAX sets PE, retains the fixed ET bit, and preserves the old CS
 cache. The immediate far JMP reads the already-accessed ring-zero code
 descriptor from the GDT in ROM and loads the flat 32-bit CS. The
-interpreter stops at the target before executing any 32-bit code.
+first 32-bit MOV loads EAX with 0640h. The interpreter then stops before
+MOV CR4,EAX. A separate reference-only step verifies QEMU accepts the
+write. The experimental CPUID leaf 1 exposes zero feature bits. Its EDX
+feature mask also determines the supported CR4 bits. Only a zero write
+can retire. Host controls execute CPUID and exercise individual absent
+features, a reserved bit, and rejection without state changes. Other CPUID
+leaves stop as unsupported.
 The reference compares CS.D at every boundary. Rejected paging requests,
 short GDT limits and a neighboring non-code descriptor preserve CPU state.
 See Intel SDM vol. 3A, Control Registers and Switching to Protected Mode. Paging remains off. The regression checks ROM
