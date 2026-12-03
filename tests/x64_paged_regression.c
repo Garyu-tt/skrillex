@@ -1208,7 +1208,7 @@ static void verify_paged_word_register_or(SkrX64RunMode mode) {
     }
     const struct { uint8_t code[4]; unsigned length; } rejected[] = {
         {{0x09, 0x03}, 2},             /* Dword memory OR. */
-        {{0x48, 0x09, 0x03}, 3},       /* Qword memory OR. */
+        {{0xf0, 0x48, 0x09, 0x03}, 4}, /* Locked qword memory OR. */
         {{0xf0, 0x66, 0x09, 0x03}, 4}  /* Locked word memory OR. */
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
