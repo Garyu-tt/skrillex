@@ -75,6 +75,9 @@ typedef struct SkrPe64Image {
  */
 SkrPe64Status skr_pe64_load(const uint8_t *file, size_t file_size,
                             SkrPe64Image *out);
+/* Same fixed-base subset, restricted to EFI applications. The caller supplies the EFI ABI. */
+SkrPe64Status skr_pe64_load_efi_application(const uint8_t *file, size_t file_size,
+                                          SkrPe64Image *out);
 void skr_pe64_free(SkrPe64Image *image);
 const char *skr_pe64_status_name(SkrPe64Status status);
 
