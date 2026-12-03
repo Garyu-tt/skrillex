@@ -133,6 +133,9 @@ static int launch(SkrPe64Image *image, uint8_t *arena, unsigned arena_pages) {
     }
     put(tables+bs+0x118,8,THUNK+3);
     thunks[3] = 0xc3;
+    put(tables+bs+SKR_EFI_ALLOCATE_POOL_SLOT,8,THUNK+5);
+    put(tables+bs+SKR_EFI_FREE_POOL_SLOT,8,THUNK+6);
+    thunks[5] = thunks[6] = 0xc3;
     uint8_t *loaded = tables + (LOADED_IMAGE - TABLE);
     put(loaded,4,0x1000);
     put(loaded+16,8,TABLE);
@@ -158,7 +161,10 @@ static int launch(SkrPe64Image *image, uint8_t *arena, unsigned arena_pages) {
                    state.registers[0],calls[0],calls[1],calls[2],pages.key);
             return state.registers[0] || state.registers[4] != STACK+PAGE-32;
         }
-        if (state.rip == THUNK+3) {
+        if (state.rip == THUNK+5 || state.rip == THUNK+6) {
+            unsigned slot = state.rip == THUNK+5 ? SKR_EFI_ALLOCATE_POOL_SLOT : SKR_EFI_FREE_POOL_SLOT;
+            state.registers[0] = skr_efi_call_page_service(&pages,slot,state.registers);
+        } else if (state.rip == THUNK+3) {
             state.registers[0] = open_protocol(&service_ram,state.registers);
         } else if (state.rip >= THUNK && state.rip < THUNK+3) {
             unsigned i = (unsigned)(state.rip-THUNK);

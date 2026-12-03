@@ -25,6 +25,26 @@ static void store_le(uint8_t *dst, unsigned width, uint64_t value) {
     for (unsigned i = 0; i < width; ++i) dst[i] = (uint8_t)(value >> (8 * i));
 }
 
+enum { PAGE_OWNER = 1, POOL_OWNER = 2 };
+
+static uint64_t reserve_pages(SkrEfiPages *pages, uint64_t count, uint64_t maximum,
+                              unsigned owner, uint8_t *dst) {
+    unsigned available = 0;
+    for (unsigned i = 0; i < pages->count; ++i) {
+        uint64_t last_byte = pages->base + (i + 1u) * SKR_EFI_PAGE_BYTES - 1u;
+        if (last_byte > maximum) break;
+        available = pages->allocated[i] ? 0 : available + 1;
+        if (available == count) {
+            unsigned first = i + 1 - available;
+            memset(pages->allocated + first, owner, available);
+            store_le(dst, 8, pages->base + first * SKR_EFI_PAGE_BYTES);
+            ++pages->key;
+            return 0;
+        }
+    }
+    return EFI_ERROR(NO_RESOURCES);
+}
+
 uint64_t skr_efi_allocate_pages(SkrEfiPages *pages,
                                 uint64_t mode, uint64_t type, uint64_t count, uint64_t output) {
     if (!pages || !pages->count || !count) return EFI_ERROR(INVALID);
@@ -34,20 +54,28 @@ uint64_t skr_efi_allocate_pages(SkrEfiPages *pages,
     uint64_t maximum = UINT64_MAX;
     if (mode == 1 && skr_machine_read_le(pages->machine, output, 8, &maximum) != SKR_MACHINE_OK)
         return EFI_ERROR(INVALID);
-    unsigned available = 0;
-    for (unsigned i = 0; i < pages->count; ++i) {
-        uint64_t last_byte = pages->base + (i + 1u) * SKR_EFI_PAGE_BYTES - 1u;
-        if (last_byte > maximum) break;
-        available = pages->allocated[i] ? 0 : available + 1;
-        if (available == count) {
-            unsigned first = i + 1 - available;
-            memset(pages->allocated + first, 1, available);
-            store_le(dst, 8, pages->base + first * SKR_EFI_PAGE_BYTES);
-            ++pages->key;
-            return 0;
-        }
-    }
-    return EFI_ERROR(NO_RESOURCES);
+    return reserve_pages(pages,count,maximum,PAGE_OWNER,dst);
+}
+
+/* One dedicated mapped page per small pool buffer. Its base is the sole
+ * valid FreePool token until it is released. */
+static uint64_t allocate_pool(SkrEfiPages *pages, uint64_t type, uint64_t size, uint64_t output) {
+    uint8_t *dst = writable(pages->machine,output,8);
+    if (!dst) return EFI_ERROR(INVALID);
+    if (type != LOADER_DATA) return EFI_ERROR(UNSUPPORTED);
+    if (size > SKR_EFI_PAGE_BYTES) return EFI_ERROR(NO_RESOURCES);
+    return reserve_pages(pages,1,UINT64_MAX,POOL_OWNER,dst);
+}
+
+static uint64_t free_pool(SkrEfiPages *pages, uint64_t address) {
+    if (!address || address < pages->base || address % SKR_EFI_PAGE_BYTES)
+        return EFI_ERROR(INVALID);
+    uint64_t index = (address - pages->base) / SKR_EFI_PAGE_BYTES;
+    if (index >= pages->count || pages->allocated[index] != POOL_OWNER)
+        return EFI_ERROR(INVALID);
+    pages->allocated[index] = 0;
+    ++pages->key;
+    return 0;
 }
 
 uint64_t skr_efi_free_pages(SkrEfiPages *pages, uint64_t address, uint64_t count) {
@@ -57,7 +85,7 @@ uint64_t skr_efi_free_pages(SkrEfiPages *pages, uint64_t address, uint64_t count
     uint64_t first = (address - pages->base) / SKR_EFI_PAGE_BYTES;
     if (first >= pages->count || count > pages->count - first) return EFI_ERROR(NOT_FOUND);
     for (unsigned i = 0; i < count; ++i)
-        if (!pages->allocated[first + i]) return EFI_ERROR(NOT_FOUND);
+        if (pages->allocated[first + i] != PAGE_OWNER) return EFI_ERROR(NOT_FOUND);
     memset(pages->allocated + first, 0, (size_t)count);
     ++pages->key;
     return 0;
@@ -107,6 +135,10 @@ uint64_t skr_efi_call_page_service(SkrEfiPages *pages, unsigned slot,
         return skr_efi_allocate_pages(pages, registers[1], registers[2], registers[8], registers[9]);
     case SKR_EFI_FREE_PAGES_SLOT:
         return skr_efi_free_pages(pages, registers[1], registers[2]);
+    case SKR_EFI_ALLOCATE_POOL_SLOT:
+        return allocate_pool(pages,registers[1],registers[2],registers[8]);
+    case SKR_EFI_FREE_POOL_SLOT:
+        return free_pool(pages,registers[1]);
     case SKR_EFI_GET_MEMORY_MAP_SLOT: {
         /* Return address plus four home slots precede argument five. */
         const uint8_t *arg;
