@@ -42,9 +42,10 @@ enum {
     PE_WINDOWS_GUI = 2,
     PE_WINDOWS_CUI = 3,
     PE_EFI_APPLICATION = 10,
+    PE_DLL_NX_COMPAT = 0x0100,
     PE_AMD64_PAGE_SIZE = 4096,
     /* NX compatibility, no structured handlers, Terminal Server awareness. */
-    PE_DLL_FLAGS_ALLOWED = 0x0100 | 0x0400 | 0x8000
+    PE_DLL_FLAGS_ALLOWED = PE_DLL_NX_COMPAT | 0x0400 | 0x8000
 };
 
 #define PE_SECTION_DISCARDABLE UINT32_C(0x02000000)
@@ -443,8 +444,9 @@ static SkrPe64Status load_image(const uint8_t *file, size_t file_size,
     uint16_t subsystem = le16(optional + 68);
     uint16_t dll_characteristics = le16(optional + 70);
     const int reloc_stripped = (characteristics & 1u) != 0;
+    const unsigned efi_dll_flags = mode == PE_EFI_RELOCATABLE ? PE_DLL_NX_COMPAT : 0u;
     if ((mode == PE_WINDOWS ? (subsystem != PE_WINDOWS_CUI && subsystem != PE_WINDOWS_GUI) :
-         (subsystem != PE_EFI_APPLICATION || dll_characteristics != 0u ||
+         (subsystem != PE_EFI_APPLICATION || (dll_characteristics & ~efi_dll_flags) ||
           ((mode == PE_EFI_FIXED) != reloc_stripped) ||
           (mode == PE_EFI_RELOCATABLE && !reloc_rva))) ||
         (dll_characteristics & ~PE_DLL_FLAGS_ALLOWED) || le32(optional + 104))

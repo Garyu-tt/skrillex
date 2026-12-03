@@ -44,6 +44,7 @@ static void check(SkrX64RunMode mode, int relocate) {
     put(opt + 56, relocate ? 0x3000 : 0x2000, 4);
     put(opt + 60, 0x200, 4);
     put(opt + 68, 10, 2);
+    put(opt + 70, relocate ? 0x100 : 0, 2); /* Passive NX compatibility, as in GRUB. */
     memcpy(sec, ".text", 5);
     put(sec + 8, sizeof code, 4);
     put(sec + 12, 0x1000, 4);
