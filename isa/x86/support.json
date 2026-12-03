@@ -460,6 +460,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/usir_regression.c::immediate_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture", "test:tests/translated_x64_regression.c::verify_accumulator_and_shift"]},
       "verification": {"state": "partial", "evidence": ["test:tests/usir_regression.c::immediate_alu_fixture", "test:tests/aarch64_emit_regression.c::randomized_alu_fixture", "test:tests/translated_x64_regression.c::verify_accumulator_and_shift"]}
     },
+    "xed:3f98b56dc736d199de03d95f": {
+      "comment": "AMD64 0C OR updates AL with imm8 and preserves the other accumulator bytes.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_accumulator_al_or_immediate"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_accumulator_al_or_immediate"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_accumulator_al_or_immediate"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_accumulator_al_or_immediate"]}
+    },
     "xed:404f4cdd97e88fb714ce3677": {
       "comment": "AMD64 System CPL3 unprefixed C3 pops a canonical target from the user stack. Freestanding C3 completes the entry routine. AMD64 System C3 consumes a stack qword at CPL0 or CPL3.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_dispatch", "test:tests/x64_system_privilege_regression.c::verify_user_data_and_return", "test:tests/x64_system_stack_regression.c::verify_push_call_and_return"]},

@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "skrillex/x64_lift.h"
 #include "skrillex/x64_run.h"
 
 #include <assert.h>
@@ -1632,6 +1633,63 @@ static void set_efer_operand(SkrX64SystemState *state, uint64_t value) {
     state->registers[2] = (value >> 32) | UINT64_C(0x7654321000000000);
 }
 
+static void verify_accumulator_al_or_immediate(SkrX64RunMode mode) {
+    const uint64_t upper = UINT64_C(0xffeeddcc45670000);
+    const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF | RFLAGS_DF;
+    const struct {
+        uint8_t bytes[3];
+        size_t length;
+        uint64_t input, initial_flags, output, flags;
+    } cases[] = {
+        {{0x0c, 0x80}, 2, 0, SKR_X64_INTERRUPT_RFLAGS_FIXED, 0x80, 0x82}, /* Linux OR AL,0x80. */
+        {{0x0c, 0x80}, 2, upper | 0x3201, fixed, upper | 0x3281, fixed | 0x84},
+        {{0x0c, 0x80}, 2, upper | 0x3201, ALU_INITIAL_RFLAGS, upper | 0x3281, fixed | 0x84},
+        {{0x0c, 0}, 2, upper | 0x7f00, ALU_INITIAL_RFLAGS, upper | 0x7f00, fixed | 0x44},
+        {{0x4d, 0x0c, 0x03}, 3, upper | 0x7510, ALU_INITIAL_RFLAGS, upper | 0x7513, fixed}
+    };
+    const uint64_t defined = SKR_X64_SYSTEM_DEFINED_FLAGS & ~(UINT64_C(1) << USIR_FLAG_AUXILIARY);
+    Fixture fixture;
+    init_fixture(&fixture);
+    const unsigned offset = BOOT_ENTRY_OFFSET + 0x10;
+    const uint64_t rip = CODE_VA + offset;
+    for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
+        const size_t length = cases[sample].length;
+        memcpy(fixture.control + offset, cases[sample].bytes, length);
+        fixture.control[offset + length] = 0xf4;
+        SkrX64SystemState state = initial_state(0, rip);
+        state.registers[0] = cases[sample].input;
+        state.registers[8] = UINT64_C(0xabcd1234567890ef);
+        state.rflags = cases[sample].initial_flags;
+        uint64_t expected[16];
+        memcpy(expected, state.registers, sizeof expected);
+        expected[0] = cases[sample].output;
+        SkrX64RunResult result;
+        assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == rip + length && !result.memory_width);
+        assert(!memcmp(state.registers, expected, sizeof expected));
+        assert((state.rflags & ~UINT64_C(0x10)) == cases[sample].flags);
+        assert(state.defined_flags == defined);
+        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+    }
+
+    UsirProgram program;
+    usir_program_init(&program);
+    SkrX64LiftResult lift;
+    assert(skr_x64_lift_block(cases[0].bytes, 1, rip, &program, &lift) == USIR_STATUS_UNSUPPORTED);
+    assert(lift.needs_more && !lift.instruction_count && !program.instruction_count);
+    const uint8_t rejected[][3] = {
+        {0xf0, 0x0c, 0x80}, /* LOCK on the implicit register. */
+        {0x64, 0x0c, 0x80}, /* FS prefix. */
+        {0x66, 0x0c, 0x80}  /* Operand-size prefix outside this profile. */
+    };
+    for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
+        assert(skr_x64_lift_block(rejected[sample], sizeof rejected[sample], rip, &program, &lift) ==
+               USIR_STATUS_UNSUPPORTED);
+        assert(!lift.needs_more && !lift.instruction_count && !program.instruction_count);
+    }
+    usir_program_free(&program);
+}
+
 static void verify_rip_relative_memory_inc_dec(SkrX64RunMode mode) {
     const uint64_t pointer = CODE_VA + 0xf4000;
     const uint64_t leaf = DATA_PA | PTE_PRESENT | PTE_WRITE;
@@ -2333,6 +2391,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_word_memory_register_add(mode);
     verify_split_word_memory_register_add(mode);
     verify_register_adc_immediate_dword(mode);
+    verify_accumulator_al_or_immediate(mode);
     verify_rip_relative_memory_inc_dec(mode);
     verify_split_memory_inc_dec(mode, 0);
     verify_memory_inc_dec_aliases(mode, 0);
@@ -2371,6 +2430,7 @@ int main(void) {
     puts("AMD64 dword immediate AND, RIP-relative addressing and precise writes: PASS");
     puts("AMD64 word register ADD to RAM, flags and precise split writes: PASS");
     puts("AMD64 dword register ADC immediate, carry input and arithmetic flags: PASS");
+    puts("AMD64 accumulator OR AL,imm8, partial register and logical flags: PASS");
     puts("AMD64 memory INC/DEC carry, split writes, PTE aliases and MMIO: PASS");
     puts("AMD64 serialized LOCK INC/DEC, carry, split faults and MMIO: PASS");
     puts("AMD64 serialized LOCK CMPXCHG qword, flags, split faults and aliases: PASS");

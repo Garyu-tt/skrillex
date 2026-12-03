@@ -206,8 +206,9 @@ image's `initrd_addr_max`, and the entire page-rounded span fits in E820
 RAM, including across adjacent RAM entries. The legacy builder continues
 to build the same page for callers that supply only a command line.
 In both runners WSL Linux copies the address `0x04c00000` and length 111
-of a test `newc` gzip payload into its own `boot_params`. The deeper USIR
-replay verifies the corresponding 4 KiB reservation in `memblock.reserved`.
+of a test `newc` gzip payload into its own `boot_params`. From immediately
+before the Linux reservation call, both runners finish the call and record
+the corresponding 4 KiB kernel reservation in `memblock.reserved`.
 [Linux x86 initrd fields](https://docs.kernel.org/arch/x86/boot.html).
 [WSL Linux early initrd reservation](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/arch/x86/kernel/setup.c#L330-L340).
 Both AMD64 execution modes run through the first DEFLATE Huffman setup.
@@ -400,6 +401,10 @@ runners retire the byte AND with AL zero and PF and ZF set, continue the
 memblock scan, and reach `OR AL,0x80` at `0xffffffff837e7a91` after
 818,186,252 original or 818,196,047 E820 instructions. The E820 and
 initrd replay reaches the same instruction after 818,196,612 instructions.
+Both runners retire the accumulator OR with `AL=0x80` and SF set.
+The initialization proceeds to `OR AH,1` at `0xffffffff837e7ab2`
+after 818,186,293, 818,196,088, or 818,196,653 instructions, respectively.
+[WSL Linux CR4 and PTE mask initialization](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/arch/x86/mm/init.c#L201-L228).
 [WSL Linux memblock filtering](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/mm/memblock.c#L1075-L1087).
 [WSL Linux PAT fallback](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/arch/x86/mm/pat/memtype.c#L197-L208).
 [WSL Linux ROM resource registration](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/arch/x86/kernel/probe_roms.c#L218-L224).
