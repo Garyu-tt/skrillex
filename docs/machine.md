@@ -213,6 +213,15 @@ before the Linux reservation call, both runners finish the call and record
 the corresponding 4 KiB kernel reservation in `memblock.reserved`.
 [Linux x86 initrd fields](https://docs.kernel.org/arch/x86/boot.html).
 [WSL Linux early initrd reservation](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/arch/x86/kernel/setup.c#L330-L340).
+
+For a userspace acceptance test, run
+`python3 tools/linux/make_smoke_initramfs.py smoke-initramfs.cpio.gz`.
+Unlike the 111-byte handoff-only fixture, this [newc archive](https://docs.kernel.org/6.16/driver-api/early-userspace/buffer-format.html)
+contains an executable x86-64 `/init` and `/dev/console`. The process
+writes `SKRILLEX_INIT_OK` and waits; observing that marker through the
+guest console proves userspace, while reserving or unpacking the archive does not.
+Supply the archive and its true byte length before the guest copies boot parameters.
+
 Both AMD64 execution modes run through the first DEFLATE Huffman setup.
 The guest loads the
 early IDT, reads and writes CR4, then returns from paging preparation.
