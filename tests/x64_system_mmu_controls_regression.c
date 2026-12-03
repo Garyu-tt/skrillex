@@ -1106,6 +1106,60 @@ static void verify_memory_bit_test(SkrX64RunMode mode) {
     }
 }
 
+static void verify_memory_bit_immediate_set(SkrX64RunMode mode) {
+    const uint64_t rip = CODE_VA + BTS_MEMORY, address = USER_DATA_VA - 4;
+    const uint64_t first = DATA_PA | PTE_PRESENT | PTE_WRITE;
+    const uint64_t second = USER_DATA_PA | PTE_PRESENT;
+    const uint64_t defined = (UINT64_C(1) << USIR_FLAG_CARRY) |
+                             (UINT64_C(1) << USIR_FLAG_ZERO) |
+                             (UINT64_C(1) << USIR_FLAG_DIRECTION);
+    uint8_t opcode[] = {0x48, 0x0f, 0xba, 0x2a, 0x0d}; /* Linux BTS QWORD PTR [RDX],13. */
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrMachine *machine = &fixture.machine;
+    memcpy(fixture.control + BTS_MEMORY, opcode, sizeof opcode);
+    memset(fixture.data, 0, PAGE_SIZE);
+    memset(fixture.user_data, 0x5a, PAGE_SIZE);
+    uint8_t low[PAGE_SIZE], high[PAGE_SIZE];
+    memcpy(low, fixture.data, PAGE_SIZE);
+    memcpy(high, fixture.user_data, PAGE_SIZE);
+    SkrX64SystemState initial = initial_state(0, rip);
+    initial.registers[2] = address;
+    initial.rflags = ALU_INITIAL_RFLAGS | UINT64_C(0x40);
+    write64(machine, leaf_address(DATA_VA), first);
+    for (unsigned present = 0; present < 2; ++present) {
+        const uint64_t denied = present ? second : 0;
+        write64(machine, leaf_address(USER_DATA_VA), denied);
+        SkrX64SystemState state = initial;
+        assert(verify_page_fault(&fixture, &state, USER_DATA_VA,
+                                 SKR_X64_MMU_PF_WRITE | (present ? SKR_X64_MMU_PF_PRESENT : 0), mode) == 8);
+        assert(state.defined_flags == initial.defined_flags);
+        assert(!memcmp(fixture.data, low, PAGE_SIZE) && !memcmp(fixture.user_data, high, PAGE_SIZE));
+        assert(read64(machine, leaf_address(DATA_VA)) == first);
+        assert(read64(machine, leaf_address(USER_DATA_VA)) == denied);
+    }
+    write64(machine, leaf_address(USER_DATA_VA), second | PTE_WRITE);
+    for (unsigned already_set = 0; already_set < 2; ++already_set) {
+        if (already_set) {
+            opcode[4] = 0xcd; /* High immediate bits do not move the memory operand. */
+            memcpy(fixture.control + BTS_MEMORY, opcode, sizeof opcode);
+        }
+        SkrX64SystemState state = initial;
+        SkrX64RunResult result;
+        assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == rip + sizeof opcode);
+        assert(result.memory_address == address && result.memory_width == 8);
+        assert((state.rflags & UINT64_C(0x643)) == ((initial.rflags & UINT64_C(0x642)) | already_set));
+        assert(state.defined_flags == defined);
+        assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
+        low[PAGE_SIZE - 3] = 0x20;
+        assert(!memcmp(fixture.data, low, PAGE_SIZE) && !memcmp(fixture.user_data, high, PAGE_SIZE));
+        assert(read64(machine, leaf_address(DATA_VA)) == (first | PTE_ACCESSED | PTE_DIRTY));
+        assert(read64(machine, leaf_address(USER_DATA_VA)) == (second | PTE_WRITE | PTE_ACCESSED | PTE_DIRTY));
+        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+    }
+}
+
 static void verify_memory_bit_set(SkrX64RunMode mode) {
     const uint64_t linux_rip = UINT64_C(0xffffffff812737c4);
     const uint64_t linux_target = UINT64_C(0xffffffff83403cc8);
@@ -2744,6 +2798,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_memory_qword_register_or(mode);
     verify_locked_memory_byte_or(mode);
     verify_memory_bit_test(mode);
+    verify_memory_bit_immediate_set(mode);
     verify_memory_bit_set(mode);
     verify_memory_setcc(mode);
     verify_split_word_sbb(mode);
@@ -2791,6 +2846,7 @@ int main(void) {
     puts("AMD64 serialized LOCK OR byte immediate, precise RAM RMW and flags: PASS");
     puts("AMD64 checked RAM BT bit-string offsets, flags and split read faults: PASS");
     puts("AMD64 checked RAM BTS without LOCK, signed offsets and split write faults: PASS");
+    puts("AMD64 immediate qword RAM BTS, modulo bit offset and precise split writes: PASS");
     puts("AMD64 checked RAM SETcc predicates, write-only backing and precise faults: PASS");
     puts("AMD64 split-page word SBB and precise write rejection: PASS");
     puts("AMD64 RIP-relative immediate RAM ADD/SUB and precise write rejection: PASS");

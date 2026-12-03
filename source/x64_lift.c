@@ -59,6 +59,7 @@ typedef struct DecodedInstruction {
     unsigned conditional_move;
     unsigned conditional_set;
     unsigned compare_exchange;
+    unsigned memory_bit_immediate;
     unsigned shift_from_cl;
     SkrX64MemoryAccess memory_access;
 } DecodedInstruction;
@@ -521,11 +522,25 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         if (position == size) return DECODE_INCOMPLETE;
         const unsigned modrm = code[position++];
         const unsigned extension = (modrm >> 3) & 7u;
-        if ((modrm >> 6) != 3u || (extension != 4u && extension != 5u))
-            return DECODE_UNSUPPORTED;
+        if ((modrm >> 6) != 3u) {
+            if (!system_mode || decoded.width != 64 || extension != 5u)
+                return DECODE_UNSUPPORTED;
+            if (!decode_memory_address(code, size, &position, modrm, rex,
+                                       instruction_pc, 1, &decoded.memory_access))
+                return DECODE_INCOMPLETE;
+            decoded.kind = X64_MEMORY;
+            decoded.memory_access.width = 8;
+            decoded.memory_access.is_store = 1;
+            decoded.memory_access.is_read_modify_write = 1;
+            decoded.memory_bit_immediate = 1;
+            decoded.operation = USIR_OP_IOR;
+        } else {
+            if (extension != 4u && extension != 5u) return DECODE_UNSUPPORTED;
+            decoded.kind = extension == 4u ? X64_BIT_TEST_IMMEDIATE : X64_BIT_TEST_SET_IMMEDIATE;
+            decoded.source = (modrm & 7u) | rm_extension;
+        }
         if (position == size) return DECODE_INCOMPLETE;
-        decoded.kind = extension == 4u ? X64_BIT_TEST_IMMEDIATE : X64_BIT_TEST_SET_IMMEDIATE;
-        decoded.source = (modrm & 7u) | rm_extension;
+        /* Immediate offsets address a bit in the operand, never another qword. */
         decoded.immediate = code[position++] & (decoded.width - 1);
     } else if (bit_scan_forward || bit_scan_reverse) {
         ++position; /* 0F BC / 0F BD */
@@ -1003,11 +1018,17 @@ static int emit_bit_test_flags(UsirProgram *program, UsirValue bit) {
 }
 
 static int lift_memory_bit_test(UsirProgram *program, UsirValue address,
-                                UsirValue prior, const SkrX64MemoryAccess *access,
-                                UsirOpcode operation) {
-    const UsirValue index = read_register(program, 64, access->data_register);
-    const UsirValue shift = binary(program, USIR_OP_IAND, 64, index, constant(program, 64, 63));
-    const UsirValue mask = binary(program, USIR_OP_SHL, 64, constant(program, 64, 1), shift);
+                                UsirValue prior, const DecodedInstruction *instruction) {
+    const SkrX64MemoryAccess *access = &instruction->memory_access;
+    const UsirOpcode operation = instruction->operation;
+    UsirValue mask;
+    if (instruction->memory_bit_immediate) {
+        mask = constant(program, 64, UINT64_C(1) << instruction->immediate);
+    } else {
+        const UsirValue index = read_register(program, 64, access->data_register);
+        const UsirValue shift = binary(program, USIR_OP_IAND, 64, index, constant(program, 64, 63));
+        mask = binary(program, USIR_OP_SHL, 64, constant(program, 64, 1), shift);
+    }
     const UsirValue selected = binary(program, USIR_OP_IAND, 64, prior, mask);
     const UsirValue old_bit = binary(program, USIR_OP_ICMP_EQ, 1, selected, mask);
     if (!emit_bit_test_flags(program, old_bit)) return 0;
@@ -1033,8 +1054,8 @@ static int lift_memory(UsirProgram *program, const DecodedInstruction *instructi
             &address, 1, 0, 0);
         if (instruction->compare_exchange)
             return lift_compare_exchange(program, address, prior, width, instruction->source);
-        if (access->is_bit_string)
-            return lift_memory_bit_test(program, address, prior, access, instruction->operation);
+        if (access->is_bit_string || instruction->memory_bit_immediate)
+            return lift_memory_bit_test(program, address, prior, instruction);
         if (access->load_register_width) return lift_extend_move(program, instruction, prior);
         if (access->is_read_only_alu && instruction->conditional_move)
             return lift_conditional_move(program, instruction, prior);
