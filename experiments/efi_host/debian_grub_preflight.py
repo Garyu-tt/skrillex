@@ -68,7 +68,7 @@ def check_layout(image):
         raise ValueError("unexpected WIN_CERTIFICATE length, revision or type")
 
 
-def preflight(path, anchor, map_only=False):
+def preflight(path, anchor, map_only=False, large_arena=False):
     with anchor.open("rb") as source:
         der = source.read(8193)
     if hashlib.sha256(der).hexdigest() != CA_SHA:
@@ -86,9 +86,12 @@ def preflight(path, anchor, map_only=False):
                            pass_fds=(cert.fileno(), snapshot.fileno()), check=True, timeout=15)
             if hashlib.sha256(image).hexdigest() != IMAGE_SHA:
                 raise ValueError("unexpected Debian GRUB digest")
-            if map_only:
+            if map_only or large_arena:
                 tool = Path(__file__).resolve().parents[2] / "build/debian-grub-map"
-                subprocess.run([tool, str(snapshot.fileno())], pass_fds=(snapshot.fileno(),),
+                command = [tool, str(snapshot.fileno())]
+                if large_arena:
+                    command.append("--large-arena")
+                subprocess.run(command, pass_fds=(snapshot.fileno(),),
                                check=True, timeout=15)
     for name, start, end in SECTIONS:
         print(f"{name.decode()} [{start:#x}, {end:#x})")
@@ -102,8 +105,9 @@ if __name__ == "__main__":
     parser.add_argument("debian_ca_der", type=Path)
     parser.add_argument("--map-only", action="store_true",
                         help="construct and probe the physical image map; requires make build/debian-grub-map")
+    parser.add_argument("--large-arena", action="store_true", help="inspect with an independently backed 8208-page arena")
     args = parser.parse_args()
     try:
-        preflight(args.image, args.debian_ca_der, args.map_only)
+        preflight(args.image, args.debian_ca_der, args.map_only, args.large_arena)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         sys.exit(f"Preflight rejected: {error}")
