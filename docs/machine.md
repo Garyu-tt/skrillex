@@ -361,6 +361,12 @@ and clear CF and ZF when they retire this comparison. With the original
 boot parameters, they then reach `ADD WORD PTR [RAX+0x10],BX` at
 `0xffffffff81370e92` after 817,136,461 instructions. With E820, the
 same instruction follows 817,137,735 retired instructions.
+The compare checkpoints contain eight finalized printk records, ending
+at `BIOS-provided physical RAM map:`. Both runners retire the word ADD and
+raise the first map record's text length from 55 to 61. The original and
+E820 checkpoints next reach `OR BYTE PTR [RAX+0x13],2` at
+`0xffffffff81370ea8` after 817,137,960 and 817,139,234 instructions,
+respectively.
 [Intel SDM, segment overrides in 64-bit mode](https://cdrdv2-public.intel.com/843820/325462-sdm-vol-1-2abcd-3abcd-4-1.pdf#page=74).
 [WSL Linux jump-label initialization](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/kernel/jump_label.c).
 [Intel SDM, rotate count and flags](https://cdrdv2-public.intel.com/789581/325383-sdm-vol-2abcd.pdf#page=1263).

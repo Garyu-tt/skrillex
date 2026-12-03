@@ -852,7 +852,6 @@ static void check_rejected(UsirProgram *program) {
         {{0x48}, 1},                           /* truncated REX */
         {{0x48, 0xb8, 1, 2, 3, 4, 5, 6}, 8}, /* truncated imm64 */
         {{0x49, 0x89}, 2},                     /* truncated ModRM */
-        {{0x66, 0x41, 0x01, 0x08}, 4},         /* 16-bit memory ADD */
         {{0x48, 0xc7, 0x08, 1, 2, 3, 4}, 7}, /* C7 /1 memory */
         {{0x67, 0x48, 0x8b, 0x00}, 4},         /* address-size override */
         {{0x64, 0x48, 0x8b, 0x00}, 4},         /* FS override */
