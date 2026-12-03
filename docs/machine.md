@@ -412,9 +412,17 @@ The new page tables map the interval to the 111-byte fixture in physical
 RAM. The original boot parameters reach Linux's `extend_brk` BUG at
 `0xffffffff837c95f3` after 818,933,225 instructions. The alternate RAM
 map provides a suitable page-table allocation and passes that branch.
-The USIR replays with E820 first stop on `f3 48 0f bc c9` at
+The E820 replays reach `f3 48 0f bc c9` in `_find_first_bit` at
 `0xffffffff81ad4bd5` after 820,319,871 guest instructions without initrd
-and 820,325,239 with initrd.
+and 820,325,239 with initrd. The AMD64 guest profile leaves BMI1 disabled,
+so this encoding executes register BSF. With RCX initially one, both
+runners produce RCX zero and clear ZF. Linux assigns both ranges to node
+zero and allocates `NODE_DATA(0)`. In `sparse_buffer_alloc`, both runners
+then reach `DIV RDI` at `0xffffffff8162ea36` after 821,923,487 instructions
+without initrd and 821,929,246 with it. The initrd replay allocates the
+vmemmap buffer at `0x04a00000`, ending at the reserved initrd page.
+[Intel SDM, BMI1-disabled BSF fallback](https://cdrdv2-public.intel.com/835757/325383-sdm-vol-2abcd.pdf#page=1459).
+[WSL Linux sparse memory buffer allocation](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/mm/sparse.c#L414-L450).
 [WSL Linux early page allocator](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/arch/x86/mm/init.c#L117-L148).
 [WSL Linux CR4 and PTE mask initialization](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/arch/x86/mm/init.c#L201-L228).
 [WSL Linux memblock filtering](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/mm/memblock.c#L1075-L1087).

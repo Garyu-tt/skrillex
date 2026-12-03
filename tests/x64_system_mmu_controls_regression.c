@@ -1690,6 +1690,78 @@ static void verify_accumulator_al_or_immediate(SkrX64RunMode mode) {
     usir_program_free(&program);
 }
 
+static void verify_register_bsf(SkrX64RunMode mode) {
+    const uint64_t upper = UINT64_C(0xffeeddcc45670000);
+    const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF | RFLAGS_DF;
+    const uint64_t zero = UINT64_C(1) << 6;
+    const struct {
+        uint8_t bytes[6];
+        unsigned length, destination, source;
+        uint64_t input, old_destination, result, flags;
+    } cases[] = {
+        {{0xf3, 0x48, 0x0f, 0xbc, 0xc9}, 5, 1, 1, 1, 1, 0, 0}, /* Linux BSF RCX,RCX. */
+        {{0x48, 0x0f, 0xbc, 0xc2}, 4, 0, 2, UINT64_C(0x8000002000000000), upper, 37, 0},
+        {{0x4d, 0x0f, 0xbc, 0xf8}, 4, 15, 8, UINT64_C(0x8000000000000000), upper, 63, 0},
+        {{0xf3, 0x48, 0x0f, 0xbc, 0xc2}, 5, 0, 2, 0, upper | 7, upper | 7, zero},
+        {{0x0f, 0xbc, 0xc2}, 3, 0, 2, UINT64_C(0xdeadbeef80000000), upper, 31, 0},
+        {{0xf3, 0x0f, 0xbc, 0xc2}, 4, 0, 2, UINT64_C(0xdeadbeef00000000),
+         upper | 3, upper | 3, zero}, /* Zero input in EDX preserves the full RAX. */
+        {{0x66, 0x0f, 0xbc, 0xca}, 4, 1, 2, UINT64_C(0x1234567887658000), upper | 5, upper | 15, 0},
+        {{0xf3, 0x66, 0x44, 0x0f, 0xbc, 0xc2}, 6, 8, 2, 0x8108, upper | 9, upper | 3, 0},
+        {{0x66, 0x0f, 0xbc, 0xc9}, 4, 1, 1, upper, upper, upper, zero}
+    };
+    const uint64_t zero_defined = UINT64_C(1) << USIR_FLAG_ZERO;
+    const uint64_t direction_defined = UINT64_C(1) << USIR_FLAG_DIRECTION;
+    Fixture fixture;
+    init_fixture(&fixture);
+    const unsigned offset = BOOT_ENTRY_OFFSET + 0x30;
+    const uint64_t rip = CODE_VA + offset;
+    for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
+        const unsigned length = cases[sample].length;
+        memcpy(fixture.control + offset, cases[sample].bytes, length);
+        fixture.control[offset + length] = 0xf4;
+        SkrX64SystemState state = initial_state(0, rip);
+        const unsigned source = cases[sample].source;
+        const unsigned dest = cases[sample].destination;
+        state.registers[dest] = cases[sample].old_destination;
+        state.registers[source] = cases[sample].input;
+        state.rflags = sample ? ALU_INITIAL_RFLAGS : SKR_X64_INTERRUPT_RFLAGS_FIXED;
+        state.defined_flags = (sample & 1u) ? direction_defined : SKR_X64_SYSTEM_DEFINED_FLAGS;
+        uint64_t expected[16];
+        memcpy(expected, state.registers, sizeof expected);
+        expected[dest] = cases[sample].result;
+        SkrX64RunResult result;
+        assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == rip + length && !result.memory_width);
+        assert(!memcmp(state.registers, expected, sizeof expected));
+        assert((state.rflags & (fixed | zero)) ==
+               ((sample ? fixed : SKR_X64_INTERRUPT_RFLAGS_FIXED) | cases[sample].flags));
+        assert(state.defined_flags == (zero_defined | direction_defined));
+        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+    }
+    UsirProgram program;
+    usir_program_init(&program);
+    SkrX64LiftResult lift;
+    for (size_t length = 1; length < cases[0].length; ++length) {
+        assert(skr_x64_lift_block(cases[0].bytes, length, rip, &program, &lift) == USIR_STATUS_UNSUPPORTED);
+        assert(lift.needs_more && !lift.instruction_count && !program.instruction_count);
+    }
+    const uint8_t rejected[][5] = {
+        {0x0f, 0xbc, 0x02},              /* Memory source. */
+        {0xf3, 0x48, 0x0f, 0xbc, 0x02},  /* F3 does not admit memory. */
+        {0xf0, 0x48, 0x0f, 0xbc, 0xc9},  /* LOCK on a register. */
+        {0x64, 0x48, 0x0f, 0xbc, 0xc9},  /* FS prefix. */
+        {0xf3, 0x48, 0x0f, 0xbd, 0xc9},  /* F3 outside BSF and existing recognized forms. */
+        {0xf3, 0x0f, 0x1e, 0xfb}        /* ENDBR32 remains outside the AMD64 profile. */
+    };
+    for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
+        assert(skr_x64_lift_block(rejected[sample], sizeof rejected[sample], rip, &program, &lift) ==
+               USIR_STATUS_UNSUPPORTED);
+        assert(!lift.needs_more && !lift.instruction_count && !program.instruction_count);
+    }
+    usir_program_free(&program);
+}
+
 static void verify_rip_relative_memory_inc_dec(SkrX64RunMode mode) {
     const uint64_t pointer = CODE_VA + 0xf4000;
     const uint64_t leaf = DATA_PA | PTE_PRESENT | PTE_WRITE;
@@ -2392,6 +2464,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_split_word_memory_register_add(mode);
     verify_register_adc_immediate_dword(mode);
     verify_accumulator_al_or_immediate(mode);
+    verify_register_bsf(mode);
     verify_rip_relative_memory_inc_dec(mode);
     verify_split_memory_inc_dec(mode, 0);
     verify_memory_inc_dec_aliases(mode, 0);
@@ -2431,6 +2504,7 @@ int main(void) {
     puts("AMD64 word register ADD to RAM, flags and precise split writes: PASS");
     puts("AMD64 dword register ADC immediate, carry input and arithmetic flags: PASS");
     puts("AMD64 accumulator OR AL,imm8, partial register and logical flags: PASS");
+    puts("AMD64 register BSF widths, BMI1-disabled F3 fallback and defined flags: PASS");
     puts("AMD64 memory INC/DEC carry, split writes, PTE aliases and MMIO: PASS");
     puts("AMD64 serialized LOCK INC/DEC, carry, split faults and MMIO: PASS");
     puts("AMD64 serialized LOCK CMPXCHG qword, flags, split faults and aliases: PASS");

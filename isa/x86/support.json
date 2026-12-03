@@ -320,6 +320,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_memory_bit_set"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_memory_bit_set"]}
     },
+    "xed:2cf35656093e762019960d91": {
+      "comment": "AMD64 register BSF supports word, dword and qword widths. Its F3-prefixed encoding executes BSF in the current BMI1-disabled guest profile.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_register_bsf"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_register_bsf"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_register_bsf"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_register_bsf"]}
+    },
     "xed:2d21b170cc5be8183ea5cfa0": {
       "comment": "AMD64 83 XOR supports 32- and 64-bit register destinations. The operand sign-extends imm8.",
       "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
