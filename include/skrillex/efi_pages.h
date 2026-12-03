@@ -4,7 +4,7 @@
 
 #include "skrillex/machine.h"
 
-enum { SKR_EFI_PAGE_BYTES = 4096, SKR_EFI_MAX_PAGES = 64 };
+enum { SKR_EFI_PAGE_BYTES = 4096, SKR_EFI_MAX_PAGES = 8192 + 16 };
 typedef struct SkrEfiPages {
     const SkrMachine *machine;
     uint64_t base, key;

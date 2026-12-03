@@ -109,7 +109,7 @@ static int launch(SkrPe64Image *image, uint8_t *arena, unsigned arena_pages, uns
     /* Larger explicit reservations live above the low PE relocation window. */
     unsigned arena_base = arena_pages > (SKR_PE64_EFI_RELOCATION_BASE - ARENA) / PAGE
                         ? UPPER_ARENA : ARENA;
-    _Static_assert(UPPER_ARENA + SKR_EFI_MAX_PAGES * PAGE <= MAPPING_END,
+    _Static_assert(UPPER_ARENA + 64u * PAGE <= MAPPING_END,
                    "upper arena exceeds the mapped page table");
     SkrMachine cpu = {0}, service_ram = {0};
     SkrEfiPages pages = {0};
@@ -296,8 +296,8 @@ int main(int argc, char **argv) {
     if (argc >= 4) {
         arena_pages = strtoul(argv[3],&end,10);
         if (!*argv[3] || *end || !arena_pages ||
-            arena_pages > SKR_EFI_MAX_PAGES) {
-            fprintf(stderr,"arena must contain 1..%u pages\n",SKR_EFI_MAX_PAGES);
+            arena_pages > 64u) {
+            fprintf(stderr,"arena must contain 1..%u pages\n",64u);
             return 2;
         }
     }
