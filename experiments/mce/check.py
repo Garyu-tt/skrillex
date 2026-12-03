@@ -15,7 +15,7 @@ for enabled in (True, False):
         obj = Path(directory) / "probe.o"
         rom = Path(directory) / "probe.bin"
         define = ["--defsym", "ENABLE_MCE=1"] if enabled else []
-        subprocess.run(["as", "--64", *define, "-o", obj, source], check=True)
+        subprocess.run(["as", "--64", "--defsym", "BANK_READBACK=1", *define, "-o", obj, source], check=True)
         subprocess.run(["ld", "-m", "elf_x86_64", "-Ttext=0", "--oformat=binary", "-e", "0", "-o", rom, obj], check=True)
         symbols = subprocess.check_output(["nm", obj], text=True)
         resume = 0xf0000 + int(re.search(r"^(\w+) t resume$", symbols, re.M)[1], 16)
@@ -67,6 +67,20 @@ for enabled in (True, False):
                     words = [int(x,16) for x in re.findall(r"0x([0-9a-fA-F]+)", frame)]
                     print("frame", words)
                     assert words == [resume, 24, flags, 0x8000, 16]
+                    readback = monitor("xp /2gx 0x5010")
+                    values = [int(x, 16) for x in re.findall(r"0x([0-9a-fA-F]+)", readback)]
+                    assert values == [5, 0xa000000000000001], readback
+                    print("guest RDMSR", readback.strip())
+                    events.clear()
+                    nested = monitor("mce 0 0 0xa000000000000001 5 0 0")
+                    for _ in range(100):
+                        if command("query-status")["status"] == "shutdown":
+                            break
+                        time.sleep(.01)
+                    assert command("query-status")["status"] == "shutdown"
+                    assert any(e.get("data", {}).get("action") == "reset" for e in events)
+                    assert monitor("xp /5gx 0x7fd8") == frame
+                    print("nested", repr(nested), events)
                 else:
                     assert status == "shutdown" and "RAX=000000004d434531" not in regs
             finally:
