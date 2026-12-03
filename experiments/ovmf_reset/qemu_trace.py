@@ -1,4 +1,4 @@
-"""Single-step the first reset instruction via QEMU's local stdio GDB stub."""
+"""Compare the reset trampoline and trace up to 16 instructions via QEMU's local stdio GDB stub."""
 import hashlib
 import os
 from pathlib import Path
@@ -8,10 +8,15 @@ import subprocess
 import sys
 import tempfile
 
-code, template = map(Path, sys.argv[1:])
+code, template = map(Path, sys.argv[1:3])
 digest = "1a46295574430cfb7f825ee3e4dc64b052acbef08e310377ed7c64cb757a9dc1"
 if hashlib.sha256(code.read_bytes()).hexdigest() != digest:
     sys.exit("unexpected OVMF CODE")
+local = subprocess.run([sys.argv[3], str(code)], capture_output=True, text=True,
+                       check=True, timeout=5).stdout.splitlines()
+states = [[int(x,16) for x in line.split()[2:]] for line in local if line.startswith("state ")]
+if len(states)!=5:
+    raise RuntimeError("missing reset interpreter states")
 with tempfile.TemporaryDirectory() as tmp:
     bank = Path(tmp) / "vars.fd"
     bank.write_bytes(template.read_bytes())
@@ -54,20 +59,32 @@ with tempfile.TemporaryDirectory() as tmp:
     signal.signal(signal.SIGALRM,timeout)
     signal.alarm(10)
     try:
-        for phase in ("reset", "after one step"):
+        for step in range(17):
             rc, regs = request("qRcmd," + b"info registers".hex())
             if rc != "OK":
                 raise RuntimeError(rc)
             values = [re.search(p,regs).group(1).lower() for p in
                       (r"EIP=([0-9a-fA-F]+)",r"EAX=([0-9a-fA-F]+)",r"CR0=([0-9a-fA-F]+)",
                        r"CS =([0-9a-fA-F]+ [0-9a-fA-F]+ [0-9a-fA-F]+)")]
-            print(phase, *values, flush=True)
-            ip, ax, cr0 = (int(s,16) for s in values[:3])
-            if (ip,ax,cr0) != ((0xfff0,0,0x60000010) if phase=="reset" else (0xfff3,0x60000010,0x60000010)):
-                raise RuntimeError("unexpected reset transition")
-            if tuple(int(x,16) for x in values[3].split())!=(0xf000,0xffff0000,0xffff):
-                raise RuntimeError("unexpected CS cache")
-            if phase=="reset" and not request("s")[0].startswith(("T05","S05")):
+            flags=int(re.search(r"EFL=([0-9a-fA-F]+)",regs)[1],16)
+            print(step,*values,f"{flags:08x}",flush=True)
+            if step < len(states):
+                current = [int(x,16) for x in " ".join(values).split()] + [flags]
+                expected = states[step].copy()
+                # AF is architecturally undefined after TEST. The other flags
+                # remain comparable across both jumps.
+                if step >= 2:
+                    current[-1] &= ~0x10
+                    expected[-1] &= ~0x10
+                if current != expected:
+                    raise RuntimeError(f"step {step}: {current} != {expected}")
+                others = tuple(re.search(rf"{name}=([0-9a-fA-F]+)",regs)[1]
+                               for name in ("EBX","ECX","EDX","ESI","EDI","EBP","ESP"))
+                if step == 0:
+                    initial = others
+                elif others != initial:
+                    raise RuntimeError("unexpected GPR change")
+            if step<16 and not request("s")[0].startswith(("T05","S05")):
                 raise RuntimeError("single step did not stop")
     finally:
         signal.alarm(0)

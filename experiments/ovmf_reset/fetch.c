@@ -16,7 +16,7 @@ static const unsigned char expected_digest[32] = {
 /* Partial real-address CPU before the first far transfer. CS has a 16-bit
  * default operand/address size. MOV from CR is always a 32-bit transfer here. */
 typedef struct {
-    uint32_t gpr[8], cr0, cs_base, cs_limit;
+    uint32_t gpr[8], flags, cr0, cs_base, cs_limit;
     uint16_t cs, ip;
 } ResetCpu;
 
@@ -28,13 +28,39 @@ static enum Step reset_step(const SkrMachine *bus, ResetCpu *cpu) {
     const uint8_t *insn;
     if (cpu->ip>cpu->cs_limit ||
         skr_machine_ram_span(bus,address,1,SKR_MACHINE_EXECUTE,&insn)) return FETCH_FAULT;
-    if (insn[0]!=0x0f) return OPCODE_UNSUPPORTED;
-    if (cpu->cs_limit-cpu->ip<2 ||
-        skr_machine_ram_span(bus,address,3,SKR_MACHINE_EXECUTE,&insn)) return FETCH_FAULT;
-    if (insn[1]!=0x20 || (insn[2]&0xf8)!=0xc0) return OPCODE_UNSUPPORTED;
-    /* Unprefixed register encoding: ModR/M.reg selects CR0; r/m selects GPR. */
-    cpu->gpr[insn[2]&7]=cpu->cr0;
-    cpu->ip=(uint16_t)(cpu->ip+3);
+    unsigned op=insn[0], length;
+    switch (op) {
+    case 0x0f: case 0xe9: length=3; break;
+    case 0xa8: case 0x74: length=2; break;
+    default: return OPCODE_UNSUPPORTED;
+    }
+    if (length-1>cpu->cs_limit-cpu->ip ||
+        skr_machine_ram_span(bus,address,length,SKR_MACHINE_EXECUTE,&insn)) return FETCH_FAULT;
+    uint16_t next=(uint16_t)(cpu->ip+length);
+    if (op==0x0f) {
+        if (insn[1]!=0x20 || (insn[2]&0xf8)!=0xc0) return OPCODE_UNSUPPORTED;
+        cpu->gpr[insn[2]&7]=cpu->cr0;
+    } else if (op==0xa8) {
+        unsigned result=(cpu->gpr[0]&0xffu)&insn[1];
+        unsigned parity=result;
+        parity^=parity>>4;
+        parity^=parity>>2;
+        parity^=parity>>1;
+        /* TEST clears CF and OF, sets SF/ZF/PF; AF is undefined. */
+        cpu->flags &= ~0x8c5u;
+        cpu->flags |= (result&0x80u) | (result==0 ? 0x40u : 0) | ((parity&1u) ? 0 : 4u);
+    } else if (op==0xe9 || (cpu->flags&0x40u)) {
+        /* Sign extend rel8; rel16 already has the correct low 16 bits. */
+        unsigned displacement=insn[1];
+        if (op==0xe9) displacement |= (unsigned)insn[2]<<8;
+        else if (displacement&0x80u) displacement |= 0xff00u;
+        next=(uint16_t)(next+displacement);
+        const uint8_t *target;
+        if (next>cpu->cs_limit ||
+            skr_machine_ram_span(bus,(uint64_t)cpu->cs_base+next,1,SKR_MACHINE_EXECUTE,&target))
+            return FETCH_FAULT;
+    }
+    cpu->ip=next;
     return RETIRED;
 }
 
@@ -66,7 +92,7 @@ int main(int argc, char **argv) {
         return 1;
     puts("Paged System: reset CR0 rejected (INVALID_CONFIG)");
     ResetCpu cpu={.cs=0xf000,.cs_base=(uint32_t)cs_cache_base,.cs_limit=0xffff,
-                  .ip=(uint16_t)ip,.cr0=0x60000010};
+                  .flags=2,.ip=(uint16_t)ip,.cr0=0x60000010};
     ResetCpu test=cpu;
     test.cs_limit=test.ip+1;
     if (reset_step(&bus,&test)!=FETCH_FAULT || test.ip!=ip || test.gpr[0]) return 1;
@@ -76,12 +102,28 @@ int main(int argc, char **argv) {
     test=cpu;
     test.cr0=SKR_X64_CR0_ET;
     if (reset_step(&bus,&test)!=RETIRED || test.gpr[0]!=test.cr0) return 1;
-    if (reset_step(&bus,&cpu)!=RETIRED || cpu.gpr[0]!=cpu.cr0 || cpu.ip!=0xfff3) return 1;
-    printf("Reset MOV retired=1 CS=%04x IP=%04x EAX=%08x CR0=%08x\n",
-           cpu.cs,cpu.ip,cpu.gpr[0],cpu.cr0);
-    if (reset_step(&bus,&cpu)!=OPCODE_UNSUPPORTED || cpu.ip!=0xfff3 ||
-        skr_machine_ram_span(&bus,(uint64_t)cpu.cs_base+cpu.ip,2,SKR_MACHINE_EXECUTE,&span) ||
+    /* Exercise the other conditional outcome on the same ROM bytes. */
+    test=cpu;
+    test.ip+=3;
+    test.gpr[0]=1;
+    test.flags|=0x8c5u;
+    if (reset_step(&bus,&test)!=RETIRED || test.flags!=2 || test.gpr[0]!=1 ||
+        reset_step(&bus,&test)!=RETIRED || test.ip!=0xfff7) return 1;
+    test=cpu;
+    test.ip=0xfff5;
+    test.flags|=0x40;
+    test.cs_limit=0xfff6;
+    if (reset_step(&bus,&test)!=FETCH_FAULT || test.ip!=0xfff5) return 1;
+
+    for (unsigned retired=0;retired<=4;++retired) {
+        printf("state %u %04x %08x %08x %04x %08x %04x %08x\n",
+               retired,cpu.ip,cpu.gpr[0],cpu.cr0,cpu.cs,cpu.cs_base,cpu.cs_limit,cpu.flags);
+        for (unsigned i=1;i<8;++i) if (cpu.gpr[i]) return 1;
+        if (retired<4 && reset_step(&bus,&cpu)!=RETIRED) return 1;
+    }
+    if (cpu.ip!=0xff10 || reset_step(&bus,&cpu)!=OPCODE_UNSUPPORTED || cpu.ip!=0xff10 ||
+        skr_machine_ram_span(&bus,(uint64_t)cpu.cs_base+cpu.ip,3,SKR_MACHINE_EXECUTE,&span) ||
         !SHA256(code,sizeof code,digest) || memcmp(digest,expected_digest,32)) return 1;
-    printf("Stopped before %02x %02x at physical 0xfffffff3; ROM digest unchanged\n",span[0],span[1]);
+    printf("Stopped before %02x %02x %02x; ROM digest unchanged\n",span[0],span[1],span[2]);
     return 0;
 }
