@@ -206,7 +206,41 @@ static void check_invalid_destinations(void) {
     assert(get(fixture.used + 2, 2) == 0);
 }
 
+#include "../experiments/efi_host/fat12_fixture.h"
+
+static void volume_read(Fixture *fixture, unsigned sector) {
+    unsigned avail = get(fixture->avail + 2, 2);
+    put(fixture->avail + 4 + 2 * (avail % SIZE), 2, 0);
+    put(fixture->avail + 2, 2, avail + 1);
+    header(fixture, 0, sector);
+    descriptor(fixture, 2, DATA_B, SECTOR, WRITE | NEXT, 3);
+    descriptor(fixture, 3, DATA_A, 1, WRITE, 0);
+    assert(service(fixture) == SKR_VIRTIO_SPLIT_OK && fixture->data_a[0] == 0);
+}
+
+static void check_read_only_volume(void) {
+    Fixture f;
+    setup(&f);
+    put(f.avail + 2, 2, 0);
+    assert(skr_virtio_block_init(&f.block, volume, sizeof volume));
+    volume_read(&f, 0);
+    assert(get(f.data_b+11,2) == SECTOR && get(f.data_b+510,2) == 0xaa55);
+    assert(get(f.data_b+19,2) == skr_virtio_block_capacity(&f.block));
+    unsigned fat = get(f.data_b+14,2);
+    unsigned root = fat + f.data_b[16] * get(f.data_b+22,2);
+    unsigned data = root + (get(f.data_b+17,2)*32 + SECTOR-1)/SECTOR;
+    volume_read(&f, root);
+    assert(!memcmp(f.data_b,"PROBE   TXT",11) && get(f.data_b+28,4) == 5);
+    unsigned cluster = get(f.data_b+26,2);
+    assert(cluster == 2);
+    volume_read(&f, fat);
+    assert((get(f.data_b + cluster*3/2,2) & 0xfff) == 0xfff);
+    volume_read(&f, data + cluster - 2);
+    assert(!memcmp(f.data_b,"SKR!\n",5));
+}
+
 int main(void) {
+    check_read_only_volume();
     check_reads();
     check_invalid_reads();
     check_command_rejection();
