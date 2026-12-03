@@ -21,6 +21,7 @@ typedef enum InstructionKind {
     X64_BIT_TEST_IMMEDIATE,
     X64_BIT_TEST_SET_IMMEDIATE,
     X64_BIT_SCAN_FORWARD,
+    X64_BIT_SCAN_REVERSE,
     X64_SIGN_ACCUMULATOR_PAIR,
     X64_NEGATE,
     X64_SHIFT,
@@ -394,6 +395,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     if (opcode == 0x0f && position == size) return DECODE_INCOMPLETE;
     const unsigned secondary = opcode == 0x0f ? code[position] : 0;
     const int bit_scan_forward = secondary == 0xbc;
+    const int bit_scan_reverse = secondary == 0xbd;
     /* BMI1 is disabled in this profile, so F3 0F BC executes as BSF. */
     if (repeat_prefix && !bit_scan_forward) return DECODE_UNSUPPORTED;
     const int locked_compare_exchange = locked && secondary == 0xb1;
@@ -449,7 +451,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         (operand16 && !sized_move && !sized_compare && !immediate_group && opcode != 0xf7 &&
          opcode != 0xa9 && !register_destination_alu && !sbb_modrm && !sub_modrm && !sbb_accumulator &&
          !cmov && !setcc && !long_nop && !extend_move && !cmp_al && opcode != 0x3d &&
-         !xor_modrm && !bit_test_immediate && !bit_scan_forward &&
+         !xor_modrm && !bit_test_immediate && !bit_scan_forward && !bit_scan_reverse &&
          !byte_or && !word_memory_alu && !extend_accumulator && !sign_accumulator_pair &&
          !(opcode == 0x90 && !rex) && opcode != 0xc1 &&
          !((multiply_immediate || multiply_register) && (rex & 8u))))
@@ -524,12 +526,12 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         decoded.kind = extension == 4u ? X64_BIT_TEST_IMMEDIATE : X64_BIT_TEST_SET_IMMEDIATE;
         decoded.source = (modrm & 7u) | rm_extension;
         decoded.immediate = code[position++] & (decoded.width - 1);
-    } else if (bit_scan_forward) {
-        ++position; /* 0F BC */
+    } else if (bit_scan_forward || bit_scan_reverse) {
+        ++position; /* 0F BC / 0F BD */
         if (position == size) return DECODE_INCOMPLETE;
         const unsigned modrm = code[position++];
         if ((modrm >> 6) != 3u) return DECODE_UNSUPPORTED;
-        decoded.kind = X64_BIT_SCAN_FORWARD;
+        decoded.kind = bit_scan_reverse ? X64_BIT_SCAN_REVERSE : X64_BIT_SCAN_FORWARD;
         decoded.destination = ((modrm >> 3) & 7u) | reg_extension;
         decoded.source = (modrm & 7u) | rm_extension;
     } else if (extend_accumulator) {
@@ -1327,8 +1329,9 @@ static int lift_bit_test_immediate(UsirProgram *program, const DecodedInstructio
     return 1;
 }
 
-static int lift_bit_scan_forward(UsirProgram *program, const DecodedInstruction *instruction) {
+static int lift_bit_scan(UsirProgram *program, const DecodedInstruction *instruction) {
     const unsigned width = instruction->width;
+    const int reverse = instruction->kind == X64_BIT_SCAN_REVERSE;
     const unsigned dest = instruction->destination;
     const UsirType i64 = usir_type_integer(64);
     const UsirValue zero = constant(program, 64, 0);
@@ -1340,13 +1343,18 @@ static int lift_bit_scan_forward(UsirProgram *program, const DecodedInstruction 
                             constant(program, 64, UINT64_MAX >> (64 - width)));
     const UsirValue source_zero = binary(program, USIR_OP_ICMP_EQ, 1, candidates, zero);
     UsirValue index = zero;
-    /* Skip a half only if it cannot contain the lowest set bit. */
+    /* BSF prefers the low half; BSR prefers the high half whenever it is nonempty. */
     for (unsigned step = width / 2; step; step /= 2) {
-        const UsirValue mask = constant(program, 64, (UINT64_C(1) << step) - 1);
-        const UsirValue lower = binary(program, USIR_OP_IAND, 64, candidates, mask);
-        const UsirValue skip = binary(program, USIR_OP_ICMP_EQ, 1, lower, zero);
         const UsirValue distance = constant(program, 64, step);
         const UsirValue shifted = binary(program, USIR_OP_LSHR, 64, candidates, distance);
+        UsirValue skip;
+        if (reverse) {
+            skip = binary(program, USIR_OP_ICMP_ULT, 1, zero, shifted);
+        } else {
+            const UsirValue mask = constant(program, 64, (UINT64_C(1) << step) - 1);
+            const UsirValue lower = binary(program, USIR_OP_IAND, 64, candidates, mask);
+            skip = binary(program, USIR_OP_ICMP_EQ, 1, lower, zero);
+        }
         const UsirValue candidates_choice[] = {skip, shifted, candidates};
         const UsirValue distance_choice[] = {skip, distance, zero};
         candidates = usir_emit_value(program, USIR_OP_SELECT, i64, candidates_choice, 3, 0, 0);
@@ -1556,7 +1564,8 @@ static int lift_register_effect(UsirProgram *program,
     case X64_BIT_TEST_SET_IMMEDIATE:
         return lift_bit_test_immediate(program, instruction);
     case X64_BIT_SCAN_FORWARD:
-        return lift_bit_scan_forward(program, instruction);
+    case X64_BIT_SCAN_REVERSE:
+        return lift_bit_scan(program, instruction);
     case X64_SIGN_ACCUMULATOR_PAIR: {
         const unsigned width = instruction->width;
         UsirValue source = read_move_register(program, width, 0, 0);

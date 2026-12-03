@@ -1902,7 +1902,7 @@ static void verify_accumulator_al_or_immediate(SkrX64RunMode mode) {
     usir_program_free(&program);
 }
 
-static void verify_register_bsf(SkrX64RunMode mode) {
+static void verify_register_bit_scan(SkrX64RunMode mode) {
     const uint64_t upper = UINT64_C(0xffeeddcc45670000);
     const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF | RFLAGS_DF;
     const uint64_t zero = UINT64_C(1) << 6;
@@ -1920,7 +1920,14 @@ static void verify_register_bsf(SkrX64RunMode mode) {
          upper | 3, upper | 3, zero}, /* Zero input in EDX preserves the full RAX. */
         {{0x66, 0x0f, 0xbc, 0xca}, 4, 1, 2, UINT64_C(0x1234567887658000), upper | 5, upper | 15, 0},
         {{0xf3, 0x66, 0x44, 0x0f, 0xbc, 0xc2}, 6, 8, 2, 0x8108, upper | 9, upper | 3, 0},
-        {{0x66, 0x0f, 0xbc, 0xc9}, 4, 1, 1, upper, upper, upper, zero}
+        {{0x66, 0x0f, 0xbc, 0xc9}, 4, 1, 1, upper, upper, upper, zero},
+        {{0x48, 0x0f, 0xbd, 0xc9}, 4, 1, 1, 1, 1, 0, 0}, /* Linux BSR RCX,RCX. */
+        {{0x48, 0x0f, 0xbd, 0xc2}, 4, 0, 2, UINT64_C(0x8000002000000001), upper, 63, 0},
+        {{0x4d, 0x0f, 0xbd, 0xf8}, 4, 15, 8, UINT64_C(0x0000100000000001), upper, 44, 0},
+        {{0x0f, 0xbd, 0xc2}, 3, 0, 2, UINT64_C(0xdeadbeef00800001), upper, 23, 0},
+        {{0x0f, 0xbd, 0xc2}, 3, 0, 2, UINT64_C(0xdeadbeef00000000), upper | 7, upper | 7, zero},
+        {{0x66, 0x0f, 0xbd, 0xca}, 4, 1, 2, UINT64_C(0x1234567887658001), upper | 5, upper | 15, 0},
+        {{0x66, 0x0f, 0xbd, 0xc9}, 4, 1, 1, upper, upper, upper, zero}
     };
     const uint64_t zero_defined = UINT64_C(1) << USIR_FLAG_ZERO;
     const uint64_t direction_defined = UINT64_C(1) << USIR_FLAG_DIRECTION;
@@ -1960,6 +1967,7 @@ static void verify_register_bsf(SkrX64RunMode mode) {
     }
     const uint8_t rejected[][5] = {
         {0x0f, 0xbc, 0x02},              /* Memory source. */
+        {0x48, 0x0f, 0xbd, 0x02},        /* Memory BSR remains outside this profile. */
         {0xf3, 0x48, 0x0f, 0xbc, 0x02},  /* F3 does not admit memory. */
         {0xf0, 0x48, 0x0f, 0xbc, 0xc9},  /* LOCK on a register. */
         {0x64, 0x48, 0x0f, 0xbc, 0xc9},  /* FS prefix. */
@@ -2679,7 +2687,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_split_locked_memory_register_add(mode);
     verify_register_adc_immediate_dword(mode);
     verify_accumulator_al_or_immediate(mode);
-    verify_register_bsf(mode);
+    verify_register_bit_scan(mode);
     verify_rip_relative_memory_inc_dec(mode);
     verify_split_memory_inc_dec(mode, 0);
     verify_memory_inc_dec_aliases(mode, 0);
@@ -2721,7 +2729,7 @@ int main(void) {
     puts("AMD64 serialized LOCK ADD register to dword/qword RAM, flags and split faults: PASS");
     puts("AMD64 dword register ADC immediate, carry input and arithmetic flags: PASS");
     puts("AMD64 accumulator OR AL,imm8, partial register and logical flags: PASS");
-    puts("AMD64 register BSF widths, BMI1-disabled F3 fallback and defined flags: PASS");
+    puts("AMD64 register BSF/BSR widths, BMI1-disabled F3 fallback and defined flags: PASS");
     puts("AMD64 memory INC/DEC carry, split writes, PTE aliases and MMIO: PASS");
     puts("AMD64 serialized LOCK INC/DEC, carry, split faults and MMIO: PASS");
     puts("AMD64 serialized LOCK CMPXCHG qword, flags, split faults and aliases: PASS");
