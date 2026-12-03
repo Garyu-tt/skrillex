@@ -594,6 +594,34 @@ static void check_immediate_memory_moves(UsirProgram *program) {
     assert(!result.needs_more);
 }
 
+static void check_word_accumulator_and(UsirProgram *program) {
+    const uint8_t bytes[] = {0x66, 0x25, 0x00, 0xb0, 0xc3}; /* Linux AND AX,0xb000. */
+    const uint64_t pc = UINT64_C(0xffffffff81271200);
+    const uint64_t upper = UINT64_C(0xfeedface12340000);
+    const uint64_t defined = FLAG(CARRY) | FLAG(OVERFLOW) | FLAG(PARITY) |
+                             FLAG(ZERO) | FLAG(SIGN) | FLAG(DIRECTION);
+    for (unsigned zero = 0; zero < 2; ++zero) {
+        UsirMachine machine = {
+            .registers = {[0] = upper | (zero ? 0x4fff : 0xffff), [5] = UINT64_C(0xaabbccdd)},
+            .flags = FLAG(CARRY) | FLAG(OVERFLOW) | FLAG(DIRECTION),
+            .defined_flags = FLAG(CARRY) | FLAG(OVERFLOW) | FLAG(DIRECTION) | FLAG(AUXILIARY)
+        };
+        uint64_t expected[16];
+        memcpy(expected, machine.registers, sizeof expected);
+        expected[0] = upper | (zero ? 0 : 0xb000);
+        SkrX64LiftResult lift;
+        assert(skr_x64_lift_block(bytes, sizeof bytes, pc, program, &lift) == USIR_STATUS_OK);
+        assert(lift.instruction_count == 2 && lift.bytes_consumed == sizeof bytes);
+        assert(usir_execute(program, &machine, NULL) == USIR_STATUS_OK);
+        assert(!memcmp(machine.registers, expected, sizeof machine.registers));
+        assert((machine.flags & defined) == (FLAG(DIRECTION) | FLAG(PARITY) | (zero ? FLAG(ZERO) : FLAG(SIGN))));
+        assert(machine.defined_flags == defined);
+    }
+    SkrX64LiftResult lift;
+    assert(skr_x64_lift_block(bytes, 3, pc, program, &lift) == USIR_STATUS_UNSUPPORTED);
+    assert(lift.needs_more && !lift.instruction_count);
+}
+
 static void check_byte_register_moves(UsirProgram *program) {
     const uint64_t pc = UINT64_C(0xffffffff82387576);
     static const struct { uint8_t bytes[5]; unsigned length, reg, shift; uint8_t value; } cases[] = {
@@ -940,6 +968,7 @@ int main(void) {
     check_memory_boundaries(&program);
     check_dword_memory(&program);
     check_immediate_memory_moves(&program);
+    check_word_accumulator_and(&program);
     check_byte_register_moves(&program);
     check_narrow_register_immediates(&program);
     check_segment_overrides(&program);
@@ -955,5 +984,6 @@ int main(void) {
     puts("AMD64 System Mode qword POP register decoding: PASS");
     puts("AMD64 immediate MOV to registers and memory, including RIP-relative: PASS");
     puts("AMD64 immediate byte MOV register lanes and preserved flags: PASS");
+    puts("AMD64 word accumulator AND preserves upper bits and updates logical flags: PASS");
     return 0;
 }

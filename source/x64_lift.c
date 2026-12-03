@@ -470,7 +470,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
          !extend_move && !multiply_immediate && !multiply_register && opcode != 0xff) ||
         (operand16 && !sized_move && !sized_compare && !immediate_group && opcode != 0xf7 &&
          opcode != 0xa9 && !register_destination_alu && !sbb_modrm && !sub_modrm && !sbb_accumulator &&
-         !cmov && !setcc && !long_nop && !extend_move && !cmp_al && opcode != 0x3d &&
+         !cmov && !setcc && !long_nop && !extend_move && !cmp_al && opcode != 0x25 && opcode != 0x3d &&
          !xor_modrm && !bit_test_immediate && !bit_scan_forward && !bit_scan_reverse &&
          !byte_or && !word_memory_alu && !byte_register_immediate && !extend_accumulator &&
          !sign_accumulator_pair &&
