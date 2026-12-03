@@ -50,6 +50,7 @@ def main(runner, control):
         binary = probe.with_suffix(".bin")
         for symbol, status, message in [
             ("TEXT", 0, "EFI ConOut: Hi\\u001b[\\u000d\\u000a" + "\n"),
+            ("FILE", 0, "EFI return 0x0"),
             ("HANDLE", 0, "EFI return 0x0"),
             ("BLOCK", 0, "EFI return 0x0"),
             ("POOL", 0, "key=3"),
@@ -62,6 +63,8 @@ def main(runner, control):
             ("ABOVE_HEADER", 2, "fault"),
         ]:
             source = asm.with_name("max_address.S") if symbol in ("UPPER", "LARGE", "MAX_ADDRESS") else asm
+            if symbol == "FILE":
+                source = asm.with_name("file_read.S")
             if symbol == "HANDLE":
                 source = asm.with_name("disk_handle.S")
             if symbol == "BLOCK":
