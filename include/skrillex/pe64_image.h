@@ -8,6 +8,7 @@
 enum {
     SKR_PE64_MAX_FILE_BYTES = 64 * 1024 * 1024,
     SKR_PE64_MAX_IMAGE_BYTES = 64 * 1024 * 1024,
+    SKR_PE64_EFI_RELOCATION_BASE = 0x10000,
     SKR_PE64_MAX_SECTIONS = 16
 };
 
@@ -75,7 +76,8 @@ typedef struct SkrPe64Image {
  */
 SkrPe64Status skr_pe64_load(const uint8_t *file, size_t file_size,
                             SkrPe64Image *out);
-/* Same fixed-base subset, restricted to EFI applications. The caller supplies the EFI ABI. */
+/* EFI applications with preferred base zero require a relocation directory
+ * and load at SKR_PE64_EFI_RELOCATION_BASE. Other bases stay fixed. The caller supplies the EFI ABI. */
 SkrPe64Status skr_pe64_load_efi_application(const uint8_t *file, size_t file_size,
                                           SkrPe64Image *out);
 void skr_pe64_free(SkrPe64Image *image);

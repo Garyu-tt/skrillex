@@ -92,10 +92,10 @@ static const uint8_t *read_only_file_range(const uint8_t *file, const SkrPe64Ima
     return NULL;
 }
 
-/* Fixed-base EFI loading: delta is zero. DIR64 still needs a complete
- * mapped 8-byte operand; ABSOLUTE is padding and has no target. */
-static SkrPe64Status validate_base_relocations(const uint8_t *file, const SkrPe64Image *image,
-                                               const uint32_t offsets[], uint32_t rva, uint32_t size) {
+/* Read relocation records from the immutable file and update only the private image. */
+static SkrPe64Status relocate_image(const uint8_t *file, SkrPe64Image *image,
+                                    const uint32_t offsets[], uint32_t rva, uint32_t size,
+                                    uint64_t delta) {
     const uint8_t *dir = read_only_file_range(file, image, offsets, rva, size);
     if (!dir) return SKR_PE64_INVALID_FORMAT;
     for (size_t pos = 0; pos < size;) {
@@ -116,6 +116,12 @@ static SkrPe64Status validate_base_relocations(const uint8_t *file, const SkrPe6
                     target - section->base <= section->size - 8) break;
             }
             if (i == image->section_count) return SKR_PE64_INVALID_FORMAT;
+            if (delta) {
+                uint8_t *operand = image->bytes + (target - image->base);
+                uint64_t value = le64(operand) + delta;
+                for (unsigned byte = 0; byte < 8; ++byte)
+                    operand[byte] = (uint8_t)(value >> (8 * byte));
+            }
         }
         pos += block;
     }
@@ -408,7 +414,9 @@ static SkrPe64Status load_image(const uint8_t *file, size_t file_size,
     }
 
     uint32_t entry_rva = le32(optional + 16);
-    uint64_t base = le64(optional + 24);
+    uint64_t preferred = le64(optional + 24);
+    uint64_t base = !preferred && efi_application && reloc_rva
+                  ? SKR_PE64_EFI_RELOCATION_BASE : preferred;
     uint32_t section_alignment = le32(optional + 32);
     uint32_t file_alignment = le32(optional + 36);
     int low_alignment = section_alignment < PE_AMD64_PAGE_SIZE;
@@ -495,10 +503,6 @@ static SkrPe64Status load_image(const uint8_t *file, size_t file_size,
     if (image.entry < image.code_start ||
         image.entry - image.code_start >= image.code_size)
         return SKR_PE64_INVALID_FORMAT;
-    if (reloc_rva) {
-        SkrPe64Status status = validate_base_relocations(file, &image, raw_offsets, reloc_rva, reloc_size);
-        if (status != SKR_PE64_OK) return status;
-    }
     if (export_rva) {
         SkrPe64Status status = validate_export_directory(file, &image, raw_offsets,
                                                         export_rva, export_size);
@@ -530,6 +534,14 @@ static SkrPe64Status load_image(const uint8_t *file, size_t file_size,
         section->bytes = image.bytes + (size_t)(section->base - base);
         if (section->file_size)
             memcpy(section->bytes, file + raw_offsets[i], section->file_size);
+    }
+    if (reloc_rva) {
+        SkrPe64Status status = relocate_image(file, &image, raw_offsets, reloc_rva,
+                                              reloc_size, base - preferred);
+        if (status != SKR_PE64_OK) {
+            free(image.bytes);
+            return status;
+        }
     }
     *out = image;
     return SKR_PE64_OK;
