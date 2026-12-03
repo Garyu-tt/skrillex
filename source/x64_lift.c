@@ -647,14 +647,14 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         const int byte_and = opcode == 0x80 && group == 4;
         if (locked_byte_immediate && !byte_memory_or && !(byte_and && to_memory))
             return DECODE_UNSUPPORTED;
-        const int adc = opcode == 0x83 && group == 2 && !to_memory && decoded.width == 32;
+        const int adc = opcode == 0x83 && group == 2 && decoded.width == 32;
         const int sbb = immediate_group && group == 3;
         const int byte_register_or_xor = opcode == 0x80 && (group == 1 || group == 6) && !to_memory;
         const int word_register_and = opcode == 0x81 && group == 4 && !to_memory && decoded.width == 16;
         const int byte_memory_sub = opcode == 0x80 && group == 5 && to_memory;
         const int memory_and = opcode == 0x83 && group == 4 && to_memory && decoded.width >= 32;
         const int memory_or = opcode == 0x83 && group == 1 && to_memory && decoded.width >= 32;
-        const int rmw_group = sbb || byte_and || byte_memory_sub || byte_memory_or ||
+        const int rmw_group = adc || sbb || byte_and || byte_memory_sub || byte_memory_or ||
                               (opcode == 0x83 && (group == 0 || group == 5)) || memory_and || memory_or;
         if (!test_group && (to_memory || operand16 || opcode == 0x80) &&
             group != 7 && !rmw_group && !byte_register_or_xor && !word_register_and)
