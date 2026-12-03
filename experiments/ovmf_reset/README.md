@@ -13,8 +13,8 @@ From the repository root on Linux:
     /tmp/ovmf-reset-fetch "$CODE"
     python3 experiments/ovmf_reset/qemu_trace.py "$CODE" "$VARS" /tmp/ovmf-reset-fetch
 
-The QEMU comparison covers reset and all 16 retired instructions through
-F000:FEA4. Each boundary records IP, CR0, CS and DS (selector, cached base
+The QEMU comparison covers reset and all 18 retired instructions through
+0010:FFFFFEAF. Each boundary records IP, CR0, CS and DS (selector, cached base
 and limit), EFLAGS, eight GPRs, GDTR base and limit, and the next three ROM bytes. AF is excluded
 after TEST because its value is architecturally undefined.
 
@@ -22,6 +22,12 @@ The RX CODE window is [0xffc84000, 0x100000000). From FF10 the block
 loads DI, follows relative branches, copies EAX to ESP, clears IF, loads
 DS from BX and sets BX to FEC8. LGDT at FE99 reads the six-byte CS:[BX] operand at FFFFFEC8. Both
 engines reach FE9E with GDTR base FFFFFED0 and limit 003F. MOV EAX,23h
-then reaches FEA4. The interpreter stops before MOV CR0,EAX. Paging remains off. The regression checks ROM
+then reaches FEA4. MOV CR0,EAX sets PE, retains the fixed ET bit, and preserves the old CS
+cache. The immediate far JMP reads the already-accessed ring-zero code
+descriptor from the GDT in ROM and loads the flat 32-bit CS. The
+interpreter stops at the target before executing any 32-bit code.
+The reference compares CS.D at every boundary. Rejected paging requests,
+short GDT limits and a neighboring non-code descriptor preserve CPU state.
+See Intel SDM vol. 3A, Control Registers and Switching to Protected Mode. Paging remains off. The regression checks ROM
 boundaries and digest, register-width preservation, CLI, the untaken JZ,
 a truncated instruction and rejection of reset CR0 by the paged System.

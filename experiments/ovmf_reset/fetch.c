@@ -17,15 +17,46 @@ static const unsigned char expected_digest[32] = {
  * default operand/address size. MOV from CR is always a 32-bit transfer here. */
 typedef struct {
     uint32_t gpr[8], flags, cr0, cs_base, cs_limit;
-    uint16_t cs, ip, ds;
+    uint16_t cs, ds;
+    uint32_t ip, code32;
     uint32_t ds_base, ds_limit, gdtr_base;
     uint16_t gdtr_limit;
 } ResetCpu;
 
 enum Step { RETIRED, MODE_UNSUPPORTED, FETCH_FAULT, OPCODE_UNSUPPORTED };
 
+/* The only protected-mode step in this reset experiment is the immediate
+ * far jump from the inherited 16-bit CS cache to a ring-zero GDT code segment. */
+static enum Step protected_jump(const SkrMachine *bus, ResetCpu *cpu) {
+    const uint8_t *insn, *d, *target;
+    if (cpu->code32 || (cpu->cs & 3)) return MODE_UNSUPPORTED;
+    if (cpu->ip>cpu->cs_limit || cpu->cs_limit-cpu->ip<7 ||
+        skr_machine_ram_span(bus,(uint64_t)cpu->cs_base+cpu->ip,8,SKR_MACHINE_EXECUTE,&insn))
+        return FETCH_FAULT;
+    if (insn[0]!=0x66 || insn[1]!=0xea) return MODE_UNSUPPORTED;
+    uint32_t offset=insn[2] | (uint32_t)insn[3]<<8 | (uint32_t)insn[4]<<16 | (uint32_t)insn[5]<<24;
+    unsigned selector=insn[6] | (unsigned)insn[7]<<8;
+    if (!selector || (selector&7) || selector+7u>cpu->gdtr_limit ||
+        skr_machine_ram_span(bus,(uint64_t)cpu->gdtr_base+selector,8,SKR_MACHINE_READ,&d))
+        return MODE_UNSUPPORTED;
+    /* Present, ring 0, nonconforming accessed code; no descriptor writeback. */
+    if ((d[5]&0xfd)!=0x99 || (d[6]&0x60)!=0x40) return MODE_UNSUPPORTED;
+    uint32_t base=d[2] | (uint32_t)d[3]<<8 | (uint32_t)d[4]<<16 | (uint32_t)d[7]<<24;
+    uint32_t limit=d[0] | (unsigned)d[1]<<8 | (uint32_t)(d[6]&15)<<16;
+    if (d[6]&0x80) limit=(limit<<12)|0xfff;
+    if (offset>limit || skr_machine_ram_span(bus,(uint64_t)base+offset,1,SKR_MACHINE_EXECUTE,&target))
+        return FETCH_FAULT;
+    cpu->cs=(uint16_t)selector;
+    cpu->cs_base=base;
+    cpu->cs_limit=limit;
+    cpu->code32=1;
+    cpu->ip=offset;
+    return RETIRED;
+}
+
 static enum Step reset_step(const SkrMachine *bus, ResetCpu *cpu) {
-    if (cpu->cr0 & (SKR_X64_CR0_PE | SKR_X64_CR0_PG)) return MODE_UNSUPPORTED;
+    if (cpu->cr0 & SKR_X64_CR0_PG) return MODE_UNSUPPORTED;
+    if (cpu->cr0 & SKR_X64_CR0_PE) return protected_jump(bus,cpu);
     const uint64_t address=(uint64_t)cpu->cs_base+cpu->ip;
     const uint8_t *insn;
     if (cpu->ip>cpu->cs_limit ||
@@ -58,8 +89,14 @@ static enum Step reset_step(const SkrMachine *bus, ResetCpu *cpu) {
         cpu->gdtr_limit=(uint16_t)(desc[0] | (unsigned)desc[1]<<8);
         cpu->gdtr_base=desc[2] | (uint32_t)desc[3]<<8 | (uint32_t)desc[4]<<16 | (uint32_t)desc[5]<<24;
     } else if (op==0x0f) {
-        if (insn[1]!=0x20 || (insn[2]&0xf8)!=0xc0) return OPCODE_UNSUPPORTED;
-        cpu->gpr[insn[2]&7]=cpu->cr0;
+        if ((insn[2]&0xf8)!=0xc0) return OPCODE_UNSUPPORTED;
+        if (insn[1]==0x20) cpu->gpr[insn[2]&7]=cpu->cr0;
+        else if (insn[1]==0x22) {
+            uint32_t value=cpu->gpr[insn[2]&7];
+            /* Only the PE transition with low legacy controls and caching enabled. */
+            if (!(value&SKR_X64_CR0_PE) || (value&~0x3fu)) return MODE_UNSUPPORTED;
+            cpu->cr0=value | SKR_X64_CR0_ET;
+        } else return OPCODE_UNSUPPORTED;
     } else if (op>=0xb8 && op<=0xbf) {
         unsigned dst=op-0xb8;
         cpu->gpr[dst]=(cpu->gpr[dst]&0xffff0000u) | insn[1] | ((uint32_t)insn[2]<<8);
@@ -161,22 +198,39 @@ int main(int argc, char **argv) {
     test.ip=0xfe99;
     test.gpr[3]=0xfffb;
     if (reset_step(&bus,&test)!=FETCH_FAULT || test.ip!=0xfe99 || test.gdtr_base || test.gdtr_limit!=0xffff) return 1;
-    for (unsigned retired=0;retired<=16;++retired) {
+    for (unsigned retired=0;retired<=18;++retired) {
         printf("state %u %04x %08x %04x %08x %04x %08x %04x %08x %04x",
                retired,cpu.ip,cpu.cr0,cpu.cs,cpu.cs_base,cpu.cs_limit,cpu.flags,
                cpu.ds,cpu.ds_base,cpu.ds_limit);
         for (unsigned i=0;i<8;++i) printf(" %08x",cpu.gpr[i]);
         if (skr_machine_ram_span(&bus,(uint64_t)cpu.cs_base+cpu.ip,3,SKR_MACHINE_EXECUTE,&span)) return 1;
-        printf(" %08x %04x %02x%02x%02x\n",cpu.gdtr_base,cpu.gdtr_limit,span[0],span[1],span[2]);
-        if (retired<16 && reset_step(&bus,&cpu)!=RETIRED) return 1;
+        printf(" %08x %04x %u %02x%02x%02x\n",cpu.gdtr_base,cpu.gdtr_limit,cpu.code32,span[0],span[1],span[2]);
+        if (retired==14) {
+            uint64_t operand=(uint64_t)cpu.cs_base+(uint16_t)cpu.gpr[3];
+            if (skr_machine_ram_span(&bus,operand,6,SKR_MACHINE_READ,&span)) return 1;
+            printf("operand %08x ",(unsigned)operand);
+            for (unsigned i=0;i<6;++i) printf("%02x",span[i]);
+            puts("");
+        }
+        if (retired==16) {
+            test=cpu;
+            test.gpr[0]|=SKR_X64_CR0_PG;
+            ResetCpu before=test;
+            if (reset_step(&bus,&test)!=MODE_UNSUPPORTED || memcmp(&test,&before,sizeof test)) return 1;
+        }
+        if (retired==17) {
+            test=cpu;
+            test.gdtr_limit=0x16;
+            ResetCpu before=test;
+            if (reset_step(&bus,&test)!=MODE_UNSUPPORTED || memcmp(&test,&before,sizeof test)) return 1;
+            test=cpu;
+            test.gdtr_base+=8; /* Same selector now points at the neighboring descriptor. */
+            before=test;
+            if (reset_step(&bus,&test)==RETIRED || memcmp(&test,&before,sizeof test)) return 1;
+        }
+        if (retired<18 && reset_step(&bus,&cpu)!=RETIRED) return 1;
     }
-    if (cpu.ip!=0xfea4 || reset_step(&bus,&cpu)!=OPCODE_UNSUPPORTED || cpu.ip!=0xfea4 ||
+    if (cpu.ip!=0xfffffeafu || reset_step(&bus,&cpu)!=MODE_UNSUPPORTED || cpu.ip!=0xfffffeafu ||
         !SHA256(code,sizeof code,digest) || memcmp(digest,expected_digest,32)) return 1;
-    /* Inspect the loaded CS:[BX] operand without loading GDTR. */
-    uint64_t operand=(uint64_t)cpu.cs_base+(uint16_t)cpu.gpr[3];
-    if (skr_machine_ram_span(&bus,operand,6,SKR_MACHINE_READ,&span)) return 1;
-    printf("operand %08x ",(unsigned)operand);
-    for (unsigned i=0;i<6;++i) printf("%02x",span[i]);
-    puts("");
     return 0;
 }
