@@ -36,6 +36,28 @@ static void header(uint8_t *p, uint64_t signature, unsigned size) {
     put(p+16,4,~crc);
 }
 
+enum { BLOCK_IO = TABLE + 768, MEDIA = BLOCK_IO + 64, DISK_HANDLE = TABLE+920, DISK_PATH = TABLE+944, MEDIA_ID = 1,
+       LOCATE = THUNK + 9, READ_BLOCKS, WRITE_BLOCKS, LOCATE_HANDLES, BLOCK_SIZE = 512 };
+#define EFI_ERROR_CODE(n) ((UINT64_C(1)<<63) | (n))
+
+static const uint8_t block_guid[] = {
+    0x21,0x5b,0x4e,0x96,0x59,0x64,0xd2,0x11,0x8e,0x39,0,0xa0,0xc9,0x69,0x72,0x3b
+};
+static const uint8_t path_guid[16] = {
+    0x91,0x6e,0x57,0x09,0x3f,0x6d,0xd2,0x11,0x8e,0x39,0,0xa0,0xc9,0x69,0x72,0x3b
+};
+/* Hardware vendor node with a stable fixture GUID, then End Entire. */
+static const uint8_t disk_path[] = {
+    1,4,20,0, 0x8e,0xeb,0x77,0x3a,0x93,0x4a,0x50,0x40,
+    0xa2,0x28,0x67,0x24,0x59,0x01,0x26,0xc1, 0x7f,0xff,4,0
+};
+
+static uint64_t disk_interface(const uint8_t *guid) {
+    if (!memcmp(guid,block_guid,16)) return BLOCK_IO;
+    if (!memcmp(guid,path_guid,16)) return DISK_PATH;
+    return 0;
+}
+
 /* Single image loaded from memory. All pointers below are guest addresses. */
 static uint64_t open_protocol(const SkrMachine *ram, const uint64_t r[16]) {
     static const uint8_t loaded_guid[16] = {
@@ -54,6 +76,12 @@ static uint64_t open_protocol(const SkrMachine *ram, const uint64_t r[16]) {
     if (attr != 4 && (!r[8] || skr_machine_ram_write_span(ram,r[8],8,&out))) return invalid;
     if ((attr >= 8 && !r[9]) || ((attr == 8 || attr == 16 || attr == 48) && !controller) ||
         (attr == 8 && controller == r[1])) return invalid;
+    if (r[1] != IMAGE_HANDLE && r[1] != DISK_HANDLE) return invalid;
+    if (r[1] == DISK_HANDLE && attr == 2 && r[9] == IMAGE_HANDLE && !controller) {
+        uint64_t address = disk_interface(guid);
+        put(out,8,address);
+        return address ? 0 : unsupported;
+    }
     if (r[1] != IMAGE_HANDLE || memcmp(guid,loaded_guid,16) || attr != 2 ||
         r[9] != IMAGE_HANDLE || controller) {
         if (attr != 4) put(out,8,0);
@@ -67,20 +95,38 @@ enum { DEFAULT_STEPS = 4096, MAX_STEPS = 65536 };
 
 /* Experimental capture of OutputString only. Keep the CHAR16 transcript in
  * guest order and escape control characters when presenting it to the host. */
-enum { BLOCK_IO = TABLE + 768, MEDIA = BLOCK_IO + 64, MEDIA_ID = 1,
-       LOCATE = THUNK + 9, READ_BLOCKS, WRITE_BLOCKS, BLOCK_SIZE = 512 };
-#define EFI_ERROR_CODE(n) ((UINT64_C(1)<<63) | (n))
-
 static uint64_t locate_volume(const SkrMachine *ram, const uint64_t r[16]) {
-    static const uint8_t block_guid[] = {
-        0x21,0x5b,0x4e,0x96,0x59,0x64,0xd2,0x11,0x8e,0x39,0,0xa0,0xc9,0x69,0x72,0x3b
-    };
     const uint8_t *guid;
     uint8_t *out;
     if (skr_machine_ram_span(ram,r[1],16,SKR_MACHINE_READ,&guid) ||
         skr_machine_ram_write_span(ram,r[8],8,&out)) return EFI_ERROR_CODE(2);
-    if (r[2] || memcmp(guid,block_guid,16)) return EFI_ERROR_CODE(14);
-    put(out,8,BLOCK_IO);
+    uint64_t address = disk_interface(guid);
+    if (r[2] || !address) return EFI_ERROR_CODE(14);
+    put(out,8,address);
+    return 0;
+}
+
+/* ByProtocol returns a caller-owned list released with the existing FreePool. */
+static uint64_t locate_disk_handles(SkrEfiPages *pages, const uint64_t r[16]) {
+    const SkrMachine *ram = pages->machine;
+    uint64_t output;
+    uint8_t *count, *buffer;
+    const uint8_t *guid;
+    if (r[1] != 2 || r[4] > UINT64_MAX-40 ||
+        skr_machine_read_le(ram,r[4]+40,8,&output) ||
+        skr_machine_ram_write_span(ram,r[9],8,&count) ||
+        skr_machine_ram_write_span(ram,output,8,&buffer) ||
+        skr_machine_ram_span(ram,r[2],16,SKR_MACHINE_READ,&guid))
+        return EFI_ERROR_CODE(2);
+    if ((output >= r[9] ? output-r[9] : r[9]-output) < 8) return EFI_ERROR_CODE(2);
+    if (!disk_interface(guid)) return EFI_ERROR_CODE(14);
+    uint64_t args[16] = {[1]=2,[2]=8,[8]=output};
+    uint64_t status = skr_efi_call_page_service(pages,SKR_EFI_ALLOCATE_POOL_SLOT,args);
+    if (status) return status;
+    uint64_t list;
+    if (skr_machine_read_le(ram,output,8,&list) ||
+        skr_machine_write_le(ram,list,8,DISK_HANDLE)) return EFI_ERROR_CODE(7);
+    put(count,8,1);
     return 0;
 }
 
@@ -226,6 +272,9 @@ static int launch(SkrPe64Image *image, uint8_t *arena, unsigned arena_pages, uns
     put(tables+(CON_OUT-TABLE)+8,8,OUTPUT_THUNK);
     thunks[7] = 0xc3;
     put(tables+96,8,TABLE+bs);
+    memcpy(tables+(DISK_PATH-TABLE),disk_path,sizeof disk_path);
+    put(tables+bs+0x138,8,LOCATE_HANDLES);
+    thunks[LOCATE_HANDLES-THUNK] = 0xc3;
     put(tables+bs+0x140,8,LOCATE);
     uint8_t *block = tables + (BLOCK_IO-TABLE);
     put(block,8,0x10000); /* EFI_BLOCK_IO_PROTOCOL_REVISION */
@@ -274,7 +323,9 @@ static int launch(SkrPe64Image *image, uint8_t *arena, unsigned arena_pages, uns
             return state.registers[0] || state.registers[4] != STACK+PAGE-32;
         }
         if (step == budget) break;
-        if (state.rip == LOCATE) {
+        if (state.rip == LOCATE_HANDLES) {
+            state.registers[0] = locate_disk_handles(&pages,state.registers);
+        } else if (state.rip == LOCATE) {
             state.registers[0] = locate_volume(&service_ram,state.registers);
         } else if (state.rip == READ_BLOCKS || state.rip == WRITE_BLOCKS) {
             state.registers[0] = volume_transfer(&service_ram,state.registers,state.rip == WRITE_BLOCKS);
