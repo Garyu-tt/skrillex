@@ -28,6 +28,15 @@ SkrX64SyscallStatus skr_x64_syscall_read_msr(const SkrX64SyscallMsrs *msrs,
                                             uint64_t *value) {
     if (!msrs || !value) return SKR_X64_SYSCALL_INVALID_VALUE;
     switch (index) {
+    case SKR_X64_MSR_SYSENTER_CS:
+        *value = msrs->sysenter_cs;
+        break;
+    case SKR_X64_MSR_SYSENTER_ESP:
+        *value = msrs->sysenter_esp;
+        break;
+    case SKR_X64_MSR_SYSENTER_EIP:
+        *value = msrs->sysenter_eip;
+        break;
     case SKR_X64_MSR_EFER:
         *value = fixed_efer(nx_enabled) | (msrs->sce ? SKR_X64_EFER_SCE : 0);
         break;
@@ -36,6 +45,9 @@ SkrX64SyscallStatus skr_x64_syscall_read_msr(const SkrX64SyscallMsrs *msrs,
         break;
     case SKR_X64_MSR_LSTAR:
         *value = msrs->lstar;
+        break;
+    case SKR_X64_MSR_CSTAR:
+        *value = msrs->cstar;
         break;
     case SKR_X64_MSR_FMASK:
         *value = msrs->fmask;
@@ -51,6 +63,17 @@ SkrX64SyscallStatus skr_x64_syscall_write_msr(SkrX64SyscallMsrs *msrs,
                                              uint64_t value) {
     if (!msrs) return SKR_X64_SYSCALL_INVALID_VALUE;
     switch (index) {
+    case SKR_X64_MSR_SYSENTER_CS:
+        msrs->sysenter_cs = value & UINT16_MAX;
+        break;
+    case SKR_X64_MSR_SYSENTER_ESP:
+        if (!canonical48(value)) return SKR_X64_SYSCALL_INVALID_TARGET;
+        msrs->sysenter_esp = value;
+        break;
+    case SKR_X64_MSR_SYSENTER_EIP:
+        if (!canonical48(value)) return SKR_X64_SYSCALL_INVALID_TARGET;
+        msrs->sysenter_eip = value;
+        break;
     case SKR_X64_MSR_EFER: {
         /* LMA is read-only. LME and NXE are fixed by the prepared profile. */
         const uint64_t ignored = SKR_X64_EFER_LMA | SKR_X64_EFER_SCE;
@@ -66,6 +89,10 @@ SkrX64SyscallStatus skr_x64_syscall_write_msr(SkrX64SyscallMsrs *msrs,
     case SKR_X64_MSR_LSTAR:
         if (!canonical48(value)) return SKR_X64_SYSCALL_INVALID_TARGET;
         msrs->lstar = value;
+        break;
+    case SKR_X64_MSR_CSTAR:
+        /* Preserve the full register; this profile does not execute compat SYSCALL. */
+        msrs->cstar = value;
         break;
     case SKR_X64_MSR_FMASK:
         if (value >> 32) return SKR_X64_SYSCALL_INVALID_VALUE;

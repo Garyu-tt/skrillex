@@ -11,9 +11,14 @@
 extern "C" {
 #endif
 
+#define SKR_X64_MSR_SYSENTER_CS UINT32_C(0x174)
+#define SKR_X64_MSR_SYSENTER_ESP UINT32_C(0x175)
+#define SKR_X64_MSR_SYSENTER_EIP UINT32_C(0x176)
+
 #define SKR_X64_MSR_EFER UINT32_C(0xc0000080)
 #define SKR_X64_MSR_STAR UINT32_C(0xc0000081)
 #define SKR_X64_MSR_LSTAR UINT32_C(0xc0000082)
+#define SKR_X64_MSR_CSTAR UINT32_C(0xc0000083)
 #define SKR_X64_MSR_FMASK UINT32_C(0xc0000084)
 
 #define SKR_X64_EFER_SCE (UINT64_C(1) << 0)
@@ -26,6 +31,10 @@ typedef struct SkrX64SyscallMsrs {
     uint64_t lstar;
     uint64_t fmask;
     unsigned sce;
+    uint64_t cstar; /* Stored for guest MSR access, not used by SYSCALL64. */
+    uint64_t sysenter_cs;
+    uint64_t sysenter_esp;
+    uint64_t sysenter_eip; /* Storage only: SYSENTER/SYSEXIT are not implemented. */
 } SkrX64SyscallMsrs;
 
 typedef enum SkrX64SyscallStatus {
