@@ -420,9 +420,10 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
                                   (secondary == 0xab || (locked && secondary == 0xb3));
     const int memory_bit_test = system_mode && !locked && secondary == 0xa3 && (rex & 8u);
     const int locked_byte_immediate = locked && opcode == 0x80;
+    const int locked_dword_add_immediate = locked && opcode == 0x83 && !(rex & 8u);
     if (locked && (operand16 || segment != SKR_X64_ADDRESS_FLAT ||
                    (opcode != 0x01 && opcode != 0xff && !locked_compare_exchange && !memory_bit_modify &&
-                    !locked_byte_immediate)))
+                    !locked_byte_immediate && !locked_dword_add_immediate)))
         return DECODE_UNSUPPORTED;
     const int cmov = (secondary & 0xf0u) == 0x40u;
     const int setcc = (secondary & 0xf0u) == 0x90u;
@@ -646,6 +647,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         const int to_memory = (modrm >> 6) != 3u;
         const int byte_memory_or = opcode == 0x80 && group == 1 && to_memory;
         const int byte_and = opcode == 0x80 && group == 4;
+        if (locked_dword_add_immediate && (!to_memory || group != 0)) return DECODE_UNSUPPORTED;
         if (locked_byte_immediate && !byte_memory_or && !(byte_and && to_memory))
             return DECODE_UNSUPPORTED;
         const int adc = opcode == 0x83 && group == 2 && decoded.width == 32;
