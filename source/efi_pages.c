@@ -1,0 +1,95 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "skrillex/efi_pages.h"
+#include <string.h>
+
+#define EFI_ERROR(n) (UINT64_C(0x8000000000000000) | (n))
+enum { INVALID = 2, UNSUPPORTED = 3, SHORT_BUFFER = 5, NO_RESOURCES = 9, NOT_FOUND = 14 };
+enum { LOADER_DATA = 2, CONVENTIONAL = 7, DESCRIPTOR_BYTES = 40 };
+
+SkrMachineStatus skr_efi_pages_map(SkrEfiPages *pages, SkrMachine *machine,
+                                   uint64_t base, uint8_t *ram, unsigned count) {
+    if (!pages || pages->count || !count || count > SKR_EFI_MAX_PAGES ||
+        base % SKR_EFI_PAGE_BYTES) return SKR_MACHINE_INVALID_ARGUMENT;
+    SkrMachineStatus rc = skr_machine_map_ram(machine, base, ram, count * SKR_EFI_PAGE_BYTES,
+                                               SKR_MACHINE_READ | SKR_MACHINE_WRITE);
+    if (rc == SKR_MACHINE_OK) *pages = (SkrEfiPages){.machine = machine, .base = base, .count = count, .key = 1};
+    return rc;
+}
+
+static uint8_t *writable(const SkrMachine *machine, uint64_t address, size_t size) {
+    uint8_t *p;
+    return address && skr_machine_ram_write_span(machine, address, size, &p) == SKR_MACHINE_OK ? p : NULL;
+}
+
+static void store_le(uint8_t *dst, unsigned width, uint64_t value) {
+    for (unsigned i = 0; i < width; ++i) dst[i] = (uint8_t)(value >> (8 * i));
+}
+
+uint64_t skr_efi_allocate_pages(SkrEfiPages *pages,
+                                uint64_t mode, uint64_t type, uint64_t count, uint64_t output) {
+    if (!pages || !pages->count || !count) return EFI_ERROR(INVALID);
+    if (mode != 0 || type != LOADER_DATA) return EFI_ERROR(UNSUPPORTED);
+    uint8_t *dst = writable(pages->machine, output, 8);
+    if (!dst) return EFI_ERROR(INVALID);
+    unsigned available = 0;
+    for (unsigned i = 0; i < pages->count; ++i) {
+        available = pages->allocated[i] ? 0 : available + 1;
+        if (available == count) {
+            unsigned first = i + 1 - available;
+            memset(pages->allocated + first, 1, available);
+            store_le(dst, 8, pages->base + first * SKR_EFI_PAGE_BYTES);
+            ++pages->key;
+            return 0;
+        }
+    }
+    return EFI_ERROR(NO_RESOURCES);
+}
+
+uint64_t skr_efi_free_pages(SkrEfiPages *pages, uint64_t address, uint64_t count) {
+    if (!pages || !pages->count || !count || address % SKR_EFI_PAGE_BYTES)
+        return EFI_ERROR(INVALID);
+    if (address < pages->base) return EFI_ERROR(NOT_FOUND);
+    uint64_t first = (address - pages->base) / SKR_EFI_PAGE_BYTES;
+    if (first >= pages->count || count > pages->count - first) return EFI_ERROR(NOT_FOUND);
+    for (unsigned i = 0; i < count; ++i)
+        if (!pages->allocated[first + i]) return EFI_ERROR(NOT_FOUND);
+    memset(pages->allocated + first, 0, (size_t)count);
+    ++pages->key;
+    return 0;
+}
+
+uint64_t skr_efi_get_memory_map(const SkrEfiPages *pages,
+                                uint64_t size, uint64_t map, uint64_t key,
+                                uint64_t stride, uint64_t version) {
+    if (!pages || !pages->count) return EFI_ERROR(INVALID);
+    const SkrMachine *machine = pages->machine;
+    uint64_t capacity;
+    uint8_t *size_out = writable(machine, size, 8);
+    if (!size_out ||
+        skr_machine_read_le(machine, size, 8, &capacity) != SKR_MACHINE_OK) return EFI_ERROR(INVALID);
+    uint8_t descriptors[SKR_EFI_MAX_PAGES * DESCRIPTOR_BYTES] = {0};
+    size_t used = 0;
+    for (unsigned first = 0; first < pages->count;) {
+        unsigned end = first + 1;
+        while (end < pages->count && pages->allocated[end] == pages->allocated[first]) ++end;
+        uint8_t *d = descriptors + used;
+        store_le(d, 4, pages->allocated[first] ? LOADER_DATA : CONVENTIONAL);
+        store_le(d + 8, 8, pages->base + first * SKR_EFI_PAGE_BYTES);
+        store_le(d + 24, 8, end - first);
+        used += DESCRIPTOR_BYTES;
+        first = end;
+    }
+    if (capacity < used) {
+        store_le(size_out, 8, used);
+        return EFI_ERROR(SHORT_BUFFER);
+    }
+    uint8_t *dst = writable(machine, map, used), *key_out = writable(machine, key, 8);
+    uint8_t *stride_out = writable(machine, stride, 8), *version_out = writable(machine, version, 4);
+    if (!dst || !key_out || !stride_out || !version_out) return EFI_ERROR(INVALID);
+    memcpy(dst, descriptors, used);
+    store_le(size_out, 8, used);
+    store_le(key_out, 8, pages->key);
+    store_le(stride_out, 8, DESCRIPTOR_BYTES);
+    store_le(version_out, 4, 1);
+    return 0;
+}
