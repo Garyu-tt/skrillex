@@ -71,6 +71,9 @@ enum {
     IMUL_RAX = 0x188,
     IMUL_RDX = 0x18c,
     IMUL_R14 = 0x190,
+    MUL_RDX = 0x194,
+    MUL_RAX = 0x198,
+    MUL_R14 = 0x19c,
     BOOT_CS = 8,
     BOOT_SS = 16,
     TARGET_CS = 24,
@@ -207,7 +210,10 @@ static const uint8_t guest_code[] = {
     [IMUL_RSI] = 0x48, 0xf7, 0xee,                                /* Linux IMUL RSI. */
     [IMUL_RAX] = 0x48, 0xf7, 0xe8,
     [IMUL_RDX] = 0x48, 0xf7, 0xea,
-    [IMUL_R14] = 0x49, 0xf7, 0xee
+    [IMUL_R14] = 0x49, 0xf7, 0xee,
+    [MUL_RDX] = 0x48, 0xf7, 0xe2,                                  /* Linux MUL RDX. */
+    [MUL_RAX] = 0x48, 0xf7, 0xe0,
+    [MUL_R14] = 0x49, 0xf7, 0xe6
 };
 
 static const SkrX64MmuConfig paging = {
@@ -623,7 +629,7 @@ static void verify_unsigned_qword_division(SkrX64RunMode mode) {
     }
 }
 
-static void verify_signed_qword_multiplication(SkrX64RunMode mode) {
+static void verify_qword_multiplication(SkrX64RunMode mode) {
     const struct { unsigned offset, reg; uint64_t a, b, low, high; int overflow; } cases[] = {
         {IMUL_RSI, 6, UINT64_C(0x20c49ba5e353f7cf), UINT64_C(0x000000000012355b),
          UINT64_C(0x4bc6a7ef9db4f195), UINT64_C(0x00000000000254a7), 1},
@@ -645,6 +651,18 @@ static void verify_signed_qword_multiplication(SkrX64RunMode mode) {
          UINT64_C(0xffffffffffffffff), UINT64_C(0xc000000000000000), 1},
         {IMUL_R14, 14, UINT64_C(0x123456789abcdef0), UINT64_C(0xfedcba9876543210),
          UINT64_C(0x236d88fe5618cf00), UINT64_C(0xffeb49923cc09532), 1},
+        {MUL_RDX, 2, UINT64_C(0x28f5c28f5c28f5c3), UINT64_C(0x00000000a7db6f80),
+         UINT64_C(0x0000000049db6e80), UINT64_C(0x000000001adb6e00), 1},
+        {MUL_RDX, 2, UINT64_C(0x8000000000000000), UINT64_C(0x0000000000000001),
+         UINT64_C(0x8000000000000000), UINT64_C(0x0000000000000000), 0},
+        {MUL_RDX, 2, UINT64_C(0x8000000000000000), UINT64_C(0x0000000000000002),
+         UINT64_C(0x0000000000000000), UINT64_C(0x0000000000000001), 1},
+        {MUL_RAX, 0, UINT64_C(0xffffffffffffffff), UINT64_C(0xffffffffffffffff),
+         UINT64_C(0x0000000000000001), UINT64_C(0xfffffffffffffffe), 1},
+        {MUL_R14, 14, UINT64_C(0x7fffffffffffffff), UINT64_C(0x8000000000000001),
+         UINT64_C(0xffffffffffffffff), UINT64_C(0x3fffffffffffffff), 1},
+        {MUL_R14, 14, UINT64_C(0x0000000000000000), UINT64_C(0xffffffffffffffff),
+         UINT64_C(0x0000000000000000), UINT64_C(0x0000000000000000), 0},
     };
     const uint64_t defined = (UINT64_C(1) << USIR_FLAG_CARRY) |
                              (UINT64_C(1) << USIR_FLAG_OVERFLOW) |
@@ -1934,7 +1952,7 @@ static void verify_stack(SkrX64RunMode mode) {
     verify_signed_dword_division(mode);
     verify_divide_error_and_retry(mode);
     verify_unsigned_qword_division(mode);
-    verify_signed_qword_multiplication(mode);
+    verify_qword_multiplication(mode);
     verify_unsigned_dword_division(mode);
     verify_unsigned_qword_divide_error_and_retry(mode);
     verify_movs_widths_and_segments(mode);
@@ -1958,7 +1976,7 @@ int main(void) {
     puts("AMD64 system -> USIR -> PUSHFQ/PUSHF flags and precise stack faults: PASS");
     puts("AMD64 system -> USIR -> signed dword division and precise divide error: PASS");
     puts("AMD64 system -> USIR -> unsigned qword division and precise divide error: PASS");
-    puts("AMD64 signed qword IMUL full product, source aliases and flags: PASS");
+    puts("AMD64 qword MUL/IMUL full products, source aliases and flags: PASS");
     puts("AMD64 system -> USIR -> unsigned dword division and precise divide error: PASS");
     puts("AMD64 system -> USIR -> STOS widths, restart and work quantum: PASS");
     if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {

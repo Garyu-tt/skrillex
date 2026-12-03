@@ -759,21 +759,22 @@ static SkrX64RunStatus execute_string_element(const AddressSpace *space,
     return SKR_X64_RUN_OK;
 }
 
-static void multiply_signed_qword(UsirMachine *machine, unsigned source_register) {
+static void multiply_qword(UsirMachine *machine, unsigned source_register, int signed_product) {
     const uint64_t a = machine->registers[0], b = machine->registers[source_register];
     const uint64_t al = (uint32_t)a, ah = a >> 32;
     const uint64_t bl = (uint32_t)b, bh = b >> 32;
     const uint64_t cross = ah * bl + ((al * bl) >> 32);
     uint64_t high = ah * bh + (cross >> 32) + ((al * bh + (uint32_t)cross) >> 32);
-    /* Convert the unsigned high half to its signed two's-complement equivalent. */
-    if (a >> 63) high -= b;
-    if (b >> 63) high -= a;
+    /* Correct the unsigned high half only for a signed two's-complement product. */
+    if (signed_product && (a >> 63)) high -= b;
+    if (signed_product && (b >> 63)) high -= a;
     const uint64_t low = a * b;
     const uint64_t overflow_flags = (UINT64_C(1) << USIR_FLAG_CARRY) | (UINT64_C(1) << USIR_FLAG_OVERFLOW);
     machine->registers[0] = low;
     machine->registers[2] = high;
     machine->flags &= ~overflow_flags;
-    if (high != (UINT64_C(0) - (low >> 63))) machine->flags |= overflow_flags;
+    const uint64_t narrow_high = signed_product ? UINT64_C(0) - (low >> 63) : 0;
+    if (high != narrow_high) machine->flags |= overflow_flags;
     machine->defined_flags = (machine->defined_flags & (UINT64_C(1) << USIR_FLAG_DIRECTION)) |
                              overflow_flags;
 }
@@ -868,6 +869,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_LEAVE:
         case SKR_X64_SYSTEM_PUSH_FLAGS:
         case SKR_X64_SYSTEM_MULTIPLY_SIGNED_QWORD:
+        case SKR_X64_SYSTEM_MULTIPLY_UNSIGNED_QWORD:
         case SKR_X64_SYSTEM_DIVIDE_SIGNED_DWORD:
         case SKR_X64_SYSTEM_DIVIDE_UNSIGNED_DWORD:
         case SKR_X64_SYSTEM_DIVIDE_UNSIGNED_QWORD:
@@ -1012,8 +1014,10 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                    opcode == SKR_X64_SYSTEM_POP_FLAGS || opcode == SKR_X64_SYSTEM_LEAVE) {
             SkrX64RunStatus status = execute_near_stack(space, instruction, &arch, cache, result);
             if (status != SKR_X64_RUN_OK) return status;
-        } else if (opcode == SKR_X64_SYSTEM_MULTIPLY_SIGNED_QWORD) {
-            multiply_signed_qword(&result->machine, instruction->register_index);
+        } else if (opcode == SKR_X64_SYSTEM_MULTIPLY_SIGNED_QWORD ||
+                   opcode == SKR_X64_SYSTEM_MULTIPLY_UNSIGNED_QWORD) {
+            multiply_qword(&result->machine, instruction->register_index,
+                           opcode == SKR_X64_SYSTEM_MULTIPLY_SIGNED_QWORD);
         } else if (opcode == SKR_X64_SYSTEM_DIVIDE_SIGNED_DWORD) {
             if (!divide_signed_dword(&result->machine, instruction->register_index))
                 return deliver_divide_error(space, cpu, cache, result);
