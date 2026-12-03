@@ -2223,7 +2223,7 @@ static void verify_system_register_and_byte(SkrX64RunMode mode) {
     put_entry(&fixture, 3, DATA_VA, mmio_leaf);
     const struct { uint8_t bytes[3]; size_t length; } rejected[] = {
         {{0x20, 0x07}, 2},       /* Memory destination. */
-        {{0x22, 0x07}, 2},       /* Memory source. */
+        {{0xf0, 0x22, 0x07}, 3}, /* LOCK on a register-destination AND. */
         {{0xf0, 0x20, 0x07}, 3}, /* Locked memory destination. */
         {{0xf0, 0x20, 0xd0}, 3}, /* LOCK on a register. */
         {{0x64, 0x20, 0xd0}, 3}, /* FS prefix. */

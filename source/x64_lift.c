@@ -427,6 +427,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const int word_memory_alu = (opcode == 0x01 || opcode == 0x09) && operand16 && !(rex & 8u);
     const int register_destination_alu =
         opcode == 0x03 || opcode == 0x0b || opcode == 0x23 ||
+        (opcode == 0x22 && !operand16 && segment == SKR_X64_ADDRESS_FLAT) ||
         ((sbb_modrm || sub_modrm) && (opcode & 2u));
     const int qword_memory_or = opcode == 0x09 && (rex & 8u);
     const int register_source_rmw = opcode == 0x01 || byte_or || word_memory_alu || qword_memory_or ||
