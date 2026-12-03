@@ -1,0 +1,103 @@
+"""Linux host-only preflight for Debian's signed amd64 GRUB 1+2.12+9+deb13u4.
+
+Pass grubx64.efi.signed from grub-efi-amd64-signed and debian-uefi-ca.der
+from Debian shim-unsigned 16.1-2~deb13u1. Obtain both from authenticated APT.
+"""
+import argparse
+import fcntl
+import hashlib
+import mmap
+import os
+from pathlib import Path
+import ssl
+import struct
+import subprocess
+import sys
+
+
+FILE_SIZE = 0x28F5C0
+IMAGE_SHA = "970bccf30d50a10b6f8559474a8de0f61218431c0f969a22231f8c8542573565"
+CA_SHA = "079646974bce09b1f04da67bd722d1fb0947ae4c4010bccdbba52d5b23cbf1a2"
+SECTIONS = (
+    (b".text", 0x1000, 0xE000),
+    (b".data", 0xE000, 0x1E000),
+    (b"mods", 0x1E000, 0x28D000),
+    (b".sbat", 0x28D000, 0x28E000),
+    (b".reloc", 0x28E000, 0x28F000),
+)
+
+
+def sealed_file(name, data):
+    stream = os.fdopen(os.memfd_create(name, os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING), "w+b")
+    try:
+        stream.write(data)
+        stream.flush()
+        fcntl.fcntl(stream, fcntl.F_ADD_SEALS, fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW |
+                    fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_SEAL)
+        stream.seek(0)
+        return stream
+    except BaseException:
+        stream.close()
+        raise
+
+
+def check_layout(image):
+    if len(image) != FILE_SIZE or image[:2] != b"MZ":
+        raise ValueError("unexpected file size or DOS signature")
+    pe, = struct.unpack_from("<I", image, 60)
+    if pe != 128 or image[pe:pe+4] != b"PE\0\0":
+        raise ValueError("unexpected PE header")
+    opt = pe + 24
+    if (struct.unpack_from("<HH", image, pe+4) != (0x8664, 5)
+            or struct.unpack_from("<H", image, pe+20)[0] != 240
+            or struct.unpack_from("<H", image, opt)[0] != 0x20b
+            or struct.unpack_from("<H", image, opt+68)[0] != 10
+            or struct.unpack_from("<I", image, opt+108)[0] != 16
+            or struct.unpack_from("<II", image, opt+56) != (0x28F000, 0x1000)):
+        raise ValueError("unexpected AMD64 EFI application layout")
+    for index, (name, start, end) in enumerate(SECTIONS):
+        entry = opt + 240 + 40*index
+        raw_name, virtual_size, rva, size, offset = struct.unpack_from("<8sIIII", image, entry)
+        if (raw_name != name.ljust(8,b"\0") or offset != start or offset+size != end
+                or rva != start or rva+virtual_size != end):
+            raise ValueError(f"unexpected section range for {name.decode()}")
+    offset, size = struct.unpack_from("<II", image, opt+144)
+    if offset != SECTIONS[-1][2] or offset+size != len(image) or size != 0x5c0:
+        raise ValueError("certificate table must be the exact file-only trailer")
+    if struct.unpack_from("<IHH", image, offset) != (size, 0x200, 2):
+        raise ValueError("unexpected WIN_CERTIFICATE length, revision or type")
+
+
+def preflight(path, anchor):
+    with anchor.open("rb") as source:
+        der = source.read(8193)
+    if hashlib.sha256(der).hexdigest() != CA_SHA:
+        raise ValueError("unexpected Debian CA")
+    with path.open("rb") as source:
+        data = source.read(FILE_SIZE+1)
+    if len(data) != FILE_SIZE:
+        raise ValueError("unexpected Debian GRUB file size")
+    with sealed_file("debian-grub", data) as snapshot, sealed_file(
+            "debian-ca", ssl.DER_cert_to_PEM_cert(der).encode("ascii")) as cert:
+        with mmap.mmap(snapshot.fileno(), 0, access=mmap.ACCESS_READ) as image:
+            check_layout(image)
+            subprocess.run(["sbverify", "--cert", f"/proc/self/fd/{cert.fileno()}",
+                            f"/proc/self/fd/{snapshot.fileno()}"],
+                           pass_fds=(cert.fileno(), snapshot.fileno()), check=True, timeout=15)
+            if hashlib.sha256(image).hexdigest() != IMAGE_SHA:
+                raise ValueError("unexpected Debian GRUB digest")
+    for name, start, end in SECTIONS:
+        print(f"{name.decode()} [{start:#x}, {end:#x})")
+    print(f"WIN_CERTIFICATE [0x28f000, {FILE_SIZE:#x}) file-only")
+    print(f"Preflight passed: {IMAGE_SHA}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("image", type=Path)
+    parser.add_argument("debian_ca_der", type=Path)
+    args = parser.parse_args()
+    try:
+        preflight(args.image, args.debian_ca_der)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        sys.exit(f"Preflight rejected: {error}")
