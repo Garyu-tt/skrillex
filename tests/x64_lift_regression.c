@@ -628,14 +628,13 @@ static void check_word_accumulator_and(UsirProgram *program) {
             .flags = FLAG(CARRY) | FLAG(OVERFLOW) | FLAG(DIRECTION),
             .defined_flags = FLAG(CARRY) | FLAG(OVERFLOW) | FLAG(DIRECTION) | FLAG(AUXILIARY)
         };
-        uint64_t expected[16];
-        memcpy(expected, machine.registers, sizeof expected);
-        expected[0] = upper | (zero ? 0 : 0xb000);
+        UsirMachine expected = machine;
+        expected.registers[0] = upper | (zero ? 0 : 0xb000);
         SkrX64LiftResult lift;
         assert(skr_x64_lift_block(bytes, sizeof bytes, pc, program, &lift) == USIR_STATUS_OK);
         assert(lift.instruction_count == 2 && lift.bytes_consumed == sizeof bytes);
         assert(usir_execute(program, &machine, NULL) == USIR_STATUS_OK);
-        assert(!memcmp(machine.registers, expected, sizeof machine.registers));
+        assert(!memcmp(machine.registers, expected.registers, sizeof expected.registers));
         assert((machine.flags & defined) == (FLAG(DIRECTION) | FLAG(PARITY) | (zero ? FLAG(ZERO) : FLAG(SIGN))));
         assert(machine.defined_flags == defined);
     }

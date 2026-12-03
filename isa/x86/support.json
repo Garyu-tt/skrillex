@@ -26,6 +26,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_locked_bts_register"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_locked_bts_register"]}
     },
+    "xed:03115eedc5fe782eb885a90b": {
+      "comment": "AMD64 System unlocked 80 /6 updates a checked flat RAM byte with immediate XOR and sets logical flags.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_memory_byte_immediate_xor"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_memory_byte_immediate_xor"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_memory_byte_immediate_xor"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_memory_byte_immediate_xor"]}
+    },
     "xed:03a06e0b6a5c32f9bd697589": {
       "comment": "AMD64 JNO supports the unprefixed rel32 form.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
@@ -151,6 +158,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_register_moves", "test:tests/x64_paged_regression.c::verify_narrow_register_moves"]},
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_register_moves", "test:tests/x64_paged_regression.c::verify_narrow_register_moves"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_register_moves", "test:tests/x64_paged_regression.c::verify_narrow_register_moves"]}
+    },
+    "xed:121e85d3f7c812bccb408e2a": {
+      "comment": "AMD64 08 OR updates the selected byte register from a register and sets logical flags.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_or_byte"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_or_byte"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_or_byte"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_or_byte"]}
     },
     "xed:137d8e3cfcc7d3387cecfbd5": {
       "comment": "Unprefixed IA-32 LEA uses 32-bit addressing. AMD64 supports 64-bit ModR/M and SIB addressing, including RIP-relative displacements, with 32-bit or REX.W 64-bit register results.",
@@ -739,6 +753,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_cmp_test_reads", "test:tests/x64_paged_regression.c::verify_segmented_read_alu"]},
       "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_cmp_test_reads", "test:tests/x64_paged_regression.c::verify_segmented_read_alu"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_cmp_test_reads", "test:tests/x64_paged_regression.c::verify_segmented_read_alu"]}
+    },
+    "xed:68d4a84138169e0a0e7c200f": {
+      "comment": "AMD64 System unlocked 80 /0 adds an immediate to a checked flat RAM byte and sets arithmetic flags at byte width.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_memory_byte_immediate_add"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_memory_byte_immediate_add"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_memory_byte_immediate_add"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_memory_byte_immediate_add"]}
     },
     "xed:69c98c9b16aadf388009bae1": {
       "comment": "AMD64 JNBE supports the unprefixed rel8 form.",
@@ -1342,6 +1363,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_operand_size_nop"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_operand_size_nop"]}
     },
+    "xed:b2f8084df7f270d6a587c210": {
+      "comment": "AMD64 0A OR updates a byte register from a register using the register field as destination.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_or_byte"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_or_byte"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_or_byte"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_or_byte"]}
+    },
     "xed:b44f74cb50cd2f122ce9a9b8": {
       "comment": "AMD64 CMOVS supports word, dword and qword operands in the shared conditional move path.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_cmov_conditions", "test:tests/x64_paged_regression.c::verify_paged_cmov_false_read_fault", "test:tests/x64_paged_regression.c::verify_segmented_cmov"]},
@@ -1558,6 +1586,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
+    },
+    "xed:c86498e0107a3883782e9714": {
+      "comment": "AMD64 System LOCK 0F C1 exchanges the prior checked RAM value into a dword or qword register and commits the sum and arithmetic flags under the serialized single-vCPU contract.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_locked_memory_xadd"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_locked_memory_xadd", "test:tests/x64_system_mmu_controls_regression.c::verify_split_locked_memory_xadd"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_locked_memory_xadd"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_locked_memory_xadd", "test:tests/x64_system_mmu_controls_regression.c::verify_split_locked_memory_xadd"]}
     },
     "xed:c8fdfb7ccc5da3b374e603b8": {
       "comment": "AMD64 CMOVNP supports word, dword and qword operands in the shared conditional move path.",

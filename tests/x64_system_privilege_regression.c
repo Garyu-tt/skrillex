@@ -11,6 +11,9 @@ enum {
     IRQ_HANDLER_OFFSET = 16,
     IRQ_ISR_OFFSET = IRQ_HANDLER_OFFSET + 3,
     PF_HANDLER_OFFSET = 64,
+    SOURCE_PROGRAM_OFFSET = 96,
+    SOURCE_HANDLER_OFFSET = 112,
+    SOURCE_NOP_OFFSET = 128,
     USER_FAULT_OFFSET = 9,
     USER_RESUME_OFFSET = 12,
     USER_RET_OFFSET = 19,
@@ -28,6 +31,7 @@ enum {
     TSS_RSP0_OFFSET = 4,
     KERNEL_STACK_OFFSET = 0xfd3,
     USER_STACK_OFFSET = 0xfcb,
+    SOURCE_STACK_OFFSET = 0xb00,
     IRQ_FRAME_SIZE = 5 * 8,
     PF_FRAME_SIZE = IRQ_FRAME_SIZE + 8,
     IRQ_FRAME_OFFSET = (KERNEL_STACK_OFFSET & ~15u) - IRQ_FRAME_SIZE,
@@ -79,6 +83,7 @@ enum {
 #define USER_VALUE UINT64_C(0xb3d591f4c2786e54)
 #define USER_MARK UINT64_C(0xd91a6f42)
 #define RESUME_MARK UINT64_C(0x5ca7ed13)
+#define SOURCE_MARK UINT64_C(0xa13c59e7)
 
 static const uint8_t kernel_code[] = {
     0x48, 0xcf,                                    /* iretq to the initial user frame */
@@ -90,7 +95,15 @@ static const uint8_t kernel_code[] = {
     0x4c, 0x8b, 0x34, 0x24,                      /* mov r14,[rsp] */
     0x48, 0x89, 0x44, 0x24, 0x08,                /* mov [rsp+8],rax */
     0x48, 0x01, 0xcc,                            /* add rsp,rcx */
-    0x48, 0xcf                                    /* iretq */
+    0x48, 0xcf,                                   /* iretq */
+    [SOURCE_PROGRAM_OFFSET] = 0xfb,               /* sti */
+    0x90,                                         /* interrupt shadow instruction */
+    0xf4,                                         /* hlt */
+    0x90,                                         /* resume after the first hlt */
+    0xf4,                                         /* hlt */
+    [SOURCE_HANDLER_OFFSET] = 0x41, 0xbe, 0xe7, 0x59, 0x3c, 0xa1, /* mov r14d,SOURCE_MARK */
+    0x48, 0xcf,                                   /* iretq, deliberately no LAPIC EOI */
+    [SOURCE_NOP_OFFSET] = 0x90
 };
 
 static const uint8_t user_code[] = {
@@ -122,6 +135,35 @@ typedef struct Fixture {
     uint8_t user_data[PAGE_SIZE];
     uint8_t supervisor_data[PAGE_SIZE];
 } Fixture;
+
+typedef struct TestInterruptSource {
+    uint8_t vector;
+    unsigned pending;
+    unsigned reject_accept;
+    size_t accepted;
+} TestInterruptSource;
+
+static int test_interrupt_peek(void *context, uint8_t *vector) {
+    const TestInterruptSource *source = context;
+    if (!source->pending) return 0;
+    *vector = source->vector;
+    return 1;
+}
+
+static int test_interrupt_accept(void *context, unsigned vector) {
+    TestInterruptSource *source = context;
+    if (!source->pending || source->reject_accept || vector != source->vector)
+        return 0;
+    source->pending = 0;
+    ++source->accepted;
+    return 1;
+}
+
+static SkrX64InterruptSource test_interrupt_source(TestInterruptSource *source) {
+    return (SkrX64InterruptSource){
+        .context = source, .peek = test_interrupt_peek, .accept = test_interrupt_accept
+    };
+}
 
 static size_t index_offset(uint64_t linear, unsigned shift) {
     return (size_t)((linear >> shift) & UINT64_C(0x1ff)) * 8;
@@ -226,6 +268,37 @@ static SkrX64RunStatus run(Fixture *fixture, SkrX64SystemState *state, size_t bu
     };
     return skr_x64_run_system(&fixture->machine, &paging, &config, KERNEL_CODE_VA,
                               PAGE_SIZE + sizeof user_code, state, budget, mode, result);
+}
+
+static SkrX64RunStatus run_source(Fixture *fixture, const SkrX64InterruptSource *source,
+                                  SkrX64SystemState *state, size_t budget,
+                                  SkrX64RunMode mode, SkrX64RunResult *result) {
+    const SkrX64SystemConfig config = {
+        .idt = {
+            .idtr_base = IDT_VA, .limit = IDT_LIMIT, .cs = KERNEL_CS, .ss = KERNEL_SS,
+            .gdtr_base = GDT_VA, .gdtr_limit = GDT_LIMIT, .gdtr_loaded = 1,
+            .tr = {.base = TSS_BASE, .limit = TSS_LIMIT, .selector = TSS_SELECTOR}
+        },
+        .interrupt_source = source
+    };
+    return skr_x64_run_system(&fixture->machine, &paging, &config, KERNEL_CODE_VA,
+                              PAGE_SIZE + sizeof user_code, state, budget, mode, result);
+}
+
+static SkrX64SystemState initialize_source_state(Fixture *fixture,
+                                                  const SkrX64InterruptSource *source,
+                                                  SkrX64RunMode mode) {
+    SkrX64SystemState state = {
+        .registers = {[4] = BOOT_STACK_VA + SOURCE_STACK_OFFSET},
+        .rip = KERNEL_CODE_VA + SOURCE_NOP_OFFSET,
+        .rflags = SKR_X64_INTERRUPT_RFLAGS_FIXED,
+        .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
+    };
+    SkrX64RunResult result;
+    assert(run_source(fixture, source, &state, 1, mode, &result) ==
+           SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && !result.interrupt_entries);
+    return state;
 }
 
 static void set_stack_guards(Fixture *fixture, size_t offset, size_t size) {
@@ -381,6 +454,148 @@ static void verify_user_return_stack_fault(SkrX64RunMode mode) {
            USER_CODE_VA + USER_CLI_OFFSET);
 }
 
+static void verify_external_source_validation(void) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    TestInterruptSource pending = {.vector = IRQ_VECTOR};
+    const SkrX64InterruptSource malformed[] = {
+        {.context = &pending, .peek = test_interrupt_peek},
+        {.context = &pending, .accept = test_interrupt_accept}
+    };
+    for (size_t index = 0; index < sizeof malformed / sizeof malformed[0]; ++index) {
+        const SkrX64SystemConfig config = {
+            .idt = {.cs = KERNEL_CS, .ss = KERNEL_SS},
+            .interrupt_source = &malformed[index]
+        };
+        SkrX64SystemState state = {
+            .registers = {[4] = BOOT_STACK_VA + SOURCE_STACK_OFFSET},
+            .rip = KERNEL_CODE_VA + SOURCE_NOP_OFFSET,
+            .rflags = SKR_X64_INTERRUPT_RFLAGS_FIXED,
+            .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
+        };
+        SkrX64SystemState before = state;
+        SkrX64RunResult result;
+        assert(skr_x64_run_system(&fixture.machine, &paging, &config, KERNEL_CODE_VA,
+                                  PAGE_SIZE + sizeof user_code, &state, 1,
+                                  SKR_X64_RUN_REFERENCE, &result) == SKR_X64_RUN_INVALID_ARGUMENT);
+        assert(result.guest_pc == before.rip && !memcmp(&state, &before, sizeof state));
+    }
+
+    uint8_t preserved = 0xa5;
+    assert(!test_interrupt_peek(&pending, &preserved) && preserved == 0xa5);
+    assert(!test_interrupt_accept(&pending, IRQ_VECTOR + 1));
+    assert(!pending.pending && !pending.accepted);
+}
+
+static void verify_external_source_rollback(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    TestInterruptSource pending = {.vector = IRQ_VECTOR};
+    SkrX64InterruptSource source = test_interrupt_source(&pending);
+    SkrX64SystemState state = initialize_source_state(&fixture, &source, mode);
+    state.rip = KERNEL_CODE_VA + SOURCE_NOP_OFFSET;
+    state.rflags |= SKR_X64_INTERRUPT_RFLAGS_IF;
+    state.registers[4] = BOOT_STACK_VA + SOURCE_STACK_OFFSET;
+
+    /* A malformed gate is rejected before the source is accepted. */
+    write64(&fixture.machine, IDT_PA + IRQ_VECTOR * 16, 0);
+    write64(&fixture.machine, IDT_PA + IRQ_VECTOR * 16 + 8, 0);
+    pending.pending = 1;
+    SkrX64SystemState before = state;
+    uint8_t tables_before[sizeof fixture.tables], stack_before[sizeof fixture.boot_stack];
+    memcpy(tables_before, fixture.tables, sizeof tables_before);
+    memcpy(stack_before, fixture.boot_stack, sizeof stack_before);
+    SkrX64RunResult result;
+    assert(run_source(&fixture, &source, &state, 1, mode, &result) ==
+           SKR_X64_RUN_INTERRUPT_FAULT);
+    assert(!result.instructions && !result.interrupt_entries);
+    assert(result.interrupt_status == SKR_X64_INTERRUPT_INVALID_GATE);
+    assert(pending.pending && !pending.accepted && !memcmp(&state, &before, sizeof state));
+    assert(!memcmp(fixture.tables, tables_before, sizeof tables_before));
+    assert(!memcmp(fixture.boot_stack, stack_before, sizeof stack_before));
+
+    install_gate(&fixture.machine, IRQ_VECTOR, KERNEL_CODE_VA + SOURCE_HANDLER_OFFSET);
+
+    /* A checked frame write failure likewise leaves the vector pending. */
+    state.registers[4] = USER_DATA_VA + 0x100;
+    before = state;
+    uint8_t user_before[sizeof fixture.user_data];
+    memcpy(tables_before, fixture.tables, sizeof tables_before);
+    memcpy(user_before, fixture.user_data, sizeof user_before);
+    assert(run_source(&fixture, &source, &state, 1, mode, &result) ==
+           SKR_X64_RUN_INTERRUPT_FAULT);
+    assert(!result.instructions && !result.interrupt_entries);
+    assert(result.interrupt_status == SKR_X64_INTERRUPT_PAGE_FAULT);
+    assert(pending.pending && !pending.accepted && !memcmp(&state, &before, sizeof state));
+    assert(!memcmp(fixture.tables, tables_before, sizeof tables_before));
+    assert(!memcmp(fixture.user_data, user_before, sizeof user_before));
+
+    /* The source can disappear at the final claim without publishing staging. */
+    state.registers[4] = BOOT_STACK_VA + SOURCE_STACK_OFFSET;
+    pending.reject_accept = 1;
+    before = state;
+    memcpy(tables_before, fixture.tables, sizeof tables_before);
+    memcpy(stack_before, fixture.boot_stack, sizeof stack_before);
+    assert(run_source(&fixture, &source, &state, 1, mode, &result) ==
+           SKR_X64_RUN_INTERRUPT_FAULT);
+    assert(!result.instructions && !result.interrupt_entries);
+    assert(result.interrupt_status == SKR_X64_INTERRUPT_NOT_PENDING);
+    assert(pending.pending && !pending.accepted && !memcmp(&state, &before, sizeof state));
+    assert(!memcmp(fixture.tables, tables_before, sizeof tables_before));
+    assert(!memcmp(fixture.boot_stack, stack_before, sizeof stack_before));
+
+    pending.reject_accept = 0;
+    assert(run_source(&fixture, &source, &state, 1, mode, &result) ==
+           SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && result.interrupt_entries == 1);
+    assert(!pending.pending && pending.accepted == 1);
+    assert(state.rip == KERNEL_CODE_VA + SOURCE_HANDLER_OFFSET + 6);
+    assert(state.registers[14] == SOURCE_MARK);
+}
+
+static void verify_external_source_halt(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    install_gate(&fixture.machine, IRQ_VECTOR, KERNEL_CODE_VA + SOURCE_HANDLER_OFFSET);
+    TestInterruptSource pending = {.vector = IRQ_VECTOR, .pending = 1};
+    SkrX64InterruptSource source = test_interrupt_source(&pending);
+    SkrX64SystemState state = initialize_source_state(&fixture, &source, mode);
+    state.rip = KERNEL_CODE_VA + SOURCE_PROGRAM_OFFSET;
+    state.rflags = SKR_X64_INTERRUPT_RFLAGS_FIXED;
+    state.registers[4] = BOOT_STACK_VA + SOURCE_STACK_OFFSET;
+    SkrX64RunResult result;
+
+    assert(run_source(&fixture, &source, &state, 1, mode, &result) ==
+           SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && !result.interrupt_entries);
+    assert(state.rip == KERNEL_CODE_VA + SOURCE_PROGRAM_OFFSET + 1);
+    assert((state.rflags & SKR_X64_INTERRUPT_RFLAGS_IF) && state.interrupt_shadow == 1);
+    assert(pending.pending && !pending.accepted);
+
+    assert(run_source(&fixture, &source, &state, 1, mode, &result) ==
+           SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && !result.interrupt_entries);
+    assert(state.rip == KERNEL_CODE_VA + SOURCE_PROGRAM_OFFSET + 2);
+    assert(!state.interrupt_shadow && pending.pending && !pending.accepted);
+
+    assert(run_source(&fixture, &source, &state, 3, mode, &result) == SKR_X64_RUN_HALTED);
+    assert(result.instructions == 3 && result.interrupt_entries == 1 &&
+           result.interrupt_returns == 1 && !result.mmio_accesses);
+    assert(state.halted && state.rip == KERNEL_CODE_VA + SOURCE_PROGRAM_OFFSET + 3);
+    assert(state.registers[14] == SOURCE_MARK && !pending.pending && pending.accepted == 1);
+
+    pending.pending = 1;
+    assert(run_source(&fixture, &source, &state, 4, mode, &result) == SKR_X64_RUN_HALTED);
+    assert(result.instructions == 4 && result.interrupt_entries == 1 &&
+           result.interrupt_returns == 1 && !result.mmio_accesses);
+    assert(state.halted && state.rip == KERNEL_CODE_VA + SOURCE_PROGRAM_OFFSET + 5);
+    assert(!pending.pending && pending.accepted == 2);
+    uint64_t isr;
+    assert(skr_machine_read_le(&fixture.machine, SKR_X64_LAPIC_BASE + IRQ_ISR, 4, &isr) ==
+           SKR_MACHINE_OK);
+    assert(!isr);
+}
+
 static void verify_privilege_transitions(SkrX64RunMode mode) {
     Fixture fixture;
     init_fixture(&fixture);
@@ -407,13 +622,20 @@ static void verify_privilege_transitions(SkrX64RunMode mode) {
 }
 
 int main(void) {
+    verify_external_source_validation();
     verify_privilege_transitions(SKR_X64_RUN_REFERENCE);
     verify_user_return_stack_fault(SKR_X64_RUN_REFERENCE);
+    verify_external_source_rollback(SKR_X64_RUN_REFERENCE);
+    verify_external_source_halt(SKR_X64_RUN_REFERENCE);
     puts("AMD64 system -> USIR -> CPL3, RSP0 IRQ, #PF and IRETQ: PASS");
+    puts("AMD64 system -> USIR -> transactional external IRQ and HLT wake: PASS");
     if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
         verify_privilege_transitions(SKR_X64_RUN_NATIVE);
         verify_user_return_stack_fault(SKR_X64_RUN_NATIVE);
+        verify_external_source_rollback(SKR_X64_RUN_NATIVE);
+        verify_external_source_halt(SKR_X64_RUN_NATIVE);
         puts("AMD64 system -> AArch64 -> CPL3, RSP0 IRQ, #PF and IRETQ: PASS");
+        puts("AMD64 system -> AArch64 -> transactional external IRQ and HLT wake: PASS");
     }
     return 0;
 }

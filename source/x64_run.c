@@ -399,14 +399,24 @@ static SkrX64RunStatus poll_interrupt(const AddressSpace *space, SystemCpu *cpu,
         system->route_interrupts(system->route_context, system->lapic);
 
     uint8_t vector;
-    if (!cpu->interrupt_enabled || cpu->shadow || !skr_x64_lapic_peek(system->lapic, &vector))
+    if (!cpu->interrupt_enabled || cpu->shadow)
         return SKR_X64_RUN_OK;
+    if (system->interrupt_source) {
+        if (!system->interrupt_source->peek(system->interrupt_source->context, &vector))
+            return SKR_X64_RUN_OK;
+    } else if (!skr_x64_lapic_peek(system->lapic, &vector)) {
+        return SKR_X64_RUN_OK;
+    }
 
     SkrX64InterruptState arch = interrupt_state(result, cpu);
     result->interrupt_vector = vector;
-    result->interrupt_status = skr_x64_interrupt_enter_pending(
-        space->machine, space->paging, &cpu->idt, system->lapic, vector,
-        &arch, &result->interrupt);
+    result->interrupt_status = system->interrupt_source
+        ? skr_x64_interrupt_enter_source(space->machine, space->paging, &cpu->idt,
+                                         system->interrupt_source, vector,
+                                         &arch, &result->interrupt)
+        : skr_x64_interrupt_enter_pending(space->machine, space->paging, &cpu->idt,
+                                          system->lapic, vector,
+                                          &arch, &result->interrupt);
     if (result->interrupt_status != SKR_X64_INTERRUPT_OK)
         return SKR_X64_RUN_INTERRUPT_FAULT;
 
@@ -1696,7 +1706,12 @@ SkrX64RunStatus skr_x64_run_system(const SkrMachine *machine,
                                   SkrX64SystemState *state,
                                   size_t instruction_budget, SkrX64RunMode mode,
                                   SkrX64RunResult *result) {
-    if (!machine || !paging || !system || !system->lapic || !system->lapic->mapped ||
+    const int source_valid = system && system->interrupt_source &&
+                             system->interrupt_source->peek &&
+                             system->interrupt_source->accept;
+    const int lapic_valid = system && system->lapic && system->lapic->mapped;
+    if (!machine || !paging || !system ||
+        (system->interrupt_source ? !source_valid : !lapic_valid) ||
         !state || !(state->rflags & SKR_X64_INTERRUPT_RFLAGS_FIXED) ||
         (state->rflags & ~SKR_X64_SYSTEM_RFLAGS_MASK) ||
         (state->defined_flags & ~SKR_X64_SYSTEM_DEFINED_FLAGS) ||
