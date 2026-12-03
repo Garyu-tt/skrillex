@@ -796,7 +796,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             decoded.memory_access.register_shift = (uint8_t)reg_shift;
             decoded.alu_memory_source = (opcode & 2u) != 0;
             decoded.compare_only = (unsigned)compare;
-        } else if (locked || segment != SKR_X64_ADDRESS_FLAT || byte_or || word_memory_alu) {
+        } else if (locked || segment != SKR_X64_ADDRESS_FLAT || word_memory_alu) {
             return DECODE_UNSUPPORTED;
         } else {
             const unsigned rm_shift = byte_operand ? byte_register_shift(&rm, rex) : 0;

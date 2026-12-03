@@ -816,7 +816,26 @@ static void verify_memory_byte_register_or(SkrX64RunMode mode) {
     assert(!memcmp(result.machine.registers, registers, sizeof registers));
     if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks >= 1);
 
-    const uint8_t rejected[][3] = {{0x08, 0xc1}, {0x0a, 0x01}, {0xf0, 0x08, 0x01}};
+    const uint8_t rex_reg[] = {0x41, 0x08, 0xce}; /* OR R14B,CL */
+    memcpy(fixture.control + OR_BYTE_MEMORY, rex_reg, sizeof rex_reg);
+    SkrX64SystemState state = initial_state(0, rip);
+    state.registers[14] = seed | 0x2040;
+    state.registers[1] = seed | 0x1981;
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == rip + sizeof rex_reg && !result.memory_width);
+    assert(state.registers[14] == (seed | 0x20c1) && state.registers[1] == (seed | 0x1981));
+    assert_byte_logic_flags(&state, 0x80);
+
+    const uint8_t high_byte[] = {0x08, 0xe0}; /* OR AL,AH: byte lanes alias RAX. */
+    memcpy(fixture.control + OR_BYTE_MEMORY, high_byte, sizeof high_byte);
+    state = initial_state(0, rip);
+    state.registers[0] = seed | 0x1221;
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == rip + sizeof high_byte && !result.memory_width);
+    assert(state.registers[0] == (seed | 0x1233) && fixture.data[DATA_OFFSET] == 2);
+    assert_byte_logic_flags(&state, 0x04);
+
+    const uint8_t rejected[][3] = {{0xf0, 0x08, 0xc1}, {0x0a, 0x01}, {0xf0, 0x08, 0x01}};
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
         memcpy(fixture.control + OR_BYTE_MEMORY, rejected[sample], sizeof rejected[sample]);
         SkrX64SystemState state = initial_state(0, rip);
