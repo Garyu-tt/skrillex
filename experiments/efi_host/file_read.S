@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 .intel_syntax noprefix
 .text
+.ifdef ROOT_READ
+.set FILE_INFO,1
+.endif
 mov r12,rcx
 mov rbx,[rdx+96]
 sub rsp,120
@@ -54,6 +57,14 @@ jne fail
 mov r15,[rsp+80]
 .ifdef FILE_INFO
 sub rsp,160
+.ifdef ROOT_READ
+mov rcx,r15
+mov edx,2
+call [r15+56]
+test rax,rax
+jne info_fail
+mov ebp,2
+.endif
 mov qword ptr [rsp+40],0
 xor r9d,r9d
 call query_info
@@ -73,6 +84,7 @@ cmp byte ptr [rsp+48],0x55
 jne info_fail
 cmp qword ptr [rsp+40],100
 jne info_fail
+read_full_info:
 lea r9,[rsp+48]
 call query_info
 test rax,rax
@@ -92,16 +104,49 @@ dec ecx
 jne compare_info
 cmp byte ptr [rsp+148],0x66
 jne info_fail
+.ifdef ROOT_READ
+lea r9,[rsp+48]
+call query_info
+test rax,rax
+jne info_fail
+cmp qword ptr [rsp+40],0
+jne info_fail
+dec ebp
+je check_child
+mov rcx,r14
+xor edx,edx
+call [r14+56]
+test rax,rax
+jne info_fail
+mov qword ptr [rsp+40],100
+mov byte ptr [rsp+48],0
+jmp read_full_info
+check_child:
+mov rcx,r15
+lea rdx,[rsp+40]
+call [r15+48]
+test rax,rax
+jne info_fail
+cmp qword ptr [rsp+40],2
+jne info_fail
+.endif
 add rsp,160
 jmp close_file
 info_fail:
 add rsp,160
 jmp fail
 query_info:
+.ifdef ROOT_READ
+mov rcx,r14
+lea rdx,[rsp+48]
+mov r8,r9
+jmp [r14+32]
+.else
 mov rcx,r15
 lea rdx,[rip+info_guid]
 lea r8,[rsp+48]
 jmp [r15+64]
+.endif
 info_guid: .byte 0x92,0x6e,0x57,9,0x3f,0x6d,0xd2,0x11,0x8e,0x39,0,0xa0,0xc9,0x69,0x72,0x3b
 expected_info:
 .quad 100,5,512

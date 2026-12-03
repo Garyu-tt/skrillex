@@ -137,7 +137,7 @@ static uint64_t locate_disk_handles(SkrEfiPages *pages, const uint64_t r[16]) {
 
 /* One live root and one reader for the fixed FAT12 fixture per launch. */
 typedef struct {
-    unsigned root_open, file_open;
+    unsigned root_open, root_at_end, file_open;
     size_t offset, length;
     uint64_t position;
 } FixtureFiles;
@@ -156,28 +156,21 @@ static void file_time(uint8_t *out, unsigned date, unsigned time) {
     put(out+12,2,0x07ff); /* FAT local time, timezone unspecified. */
 }
 
-static uint64_t fixture_file_info(const FixtureFiles *files, const SkrMachine *ram,
-                                  const uint64_t r[16]) {
-    static const uint8_t guid[16] = {
-        0x92,0x6e,0x57,0x09,0x3f,0x6d,0xd2,0x11,0x8e,0x39,0,0xa0,0xc9,0x69,0x72,0x3b
-    };
+static uint64_t write_fixture_info(const SkrMachine *ram, uint64_t size_addr, uint64_t buffer) {
     enum { name_offset = 80, info_size = name_offset + 2*(5+1+3+1) };
-    const uint8_t *type;
     uint64_t capacity;
     uint8_t *size, *info;
-    if (skr_machine_ram_span(ram,r[2],16,SKR_MACHINE_READ,&type)) return EFI_ERROR_CODE(2);
-    if (memcmp(type,guid,sizeof guid)) return EFI_ERROR_CODE(3);
-    if (skr_machine_read_le(ram,r[8],8,&capacity) ||
-        skr_machine_ram_write_span(ram,r[8],8,&size)) return EFI_ERROR_CODE(2);
+    if (skr_machine_read_le(ram,size_addr,8,&capacity) ||
+        skr_machine_ram_write_span(ram,size_addr,8,&size)) return EFI_ERROR_CODE(2);
     if (capacity < info_size) {
         put(size,8,info_size);
         return EFI_ERROR_CODE(5);
     }
-    if (skr_machine_ram_write_span(ram,r[9],info_size,&info)) return EFI_ERROR_CODE(2);
+    if (skr_machine_ram_write_span(ram,buffer,info_size,&info)) return EFI_ERROR_CODE(2);
     const uint8_t *entry = volume + 2*BLOCK_SIZE;
     memset(info,0,info_size);
     put(info,8,info_size);
-    put(info+8,8,files->length);
+    memcpy(info+8,entry+28,4); /* FAT size is a little-endian UINT32. */
     put(info+16,8,fat_word(volume+11)*volume[13]); /* One allocated cluster. */
     file_time(info+24,fat_word(entry+16),fat_word(entry+14));
     file_time(info+40,fat_word(entry+18),0);
@@ -198,13 +191,22 @@ static uint64_t fixture_file_call(FixtureFiles *files, const SkrMachine *ram,
         if (files->root_open) return EFI_ERROR_CODE(9);
         put(out,8,ROOT_FILE);
         files->root_open = 1;
+        files->root_at_end = 0;
         return 0;
     }
     int root = r[1] == ROOT_FILE && files->root_open;
     int file = r[1] == PROBE_FILE && files->file_open;
     if (!root && !file) return EFI_ERROR_CODE(2);
-    if (method == FILE_GET_INFO)
-        return file ? fixture_file_info(files,ram,r) : EFI_ERROR_CODE(3);
+    if (method == FILE_GET_INFO) {
+        static const uint8_t guid[16] = {
+            0x92,0x6e,0x57,0x09,0x3f,0x6d,0xd2,0x11,0x8e,0x39,0,0xa0,0xc9,0x69,0x72,0x3b
+        };
+        const uint8_t *type;
+        if (!file) return EFI_ERROR_CODE(3);
+        if (skr_machine_ram_span(ram,r[2],16,SKR_MACHINE_READ,&type)) return EFI_ERROR_CODE(2);
+        if (memcmp(type,guid,sizeof guid)) return EFI_ERROR_CODE(3);
+        return write_fixture_info(ram,r[8],r[9]);
+    }
     if (method == FILE_CLOSE) {
         if (root) files->root_open = 0;
         else files->file_open = 0;
@@ -217,7 +219,11 @@ static uint64_t fixture_file_call(FixtureFiles *files, const SkrMachine *ram,
         return 0;
     }
     if (method == FILE_SET_POSITION) {
-        if (root) return r[2] == 0 ? 0 : EFI_ERROR_CODE(3);
+        if (root) {
+            if (r[2]) return EFI_ERROR_CODE(3);
+            files->root_at_end = 0;
+            return 0;
+        }
         files->position = r[2] == UINT64_MAX ? files->length : r[2];
         return 0;
     }
@@ -252,6 +258,16 @@ static uint64_t fixture_file_call(FixtureFiles *files, const SkrMachine *ram,
         files->file_open = 1;
         put(out,8,PROBE_FILE);
         return 0;
+    }
+    if (method == FILE_READ && root) {
+        if (files->root_at_end) {
+            if (skr_machine_ram_write_span(ram,r[2],8,&out)) return EFI_ERROR_CODE(2);
+            put(out,8,0);
+            return 0;
+        }
+        uint64_t status = write_fixture_info(ram,r[2],r[8]);
+        if (!status) files->root_at_end = 1;
+        return status;
     }
     if (!file) return EFI_ERROR_CODE(3);
     uint64_t requested;
