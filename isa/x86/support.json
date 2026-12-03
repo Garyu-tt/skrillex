@@ -1559,6 +1559,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch", "test:tests/translated_x64_regression.c::verify_native_conditions"]}
     },
+    "xed:c86498e0107a3883782e9714": {
+      "comment": "AMD64 System LOCK 0F C1 exchanges the prior checked RAM value into a dword or qword register and commits the sum and arithmetic flags under the serialized single-vCPU contract.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_locked_memory_xadd"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_locked_memory_xadd", "test:tests/x64_system_mmu_controls_regression.c::verify_split_locked_memory_xadd"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_locked_memory_xadd"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_locked_memory_xadd", "test:tests/x64_system_mmu_controls_regression.c::verify_split_locked_memory_xadd"]}
+    },
     "xed:c8fdfb7ccc5da3b374e603b8": {
       "comment": "AMD64 CMOVNP supports word, dword and qword operands in the shared conditional move path.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_cmov_conditions", "test:tests/x64_paged_regression.c::verify_paged_cmov_false_read_fault", "test:tests/x64_paged_regression.c::verify_segmented_cmov"]},

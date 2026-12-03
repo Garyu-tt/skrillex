@@ -60,6 +60,7 @@ typedef struct DecodedInstruction {
     unsigned conditional_move;
     unsigned conditional_set;
     unsigned compare_exchange;
+    unsigned add_exchange;
     unsigned memory_bit_immediate;
     unsigned shift_from_cl;
     SkrX64MemoryAccess memory_access;
@@ -422,14 +423,15 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     /* BMI1 is disabled in this profile, so F3 0F BC executes as BSF. */
     if (repeat_prefix && !bit_scan_forward) return DECODE_UNSUPPORTED;
     const int locked_compare_exchange = locked && secondary == 0xb1;
+    const int locked_add_exchange = locked && secondary == 0xc1;
     const int memory_bit_modify = system_mode && (rex & 8u) &&
                                   (secondary == 0xab || (locked && secondary == 0xb3));
     const int memory_bit_test = system_mode && !locked && secondary == 0xa3 && (rex & 8u);
     const int locked_byte_immediate = locked && opcode == 0x80;
     const int locked_dword_add_immediate = locked && opcode == 0x83 && !(rex & 8u);
     if (locked && (operand16 || segment != SKR_X64_ADDRESS_FLAT ||
-                   (opcode != 0x01 && opcode != 0xff && !locked_compare_exchange && !memory_bit_modify &&
-                    !locked_byte_immediate && !locked_dword_add_immediate)))
+                   (opcode != 0x01 && opcode != 0xff && !locked_compare_exchange && !locked_add_exchange &&
+                    !memory_bit_modify && !locked_byte_immediate && !locked_dword_add_immediate)))
         return DECODE_UNSUPPORTED;
     const int cmov = (secondary & 0xf0u) == 0x40u;
     const int setcc = (secondary & 0xf0u) == 0x90u;
@@ -488,7 +490,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     decoded.width = byte_operand ? 8 : rex & 8u ? 64 : operand16 ? 16 : 32;
     unsigned reg_extension = (rex & 4u) << 1;
     unsigned rm_extension = (rex & 1u) << 3;
-    if (locked_compare_exchange || memory_bit_modify || memory_bit_test) {
+    if (locked_compare_exchange || locked_add_exchange || memory_bit_modify || memory_bit_test) {
         ++position; /* Two-byte memory opcode. */
         if (position == size) return DECODE_INCOMPLETE;
         const unsigned modrm = code[position++];
@@ -503,11 +505,13 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         decoded.memory_access.is_read_modify_write = !memory_bit_test;
         decoded.memory_access.is_read_only_alu = memory_bit_test;
         decoded.compare_exchange = locked_compare_exchange;
+        decoded.add_exchange = locked_add_exchange;
         if (memory_bit_modify || memory_bit_test) {
             decoded.memory_access.is_bit_string = 1;
             decoded.memory_access.data_register = (uint8_t)decoded.source;
         }
         if (memory_bit_modify) decoded.operation = secondary == 0xb3 ? USIR_OP_IXOR : USIR_OP_IOR;
+        if (locked_add_exchange) decoded.operation = USIR_OP_IADD;
     } else if (opcode >= 0xb0 && opcode <= 0xbf) {
         unsigned count = decoded.width / 8;
         if (size - position < count) return DECODE_INCOMPLETE;
@@ -1118,8 +1122,8 @@ static int lift_memory(UsirProgram *program, const DecodedInstruction *instructi
         value = emit_integer_alu(program, width, instruction->operation,
                                  instruction->integer_flags, prior, value);
     UsirValue inputs[] = {address, value};
-    return value && usir_emit_effect(program, USIR_OP_STORE, inputs, 2, 0, 0) ==
-                        USIR_STATUS_OK;
+    return value && usir_emit_effect(program, USIR_OP_STORE, inputs, 2, 0, 0) == USIR_STATUS_OK &&
+           (!instruction->add_exchange || write_move_register(program, width, instruction->source, 0, prior));
 }
 
 static UsirValue read_flag(UsirProgram *program, UsirFlag flag) {

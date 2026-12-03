@@ -444,6 +444,14 @@ instructions, respectively. Both runners retire two locked byte ANDs in
 masks before setting up zones. They reach `OR QWORD PTR [RSI],RAX` at
 `0xffffffff81acb86a` after 822,258,108 E820 instructions or 822,263,867
 with initrd.
+The later boot profiles continue through debug-register initialization
+to `LOCK XADD QWORD PTR [RDI],RAX` at `0xffffffff8135f853`, after
+824,273,025 instructions with E820 or 824,278,799 with E820 and the
+209-byte smoke initramfs. Both runners retire the checked System RAM
+operation with `dmar_global_lock` changed from one to zero, RAX set to one,
+and RFLAGS `0x57`. They reach `OR R14B,CL` at `0xffffffff812dc39c`
+after 824,293,474 or 824,299,248 instructions, respectively.
+[WSL Linux DMAR detection](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/drivers/iommu/intel/dmar.c#L863-L890).
 [WSL Linux paging and zone initialization](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/arch/x86/mm/init_64.c#L787-L800).
 [WSL Linux accounting for boot metadata pages](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/mm/vmstat.c#L981-L995).
 [Intel SDM, BMI1-disabled BSF fallback](https://cdrdv2-public.intel.com/835757/325383-sdm-vol-2abcd.pdf#page=1459).
