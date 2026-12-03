@@ -6,7 +6,7 @@
 
 /* Bounded early-boot fixture; callers supply page backing and perform guest
  * pointer checks. It is not a full platform memory map or ExitBootServices. */
-enum { SKR_EFI_PAGE_BYTES=4096, SKR_EFI_ARENA_MAX_PAGES=8192,
+enum { SKR_EFI_PAGE_BYTES=4096, SKR_EFI_ARENA_MAX_PAGES=16384,
        SKR_EFI_ANY=0, SKR_EFI_MAX_ADDRESS=1, SKR_EFI_ADDRESS=2,
        SKR_EFI_CONVENTIONAL=7, SKR_EFI_DESCRIPTOR_BYTES=40 };
 #define SKR_EFI_ERROR(n) (UINT64_C(0x8000000000000000) | (n))

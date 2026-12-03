@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Bounded probe for a trusted, locally generated x86-64 GRUB EFI image.
- * No disk, network, console, firmware handles, or actual EFI environment.
+ * Diagnostic text and bounded memory only; no disk, network or platform firmware.
  */
 #include "skrillex/pe64_image.h"
 #include "skrillex/uefi_x64_services.h"
+#include "skrillex/uefi_x64_memory.h"
 #include "skrillex/x64_run.h"
 
 #include <inttypes.h>
@@ -13,7 +14,7 @@
 
 enum { PAGE=4096, PT=0x100000, STACK=0x200000, STACK_SIZE=65536,
        IMAGE=0x400000, STUB=0x9000000, DATA=STUB+PAGE,
-       RAM=DATA+PAGE, RETURN=STUB+0x800 };
+       RETURN=STUB+0x800 };
 
 enum { TEXT=0x900, TEXT_MODE=0x980, CAPTURE=0xa00, CAPACITY=512, TEXT_CODE=0x200 };
 _Static_assert(DATA+CAPTURE==0x9001a00 && CAPACITY==512, "console thunks require fixed scratch address");
@@ -37,6 +38,8 @@ _Static_assert(STUB+TEXT_CODE+sizeof output_string<=RETURN, "console thunk excee
 static void put(uint8_t *p, uint64_t value) {
     for (unsigned i=0;i<8;++i,value>>=8) p[i]=(uint8_t)value;
 }
+
+#include "uefi_grub_mem.inc"
 
 /* Cheap diagnostics for comparing identical runs, not a MAC. */
 static uint64_t fold(uint64_t h,const void *bytes,size_t n) {
@@ -69,17 +72,21 @@ static SkrPe64Status load(const char *path,SkrPe64Image *image) {
 
 static int probe(const SkrPe64Image *image,SkrX64RunMode mode) {
     uint8_t tables[3*PAGE]={0}, code[PAGE]={0}, data[PAGE]={0};
-    uint8_t stack[STACK_SIZE]={0}, free_page[PAGE]={0};
+    uint8_t stack[STACK_SIZE]={0};
+    static uint8_t arena_bytes[ARENA_BYTES];
+    SkrEfiArena arena,pool;
+    if (!skr_efi_arena_init(&arena,ARENA,ARENA_PAGES) ||
+        !skr_efi_arena_init(&pool,POOL_BASE,POOL_PAGES)) return 2;
     SkrMachine machine={0}; SkrX64Lapic lapic={0};
     const unsigned r=SKR_MACHINE_READ,w=SKR_MACHINE_WRITE,x=SKR_MACHINE_EXECUTE;
     put(tables,PT+PAGE+3);
     put(tables+PAGE,PT+PAGE*2+3);
-    for (unsigned i=0;i<=RAM/0x200000u;++i) put(tables+PAGE*2+i*8,i*UINT64_C(0x200000)+0x83);
+    for (unsigned i=0;i<((ARENA+ARENA_BYTES+0x1fffffu)/0x200000u);++i) put(tables+PAGE*2+i*8,i*UINT64_C(0x200000)+0x83);
     if (!map(&machine,PT,tables,sizeof tables,r|w) ||
         !map(&machine,STACK,stack,sizeof stack,r|w) ||
         !map(&machine,STUB,code,sizeof code,r|x) ||
         !map(&machine,DATA,data,sizeof data,r|w) ||
-        !map(&machine,RAM,free_page,sizeof free_page,r|w) ||
+        !map(&machine,ARENA,arena_bytes,sizeof arena_bytes,r|w) ||
         skr_x64_lapic_map(&lapic,&machine,SKR_X64_LAPIC_BASE)!=SKR_MACHINE_OK)
         return 2;
 
@@ -98,8 +105,12 @@ static int probe(const SkrPe64Image *image,SkrX64RunMode mode) {
         .stderr_handle=DATA+0x710,.stderr_protocol=DATA+TEXT
     };
     SkrUefiX64Entry entry;
-    if (!skr_uefi_x64_prepare_static_map_services(STUB,RAM,1,code,slots) ||
-        !skr_uefi_x64_boot_table(slots,data+0x200) || !skr_uefi_x64_system_table(&pointers,data) ||
+    if (!skr_uefi_x64_prepare_services(STUB,code,slots)) return 4;
+    for (unsigned j=ALLOC_PAGES;j<=FREE_POOL;++j) {
+        const unsigned off=MEM_TRAP+(j-ALLOC_PAGES)*4;
+        slots[j]=STUB+off; code[off]=0xf4; code[off+1]=0xc3;
+    }
+    if (!skr_uefi_x64_boot_table(slots,data+0x200) || !skr_uefi_x64_system_table(&pointers,data) ||
         !skr_uefi_x64_prepare_entry(DATA+0x700,DATA,STACK+STACK_SIZE,RETURN,&entry))
         return 4;
     for (unsigned j=0;j<9;++j) put(data+TEXT+j*8,STUB);
@@ -119,8 +130,31 @@ static int probe(const SkrPe64Image *image,SkrX64RunMode mode) {
                             .defined_flags=SKR_X64_SYSTEM_DEFINED_FLAGS};
     memcpy(state.registers,entry.registers,sizeof entry.registers);
     SkrX64RunResult result={0};
-    const SkrX64RunStatus status=skr_x64_run_system(&machine,&pg,&config,IMAGE,
-                                          STUB+PAGE-IMAGE,&state,100000,mode,&result);
+    SkrX64RunStatus status;
+    size_t instructions=0, blocks=0;
+    unsigned calls[7]={0}, failures[7]={0}, count=0, work_slices=0;
+    for (;;) {
+        status=skr_x64_run_system(&machine,&pg,&config,IMAGE,STUB+PAGE-IMAGE,
+                                 &state,200000-instructions,mode,&result);
+        instructions+=result.instructions; blocks+=result.native_blocks;
+        if (status==SKR_X64_RUN_BUDGET_EXHAUSTED && ++work_slices<=8 && instructions<200000)
+            continue; /* REP work quantum: bounded extra slices, fixed retired cap. */
+        if (status!=SKR_X64_RUN_HALTED || state.rip<STUB+MEM_TRAP+1 ||
+            state.rip>STUB+MEM_TRAP+1+4*(FREE_POOL-ALLOC_PAGES) ||
+            (state.rip-STUB-MEM_TRAP-1)%4!=0 || state.cr3!=PT || state.cs!=8 ||
+            state.write_protect!=1 || state.nx_enabled!=0 || state.cr4!=skr_x64_mmu_read_cr4(&pg) ||
+            state.page_fault_active ||
+            ++count>512 || instructions>=200000) break;
+        const unsigned slot=(unsigned)((state.rip-STUB-MEM_TRAP-1)/4)+ALLOC_PAGES;
+        ++calls[slot];
+        uint64_t rc=memory_call(&machine,&pg,&arena,&pool,slot,state.registers);
+        if (rc) ++failures[slot];
+        state.registers[0]=rc;
+        state.halted=0;
+    }
+    result.instructions=instructions; result.native_blocks=blocks;
+    printf("memory-calls=%u/%u/%u/%u/%u errors=%u/%u/%u/%u/%u map-key=%" PRIu64 "\n",
+           calls[2],calls[3],calls[4],calls[5],calls[6],failures[2],failures[3],failures[4],failures[5],failures[6],arena.key+pool.key-1);
     printf("guest-stop=%s rip=0x%" PRIx64 " opcode=0x%x rax=0x%" PRIx64
            " retired=%zu native-blocks=%" PRIu64 "\n",skr_x64_run_status_name(status),state.rip,
            result.stop_opcode,state.registers[0],result.instructions,(uint64_t)result.native_blocks);
@@ -135,11 +169,23 @@ static int probe(const SkrPe64Image *image,SkrX64RunMode mode) {
         for (size_t j=offset;j<image->size && j-offset<12;++j) printf("%02x",image->bytes[j]);
         putchar('\n');
     }
+    if (state.rip==0 && inside(state.registers[4],8,STACK,STACK_SIZE)) {
+        uint64_t retpc=0;
+        if (skr_machine_read_le(&machine,state.registers[4],8,&retpc)==SKR_MACHINE_OK &&
+            retpc>=IMAGE+16 && retpc-IMAGE<=image->size) {
+            printf("null-call-return=0x%" PRIx64 " preceding-image-bytes=",retpc);
+            for (size_t j=(size_t)(retpc-IMAGE-16);j<(size_t)(retpc-IMAGE);++j)
+                printf("%02x",image->bytes[j]);
+            putchar('\n');
+        }
+    }
     uint64_t sum=UINT64_C(14695981039346656037);
     sum=fold(sum,tables,sizeof tables);
     sum=fold(sum,stack,sizeof stack);
     sum=fold(sum,data,sizeof data);
-    sum=fold(sum,free_page,sizeof free_page);
+    sum=fold(sum,arena_bytes,sizeof arena_bytes);
+    sum=fold(sum,arena.owner,sizeof arena.owner);
+    sum=fold(sum,pool.owner,sizeof pool.owner);
     for (size_t j=0;j<image->section_count;++j) {
         const SkrPe64Section *section=image->sections+j;
         if (section->permissions&SKR_PE64_SECTION_WRITE)
