@@ -109,7 +109,11 @@ if __name__ == "__main__":
                         help="construct and probe the physical image map; requires make build/debian-grub-map")
     parser.add_argument("--large-arena", action="store_true", help="inspect with an independently backed 8208-page arena")
     parser.add_argument("--first-entry", action="store_true", help="trace at most 128 reference steps on the verified snapshot")
+    parser.add_argument("--require-secure-boot", action="store_true",
+                        help="require authenticated firmware policy and mediated child entry")
     args = parser.parse_args()
+    if args.require_secure_boot:
+        parser.exit(3, "Protected launch unavailable: authenticated policy and child image enforcement are absent.\n")
     if args.first_entry and (args.map_only or args.large_arena):
         parser.error("select one execution or inspection profile")
     try:

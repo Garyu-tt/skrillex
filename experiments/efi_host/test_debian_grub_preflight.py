@@ -30,6 +30,12 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False):
     else:
         raise AssertionError("certificate overlap accepted")
     tool = Path(__file__).with_name("debian_grub_preflight.py")
+    refused = subprocess.run([sys.executable, tool, "--require-secure-boot", "--first-entry", image, ca],
+                             capture_output=True, text=True, timeout=5)
+    if (refused.returncode != 3 or refused.stdout or
+            "authenticated policy and child image enforcement are absent" not in refused.stderr):
+        raise AssertionError("protected launch did not refuse before preflight")
+    print("Protected launch refused before preflight (exit 3)")
     command = [sys.executable, tool]
     if first_entry:
         command.append("--first-entry")
