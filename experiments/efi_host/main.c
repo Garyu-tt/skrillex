@@ -62,7 +62,9 @@ static uint64_t open_protocol(const SkrMachine *ram, const uint64_t r[16]) {
     return 0;
 }
 
-static int launch(SkrPe64Image *image, uint8_t *arena, unsigned arena_pages) {
+enum { DEFAULT_STEPS = 4096, MAX_STEPS = 65536 };
+
+static int launch(SkrPe64Image *image, uint8_t *arena, unsigned arena_pages, unsigned budget) {
     uint8_t pt[4*PAGE] = {0}, tables[PAGE] = {0}, thunks[PAGE] = {0};
     uint8_t stack[PAGE] = {0};
     unsigned arena_bytes = arena_pages * PAGE;
@@ -155,12 +157,13 @@ static int launch(SkrPe64Image *image, uint8_t *arena, unsigned arena_pages) {
         .registers={[1]=IMAGE_HANDLE,[2]=TABLE,[4]=STACK+PAGE-40}};
     size_t retired = 0;
     unsigned calls[3] = {0};
-    for (unsigned step = 0; step < 4096; ++step) {
+    for (unsigned step = 0; step <= budget; ++step) {
         if (state.rip == END) {
             printf("EFI return 0x%" PRIx64 ", AllocatePages=%u FreePages=%u GetMemoryMap=%u key=%" PRIu64 "\n",
                    state.registers[0],calls[0],calls[1],calls[2],pages.key);
             return state.registers[0] || state.registers[4] != STACK+PAGE-32;
         }
+        if (step == budget) break;
         if (state.rip == THUNK+5 || state.rip == THUNK+6) {
             unsigned slot = state.rip == THUNK+5 ? SKR_EFI_ALLOCATE_POOL_SLOT : SKR_EFI_FREE_POOL_SLOT;
             state.registers[0] = skr_efi_call_page_service(&pages,slot,state.registers);
@@ -185,7 +188,8 @@ static int launch(SkrPe64Image *image, uint8_t *arena, unsigned arena_pages) {
             return 2;
         }
     }
-    fprintf(stderr,"EFI instruction budget exhausted\n");
+    fprintf(stderr,"EFI step budget %u exhausted after %zu instructions at 0x%" PRIx64 "\n",
+            budget,retired,state.rip);
     return 2;
 }
 
@@ -236,14 +240,22 @@ done:
 }
 
 int main(int argc, char **argv) {
-    if (argc != 3 && argc != 4) { fprintf(stderr,"usage: %s RAM-limit-KiB fixture.efi [arena-pages]\n",argv[0]); return 2; }
+    if (argc < 3 || argc > 5) { fprintf(stderr,"usage: %s RAM-limit-KiB fixture.efi [arena-pages [step-budget]]\n",argv[0]); return 2; }
     char *end;
     unsigned long arena_pages = 1;
-    if (argc == 4) {
+    if (argc >= 4) {
         arena_pages = strtoul(argv[3],&end,10);
         if (!*argv[3] || *end || !arena_pages ||
             arena_pages > (SKR_PE64_EFI_RELOCATION_BASE - ARENA) / PAGE) {
             fprintf(stderr,"arena must fit between the stack and the image window\n");
+            return 2;
+        }
+    }
+    unsigned long budget = DEFAULT_STEPS;
+    if (argc == 5) {
+        budget = strtoul(argv[4],&end,10);
+        if (!*argv[4] || *end || !budget || budget > MAX_STEPS) {
+            fprintf(stderr,"EFI step budget must be 1..%u\n",MAX_STEPS);
             return 2;
         }
     }
@@ -260,7 +272,7 @@ int main(int argc, char **argv) {
     fclose(f);
     if (!loaded) return 2;
     uint8_t *arena = calloc(arena_pages,PAGE);
-    int result = arena ? launch(&image,arena,(unsigned)arena_pages) : 2;
+    int result = arena ? launch(&image,arena,(unsigned)arena_pages,(unsigned)budget) : 2;
     free(arena);
     skr_pe64_free(&image);
     return result;

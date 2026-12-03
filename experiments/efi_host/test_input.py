@@ -75,6 +75,20 @@ def main(runner, control):
                 check(status, message, 60, ("6",))
             else:
                 check(status, message)
+        # A return that retires exactly at the limit must still count as success.
+        section = pe + 24 + struct.unpack_from("<H", image, pe + 20)[0]
+        raw = struct.unpack_from("<I", image, section + 20)[0]
+        fixture = bytearray(image)
+        fixture[raw:raw+3] = bytes.fromhex("31 c0 c3")
+        probe.write_bytes(fixture)
+        check(2, "budget 1 exhausted after 1 instructions at 0x11002", extra=("1", "1"))
+        check(0, "EFI return 0x0", extra=("1", "2"))
+        fixture[raw:raw+2] = bytes.fromhex("eb fe")
+        probe.write_bytes(fixture)
+        check(2, "budget 4096 exhausted after 4096 instructions at 0x11000")
+        check(2, "budget 4100 exhausted after 4100 instructions at 0x11000", extra=("1", "4100"))
+        for invalid in ("0", "65537", "12x"):
+            check(2, "budget must be 1..65536", extra=("1", invalid))
         enlarged = bytearray(image)
         struct.pack_into("<I", enlarged, pe + 24 + 56, 12288)
         probe.write_bytes(enlarged)
