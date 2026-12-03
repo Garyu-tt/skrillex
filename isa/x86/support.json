@@ -754,6 +754,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_cmp_test_reads", "test:tests/x64_paged_regression.c::verify_segmented_read_alu"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_cmp_test_reads", "test:tests/x64_paged_regression.c::verify_segmented_read_alu"]}
     },
+    "xed:68d4a84138169e0a0e7c200f": {
+      "comment": "AMD64 System unlocked 80 /0 adds an immediate to a checked flat RAM byte and sets arithmetic flags at byte width.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_memory_byte_immediate_add"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_memory_byte_immediate_add"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_memory_byte_immediate_add"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_memory_byte_immediate_add"]}
+    },
     "xed:69c98c9b16aadf388009bae1": {
       "comment": "AMD64 JNBE supports the unprefixed rel8 form.",
       "decode": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_conditional_dispatch"]},

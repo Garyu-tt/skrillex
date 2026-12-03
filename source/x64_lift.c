@@ -666,11 +666,11 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         const int word_register_logical = opcode == 0x81 && (group == 1 || group == 4) &&
                                           !to_memory && decoded.width == 16;
         const int byte_memory_sub = opcode == 0x80 && group == 5 && to_memory;
-        const int byte_memory_xor = opcode == 0x80 && group == 6 && to_memory &&
-                                    !operand16 && segment == SKR_X64_ADDRESS_FLAT;
+        const int byte_memory_add_or_xor = opcode == 0x80 && (group == 0 || group == 6) && to_memory &&
+                                           !operand16 && segment == SKR_X64_ADDRESS_FLAT;
         const int memory_and = opcode == 0x83 && group == 4 && to_memory && decoded.width >= 32;
         const int memory_or = opcode == 0x83 && group == 1 && to_memory && decoded.width >= 32;
-        const int rmw_group = adc || sbb || byte_and || byte_memory_sub || byte_memory_or || byte_memory_xor ||
+        const int rmw_group = adc || sbb || byte_and || byte_memory_sub || byte_memory_or || byte_memory_add_or_xor ||
                               (opcode == 0x83 && (group == 0 || group == 5)) || memory_and || memory_or;
         if (!test_group && (to_memory || operand16 || opcode == 0x80) &&
             group != 7 && !rmw_group && !byte_register_or_xor && !word_register_logical)

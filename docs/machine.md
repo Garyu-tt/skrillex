@@ -459,6 +459,9 @@ Both runners retire this byte XOR inside `insn_get_prefixes`, changing
 the local operand width from four to two when Linux decodes `66 90`.
 They next reach `ADD BYTE PTR [R12+5],1` at `0xffffffff82392e4d` after
 824,294,503 or 824,300,277 instructions, respectively.
+Both runners increment the prefix counter byte from zero to one and
+continue to `BTR QWORD PTR [RAX],13` at `0xffffffff815ebb48` after
+824,511,048 E820 instructions or 824,516,887 with the smoke initramfs.
 [WSL Linux instruction prefix decoder](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/arch/x86/lib/insn.c#L116-L153).
 [WSL Linux page allocator CPU-hotplug registration](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/mm/page_alloc.c#L5885-L5903).
 [WSL Linux DMAR detection](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/drivers/iommu/intel/dmar.c#L863-L890).
