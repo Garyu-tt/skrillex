@@ -102,6 +102,13 @@ static void print_text(const TextOutput *out) {
     putchar('\n');
 }
 
+/* The first leaf covers [0,2 MiB). Each additional leaf is a charged,
+ * supervisor-owned physical page with no guest virtual alias. */
+static unsigned extra_leaves(unsigned pages) {
+    if (pages <= 64) return 0;
+    return (UPPER_ARENA + pages * PAGE - 1) / MAPPING_END;
+}
+
 static int launch(SkrPe64Image *image, uint8_t *arena, unsigned arena_pages, unsigned budget, TextOutput *out) {
     uint8_t pt[4*PAGE] = {0}, tables[PAGE] = {0}, thunks[PAGE] = {0};
     uint8_t stack[PAGE] = {0};
@@ -109,8 +116,11 @@ static int launch(SkrPe64Image *image, uint8_t *arena, unsigned arena_pages, uns
     /* Larger explicit reservations live above the low PE relocation window. */
     unsigned arena_base = arena_pages > (SKR_PE64_EFI_RELOCATION_BASE - ARENA) / PAGE
                         ? UPPER_ARENA : ARENA;
-    _Static_assert(UPPER_ARENA + 64u * PAGE <= MAPPING_END,
-                   "upper arena exceeds the mapped page table");
+    unsigned leaves = extra_leaves(arena_pages);
+    unsigned leaf_base = arena_base + arena_bytes;
+    uint8_t *leaf_tables = arena + arena_bytes;
+    _Static_assert(UPPER_ARENA + SKR_EFI_MAX_PAGES * PAGE + 32 * PAGE < SKR_X64_LAPIC_BASE,
+                   "upper RAM must stay below MMIO");
     SkrMachine cpu = {0}, service_ram = {0};
     SkrEfiPages pages = {0};
     SkrX64Lapic lapic = {0};
@@ -131,6 +141,9 @@ static int launch(SkrPe64Image *image, uint8_t *arena, unsigned arena_pages, uns
         skr_efi_pages_map(&pages,&service_ram,arena_base,arena,arena_pages) ||
         skr_x64_lapic_map(&lapic,&cpu,SKR_X64_LAPIC_BASE)) return 2;
 
+    if (leaves && skr_machine_map_ram(&cpu,leaf_base,leaf_tables,leaves*PAGE,R|W)) return 2;
+    for (unsigned leaf = 1; leaf <= leaves; ++leaf)
+        put(pt+2*PAGE+8*leaf,8,(leaf_base+(leaf-1)*PAGE)|7);
     for (unsigned i = 0; i < 3; ++i) put(pt+i*PAGE,8,(PT+(i+1)*PAGE)|7);
     const unsigned mapped[] = { TABLE, THUNK, STACK };
     for (unsigned i = 0; i < sizeof mapped/sizeof mapped[0]; ++i) {
@@ -141,7 +154,9 @@ static int launch(SkrPe64Image *image, uint8_t *arena, unsigned arena_pages, uns
     }
     for (unsigned offset = 0; offset < arena_bytes; offset += PAGE) {
         unsigned addr = arena_base + offset;
-        put(pt+3*PAGE+8*(addr/PAGE),8,addr | 7 | (UINT64_C(1)<<63));
+        unsigned leaf = addr / MAPPING_END;
+        uint8_t *table = leaf ? leaf_tables + (leaf-1)*PAGE : pt+3*PAGE;
+        put(table+8*((addr/PAGE)%512),8,addr | 7 | (UINT64_C(1)<<63));
     }
     /* The parser bounds headers by the file, image and first section.
      * Expose only those bytes, including on the final partial page. */
@@ -296,8 +311,8 @@ int main(int argc, char **argv) {
     if (argc >= 4) {
         arena_pages = strtoul(argv[3],&end,10);
         if (!*argv[3] || *end || !arena_pages ||
-            arena_pages > 64u) {
-            fprintf(stderr,"arena must contain 1..%u pages\n",64u);
+            (arena_pages > 64 && arena_pages != SKR_EFI_MAX_PAGES)) {
+            fprintf(stderr,"arena must contain 1..64 or exactly %u pages\n",SKR_EFI_MAX_PAGES);
             return 2;
         }
     }
@@ -310,7 +325,7 @@ int main(int argc, char **argv) {
         }
     }
     unsigned long limit = strtoul(argv[1],&end,10);
-    const unsigned overhead = (7u + (unsigned)arena_pages) * PAGE;
+    const unsigned overhead = (7u + (unsigned)arena_pages + extra_leaves((unsigned)arena_pages)) * PAGE;
     const unsigned max_kib = (SKR_PE64_MAX_IMAGE_BYTES + overhead) / 1024;
     if (!*argv[1] || *end || limit < 40 || limit > max_kib || limit * 1024 < overhead) {
         fprintf(stderr,"EFI RAM limit must be 40..%u KiB\n",max_kib); return 2;
@@ -321,7 +336,7 @@ int main(int argc, char **argv) {
     int loaded = load_file(f,limit*1024-overhead,&image);
     fclose(f);
     if (!loaded) return 2;
-    uint8_t *arena = calloc(arena_pages,PAGE);
+    uint8_t *arena = calloc(arena_pages + extra_leaves((unsigned)arena_pages),PAGE);
     TextOutput output = {0};
     int result = arena ? launch(&image,arena,(unsigned)arena_pages,(unsigned)budget,&output) : 2;
     print_text(&output);
