@@ -51,13 +51,14 @@ def main(runner, control):
         for symbol, status, message in [
             ("TEXT", 0, "EFI ConOut: Hi\\u001b[\\u000d\\u000a" + "\n"),
             ("POOL", 0, "key=3"),
+            ("UPPER", 0, "EFI return 0x0"),
             ("MAX_ADDRESS", 0, "EFI return 0x0"),
             ("", 0, "EFI return 0x0"),
             ("WRITE_HEADER", 2, "fault"),
             ("ENTER_HEADER", 2, "outside code"),
             ("ABOVE_HEADER", 2, "fault"),
         ]:
-            source = asm.with_name("max_address.S") if symbol == "MAX_ADDRESS" else asm
+            source = asm.with_name("max_address.S") if symbol in ("UPPER", "MAX_ADDRESS") else asm
             if symbol == "TEXT":
                 source = asm.with_name("output.S")
             if symbol == "POOL":
@@ -73,7 +74,11 @@ def main(runner, control):
             struct.pack_into("<I", fixture, section + 8, len(payload))
             fixture[raw:raw + len(payload)] = payload
             probe.write_bytes(fixture)
-            if symbol == "MAX_ADDRESS":
+            if symbol == "UPPER":
+                check(2, "exceeds image budget", 288, ("64",))
+                check(status, message, 292, ("64",))
+                check(2, "arena must contain", 296, ("65",))
+            elif symbol == "MAX_ADDRESS":
                 check(2, "exceeds image budget", 56, ("6",))
                 check(status, message, 60, ("6",))
             else:

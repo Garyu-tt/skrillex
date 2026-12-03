@@ -543,6 +543,45 @@ static void verify_efi_page_errors(void) {
     assert(read_le(&machine, out+64, 4) == 7 && read_le(&machine, out+88, 8) == 2);
 }
 
+static void verify_exact_code_pages(void) {
+    static uint8_t ram[64 * PAGE];
+    uint8_t outputs[256] = {0};
+    SkrMachine machine = {0};
+    SkrEfiPages pages = {0};
+    const uint64_t base = 0x100000, start = base + 7 * PAGE, out = 0x80000;
+    assert(skr_machine_map_ram(&machine,out,outputs,sizeof outputs,
+                               SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    assert(skr_efi_pages_map(&pages,&machine,base,ram,64) == SKR_MACHINE_OK);
+    write64(&machine,out,start);
+    assert(skr_efi_allocate_pages(&pages,2,1,57,out) == 0);
+    assert(read_le(&machine,out,8) == start && pages.key == 2);
+    write64(&machine,out+8,80);
+    assert(skr_efi_get_memory_map(&pages,out+8,out+64,out+16,out+24,out+32) == 0);
+    assert(read_le(&machine,out+64,4) == 7 && read_le(&machine,out+88,8) == 7);
+    assert(read_le(&machine,out+104,4) == 1 && read_le(&machine,out+112,8) == start);
+    assert(read_le(&machine,out+128,8) == 57);
+    uint8_t snapshot[80];
+    memcpy(snapshot,outputs+64,sizeof snapshot);
+    const uint64_t addresses[] = {start+1, base-PAGE, start-PAGE, base+63*PAGE, UINT64_MAX-PAGE+1};
+    for (size_t i = 0; i < sizeof addresses / sizeof addresses[0]; ++i) {
+        write64(&machine,out,addresses[i]);
+        uint64_t status = skr_efi_allocate_pages(&pages,2,1,2,out);
+        assert(status == (i ? UINT64_C(0x800000000000000e) : UINT64_C(0x8000000000000002)));
+        assert(read_le(&machine,out,8) == addresses[i] && pages.key == 2);
+        assert(skr_efi_get_memory_map(&pages,out+8,out+64,out+16,out+24,out+32) == 0);
+        assert(!memcmp(snapshot,outputs+64,sizeof snapshot));
+    }
+    write64(&machine,out,base);
+    assert(skr_efi_allocate_pages(&pages,2,1,7,out) == 0);
+    assert(skr_efi_get_memory_map(&pages,out+8,out+64,out+16,out+24,out+32) == 0);
+    assert(read_le(&machine,out+8,8) == 40 && read_le(&machine,out+16,8) == 3);
+    assert(read_le(&machine,out+64,4) == 1 && read_le(&machine,out+88,8) == 64);
+    assert(skr_efi_free_pages(&pages,base,64) == 0);
+    assert(skr_efi_get_memory_map(&pages,out+8,out+64,out+16,out+24,out+32) == 0);
+    assert(read_le(&machine,out+64,4) == 7 && read_le(&machine,out+88,8) == 64);
+    assert(pages.key == 4);
+}
+
 static void verify_registered_efi_pages(const char *export_path) {
     static const uint8_t application[] = {
         0x53, /* push   rbx */
@@ -2397,6 +2436,7 @@ int main(int argc, char **argv) {
     }
     if (argc != 1) return 2;
     verify_efi_page_errors();
+    verify_exact_code_pages();
     verify_registered_efi_pages(NULL);
     puts("EFI page registry: guest allocation, RAM access, maps and release: PASS");
     verify_efi_pe_map_roundtrip();

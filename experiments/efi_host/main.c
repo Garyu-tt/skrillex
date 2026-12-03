@@ -11,7 +11,7 @@
 /* Opt-in host EFI profile with one leaf page table. Guest addresses are identity mapped.
  * Seven fixed pages plus the explicitly budgeted arena outside the PE image. */
 enum { PAGE = 4096, PT = 0x1000, TABLE = 0x5000, THUNK = 0x6000,
-       STACK = 0x7000, ARENA = 0x8000, MAPPING_END = 512 * PAGE, IMAGE_HANDLE = 0x10000, LOADED_IMAGE = TABLE + 512, END = THUNK + 8 };
+       STACK = 0x7000, ARENA = 0x8000, UPPER_ARENA = 0x100000, MAPPING_END = 512 * PAGE, IMAGE_HANDLE = 0x10000, LOADED_IMAGE = TABLE + 512, END = THUNK + 8 };
 
 /* The entire relocation window is disjoint from the low RAM and LAPIC. */
 _Static_assert(SKR_PE64_EFI_RELOCATION_BASE >= ARENA + PAGE &&
@@ -106,11 +106,18 @@ static int launch(SkrPe64Image *image, uint8_t *arena, unsigned arena_pages, uns
     uint8_t pt[4*PAGE] = {0}, tables[PAGE] = {0}, thunks[PAGE] = {0};
     uint8_t stack[PAGE] = {0};
     unsigned arena_bytes = arena_pages * PAGE;
+    /* Larger explicit reservations live above the low PE relocation window. */
+    unsigned arena_base = arena_pages > (SKR_PE64_EFI_RELOCATION_BASE - ARENA) / PAGE
+                        ? UPPER_ARENA : ARENA;
+    _Static_assert(UPPER_ARENA + SKR_EFI_MAX_PAGES * PAGE <= MAPPING_END,
+                   "upper arena exceeds the mapped page table");
     SkrMachine cpu = {0}, service_ram = {0};
     SkrEfiPages pages = {0};
     SkrX64Lapic lapic = {0};
     enum { R = SKR_MACHINE_READ, W = SKR_MACHINE_WRITE, X = SKR_MACHINE_EXECUTE };
-    if (image->base < ARENA + arena_bytes || image->base >= MAPPING_END ||
+    if (image->base < ARENA || image->base >= MAPPING_END ||
+        (image->base < arena_base + arena_bytes &&
+         (image->base >= arena_base || image->size > arena_base - image->base)) ||
         image->size > MAPPING_END - image->base) {
         fprintf(stderr,"EFI image outside available page-table range\n");
         return 2;
@@ -119,9 +126,9 @@ static int launch(SkrPe64Image *image, uint8_t *arena, unsigned arena_pages, uns
         skr_machine_map_ram(&cpu,TABLE,tables,sizeof tables,R) ||
         skr_machine_map_ram(&cpu,THUNK,thunks,sizeof thunks,R|X) ||
         skr_machine_map_ram(&cpu,STACK,stack,sizeof stack,R|W) ||
-        skr_machine_map_ram(&cpu,ARENA,arena,arena_bytes,R|W) ||
+        skr_machine_map_ram(&cpu,arena_base,arena,arena_bytes,R|W) ||
         skr_machine_map_ram(&service_ram,STACK,stack,sizeof stack,R|W) ||
-        skr_efi_pages_map(&pages,&service_ram,ARENA,arena,arena_pages) ||
+        skr_efi_pages_map(&pages,&service_ram,arena_base,arena,arena_pages) ||
         skr_x64_lapic_map(&lapic,&cpu,SKR_X64_LAPIC_BASE)) return 2;
 
     for (unsigned i = 0; i < 3; ++i) put(pt+i*PAGE,8,(PT+(i+1)*PAGE)|7);
@@ -133,7 +140,7 @@ static int launch(SkrPe64Image *image, uint8_t *arena, unsigned arena_pages, uns
         put(pt+3*PAGE+8*(addr/PAGE),8,addr|flags);
     }
     for (unsigned offset = 0; offset < arena_bytes; offset += PAGE) {
-        unsigned addr = ARENA + offset;
+        unsigned addr = arena_base + offset;
         put(pt+3*PAGE+8*(addr/PAGE),8,addr | 7 | (UINT64_C(1)<<63));
     }
     /* The parser bounds headers by the file, image and first section.
@@ -289,8 +296,8 @@ int main(int argc, char **argv) {
     if (argc >= 4) {
         arena_pages = strtoul(argv[3],&end,10);
         if (!*argv[3] || *end || !arena_pages ||
-            arena_pages > (SKR_PE64_EFI_RELOCATION_BASE - ARENA) / PAGE) {
-            fprintf(stderr,"arena must fit between the stack and the image window\n");
+            arena_pages > SKR_EFI_MAX_PAGES) {
+            fprintf(stderr,"arena must contain 1..%u pages\n",SKR_EFI_MAX_PAGES);
             return 2;
         }
     }
