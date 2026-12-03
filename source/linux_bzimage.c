@@ -25,6 +25,7 @@ enum {
     EXT_LOADER_VERSION = 0x226,
     EXT_LOADER_TYPE = 0x227,
     COMMAND_LINE_ADDRESS = 0x228,
+    INITRD_ADDRESS_MAX = 0x22c,
     KERNEL_ALIGNMENT = 0x230,
     RELOCATABLE_KERNEL = 0x234,
     MIN_ALIGNMENT = 0x235,
@@ -40,6 +41,7 @@ enum {
     KERNEL_INFO_OFFSET = 0x268,
     E820_TABLE = 0x2d0,
     E820_ENTRY_BYTES = 20,
+    PAGE_BYTES = 4096,
     UNASSIGNED_LOADER = 0xff,
     LOADED_HIGH = 1u << 0,
     XLF_KERNEL_64 = 1u << 0,
@@ -125,12 +127,28 @@ SkrLinuxBzImageStatus skr_linux_bzimage_inspect_header(const uint8_t *header,
     return SKR_LINUX_BZIMAGE_OK;
 }
 
-SkrLinuxBzImageStatus skr_linux_bzimage_build_zero_page(
+static int e820_covers_ram(const SkrLinuxE820Entry *entries, size_t entry_count,
+                           uint64_t start, uint64_t end) {
+    uint64_t covered = start;
+    for (size_t index = 0; index < entry_count; ++index) {
+        const SkrLinuxE820Entry *entry = &entries[index];
+        const uint64_t entry_end = entry->address + entry->size;
+        if (entry_end <= covered) continue;
+        if (entry->address > covered || entry->type != SKR_LINUX_E820_RAM) return 0;
+        covered = entry_end;
+        if (covered >= end) return 1;
+    }
+    return 0;
+}
+
+SkrLinuxBzImageStatus skr_linux_bzimage_build_zero_page_options(
     const uint8_t *header, size_t header_size, size_t file_size,
-    const SkrLinuxE820Entry *entries, size_t entry_count, uint32_t command_line_address,
+    const SkrLinuxE820Entry *entries, size_t entry_count,
+    const SkrLinuxBzImageOptions *options,
     uint8_t zero_page[SKR_LINUX_BOOT_PARAMS_BYTES]) {
     if (!zero_page || !entries || entry_count < 2 || entry_count > SKR_LINUX_E820_MAX_ENTRIES)
         return SKR_LINUX_BZIMAGE_INVALID_ARGUMENT;
+    const SkrLinuxBzImageOptions requested = options ? *options : (SkrLinuxBzImageOptions){0};
 
     SkrLinuxBzImage image;
     SkrLinuxBzImageStatus status =
@@ -156,19 +174,42 @@ SkrLinuxBzImageStatus skr_linux_bzimage_build_zero_page(
     }
     if (!has_ram) return SKR_LINUX_BZIMAGE_INVALID_ARGUMENT;
 
+    const int has_initrd = requested.initrd_address || requested.initrd_size;
+    if (has_initrd) {
+        if (!requested.initrd_address || !requested.initrd_size ||
+            requested.initrd_address % PAGE_BYTES)
+            return SKR_LINUX_BZIMAGE_INVALID_ARGUMENT;
+        /* Widening makes the sum and page roundup safe, including an end at 4 GiB. */
+        const uint64_t end = (uint64_t)requested.initrd_address + requested.initrd_size;
+        if (end - 1 > le32(header + INITRD_ADDRESS_MAX))
+            return SKR_LINUX_BZIMAGE_INVALID_ARGUMENT;
+        const uint64_t rounded_end = (end + PAGE_BYTES - 1) & ~(uint64_t)(PAGE_BYTES - 1);
+        if (!e820_covers_ram(entries, entry_count, requested.initrd_address, rounded_end))
+            return SKR_LINUX_BZIMAGE_INVALID_ARGUMENT;
+    }
+
     memcpy(page + SETUP_SECTORS, header + SETUP_SECTORS, image.setup_header_end - SETUP_SECTORS);
     page[TYPE_OF_LOADER] = UNASSIGNED_LOADER;
     page[EXT_LOADER_VERSION] = 0;
     page[EXT_LOADER_TYPE] = 0;
-    put_le(page + INITRD_ADDRESS, 0, 4);
-    put_le(page + INITRD_SIZE, 0, 4);
-    put_le(page + COMMAND_LINE_ADDRESS, command_line_address, 4);
+    put_le(page + INITRD_ADDRESS, requested.initrd_address, 4);
+    put_le(page + INITRD_SIZE, requested.initrd_size, 4);
+    put_le(page + COMMAND_LINE_ADDRESS, requested.command_line_address, 4);
     put_le(page + HARDWARE_SUBARCH, 0, 4);
     put_le(page + HARDWARE_SUBARCH_DATA, 0, 8);
     put_le(page + SETUP_DATA, 0, 8);
     page[E820_COUNT] = (uint8_t)entry_count;
     memcpy(zero_page, page, sizeof page);
     return SKR_LINUX_BZIMAGE_OK;
+}
+
+SkrLinuxBzImageStatus skr_linux_bzimage_build_zero_page(
+    const uint8_t *header, size_t header_size, size_t file_size,
+    const SkrLinuxE820Entry *entries, size_t entry_count, uint32_t command_line_address,
+    uint8_t zero_page[SKR_LINUX_BOOT_PARAMS_BYTES]) {
+    const SkrLinuxBzImageOptions options = {.command_line_address = command_line_address};
+    return skr_linux_bzimage_build_zero_page_options(
+        header, header_size, file_size, entries, entry_count, &options, zero_page);
 }
 
 const char *skr_linux_bzimage_status_name(SkrLinuxBzImageStatus status) {

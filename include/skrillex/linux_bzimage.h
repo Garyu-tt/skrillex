@@ -45,6 +45,12 @@ typedef struct SkrLinuxE820Entry {
     uint32_t type;
 } SkrLinuxE820Entry;
 
+typedef struct SkrLinuxBzImageOptions {
+    uint32_t command_line_address;
+    uint32_t initrd_address;
+    uint32_t initrd_size;
+} SkrLinuxBzImageOptions;
+
 /*
  * Inspect the header of a Linux x86-64 bzImage with boot protocol 2.12 or
  * later. Supply the initial header bytes and the complete file size.
@@ -73,6 +79,22 @@ SkrLinuxBzImageStatus skr_linux_bzimage_inspect_header(const uint8_t *header,
 SkrLinuxBzImageStatus skr_linux_bzimage_build_zero_page(
     const uint8_t *header, size_t header_size, size_t file_size,
     const SkrLinuxE820Entry *entries, size_t entry_count, uint32_t command_line_address,
+    uint8_t zero_page[SKR_LINUX_BOOT_PARAMS_BYTES]);
+
+/*
+ * Build the same page with an optional low initrd. A null options pointer is
+ * equivalent to all-zero options. The initrd address and size must either
+ * both be zero or both be nonzero. A present initrd starts on a 4 KiB
+ * boundary, ends at or below the setup header's inclusive initrd_addr_max,
+ * and its page-rounded physical span must be covered continuously by E820
+ * RAM. Adjacent RAM entries can jointly cover that span. The caller owns the
+ * initrd bytes and must keep them separate from other boot allocations.
+ * Failure leaves all output bytes unchanged.
+ */
+SkrLinuxBzImageStatus skr_linux_bzimage_build_zero_page_options(
+    const uint8_t *header, size_t header_size, size_t file_size,
+    const SkrLinuxE820Entry *entries, size_t entry_count,
+    const SkrLinuxBzImageOptions *options,
     uint8_t zero_page[SKR_LINUX_BOOT_PARAMS_BYTES]);
 
 const char *skr_linux_bzimage_status_name(SkrLinuxBzImageStatus status);

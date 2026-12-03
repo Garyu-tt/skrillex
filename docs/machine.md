@@ -12,7 +12,7 @@ presentation and device I/O adapters.
 | Profile | Executable boundary | Further requirements |
 |---|---|---|
 | Application Mode | PE32 reference runtime and a freestanding AMD64 PE32+/ELF64 runner. Both 64-bit loaders map independent R, RX and RW ranges, including zero-filled BSS. | Guest calling convention, dynamic loading, OS ABI adaptation and threads. |
-| System Mode | A flat or paged AMD64 guest sets up VirtIO-MMIO and reads a block sector. The system profile enforces guest user paging and supports IRETQ, IRQ or #PF on TSS.RSP0 or IST, and fast system calls with guest FS and GS bases. | x86 reset, FSGSBASE instructions, TSS I/O bitmap, TLB and PCID, other exception vectors and nested faults, level routing, clocks, PCI and firmware boot. |
+| System Mode | A flat or paged AMD64 guest sets up VirtIO-MMIO and reads a block sector. The system profile enforces guest user paging and supports IRETQ, IRQ or #PF on TSS.RSP0 or IST, fast system calls with guest FS and GS bases, and optional scalar port I/O with an empty legacy PCI configuration controller. | x86 reset, FSGSBASE instructions, TSS I/O bitmap, TLB and PCID, other exception vectors and nested faults, level routing, clocks, populated PCI buses and firmware boot. |
 | Installation Mode | Deterministic AMD64 entry-block compilation writes a versioned artifact with exact guest bytes and AArch64 code. Verification recompiles with the current backend and compares the entire artifact. | A whole-program inventory, relocations, a persistently reusable trust boundary, semantic deduplication and AOT/JIT handoff for dynamic blocks. |
 
 ## Address map and device execution
@@ -200,6 +200,16 @@ three ranges before the guest copies the zero page. USIR and AArch64 under
 QEMU both reproduce the exact map at physical `0x3c8a620`, independently
 of the input at `0x90000`.
 [Linux zero-page layout](https://docs.kernel.org/arch/x86/zero-page.html).
+The optional `SkrLinuxBzImageOptions` form also publishes a caller-loaded
+low initrd. Its start is aligned to 4 KiB, its final byte is within the
+image's `initrd_addr_max`, and the entire page-rounded span fits in E820
+RAM, including across adjacent RAM entries. The legacy builder continues
+to build the same page for callers that supply only a command line.
+In both runners WSL Linux copies the address `0x04c00000` and length 111
+of a test `newc` gzip payload into its own `boot_params`. The deeper USIR
+replay verifies the corresponding 4 KiB reservation in `memblock.reserved`.
+[Linux x86 initrd fields](https://docs.kernel.org/arch/x86/boot.html).
+[WSL Linux early initrd reservation](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/arch/x86/kernel/setup.c#L330-L340).
 Both AMD64 execution modes run through the first DEFLATE Huffman setup.
 The guest loads the
 early IDT, reads and writes CR4, then returns from paging preparation.

@@ -16,9 +16,11 @@ enum {
     TYPE_OF_LOADER = 0x210,
     LOADFLAGS = 0x211,
     CODE32_START = 0x214,
-    INITRD = 0x218,
+    INITRD_ADDRESS = 0x218,
+    INITRD_SIZE = 0x21c,
     LOADER_EXTENSION = 0x226,
     COMMAND_LINE = 0x228,
+    INITRD_ADDRESS_MAX = 0x22c,
     KERNEL_ALIGNMENT = 0x230,
     RELOCATABLE_KERNEL = 0x234,
     MIN_ALIGNMENT = 0x235,
@@ -37,6 +39,7 @@ enum {
     LOADED_HIGH = 1,
     XLF_KERNEL_64 = 1,
     XLF_LOAD_ABOVE_4G = 2,
+    PAGE_SIZE = 0x1000,
     SECTOR = 0x200,
     DEFAULT_SETUP_SECTORS = 4,
     EXPLICIT_SETUP_SECTORS = 7,
@@ -57,6 +60,11 @@ static void put_le(uint8_t *bytes, uint64_t value, unsigned width) {
         bytes[byte] = (uint8_t)value;
         value >>= 8;
     }
+}
+
+static uint32_t get_le32(const uint8_t *bytes) {
+    return (uint32_t)bytes[0] | (uint32_t)bytes[1] << 8 |
+           (uint32_t)bytes[2] << 16 | (uint32_t)bytes[3] << 24;
 }
 
 static size_t make_image(uint8_t file[IMAGE_BYTES], uint8_t setup_sectors) {
@@ -212,7 +220,7 @@ static void verify_zero_page_layout(void) {
     make_image(file, EXPLICIT_SETUP_SECTORS);
     file[SETUP_SECTS - 1] = 0xa5;
     file[HEADER_END] = 0x5a;
-    memset(file + INITRD, 0xab, 8);
+    memset(file + INITRD_ADDRESS, 0xab, 8);
     memset(file + LOADER_EXTENSION, 0xab, 6);
     memset(file + SUBARCH, 0xab, 12);
     memset(file + SETUP_DATA, 0xab, 8);
@@ -220,7 +228,7 @@ static void verify_zero_page_layout(void) {
     uint8_t expected[SKR_LINUX_BOOT_PARAMS_BYTES] = {0};
     memcpy(expected + SETUP_SECTS, file + SETUP_SECTS, HEADER_END - SETUP_SECTS);
     expected[TYPE_OF_LOADER] = 0xff;
-    memset(expected + INITRD, 0, 8);
+    memset(expected + INITRD_ADDRESS, 0, 8);
     memset(expected + LOADER_EXTENSION, 0, 2);
     memset(expected + SUBARCH, 0, 12);
     memset(expected + SETUP_DATA, 0, 8);
@@ -288,6 +296,146 @@ static void expect_zero_page_failure(const uint8_t *header, size_t header_size, 
     assert(memcmp(before, page, sizeof page) == 0);
 }
 
+static void expect_options_failure(const uint8_t file[IMAGE_BYTES],
+                                   const SkrLinuxE820Entry *entries, size_t entry_count,
+                                   const SkrLinuxBzImageOptions *options) {
+    uint8_t page[SKR_LINUX_BOOT_PARAMS_BYTES];
+    uint8_t before[sizeof page];
+    memset(before, 0xa5, sizeof before);
+    memcpy(page, before, sizeof page);
+    assert(skr_linux_bzimage_build_zero_page_options(
+               file, HEADER_END, IMAGE_BYTES, entries, entry_count, options, page) ==
+           SKR_LINUX_BZIMAGE_INVALID_ARGUMENT);
+    assert(memcmp(before, page, sizeof page) == 0);
+}
+
+static void verify_initrd_options(void) {
+    enum { INITRD_ADDRESS_VALUE = 0x02000000, INITRD_SIZE_VALUE = 0x00123001 };
+    uint8_t file[IMAGE_BYTES];
+    make_image(file, EXPLICIT_SETUP_SECTORS);
+    const uint32_t initrd_last = INITRD_ADDRESS_VALUE + INITRD_SIZE_VALUE - 1;
+    put_le(file + INITRD_ADDRESS_MAX, initrd_last, 4);
+
+    uint8_t legacy[SKR_LINUX_BOOT_PARAMS_BYTES];
+    uint8_t options_page[SKR_LINUX_BOOT_PARAMS_BYTES];
+    assert(skr_linux_bzimage_build_zero_page(
+               file, HEADER_END, sizeof file, boot_map,
+               sizeof boot_map / sizeof boot_map[0], 0x00091000, legacy) ==
+           SKR_LINUX_BZIMAGE_OK);
+    const SkrLinuxBzImageOptions command_line = {.command_line_address = 0x00091000};
+    assert(skr_linux_bzimage_build_zero_page_options(
+               file, HEADER_END, sizeof file, boot_map,
+               sizeof boot_map / sizeof boot_map[0], &command_line, options_page) ==
+           SKR_LINUX_BZIMAGE_OK);
+    assert(memcmp(legacy, options_page, sizeof legacy) == 0);
+
+    assert(skr_linux_bzimage_build_zero_page(
+               file, HEADER_END, sizeof file, boot_map,
+               sizeof boot_map / sizeof boot_map[0], 0, legacy) ==
+           SKR_LINUX_BZIMAGE_OK);
+    assert(skr_linux_bzimage_build_zero_page_options(
+               file, HEADER_END, sizeof file, boot_map,
+               sizeof boot_map / sizeof boot_map[0], NULL, options_page) ==
+           SKR_LINUX_BZIMAGE_OK);
+    assert(memcmp(legacy, options_page, sizeof legacy) == 0);
+
+    const SkrLinuxBzImageOptions options = {
+        .command_line_address = 0x00091000,
+        .initrd_address = INITRD_ADDRESS_VALUE,
+        .initrd_size = INITRD_SIZE_VALUE
+    };
+    assert(skr_linux_bzimage_build_zero_page_options(
+               file, HEADER_END, sizeof file, boot_map,
+               sizeof boot_map / sizeof boot_map[0], &options, options_page) ==
+           SKR_LINUX_BZIMAGE_OK);
+    assert(get_le32(options_page + COMMAND_LINE) == options.command_line_address);
+    assert(get_le32(options_page + INITRD_ADDRESS) == options.initrd_address);
+    assert(get_le32(options_page + INITRD_SIZE) == options.initrd_size);
+    assert(get_le32(options_page + INITRD_ADDRESS_MAX) == initrd_last);
+}
+
+static void verify_adjacent_initrd_ram(void) {
+    static const SkrLinuxE820Entry adjacent_ram[] = {
+        {.address = 0x100000, .size = 0x2000, .type = SKR_LINUX_E820_RAM},
+        {.address = 0x102000, .size = 0x3000, .type = SKR_LINUX_E820_RAM}
+    };
+    const SkrLinuxBzImageOptions options = {
+        .initrd_address = 0x101000,
+        .initrd_size = 0x2001
+    };
+    uint8_t file[IMAGE_BYTES];
+    make_image(file, EXPLICIT_SETUP_SECTORS);
+    put_le(file + INITRD_ADDRESS_MAX,
+           (uint64_t)options.initrd_address + options.initrd_size - 1, 4);
+    uint8_t page[SKR_LINUX_BOOT_PARAMS_BYTES];
+    assert(skr_linux_bzimage_build_zero_page_options(
+               file, HEADER_END, sizeof file, adjacent_ram,
+               sizeof adjacent_ram / sizeof adjacent_ram[0], &options, page) ==
+           SKR_LINUX_BZIMAGE_OK);
+    assert(get_le32(page + INITRD_ADDRESS) == options.initrd_address);
+    assert(get_le32(page + INITRD_SIZE) == options.initrd_size);
+}
+
+static void verify_invalid_initrd_options(void) {
+    uint8_t file[IMAGE_BYTES];
+    make_image(file, EXPLICIT_SETUP_SECTORS);
+    put_le(file + INITRD_ADDRESS_MAX, UINT32_MAX, 4);
+
+    const SkrLinuxBzImageOptions missing_size = {.initrd_address = 0x200000};
+    const SkrLinuxBzImageOptions missing_address = {.initrd_size = PAGE_SIZE};
+    const SkrLinuxBzImageOptions unaligned = {
+        .initrd_address = 0x200001, .initrd_size = PAGE_SIZE
+    };
+    expect_options_failure(file, boot_map, sizeof boot_map / sizeof boot_map[0], &missing_size);
+    expect_options_failure(file, boot_map, sizeof boot_map / sizeof boot_map[0], &missing_address);
+    expect_options_failure(file, boot_map, sizeof boot_map / sizeof boot_map[0], &unaligned);
+
+    SkrLinuxBzImageOptions limited = {
+        .initrd_address = 0x200000, .initrd_size = 0x1234
+    };
+    put_le(file + INITRD_ADDRESS_MAX,
+           (uint64_t)limited.initrd_address + limited.initrd_size - 2, 4);
+    expect_options_failure(file, boot_map, sizeof boot_map / sizeof boot_map[0], &limited);
+    put_le(file + INITRD_ADDRESS_MAX, UINT32_MAX, 4);
+
+    static const SkrLinuxE820Entry gap[] = {
+        {.address = 0x100000, .size = 0x2000, .type = SKR_LINUX_E820_RAM},
+        {.address = 0x103000, .size = 0x2000, .type = SKR_LINUX_E820_RAM}
+    };
+    static const SkrLinuxE820Entry reserved[] = {
+        {.address = 0x100000, .size = 0x2000, .type = SKR_LINUX_E820_RAM},
+        {.address = 0x102000, .size = 0x1000, .type = SKR_LINUX_E820_RESERVED},
+        {.address = 0x103000, .size = 0x2000, .type = SKR_LINUX_E820_RAM}
+    };
+    const SkrLinuxBzImageOptions rounded = {
+        .initrd_address = 0x101000, .initrd_size = 0x1001
+    };
+    expect_options_failure(file, gap, sizeof gap / sizeof gap[0], &rounded);
+    expect_options_failure(file, reserved, sizeof reserved / sizeof reserved[0], &rounded);
+
+    static const SkrLinuxE820Entry top_of_low_memory[] = {
+        {.address = 0, .size = PAGE_SIZE, .type = SKR_LINUX_E820_RESERVED},
+        {.address = UINT64_C(0xfffff000), .size = PAGE_SIZE,
+         .type = SKR_LINUX_E820_RAM}
+    };
+    SkrLinuxBzImageOptions boundary = {
+        .initrd_address = 0xfffff000, .initrd_size = PAGE_SIZE
+    };
+    uint8_t page[SKR_LINUX_BOOT_PARAMS_BYTES];
+    assert(skr_linux_bzimage_build_zero_page_options(
+               file, HEADER_END, sizeof file, top_of_low_memory,
+               sizeof top_of_low_memory / sizeof top_of_low_memory[0], &boundary, page) ==
+           SKR_LINUX_BZIMAGE_OK);
+    ++boundary.initrd_size;
+    expect_options_failure(file, top_of_low_memory,
+                           sizeof top_of_low_memory / sizeof top_of_low_memory[0], &boundary);
+
+    assert(skr_linux_bzimage_build_zero_page_options(
+               file, HEADER_END, sizeof file, boot_map,
+               sizeof boot_map / sizeof boot_map[0], &limited, NULL) ==
+           SKR_LINUX_BZIMAGE_INVALID_ARGUMENT);
+}
+
 static void verify_invalid_zero_page_map(void) {
     uint8_t file[IMAGE_BYTES];
     make_image(file, EXPLICIT_SETUP_SECTORS);
@@ -327,7 +475,10 @@ int main(void) {
     verify_invalid_headers();
     verify_zero_page_layout();
     verify_full_zero_page_map();
+    verify_initrd_options();
+    verify_adjacent_initrd_ram();
+    verify_invalid_initrd_options();
     verify_invalid_zero_page_map();
-    puts("Linux x86-64 bzImage inspection and E820 zero page: PASS");
+    puts("Linux x86-64 bzImage inspection, E820 and low initrd: PASS");
     return 0;
 }
