@@ -75,6 +75,8 @@ enum {
     MUL_RAX = 0x198,
     MUL_R14 = 0x19c,
     IDIV_MEMORY = 0x1a0,
+    EFI_CALL = 0x1b0,
+    EFI_GET_MEMORY_MAP = 0x1c0,
     BOOT_CS = 8,
     BOOT_SS = 16,
     TARGET_CS = 24,
@@ -215,7 +217,33 @@ static const uint8_t guest_code[] = {
     [MUL_RDX] = 0x48, 0xf7, 0xe2,                                  /* Linux MUL RDX. */
     [MUL_RAX] = 0x48, 0xf7, 0xe0,
     [MUL_R14] = 0x49, 0xf7, 0xe6,
-    [IDIV_MEMORY] = 0xf7, 0x7d, 0xc8                            /* Linux IDIV [RBP-0x38]. */
+    [IDIV_MEMORY] = 0xf7, 0x7d, 0xc8,                           /* Linux IDIV [RBP-0x38]. */
+    [EFI_CALL] = 0x48, 0x8b, 0x5b, 96, /* mov rbx,[rbx+96]: SystemTable->BootServices */
+    0xff, 0x53, 56, /* call [rbx+56]: GetMemoryMap */
+    [EFI_GET_MEMORY_MAP] =
+    0x48, 0x8b, 0x01, /* mov    rax,QWORD PTR [rcx] */
+    0x41, 0xba, 0x28, 0x00, 0x00, 0x00, /* mov    r10d,0x28 */
+    0x4c, 0x89, 0x11, /* mov    QWORD PTR [rcx],r10 */
+    0x4c, 0x39, 0xd0, /* cmp    rax,r10 */
+    0x72, 0x42, /* jb     short_buffer */
+    0x41, 0xba, 0x07, 0x00, 0x00, 0x00, /* mov    r10d,0x7 */
+    0x4c, 0x89, 0x12, /* mov    QWORD PTR [rdx],r10 */
+    0x41, 0xba, 0x00, 0x00, 0x04, 0x00, /* mov    r10d,0x40000 */
+    0x4c, 0x89, 0x52, 0x08, /* mov    QWORD PTR [rdx+0x8],r10 */
+    0x31, 0xc0, /* xor    eax,eax */
+    0x48, 0x89, 0x42, 0x10, /* mov    QWORD PTR [rdx+0x10],rax */
+    0x41, 0xba, 0x01, 0x00, 0x00, 0x00, /* mov    r10d,0x1 */
+    0x4c, 0x89, 0x52, 0x18, /* mov    QWORD PTR [rdx+0x18],r10 */
+    0x48, 0x89, 0x42, 0x20, /* mov    QWORD PTR [rdx+0x20],rax */
+    0x4d, 0x89, 0x10, /* mov    QWORD PTR [r8],r10 */
+    0x41, 0xba, 0x28, 0x00, 0x00, 0x00, /* mov    r10d,0x28 */
+    0x4d, 0x89, 0x11, /* mov    QWORD PTR [r9],r10 */
+    0x4c, 0x8b, 0x54, 0x24, 0x28, /* mov    r10,QWORD PTR [rsp+0x28] */
+    0x41, 0xbb, 0x01, 0x00, 0x00, 0x00, /* mov    r11d,0x1 */
+    0x45, 0x89, 0x1a, /* mov    DWORD PTR [r10],r11d */
+    0xc3, /* ret */
+    0x48, 0xb8, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, /* movabs rax,0x8000000000000005 */
+    0xc3, /* ret */
 };
 
 static const SkrX64MmuConfig paging = {
@@ -310,6 +338,52 @@ static SkrX64RunStatus run_at(Fixture *fixture, uint64_t code_start, SkrX64Syste
 static SkrX64RunStatus run(Fixture *fixture, SkrX64SystemState *state, size_t budget,
                            SkrX64RunMode mode, SkrX64RunResult *result) {
     return run_at(fixture, CODE_VA, state, budget, mode, result);
+}
+
+/* UEFI 2.10, sections 2.3.4 and 7.2.3. A fixed, one-page synthetic map. */
+static void verify_efi_get_memory_map(void) {
+    enum { SIZE = 128, KEY = 136, STRIDE = 144, VERSION = 152, MAP = 160 };
+    Fixture fixture;
+    init_fixture(&fixture);
+    uint8_t free_page[PAGE] = {0};
+    SkrMachine *machine = &fixture.machine;
+    assert(skr_machine_map_ram(machine, 0x40000, free_page, PAGE,
+                               SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    write64(machine, STACK_PA0 + 512 + 96, STACK_VA0);
+    write64(machine, STACK_PA0 + 56, CODE_VA + EFI_GET_MEMORY_MAP);
+    const uint64_t rsp = STACK_VA1 + 128;
+    write64(machine, STACK_PA1 + 128 + 32, STACK_VA0 + VERSION); /* fifth argument before CALL */
+    write64(machine, STACK_PA0 + SIZE, 39);
+    for (unsigned attempt = 0; attempt < 2; ++attempt) {
+        SkrX64SystemState state = initial_state(CODE_VA + EFI_CALL, rsp, 3);
+        state.registers[3] = STACK_VA0 + 512; /* caller retains its system table in RBX */
+        state.registers[1] = STACK_VA0 + SIZE;
+        state.registers[2] = STACK_VA0 + MAP;
+        state.registers[8] = STACK_VA0 + KEY;
+        state.registers[9] = STACK_VA0 + STRIDE;
+        SkrX64RunResult result;
+        for (unsigned step = 0; state.rip != CODE_VA + EFI_CALL + 7; ++step) {
+            assert(step < 32);
+            assert(run(&fixture, &state, 1, SKR_X64_RUN_REFERENCE, &result) ==
+                   SKR_X64_RUN_BUDGET_EXHAUSTED);
+        }
+        assert(state.registers[4] == rsp && read_le(machine, STACK_PA0 + SIZE, 8) == 40);
+        if (attempt == 0) {
+            assert(state.registers[0] == UINT64_C(0x8000000000000005)); /* EFI_BUFFER_TOO_SMALL */
+            for (unsigned i = 0; i < 40; ++i) assert(fixture.stack[0][MAP + i] == 0xa5);
+        } else {
+            assert(state.registers[0] == 0 && read_le(machine, STACK_PA0 + KEY, 8) == 1);
+            assert(read_le(machine, STACK_PA0 + STRIDE, 8) == 40);
+            assert(read_le(machine, STACK_PA0 + VERSION, 4) == 1);
+            assert(read_le(machine, STACK_PA0 + VERSION + 4, 4) == UINT32_C(0xa5a5a5a5));
+            assert(read_le(machine, STACK_PA0 + MAP, 4) == 7); /* EfiConventionalMemory */
+            assert(read_le(machine, STACK_PA0 + MAP + 8, 8) == 0x40000);
+            assert(read_le(machine, STACK_PA0 + MAP + 16, 8) == 0);
+            assert(read_le(machine, STACK_PA0 + MAP + 24, 8) == 1);
+            assert(read_le(machine, STACK_PA0 + MAP + 32, 8) == 0);
+            assert(fixture.stack[0][MAP + 40] == 0xa5);
+        }
+    }
 }
 
 static void verify_push_call_and_return(SkrX64RunMode mode, unsigned cpl) {
@@ -2016,6 +2090,8 @@ static void verify_stack(SkrX64RunMode mode) {
 }
 
 int main(void) {
+    verify_efi_get_memory_map();
+    puts("AMD64 EFI GetMemoryMap: short buffer and one RAM descriptor: PASS");
     verify_stack(SKR_X64_RUN_REFERENCE);
     puts("AMD64 system -> USIR -> stack transfers, MOVS and precise faults: PASS");
     puts("AMD64 system -> USIR -> POPFQ privilege and register JMP: PASS");
