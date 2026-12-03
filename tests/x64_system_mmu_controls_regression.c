@@ -1688,6 +1688,45 @@ static void verify_split_memory_and_immediate_dword(SkrX64RunMode mode) {
     if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
 }
 
+static void verify_split_memory_and_immediate_qword(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    const SkrMachine *machine = &fixture.machine;
+    const uint64_t rip = CODE_VA + AND_DWORD_RIP;
+    const uint64_t split = USER_DATA_VA - 4;
+    const uint64_t first_slot = DATA_PA + PAGE_SIZE - 8;
+    const uint64_t first = DATA_PA | PTE_PRESENT | PTE_WRITE;
+    const uint64_t second = USER_DATA_PA | PTE_PRESENT;
+    const uint64_t preserved = SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF | RFLAGS_DF;
+    const uint64_t defined = SKR_X64_SYSTEM_DEFINED_FLAGS & ~(UINT64_C(1) << USIR_FLAG_AUXILIARY);
+    /* Linux: AND QWORD PTR [RBX], sign-extended 0xffa00000. */
+    const uint8_t opcode[] = {0x48, 0x81, 0x23, 0, 0, 0xa0, 0xff};
+    memcpy(fixture.control + AND_DWORD_RIP, opcode, sizeof opcode);
+    write64(machine, leaf_address(DATA_VA), first);
+    write64(machine, leaf_address(USER_DATA_VA), second);
+    write64(machine, first_slot, UINT64_C(0x81234567abcdef11));
+    write64(machine, USER_DATA_PA, UINT64_C(0x1122334487654321));
+    SkrX64SystemState state = initial_state(0, rip);
+    state.registers[3] = split;
+    state.rflags = ALU_INITIAL_RFLAGS;
+    const SkrX64SystemState before = state;
+    assert(verify_page_fault(&fixture, &state, USER_DATA_VA,
+                             SKR_X64_MMU_PF_WRITE | SKR_X64_MMU_PF_PRESENT, mode) == 8);
+    assert(state.defined_flags == before.defined_flags);
+    assert(read64(machine, first_slot) == UINT64_C(0x81234567abcdef11));
+    assert(read64(machine, USER_DATA_PA) == UINT64_C(0x1122334487654321));
+    write64(machine, leaf_address(USER_DATA_VA), second | PTE_WRITE);
+    SkrX64RunResult result;
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == rip + sizeof opcode);
+    assert(result.memory_address == split && result.memory_width == 8);
+    assert(state.rflags == (preserved | UINT64_C(0x84)) && state.defined_flags == defined);
+    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+    assert(read64(machine, first_slot) == UINT64_C(0x81200000abcdef11));
+    assert(read64(machine, USER_DATA_PA) == UINT64_C(0x1122334487654321));
+    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+}
+
 static void verify_word_memory_register_add(SkrX64RunMode mode) {
     Fixture fixture;
     init_fixture(&fixture);
@@ -2986,6 +3025,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_rip_relative_immediate_add_sub(mode);
     verify_rip_relative_memory_and_immediate_dword(mode);
     verify_split_memory_and_immediate_dword(mode);
+    verify_split_memory_and_immediate_qword(mode);
     verify_word_memory_register_add(mode);
     verify_split_word_memory_register_add(mode);
     verify_locked_memory_add_immediate(mode);
