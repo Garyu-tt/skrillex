@@ -52,6 +52,20 @@ int skr_uefi_x64_system_table(const SkrUefiX64SystemPointers *pointers,
 int skr_uefi_x64_boot_table(const uint64_t slots[SKR_UEFI_X64_BOOT_SLOT_COUNT],
                             uint8_t out[SKR_UEFI_X64_BOOT_BYTES]);
 
+enum { SKR_UEFI_X64_ENTRY_STACK_BYTES = 40 };
+typedef struct SkrUefiX64Entry {
+    uint64_t registers[16]; /* AMD64 order: RCX=handle, RDX=system table, RSP=stack. */
+    uint8_t stack[SKR_UEFI_X64_ENTRY_STACK_BYTES];
+} SkrUefiX64Entry;
+
+/* Prepare one Microsoft x64 ABI entrance: return qword and four home slots.
+ * The caller maps stack at registers[4], chooses RX guest return code and
+ * transfers to the checked EFI image entry. No memory mapping is performed.
+ */
+int skr_uefi_x64_prepare_entry(uint64_t image_handle, uint64_t system_table,
+                                uint64_t stack_top, uint64_t return_pc,
+                                SkrUefiX64Entry *out);
+
 #ifdef __cplusplus
 }
 #endif

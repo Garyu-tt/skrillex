@@ -40,6 +40,7 @@ enum {
                            0x0020 | 0x0200,
     PE_WINDOWS_GUI = 2,
     PE_WINDOWS_CUI = 3,
+    PE_EFI_APPLICATION = 10,
     PE_AMD64_PAGE_SIZE = 4096,
     /* NX compatibility, no structured handlers, Terminal Server awareness. */
     PE_DLL_FLAGS_ALLOWED = 0x0100 | 0x0400 | 0x8000
@@ -285,8 +286,8 @@ static SkrPe64Status validate_debug_build_id(const uint8_t *file, const SkrPe64I
     return SKR_PE64_OK;
 }
 
-SkrPe64Status skr_pe64_load(const uint8_t *file, size_t file_size,
-                            SkrPe64Image *out) {
+static SkrPe64Status load_fixed(const uint8_t *file, size_t file_size,
+                                SkrPe64Image *out, int efi) {
     if (!file || !out || out->bytes) return SKR_PE64_INVALID_ARGUMENT;
     if (file_size > SKR_PE64_MAX_FILE_BYTES) return SKR_PE64_UNSUPPORTED;
     if (file_size < DOS_HEADER_SIZE || le16(file) != 0x5a4d)
@@ -329,6 +330,7 @@ SkrPe64Status skr_pe64_load(const uint8_t *file, size_t file_size,
             optional + PE64_HEADER_SIZE + i * PE_DIRECTORY_SIZE;
         uint32_t rva = le32(directory), size = le32(directory + 4);
         if (!rva && !size) continue;
+        if (efi) return SKR_PE64_UNSUPPORTED;
         switch (i) {
         case PE_EXPORT_DIRECTORY:
             if (!rva || rva % 4 || size < PE_EXPORT_HEADER_SIZE)
@@ -376,7 +378,9 @@ SkrPe64Status skr_pe64_load(const uint8_t *file, size_t file_size,
     uint32_t header_size = le32(optional + 60);
     uint16_t subsystem = le16(optional + 68);
     uint16_t dll_characteristics = le16(optional + 70);
-    if ((subsystem != PE_WINDOWS_CUI && subsystem != PE_WINDOWS_GUI) ||
+    if ((efi ? (subsystem != PE_EFI_APPLICATION || !(characteristics & 1u) ||
+                dll_characteristics != 0u) :
+               (subsystem != PE_WINDOWS_CUI && subsystem != PE_WINDOWS_GUI)) ||
         (dll_characteristics & ~PE_DLL_FLAGS_ALLOWED) || le32(optional + 104))
         return SKR_PE64_UNSUPPORTED;
     if (!power_of_two(file_alignment) || !power_of_two(section_alignment) ||
@@ -487,6 +491,16 @@ SkrPe64Status skr_pe64_load(const uint8_t *file, size_t file_size,
     }
     *out = image;
     return SKR_PE64_OK;
+}
+
+SkrPe64Status skr_pe64_load(const uint8_t *file, size_t file_size,
+                            SkrPe64Image *out) {
+    return load_fixed(file, file_size, out, 0);
+}
+
+SkrPe64Status skr_pe64_load_efi_fixed(const uint8_t *file, size_t file_size,
+                                      SkrPe64Image *out) {
+    return load_fixed(file, file_size, out, 1);
 }
 
 void skr_pe64_free(SkrPe64Image *image) {

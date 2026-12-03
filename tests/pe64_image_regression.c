@@ -905,7 +905,28 @@ static void check_truncation(void) {
     assert(!image.bytes);
 }
 
+static void check_efi_fixed_profile(void) {
+    uint8_t file[FILE_SIZE];
+    make_fixture(file);
+    SkrPe64Image image = {0};
+    assert(skr_pe64_load_efi_fixed(file, sizeof file, &image) == SKR_PE64_UNSUPPORTED);
+    put_le(file + OPTIONAL + 68, 10, 2);
+    put_le(file + OPTIONAL + 70, 0, 2);
+    assert(skr_pe64_load(file, sizeof file, &image) == SKR_PE64_UNSUPPORTED);
+    assert(skr_pe64_load_efi_fixed(file, sizeof file, &image) == SKR_PE64_OK);
+    assert(image.entry == image_base + CODE_RVA + 1);
+    skr_pe64_free(&image);
+    put_le(file + PE + 22, 0x22, 2);
+    assert(skr_pe64_load_efi_fixed(file, sizeof file, &image) == SKR_PE64_UNSUPPORTED);
+    put_le(file + PE + 22, 0x23, 2);
+    put_le(file + OPTIONAL + 112 + 5 * 8, CODE_RVA, 4);
+    put_le(file + OPTIONAL + 112 + 5 * 8 + 4, 8, 4);
+    assert(skr_pe64_load_efi_fixed(file, sizeof file, &image) == SKR_PE64_UNSUPPORTED);
+    assert(!image.bytes);
+}
+
 int main(void) {
+    check_efi_fixed_profile();
     check_image();
     check_zero_fill_and_top_of_address_space();
     check_multisection_image();

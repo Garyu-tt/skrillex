@@ -85,3 +85,20 @@ int skr_uefi_x64_boot_table(const uint64_t slots[SKR_UEFI_X64_BOOT_SLOT_COUNT],
     memcpy(out, table, sizeof table);
     return 1;
 }
+
+int skr_uefi_x64_prepare_entry(uint64_t image_handle, uint64_t system_table,
+                                uint64_t stack_top, uint64_t return_pc,
+                                SkrUefiX64Entry *out) {
+    if (!out || !span(image_handle, 1, 1) ||
+        !span(system_table, SKR_UEFI_X64_SYSTEM_BYTES, 8) ||
+        !span(return_pc, 1, 1) || stack_top <= SKR_UEFI_X64_ENTRY_STACK_BYTES ||
+        stack_top > GUEST_LOW_LIMIT || (stack_top & 15u))
+        return 0;
+    SkrUefiX64Entry entry = {0};
+    entry.registers[1] = image_handle;
+    entry.registers[2] = system_table;
+    entry.registers[4] = stack_top - SKR_UEFI_X64_ENTRY_STACK_BYTES;
+    put(entry.stack, 8, return_pc);
+    *out = entry;
+    return 1;
+}
