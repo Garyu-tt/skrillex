@@ -16,14 +16,25 @@ static const unsigned char expected_digest[32] = {
 /* Partial real-address CPU before the first far transfer. CS has a 16-bit
  * default operand/address size. MOV from CR is always a 32-bit transfer here. */
 typedef struct {
-    uint32_t gpr[8], flags, cr0, cs_base, cs_limit;
+    uint32_t gpr[8], flags, cr0, cr4, cs_base, cs_limit;
     uint16_t cs, ds;
     uint32_t ip, code32;
     uint32_t ds_base, ds_limit, gdtr_base;
     uint16_t gdtr_limit;
 } ResetCpu;
 
-enum Step { RETIRED, MODE_UNSUPPORTED, FETCH_FAULT, OPCODE_UNSUPPORTED };
+enum Step { RETIRED, MODE_UNSUPPORTED, FETCH_FAULT, OPCODE_UNSUPPORTED, CR4_PROFILE_UNAVAILABLE };
+
+/* Leaf 1 EDX is the single capability source for this experiment.
+ * No backend for machine checks, FX state, or SIMD exceptions is installed. */
+static const uint32_t firmware_leaf1_edx = 0;
+static uint32_t firmware_cr4_mask(void) {
+    uint32_t mask=0;
+    if (firmware_leaf1_edx & (1u<<7)) mask |= 1u<<6;
+    if (firmware_leaf1_edx & (1u<<24)) mask |= 1u<<9;
+    if (firmware_leaf1_edx & (1u<<25)) mask |= 1u<<10;
+    return mask;
+}
 
 /* The only protected-mode step in this reset experiment is the immediate
  * far jump from the inherited 16-bit CS cache to a ring-zero GDT code segment. */
@@ -56,6 +67,43 @@ static enum Step protected_jump(const SkrMachine *bus, ResetCpu *cpu) {
 
 static enum Step reset_step(const SkrMachine *bus, ResetCpu *cpu) {
     if (cpu->cr0 & SKR_X64_CR0_PG) return MODE_UNSUPPORTED;
+    if ((cpu->cr0 & SKR_X64_CR0_PE) && cpu->code32) {
+        const uint64_t address=(uint64_t)cpu->cs_base+cpu->ip;
+        const uint8_t *instruction;
+        if (cpu->ip>cpu->cs_limit || skr_machine_ram_span(bus,address,1,SKR_MACHINE_EXECUTE,&instruction))
+            return FETCH_FAULT;
+        if (instruction[0]==0x0f) {
+            if (cpu->cs_limit-cpu->ip<1 ||
+                skr_machine_ram_span(bus,address,2,SKR_MACHINE_EXECUTE,&instruction)) return FETCH_FAULT;
+            if (instruction[1]==0xa2) {
+                if (cpu->gpr[0]!=1) return OPCODE_UNSUPPORTED;
+                cpu->gpr[0]=0;
+                cpu->gpr[1]=0;
+                cpu->gpr[2]=firmware_leaf1_edx;
+                cpu->gpr[3]=0;
+                cpu->ip+=2;
+                return RETIRED;
+            }
+            if (instruction[1]!=0x22) return OPCODE_UNSUPPORTED;
+            if (cpu->cs_limit-cpu->ip<2 ||
+                skr_machine_ram_span(bus,address,3,SKR_MACHINE_EXECUTE,&instruction)) return FETCH_FAULT;
+            if ((instruction[2]&0xf8)==0xe0) {
+                uint32_t requested=cpu->gpr[instruction[2]&7];
+                if ((cpu->cs&3) || (requested & ~firmware_cr4_mask())) return CR4_PROFILE_UNAVAILABLE;
+                cpu->cr4=requested;
+                cpu->ip+=3;
+                return RETIRED;
+            }
+            return OPCODE_UNSUPPORTED;
+        }
+        if (instruction[0]<0xb8 || instruction[0]>0xbf) return OPCODE_UNSUPPORTED;
+        if (cpu->cs_limit-cpu->ip<4 || skr_machine_ram_span(bus,address,5,SKR_MACHINE_EXECUTE,&instruction))
+            return FETCH_FAULT;
+        cpu->gpr[instruction[0]-0xb8]=instruction[1] | (uint32_t)instruction[2]<<8 |
+                                      (uint32_t)instruction[3]<<16 | (uint32_t)instruction[4]<<24;
+        cpu->ip+=5;
+        return RETIRED;
+    }
     if (cpu->cr0 & SKR_X64_CR0_PE) return protected_jump(bus,cpu);
     const uint64_t address=(uint64_t)cpu->cs_base+cpu->ip;
     const uint8_t *insn;
@@ -198,7 +246,7 @@ int main(int argc, char **argv) {
     test.ip=0xfe99;
     test.gpr[3]=0xfffb;
     if (reset_step(&bus,&test)!=FETCH_FAULT || test.ip!=0xfe99 || test.gdtr_base || test.gdtr_limit!=0xffff) return 1;
-    for (unsigned retired=0;retired<=18;++retired) {
+    for (unsigned retired=0;retired<=19;++retired) {
         printf("state %u %04x %08x %04x %08x %04x %08x %04x %08x %04x",
                retired,cpu.ip,cpu.cr0,cpu.cs,cpu.cs_base,cpu.cs_limit,cpu.flags,
                cpu.ds,cpu.ds_base,cpu.ds_limit);
@@ -228,9 +276,33 @@ int main(int argc, char **argv) {
             before=test;
             if (reset_step(&bus,&test)==RETIRED || memcmp(&test,&before,sizeof test)) return 1;
         }
-        if (retired<18 && reset_step(&bus,&cpu)!=RETIRED) return 1;
+        if (retired<19 && reset_step(&bus,&cpu)!=RETIRED) return 1;
     }
-    if (cpu.ip!=0xfffffeafu || reset_step(&bus,&cpu)!=MODE_UNSUPPORTED || cpu.ip!=0xfffffeafu ||
+    ResetCpu before=cpu;
+    if (cpu.ip!=0xfffffeb4u || cpu.gpr[0]!=0x640 ||
+        reset_step(&bus,&cpu)!=CR4_PROFILE_UNAVAILABLE || memcmp(&before,&cpu,sizeof cpu) ||
         !SHA256(code,sizeof code,digest) || memcmp(digest,expected_digest,32)) return 1;
+    const uint32_t denied[]={1u<<6,1u<<9,1u<<10,1u<<15,0x8640};
+    for (size_t i=0;i<sizeof denied/sizeof denied[0];++i) {
+        test=cpu;
+        test.gpr[0]=denied[i];
+        before=test;
+        if (reset_step(&bus,&test)!=CR4_PROFILE_UNAVAILABLE || memcmp(&before,&test,sizeof test)) return 1;
+    }
+    test=cpu;
+    test.gpr[0]=0;
+    before=test;
+    before.ip+=3;
+    if (reset_step(&bus,&test)!=RETIRED || memcmp(&before,&test,sizeof test)) return 1;
+    SkrMachine probe={0};
+    uint8_t cpuid[]={0x0f,0xa2};
+    if (skr_machine_map_ram(&probe,0x1000,cpuid,sizeof cpuid,SKR_MACHINE_READ|SKR_MACHINE_EXECUTE)) return 1;
+    test=cpu;
+    test.ip=0x1000;
+    test.gpr[0]=1;
+    if (reset_step(&probe,&test)!=RETIRED || test.ip!=0x1002 ||
+        test.gpr[0] || test.gpr[1] || test.gpr[2] || test.gpr[3]) return 1;
+    if (skr_x64_mmu_load_cr4(&mmu,cpu.gpr[0])!=SKR_X64_MMU_INVALID_CONFIG) return 1;
+    puts("MOV CR4: 0x640 and 0x8640 rejected before commit; ROM digest verified");
     return 0;
 }
