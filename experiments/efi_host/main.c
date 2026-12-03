@@ -6,6 +6,8 @@
 #include "fat12_fixture.h"
 #ifdef SKR_TEST_FRAGMENT_VOLUME
 #include "fat12_fragment.h"
+#elif defined(SKR_TEST_SUBDIR_VOLUME)
+#include "fat12_subdir.h"
 #endif
 #include <inttypes.h>
 #include <stdio.h>
@@ -316,6 +318,9 @@ static uint64_t volume_transfer(const SkrMachine *ram, const uint64_t r[16], int
 #ifdef SKR_TEST_FRAGMENT_VOLUME
     const uint8_t *media = fragment_volume;
     const size_t sectors = sizeof fragment_volume / BLOCK_SIZE;
+#elif defined(SKR_TEST_SUBDIR_VOLUME)
+    const uint8_t *media = subdir_volume;
+    const size_t sectors = sizeof subdir_volume / BLOCK_SIZE;
 #else
     const uint8_t *media = volume;
     const size_t sectors = sizeof volume / BLOCK_SIZE;

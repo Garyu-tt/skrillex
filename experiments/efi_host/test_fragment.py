@@ -5,17 +5,22 @@ import subprocess
 import sys
 import tempfile
 
-def main(fragment, original, control):
+def main(fragment, original, control, source="fragment_read.S"):
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
-        subprocess.run(["as", "--64", "-o", root/"obj", Path(__file__).with_name("fragment_read.S")], check=True)
+        subprocess.run(["as", "--64", "-o", root/"obj", Path(__file__).with_name(source)], check=True)
         subprocess.run(["objcopy", "-O", "binary", "-j", ".text", root/"obj", root/"code"], check=True)
         code = (root/"code").read_bytes()
         image = bytearray(control.read_bytes())
         pe, = struct.unpack_from("<I", image, 60)
         section = pe + 24 + 240
         size, offset = struct.unpack_from("<II", image, section+16)
-        assert len(code) <= size and offset+size == len(image) == 1024
+        assert size == offset == 512 and len(image) == 1024
+        if source == "subdir_read.S":
+            size = 1024  # Two file sectors within the original single RX page.
+            struct.pack_into("<I", image, section+16, size)
+            struct.pack_into("<I", image, pe+24+4, size)
+        assert len(code) <= size
         struct.pack_into("<I", image, section+8, len(code))
         image[offset:] = code.ljust(size, bytes(1))
         probe = root/"fragment.efi"
