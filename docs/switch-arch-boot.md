@@ -99,3 +99,31 @@ minimal smoke process deliberately waits instead of powering off; stop
 the virtual machine after the marker. Validating actual Arch additionally
 requires its own matching kernel and initramfs, a populated root partition
 and proof that the guest boots from it.
+
+## Arch live reference profile
+
+The Arch 2026.12.01 ISO is usable as a read-only live root on a second
+guest drive. Verify its SHA256 against the [official release](https://archlinux.org/releng/releases/2026.12.01/).
+Extract the kernel and initramfs from `arch/boot/x86_64/` on that ISO.
+Use the ISO filesystem ID from `loader/entries/01-archiso-linux.conf`
+rather than passing an installed-root PARTUUID:
+
+```sh
+python3 tools/linux/make_arch_grub_bundle.py \
+  --kernel extracted/arch/boot/x86_64/vmlinuz-linux \
+  --initramfs extracted/arch/boot/x86_64/initramfs-linux.img \
+  --archiso-search-uuid 2026-12-01-16-10-24-00 \
+  build/arch-live-esp
+(cd build/arch-live-esp && sha256sum -c SHA256SUMS)
+```
+
+For the Q35 control above, use a FAT32 ESP large enough for the official
+initramfs. Put the GPT boot disk on `bus=ide.0` with `bootindex=1`;
+add the verified ISO as a read-only CD drive on `bus=ide.1`, without a
+boot index. The OVMF boot option must start the GPT disk, not the ISO.
+The sole purpose of the ISO drive is to supply the live root filesystem.
+Do not pass a kernel or initramfs directly to QEMU.
+
+The Arch reference mounted the ISO from `/dev/sr0`, mounted its SquashFS
+root and ran Arch's systemd as PID 1. This is a live Arch boot in QEMU,
+not an installed Arch root and not a boot inside Skrillex.

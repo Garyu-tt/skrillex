@@ -3,6 +3,7 @@
 """Build a guest x86-64 GRUB EFI boot tree from Arch Linux boot files."""
 import argparse
 import hashlib
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -17,13 +18,27 @@ def partuuid(text):
         raise argparse.ArgumentTypeError("expected a GPT partition UUID") from exc
 
 
-def grub_config(root):
+def archiso_search_uuid(text):
+    # archiso's ISO9660 filesystem UUID has a timestamp rather than GPT syntax.
+    if not re.fullmatch(r"[0-9]{4}(?:-[0-9]{2}){6}", text):
+        raise argparse.ArgumentTypeError("expected an Arch ISO ID like 2026-12-01-16-10-24-00")
+    return text
+
+
+def grub_config(root, iso_id=None):
+    if (root is None) == (iso_id is None):
+        raise ValueError("specify either a GPT root partition or an Arch ISO ID")
+    if iso_id is not None:
+        iso_id = archiso_search_uuid(iso_id)
+        args = f"archisobasedir=arch archisosearchuuid={iso_id}"
+    else:
+        args = f"root=PARTUUID={partuuid(root)} ro"
     return (
         "set timeout=3\n"
         "set default=0\n"
         "search --no-floppy --file --set=root /skrillex-arch.tag\n"
         "menuentry 'Arch Linux x86_64 (Skrillex guest)' {\n"
-        f"    linux /vmlinuz-linux root=PARTUUID={root} ro console=ttyS0,115200n8\n"
+        f"    linux /vmlinuz-linux {args} console=ttyS0,115200n8\n"
         "    initrd /initramfs-linux.img\n"
         "}\n"
     )
@@ -56,7 +71,7 @@ def build(args):
         efi = root / "EFI/BOOT"
         efi.mkdir(parents=True)
         config = root / "skrillex-grub.cfg"
-        config.write_text(grub_config(args.root_partuuid), encoding="ascii")
+        config.write_text(grub_config(args.root_partuuid, args.archiso_search_uuid), encoding="ascii")
         (root / "skrillex-arch.tag").write_text("Skrillex Arch guest ESP\n", encoding="ascii")
         shutil.copyfile(args.kernel, root / "vmlinuz-linux")
         shutil.copyfile(args.initramfs, root / "initramfs-linux.img")
@@ -80,7 +95,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kernel", required=True, type=Path)
     parser.add_argument("--initramfs", required=True, type=Path)
-    parser.add_argument("--root-partuuid", required=True, type=partuuid)
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--root-partuuid", type=partuuid, help="GPT PARTUUID of an installed guest root")
+    target.add_argument("--archiso-search-uuid", type=archiso_search_uuid,
+                        help="archisosearchuuid from the original installer boot entry")
     parser.add_argument("--grub-directory", type=Path, help="override GRUB's x86_64-efi module directory")
     parser.add_argument("--grub-mkstandalone", default="grub-mkstandalone")
     parser.add_argument("--grub-script-check", default="grub-script-check")
