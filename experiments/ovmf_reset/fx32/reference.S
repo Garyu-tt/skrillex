@@ -24,6 +24,19 @@ fill:
     cmp $128,%eax
     jne fill
     fxrstor 0x3000
+    fninit
+    fld1
+    movl $-3,0x2000
+    fildl 0x2000
+    fxsave 0x3800
+    fninit
+    fxrstor 0x3800
+    mov $464,%ecx
+mark_tail:
+    movb $0xa5,0x4000(%ecx)
+    inc %ecx
+    cmp $512,%ecx
+    jne mark_tail
     fxsave 0x4000
     cmpl $0x3f80,0x4018
     jne done
@@ -36,6 +49,13 @@ verify:
     jne verify
     mov $'P',%al
     out %al,$0xe9
+    xor %ecx,%ecx
+dump_image:
+    mov 0x4000(%ecx),%al
+    out %al,$0xe9
+    inc %ecx
+    cmp $512,%ecx
+    jne dump_image
 bad_alignment:
     fxrstor 0x4001
     mov $'F',%al
