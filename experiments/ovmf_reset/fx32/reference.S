@@ -47,6 +47,9 @@ verify:
     inc %eax
     cmp $128,%eax
     jne verify
+    .ifdef GP_FRAME
+    lidtl 0xf0000+idtr
+    .else
     mov $'P',%al
     out %al,$0xe9
     xor %ecx,%ecx
@@ -56,6 +59,7 @@ dump_image:
     inc %ecx
     cmp $512,%ecx
     jne dump_image
+    .endif
 bad_alignment:
     fxrstor 0x4001
     mov $'F',%al
@@ -63,6 +67,28 @@ bad_alignment:
 done:
     hlt
     jmp done
+    .ifdef GP_FRAME
+gp_handler:
+    fxsave 0x5000
+    mov (%esp),%eax
+    mov 4(%esp),%ebx
+    mov 8(%esp),%ecx
+    mov 12(%esp),%edx
+    mov 0x5018,%esi
+    lidt 0xf0000+empty_idtr
+    ud2
+empty_idtr:
+    .word 0
+    .long 0
+idt:
+    .space 13*8
+    .word gp_handler,8
+    .byte 0,0x8e
+    .word 0x000f
+idtr:
+    .word 14*8-1
+    .long 0xf0000+idt
+    .endif
 .balign 8
 gdt:
 .quad 0,0x00cf9b000000ffff,0x00cf93000000ffff
