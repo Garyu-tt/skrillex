@@ -357,7 +357,7 @@ static SkrPe64Status load_image(const uint8_t *file, size_t file_size,
                           PE_DIRECTORY_SIZE)
         return SKR_PE64_INVALID_FORMAT;
     if (directory_count > PE_DIRECTORY_COUNT) return SKR_PE64_UNSUPPORTED;
-#ifdef SKR_EFI_SIGNED_PROBE
+#if defined(SKR_EFI_SIGNED_PROBE) || defined(SKR_EFI_DEBIAN_MAP_ONLY)
     if (efi_application && (directory_count != 16 ||
         !le32(optional + PE64_HEADER_SIZE + 4 * PE_DIRECTORY_SIZE)))
         return SKR_PE64_INVALID_FORMAT;
@@ -374,8 +374,22 @@ static SkrPe64Status load_image(const uint8_t *file, size_t file_size,
         uint32_t rva = le32(directory), size = le32(directory + 4);
         if (!rva && !size) continue;
         switch (i) {
-#ifdef SKR_EFI_SIGNED_PROBE
+#if defined(SKR_EFI_SIGNED_PROBE) || defined(SKR_EFI_DEBIAN_MAP_ONLY)
         case 4: { /* Security directory: a file offset, never a guest RVA. */
+#ifdef SKR_EFI_DEBIAN_MAP_ONLY
+            /* Only the non-executing map target. Bound all initialized extents
+             * below the certificate before the normal PE checks and copies. */
+            if (!efi_application || sections != 5 || optional_size != 240 ||
+                le32(optional+60) != 4096 || le32(optional+56) != rva ||
+                rva != 0x28f000 || size != 0x5c0 ||
+                !in_range(rva,size,file_size) || size != file_size-rva ||
+                !in_range(optional_offset+optional_size,sections*PE_SECTION_SIZE,4096))
+                return SKR_PE64_INVALID_FORMAT;
+            for (unsigned i=0; i<sections; ++i) {
+                const uint8_t *s = optional+optional_size+i*PE_SECTION_SIZE;
+                if (!in_range(le32(s+20),le32(s+16),rva)) return SKR_PE64_INVALID_FORMAT;
+            }
+#else
             if (!efi_application || sections != 1 || optional_size != 240 ||
                 directory_count != 16 || le32(optional + 60) != 512 ||
                 optional_offset + optional_size + 40 > 512 ||
@@ -385,6 +399,7 @@ static SkrPe64Status load_image(const uint8_t *file, size_t file_size,
             const uint8_t *section = optional + optional_size;
             if (le32(section+20) != 512 || le32(section+16) != 512)
                 return SKR_PE64_INVALID_FORMAT;
+#endif
             const uint8_t *entry = file+rva;
             uint32_t length = le32(entry);
             if (length <= 8 || length > size || size-length >= 8 ||
