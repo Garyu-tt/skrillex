@@ -39,6 +39,7 @@ typedef struct SkrPe64Image {
     size_t size;
     uint64_t base;
     uint64_t entry;
+    size_t header_size; /* Validated initialized PE header extent. */
     uint64_t code_start;
     size_t code_size;
     size_t section_count;
