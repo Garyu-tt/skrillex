@@ -1986,6 +1986,92 @@ static void verify_system_operand_size_nop(SkrX64RunMode mode) {
     }
 }
 
+static void verify_system_register_and_byte(SkrX64RunMode mode) {
+    const uint64_t upper_a = UINT64_C(0x9a8b7c6d5e4f0000);
+    const uint64_t upper_b = UINT64_C(0x123456789abc0000);
+    const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF |
+                           UINT64_C(0x400);
+    const struct {
+        uint8_t bytes[3];
+        unsigned length, destination, source;
+        uint64_t left, right, value, flags;
+    } cases[] = {
+        {{0x20, 0xd0}, 2, 0, 2, 1, UINT32_C(0xffffff00), 0, 0x44}, /* Linux AND AL,DL. */
+        {{0x20, 0xe0}, 2, 0, 0,
+         upper_a | 0x83a1, upper_a | 0x83a1, upper_a | 0x8381, 0x84}, /* AND AL,AH. */
+        {{0x22, 0xe0}, 2, 0, 0,
+         upper_a | 0x83a1, upper_a | 0x83a1, upper_a | 0x81a1, 0x84}, /* AND AH,AL. */
+        {{0x44, 0x20, 0xe0}, 3, 0, 12,
+         upper_a | 0x11fe, upper_b | 0x2280, upper_a | 0x1180, 0x80}, /* AND AL,R12B. */
+        {{0x41, 0x22, 0xe0}, 3, 4, 8,
+         DATA_VA | 0x3f3, upper_b | 0x2291, DATA_VA | 0x391, 0x80}, /* AND SPL,R8B. */
+        {{0x40, 0x20, 0xec}, 3, 4, 5,
+         DATA_VA | 0x382, upper_b | 0x2283, DATA_VA | 0x382, 0x84}, /* AND SPL,BPL. */
+        {{0x4d, 0x22, 0xe3}, 3, 12, 11,
+         upper_a | 0x2483, upper_b | 0x2288, upper_a | 0x2480, 0x80} /* REX.W still byte-sized. */
+    };
+    const uint64_t defined = SKR_X64_SYSTEM_DEFINED_FLAGS & ~(uint64_t)CMP_AF;
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrX64Lapic lapic = {0};
+    assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+    const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+    for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
+        const unsigned length = cases[sample].length;
+        memcpy(fixture.code[0], cases[sample].bytes, length);
+        SkrX64SystemState state = {
+            .registers = {[0] = upper_a | 0x2233, [4] = DATA_VA + PAGE},
+            .rip = CODE_VA, .rflags = fixed | UINT64_C(0x8d5),
+            .defined_flags = (sample & 1u) ? SKR_X64_SYSTEM_DEFINED_FLAGS : CMP_DF
+        };
+        state.registers[cases[sample].destination] = cases[sample].left;
+        state.registers[cases[sample].source] = cases[sample].right;
+        uint64_t expected[16];
+        memcpy(expected, state.registers, sizeof expected);
+        expected[cases[sample].destination] = cases[sample].value;
+        SkrX64RunResult result;
+        assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                                  length, &state, 1, mode, &result) ==
+               SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == CODE_VA + length && !result.memory_width);
+        assert(!memcmp(state.registers, expected, sizeof expected));
+        assert((state.rflags & ~UINT64_C(0x10)) == (fixed | cases[sample].flags));
+        assert(state.defined_flags == defined);
+        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+    }
+
+    unsigned calls = 0;
+    const uint64_t mmio_leaf = MMIO_PA | PTE_PRESENT | PTE_WRITE | PTE_NX;
+    assert(skr_machine_map_mmio(&fixture.machine, MMIO_PA, PAGE, SKR_MACHINE_READ | SKR_MACHINE_WRITE,
+                               &calls, observed_read, observed_write) == SKR_MACHINE_OK);
+    put_entry(&fixture, 3, DATA_VA, mmio_leaf);
+    const struct { uint8_t bytes[3]; size_t length; } rejected[] = {
+        {{0x20, 0x07}, 2},       /* Memory destination. */
+        {{0x22, 0x07}, 2},       /* Memory source. */
+        {{0xf0, 0x20, 0x07}, 3}, /* Locked memory destination. */
+        {{0xf0, 0x20, 0xd0}, 3}, /* LOCK on a register. */
+        {{0x64, 0x20, 0xd0}, 3}, /* FS prefix. */
+        {{0x66, 0x20, 0xd0}, 3}  /* Operand-size prefix outside this profile. */
+    };
+    const SkrX64SystemState initial = {
+        .registers = {[0] = upper_a | 0x2233, [2] = 0xff, [4] = DATA_VA + PAGE, [7] = DATA_VA},
+        .rip = CODE_VA, .rflags = fixed | UINT64_C(0x8d5), .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
+    };
+    for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
+        const size_t length = rejected[sample].length;
+        memcpy(fixture.code[0], rejected[sample].bytes, length);
+        SkrX64SystemState state = initial;
+        SkrX64RunResult result;
+        assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                                  length, &state, 1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
+        assert(!result.instructions && result.stop_opcode == rejected[sample].bytes[0]);
+        assert(!result.mmio_accesses && !calls && get_entry(&fixture, 3, DATA_VA) == mmio_leaf);
+        assert(state.rip == initial.rip && state.rflags == initial.rflags);
+        assert(state.defined_flags == initial.defined_flags);
+        assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
+    }
+}
+
 static void verify_system_register_xor_byte(SkrX64RunMode mode) {
     const uint64_t upper_a = UINT64_C(0x9a8b7c6d5e4f0000);
     const uint64_t upper_b = UINT64_C(0x123456789abc0000);
@@ -3820,6 +3906,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_system_word_xor(mode);
     verify_system_register_xor_immediate_byte(mode);
     verify_system_register_xor_byte(mode);
+    verify_system_register_and_byte(mode);
     verify_system_operand_size_nop(mode);
     verify_system_register_rol_immediate(mode);
     verify_system_register_shr_byte_immediate(mode);
@@ -3881,6 +3968,7 @@ int main(void) {
         puts("AMD64 memory-source IMUL, split reads and overflow: PASS (AArch64)");
         puts("AMD64 byte register immediate XOR lanes and flag effects: PASS (AArch64)");
         puts("AMD64 byte register XOR, REX lanes and flags: PASS (AArch64)");
+        puts("AMD64 byte register AND, REX lanes and logical flags: PASS (AArch64)");
         puts("AMD64 operand-size NOP, exact fetch and state preservation: PASS (AArch64)");
         puts("AMD64 immediate register ROL widths, count masks and flags: PASS (AArch64)");
         puts("AMD64 byte register immediate SHR, lanes, count masks and flags: PASS (AArch64)");
@@ -3915,6 +4003,7 @@ int main(void) {
         puts("AMD64 memory-source IMUL, split reads and overflow: PASS (USIR)");
         puts("AMD64 byte register immediate XOR lanes and flag effects: PASS (USIR)");
         puts("AMD64 byte register XOR, REX lanes and flags: PASS (USIR)");
+        puts("AMD64 byte register AND, REX lanes and logical flags: PASS (USIR)");
         puts("AMD64 operand-size NOP, exact fetch and state preservation: PASS (USIR)");
         puts("AMD64 immediate register ROL widths, count masks and flags: PASS (USIR)");
         puts("AMD64 byte register immediate SHR, lanes, count masks and flags: PASS (USIR)");

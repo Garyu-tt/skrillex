@@ -78,7 +78,7 @@ static UsirOpcode register_alu(unsigned opcode) {
     case 0x01: case 0x03: return USIR_OP_IADD;
     case 0x08: case 0x09: case 0x0b: return USIR_OP_IOR;
     case 0x18: case 0x19: case 0x1a: case 0x1b: return USIR_OP_ISUB;
-    case 0x21: case 0x23: return USIR_OP_IAND;
+    case 0x20: case 0x21: case 0x22: case 0x23: return USIR_OP_IAND;
     case 0x28: case 0x29: case 0x2a: case 0x2b: return USIR_OP_ISUB;
     case 0x30: case 0x31: case 0x32: case 0x33: return USIR_OP_IXOR;
     case 0x38: case 0x39: case 0x3a: case 0x3b: return USIR_OP_ISUB;
@@ -429,7 +429,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const int byte_operand =
         byte_move || byte_compare || byte_or || opcode == 0x80 || opcode == 0xa8 || opcode == 0xf6 ||
         opcode == 0x18 || opcode == 0x1a || opcode == 0x1c ||
-        opcode == 0x28 || opcode == 0x2a || opcode == 0x30 || opcode == 0x32 || cmp_al;
+        opcode == 0x20 || opcode == 0x22 || opcode == 0x28 || opcode == 0x2a ||
+        opcode == 0x30 || opcode == 0x32 || cmp_al;
     if ((segment != SKR_X64_ADDRESS_FLAT && !move && !compare && !immediate_group &&
          !test_group && !register_destination_alu && !sbb_modrm && !sub_modrm && !cmov &&
          !extend_move && !multiply_immediate && !multiply_register && opcode != 0xff) ||

@@ -395,7 +395,12 @@ ZF set. Both runners complete registration of `System ROM` and reach
 818,155,291 original or 818,164,967 E820 instructions. The word AND
 changes `DX` from `0xe0` to `0x80` in both runners. The kernel finishes
 the cache-mode update and reaches `AND AL,DL` at `0xffffffff815f3be9`,
-after 818,184,673 original or 818,194,361 E820 instructions.
+after 818,184,673 original or 818,194,361 E820 instructions. Both
+runners retire the byte AND with AL zero and PF and ZF set, continue the
+memblock scan, and reach `OR AL,0x80` at `0xffffffff837e7a91` after
+818,186,252 original or 818,196,047 E820 instructions. The E820 and
+initrd replay reaches the same instruction after 818,196,612 instructions.
+[WSL Linux memblock filtering](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/mm/memblock.c#L1075-L1087).
 [WSL Linux PAT fallback](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/arch/x86/mm/pat/memtype.c#L197-L208).
 [WSL Linux ROM resource registration](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/arch/x86/kernel/probe_roms.c#L218-L224).
 [WSL Linux static-call trampoline path](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/arch/x86/kernel/static_call.c#L131-L143).

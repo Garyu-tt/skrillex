@@ -754,6 +754,13 @@
       "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_cmp_test_reads", "test:tests/x64_paged_regression.c::verify_paged_read_alu_faults"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_cmp_test_reads", "test:tests/x64_paged_regression.c::verify_paged_read_alu_faults"]}
     },
+    "xed:6c5409fdf179c8c7c9bcc10d": {
+      "comment": "AMD64 22 AND updates a byte register from a byte register. REX selects the low-byte register namespace.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_and_byte"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_and_byte"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_and_byte"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_and_byte"]}
+    },
     "xed:6cb83f721db60e6035182746": {
       "comment": "AMD64 register SAR D3 /7 reads the count from CL at dword or qword width.",
       "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_arithmetic_right_shift"]},
@@ -1803,6 +1810,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_string_move_decode", "test:tests/x64_system_stack_regression.c::verify_movs_widths_and_segments"]},
       "translation": {"state": "missing", "evidence": [], "rationale": "The System dispatcher executes this instruction directly."},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_lift_regression.c::check_string_move_decode", "test:tests/x64_system_stack_regression.c::verify_movs_widths_and_segments"]}
+    },
+    "xed:f35811e57ec769d42be1da82": {
+      "comment": "AMD64 20 AND updates a byte register from a byte register. REX selects the low-byte register namespace.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_and_byte"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_and_byte"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_and_byte"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_register_and_byte"]}
     },
     "xed:f44930ab8a5c0b1bf05f3240": {
       "comment": "AMD64 81 ADD supports 32- and 64-bit register destinations. The 64-bit form sign-extends imm32.",
