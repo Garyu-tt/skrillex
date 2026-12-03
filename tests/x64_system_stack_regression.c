@@ -2395,7 +2395,98 @@ static void verify_application_ret_stays_terminal(SkrX64RunMode mode) {
     assert(result.machine.registers[4] == 0);
 }
 
+static void verify_moffs32(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    const uint64_t address = STACK_VA1 + 1;
+    fixture.code[0] = 0xa3;
+    for (unsigned i = 0; i < 8; ++i)
+        fixture.code[1+i] = (uint8_t)(address >> (8*i));
+    memcpy(fixture.code+9, fixture.code, 9);
+    fixture.code[9] = 0xa1;
+    SkrX64SystemState state = initial_state(CODE_VA, STACK_VA1, 3);
+    state.registers[0] = UINT64_C(0xfedcba9887654321);
+    SkrX64SystemState expected = state;
+    SkrX64RunResult result;
+    for (unsigned step = 0; step < 2; ++step) {
+        assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1);
+        expected.rip += 9;
+        if (step == 1) expected.registers[0] = UINT64_C(0x87654321);
+        assert(state.rip == expected.rip && state.rflags == expected.rflags);
+        assert(state.defined_flags == expected.defined_flags);
+        assert(!memcmp(state.registers, expected.registers, sizeof state.registers));
+        assert(read_le(&fixture.machine, STACK_PA1, 8) == UINT64_C(0xa5a5a587654321a5));
+    }
+}
+
+static void verify_moffs64(SkrX64RunMode mode) {
+    for (unsigned missing = 0; missing <= 1; ++missing) {
+        Fixture fixture;
+        init_fixture(&fixture);
+        uint64_t address = (missing ? STACK_GUARD : STACK_VA1) - 4;
+        fixture.code[0] = 0x48;
+        fixture.code[1] = 0xa1;
+        for (unsigned i = 0; i < 8; ++i)
+            fixture.code[2+i] = (uint8_t)(address >> (8*i));
+        write64(&fixture.machine, STACK_PA0 + PAGE - 8, UINT64_C(0x7654321000000000));
+        write64(&fixture.machine, STACK_PA1, UINT64_C(0xfedcba98));
+        SkrX64SystemState state = initial_state(CODE_VA, STACK_VA1, 3);
+        state.registers[0] = SENTINEL;
+        SkrX64SystemState expected = state;
+        SkrX64RunResult result;
+        SkrX64RunStatus status = run(&fixture, &state, 1, mode, &result);
+        if (missing) {
+            assert(status != SKR_X64_RUN_BUDGET_EXHAUSTED && result.instructions == 0);
+            assert(result.mmu.linear_address == STACK_GUARD);
+        } else {
+            assert(status == SKR_X64_RUN_BUDGET_EXHAUSTED && result.instructions == 1);
+            expected.rip += 10;
+            expected.registers[0] = UINT64_C(0xfedcba9876543210);
+        }
+        assert(state.rip == expected.rip && state.rflags == expected.rflags);
+        assert(state.defined_flags == expected.defined_flags);
+        assert(!memcmp(state.registers, expected.registers, sizeof state.registers));
+    }
+}
+
+static void verify_moffs64_store(SkrX64RunMode mode) {
+    for (unsigned readonly = 0; readonly <= 1; ++readonly) {
+        Fixture fixture;
+        init_fixture(&fixture);
+        uint64_t address = STACK_VA1 - 4;
+        fixture.code[0] = 0x48;
+        fixture.code[1] = 0xa3;
+        for (unsigned i = 0; i < 8; ++i)
+            fixture.code[2+i] = (uint8_t)(address >> (8*i));
+        if (readonly)
+            write64(&fixture.machine, leaf_address(STACK_VA1), STACK_PA1 | (STACK_LEAF & ~PTE_WRITE));
+        SkrX64SystemState state = initial_state(CODE_VA, STACK_VA1, 3);
+        state.registers[0] = UINT64_C(0xfedcba9876543210);
+        SkrX64SystemState before = state;
+        SkrX64RunResult result;
+        SkrX64RunStatus status = run(&fixture, &state, 1, mode, &result);
+        if (readonly) {
+            assert(status != SKR_X64_RUN_BUDGET_EXHAUSTED && result.instructions == 0);
+            assert(result.mmu.linear_address == STACK_VA1 && result.mmu.page_fault_error == 7);
+            assert(state.rip == before.rip);
+            assert(read_le(&fixture.machine, STACK_PA0+PAGE-4, 4) == UINT32_C(0xa5a5a5a5));
+            assert(read_le(&fixture.machine, STACK_PA1, 4) == UINT32_C(0xa5a5a5a5));
+        } else {
+            assert(status == SKR_X64_RUN_BUDGET_EXHAUSTED && result.instructions == 1);
+            assert(state.rip == before.rip + 10);
+            assert(read_le(&fixture.machine, STACK_PA0+PAGE-4, 4) == UINT32_C(0x76543210));
+            assert(read_le(&fixture.machine, STACK_PA1, 4) == UINT32_C(0xfedcba98));
+        }
+        assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
+        assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+    }
+}
+
 static void verify_stack(SkrX64RunMode mode) {
+    verify_moffs32(mode);
+    verify_moffs64(mode);
+    verify_moffs64_store(mode);
     verify_push_call_and_return(mode, 0);
     verify_push_call_and_return(mode, 3);
     verify_push_call_write_faults(mode);
