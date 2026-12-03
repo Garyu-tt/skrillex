@@ -590,13 +590,14 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         const int adc = opcode == 0x83 && group == 2 && !to_memory && decoded.width == 32;
         const int sbb = immediate_group && group == 3;
         const int byte_register_xor = opcode == 0x80 && group == 6 && !to_memory;
+        const int word_register_and = opcode == 0x81 && group == 4 && !to_memory && decoded.width == 16;
         const int byte_memory_sub = opcode == 0x80 && group == 5 && to_memory;
         const int memory_and = opcode == 0x83 && group == 4 && to_memory && decoded.width >= 32;
         const int memory_or = opcode == 0x83 && group == 1 && to_memory && decoded.width >= 32;
         const int rmw_group = sbb || (opcode == 0x80 && group == 4) || byte_memory_sub || byte_memory_or ||
                               (opcode == 0x83 && (group == 0 || group == 5)) || memory_and || memory_or;
         if (!test_group && (to_memory || operand16 || opcode == 0x80) &&
-            group != 7 && !rmw_group && !byte_register_xor)
+            group != 7 && !rmw_group && !byte_register_xor && !word_register_and)
             return DECODE_UNSUPPORTED;
         if (!to_memory && segment != SKR_X64_ADDRESS_FLAT) return DECODE_UNSUPPORTED;
         if (opcode == 0xf7 && group == 3 && !to_memory) {

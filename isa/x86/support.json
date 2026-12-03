@@ -839,11 +839,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_cmp_al_immediate"]}
     },
     "xed:7700d0c7d144368758091f71": {
-      "comment": "AMD64 81 AND supports 32- and 64-bit register destinations. The 64-bit form sign-extends imm32.",
-      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups"]}
+      "comment": "AMD64 81 AND supports word, dword and qword register destinations. The word form merges imm16 results and the qword form sign-extends imm32.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups", "test:tests/x64_paged_regression.c::verify_system_register_and_word_immediate"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups", "test:tests/x64_paged_regression.c::verify_system_register_and_word_immediate"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups", "test:tests/x64_paged_regression.c::verify_system_register_and_word_immediate"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_register_immediate_groups", "test:tests/x64_paged_regression.c::verify_system_register_and_word_immediate"]}
     },
     "xed:780820dce2b5ec59cb1c82b5": {
       "comment": "AMD64 1B SBB consumes incoming CF in its register-destination form.",

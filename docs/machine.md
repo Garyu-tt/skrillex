@@ -382,7 +382,11 @@ with E820 in both runners. The locked compare-and-exchange then updates
 Linux's `resource_lock` at `0xffffffff83cde090` from zero to `0xff` with
 ZF set. Both runners complete registration of `System ROM` and reach
 `AND DX,0x80` in the PAT fallback at `0xffffffff812aa4b0`, after
-818,155,291 original or 818,164,967 E820 instructions.
+818,155,291 original or 818,164,967 E820 instructions. The word AND
+changes `DX` from `0xe0` to `0x80` in both runners. The kernel finishes
+the cache-mode update and reaches `AND AL,DL` at `0xffffffff815f3be9`,
+after 818,184,673 original or 818,194,361 E820 instructions.
+[WSL Linux PAT fallback](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/arch/x86/mm/pat/memtype.c#L197-L208).
 [WSL Linux ROM resource registration](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/arch/x86/kernel/probe_roms.c#L218-L224).
 [WSL Linux static-call trampoline path](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/arch/x86/kernel/static_call.c#L131-L143).
 [Intel SDM, segment overrides in 64-bit mode](https://cdrdv2-public.intel.com/843820/325462-sdm-vol-1-2abcd-3abcd-4-1.pdf#page=74).
