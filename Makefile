@@ -182,7 +182,7 @@ $(BUILD_DIR)/x64-system-cpuid: tests/x64_system_cpuid_regression.c $(X64_TEST) $
 $(BUILD_DIR)/x64-system-mmu-controls: tests/x64_system_mmu_controls_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
-$(BUILD_DIR)/x64-system-stack: tests/x64_system_stack_regression.c tests/pe64_fixture.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+$(BUILD_DIR)/x64-system-stack: tests/x64_system_stack_regression.c source/efi_pages.c tests/pe64_fixture.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/x64-system-port-io: tests/x64_system_port_io_regression.c $(X64_TEST) $(X64_PCI_CONFIG) $(HEADERS) | $(BUILD_DIR)
@@ -284,7 +284,7 @@ $(BUILD_DIR)/aarch64/x64-system-cpuid: tests/x64_system_cpuid_regression.c $(X64
 $(BUILD_DIR)/aarch64/x64-system-mmu-controls: tests/x64_system_mmu_controls_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
-$(BUILD_DIR)/aarch64/x64-system-stack: tests/x64_system_stack_regression.c tests/pe64_fixture.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+$(BUILD_DIR)/aarch64/x64-system-stack: tests/x64_system_stack_regression.c source/efi_pages.c tests/pe64_fixture.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/x64-system-port-io: tests/x64_system_port_io_regression.c $(X64_TEST) $(X64_PCI_CONFIG) $(HEADERS) | $(BUILD_DIR)/aarch64
