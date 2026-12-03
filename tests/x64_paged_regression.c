@@ -892,15 +892,17 @@ enum {
 
 static const uint8_t cmp_test_prepare_flags[] = {0xfd, 0x01, 0xd1}; /* STD; ADD ecx,edx */
 
-static void verify_paged_memory_or_immediate(SkrX64RunMode mode) {
+static void verify_paged_memory_logical_immediate(SkrX64RunMode mode) {
     const uint64_t before_flags = CMP_CF | CMP_PF | CMP_AF | CMP_OF | CMP_DF;
     const size_t op = sizeof cmp_test_prepare_flags;
     const struct {
-        uint8_t code[5];
+        uint8_t code[6];
         unsigned length, width, base, displacement;
         size_t first;
         uint64_t operand, value, flags;
     } cases[] = {
+        {{0x41, 0x80, 0x74, 0x24, 0x50, 0x06}, 6, 1, 12, 0x50, PAGE - 1, 6, 0, CMP_PF | CMP_ZF},
+        {{0x80, 0x73, 0, 0x80}, 4, 1, 3, 0, 0x40, 0x81, 1, 0},
         {{0x80, 0x48, 0x13, 0x02}, 4, 1, 0, 0x13, PAGE - 1, 0xc0, 0xc2, CMP_SF}, /* Linux printk. */
         {{0x80, 0x4b, 0x00, 0x00}, 4, 1, 3, 0, 0x50, 0, 0, CMP_PF | CMP_ZF},
         {{0x80, 0x4b, 0x00, 0x80}, 4, 1, 3, 0, 0x80, 1, 0x81, CMP_PF | CMP_SF},
@@ -1819,7 +1821,7 @@ static void verify_paged_memory_sub_transaction(SkrX64RunMode mode) {
 
 static const uint8_t byte_memory_sub[] = {0x41, 0x80, 0x6d, 0x00, 0x01}; /* sub byte [r13],1 */
 
-static void verify_paged_memory_sub_immediate_byte(SkrX64RunMode mode) {
+static void verify_paged_memory_add_sub_immediate_byte(SkrX64RunMode mode) {
     const uint64_t address = DATA_VA + PAGE - 1;
     const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF |
                            (UINT64_C(1) << 10);
@@ -1828,12 +1830,14 @@ static void verify_paged_memory_sub_immediate_byte(SkrX64RunMode mode) {
         0x40, 0x0f, 0x90, 0xc6, /* seto sil */
         0x41, 0x0f, 0x94, 0xc0  /* sete r8b */
     };
-    const struct { uint8_t prior, immediate, stored; uint64_t flags; } cases[] = {
-        {0x00, 0x01, 0xff, 0x095}, /* CF, PF, AF, SF */
-        {0x80, 0x01, 0x7f, 0x810}, /* OF, AF */
-        {0x01, 0x01, 0x00, 0x044}, /* ZF, PF */
-        {0x02, 0x01, 0x01, 0x000},
-        {0x7f, 0x80, 0xff, 0x885}  /* CF, OF, PF, SF */
+    const struct { uint8_t prior, immediate, stored; uint64_t flags; uint8_t group; } cases[] = {
+        {0x00, 0x01, 0xff, 0x095, 5}, /* CF, PF, AF, SF */
+        {0x80, 0x01, 0x7f, 0x810, 5}, /* OF, AF */
+        {0x01, 0x01, 0x00, 0x044, 5}, /* ZF, PF */
+        {0x02, 0x01, 0x01, 0x000, 5},
+        {0x7f, 0x80, 0xff, 0x885, 5}, /* CF, OF, PF, SF */
+        {0xff, 0x01, 0x00, 0x055, 0}, /* ADD: CF, PF, AF, ZF */
+        {0x7f, 0x01, 0x80, 0x890, 0} /* ADD: OF, AF, SF */
     };
     Fixture fixture;
     init_fixture(&fixture);
@@ -1848,6 +1852,7 @@ static void verify_paged_memory_sub_immediate_byte(SkrX64RunMode mode) {
 
     for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
         put_entry(&fixture, 3, DATA_VA, leaf);
+        fixture.code[0][2] = (uint8_t)(0x45 | (cases[sample].group << 3));
         fixture.code[0][sizeof byte_memory_sub - 1] = cases[sample].immediate;
         fixture.data[0][PAGE - 1] = cases[sample].prior;
         SkrX64SystemState state = {
@@ -2157,7 +2162,7 @@ static void verify_system_register_xor_immediate_byte(SkrX64RunMode mode) {
         assert(lift.needs_more && !lift.instruction_count && !program.instruction_count);
     }
     const struct { uint8_t code[5]; unsigned length; } rejected[] = {
-        {{0x80, 0x37, 0x80}, 3},             /* Memory destination. */
+        {{0xf0, 0x80, 0x37, 0x80}, 4},       /* Locked XOR remains unsupported. */
         {{0xf0, 0x40, 0x80, 0xf7, 0x80}, 5}  /* LOCK on a register destination. */
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
@@ -4125,7 +4130,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_cross_page_store(mode);
     verify_cross_page_add_transaction(mode);
     verify_qword_and_transaction(mode);
-    verify_paged_memory_or_immediate(mode);
+    verify_paged_memory_logical_immediate(mode);
     verify_paged_word_register_or(mode);
     verify_system_locked_memory_and_byte(mode);
     verify_paged_locked_xadd(mode);
@@ -4133,7 +4138,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_paged_locked_btr_register(mode);
     verify_paged_memory_source_imul(mode);
     verify_paged_memory_sub_transaction(mode);
-    verify_paged_memory_sub_immediate_byte(mode);
+    verify_paged_memory_add_sub_immediate_byte(mode);
     verify_paged_memory_sub_immediate_byte_faults(mode);
     verify_cross_page_ad_failure(mode, 0);
     verify_cross_page_ad_failure(mode, 1);
@@ -4209,9 +4214,9 @@ int main(void) {
         puts("AMD64 register-destination AND with checked memory source: PASS (AArch64)");
         puts("AMD64 register-destination ADD/SUB with checked memory source: PASS (AArch64)");
         puts("AMD64 checked RAM ADD/SUB, precise write faults and MMIO rejection: PASS (AArch64)");
-        puts("AMD64 byte memory immediate SUB, flags and precise write faults: PASS (AArch64)");
+        puts("AMD64 byte memory immediate ADD/SUB, flags and precise write faults: PASS (AArch64)");
         puts("AMD64 qword immediate AND, split writes, PTE aliases and MMIO rejection: PASS (AArch64)");
-        puts("AMD64 checked RAM immediate OR, signed immediates and flags: PASS (AArch64)");
+        puts("AMD64 checked RAM immediate OR/XOR, signed immediates and flags: PASS (AArch64)");
         puts("AMD64 checked RAM word register OR, split writes and flags: PASS (AArch64)");
         puts("AMD64 serialized LOCK AND byte immediate, exact RAM write and flags: PASS (AArch64)");
         puts("AMD64 locked qword BTS, signed bit offsets and checked writes: PASS (AArch64)");
@@ -4246,9 +4251,9 @@ int main(void) {
         puts("AMD64 register-destination AND with checked memory source: PASS (USIR)");
         puts("AMD64 register-destination ADD/SUB with checked memory source: PASS (USIR)");
         puts("AMD64 checked RAM ADD/SUB, precise write faults and MMIO rejection: PASS (USIR)");
-        puts("AMD64 byte memory immediate SUB, flags and precise write faults: PASS (USIR)");
+        puts("AMD64 byte memory immediate ADD/SUB, flags and precise write faults: PASS (USIR)");
         puts("AMD64 qword immediate AND, split writes, PTE aliases and MMIO rejection: PASS (USIR)");
-        puts("AMD64 checked RAM immediate OR, signed immediates and flags: PASS (USIR)");
+        puts("AMD64 checked RAM immediate OR/XOR, signed immediates and flags: PASS (USIR)");
         puts("AMD64 checked RAM word register OR, split writes and flags: PASS (USIR)");
         puts("AMD64 serialized LOCK AND byte immediate, exact RAM write and flags: PASS (USIR)");
         puts("AMD64 locked qword BTS, signed bit offsets and checked writes: PASS (USIR)");
