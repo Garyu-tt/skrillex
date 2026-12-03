@@ -66,6 +66,7 @@ enum {
     DIV_DE_HANDLER = 0x174,
     DIV_DE_IRETQ = DIV_DE_HANDLER + 5,
     DIV_R12 = 0x17c,
+    DIV_R14D = 0x180,
     BOOT_CS = 8,
     BOOT_SS = 16,
     TARGET_CS = 24,
@@ -197,7 +198,8 @@ static const uint8_t guest_code[] = {
     0xcc,
     [DIV_DE_HANDLER] = 0xbf, 5, 0, 0, 0,                          /* mov edi,5 */
     [DIV_DE_IRETQ] = 0x48, 0xcf,
-    [DIV_R12] = 0x49, 0xf7, 0xf4                                  /* div r12 */
+    [DIV_R12] = 0x49, 0xf7, 0xf4,                                 /* div r12 */
+    [DIV_R14D] = 0x41, 0xf7, 0xf6                                 /* Linux DIV R14D. */
 };
 
 static const SkrX64MmuConfig paging = {
@@ -608,6 +610,48 @@ static void verify_unsigned_qword_division(SkrX64RunMode mode) {
             assert(state.rip == rip + 3 && result.guest_pc == state.rip);
             assert(!memcmp(state.registers, expected, sizeof expected));
             assert(state.rflags == expected_rflags);
+            assert(state.defined_flags == (UINT64_C(1) << USIR_FLAG_DIRECTION));
+        }
+    }
+}
+
+static void verify_unsigned_dword_division(SkrX64RunMode mode) {
+    const uint64_t rip = CODE_VA + DIV_R14D;
+    const uint64_t dirty_high = UINT64_C(0xaabbccdd00000000);
+    const struct { uint32_t high, low, divisor, quotient, remainder; int fault; } cases[] = {
+        {0, 1, 1, 1, 0, 0}, /* Linux checkpoint. */
+        {1, 0, 3, UINT32_C(0x55555555), 1, 0},
+        {0, UINT32_MAX, 2, UINT32_C(0x7fffffff), 1, 0},
+        {UINT32_MAX - 1, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX - 1, 0},
+        {0, 17, 0, 0, 0, 1},
+        {1, 0, 1, 0, 0, 1}
+    };
+    Fixture fixture;
+    init_fixture(&fixture);
+    for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
+        SkrX64SystemState state = initial_state(rip, STACK_GUARD - 16, 0);
+        state.registers[0] = dirty_high | cases[sample].low;
+        state.registers[2] = dirty_high | cases[sample].high;
+        state.registers[14] = dirty_high | cases[sample].divisor;
+        state.cr2 = UINT64_C(0x1002000);
+        const SkrX64SystemState before = state;
+        SkrX64RunResult result;
+        if (cases[sample].fault) {
+            assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+            assert(!result.instructions && !result.exception_entries);
+            assert(result.interrupt_vector == SKR_X64_INTERRUPT_DIVIDE_ERROR_VECTOR);
+            assert(result.interrupt_status == SKR_X64_INTERRUPT_INVALID_GATE);
+            assert(state.rip == rip && state.cr2 == before.cr2 && state.rflags == before.rflags);
+            assert(state.defined_flags == before.defined_flags);
+            assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+        } else {
+            assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+            assert(result.instructions == 1 && !result.exception_entries && state.rip == rip + 3);
+            uint64_t expected[16];
+            memcpy(expected, before.registers, sizeof expected);
+            expected[0] = cases[sample].quotient;
+            expected[2] = cases[sample].remainder;
+            assert(!memcmp(state.registers, expected, sizeof expected));
             assert(state.defined_flags == (UINT64_C(1) << USIR_FLAG_DIRECTION));
         }
     }
@@ -1833,6 +1877,7 @@ static void verify_stack(SkrX64RunMode mode) {
     verify_signed_dword_division(mode);
     verify_divide_error_and_retry(mode);
     verify_unsigned_qword_division(mode);
+    verify_unsigned_dword_division(mode);
     verify_unsigned_qword_divide_error_and_retry(mode);
     verify_movs_widths_and_segments(mode);
     verify_rep_movs_direction_and_zero_count(mode);
@@ -1855,6 +1900,7 @@ int main(void) {
     puts("AMD64 system -> USIR -> PUSHFQ/PUSHF flags and precise stack faults: PASS");
     puts("AMD64 system -> USIR -> signed dword division and precise divide error: PASS");
     puts("AMD64 system -> USIR -> unsigned qword division and precise divide error: PASS");
+    puts("AMD64 system -> USIR -> unsigned dword division and precise divide error: PASS");
     puts("AMD64 system -> USIR -> STOS widths, restart and work quantum: PASS");
     if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
         verify_stack(SKR_X64_RUN_NATIVE);

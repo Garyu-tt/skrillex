@@ -782,6 +782,19 @@ static int divide_signed_dword(UsirMachine *machine, unsigned divisor_register) 
     return 1;
 }
 
+static int divide_unsigned_dword(UsirMachine *machine, unsigned divisor_register) {
+    uint64_t *registers = machine->registers;
+    const uint32_t divisor = (uint32_t)registers[divisor_register];
+    const uint32_t high = (uint32_t)registers[2];
+    /* High >= divisor catches both zero divisor and quotient overflow. */
+    if (high >= divisor) return 0;
+    const uint64_t dividend = ((uint64_t)high << 32) | (uint32_t)registers[0];
+    registers[0] = (uint32_t)(dividend / divisor);
+    registers[2] = (uint32_t)(dividend % divisor);
+    machine->defined_flags &= UINT64_C(1) << USIR_FLAG_DIRECTION;
+    return 1;
+}
+
 static int divide_unsigned_qword(UsirMachine *machine, unsigned divisor_register) {
     uint64_t *registers = machine->registers;
     const uint64_t divisor = registers[divisor_register];
@@ -836,6 +849,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_LEAVE:
         case SKR_X64_SYSTEM_PUSH_FLAGS:
         case SKR_X64_SYSTEM_DIVIDE_SIGNED_DWORD:
+        case SKR_X64_SYSTEM_DIVIDE_UNSIGNED_DWORD:
         case SKR_X64_SYSTEM_DIVIDE_UNSIGNED_QWORD:
         case SKR_X64_SYSTEM_PUSH_IMMEDIATE:
         case SKR_X64_SYSTEM_CALL_NEAR:
@@ -980,6 +994,9 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             if (status != SKR_X64_RUN_OK) return status;
         } else if (opcode == SKR_X64_SYSTEM_DIVIDE_SIGNED_DWORD) {
             if (!divide_signed_dword(&result->machine, instruction->register_index))
+                return deliver_divide_error(space, cpu, cache, result);
+        } else if (opcode == SKR_X64_SYSTEM_DIVIDE_UNSIGNED_DWORD) {
+            if (!divide_unsigned_dword(&result->machine, instruction->register_index))
                 return deliver_divide_error(space, cpu, cache, result);
         } else if (opcode == SKR_X64_SYSTEM_DIVIDE_UNSIGNED_QWORD) {
             if (!divide_unsigned_qword(&result->machine, instruction->register_index))
