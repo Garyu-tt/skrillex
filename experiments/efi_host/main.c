@@ -13,6 +13,11 @@
 enum { PAGE = 4096, PT = 0x1000, TABLE = 0x5000, THUNK = 0x6000,
        STACK = 0x7000, ARENA = 0x8000, TEXT = 0x11000, END = THUNK + 8 };
 
+/* The entire relocation window is disjoint from the low RAM and LAPIC. */
+_Static_assert(SKR_PE64_EFI_RELOCATION_BASE >= ARENA + PAGE &&
+               SKR_PE64_EFI_RELOCATION_BASE + SKR_PE64_MAX_IMAGE_BYTES <= SKR_X64_LAPIC_BASE,
+               "EFI relocation window overlaps reserved guest addresses");
+
 static void put(uint8_t *p, unsigned n, uint64_t v) {
     for (unsigned i = 0; i < n; ++i) p[i] = (uint8_t)(v >> (8*i));
 }

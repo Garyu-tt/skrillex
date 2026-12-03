@@ -177,6 +177,19 @@ static void check_efi_relocations(void) {
     assert(!memcmp(image.bytes + 0x4000, file + 0x800, 0x200));
     skr_pe64_free(&image);
 
+    put_le(file + OPTIONAL + 24, 0, 8);
+    put_le(file + 0x401, 0x4001, 8);
+    put_le(file + 0x801, CODE_RVA, 8);
+    assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_OK);
+    assert(image.base == SKR_PE64_EFI_RELOCATION_BASE);
+    assert(image.entry == image.base + CODE_RVA + 1);
+    uint8_t expected[8];
+    put_le(expected, image.base + 0x4001, 8);
+    assert(!memcmp(image.bytes + CODE_RVA + 1, expected, 8));
+    put_le(expected, image.base + CODE_RVA, 8);
+    assert(!memcmp(image.bytes + 0x4001, expected, 8));
+    skr_pe64_free(&image);
+
     put_le(block + 8, 0xa005, 2); /* crosses the end of .text */
     assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_INVALID_FORMAT);
     put_le(block + 8, 0x3001, 2);
