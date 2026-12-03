@@ -454,11 +454,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_memory_bit_test"]}
     },
     "xed:471183823e1520914110585d": {
-      "comment": "AMD64 REX.W 83 /4 sign-extends imm8 and stages a checked qword AND to RAM.",
-      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_qword_and_transaction"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_qword_and_transaction", "test:tests/x64_paged_regression.c::verify_qword_and_leaf_alias", "test:tests/x64_paged_regression.c::verify_qword_and_mmio_stops"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_qword_and_transaction", "test:tests/x64_paged_regression.c::verify_qword_and_leaf_alias"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_qword_and_transaction", "test:tests/x64_paged_regression.c::verify_qword_and_leaf_alias", "test:tests/x64_paged_regression.c::verify_qword_and_mmio_stops"]}
+      "comment": "AMD64 83 /4 sign-extends imm8 and stages a checked dword or REX.W qword AND to RAM.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_qword_and_transaction", "test:tests/x64_system_mmu_controls_regression.c::verify_rip_relative_memory_and_immediate_dword"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_qword_and_transaction", "test:tests/x64_paged_regression.c::verify_qword_and_leaf_alias", "test:tests/x64_paged_regression.c::verify_qword_and_mmio_stops", "test:tests/x64_system_mmu_controls_regression.c::verify_rip_relative_memory_and_immediate_dword", "test:tests/x64_system_mmu_controls_regression.c::verify_split_memory_and_immediate_dword"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_qword_and_transaction", "test:tests/x64_paged_regression.c::verify_qword_and_leaf_alias", "test:tests/x64_system_mmu_controls_regression.c::verify_rip_relative_memory_and_immediate_dword"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_qword_and_transaction", "test:tests/x64_paged_regression.c::verify_qword_and_leaf_alias", "test:tests/x64_paged_regression.c::verify_qword_and_mmio_stops", "test:tests/x64_system_mmu_controls_regression.c::verify_rip_relative_memory_and_immediate_dword", "test:tests/x64_system_mmu_controls_regression.c::verify_split_memory_and_immediate_dword"]}
     },
     "xed:487ef322c3d7717ce938082e": {
       "comment": "AMD64 CMOVNL supports word, dword and qword operands in the shared conditional move path.",

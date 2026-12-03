@@ -349,6 +349,9 @@ The interpreter reaches `AND DWORD PTR [RIP+disp32],-2` at
 boot parameters. With E820, the interpreter instead reaches the Linux
 PCI configuration probe's `OUT DX,EAX` at `0xffffffff82366d06` after
 817,080,010 instructions with DX `0xcf8` and EAX `0x80001000`.
+From the original checkpoint, both runners retire the dword AND at
+817,079,264 and change `0x00008001` to `0x00008000` at `0xffffffff8340e888`.
+They reach the same PCI access after 817,080,098 instructions.
 [Intel SDM, segment overrides in 64-bit mode](https://cdrdv2-public.intel.com/843820/325462-sdm-vol-1-2abcd-3abcd-4-1.pdf#page=74).
 [WSL Linux jump-label initialization](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.33.2/kernel/jump_label.c).
 [Intel SDM, rotate count and flags](https://cdrdv2-public.intel.com/789581/325383-sdm-vol-2abcd.pdf#page=1263).
