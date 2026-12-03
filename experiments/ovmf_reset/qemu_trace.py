@@ -1,4 +1,4 @@
-"""Compare the reset trampoline and trace up to 16 instructions via QEMU's local stdio GDB stub."""
+"""Compare the reset trampoline and trace through the first LGDT boundary via QEMU's local stdio GDB stub."""
 import hashlib
 import os
 from pathlib import Path
@@ -15,7 +15,7 @@ if hashlib.sha256(code.read_bytes()).hexdigest() != digest:
 local = subprocess.run([sys.argv[3], str(code)], capture_output=True, text=True,
                        check=True, timeout=5).stdout.splitlines()
 states = [[int(x,16) for x in line.split()[2:]] for line in local if line.startswith("state ")]
-if len(states)!=5:
+if len(states)!=15:
     raise RuntimeError("missing reset interpreter states")
 with tempfile.TemporaryDirectory() as tmp:
     bank = Path(tmp) / "vars.fd"
@@ -59,32 +59,39 @@ with tempfile.TemporaryDirectory() as tmp:
     signal.signal(signal.SIGALRM,timeout)
     signal.alarm(10)
     try:
-        for step in range(17):
+        for step in range(len(states)):
             rc, regs = request("qRcmd," + b"info registers".hex())
             if rc != "OK":
                 raise RuntimeError(rc)
-            values = [re.search(p,regs).group(1).lower() for p in
-                      (r"EIP=([0-9a-fA-F]+)",r"EAX=([0-9a-fA-F]+)",r"CR0=([0-9a-fA-F]+)",
-                       r"CS =([0-9a-fA-F]+ [0-9a-fA-F]+ [0-9a-fA-F]+)")]
-            flags=int(re.search(r"EFL=([0-9a-fA-F]+)",regs)[1],16)
-            print(step,*values,f"{flags:08x}",flush=True)
-            if step < len(states):
-                current = [int(x,16) for x in " ".join(values).split()] + [flags]
-                expected = states[step].copy()
-                # AF is architecturally undefined after TEST. The other flags
-                # remain comparable across both jumps.
-                if step >= 2:
-                    current[-1] &= ~0x10
-                    expected[-1] &= ~0x10
-                if current != expected:
-                    raise RuntimeError(f"step {step}: {current} != {expected}")
-                others = tuple(re.search(rf"{name}=([0-9a-fA-F]+)",regs)[1]
-                               for name in ("EBX","ECX","EDX","ESI","EDI","EBP","ESP"))
-                if step == 0:
-                    initial = others
-                elif others != initial:
-                    raise RuntimeError("unexpected GPR change")
-            if step<16 and not request("s")[0].startswith(("T05","S05")):
+            def reg(name):
+                return int(re.search(rf"\b{name}=([0-9a-fA-F]+)",regs)[1],16)
+            def segment(name):
+                fields=re.search(rf"\b{name} =([0-9a-fA-F]+ [0-9a-fA-F]+ [0-9a-fA-F]+)",regs)[1]
+                return [int(x,16) for x in fields.split()]
+            ip=reg("EIP")
+            cs=segment("CS")
+            def memory(addr,length):
+                data,_=request(f"m{addr:x},{length:x}")
+                if len(data)!=2*length:
+                    raise RuntimeError(f"memory read at {addr:#x}: {data}")
+                return int(data,16)
+            current=[ip,reg("CR0"),*cs,reg("EFL"),*segment("DS")]
+            current.extend(reg(name) for name in ("EAX","ECX","EDX","EBX","ESP","EBP","ESI","EDI"))
+            current.append(memory(cs[1]+ip,3))
+            expected=states[step].copy()
+            if step>=2:
+                current[5]&=~0x10
+                expected[5]&=~0x10
+            if current!=expected:
+                raise RuntimeError(f"step {step}: {current} != {expected}")
+            print("matched",step,*(f"{v:x}" for v in current))
+            if step==len(states)-1:
+                addr=cs[1]+(reg("EBX")&0xffff)
+                observed=f"operand {addr:08x} {memory(addr,6):012x}"
+                if observed not in local:
+                    raise RuntimeError(observed)
+                print(observed)
+            elif not request("s")[0].startswith(("T05","S05")):
                 raise RuntimeError("single step did not stop")
     finally:
         signal.alarm(0)
