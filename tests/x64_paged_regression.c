@@ -1373,6 +1373,83 @@ static void verify_paged_locked_bts_register(SkrX64RunMode mode) {
     }
 }
 
+/* Linux __free_pages_core: BTR qword [RAX], imm8. */
+static void verify_paged_btr_immediate(SkrX64RunMode mode) {
+    const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0x400);
+    const uint64_t undefined = UINT64_C(0x894);
+    const uint64_t first_entry = DATA_PA0 | PTE_PRESENT | PTE_WRITE | PTE_NX;
+    const uint64_t second_entry = DATA_PA1 | PTE_PRESENT | PTE_WRITE | PTE_NX;
+    const uint64_t next_page = DATA_VA + PAGE;
+    const uint8_t immediates[] = {13, 77, 0, 63, 255};
+    for (unsigned split = 0; split < 2; ++split) {
+        for (size_t sample = 0; sample < sizeof immediates; ++sample) {
+            for (unsigned old_bit = 0; old_bit < 2; ++old_bit) {
+                Fixture fixture;
+                init_fixture(&fixture);
+                const uint64_t target = split ? next_page - 4 : DATA_VA + 32;
+                const uint8_t code[] = {0x48, 0x0f, 0xba, 0x30, immediates[sample]};
+                memcpy(fixture.code[0], code, sizeof code);
+                put_entry(&fixture, 3, DATA_VA, first_entry);
+                put_entry(&fixture, 3, next_page, second_entry);
+                const unsigned bit = immediates[sample] & 63u;
+                const size_t pos = (size_t)(target - DATA_VA) + bit / 8;
+                const uint8_t mask = (uint8_t)(1u << (bit % 8));
+                fixture.data[pos / PAGE][pos % PAGE] =
+                    (uint8_t)((fixture.data[pos / PAGE][pos % PAGE] & ~mask) | (old_bit ? mask : 0));
+                uint8_t before[2][PAGE], expected[2][PAGE];
+                memcpy(before, fixture.data, sizeof before);
+                memcpy(expected, before, sizeof expected);
+                expected[pos / PAGE][pos % PAGE] &= (uint8_t)~mask;
+                SkrX64Lapic lapic = {0};
+                assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+                const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+                const SkrX64SystemState initial = {
+                    .registers = {[0] = target, [4] = next_page},
+                    .rip = CODE_VA, .rflags = fixed | undefined | UINT64_C(0x40) | !old_bit,
+                    .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
+                };
+                SkrX64RunResult result;
+                SkrX64SystemState state;
+                if (split) {
+                    const uint64_t denied[] = {0, second_entry & ~PTE_WRITE};
+                    for (unsigned f = 0; f < 2; ++f) {
+                        put_entry(&fixture, 3, next_page, denied[f]);
+                        state = initial;
+                        assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config,
+                                                  CODE_VA, sizeof code, &state, 1, mode, &result) ==
+                               SKR_X64_RUN_INTERRUPT_FAULT);
+                        assert(!result.instructions && state.rip == initial.rip);
+                        assert(result.memory_address == next_page && result.memory_width == 8);
+                        assert(result.mmu_status == SKR_X64_MMU_PAGE_FAULT && state.cr2 == next_page);
+                        assert(result.mmu.page_fault_error == (SKR_X64_MMU_PF_WRITE |
+                               (f ? SKR_X64_MMU_PF_PRESENT : 0)));
+                        assert(state.rflags == initial.rflags && state.defined_flags == initial.defined_flags);
+                        assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
+                        assert(!memcmp(fixture.data, before, sizeof before));
+                        assert(get_entry(&fixture, 3, DATA_VA) == first_entry);
+                        assert(get_entry(&fixture, 3, next_page) == denied[f]);
+                    }
+                    put_entry(&fixture, 3, next_page, second_entry);
+                }
+                state = initial;
+                assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config,
+                                          CODE_VA, sizeof code, &state, 1, mode, &result) ==
+                       SKR_X64_RUN_BUDGET_EXHAUSTED);
+                assert(result.instructions == 1 && state.rip == CODE_VA + sizeof code);
+                assert(result.memory_address == target && result.memory_width == 8);
+                assert(state.rflags == (fixed | UINT64_C(0x40) | old_bit));
+                assert(state.defined_flags == (CMP_CF | CMP_ZF | CMP_DF));
+                assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
+                assert(!memcmp(fixture.data, expected, sizeof expected));
+                assert(get_entry(&fixture, 3, DATA_VA) == (first_entry | PTE_ACCESSED | PTE_DIRTY));
+                assert(get_entry(&fixture, 3, next_page) ==
+                       (second_entry | (split ? PTE_ACCESSED | PTE_DIRTY : 0)));
+                if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+            }
+        }
+    }
+}
+
 static void verify_paged_locked_btr_register(SkrX64RunMode mode) {
     const uint64_t rip = UINT64_C(0xffffffff812737aa);
     const uint64_t target = UINT64_C(0xffffffff8377c7e0);
@@ -4150,6 +4227,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_system_locked_memory_and_byte(mode);
     verify_paged_locked_bts_register(mode);
     verify_paged_locked_btr_register(mode);
+    verify_paged_btr_immediate(mode);
     verify_paged_memory_source_imul(mode);
     verify_paged_memory_sub_transaction(mode);
     verify_paged_memory_sub_immediate_byte(mode);
