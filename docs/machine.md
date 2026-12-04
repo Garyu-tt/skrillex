@@ -129,7 +129,8 @@ stops if divide error recurs before any instruction retires.
 [Intel SDM, IDIV](https://cdrdv2-public.intel.com/868140/253666-089-sdm-vol-2a.pdf#page=559).
 
 The checked RAM read-modify-write path accepts the AMD64 qword
-`AND r/m64,imm8` and the dword and qword memory forms of `OR r/m,imm8`.
+memory form of `AND r/m64,imm8` and the dword and qword memory forms of `OR r/m,imm8`.
+System-mode `AND r16,imm8` (register only) uses the shared register ALU path, not checked RAM.
 It sign-extends the immediate and checks the whole operand before
 changing data, flags or paging entries. A paging-entry alias reads
 the staged access bits before applying the mask. The byte and word

@@ -467,11 +467,12 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const int memory_bit_modify = system_mode && (rex & 8u) &&
                                   (secondary == 0xab || (locked && secondary == 0xb3));
     const int memory_bit_test = system_mode && !locked && secondary == 0xa3 && (rex & 8u);
+    const int locked_bit_immediate = locked && system_mode && (rex & 8u) && secondary == 0xba;
     const int locked_byte_immediate = locked && opcode == 0x80;
     const int locked_dword_add_immediate = locked && opcode == 0x83 && !(rex & 8u);
     if (locked && (operand16 || segment != SKR_X64_ADDRESS_FLAT ||
                    (opcode != 0x01 && opcode != 0xff && !locked_compare_exchange && !locked_add_exchange &&
-                    !memory_bit_modify && !locked_byte_immediate && !locked_dword_add_immediate)))
+                    !memory_bit_modify && !locked_bit_immediate && !locked_byte_immediate && !locked_dword_add_immediate)))
         return DECODE_UNSUPPORTED;
     const int cmov = (secondary & 0xf0u) == 0x40u;
     const int setcc = (secondary & 0xf0u) == 0x90u;
@@ -604,6 +605,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         if (position == size) return DECODE_INCOMPLETE;
         const unsigned modrm = code[position++];
         const unsigned extension = (modrm >> 3) & 7u;
+        if (locked && ((modrm >> 6) == 3u || extension != 5u)) return DECODE_UNSUPPORTED;
         if ((modrm >> 6) != 3u) {
             if (!system_mode || decoded.width != 64 || (extension != 5u && extension != 6u))
                 return DECODE_UNSUPPORTED;
@@ -723,8 +725,9 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
                          (system_mode && decoded.width == 64 && !to_memory));
         const int sbb = immediate_group && group == 3;
         const int byte_register_or_xor = opcode == 0x80 && (group == 1 || group == 6) && !to_memory;
-        const int word_register_logical = opcode == 0x81 && (group == 1 || group == 4) &&
-                                          !to_memory && decoded.width == 16;
+        const int word_and_imm8 = system_mode && opcode == 0x83 && group == 4;
+        const int word_register_logical = !to_memory && decoded.width == 16 &&
+            ((opcode == 0x81 && (group == 1 || group == 4)) || word_and_imm8);
         const int byte_memory_sub = opcode == 0x80 && group == 5 && to_memory;
         const int byte_memory_add_or_xor = opcode == 0x80 && (group == 0 || group == 6) && to_memory &&
                                            !operand16 && segment == SKR_X64_ADDRESS_FLAT;
