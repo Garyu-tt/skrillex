@@ -406,7 +406,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     unsigned rex = 0;
     unsigned opcode = code[0];
     unsigned segment = SKR_X64_ADDRESS_FLAT;
-    unsigned operand16 = 0;
+    unsigned operand16 = 0, address32 = 0;
     const int locked = opcode == 0xf0;
     const int cs_padding = opcode == 0x2e;
     while (cs_padding && opcode == 0x2e) {
@@ -422,6 +422,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     }
     while (!cs_padding) {
         if (opcode == 0x66 && !operand16) operand16 = 1;
+        else if (system_mode && opcode == 0x67 && !address32) address32 = 1;
         else if (system_mode && segment == SKR_X64_ADDRESS_FLAT &&
                  (opcode == 0x64 || opcode == 0x65))
             segment = opcode == 0x64 ? SKR_X64_ADDRESS_FS : SKR_X64_ADDRESS_GS;
@@ -475,6 +476,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const int cmov = (secondary & 0xf0u) == 0x40u;
     const int setcc = (secondary & 0xf0u) == 0x90u;
     const int long_nop = secondary == 0x1f;
+    const int prefetch = system_mode && secondary == 0x18;
+    if (address32 && !prefetch) return DECODE_UNSUPPORTED;
     const int movzx = secondary == 0xb6 || secondary == 0xb7;
     const int movsxd = opcode == 0x63;
     const int extend_move = movzx || secondary == 0xbe || secondary == 0xbf || movsxd;
@@ -514,7 +517,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         opcode == 0x30 || opcode == 0x32 || or_al || cmp_al;
     if ((segment != SKR_X64_ADDRESS_FLAT && !move && !compare && !immediate_group &&
          !test_group && !register_destination_alu && !sbb_modrm && !sub_modrm && !cmov &&
-         !extend_move && !multiply_immediate && !multiply_register && opcode != 0xff) ||
+         !extend_move && !multiply_immediate && !multiply_register && !prefetch && opcode != 0xff) ||
         (operand16 && !sized_move && !sized_compare && !immediate_group && opcode != 0xf7 &&
          opcode != 0xa9 && !register_destination_alu && !sbb_modrm && !sub_modrm && !sbb_accumulator &&
          !cmov && !setcc && !long_nop && !extend_move && !cmp_al && opcode != 0x25 && opcode != 0x3d &&
@@ -880,6 +883,19 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             decoded.memory_access.is_store = 1;
             decoded.memory_access.is_ram_only = 1;
         }
+    } else if (prefetch) {
+        ++position;
+        if (position == size) return DECODE_INCOMPLETE;
+        const unsigned modrm = code[position++];
+        if ((modrm >> 6) == 3u || (modrm & 0x38u) > 0x18u)
+            return DECODE_UNSUPPORTED;
+        /* PREFETCHh is a non-faulting cache hint. Decode the full address
+           encoding without issuing a guest data read or touching MMIO. */
+        SkrX64MemoryAccess ignored;
+        if (!decode_memory_address(code, size, &position, modrm, rex, instruction_pc, 0, &ignored))
+            return DECODE_INCOMPLETE;
+        if (position > X64_MAX_INSTRUCTION_BYTES) return DECODE_UNSUPPORTED;
+        decoded.kind = X64_NOP;
     } else if (cmov || long_nop || extend_move) {
         if (opcode == 0x0f) ++position;
         if (position == size) return DECODE_INCOMPLETE;
