@@ -1,0 +1,74 @@
+name: Linux real-kernel diagnostic
+on:
+  push:
+    branches: ['fix/linux-real-replay-*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  real-kernel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build direct replay and test synthetic entry
+        run: make -j2 check-linux-replay
+      - name: Obtain Ubuntu archive kernel and record exact inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/real-linux
+          cd build/real-linux
+          sudo apt-get update
+          package=$(apt-cache depends --important linux-image-virtual | awk '$1=="Depends:" && $2 ~ /^linux-image-[0-9].*-generic$/ {print $2; exit}')
+          test -n "$package"
+          version=$(apt-cache policy "$package" | awk '$1=="Candidate:" {print $2; exit}')
+          test -n "$version"
+          test "$version" != "(none)"
+          apt-get download "$package=$version"
+          deb=$(find . -maxdepth 1 -name '*.deb' -print -quit)
+          test -n "$deb"
+          dpkg-deb -x "$deb" extracted
+          image=$(find extracted/boot -maxdepth 1 -type f -name 'vmlinuz-*' -print -quit)
+          test -n "$image"
+          cp "$image" bzImage
+          python3 ../../tools/linux/make_smoke_initramfs.py initramfs.gz
+          printf 'package=%s\nversion=%s\n' "$package" "$version" | tee inputs.txt
+          sha256sum "$deb" bzImage initramfs.gz | tee SHA256SUMS
+          git rev-parse HEAD >> inputs.txt
+      - name: Run real x86-64 Linux under Skrillex
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd build/real-linux
+          status=0
+          timeout 180s ../linux-replay bzImage initramfs.gz 512 2000000 reference > serial.log 2> stop.log || status=$?
+          printf 'exit=%s\n' "$status" | tee result.txt
+          cat stop.log
+          tail -c 16384 serial.log
+          if tr -d '\r' < serial.log | grep -Fxq SKRILLEX_INIT_OK; then
+            echo 'LINUX_INIT_MARKER=observed' | tee -a result.txt
+          else
+            echo 'LINUX_INIT_MARKER=not_observed' | tee -a result.txt
+          fi
+          # Diagnostic success means a recorded runtime stop or bounded timeout,
+          # not a successful Linux boot. Invalid inputs/crashes fail this job.
+          case "$status" in 3|124) ;; *) exit 1 ;; esac
+          if [ "$status" = 3 ]; then grep -q '^stop=' stop.log; fi
+          if [ "$status" = 124 ]; then
+            status=0
+            timeout 60s ../linux-replay bzImage initramfs.gz 512 10000 reference > short-serial.log 2> short-stop.log || status=$?
+            printf 'short_exit=%s\n' "$status" | tee -a result.txt
+            cat short-stop.log
+            case "$status" in 3|124) ;; *) exit 1 ;; esac
+          fi
+      - name: Publish diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-real-kernel-diagnostic
+          path: |
+            build/real-linux/*.log
+            build/real-linux/*.txt
+            build/real-linux/SHA256SUMS
+          if-no-files-found: warn
