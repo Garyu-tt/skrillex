@@ -1276,6 +1276,8 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
   if(dest)r[7]=dflag?gs(r[7],width):ga(r[7],width);
   if(repeat){r[1]=gs(r[1],1);if((op==0xa6||op==0xa7||op==0xae||op==0xaf)&&((repeat==0xf3&&!zflag)||(repeat==0xf2&&zflag)))break;}
  }
+ // Completed MOVS elements remain committed; retry the faulting element from the prefix.
+ if(fault&&(op==0xa4||op==0xa5))ip=start;
  goto completed;
  }
  if(repeat==0xf3&&op==0x90&&!os16&&!fs)goto completed;
