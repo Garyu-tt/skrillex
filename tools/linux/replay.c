@@ -61,7 +61,7 @@ static SkrMachineStatus ports(void *opaque, uint16_t port, unsigned width,
         else *value = s->pci_address;
         return SKR_MACHINE_OK;
     }
-    if (port >= 0xcfc && port <= 0xcff &&
+    if ((s->pci_address & UINT32_C(0x80000000)) && port >= 0xcfc && port <= 0xcff &&
         (width == 1 || width == 2 || width == 4) &&
         !(port & (width - 1)) && (unsigned)port + width <= 0xd00) {
         if (!write) *value = UINT32_MAX >> (32 - width * 8);
