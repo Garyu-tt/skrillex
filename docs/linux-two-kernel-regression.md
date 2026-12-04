@@ -1,0 +1,35 @@
+# One Linux runtime, two kernel checks
+
+Ubuntu and Arch are guest inputs, not separate emulator implementations. Use
+one exact Skrillex source revision and propagate generic fixes through the
+shared AMD64 System decoder, runner and device models. Do not select CPU
+instruction semantics by distro. An observed stop in either kernel can guide
+a shared fix, but each guest should be replayed independently afterward.
+
+## Comparable smoke runs
+
+Use reviewed local kernel images, the same generated initramfs, RAM size,
+instruction budget and serial command line. The image digests below identify
+the inputs for this experiment; they do not establish authenticity.
+
+| Guest | Kernel | SHA-256 of bzImage |
+|---|---|---|
+| Arch | 7.3.6.arch1-2 | `071e7c01602601f2b04af4a60fa180b103aedbba6e2c921089390b758f33e941` |
+| Ubuntu | 6.8.0-151.151 | `fc6f2a37b8dafff46ac1ff66361503b1f6eeab0e2df680447299235b7d6453be` |
+
+```sh
+make build/linux-replay
+python3 tools/linux/make_smoke_initramfs.py smoke-initramfs.gz
+sha256sum "$ARCH_IMAGE" "$UBUNTU_IMAGE" smoke-initramfs.gz
+build/linux-replay "$ARCH_IMAGE" smoke-initramfs.gz 256 8000000 reference --checkpoint > arch.serial 2> arch.stop
+build/linux-replay "$UBUNTU_IMAGE" smoke-initramfs.gz 256 8000000 reference --checkpoint > ubuntu.serial 2> ubuntu.stop
+```
+
+These commands report bounded stops with exit 3, not success. For backend
+parity, compare each guest's own stop, checkpoint and serial output against
+its AArch64 native replay on the same revision and inputs. The two guests
+need not retire the same number of instructions or produce identical digests.
+A counter alone says nothing about how near the kernel is to entering userspace.
+Require the actual `SKRILLEX_INIT_OK` serial line from the trusted smoke init
+before counting `/init` as reached. Direct entry does not test GRUB, a disk
+root, Secure Boot, or the physical Switch.
