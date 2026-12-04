@@ -27,6 +27,22 @@ static uint64_t leaf(unsigned i) {
     if (!i) return 4*P;
     return i==1 ? 9*P : EXTRA+(i-2)*P;
 }
+static void assert_descriptor(uint64_t addr, uint32_t type, uint64_t base, uint64_t count) {
+    assert(get(addr,4)==type && get(addr+4,4)==0);
+    assert(get(addr+8,8)==base && get(addr+16,8)==0);
+    assert(get(addr+24,8)==count && get(addr+32,8)==0);
+}
+static void assert_map(unsigned key, int allocated) {
+    assert(get(OUTPUT,8)==(allocated ? 80u : 40u) && get(OUTPUT+8,8)==key);
+    assert(get(OUTPUT+16,8)==40 && get(OUTPUT+24,4)==1);
+    assert_descriptor(OUTPUT+64,7,ARENA,allocated ? COUNT-REQUEST : COUNT);
+    if (allocated) assert_descriptor(OUTPUT+104,1,REQUEST_BASE,REQUEST);
+}
+static void verify_map(SkrEfiPages *pages, unsigned key, int allocated) {
+    put(OUTPUT,allocated ? 80u : 40u);
+    assert(!skr_efi_get_memory_map(pages,OUTPUT,OUTPUT+64,OUTPUT+8,OUTPUT+16,OUTPUT+24));
+    assert_map(key,allocated);
+}
 /* The originally sufficient 40-byte buffer becomes too small after the
  * allocation splits the arena into conventional and LoaderCode ranges. */
 static void verify_map_buffer_growth(SkrEfiPages *pages) {
@@ -41,23 +57,10 @@ static void verify_map_buffer_growth(SkrEfiPages *pages) {
     assert(get(OUTPUT,8)==80);
     assert(get(OUTPUT+8,8)==sentinel && get(OUTPUT+16,8)==sentinel && get(OUTPUT+24,8)==sentinel);
     for (unsigned i=56;i<=144;i+=8) assert(get(OUTPUT+i,8)==sentinel);
-    /* Use the returned required capacity directly and ensure neither guard
-     * moves on the successful retry. The complete map is also checked below. */
+    /* Inspect the retry output before any other call can overwrite it. */
     assert(!skr_efi_get_memory_map(pages,OUTPUT,OUTPUT+64,OUTPUT+8,OUTPUT+16,OUTPUT+24));
-    assert(get(OUTPUT,8)==80 && get(OUTPUT+8,8)==2);
+    assert_map(2,1);
     assert(get(OUTPUT+56,8)==sentinel && get(OUTPUT+144,8)==sentinel);
-}
-static void verify_map(SkrEfiPages *pages, unsigned key, int allocated) {
-    put(OUTPUT,allocated ? 80u : 40u);
-    assert(!skr_efi_get_memory_map(pages,OUTPUT,OUTPUT+64,OUTPUT+8,OUTPUT+16,OUTPUT+24));
-    assert(get(OUTPUT,8)==(allocated ? 80u : 40u) && get(OUTPUT+8,8)==key);
-    assert(get(OUTPUT+16,8)==40 && get(OUTPUT+24,4)==1);
-    assert(get(OUTPUT+64,4)==7 && get(OUTPUT+72,8)==ARENA);
-    assert(get(OUTPUT+88,8)==(allocated ? COUNT-REQUEST : COUNT));
-    if (allocated) {
-        assert(get(OUTPUT+104,4)==1 && get(OUTPUT+112,8)==REQUEST_BASE);
-        assert(get(OUTPUT+128,8)==REQUEST);
-    }
 }
 int main(void) {
     const unsigned r=SKR_MACHINE_READ, w=SKR_MACHINE_WRITE, x=SKR_MACHINE_EXECUTE;
@@ -101,7 +104,6 @@ int main(void) {
     put(OUTPUT,REQUEST_BASE);
     assert(!skr_efi_allocate_pages(&pages,2,1,REQUEST,OUTPUT) && get(OUTPUT,8)==REQUEST_BASE);
     verify_map_buffer_growth(&pages);
-    verify_map(&pages,2,1);
     for (size_t i=0;i<(size_t)REQUEST*P;++i) assert(arena[REQUEST_BASE-ARENA+i]==0);
     put(REQUEST_BASE,1); put(END-8,2);
     assert(get(REQUEST_BASE,8)==1 && get(END-8,8)==2);
