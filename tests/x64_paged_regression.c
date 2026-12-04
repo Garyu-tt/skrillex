@@ -2208,6 +2208,55 @@ static void verify_system_register_xor_immediate_byte(SkrX64RunMode mode) {
     usir_program_free(&program);
 }
 
+static void verify_system_cs_long_nop(SkrX64RunMode mode) {
+    static const uint8_t bytes[] = {0x66, 0x2e, 0x0f, 0x1f, 0x84, 0, 0, 0, 0, 0};
+    for (unsigned split = 1; split < sizeof bytes; ++split) {
+        Fixture fixture;
+        init_fixture(&fixture);
+        SkrX64Lapic lapic = {0};
+        assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+        const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+        const uint64_t entry = CODE_VA + PAGE - split;
+        const SkrX64SystemState initial = {
+            .registers = {[0] = UINT64_C(0x0000800000000000), [4] = DATA_VA + PAGE},
+            .rip = entry, .rflags = SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0xc51),
+            .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
+        };
+        memcpy(fixture.code[0] + PAGE - split, bytes, split);
+        memcpy(fixture.code[1], bytes + split, sizeof bytes - split);
+        SkrX64SystemState state = initial;
+        SkrX64RunResult result;
+        assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                  PAGE + sizeof bytes - split, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == entry + sizeof bytes);
+        assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
+        assert(state.rflags == initial.rflags && state.defined_flags == initial.defined_flags);
+        assert(!result.memory_width && !result.mmio_accesses && !leaf_ad(&fixture, DATA_VA));
+        assert(leaf_ad(&fixture, CODE_VA) == PTE_ACCESSED);
+        assert(leaf_ad(&fixture, CODE_VA + PAGE) == PTE_ACCESSED);
+        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+    }
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrX64Lapic lapic = {0};
+    assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+    const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+    const uint8_t rejected[][5] = {
+        {0x66, 0x2e, 0x0f, 0x1f, 0xc8}, /* nonzero opcode extension */
+        {0x66, 0x2e, 0x8b, 0x00, 0x90}, /* not NOP */
+        {0x66, 0x2e, 0x0f, 0xa3, 0xc0}  /* not NOP */
+    };
+    for (size_t i = 0; i < sizeof rejected / sizeof rejected[0]; ++i) {
+        memcpy(fixture.code[0], rejected[i], sizeof rejected[i]);
+        SkrX64SystemState state = {.rip = CODE_VA, .rflags = SKR_X64_INTERRUPT_RFLAGS_FIXED,
+                                   .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS};
+        SkrX64RunResult result;
+        assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                  sizeof rejected[i], &state, 1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
+        assert(!result.instructions && state.rip == CODE_VA);
+    }
+}
+
 static void verify_system_operand_size_nop(SkrX64RunMode mode) {
     Fixture fixture;
     init_fixture(&fixture);
@@ -4328,6 +4377,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_system_register_and_byte(mode);
     verify_system_register_or_byte(mode);
     verify_system_operand_size_nop(mode);
+    verify_system_cs_long_nop(mode);
     verify_system_register_rotate_immediate(mode);
     verify_system_register_shr_byte_immediate(mode);
     verify_system_register_bt_immediate(mode);

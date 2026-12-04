@@ -414,6 +414,16 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         if (position == size) return DECODE_INCOMPLETE;
         opcode = code[position++];
     }
+    /* Linux alignment padding: 66 2E 0F 1F /0. Do not broaden CS
+       acceptance for memory operations or unrelated instructions. */
+    const int cs_long_nop = system_mode && operand16 && position == 2 && opcode == 0x2e;
+    if (cs_long_nop) {
+        if (position == size) return DECODE_INCOMPLETE;
+        opcode = code[position++];
+        if (opcode != 0x0f) return DECODE_UNSUPPORTED;
+        if (position == size) return DECODE_INCOMPLETE;
+        if (code[position] != 0x1f) return DECODE_UNSUPPORTED;
+    }
     if ((opcode & 0xf0u) == 0x40u) {
         if (cs_padding && position >= X64_MAX_INSTRUCTION_BYTES - 1) return DECODE_UNSUPPORTED;
         if (position == size) return DECODE_INCOMPLETE;
