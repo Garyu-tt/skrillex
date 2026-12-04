@@ -2,7 +2,7 @@
 name: Skrillex Universal
 on:
   push:
-    branches: [main]
+    branches: [main, 'fix/linux-*']
   pull_request:
     branches: [main, 'codex/**', 'mirbi/**']
   workflow_dispatch:
