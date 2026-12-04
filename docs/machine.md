@@ -129,12 +129,18 @@ stops if divide error recurs before any instruction retires.
 [Intel SDM, IDIV](https://cdrdv2-public.intel.com/868140/253666-089-sdm-vol-2a.pdf#page=559).
 
 The checked RAM read-modify-write path accepts the AMD64 qword
-`AND r/m64,imm8 and System-mode AND r16,imm8 (register only)` and the dword and qword memory forms of `OR r/m,imm8`.
+`AND r/m64,imm8` and the dword and qword memory forms of `OR r/m,imm8`.
 It sign-extends the immediate and checks the whole operand before
 changing data, flags or paging entries. A paging-entry alias reads
 the staged access bits before applying the mask. The byte and word
 register-to-RAM `OR` forms use the same path and update the selected width.
 [Intel SDM, AND](https://cdrdv2-public.intel.com/789575/253666-sdm-vol-2a.pdf#page=188).
+Separately, System Mode supports register-only `AND r16,imm8` (`83 /4`).
+It sign-extends the immediate to 16 bits, updates the low word while
+preserving the upper register bits, clears CF and OF, and sets SF and
+ZF from the 16-bit result and PF from its low byte (AF is undefined).
+This register form does not use the checked RAM path; the change does not
+enable word memory operands or this word-immediate form in Application Mode.
 The checked memory forms of `SETcc` write a byte from the selected
 condition. They require write permission and preserve registers and flags.
 The immediate byte `SUB` form updates checked RAM and computes the
