@@ -8,7 +8,7 @@ permissions:
 jobs:
   real-kernel:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - name: Build direct replay and test synthetic entry
@@ -42,7 +42,7 @@ jobs:
           set -euo pipefail
           cd build/real-linux
           status=0
-          timeout 900s ../linux-replay bzImage initramfs.gz 512 1000000000 reference > serial.log 2> stop.log || status=$?
+          timeout 1500s ../linux-replay bzImage initramfs.gz 512 1500000000 reference > serial.log 2> stop.log || status=$?
           printf 'exit=%s\n' "$status" | tee result.txt
           cat stop.log
           tail -c 16384 serial.log

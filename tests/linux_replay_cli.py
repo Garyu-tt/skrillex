@@ -65,6 +65,34 @@ def main():
         assert stopped.returncode == 3 and not stopped.stdout, stopped
         assert b"stop=unsupported guest instruction" in stopped.stderr, stopped
         assert b"guest-bytes=490f0b" in stopped.stderr, stopped
+        # PCI configuration address latch, absent vendor/device, ignored writes.
+        pci = image()
+        code = bytes.fromhex(
+            "ba f8 0c 00 00 b8 03 12 34 80 ef ed " # address latch write/read
+            "ba f8 03 00 00 ee "                  # masked low byte: 00
+            "ba fc 0c 00 00 ed "                  # absent dword
+            "ba f8 03 00 00 ee "                  # ff
+            "ba fc 0c 00 00 31 c0 ef ed "         # ignored data write/read
+            "ba f8 03 00 00 ee "                  # ff
+            "ba fd 0c 00 00 ec "                  # byte at Cfd
+            "ba f8 03 00 00 ee "                  # ff
+            "ba fe 0c 00 00 66 ed "               # word at Cfe
+            "ba f8 03 00 00 ee f4")               # ff, HLT
+        pci[3072:3072 + len(code)] = code
+        kernel.write_bytes(pci)
+        empty_bus = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
+                                   capture_output=True, timeout=30)
+        assert empty_bus.returncode == 3 and empty_bus.stdout == b"\\x00\\xff\\xff\\xff\\xff", empty_bus
+        assert b"stop=guest halted until an eligible interrupt" in empty_bus.stderr, empty_bus
+        # Unrelated ports remain fail-closed.
+        unknown_port = image()
+        unknown_port[3072:3078] = bytes.fromhex("ba 34 12 00 00 ec")
+        kernel.write_bytes(unknown_port)
+        rejected_port = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
+                                       capture_output=True, timeout=30)
+        assert rejected_port.returncode == 3 and not rejected_port.stdout, rejected_port
+        assert b"stop=guest port I/O fault" in rejected_port.stderr, rejected_port
+        assert b"port=1234" in rejected_port.stderr, rejected_port
         kernel.write_bytes(b"invalid")
         reject = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
                                 capture_output=True, timeout=30)
