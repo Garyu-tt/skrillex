@@ -144,4 +144,30 @@ if hasattr(os, "symlink") and os.name != "nt":
         replaced = run(alias)
         assert replaced.returncode == 0 and target.read_bytes() == p, replaced.stderr
         assert alias.is_symlink() and os.readlink(alias) == target.name and src.read_bytes() == raw
+# Broken input links and cycles on either side must remain untouched.
+if hasattr(os, "symlink") and os.name != "nt":
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        src, dst = root / "raw.bin", root / "packed.bin"
+        missing = root / "missing.bin"
+        dangling, first, second = (root / name for name in ("dangling", "first", "second"))
+        src.write_bytes(raw)
+        dst.write_bytes(b"existing output")
+        dangling.symlink_to(missing.name)
+        first.symlink_to(second.name)
+        second.symlink_to(first.name)
+        for source, output, diagnostics in (
+            (dangling, dst, ("cannot read raw launcher:",)),
+            (first, dst, ("cannot inspect launcher paths:", "cannot read raw launcher:")),
+            (src, first, ("cannot inspect launcher paths:", "cannot write packed launcher:")),
+        ):
+            refused = subprocess.run([sys.executable, spec.origin, str(source), str(output)],
+                                     capture_output=True, text=True, timeout=10)
+            assert refused.returncode == 2, refused.stderr
+            assert refused.stdout == "" and any(d in refused.stderr for d in diagnostics), refused.stderr
+            assert "Traceback" not in refused.stderr
+            assert src.read_bytes() == raw and dst.read_bytes() == b"existing output"
+            assert not missing.exists()
+            assert all(link.is_symlink() and os.readlink(link) == target.name
+                       for link, target in ((dangling, missing), (first, second), (second, first)))
 print("Exoboot launcher packaging: PASS")
