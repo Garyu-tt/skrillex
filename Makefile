@@ -472,7 +472,7 @@ $(BUILD_DIR)/Skrillex-Universal.nro: $(BUILD_DIR)/Skrillex-Universal.elf $(BUILD
 	"$(DEVKITPRO)/tools/bin/elf2nro" "$<" "$@" --nacp="$(word 2,$^)"
 
 # Opt-in bounded diagnostic with a trusted, locally generated GRUB EFI input.
-$(BUILD_DIR)/uefi-grub-probe: tools/uefi_grub_probe.c tools/uefi_grub_mem.inc tools/uefi_grub_rt.inc source/uefi_x64_memory.c source/uefi_x64_services.c $(UEFI_X64_TABLES) $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+$(BUILD_DIR)/uefi-grub-probe: tools/uefi_grub_probe.c tools/uefi_grub_mem.inc tools/uefi_grub_rt.inc tools/uefi_grub_volume.inc source/uefi_gpt_path.c source/uefi_block_io.c source/uefi_x64_memory.c source/uefi_x64_services.c $(UEFI_X64_TABLES) $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 # Optional host fixture generator (requires an x86-64 GNU assembler/objcopy).
@@ -484,3 +484,14 @@ check-uefi-grub-loaded-image: $(BUILD_DIR)/uefi-grub-probe
 	"$(BUILD_DIR)/uefi-grub-probe" "$(BUILD_DIR)/uefi-loaded-image-fixture.efi" > "$(BUILD_DIR)/uefi-loaded-image-fixture.log"
 	grep -Fx 'handle-calls=4 errors=3' "$(BUILD_DIR)/uefi-loaded-image-fixture.log"
 	grep -Eq 'rip=0x9000801 .* rax=0x0 ' "$(BUILD_DIR)/uefi-loaded-image-fixture.log"
+
+.PHONY: check-uefi-grub-volume
+check-uefi-grub-volume: $(BUILD_DIR)/uefi-grub-probe
+	as --64 -o "$(BUILD_DIR)/uefi-volume-fixture.o" tests/uefi_volume_probe.S
+	objcopy -j .text -O binary "$(BUILD_DIR)/uefi-volume-fixture.o" "$(BUILD_DIR)/uefi-volume-fixture.bin"
+	python3 tests/make_uefi_loaded_image_probe.py "$(BUILD_DIR)/uefi-volume-fixture.bin" "$(BUILD_DIR)/uefi-volume-fixture.efi"
+	python3 tests/make_uefi_volume_fixture.py "$(BUILD_DIR)/uefi-volume-fixture.img"
+	"$(BUILD_DIR)/uefi-grub-probe" "$(BUILD_DIR)/uefi-volume-fixture.efi" --volume "$(BUILD_DIR)/uefi-volume-fixture.img" > "$(BUILD_DIR)/uefi-volume-fixture.log"
+	grep -Fx 'handle-calls=3 errors=0' "$(BUILD_DIR)/uefi-volume-fixture.log"
+	grep -Fx 'volume-calls=3 errors=2' "$(BUILD_DIR)/uefi-volume-fixture.log"
+	grep -Eq 'rip=0x9000801 .* rax=0x0 ' "$(BUILD_DIR)/uefi-volume-fixture.log"

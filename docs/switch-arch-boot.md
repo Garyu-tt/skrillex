@@ -207,4 +207,15 @@ partition sector and the media record marks a read-only logical partition).
 It can encode the [GPT media device path](https://uefi.org/specs/UEFI/2.11/10_Protocols_Device_Path_Protocol.html)
 and optionally an absolute FilePath node such as `\EFI\BOOT\BOOTX64.EFI`.
 It never treats the path as a host filename, repairs GPT, or opens hardware.
-The volume is not yet attached to a guest firmware handle or used by GRUB.
+The optional probe argument `--volume diskimage` attaches the first
+validated GPT partition to a guest handle. Only a small regular file
+(128 MiB maximum) is accepted, and it is read only at startup. The
+EFI Loaded Image record supplies the device handle but no file path:
+the probe did not boot its EFI image from the volume. The guest can
+look up Device Path and read-only Block I/O on the handle. `ReadBlocks`
+validates the media ID, LBA range, length and writable guest RAM; write
+requests return `EFI_WRITE_PROTECTED`. Reset and flush are unsupported.
+Run `make check-uefi-grub-volume` to exercise this guest Microsoft ABI
+path through a compact GPT fixture. There is still no filesystem
+protocol or kernel launch; genuine GRUB stops earlier on its runtime
+variable request.
