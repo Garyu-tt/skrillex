@@ -30,11 +30,22 @@ mov r8d,r12d
 call sector
 test rax,rax
 jne fail
-/* Both selected clusters are even and have a FAT12 end marker. */
-movzx eax,word ptr [rdi+3]
-and eax,0xfff
+/* BOOT starts at even cluster 2; the only supported successor is odd
+ * cluster 3. CONFIG.TXT data remains a single-cluster file at cluster 4. */
+movzx r12d,word ptr [rdi+3]
+and r12d,0xfff
+cmp r12d,0xff8
+jae single_directory
+cmp r12d,3
+jne fail
+movzx eax,word ptr [rdi+4]
+shr eax,4
 cmp eax,0xff8
 jb fail
+jmp file_fat
+single_directory:
+xor r12d,r12d
+file_fat:
 movzx eax,word ptr [rdi+6]
 and eax,0xfff
 cmp eax,0xff8
@@ -56,6 +67,19 @@ lea r8d,[r13+r8-1] /* root+1+(cluster-2) */
 call sector
 test rax,rax
 jne fail
+lea rsi,[rip+config]
+call find_name
+test rax,rax
+jne check_missing
+test edx,edx /* A zero end marker differs from a full sector. */
+jne fail
+test r12d,r12d
+je fail
+lea r8d,[r13+r12-1]
+call sector
+test rax,rax
+jne fail
+check_missing:
 mov r14,0x6655555555555577
 mov [rsp+584],r14
 lea rsi,[rip+missing]
