@@ -16,9 +16,10 @@ from debian_grub_preflight import SECTIONS, check_layout, preflight
 
 @contextmanager
 def guard_image_access(image):
-    """Record even unsuccessful or swallowed probes of the image path."""
+    """Record image probes and forbid child launches during CA rejection."""
     target = os.path.abspath(image)
     attempts = []
+    launches = []
 
     def wrap(original):
         def guarded(*args, **kwargs):
@@ -28,6 +29,12 @@ def guard_image_access(image):
             return original(*args, **kwargs)
         return guarded
 
+    def forbid_launch(name):
+        def blocked(*args, **kwargs):
+            launches.append(name)
+            raise OSError("child launch forbidden before CA rejection")
+        return blocked
+
     with ExitStack() as stack:
         for module, names in (
             (os, ("stat", "lstat", "open", "access", "readlink", "listdir", "scandir")),
@@ -35,10 +42,31 @@ def guard_image_access(image):
         ):
             for name in names:
                 stack.enter_context(patch.object(module, name, wrap(getattr(module, name))))
+        stack.enter_context(patch.object(subprocess, "Popen", forbid_launch("subprocess.Popen")))
+        for name in ("system", "posix_spawn", "posix_spawnp", "fork", "forkpty"):
+            if hasattr(os, name):
+                stack.enter_context(patch.object(os, name, forbid_launch("os." + name)))
         try:
             yield
         finally:
+            assert not launches, f"child process attempted before CA rejection: {launches}"
             assert not attempts, f"image path accessed before CA rejection: {attempts}"
+
+
+def verify_child_guard(image):
+    """Prove a swallowed launch failure still fails the enclosing guard."""
+    original = subprocess.Popen
+    try:
+        with guard_image_access(image):
+            try:
+                subprocess.run([sys.executable, "-c", "pass"], check=True)
+            except OSError:
+                pass
+    except AssertionError as error:
+        assert str(error) == "child process attempted before CA rejection: ['subprocess.Popen']"
+    else:
+        raise AssertionError("swallowed child launch was not detected")
+    assert subprocess.Popen is original
 
 
 def main(image, ca, map_only=False, large_arena=False, first_entry=False, extended_entry=False, next_service=False):
@@ -151,6 +179,7 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
         other_ca.write_bytes(ca_bytes)
         missing_image = Path(temp) / "must-not-open.efi"
         assert not missing_image.exists()
+        verify_child_guard(missing_image)
         for profile in ("", "map_only", "large_arena", "first_entry", "extended_entry", "next_service"):
             options = {profile: True} if profile else {}
             with guard_image_access(missing_image):
