@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 spec = importlib.util.spec_from_file_location("packer", Path(__file__).resolve().parents[1] / "tools/exoboot/pack_launcher.py")
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
@@ -38,4 +39,35 @@ with tempfile.TemporaryDirectory() as tmp:
     ok = run(dst)
     assert ok.returncode == 0, ok.stderr
     assert dst.read_bytes() == p and src.read_bytes() == raw
+# Verify the read request itself is bounded; a size check after read_bytes
+# would still let a large file exhaust host memory.
+with tempfile.TemporaryDirectory() as tmp:
+    src = Path(tmp) / "raw.bin"
+    dst = Path(tmp) / "packed.bin"
+    limit = m.MAX_PAYLOAD - len(m.SLOT)
+    src.write_bytes(bytes(limit))
+    assert m.read_raw(src) == bytes(limit)
+    ok = subprocess.run([sys.executable, spec.origin, str(src), str(dst)],
+                        capture_output=True, text=True, timeout=10)
+    assert ok.returncode == 0, ok.stderr
+    assert dst.read_bytes() == m.pack(bytes(limit))
+    before = dst.read_bytes()
+    for length in (limit + 1, limit * 16):
+        src.write_bytes(bytes(length))
+        with patch.object(Path, "open", autospec=True) as open_file:
+            stream = open_file.return_value.__enter__.return_value
+            stream.read.return_value = bytes(limit + 1)
+            try:
+                m.read_raw(src)
+            except ValueError as exc:
+                assert str(exc) == "launcher exceeds Exoboot payload limit"
+            else:
+                raise AssertionError("oversized raw launcher accepted")
+            open_file.assert_called_once_with(src, "rb")
+            stream.read.assert_called_once_with(limit + 1)
+        rejected = subprocess.run([sys.executable, spec.origin, str(src), str(dst)],
+                                  capture_output=True, text=True, timeout=10)
+        assert rejected.returncode == 2, rejected.stderr
+        assert "launcher exceeds Exoboot payload limit" in rejected.stderr
+        assert dst.read_bytes() == before and src.read_bytes() == bytes(length)
 print("Exoboot launcher packaging: PASS")
