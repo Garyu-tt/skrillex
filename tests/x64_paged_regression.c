@@ -4257,7 +4257,9 @@ static void verify_segmented_qword_add(SkrX64RunMode mode) {
         {UINT64_C(0x7ffffffffffffffe), 1, UINT64_C(0x7fffffffffffffff),
          UINT64_C(0x004)}
     };
-    for (size_t i=0;i<sizeof cases/sizeof cases[0];++i) {
+    /* ADD ignores incoming CF and replaces all arithmetic flags, but preserves DF. */
+    for (size_t i=0;i<sizeof cases/sizeof cases[0];++i)
+    for (unsigned seed=0;seed<4;++seed) {
         Fixture fixture;
         init_fixture(&fixture);
         memcpy(fixture.code[0],code,sizeof code);
@@ -4271,10 +4273,10 @@ static void verify_segmented_qword_add(SkrX64RunMode mode) {
         SkrX64Lapic lapic={0};
         assert(skr_x64_lapic_map(&lapic,&fixture.machine,SKR_X64_LAPIC_BASE)==SKR_MACHINE_OK);
         const SkrX64SystemConfig system={.idt={.cs=8,.ss=16},.lapic=&lapic};
-        const uint64_t fixed=SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0x400);
+        const uint64_t fixed=SKR_X64_INTERRUPT_RFLAGS_FIXED | ((seed & 2) ? UINT64_C(0x400) : 0);
         const SkrX64SystemState initial={
             .registers={[15]=cases[i].add}, .rip=CODE_VA,
-            .rflags=fixed | UINT64_C(0x8d5),
+            .rflags=fixed | ((seed & 1) ? UINT64_C(0x8d5) : 0),
             .defined_flags=SKR_X64_SYSTEM_DEFINED_FLAGS, .segment_bases={.gs=PAGE}
         };
         SkrX64SystemState state=initial;
