@@ -1,0 +1,59 @@
+name: Linux boot trace oracle
+on:
+  push:
+    branches: ['research/linux-boot-trace-*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  trace:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Acquire exact historical kernel and QEMU
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86
+          mkdir -p build/boot-trace
+          cd build/boot-trace
+          apt-get download linux-image-6.8.0-151-generic=6.8.0-151.151
+          dpkg-deb -x ./*.deb extracted
+          cp extracted/boot/vmlinuz-6.8.0-151-generic bzImage
+          python3 ../../tools/linux/make_smoke_initramfs.py initramfs.gz
+          printf '%s\n' 'fc6f2a37b8dafff46ac1ff66361503b1f6eeab0e2df680447299235b7d6453be  bzImage' 'b16de6eb52651e62bd363383c1e5f6d7bc33f9386ee83050fe31d886b6eec85d  initramfs.gz' > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          qemu-system-x86_64 --version | tee qemu-version.txt
+          curl --fail --location --retry 3 https://raw.githubusercontent.com/qemu/qemu/11aa0b1ff115b86160c4d37e7c37e6a6b13b77ea/include/qemu/qemu-plugin.h -o qemu-plugin.h
+          cc -O2 -Wall -Wextra -Werror -shared -fPIC -fvisibility=hidden -I. ../../tools/linux/qemu_boot_trace.c -o trace.so
+      - name: Capture dispatched instructions to init entry
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd build/boot-trace
+          qemu-system-x86_64 -machine pc,accel=tcg -cpu qemu64 -smp 1 -m 512 -nodefaults -display none -monitor none -serial file:serial.log -nic none -no-reboot -no-shutdown -kernel bzImage -initrd initramfs.gz -append 'console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 nokaslr maxcpus=1 rdinit=/init' -plugin ./trace.so,out=trace.tsv >qemu.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
+          for ((i=0;i<600;i++)); do
+            if [ -f serial.log ] && tr -d '\r' < serial.log | grep -Fxq SKRILLEX_INIT_OK; then break; fi
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 1
+          done
+          kill "$pid" 2>/dev/null || true
+          wait "$pid" || true
+          trap - EXIT
+          tail -c 16384 serial.log
+          cat qemu.log
+          python3 ../../tools/linux/summarize_boot_trace.py trace.tsv serial.log encodings.tsv | tee result.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-boot-trace-oracle
+          path: |
+            build/boot-trace/*.tsv
+            build/boot-trace/*.log
+            build/boot-trace/*.txt
+            build/boot-trace/SHA256SUMS
+          if-no-files-found: warn
