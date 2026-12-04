@@ -134,6 +134,9 @@ It sign-extends the immediate and checks the whole operand before
 changing data, flags or paging entries. A paging-entry alias reads
 the staged access bits before applying the mask. The byte and word
 register-to-RAM `OR` forms use the same path and update the selected width.
+System mode also accepts `AND r16,imm8` (83 /4, register operands only),
+with the immediate sign-extended to 16 bits and the upper register bits
+preserved. This does not extend support to word memory operands of that form.
 [Intel SDM, AND](https://cdrdv2-public.intel.com/789575/253666-sdm-vol-2a.pdf#page=188).
 The checked memory forms of `SETcc` write a byte from the selected
 condition. They require write permission and preserve registers and flags.
