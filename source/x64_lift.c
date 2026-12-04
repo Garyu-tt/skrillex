@@ -671,17 +671,17 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         decoded.compare_only = 1;
         decoded.immediate = sign_extend(read_le(code + position, count), count * 8);
         position += count;
-    } else if (opcode == 0xc0) {
+    } else if (opcode == 0xc0 || (system_mode && opcode == 0xd0)) {
         if (position == size) return DECODE_INCOMPLETE;
         const unsigned modrm = code[position++];
         if ((modrm & 0xf8u) != 0xe8u) return DECODE_UNSUPPORTED;
-        if (position == size) return DECODE_INCOMPLETE;
+        if (opcode == 0xc0 && position == size) return DECODE_INCOMPLETE;
         decoded.kind = X64_SHIFT;
         decoded.width = 8;
         decoded.operation = USIR_OP_LSHR;
         decoded.destination = (modrm & 7u) | rm_extension;
         decoded.destination_shift = byte_register_shift(&decoded.destination, rex);
-        decoded.immediate = code[position++] & 31u;
+        decoded.immediate = opcode == 0xd0 ? 1u : code[position++] & 31u;
     } else if (opcode == 0xc1 || opcode == 0xd1 || opcode == 0xd3) {
         if (position == size) return DECODE_INCOMPLETE;
         unsigned modrm = code[position++];

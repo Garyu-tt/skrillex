@@ -3170,6 +3170,9 @@ static void verify_system_register_shr_byte_immediate(SkrX64RunMode mode) {
         unsigned length, dest;
         uint64_t prior, value, flags, defined;
     } cases[] = {
+        {{0xd0, 0xe8}, 2, 0, upper | 0x15c3, upper | 0x1561, 0x801, single}, /* Linux SHR AL,1. */
+        {{0xd0, 0xec}, 2, 0, upper | 0x8193, upper | 0x4093, 0x801, single}, /* AH. */
+        {{0x49, 0xd0, 0xef}, 3, 15, upper | 0x1183, upper | 0x1141, 0x805, single}, /* R15B. */
         {{0x41, 0xc0, 0xe8, 0x06}, 4, 8, 0xffff0a01, 0xffff0a00, 0x044, with_carry}, /* Linux SHR R8B,6. */
         {{0xc0, 0xe8, 0x00}, 3, 0, upper | 0x15c3, upper | 0x15c3, 0x000, 0},
         {{0xc0, 0xe8, 0x01}, 3, 0, upper | 0x15c3, upper | 0x1561, 0x801, single},
@@ -3225,7 +3228,10 @@ static void verify_system_register_shr_byte_immediate(SkrX64RunMode mode) {
         {{0xc0, 0xe0, 0x06}, 3},       /* SHL. */
         {{0xc0, 0xf8, 0x06}, 3},       /* SAR. */
         {{0xc0, 0xc8, 0x06}, 3},       /* ROR. */
-        {{0xd0, 0xe8}, 2},             /* Implicit count. */
+        {{0xd0, 0x2b}, 2},             /* Memory SHR by one. */
+        {{0xd0, 0xe0}, 2},             /* SHL by one. */
+        {{0x66, 0xd0, 0xe8}, 3},       /* Operand-size prefix. */
+        {{0xf0, 0xd0, 0xe8}, 3},       /* LOCK on register. */
         {{0xd2, 0xe8}, 2},             /* CL count. */
         {{0xf0, 0xc0, 0xe8, 0x06}, 4}  /* LOCK. */
     };
