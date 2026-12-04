@@ -499,7 +499,10 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         ((opcode == 0x22 || opcode == 0x33) && !operand16 && segment == SKR_X64_ADDRESS_FLAT) ||
         ((sbb_modrm || sub_modrm) && (opcode & 2u));
     const int qword_memory_or = opcode == 0x09 && (rex & 8u);
-    const int register_source_rmw = opcode == 0x01 || opcode == 0x08 || word_memory_alu || qword_memory_or ||
+    /* The early Linux percpu flags use GS with a RIP-relative dword store. */
+    const int gs_dword_or = system_mode && opcode == 0x09 && segment == SKR_X64_ADDRESS_GS &&
+                            !operand16 && !(rex & 8u);
+    const int register_source_rmw = opcode == 0x01 || opcode == 0x08 || word_memory_alu || qword_memory_or || gs_dword_or ||
         ((sbb_modrm || sub_modrm) && !(opcode & 2u));
     const int immediate_group = opcode == 0x80 || opcode == 0x81 || opcode == 0x83;
     const int test_group = opcode == 0xf6 || opcode == 0xf7;
@@ -518,7 +521,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         opcode == 0x30 || opcode == 0x32 || or_al || cmp_al;
     if ((segment != SKR_X64_ADDRESS_FLAT && !move && !compare && !immediate_group &&
          !test_group && !register_destination_alu && !sbb_modrm && !sub_modrm && !cmov &&
-         !extend_move && !multiply_immediate && !multiply_register && !prefetch && opcode != 0xff) ||
+         !extend_move && !multiply_immediate && !multiply_register && !prefetch && !gs_dword_or && opcode != 0xff) ||
         (operand16 && !sized_move && !sized_compare && !immediate_group && opcode != 0xf7 &&
          opcode != 0xa9 && !register_destination_alu && !sbb_modrm && !sub_modrm && !sbb_accumulator &&
          !cmov && !setcc && !long_nop && !extend_move && !cmp_al && opcode != 0x25 && opcode != 0x3d &&
@@ -847,6 +850,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         if ((modrm & 0xc0u) != 0xc0u) {
             if (cs_padding || (!move && !compare && !register_destination_alu && !register_source_rmw))
                 return DECODE_UNSUPPORTED;
+            if (gs_dword_or && (modrm & 0xc7u) != 0x05u) return DECODE_UNSUPPORTED;
             if (!decode_memory_address(code, size, &position, modrm, rex,
                                        instruction_pc, 0, &decoded.memory_access))
                 return DECODE_INCOMPLETE;

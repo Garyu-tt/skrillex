@@ -4123,6 +4123,39 @@ static void verify_test_immediate_rip_fetch(SkrX64RunMode mode) {
     if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks > 0);
 }
 
+static void verify_segmented_dword_or(SkrX64RunMode mode) {
+    /* GS offset 0x2020 from code start, base shifts it to the second page. */
+    const uint8_t code[] = {0x65, 0x09, 0x3d, 0x19, 0x20, 0, 0};
+    Fixture fixture;
+    init_fixture(&fixture);
+    memcpy(fixture.code[0], code, sizeof code);
+    uint8_t *word = fixture.data[1] + 0x20;
+    memcpy(word, (const uint8_t[]){1, 0, 0, 0x80}, 4);
+    uint8_t expected[2][PAGE];
+    memcpy(expected, fixture.data, sizeof expected);
+    expected[1][0x20] = 3;
+    SkrX64Lapic lapic = {0};
+    assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+    const SkrX64SystemConfig system = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+    SkrX64SystemState state = {
+        .registers = {[7] = UINT64_C(0xdeadbeef00000002)}, .rip = CODE_VA,
+        .rflags = SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0xc51),
+        .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS,
+        .segment_bases = {.gs = PAGE}
+    };
+    const SkrX64SystemState initial = state;
+    SkrX64RunResult result;
+    assert(skr_x64_run_system(&fixture.machine, &fixture.config, &system, CODE_VA, sizeof code,
+                              &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == CODE_VA + sizeof code);
+    assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
+    assert(!memcmp(fixture.data, expected, sizeof expected));
+    assert((state.rflags & ~UINT64_C(0x10)) == (SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0x484)));
+    assert(state.defined_flags == (SKR_X64_SYSTEM_DEFINED_FLAGS & ~(uint64_t)CMP_AF));
+    assert(!leaf_ad(&fixture, DATA_VA));
+    assert(leaf_ad(&fixture, DATA_VA + PAGE) == (PTE_ACCESSED | PTE_DIRTY));
+}
+
 static void verify_segmented_read_alu(SkrX64RunMode mode) {
     const uint8_t code[] = {
         0x64, 0x3a, 0x23,                          /* cmp ah,fs:[rbx] */
@@ -4895,6 +4928,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_paged_read_alu_faults(mode);
     verify_test_immediate_rip_fetch(mode);
     verify_segmented_read_alu(mode);
+    verify_segmented_dword_or(mode);
     verify_paged_cmov_conditions(mode);
     verify_paged_cmov_false_read_fault(mode);
     verify_segmented_cmov(mode);
