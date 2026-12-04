@@ -692,7 +692,9 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         if (locked_dword_add_immediate && (!to_memory || group != 0)) return DECODE_UNSUPPORTED;
         if (locked_byte_immediate && !byte_memory_or && !(byte_and && to_memory))
             return DECODE_UNSUPPORTED;
-        const int adc = opcode == 0x83 && group == 2 && decoded.width == 32;
+        const int adc = opcode == 0x83 && group == 2 &&
+                        (decoded.width == 32 ||
+                         (system_mode && decoded.width == 64 && !to_memory));
         const int sbb = immediate_group && group == 3;
         const int byte_register_or_xor = opcode == 0x80 && (group == 1 || group == 6) && !to_memory;
         const int word_register_logical = opcode == 0x81 && (group == 1 || group == 4) &&

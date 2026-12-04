@@ -2321,6 +2321,61 @@ static void verify_system_operand_size_nop(SkrX64RunMode mode) {
     }
 }
 
+/* Linux decompressor: 48 83 d1 00, ADC RCX,0. */
+static void verify_system_adc_qword_immediate(SkrX64RunMode mode) {
+    static const uint64_t inputs[] = {
+        0, 1, 15, 16, 127, 128, 255, 256,
+        UINT64_MAX, UINT64_MAX-1, UINT64_C(0x7fffffffffffffff),
+        UINT64_C(0x8000000000000000), UINT64_C(0x8000000000000001),
+        UINT64_C(0x0123456789abcdef), UINT64_C(0xfedcba9876543210)
+    };
+    static const uint8_t immediates[] = {0, 1, 0x7f, 0x80, 0xff, 0x0f, 0xf0};
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrX64Lapic lapic = {0};
+    assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+    const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+    const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0x600);
+    for (unsigned extended = 0; extended < 2; ++extended)
+    for (unsigned i = 0; i < sizeof inputs / sizeof inputs[0]; ++i)
+    for (unsigned j = 0; j < sizeof immediates / sizeof immediates[0]; ++j)
+    for (unsigned carry = 0; carry < 2; ++carry) {
+        const unsigned reg = extended ? 9 : 1;
+        const uint8_t code[] = {extended ? 0x49 : 0x48, 0x83, 0xd1, immediates[j]};
+        memcpy(fixture.code[0], code, sizeof code);
+        const uint64_t x = inputs[i];
+        const uint64_t y = immediates[j] < 128 ? immediates[j] :
+                           UINT64_MAX - (255u - immediates[j]);
+        const uint64_t sum = x + y, v = sum + carry;
+        const unsigned cf = sum < x || v < sum;
+        const unsigned of = ((~(x ^ y) & (x ^ v)) >> 63) != 0;
+        const unsigned af = ((x & 15) + (y & 15) + carry) > 15;
+        unsigned ones = 0;
+        for (unsigned bit = 0; bit < 8; ++bit) ones += (unsigned)((v >> bit) & 1);
+        const uint64_t flags = fixed | cf | ((uint64_t)(!(ones & 1)) << 2) |
+            ((uint64_t)af << 4) | ((uint64_t)(v == 0) << 6) |
+            ((v >> 63) << 7) | ((uint64_t)of << 11);
+        SkrX64SystemState state = {
+            .registers = {[4] = DATA_VA + PAGE}, .rip = CODE_VA,
+            .rflags = fixed | UINT64_C(0x8d4) | carry,
+            .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
+        };
+        state.registers[reg] = x;
+        uint64_t expected[16];
+        memcpy(expected, state.registers, sizeof expected);
+        expected[reg] = v;
+        SkrX64RunResult result;
+        assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                                  sizeof code, &state, 1, mode, &result) ==
+               SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == CODE_VA + sizeof code);
+        assert(!memcmp(expected, state.registers, sizeof expected));
+        assert(state.rflags == flags && state.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
+        assert(!result.memory_width && !result.mmio_accesses);
+        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+    }
+}
+
 static void verify_system_register_or_byte(SkrX64RunMode mode) {
     const uint64_t upper_a = UINT64_C(0x9a8b7c6d5e4f0000);
     const uint64_t upper_b = UINT64_C(0x123456789abc0000);
@@ -4385,6 +4440,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_system_register_xor_byte(mode);
     verify_system_register_and_byte(mode);
     verify_system_register_or_byte(mode);
+    verify_system_adc_qword_immediate(mode);
     verify_system_operand_size_nop(mode);
     verify_system_cs_long_nop(mode);
     verify_system_register_rotate_immediate(mode);
