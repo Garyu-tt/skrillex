@@ -41,6 +41,39 @@ static void carry_alu8_matrix(void){
  zflag=old[0];sflag=old[1];cflag=old[2];oflag=old[3];
  pflag=old[4];aflag=old[5];dflag=old[6];
 }
+/* Immediate PUSH must not change ESP or mapped stack bytes on a fetch/write fault. */
+static void push_immediate_fixture(void){
+ uint8_t code[6],expected[16];
+ stack=malloc(STACKSIZE);assert(stack);image=code;base=0x400000;
+ for(unsigned width=2;width<=4;width+=2)for(unsigned short_imm=0;short_imm<2;short_imm++){
+  unsigned prefix=width==2,n=short_imm?1:width,len=prefix+1+n;
+  code[0]=0x66;code[prefix]=short_imm?0x6a:0x68;
+  for(unsigned i=0;i<n;i++)code[prefix+1+i]=(uint8_t)(0x81+i);
+  for(unsigned scenario=0;scenario<n+2;scenario++){
+   int valid=scenario==n+1,stack_fault=scenario==n;
+   size=scenario<n?prefix+1+scenario:len;ip=base;fault=0;
+   memset(stack+STACKSIZE-16,0xa5,16);memset(expected,0xa5,sizeof expected);
+   for(unsigned i=0;i<8;i++)r[i]=0x12345678u+i;
+   r[4]=stack_fault?BASESTACK:BASESTACK+STACKSIZE-4;
+   uint32_t before[8];memcpy(before,r,sizeof before);
+   TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+   unsigned prior_steps=steps,prior_trace=trace_count;
+   zflag=cflag=pflag=dflag=1;sflag=oflag=aflag=0;
+   if(valid){
+    assert(step()&&!fault&&ip==base+len);
+    before[4]-=width;
+    for(unsigned i=0;i<width;i++)expected[12-width+i]=short_imm?(i?0xff:0x81):(uint8_t)(0x81+i);
+    assert(steps==prior_steps+1&&trace_count==prior_trace+1);
+   }else{
+    assert(!step()&&fault);
+    assert(steps==prior_steps&&trace_count==prior_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+   }
+   assert(!memcmp(before,r,sizeof before)&&!memcmp(expected,stack+STACKSIZE-16,16));
+   assert(zflag&&cflag&&pflag&&dflag&&!sflag&&!oflag&&!aflag);
+  }
+ }
+ free(stack);image=stack=NULL;size=0;fault=0;
+}
 static void instruction_fixture(void) {
  static const uint8_t program[]={
   0xb8,0x81,0x80,0x34,0x12, /* mov eax,12348081h */
@@ -655,4 +688,4 @@ static void d3d_fixture(void){
  assert(d3d_fixture_call(com_token(dev,2),(uint32_t[]){dev},1)==0&&!color_buffer&&!depth_buffer&&!d3d_root.refs);
  d3d_cleanup();free(image);free(stack);free(heap);image=stack=heap=NULL;size=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();push_immediate_fixture();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
