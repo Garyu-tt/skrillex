@@ -70,6 +70,20 @@ int main(void) {
     assert(le(bs + 160, 8) == 0 && le(bs + 232, 8) == slots[26]);
     assert(le(bs + 320, 8) == slots[37] && le(bs + 344, 8) == slots[40]);
     assert(le(bs + 368, 8) == slots[43]);
-    puts("x64 EFI System Table and Boot Services wire records and CRC32: PASS");
+    uint8_t rt[SKR_UEFI_X64_RUNTIME_BYTES];
+    memset(rt, 0xa5, sizeof rt);
+    const uint64_t original_var = slots[SKR_UEFI_X64_RT_GET_VARIABLE];
+    slots[SKR_UEFI_X64_RT_GET_VARIABLE] = 0;
+    assert(!skr_uefi_x64_runtime_table(slots, rt));
+    slots[SKR_UEFI_X64_RT_GET_VARIABLE] = UINT64_C(1) << 47;
+    assert(!skr_uefi_x64_runtime_table(slots, rt));
+    unchanged(rt, sizeof rt);
+    slots[SKR_UEFI_X64_RT_GET_VARIABLE] = original_var;
+    assert(skr_uefi_x64_runtime_table(slots, rt));
+    assert(!memcmp(rt, "RUNTSERV", 8));
+    assert(le(rt + 8, 4) == 0x20000 && le(rt + 12, 4) == 136);
+    assert(le(rt + 16, 4) == UINT32_C(0x2579cc3d) && le(rt + 20, 4) == 0);
+    assert(le(rt + 72, 8) == original_var && le(rt + 128, 8) == slots[13]);
+    puts("x64 EFI System, Boot and Runtime Services tables wire records and CRC32: PASS");
     return 0;
 }

@@ -13,6 +13,9 @@ enum {
     SKR_UEFI_X64_SYSTEM_BYTES = 120,
     SKR_UEFI_X64_BOOT_SLOT_COUNT = 44,
     SKR_UEFI_X64_BOOT_BYTES = 24 + 8 * SKR_UEFI_X64_BOOT_SLOT_COUNT,
+    SKR_UEFI_X64_RUNTIME_SLOT_COUNT = 14,
+    SKR_UEFI_X64_RUNTIME_BYTES = 24 + 8 * SKR_UEFI_X64_RUNTIME_SLOT_COUNT,
+    SKR_UEFI_X64_RT_GET_VARIABLE = 6,
     SKR_UEFI_X64_CONFIG_ENTRY_BYTES = 24,
     SKR_UEFI_X64_BS_GET_MEMORY_MAP = 4,
     SKR_UEFI_X64_BS_HANDLE_PROTOCOL = 16,
@@ -24,6 +27,7 @@ enum {
 
 #define SKR_UEFI_X64_SYSTEM_SIGNATURE UINT64_C(0x5453595320494249)
 #define SKR_UEFI_X64_BOOT_SIGNATURE UINT64_C(0x56524553544f4f42)
+#define SKR_UEFI_X64_RUNTIME_SIGNATURE UINT64_C(0x56524553544e5552)
 #define SKR_UEFI_X64_REVISION_2_0 UINT32_C(0x00020000)
 
 typedef struct SkrUefiX64SystemPointers {
@@ -51,6 +55,10 @@ int skr_uefi_x64_system_table(const SkrUefiX64SystemPointers *pointers,
                               uint8_t out[SKR_UEFI_X64_SYSTEM_BYTES]);
 int skr_uefi_x64_boot_table(const uint64_t slots[SKR_UEFI_X64_BOOT_SLOT_COUNT],
                             uint8_t out[SKR_UEFI_X64_BOOT_BYTES]);
+
+/* Serialize slot addresses only; no runtime service is implemented here. */
+int skr_uefi_x64_runtime_table(const uint64_t slots[SKR_UEFI_X64_RUNTIME_SLOT_COUNT],
+                               uint8_t out[SKR_UEFI_X64_RUNTIME_BYTES]);
 
 enum { SKR_UEFI_X64_ENTRY_STACK_BYTES = 40 };
 typedef struct SkrUefiX64Entry {

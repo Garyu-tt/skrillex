@@ -162,15 +162,28 @@ the guest stop, RIP, and bytes. Exit 10 means execution stopped without the
 probe's expected EFI return; neither loading the image nor retiring startup
 instructions proves that GRUB printed the marker or booted a kernel.
 
-The probe has no disk, real device handles, or memory allocator. Its
-opt-in `GetMemoryMap` service returns a static descriptor for one scratch RAM
-range. The Simple Text Output diagnostic appends a bounded, ASCII-transliterated
-transcript to guest RAM; unsupported console functions remain stubs. The
-probe escapes control bytes in the captured transcript, rather than issuing
-terminal actions.
+The probe has no disk, real device handles, or `ExitBootServices`. It
+backs the five memory calls with checked scratch RAM: AllocatePages,
+FreePages, GetMemoryMap, AllocatePool and FreePool. Its changing map is
+only for the fixture, not a complete firmware memory map. The Simple
+Text Output diagnostic appends a bounded transcript to guest RAM and
+escapes control bytes rather than issuing terminal actions.
 
-With the example image, real GRUB reached its own
-`grub_efi_mm_add_regions` diagnostic ("cannot allocate memory for memory map").
-A boot loader still needs a complete, changing firmware map, protocols,
-allocation services and `ExitBootServices`. This diagnostic is not an OS
-boot test.
+The [Runtime Services table][uefi-rt-table] has a valid header and distinct
+stop points for its slots. No runtime service returns. With the pinned
+example GRUB image, both reference and AArch64 modes complete seven memory
+calls and report:
+
+```text
+runtime-trap slot=6 action=stop-before-return
+runtime-get-variable name=SecureBoot vendor-guid-le=61dfe48bca93d211aa0d00e098032b8c status=not-serviced
+memory-calls=2/1/1/2/1 errors=0/0/0/0/0 map-key=7
+```
+
+The diagnostic inspects only the bounded guest-memory name and GUID, not
+the variable data or the host's variable store. A request for SecureBoot
+is not evidence that Secure Boot is enabled or disabled. The probe must
+not supply a fabricated trust state or continue boot with unknown policy.
+This run does not reach GRUB's marker or launch a kernel.
+
+[uefi-rt-table]: https://uefi.org/specs/UEFI/2.11/04_EFI_System_Table.html#efi-runtime-services-table

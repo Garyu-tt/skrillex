@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Bounded probe for a trusted, locally generated x86-64 GRUB EFI image.
- * Diagnostic text and bounded memory only; no disk, network or platform firmware.
+ * Diagnostic text, bounded memory, and runtime tracing only; no disk, network or platform firmware.
  */
 #include "skrillex/pe64_image.h"
 #include "skrillex/uefi_x64_services.h"
@@ -40,6 +40,7 @@ static void put(uint8_t *p, uint64_t value) {
 }
 
 #include "uefi_grub_mem.inc"
+#include "uefi_grub_rt.inc"
 
 /* Cheap diagnostics for comparing identical runs, not a MAC. */
 static uint64_t fold(uint64_t h,const void *bytes,size_t n) {
@@ -99,8 +100,9 @@ static int probe(const SkrPe64Image *image,SkrX64RunMode mode) {
         if (!map(&machine,s->base,s->bytes,s->size,access)) return 3;
     }
     uint64_t slots[SKR_UEFI_X64_BOOT_SLOT_COUNT];
+    uint64_t runtime[SKR_UEFI_X64_RUNTIME_SLOT_COUNT];
     const SkrUefiX64SystemPointers pointers={
-        .vendor=DATA+0x400,.runtime_services=DATA+0x500,.boot_services=DATA+0x200,
+        .vendor=DATA+0x400,.runtime_services=DATA+RT_TABLE,.boot_services=DATA+0x200,
         .con_out_handle=DATA+0x710,.con_out=DATA+TEXT,
         .stderr_handle=DATA+0x710,.stderr_protocol=DATA+TEXT
     };
@@ -110,7 +112,12 @@ static int probe(const SkrPe64Image *image,SkrX64RunMode mode) {
         const unsigned off=MEM_TRAP+(j-ALLOC_PAGES)*4;
         slots[j]=STUB+off; code[off]=0xf4; code[off+1]=0xc3;
     }
-    if (!skr_uefi_x64_boot_table(slots,data+0x200) || !skr_uefi_x64_system_table(&pointers,data) ||
+    for (unsigned j=0;j<SKR_UEFI_X64_RUNTIME_SLOT_COUNT;++j) {
+        const unsigned off=RT_TRAP+j*2;
+        runtime[j]=STUB+off; code[off]=0xf4; code[off+1]=0xf4;
+    }
+    if (!skr_uefi_x64_runtime_table(runtime,data+RT_TABLE) ||
+        !skr_uefi_x64_boot_table(slots,data+0x200) || !skr_uefi_x64_system_table(&pointers,data) ||
         !skr_uefi_x64_prepare_entry(DATA+0x700,DATA,STACK+STACK_SIZE,RETURN,&entry))
         return 4;
     for (unsigned j=0;j<9;++j) put(data+TEXT+j*8,STUB);
@@ -139,12 +146,20 @@ static int probe(const SkrPe64Image *image,SkrX64RunMode mode) {
         instructions+=result.instructions; blocks+=result.native_blocks;
         if (status==SKR_X64_RUN_BUDGET_EXHAUSTED && ++work_slices<=8 && instructions<200000)
             continue; /* REP work quantum: bounded extra slices, fixed retired cap. */
-        if (status!=SKR_X64_RUN_HALTED || state.rip<STUB+MEM_TRAP+1 ||
-            state.rip>STUB+MEM_TRAP+1+4*(FREE_POOL-ALLOC_PAGES) ||
-            (state.rip-STUB-MEM_TRAP-1)%4!=0 || state.cr3!=PT || state.cs!=8 ||
+        if (status!=SKR_X64_RUN_HALTED || state.cr3!=PT || state.cs!=8 ||
             state.write_protect!=1 || state.nx_enabled!=0 || state.cr4!=skr_x64_mmu_read_cr4(&pg) ||
-            state.page_fault_active ||
-            ++count>512 || instructions>=200000) break;
+            state.page_fault_active) break;
+        if (state.rip>=STUB+RT_TRAP+1 &&
+            state.rip<STUB+RT_TRAP+2*SKR_UEFI_X64_RUNTIME_SLOT_COUNT &&
+            (state.rip-STUB-RT_TRAP)%2==1) {
+            const unsigned slot=(unsigned)((state.rip-STUB-RT_TRAP-1)/2);
+            printf("runtime-trap slot=%u action=stop-before-return\n",slot);
+            if (slot==SKR_UEFI_X64_RT_GET_VARIABLE)
+                trace_get_variable(&machine,&pg,image,state.registers);
+            break;
+        }
+        if (state.rip<STUB+MEM_TRAP+1 || state.rip>STUB+MEM_TRAP+1+4*(FREE_POOL-ALLOC_PAGES) ||
+            (state.rip-STUB-MEM_TRAP-1)%4!=0 || ++count>512 || instructions>=200000) break;
         const unsigned slot=(unsigned)((state.rip-STUB-MEM_TRAP-1)/4)+ALLOC_PAGES;
         ++calls[slot];
         uint64_t rc=memory_call(&machine,&pg,&arena,&pool,slot,state.registers);

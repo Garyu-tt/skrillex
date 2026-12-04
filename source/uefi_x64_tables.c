@@ -86,6 +86,19 @@ int skr_uefi_x64_boot_table(const uint64_t slots[SKR_UEFI_X64_BOOT_SLOT_COUNT],
     return 1;
 }
 
+int skr_uefi_x64_runtime_table(const uint64_t slots[SKR_UEFI_X64_RUNTIME_SLOT_COUNT],
+                               uint8_t out[SKR_UEFI_X64_RUNTIME_BYTES]) {
+    if (!slots || !out) return 0;
+    uint8_t table[SKR_UEFI_X64_RUNTIME_BYTES] = {0};
+    for (unsigned i = 0; i < SKR_UEFI_X64_RUNTIME_SLOT_COUNT; ++i) {
+        if (!span(slots[i], 1, 1)) return 0;
+        put(table + SKR_UEFI_X64_HEADER_BYTES + 8 * i, 8, slots[i]);
+    }
+    header(table, SKR_UEFI_X64_RUNTIME_SIGNATURE, sizeof table);
+    memcpy(out, table, sizeof table);
+    return 1;
+}
+
 int skr_uefi_x64_prepare_entry(uint64_t image_handle, uint64_t system_table,
                                 uint64_t stack_top, uint64_t return_pc,
                                 SkrUefiX64Entry *out) {

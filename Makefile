@@ -466,5 +466,5 @@ $(BUILD_DIR)/Skrillex-Universal.nro: $(BUILD_DIR)/Skrillex-Universal.elf $(BUILD
 	"$(DEVKITPRO)/tools/bin/elf2nro" "$<" "$@" --nacp="$(word 2,$^)"
 
 # Opt-in bounded diagnostic with a trusted, locally generated GRUB EFI input.
-$(BUILD_DIR)/uefi-grub-probe: tools/uefi_grub_probe.c tools/uefi_grub_mem.inc source/uefi_x64_memory.c source/uefi_x64_services.c $(UEFI_X64_TABLES) $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+$(BUILD_DIR)/uefi-grub-probe: tools/uefi_grub_probe.c tools/uefi_grub_mem.inc tools/uefi_grub_rt.inc source/uefi_x64_memory.c source/uefi_x64_services.c $(UEFI_X64_TABLES) $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
