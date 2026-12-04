@@ -94,4 +94,30 @@ with tempfile.TemporaryDirectory() as tmp:
         assert list(directory.iterdir()) == []
         assert not (root / "missing-parent").exists()
         assert not (root / "missing.bin").exists()
+# Named pipes are not launcher files: opening them without a peer can hang.
+if hasattr(os, "mkfifo"):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        src = root / "raw.bin"
+        dst = root / "packed.bin"
+        fifo = root / "pipe"
+        alias = root / "pipe-link"
+        src.write_bytes(raw)
+        dst.write_bytes(b"existing output")
+        os.mkfifo(fifo)
+        alias.symlink_to(fifo)
+        for path in (fifo, alias):
+            for source, output, diagnostic in (
+                (path, dst, "cannot read raw launcher: expected a regular input file"),
+                (src, path, "cannot write packed launcher: expected a regular output file"),
+            ):
+                refused = subprocess.run([sys.executable, spec.origin, str(source), str(output)],
+                                         capture_output=True, text=True, timeout=3)
+                assert refused.returncode == 2, refused.stderr
+                assert refused.stdout == "" and diagnostic in refused.stderr, refused.stderr
+                assert fifo.is_fifo() and alias.is_symlink() and alias.is_fifo()
+                assert src.read_bytes() == raw and dst.read_bytes() == b"existing output"
+        ok = subprocess.run([sys.executable, spec.origin, str(src), str(dst)],
+                            capture_output=True, text=True, timeout=3)
+        assert ok.returncode == 0 and dst.read_bytes() == p, ok.stderr
 print("Exoboot launcher packaging: PASS")
