@@ -756,7 +756,10 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
                                     segment == SKR_X64_ADDRESS_FLAT && !locked;
         const int memory_and = group == 4 && to_memory &&
                                ((opcode == 0x83 && decoded.width >= 32) || dword_and_imm32);
-        const int memory_or = opcode == 0x83 && group == 1 && to_memory && decoded.width >= 32;
+        const int dword_or_imm32 = system_mode && opcode == 0x81 && decoded.width == 32 &&
+                                   segment == SKR_X64_ADDRESS_FLAT && !locked;
+        const int memory_or = group == 1 && to_memory &&
+                              ((opcode == 0x83 && decoded.width >= 32) || dword_or_imm32);
         const int rmw_group = adc || sbb || byte_and || byte_memory_sub || byte_memory_or || byte_memory_add_or_xor ||
                               (opcode == 0x83 && (group == 0 || group == 5)) || memory_and || memory_or;
         if (!test_group && (to_memory || operand16 || opcode == 0x80) &&
