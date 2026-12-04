@@ -213,6 +213,19 @@ static int reference_release(const SkrMachine *map, const SkrX64MmuConfig *pagin
     return 1;
 }
 
+/* The physical code dump is only an operand witness when the prepared
+   guest execution mapping still resolves every opcode byte identically. */
+static int reference_call_site(const SkrMachine *map, const SkrX64MmuConfig *paging,
+                               const SkrX64SystemState *state, uint64_t pc) {
+    if ((state->cr3_loaded && state->cr3!=paging->cr3) || pc>UINT64_MAX-3) return 0;
+    for (unsigned i=0;i<4;++i) {
+        SkrX64MmuResult walked;
+        if (skr_x64_mmu_probe(map,paging,pc+i,SKR_X64_MMU_EXECUTE,3,&walked) ||
+            walked.physical_address!=pc+i) return 0;
+    }
+    return 1;
+}
+
 static int first_entry(SkrMachine *map, const SkrPe64Image *image,
                        const SkrX64MmuConfig *paging, uint8_t *services, int extended, SkrEfiPages *pages) {
     enum { TABLE=0x5000, THUNK=0x6000, END=THUNK+8, LOADED_IMAGE=TABLE+512, IMAGE_HANDLE=0x10000,
@@ -344,7 +357,8 @@ static int first_entry(SkrMachine *map, const SkrPe64Image *image,
                 /* Match only the observed fixture CALL [R15+0x48]; this is
                    a read-only diagnostic, not general decoding or dispatch. */
                 static const uint8_t call[] = {0x41,0xff,0x57,0x48};
-                if (extended==2 && pool_released && !memcmp(bytes,call,sizeof call)) {
+                if (extended==2 && pool_released && !memcmp(bytes,call,sizeof call) &&
+                    reference_call_site(map,paging,&state,result.guest_pc)) {
                     const uint64_t base=state.registers[15];
                     uint8_t target[8];
                     printf("Entry indirect call: R15=0x%" PRIx64 " offset=0x48",base);

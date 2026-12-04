@@ -97,6 +97,7 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
         returned = "FreePages returned: address=0x400000 pages=6 resume RIP=0x16519"
         pool_freed = "FreePool returned: address=0x406000 resume RIP=0x16565"
         if next_service:
+            assert valid.stdout.count("Entry indirect call:") == 1
             assert valid.stdout.count("Entry indirect call: R15=0x0 offset=0x48 target unavailable") == 1
             assert valid.stdout.index(stop) < valid.stdout.index("Entry indirect call:")
             assert valid.stdout.count(returned) == 1
@@ -117,6 +118,7 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
         print(result.stdout, end="")
         assert result.returncode == 1 and "Signature verification failed" in result.stdout
         assert "Entry stop:" not in result.stdout
+        assert "Entry indirect call:" not in result.stdout
         assert "OpenProtocol dispatched:" not in result.stdout
         assert "OpenProtocol stopped" not in result.stdout
         assert "no ConsoleIn" not in result.stdout
