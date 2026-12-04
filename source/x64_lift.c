@@ -508,6 +508,17 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             decoded.memory_access.data_register = (uint8_t)decoded.source;
         }
         if (memory_bit_modify) decoded.operation = secondary == 0xb3 ? USIR_OP_IXOR : USIR_OP_IOR;
+    } else if (system_mode && (opcode == 0xa1 || opcode == 0xa3) &&
+               ((!rex && position == 1) || (rex == 0x48 && position == 2))) {
+        if (size - position < 8) return DECODE_INCOMPLETE;
+        decoded.kind = X64_MEMORY;
+        decoded.memory_access = (SkrX64MemoryAccess){
+            .displacement = read_le(code + position, 8),
+            .base_register = SKR_X64_NO_ADDRESS_REGISTER,
+            .index_register = SKR_X64_NO_ADDRESS_REGISTER,
+            .width = (uint8_t)(decoded.width / 8), .is_store = opcode == 0xa3, .data_register = 0 /* RAX */
+        };
+        position += 8;
     } else if (opcode >= 0xb0 && opcode <= 0xbf) {
         unsigned count = decoded.width / 8;
         if (size - position < count) return DECODE_INCOMPLETE;
