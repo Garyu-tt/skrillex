@@ -98,6 +98,22 @@ def main():
                 assert rejected.returncode == 3 and not rejected.stdout, rejected
                 assert b"stop=guest port I/O fault" in rejected.stderr, rejected
                 assert f"port={port:04x}".encode() in rejected.stderr, rejected
+        # Enabled data ports still reject misaligned/cross-window accesses;
+        # the address latch is only mapped for dword accesses.
+        for port, width in ((0xcf8, 1), (0xcf8, 2), (0xcfd, 2), (0xcfd, 4),
+                            (0xcfe, 4), (0xcff, 2), (0xcff, 4)):
+            for opcode in ({1: "ec", 2: "66 ed", 4: "ed"}[width],
+                           {1: "ee", 2: "66 ef", 4: "ef"}[width]):
+                invalid = image()
+                code = (bytes.fromhex("ba f8 0c 00 00 b8 00 12 34 80 ef")
+                        + b"\xba" + struct.pack("<I", port) + bytes.fromhex(opcode + " f4"))
+                invalid[3072:3072 + len(code)] = code
+                kernel.write_bytes(invalid)
+                rejected = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
+                                          capture_output=True, timeout=30)
+                assert rejected.returncode == 3 and not rejected.stdout, rejected
+                assert b"stop=guest port I/O fault" in rejected.stderr, rejected
+                assert f"port={port:04x}".encode() in rejected.stderr, rejected
         # Unrelated ports remain fail-closed.
         unknown_port = image()
         unknown_port[3072:3078] = bytes.fromhex("ba 34 12 00 00 ec")
