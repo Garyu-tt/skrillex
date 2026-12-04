@@ -96,6 +96,21 @@ static uint32_t shift_group(unsigned g,uint32_t a,unsigned count,unsigned width)
  if(count==1)oflag=g==4?((a>>(width-1))^cflag):g==5?sign:0;
  commonflags(a);sflag=a>>(width-1);return a;
 }
+/* Group 2: complete instruction fetch and operand read before changing
+ * flags or the destination. A failed read must not reach the ALU. */
+static int group2(unsigned op,unsigned fs,unsigned width){
+ unsigned m=byte();
+ if(fault)return 0;
+ Operand dst=decode(m,fs);
+ if(fault)return 0;
+ unsigned count=(op==0xc0||op==0xc1)?byte():(op==0xd0||op==0xd1)?1:r[1];
+ if(fault)return 0;
+ uint32_t a=width==8?get8(dst):width==16?get16(dst):get(dst);
+ if(fault)return 0;
+ uint32_t v=shift_group(m>>3&7,a,count,width);
+ if(width==8)put8(dst,v);else if(width==16)put16(dst,v);else put(dst,v);
+ return !fault;
+}
 /* XADD: sample both operands, exchange source, then store the sum.
  * Store destination last for the register-alias case. */
 static int xadd(unsigned ext,unsigned fs,unsigned os16,unsigned locked){
@@ -230,7 +245,7 @@ static int step16(unsigned op,unsigned fs){unsigned m,g;uint32_t a,b,v;Operand o
  if(op==0x69||op==0x6b){m=byte();g=m>>3&7;o=decode(m,fs);b=op==0x69?imm16():(uint32_t)(int32_t)(int8_t)byte();return imul16((Operand){1,g,0},(int16_t)get16(o),(int16_t)b);}
  if(op==0x98){put16((Operand){1,0,0},(uint16_t)(int16_t)(int8_t)r[0]);return 1;}
  if(op==0x99){put16((Operand){1,2,0},r[0]&0x8000?65535:0);return 1;}
- if(op==0xc1||op==0xd1||op==0xd3){m=byte();g=m>>3&7;o=decode(m,fs);b=op==0xc1?byte():op==0xd1?1:r[1];v=shift_group(g,get16(o),b,16);put16(o,v);return !fault;}
+ if(op==0xc1||op==0xd1||op==0xd3)return group2(op,fs,16);
  if(op==0x81||op==0x83){m=byte();g=m>>3&7;o=decode(m,fs);b=op==0x81?imm16():(uint32_t)(int32_t)(int8_t)byte();a=get16(o);v=alu16(g,a,b);if(g!=7)put16(o,v);return !fault;}
  if(op==0x89||op==0x8b||op==0x85||op==0x39||op==0x3b||op==0x01||op==0x03||op==0x29||op==0x2b||op==0x31||op==0x33||op==0x09||op==0x0b||op==0x11||op==0x13||op==0x19||op==0x1b||op==0x21||op==0x23){m=byte();g=m>>3&7;o=decode(m,fs);if(op==0x89)put16(o,r[g]);else if(op==0x8b)put16((Operand){1,g,0},get16(o));else if(op==0x85)(void)alu16(4,get16(o),r[g]);else{unsigned group=op>>3&7;Operand dest=(op&2)?(Operand){1,g,0}:o;v=alu16(group,get16(dest),(op&2)?get16(o):r[g]);if(group!=7)put16(dest,v);}return !fault;}
  if(op==0xc7){m=byte();if((m>>3&7)!=0)return 0;o=decode(m,fs);v=imm16();put16(o,v);return !fault;}
@@ -1357,8 +1372,8 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  else if(g==6||g==7){uint64_t bits=((uint64_t)r[2]<<32)|r[0];if(!a){report("Guest divide by zero at %08x\n",start);return 0;}if(g==6){uint64_t quot=bits/a;if(quot>UINT32_MAX){report("Guest divide overflow at %08x\n",start);return 0;}r[0]=(uint32_t)quot;r[2]=(uint32_t)(bits%a);}else{int64_t dividend=(int64_t)bits,divisor=(int32_t)a;if(dividend==INT64_MIN&&divisor==-1){report("Guest signed divide overflow at %08x\n",start);return 0;}int64_t quot=dividend/divisor;if(quot<INT32_MIN||quot>INT32_MAX){report("Guest signed divide overflow at %08x\n",start);return 0;}r[0]=(uint32_t)quot;r[2]=(uint32_t)(dividend%divisor);}}
  else goto unsupported;
  break;
- case 0xc0:case 0xd0:case 0xd2:m=byte();g=m>>3&7;o=decode(m,fs);b=op==0xc0?byte():op==0xd0?1:r[1];v=shift_group(g,get8(o),b,8);put8(o,v);break;
- case 0xc1:case 0xd1:case 0xd3:m=byte();g=m>>3&7;o=decode(m,fs);b=op==0xc1?byte():op==0xd1?1:r[1];v=shift_group(g,get(o),b,32);put(o,v);break;
+ case 0xc0:case 0xd0:case 0xd2:if(!group2(op,fs,8))return 0;break;
+ case 0xc1:case 0xd1:case 0xd3:if(!group2(op,fs,32))return 0;break;
  case 0x69:case 0x6b:m=byte();g=m>>3&7;o=decode(m,fs);b=op==0x69?imm():(uint32_t)(int32_t)(int8_t)byte();{int64_t product=(int64_t)(int32_t)get(o)*(int32_t)b;r[g]=(uint32_t)product;cflag=oflag=product!=(int64_t)(int32_t)r[g];}break;
  case 0xff:m=byte();g=m>>3&7;o=decode(m,fs);if(g==2||g==4){v=get(o);int ap=api_call(v,g==2);if(ap==0)return 0;if(ap==1)break;if(v>=base&&v-base<size){if(g==2)push(ip);ip=v;break;}report("Indirect transfer not implemented at %08x target=%08x slot=%08x\n",start,v,o.addr);return 0;}if(g==6){v=get(o);push(v);break;}if(g<=1){unsigned old=cflag;v=alu(g?5:0,get(o),1);put(o,v);cflag=old;break;}goto unsupported;
  default:goto unsupported;}
