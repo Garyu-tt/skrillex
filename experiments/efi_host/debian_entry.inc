@@ -117,6 +117,56 @@ static int allocate_reference(const SkrMachine *map, const SkrX64MmuConfig *pagi
     return 1;
 }
 
+/* Only the first pinned arena query is dispatched; this is not the complete
+   firmware memory map and is not suitable for ExitBootServices. */
+static int reference_memory_map(const SkrMachine *map, const SkrX64MmuConfig *paging,
+                                const SkrPe64Image *image, SkrX64SystemState *state,
+                                SkrEfiPages *pages, uint64_t *return_pc, uint64_t *map_bytes) {
+    uint8_t ret[8], capacity[8], version[8];
+    const uint64_t rsp=state->registers[4], size=state->registers[1], buffer=state->registers[2];
+    if ((state->cr3_loaded && state->cr3!=paging->cr3) || rsp>UINT64_MAX-48 ||
+        buffer!=pages->base || !observe_span(map,paging,rsp,8,ret) ||
+        !observe_span(map,paging,rsp+40,8,version) ||
+        !observe_span(map,paging,size,8,capacity) || observed_le(capacity,8)!=12288) return 0;
+    const uint64_t resume=observed_le(ret,8);
+    if (resume<image->code_start || resume-image->code_start>=image->code_size) return 0;
+    const uint64_t out[]={size,buffer,state->registers[8],state->registers[9],observed_le(version,8)};
+    const size_t lengths[]={8,12288,8,8,4};
+    for (unsigned n=0; n<5; ++n) {
+        if (!out[n] || out[n]>UINT64_MAX-(lengths[n]-1)) return 0;
+        const uint64_t last=out[n]+lengths[n]-1;
+        if (out[n]<=rsp+47 && rsp<=last) return 0;
+        for (unsigned k=0; k<n; ++k)
+            if (out[n]<=out[k]+lengths[k]-1 && out[k]<=last) return 0;
+        if (!observe_span(map,paging,out[n],lengths[n],NULL)) return 0;
+        for (size_t i=0; i<lengths[n]; ++i) {
+            SkrX64MmuResult walked;
+            if (skr_x64_mmu_probe(map,paging,out[n]+i,SKR_X64_MMU_WRITE,3,&walked) ||
+                walked.physical_address!=out[n]+i) return 0;
+        }
+    }
+    state->registers[0]=skr_efi_get_memory_map(pages,out[0],out[1],out[2],out[3],out[4]);
+    *return_pc=resume;
+    *map_bytes=0;
+    if (!state->registers[0]) {
+        uint64_t key,stride,revision;
+        if (skr_machine_read_le(map,size,8,map_bytes) || *map_bytes!=120 ||
+            skr_machine_read_le(map,out[2],8,&key) || key!=pages->key ||
+            skr_machine_read_le(map,out[3],8,&stride) || stride!=40 ||
+            skr_machine_read_le(map,out[4],4,&revision) || revision!=1) return 0;
+        const uint64_t counts[]={6,1,pages->count-7};
+        uint64_t base=pages->base;
+        for (unsigned i=0; i<3; ++i) {
+            uint64_t type,address,count,desc=buffer+i*stride;
+            if (skr_machine_read_le(map,desc,4,&type) || type!=(i==2?7u:2u) ||
+                skr_machine_read_le(map,desc+8,8,&address) || address!=base ||
+                skr_machine_read_le(map,desc+24,8,&count) || count!=counts[i]) return 0;
+            base+=count*PAGE;
+        }
+    }
+    return 1;
+}
+
 static int first_entry(SkrMachine *map, const SkrPe64Image *image,
                        const SkrX64MmuConfig *paging, uint8_t *services, int extended, SkrEfiPages *pages) {
     enum { TABLE=0x5000, THUNK=0x6000, END=THUNK+8, LOADED_IMAGE=TABLE+512, IMAGE_HANDLE=0x10000,
@@ -158,7 +208,7 @@ static int first_entry(SkrMachine *map, const SkrPe64Image *image,
         .rflags=2,.defined_flags=SKR_X64_SYSTEM_DEFINED_FLAGS,
         .registers={[1]=IMAGE_HANDLE,[2]=TABLE,[4]=0x8000-40}};
     size_t retired=0;
-    int allocated=0, pooled=0;
+    int allocated=0, pooled=0, described=0;
     for (unsigned step=0; step<budget; ++step) {
         if (state.rip<image->code_start || state.rip-image->code_start>=image->code_size) {
             uint64_t resume,address=0;
@@ -169,7 +219,9 @@ static int first_entry(SkrMachine *map, const SkrPe64Image *image,
                 (service==THUNK+5 && allocated && !pooled)?SKR_EFI_ALLOCATE_POOL_SLOT:0;
             if ((service==THUNK+3 &&
                  open_reference_protocol(map,paging,image,&state,IMAGE_HANDLE,LOADED_IMAGE,&resume)) ||
-                (slot && allocate_reference(map,paging,image,&state,pages,slot,&resume,&address))) {
+                (slot && allocate_reference(map,paging,image,&state,pages,slot,&resume,&address)) ||
+                (service==THUNK+2 && pooled && !described &&
+                 reference_memory_map(map,paging,image,&state,pages,&resume,&address))) {
                 SkrX64RunResult result={0};
                 SkrX64RunStatus rc=skr_x64_run_system(map,paging,&sys,service,1,
                                                        &state,1,SKR_X64_RUN_REFERENCE,&result);
@@ -186,6 +238,10 @@ static int first_entry(SkrMachine *map, const SkrPe64Image *image,
                 }else if (service==THUNK+5) {
                     pooled=1;
                     printf("AllocatePool returned: status=0x%" PRIx64 " size=24 address=0x%" PRIx64
+                           " resume RIP=0x%" PRIx64 "\n",state.registers[0],address,state.rip);
+                }else if (service==THUNK+2) {
+                    described=1;
+                    printf("GetMemoryMap returned: status=0x%" PRIx64 " bytes=%" PRIu64
                            " resume RIP=0x%" PRIx64 "\n",state.registers[0],address,state.rip);
                 }else if (state.registers[0]==SKR_REF_EFI_INVALID_PARAMETER)
                     printf("OpenProtocol returned EFI_INVALID_PARAMETER: no ConsoleIn, resume RIP=0x%" PRIx64 "\n",state.rip);
