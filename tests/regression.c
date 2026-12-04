@@ -120,11 +120,19 @@ static void loop_rel8_fixture(void){
   sflag=(seed>>4)&1u;oflag=(seed>>5)&1u;aflag=(seed>>6)&1u;
   unsigned before_steps=steps,before_trace=trace_count;
   memcpy(trace_before,trace_ring,sizeof trace_before);
-  assert(!step()&&fault&&ip==base+size);
+  assert(!step()&&fault&&ip==base);
   assert(!memcmp(before,r,sizeof before));
   assert(zflag==(seed&1u)&&cflag==((seed>>1)&1u)&&pflag==((seed>>2)&1u)&&dflag==((seed>>3)&1u));
   assert(sflag==((seed>>4)&1u)&&oflag==((seed>>5)&1u)&&aflag==((seed>>6)&1u));
   assert(steps==before_steps&&trace_count==before_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+  /* Map the missing displacement and retry from the reported EIP. */
+  size=2;program[1]=0;fault=0;
+  if(op!=0xe3)before[1]--;
+  assert(step()&&!fault&&ip==base+2);
+  assert(!memcmp(before,r,sizeof before));
+  assert(zflag==(seed&1u)&&cflag==((seed>>1)&1u)&&pflag==((seed>>2)&1u)&&dflag==((seed>>3)&1u));
+  assert(sflag==((seed>>4)&1u)&&oflag==((seed>>5)&1u)&&aflag==((seed>>6)&1u));
+  assert(steps==before_steps+1&&trace_count==before_trace+1);
  }
  size=sizeof program;
  for(unsigned op=0xe0;op<=0xe3;op++)for(unsigned zero=0;zero<2;zero++)
