@@ -1276,6 +1276,15 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  }
  if(repeat==0xf3&&op==0x90&&!os16&&!fs)goto completed;
  if(repeat)goto unsupported;
+ if(op==0xd5){ /* AAD imm8 always operates on AX. */
+  unsigned radix=byte();
+  if(fault)return 0;
+  uint8_t result=(uint8_t)ga(r[0]&255,((r[0]>>8)&255)*radix);
+  put16((Operand){1,0,0},result);
+  commonflags(result);
+  sflag=result>>7;
+  goto completed;
+ }
  if(op==0xf0){
   unsigned locked=byte();
   if(locked==0x0f){unsigned ext=byte();if((ext==0xc0||ext==0xc1)&&xadd(ext,fs,os16,1))goto completed;if((ext==0xb0||ext==0xb1)&&cmpxchg(ext,fs,os16,1))goto completed;if(ext==0xc7&&cmpxchg8b(fs))goto completed;if((ext==0xab||ext==0xb3||ext==0xbb||ext==0xba)&&bit_op(ext,fs,os16?16:32,1))goto completed;goto unsupported;}
