@@ -120,4 +120,28 @@ if hasattr(os, "mkfifo"):
         ok = subprocess.run([sys.executable, spec.origin, str(src), str(dst)],
                             capture_output=True, text=True, timeout=3)
         assert ok.returncode == 0 and dst.read_bytes() == p, ok.stderr
+# A dangling output link is not an absent output pathname. Do not create its target.
+if hasattr(os, "symlink") and os.name != "nt":
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        src = root / "raw.bin"
+        target = root / "destination.bin"
+        alias = root / "output-link"
+        src.write_bytes(raw)
+        alias.symlink_to(target.name)
+        def run(output):
+            return subprocess.run([sys.executable, spec.origin, str(src), str(output)],
+                                  capture_output=True, text=True, timeout=15)
+        refused = run(alias)
+        assert refused.returncode == 2, refused.stderr
+        assert refused.stdout == "" and "cannot write packed launcher: dangling output symlink" in refused.stderr
+        assert alias.is_symlink() and os.readlink(alias) == target.name and not target.exists()
+        assert src.read_bytes() == raw
+        # A genuinely absent output and a link to an existing regular output remain supported.
+        created = run(target)
+        assert created.returncode == 0 and target.read_bytes() == p, created.stderr
+        target.write_bytes(b"old output")
+        replaced = run(alias)
+        assert replaced.returncode == 0 and target.read_bytes() == p, replaced.stderr
+        assert alias.is_symlink() and os.readlink(alias) == target.name and src.read_bytes() == raw
 print("Exoboot launcher packaging: PASS")
