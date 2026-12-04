@@ -61,7 +61,8 @@ with a deliberately small simulated EFI table and arena. This is separate
 from the QEMU disk boot below and from direct Ubuntu kernel replay. It
 does not provide a boot disk to this GRUB executable.
 
-On a Linux host with the C toolchain, OpenSSL development files, Python
+On a Linux host with the C toolchain, OpenSSL development files,
+Python 3.8 or newer (with `os.memfd_create` and Linux file-sealing support),
 and `sbverify`, use the image and CA from the exact authenticated Debian
 packages listed in
 [`debian_grub_preflight.py`](../experiments/efi_host/debian_grub_preflight.py).
