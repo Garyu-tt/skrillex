@@ -47,16 +47,20 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
         assert "Entry stop: retired=128 RIP=0x18f6f step budget exhausted" in valid.stdout
         assert "OpenProtocol stopped" not in valid.stdout
         assert "no ConsoleIn" not in valid.stdout
+        assert "AllocatePages returned:" not in valid.stdout
     if extended_entry:
         dispatch = "OpenProtocol dispatched: LoadedImage, resume RIP=0x14dde"
         refused = "OpenProtocol returned EFI_INVALID_PARAMETER: no ConsoleIn, resume RIP=0x14dde"
-        next_call = "Entry service boundary: AllocatePages (not dispatched)"
-        stop = "Entry stop: retired=452 RIP=0x6000 outside image code"
+        allocated = "AllocatePages returned: status=0x0 pages=6 address=0x400000 resume RIP=0x1662b"
+        next_call = "Entry service boundary: AllocatePool (not dispatched)"
+        stop = "Entry stop: retired=466 RIP=0x6005 outside image code"
         assert valid.stdout.count(dispatch) == 1
         assert valid.stdout.count(refused) == 1
         assert valid.stdout.index(dispatch) < valid.stdout.index(refused)
-        assert valid.stdout.index(refused) < valid.stdout.index(next_call) < valid.stdout.index(stop)
-        assert "OpenProtocol return stopped:" not in valid.stdout
+        assert valid.stdout.count(allocated) == 1
+        assert valid.stdout.index(refused) < valid.stdout.index(allocated)
+        assert valid.stdout.index(allocated) < valid.stdout.index(next_call) < valid.stdout.index(stop)
+        assert "Entry firmware return stopped:" not in valid.stdout
     if large_arena:
         assert "8192 pages allocated, 16 more allocated" in valid.stdout
     with tempfile.TemporaryDirectory() as temp:
@@ -71,7 +75,8 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
         assert "OpenProtocol dispatched:" not in result.stdout
         assert "OpenProtocol stopped" not in result.stdout
         assert "no ConsoleIn" not in result.stdout
-        assert "AllocatePages (not dispatched)" not in result.stdout
+        assert "AllocatePages returned:" not in result.stdout
+        assert "AllocatePool (not dispatched)" not in result.stdout
         assert "Preflight passed" not in result.stdout
         assert "Physical image map:" not in result.stdout
 
