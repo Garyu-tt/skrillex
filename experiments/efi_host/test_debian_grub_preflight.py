@@ -76,7 +76,7 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
         ownership = "Exact arena ownership verified: 8192 pages"
         exact = "AllocatePages returned: status=0x0 pages=8192 address=0x410000 resume RIP=0x1662b"
         second_pool = "Second AllocatePool returned: status=0x0 size=24 address=0x407000 resume RIP=0x166b6"
-        stop = ("Entry stop: retired=1284 RIP=0x6001 outside image code" if next_service else
+        stop = ("Entry stop: retired=1312 RIP=0x6006 outside image code" if next_service else
                 "Entry stop: retired=1024 RIP=0x17267 step budget exhausted")
         assert valid.stdout.count(dispatch) == 1
         assert valid.stdout.count(refused) == 1
@@ -92,12 +92,15 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
         assert valid.stdout.count(second_pool) == 1
         assert valid.stdout.index(memory_map) < valid.stdout.index(ownership) < valid.stdout.index(exact)
         assert valid.stdout.index(exact) < valid.stdout.index(second_pool) < valid.stdout.index(stop)
-        boundary = "Entry service boundary: FreePages (not dispatched)"
+        returned = "FreePages returned: address=0x400000 pages=6 resume RIP=0x16519"
+        boundary = "Entry service boundary: FreePool (not dispatched)"
         if next_service:
+            assert valid.stdout.count(returned) == 1
             assert valid.stdout.count(boundary) == 1
-            assert valid.stdout.index(second_pool) < valid.stdout.index(boundary) < valid.stdout.index(stop)
+            assert valid.stdout.index(second_pool) < valid.stdout.index(returned)
+            assert valid.stdout.index(returned) < valid.stdout.index(boundary) < valid.stdout.index(stop)
         else:
-            assert boundary not in valid.stdout
+            assert returned not in valid.stdout and boundary not in valid.stdout
         assert "Entry firmware return stopped:" not in valid.stdout
     if large_arena:
         assert "8192 pages allocated, 16 more allocated" in valid.stdout
@@ -117,6 +120,7 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
         assert "AllocatePages returned:" not in result.stdout
         assert "AllocatePool returned:" not in result.stdout
         assert "GetMemoryMap returned:" not in result.stdout
+        assert "FreePages returned:" not in result.stdout
         assert "Preflight passed" not in result.stdout
         assert "Physical image map:" not in result.stdout
 
