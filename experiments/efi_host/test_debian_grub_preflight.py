@@ -112,22 +112,27 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
         damaged = Path(temp) / "changed.efi"
         data[0x1000] ^= 1
         damaged.write_bytes(data)
-        result = subprocess.run([*command, damaged, ca], timeout=20,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        print(result.stdout, end="")
-        assert result.returncode == 1 and "Signature verification failed" in result.stdout
-        assert "Entry stop:" not in result.stdout
-        assert "OpenProtocol dispatched:" not in result.stdout
-        assert "OpenProtocol stopped" not in result.stdout
-        assert "no ConsoleIn" not in result.stdout
-        assert "Exact arena ownership verified:" not in result.stdout
-        assert "AllocatePages returned:" not in result.stdout
-        assert "AllocatePool returned:" not in result.stdout
-        assert "GetMemoryMap returned:" not in result.stdout
-        assert "FreePages returned:" not in result.stdout
-        assert "FreePool returned:" not in result.stdout
-        assert "Preflight passed" not in result.stdout
-        assert "Physical image map:" not in result.stdout
+        other_ca = Path(temp) / "changed-ca.der"
+        ca_bytes = bytearray(ca.read_bytes())
+        ca_bytes[-1] ^= 1
+        other_ca.write_bytes(ca_bytes)
+        for program, anchor, reason in (
+            (damaged, ca, "Signature verification failed"),
+            (image, other_ca, "Preflight rejected: unexpected Debian CA"),
+        ):
+            result = subprocess.run([*command, program, anchor], timeout=20,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            print(result.stdout, end="")
+            assert result.returncode == 1 and reason in result.stdout
+            for marker in (
+                "Signature verification OK", "Entry stop:", "Entry indirect call:",
+                "OpenProtocol dispatched:", "OpenProtocol stopped", "no ConsoleIn",
+                "Exact arena ownership verified:", "AllocatePages returned:",
+                "AllocatePool returned:", "GetMemoryMap returned:",
+                "FreePages returned:", "FreePool returned:",
+                "Preflight passed", "Physical image map:",
+            ):
+                assert marker not in result.stdout, (reason, marker)
 
 
 if __name__ == "__main__":
