@@ -17,6 +17,7 @@ enum {
     SKR_UEFI_X64_RUNTIME_BYTES = 24 + 8 * SKR_UEFI_X64_RUNTIME_SLOT_COUNT,
     SKR_UEFI_X64_RT_GET_VARIABLE = 6,
     SKR_UEFI_X64_CONFIG_ENTRY_BYTES = 24,
+    SKR_UEFI_X64_LOADED_IMAGE_BYTES = 96,
     SKR_UEFI_X64_BS_GET_MEMORY_MAP = 4,
     SKR_UEFI_X64_BS_HANDLE_PROTOCOL = 16,
     SKR_UEFI_X64_BS_RESERVED = 17,
@@ -59,6 +60,13 @@ int skr_uefi_x64_boot_table(const uint64_t slots[SKR_UEFI_X64_BOOT_SLOT_COUNT],
 /* Serialize slot addresses only; no runtime service is implemented here. */
 int skr_uefi_x64_runtime_table(const uint64_t slots[SKR_UEFI_X64_RUNTIME_SLOT_COUNT],
                                uint8_t out[SKR_UEFI_X64_RUNTIME_BYTES]);
+
+/* In-memory image fixture only: no parent, source device, file path,
+ * load options, or unload callback. Code/data are EFI loader types. */
+extern const uint8_t skr_uefi_x64_loaded_image_guid[16];
+int skr_uefi_x64_loaded_image(uint64_t system_table, uint64_t image_base,
+                              uint64_t image_size,
+                              uint8_t out[SKR_UEFI_X64_LOADED_IMAGE_BYTES]);
 
 enum { SKR_UEFI_X64_ENTRY_STACK_BYTES = 40 };
 typedef struct SkrUefiX64Entry {

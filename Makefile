@@ -468,3 +468,13 @@ $(BUILD_DIR)/Skrillex-Universal.nro: $(BUILD_DIR)/Skrillex-Universal.elf $(BUILD
 # Opt-in bounded diagnostic with a trusted, locally generated GRUB EFI input.
 $(BUILD_DIR)/uefi-grub-probe: tools/uefi_grub_probe.c tools/uefi_grub_mem.inc tools/uefi_grub_rt.inc source/uefi_x64_memory.c source/uefi_x64_services.c $(UEFI_X64_TABLES) $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+# Optional host fixture generator (requires an x86-64 GNU assembler/objcopy).
+.PHONY: check-uefi-grub-loaded-image
+check-uefi-grub-loaded-image: $(BUILD_DIR)/uefi-grub-probe
+	as --64 -o "$(BUILD_DIR)/uefi-loaded-image-fixture.o" tests/uefi_loaded_image_probe.S
+	objcopy -j .text -O binary "$(BUILD_DIR)/uefi-loaded-image-fixture.o" "$(BUILD_DIR)/uefi-loaded-image-fixture.bin"
+	python3 tests/make_uefi_loaded_image_probe.py "$(BUILD_DIR)/uefi-loaded-image-fixture.bin" "$(BUILD_DIR)/uefi-loaded-image-fixture.efi"
+	"$(BUILD_DIR)/uefi-grub-probe" "$(BUILD_DIR)/uefi-loaded-image-fixture.efi" > "$(BUILD_DIR)/uefi-loaded-image-fixture.log"
+	grep -Fx 'handle-calls=4 errors=3' "$(BUILD_DIR)/uefi-loaded-image-fixture.log"
+	grep -Eq 'rip=0x9000801 .* rax=0x0 ' "$(BUILD_DIR)/uefi-loaded-image-fixture.log"

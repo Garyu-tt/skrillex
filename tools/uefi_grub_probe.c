@@ -14,7 +14,7 @@
 
 enum { PAGE=4096, PT=0x100000, STACK=0x200000, STACK_SIZE=65536,
        IMAGE=0x400000, STUB=0x9000000, DATA=STUB+PAGE,
-       RETURN=STUB+0x800 };
+       RETURN=STUB+0x800, IMG_INTERFACE=STUB+2*PAGE, IMG_HANDLE=DATA+0x700, HANDLE_TRAP=0x560 };
 
 enum { TEXT=0x900, TEXT_MODE=0x980, CAPTURE=0xa00, CAPACITY=512, TEXT_CODE=0x200 };
 _Static_assert(DATA+CAPTURE==0x9001a00 && CAPACITY==512, "console thunks require fixed scratch address");
@@ -41,6 +41,21 @@ static void put(uint8_t *p, uint64_t value) {
 
 #include "uefi_grub_mem.inc"
 #include "uefi_grub_rt.inc"
+
+_Static_assert(MEM_TRAP+4*(FREE_POOL-ALLOC_PAGES)+2<=HANDLE_TRAP &&
+               HANDLE_TRAP+2<=RT_TRAP, "handle trap overlaps service thunks");
+
+/* Only the loaded image handle and its immutable metadata exist here. No
+ * protocol installation, guest driver delegation, files, or host pointers. */
+static uint64_t handle_protocol(const SkrMachine *m,const SkrX64MmuConfig *pg,
+                                const SkrPe64Image *image,const uint64_t *v) {
+    uint8_t guid[16];
+    if (v[1]!=IMG_HANDLE || !trace_read(m,pg,image,v[2],guid,sizeof guid) ||
+        !span(m,pg,v[8],8,1) || overlap(v[2],sizeof guid,v[8],8)) return SKR_EFI_INVALID;
+    if (memcmp(guid,skr_uefi_x64_loaded_image_guid,sizeof guid))
+        return UINT64_C(0x8000000000000003); /* EFI_UNSUPPORTED */
+    return store(m,pg,v[8],IMG_INTERFACE,8) ? 0 : SKR_EFI_INVALID;
+}
 
 /* Cheap diagnostics for comparing identical runs, not a MAC. */
 static uint64_t fold(uint64_t h,const void *bytes,size_t n) {
@@ -73,7 +88,7 @@ static SkrPe64Status load(const char *path,SkrPe64Image *image) {
 
 static int probe(const SkrPe64Image *image,SkrX64RunMode mode) {
     uint8_t tables[3*PAGE]={0}, code[PAGE]={0}, data[PAGE]={0};
-    uint8_t stack[STACK_SIZE]={0};
+    uint8_t stack[STACK_SIZE]={0}, image_interface[SKR_UEFI_X64_LOADED_IMAGE_BYTES]={0};
     static uint8_t arena_bytes[ARENA_BYTES];
     SkrEfiArena arena,pool;
     if (!skr_efi_arena_init(&arena,ARENA,ARENA_PAGES) ||
@@ -83,7 +98,9 @@ static int probe(const SkrPe64Image *image,SkrX64RunMode mode) {
     put(tables,PT+PAGE+3);
     put(tables+PAGE,PT+PAGE*2+3);
     for (unsigned i=0;i<((ARENA+ARENA_BYTES+0x1fffffu)/0x200000u);++i) put(tables+PAGE*2+i*8,i*UINT64_C(0x200000)+0x83);
-    if (!map(&machine,PT,tables,sizeof tables,r|w) ||
+    if (!skr_uefi_x64_loaded_image(DATA,IMAGE,image->size,image_interface) ||
+        !map(&machine,IMG_INTERFACE,image_interface,sizeof image_interface,r) ||
+        !map(&machine,PT,tables,sizeof tables,r|w) ||
         !map(&machine,STACK,stack,sizeof stack,r|w) ||
         !map(&machine,STUB,code,sizeof code,r|x) ||
         !map(&machine,DATA,data,sizeof data,r|w) ||
@@ -112,13 +129,15 @@ static int probe(const SkrPe64Image *image,SkrX64RunMode mode) {
         const unsigned off=MEM_TRAP+(j-ALLOC_PAGES)*4;
         slots[j]=STUB+off; code[off]=0xf4; code[off+1]=0xc3;
     }
+    slots[SKR_UEFI_X64_BS_HANDLE_PROTOCOL]=STUB+HANDLE_TRAP;
+    code[HANDLE_TRAP]=0xf4; code[HANDLE_TRAP+1]=0xc3;
     for (unsigned j=0;j<SKR_UEFI_X64_RUNTIME_SLOT_COUNT;++j) {
         const unsigned off=RT_TRAP+j*2;
         runtime[j]=STUB+off; code[off]=0xf4; code[off+1]=0xf4;
     }
     if (!skr_uefi_x64_runtime_table(runtime,data+RT_TABLE) ||
         !skr_uefi_x64_boot_table(slots,data+0x200) || !skr_uefi_x64_system_table(&pointers,data) ||
-        !skr_uefi_x64_prepare_entry(DATA+0x700,DATA,STACK+STACK_SIZE,RETURN,&entry))
+        !skr_uefi_x64_prepare_entry(IMG_HANDLE,DATA,STACK+STACK_SIZE,RETURN,&entry))
         return 4;
     for (unsigned j=0;j<9;++j) put(data+TEXT+j*8,STUB);
     put(data+TEXT+8,STUB+TEXT_CODE); /* OutputString */
@@ -139,7 +158,7 @@ static int probe(const SkrPe64Image *image,SkrX64RunMode mode) {
     SkrX64RunResult result={0};
     SkrX64RunStatus status;
     size_t instructions=0, blocks=0;
-    unsigned calls[7]={0}, failures[7]={0}, count=0, work_slices=0;
+    unsigned calls[7]={0}, failures[7]={0}, count=0, work_slices=0, handle_calls=0, handle_errors=0;
     for (;;) {
         status=skr_x64_run_system(&machine,&pg,&config,IMAGE,STUB+PAGE-IMAGE,
                                  &state,200000-instructions,mode,&result);
@@ -158,6 +177,14 @@ static int probe(const SkrPe64Image *image,SkrX64RunMode mode) {
                 trace_get_variable(&machine,&pg,image,state.registers);
             break;
         }
+        if (state.rip==STUB+HANDLE_TRAP+1) {
+            if (++count>512 || instructions>=200000) break;
+            ++handle_calls;
+            state.registers[0]=handle_protocol(&machine,&pg,image,state.registers);
+            if (state.registers[0]) ++handle_errors;
+            state.halted=0;
+            continue;
+        }
         if (state.rip<STUB+MEM_TRAP+1 || state.rip>STUB+MEM_TRAP+1+4*(FREE_POOL-ALLOC_PAGES) ||
             (state.rip-STUB-MEM_TRAP-1)%4!=0 || ++count>512 || instructions>=200000) break;
         const unsigned slot=(unsigned)((state.rip-STUB-MEM_TRAP-1)/4)+ALLOC_PAGES;
@@ -167,6 +194,7 @@ static int probe(const SkrPe64Image *image,SkrX64RunMode mode) {
         state.registers[0]=rc;
         state.halted=0;
     }
+    printf("handle-calls=%u errors=%u\n",handle_calls,handle_errors);
     result.instructions=instructions; result.native_blocks=blocks;
     printf("memory-calls=%u/%u/%u/%u/%u errors=%u/%u/%u/%u/%u map-key=%" PRIu64 "\n",
            calls[2],calls[3],calls[4],calls[5],calls[6],failures[2],failures[3],failures[4],failures[5],failures[6],arena.key+pool.key-1);
@@ -198,6 +226,7 @@ static int probe(const SkrPe64Image *image,SkrX64RunMode mode) {
     sum=fold(sum,tables,sizeof tables);
     sum=fold(sum,stack,sizeof stack);
     sum=fold(sum,data,sizeof data);
+    sum=fold(sum,image_interface,sizeof image_interface);
     sum=fold(sum,arena_bytes,sizeof arena_bytes);
     sum=fold(sum,arena.owner,sizeof arena.owner);
     sum=fold(sum,pool.owner,sizeof pool.owner);

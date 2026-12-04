@@ -84,6 +84,21 @@ int main(void) {
     assert(le(rt + 8, 4) == 0x20000 && le(rt + 12, 4) == 136);
     assert(le(rt + 16, 4) == UINT32_C(0x2579cc3d) && le(rt + 20, 4) == 0);
     assert(le(rt + 72, 8) == original_var && le(rt + 128, 8) == slots[13]);
+    uint8_t img[SKR_UEFI_X64_LOADED_IMAGE_BYTES];
+    memset(img, 0xa5, sizeof img);
+    assert(!skr_uefi_x64_loaded_image(0, 0x400000, 0x10000, img));
+    assert(!skr_uefi_x64_loaded_image(0x20000, 0x400001, 0x10000, img));
+    assert(!skr_uefi_x64_loaded_image(0x20000, 0x400000, 0, img));
+    assert(!skr_uefi_x64_loaded_image(0x20000, (UINT64_C(1)<<47)-4096, 4097, img));
+    unchanged(img, sizeof img);
+    assert(skr_uefi_x64_loaded_image(0x20000, 0x400000, 0x10000, img));
+    assert(le(img, 8) == 0x1000 && le(img + 16, 8) == 0x20000);
+    for (unsigned j = 24; j < 64; ++j) assert(img[j] == 0);
+    assert(!le(img + 8, 8) && !le(img + 88, 8));
+    assert(le(img + 64, 8) == 0x400000 && le(img + 72, 8) == 0x10000);
+    assert(le(img + 80, 4) == 1 && le(img + 84, 4) == 2);
+    assert(!memcmp(skr_uefi_x64_loaded_image_guid,
+                   "\xa1\x31\x1b\x5b\x62\x95\xd2\x11\x8e\x3f\x00\xa0\xc9\x69\x72\x3b",16));
     puts("x64 EFI System, Boot and Runtime Services tables wire records and CRC32: PASS");
     return 0;
 }

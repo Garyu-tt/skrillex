@@ -99,6 +99,26 @@ int skr_uefi_x64_runtime_table(const uint64_t slots[SKR_UEFI_X64_RUNTIME_SLOT_CO
     return 1;
 }
 
+const uint8_t skr_uefi_x64_loaded_image_guid[16] = {
+    0xa1,0x31,0x1b,0x5b,0x62,0x95,0xd2,0x11,0x8e,0x3f,0x00,0xa0,0xc9,0x69,0x72,0x3b
+};
+
+int skr_uefi_x64_loaded_image(uint64_t system_table, uint64_t image_base,
+                              uint64_t image_size,
+                              uint8_t out[SKR_UEFI_X64_LOADED_IMAGE_BYTES]) {
+    if (!out || !span(system_table, SKR_UEFI_X64_SYSTEM_BYTES, 8) ||
+        !image_size || !span(image_base, image_size, 4096)) return 0;
+    uint8_t table[SKR_UEFI_X64_LOADED_IMAGE_BYTES] = {0};
+    put(table, 4, 0x1000);
+    put(table + 16, 8, system_table);
+    put(table + 64, 8, image_base);
+    put(table + 72, 8, image_size);
+    put(table + 80, 4, 1); /* EfiLoaderCode */
+    put(table + 84, 4, 2); /* EfiLoaderData */
+    memcpy(out, table, sizeof table);
+    return 1;
+}
+
 int skr_uefi_x64_prepare_entry(uint64_t image_handle, uint64_t system_table,
                                 uint64_t stack_top, uint64_t return_pc,
                                 SkrUefiX64Entry *out) {

@@ -187,3 +187,15 @@ not supply a fabricated trust state or continue boot with unknown policy.
 This run does not reach GRUB's marker or launch a kernel.
 
 [uefi-rt-table]: https://uefi.org/specs/UEFI/2.11/04_EFI_System_Table.html#efi-runtime-services-table
+
+The separate loaded-image fixture exercises the
+[EFI Loaded Image Protocol](https://uefi.org/specs/UEFI/2.11/09_Protocols_EFI_Loaded_Image.html)
+through the guest's `HandleProtocol` slot. It describes only the in-memory
+EFI image: there is no source device, device path, or unload callback. The
+test makes one successful lookup and three rejected ones (unknown GUID,
+null handle, and an output in read-only image code). It checks that failed
+lookups leave the sentinel output alone and that EFI returns success
+after all checks. Run `make check-uefi-grub-loaded-image` on an x86-64 build
+host with GNU binutils. The generated fixture also runs under the AArch64
+native probe. Pinned GRUB still stops before returning from its SecureBoot
+request; it does not reach this new lookup in the real-image test.
