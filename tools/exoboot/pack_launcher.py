@@ -36,13 +36,22 @@ def main():
     p.add_argument("raw", type=Path)
     p.add_argument("output", type=Path)
     a = p.parse_args()
-    if (a.raw.resolve() == a.output.resolve() or
-            (a.raw.exists() and a.output.exists() and a.raw.samefile(a.output))):
-        p.error("input and output must differ")
     try:
-        a.output.write_bytes(pack(read_raw(a.raw)))
+        if (a.raw.resolve() == a.output.resolve() or
+                (a.raw.exists() and a.output.exists() and a.raw.samefile(a.output))):
+            p.error("input and output must differ")
+    except (OSError, RuntimeError) as e:
+        p.error(f"cannot inspect launcher paths: {e}")
+    try:
+        payload = pack(read_raw(a.raw))
+    except OSError as e:
+        p.error(f"cannot read raw launcher: {e}")
     except ValueError as e:
         p.error(str(e))
+    try:
+        a.output.write_bytes(payload)
+    except OSError as e:
+        p.error(f"cannot write packed launcher: {e}")
 
 if __name__ == "__main__":
     main()
