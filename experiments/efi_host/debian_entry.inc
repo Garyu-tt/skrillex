@@ -198,7 +198,7 @@ static int reference_free_pages(const SkrMachine *map, const SkrX64MmuConfig *pa
         !observe_span(map,paging,state->registers[4],8,ret) ||
         observed_le(ret,8)!=0x16519) return 0;
     memcpy(before,pages->allocated,sizeof before);
-    for (unsigned i=0;i<6;++i) if (!before[i]) return 0;
+    for (unsigned i=0;i<6;++i) if (before[i]!=SKR_EFI_OWNER_PAGE) return 0;
     const uint64_t key=pages->key;
     state->registers[0]=skr_efi_call_page_service(pages,SKR_EFI_FREE_PAGES_SLOT,state->registers);
     if (state->registers[0] || pages->key!=key+1) return 0;
