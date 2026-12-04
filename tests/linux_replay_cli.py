@@ -86,8 +86,11 @@ def main():
         assert b"stop=guest halted until an eligible interrupt" in empty_bus.stderr, empty_bus
         # Disabled configuration data ports are unmapped, even after an enabled latch.
         for setup in ("", "ba f8 0c 00 00 b8 00 12 34 80 ef b8 00 12 34 00 ef"):
-            for port, opcode in ((0xcfc, "ed"), (0xcfe, "66 ed"), (0xcff, "ec"),
-                                 (0xcfc, "ef"), (0xcfe, "66 ef"), (0xcff, "ee")):
+            # Cover all seven aligned data-window lane/width pairs, both directions.
+            for port, opcode in ((0xcfc, "ed"), (0xcfc, "66 ed"), (0xcfe, "66 ed"),
+                                 (0xcfc, "ec"), (0xcfd, "ec"), (0xcfe, "ec"), (0xcff, "ec"),
+                                 (0xcfc, "ef"), (0xcfc, "66 ef"), (0xcfe, "66 ef"),
+                                 (0xcfc, "ee"), (0xcfd, "ee"), (0xcfe, "ee"), (0xcff, "ee")):
                 disabled = image()
                 code = (bytes.fromhex(setup) + b"\xba" + struct.pack("<I", port)
                         + bytes.fromhex(opcode + " f4"))
