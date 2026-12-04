@@ -1013,14 +1013,14 @@ static void verify_system_memory_and_dword_imm32(SkrX64RunMode mode) {
     };
     memset(fixture.data[0], 0x5a, PAGE);
     const uint8_t cases[][4] = {{0x80, 0, 0, 0x80}, {0x80, 0, 0, 0}, {0x81, 0x80, 0x12, 0x34},
-                                {0xff, 0xaa, 0x81, 0xff}};
-    const uint64_t flags[] = {0x84, 0x44, 0, 0x04};
+                                {0xff, 0xaa, 0x81, 0xff}, {0x01, 0, 0, 0x80}, {0xef, 0xcd, 0xab, 0x89}};
+    const uint64_t flags[] = {0x84, 0x44, 0, 0x04, 0x80, 0x44};
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
         uint8_t expected[PAGE];
-        if (i == 3) {
-            /* AND dword [R14+0x30], 0x00ff00ff: mask upper bytes independently. */
-            const uint8_t mask[] = {0xff, 0x00, 0xff, 0x00};
-            memcpy(fixture.code[0] + 4, mask, sizeof mask);
+        if (i >= 3) {
+            /* Nonuniform, identity and zero masks. Even identity requires a write. */
+            const uint8_t masks[][4] = {{0xff, 0x00, 0xff, 0x00}, {0xff, 0xff, 0xff, 0xff}, {0, 0, 0, 0}};
+            memcpy(fixture.code[0] + 4, masks[i - 3], sizeof masks[0]);
         }
         memcpy(fixture.data[0] + slot, cases[i], sizeof cases[i]);
         memcpy(expected, fixture.data[0], sizeof expected);
@@ -1039,9 +1039,11 @@ static void verify_system_memory_and_dword_imm32(SkrX64RunMode mode) {
         if (i == 3) {
             const uint8_t masked[] = {0xff, 0x00, 0x81, 0x00};
             memcpy(expected + slot, masked, sizeof masked);
-        } else {
+        } else if (i == 5) {
+            memset(expected + slot, 0, sizeof cases[i]);
+        } else if (i < 3) {
             expected[slot] &= 0x7f;
-        }
+        } /* Identity mask (i == 4) leaves the complete page unchanged. */
         assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
                                   sizeof code, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
         assert(result.instructions == 1 && state.rip == CODE_VA + sizeof code);
