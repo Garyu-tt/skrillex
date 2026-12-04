@@ -42,6 +42,15 @@ static void carry_alu8_matrix(void){
  pflag=old[4];aflag=old[5];dflag=old[6];
 }
 /* Immediate PUSH must not change ESP or mapped stack bytes on a fetch/write fault. */
+static void assert_stop_diagnostic(int memory_fault){
+ char diagnostic[256];FILE *saved=logfile;logfile=tmpfile();assert(logfile);
+ assert(!step()&&fault==memory_fault);
+ rewind(logfile);size_t count=fread(diagnostic,1,sizeof diagnostic-1,logfile);
+ assert(!ferror(logfile)&&count<sizeof diagnostic-1);diagnostic[count]='\0';
+ assert(fclose(logfile)==0);logfile=saved;
+ assert((strstr(diagnostic,"Guest memory stop at ")!=NULL)==memory_fault);
+ assert((strstr(diagnostic,"Unsupported x86 at ")!=NULL)==!memory_fault);
+}
 static void push_immediate_fixture(void){
  uint8_t code[6],expected[16];
  stack=malloc(STACKSIZE);assert(stack);image=code;base=0x400000;
@@ -65,13 +74,17 @@ static void push_immediate_fixture(void){
     for(unsigned i=0;i<width;i++)expected[12-width+i]=short_imm?(i?0xff:0x81):(uint8_t)(0x81+i);
     assert(steps==prior_steps+1&&trace_count==prior_trace+1);
    }else{
-    assert(!step()&&fault);
+    assert_stop_diagnostic(1);
     assert(steps==prior_steps&&trace_count==prior_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
    }
    assert(!memcmp(before,r,sizeof before)&&!memcmp(expected,stack+STACKSIZE-16,16));
    assert(zflag&&cflag&&pflag&&dflag&&!sflag&&!oflag&&!aflag);
   }
  }
+ code[0]=0x66;code[1]=0x0f;code[2]=0x0b;size=3;ip=base;fault=0;
+ unsigned prior_steps=steps,prior_trace=trace_count;
+ assert_stop_diagnostic(0);
+ assert(steps==prior_steps&&trace_count==prior_trace);
  free(stack);image=stack=NULL;size=0;fault=0;
 }
 static void instruction_fixture(void) {
