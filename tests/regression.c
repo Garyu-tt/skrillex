@@ -48,29 +48,39 @@ static void mov_immediate_fault_fixture(void){
   {{0xc6},1,0,1,0}, {{0x66,0xc7},2,0,1,0}, {{0xc7},1,0,1,0},
   {{0xc6,0x00},2,0,1,0}, {{0x66,0xc7,0x00,0x12},4,0,1,0}, {{0xc7,0x00,0x12},3,0,1,0},
   {{0xc6,0xc3},2,0,0,0}, {{0x66,0xc7,0xc3,0x12},4,0,0,0}, {{0xc7,0xc3,0x12},3,0,0,0},
-  {{0xc6,0x04},2,0,1,0}, {{0x66,0xc7,0x80,0x12},4,0,1,0}, {{0xc7,0x80,0x12},3,0,1,0},
+  {{0xc6,0x04},2,0,1,0}, {{0x66,0xc7,0x04},3,0,1,0}, {{0xc7,0x04},2,0,1,0},
+  {{0x66,0xc7,0x80,0x12},4,0,1,0}, {{0xc7,0x80,0x12},3,0,1,0},
   {{0xb3,0x12},2,1,0,0xaabbcc12u}, {{0x66,0xbb,0x12,0x34},4,1,0,0xaabb3412u}, {{0xbb,0x12,0x34,0x56,0x78},5,1,0,0x78563412u},
   {{0xc6,0x00,0x12},3,1,1,0xaabbcc12u}, {{0x66,0xc7,0x00,0x12,0x34},5,1,1,0xaabb3412u}, {{0xc7,0x00,0x12,0x34,0x56,0x78},6,1,1,0x78563412u},
   {{0xc6,0xc3,0x12},3,1,0,0xaabbcc12u}, {{0x66,0xc7,0xc3,0x12,0x34},5,1,0,0xaabb3412u}, {{0xc7,0xc3,0x12,0x34,0x56,0x78},6,1,0,0x78563412u}
  };
  uint8_t saved_teb[sizeof teb];memcpy(saved_teb,teb,sizeof teb);
+ FILE *saved_log=logfile;logfile=tmpfile();assert(logfile);
  for(unsigned i=0;i<sizeof cases/sizeof cases[0];i++){
   uint8_t code[8];memcpy(code,cases[i].code,sizeof code);
   base=0x400000;size=cases[i].n;image=code;ip=base;fault=0;
   memset(r,0,sizeof r);r[0]=TEBBASE;r[3]=0xaabbccddu;
   /* Missing SIB decodes as zero (EAX+EAX); map that fallback to TEB. */
-  if(cases[i].n==2&&code[0]==0xc6&&code[1]==0x04)r[0]=TEBBASE/2u;
+  unsigned prefix=code[0]==0x66,opcode=code[prefix];
+  if(cases[i].n==prefix+2&&code[prefix+1]==0x04&&(opcode==0xc6||opcode==0xc7))r[0]=TEBBASE/2u;
   memset(teb,0x5a,sizeof teb);write32(TEBBASE,0xaabbccddu);
   uint32_t expected_regs[8];memcpy(expected_regs,r,sizeof r);
   uint8_t expected_teb[sizeof teb];memcpy(expected_teb,teb,sizeof teb);
   if(cases[i].success){if(cases[i].memory){unsigned width=code[0]==0xc6?1u:code[0]==0x66?2u:4u;for(unsigned j=0;j<width;j++)expected_teb[j]=(uint8_t)(cases[i].expected>>(8*j));}else expected_regs[3]=cases[i].expected;}
   zflag=0;sflag=1;cflag=1;oflag=1;pflag=0;aflag=1;dflag=1;
   unsigned before=steps,traces=trace_count;
+  long log_start=ftell(logfile);assert(log_start>=0);
   assert(step()==cases[i].success&&fault==!cases[i].success);
+  if(!cases[i].success){
+   char line[128];assert(fseek(logfile,log_start,SEEK_SET)==0);
+   assert(fgets(line,sizeof line,logfile)&&strncmp(line,"Guest memory stop at ",21)==0);
+   assert(fseek(logfile,0,SEEK_END)==0);
+  }
   assert(steps==before+(unsigned)cases[i].success&&trace_count==traces+(unsigned)cases[i].success);
   assert(!memcmp(r,expected_regs,sizeof r)&&!memcmp(teb,expected_teb,sizeof teb)&&!memcmp(code,cases[i].code,sizeof code));
   assert(!zflag&&sflag&&cflag&&oflag&&!pflag&&aflag&&dflag);
  }
+ assert(fclose(logfile)==0);logfile=saved_log;
  memcpy(teb,saved_teb,sizeof teb);image=NULL;size=0;fault=0;
 }
 static void instruction_fixture(void) {
