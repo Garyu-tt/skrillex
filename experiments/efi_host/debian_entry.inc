@@ -45,13 +45,14 @@ static uint64_t observed_le(const uint8_t *bytes, unsigned size) {
    Unsupported requests stop before changing guest state. */
 static int open_loaded_image(const SkrMachine *map, const SkrX64MmuConfig *paging,
                              const SkrPe64Image *image, SkrX64SystemState *state,
-                             uint64_t image_handle, uint64_t loaded_image) {
+                             uint64_t image_handle, uint64_t loaded_image, uint64_t *return_pc) {
     static const uint8_t protocol[] = {
         0xa1,0x31,0x1b,0x5b,0x62,0x95,0xd2,0x11,0x8e,0x3f,0,0xa0,0xc9,0x69,0x72,0x3b
     };
     uint8_t guid[sizeof protocol], stack_args[12], ret[8];
     const uint64_t rsp = state->registers[4], out = state->registers[8];
-    if (state->registers[1]!=image_handle || state->registers[9]!=image_handle ||
+    if ((state->cr3_loaded && state->cr3!=paging->cr3) ||
+        state->registers[1]!=image_handle || state->registers[9]!=image_handle ||
         rsp > UINT64_MAX-52 || !out || out > UINT64_MAX-7 ||
         (out <= rsp+7 && rsp <= out+7) ||
         !observe_span(map,paging,state->registers[2],sizeof guid,guid) ||
@@ -71,14 +72,15 @@ static int open_loaded_image(const SkrMachine *map, const SkrX64MmuConfig *pagin
     }
     if (skr_machine_write_le(map,out,8,loaded_image)) return 0;
     state->registers[0]=0; /* EFI_SUCCESS */
-    printf("OpenProtocol dispatched: LoadedImage, resume RIP=0x%" PRIx64 "\n",resume);
+    *return_pc=resume;
     return 1;
 }
 
 static int first_entry(SkrMachine *map, const SkrPe64Image *image,
-                       const SkrX64MmuConfig *paging, uint8_t *services) {
+                       const SkrX64MmuConfig *paging, uint8_t *services, int extended) {
     enum { TABLE=0x5000, THUNK=0x6000, END=THUNK+8, LOADED_IMAGE=TABLE+512, IMAGE_HANDLE=0x10000,
-           CON_OUT=TABLE+640, OUTPUT_THUNK=THUNK+7, BUDGET=128 };
+           CON_OUT=TABLE+640, OUTPUT_THUNK=THUNK+7 };
+    const unsigned budget=extended?1024:128;
     uint8_t *tables=services, *thunks=services+PAGE, *stack=services+2*PAGE;
     const unsigned bs = 128;
     put(tables+64,8,CON_OUT);
@@ -115,18 +117,30 @@ static int first_entry(SkrMachine *map, const SkrPe64Image *image,
         .rflags=2,.defined_flags=SKR_X64_SYSTEM_DEFINED_FLAGS,
         .registers={[1]=IMAGE_HANDLE,[2]=TABLE,[4]=0x8000-40}};
     size_t retired=0;
-    for (unsigned step=0; step<BUDGET; ++step) {
+    for (unsigned step=0; step<budget; ++step) {
         if (state.rip<image->code_start || state.rip-image->code_start>=image->code_size) {
-            if (state.rip==THUNK+3 && open_loaded_image(map,paging,image,&state,IMAGE_HANDLE,LOADED_IMAGE)) {
+            uint64_t resume;
+            if (state.rip==THUNK+3 && open_loaded_image(map,paging,image,&state,IMAGE_HANDLE,LOADED_IMAGE,&resume)) {
                 SkrX64RunResult result={0};
                 SkrX64RunStatus rc=skr_x64_run_system(map,paging,&sys,THUNK+3,1,
                                                        &state,1,SKR_X64_RUN_REFERENCE,&result);
                 retired+=result.instructions;
-                if (rc!=SKR_X64_RUN_BUDGET_EXHAUSTED) {
+                if ((rc!=SKR_X64_RUN_BUDGET_EXHAUSTED && rc!=SKR_X64_RUN_OK) ||
+                    result.instructions!=1 || state.rip!=resume) {
                     printf("OpenProtocol return stopped: %s\n",skr_x64_run_status_name(rc));
                     return 1;
                 }
+                printf("OpenProtocol dispatched: LoadedImage, resume RIP=0x%" PRIx64 "\n",state.rip);
                 continue;
+            }
+            if (state.rip==THUNK+3) {
+                uint8_t guid[16];
+                if ((!state.cr3_loaded || state.cr3==paging->cr3) &&
+                    observe_span(map,paging,state.registers[2],sizeof guid,guid)) {
+                    printf("OpenProtocol stopped (not dispatched), GUID bytes:");
+                    for (unsigned i=0; i<sizeof guid; ++i) printf(" %02x",guid[i]);
+                    putchar('\n');
+                }else puts("OpenProtocol stopped (not dispatched), GUID unavailable");
             }
             printf("Entry stop: retired=%zu RIP=0x%" PRIx64 " outside image code\n",retired,state.rip);
             return 0;

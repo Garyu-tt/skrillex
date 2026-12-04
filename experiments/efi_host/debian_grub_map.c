@@ -31,7 +31,10 @@ static uint64_t leaf(unsigned index) {
 }
 
 /* All backing remains live until inspection finishes. No guest CPU is linked. */
-static int inspect_paging(SkrMachine *map, const SkrPe64Image *image, uint8_t *arena) {
+static int inspect_paging(SkrMachine *map, const SkrPe64Image *image, uint8_t *arena, int extended) {
+#ifndef SKR_DEBIAN_ENTRY
+    (void)extended;
+#endif
     uint8_t services[4*PAGE] = {0}, low_tables[4*PAGE] = {0}, extra_table[PAGE] = {0};
     uint8_t arena_tables[EXTRA_COUNT * PAGE] = {0};
     SkrEfiPages registry = {0};
@@ -77,7 +80,7 @@ static int inspect_paging(SkrMachine *map, const SkrPe64Image *image, uint8_t *a
             (walk.page_fault_error & SKR_X64_MMU_PF_PRESENT)) return 1;
 #ifdef SKR_DEBIAN_ENTRY
     if (!arena || charged != IMAGE_BUDGET + (3+5+EXTRA_COUNT+SKR_EFI_MAX_PAGES)*PAGE) return 1;
-    return first_entry(map,image,&config,services);
+    return first_entry(map,image,&config,services,extended);
 #endif
     if (arena) {
         uint64_t first, tail;
@@ -101,7 +104,7 @@ static int inspect_paging(SkrMachine *map, const SkrPe64Image *image, uint8_t *a
     return 0;
 }
 
-static int inspect(const SkrPe64Image *image, int large) {
+static int inspect(const SkrPe64Image *image, int large, int extended) {
     SkrMachine map = {0};
     if (image->section_count != 5 || image->size != IMAGE_BUDGET ||
         image->header_size > IMAGE_BUDGET ||
@@ -127,7 +130,7 @@ static int inspect(const SkrPe64Image *image, int large) {
     size_t image_regions = map.region_count;
     uint8_t *arena = large ? calloc(SKR_EFI_MAX_PAGES,PAGE) : NULL;
     if (large && !arena) return 1;
-    int result = inspect_paging(&map,image,arena);
+    int result = inspect_paging(&map,image,arena,extended);
     free(arena);
     if (result) return 1;
     printf("Physical image map: %zu regions, %zu/%u bytes, entry 0x%" PRIx64
@@ -136,7 +139,11 @@ static int inspect(const SkrPe64Image *image, int large) {
 }
 
 int main(int argc, char **argv) {
-    if (argc != 2 && !(argc == 3 && strcmp(argv[2],"--large-arena")==0)) return 2;
+    int extended=0;
+#ifdef SKR_DEBIAN_ENTRY
+    extended=argc==3 && strcmp(argv[2],"--extended-entry")==0;
+#endif
+    if (argc != 2 && !(argc == 3 && (extended || strcmp(argv[2],"--large-arena")==0))) return 2;
     char *end;
     long fd = strtol(argv[1],&end,10);
     if (!*argv[1] || *end || fd < 0 || fd > INT_MAX) return 2;
@@ -164,7 +171,7 @@ int main(int argc, char **argv) {
     int rc = 1;
     if (status != SKR_PE64_OK)
         fprintf(stderr,"EFI image loader status %d: %s\n",(int)status,skr_pe64_status_name(status));
-    else rc = inspect(&image,argc==3);
+    else rc = inspect(&image,argc==3,extended);
     skr_pe64_free(&image);
     munmap((void *)snapshot,SNAPSHOT_SIZE);
     return rc;
