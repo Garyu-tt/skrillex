@@ -4248,7 +4248,14 @@ static void verify_segmented_qword_add(SkrX64RunMode mode) {
         {UINT64_MAX, 1, 0, UINT64_C(0x055)},
         {UINT64_C(0x7fffffffffffffff), 1, UINT64_C(0x8000000000000000),
          UINT64_C(0x894)},
-        {UINT64_C(0x100000000), 2, UINT64_C(0x100000002), 0}
+        {UINT64_C(0x100000000), 2, UINT64_C(0x100000002), 0},
+        /* Complementary flags checked against native x86-64 ADDQ. */
+        {UINT64_C(0xf), 1, UINT64_C(0x10), UINT64_C(0x010)},
+        {UINT64_MAX, 2, 1, UINT64_C(0x011)},
+        {UINT64_C(0x8000000000000000), UINT64_C(0x8000000000000000), 0,
+         UINT64_C(0x845)},
+        {UINT64_C(0x7ffffffffffffffe), 1, UINT64_C(0x7fffffffffffffff),
+         UINT64_C(0x004)}
     };
     for (size_t i=0;i<sizeof cases/sizeof cases[0];++i) {
         Fixture fixture;
@@ -4350,6 +4357,45 @@ static void verify_word_memory_sar_one(SkrX64RunMode mode) {
         assert(leaf_ad(&fixture,target)==(PTE_ACCESSED | PTE_DIRTY));
         assert(!leaf_ad(&fixture,DATA_VA+PAGE));
         if (mode==SKR_X64_RUN_NATIVE) assert(result.native_blocks==1);
+    }
+}
+
+static void verify_segmented_add_decode_scope(SkrX64RunMode mode) {
+    const struct { uint8_t code[10]; size_t size; } rejected[] = {
+        {{0x65, 0x4c, 0x01, 0x38}, 4},                      /* GS:[RAX], not RIP-relative. */
+        {{0x65, 0x4c, 0x01, 0x3c, 0x20}, 5},                /* GS:[RAX] through SIB. */
+        {{0x64, 0x4c, 0x01, 0x3d, 0x18, 0x20, 0, 0}, 8},   /* FS RIP-relative. */
+        {{0x65, 0x44, 0x01, 0x3d, 0x18, 0x20, 0, 0}, 8},   /* GS dword memory ADD. */
+        {{0x65, 0x4c, 0x01, 0xf8}, 4},                      /* GS on register ADD. */
+        {{0xf0, 0x65, 0x4c, 0x01, 0x3d, 0x17, 0x20, 0, 0}, 9} /* LOCK with GS. */
+    };
+    Fixture fixture;
+    init_fixture(&fixture);
+    memset(fixture.data[0], 0x51, PAGE);
+    memset(fixture.data[1], 0xc7, PAGE);
+    uint8_t before[2][PAGE];
+    memcpy(before, fixture.data, sizeof before);
+    SkrX64Lapic lapic = {0};
+    assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+    const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+    const SkrX64SystemState initial = {
+        .registers = {[0] = DATA_VA + 0x20, [4] = DATA_VA + PAGE, [15] = 3},
+        .rip = CODE_VA, .rflags = SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0x8d5),
+        .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS,
+        .segment_bases = {.gs = PAGE, .fs = PAGE}
+    };
+    for (size_t i = 0; i < sizeof rejected / sizeof rejected[0]; ++i) {
+        memcpy(fixture.code[0], rejected[i].code, rejected[i].size);
+        SkrX64SystemState state = initial;
+        SkrX64RunResult result;
+        assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                                  rejected[i].size, &state, 1, mode, &result) ==
+               SKR_X64_RUN_UNSUPPORTED_GUEST);
+        assert(!result.instructions && !result.memory_width && state.rip == CODE_VA);
+        assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
+        assert(state.rflags == initial.rflags && state.defined_flags == initial.defined_flags);
+        assert(!memcmp(fixture.data, before, sizeof before));
+        assert(!leaf_ad(&fixture, DATA_VA) && !leaf_ad(&fixture, DATA_VA + PAGE));
     }
 }
 
@@ -5129,6 +5175,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_segmented_dword_or(mode);
     verify_segmented_qword_add(mode);
     verify_word_memory_sar_one(mode);
+    verify_segmented_add_decode_scope(mode);
     verify_paged_cmov_conditions(mode);
     verify_paged_cmov_false_read_fault(mode);
     verify_segmented_cmov(mode);
