@@ -1138,6 +1138,38 @@ static void verify_system_memory_or_dword_imm32(SkrX64RunMode mode) {
     usir_program_free(&program);
 }
 
+static void verify_system_memory_or_dword_negative_disp8(SkrX64RunMode mode) {
+    /* A zero-extended disp8 or a missing REX.B selects other writable bytes. */
+    const uint8_t code[] = {0x41,0x81,0x49,0xd8,0x01,0x02,0x04,0x08};
+    const size_t target = 0x58;
+    Fixture fixture;
+    init_fixture(&fixture);
+    memset(fixture.data[0],0x40,PAGE);
+    uint8_t expected[PAGE];
+    memcpy(expected,fixture.data[0],sizeof expected);
+    expected[target]=0x41;
+    expected[target+1]=0x42;
+    expected[target+2]=0x44;
+    expected[target+3]=0x48;
+    memcpy(fixture.code[0],code,sizeof code);
+    SkrX64Lapic lapic={0};
+    assert(skr_x64_lapic_map(&lapic,&fixture.machine,SKR_X64_LAPIC_BASE)==SKR_MACHINE_OK);
+    const SkrX64SystemConfig config={.idt={.cs=8,.ss=16},.lapic=&lapic};
+    const SkrX64SystemState initial={
+        .registers={[1]=DATA_VA+0xc0,[9]=DATA_VA+0x80},
+        .rip=CODE_VA,.rflags=SKR_X64_INTERRUPT_RFLAGS_FIXED
+    };
+    SkrX64SystemState state=initial;
+    SkrX64RunResult result;
+    assert(skr_x64_run_system(&fixture.machine,&fixture.config,&config,CODE_VA,
+                          sizeof code,&state,1,mode,&result)==SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions==1 && state.rip==CODE_VA+sizeof code);
+    assert(result.memory_address==DATA_VA+target && result.memory_width==4);
+    assert(!memcmp(state.registers,initial.registers,sizeof state.registers));
+    assert(!memcmp(fixture.data[0],expected,sizeof expected));
+    if(mode==SKR_X64_RUN_NATIVE)assert(result.native_blocks==1);
+}
+
 static void verify_system_locked_memory_and_byte(SkrX64RunMode mode) {
     const uint64_t linux_rip = UINT64_C(0xffffffff837e83c2);
     const uint64_t first = UINT64_C(0xffffffff83782a80);
@@ -5287,6 +5319,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_paged_word_register_or(mode);
     verify_system_memory_and_dword_imm32(mode);
     verify_system_memory_or_dword_imm32(mode);
+    verify_system_memory_or_dword_negative_disp8(mode);
     verify_system_locked_memory_and_byte(mode);
     verify_paged_locked_bts_register(mode);
     verify_paged_locked_btr_register(mode);
