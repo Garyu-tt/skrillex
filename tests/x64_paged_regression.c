@@ -4239,6 +4239,63 @@ static void verify_segmented_dword_or(SkrX64RunMode mode) {
     assert(leaf_ad(&fixture, DATA_VA + PAGE) == (PTE_ACCESSED | PTE_DIRTY));
 }
 
+static void verify_segmented_qword_add(SkrX64RunMode mode) {
+    /* GS:RIP+0x2018 is shifted onto the second data page. REX.R selects R15. */
+    const uint8_t code[] = {0x65, 0x4c, 0x01, 0x3d, 0x18, 0x20, 0, 0};
+    const uint64_t target = DATA_VA + PAGE + 0x20;
+    const struct { uint64_t old, add, sum, flags; } cases[] = {
+        {UINT64_MAX, 1, 0, CMP_CF | CMP_PF | CMP_AF | CMP_ZF},
+        {UINT64_C(0x7fffffffffffffff), 1, UINT64_C(0x8000000000000000),
+         CMP_PF | CMP_AF | CMP_SF | CMP_OF},
+        {UINT64_C(0x100000000), 2, UINT64_C(0x100000002), 0}
+    };
+    for (size_t i=0;i<sizeof cases/sizeof cases[0];++i) {
+        Fixture fixture;
+        init_fixture(&fixture);
+        memcpy(fixture.code[0],code,sizeof code);
+        for (unsigned b=0;b<8;++b)
+            fixture.data[1][0x20+b]=(uint8_t)(cases[i].old>>(8*b));
+        uint8_t before[2][PAGE], expected[2][PAGE];
+        memcpy(before,fixture.data,sizeof before);
+        memcpy(expected,before,sizeof expected);
+        for (unsigned b=0;b<8;++b)
+            expected[1][0x20+b]=(uint8_t)(cases[i].sum>>(8*b));
+        SkrX64Lapic lapic={0};
+        assert(skr_x64_lapic_map(&lapic,&fixture.machine,SKR_X64_LAPIC_BASE)==SKR_MACHINE_OK);
+        const SkrX64SystemConfig system={.idt={.cs=8,.ss=16},.lapic=&lapic};
+        const uint64_t fixed=SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0x400);
+        const SkrX64SystemState initial={
+            .registers={[15]=cases[i].add}, .rip=CODE_VA,
+            .rflags=fixed | UINT64_C(0x8d5),
+            .defined_flags=SKR_X64_SYSTEM_DEFINED_FLAGS, .segment_bases={.gs=PAGE}
+        };
+        SkrX64SystemState state=initial;
+        SkrX64RunResult result;
+        const uint64_t leaf=get_entry(&fixture,3,target);
+        put_entry(&fixture,3,target,leaf & ~PTE_WRITE);
+        assert(skr_x64_run_system(&fixture.machine,&fixture.config,&system,CODE_VA,sizeof code,
+              &state,1,mode,&result)==SKR_X64_RUN_INTERRUPT_FAULT);
+        assert(!result.instructions && state.rip==CODE_VA && state.cr2==target);
+        assert(result.mmu.page_fault_error==(SKR_X64_MMU_PF_WRITE | SKR_X64_MMU_PF_PRESENT));
+        assert(state.rflags==initial.rflags && state.defined_flags==initial.defined_flags);
+        assert(!memcmp(state.registers,initial.registers,sizeof state.registers));
+        assert(!memcmp(fixture.data,before,sizeof before));
+        assert(get_entry(&fixture,3,target)==(leaf & ~PTE_WRITE));
+        put_entry(&fixture,3,target,leaf);
+        assert(skr_x64_run_system(&fixture.machine,&fixture.config,&system,CODE_VA,sizeof code,
+              &state,1,mode,&result)==SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions==1 && state.rip==CODE_VA+sizeof code);
+        assert(result.memory_address==target && result.memory_width==8);
+        assert(state.rflags==(fixed | cases[i].flags));
+        assert(state.defined_flags==SKR_X64_SYSTEM_DEFINED_FLAGS);
+        assert(!memcmp(state.registers,initial.registers,sizeof state.registers));
+        assert(!memcmp(fixture.data,expected,sizeof expected));
+        assert(!leaf_ad(&fixture,DATA_VA));
+        assert(leaf_ad(&fixture,target)==(PTE_ACCESSED | PTE_DIRTY));
+        if (mode==SKR_X64_RUN_NATIVE) assert(result.native_blocks==1);
+    }
+}
+
 static void verify_segmented_read_alu(SkrX64RunMode mode) {
     const uint8_t code[] = {
         0x64, 0x3a, 0x23,                          /* cmp ah,fs:[rbx] */
@@ -5013,6 +5070,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_test_immediate_rip_fetch(mode);
     verify_segmented_read_alu(mode);
     verify_segmented_dword_or(mode);
+    verify_segmented_qword_add(mode);
     verify_paged_cmov_conditions(mode);
     verify_paged_cmov_false_read_fault(mode);
     verify_segmented_cmov(mode);
