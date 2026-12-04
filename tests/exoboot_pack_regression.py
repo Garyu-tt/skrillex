@@ -144,4 +144,32 @@ if hasattr(os, "symlink") and os.name != "nt":
         replaced = run(alias)
         assert replaced.returncode == 0 and target.read_bytes() == p, replaced.stderr
         assert alias.is_symlink() and os.readlink(alias) == target.name and src.read_bytes() == raw
+# A cyclic link must never become a successful launcher input or output.
+if hasattr(os, "symlink") and os.name != "nt":
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        src = root / "raw.bin"
+        dst = root / "packed.bin"
+        self_link = root / "self"
+        first = root / "first"
+        second = root / "second"
+        src.write_bytes(raw)
+        dst.write_bytes(b"existing output")
+        self_link.symlink_to(self_link.name)
+        first.symlink_to(second.name)
+        second.symlink_to(first.name)
+        for link in (self_link, first, second):
+            for source, output in ((link, dst), (src, link)):
+                refused = subprocess.run([sys.executable, spec.origin, str(source), str(output)],
+                                         capture_output=True, text=True, timeout=10)
+                assert refused.returncode == 2, refused.stderr
+                assert refused.stdout == "" and "Traceback" not in refused.stderr
+                assert "cannot inspect launcher paths" in refused.stderr or (
+                    (source == link and "cannot read raw launcher" in refused.stderr) or
+                    (output == link and "cannot write packed launcher" in refused.stderr)
+                ), refused.stderr
+                assert src.read_bytes() == raw and dst.read_bytes() == b"existing output"
+                assert self_link.is_symlink() and os.readlink(self_link) == self_link.name
+                assert first.is_symlink() and os.readlink(first) == second.name
+                assert second.is_symlink() and os.readlink(second) == first.name
 print("Exoboot launcher packaging: PASS")
