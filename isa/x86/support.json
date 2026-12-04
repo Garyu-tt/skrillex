@@ -89,6 +89,13 @@
       "translation": {"state": "missing", "evidence": [], "rationale": "The System dispatcher executes this instruction directly."},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_system_stack_regression.c::verify_stos_widths_and_direction"]}
     },
+    "xed:0a4d382bba18ac02f95c1be7": {
+      "comment": "AMD64 System D1 /0 ROL supports qword register destinations with an implicit count of one; memory and other widths remain unsupported.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_rotate_qword_one"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_rotate_qword_one"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_rotate_qword_one"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_rotate_qword_one"]}
+    },
     "xed:0aaccc0db32396fc324a1884": {
       "comment": "IA-32 short JZ is tested for every relevant input-flag combination; the same XED entry also contains a 64-bit alternative. AMD64 JZ supports the unprefixed rel8 form.",
       "decode": {"state": "partial", "evidence": ["test:tests/usir_regression.c::conditional_branch_fixture", "test:tests/x64_lift_regression.c::check_conditional_dispatch"]},
@@ -571,6 +578,13 @@
       "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_narrow_register_moves"]},
       "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_narrow_register_moves"]},
       "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_narrow_register_moves"]}
+    },
+    "xed:5108a6fd6b27824ffd22446d": {
+      "comment": "AMD64 System D1 /1 ROR supports qword register destinations with an implicit count of one; memory and other widths remain unsupported.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_rotate_qword_one"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_rotate_qword_one"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_rotate_qword_one"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_system_rotate_qword_one"]}
     },
     "xed:511e14cd118e563ff1b178b2": {
       "comment": "AMD64 MOVSX sign-extends a checked byte memory read without changing flags.",
