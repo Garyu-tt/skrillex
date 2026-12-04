@@ -141,7 +141,8 @@ static int inspect(const SkrPe64Image *image, int large, int extended) {
 int main(int argc, char **argv) {
     int extended=0;
 #ifdef SKR_DEBIAN_ENTRY
-    extended=argc==3 && strcmp(argv[2],"--extended-entry")==0;
+    if (argc==3 && strcmp(argv[2],"--extended-entry")==0) extended=1;
+    if (argc==3 && strcmp(argv[2],"--next-service")==0) extended=2;
 #endif
     if (argc != 2 && !(argc == 3 && (extended || strcmp(argv[2],"--large-arena")==0))) return 2;
     char *end;

@@ -4,11 +4,25 @@ import struct
 import subprocess
 import sys
 import tempfile
+from itertools import combinations
 
-from debian_grub_preflight import SECTIONS, check_layout
+from debian_grub_preflight import SECTIONS, check_layout, preflight
 
 
-def main(image, ca, map_only=False, large_arena=False, first_entry=False, extended_entry=False):
+def main(image, ca, map_only=False, large_arena=False, first_entry=False, extended_entry=False, next_service=False):
+    with tempfile.TemporaryDirectory() as empty:
+        missing = Path(empty) / "must-not-be-read"
+        execution_modes = ("first_entry", "extended_entry", "next_service")
+        pairs = [*combinations(execution_modes, 2),
+                 *((mode, inspection) for mode in execution_modes
+                   for inspection in ("map_only", "large_arena"))]
+        for left, right in pairs:
+            try:
+                preflight(missing, missing, **{left: True, right: True})
+            except ValueError as error:
+                assert str(error) == "select one execution or inspection profile"
+            else:
+                raise AssertionError(f"conflicting profiles accepted: {left}, {right}")
     data = bytearray(image.read_bytes())
     check_layout(data)
     table = 128 + 24 + 240
@@ -31,7 +45,9 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
         raise AssertionError("certificate overlap accepted")
     tool = Path(__file__).with_name("debian_grub_preflight.py")
     command = [sys.executable, tool]
-    if extended_entry:
+    if next_service:
+        command.append("--next-service")
+    elif extended_entry:
         command.append("--extended-entry")
     elif first_entry:
         command.append("--first-entry")
@@ -51,7 +67,7 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
         assert "AllocatePages returned:" not in valid.stdout
         assert "AllocatePool returned:" not in valid.stdout
         assert "GetMemoryMap returned:" not in valid.stdout
-    if extended_entry:
+    if extended_entry or next_service:
         dispatch = "OpenProtocol dispatched: LoadedImage, resume RIP=0x14dde"
         refused = "OpenProtocol returned EFI_INVALID_PARAMETER: no ConsoleIn, resume RIP=0x14dde"
         allocated = "AllocatePages returned: status=0x0 pages=6 address=0x400000 resume RIP=0x1662b"
@@ -60,7 +76,8 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
         ownership = "Exact arena ownership verified: 8192 pages"
         exact = "AllocatePages returned: status=0x0 pages=8192 address=0x410000 resume RIP=0x1662b"
         second_pool = "Second AllocatePool returned: status=0x0 size=24 address=0x407000 resume RIP=0x166b6"
-        stop = "Entry stop: retired=1024 RIP=0x17267 step budget exhausted"
+        stop = ("Entry stop: retired=1284 RIP=0x6001 outside image code" if next_service else
+                "Entry stop: retired=1024 RIP=0x17267 step budget exhausted")
         assert valid.stdout.count(dispatch) == 1
         assert valid.stdout.count(refused) == 1
         assert valid.stdout.index(dispatch) < valid.stdout.index(refused)
@@ -75,6 +92,12 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
         assert valid.stdout.count(second_pool) == 1
         assert valid.stdout.index(memory_map) < valid.stdout.index(ownership) < valid.stdout.index(exact)
         assert valid.stdout.index(exact) < valid.stdout.index(second_pool) < valid.stdout.index(stop)
+        boundary = "Entry service boundary: FreePages (not dispatched)"
+        if next_service:
+            assert valid.stdout.count(boundary) == 1
+            assert valid.stdout.index(second_pool) < valid.stdout.index(boundary) < valid.stdout.index(stop)
+        else:
+            assert boundary not in valid.stdout
         assert "Entry firmware return stopped:" not in valid.stdout
     if large_arena:
         assert "8192 pages allocated, 16 more allocated" in valid.stdout
@@ -107,5 +130,6 @@ if __name__ == "__main__":
     parser.add_argument("--large-arena", action="store_true", help="inspect with an independently backed 8208-page arena")
     parser.add_argument("--first-entry", action="store_true")
     parser.add_argument("--extended-entry", action="store_true")
+    parser.add_argument("--next-service", action="store_true")
     args = parser.parse_args()
-    main(args.image, args.ca, args.map_only, args.large_arena, args.first_entry, args.extended_entry)
+    main(args.image, args.ca, args.map_only, args.large_arena, args.first_entry, args.extended_entry, args.next_service)

@@ -191,7 +191,7 @@ static int first_entry(SkrMachine *map, const SkrPe64Image *image,
                        const SkrX64MmuConfig *paging, uint8_t *services, int extended, SkrEfiPages *pages) {
     enum { TABLE=0x5000, THUNK=0x6000, END=THUNK+8, LOADED_IMAGE=TABLE+512, IMAGE_HANDLE=0x10000,
            CON_OUT=TABLE+640, OUTPUT_THUNK=THUNK+7 };
-    const unsigned budget=extended?1024:128;
+    const unsigned budget=extended==2?4096:(extended?1024:128);
     uint8_t *tables=services, *thunks=services+PAGE, *stack=services+2*PAGE;
     const unsigned bs = 128;
     put(tables+64,8,CON_OUT);
@@ -284,6 +284,7 @@ static int first_entry(SkrMachine *map, const SkrPe64Image *image,
                 }else puts("OpenProtocol stopped (not dispatched), GUID unavailable");
             }
             if (state.rip==THUNK) puts("Entry service boundary: AllocatePages (not dispatched)");
+            if (state.rip==THUNK+1) puts("Entry service boundary: FreePages (not dispatched)");
             if (state.rip==THUNK+5) puts("Entry service boundary: AllocatePool (not dispatched)");
             if (state.rip==THUNK+2) puts("Entry service boundary: GetMemoryMap (not dispatched)");
             printf("Entry stop: retired=%zu RIP=0x%" PRIx64 " outside image code\n",retired,state.rip);
