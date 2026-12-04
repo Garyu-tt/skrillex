@@ -59,8 +59,8 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
         memory_map = "GetMemoryMap returned: status=0x0 bytes=120 resume RIP=0x16831"
         ownership = "Exact arena ownership verified: 8192 pages"
         exact = "AllocatePages returned: status=0x0 pages=8192 address=0x410000 resume RIP=0x1662b"
-        next_call = "Entry service boundary: AllocatePool (not dispatched)"
-        stop = "Entry stop: retired=934 RIP=0x6005 outside image code"
+        second_pool = "Second AllocatePool returned: status=0x0 size=24 address=0x407000 resume RIP=0x166b6"
+        stop = "Entry stop: retired=1024 RIP=0x17267 step budget exhausted"
         assert valid.stdout.count(dispatch) == 1
         assert valid.stdout.count(refused) == 1
         assert valid.stdout.index(dispatch) < valid.stdout.index(refused)
@@ -72,7 +72,9 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
         assert valid.stdout.index(pooled) < valid.stdout.index(memory_map)
         assert valid.stdout.count(exact) == 1
         assert valid.stdout.count(ownership) == 1
-        assert valid.stdout.index(memory_map) < valid.stdout.index(ownership) < valid.stdout.index(exact) < valid.stdout.index(next_call) < valid.stdout.index(stop)
+        assert valid.stdout.count(second_pool) == 1
+        assert valid.stdout.index(memory_map) < valid.stdout.index(ownership) < valid.stdout.index(exact)
+        assert valid.stdout.index(exact) < valid.stdout.index(second_pool) < valid.stdout.index(stop)
         assert "Entry firmware return stopped:" not in valid.stdout
     if large_arena:
         assert "8192 pages allocated, 16 more allocated" in valid.stdout
