@@ -5,10 +5,10 @@ import subprocess
 import sys
 import tempfile
 
-def main(fragment, original, control, source="fragment_read.S"):
+def main(fragment, original, control, source="fragment_read.S", assembler_opts=(), extra_controls=()):
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
-        subprocess.run(["as", "--64", "-o", root/"obj", Path(__file__).with_name(source)], check=True)
+        subprocess.run(["as", "--64", *assembler_opts, "-o", root/"obj", Path(__file__).with_name(source)], check=True)
         subprocess.run(["objcopy", "-O", "binary", "-j", ".text", root/"obj", root/"code"], check=True)
         code = (root/"code").read_bytes()
         image = bytearray(control.read_bytes())
@@ -25,7 +25,7 @@ def main(fragment, original, control, source="fragment_read.S"):
         image[offset:] = code.ljust(size, bytes(1))
         probe = root/"fragment.efi"
         probe.write_bytes(image)
-        for runner, status in ((fragment, 0), (original, 1)):
+        for runner, status in ((fragment, 0), (original, 1), *((runner, 1) for runner in extra_controls)):
             result = subprocess.run([runner, "40", probe], capture_output=True, text=True, timeout=10)
             print(runner, result.stdout, end="")
             if result.returncode != status or f"EFI return 0x{status:x}," not in result.stdout:

@@ -30,22 +30,22 @@ mov r8d,r12d
 call sector
 test rax,rax
 jne fail
-/* BOOT starts at even cluster 2; the only supported successor is odd
- * cluster 3. CONFIG.TXT data remains a single-cluster file at cluster 4. */
+/* BOOT starts at even cluster 2. The chain probe requires a
+ * non-adjacent odd successor 5 and its end marker, not the single mode. */
 movzx r12d,word ptr [rdi+3]
 and r12d,0xfff
-cmp r12d,0xff8
-jae single_directory
-cmp r12d,3
+.ifdef SKR_REQUIRE_SUBDIR_CHAIN
+cmp r12d,5
 jne fail
-movzx eax,word ptr [rdi+4]
+movzx eax,word ptr [rdi+7]
 shr eax,4
 cmp eax,0xff8
 jb fail
-jmp file_fat
-single_directory:
+.else
+cmp r12d,0xff8
+jb fail
 xor r12d,r12d
-file_fat:
+.endif
 movzx eax,word ptr [rdi+6]
 and eax,0xfff
 cmp eax,0xff8
@@ -70,7 +70,11 @@ jne fail
 lea rsi,[rip+config]
 call find_name
 test rax,rax
+.ifdef SKR_REQUIRE_SUBDIR_CHAIN
+jne fail /* The intended match must reside on the linked cluster. */
+.else
 jne check_missing
+.endif
 test edx,edx /* A zero end marker differs from a full sector. */
 jne fail
 test r12d,r12d
