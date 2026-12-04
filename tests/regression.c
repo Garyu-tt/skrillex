@@ -862,7 +862,7 @@ static void rep_lods_restart_fixture(void){
   before[0]=(before[0]&~mask)|last_value;before[1]=0;before[6]=direction?before[6]-2*width:before[6]+2*width;
   assert(step()&&!fault&&ip==start+len&&!memcmp(r,before,sizeof before)&&!memcmp(data,saved,sizeof data));
   assert(steps==old_steps+1&&trace_count==old_trace+1);
-  trace_before[old_trace%TRACE_LEN]=(TraceEntry){start,start+len,code[len-1],seed&15};
+  trace_before[old_trace%TRACE_LEN]=(TraceEntry){start,start+len,code[len-1],seed&15,old_steps+1,1};
   assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==direction);
  }
@@ -894,7 +894,7 @@ static void rep_scas_restart_fixture(void){
   assert(step()&&!fault&&ip==start+len&&!memcmp(r,before,sizeof before)&&!memcmp(data,saved,sizeof data));
   assert(!cflag&&zflag==(prefix==0xf2)&&!sflag&&!oflag&&pflag==(prefix==0xf2)&&!aflag&&dflag==direction);
   assert(steps==old_steps+1&&trace_count==old_trace+1);
-  trace_before[old_trace%TRACE_LEN]=(TraceEntry){start,start+len,code[len-1],prefix==0xf2?2u:0u};
+  trace_before[old_trace%TRACE_LEN]=(TraceEntry){start,start+len,code[len-1],prefix==0xf2?2u:0u,old_steps+1,1};
   assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
  }
  free(stack);image=stack=NULL;size=0;fault=0;
