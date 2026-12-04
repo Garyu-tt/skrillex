@@ -219,3 +219,40 @@ Run `make check-uefi-grub-volume` to exercise this guest Microsoft ABI
 path through a compact GPT fixture. There is still no filesystem
 protocol or kernel launch; genuine GRUB stops earlier on its runtime
 variable request.
+
+## Direct-entry checkpoint with the stock Arch kernel (not GRUB)
+
+An independent diagnostic starts the published release's unmodified x86-64
+bzImage at its AMD64 entry. There is no EFI firmware, GRUB, initramfs, PCI
+bus or real disk in this probe. Use a trusted local copy of the release
+kernel. The SHA-256 below identifies the tested bytes, not a replacement
+for release-signature verification.
+
+```sh
+test "$(sha256sum vmlinuz-linux | cut -d ' ' -f1)" = \
+  071e7c01602601f2b04af4a60fa180b103aedbba6e2c921089390b758f33e941 || exit 1
+make build/bzimage-entry-probe check-bzimage-entry-probe
+rc=0
+build/bzimage-entry-probe vmlinuz-linux || rc=$?
+test "$rc" = 10
+```
+
+The kernel came from the [Arch 2026.12.01 release archive][arch-20261201]
+(`arch/boot/x86_64/vmlinuz-linux`, package `linux 7.3.6.arch1-2`). The host
+USIR run started at `0x1000200`, reached the 65,536 retired-instruction
+limit at `0x53eb5e7` after relocating, and reported RAM digest
+`d679fbb757447dac`. There is no `/init` milestone. Exit 10 means that the
+bounded experiment stopped; compare the stop reason and logs, not only
+the exit code. Invalid input or an unavailable execution mode returns 2.
+
+On an AArch64 Linux host, build the same target and add `native` to select
+the AArch64 execution backend. Compare the stop, register and memory
+diagnostics separately from the backend-specific block and slice counts.
+Under QEMU 10.0.13, the AArch64 backend ran 52,314 native blocks and
+matched the host stop, registers, RAM and local APIC diagnostics.
+This does not test the Switch.
+The CLI's synthetic fixture independently checks that entered guest code
+can read its boot parameters, plus rejection of malformed or unsupported
+inputs.
+
+[arch-20261201]: https://archive.archlinux.org/iso/2026.12.01/arch/

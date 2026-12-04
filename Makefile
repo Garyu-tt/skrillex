@@ -495,3 +495,10 @@ check-uefi-grub-volume: $(BUILD_DIR)/uefi-grub-probe
 	grep -Fx 'handle-calls=3 errors=0' "$(BUILD_DIR)/uefi-volume-fixture.log"
 	grep -Fx 'volume-calls=3 errors=2' "$(BUILD_DIR)/uefi-volume-fixture.log"
 	grep -Eq 'rip=0x9000801 .* rax=0x0 ' "$(BUILD_DIR)/uefi-volume-fixture.log"
+
+$(BUILD_DIR)/bzimage-entry-probe: tools/linux/bzimage_entry_probe.c $(LINUX_BZIMAGE) $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $(filter %.c,$^) $(LDFLAGS) -lm -o "$@"
+
+.PHONY: check-bzimage-entry-probe
+check-bzimage-entry-probe: $(BUILD_DIR)/bzimage-entry-probe
+	python3 tests/check_bzimage_entry_probe.py "$<"
