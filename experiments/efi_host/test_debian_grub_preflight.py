@@ -46,15 +46,16 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
         assert "OpenProtocol dispatched: LoadedImage, resume RIP=0x14dde" in valid.stdout
         assert "Entry stop: retired=128 RIP=0x18f6f step budget exhausted" in valid.stdout
         assert "OpenProtocol stopped" not in valid.stdout
+        assert "no ConsoleIn" not in valid.stdout
     if extended_entry:
         dispatch = "OpenProtocol dispatched: LoadedImage, resume RIP=0x14dde"
-        # EFI_SIMPLE_TEXT_INPUT_EX_PROTOCOL in the UEFI spec, section 12.2.1.
-        next_call = ("OpenProtocol stopped (not dispatched), GUID bytes: "
-                     "34 75 9e dd 62 77 98 46 8c 14 f5 85 17 a6 25 aa")
-        stop = "Entry stop: retired=369 RIP=0x6003 outside image code"
+        refused = "OpenProtocol returned EFI_INVALID_PARAMETER: no ConsoleIn, resume RIP=0x14dde"
+        next_call = "Entry service boundary: AllocatePages (not dispatched)"
+        stop = "Entry stop: retired=452 RIP=0x6000 outside image code"
         assert valid.stdout.count(dispatch) == 1
-        assert valid.stdout.count(next_call) == 1
-        assert valid.stdout.index(dispatch) < valid.stdout.index(next_call) < valid.stdout.index(stop)
+        assert valid.stdout.count(refused) == 1
+        assert valid.stdout.index(dispatch) < valid.stdout.index(refused)
+        assert valid.stdout.index(refused) < valid.stdout.index(next_call) < valid.stdout.index(stop)
         assert "OpenProtocol return stopped:" not in valid.stdout
     if large_arena:
         assert "8192 pages allocated, 16 more allocated" in valid.stdout
@@ -69,6 +70,8 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
         assert "Entry stop:" not in result.stdout
         assert "OpenProtocol dispatched:" not in result.stdout
         assert "OpenProtocol stopped" not in result.stdout
+        assert "no ConsoleIn" not in result.stdout
+        assert "AllocatePages (not dispatched)" not in result.stdout
         assert "Preflight passed" not in result.stdout
         assert "Physical image map:" not in result.stdout
 
