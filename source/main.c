@@ -1318,7 +1318,7 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  case 0x68:v=imm();push(v);break;case 0x6a:v=(uint32_t)(int32_t)(int8_t)byte();push(v);break;
  case 0xe8:v=imm();push(ip);ip=ga(ip,v);break;case 0xe9:v=imm();if(fault){ip=start;goto completed;}ip=ga(ip,v);break;case 0xeb:v=(uint32_t)(int32_t)(int8_t)byte();if(fault){ip=start;goto completed;}ip=ga(ip,v);break;
  case 0x9c:v=2|cflag|(pflag<<2)|(aflag<<4)|(zflag<<6)|(sflag<<7)|(dflag<<10)|(oflag<<11)|0x200;push(v);break;
- case 0x9d:v=pop();cflag=v&1;pflag=v>>2&1;aflag=v>>4&1;zflag=v>>6&1;sflag=v>>7&1;dflag=v>>10&1;oflag=v>>11&1;break;
+ case 0x9d:v=read32(r[4]);if(fault){ip=start;break;}r[4]=ga(r[4],4);cflag=v&1;pflag=v>>2&1;aflag=v>>4&1;zflag=v>>6&1;sflag=v>>7&1;dflag=v>>10&1;oflag=v>>11&1;break;
  case 0x9e:v=r[0]>>8;cflag=v&1;pflag=v>>2&1;aflag=v>>4&1;zflag=v>>6&1;sflag=v>>7&1;break;
  case 0x9f:v=2|cflag|(pflag<<2)|(aflag<<4)|(zflag<<6)|(sflag<<7);put8((Operand){1,4,0},v);break;
  case 0xc2:v=imm16();ip=pop();r[4]=ga(r[4],v);break;case 0xc3:ip=pop();break;case 0xc9:r[4]=r[5];r[5]=pop();break;
