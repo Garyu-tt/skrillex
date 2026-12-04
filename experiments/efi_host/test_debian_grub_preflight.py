@@ -49,13 +49,15 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
         assert "no ConsoleIn" not in valid.stdout
         assert "AllocatePages returned:" not in valid.stdout
         assert "AllocatePool returned:" not in valid.stdout
+        assert "GetMemoryMap returned:" not in valid.stdout
     if extended_entry:
         dispatch = "OpenProtocol dispatched: LoadedImage, resume RIP=0x14dde"
         refused = "OpenProtocol returned EFI_INVALID_PARAMETER: no ConsoleIn, resume RIP=0x14dde"
         allocated = "AllocatePages returned: status=0x0 pages=6 address=0x400000 resume RIP=0x1662b"
         pooled = "AllocatePool returned: status=0x0 size=24 address=0x406000 resume RIP=0x166b6"
-        next_call = "Entry service boundary: GetMemoryMap (not dispatched)"
-        stop = "Entry stop: retired=534 RIP=0x6002 outside image code"
+        memory_map = "GetMemoryMap returned: status=0x0 bytes=120 resume RIP=0x16831"
+        next_call = "Entry service boundary: AllocatePages (not dispatched)"
+        stop = "Entry stop: retired=920 RIP=0x6000 outside image code"
         assert valid.stdout.count(dispatch) == 1
         assert valid.stdout.count(refused) == 1
         assert valid.stdout.index(dispatch) < valid.stdout.index(refused)
@@ -63,7 +65,9 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
         assert valid.stdout.index(refused) < valid.stdout.index(allocated)
         assert valid.stdout.count(pooled) == 1
         assert valid.stdout.index(allocated) < valid.stdout.index(pooled)
-        assert valid.stdout.index(pooled) < valid.stdout.index(next_call) < valid.stdout.index(stop)
+        assert valid.stdout.count(memory_map) == 1
+        assert valid.stdout.index(pooled) < valid.stdout.index(memory_map)
+        assert valid.stdout.index(memory_map) < valid.stdout.index(next_call) < valid.stdout.index(stop)
         assert "Entry firmware return stopped:" not in valid.stdout
     if large_arena:
         assert "8192 pages allocated, 16 more allocated" in valid.stdout
@@ -81,7 +85,7 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
         assert "no ConsoleIn" not in result.stdout
         assert "AllocatePages returned:" not in result.stdout
         assert "AllocatePool returned:" not in result.stdout
-        assert "GetMemoryMap (not dispatched)" not in result.stdout
+        assert "GetMemoryMap returned:" not in result.stdout
         assert "Preflight passed" not in result.stdout
         assert "Physical image map:" not in result.stdout
 
