@@ -54,19 +54,34 @@ def guard_image_access(image):
 
 
 def verify_child_guard(image):
-    """Prove a swallowed launch failure still fails the enclosing guard."""
-    original = subprocess.Popen
-    try:
-        with guard_image_access(image):
+    """Check each supported launch hook without ever launching a process."""
+    with guard_image_access(image):
+        pass
+    targets = [(subprocess, "Popen", "subprocess.Popen",
+                lambda: subprocess.run([sys.executable, "-c", "pass"], check=True))]
+    targets.extend((os, name, "os." + name, lambda name=name: getattr(os, name)())
+                   for name in ("system", "posix_spawn", "posix_spawnp", "fork", "forkpty")
+                   if hasattr(os, name))
+
+    def unexpected_launch(*args, **kwargs):
+        raise AssertionError("unblocked launch reached sentinel")
+
+    for module, name, label, invoke in targets:
+        original = getattr(module, name)
+        # If a hook is missing, the sentinel fails safely instead of executing it.
+        with patch.object(module, name, unexpected_launch):
             try:
-                subprocess.run([sys.executable, "-c", "pass"], check=True)
-            except OSError:
-                pass
-    except AssertionError as error:
-        assert str(error) == "child process attempted before CA rejection: ['subprocess.Popen']"
-    else:
-        raise AssertionError("swallowed child launch was not detected")
-    assert subprocess.Popen is original
+                with guard_image_access(image):
+                    try:
+                        invoke()
+                    except OSError as error:
+                        assert str(error) == "child launch forbidden before CA rejection"
+            except AssertionError as error:
+                assert str(error) == f"child process attempted before CA rejection: {[label]}", (label, error)
+            else:
+                raise AssertionError(f"swallowed child launch was not detected: {label}")
+            assert getattr(module, name) is unexpected_launch
+        assert getattr(module, name) is original
 
 
 def main(image, ca, map_only=False, large_arena=False, first_entry=False, extended_entry=False, next_service=False):
