@@ -46,12 +46,27 @@ static uint32_t get32(const uint8_t *p) {
     return (uint32_t)p[0] | (uint32_t)p[1] << 8 |
            (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
-typedef struct Serial {
+typedef struct ReplayDevices {
     uint8_t regs[8], divisor_low, divisor_high;
-} Serial;
+    uint32_t pci_address;
+} ReplayDevices;
 static SkrMachineStatus ports(void *opaque, uint16_t port, unsigned width,
                               unsigned write, uint32_t *value) {
-    Serial *s = opaque;
+    ReplayDevices *s = opaque;
+    /* PCI configuration mechanism #1: an empty bus, no fabricated devices.
+       The address latch is readable; absent functions return all ones.
+       Only aligned, architecturally sized accesses to this window work. */
+    if (port == 0xcf8 && width == 4) {
+        if (write) s->pci_address = *value & UINT32_C(0x80fffffc);
+        else *value = s->pci_address;
+        return SKR_MACHINE_OK;
+    }
+    if (port >= 0xcfc && port <= 0xcff &&
+        (width == 1 || width == 2 || width == 4) &&
+        !(port & (width - 1)) && (unsigned)port + width <= 0xd00) {
+        if (!write) *value = UINT32_MAX >> (32 - width * 8);
+        return SKR_MACHINE_OK;
+    }
     if (width != 1) return SKR_MACHINE_DEVICE_FAULT;
     if (port == 0x80) {
         if (!write) *value = 0;
@@ -151,7 +166,7 @@ int main(int argc, char **argv) {
     put64(ram + GDT + 24, UINT64_C(0x00cf93000000ffff));
     SkrMachine machine = {0};
     SkrX64Lapic lapic = {0};
-    Serial serial = {0};
+    ReplayDevices serial = {0};
     if (skr_machine_map_ram(&machine, 0, ram, ram_size,
         SKR_MACHINE_READ | SKR_MACHINE_WRITE | SKR_MACHINE_EXECUTE) != SKR_MACHINE_OK ||
         skr_x64_lapic_map(&lapic, &machine, SKR_X64_LAPIC_BASE) != SKR_MACHINE_OK) goto done;
