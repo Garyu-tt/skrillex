@@ -2278,7 +2278,7 @@ static void verify_register_adc_immediate_dword(SkrX64RunMode mode) {
         {0xf0, 0x83, 0x10, 0x00},       /* Locked memory ADC. */
         {0xf0, 0x83, 0xd6, 0x00},       /* LOCK. */
         {0x66, 0x83, 0xd6, 0x00},       /* Word ADC. */
-        {0x48, 0x83, 0xd6, 0x00},       /* Qword ADC. */
+        {0x48, 0x83, 0x10, 0x00},       /* Qword memory ADC remains outside profile. */
         {0x81, 0xd6, 0, 0, 0, 0},       /* Imm32 ADC. */
         {0x15, 0, 0, 0, 0}             /* Accumulator ADC. */
     };
