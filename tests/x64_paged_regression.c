@@ -1012,10 +1012,16 @@ static void verify_system_memory_and_dword_imm32(SkrX64RunMode mode) {
         .rip = CODE_VA, .rflags = fixed | UINT64_C(0x8d5), .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
     };
     memset(fixture.data[0], 0x5a, PAGE);
-    const uint8_t cases[][4] = {{0x80, 0, 0, 0x80}, {0x80, 0, 0, 0}, {0x81, 0x80, 0x12, 0x34}};
-    const uint64_t flags[] = {0x84, 0x44, 0};
+    const uint8_t cases[][4] = {{0x80, 0, 0, 0x80}, {0x80, 0, 0, 0}, {0x81, 0x80, 0x12, 0x34},
+                                {0xff, 0xaa, 0x81, 0xff}};
+    const uint64_t flags[] = {0x84, 0x44, 0, 0x04};
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
         uint8_t expected[PAGE];
+        if (i == 3) {
+            /* AND dword [R14+0x30], 0x00ff00ff: mask upper bytes independently. */
+            const uint8_t mask[] = {0xff, 0x00, 0xff, 0x00};
+            memcpy(fixture.code[0] + 4, mask, sizeof mask);
+        }
         memcpy(fixture.data[0] + slot, cases[i], sizeof cases[i]);
         memcpy(expected, fixture.data[0], sizeof expected);
         SkrX64SystemState state = initial;
@@ -1030,7 +1036,12 @@ static void verify_system_memory_and_dword_imm32(SkrX64RunMode mode) {
         assert(!memcmp(fixture.data[0], expected, sizeof expected));
 
         put_entry(&fixture, 3, DATA_VA, leaf);
-        expected[slot] &= 0x7f;
+        if (i == 3) {
+            const uint8_t masked[] = {0xff, 0x00, 0x81, 0x00};
+            memcpy(expected + slot, masked, sizeof masked);
+        } else {
+            expected[slot] &= 0x7f;
+        }
         assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
                                   sizeof code, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
         assert(result.instructions == 1 && state.rip == CODE_VA + sizeof code);
