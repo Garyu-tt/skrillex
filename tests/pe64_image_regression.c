@@ -905,7 +905,77 @@ static void check_truncation(void) {
     assert(!image.bytes);
 }
 
+static void check_efi_fixed_profile(void) {
+    uint8_t file[FILE_SIZE];
+    make_fixture(file);
+    SkrPe64Image image = {0};
+    assert(skr_pe64_load_efi_fixed(file, sizeof file, &image) == SKR_PE64_UNSUPPORTED);
+    put_le(file + OPTIONAL + 68, 10, 2);
+    put_le(file + OPTIONAL + 70, 0, 2);
+    assert(skr_pe64_load(file, sizeof file, &image) == SKR_PE64_UNSUPPORTED);
+    assert(skr_pe64_load_efi_fixed(file, sizeof file, &image) == SKR_PE64_OK);
+    assert(image.entry == image_base + CODE_RVA + 1);
+    skr_pe64_free(&image);
+    put_le(file + PE + 22, 0x22, 2);
+    assert(skr_pe64_load_efi_fixed(file, sizeof file, &image) == SKR_PE64_UNSUPPORTED);
+    put_le(file + PE + 22, 0x23, 2);
+    put_le(file + OPTIONAL + 112 + 5 * 8, CODE_RVA, 4);
+    put_le(file + OPTIONAL + 112 + 5 * 8 + 4, 8, 4);
+    assert(skr_pe64_load_efi_fixed(file, sizeof file, &image) == SKR_PE64_UNSUPPORTED);
+    assert(!image.bytes);
+}
+
+static void check_efi_relocations(void) {
+    uint8_t file[MULTI_FILE_SIZE];
+    make_multisection_fixture(file);
+    put_le(file + PE + 22, 0x22, 2);
+    put_le(file + OPTIONAL + 68, 10, 2);
+    put_le(file + OPTIONAL + 70, 0, 2);
+    put_le(file + SECTION + 40 + 36, 0x42000040, 4); /* Discardable RO relocation section. */
+    put_le(file + OPTIONAL + 112 + 5 * 8, 0x3000, 4);
+    put_le(file + OPTIONAL + 112 + 5 * 8 + 4, 12, 4);
+    put_le(file + 0x600, 0x4000, 4);
+    put_le(file + 0x604, 12, 4);
+    put_le(file + 0x608, 0xa000, 2);
+    put_le(file + 0x60a, 0, 2);
+    put_le(file + 0x800, image_base + CODE_RVA, 8);
+    const uint64_t base = 0x400000;
+    uint8_t expected[8];
+    put_le(expected, base + CODE_RVA, 8);
+    uint8_t original[MULTI_FILE_SIZE];
+    memcpy(original, file, sizeof original);
+    SkrPe64Image image = {0};
+    assert(skr_pe64_load_efi_at(file, sizeof file, base, &image) == SKR_PE64_OK);
+    assert(image.base == base && image.entry == base + CODE_RVA + 1);
+    assert(image.sections[1].permissions == SKR_PE64_SECTION_READ);
+    assert(!memcmp(image.sections[2].bytes, expected, sizeof expected));
+    assert(!memcmp(file, original, sizeof original));
+    skr_pe64_free(&image);
+
+    put_le(file + 0x60a, 0xa000, 2); /* Duplicate rather than padding. */
+    assert(skr_pe64_load_efi_at(file, sizeof file, base, &image) == SKR_PE64_INVALID_FORMAT);
+    assert(!image.bytes);
+    memcpy(file, original, sizeof file);
+    put_le(file + 0x608, 0x3000, 2); /* Unsupported relocation kind. */
+    assert(skr_pe64_load_efi_at(file, sizeof file, base, &image) == SKR_PE64_UNSUPPORTED);
+    memcpy(file, original, sizeof file);
+    put_le(file + 0x608, 0xa1ff, 2); /* Extends initialized data. */
+    assert(skr_pe64_load_efi_at(file, sizeof file, base, &image) == SKR_PE64_INVALID_FORMAT);
+    memcpy(file, original, sizeof file);
+    put_le(file + 0x600, 0x3000, 4); /* Would mutate relocation metadata. */
+    assert(skr_pe64_load_efi_at(file, sizeof file, base, &image) == SKR_PE64_INVALID_FORMAT);
+    memcpy(file, original, sizeof file);
+    put_le(file + 0x604, 16, 4); /* Truncated block. */
+    assert(skr_pe64_load_efi_at(file, sizeof file, base, &image) == SKR_PE64_INVALID_FORMAT);
+    memcpy(file, original, sizeof file);
+    put_le(file + 0x800, UINT64_C(0x12100000), 8); /* Not a local pointer. */
+    assert(skr_pe64_load_efi_at(file, sizeof file, base, &image) == SKR_PE64_UNSUPPORTED);
+    assert(!image.bytes);
+}
+
 int main(void) {
+    check_efi_fixed_profile();
+    check_efi_relocations();
     check_image();
     check_zero_fill_and_top_of_address_space();
     check_multisection_image();

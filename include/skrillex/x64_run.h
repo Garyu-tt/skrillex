@@ -79,6 +79,13 @@ typedef struct SkrX64SegmentBases {
     uint64_t kernel_gs;
 } SkrX64SegmentBases;
 
+/* Only inactive guest breakpoint state. Zero initialization yields reset DR6/DR7. */
+typedef struct SkrX64DebugState {
+    uint64_t address[4];
+    uint32_t status;  /* Writable bits only; fixed one bits are synthesized. */
+    uint32_t control; /* No breakpoint enables or general-detect bit. */
+} SkrX64DebugState;
+
 typedef struct SkrX64SystemState {
     uint64_t registers[16];
     uint64_t rip;
@@ -114,6 +121,7 @@ typedef struct SkrX64SystemState {
     uint64_t cr4;
     unsigned cr4_loaded; /* Zero seeds CR4 from the paging configuration. */
     uint64_t cr0_extra_flags; /* Active CR0.MP and CR0.AM after mmu_controls_loaded. */
+    SkrX64DebugState debug;
 } SkrX64SystemState;
 
 typedef void (*SkrX64RouteInterrupts)(void *context, SkrX64Lapic *lapic);

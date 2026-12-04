@@ -73,6 +73,12 @@ static void check_msrs(void) {
                                      HIGH_NONCANONICAL) == SKR_X64_SYSCALL_INVALID_TARGET);
     assert(skr_x64_syscall_read_msr(&msrs, 0, SKR_X64_MSR_LSTAR, &value) == SKR_X64_SYSCALL_OK);
     assert(value == HIGH_CANONICAL);
+    assert(skr_x64_syscall_read_msr(&msrs, 0, SKR_X64_MSR_CSTAR, &value) == SKR_X64_SYSCALL_OK);
+    assert(value == 0);
+    const uint64_t cstar = UINT64_C(0xffffffff81002330);
+    assert(skr_x64_syscall_write_msr(&msrs, 0, SKR_X64_MSR_CSTAR, cstar) == SKR_X64_SYSCALL_OK);
+    assert(skr_x64_syscall_read_msr(&msrs, 0, SKR_X64_MSR_CSTAR, &value) == SKR_X64_SYSCALL_OK);
+    assert(value == cstar && msrs.lstar == HIGH_CANONICAL);
     assert(skr_x64_syscall_write_msr(&msrs, 0, SKR_X64_MSR_FMASK, UINT32_MAX) == SKR_X64_SYSCALL_OK);
     assert(skr_x64_syscall_write_msr(&msrs, 0, SKR_X64_MSR_FMASK,
                                      UINT64_C(1) << 32) == SKR_X64_SYSCALL_INVALID_VALUE);
@@ -85,11 +91,34 @@ static void check_msrs(void) {
            msrs.fmask == UINT32_MAX && msrs.sce == 0);
 }
 
+static void check_sysenter_msrs(void) {
+    SkrX64SyscallMsrs msrs = {0};
+    uint64_t value = UINT64_MAX;
+    assert(skr_x64_syscall_read_msr(&msrs, 0, SKR_X64_MSR_SYSENTER_CS, &value) == SKR_X64_SYSCALL_OK);
+    assert(value == 0);
+    assert(skr_x64_syscall_write_msr(&msrs, 0, SKR_X64_MSR_SYSENTER_CS,
+                                     UINT64_C(0x100000010)) == SKR_X64_SYSCALL_OK);
+    assert(skr_x64_syscall_read_msr(&msrs, 0, SKR_X64_MSR_SYSENTER_CS, &value) == SKR_X64_SYSCALL_OK);
+    assert(value == 0x10);
+    assert(skr_x64_syscall_write_msr(&msrs, 0, SKR_X64_MSR_SYSENTER_ESP,
+                                     HIGH_CANONICAL) == SKR_X64_SYSCALL_OK);
+    assert(skr_x64_syscall_write_msr(&msrs, 0, SKR_X64_MSR_SYSENTER_EIP,
+                                     LOW_CANONICAL) == SKR_X64_SYSCALL_OK);
+    assert(skr_x64_syscall_write_msr(&msrs, 0, SKR_X64_MSR_SYSENTER_ESP,
+                                     HIGH_NONCANONICAL) == SKR_X64_SYSCALL_INVALID_TARGET);
+    assert(skr_x64_syscall_write_msr(&msrs, 0, SKR_X64_MSR_SYSENTER_EIP,
+                                     LOW_NONCANONICAL) == SKR_X64_SYSCALL_INVALID_TARGET);
+    assert(skr_x64_syscall_read_msr(&msrs, 0, SKR_X64_MSR_SYSENTER_ESP, &value) == SKR_X64_SYSCALL_OK);
+    assert(value == HIGH_CANONICAL);
+    assert(skr_x64_syscall_read_msr(&msrs, 0, SKR_X64_MSR_SYSENTER_EIP, &value) == SKR_X64_SYSCALL_OK);
+    assert(value == LOW_CANONICAL && msrs.lstar == 0 && msrs.cstar == 0 && msrs.sce == 0);
+}
+
 static void check_transfer(void) {
     const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED;
     const uint64_t rf = SKR_X64_INTERRUPT_RFLAGS_RF;
     const SkrX64SyscallMsrs msrs = {
-        .star = star(8, 0x13), .lstar = HIGH_CANONICAL, .sce = 1,
+        .star = star(8, 0x13), .lstar = HIGH_CANONICAL, .sce = 1, .cstar = 0x410000,
         .fmask = fixed | FLAG_TF | FLAG_DF | SKR_X64_INTERRUPT_RFLAGS_IF
     };
     SkrX64InterruptState initial = before();
@@ -173,6 +202,7 @@ static void check_failed_transfers(void) {
 
 int main(void) {
     check_msrs();
+    check_sysenter_msrs();
     check_transfer();
     check_failed_transfers();
     puts("AMD64 long-mode syscall MSRs, SYSCALL and SYSRETQ: PASS");

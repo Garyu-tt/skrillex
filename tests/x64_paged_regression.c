@@ -892,15 +892,17 @@ enum {
 
 static const uint8_t cmp_test_prepare_flags[] = {0xfd, 0x01, 0xd1}; /* STD; ADD ecx,edx */
 
-static void verify_paged_memory_or_immediate(SkrX64RunMode mode) {
+static void verify_paged_memory_logical_immediate(SkrX64RunMode mode) {
     const uint64_t before_flags = CMP_CF | CMP_PF | CMP_AF | CMP_OF | CMP_DF;
     const size_t op = sizeof cmp_test_prepare_flags;
     const struct {
-        uint8_t code[5];
+        uint8_t code[6];
         unsigned length, width, base, displacement;
         size_t first;
         uint64_t operand, value, flags;
     } cases[] = {
+        {{0x41, 0x80, 0x74, 0x24, 0x50, 0x06}, 6, 1, 12, 0x50, PAGE - 1, 6, 0, CMP_PF | CMP_ZF},
+        {{0x80, 0x73, 0, 0x80}, 4, 1, 3, 0, 0x40, 0x81, 1, 0},
         {{0x80, 0x48, 0x13, 0x02}, 4, 1, 0, 0x13, PAGE - 1, 0xc0, 0xc2, CMP_SF}, /* Linux printk. */
         {{0x80, 0x4b, 0x00, 0x00}, 4, 1, 3, 0, 0x50, 0, 0, CMP_PF | CMP_ZF},
         {{0x80, 0x4b, 0x00, 0x80}, 4, 1, 3, 0, 0x80, 1, 0x81, CMP_PF | CMP_SF},
@@ -1208,7 +1210,7 @@ static void verify_paged_word_register_or(SkrX64RunMode mode) {
     }
     const struct { uint8_t code[4]; unsigned length; } rejected[] = {
         {{0x09, 0x03}, 2},             /* Dword memory OR. */
-        {{0x48, 0x09, 0x03}, 3},       /* Qword memory OR. */
+        {{0xf0, 0x48, 0x09, 0x03}, 4}, /* Locked qword memory OR. */
         {{0xf0, 0x66, 0x09, 0x03}, 4}  /* Locked word memory OR. */
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
@@ -1217,6 +1219,67 @@ static void verify_paged_word_register_or(SkrX64RunMode mode) {
         assert(!lift.needs_more && !lift.instruction_count && !program.instruction_count);
     }
     usir_program_free(&program);
+}
+
+static void verify_paged_locked_xadd(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    const uint8_t exact[] = {0xf0, 0x48, 0x0f, 0xc1, 0x07}; /* lock xadd [rdi],rax */
+    const uint64_t address = DATA_VA + PAGE - 4;
+    const uint64_t first = DATA_PA0 | PTE_PRESENT | PTE_WRITE | PTE_NX;
+    const uint64_t second = DATA_PA1 | PTE_PRESENT | PTE_WRITE | PTE_NX;
+    SkrX64Lapic lapic = {0};
+    assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+    const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+    memcpy(fixture.code[0], exact, sizeof exact);
+    put_entry(&fixture, 3, CODE_VA, CODE_PA0 | PTE_PRESENT);
+    put_entry(&fixture, 3, DATA_VA, first);
+    put_entry(&fixture, 3, DATA_VA + PAGE, second & ~PTE_WRITE);
+    memset(fixture.data[0] + PAGE - 4, 0xff, 4);
+    memset(fixture.data[1], 0xff, 4);
+    const SkrX64SystemState initial = {
+        .registers = {[0] = 1, [7] = address},
+        .rip = CODE_VA, .rflags = SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0x800),
+        .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
+    };
+    SkrX64SystemState state = initial;
+    SkrX64RunResult result;
+    assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                              sizeof exact, &state, 1, mode, &result) ==
+           SKR_X64_RUN_INTERRUPT_FAULT);
+    assert(result.instructions == 0 && state.rip == CODE_VA && state.registers[0] == 1);
+    assert(state.rflags == initial.rflags && result.memory_address == DATA_VA + PAGE);
+    assert((result.mmu.page_fault_error & 3u) == 3u);
+    for (unsigned i = 0; i < 4; ++i) {
+        assert(fixture.data[0][PAGE - 4 + i] == 0xff);
+        assert(fixture.data[1][i] == 0xff);
+    }
+    put_entry(&fixture, 3, DATA_VA + PAGE, second);
+    state = initial;
+    assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                              sizeof exact, &state, 1, mode, &result) ==
+           SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == CODE_VA + sizeof exact);
+    assert(state.registers[0] == UINT64_MAX && state.registers[7] == address);
+    assert(state.rflags == (SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0x55)));
+    for (unsigned i = 0; i < 4; ++i) {
+        assert(!fixture.data[0][PAGE - 4 + i]);
+        assert(!fixture.data[1][i]);
+    }
+
+    /* The source register also holds the effective address for this dword case. */
+    const uint8_t aliased[] = {0xf0, 0x0f, 0xc1, 0x00}; /* lock xadd [rax],eax */
+    memcpy(fixture.code[0], aliased, sizeof aliased);
+    assert(skr_machine_write_le(&fixture.machine, DATA_PA0, 4, 7) == SKR_MACHINE_OK);
+    state = initial;
+    state.registers[0] = DATA_VA;
+    assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                              sizeof aliased, &state, 1, mode, &result) ==
+           SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(state.registers[0] == 7);
+    uint64_t value;
+    assert(skr_machine_read_le(&fixture.machine, DATA_PA0, 4, &value) == SKR_MACHINE_OK);
+    assert(value == (uint32_t)(DATA_VA + 7));
 }
 
 static void verify_paged_locked_bts_register(SkrX64RunMode mode) {
@@ -1758,7 +1821,7 @@ static void verify_paged_memory_sub_transaction(SkrX64RunMode mode) {
 
 static const uint8_t byte_memory_sub[] = {0x41, 0x80, 0x6d, 0x00, 0x01}; /* sub byte [r13],1 */
 
-static void verify_paged_memory_sub_immediate_byte(SkrX64RunMode mode) {
+static void verify_paged_memory_add_sub_immediate_byte(SkrX64RunMode mode) {
     const uint64_t address = DATA_VA + PAGE - 1;
     const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF |
                            (UINT64_C(1) << 10);
@@ -1767,12 +1830,14 @@ static void verify_paged_memory_sub_immediate_byte(SkrX64RunMode mode) {
         0x40, 0x0f, 0x90, 0xc6, /* seto sil */
         0x41, 0x0f, 0x94, 0xc0  /* sete r8b */
     };
-    const struct { uint8_t prior, immediate, stored; uint64_t flags; } cases[] = {
-        {0x00, 0x01, 0xff, 0x095}, /* CF, PF, AF, SF */
-        {0x80, 0x01, 0x7f, 0x810}, /* OF, AF */
-        {0x01, 0x01, 0x00, 0x044}, /* ZF, PF */
-        {0x02, 0x01, 0x01, 0x000},
-        {0x7f, 0x80, 0xff, 0x885}  /* CF, OF, PF, SF */
+    const struct { uint8_t prior, immediate, stored; uint64_t flags; uint8_t group; } cases[] = {
+        {0x00, 0x01, 0xff, 0x095, 5}, /* CF, PF, AF, SF */
+        {0x80, 0x01, 0x7f, 0x810, 5}, /* OF, AF */
+        {0x01, 0x01, 0x00, 0x044, 5}, /* ZF, PF */
+        {0x02, 0x01, 0x01, 0x000, 5},
+        {0x7f, 0x80, 0xff, 0x885, 5}, /* CF, OF, PF, SF */
+        {0xff, 0x01, 0x00, 0x055, 0}, /* ADD: CF, PF, AF, ZF */
+        {0x7f, 0x01, 0x80, 0x890, 0} /* ADD: OF, AF, SF */
     };
     Fixture fixture;
     init_fixture(&fixture);
@@ -1787,6 +1852,7 @@ static void verify_paged_memory_sub_immediate_byte(SkrX64RunMode mode) {
 
     for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
         put_entry(&fixture, 3, DATA_VA, leaf);
+        fixture.code[0][2] = (uint8_t)(0x45 | (cases[sample].group << 3));
         fixture.code[0][sizeof byte_memory_sub - 1] = cases[sample].immediate;
         fixture.data[0][PAGE - 1] = cases[sample].prior;
         SkrX64SystemState state = {
@@ -2096,7 +2162,7 @@ static void verify_system_register_xor_immediate_byte(SkrX64RunMode mode) {
         assert(lift.needs_more && !lift.instruction_count && !program.instruction_count);
     }
     const struct { uint8_t code[5]; unsigned length; } rejected[] = {
-        {{0x80, 0x37, 0x80}, 3},             /* Memory destination. */
+        {{0xf0, 0x80, 0x37, 0x80}, 4},       /* Locked XOR remains unsupported. */
         {{0xf0, 0x40, 0x80, 0xf7, 0x80}, 5}  /* LOCK on a register destination. */
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
@@ -2223,7 +2289,7 @@ static void verify_system_register_and_byte(SkrX64RunMode mode) {
     put_entry(&fixture, 3, DATA_VA, mmio_leaf);
     const struct { uint8_t bytes[3]; size_t length; } rejected[] = {
         {{0x20, 0x07}, 2},       /* Memory destination. */
-        {{0x22, 0x07}, 2},       /* Memory source. */
+        {{0xf0, 0x22, 0x07}, 3}, /* LOCK on a register-destination AND. */
         {{0xf0, 0x20, 0x07}, 3}, /* Locked memory destination. */
         {{0xf0, 0x20, 0xd0}, 3}, /* LOCK on a register. */
         {{0x64, 0x20, 0xd0}, 3}, /* FS prefix. */
@@ -2331,7 +2397,7 @@ static void verify_system_register_xor_byte(SkrX64RunMode mode) {
     }
 }
 
-static void verify_system_register_rol_immediate(SkrX64RunMode mode) {
+static void verify_system_register_rotate_immediate(SkrX64RunMode mode) {
     const uint64_t upper = UINT64_C(0xffeeddcc45670000);
     const uint64_t wide = UINT64_C(0xffeeddcc80000001);
     const uint64_t sign64 = UINT64_C(0x8000000000000001);
@@ -2362,7 +2428,17 @@ static void verify_system_register_rol_immediate(SkrX64RunMode mode) {
         {{0x48, 0xc1, 0xc0, 0x01}, 4, 0, sign64, 3, 0x801, defined_rotate},
         {{0x48, 0xc1, 0xc0, 0x3f}, 4, 0, sign64, UINT64_C(0xc000000000000000), 0x000, CMP_CF},
         {{0x48, 0xc1, 0xc0, 0x40}, 4, 0, sign64, sign64, 0x801, 0},
-        {{0x66, 0x49, 0xc1, 0xc0, 0x41}, 5, 8, sign64, 3, 0x801, defined_rotate}
+        {{0x66, 0x49, 0xc1, 0xc0, 0x41}, 5, 8, sign64, 3, 0x801, defined_rotate},
+        {{0xc1, 0xce, 0x0c}, 3, 6, UINT64_C(0x000000000b39148d), UINT64_C(0x0000000048d0b391), 0x000, CMP_CF},
+        {{0x41, 0xc1, 0xc8, 0x08}, 4, 8, UINT64_C(0x00000000f02d608b), UINT64_C(0x000000008bf02d60), 0x001, CMP_CF},
+        {{0xc1, 0xc8, 0x01}, 3, 0, UINT64_C(0xffeeddcc80000001), UINT64_C(0x00000000c0000000), 0x001, defined_rotate},
+        {{0xc1, 0xc8, 0x01}, 3, 0, UINT64_C(0xffeeddcc00000001), UINT64_C(0x0000000080000000), 0x801, defined_rotate},
+        {{0xc1, 0xc8, 0x20}, 3, 0, UINT64_C(0xffeeddcc80000001), UINT64_C(0x0000000080000001), 0x801, 0},
+        {{0x48, 0xc1, 0xc8, 0x01}, 4, 0, UINT64_C(0x8000000000000001), UINT64_C(0xc000000000000000), 0x001, defined_rotate},
+        {{0x48, 0xc1, 0xc8, 0x01}, 4, 0, UINT64_C(0x0000000000000001), UINT64_C(0x8000000000000000), 0x801, defined_rotate},
+        {{0x48, 0xc1, 0xc8, 0x3f}, 4, 0, UINT64_C(0x8000000000000001), UINT64_C(0x0000000000000003), 0x000, CMP_CF},
+        {{0x66, 0xc1, 0xc8, 0x10}, 4, 0, UINT64_C(0xffeeddcc45678000), UINT64_C(0xffeeddcc45678000), 0x001, CMP_CF},
+        {{0x66, 0xc1, 0xc8, 0x11}, 4, 0, UINT64_C(0xffeeddcc45678001), UINT64_C(0xffeeddcc4567c000), 0x001, CMP_CF},
     };
     Fixture fixture;
     init_fixture(&fixture);
@@ -2401,7 +2477,7 @@ static void verify_system_register_rol_immediate(SkrX64RunMode mode) {
 
     static const struct { uint8_t bytes[5]; unsigned length; } rejected[] = {
         {{0x66, 0xc1, 0x00, 0x08}, 4},       /* Memory ROL. */
-        {{0x66, 0xc1, 0xc8, 0x08}, 4},       /* ROR. */
+        {{0x66, 0xc1, 0x08, 0x08}, 4},       /* Memory ROR. */
         {{0xd1, 0xc0}, 2},                   /* Implicit count. */
         {{0xd3, 0xc0}, 2},                   /* CL count. */
         {{0x66, 0xc1, 0xe0, 0x08}, 4},       /* Word SHL. */
@@ -4054,14 +4130,15 @@ static void verify_all(SkrX64RunMode mode) {
     verify_cross_page_store(mode);
     verify_cross_page_add_transaction(mode);
     verify_qword_and_transaction(mode);
-    verify_paged_memory_or_immediate(mode);
+    verify_paged_memory_logical_immediate(mode);
     verify_paged_word_register_or(mode);
     verify_system_locked_memory_and_byte(mode);
+    verify_paged_locked_xadd(mode);
     verify_paged_locked_bts_register(mode);
     verify_paged_locked_btr_register(mode);
     verify_paged_memory_source_imul(mode);
     verify_paged_memory_sub_transaction(mode);
-    verify_paged_memory_sub_immediate_byte(mode);
+    verify_paged_memory_add_sub_immediate_byte(mode);
     verify_paged_memory_sub_immediate_byte_faults(mode);
     verify_cross_page_ad_failure(mode, 0);
     verify_cross_page_ad_failure(mode, 1);
@@ -4086,7 +4163,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_system_register_xor_byte(mode);
     verify_system_register_and_byte(mode);
     verify_system_operand_size_nop(mode);
-    verify_system_register_rol_immediate(mode);
+    verify_system_register_rotate_immediate(mode);
     verify_system_register_shr_byte_immediate(mode);
     verify_system_register_bt_immediate(mode);
     verify_system_register_bts_immediate(mode);
@@ -4137,9 +4214,9 @@ int main(void) {
         puts("AMD64 register-destination AND with checked memory source: PASS (AArch64)");
         puts("AMD64 register-destination ADD/SUB with checked memory source: PASS (AArch64)");
         puts("AMD64 checked RAM ADD/SUB, precise write faults and MMIO rejection: PASS (AArch64)");
-        puts("AMD64 byte memory immediate SUB, flags and precise write faults: PASS (AArch64)");
+        puts("AMD64 byte memory immediate ADD/SUB, flags and precise write faults: PASS (AArch64)");
         puts("AMD64 qword immediate AND, split writes, PTE aliases and MMIO rejection: PASS (AArch64)");
-        puts("AMD64 checked RAM immediate OR, signed immediates and flags: PASS (AArch64)");
+        puts("AMD64 checked RAM immediate OR/XOR, signed immediates and flags: PASS (AArch64)");
         puts("AMD64 checked RAM word register OR, split writes and flags: PASS (AArch64)");
         puts("AMD64 serialized LOCK AND byte immediate, exact RAM write and flags: PASS (AArch64)");
         puts("AMD64 locked qword BTS, signed bit offsets and checked writes: PASS (AArch64)");
@@ -4150,7 +4227,7 @@ int main(void) {
         puts("AMD64 byte register XOR, REX lanes and flags: PASS (AArch64)");
         puts("AMD64 byte register AND, REX lanes and logical flags: PASS (AArch64)");
         puts("AMD64 operand-size NOP, exact fetch and state preservation: PASS (AArch64)");
-        puts("AMD64 immediate register ROL widths, count masks and flags: PASS (AArch64)");
+        puts("AMD64 immediate register ROL/ROR widths, count masks and flags: PASS (AArch64)");
         puts("AMD64 byte register immediate SHR, lanes, count masks and flags: PASS (AArch64)");
         puts("AMD64 register-immediate BT widths, flags and decode limits: PASS (AArch64)");
         puts("AMD64 register-immediate BTS bit insertion, widths and flag effects: PASS (AArch64)");
@@ -4174,9 +4251,9 @@ int main(void) {
         puts("AMD64 register-destination AND with checked memory source: PASS (USIR)");
         puts("AMD64 register-destination ADD/SUB with checked memory source: PASS (USIR)");
         puts("AMD64 checked RAM ADD/SUB, precise write faults and MMIO rejection: PASS (USIR)");
-        puts("AMD64 byte memory immediate SUB, flags and precise write faults: PASS (USIR)");
+        puts("AMD64 byte memory immediate ADD/SUB, flags and precise write faults: PASS (USIR)");
         puts("AMD64 qword immediate AND, split writes, PTE aliases and MMIO rejection: PASS (USIR)");
-        puts("AMD64 checked RAM immediate OR, signed immediates and flags: PASS (USIR)");
+        puts("AMD64 checked RAM immediate OR/XOR, signed immediates and flags: PASS (USIR)");
         puts("AMD64 checked RAM word register OR, split writes and flags: PASS (USIR)");
         puts("AMD64 serialized LOCK AND byte immediate, exact RAM write and flags: PASS (USIR)");
         puts("AMD64 locked qword BTS, signed bit offsets and checked writes: PASS (USIR)");
@@ -4187,7 +4264,7 @@ int main(void) {
         puts("AMD64 byte register XOR, REX lanes and flags: PASS (USIR)");
         puts("AMD64 byte register AND, REX lanes and logical flags: PASS (USIR)");
         puts("AMD64 operand-size NOP, exact fetch and state preservation: PASS (USIR)");
-        puts("AMD64 immediate register ROL widths, count masks and flags: PASS (USIR)");
+        puts("AMD64 immediate register ROL/ROR widths, count masks and flags: PASS (USIR)");
         puts("AMD64 byte register immediate SHR, lanes, count masks and flags: PASS (USIR)");
         puts("AMD64 register-immediate BT widths, flags and decode limits: PASS (USIR)");
         puts("AMD64 register-immediate BTS bit insertion, widths and flag effects: PASS (USIR)");

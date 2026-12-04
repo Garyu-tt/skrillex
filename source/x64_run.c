@@ -36,6 +36,7 @@ typedef struct AddressSpace {
 typedef struct SystemCpu {
     SkrX64InterruptConfig idt;
     SkrX64SyscallMsrs syscall;
+    SkrX64DebugState debug;
     SkrX64SegmentBases segment_bases;
     uint16_t data_selectors[SKR_X64_SEG_GS + 1];
     unsigned supervisor_data_segments;
@@ -759,11 +760,30 @@ static SkrX64RunStatus execute_string_element(const AddressSpace *space,
     return SKR_X64_RUN_OK;
 }
 
-static int divide_signed_dword(UsirMachine *machine, unsigned divisor_register) {
+static void multiply_qword(UsirMachine *machine, unsigned source_register, int signed_product) {
+    const uint64_t a = machine->registers[0], b = machine->registers[source_register];
+    const uint64_t al = (uint32_t)a, ah = a >> 32;
+    const uint64_t bl = (uint32_t)b, bh = b >> 32;
+    const uint64_t cross = ah * bl + ((al * bl) >> 32);
+    uint64_t high = ah * bh + (cross >> 32) + ((al * bh + (uint32_t)cross) >> 32);
+    /* Correct the unsigned high half only for a signed two's-complement product. */
+    if (signed_product && (a >> 63)) high -= b;
+    if (signed_product && (b >> 63)) high -= a;
+    const uint64_t low = a * b;
+    const uint64_t overflow_flags = (UINT64_C(1) << USIR_FLAG_CARRY) | (UINT64_C(1) << USIR_FLAG_OVERFLOW);
+    machine->registers[0] = low;
+    machine->registers[2] = high;
+    machine->flags &= ~overflow_flags;
+    const uint64_t narrow_high = signed_product ? UINT64_C(0) - (low >> 63) : 0;
+    if (high != narrow_high) machine->flags |= overflow_flags;
+    machine->defined_flags = (machine->defined_flags & (UINT64_C(1) << USIR_FLAG_DIRECTION)) |
+                             overflow_flags;
+}
+
+static int divide_signed_dword(UsirMachine *machine, uint32_t divisor_bits) {
     uint64_t *registers = machine->registers;
     const uint64_t dividend_bits = ((uint64_t)(uint32_t)registers[2] << 32) |
                                    (uint32_t)registers[0];
-    const uint32_t divisor_bits = (uint32_t)registers[divisor_register];
     if (!divisor_bits) return 0;
 
     /* Divide magnitudes so even the minimum signed dividend is representable. */
@@ -778,6 +798,19 @@ static int divide_signed_dword(UsirMachine *machine, unsigned divisor_register) 
     const uint32_t remainder = (uint32_t)(dividend % divisor);
     registers[0] = (uint32_t)(quotient_negative ? UINT64_C(0) - quotient : quotient);
     registers[2] = dividend_negative ? UINT32_C(0) - remainder : remainder;
+    machine->defined_flags &= UINT64_C(1) << USIR_FLAG_DIRECTION;
+    return 1;
+}
+
+static int divide_unsigned_dword(UsirMachine *machine, unsigned divisor_register) {
+    uint64_t *registers = machine->registers;
+    const uint32_t divisor = (uint32_t)registers[divisor_register];
+    const uint32_t high = (uint32_t)registers[2];
+    /* High >= divisor catches both zero divisor and quotient overflow. */
+    if (high >= divisor) return 0;
+    const uint64_t dividend = ((uint64_t)high << 32) | (uint32_t)registers[0];
+    registers[0] = (uint32_t)(dividend / divisor);
+    registers[2] = (uint32_t)(dividend % divisor);
     machine->defined_flags &= UINT64_C(1) << USIR_FLAG_DIRECTION;
     return 1;
 }
@@ -816,6 +849,33 @@ static int divide_unsigned_qword(UsirMachine *machine, unsigned divisor_register
     return 1;
 }
 
+#define DEBUG_STATUS_FIXED UINT32_C(0xffff0ff0)
+#define DEBUG_STATUS_WRITABLE UINT32_C(0x0000e00f)
+#define DEBUG_CONTROL_FIXED UINT32_C(0x00000400)
+#define DEBUG_CONTROL_INACTIVE UINT32_C(0xffff0300)
+#define DEBUG_CONTROL_ACTIVE UINT32_C(0x000020ff)
+
+static int debug_move(SkrX64DebugState *debug, unsigned index, int write, uint64_t *reg) {
+    /* The current CR4 profile keeps DE=0: DR4 and DR5 alias DR6 and DR7. */
+    if (index == 4 || index == 5) index += 2;
+    if (index < 4) {
+        if (write) debug->address[index] = *reg;
+        else *reg = debug->address[index];
+    } else if (index == 6) {
+        if (write) {
+            if (*reg >> 32) return 0;
+            debug->status = (uint32_t)*reg & DEBUG_STATUS_WRITABLE;
+        } else *reg = debug->status | DEBUG_STATUS_FIXED;
+    } else {
+        if (write) {
+            /* Do not silently accept modes that need #DB delivery. */
+            if (*reg >> 32 || (*reg & DEBUG_CONTROL_ACTIVE)) return 0;
+            debug->control = (uint32_t)*reg & DEBUG_CONTROL_INACTIVE;
+        } else *reg = debug->control | DEBUG_CONTROL_FIXED;
+    }
+    return 1;
+}
+
 static SkrX64RunStatus execute_system(const AddressSpace *space,
                                       const SkrX64SystemInstruction *instruction,
                                       SystemCpu *cpu, SkrBlockCache *cache,
@@ -835,7 +895,11 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_POP_FLAGS:
         case SKR_X64_SYSTEM_LEAVE:
         case SKR_X64_SYSTEM_PUSH_FLAGS:
+        case SKR_X64_SYSTEM_MULTIPLY_SIGNED_QWORD:
+        case SKR_X64_SYSTEM_MULTIPLY_UNSIGNED_QWORD:
         case SKR_X64_SYSTEM_DIVIDE_SIGNED_DWORD:
+        case SKR_X64_SYSTEM_DIVIDE_SIGNED_DWORD_MEMORY:
+        case SKR_X64_SYSTEM_DIVIDE_UNSIGNED_DWORD:
         case SKR_X64_SYSTEM_DIVIDE_UNSIGNED_QWORD:
         case SKR_X64_SYSTEM_PUSH_IMMEDIATE:
         case SKR_X64_SYSTEM_CALL_NEAR:
@@ -978,8 +1042,33 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                    opcode == SKR_X64_SYSTEM_POP_FLAGS || opcode == SKR_X64_SYSTEM_LEAVE) {
             SkrX64RunStatus status = execute_near_stack(space, instruction, &arch, cache, result);
             if (status != SKR_X64_RUN_OK) return status;
-        } else if (opcode == SKR_X64_SYSTEM_DIVIDE_SIGNED_DWORD) {
-            if (!divide_signed_dword(&result->machine, instruction->register_index))
+        } else if (opcode == SKR_X64_SYSTEM_MULTIPLY_SIGNED_QWORD ||
+                   opcode == SKR_X64_SYSTEM_MULTIPLY_UNSIGNED_QWORD) {
+            multiply_qword(&result->machine, instruction->register_index,
+                           opcode == SKR_X64_SYSTEM_MULTIPLY_SIGNED_QWORD);
+        } else if (opcode == SKR_X64_SYSTEM_DIVIDE_SIGNED_DWORD ||
+                   opcode == SKR_X64_SYSTEM_DIVIDE_SIGNED_DWORD_MEMORY) {
+            uint32_t divisor;
+            if (opcode == SKR_X64_SYSTEM_DIVIDE_SIGNED_DWORD_MEMORY) {
+                const uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
+                DataStage stage = {0};
+                AccessFault fault = {0};
+                result->memory_address = address;
+                result->memory_width = 4;
+                if (!stage_data(space, address, 4, DATA_READ, &stage, &fault) || stage.is_mmio)
+                    return report_access_fault(result, &fault, 4, SKR_X64_RUN_MEMORY_FAULT);
+                /* A checked read precedes the arithmetic (including a divide error). */
+                read_staged_data(&stage);
+                divisor = 0;
+                for (unsigned byte = 0; byte < 4; ++byte)
+                    divisor |= (uint32_t)stage.bytes[byte] << (8u * byte);
+            } else {
+                divisor = (uint32_t)result->machine.registers[instruction->register_index];
+            }
+            if (!divide_signed_dword(&result->machine, divisor))
+                return deliver_divide_error(space, cpu, cache, result);
+        } else if (opcode == SKR_X64_SYSTEM_DIVIDE_UNSIGNED_DWORD) {
+            if (!divide_unsigned_dword(&result->machine, instruction->register_index))
                 return deliver_divide_error(space, cpu, cache, result);
         } else if (opcode == SKR_X64_SYSTEM_DIVIDE_UNSIGNED_QWORD) {
             if (!divide_unsigned_qword(&result->machine, instruction->register_index))
@@ -1021,6 +1110,14 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             if (segment == SKR_X64_SEG_GS) cpu->segment_bases.gs = descriptor.base;
             /* A descriptor's Accessed bit may alias code or a page-table entry. */
             if (selector >> 3) invalidate_all_blocks(cache, result);
+        } else if (opcode == SKR_X64_SYSTEM_LOAD_LDTR) {
+            const uint16_t selector = (uint16_t)result->machine.registers[instruction->register_index];
+            /* This profile never loads an LDT. A null GDT selector keeps it invalid
+             * and must not read the descriptor table. Non-null loads are unsupported. */
+            if (selector & ~3u) {
+                result->ir_status = USIR_STATUS_UNSUPPORTED;
+                return SKR_X64_RUN_UNSUPPORTED_GUEST;
+            }
         } else if (opcode == SKR_X64_SYSTEM_LOAD_TR) {
             uint16_t selector = (uint16_t)result->machine.registers[instruction->register_index];
             SkrX64TaskRegister tr;
@@ -1045,6 +1142,15 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             uint64_t upper = instruction->operand16 ? *destination & ~UINT64_C(0xffff) : 0;
             *destination = upper | selector;
             if (instruction->register_index == 4) arch.rsp = *destination;
+        } else if (opcode == SKR_X64_SYSTEM_READ_DR || opcode == SKR_X64_SYSTEM_WRITE_DR) {
+            uint64_t *reg = &result->machine.registers[instruction->register_index];
+            if (!debug_move(&cpu->debug, instruction->debug_register,
+                            opcode == SKR_X64_SYSTEM_WRITE_DR, reg)) {
+                result->ir_status = USIR_STATUS_UNSUPPORTED;
+                return SKR_X64_RUN_UNSUPPORTED_GUEST;
+            }
+            if (opcode == SKR_X64_SYSTEM_READ_DR && instruction->register_index == 4)
+                arch.rsp = *reg;
         } else if (opcode == SKR_X64_SYSTEM_READ_CR0 ||
                    opcode == SKR_X64_SYSTEM_READ_CR2 || opcode == SKR_X64_SYSTEM_READ_CR3 ||
                    opcode == SKR_X64_SYSTEM_READ_CR4) {
@@ -1135,6 +1241,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         import_rflags(&result->machine, space->state->rflags, space->state->defined_flags);
         cpu.idt = space->system->idt;
         cpu.syscall = space->state->syscall;
+        cpu.debug = space->state->debug;
         cpu.segment_bases = space->state->segment_bases;
         cpu.data_selectors[SKR_X64_SEG_ES] = space->state->es;
         cpu.data_selectors[SKR_X64_SEG_DS] = space->state->ds;
@@ -1492,6 +1599,7 @@ finish:
         space->state->segments_loaded = 1;
         space->state->tr = cpu.idt.tr;
         space->state->syscall = cpu.syscall;
+        space->state->debug = cpu.debug;
         space->state->segment_bases = cpu.segment_bases;
         space->state->es = cpu.data_selectors[SKR_X64_SEG_ES];
         space->state->ds = cpu.data_selectors[SKR_X64_SEG_DS];
@@ -1601,6 +1709,8 @@ SkrX64RunStatus skr_x64_run_system(const SkrMachine *machine,
         (state->page_fault_active && !canonical_span(state->page_fault_return_rsp, 1)) ||
         state->interrupt_shadow > 1 || state->halted > 1 || state->syscall.sce > 1 ||
         state->mmu_controls_loaded > 1 || state->cr4_loaded > 1 ||
+        (state->debug.status & ~DEBUG_STATUS_WRITABLE) ||
+        (state->debug.control & ~DEBUG_CONTROL_INACTIVE) ||
         (state->mmu_controls_loaded && (state->write_protect > 1 || state->nx_enabled > 1 ||
                                        (state->nx_enabled && !paging->nx_enabled))) ||
         !canonical_span(state->segment_bases.fs, 1) ||

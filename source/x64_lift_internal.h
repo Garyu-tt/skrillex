@@ -23,6 +23,7 @@ typedef enum SkrX64SystemOpcode {
     SKR_X64_SYSTEM_WRITE_SS,
     SKR_X64_SYSTEM_JUMP_FAR,
     SKR_X64_SYSTEM_LOAD_TR,
+    SKR_X64_SYSTEM_LOAD_LDTR,
     SKR_X64_SYSTEM_READ_TR,
     SKR_X64_SYSTEM_PUSH_REGISTER,
     SKR_X64_SYSTEM_PUSH_IMMEDIATE,
@@ -38,6 +39,8 @@ typedef enum SkrX64SystemOpcode {
     SKR_X64_SYSTEM_INVLPG,
     SKR_X64_SYSTEM_MOVE_STRING,
     SKR_X64_SYSTEM_POP_REGISTER,
+    SKR_X64_SYSTEM_READ_DR,
+    SKR_X64_SYSTEM_WRITE_DR,
     SKR_X64_SYSTEM_READ_CR4,
     SKR_X64_SYSTEM_WRITE_CR4,
     SKR_X64_SYSTEM_POP_FLAGS,
@@ -47,7 +50,11 @@ typedef enum SkrX64SystemOpcode {
     SKR_X64_SYSTEM_CALL_NEAR_MEMORY,
     SKR_X64_SYSTEM_LEAVE,
     SKR_X64_SYSTEM_PUSH_FLAGS,
+    SKR_X64_SYSTEM_MULTIPLY_SIGNED_QWORD,
+    SKR_X64_SYSTEM_MULTIPLY_UNSIGNED_QWORD,
     SKR_X64_SYSTEM_DIVIDE_SIGNED_DWORD,
+    SKR_X64_SYSTEM_DIVIDE_SIGNED_DWORD_MEMORY,
+    SKR_X64_SYSTEM_DIVIDE_UNSIGNED_DWORD,
     SKR_X64_SYSTEM_DIVIDE_UNSIGNED_QWORD,
     SKR_X64_SYSTEM_JUMP_NEAR_MEMORY,
     SKR_X64_SYSTEM_PORT_IN,
@@ -69,6 +76,7 @@ typedef struct SkrX64SystemInstruction {
     SkrX64MemoryAccess address;
     uint64_t immediate;
     unsigned register_index;
+    unsigned debug_register;
     SkrX64SegmentRegister segment_register;
     SkrX64AddressSegment source_segment;
     uint8_t width;  /* String or port data width in bytes. */

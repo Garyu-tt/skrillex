@@ -39,10 +39,12 @@ X64_CPUID = source/x64_cpuid.c
 X64 = source/x64_lift.c source/x64_run.c source/x64_aot.c source/pe64_image.c source/elf64_image.c $(X64_INTERRUPT) $(X64_SYSCALL) $(X64_CPUID)
 X64_TEST = source/usir.c $(OPTIMIZER) $(EMITTER) $(NATIVE) $(CACHE) $(X64)
 LINUX_BZIMAGE = source/linux_bzimage.c
+UEFI_BLOCK_IO = source/uefi_block_io.c $(MACHINE)
+UEFI_X64_TABLES = source/uefi_x64_tables.c
 HOST_TESTS = legacy usir usir-opt emitter cache pipeline native translated-pe memory-transaction \
-	pe64-image elf64-image linux-bzimage x64-lift translated-x64 machine x64-aot virtio-split virtio-block \
+	pe64-image elf64-image linux-bzimage uefi-block-io uefi-gpt-path uefi-x64-tables uefi-x64-entry uefi-x64-memory uefi-x64-services x64-lift translated-x64 machine x64-aot virtio-split virtio-block \
 	virtio-mmio x64-mmu x64-paged x64-lapic x64-interrupt x64-virtio-machine x64-system-fault x64-system-cr3 x64-system-gdt x64-system-segments x64-system-tss x64-system-privilege x64-syscall x64-system-syscall x64-system-fs-gs x64-cpuid x64-system-cpuid x64-system-mmu-controls x64-system-stack x64-system-port-io x64-pci-config
-AARCH64_TESTS = emitter native translated-pe translated-x64 linux-bzimage machine x64-aot virtio-split \
+AARCH64_TESTS = emitter native translated-pe translated-x64 linux-bzimage uefi-block-io uefi-gpt-path uefi-x64-tables uefi-x64-entry uefi-x64-memory uefi-x64-services machine x64-aot virtio-split \
 	virtio-block virtio-mmio x64-mmu x64-paged x64-lapic x64-interrupt x64-virtio-machine x64-system-fault x64-system-cr3 x64-system-gdt x64-system-segments x64-system-tss x64-system-privilege x64-syscall x64-system-syscall x64-system-fs-gs x64-cpuid x64-system-cpuid x64-system-mmu-controls x64-system-stack x64-system-port-io x64-pci-config
 
 .PHONY: all host check check-aarch64 check-isa switch cpu-fixture switch-gpu \
@@ -94,6 +96,24 @@ $(BUILD_DIR)/elf64-image: tests/elf64_image_regression.c source/elf64_image.c $(
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/linux-bzimage: tests/linux_bzimage_regression.c $(LINUX_BZIMAGE) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/uefi-block-io: tests/uefi_block_io_regression.c $(UEFI_BLOCK_IO) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/uefi-gpt-path: tests/uefi_gpt_path_regression.c source/uefi_gpt_path.c $(UEFI_BLOCK_IO) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/uefi-x64-tables: tests/uefi_x64_tables_regression.c $(UEFI_X64_TABLES) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/uefi-x64-entry: tests/uefi_x64_entry_regression.c $(UEFI_X64_TABLES) $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/uefi-x64-services: tests/uefi_x64_services_regression.c source/uefi_x64_services.c $(UEFI_X64_TABLES) $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/uefi-x64-memory: tests/uefi_x64_memory_regression.c source/uefi_x64_memory.c $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/x64-lift: tests/x64_lift_regression.c source/x64_lift.c source/usir.c $(HEADERS) | $(BUILD_DIR)
@@ -196,6 +216,24 @@ $(BUILD_DIR)/aarch64/machine: tests/machine_regression.c $(MACHINE) $(HEADERS) |
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/x64-aot: tests/x64_aot_regression.c $(X64_AOT) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/uefi-block-io: tests/uefi_block_io_regression.c $(UEFI_BLOCK_IO) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/uefi-gpt-path: tests/uefi_gpt_path_regression.c source/uefi_gpt_path.c $(UEFI_BLOCK_IO) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/uefi-x64-tables: tests/uefi_x64_tables_regression.c $(UEFI_X64_TABLES) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/uefi-x64-entry: tests/uefi_x64_entry_regression.c $(UEFI_X64_TABLES) $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/uefi-x64-services: tests/uefi_x64_services_regression.c source/uefi_x64_services.c $(UEFI_X64_TABLES) $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/uefi-x64-memory: tests/uefi_x64_memory_regression.c source/uefi_x64_memory.c $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/virtio-split: tests/virtio_split_regression.c $(VIRTIO_SPLIT) $(HEADERS) | $(BUILD_DIR)/aarch64
@@ -432,3 +470,28 @@ $(BUILD_DIR)/Skrillex-Universal.nacp: Makefile | $(BUILD_DIR)
 
 $(BUILD_DIR)/Skrillex-Universal.nro: $(BUILD_DIR)/Skrillex-Universal.elf $(BUILD_DIR)/Skrillex-Universal.nacp
 	"$(DEVKITPRO)/tools/bin/elf2nro" "$<" "$@" --nacp="$(word 2,$^)"
+
+# Opt-in bounded diagnostic with a trusted, locally generated GRUB EFI input.
+$(BUILD_DIR)/uefi-grub-probe: tools/uefi_grub_probe.c tools/uefi_grub_mem.inc tools/uefi_grub_rt.inc tools/uefi_grub_volume.inc source/uefi_gpt_path.c source/uefi_block_io.c source/uefi_x64_memory.c source/uefi_x64_services.c $(UEFI_X64_TABLES) $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+# Optional host fixture generator (requires an x86-64 GNU assembler/objcopy).
+.PHONY: check-uefi-grub-loaded-image
+check-uefi-grub-loaded-image: $(BUILD_DIR)/uefi-grub-probe
+	as --64 -o "$(BUILD_DIR)/uefi-loaded-image-fixture.o" tests/uefi_loaded_image_probe.S
+	objcopy -j .text -O binary "$(BUILD_DIR)/uefi-loaded-image-fixture.o" "$(BUILD_DIR)/uefi-loaded-image-fixture.bin"
+	python3 tests/make_uefi_loaded_image_probe.py "$(BUILD_DIR)/uefi-loaded-image-fixture.bin" "$(BUILD_DIR)/uefi-loaded-image-fixture.efi"
+	"$(BUILD_DIR)/uefi-grub-probe" "$(BUILD_DIR)/uefi-loaded-image-fixture.efi" > "$(BUILD_DIR)/uefi-loaded-image-fixture.log"
+	grep -Fx 'handle-calls=4 errors=3' "$(BUILD_DIR)/uefi-loaded-image-fixture.log"
+	grep -Eq 'rip=0x9000801 .* rax=0x0 ' "$(BUILD_DIR)/uefi-loaded-image-fixture.log"
+
+.PHONY: check-uefi-grub-volume
+check-uefi-grub-volume: $(BUILD_DIR)/uefi-grub-probe
+	as --64 -o "$(BUILD_DIR)/uefi-volume-fixture.o" tests/uefi_volume_probe.S
+	objcopy -j .text -O binary "$(BUILD_DIR)/uefi-volume-fixture.o" "$(BUILD_DIR)/uefi-volume-fixture.bin"
+	python3 tests/make_uefi_loaded_image_probe.py "$(BUILD_DIR)/uefi-volume-fixture.bin" "$(BUILD_DIR)/uefi-volume-fixture.efi"
+	python3 tests/make_uefi_volume_fixture.py "$(BUILD_DIR)/uefi-volume-fixture.img"
+	"$(BUILD_DIR)/uefi-grub-probe" "$(BUILD_DIR)/uefi-volume-fixture.efi" --volume "$(BUILD_DIR)/uefi-volume-fixture.img" > "$(BUILD_DIR)/uefi-volume-fixture.log"
+	grep -Fx 'handle-calls=3 errors=0' "$(BUILD_DIR)/uefi-volume-fixture.log"
+	grep -Fx 'volume-calls=3 errors=2' "$(BUILD_DIR)/uefi-volume-fixture.log"
+	grep -Eq 'rip=0x9000801 .* rax=0x0 ' "$(BUILD_DIR)/uefi-volume-fixture.log"

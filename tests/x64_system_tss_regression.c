@@ -63,6 +63,7 @@ enum {
 
 #define PTE_PRESENT UINT64_C(1)
 #define PTE_WRITE (UINT64_C(1) << 1)
+#define PTE_USER (UINT64_C(1) << 2)
 #define PTE_ACCESSED (UINT64_C(1) << 5)
 #define PTE_DIRTY (UINT64_C(1) << 6)
 #define PTE_NX (UINT64_C(1) << 63)
@@ -352,11 +353,84 @@ static void verify_tss(SkrX64RunMode mode) {
     verify_ist_interrupt(&fixture, &state, mode);
 }
 
+static void verify_null_lldt(SkrX64RunMode mode) {
+    const uint64_t selectors[] = {0, 3, 4, TSS_SELECTOR, 0};
+    for (unsigned i = 0; i < sizeof selectors / sizeof selectors[0]; ++i) {
+        Fixture fixture;
+        init_fixture(&fixture);
+        const uint8_t bytes[] = {0x41, 0x0f, 0x00, 0xd6}; /* lldt r14w */
+        memcpy(fixture.code, bytes, sizeof bytes);
+        const unsigned user = i == 4;
+        if (user) {
+            for (unsigned level = 0; level < 3; ++level) {
+                const uint64_t address = TABLE_PA + level * PAGE_SIZE +
+                                         index_offset(CODE_VA, 39 - 9 * level);
+                write64(&fixture.machine, address, read64(&fixture.machine, address) | PTE_USER);
+            }
+            write64(&fixture.machine, leaf_address(CODE_VA), CODE_PA | PTE_PRESENT | PTE_USER);
+        }
+        SkrX64SystemState state = {
+            .registers = {[14] = HIGH_REGISTER | selectors[i]},
+            .rip = CODE_VA, .rflags = INITIAL_RFLAGS,
+            .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS,
+            .gdtr_loaded = user, .gdtr_base = GDT_BASE, .gdtr_limit = GDT_LIMIT,
+            .cs = user ? 0x23 : BOOT_CS, .ss = user ? 0x1b : BOOT_SS, .segments_loaded = 1
+        };
+        SkrX64RunResult result;
+        const SkrX64RunStatus expected = user ? SKR_X64_RUN_PRIVILEGE_FAULT :
+            i < 2 ? SKR_X64_RUN_BUDGET_EXHAUSTED : SKR_X64_RUN_UNSUPPORTED_GUEST;
+        SkrX64RunStatus observed = run(&fixture, &state, 1, mode, &result);
+        if (observed != expected)
+            fprintf(stderr, "null LLDT case %u: status %d, expected %d\n", i, observed, expected);
+        assert(observed == expected);
+        assert(result.instructions == (unsigned)(i < 2));
+        assert(state.rip == CODE_VA + (i < 2 ? sizeof bytes : 0));
+        assert(state.rflags == INITIAL_RFLAGS && state.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
+        assert(state.registers[14] == (HIGH_REGISTER | selectors[i]) && state.tr.selector == 0);
+    }
+}
+
+static void verify_inactive_debug_registers(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    const uint8_t bytes[] = {
+        0x41, 0x0f, 0x23, 0xc6, /* mov dr0,r14 */
+        0x41, 0x0f, 0x21, 0xc7, /* mov r15,dr0 */
+        0x0f, 0x21, 0xe0,       /* mov rax,dr4 (aliases dr6) */
+        0x0f, 0x23, 0xfe,       /* mov dr7,rsi */
+        0x0f, 0x21, 0xe9,       /* mov rcx,dr5 (aliases dr7) */
+        0x0f, 0x23, 0xfa        /* mov dr7,rdx (active config rejected) */
+    };
+    memcpy(fixture.code, bytes, sizeof bytes);
+    SkrX64SystemState state = {
+        .registers = {[2] = 0x401, [6] = 0x700, [14] = CODE_VA + 7},
+        .rip = CODE_VA, .rflags = INITIAL_RFLAGS, .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
+    };
+    SkrX64RunResult result;
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.debug.address[0] == CODE_VA + 7);
+    assert(run(&fixture, &state, 4, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(state.registers[15] == CODE_VA + 7 && state.registers[0] == UINT64_C(0xffff0ff0));
+    assert(state.registers[1] == 0x700 && state.debug.control == 0x300);
+    assert(state.rip == CODE_VA + sizeof bytes - 3);
+    const SkrX64DebugState before = state.debug;
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
+    assert(result.instructions == 0 && state.rip == CODE_VA + sizeof bytes - 3);
+    assert(!memcmp(&state.debug, &before, sizeof before));
+    assert(state.rflags == INITIAL_RFLAGS && state.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
+}
+
 int main(void) {
     verify_tss(SKR_X64_RUN_REFERENCE);
+    verify_null_lldt(SKR_X64_RUN_REFERENCE);
+    verify_inactive_debug_registers(SKR_X64_RUN_REFERENCE);
+    puts("AMD64 inactive virtual debug registers: PASS");
+    puts("AMD64 null LLDT and privilege checks: PASS");
     puts("AMD64 system -> USIR -> guest LTR/STR, LAPIC IST and IRETQ: PASS");
     if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
         verify_tss(SKR_X64_RUN_NATIVE);
+        verify_null_lldt(SKR_X64_RUN_NATIVE);
+        verify_inactive_debug_registers(SKR_X64_RUN_NATIVE);
         puts("AMD64 system -> AArch64 -> guest LTR/STR, LAPIC IST and IRETQ: PASS");
     }
     return 0;
