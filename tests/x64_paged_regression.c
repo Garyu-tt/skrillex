@@ -4360,6 +4360,113 @@ static void verify_word_memory_sar_one(SkrX64RunMode mode) {
     }
 }
 
+static void verify_word_memory_sar_split(SkrX64RunMode mode) {
+    const uint8_t code[] = {0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c};
+    const uint64_t target = DATA_VA + PAGE - 1;
+    for (unsigned scenario = 0; scenario < 4; ++scenario) {
+        Fixture fixture;
+        init_fixture(&fixture);
+        memcpy(fixture.code[0], code, sizeof code);
+        fixture.data[0][PAGE-1] = 1;
+        fixture.data[1][0] = 0x80;
+        uint8_t before[2][PAGE], expected[2][PAGE];
+        memcpy(before, fixture.data, sizeof before);
+        memcpy(expected, before, sizeof expected);
+        expected[0][PAGE-1] = 0;
+        expected[1][0] = 0xc0;
+        unsigned calls = 0;
+        assert(skr_machine_map_mmio(&fixture.machine, MMIO_PA, PAGE,
+               SKR_MACHINE_READ | SKR_MACHINE_WRITE, &calls,
+               observed_read, observed_write) == SKR_MACHINE_OK);
+        SkrX64Lapic lapic = {0};
+        assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE)==SKR_MACHINE_OK);
+        const SkrX64SystemConfig config = {.idt={.cs=8,.ss=16},.lapic=&lapic};
+        const uint64_t fixed=SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0x400);
+        const SkrX64SystemState initial = {
+            .registers={[12]=target-0x1c}, .rip=CODE_VA,
+            .rflags=fixed | UINT64_C(0x8d5), .defined_flags=SKR_X64_SYSTEM_DEFINED_FLAGS
+        };
+        const uint64_t first=get_entry(&fixture,3,DATA_VA);
+        const uint64_t second=get_entry(&fixture,3,DATA_VA+PAGE);
+        const uint64_t mmio=MMIO_PA | PTE_PRESENT | PTE_WRITE | PTE_USER | PTE_NX;
+        const uint64_t bad_first = scenario==3 ? mmio : first;
+        const uint64_t bad_second = scenario==0 ? 0 : scenario==1 ? second & ~PTE_WRITE :
+                                    scenario==2 ? mmio : second;
+        put_entry(&fixture,3,DATA_VA,bad_first);
+        put_entry(&fixture,3,DATA_VA+PAGE,bad_second);
+        SkrX64SystemState state=initial;
+        SkrX64RunResult result;
+        assert(skr_x64_run_system(&fixture.machine,&fixture.config,&config,CODE_VA,
+               sizeof code,&state,1,mode,&result)==
+               (scenario>=2 ? SKR_X64_RUN_MEMORY_FAULT : SKR_X64_RUN_INTERRUPT_FAULT));
+        assert(!result.instructions && state.rip==CODE_VA);
+        assert(result.memory_width==2);
+        if (scenario>=2) {
+            assert(result.memory_status==SKR_MACHINE_NOT_RAM);
+        } else {
+            assert(state.cr2==DATA_VA+PAGE && result.mmu_status==SKR_X64_MMU_PAGE_FAULT);
+            assert(result.mmu.page_fault_error==(SKR_X64_MMU_PF_WRITE |
+                   (scenario==1 ? SKR_X64_MMU_PF_PRESENT : 0)));
+        }
+        assert(!calls && !result.mmio_accesses);
+        assert(state.rflags==initial.rflags && state.defined_flags==initial.defined_flags);
+        assert(!memcmp(state.registers,initial.registers,sizeof state.registers));
+        assert(!memcmp(fixture.data,before,sizeof before));
+        assert(get_entry(&fixture,3,DATA_VA)==bad_first);
+        assert(get_entry(&fixture,3,DATA_VA+PAGE)==bad_second);
+        put_entry(&fixture,3,DATA_VA,first);
+        put_entry(&fixture,3,DATA_VA+PAGE,second);
+        assert(skr_x64_run_system(&fixture.machine,&fixture.config,&config,CODE_VA,
+               sizeof code,&state,1,mode,&result)==SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions==1 && state.rip==CODE_VA+sizeof code);
+        assert(result.memory_address==target && result.memory_width==2);
+        assert(state.rflags==(fixed | UINT64_C(0x085)));
+        assert(state.defined_flags==(SKR_X64_SYSTEM_DEFINED_FLAGS & ~(uint64_t)CMP_AF));
+        assert(!memcmp(state.registers,initial.registers,sizeof state.registers));
+        assert(!memcmp(fixture.data,expected,sizeof expected));
+        assert(get_entry(&fixture,3,DATA_VA)==(first | PTE_ACCESSED | PTE_DIRTY));
+        assert(get_entry(&fixture,3,DATA_VA+PAGE)==(second | PTE_ACCESSED | PTE_DIRTY));
+        assert(!calls && !result.mmio_accesses);
+        if (mode==SKR_X64_RUN_NATIVE) assert(result.native_blocks==1);
+    }
+}
+
+static void verify_word_memory_sar_scope(SkrX64RunMode mode) {
+    const struct { uint8_t code[8]; size_t size; } rejected[] = {
+        {{0x66,0x41,0xd1,0x6c,0x24,0x1c},6}, /* SHR word. */
+        {{0x66,0x41,0xd1,0xfc},4},             /* SAR R12W. */
+        {{0x41,0xd1,0x7c,0x24,0x1c},5},        /* SAR dword. */
+        {{0x49,0xd1,0x7c,0x24,0x1c},5},        /* SAR qword. */
+        {{0x65,0x66,0x41,0xd1,0x7c,0x24,0x1c},7}, /* GS. */
+        {{0xf0,0x66,0x41,0xd1,0x7c,0x24,0x1c},7}, /* LOCK. */
+        {{0x66,0x41,0xc1,0x7c,0x24,0x1c,1},7} /* Immediate-count form. */
+    };
+    Fixture fixture;
+    init_fixture(&fixture);
+    uint8_t before[2][PAGE];
+    memcpy(before,fixture.data,sizeof before);
+    SkrX64Lapic lapic={0};
+    assert(skr_x64_lapic_map(&lapic,&fixture.machine,SKR_X64_LAPIC_BASE)==SKR_MACHINE_OK);
+    const SkrX64SystemConfig config={.idt={.cs=8,.ss=16},.lapic=&lapic};
+    const SkrX64SystemState initial={
+        .registers={[12]=DATA_VA}, .rip=CODE_VA,
+        .rflags=SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0xcd5),
+        .defined_flags=SKR_X64_SYSTEM_DEFINED_FLAGS, .segment_bases={.gs=PAGE}
+    };
+    for (size_t i=0;i<sizeof rejected/sizeof rejected[0];++i) {
+        memcpy(fixture.code[0],rejected[i].code,rejected[i].size);
+        SkrX64SystemState state=initial;
+        SkrX64RunResult result;
+        assert(skr_x64_run_system(&fixture.machine,&fixture.config,&config,CODE_VA,
+               rejected[i].size,&state,1,mode,&result)==SKR_X64_RUN_UNSUPPORTED_GUEST);
+        assert(!result.instructions && !result.memory_width && state.rip==CODE_VA);
+        assert(!memcmp(state.registers,initial.registers,sizeof state.registers));
+        assert(state.rflags==initial.rflags && state.defined_flags==initial.defined_flags);
+        assert(!memcmp(fixture.data,before,sizeof before));
+        assert(!leaf_ad(&fixture,DATA_VA) && !leaf_ad(&fixture,DATA_VA+PAGE));
+    }
+}
+
 static void verify_segmented_add_decode_scope(SkrX64RunMode mode) {
     const struct { uint8_t code[10]; size_t size; } rejected[] = {
         {{0x65, 0x4c, 0x01, 0x38}, 4},                      /* GS:[RAX], not RIP-relative. */
@@ -5175,6 +5282,8 @@ static void verify_all(SkrX64RunMode mode) {
     verify_segmented_dword_or(mode);
     verify_segmented_qword_add(mode);
     verify_word_memory_sar_one(mode);
+    verify_word_memory_sar_split(mode);
+    verify_word_memory_sar_scope(mode);
     verify_segmented_add_decode_scope(mode);
     verify_paged_cmov_conditions(mode);
     verify_paged_cmov_false_read_fault(mode);
