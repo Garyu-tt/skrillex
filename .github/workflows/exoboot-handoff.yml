@@ -1,0 +1,21 @@
+name: Exoboot handoff receiver
+on:
+  push:
+    branches: ['feature/exoboot-*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  handoff:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cc -std=c11 -Wall -Wextra -Werror -pedantic -Iinclude source/exoboot_handoff.c tests/exoboot_handoff_regression.c -o /tmp/handoff
+          /tmp/handoff
+          python3 tests/exoboot_pack_regression.py
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu qemu-user
+          aarch64-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror -pedantic -Iinclude source/exoboot_handoff.c tests/exoboot_handoff_regression.c -o /tmp/handoff-arm64
+          qemu-aarch64 /tmp/handoff-arm64
