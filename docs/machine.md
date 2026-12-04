@@ -137,8 +137,8 @@ register-to-RAM `OR` forms use the same path and update the selected width.
 [Intel SDM, AND](https://cdrdv2-public.intel.com/789575/253666-sdm-vol-2a.pdf#page=188).
 Separately, System Mode supports register-only `AND r16,imm8` (`83 /4`).
 It sign-extends the immediate to 16 bits, updates the low word while
-preserving the upper register bits, clears CF and OF, and defines SF,
-ZF and PF at the architectural operand width (AF is undefined).
+preserving the upper register bits, clears CF and OF, and sets SF and
+ZF from the 16-bit result and PF from its low byte (AF is undefined).
 This register form does not use the checked RAM path; the change does not
 enable word memory operands or this word-immediate form in Application Mode.
 The checked memory forms of `SETcc` write a byte from the selected
