@@ -341,6 +341,20 @@ static int first_entry(SkrMachine *map, const SkrPe64Image *image,
                 printf("Guest code bytes:");
                 for (unsigned i=0;i<10;++i) printf(" %02x",bytes[i]);
                 putchar('\n');
+                /* Match only the observed fixture CALL [R15+0x48]; this is
+                   a read-only diagnostic, not general decoding or dispatch. */
+                static const uint8_t call[] = {0x41,0xff,0x57,0x48};
+                if (extended==2 && pool_released && !memcmp(bytes,call,sizeof call)) {
+                    const uint64_t base=state.registers[15];
+                    uint8_t target[8];
+                    printf("Entry indirect call: R15=0x%" PRIx64 " offset=0x48",base);
+                    if ((!state.cr3_loaded || state.cr3==paging->cr3) &&
+                        base && base<=UINT64_MAX-0x48 &&
+                        observe_span(map,paging,base+0x48,sizeof target,target))
+                        printf(" target=0x%" PRIx64,observed_le(target,sizeof target));
+                    else fputs(" target unavailable",stdout);
+                    putchar('\n');
+                }
             }
             return 0;
         }

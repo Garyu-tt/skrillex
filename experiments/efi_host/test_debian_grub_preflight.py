@@ -56,6 +56,8 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
     valid = subprocess.run([*command, image, ca], check=True, timeout=20,
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     print(valid.stdout, end="")
+    if not next_service:
+        assert "Entry indirect call:" not in valid.stdout
     if map_only or large_arena:
         assert "6 regions, 2682880/2682880 bytes, entry 0x11000 RX" in valid.stdout
     if first_entry and not extended_entry:
@@ -95,6 +97,8 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
         returned = "FreePages returned: address=0x400000 pages=6 resume RIP=0x16519"
         pool_freed = "FreePool returned: address=0x406000 resume RIP=0x16565"
         if next_service:
+            assert valid.stdout.count("Entry indirect call: R15=0x0 offset=0x48 target unavailable") == 1
+            assert valid.stdout.index(stop) < valid.stdout.index("Entry indirect call:")
             assert valid.stdout.count(returned) == 1
             assert valid.stdout.count(pool_freed) == 1
             assert valid.stdout.index(second_pool) < valid.stdout.index(returned)
