@@ -82,7 +82,7 @@ def main():
         kernel.write_bytes(pci)
         empty_bus = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
                                    capture_output=True, timeout=30)
-        assert empty_bus.returncode == 3 and empty_bus.stdout == b"\\x00\\xff\\xff\\xff\\xff", empty_bus
+        assert empty_bus.returncode == 3 and empty_bus.stdout == bytes.fromhex("00 ff ff ff ff"), empty_bus
         assert b"stop=guest halted until an eligible interrupt" in empty_bus.stderr, empty_bus
         # Unrelated ports remain fail-closed.
         unknown_port = image()
