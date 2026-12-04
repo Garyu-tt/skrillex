@@ -757,10 +757,10 @@ static void pushfd_fault_fixture(void){
 static void rep_stos_restart_fixture(void){
  uint8_t data[12];stack=calloc(1,STACKSIZE);assert(stack);
  const uint32_t start=BASESTACK+64, data_base=0x400000;
- for(unsigned width=1;width<=4;width*=2)for(unsigned direction=0;direction<2;direction++)for(unsigned seed=0;seed<64;seed++){
+ for(unsigned width=1;width<=4;width*=2)for(unsigned direction=0;direction<2;direction++)for(unsigned seed=0;seed<64;seed++)for(unsigned progress=0;progress<2;progress++){
   uint8_t *code=stack+64;unsigned len=0;code[len++]=0xf3;if(width==2)code[len++]=0x66;code[len++]=width==1?0xaa:0xab;
   unsigned first=direction?2*width:0;
-  memset(data,0xa5,sizeof data);image=data+first;base=data_base+first;size=width;
+  memset(data,0xa5,sizeof data);image=data+first;base=data_base+first;size=progress?width:width-1;
   for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
   r[1]=3;r[7]=base;
   cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=direction;
@@ -769,12 +769,12 @@ static void rep_stos_restart_fixture(void){
   unsigned old_steps=steps,old_trace=trace_count;
   ip=start;fault=0;
   assert(!step()&&fault&&ip==start);
-  before[1]=2;before[7]=direction?before[7]-width:before[7]+width;assert(!memcmp(r,before,sizeof before));
-  for(unsigned j=0;j<sizeof data;j++)assert(data[j]==(j>=first&&j<first+width?(uint8_t)(before[0]>>(8*(j-first))):0xa5));
+  before[1]=3-progress;before[7]=direction?before[7]-progress*width:before[7]+progress*width;assert(!memcmp(r,before,sizeof before));
+  for(unsigned j=0;j<sizeof data;j++)assert(data[j]==(progress&&j>=first&&j<first+width?(uint8_t)(before[0]>>(8*(j-first))):0xa5));
   assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==direction);
   image=data;base=data_base;size=3*width;fault=0;
-  before[1]=0;before[7]=direction?before[7]-2*width:before[7]+2*width;
+  before[1]=0;before[7]=direction?before[7]-(3-progress)*width:before[7]+(3-progress)*width;
   assert(step()&&!fault&&ip==start+len&&!memcmp(r,before,sizeof before));
   for(unsigned j=0;j<sizeof data;j++)assert(data[j]==(j<3*width?(uint8_t)(before[0]>>(8*(j%width))):0xa5));
   assert(steps==old_steps+1&&trace_count==old_trace+1);
