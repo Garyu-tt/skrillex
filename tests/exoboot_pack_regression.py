@@ -170,4 +170,29 @@ if hasattr(os, "symlink") and os.name != "nt":
             assert not missing.exists()
             assert all(link.is_symlink() and os.readlink(link) == target.name
                        for link, target in ((dangling, missing), (first, second), (second, first)))
+# Resolve() alone cannot detect two distinct hardlink names behind symlinks.
+if hasattr(os, "symlink") and os.name != "nt":
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        src, alias = root / "raw.bin", root / "hardlink.bin"
+        input_link, output_link = root / "input-link", root / "output-link"
+        dst = root / "packed.bin"
+        src.write_bytes(raw)
+        os.link(src, alias)
+        input_link.symlink_to(src.name)
+        output_link.symlink_to(alias.name)
+        for source, output in ((src, output_link), (input_link, alias), (input_link, output_link)):
+            assert source.resolve() != output.resolve() and source.samefile(output)
+            refused = subprocess.run([sys.executable, spec.origin, str(source), str(output)],
+                                     capture_output=True, text=True, timeout=10)
+            assert refused.returncode == 2, refused.stderr
+            assert refused.stdout == "" and refused.stderr.splitlines()[-1].endswith(": error: input and output must differ")
+            assert src.read_bytes() == alias.read_bytes() == raw
+            assert src.samefile(alias)
+            assert input_link.is_symlink() and os.readlink(input_link) == src.name
+            assert output_link.is_symlink() and os.readlink(output_link) == alias.name
+        ok = subprocess.run([sys.executable, spec.origin, str(input_link), str(dst)],
+                            capture_output=True, text=True, timeout=10)
+        assert ok.returncode == 0 and dst.read_bytes() == p, ok.stderr
+        assert src.read_bytes() == alias.read_bytes() == raw
 print("Exoboot launcher packaging: PASS")
