@@ -608,11 +608,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/x64_system_segments_regression.c::verify_segments", "test:tests/x64_system_segments_regression.c::verify_startup_segment_clearing", "test:tests/x64_system_segments_regression.c::verify_gdt_data_segments"]}
     },
     "xed:53ff53f117096fdd8b1a6fc6": {
-      "comment": "AMD64 83 /2 adds a sign-extended immediate and incoming carry to a dword register and updates arithmetic flags.",
-      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_register_adc_immediate_dword"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_register_adc_immediate_dword"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_register_adc_immediate_dword"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_register_adc_immediate_dword"]}
+      "comment": "AMD64 83 /2 adds a sign-extended immediate and incoming carry to a dword register or a System-mode qword register and updates arithmetic flags.",
+      "decode": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_register_adc_immediate_dword", "test:tests/x64_paged_regression.c::verify_system_adc_qword_immediate"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_register_adc_immediate_dword", "test:tests/x64_paged_regression.c::verify_system_adc_qword_immediate"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_register_adc_immediate_dword", "test:tests/x64_paged_regression.c::verify_system_adc_qword_immediate"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/x64_system_mmu_controls_regression.c::verify_register_adc_immediate_dword", "test:tests/x64_paged_regression.c::verify_system_adc_qword_immediate"]}
     },
     "xed:54921e5c2cac2198a7697d2b": {
       "comment": "AMD64 REX.W 99 CQO sign-extends RAX into the RDX:RAX register pair.",
@@ -664,11 +664,11 @@
       "verification": {"state": "partial", "evidence": ["test:tests/x64_paged_regression.c::verify_paged_cmov_conditions", "test:tests/x64_paged_regression.c::verify_paged_cmov_false_read_fault", "test:tests/x64_paged_regression.c::verify_segmented_cmov"]}
     },
     "xed:598952686f5413c02f0aed68": {
-      "comment": "AMD64 C1 /5 shifts a 32- or 64-bit register right, with masked counts and architectural flags.",
-      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_accumulator_and_shift", "test:tests/aarch64_emit_regression.c::stateful_shift_fixture"]},
-      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_accumulator_and_shift", "test:tests/aarch64_emit_regression.c::stateful_shift_fixture"]},
-      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_accumulator_and_shift", "test:tests/aarch64_emit_regression.c::stateful_shift_fixture"]},
-      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_accumulator_and_shift", "test:tests/aarch64_emit_regression.c::stateful_shift_fixture"]}
+      "comment": "AMD64 C1 /5 shifts a 32- or 64-bit register right, or a System-mode 16-bit register preserving its upper bits, with masked counts and architectural flags.",
+      "decode": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_accumulator_and_shift", "test:tests/aarch64_emit_regression.c::stateful_shift_fixture", "test:tests/x64_paged_regression.c::verify_system_register_shr_word_immediate"]},
+      "semantics": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_accumulator_and_shift", "test:tests/aarch64_emit_regression.c::stateful_shift_fixture", "test:tests/x64_paged_regression.c::verify_system_register_shr_word_immediate"]},
+      "translation": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_accumulator_and_shift", "test:tests/aarch64_emit_regression.c::stateful_shift_fixture", "test:tests/x64_paged_regression.c::verify_system_register_shr_word_immediate"]},
+      "verification": {"state": "partial", "evidence": ["test:tests/translated_x64_regression.c::verify_accumulator_and_shift", "test:tests/aarch64_emit_regression.c::stateful_shift_fixture", "test:tests/x64_paged_regression.c::verify_system_register_shr_word_immediate"]}
     },
     "xed:5b46e158dc71183bda7b088a": {
       "comment": "48 CF restores a validated CPL0 or CPL3 frame from a CPL0 AMD64 system handler. A return to CPL3 clears unusable visible data selectors and preserves FS/GS bases.",
