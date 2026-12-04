@@ -40,6 +40,11 @@ python3 tools/linux/make_arch_grub_bundle.py \
 (cd build/arch-guest-esp && sha256sum -c SHA256SUMS)
 ```
 
+The bundler publishes only if the generated file advertises AMD64 PE32+ EFI
+application format. This is a format check, not signature verification or
+proof the image boots. Run the CLI regressions on a POSIX host with
+`python3 -m unittest discover -s tools/linux -p test_make_arch_grub_bundle.py`.
+
 The reproducibility checkpoints are: host entered; guest firmware loaded
 the actual GRUB EFI executable; GRUB loaded the pinned x86-64 kernel and
 initramfs; the kernel ran `/init`; the Arch root mounted and reported

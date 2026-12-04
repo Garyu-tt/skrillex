@@ -54,6 +54,32 @@ def require_x64_bzimage(kernel):
         raise ValueError(f"{kernel} is not a supported x86-64 Linux bzImage")
 
 
+def require_x64_efi_application(image):
+    """Check the generated file's format, not its signature or bootability."""
+    error = f"{image}: expected AMD64 PE32+ EFI application"
+    if image.is_symlink() or not image.is_file():
+        raise ValueError(error)
+    with image.open("rb") as stream:
+        dos = stream.read(64)
+        if len(dos) != 64 or dos[:2] != b"MZ":
+            raise ValueError(error)
+        offset = int.from_bytes(dos[60:64], "little")
+        if offset < len(dos):
+            raise ValueError(error)
+        stream.seek(offset)
+        coff = stream.read(24)
+        if (len(coff) != 24 or coff[:4] != b"PE\x00\x00"
+                or coff[4:6] != b"\x64\x86"
+                or int.from_bytes(coff[6:8], "little") == 0):
+            raise ValueError(error)
+        optional_size = int.from_bytes(coff[20:22], "little")
+        optional = stream.read(optional_size)
+        if (optional_size < 70 or len(optional) != optional_size
+                or optional[:2] != b"\x0b\x02"
+                or int.from_bytes(optional[68:70], "little") != 10):
+            raise ValueError(error)
+
+
 def digest(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
@@ -84,6 +110,7 @@ def build(args):
             command.append("--directory=" + str(args.grub_directory))
         command.append("boot/grub/grub.cfg=" + str(config))
         subprocess.run(command, check=True)
+        require_x64_efi_application(boot)
         files = sorted(path for path in root.rglob("*") if path.is_file())
         (root / "SHA256SUMS").write_text("".join(
             f"{digest(path)}  {path.relative_to(root).as_posix()}\n" for path in files),
