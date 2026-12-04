@@ -70,6 +70,31 @@ with tempfile.TemporaryDirectory() as tmp:
         assert rejected.returncode == 2, rejected.stderr
         assert "launcher exceeds Exoboot payload limit" in rejected.stderr
         assert dst.read_bytes() == before and src.read_bytes() == bytes(length)
+# Validation must precede any write to a distinct output path.
+with tempfile.TemporaryDirectory() as tmp:
+    src = Path(tmp) / "invalid.bin"
+    dst = Path(tmp) / "existing.bin"
+    absent = Path(tmp) / "absent.bin"
+    sentinel = b"previous output\x00\xff"
+    for bad, reason in (
+        (b"", "expected an already linked raw BPMP first stage"),
+        (b"\x7fELF", "expected an already linked raw BPMP first stage"),
+        (b"MZ", "expected an already linked raw BPMP first stage"),
+        (bytes(16)+b"NRO0", "expected an already linked raw BPMP first stage"),
+        (p, "input already contains a blank V1 trailer"),
+        (bytes(m.MAX_PAYLOAD-143), "launcher exceeds Exoboot payload limit"),
+    ):
+        src.write_bytes(bad)
+        dst.write_bytes(sentinel)
+        for output in (dst, absent):
+            rejected = subprocess.run([sys.executable, spec.origin, str(src), str(output)],
+                                      capture_output=True, text=True, timeout=10)
+            assert rejected.returncode == 2, rejected.stderr
+            assert rejected.stdout == ""
+            assert rejected.stderr.splitlines()[-1].endswith(": error: " + reason), rejected.stderr
+            assert src.read_bytes() == bad
+            assert dst.read_bytes() == sentinel
+            assert not absent.exists()
 # Filesystem failures must be controlled CLI errors, not Python tracebacks.
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
