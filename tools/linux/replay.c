@@ -194,7 +194,7 @@ int main(int argc, char **argv) {
         }
         if (status == SKR_X64_RUN_INVALID_PC && canonical(state.rip) &&
             ((state.rip >> 63) != (start >> 63)) && result.instructions &&
-            ++transitions < 64) continue;
+            ++transitions <= 64) continue;
         break;
     }
     fprintf(stderr, "stop=%s rip=%016" PRIx64 " retired=%" PRIu64
@@ -203,6 +203,31 @@ int main(int argc, char **argv) {
             result.memory_address, (unsigned)result.port_io_port, calls, state.registers[1]);
     if (calls == max_calls && total < budget && status == SKR_X64_RUN_BUDGET_EXHAUSTED)
         fprintf(stderr, "runner-call limit reached\n");
+    /* Read diagnostic bytes through the final guest page tables, without
+       setting A/D bits or invoking MMIO. Never guess bytes from the file. */
+    if (status == SKR_X64_RUN_UNSUPPORTED_GUEST) {
+        SkrX64MmuConfig active = paging;
+        if (state.cr3_loaded) active.cr3 = state.cr3;
+        if (state.cr4_loaded) active.cr4 = state.cr4;
+        if (state.mmu_controls_loaded) {
+            active.nx_enabled = state.nx_enabled;
+            active.write_protect = state.write_protect;
+            active.cr0_extra_flags = state.cr0_extra_flags;
+        }
+        unsigned cpl = (state.segments_loaded ? state.cs : system.idt.cs) & 3u;
+        fprintf(stderr, "guest-bytes=");
+        for (unsigned i = 0; i < 15 && state.rip <= UINT64_MAX - i; ++i) {
+            SkrX64MmuResult probe;
+            const uint8_t *byte;
+            if (skr_x64_mmu_probe(&machine, &active, state.rip + i,
+                    SKR_X64_MMU_EXECUTE, cpl, &probe) != SKR_X64_MMU_OK ||
+                skr_machine_ram_span(&machine, probe.physical_address, 1,
+                    SKR_MACHINE_READ | SKR_MACHINE_EXECUTE, &byte) != SKR_MACHINE_OK)
+                break;
+            fprintf(stderr, "%02x", (unsigned)*byte);
+        }
+        fputc('\n', stderr);
+    }
     /* No stop status, including HLT, is a claim that Linux booted. */
     rc = 3;
 done:

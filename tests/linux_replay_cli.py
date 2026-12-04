@@ -28,9 +28,10 @@ def image(long_rep=False):
     code = bytes.fromhex("ba f8 03 00 00 8b 86 28 02 00 00 8a 00 ee "
                          "8b 86 18 02 00 00 8a 00 ee f4")
     if long_rep:
-        # 3073 STOSB elements span three internal yields; read last byte.
+        # 3073 STOSB elements span three internal yields; emit every byte.
         code = bytes.fromhex("b9 01 0c 00 00 bf 00 00 20 00 b0 5a f3 aa "
-                             "b8 00 0c 20 00 8a 00 ba f8 03 00 00 ee") + code
+                             "ba f8 03 00 00 bf 00 00 20 00 b9 01 0c 00 00 "
+                             "8a 07 ee ff c7 ff c9 75 f7") + code
     data[3072:3072 + len(code)] = code
     return data
 
@@ -48,14 +49,22 @@ def main():
         assert run.stdout == b"cI", (run.stdout, run.stderr)
         assert b"stop=guest halted until an eligible interrupt" in run.stderr, run.stderr
         kernel.write_bytes(image(long_rep=True))
-        repeated = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
+        repeated = subprocess.run(command + [str(kernel), str(initrd), "32", "20000", "reference"],
                                   capture_output=True, timeout=30)
-        assert repeated.returncode == 3 and repeated.stdout == b"ZcI", repeated
+        assert repeated.returncode == 3 and repeated.stdout == b"Z" * 3073 + b"cI", repeated
         assert b"stop=guest halted until an eligible interrupt" in repeated.stderr, repeated
         limited = subprocess.run(command + [str(kernel), str(initrd), "32", "4", "reference"],
                                  capture_output=True, timeout=30)
         assert limited.returncode == 3 and not limited.stdout, limited
         assert b"retired=4 " in limited.stderr and b"rcx=0000000000000000" in limited.stderr, limited
+        unknown = image()
+        unknown[3072:3075] = bytes.fromhex("49 0f 0b")
+        kernel.write_bytes(unknown)
+        stopped = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
+                                 capture_output=True, timeout=30)
+        assert stopped.returncode == 3 and not stopped.stdout, stopped
+        assert b"stop=unsupported guest instruction" in stopped.stderr, stopped
+        assert b"guest-bytes=490f0b" in stopped.stderr, stopped
         kernel.write_bytes(b"invalid")
         reject = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
                                 capture_output=True, timeout=30)
