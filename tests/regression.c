@@ -693,27 +693,31 @@ static void d3d_fixture(void){
 }
 /* Near RET must be restartable after truncated imm16 or a short stack read. */
 static void near_ret_fault_fixture(void){
- uint8_t code[16]={0xc2,0x34,0x12,0,0,0,0,0,0x78,0x56,0x34,0x12};
+ uint8_t code[16]={0xc2,0x34,0x12,0,0,0,0,0,0x78,0x56,0x34,0x12,0x21,0x43,0x65,0x87};
+ const uint8_t stack_target[4]={0xef,0xcd,0xab,0x90};
  image=code;base=0x400000;stack=calloc(1,STACKSIZE);assert(stack);
- memcpy(stack,code+8,4);
+ memcpy(stack,stack_target,sizeof stack_target);
  for(unsigned kind=0;kind<3;kind++)for(unsigned available=0;available<(kind==0?2u:4u);available++)for(unsigned seed=0;seed<128;seed++){
   code[0]=kind==2?0xc3:0xc2;
   for(unsigned j=0;j<8;j++)r[j]=0x87654321u+j;
-  r[4]=kind==0?BASESTACK:base+8;
+  /* Distinct targets and alternating image ESP offsets defeat fixed-source reads. */
+  unsigned offset=8+4*(seed&1);
+  uint32_t target=kind==0?0x90abcdefu:(offset==8?0x12345678u:0x87654321u);
+  r[4]=kind==0?BASESTACK:base+offset;
   zflag=seed&1;sflag=seed>>1&1;cflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
   uint32_t before[8];memcpy(before,r,sizeof before);
   uint8_t bytes[sizeof code];memcpy(bytes,code,sizeof bytes);
   TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
   unsigned old_steps=steps,old_trace=trace_count;
-  size=kind==0?1+available:8+available;ip=base;fault=0;
+  size=kind==0?1+available:offset+available;ip=base;fault=0;
   assert(!step()&&fault&&ip==base&&!memcmp(r,before,sizeof before));
   assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
-  assert(!memcmp(bytes,code,sizeof bytes)&&!memcmp(stack,code+8,4));
+  assert(!memcmp(bytes,code,sizeof bytes)&&!memcmp(stack,stack_target,sizeof stack_target));
   assert(zflag==(seed&1)&&sflag==(seed>>1&1)&&cflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
   size=sizeof code;fault=0;before[4]+=4+(kind==2?0:0x1234);
-  assert(step()&&!fault&&ip==0x12345678u&&!memcmp(r,before,sizeof before));
+  assert(step()&&!fault&&ip==target&&!memcmp(r,before,sizeof before));
   assert(steps==old_steps+1&&trace_count==old_trace+1);
-  assert(!memcmp(bytes,code,sizeof bytes)&&!memcmp(stack,code+8,4));
+  assert(!memcmp(bytes,code,sizeof bytes)&&!memcmp(stack,stack_target,sizeof stack_target));
   assert(zflag==(seed&1)&&sflag==(seed>>1&1)&&cflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
  }
  free(stack);image=stack=NULL;size=0;fault=0;
