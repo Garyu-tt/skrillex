@@ -46,7 +46,8 @@ int skr_uefi_block_v1_records(const SkrUefiBlockDisk *disk, uint64_t guest_media
 
     memset(media, 0, SKR_UEFI_BLOCK_V1_MEDIA_BYTES);
     write_le(media, 4, disk->media_id);
-    media[5] = 1; /* MediaPresent; fixed media, whole disk. */
+    media[5] = 1; /* MediaPresent; fixed read-only media. */
+    media[6] = disk->logical_partition != 0;
     media[7] = 1; /* ReadOnly. */
     write_le(media + 12, 4, SKR_UEFI_BLOCK_BYTES);
     write_le(media + 16, 4, 1); /* IoAlign: arbitrary destination alignment. */

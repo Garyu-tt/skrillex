@@ -199,3 +199,12 @@ after all checks. Run `make check-uefi-grub-loaded-image` on an x86-64 build
 host with GNU binutils. The generated fixture also runs under the AArch64
 native probe. Pinned GRUB still stops before returning from its SecureBoot
 request; it does not reach this new lookup in the real-image test.
+
+The read-only GPT volume code validates the primary header and partition
+array CRCs, then selects one nonempty entry within the disk's usable range.
+It presents a partition-relative Block I/O view (LBA 0 is the first
+partition sector and the media record marks a read-only logical partition).
+It can encode the [GPT media device path](https://uefi.org/specs/UEFI/2.11/10_Protocols_Device_Path_Protocol.html)
+and optionally an absolute FilePath node such as `\EFI\BOOT\BOOTX64.EFI`.
+It never treats the path as a host filename, repairs GPT, or opens hardware.
+The volume is not yet attached to a guest firmware handle or used by GRUB.

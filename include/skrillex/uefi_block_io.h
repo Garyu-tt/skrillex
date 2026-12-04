@@ -21,6 +21,7 @@ typedef struct SkrUefiBlockDisk {
     const uint8_t *image;
     size_t size;
     uint32_t media_id;
+    uint8_t logical_partition;
 } SkrUefiBlockDisk;
 
 typedef struct SkrUefiBlockEntrypoints {
