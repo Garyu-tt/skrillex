@@ -30,11 +30,22 @@ mov r8d,r12d
 call sector
 test rax,rax
 jne fail
-/* Both selected clusters are even and have a FAT12 end marker. */
-movzx eax,word ptr [rdi+3]
-and eax,0xfff
+/* BOOT starts at even cluster 2. The chain probe requires a
+ * non-adjacent odd successor 5 and its end marker, not the single mode. */
+movzx r12d,word ptr [rdi+3]
+and r12d,0xfff
+.ifdef SKR_REQUIRE_SUBDIR_CHAIN
+cmp r12d,5
+jne fail
+movzx eax,word ptr [rdi+7]
+shr eax,4
 cmp eax,0xff8
 jb fail
+.else
+cmp r12d,0xff8
+jb fail
+xor r12d,r12d
+.endif
 movzx eax,word ptr [rdi+6]
 and eax,0xfff
 cmp eax,0xff8
@@ -56,6 +67,23 @@ lea r8d,[r13+r8-1] /* root+1+(cluster-2) */
 call sector
 test rax,rax
 jne fail
+lea rsi,[rip+config]
+call find_name
+test rax,rax
+.ifdef SKR_REQUIRE_SUBDIR_CHAIN
+jne fail /* The intended match must reside on the linked cluster. */
+.else
+jne check_missing
+.endif
+test edx,edx /* A zero end marker differs from a full sector. */
+jne fail
+test r12d,r12d
+je fail
+lea r8d,[r13+r12-1]
+call sector
+test rax,rax
+jne fail
+check_missing:
 mov r14,0x6655555555555577
 mov [rsp+584],r14
 lea rsi,[rip+missing]
