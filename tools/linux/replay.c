@@ -92,13 +92,41 @@ static int canonical(uint64_t address) {
     return address <= UINT64_C(0x00007fffffffffff) ||
            address >= UINT64_C(0xffff800000000000);
 }
+/* Optional comparison evidence, not a restore format. Encode values
+   explicitly: raw C structs contain padding and are not a portable digest. */
+static void checkpoint(const SkrX64SystemState *cpu, const SkrX64MmuConfig *paging,
+                       const SkrX64SystemConfig *system, const SkrX64Lapic *lapic,
+                       const ReplayDevices *devices, const uint8_t *ram, size_t ram_size) {
+    uint64_t hash = UINT64_C(14695981039346656037);
+    for (size_t i = 0; i < ram_size; ++i)
+        hash = (hash ^ ram[i]) * UINT64_C(1099511628211);
+    fprintf(stderr, "checkpoint-v2 ram-bytes=%zu ram-fnv1a=%016" PRIx64
+                    " rip=%016" PRIx64 " rflags=%016" PRIx64 " defined=%016" PRIx64
+                    " cr2=%016" PRIx64 " cr3=%016" PRIx64 " cr4=%016" PRIx64
+                    " cs=%04x ss=%04x halted=%u shadow=%u gprs=",
+            ram_size, hash, cpu->rip, cpu->rflags, cpu->defined_flags,
+            cpu->cr2, cpu->cr3_loaded ? cpu->cr3 : paging->cr3,
+            cpu->cr4_loaded ? cpu->cr4 : paging->cr4,
+            (unsigned)(cpu->segments_loaded ? cpu->cs : system->idt.cs),
+            (unsigned)(cpu->segments_loaded ? cpu->ss : system->idt.ss),
+            cpu->halted, cpu->interrupt_shadow);
+    for (size_t i = 0; i < 16; ++i)
+        fprintf(stderr, "%s%016" PRIx64, i ? "," : "", cpu->registers[i]);
+    fprintf(stderr, " lapic=%u:%08x:%08x", (unsigned)lapic->mapped,
+            (unsigned)lapic->tpr, (unsigned)lapic->svr);
+    for (size_t i = 0; i < 8; ++i)
+        fprintf(stderr, ":%08x/%08x", (unsigned)lapic->irr[i], (unsigned)lapic->isr[i]);
+    fprintf(stderr, " pci-cf8=%08" PRIx32 "\n", devices->pci_address);
+}
+
 int main(int argc, char **argv) {
     uint64_t mib, budget;
-    if (argc != 6 || sizeof(size_t) < 8 || !number(argv[3], &mib) ||
+    const int report_checkpoint = argc == 7 && !strcmp(argv[6], "--checkpoint");
+    if ((argc != 6 && !report_checkpoint) || sizeof(size_t) < 8 || !number(argv[3], &mib) ||
         mib < 32 || mib > 1024 || !number(argv[4], &budget) ||
         !budget || budget > UINT64_C(2000000000) ||
         (strcmp(argv[5], "reference") && strcmp(argv[5], "native"))) {
-        fprintf(stderr, "Usage: %s bzImage initrd-or-- RAM-MiB instruction-budget reference|native\n", argv[0]);
+        fprintf(stderr, "Usage: %s bzImage initrd-or-- RAM-MiB instruction-budget reference|native [--checkpoint]\n", argv[0]);
         return 2;
     }
     const size_t ram_size = (size_t)mib * MIB;
@@ -243,6 +271,7 @@ int main(int argc, char **argv) {
         }
         fputc('\n', stderr);
     }
+    if (report_checkpoint) checkpoint(&state, &paging, &system, &lapic, &serial, ram, ram_size);
     /* No stop status, including HLT, is a claim that Linux booted. */
     rc = 3;
 done:
