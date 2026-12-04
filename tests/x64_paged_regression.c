@@ -2808,6 +2808,41 @@ static void verify_system_register_shr_word_immediate(SkrX64RunMode mode) {
     }
 }
 
+/* Memory word SHR is not yet implemented; reject all memory ModR/M forms. */
+static void verify_system_shr_word_memory_rejected(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrX64Lapic lapic = {0};
+    assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+    const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+    for (unsigned mod = 0; mod < 3; ++mod)
+    for (unsigned rm = 0; rm < 8; ++rm)
+    for (unsigned rex = 0; rex < 2; ++rex) {
+        uint8_t code[12] = {0x66};
+        unsigned length = 1;
+        if (rex) code[length++] = 0x41;
+        code[length++] = 0xc1;
+        code[length++] = (uint8_t)((mod << 6) | 0x28 | rm);
+        if (rm == 4) code[length++] = 0x24;
+        if (mod == 1) code[length++] = 0;
+        if (mod == 2 || (mod == 0 && rm == 5)) length += 4;
+        code[length++] = 4;
+        memcpy(fixture.code[0], code, length);
+        SkrX64SystemState state = {.rip = CODE_VA, .rflags = SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0x8d5),
+                                   .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS};
+        for (unsigned i = 0; i < 16; ++i) state.registers[i] = DATA_VA + 0x30 + 16 * i;
+        state.registers[4] = DATA_VA + PAGE;
+        const SkrX64SystemState before = state;
+        SkrX64RunResult result;
+        assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                    length, &state, 1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
+        assert(!result.instructions && state.rip == before.rip);
+        assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+        assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
+        assert(!result.memory_width && !result.mmio_accesses && !leaf_ad(&fixture, DATA_VA));
+    }
+}
+
 static void verify_system_register_shr_byte_immediate(SkrX64RunMode mode) {
     const uint64_t upper = UINT64_C(0xffeeddcc45670000);
     const uint64_t preserved = SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF |
@@ -4524,6 +4559,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_system_register_rotate_immediate(mode);
     verify_system_register_shr_byte_immediate(mode);
     verify_system_register_shr_word_immediate(mode);
+    verify_system_shr_word_memory_rejected(mode);
     verify_system_register_bt_immediate(mode);
     verify_system_register_bt_register(mode);
     verify_system_register_bts_immediate(mode);
