@@ -2247,6 +2247,46 @@ static void verify_system_cs_long_nop(SkrX64RunMode mode) {
     SkrX64Lapic lapic = {0};
     assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
     const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+    /* The shortest ModR/M form leaves room for eleven 66 prefixes. */
+    for (unsigned prefixes = 11; prefixes <= 12; ++prefixes) {
+        uint8_t bytes[16];
+        static const uint8_t short_tail[] = {0x2e, 0x0f, 0x1f, 0xc0};
+        memset(bytes, 0x66, prefixes);
+        memcpy(bytes + prefixes, short_tail, sizeof short_tail);
+        const size_t length = prefixes + sizeof short_tail;
+        for (unsigned split = 1; split < length; ++split) {
+            Fixture boundary;
+            init_fixture(&boundary);
+            SkrX64Lapic boundary_lapic = {0};
+            assert(skr_x64_lapic_map(&boundary_lapic, &boundary.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+            const SkrX64SystemConfig boundary_config = {.idt = {.cs = 8, .ss = 16}, .lapic = &boundary_lapic};
+            const uint64_t entry = CODE_VA + PAGE - split;
+            const SkrX64SystemState initial = {
+                .registers = {[0] = UINT64_C(0x0000800000000000), [4] = DATA_VA + PAGE},
+                .rip = entry, .rflags = SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0xc51),
+                .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
+            };
+            memcpy(boundary.code[0] + PAGE - split, bytes, split);
+            memcpy(boundary.code[1], bytes + split, length - split);
+            SkrX64SystemState state = initial;
+            SkrX64RunResult result;
+            if (prefixes == 11) {
+                assert(skr_x64_run_system(&boundary.machine, &boundary.config, &boundary_config, CODE_VA,
+                          PAGE + length - split, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+                assert(result.instructions == 1 && state.rip == entry + length);
+                assert(leaf_ad(&boundary, CODE_VA) == PTE_ACCESSED);
+                assert(leaf_ad(&boundary, CODE_VA + PAGE) == PTE_ACCESSED);
+                if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+            } else {
+                assert(skr_x64_run_system(&boundary.machine, &boundary.config, &boundary_config, CODE_VA,
+                          PAGE + length - split, &state, 1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
+                assert(!result.instructions && state.rip == entry);
+            }
+            assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
+            assert(state.rflags == initial.rflags && state.defined_flags == initial.defined_flags);
+            assert(!result.memory_width && !result.mmio_accesses && !leaf_ad(&boundary, DATA_VA));
+        }
+    }
     const uint8_t rejected[][16] = {
         {0x66, 0x2e, 0x0f, 0x1f, 0xc8}, /* nonzero opcode extension */
         {0x66, 0x2e, 0x8b, 0x00, 0x90}, /* not NOP */
