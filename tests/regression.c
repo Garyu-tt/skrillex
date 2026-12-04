@@ -83,18 +83,19 @@ static void aad_fixture(void){
  /* Both prefixed and unprefixed truncated AAD must leave architectural
   * state and retirement bookkeeping intact, even with radix fallback zero. */
  size=2;
- for(unsigned prefixed=0;prefixed<2;prefixed++)for(unsigned seed=0;seed<2;seed++){
+ for(unsigned prefixed=0;prefixed<2;prefixed++)for(unsigned seed=0;seed<128;seed++){
   uint32_t before[8];TraceEntry trace_before[TRACE_LEN];
   ip=base+!prefixed;fault=0;
   for(unsigned i=0;i<8;i++)r[i]=0x12345678u+i;
   memcpy(before,r,sizeof before);
-  zflag=cflag=pflag=dflag=seed;sflag=oflag=aflag=!seed;
+  zflag=seed&1u;cflag=(seed>>1)&1u;pflag=(seed>>2)&1u;dflag=(seed>>3)&1u;
+  sflag=(seed>>4)&1u;oflag=(seed>>5)&1u;aflag=(seed>>6)&1u;
   unsigned before_steps=steps,before_trace=trace_count;
   memcpy(trace_before,trace_ring,sizeof trace_before);
   assert(!step()&&fault&&ip==base+size);
   assert(!memcmp(before,r,sizeof before));
-  assert(zflag==seed&&cflag==seed&&pflag==seed&&dflag==seed);
-  assert(sflag==!seed&&oflag==!seed&&aflag==!seed);
+  assert(zflag==(seed&1u)&&cflag==((seed>>1)&1u)&&pflag==((seed>>2)&1u)&&dflag==((seed>>3)&1u));
+  assert(sflag==((seed>>4)&1u)&&oflag==((seed>>5)&1u)&&aflag==((seed>>6)&1u));
   assert(steps==before_steps&&trace_count==before_trace);
   assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
  }
