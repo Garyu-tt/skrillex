@@ -70,4 +70,28 @@ with tempfile.TemporaryDirectory() as tmp:
         assert rejected.returncode == 2, rejected.stderr
         assert "launcher exceeds Exoboot payload limit" in rejected.stderr
         assert dst.read_bytes() == before and src.read_bytes() == bytes(length)
+# Filesystem failures must be controlled CLI errors, not Python tracebacks.
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    src = root / "raw.bin"
+    dst = root / "packed.bin"
+    directory = root / "directory"
+    directory.mkdir()
+    src.write_bytes(raw)
+    dst.write_bytes(b"existing output")
+    for source, output, diagnostic in (
+        (root / "missing.bin", dst, "cannot read raw launcher"),
+        (directory, dst, "cannot read raw launcher"),
+        (src, directory, "cannot write packed launcher"),
+        (src, root / "missing-parent" / "packed.bin", "cannot write packed launcher"),
+    ):
+        result = subprocess.run([sys.executable, spec.origin, str(source), str(output)],
+                                capture_output=True, text=True, timeout=10)
+        assert result.returncode == 2, result.stderr
+        assert result.stdout == "" and diagnostic in result.stderr, result.stderr
+        assert "Traceback (most recent call last)" not in result.stderr
+        assert src.read_bytes() == raw and dst.read_bytes() == b"existing output"
+        assert list(directory.iterdir()) == []
+        assert not (root / "missing-parent").exists()
+        assert not (root / "missing.bin").exists()
 print("Exoboot launcher packaging: PASS")
