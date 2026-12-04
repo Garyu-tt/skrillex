@@ -1410,6 +1410,30 @@ static void verify_paged_btr_immediate(SkrX64RunMode mode) {
                 };
                 SkrX64RunResult result;
                 SkrX64SystemState state;
+                /* The RMW path must reject a device before any callback or commit. */
+                unsigned calls = 0;
+                assert(skr_machine_map_mmio(&fixture.machine, MMIO_PA, PAGE,
+                           SKR_MACHINE_READ | SKR_MACHINE_WRITE, &calls,
+                           observed_read, observed_write) == SKR_MACHINE_OK);
+                const uint64_t mmio_leaf = MMIO_PA | PTE_PRESENT | PTE_WRITE | PTE_NX;
+                const uint64_t device_page = split ? next_page : DATA_VA;
+                put_entry(&fixture, 3, device_page, mmio_leaf);
+                state = initial;
+                assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config,
+                                          CODE_VA, sizeof code, &state, 1, mode, &result) ==
+                       SKR_X64_RUN_MEMORY_FAULT);
+                assert(result.memory_status == SKR_MACHINE_NOT_RAM);
+                assert(result.mmu_status == SKR_X64_MMU_OK);
+                assert(result.memory_address == (split ? next_page : target));
+                assert(result.memory_width == 8 && !result.instructions &&
+                       !result.mmio_accesses && !calls);
+                assert(state.rip == initial.rip && state.rflags == initial.rflags);
+                assert(state.defined_flags == initial.defined_flags);
+                assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
+                assert(!memcmp(fixture.data, before, sizeof before));
+                assert(get_entry(&fixture, 3, DATA_VA) == (split ? first_entry : mmio_leaf));
+                assert(get_entry(&fixture, 3, next_page) == (split ? mmio_leaf : second_entry));
+                put_entry(&fixture, 3, device_page, split ? second_entry : first_entry);
                 if (split) {
                     const uint64_t denied[] = {0, second_entry & ~PTE_WRITE};
                     for (unsigned f = 0; f < 2; ++f) {
