@@ -95,4 +95,14 @@ with tempfile.TemporaryDirectory() as tmp:
             assert src.read_bytes() == bad
             assert dst.read_bytes() == sentinel
             assert not absent.exists()
+# Every residue at the last 16-byte alignment boundary must preserve input,
+# zero padding, exact trailer location and the maximum payload length.
+limit = m.MAX_PAYLOAD - len(m.SLOT)
+for padding in range(16):
+    raw = b'\xa5' * (limit - padding)
+    packed = m.pack(raw)
+    assert len(packed) == m.MAX_PAYLOAD
+    assert packed[:len(raw)] == raw
+    assert packed[len(raw):limit] == bytes(padding)
+    assert packed[limit:] == m.SLOT
 print("Exoboot launcher packaging: PASS")
