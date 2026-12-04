@@ -1277,8 +1277,8 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
   if(dest)r[7]=dflag?gs(r[7],width):ga(r[7],width);
   if(repeat){r[1]=gs(r[1],1);if((op==0xa6||op==0xa7||op==0xae||op==0xaf)&&((repeat==0xf3&&!zflag)||(repeat==0xf2&&zflag)))break;}
  }
- /* A fault during REPE/REPNE SCAS restores the flags from before the instruction. */
- if(fault&&repeat&&(op==0xae||op==0xaf)){
+ /* A fault during REPE/REPNE CMPS or SCAS restores the entry flags. */
+ if(fault&&repeat&&(op==0xa6||op==0xa7||op==0xae||op==0xaf)){
   ip=start;cflag=saved_c;zflag=saved_z;sflag=saved_s;oflag=saved_o;pflag=saved_p;aflag=saved_a;
  }
  goto completed;
