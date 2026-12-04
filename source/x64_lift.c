@@ -370,6 +370,33 @@ static unsigned byte_register_shift(unsigned *index, unsigned rex) {
 
 static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instruction_pc,
                             int system_mode, DecodedInstruction *out) {
+    /* Toolchains pad with repeated operand-size and CS prefixes before
+     * 0F 1F /0. Consume the addressing bytes but never access the operand.
+     * Keep this exception local to NOP; other opcodes keep their prefix rules. */
+    if (code[0] == 0x66 || code[0] == 0x2e) {
+        const size_t limit = size < X64_MAX_INSTRUCTION_BYTES ? size : X64_MAX_INSTRUCTION_BYTES;
+        size_t at = 0;
+        while (at < limit && (code[at] == 0x66 || code[at] == 0x2e)) ++at;
+        if (at == limit)
+            return limit == X64_MAX_INSTRUCTION_BYTES ? DECODE_UNSUPPORTED : DECODE_INCOMPLETE;
+        if (code[at] == 0x0f) {
+            if (limit - at < 2)
+                return limit == X64_MAX_INSTRUCTION_BYTES ? DECODE_UNSUPPORTED : DECODE_INCOMPLETE;
+            if (code[at + 1] == 0x1f) {
+                at += 2;
+                if (at == limit)
+                    return limit == X64_MAX_INSTRUCTION_BYTES ? DECODE_UNSUPPORTED : DECODE_INCOMPLETE;
+                const unsigned modrm = code[at++];
+                if (modrm & 0x38u) return DECODE_UNSUPPORTED;
+                SkrX64MemoryAccess ignored;
+                if ((modrm >> 6) != 3u &&
+                    !decode_memory_address(code, limit, &at, modrm, 0, instruction_pc, 0, &ignored))
+                    return limit == X64_MAX_INSTRUCTION_BYTES ? DECODE_UNSUPPORTED : DECODE_INCOMPLETE;
+                *out = (DecodedInstruction){.kind = X64_NOP, .length = at};
+                return DECODE_SUPPORTED;
+            }
+        }
+    }
     const int repeat_prefix = code[0] == 0xf3;
     if (repeat_prefix) {
         static const uint8_t endbr64[] = {0xf3, 0x0f, 0x1e, 0xfa};

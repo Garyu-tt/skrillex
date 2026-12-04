@@ -52,6 +52,15 @@ def main():
         )
         repeated = run(exe, path)
         check(repeated.returncode == 10 and repeated.stdout == result.stdout, "determinism", repeated)
+        deep = run(exe, path, "--deep")
+        check(
+            deep.returncode == 10 and "budget=1000000 max-slices=4096" in deep.stdout
+            and "retired=2" in deep.stdout,
+            "bounded extended probe", deep,
+        )
+        for options in (("--deep", "--deep"), ("native", "native"), ("--unknown",)):
+            refused = run(exe, path, *options)
+            check(refused.returncode == 2 and not refused.stdout, "invalid option", refused)
         bad = [
             ("truncated", valid[:-1]),
             ("wrong architecture", bytearray(valid)),
@@ -70,7 +79,7 @@ def main():
         for label, target in (("symlink", link), ("directory", root), ("missing", root / "missing")):
             result = run(exe, target)
             check(result.returncode == 2 and not result.stdout, label, result)
-    print("direct-entry probe CLI: positive, deterministic replay, and 7 rejection cases passed")
+    print("direct-entry probe CLI: both budgets, deterministic replay, and 10 rejection cases passed")
 
 
 if __name__ == "__main__":

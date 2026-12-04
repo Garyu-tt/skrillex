@@ -256,3 +256,14 @@ can read its boot parameters, plus rejection of malformed or unsupported
 inputs.
 
 [arch-20261201]: https://archive.archlinux.org/iso/2026.12.01/arch/
+
+The optional `--deep` mode caps the run at one million retired instructions
+and 4,096 work slices. It reports guest instruction bytes at an unsupported
+stop via a non-mutating executable page-table walk. On the pinned release
+kernel the original runner stopped at retired instruction 328,337, RIP
+`0x53ed435`, on the alignment NOP `66 66 2e 0f 1f 84 00 00 00 00 00`.
+After handling that NOP as padding without accessing its apparent memory
+operand, the probe reaches 530,226 retired instructions, loads the kernel's
+page-table root (`CR3=0x5452000`), and stops at `0x53d91ac` on
+`ff 74 24 58` (`PUSH QWORD PTR [RSP+0x58]`). This remains a direct-entry
+checkpoint with no GRUB, physical Switch, or `/init` claim.

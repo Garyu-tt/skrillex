@@ -16,7 +16,7 @@
 enum {
     RAM_BYTES=128*1024*1024, HUGE_PAGE=2*1024*1024, PAGE=4096,
     PARAMS=0x90000, PT=0x100000, GDT=PT+3*PAGE, STACK_TOP=0x200000,
-    MAX_FILE=64*1024*1024, BUDGET=65536, MAX_SLICES=2304
+    MAX_FILE=64*1024*1024, BUDGET=65536, MAX_SLICES=2304, DEEP_BUDGET=1000000, DEEP_SLICES=4096
 };
 
 static void put64(uint8_t *p, uint64_t v) {
@@ -73,11 +73,43 @@ done:
     return ram;
 }
 
-int main(int argc,char **argv) {
-    if (argc<2 || argc>3 || (argc==3 && strcmp(argv[2],"native"))) {
-        fprintf(stderr,"usage: %s trusted-bzImage [native]\n",argv[0]);
-        return 2;
+static int usage(const char *exe) {
+    fprintf(stderr,"usage: %s trusted-bzImage [native] [--deep]\n",exe);
+    return 2;
+}
+
+static void stop_bytes(const SkrMachine *machine,const SkrX64MmuConfig *initial,
+                       const SkrX64SystemState *state,const uint8_t *ram) {
+    SkrX64MmuConfig active=*initial;
+    if (state->cr3_loaded) active.cr3=state->cr3;
+    if (state->cr4_loaded) active.cr4=state->cr4;
+    if (state->mmu_controls_loaded) {
+        active.nx_enabled=state->nx_enabled;
+        active.write_protect=state->write_protect;
+        active.cr0_extra_flags=state->cr0_extra_flags;
     }
+    fputs("bytes=",stdout);
+    size_t n=0;
+    for (;n<15 && n<=UINT64_MAX-state->rip;++n) {
+        SkrX64MmuResult walk;
+        if (skr_x64_mmu_probe(machine,&active,state->rip+n,SKR_X64_MMU_EXECUTE,
+                              state->cs&3u,&walk)!=SKR_X64_MMU_OK ||
+            walk.physical_address>=RAM_BYTES) break;
+        printf("%02x",(unsigned)ram[walk.physical_address]);
+    }
+    if (!n) fputs("unavailable",stdout);
+    putchar('\n');
+}
+
+int main(int argc,char **argv) {
+    if (argc<2) return usage(argv[0]);
+    int native=0, deep=0;
+    for (int arg=2;arg<argc;++arg) {
+        if (!native && !strcmp(argv[arg],"native")) native=1;
+        else if (!deep && !strcmp(argv[arg],"--deep")) deep=1;
+        else return usage(argv[0]);
+    }
+    const size_t budget=deep?DEEP_BUDGET:BUDGET, max_slices=deep?DEEP_SLICES:MAX_SLICES;
     SkrLinuxBzImage image;
     uint8_t *ram=stage(argv[1],&image);
     if (!ram) { fputs("bzImage entry staging rejected\n",stderr); return 2; }
@@ -108,19 +140,19 @@ int main(int argc,char **argv) {
     state.registers[4]=STACK_TOP;
     state.registers[6]=PARAMS;
     SkrX64RunResult result={0};
-    const SkrX64RunMode mode=argc==3 ? SKR_X64_RUN_NATIVE : SKR_X64_RUN_REFERENCE;
-    printf("probe=direct-entry-not-boot entry=0x%" PRIx64 " rsi=0x%x budget=%d max-slices=%d\n",entry,PARAMS,BUDGET,MAX_SLICES);
+    const SkrX64RunMode mode=native ? SKR_X64_RUN_NATIVE : SKR_X64_RUN_REFERENCE;
+    printf("probe=direct-entry-not-boot entry=0x%" PRIx64 " rsi=0x%x budget=%zu max-slices=%zu\n",entry,PARAMS,budget,max_slices);
     size_t instructions=0, blocks=0, slices=0;
     SkrX64RunStatus status;
     do {
         status=skr_x64_run_system(&machine,&pg,&config,0,RAM_BYTES,
-                                  &state,BUDGET-instructions,mode,&result);
+                                  &state,budget-instructions,mode,&result);
         instructions+=result.instructions;
         blocks+=result.native_blocks;
         ++slices;
         /* REP iterations may use up a work slice without retiring an instruction. */
     } while (status==SKR_X64_RUN_BUDGET_EXHAUSTED &&
-             instructions<BUDGET && slices<MAX_SLICES);
+             instructions<budget && slices<max_slices);
     printf("stop=%s rip=0x%" PRIx64 " retired=%zu opcode=0x%x native-blocks=%zu slices=%zu\n",
            skr_x64_run_status_name(status),state.rip,instructions,
            (unsigned)result.stop_opcode,blocks,slices);
@@ -132,6 +164,7 @@ int main(int argc,char **argv) {
            state.cr3_loaded?state.cr3:pg.cr3,state.cr4_loaded?state.cr4:pg.cr4,
            state.gdtr_base,(unsigned)state.gdtr_limit,state.idtr_base,(unsigned)state.idtr_limit);
     printf("lapic-fnv1a=%016" PRIx64 " pci=absent\n",fold(&lapic,sizeof lapic));
+    if (status==SKR_X64_RUN_UNSUPPORTED_GUEST) stop_bytes(&machine,&pg,&state,ram);
     free(ram);
     if (status==SKR_X64_RUN_INVALID_ARGUMENT || status==SKR_X64_RUN_NATIVE_UNAVAILABLE ||
         status==SKR_X64_RUN_OUT_OF_MEMORY) return 2;

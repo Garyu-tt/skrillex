@@ -236,9 +236,9 @@ static void init_fixture(Fixture *fixture) {
     write64(machine, USER_DATA_PA + DATA_OFFSET, INITIAL_DATA);
 }
 
-static SkrX64RunStatus run(Fixture *fixture, const SkrX64MmuConfig *paging,
-                           SkrX64SystemState *state, size_t budget, SkrX64RunMode mode,
-                           SkrX64RunResult *result) {
+static SkrX64RunStatus run_with_tail(Fixture *fixture, const SkrX64MmuConfig *paging,
+                                     SkrX64SystemState *state, size_t tail, size_t budget,
+                                     SkrX64RunMode mode, SkrX64RunResult *result) {
     const SkrX64SystemConfig config = {
         .idt = {
             .idtr_base = IDT_VA, .limit = IDT_LIMIT, .cs = KERNEL_CS, .ss = KERNEL_SS,
@@ -247,7 +247,13 @@ static SkrX64RunStatus run(Fixture *fixture, const SkrX64MmuConfig *paging,
         .lapic = &fixture->lapic
     };
     return skr_x64_run_system(&fixture->machine, paging, &config, CODE_VA,
-                              PAGE_SIZE + sizeof target_code, state, budget, mode, result);
+                              PAGE_SIZE + tail, state, budget, mode, result);
+}
+
+static SkrX64RunStatus run(Fixture *fixture, const SkrX64MmuConfig *paging,
+                           SkrX64SystemState *state, size_t budget, SkrX64RunMode mode,
+                           SkrX64RunResult *result) {
+    return run_with_tail(fixture,paging,state,sizeof target_code,budget,mode,result);
 }
 
 static SkrX64SystemState initial_state(unsigned cpl, uint64_t rip) {
@@ -516,6 +522,59 @@ static void verify_cs_padded_register_xor(SkrX64RunMode mode) {
     if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
     assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_HALTED);
     assert(result.instructions == 1 && state.rip == entry + 6 && state.halted);
+}
+
+static void verify_prefixed_nop(SkrX64RunMode mode) {
+    /* Actual Arch bzImage alignment padding: NOPW %CS:0(%RAX,%RAX). */
+    static const uint8_t nop[] = {0x66,0x66,0x2e,0x0f,0x1f,0x84,0,0,0,0,0};
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrX64RunResult result;
+    for (size_t sample=0;sample<4;++sample) {
+        const size_t leading = sample==1 ? 4 : sample==2 ? 5 : 0;
+        const size_t length = leading+sizeof nop;
+        memset(fixture.control,0x66,leading);
+        memcpy(fixture.control+leading,nop,sizeof nop);
+        if (sample==3) fixture.control[5]=0x8c; /* Different ModR/M extension. */
+        SkrX64SystemState state=initial_state(0,CODE_VA);
+        state.registers[0]=DATA_VA/2; /* NOP must not access its apparent operand. */
+        state.rflags=ALU_INITIAL_RFLAGS;
+        const SkrX64SystemState before=state;
+        const int valid=sample<2;
+        assert(run(&fixture,&prepared,&state,1,mode,&result)==
+               (valid ? SKR_X64_RUN_BUDGET_EXHAUSTED : SKR_X64_RUN_UNSUPPORTED_GUEST));
+        assert(result.instructions==(size_t)valid && !result.memory_width);
+        assert(state.rip==CODE_VA+(valid?length:0));
+        assert(state.rflags==before.rflags && state.defined_flags==before.defined_flags);
+        assert(!memcmp(state.registers,before.registers,sizeof state.registers));
+        assert(!(read64(&fixture.machine,leaf_address(DATA_VA)) & (PTE_ACCESSED | PTE_DIRTY)));
+        if (mode==SKR_X64_RUN_NATIVE) assert(result.native_blocks==(size_t)valid);
+    }
+
+    /* No operand read, but every actual instruction byte must be executable. */
+    const uint64_t head_pa=CODE_PA+PAGE_SIZE, tail_pa=NX_PA+PAGE_SIZE;
+    uint8_t head[PAGE_SIZE]={0}, tail[PAGE_SIZE]={0};
+    memcpy(head+PAGE_SIZE-2,nop,2);
+    memcpy(tail,nop+2,sizeof nop-2);
+    tail[sizeof nop-2]=0xf4;
+    assert(skr_machine_map_ram(&fixture.machine,head_pa,head,sizeof head,
+                               SKR_MACHINE_READ|SKR_MACHINE_EXECUTE)==SKR_MACHINE_OK);
+    assert(skr_machine_map_ram(&fixture.machine,tail_pa,tail,sizeof tail,
+                               SKR_MACHINE_READ|SKR_MACHINE_EXECUTE)==SKR_MACHINE_OK);
+    write64(&fixture.machine,leaf_address(CODE_VA),head_pa|PTE_PRESENT);
+    write64(&fixture.machine,leaf_address(NX_VA),tail_pa|PTE_PRESENT|PTE_NX);
+    SkrX64SystemState state=initial_state(0,NX_VA-2);
+    state.registers[0]=DATA_VA/2;
+    assert(verify_page_fault(&fixture,&state,NX_VA,
+                             SKR_X64_MMU_PF_PRESENT|SKR_X64_MMU_PF_INSTRUCTION,mode)==1);
+    write64(&fixture.machine,leaf_address(NX_VA),tail_pa|PTE_PRESENT);
+    const SkrX64SystemState before=state;
+    assert(run_with_tail(&fixture,&prepared,&state,sizeof nop-1,1,mode,&result)==
+           SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions==1 && state.rip==NX_VA-2+sizeof nop && !result.memory_width);
+    assert(state.rflags==before.rflags && state.defined_flags==before.defined_flags);
+    assert(!memcmp(before.registers,state.registers,sizeof state.registers));
+    assert(!(read64(&fixture.machine,leaf_address(DATA_VA)) & (PTE_ACCESSED | PTE_DIRTY)));
 }
 
 static void verify_byte_and_registers(SkrX64RunMode mode) {
@@ -3008,6 +3067,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_cr0_extra_flags_seed(mode);
     verify_user_cannot_bypass_write_protect(mode);
     verify_cs_padded_register_xor(mode);
+    verify_prefixed_nop(mode);
     verify_byte_and_registers(mode);
     verify_byte_and_ram(mode);
     verify_byte_and_mmio(mode);
