@@ -2659,12 +2659,14 @@ static void verify_system_rotate_qword_one(SkrX64RunMode mode) {
     for (unsigned reg = 0; reg < 16; ++reg)
     for (unsigned right = 0; right < 2; ++right)
     for (unsigned i = 0; i < sizeof values / sizeof values[0]; ++i)
-    for (unsigned seed = 0; seed < 4; ++seed) {
+    for (unsigned seed = 0; seed < 4; ++seed)
+    for (unsigned redundant = 0; redundant < 2; ++redundant) {
         /* Avoid changing stack pointer to a noncanonical value in the fixture. */
         if (reg == 4) continue;
-        const uint8_t code[] = {reg < 8 ? 0x48 : 0x49, 0xd1,
+        const uint8_t code[] = {0x66, reg < 8 ? 0x48 : 0x49, 0xd1,
                                 (uint8_t)(0xc0 | (right << 3) | (reg & 7))};
-        memcpy(fixture.code[0], code, sizeof code);
+        const unsigned length = redundant ? 4 : 3;
+        memcpy(fixture.code[0], code + !redundant, length);
         const uint64_t x = values[i];
         const uint64_t v = right ? ((x >> 1) | (x << 63)) : ((x << 1) | (x >> 63));
         const unsigned cf = right ? (unsigned)(x & 1) : (unsigned)(x >> 63);
@@ -2681,8 +2683,8 @@ static void verify_system_rotate_qword_one(SkrX64RunMode mode) {
         expected[reg] = v;
         SkrX64RunResult result;
         assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
-            sizeof code, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
-        assert(result.instructions == 1 && state.rip == CODE_VA + sizeof code);
+            length, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == CODE_VA + length);
         assert(!memcmp(state.registers, expected, sizeof expected));
         assert(state.rflags == (fixed | cf | ((uint64_t)of << 11)));
         assert(state.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
@@ -2775,6 +2777,8 @@ static void verify_system_register_rotate_immediate(SkrX64RunMode mode) {
         {{0xd1, 0xc0}, 2},                   /* Dword implicit count outside profile. */
         {{0x48, 0xd1, 0x00}, 3},             /* Memory implicit ROL. */
         {{0x48, 0xd1, 0x08}, 3},             /* Memory implicit ROR. */
+        {{0x66, 0x48, 0xd1, 0x04, 0x24}, 5}, /* Prefixed memory SIB ROL. */
+        {{0x66, 0x48, 0xd1, 0x48, 0x04}, 5}, /* Prefixed memory disp8 ROR. */
         {{0xd3, 0xc0}, 2},                   /* CL count. */
         {{0x66, 0xc1, 0xe0, 0x08}, 4},       /* Word SHL. */
         {{0xf0, 0x66, 0xc1, 0xc0, 0x08}, 5} /* LOCK with register destination. */
