@@ -265,6 +265,11 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
                     decoded.opcode = segment == 2u ? SKR_X64_SYSTEM_CALL_NEAR_MEMORY
                                                     : SKR_X64_SYSTEM_JUMP_NEAR_MEMORY;
                 }
+            } else if (segment == 6u && (modrm >> 6) != 3u) {
+                if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0,
+                                           &decoded.address))
+                    goto incomplete;
+                decoded.opcode = SKR_X64_SYSTEM_PUSH_MEMORY;
             } else {
                 if ((modrm >> 6) == 3u || segment != 5u || !(rex & 8u)) return decoded;
                 if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0, &decoded.address))

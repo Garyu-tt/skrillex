@@ -75,6 +75,9 @@ enum {
     MUL_RAX = 0x198,
     MUL_R14 = 0x19c,
     IDIV_MEMORY = 0x1a0,
+    PUSH_MEMORY_RSP = 0x1a8,
+    PUSH_MEMORY_REG = 0x1b0,
+    PUSH_MEMORY_OVERLAP = 0x1b8,
     BOOT_CS = 8,
     BOOT_SS = 16,
     TARGET_CS = 24,
@@ -215,7 +218,10 @@ static const uint8_t guest_code[] = {
     [MUL_RDX] = 0x48, 0xf7, 0xe2,                                  /* Linux MUL RDX. */
     [MUL_RAX] = 0x48, 0xf7, 0xe0,
     [MUL_R14] = 0x49, 0xf7, 0xe6,
-    [IDIV_MEMORY] = 0xf7, 0x7d, 0xc8                            /* Linux IDIV [RBP-0x38]. */
+    [IDIV_MEMORY] = 0xf7, 0x7d, 0xc8,                           /* Linux IDIV [RBP-0x38]. */
+    [PUSH_MEMORY_RSP] = 0xff, 0x74, 0x24, 0x58,               /* Arch PUSH [RSP+0x58]. */
+    [PUSH_MEMORY_REG] = 0xff, 0x33,                           /* PUSH [RBX]. */
+    [PUSH_MEMORY_OVERLAP] = 0xff, 0x74, 0x24, 0xfc            /* PUSH [RSP-4]. */
 };
 
 static const SkrX64MmuConfig paging = {
@@ -1236,6 +1242,72 @@ static void verify_indirect_jump_deferred_fetch(SkrX64RunMode mode) {
     }
 }
 
+static void verify_push_memory(SkrX64RunMode mode) {
+    /* Successful pushes use the old RSP, never sign-extend or interpret the
+     * source as an address, and safely stage overlapping operands. */
+    const uint64_t value = UINT64_C(0x8fc1224ad16f09ee);
+    const uint64_t rsp = STACK_VA0+0x400, dest = STACK_PA0+0x3f8;
+    for (unsigned cpl=0;cpl<=3;cpl+=3) {
+        for (unsigned overlap=0;overlap<=1;++overlap) {
+            Fixture fixture;
+            init_fixture(&fixture);
+            const unsigned offset=overlap?PUSH_MEMORY_OVERLAP:PUSH_MEMORY_RSP;
+            const uint64_t source=STACK_PA0+(overlap?0x3fc:0x458);
+            write64(&fixture.machine,source,value);
+            SkrX64SystemState state=initial_state(CODE_VA+offset,rsp,cpl);
+            SkrX64SystemState expected=state;
+            expected.registers[4]-=8;
+            SkrX64RunResult result;
+            assert(run(&fixture,&state,1,mode,&result)==SKR_X64_RUN_BUDGET_EXHAUSTED);
+            assert(result.instructions==1 && state.rip==expected.rip+4);
+            assert(!memcmp(state.registers,expected.registers,sizeof state.registers));
+            assert(state.rflags==expected.rflags && state.defined_flags==expected.defined_flags);
+            assert(read_le(&fixture.machine,dest,8)==value);
+            assert(read_le(&fixture.machine,dest-8,8)==SENTINEL);
+            if (!overlap) assert(read_le(&fixture.machine,source,8)==value);
+        }
+    }
+
+    Fixture fixture;
+    init_fixture(&fixture);
+    const SkrMachine *machine=&fixture.machine;
+    const uint64_t rip=CODE_VA+PUSH_MEMORY_REG;
+    const uint64_t leaf0=STACK_PA0|STACK_LEAF, leaf1=STACK_PA1|STACK_LEAF;
+    const uint64_t source_leaf=GDT_PA0|GDT_LEAF;
+    SkrX64SystemState state=initial_state(rip,rsp,0);
+    SkrX64RunResult result;
+    state.registers[3]=STACK_VA1-4;
+    write64(machine,leaf_address(STACK_VA1),0);
+    assert(run(&fixture,&state,1,mode,&result)==SKR_X64_RUN_INTERRUPT_FAULT);
+    verify_unhandled_fault(&state,&result,rip,rsp,STACK_VA1,0);
+    assert(result.memory_address==STACK_VA1 && result.memory_width==8);
+    assert(read_le(machine,leaf_address(STACK_VA0),8)==leaf0);
+    assert(read_le(machine,dest,8)==SENTINEL);
+
+    const uint64_t split_rsp=STACK_VA1+4;
+    state=initial_state(rip,split_rsp,0);
+    state.registers[3]=GDT_VA0+0x100;
+    write64(machine,GDT_PA0+0x100,value);
+    write64(machine,leaf_address(STACK_VA1),leaf1 & ~PTE_WRITE);
+    assert(run(&fixture,&state,1,mode,&result)==SKR_X64_RUN_INTERRUPT_FAULT);
+    verify_unhandled_fault(&state,&result,rip,split_rsp,STACK_VA1,
+                           SKR_X64_MMU_PF_PRESENT|SKR_X64_MMU_PF_WRITE);
+    assert(result.memory_address==STACK_VA1 && result.memory_width==8);
+    assert(read_le(machine,leaf_address(GDT_VA0),8)==source_leaf);
+    assert(read_le(machine,leaf_address(STACK_VA0),8)==leaf0);
+    assert(read_le(machine,STACK_PA0+PAGE-8,8)==SENTINEL);
+    assert(read_le(machine,STACK_PA1,8)==SENTINEL);
+
+    write64(machine,leaf_address(STACK_VA1),leaf1);
+    assert(run(&fixture,&state,1,mode,&result)==SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions==1 && state.rip==rip+2 && state.registers[4]==split_rsp-8);
+    assert(read_le(machine,STACK_PA0+PAGE-4,4)==(uint32_t)value);
+    assert(read_le(machine,STACK_PA1,4)==(uint32_t)(value>>32));
+    assert(read_le(machine,leaf_address(GDT_VA0),8)==(source_leaf|PTE_ACCESSED));
+    assert(read_le(machine,leaf_address(STACK_VA0),8)==(leaf0|PTE_ACCESSED|PTE_DIRTY));
+    assert(read_le(machine,leaf_address(STACK_VA1),8)==(leaf1|PTE_ACCESSED|PTE_DIRTY));
+}
+
 static void verify_indirect_call_round_trip(SkrX64RunMode mode) {
     const uint64_t rsp = STACK_VA0 + 0x400;
     const uint64_t return_slot = STACK_PA0 + 0x3f8;
@@ -1988,6 +2060,7 @@ static void verify_stack(SkrX64RunMode mode) {
     verify_indirect_jump_precise_faults(mode);
     verify_indirect_jump_deferred_fetch(mode);
     verify_indirect_jump_ram_only(mode);
+    verify_push_memory(mode);
     verify_indirect_call_round_trip(mode);
     verify_indirect_call_precise_faults(mode);
     verify_indirect_call_deferred_fetch(mode);

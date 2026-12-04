@@ -267,3 +267,10 @@ operand, the probe reaches 530,226 retired instructions, loads the kernel's
 page-table root (`CR3=0x5452000`), and stops at `0x53d91ac` on
 `ff 74 24 58` (`PUSH QWORD PTR [RSP+0x58]`). This remains a direct-entry
 checkpoint with no GRUB, physical Switch, or `/init` claim.
+
+The next step supports the guest System-mode qword memory form of `PUSH`.
+It stages the source before modifying RSP and checks both the source and
+stack destination before committing the write. The pinned kernel now passes
+that instruction and reaches the one-million-instruction probe cap at
+`0x53eb5ee`, with `CR3=0x5452000` and RAM digest `37f26029ca47d454`.
+This is a probe limit, not a newly identified unsupported instruction.
