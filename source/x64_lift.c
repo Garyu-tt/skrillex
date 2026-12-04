@@ -874,7 +874,15 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         if ((modrm & 0xc0u) != 0xc0u) {
             if (cs_padding || (!move && !compare && !register_destination_alu && !register_source_rmw))
                 return DECODE_UNSUPPORTED;
-            if ((gs_dword_or || gs_qword_add) && (modrm & 0xc7u) != 0x05u) return DECODE_UNSUPPORTED;
+            if (gs_dword_or && (modrm & 0xc7u) != 0x05u) return DECODE_UNSUPPORTED;
+            if (gs_qword_add && (modrm & 0xc7u) != 0x05u) {
+                /* Early Linux also indexes the GS table by eight-byte slots. */
+                if ((modrm & 0xc7u) != 0x04u) return DECODE_UNSUPPORTED;
+                if (position == size) return DECODE_INCOMPLETE;
+                const unsigned sib = code[position];
+                const unsigned index = ((sib >> 3) & 7u) | ((rex & 2u) << 2);
+                if ((sib & 0xc7u) != 0xc5u || index == 4u) return DECODE_UNSUPPORTED;
+            }
             if (!decode_memory_address(code, size, &position, modrm, rex,
                                        instruction_pc, 0, &decoded.memory_access))
                 return DECODE_INCOMPLETE;
