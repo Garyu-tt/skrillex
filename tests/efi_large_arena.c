@@ -39,6 +39,15 @@ static void verify_map(SkrEfiPages *pages, unsigned key, int allocated) {
         assert(get(OUTPUT+128,8)==REQUEST);
     }
 }
+/* Rejected requests must not partially modify the allocation registry or
+ * publish a new map key. Verify both the exact error and the guest output. */
+static void reject_exact(SkrEfiPages *pages, uint64_t address, uint64_t count,
+                         uint64_t status, unsigned key, int allocated) {
+    put(OUTPUT,address);
+    assert(skr_efi_allocate_pages(pages,2,1,count,OUTPUT)==status);
+    assert(get(OUTPUT,8)==address);
+    verify_map(pages,key,allocated);
+}
 int main(void) {
     const unsigned r=SKR_MACHINE_READ, w=SKR_MACHINE_WRITE, x=SKR_MACHINE_EXECUTE;
     SkrEfiPages pages={0};
@@ -78,13 +87,25 @@ int main(void) {
         assert(!(walk.page_fault_error&SKR_X64_MMU_PF_PRESENT));
     }
     verify_map(&pages,1,0);
+    const uint64_t invalid=UINT64_C(0x8000000000000002);
+    const uint64_t not_found=UINT64_C(0x800000000000000e);
+    reject_exact(&pages,REQUEST_BASE+1,REQUEST,invalid,1,0);
+    reject_exact(&pages,REQUEST_BASE,REQUEST+1,not_found,1,0);
+    reject_exact(&pages,END,1,not_found,1,0);
     put(OUTPUT,REQUEST_BASE);
     assert(!skr_efi_allocate_pages(&pages,2,1,REQUEST,OUTPUT) && get(OUTPUT,8)==REQUEST_BASE);
+    verify_map(&pages,2,1);
+    reject_exact(&pages,REQUEST_BASE,REQUEST,not_found,2,1);
+    /* The range starts free but overlaps the first allocated page. */
+    reject_exact(&pages,REQUEST_BASE-P,2,not_found,2,1);
+    assert(skr_efi_free_pages(&pages,REQUEST_BASE-P,2)==not_found);
     verify_map(&pages,2,1);
     for (size_t i=0;i<(size_t)REQUEST*P;++i) assert(arena[REQUEST_BASE-ARENA+i]==0);
     put(REQUEST_BASE,1); put(END-8,2);
     assert(get(REQUEST_BASE,8)==1 && get(END-8,8)==2);
     assert(!skr_efi_free_pages(&pages,REQUEST_BASE,REQUEST));
+    verify_map(&pages,3,0);
+    assert(skr_efi_free_pages(&pages,REQUEST_BASE,REQUEST)==not_found);
     verify_map(&pages,3,0);
     puts("8192 exact LoaderCode pages RW/NX, 16 spare, map keys 1/2/3: PASS");
 }
