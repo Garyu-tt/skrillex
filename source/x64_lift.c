@@ -554,7 +554,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         const unsigned modrm = code[position++];
         const unsigned extension = (modrm >> 3) & 7u;
         if ((modrm >> 6) != 3u) {
-            if (!system_mode || decoded.width != 64 || extension != 5u)
+            if (!system_mode || decoded.width != 64 || (extension != 5u && extension != 6u))
                 return DECODE_UNSUPPORTED;
             if (!decode_memory_address(code, size, &position, modrm, rex,
                                        instruction_pc, 1, &decoded.memory_access))
@@ -564,7 +564,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             decoded.memory_access.is_store = 1;
             decoded.memory_access.is_read_modify_write = 1;
             decoded.memory_bit_immediate = 1;
-            decoded.operation = USIR_OP_IOR;
+            decoded.operation = extension == 6u ? USIR_OP_IXOR : USIR_OP_IOR;
         } else {
             if (extension != 4u && extension != 5u) return DECODE_UNSUPPORTED;
             decoded.kind = extension == 4u ? X64_BIT_TEST_IMMEDIATE : X64_BIT_TEST_SET_IMMEDIATE;
