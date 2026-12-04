@@ -1072,6 +1072,72 @@ static void verify_system_memory_and_dword_imm32(SkrX64RunMode mode) {
     usir_program_free(&program);
 }
 
+static void verify_system_memory_or_dword_imm32(SkrX64RunMode mode) {
+    const uint8_t code[] = {0x41,0x81,0x49,0x28,0x80,0,0,0};
+    const uint64_t target=DATA_VA+0x28;
+    const struct { uint32_t old, mask, value; uint64_t flags; } cases[] = {
+        {0,0x80,0x80,0}, {0x80,0x80,0x80,0},
+        {0x80000000,0x80,0x80000080,0x80}, {1,0x80,0x81,4},
+        {0x12345678,0x80,0x123456f8,0}, {0xffffffff,0x80,0xffffffff,0x84},
+        {0x01020304,0x80402010,0x81422314,0x84},
+        {0,0,0,0x44}
+    };
+    for (size_t trial=0;trial<2*sizeof cases/sizeof cases[0];++trial) {
+        const size_t i=trial%(sizeof cases/sizeof cases[0]);
+        Fixture fixture;
+        init_fixture(&fixture);
+        memcpy(fixture.code[0],code,sizeof code);
+        for (unsigned j=0;j<4;++j) {
+            fixture.code[0][4+j]=(uint8_t)(cases[i].mask>>(8*j));
+            fixture.data[0][0x28+j]=(uint8_t)(cases[i].old>>(8*j));
+        }
+        uint8_t before[2][PAGE], expected[2][PAGE];
+        memcpy(before,fixture.data,sizeof before);
+        memcpy(expected,before,sizeof expected);
+        for (unsigned j=0;j<4;++j) expected[0][0x28+j]=(uint8_t)(cases[i].value>>(8*j));
+        SkrX64Lapic lapic={0};
+        assert(skr_x64_lapic_map(&lapic,&fixture.machine,SKR_X64_LAPIC_BASE)==SKR_MACHINE_OK);
+        const SkrX64SystemConfig config={.idt={.cs=8,.ss=16},.lapic=&lapic};
+        const uint64_t fixed=SKR_X64_INTERRUPT_RFLAGS_FIXED |
+            (trial<sizeof cases/sizeof cases[0] ? UINT64_C(0x400) : 0);
+        const SkrX64SystemState initial={
+            .registers={[9]=DATA_VA}, .rip=CODE_VA,
+            .rflags=fixed | (trial<sizeof cases/sizeof cases[0] ? UINT64_C(0x8d5) : 0),
+            .defined_flags=SKR_X64_SYSTEM_DEFINED_FLAGS
+        };
+        SkrX64SystemState state=initial;
+        SkrX64RunResult result;
+        const uint64_t leaf=get_entry(&fixture,3,target);
+        put_entry(&fixture,3,target,leaf & ~PTE_WRITE);
+        assert(skr_x64_run_system(&fixture.machine,&fixture.config,&config,CODE_VA,
+               sizeof code,&state,1,mode,&result)==SKR_X64_RUN_INTERRUPT_FAULT);
+        assert(!result.instructions && state.rip==CODE_VA && state.cr2==target);
+        assert(result.mmu.page_fault_error==(SKR_X64_MMU_PF_WRITE | SKR_X64_MMU_PF_PRESENT));
+        assert(state.rflags==initial.rflags && state.defined_flags==initial.defined_flags);
+        assert(!memcmp(state.registers,initial.registers,sizeof state.registers));
+        assert(!memcmp(fixture.data,before,sizeof before));
+        assert(get_entry(&fixture,3,target)==(leaf & ~PTE_WRITE));
+        put_entry(&fixture,3,target,leaf);
+        assert(skr_x64_run_system(&fixture.machine,&fixture.config,&config,CODE_VA,
+               sizeof code,&state,1,mode,&result)==SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions==1 && state.rip==CODE_VA+sizeof code);
+        assert(result.memory_address==target && result.memory_width==4);
+        assert((state.rflags & ~UINT64_C(0x10))==(fixed | cases[i].flags));
+        assert(state.defined_flags==(SKR_X64_SYSTEM_DEFINED_FLAGS & ~(uint64_t)CMP_AF));
+        assert(!memcmp(state.registers,initial.registers,sizeof state.registers));
+        assert(!memcmp(fixture.data,expected,sizeof expected));
+        assert(get_entry(&fixture,3,target)==(leaf | PTE_ACCESSED | PTE_DIRTY));
+        assert(!leaf_ad(&fixture,DATA_VA+PAGE));
+        if (mode==SKR_X64_RUN_NATIVE) assert(result.native_blocks==1);
+    }
+    UsirProgram program;
+    usir_program_init(&program);
+    SkrX64LiftResult lift;
+    assert(skr_x64_lift_block(code,sizeof code,CODE_VA,&program,&lift)==USIR_STATUS_UNSUPPORTED);
+    assert(!lift.instruction_count && !program.instruction_count);
+    usir_program_free(&program);
+}
+
 static void verify_system_locked_memory_and_byte(SkrX64RunMode mode) {
     const uint64_t linux_rip = UINT64_C(0xffffffff837e83c2);
     const uint64_t first = UINT64_C(0xffffffff83782a80);
@@ -5220,6 +5286,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_paged_memory_or_immediate(mode);
     verify_paged_word_register_or(mode);
     verify_system_memory_and_dword_imm32(mode);
+    verify_system_memory_or_dword_imm32(mode);
     verify_system_locked_memory_and_byte(mode);
     verify_paged_locked_bts_register(mode);
     verify_paged_locked_btr_register(mode);
