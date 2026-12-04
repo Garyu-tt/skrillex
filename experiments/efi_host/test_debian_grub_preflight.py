@@ -9,7 +9,8 @@ from itertools import combinations
 from debian_grub_preflight import SECTIONS, check_layout, preflight
 
 
-def main(image, ca, map_only=False, large_arena=False, first_entry=False, extended_entry=False, next_service=False):
+def check_profile_conflicts():
+    tool = Path(__file__).with_name("debian_grub_preflight.py")
     with tempfile.TemporaryDirectory() as empty:
         missing = Path(empty) / "must-not-be-read"
         execution_modes = ("first_entry", "extended_entry", "next_service")
@@ -23,6 +24,17 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
                 assert str(error) == "select one execution or inspection profile"
             else:
                 raise AssertionError(f"conflicting profiles accepted: {left}, {right}")
+            flags = ["--" + mode.replace("_", "-") for mode in (left, right)]
+            result = subprocess.run([sys.executable, tool, missing, missing, *flags],
+                                    capture_output=True, text=True, timeout=20)
+            assert result.returncode == 2, (flags, result.stderr)
+            assert not result.stdout, (flags, result.stdout)
+            assert "select one execution or inspection profile" in result.stderr, (flags, result.stderr)
+            assert "Preflight rejected:" not in result.stderr, (flags, result.stderr)
+
+
+def main(image, ca, map_only=False, large_arena=False, first_entry=False, extended_entry=False, next_service=False):
+    check_profile_conflicts()
     data = bytearray(image.read_bytes())
     check_layout(data)
     table = 128 + 24 + 240
