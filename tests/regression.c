@@ -41,6 +41,42 @@ static void carry_alu8_matrix(void){
  zflag=old[0];sflag=old[1];cflag=old[2];oflag=old[3];
  pflag=old[4];aflag=old[5];dflag=old[6];
 }
+/* Truncated relative Jcc/JMP operands must leave the instruction restartable. */
+static void direct_branch_fetch_fixture(void){
+ uint8_t code[6];
+ image=code;base=0x400000;
+ for(unsigned form=0;form<4;form++){
+  unsigned head=form==1?2:1,width=form==1||form==3?4:1;
+  unsigned conditions=form<2?16:1;
+  for(unsigned cc=0;cc<conditions;cc++)for(unsigned pattern=0;pattern<4;pattern++){
+   unsigned flags=(unsigned[]){0,127,2,8}[pattern];
+   code[0]=form==0?0x70+cc:form==1?0x0f:form==2?0xeb:0xe9;
+   if(form==1)code[1]=0x80+cc;
+   for(unsigned i=0;i<width;i++)code[head+i]=i?0xff:0xfe;
+   for(unsigned i=0;i<8;i++)r[i]=0x12345678u+i;
+   zflag=flags&1;sflag=flags>>1&1;cflag=flags>>2&1;oflag=flags>>3&1;
+   pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
+   /* Independent truth table for the four flag patterns, indexed by cc. */
+   unsigned taken=form>=2||(((unsigned[]){0xaaaau,0x6555u,0x59aau,0x5aa9u}[pattern]>>cc)&1u);
+   uint32_t before[8];memcpy(before,r,sizeof before);
+   for(unsigned available=0;available<width;available++){
+    TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+    unsigned prior_steps=steps,prior_trace=trace_count;
+    size=head+available;ip=base;fault=0;
+    assert(!step()&&fault&&ip==base);
+    assert(steps==prior_steps&&trace_count==prior_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+    assert(!memcmp(before,r,sizeof before));
+    assert(zflag==(flags&1)&&sflag==(flags>>1&1)&&cflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+    size=head+width;fault=0;
+    assert(step()&&!fault&&ip==base+head+width-(taken?2u:0u));
+    assert(steps==prior_steps+1&&trace_count==prior_trace+1);
+    assert(!memcmp(before,r,sizeof before));
+    assert(zflag==(flags&1)&&sflag==(flags>>1&1)&&cflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+   }
+  }
+ }
+ image=NULL;size=0;fault=0;
+}
 static void instruction_fixture(void) {
  static const uint8_t program[]={
   0xb8,0x81,0x80,0x34,0x12, /* mov eax,12348081h */
@@ -655,4 +691,4 @@ static void d3d_fixture(void){
  assert(d3d_fixture_call(com_token(dev,2),(uint32_t[]){dev},1)==0&&!color_buffer&&!depth_buffer&&!d3d_root.refs);
  d3d_cleanup();free(image);free(stack);free(heap);image=stack=heap=NULL;size=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
