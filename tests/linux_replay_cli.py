@@ -36,31 +36,50 @@ def image(long_rep=False):
     return data
 
 def main():
-    command = sys.argv[1:]
+    mode = "native" if sys.argv[-1] == "--native" else "reference"
+    command = sys.argv[1:-1] if mode == "native" else sys.argv[1:]
     assert command
     with tempfile.TemporaryDirectory() as temp:
         kernel = pathlib.Path(temp) / "synthetic"
         initrd = pathlib.Path(temp) / "initrd"
         kernel.write_bytes(image())
         initrd.write_bytes(b"I")
-        run = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
+        run = subprocess.run(command + [str(kernel), str(initrd), "32", "100", mode],
                              capture_output=True, timeout=30)
         assert run.returncode == 3, run.stderr
         assert run.stdout == b"cI", (run.stdout, run.stderr)
         assert b"stop=guest halted until an eligible interrupt" in run.stderr, run.stderr
+        assert b"checkpoint-v2" not in run.stderr
+        args = command + [str(kernel), str(initrd), "32", "100", mode]
+        reports = []
+        for _ in range(2):
+            traced = subprocess.run(args + ["--checkpoint"], capture_output=True, timeout=30)
+            assert traced.returncode == 3 and traced.stdout == run.stdout, traced
+            assert traced.stderr.startswith(run.stderr), traced.stderr
+            report = traced.stderr[len(run.stderr):]
+            assert report.startswith(b"checkpoint-v2 ram-bytes=33554432 ram-fnv1a="), report
+            assert b" halted=1 " in report and report.endswith(b" pci-cf8=00000000\n"), report
+            reports.append(report)
+        assert reports[0] == reports[1], reports
+        initrd.write_bytes(b"J")
+        changed = subprocess.run(args + ["--checkpoint"], capture_output=True, timeout=30)
+        assert changed.returncode == 3 and changed.stdout == b"cJ", changed
+        assert changed.stderr.split(b"ram-fnv1a=", 1)[1].split(b" ", 1)[0] != \
+               reports[0].split(b"ram-fnv1a=", 1)[1].split(b" ", 1)[0], changed.stderr
+        initrd.write_bytes(b"I")
         kernel.write_bytes(image(long_rep=True))
-        repeated = subprocess.run(command + [str(kernel), str(initrd), "32", "20000", "reference"],
+        repeated = subprocess.run(command + [str(kernel), str(initrd), "32", "20000", mode],
                                   capture_output=True, timeout=30)
         assert repeated.returncode == 3 and repeated.stdout == b"Z" * 3073 + b"cI", repeated
         assert b"stop=guest halted until an eligible interrupt" in repeated.stderr, repeated
-        limited = subprocess.run(command + [str(kernel), str(initrd), "32", "4", "reference"],
+        limited = subprocess.run(command + [str(kernel), str(initrd), "32", "4", mode],
                                  capture_output=True, timeout=30)
         assert limited.returncode == 3 and not limited.stdout, limited
         assert b"retired=4 " in limited.stderr and b"rcx=0000000000000000" in limited.stderr, limited
         unknown = image()
         unknown[3072:3075] = bytes.fromhex("49 0f 0b")
         kernel.write_bytes(unknown)
-        stopped = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
+        stopped = subprocess.run(command + [str(kernel), str(initrd), "32", "100", mode],
                                  capture_output=True, timeout=30)
         assert stopped.returncode == 3 and not stopped.stdout, stopped
         assert b"stop=unsupported guest instruction" in stopped.stderr, stopped
@@ -83,6 +102,14 @@ def main():
         empty_bus = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
                                    capture_output=True, timeout=30)
         assert empty_bus.returncode == 3 and empty_bus.stdout == bytes.fromhex("00 ff ff ff ff"), empty_bus
+        # Checkpoint uses actual masked latch state without changing guest output.
+        for selected_mode in {mode, "reference"}:
+            checked = subprocess.run(
+                command + [str(kernel), str(initrd), "32", "100", selected_mode, "--checkpoint"],
+                capture_output=True, timeout=30)
+            assert checked.returncode == empty_bus.returncode and checked.stdout == empty_bus.stdout
+            assert checked.stderr.startswith(empty_bus.stderr), checked.stderr
+            assert checked.stderr.endswith(b" pci-cf8=80341200\n"), checked.stderr
         assert b"stop=guest halted until an eligible interrupt" in empty_bus.stderr, empty_bus
         # Check all four bytes of the address latch, and of absent dword/word
         # reads, rather than observing only AL. Reserved bits must read zero.
@@ -142,7 +169,7 @@ def main():
         assert b"stop=guest port I/O fault" in rejected_port.stderr, rejected_port
         assert b"port=1234" in rejected_port.stderr, rejected_port
         kernel.write_bytes(b"invalid")
-        reject = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
+        reject = subprocess.run(command + [str(kernel), str(initrd), "32", "100", mode],
                                 capture_output=True, timeout=30)
         assert reject.returncode == 2 and not reject.stdout, reject
     print("Direct bzImage entry, boot_params, initrd, COM1, HLT and rejection: PASS")
