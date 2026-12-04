@@ -116,6 +116,25 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
         ca_bytes = bytearray(ca.read_bytes())
         ca_bytes[-1] ^= 1
         other_ca.write_bytes(ca_bytes)
+        missing_image = Path(temp) / "must-not-open.efi"
+        assert not missing_image.exists()
+        for profile in ("", "map_only", "large_arena", "first_entry", "extended_entry", "next_service"):
+            options = {profile: True} if profile else {}
+            try:
+                preflight(missing_image, other_ca, **options)
+            except ValueError as error:
+                assert str(error) == "unexpected Debian CA"
+            else:
+                raise AssertionError(f"unpinned CA accepted: {profile}")
+            cli = [sys.executable, tool]
+            if profile:
+                cli.append("--" + profile.replace("_", "-"))
+            rejected = subprocess.run([*cli, missing_image, other_ca], timeout=20,
+                                      capture_output=True, text=True)
+            assert rejected.returncode == 1, (profile, rejected)
+            assert rejected.stdout == "", (profile, rejected.stdout)
+            assert rejected.stderr.strip() == "Preflight rejected: unexpected Debian CA"
+        assert not missing_image.exists()
         for program, anchor, reason in (
             (damaged, ca, "Signature verification failed"),
             (image, other_ca, "Preflight rejected: unexpected Debian CA"),
