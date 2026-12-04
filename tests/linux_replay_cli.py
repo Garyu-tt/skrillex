@@ -84,6 +84,23 @@ def main():
                                    capture_output=True, timeout=30)
         assert empty_bus.returncode == 3 and empty_bus.stdout == bytes.fromhex("00 ff ff ff ff"), empty_bus
         assert b"stop=guest halted until an eligible interrupt" in empty_bus.stderr, empty_bus
+        # Check all four bytes of the address latch, and of absent dword/word
+        # reads, rather than observing only AL. Reserved bits must read zero.
+        full = image()
+        emit4 = bytes.fromhex("ba f8 03 00 00 ee c1 e8 08 ee c1 e8 08 ee c1 e8 08 ee")
+        emit2 = bytes.fromhex("ba f8 03 00 00 ee c1 e8 08 ee")
+        code = (bytes.fromhex("ba f8 0c 00 00 ed") + emit4
+                + bytes.fromhex("ba f8 0c 00 00 b8 ff ff ff ff ef ed") + emit4
+                + bytes.fromhex("ba fc 0c 00 00 ed") + emit4
+                + bytes.fromhex("ba fe 0c 00 00 66 ed") + emit2
+                + bytes.fromhex("f4"))
+        full[3072:3072 + len(code)] = code
+        kernel.write_bytes(full)
+        full_bus = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
+                                  capture_output=True, timeout=30)
+        assert full_bus.returncode == 3, full_bus
+        assert full_bus.stdout == bytes.fromhex("00 00 00 00 fc ff ff 80 ff ff ff ff ff ff"), full_bus
+        assert b"stop=guest halted until an eligible interrupt" in full_bus.stderr, full_bus
         # Disabled configuration data ports are unmapped, even after an enabled latch.
         for setup in ("", "ba f8 0c 00 00 b8 00 12 34 80 ef b8 00 12 34 00 ef"):
             for port, opcode in ((0xcfc, "ed"), (0xcfe, "66 ed"), (0xcff, "ec"),
@@ -93,6 +110,23 @@ def main():
                         + bytes.fromhex(opcode + " f4"))
                 disabled[3072:3072 + len(code)] = code
                 kernel.write_bytes(disabled)
+                rejected = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
+                                          capture_output=True, timeout=30)
+                assert rejected.returncode == 3 and not rejected.stdout, rejected
+                assert b"stop=guest port I/O fault" in rejected.stderr, rejected
+                assert f"port={port:04x}".encode() in rejected.stderr, rejected
+        # Enabled data ports still reject misaligned/cross-window accesses;
+        # the address latch is only mapped for dword accesses.
+        for port, width in ((0xcf8, 1), (0xcf8, 2), (0xcf9, 4), (0xcfa, 4),
+                            (0xcfb, 4), (0xcfd, 2), (0xcfd, 4),
+                            (0xcfe, 4), (0xcff, 2), (0xcff, 4)):
+            for opcode in ({1: "ec", 2: "66 ed", 4: "ed"}[width],
+                           {1: "ee", 2: "66 ef", 4: "ef"}[width]):
+                invalid = image()
+                code = (bytes.fromhex("ba f8 0c 00 00 b8 00 12 34 80 ef")
+                        + b"\xba" + struct.pack("<I", port) + bytes.fromhex(opcode + " f4"))
+                invalid[3072:3072 + len(code)] = code
+                kernel.write_bytes(invalid)
                 rejected = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
                                           capture_output=True, timeout=30)
                 assert rejected.returncode == 3 and not rejected.stdout, rejected
