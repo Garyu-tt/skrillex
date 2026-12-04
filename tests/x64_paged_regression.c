@@ -1480,46 +1480,53 @@ static void verify_locked_bts_split_fetch(SkrX64RunMode mode) {
     const uint8_t code[] = {0xf0, 0x48, 0x0f, 0xba, 0x28, 0x0d};
     const size_t head = sizeof code - 1;
     const uint64_t entry = CODE_VA + PAGE - head;
-    Fixture fixture;
-    init_fixture(&fixture);
-    memcpy(fixture.code[0] + PAGE - head, code, head);
-    fixture.code[1][0] = code[head];
-    memset(fixture.data[0], 0, 8);
-    const uint64_t next_code = get_entry(&fixture, 3, CODE_VA + PAGE);
-    const uint64_t data_leaf = get_entry(&fixture, 3, DATA_VA);
-    SkrX64Lapic lapic = {0};
-    assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
-    const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
-    const SkrX64SystemState initial = {
-        .registers = {[0] = DATA_VA, [4] = DATA_VA + PAGE}, .rip = entry,
-        .rflags = SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0x441),
-        .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
-    };
-    const uint64_t unavailable[] = {0, next_code | PTE_NX};
-    SkrX64RunResult result;
-    SkrX64SystemState state;
-    for (size_t f = 0; f < sizeof unavailable / sizeof unavailable[0]; ++f) {
-        put_entry(&fixture, 3, CODE_VA + PAGE, unavailable[f]);
-        state = initial;
-        assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config,
-               CODE_VA, PAGE + 1, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
-        assert(!result.instructions && state.rip == entry && state.cr2 == CODE_VA + PAGE);
-        assert(result.mmu.linear_address == CODE_VA + PAGE);
-        assert(result.mmu.page_fault_error == (SKR_X64_MMU_PF_INSTRUCTION |
-               (f ? SKR_X64_MMU_PF_PRESENT : 0u)));
-        assert(state.rflags == initial.rflags && state.defined_flags == initial.defined_flags);
-        assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
-        assert(!memcmp(fixture.data[0], (const uint8_t[8]){0}, 8));
-        assert(get_entry(&fixture, 3, DATA_VA) == data_leaf);
+    for (unsigned nx = 0; nx < 2; ++nx) {
+        for (unsigned old_bit = 0; old_bit < 2; ++old_bit) {
+            Fixture fixture;
+            init_fixture(&fixture);
+            memcpy(fixture.code[0] + PAGE - head, code, head);
+            fixture.code[1][0] = code[head];
+            const uint8_t before[8] = {0, old_bit ? 0x20 : 0};
+            const uint8_t expected[8] = {0, 0x20};
+            memcpy(fixture.data[0], before, sizeof before);
+            const uint64_t next_code = get_entry(&fixture, 3, CODE_VA + PAGE);
+            const uint64_t data_leaf = get_entry(&fixture, 3, DATA_VA);
+            SkrX64Lapic lapic = {0};
+            assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+            const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+            const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0x440);
+            const SkrX64SystemState initial = {
+                .registers = {[0] = DATA_VA, [4] = DATA_VA + PAGE}, .rip = entry,
+                .rflags = fixed | !old_bit,
+                .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
+            };
+            SkrX64RunResult result;
+            SkrX64SystemState state = initial;
+            put_entry(&fixture, 3, CODE_VA + PAGE, nx ? next_code | PTE_NX : 0);
+            assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config,
+                   CODE_VA, PAGE + 1, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+            assert(!result.instructions && state.rip == entry && state.cr2 == CODE_VA + PAGE);
+            assert(result.mmu.linear_address == CODE_VA + PAGE);
+            assert(result.mmu.page_fault_error == (SKR_X64_MMU_PF_INSTRUCTION |
+                   (nx ? SKR_X64_MMU_PF_PRESENT : 0u)));
+            assert(state.rflags == initial.rflags && state.defined_flags == initial.defined_flags);
+            assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
+            assert(!memcmp(fixture.data[0], before, sizeof before));
+            assert(get_entry(&fixture, 3, DATA_VA) == data_leaf);
+
+            /* Repair this exact fault and retry the state returned by the runner. */
+            put_entry(&fixture, 3, CODE_VA + PAGE, next_code);
+            assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config,
+                   CODE_VA, PAGE + 1, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+            assert(result.instructions == 1 && state.rip == entry + sizeof code);
+            assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
+            assert(!memcmp(fixture.data[0], expected, sizeof expected));
+            assert(state.rflags == (fixed | old_bit));
+            assert(state.defined_flags == (CMP_CF | CMP_ZF | CMP_DF));
+            assert(get_entry(&fixture, 3, DATA_VA) == (data_leaf | PTE_ACCESSED | PTE_DIRTY));
+            if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+        }
     }
-    put_entry(&fixture, 3, CODE_VA + PAGE, next_code);
-    assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config,
-           CODE_VA, PAGE + 1, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
-    assert(result.instructions == 1 && state.rip == entry + sizeof code);
-    assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
-    assert(!memcmp(fixture.data[0], (const uint8_t[8]){0, 0x20}, 8));
-    assert(!(state.rflags & 1) && (state.defined_flags & CMP_CF));
-    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
 }
 
 static void verify_paged_locked_bts_immediate(SkrX64RunMode mode) {
