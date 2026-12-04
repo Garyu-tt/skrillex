@@ -79,6 +79,30 @@ static void aam_failure_matrix(void){
  cflag=old_flags[3];oflag=old_flags[4];aflag=old_flags[5];dflag=old_flags[6];
  fault=0;image=NULL;size=0;
 }
+/* All nonzero radix/AL pairs, both operand-size forms; independent subtraction oracle. */
+static void aam_radix_matrix(void){
+ uint8_t program[]={0x66,0xd4,0};
+ uint32_t saved[7];memcpy(saved,r+1,sizeof saved);
+ unsigned old_df=dflag;
+ image=program;base=0x400000;size=sizeof program;
+ for(unsigned prefixed=0;prefixed<2;prefixed++)for(unsigned radix=1;radix<256;radix++)for(unsigned al=0;al<256;al++){
+  unsigned remainder=al,quotient=0,ones=0;
+  while(remainder>=radix){remainder-=radix;quotient++;}
+  for(unsigned bit=0;bit<8;bit++)ones+=(remainder>>bit)&1u;
+  unsigned parity=1u-(ones&1u),before=steps;
+  unsigned ah=(al+radix+prefixed*127u)&255u;
+  uint32_t upper=((0x1234u+al*257u+radix)&65535u)<<16;
+  program[2]=(uint8_t)radix;ip=base+!prefixed;fault=0;
+  r[0]=upper|(ah<<8)|al;
+  zflag=remainder!=0;sflag=1u-(remainder>>7);pflag=1u-parity;
+  unsigned expected_df=(al^radix^prefixed)&1u;
+  dflag=expected_df;
+  assert(step()&&!fault&&ip==base+size&&steps==before+1);
+  assert(r[0]==(upper|(quotient<<8)|remainder)&&memcmp(saved,r+1,sizeof saved)==0);
+  assert(zflag==(remainder==0)&&sflag==(remainder>>7)&&pflag==parity&&dflag==expected_df);
+ }
+ dflag=old_df;image=NULL;size=0;
+}
 static void aad_fixture(void){
  static const struct { uint16_t ax; uint8_t radix, result, even_parity; } cases[]={
   {0x0203,10,23,1}, {0xff01,0,1,0}, {0x1000,16,0,1}, {0x0101,127,128,0}
@@ -667,4 +691,4 @@ static void d3d_fixture(void){
  assert(d3d_fixture_call(com_token(dev,2),(uint32_t[]){dev},1)==0&&!color_buffer&&!depth_buffer&&!d3d_root.refs);
  d3d_cleanup();free(image);free(stack);free(heap);image=stack=heap=NULL;size=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();aam_fixture();aam_failure_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();aam_fixture();aam_failure_matrix();aam_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
