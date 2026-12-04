@@ -41,24 +41,38 @@ static uint64_t observed_le(const uint8_t *bytes, unsigned size) {
     return value;
 }
 
-static void observe_open_protocol(const SkrMachine *map, const SkrX64MmuConfig *paging,
-                                  const SkrX64SystemState *state, uint64_t image_handle) {
-    static const uint8_t loaded_image[] = {
+/* Only the pinned reference profile has this read-only synthetic protocol.
+   Unsupported requests stop before changing guest state. */
+static int open_loaded_image(const SkrMachine *map, const SkrX64MmuConfig *paging,
+                             const SkrPe64Image *image, SkrX64SystemState *state,
+                             uint64_t image_handle, uint64_t loaded_image) {
+    static const uint8_t protocol[] = {
         0xa1,0x31,0x1b,0x5b,0x62,0x95,0xd2,0x11,0x8e,0x3f,0,0xa0,0xc9,0x69,0x72,0x3b
     };
-    uint8_t guid[sizeof loaded_image], stack_args[12];
-    const uint64_t rsp = state->registers[4];
-    if (rsp > UINT64_MAX - 40 ||
-        !observe_span(map, paging, state->registers[2], sizeof guid, guid) ||
-        !observe_span(map, paging, rsp+40, sizeof stack_args, stack_args)) {
-        puts("OpenProtocol input observation: unavailable");
-        return;
+    uint8_t guid[sizeof protocol], stack_args[12], ret[8];
+    const uint64_t rsp = state->registers[4], out = state->registers[8];
+    if (state->registers[1]!=image_handle || state->registers[9]!=image_handle ||
+        rsp > UINT64_MAX-52 || !out || out > UINT64_MAX-7 ||
+        (out <= rsp+7 && rsp <= out+7) ||
+        !observe_span(map,paging,state->registers[2],sizeof guid,guid) ||
+        memcmp(guid,protocol,sizeof guid) ||
+        !observe_span(map,paging,rsp+40,sizeof stack_args,stack_args) ||
+        observed_le(stack_args,8) || observed_le(stack_args+8,4)!=2 ||
+        !observe_span(map,paging,rsp,sizeof ret,ret)) return 0;
+    const uint64_t resume=observed_le(ret,8);
+    if (resume<image->code_start || resume-image->code_start>=image->code_size ||
+        !observe_span(map,paging,out,8,NULL)) return 0;
+    SkrX64MmuResult walked;
+    /* This bounded reference runner uses a prevalidated identity map. Refuse
+       any different mapping rather than performing a partial guest write. */
+    for (unsigned i=0; i<8; ++i) {
+        if (skr_x64_mmu_probe(map,paging,out+i,SKR_X64_MMU_WRITE,3,&walked) ||
+            walked.physical_address!=out+i) return 0;
     }
-    printf("OpenProtocol input observation: loaded-image=%d image-handle=%d image-agent=%d "
-           "controller-null=%d interface-writable=%d attributes=0x%" PRIx64 "\n",
-           !memcmp(guid, loaded_image, sizeof guid), state->registers[1]==image_handle,
-           state->registers[9]==image_handle, observed_le(stack_args,8)==0,
-           observe_span(map,paging,state->registers[8],8,NULL), observed_le(stack_args+8,4));
+    if (skr_machine_write_le(map,out,8,loaded_image)) return 0;
+    state->registers[0]=0; /* EFI_SUCCESS */
+    printf("OpenProtocol dispatched: LoadedImage, resume RIP=0x%" PRIx64 "\n",resume);
+    return 1;
 }
 
 static int first_entry(SkrMachine *map, const SkrPe64Image *image,
@@ -103,9 +117,16 @@ static int first_entry(SkrMachine *map, const SkrPe64Image *image,
     size_t retired=0;
     for (unsigned step=0; step<BUDGET; ++step) {
         if (state.rip<image->code_start || state.rip-image->code_start>=image->code_size) {
-            if (state.rip==THUNK+3) {
-                puts("Entry service boundary: OpenProtocol (not dispatched)");
-                observe_open_protocol(map,paging,&state,IMAGE_HANDLE);
+            if (state.rip==THUNK+3 && open_loaded_image(map,paging,image,&state,IMAGE_HANDLE,LOADED_IMAGE)) {
+                SkrX64RunResult result={0};
+                SkrX64RunStatus rc=skr_x64_run_system(map,paging,&sys,THUNK+3,1,
+                                                       &state,1,SKR_X64_RUN_REFERENCE,&result);
+                retired+=result.instructions;
+                if (rc!=SKR_X64_RUN_BUDGET_EXHAUSTED) {
+                    printf("OpenProtocol return stopped: %s\n",skr_x64_run_status_name(rc));
+                    return 1;
+                }
+                continue;
             }
             printf("Entry stop: retired=%zu RIP=0x%" PRIx64 " outside image code\n",retired,state.rip);
             return 0;

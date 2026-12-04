@@ -41,10 +41,11 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False):
     if map_only or large_arena:
         assert "6 regions, 2682880/2682880 bytes, entry 0x11000 RX" in valid.stdout
     if first_entry:
-        assert "Entry service boundary: OpenProtocol (not dispatched)" in valid.stdout
-        assert ("OpenProtocol input observation: loaded-image=1 image-handle=1 image-agent=1 "
-                "controller-null=1 interface-writable=1 attributes=0x2") in valid.stdout
-        assert "Entry stop: retired=55 RIP=0x6003 outside image code" in valid.stdout
+        dispatch = "OpenProtocol dispatched: LoadedImage, resume RIP=0x14dde"
+        stop = "Entry stop: retired=128 RIP=0x18f6f step budget exhausted"
+        assert valid.stdout.count(dispatch) == 1
+        assert valid.stdout.index(dispatch) < valid.stdout.index(stop)
+        assert "OpenProtocol return stopped:" not in valid.stdout
     if large_arena:
         assert "8192 pages allocated, 16 more allocated" in valid.stdout
     with tempfile.TemporaryDirectory() as temp:
@@ -56,7 +57,7 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False):
         print(result.stdout, end="")
         assert result.returncode == 1 and "Signature verification failed" in result.stdout
         assert "Entry stop:" not in result.stdout
-        assert "OpenProtocol input observation:" not in result.stdout
+        assert "OpenProtocol dispatched:" not in result.stdout
         assert "Preflight passed" not in result.stdout
         assert "Physical image map:" not in result.stdout
 
