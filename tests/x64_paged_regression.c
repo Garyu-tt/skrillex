@@ -4244,9 +4244,10 @@ static void verify_segmented_qword_add(SkrX64RunMode mode) {
     const uint8_t code[] = {0x65, 0x4c, 0x01, 0x3d, 0x18, 0x20, 0, 0};
     const uint64_t target = DATA_VA + PAGE + 0x20;
     const struct { uint64_t old, add, sum, flags; } cases[] = {
-        {UINT64_MAX, 1, 0, CMP_CF | CMP_PF | CMP_AF | CMP_ZF},
+        /* state.rflags uses architectural x86 bit positions, not USIR CMP_* bits. */
+        {UINT64_MAX, 1, 0, UINT64_C(0x055)},
         {UINT64_C(0x7fffffffffffffff), 1, UINT64_C(0x8000000000000000),
-         CMP_PF | CMP_AF | CMP_SF | CMP_OF},
+         UINT64_C(0x894)},
         {UINT64_C(0x100000000), 2, UINT64_C(0x100000002), 0}
     };
     for (size_t i=0;i<sizeof cases/sizeof cases[0];++i) {
