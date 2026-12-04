@@ -41,6 +41,8 @@ static uint64_t observed_le(const uint8_t *bytes, unsigned size) {
     return value;
 }
 
+#include "reference_indirect_operand.inc"
+
 /* The pinned reference profile provides read-only LoadedImage and one
    headless console error. Other requests stop before changing guest state. */
 #define SKR_REF_EFI_INVALID_PARAMETER UINT64_C(0x8000000000000002)
@@ -359,15 +361,7 @@ static int first_entry(SkrMachine *map, const SkrPe64Image *image,
                 static const uint8_t call[] = {0x41,0xff,0x57,0x48};
                 if (extended==2 && pool_released && !memcmp(bytes,call,sizeof call) &&
                     reference_call_site(map,paging,&state,result.guest_pc)) {
-                    const uint64_t base=state.registers[15];
-                    uint8_t target[8];
-                    printf("Entry indirect call: R15=0x%" PRIx64 " offset=0x48",base);
-                    if ((!state.cr3_loaded || state.cr3==paging->cr3) &&
-                        base && base<=UINT64_MAX-0x48 &&
-                        observe_span(map,paging,base+0x48,sizeof target,target))
-                        printf(" target=0x%" PRIx64,observed_le(target,sizeof target));
-                    else fputs(" target unavailable",stdout);
-                    putchar('\n');
+                    reference_indirect_operand(stdout,map,paging,&state);
                 }
             }
             return 0;
