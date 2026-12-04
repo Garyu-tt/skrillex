@@ -19,9 +19,51 @@ static void header(uint8_t *p, uint64_t signature, unsigned size) {
     put(p+16,4,~crc);
 }
 
+/* Observe guest RAM without performing an EFI service or setting paging A/D. */
+static int observe_span(const SkrMachine *map, const SkrX64MmuConfig *paging,
+                        uint64_t linear, size_t size, uint8_t *out) {
+    const SkrX64MmuAccess access = out ? SKR_X64_MMU_READ : SKR_X64_MMU_WRITE;
+    const unsigned permission = out ? SKR_MACHINE_READ : SKR_MACHINE_WRITE;
+    if (!linear || !size || linear > UINT64_MAX - (size - 1)) return 0;
+    for (size_t i = 0; i < size; ++i) {
+        SkrX64MmuResult walked;
+        const uint8_t *byte;
+        if (skr_x64_mmu_probe(map, paging, linear+i, access, 3, &walked) ||
+            skr_machine_ram_span(map, walked.physical_address, 1, permission, &byte)) return 0;
+        if (out) out[i] = *byte;
+    }
+    return 1;
+}
+
+static uint64_t observed_le(const uint8_t *bytes, unsigned size) {
+    uint64_t value = 0;
+    for (unsigned i = 0; i < size; ++i) value |= (uint64_t)bytes[i] << (8*i);
+    return value;
+}
+
+static void observe_open_protocol(const SkrMachine *map, const SkrX64MmuConfig *paging,
+                                  const SkrX64SystemState *state, uint64_t image_handle) {
+    static const uint8_t loaded_image[] = {
+        0xa1,0x31,0x1b,0x5b,0x62,0x95,0xd2,0x11,0x8e,0x3f,0,0xa0,0xc9,0x69,0x72,0x3b
+    };
+    uint8_t guid[sizeof loaded_image], stack_args[12];
+    const uint64_t rsp = state->registers[4];
+    if (rsp > UINT64_MAX - 40 ||
+        !observe_span(map, paging, state->registers[2], sizeof guid, guid) ||
+        !observe_span(map, paging, rsp+40, sizeof stack_args, stack_args)) {
+        puts("OpenProtocol input observation: unavailable");
+        return;
+    }
+    printf("OpenProtocol input observation: loaded-image=%d image-handle=%d image-agent=%d "
+           "controller-null=%d interface-writable=%d attributes=0x%" PRIx64 "\n",
+           !memcmp(guid, loaded_image, sizeof guid), state->registers[1]==image_handle,
+           state->registers[9]==image_handle, observed_le(stack_args,8)==0,
+           observe_span(map,paging,state->registers[8],8,NULL), observed_le(stack_args+8,4));
+}
+
 static int first_entry(SkrMachine *map, const SkrPe64Image *image,
                        const SkrX64MmuConfig *paging, uint8_t *services) {
-    enum { TABLE=0x5000, THUNK=0x6000, END=THUNK+8, LOADED_IMAGE=TABLE+512,
+    enum { TABLE=0x5000, THUNK=0x6000, END=THUNK+8, LOADED_IMAGE=TABLE+512, IMAGE_HANDLE=0x10000,
            CON_OUT=TABLE+640, OUTPUT_THUNK=THUNK+7, BUDGET=128 };
     uint8_t *tables=services, *thunks=services+PAGE, *stack=services+2*PAGE;
     const unsigned bs = 128;
@@ -57,11 +99,14 @@ static int first_entry(SkrMachine *map, const SkrPe64Image *image,
     SkrX64SystemConfig sys={.lapic=&lapic,.idt={.gdtr_loaded=1,.gdtr_base=TABLE+1024,.gdtr_limit=23}};
     SkrX64SystemState state={.rip=image->entry,.cs=11,.ss=19,.segments_loaded=1,
         .rflags=2,.defined_flags=SKR_X64_SYSTEM_DEFINED_FLAGS,
-        .registers={[1]=0x10000,[2]=TABLE,[4]=0x8000-40}};
+        .registers={[1]=IMAGE_HANDLE,[2]=TABLE,[4]=0x8000-40}};
     size_t retired=0;
     for (unsigned step=0; step<BUDGET; ++step) {
         if (state.rip<image->code_start || state.rip-image->code_start>=image->code_size) {
-            if (state.rip==THUNK+3) puts("Entry service boundary: OpenProtocol (not dispatched)");
+            if (state.rip==THUNK+3) {
+                puts("Entry service boundary: OpenProtocol (not dispatched)");
+                observe_open_protocol(map,paging,&state,IMAGE_HANDLE);
+            }
             printf("Entry stop: retired=%zu RIP=0x%" PRIx64 " outside image code\n",retired,state.rip);
             return 0;
         }
