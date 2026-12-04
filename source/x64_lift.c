@@ -685,7 +685,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             goto complete;
         }
         const int word_shr = system_mode && decoded.width == 16 &&
-                             opcode == 0xc1 && operation == 0xe8u;
+                             opcode == 0xc1 && (modrm >> 6) == 3u && operation == 0xe8u;
         if ((operand16 && !word_shr) || (operation != 0xe0u && operation != 0xe8u && operation != 0xf8u))
             return DECODE_UNSUPPORTED;
         decoded.kind = X64_SHIFT;
