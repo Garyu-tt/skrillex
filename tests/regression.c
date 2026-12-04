@@ -6,7 +6,7 @@
 /* Exhaust the byte ADC/SBB ALU contract independently of instruction decode. */
 static void carry_alu8_matrix(void){
  unsigned old_df=dflag;
- for(unsigned g=2;g<=3;g++)for(unsigned a=0;a<256;a++)for(unsigned b=0;b<256;b++)for(unsigned carry=0;carry<2;carry++){
+ for(unsigned g=2;g<=3;g++)for(unsigned a=0;a<256;a++)for(unsigned b=0;b<256;b++)for(unsigned carry=0;carry<2;carry++)for(unsigned df=0;df<2;df++){
   int sa=a<128?(int)a:(int)a-256,sb=b<128?(int)b:(int)b-256;
   int raw=g==2?(int)a+(int)b+(int)carry:(int)a-(int)b-(int)carry;
   int signed_raw=g==2?sa+sb+(int)carry:sa-sb-(int)carry;
@@ -14,9 +14,9 @@ static void carry_alu8_matrix(void){
   unsigned v=(unsigned)raw&255u,ones=0;
   for(unsigned bits=v;bits;bits>>=1)ones+=bits&1u;
   unsigned cf=raw<0||raw>255,of=signed_raw< -128||signed_raw>127,af=nibble<0||nibble>15;
-  cflag=carry;oflag=!of;aflag=!af;zflag=v!=0;sflag=!(v>=128);pflag=ones%2;dflag=carry;
+  cflag=carry;oflag=!of;aflag=!af;zflag=v!=0;sflag=!(v>=128);pflag=ones%2;dflag=df;
   assert(alu8(g,a,b)==v);
-  assert(cflag==cf&&oflag==of&&aflag==af&&zflag==(v==0)&&sflag==(v>=128)&&pflag==(ones%2==0)&&dflag==carry);
+  assert(cflag==cf&&oflag==of&&aflag==af&&zflag==(v==0)&&sflag==(v>=128)&&pflag==(ones%2==0)&&dflag==df);
  }
  dflag=old_df;
 }
