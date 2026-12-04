@@ -558,12 +558,13 @@ static SkrX64RunStatus execute_near_stack(const AddressSpace *space,
     const int pop = returning || pop_flags || leave || opcode == SKR_X64_SYSTEM_POP_REGISTER;
     const int call = is_near_call(opcode);
     const int call_memory = opcode == SKR_X64_SYSTEM_CALL_NEAR_MEMORY;
+    const int push_memory = opcode == SKR_X64_SYSTEM_PUSH_MEMORY;
     const uint64_t return_pc = arch->rip + instruction->length;
     uint64_t call_target = return_pc + instruction->immediate;
     DataStage target = {0};
     if (opcode == SKR_X64_SYSTEM_CALL_NEAR_REGISTER) {
         call_target = result->machine.registers[instruction->register_index];
-    } else if (call_memory) {
+    } else if (call_memory || push_memory) {
         /* An RSP-based operand uses the stack pointer before the push. */
         const SkrX64RunStatus status = read_near_pointer(space, &instruction->address, &target,
                                                          &call_target, result);
@@ -616,6 +617,7 @@ static SkrX64RunStatus execute_near_stack(const AddressSpace *space,
     } else {
         uint64_t value = instruction->immediate;
         if (call) value = return_pc;
+        else if (push_memory) value = call_target;
         else if (push_flags)
             /* The flags image excludes RF, VM, and reserved upper bits. */
             value = arch->rflags & UINT64_C(0x00fcffff);
@@ -624,7 +626,7 @@ static SkrX64RunStatus execute_near_stack(const AddressSpace *space,
         for (unsigned byte = 0; byte < width; ++byte)
             stage.bytes[byte] = (uint8_t)(value >> (byte * 8));
         /* Both operands have passed preflight, including when their RAM overlaps. */
-        if (call_memory) skr_x64_mmu_apply_ad(&target.updates);
+        if (call_memory || push_memory) skr_x64_mmu_apply_ad(&target.updates);
         write_staged_data(&stage);
         invalidate_all_blocks(cache, result);
         arch->rsp = address;
@@ -912,6 +914,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_DIVIDE_UNSIGNED_DWORD:
         case SKR_X64_SYSTEM_DIVIDE_UNSIGNED_QWORD:
         case SKR_X64_SYSTEM_PUSH_IMMEDIATE:
+        case SKR_X64_SYSTEM_PUSH_MEMORY:
         case SKR_X64_SYSTEM_CALL_NEAR:
         case SKR_X64_SYSTEM_CALL_NEAR_REGISTER:
         case SKR_X64_SYSTEM_CALL_NEAR_MEMORY:
@@ -1048,6 +1051,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             invalidate_all_blocks(cache, result);
         } else if (opcode == SKR_X64_SYSTEM_PUSH_REGISTER || opcode == SKR_X64_SYSTEM_POP_REGISTER ||
                    opcode == SKR_X64_SYSTEM_PUSH_IMMEDIATE || opcode == SKR_X64_SYSTEM_PUSH_FLAGS ||
+                   opcode == SKR_X64_SYSTEM_PUSH_MEMORY ||
                    is_near_call(opcode) || opcode == SKR_X64_SYSTEM_RETURN_NEAR ||
                    opcode == SKR_X64_SYSTEM_POP_FLAGS || opcode == SKR_X64_SYSTEM_LEAVE) {
             SkrX64RunStatus status = execute_near_stack(space, instruction, &arch, cache, result);
