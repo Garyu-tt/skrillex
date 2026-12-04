@@ -811,4 +811,30 @@ static void prefix_fetch_fault_fixture(void){
  }
  image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();prefix_fetch_fault_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Long supported prefix runs still diagnose truncation and reject a 15th prefix. */
+static void long_prefix_fixture(void){
+ uint8_t code[16];memset(code,0xf3,sizeof code);code[14]=0xaa;code[15]=0xaa;
+ base=0x400000;image=code;r[1]=0;
+ FILE *previous=logfile;logfile=tmpfile();assert(logfile);
+ for(unsigned cut=0;cut<15;cut++){
+  unsigned old_steps=steps,old_trace=trace_count;
+  uint32_t before[8];memcpy(before,r,sizeof before);
+  TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+  size=cut;ip=base;fault=0;
+  long offset=ftell(logfile);assert(offset>=0);
+  assert(!step()&&fault&&ip==base&&steps==old_steps&&trace_count==old_trace);
+  assert(!memcmp(before,r,sizeof before)&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(fseek(logfile,offset,SEEK_SET)==0);char line[128];assert(fgets(line,sizeof line,logfile));
+  assert(strstr(line,"Guest memory stop at 00400000"));assert(fseek(logfile,0,SEEK_END)==0);
+  size=15;fault=0;assert(step()&&!fault&&ip==base+15&&steps==old_steps+1&&trace_count==old_trace+1);
+  assert(!memcmp(before,r,sizeof before));
+ }
+ code[14]=0xf3;size=16;ip=base;fault=0;
+ unsigned old_steps=steps,old_trace=trace_count;
+ uint32_t before[8];memcpy(before,r,sizeof before);
+ TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+ assert(!step()&&!fault&&ip==base&&steps==old_steps&&trace_count==old_trace);
+ assert(!memcmp(before,r,sizeof before)&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+ fclose(logfile);logfile=previous;image=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();prefix_fetch_fault_fixture();long_prefix_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
