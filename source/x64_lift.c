@@ -414,9 +414,17 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         if (position == size) return DECODE_INCOMPLETE;
         opcode = code[position++];
     }
-    /* Linux alignment padding: 66 2E 0F 1F /0. Do not broaden CS
-       acceptance for memory operations or unrelated instructions. */
-    const int cs_long_nop = system_mode && operand16 && position == 2 && opcode == 0x2e;
+    /* Arch also emits 66 66 2E 0F 1F /0. Allow exactly one extra 66
+       here; don't change repeat-prefix handling for other instructions. */
+    const int extra_nop_prefix = system_mode && position == 2 &&
+                                 code[0] == 0x66 && opcode == 0x66;
+    if (extra_nop_prefix) {
+        if (position == size) return DECODE_INCOMPLETE;
+        opcode = code[position++];
+        if (opcode != 0x2e) return DECODE_UNSUPPORTED;
+    }
+    const int cs_long_nop = system_mode && operand16 && opcode == 0x2e &&
+                            (position == 2 || extra_nop_prefix);
     if (cs_long_nop) {
         if (position == size) return DECODE_INCOMPLETE;
         opcode = code[position++];

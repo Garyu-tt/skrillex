@@ -2209,39 +2209,46 @@ static void verify_system_register_xor_immediate_byte(SkrX64RunMode mode) {
 }
 
 static void verify_system_cs_long_nop(SkrX64RunMode mode) {
-    static const uint8_t bytes[] = {0x66, 0x2e, 0x0f, 0x1f, 0x84, 0, 0, 0, 0, 0};
-    for (unsigned split = 1; split < sizeof bytes; ++split) {
-        Fixture fixture;
-        init_fixture(&fixture);
-        SkrX64Lapic lapic = {0};
-        assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
-        const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
-        const uint64_t entry = CODE_VA + PAGE - split;
-        const SkrX64SystemState initial = {
-            .registers = {[0] = UINT64_C(0x0000800000000000), [4] = DATA_VA + PAGE},
-            .rip = entry, .rflags = SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0xc51),
-            .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
-        };
-        memcpy(fixture.code[0] + PAGE - split, bytes, split);
-        memcpy(fixture.code[1], bytes + split, sizeof bytes - split);
-        SkrX64SystemState state = initial;
-        SkrX64RunResult result;
-        assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
-                  PAGE + sizeof bytes - split, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
-        assert(result.instructions == 1 && state.rip == entry + sizeof bytes);
-        assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
-        assert(state.rflags == initial.rflags && state.defined_flags == initial.defined_flags);
-        assert(!result.memory_width && !result.mmio_accesses && !leaf_ad(&fixture, DATA_VA));
-        assert(leaf_ad(&fixture, CODE_VA) == PTE_ACCESSED);
-        assert(leaf_ad(&fixture, CODE_VA + PAGE) == PTE_ACCESSED);
-        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+    static const uint8_t padding[] = {0x66, 0x66, 0x2e, 0x0f, 0x1f, 0x84, 0, 0, 0, 0, 0};
+    for (size_t offset = 0; offset < 2; ++offset) {
+        const uint8_t *bytes = padding + offset;
+        const size_t length = sizeof padding - offset;
+        for (unsigned split = 1; split < length; ++split) {
+            Fixture fixture;
+            init_fixture(&fixture);
+            SkrX64Lapic lapic = {0};
+            assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+            const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+            const uint64_t entry = CODE_VA + PAGE - split;
+            const SkrX64SystemState initial = {
+                .registers = {[0] = UINT64_C(0x0000800000000000), [4] = DATA_VA + PAGE},
+                .rip = entry, .rflags = SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0xc51),
+                .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
+            };
+            memcpy(fixture.code[0] + PAGE - split, bytes, split);
+            memcpy(fixture.code[1], bytes + split, length - split);
+            SkrX64SystemState state = initial;
+            SkrX64RunResult result;
+            assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                      PAGE + length - split, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+            assert(result.instructions == 1 && state.rip == entry + length);
+            assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
+            assert(state.rflags == initial.rflags && state.defined_flags == initial.defined_flags);
+            assert(!result.memory_width && !result.mmio_accesses && !leaf_ad(&fixture, DATA_VA));
+            assert(leaf_ad(&fixture, CODE_VA) == PTE_ACCESSED);
+            assert(leaf_ad(&fixture, CODE_VA + PAGE) == PTE_ACCESSED);
+            if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+        }
     }
     Fixture fixture;
     init_fixture(&fixture);
     SkrX64Lapic lapic = {0};
     assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
     const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
-    const uint8_t rejected[][5] = {
+    const uint8_t rejected[][6] = {
+        {0x66, 0x66, 0x2e, 0x0f, 0x1f, 0xc8}, /* nonzero extension after extra 66 */
+        {0x66, 0x66, 0x2e, 0x8b, 0x00, 0x90}, /* no CS memory read */
+        {0x66, 0x66, 0x66, 0x2e, 0x0f, 0x1f}, /* not three operand prefixes */
         {0x66, 0x2e, 0x0f, 0x1f, 0xc8}, /* nonzero opcode extension */
         {0x66, 0x2e, 0x8b, 0x00, 0x90}, /* not NOP */
         {0x66, 0x2e, 0x0f, 0xa3, 0xc0}  /* not NOP */
