@@ -3171,6 +3171,11 @@ static void verify_system_register_shr_byte_immediate(SkrX64RunMode mode) {
         uint64_t prior, value, flags, defined;
     } cases[] = {
         {{0xd0, 0xe8}, 2, 0, upper | 0x15c3, upper | 0x1561, 0x801, single}, /* Linux SHR AL,1. */
+        {{0xd0, 0xe8}, 2, 0, upper | 0x1500, upper | 0x1500, 0x044, single}, /* AL zero. */
+        {{0xd0, 0xec}, 2, 0, upper | 0x0193, upper | 0x0093, 0x045, single}, /* AH one. */
+        {{0x40, 0xd0, 0xec}, 3, 4, DATA_VA | 0x380, DATA_VA | 0x340, 0x800, single}, /* SPL sign bit. */
+        {{0x40, 0xd0, 0xed}, 3, 5, upper | 0x1502, upper | 0x1501, 0x000, single}, /* BPL even. */
+        {{0x40, 0xd0, 0xee}, 3, 6, upper | 0x1506, upper | 0x1503, 0x004, single}, /* SIL even parity. */
         {{0xd0, 0xec}, 2, 0, upper | 0x8193, upper | 0x4093, 0x801, single}, /* AH. */
         {{0x49, 0xd0, 0xef}, 3, 15, upper | 0x1183, upper | 0x1141, 0x805, single}, /* R15B. */
         {{0x41, 0xc0, 0xe8, 0x06}, 4, 8, 0xffff0a01, 0xffff0a00, 0x044, with_carry}, /* Linux SHR R8B,6. */
