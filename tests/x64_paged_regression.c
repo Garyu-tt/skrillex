@@ -2647,6 +2647,50 @@ static void verify_system_register_xor_byte(SkrX64RunMode mode) {
     }
 }
 
+static void verify_system_rotate_qword_one(SkrX64RunMode mode) {
+    const uint64_t values[] = {0, 1, 2, UINT64_MAX, UINT64_C(0x8000000000000000),
+        UINT64_C(0x4000000000000000), UINT64_C(0x8000000000000001),
+        UINT64_C(0x0123456789abcdef), UINT64_C(0xfedcba9876543210)};
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrX64Lapic lapic = {0};
+    assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+    const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+    for (unsigned reg = 0; reg < 16; ++reg)
+    for (unsigned right = 0; right < 2; ++right)
+    for (unsigned i = 0; i < sizeof values / sizeof values[0]; ++i)
+    for (unsigned seed = 0; seed < 4; ++seed) {
+        /* Avoid changing stack pointer to a noncanonical value in the fixture. */
+        if (reg == 4) continue;
+        const uint8_t code[] = {reg < 8 ? 0x48 : 0x49, 0xd1,
+                                (uint8_t)(0xc0 | (right << 3) | (reg & 7))};
+        memcpy(fixture.code[0], code, sizeof code);
+        const uint64_t x = values[i];
+        const uint64_t v = right ? ((x >> 1) | (x << 63)) : ((x << 1) | (x >> 63));
+        const unsigned cf = right ? (unsigned)(x & 1) : (unsigned)(x >> 63);
+        const unsigned of = right ? (unsigned)(((v >> 63) ^ (v >> 62)) & 1) :
+                                   (unsigned)((v >> 63) ^ cf);
+        const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0x6d4);
+        SkrX64SystemState state = {.rip = CODE_VA,
+            .rflags = fixed | (seed & 1) | ((uint64_t)(seed >> 1) << 11),
+            .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS & ~(uint64_t)(CMP_CF | CMP_OF)};
+        state.registers[4] = DATA_VA + PAGE;
+        state.registers[reg] = x;
+        uint64_t expected[16];
+        memcpy(expected, state.registers, sizeof expected);
+        expected[reg] = v;
+        SkrX64RunResult result;
+        assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+            sizeof code, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == CODE_VA + sizeof code);
+        assert(!memcmp(state.registers, expected, sizeof expected));
+        assert(state.rflags == (fixed | cf | ((uint64_t)of << 11)));
+        assert(state.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
+        assert(!result.memory_width && !result.mmio_accesses);
+        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+    }
+}
+
 static void verify_system_register_rotate_immediate(SkrX64RunMode mode) {
     const uint64_t upper = UINT64_C(0xffeeddcc45670000);
     const uint64_t wide = UINT64_C(0xffeeddcc80000001);
@@ -2728,7 +2772,9 @@ static void verify_system_register_rotate_immediate(SkrX64RunMode mode) {
     static const struct { uint8_t bytes[5]; unsigned length; } rejected[] = {
         {{0x66, 0xc1, 0x00, 0x08}, 4},       /* Memory ROL. */
         {{0x66, 0xc1, 0x08, 0x08}, 4},       /* Memory ROR. */
-        {{0xd1, 0xc0}, 2},                   /* Implicit count. */
+        {{0xd1, 0xc0}, 2},                   /* Dword implicit count outside profile. */
+        {{0x48, 0xd1, 0x00}, 3},             /* Memory implicit ROL. */
+        {{0x48, 0xd1, 0x08}, 3},             /* Memory implicit ROR. */
         {{0xd3, 0xc0}, 2},                   /* CL count. */
         {{0x66, 0xc1, 0xe0, 0x08}, 4},       /* Word SHL. */
         {{0xf0, 0x66, 0xc1, 0xc0, 0x08}, 5} /* LOCK with register destination. */
@@ -4632,6 +4678,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_system_cs_long_nop(mode);
     verify_cs_nop_overlength_truncated(mode);
     verify_system_register_rotate_immediate(mode);
+    verify_system_rotate_qword_one(mode);
     verify_system_register_shr_byte_immediate(mode);
     verify_system_register_shr_word_immediate(mode);
     verify_system_prefetch_hint(mode);
