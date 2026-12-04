@@ -44,9 +44,9 @@ static void aam_fixture(void){
  }
  program[2]=0;ip=base+1;r[0]=0x12345678;zflag=1;sflag=0;pflag=1;
  unsigned before=steps;
- assert(!step()&&r[0]==0x12345678&&zflag==1&&sflag==0&&pflag==1&&steps==before);
+ assert(!step()&&!fault&&r[0]==0x12345678&&zflag==1&&sflag==0&&pflag==1&&steps==before);
  size=2;ip=base+1;fault=0;
- assert(!step()&&fault&&r[0]==0x12345678&&steps==before);
+ assert(!step()&&fault&&r[0]==0x12345678&&zflag==1&&sflag==0&&pflag==1&&steps==before);
  fault=0;image=NULL;size=0;
 }
 static void aad_fixture(void){
