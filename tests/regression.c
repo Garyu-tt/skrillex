@@ -48,7 +48,8 @@ static void mov_immediate_fault_fixture(void){
   {{0xc6},1,0,1,0}, {{0x66,0xc7},2,0,1,0}, {{0xc7},1,0,1,0},
   {{0xc6,0x00},2,0,1,0}, {{0x66,0xc7,0x00,0x12},4,0,1,0}, {{0xc7,0x00,0x12},3,0,1,0},
   {{0xc6,0xc3},2,0,0,0}, {{0x66,0xc7,0xc3,0x12},4,0,0,0}, {{0xc7,0xc3,0x12},3,0,0,0},
-  {{0xc6,0x04},2,0,1,0}, {{0x66,0xc7,0x80,0x12},4,0,1,0}, {{0xc7,0x80,0x12},3,0,1,0},
+  {{0xc6,0x04},2,0,1,0}, {{0x66,0xc7,0x04},3,0,1,0}, {{0xc7,0x04},2,0,1,0},
+  {{0x66,0xc7,0x80,0x12},4,0,1,0}, {{0xc7,0x80,0x12},3,0,1,0},
   {{0xb3,0x12},2,1,0,0xaabbcc12u}, {{0x66,0xbb,0x12,0x34},4,1,0,0xaabb3412u}, {{0xbb,0x12,0x34,0x56,0x78},5,1,0,0x78563412u},
   {{0xc6,0x00,0x12},3,1,1,0xaabbcc12u}, {{0x66,0xc7,0x00,0x12,0x34},5,1,1,0xaabb3412u}, {{0xc7,0x00,0x12,0x34,0x56,0x78},6,1,1,0x78563412u},
   {{0xc6,0xc3,0x12},3,1,0,0xaabbcc12u}, {{0x66,0xc7,0xc3,0x12,0x34},5,1,0,0xaabb3412u}, {{0xc7,0xc3,0x12,0x34,0x56,0x78},6,1,0,0x78563412u}
@@ -58,10 +59,13 @@ static void mov_immediate_fault_fixture(void){
   uint8_t code[8];memcpy(code,cases[i].code,sizeof code);
   base=0x400000;size=cases[i].n;image=code;ip=base;fault=0;
   memset(r,0,sizeof r);r[0]=TEBBASE;r[3]=0xaabbccddu;
+  unsigned opcode_offset=code[0]==0x66?1:0;
+  /* A missing SIB byte decodes as zero: EAX+EAX must address writable TEB. */
+  if(cases[i].memory&&!cases[i].success&&cases[i].n==opcode_offset+2&&code[opcode_offset+1]==0x04)r[0]=TEBBASE/2;
   memset(teb,0x5a,sizeof teb);write32(TEBBASE,0xaabbccddu);
   uint32_t expected_regs[8];memcpy(expected_regs,r,sizeof r);
   uint8_t expected_teb[sizeof teb];memcpy(expected_teb,teb,sizeof teb);
-  if(cases[i].success){if(cases[i].memory){for(unsigned j=0;j<4;j++)expected_teb[j]=(uint8_t)(cases[i].expected>>(8*j));}else expected_regs[3]=cases[i].expected;}
+  if(cases[i].success){if(cases[i].memory){unsigned width=code[0]==0xc6?1:code[0]==0x66?2:4;for(unsigned j=0;j<width;j++)expected_teb[j]=(uint8_t)(cases[i].expected>>(8*j));}else expected_regs[3]=cases[i].expected;}
   zflag=0;sflag=1;cflag=1;oflag=1;pflag=0;aflag=1;dflag=1;
   unsigned before=steps,traces=trace_count;
   assert(step()==cases[i].success&&fault==!cases[i].success);
