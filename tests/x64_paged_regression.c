@@ -2752,6 +2752,81 @@ static void verify_system_register_rotate_immediate(SkrX64RunMode mode) {
     }
 }
 
+/* PREFETCHh is a cache hint, not an architectural data access. */
+static void verify_system_prefetch_hint(SkrX64RunMode mode) {
+    const struct { uint8_t bytes[9]; unsigned length; } forms[] = {
+        {{0x0f,0x18,0x0a},3}, /* PREFETCHT0 [RDX] */
+        {{0x0f,0x18,0x4a,0x40},4},
+        {{0x0f,0x18,0x02},3},
+        {{0x0f,0x18,0x12},3},
+        {{0x0f,0x18,0x1a},3},
+        {{0x43,0x0f,0x18,0x8c,0x8a,0,0,0,0},9},
+        {{0x0f,0x18,0x0d,0,0,0,0},7},
+        {{0x64,0x0f,0x18,0x0a},4},
+        {{0x65,0x0f,0x18,0x4a,0x40},5},
+        {{0x67,0x0f,0x18,0x0d,0,0,0,0},8},
+        {{0x65,0x67,0x43,0x0f,0x18,0x0c,0x8a},7},
+        {{0x67,0x64,0x0f,0x18,0x0a},5}
+    };
+    for (unsigned form = 0; form < sizeof forms / sizeof forms[0]; ++form) {
+        const unsigned length = forms[form].length;
+        for (unsigned split = 0; split < length; ++split) {
+            Fixture fixture;
+            init_fixture(&fixture);
+            SkrX64Lapic lapic = {0};
+            assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+            const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+            const uint64_t entry = split ? CODE_VA + PAGE - split : CODE_VA;
+            if (split) {
+                memcpy(fixture.code[0] + PAGE - split, forms[form].bytes, split);
+                memcpy(fixture.code[1], forms[form].bytes + split, length - split);
+            } else memcpy(fixture.code[0], forms[form].bytes, length);
+            for (unsigned sample = 0; sample < 3; ++sample) {
+                SkrX64SystemState state = {
+                    .rip = entry, .rflags = SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0x8d5),
+                    .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
+                };
+                state.registers[2] = sample == 0 ? DATA_VA : sample == 1 ?
+                                     UINT64_C(0x0000800000000000) : UINT64_C(0xfee00000);
+                state.registers[4] = DATA_VA + PAGE;
+                state.registers[10] = state.registers[2];
+                const SkrX64SystemState before = state;
+                SkrX64RunResult result;
+                assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                     split ? PAGE + length - split : length, &state, 1, mode, &result) ==
+                     SKR_X64_RUN_BUDGET_EXHAUSTED);
+                assert(result.instructions == 1 && state.rip == entry + length);
+                assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+                assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
+                assert(!result.memory_width && !result.mmio_accesses && !leaf_ad(&fixture, DATA_VA));
+                if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+            }
+        }
+    }
+    const struct { uint8_t bytes[4]; unsigned length; } rejected[] = {
+        {{0x0f,0x18,0xc8},3}, /* Register operand */
+        {{0x0f,0x18,0x22},3}, /* Reserved extension */
+        {{0xf0,0x0f,0x18,0x0a},4}, /* LOCK */
+        {{0x66,0x0f,0x18,0x0a},4}, /* Outside this prefix profile */
+        {{0x67,0x48,0x89,0xd0},4}, /* Address override on unrelated MOV stays unsupported. */
+        {{0x64,0x0f,0x18,0xc8},4} /* Segment prefix cannot legalize register form. */
+    };
+    for (unsigned i = 0; i < sizeof rejected / sizeof rejected[0]; ++i) {
+        Fixture fixture;
+        init_fixture(&fixture);
+        SkrX64Lapic lapic = {0};
+        assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+        const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+        memcpy(fixture.code[0], rejected[i].bytes, rejected[i].length);
+        SkrX64SystemState state = {.rip = CODE_VA, .rflags = SKR_X64_INTERRUPT_RFLAGS_FIXED,
+                                   .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS};
+        SkrX64RunResult result;
+        assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+               rejected[i].length, &state, 1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
+        assert(!result.instructions && state.rip == CODE_VA);
+    }
+}
+
 static void verify_system_register_shr_word_immediate(SkrX64RunMode mode) {
     const uint16_t inputs[] = {0, 1, 0x10, 0xff, 0x100, 0x7fff, 0x8000, 0x8001, 0xffff};
     const uint64_t upper = UINT64_C(0xfedcba9876540000);
@@ -4559,6 +4634,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_system_register_rotate_immediate(mode);
     verify_system_register_shr_byte_immediate(mode);
     verify_system_register_shr_word_immediate(mode);
+    verify_system_prefetch_hint(mode);
     verify_system_shr_word_memory_rejected(mode);
     verify_system_register_bt_immediate(mode);
     verify_system_register_bt_register(mode);
