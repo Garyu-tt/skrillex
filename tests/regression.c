@@ -738,6 +738,12 @@ static void leave_fault_fixture(void){
   size=sizeof code;fault=0;before[4]=base+12;before[5]=0x12345678u;
   assert(step()&&!fault&&ip==base+1&&!memcmp(r,before,sizeof before));
   assert(steps==old_steps+1&&trace_count==old_trace+1);
+  unsigned slot=old_trace%TRACE_LEN;
+  const TraceEntry *entry=&trace_ring[slot];
+  const unsigned expected_flags=((seed>>2)&1u)|((seed&1u)<<1)|(((seed>>1)&1u)<<2)|(((seed>>3)&1u)<<3);
+  assert(entry->from==base&&entry->to==base+1&&entry->op==0xc9&&entry->flags==expected_flags);
+  for(unsigned j=0;j<TRACE_LEN;j++)if(j!=slot)
+   assert(!memcmp(&trace_ring[j],&trace_before[j],sizeof trace_ring[j]));
   assert(!memcmp(bytes,code,sizeof bytes));
   assert(zflag==(seed&1)&&sflag==(seed>>1&1)&&cflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
  }
