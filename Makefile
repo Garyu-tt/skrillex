@@ -41,7 +41,7 @@ X64_TEST = source/usir.c $(OPTIMIZER) $(EMITTER) $(NATIVE) $(CACHE) $(X64)
 LINUX_BZIMAGE = source/linux_bzimage.c
 HOST_TESTS = legacy usir usir-opt emitter cache pipeline native translated-pe memory-transaction \
 	pe64-image elf64-image linux-bzimage x64-lift translated-x64 machine x64-aot virtio-split virtio-block \
-	virtio-mmio x64-mmu x64-paged x64-lapic x64-interrupt x64-virtio-machine x64-system-fault x64-system-cr3 x64-system-gdt x64-system-segments x64-system-tss x64-system-privilege x64-syscall x64-system-syscall x64-system-fs-gs x64-cpuid x64-system-cpuid x64-system-mmu-controls x64-system-stack x64-system-port-io x64-pci-config
+	virtio-mmio x64-mmu x64-paged x64-lapic x64-interrupt x64-virtio-machine x64-system-fault x64-system-cr3 x64-system-gdt x64-system-segments x64-system-tss x64-system-privilege x64-syscall x64-system-syscall x64-system-fs-gs x64-cpuid x64-system-cpuid x64-system-mmu-controls x64-system-stack x64-system-port-io x64-pci-config efi-indirect-operand
 AARCH64_TESTS = emitter native translated-pe translated-x64 linux-bzimage machine x64-aot virtio-split \
 	virtio-block virtio-mmio x64-mmu x64-paged x64-lapic x64-interrupt x64-virtio-machine x64-system-fault x64-system-cr3 x64-system-gdt x64-system-segments x64-system-tss x64-system-privilege x64-syscall x64-system-syscall x64-system-fs-gs x64-cpuid x64-system-cpuid x64-system-mmu-controls x64-system-stack x64-system-port-io x64-pci-config
 
@@ -446,5 +446,8 @@ $(BUILD_DIR)/debian-grub-map: experiments/efi_host/debian_grub_map.c source/efi_
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -DSKR_EFI_DEBIAN_MAP_ONLY $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 # Opt-in Linux reference execution of the pinned Debian image only.
-$(BUILD_DIR)/debian-grub-entry: experiments/efi_host/debian_grub_map.c experiments/efi_host/debian_entry.inc source/efi_pages.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+$(BUILD_DIR)/debian-grub-entry: experiments/efi_host/debian_grub_map.c experiments/efi_host/debian_entry.inc experiments/efi_host/reference_indirect_operand.inc source/efi_pages.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -DSKR_EFI_DEBIAN_MAP_ONLY -DSKR_DEBIAN_ENTRY $(filter %.c,$^) $(LDFLAGS) -lcrypto -o "$@"
+
+$(BUILD_DIR)/efi-indirect-operand: experiments/efi_host/test_reference_indirect_operand.c experiments/efi_host/reference_indirect_operand.inc $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $< $(LDFLAGS) -o "$@"
