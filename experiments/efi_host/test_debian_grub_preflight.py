@@ -5,8 +5,40 @@ import subprocess
 import sys
 import tempfile
 from itertools import combinations
+import os
+import io
+import builtins
+from contextlib import contextmanager, ExitStack
+from unittest.mock import patch
 
 from debian_grub_preflight import SECTIONS, check_layout, preflight
+
+
+@contextmanager
+def guard_image_access(image):
+    """Record even unsuccessful or swallowed probes of the image path."""
+    target = os.path.abspath(image)
+    attempts = []
+
+    def wrap(original):
+        def guarded(*args, **kwargs):
+            path = args[0] if args else kwargs.get("path", kwargs.get("file"))
+            if isinstance(path, (str, bytes, os.PathLike)) and os.path.abspath(os.fsdecode(path)) == target:
+                attempts.append(original.__name__)
+            return original(*args, **kwargs)
+        return guarded
+
+    with ExitStack() as stack:
+        for module, names in (
+            (os, ("stat", "lstat", "open", "access", "readlink", "listdir", "scandir")),
+            (builtins, ("open",)), (io, ("open",)),
+        ):
+            for name in names:
+                stack.enter_context(patch.object(module, name, wrap(getattr(module, name))))
+        try:
+            yield
+        finally:
+            assert not attempts, f"image path accessed before CA rejection: {attempts}"
 
 
 def main(image, ca, map_only=False, large_arena=False, first_entry=False, extended_entry=False, next_service=False):
@@ -113,23 +145,55 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
         damaged = Path(temp) / "changed.efi"
         data[0x1000] ^= 1
         damaged.write_bytes(data)
-        result = subprocess.run([*command, damaged, ca], timeout=20,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        print(result.stdout, end="")
-        assert result.returncode == 1 and "Signature verification failed" in result.stdout
-        assert "Entry stop:" not in result.stdout
-        assert "Entry indirect call:" not in result.stdout
-        assert "OpenProtocol dispatched:" not in result.stdout
-        assert "OpenProtocol stopped" not in result.stdout
-        assert "no ConsoleIn" not in result.stdout
-        assert "Exact arena ownership verified:" not in result.stdout
-        assert "AllocatePages returned:" not in result.stdout
-        assert "AllocatePool returned:" not in result.stdout
-        assert "GetMemoryMap returned:" not in result.stdout
-        assert "FreePages returned:" not in result.stdout
-        assert "FreePool returned:" not in result.stdout
-        assert "Preflight passed" not in result.stdout
-        assert "Physical image map:" not in result.stdout
+        other_ca = Path(temp) / "changed-ca.der"
+        ca_bytes = bytearray(ca.read_bytes())
+        ca_bytes[-1] ^= 1
+        other_ca.write_bytes(ca_bytes)
+        missing_image = Path(temp) / "must-not-open.efi"
+        assert not missing_image.exists()
+        for profile in ("", "map_only", "large_arena", "first_entry", "extended_entry", "next_service"):
+            options = {profile: True} if profile else {}
+            with guard_image_access(missing_image):
+                try:
+                    preflight(missing_image, other_ca, **options)
+                except ValueError as error:
+                    assert str(error) == "unexpected Debian CA"
+                else:
+                    raise AssertionError(f"unpinned CA accepted: {profile}")
+            guarded_cli = (
+                'import runpy, sys; from pathlib import Path; '
+                'sys.path.insert(0, str(Path(sys.argv[1]).parent)); '
+                'from test_debian_grub_preflight import guard_image_access; '
+                'sys.argv = sys.argv[1:];\n'
+                'with guard_image_access(Path(sys.argv[-2])): '
+                'runpy.run_path(sys.argv[0], run_name="__main__")'
+            )
+            cli = [sys.executable, "-c", guarded_cli, tool]
+            if profile:
+                cli.append("--" + profile.replace("_", "-"))
+            rejected = subprocess.run([*cli, missing_image, other_ca], timeout=20,
+                                      capture_output=True, text=True)
+            assert rejected.returncode == 1, (profile, rejected)
+            assert rejected.stdout == "", (profile, rejected.stdout)
+            assert rejected.stderr.strip() == "Preflight rejected: unexpected Debian CA"
+        assert not missing_image.exists()
+        for program, anchor, reason in (
+            (damaged, ca, "Signature verification failed"),
+            (image, other_ca, "Preflight rejected: unexpected Debian CA"),
+        ):
+            result = subprocess.run([*command, program, anchor], timeout=20,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            print(result.stdout, end="")
+            assert result.returncode == 1 and reason in result.stdout
+            for marker in (
+                "Signature verification OK", "Entry stop:", "Entry indirect call:",
+                "OpenProtocol dispatched:", "OpenProtocol stopped", "no ConsoleIn",
+                "Exact arena ownership verified:", "AllocatePages returned:",
+                "AllocatePool returned:", "GetMemoryMap returned:",
+                "FreePages returned:", "FreePool returned:",
+                "Preflight passed", "Physical image map:",
+            ):
+                assert marker not in result.stdout, (reason, marker)
 
 
 if __name__ == "__main__":
