@@ -847,7 +847,9 @@ static void rep_cmps_restart_fixture(void){
   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==direction);
   image=data;base=data_base;size=3*width;fault=0;
   before[1]=1;before[6]=src_base+(direction?0:2*width);before[7]=dst_base+(direction?0:2*width);
-  assert(step()&&!fault&&ip==start+len&&!memcmp(r,before,sizeof before)&&!memcmp(data,saved,sizeof data)&&!memcmp(other,other_saved,sizeof other_saved));
+  assert(step()&&!fault&&ip==start+len&&!memcmp(r,before,sizeof before));
+  assert(!memcmp(data,saved,sizeof data));
+  assert(!memcmp(other,other_saved,sizeof other_saved));
   assert(!cflag&&zflag==(prefix==0xf2)&&!sflag&&!oflag&&pflag==(prefix==0xf2)&&!aflag&&dflag==direction);
   assert(steps==old_steps+1&&trace_count==old_trace+1);
   trace_before[old_trace%TRACE_LEN]=(TraceEntry){start,start+len,code[len-1],prefix==0xf2?2u:0u};
