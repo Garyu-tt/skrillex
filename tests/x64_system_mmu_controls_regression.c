@@ -547,6 +547,40 @@ static void verify_byte_and_registers(SkrX64RunMode mode) {
     }
 }
 
+static void verify_word_register_and_imm8(SkrX64RunMode mode) {
+    static const struct {
+        uint8_t code[5];
+        unsigned length, reg;
+        uint64_t initial, expected, flags;
+    } cases[] = {
+        {{0x66, 0x83, 0xe0, 0x40}, 4, 0, UINT64_C(0x112233445566ffff),
+         UINT64_C(0x1122334455660040), 0},
+        {{0x66, 0x83, 0xe0, 0x40}, 4, 0, UINT64_C(0x1122334455668001),
+         UINT64_C(0x1122334455660000), 0x44},
+        {{0x66, 0x41, 0x83, 0xe0, 0x80}, 5, 8, UINT64_C(0xfedcba9876548081),
+         UINT64_C(0xfedcba9876548080), 0x80},
+    };
+    const unsigned offset = AND_BYTE_MEMORY;
+    const uint64_t rip = CODE_VA + offset;
+    for (size_t n = 0; n < sizeof cases / sizeof cases[0]; ++n) {
+        Fixture fixture;
+        init_fixture(&fixture);
+        memcpy(fixture.control + offset, cases[n].code, cases[n].length);
+        SkrX64SystemState state = initial_state(n % 2 ? 3 : 0, rip);
+        state.rflags = ALU_INITIAL_RFLAGS;
+        state.registers[cases[n].reg] = cases[n].initial;
+        uint64_t registers[16];
+        memcpy(registers, state.registers, sizeof registers);
+        registers[cases[n].reg] = cases[n].expected;
+        SkrX64RunResult result;
+        assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == rip + cases[n].length);
+        assert(!memcmp(state.registers, registers, sizeof registers));
+        assert_byte_logic_flags(&state, cases[n].flags);
+        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks > 0);
+    }
+}
+
 static void verify_byte_and_ram(SkrX64RunMode mode) {
     Fixture fixture;
     init_fixture(&fixture);
@@ -3255,6 +3289,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_user_cannot_bypass_write_protect(mode);
     verify_cs_padded_register_xor(mode);
     verify_byte_and_registers(mode);
+    verify_word_register_and_imm8(mode);
     verify_byte_and_ram(mode);
     verify_byte_and_mmio(mode);
     verify_register_xor_memory(mode);
