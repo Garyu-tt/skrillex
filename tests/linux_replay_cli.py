@@ -100,7 +100,11 @@ def main():
                 assert f"port={port:04x}".encode() in rejected.stderr, rejected
         # Enabled data ports still reject misaligned/cross-window accesses;
         # the address latch is only mapped for dword accesses.
-        for port, width in ((0xcf8, 1), (0xcf8, 2), (0xcfd, 2), (0xcfd, 4),
+        for port, width in ((0xcf8, 1), (0xcf8, 2),
+                            (0xcf9, 1), (0xcf9, 2), (0xcf9, 4),
+                            (0xcfa, 1), (0xcfa, 2), (0xcfa, 4),
+                            (0xcfb, 1), (0xcfb, 2), (0xcfb, 4),
+                            (0xcfd, 2), (0xcfd, 4),
                             (0xcfe, 4), (0xcff, 2), (0xcff, 4)):
             for opcode in ({1: "ec", 2: "66 ed", 4: "ed"}[width],
                            {1: "ee", 2: "66 ef", 4: "ef"}[width]):
