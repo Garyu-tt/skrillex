@@ -47,6 +47,7 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
         assert "Entry stop: retired=128 RIP=0x18f6f step budget exhausted" in valid.stdout
         assert "OpenProtocol stopped" not in valid.stdout
         assert "no ConsoleIn" not in valid.stdout
+        assert "Exact arena ownership verified:" not in valid.stdout
         assert "AllocatePages returned:" not in valid.stdout
         assert "AllocatePool returned:" not in valid.stdout
         assert "GetMemoryMap returned:" not in valid.stdout
@@ -56,8 +57,10 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
         allocated = "AllocatePages returned: status=0x0 pages=6 address=0x400000 resume RIP=0x1662b"
         pooled = "AllocatePool returned: status=0x0 size=24 address=0x406000 resume RIP=0x166b6"
         memory_map = "GetMemoryMap returned: status=0x0 bytes=120 resume RIP=0x16831"
-        next_call = "Entry service boundary: AllocatePages (not dispatched)"
-        stop = "Entry stop: retired=920 RIP=0x6000 outside image code"
+        ownership = "Exact arena ownership verified: 8192 pages"
+        exact = "AllocatePages returned: status=0x0 pages=8192 address=0x410000 resume RIP=0x1662b"
+        next_call = "Entry service boundary: AllocatePool (not dispatched)"
+        stop = "Entry stop: retired=934 RIP=0x6005 outside image code"
         assert valid.stdout.count(dispatch) == 1
         assert valid.stdout.count(refused) == 1
         assert valid.stdout.index(dispatch) < valid.stdout.index(refused)
@@ -67,7 +70,9 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
         assert valid.stdout.index(allocated) < valid.stdout.index(pooled)
         assert valid.stdout.count(memory_map) == 1
         assert valid.stdout.index(pooled) < valid.stdout.index(memory_map)
-        assert valid.stdout.index(memory_map) < valid.stdout.index(next_call) < valid.stdout.index(stop)
+        assert valid.stdout.count(exact) == 1
+        assert valid.stdout.count(ownership) == 1
+        assert valid.stdout.index(memory_map) < valid.stdout.index(ownership) < valid.stdout.index(exact) < valid.stdout.index(next_call) < valid.stdout.index(stop)
         assert "Entry firmware return stopped:" not in valid.stdout
     if large_arena:
         assert "8192 pages allocated, 16 more allocated" in valid.stdout
@@ -83,6 +88,7 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
         assert "OpenProtocol dispatched:" not in result.stdout
         assert "OpenProtocol stopped" not in result.stdout
         assert "no ConsoleIn" not in result.stdout
+        assert "Exact arena ownership verified:" not in result.stdout
         assert "AllocatePages returned:" not in result.stdout
         assert "AllocatePool returned:" not in result.stdout
         assert "GetMemoryMap returned:" not in result.stdout

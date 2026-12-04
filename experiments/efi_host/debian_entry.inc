@@ -88,19 +88,22 @@ static int open_reference_protocol(const SkrMachine *map, const SkrX64MmuConfig 
 }
 
 /* Handle the fixture's first page and pool requests through the existing
-   pre-backed RW/NX registry. Later requests still stop. */
+   pre-backed RW/NX registry. The second exact-address reservation registers
+   ownership only; it does not make the arena executable. */
 static int allocate_reference(const SkrMachine *map, const SkrX64MmuConfig *paging,
                                     const SkrPe64Image *image, SkrX64SystemState *state,
-                                    SkrEfiPages *pages, unsigned slot, uint64_t *return_pc, uint64_t *address) {
+                                    SkrEfiPages *pages, unsigned slot, int exact,
+                                    uint64_t *return_pc, uint64_t *address) {
     uint8_t ret[8], maximum[8];
     const int pool=slot==SKR_EFI_ALLOCATE_POOL_SLOT;
     const uint64_t rsp=state->registers[4], out=state->registers[pool?8:9];
     if (pool ? (state->registers[1]!=2 || state->registers[2]!=24) :
+        exact ? (state->registers[1]!=2 || state->registers[2]!=1 || state->registers[8]!=8192) :
         (state->registers[1]!=1 || state->registers[2]!=2 || state->registers[8]!=6)) return 0;
     if ((state->cr3_loaded && state->cr3!=paging->cr3) ||
         rsp>UINT64_MAX-7 || out>UINT64_MAX-7 || (out<=rsp+7 && rsp<=out+7) ||
         !observe_span(map,paging,rsp,8,ret) || !observe_span(map,paging,out,8,maximum) ||
-        !observe_span(map,paging,out,8,NULL) || (!pool && observed_le(maximum,8)!=UINT32_MAX)) return 0;
+        !observe_span(map,paging,out,8,NULL) || (!pool && observed_le(maximum,8)!=(exact?UINT64_C(0x410000):UINT32_MAX))) return 0;
     const uint64_t resume=observed_le(ret,8);
     if (resume<image->code_start || resume-image->code_start>=image->code_size) return 0;
     for (unsigned i=0; i<8; ++i) {
@@ -110,7 +113,24 @@ static int allocate_reference(const SkrMachine *map, const SkrX64MmuConfig *pagi
             skr_x64_mmu_probe(map,paging,out+i,SKR_X64_MMU_READ,3,&walked) ||
             walked.physical_address!=out+i) return 0;
     }
+    /* The exact-address ABI already contains the requested address in the
+       caller's slot. Verify ownership, not just success and that address. */
+    const uint64_t key=pages->key, arena_address=observed_le(maximum,8);
+    uint64_t first=0;
+    if (exact) {
+        if (arena_address<pages->base) return 0;
+        first=(arena_address-pages->base)/SKR_EFI_PAGE_BYTES;
+        if (first>=pages->count || 8192>pages->count-first) return 0;
+        for (uint64_t n=first; n<first+8192; ++n)
+            if (pages->allocated[n]) return 0;
+    }
     state->registers[0]=skr_efi_call_page_service(pages,slot,state->registers);
+    if (exact && !state->registers[0]) {
+        if (pages->key!=key+1) return 0;
+        for (uint64_t n=first; n<first+8192; ++n)
+            if (!pages->allocated[n]) return 0;
+        puts("Exact arena ownership verified: 8192 pages");
+    }
     *return_pc=resume;
     *address=0;
     if (!state->registers[0] && skr_machine_read_le(map,out,8,address)) return 0;
@@ -208,18 +228,19 @@ static int first_entry(SkrMachine *map, const SkrPe64Image *image,
         .rflags=2,.defined_flags=SKR_X64_SYSTEM_DEFINED_FLAGS,
         .registers={[1]=IMAGE_HANDLE,[2]=TABLE,[4]=0x8000-40}};
     size_t retired=0;
-    int allocated=0, pooled=0, described=0;
+    int allocated=0, pooled=0, described=0, exact_allocated=0;
     for (unsigned step=0; step<budget; ++step) {
         if (state.rip<image->code_start || state.rip-image->code_start>=image->code_size) {
             uint64_t resume,address=0;
             const uint64_t service=state.rip;
             /* AllocateMaxAddress bounds the end of the range; it need not select
                the highest fitting range. Both services share the same arena. */
-            const unsigned slot=(service==THUNK && !allocated)?SKR_EFI_ALLOCATE_PAGES_SLOT:
+            const int exact=described && !exact_allocated;
+            const unsigned slot=(service==THUNK && (!allocated || exact))?SKR_EFI_ALLOCATE_PAGES_SLOT:
                 (service==THUNK+5 && allocated && !pooled)?SKR_EFI_ALLOCATE_POOL_SLOT:0;
             if ((service==THUNK+3 &&
                  open_reference_protocol(map,paging,image,&state,IMAGE_HANDLE,LOADED_IMAGE,&resume)) ||
-                (slot && allocate_reference(map,paging,image,&state,pages,slot,&resume,&address)) ||
+                (slot && allocate_reference(map,paging,image,&state,pages,slot,exact,&resume,&address)) ||
                 (service==THUNK+2 && pooled && !described &&
                  reference_memory_map(map,paging,image,&state,pages,&resume,&address))) {
                 SkrX64RunResult result={0};
@@ -232,9 +253,10 @@ static int first_entry(SkrMachine *map, const SkrPe64Image *image,
                     return 1;
                 }
                 if (service==THUNK) {
-                    allocated=1;
-                    printf("AllocatePages returned: status=0x%" PRIx64 " pages=6 address=0x%" PRIx64
-                           " resume RIP=0x%" PRIx64 "\n",state.registers[0],address,state.rip);
+                    if (exact) exact_allocated=1;
+                    else allocated=1;
+                    printf("AllocatePages returned: status=0x%" PRIx64 " pages=%u address=0x%" PRIx64
+                           " resume RIP=0x%" PRIx64 "\n",state.registers[0],exact?8192u:6u,address,state.rip);
                 }else if (service==THUNK+5) {
                     pooled=1;
                     printf("AllocatePool returned: status=0x%" PRIx64 " size=24 address=0x%" PRIx64
