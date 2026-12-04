@@ -995,6 +995,62 @@ static void verify_paged_memory_or_immediate(SkrX64RunMode mode) {
     usir_program_free(&program);
 }
 
+static void verify_system_memory_and_dword_imm32(SkrX64RunMode mode) {
+    const uint8_t code[] = {0x41, 0x81, 0x66, 0x30, 0x7f, 0xff, 0xff, 0xff};
+    const uint64_t leaf = DATA_PA0 | PTE_PRESENT | PTE_WRITE | PTE_NX;
+    const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF |
+                           UINT64_C(0x400);
+    const size_t slot = 0x30;
+    Fixture fixture;
+    init_fixture(&fixture);
+    memcpy(fixture.code[0], code, sizeof code);
+    SkrX64Lapic lapic = {0};
+    assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+    const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+    const SkrX64SystemState initial = {
+        .registers = {[0] = 0x1234, [6] = DATA_VA + 0x100, [14] = DATA_VA, [4] = DATA_VA + PAGE},
+        .rip = CODE_VA, .rflags = fixed | UINT64_C(0x8d5), .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
+    };
+    memset(fixture.data[0], 0x5a, PAGE);
+    const uint8_t cases[][4] = {{0x80, 0, 0, 0x80}, {0x80, 0, 0, 0}, {0x81, 0x80, 0x12, 0x34}};
+    const uint64_t flags[] = {0x84, 0x44, 0};
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        uint8_t expected[PAGE];
+        memcpy(fixture.data[0] + slot, cases[i], sizeof cases[i]);
+        memcpy(expected, fixture.data[0], sizeof expected);
+        SkrX64SystemState state = initial;
+        SkrX64RunResult result;
+        put_entry(&fixture, 3, DATA_VA, leaf & ~PTE_WRITE);
+        assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                                  sizeof code, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+        assert(!result.instructions && state.rip == CODE_VA && state.cr2 == DATA_VA + slot);
+        assert(result.mmu.page_fault_error == (SKR_X64_MMU_PF_WRITE | SKR_X64_MMU_PF_PRESENT));
+        assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
+        assert(state.rflags == initial.rflags && state.defined_flags == initial.defined_flags);
+        assert(!memcmp(fixture.data[0], expected, sizeof expected));
+
+        put_entry(&fixture, 3, DATA_VA, leaf);
+        expected[slot] &= 0x7f;
+        assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                                  sizeof code, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == CODE_VA + sizeof code);
+        assert(result.memory_address == DATA_VA + slot && result.memory_width == 4);
+        assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
+        assert((state.rflags & ~UINT64_C(0x10)) == (fixed | flags[i]));
+        assert(state.defined_flags == (SKR_X64_SYSTEM_DEFINED_FLAGS & ~(uint64_t)CMP_AF));
+        assert(!memcmp(fixture.data[0], expected, sizeof expected));
+        assert(get_entry(&fixture, 3, DATA_VA) == (leaf | PTE_ACCESSED | PTE_DIRTY));
+        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+    }
+
+    UsirProgram program;
+    usir_program_init(&program);
+    SkrX64LiftResult lift;
+    assert(skr_x64_lift_block(code, sizeof code, CODE_VA, &program, &lift) == USIR_STATUS_UNSUPPORTED);
+    assert(!lift.needs_more && !lift.instruction_count && !program.instruction_count);
+    usir_program_free(&program);
+}
+
 static void verify_system_locked_memory_and_byte(SkrX64RunMode mode) {
     const uint64_t linux_rip = UINT64_C(0xffffffff837e83c2);
     const uint64_t first = UINT64_C(0xffffffff83782a80);
@@ -4875,6 +4931,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_qword_and_transaction(mode);
     verify_paged_memory_or_immediate(mode);
     verify_paged_word_register_or(mode);
+    verify_system_memory_and_dword_imm32(mode);
     verify_system_locked_memory_and_byte(mode);
     verify_paged_locked_bts_register(mode);
     verify_paged_locked_btr_register(mode);
