@@ -1015,8 +1015,12 @@ static void verify_system_memory_and_dword_imm32(SkrX64RunMode mode) {
     const uint8_t cases[][4] = {{0x80, 0, 0, 0x80}, {0x80, 0, 0, 0}, {0x81, 0x80, 0x12, 0x34},
                                 {0xff, 0xaa, 0x81, 0xff}, {0x01, 0, 0, 0x80}, {0xef, 0xcd, 0xab, 0x89}};
     const uint64_t flags[] = {0x84, 0x44, 0, 0x04, 0x80, 0x44};
-    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+    const size_t count = sizeof cases / sizeof cases[0];
+    for (size_t trial = 0; trial < 2 * count; ++trial) {
+        const size_t i = trial % count;
         uint8_t expected[PAGE];
+        /* Restore the original mask before the second flag-seed pass. */
+        memcpy(fixture.code[0], code, sizeof code);
         if (i >= 3) {
             /* Nonuniform, identity and zero masks. Even identity requires a write. */
             const uint8_t masks[][4] = {{0xff, 0x00, 0xff, 0x00}, {0xff, 0xff, 0xff, 0xff}, {0, 0, 0, 0}};
@@ -1025,6 +1029,10 @@ static void verify_system_memory_and_dword_imm32(SkrX64RunMode mode) {
         memcpy(fixture.data[0] + slot, cases[i], sizeof cases[i]);
         memcpy(expected, fixture.data[0], sizeof expected);
         SkrX64SystemState state = initial;
+        /* Complement the incoming arithmetic flags and DF; keep IF fixed. */
+        if (trial >= count) state.rflags = fixed & ~UINT64_C(0x400);
+        const uint64_t incoming_flags = state.rflags;
+        const uint64_t expected_fixed = incoming_flags & fixed;
         SkrX64RunResult result;
         put_entry(&fixture, 3, DATA_VA, leaf & ~PTE_WRITE);
         assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
@@ -1032,7 +1040,7 @@ static void verify_system_memory_and_dword_imm32(SkrX64RunMode mode) {
         assert(!result.instructions && state.rip == CODE_VA && state.cr2 == DATA_VA + slot);
         assert(result.mmu.page_fault_error == (SKR_X64_MMU_PF_WRITE | SKR_X64_MMU_PF_PRESENT));
         assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
-        assert(state.rflags == initial.rflags && state.defined_flags == initial.defined_flags);
+        assert(state.rflags == incoming_flags && state.defined_flags == initial.defined_flags);
         assert(!memcmp(fixture.data[0], expected, sizeof expected));
 
         put_entry(&fixture, 3, DATA_VA, leaf);
@@ -1049,7 +1057,7 @@ static void verify_system_memory_and_dword_imm32(SkrX64RunMode mode) {
         assert(result.instructions == 1 && state.rip == CODE_VA + sizeof code);
         assert(result.memory_address == DATA_VA + slot && result.memory_width == 4);
         assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
-        assert((state.rflags & ~UINT64_C(0x10)) == (fixed | flags[i]));
+        assert((state.rflags & ~UINT64_C(0x10)) == (expected_fixed | flags[i]));
         assert(state.defined_flags == (SKR_X64_SYSTEM_DEFINED_FLAGS & ~(uint64_t)CMP_AF));
         assert(!memcmp(fixture.data[0], expected, sizeof expected));
         assert(get_entry(&fixture, 3, DATA_VA) == (leaf | PTE_ACCESSED | PTE_DIRTY));
