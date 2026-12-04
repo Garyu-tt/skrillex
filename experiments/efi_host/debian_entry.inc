@@ -216,11 +216,26 @@ static int reference_release(const SkrMachine *map, const SkrX64MmuConfig *pagin
 /* The physical code dump is only an operand witness when the prepared
    guest execution mapping still resolves every opcode byte identically. */
 static int reference_call_site(const SkrMachine *map, const SkrX64MmuConfig *paging,
-                               const SkrX64SystemState *state, uint64_t pc) {
-    if ((state->cr3_loaded && state->cr3!=paging->cr3) || pc>UINT64_MAX-3) return 0;
+                               const SkrX64SystemState *state, uint64_t pc,
+                               SkrX64MmuConfig *active) {
+    if ((state->cr3_loaded && state->cr3!=paging->cr3) || pc>UINT64_MAX-3 ||
+        !state->segments_loaded || (state->cs&3)!=3) return 0;
+    *active=*paging;
+    if (state->mmu_controls_loaded) {
+        if (state->write_protect>1 || state->nx_enabled>1 ||
+            (state->nx_enabled && !paging->nx_enabled) ||
+            (state->cr0_extra_flags & ~SKR_X64_CR0_EXTRA_FLAGS)) return 0;
+        active->write_protect=state->write_protect;
+        active->nx_enabled=state->nx_enabled;
+        active->cr0_extra_flags=state->cr0_extra_flags;
+    } else {
+        active->write_protect=!!paging->write_protect;
+        active->nx_enabled=!!paging->nx_enabled;
+    }
+    if (skr_x64_mmu_load_cr4(active,state->cr4_loaded?state->cr4:skr_x64_mmu_read_cr4(paging))) return 0;
     for (unsigned i=0;i<4;++i) {
         SkrX64MmuResult walked;
-        if (skr_x64_mmu_probe(map,paging,pc+i,SKR_X64_MMU_EXECUTE,3,&walked) ||
+        if (skr_x64_mmu_probe(map,active,pc+i,SKR_X64_MMU_EXECUTE,3,&walked) ||
             walked.physical_address!=pc+i) return 0;
     }
     return 1;
@@ -357,14 +372,14 @@ static int first_entry(SkrMachine *map, const SkrPe64Image *image,
                 /* Match only the observed fixture CALL [R15+0x48]; this is
                    a read-only diagnostic, not general decoding or dispatch. */
                 static const uint8_t call[] = {0x41,0xff,0x57,0x48};
+                SkrX64MmuConfig active;
                 if (extended==2 && pool_released && !memcmp(bytes,call,sizeof call) &&
-                    reference_call_site(map,paging,&state,result.guest_pc)) {
+                    reference_call_site(map,paging,&state,result.guest_pc,&active)) {
                     const uint64_t base=state.registers[15];
                     uint8_t target[8];
                     printf("Entry indirect call: R15=0x%" PRIx64 " offset=0x48",base);
-                    if ((!state.cr3_loaded || state.cr3==paging->cr3) &&
-                        base && base<=UINT64_MAX-0x48 &&
-                        observe_span(map,paging,base+0x48,sizeof target,target))
+                    if (base && base<=UINT64_MAX-0x48 &&
+                        observe_span(map,&active,base+0x48,sizeof target,target))
                         printf(" target=0x%" PRIx64,observed_le(target,sizeof target));
                     else fputs(" target unavailable",stdout);
                     putchar('\n');
