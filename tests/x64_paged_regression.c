@@ -4248,7 +4248,14 @@ static void verify_segmented_qword_add(SkrX64RunMode mode) {
         {UINT64_MAX, 1, 0, UINT64_C(0x055)},
         {UINT64_C(0x7fffffffffffffff), 1, UINT64_C(0x8000000000000000),
          UINT64_C(0x894)},
-        {UINT64_C(0x100000000), 2, UINT64_C(0x100000002), 0}
+        {UINT64_C(0x100000000), 2, UINT64_C(0x100000002), 0},
+        /* Complementary flags checked against native x86-64 ADDQ. */
+        {UINT64_C(0xf), 1, UINT64_C(0x10), UINT64_C(0x010)},
+        {UINT64_MAX, 2, 1, UINT64_C(0x011)},
+        {UINT64_C(0x8000000000000000), UINT64_C(0x8000000000000000), 0,
+         UINT64_C(0x845)},
+        {UINT64_C(0x7ffffffffffffffe), 1, UINT64_C(0x7fffffffffffffff),
+         UINT64_C(0x004)}
     };
     for (size_t i=0;i<sizeof cases/sizeof cases[0];++i) {
         Fixture fixture;
