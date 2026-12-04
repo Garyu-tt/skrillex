@@ -4310,9 +4310,13 @@ static void verify_word_memory_sar_one(SkrX64RunMode mode) {
         {0x0000, 0x0000, 0x044}, {0x0001, 0x0000, 0x045},
         {0x8001, 0xc000, 0x085}, {0x8000, 0xc000, 0x084},
         {0xffff, 0xffff, 0x085}, {0x7fff, 0x3fff, 0x005},
-        {0x0002, 0x0001, 0x000}
+        {0x0002, 0x0001, 0x000},
+        /* Distinguish word ZF/SF from low-byte parity and sign. */
+        {0x0200, 0x0100, 0x004}, {0x0100, 0x0080, 0x000},
+        {0x0201, 0x0100, 0x005}, {0x8100, 0xc080, 0x080}
     };
     const uint64_t target = DATA_VA + 0x1c;
+    for (unsigned seed=0; seed<4; ++seed)
     for (size_t i=0; i<sizeof cases/sizeof cases[0]; ++i) {
         Fixture fixture;
         init_fixture(&fixture);
@@ -4327,10 +4331,10 @@ static void verify_word_memory_sar_one(SkrX64RunMode mode) {
         SkrX64Lapic lapic = {0};
         assert(skr_x64_lapic_map(&lapic,&fixture.machine,SKR_X64_LAPIC_BASE)==SKR_MACHINE_OK);
         const SkrX64SystemConfig system = {.idt={.cs=8,.ss=16},.lapic=&lapic};
-        const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0x400);
+        const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED | ((seed & 2) ? UINT64_C(0x400) : 0);
         const SkrX64SystemState initial = {
             .registers={[12]=DATA_VA}, .rip=CODE_VA,
-            .rflags=fixed | UINT64_C(0x8d5),
+            .rflags=fixed | ((seed & 1) ? UINT64_C(0x8d5) : 0),
             .defined_flags=SKR_X64_SYSTEM_DEFINED_FLAGS
         };
         SkrX64SystemState state=initial;
