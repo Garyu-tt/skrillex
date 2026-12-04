@@ -9,7 +9,8 @@
 #include <string.h>
 
 enum { PAGE = 4096, MIB = 1024 * 1024, BOOT = 0x90000, COMMAND = 0x91000,
-       STACK = 0x8f000, TABLE = 0x1000, GDT = 0x7000 };
+       STACK = 0x8f000, TABLE = 0x1000, GDT = 0x7000,
+       MAX_WORK_SLICES = 4096, MAX_HALF_TRANSITIONS = 64 };
 static const char command[] =
     "console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 nokaslr maxcpus=1 rdinit=/init";
 
@@ -173,21 +174,33 @@ int main(int argc, char **argv) {
     uint64_t total = 0;
     SkrX64RunStatus status = SKR_X64_RUN_INVALID_PC;
     SkrX64RunResult result = {0};
-    /* The runner accepts one canonical half at a time. Re-enter on a real
-       low/high transition only; never resume a fault or unsupported opcode. */
-    for (unsigned transition = 0; transition < 64 && total < budget; ++transition) {
+    unsigned slices = 0, transitions = 0;
+    int work_limit = 0;
+    /* Long REP can yield within an instruction. Bound both retired
+       instructions and resumptions; never retry a real fault. */
+    while (total < budget) {
         const uint64_t start = state.rip >> 63 ? UINT64_C(0xffff800000000000) : 0;
         if (!canonical(state.rip)) break;
         status = skr_x64_run_system(&machine, &paging, &system, start,
                     (size_t)(UINT64_C(1) << 47), &state, (size_t)(budget - total), mode, &result);
         total += result.instructions;
-        if (status != SKR_X64_RUN_INVALID_PC || !canonical(state.rip) ||
-            ((state.rip >> 63) == (start >> 63)) || !result.instructions) break;
+        ++slices;
+        if (status == SKR_X64_RUN_BUDGET_EXHAUSTED && total < budget) {
+            if (slices < MAX_WORK_SLICES) continue;
+            work_limit = 1;
+        }
+        /* The runner accepts one canonical half at a time. */
+        if (status == SKR_X64_RUN_INVALID_PC && canonical(state.rip) &&
+            ((state.rip >> 63) != (start >> 63)) && result.instructions &&
+            ++transitions < MAX_HALF_TRANSITIONS && slices < MAX_WORK_SLICES)
+            continue;
+        break;
     }
     fprintf(stderr, "stop=%s rip=%016" PRIx64 " retired=%" PRIu64
-                    " opcode=%x memory=%016" PRIx64 " port=%04x\n",
-            skr_x64_run_status_name(status), state.rip, total, result.stop_opcode,
-            result.memory_address, (unsigned)result.port_io_port);
+                    " opcode=%x memory=%016" PRIx64 " port=%04x slices=%u\n",
+            work_limit ? "replay work slice cap reached" : skr_x64_run_status_name(status),
+            state.rip, total, result.stop_opcode, result.memory_address,
+            (unsigned)result.port_io_port, slices);
     /* No stop status, including HLT, is a claim that Linux booted. */
     rc = 3;
 done:
