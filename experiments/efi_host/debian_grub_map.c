@@ -80,7 +80,7 @@ static int inspect_paging(SkrMachine *map, const SkrPe64Image *image, uint8_t *a
             (walk.page_fault_error & SKR_X64_MMU_PF_PRESENT)) return 1;
 #ifdef SKR_DEBIAN_ENTRY
     if (!arena || charged != IMAGE_BUDGET + (3+5+EXTRA_COUNT+SKR_EFI_MAX_PAGES)*PAGE) return 1;
-    return first_entry(map,image,&config,services,extended);
+    return first_entry(map,image,&config,services,extended,&registry);
 #endif
     if (arena) {
         uint64_t first, tail;

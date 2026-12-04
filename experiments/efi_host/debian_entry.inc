@@ -87,8 +87,36 @@ static int open_reference_protocol(const SkrMachine *map, const SkrX64MmuConfig 
     return 1;
 }
 
+/* Handle the fixture's first AllocateMaxAddress (EfiLoaderData) call
+   using the existing pre-backed RW/NX registry. Later calls still stop. */
+static int allocate_reference_pages(const SkrMachine *map, const SkrX64MmuConfig *paging,
+                                    const SkrPe64Image *image, SkrX64SystemState *state,
+                                    SkrEfiPages *pages, uint64_t *return_pc, uint64_t *address) {
+    uint8_t ret[8], maximum[8];
+    const uint64_t rsp=state->registers[4], out=state->registers[9];
+    if ((state->cr3_loaded && state->cr3!=paging->cr3) ||
+        state->registers[1]!=1 || state->registers[2]!=2 || state->registers[8]!=6 ||
+        rsp>UINT64_MAX-7 || out>UINT64_MAX-7 || (out<=rsp+7 && rsp<=out+7) ||
+        !observe_span(map,paging,rsp,8,ret) || !observe_span(map,paging,out,8,maximum) ||
+        !observe_span(map,paging,out,8,NULL) || observed_le(maximum,8)!=UINT32_MAX) return 0;
+    const uint64_t resume=observed_le(ret,8);
+    if (resume<image->code_start || resume-image->code_start>=image->code_size) return 0;
+    for (unsigned i=0; i<8; ++i) {
+        SkrX64MmuResult walked;
+        if (skr_x64_mmu_probe(map,paging,out+i,SKR_X64_MMU_WRITE,3,&walked) ||
+            walked.physical_address!=out+i ||
+            skr_x64_mmu_probe(map,paging,out+i,SKR_X64_MMU_READ,3,&walked) ||
+            walked.physical_address!=out+i) return 0;
+    }
+    state->registers[0]=skr_efi_call_page_service(pages,SKR_EFI_ALLOCATE_PAGES_SLOT,state->registers);
+    *return_pc=resume;
+    *address=0;
+    if (!state->registers[0] && skr_machine_read_le(map,out,8,address)) return 0;
+    return 1;
+}
+
 static int first_entry(SkrMachine *map, const SkrPe64Image *image,
-                       const SkrX64MmuConfig *paging, uint8_t *services, int extended) {
+                       const SkrX64MmuConfig *paging, uint8_t *services, int extended, SkrEfiPages *pages) {
     enum { TABLE=0x5000, THUNK=0x6000, END=THUNK+8, LOADED_IMAGE=TABLE+512, IMAGE_HANDLE=0x10000,
            CON_OUT=TABLE+640, OUTPUT_THUNK=THUNK+7 };
     const unsigned budget=extended?1024:128;
@@ -128,20 +156,29 @@ static int first_entry(SkrMachine *map, const SkrPe64Image *image,
         .rflags=2,.defined_flags=SKR_X64_SYSTEM_DEFINED_FLAGS,
         .registers={[1]=IMAGE_HANDLE,[2]=TABLE,[4]=0x8000-40}};
     size_t retired=0;
+    int allocated=0;
     for (unsigned step=0; step<budget; ++step) {
         if (state.rip<image->code_start || state.rip-image->code_start>=image->code_size) {
-            uint64_t resume;
-            if (state.rip==THUNK+3 && open_reference_protocol(map,paging,image,&state,IMAGE_HANDLE,LOADED_IMAGE,&resume)) {
+            uint64_t resume,address=0;
+            const uint64_t service=state.rip;
+            if ((service==THUNK+3 &&
+                 open_reference_protocol(map,paging,image,&state,IMAGE_HANDLE,LOADED_IMAGE,&resume)) ||
+                (service==THUNK && !allocated &&
+                 allocate_reference_pages(map,paging,image,&state,pages,&resume,&address))) {
                 SkrX64RunResult result={0};
-                SkrX64RunStatus rc=skr_x64_run_system(map,paging,&sys,THUNK+3,1,
+                SkrX64RunStatus rc=skr_x64_run_system(map,paging,&sys,service,1,
                                                        &state,1,SKR_X64_RUN_REFERENCE,&result);
                 retired+=result.instructions;
                 if ((rc!=SKR_X64_RUN_BUDGET_EXHAUSTED && rc!=SKR_X64_RUN_OK) ||
                     result.instructions!=1 || state.rip!=resume) {
-                    printf("OpenProtocol return stopped: %s\n",skr_x64_run_status_name(rc));
+                    printf("Entry firmware return stopped: %s\n",skr_x64_run_status_name(rc));
                     return 1;
                 }
-                if (state.registers[0]==SKR_REF_EFI_INVALID_PARAMETER)
+                if (service==THUNK) {
+                    allocated=1;
+                    printf("AllocatePages returned: status=0x%" PRIx64 " pages=6 address=0x%" PRIx64
+                           " resume RIP=0x%" PRIx64 "\n",state.registers[0],address,state.rip);
+                }else if (state.registers[0]==SKR_REF_EFI_INVALID_PARAMETER)
                     printf("OpenProtocol returned EFI_INVALID_PARAMETER: no ConsoleIn, resume RIP=0x%" PRIx64 "\n",state.rip);
                 else printf("OpenProtocol dispatched: LoadedImage, resume RIP=0x%" PRIx64 "\n",state.rip);
                 continue;
@@ -156,6 +193,7 @@ static int first_entry(SkrMachine *map, const SkrPe64Image *image,
                 }else puts("OpenProtocol stopped (not dispatched), GUID unavailable");
             }
             if (state.rip==THUNK) puts("Entry service boundary: AllocatePages (not dispatched)");
+            if (state.rip==THUNK+5) puts("Entry service boundary: AllocatePool (not dispatched)");
             printf("Entry stop: retired=%zu RIP=0x%" PRIx64 " outside image code\n",retired,state.rip);
             return 0;
         }
