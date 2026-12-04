@@ -723,8 +723,9 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
                          (system_mode && decoded.width == 64 && !to_memory));
         const int sbb = immediate_group && group == 3;
         const int byte_register_or_xor = opcode == 0x80 && (group == 1 || group == 6) && !to_memory;
-        const int word_register_logical = opcode == 0x81 && (group == 1 || group == 4) &&
-                                          !to_memory && decoded.width == 16;
+        const int word_and_imm8 = system_mode && opcode == 0x83 && group == 4;
+        const int word_register_logical = !to_memory && decoded.width == 16 &&
+            ((opcode == 0x81 && (group == 1 || group == 4)) || word_and_imm8);
         const int byte_memory_sub = opcode == 0x80 && group == 5 && to_memory;
         const int byte_memory_add_or_xor = opcode == 0x80 && (group == 0 || group == 6) && to_memory &&
                                            !operand16 && segment == SKR_X64_ADDRESS_FLAT;
