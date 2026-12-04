@@ -27,6 +27,7 @@ typedef enum SkrX64SystemOpcode {
     SKR_X64_SYSTEM_READ_TR,
     SKR_X64_SYSTEM_PUSH_REGISTER,
     SKR_X64_SYSTEM_PUSH_IMMEDIATE,
+    SKR_X64_SYSTEM_PUSH_MEMORY,
     SKR_X64_SYSTEM_CALL_NEAR,
     SKR_X64_SYSTEM_RETURN_NEAR,
     SKR_X64_SYSTEM_RETURN_FAR,
@@ -83,6 +84,7 @@ typedef struct SkrX64SystemInstruction {
     uint8_t repeat; /* F3 REP on a string instruction. */
     unsigned port_from_dx;
     unsigned operand16;
+    unsigned address32; /* System PUSH source offset wraps at 32 bits. */
     unsigned incomplete;
 } SkrX64SystemInstruction;
 

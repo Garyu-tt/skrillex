@@ -160,13 +160,14 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_IRETQ, .length = 2};
 
     size_t position = 0;
-    unsigned operand16 = 0;
+    unsigned operand16 = 0, address32 = 0;
     uint8_t repeat = 0;
     SkrX64AddressSegment source_segment = SKR_X64_ADDRESS_FLAT;
     for (;;) {
         const unsigned prefix = code[position];
         if (prefix == 0x66 && !operand16) operand16 = 1;
         else if (prefix == 0xf3 && !repeat) repeat = 1;
+        else if (prefix == 0x67 && !address32) address32 = 1;
         else if ((prefix == 0x64 || prefix == 0x65) && source_segment == SKR_X64_ADDRESS_FLAT)
             source_segment = prefix == 0x64 ? SKR_X64_ADDRESS_FS : SKR_X64_ADDRESS_GS;
         else break;
@@ -178,6 +179,24 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         if (position == size) goto incomplete;
     }
     const unsigned primary = code[position++];
+    /* FF /6 qword memory PUSH ignores REX.R; REX.X/B extend the address.
+       Only this operation accepts address-size override in this dispatcher. */
+    if (primary == 0xff && !operand16 && !repeat) {
+        if (position == size) goto incomplete;
+        const unsigned modrm = code[position];
+        if ((modrm & 0x38u) == 0x30u && (modrm >> 6) != 3u) {
+            ++position;
+            if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0, &decoded.address))
+                goto incomplete;
+            if (position > X64_MAX_INSTRUCTION_BYTES) return (SkrX64SystemInstruction){0};
+            decoded.opcode = SKR_X64_SYSTEM_PUSH_MEMORY;
+            decoded.length = position;
+            decoded.address32 = address32;
+            decoded.source_segment = source_segment;
+            return decoded;
+        }
+    }
+    if (address32) return decoded;
     const int move_string = primary == 0xa4 || primary == 0xa5;
     const int store_string = (primary == 0xaa || primary == 0xab) &&
                              source_segment == SKR_X64_ADDRESS_FLAT;
