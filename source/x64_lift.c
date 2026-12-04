@@ -475,6 +475,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const int cmov = (secondary & 0xf0u) == 0x40u;
     const int setcc = (secondary & 0xf0u) == 0x90u;
     const int long_nop = secondary == 0x1f;
+    const int prefetch = system_mode && secondary == 0x18;
     const int movzx = secondary == 0xb6 || secondary == 0xb7;
     const int movsxd = opcode == 0x63;
     const int extend_move = movzx || secondary == 0xbe || secondary == 0xbf || movsxd;
@@ -880,6 +881,18 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             decoded.memory_access.is_store = 1;
             decoded.memory_access.is_ram_only = 1;
         }
+    } else if (prefetch) {
+        ++position;
+        if (position == size) return DECODE_INCOMPLETE;
+        const unsigned modrm = code[position++];
+        if ((modrm >> 6) == 3u || (modrm & 0x38u) > 0x18u)
+            return DECODE_UNSUPPORTED;
+        /* PREFETCHh is a non-faulting cache hint. Decode the full address
+           encoding without issuing a guest data read or touching MMIO. */
+        SkrX64MemoryAccess ignored;
+        if (!decode_memory_address(code, size, &position, modrm, rex, instruction_pc, 0, &ignored))
+            return DECODE_INCOMPLETE;
+        decoded.kind = X64_NOP;
     } else if (cmov || long_nop || extend_move) {
         if (opcode == 0x0f) ++position;
         if (position == size) return DECODE_INCOMPLETE;
