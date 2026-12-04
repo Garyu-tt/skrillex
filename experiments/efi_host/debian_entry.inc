@@ -187,24 +187,29 @@ static int reference_memory_map(const SkrMachine *map, const SkrX64MmuConfig *pa
     return 1;
 }
 
-/* Only the first observed release, for the original six LoaderData pages.
-   Neither pool page nor the later exact-address allocation is released. */
-static int reference_free_pages(const SkrMachine *map, const SkrX64MmuConfig *paging,
-                                SkrX64SystemState *state, SkrEfiPages *pages, uint64_t *return_pc) {
+/* Release only the two observed, previously backed allocations. The
+   original pool page and the original six LoaderData pages are distinct. */
+static int reference_release(const SkrMachine *map, const SkrX64MmuConfig *paging,
+                             SkrX64SystemState *state, SkrEfiPages *pages,
+                             unsigned slot, uint64_t *return_pc) {
     uint8_t ret[8], before[SKR_EFI_MAX_PAGES];
+    const int pool=slot==SKR_EFI_FREE_POOL_SLOT;
+    const unsigned first=pool?6:0, count=pool?1:6;
+    const uint64_t resume=pool?0x16565:0x16519;
     if ((state->cr3_loaded && state->cr3!=paging->cr3) ||
         pages->base!=0x400000 || pages->count!=SKR_EFI_MAX_PAGES ||
-        state->registers[1]!=pages->base || state->registers[2]!=6 ||
+        state->registers[1]!=pages->base+first*PAGE ||
+        (!pool && state->registers[2]!=count) ||
         !observe_span(map,paging,state->registers[4],8,ret) ||
-        observed_le(ret,8)!=0x16519) return 0;
+        observed_le(ret,8)!=resume) return 0;
     memcpy(before,pages->allocated,sizeof before);
-    for (unsigned i=0;i<6;++i) if (!before[i]) return 0;
+    for (unsigned i=first;i<first+count;++i) if (!before[i]) return 0;
     const uint64_t key=pages->key;
-    state->registers[0]=skr_efi_call_page_service(pages,SKR_EFI_FREE_PAGES_SLOT,state->registers);
+    state->registers[0]=skr_efi_call_page_service(pages,slot,state->registers);
     if (state->registers[0] || pages->key!=key+1) return 0;
-    for (unsigned i=0;i<6;++i) if (pages->allocated[i]) return 0;
-    if (memcmp(before+6,pages->allocated+6,sizeof before-6)) return 0;
-    *return_pc=0x16519;
+    memset(before+first,0,count);
+    if (memcmp(before,pages->allocated,sizeof before)) return 0;
+    *return_pc=resume;
     return 1;
 }
 
@@ -249,7 +254,7 @@ static int first_entry(SkrMachine *map, const SkrPe64Image *image,
         .rflags=2,.defined_flags=SKR_X64_SYSTEM_DEFINED_FLAGS,
         .registers={[1]=IMAGE_HANDLE,[2]=TABLE,[4]=0x8000-40}};
     size_t retired=0;
-    int allocated=0, pooled=0, described=0, exact_allocated=0, second_pooled=0, released=0;
+    int allocated=0, pooled=0, described=0, exact_allocated=0, second_pooled=0, released=0, pool_released=0;
     for (unsigned step=0; step<budget; ++step) {
         if (state.rip<image->code_start || state.rip-image->code_start>=image->code_size) {
             uint64_t resume,address=0;
@@ -266,7 +271,9 @@ static int first_entry(SkrMachine *map, const SkrPe64Image *image,
                 (service==THUNK+2 && pooled && !described &&
                  reference_memory_map(map,paging,image,&state,pages,&resume,&address)) ||
                 (service==THUNK+1 && extended==2 && second_pooled && !released &&
-                 reference_free_pages(map,paging,&state,pages,&resume))) {
+                 reference_release(map,paging,&state,pages,SKR_EFI_FREE_PAGES_SLOT,&resume)) ||
+                (service==THUNK+6 && extended==2 && released && !pool_released &&
+                 reference_release(map,paging,&state,pages,SKR_EFI_FREE_POOL_SLOT,&resume))) {
                 SkrX64RunResult result={0};
                 SkrX64RunStatus rc=skr_x64_run_system(map,paging,&sys,service,1,
                                                        &state,1,SKR_X64_RUN_REFERENCE,&result);
@@ -291,6 +298,9 @@ static int first_entry(SkrMachine *map, const SkrPe64Image *image,
                 }else if (service==THUNK+1) {
                     released=1;
                     printf("FreePages returned: address=0x400000 pages=6 resume RIP=0x%" PRIx64 "\n",state.rip);
+                }else if (service==THUNK+6) {
+                    pool_released=1;
+                    printf("FreePool returned: address=0x406000 resume RIP=0x%" PRIx64 "\n",state.rip);
                 }else if (service==THUNK+2) {
                     described=1;
                     printf("GetMemoryMap returned: status=0x%" PRIx64 " bytes=%" PRIu64
