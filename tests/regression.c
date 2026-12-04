@@ -41,6 +41,33 @@ static void carry_alu8_matrix(void){
  zflag=old[0];sflag=old[1];cflag=old[2];oflag=old[3];
  pflag=old[4];aflag=old[5];dflag=old[6];
 }
+/* A faulted 16-bit immediate ALU instruction must not commit data or flags. */
+static void alu16_immediate_fault_fixture(void){
+ uint8_t code[3],saved_teb[2];uint32_t saved[8];
+ unsigned saved_flags[]={zflag,sflag,cflag,oflag,pflag,aflag,dflag};
+ memcpy(saved,r,sizeof saved);memcpy(saved_teb,teb,sizeof saved_teb);
+ image=code;base=0x400000;
+ for(unsigned g=0;g<8;g++)for(unsigned scenario=0;scenario<5;scenario++){
+  code[0]=(uint8_t)(0xc0|(g<<3));code[1]=0x37;code[2]=0x12;
+  unsigned op=scenario==0?5+(g<<3):scenario==2?0x83:0x81;
+  size=scenario==0||scenario==2?1:scenario==4?3:2;
+  r[0]=0xabcd9876u;teb[0]=0x9a;teb[1]=0xbc;
+  if(scenario>=3){code[0]=(uint8_t)(g<<3);r[0]=scenario==3?TEBBASE:0x12340000u;}
+  uint32_t before[8];memcpy(before,r,sizeof before);
+  ip=base;fault=0;zflag=1;sflag=0;cflag=1;oflag=1;pflag=0;aflag=1;dflag=1;
+  assert(!step16(op,0)&&fault);
+  assert(memcmp(before,r,sizeof before)==0&&teb[0]==0x9a&&teb[1]==0xbc);
+  assert(zflag==1&&sflag==0&&cflag==1&&oflag==1&&pflag==0&&aflag==1&&dflag==1);
+ }
+ /* Successful ADC reg,imm16 and SBB reg,sign-extended imm8 still execute. */
+ code[0]=0xd0;code[1]=1;code[2]=0;size=3;ip=base;fault=0;r[0]=0x1234ffffu;cflag=1;
+ assert(step16(0x81,0)&&!fault&&r[0]==0x12340001u&&cflag);
+ code[0]=0xd8;code[1]=0xff;size=2;ip=base;fault=0;cflag=1;
+ assert(step16(0x83,0)&&!fault&&r[0]==0x12340001u&&cflag);
+ memcpy(r,saved,sizeof saved);memcpy(teb,saved_teb,sizeof saved_teb);
+ zflag=saved_flags[0];sflag=saved_flags[1];cflag=saved_flags[2];oflag=saved_flags[3];pflag=saved_flags[4];aflag=saved_flags[5];dflag=saved_flags[6];
+ fault=0;image=NULL;size=0;
+}
 static void instruction_fixture(void) {
  static const uint8_t program[]={
   0xb8,0x81,0x80,0x34,0x12, /* mov eax,12348081h */
@@ -655,4 +682,4 @@ static void d3d_fixture(void){
  assert(d3d_fixture_call(com_token(dev,2),(uint32_t[]){dev},1)==0&&!color_buffer&&!depth_buffer&&!d3d_root.refs);
  d3d_cleanup();free(image);free(stack);free(heap);image=stack=heap=NULL;size=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();alu16_immediate_fault_fixture();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
