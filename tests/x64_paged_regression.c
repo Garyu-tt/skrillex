@@ -1080,10 +1080,12 @@ static void verify_system_memory_or_dword_imm32(SkrX64RunMode mode) {
         {0x80000000,0x80,0x80000080,0x80}, {1,0x80,0x81,4},
         {0x12345678,0x80,0x123456f8,0}, {0xffffffff,0x80,0xffffffff,0x84},
         {0x01020304,0x80402010,0x81422314,0x84},
-        {0,0,0,0x44}
+        {0,0,0,0x44},
+        {0,0x80000000,0x80000000,0x84}, {0x00010000,0,0x00010000,4}
     };
-    for (size_t trial=0;trial<2*sizeof cases/sizeof cases[0];++trial) {
+    for (size_t trial=0;trial<4*sizeof cases/sizeof cases[0];++trial) {
         const size_t i=trial%(sizeof cases/sizeof cases[0]);
+        const size_t seed=trial/(sizeof cases/sizeof cases[0]);
         Fixture fixture;
         init_fixture(&fixture);
         memcpy(fixture.code[0],code,sizeof code);
@@ -1099,10 +1101,10 @@ static void verify_system_memory_or_dword_imm32(SkrX64RunMode mode) {
         assert(skr_x64_lapic_map(&lapic,&fixture.machine,SKR_X64_LAPIC_BASE)==SKR_MACHINE_OK);
         const SkrX64SystemConfig config={.idt={.cs=8,.ss=16},.lapic=&lapic};
         const uint64_t fixed=SKR_X64_INTERRUPT_RFLAGS_FIXED |
-            (trial<sizeof cases/sizeof cases[0] ? UINT64_C(0x400) : 0);
+            ((seed & 2) ? UINT64_C(0x400) : 0);
         const SkrX64SystemState initial={
             .registers={[9]=DATA_VA}, .rip=CODE_VA,
-            .rflags=fixed | (trial<sizeof cases/sizeof cases[0] ? UINT64_C(0x8d5) : 0),
+            .rflags=fixed | ((seed & 1) ? UINT64_C(0x8d5) : 0),
             .defined_flags=SKR_X64_SYSTEM_DEFINED_FLAGS
         };
         SkrX64SystemState state=initial;
