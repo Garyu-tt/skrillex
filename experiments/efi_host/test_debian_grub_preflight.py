@@ -41,7 +41,8 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False):
     if map_only or large_arena:
         assert "6 regions, 2682880/2682880 bytes, entry 0x11000 RX" in valid.stdout
     if first_entry:
-        assert "Entry stop: retired=45 RIP=0x14daf status=unsupported guest instruction" in valid.stdout
+        assert "Entry service boundary: OpenProtocol (not dispatched)" in valid.stdout
+        assert "Entry stop: retired=55 RIP=0x6003 outside image code" in valid.stdout
     if large_arena:
         assert "8192 pages allocated, 16 more allocated" in valid.stdout
     with tempfile.TemporaryDirectory() as temp:

@@ -61,6 +61,7 @@ static int first_entry(SkrMachine *map, const SkrPe64Image *image,
     size_t retired=0;
     for (unsigned step=0; step<BUDGET; ++step) {
         if (state.rip<image->code_start || state.rip-image->code_start>=image->code_size) {
+            if (state.rip==THUNK+3) puts("Entry service boundary: OpenProtocol (not dispatched)");
             printf("Entry stop: retired=%zu RIP=0x%" PRIx64 " outside image code\n",retired,state.rip);
             return 0;
         }
