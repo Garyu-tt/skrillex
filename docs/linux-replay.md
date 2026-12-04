@@ -11,3 +11,13 @@ The second real Ubuntu diagnostic (47407744501) reached 334506 retired instructi
 Ubuntu linux-image-6.8.0-151-generic (6.8.0-151.151), 512 MiB, reference execution: run 47413878469 stopped after 27,218,944 instructions at SHR BX,4. Run 47414208029 on f7804d1 completed its 100,000,000-instruction budget at RIP 0x0501266a, with no /init marker. The subsequent diagnostic used a 1,000,000,000-instruction budget with a 900-second timeout; the current PCI diagnostic uses 1,500,000,000 instructions with a 1,500-second timeout and a 100,000,000-instruction fallback. The workflow records the actual package version, input hashes and stop evidence; this is not a boot-success gate. The ISA overlay remains partial and cites the specific tests for ADC and SHR rather than claiming complete instruction families.
 
 The direct replay platform now models an empty PCI configuration mechanism #1 bus (CF8 address latch and CFC–CFF data window). With CF8 bit 31 set, absent functions read as all ones and writes have no effect. With bit 31 clear, accesses to the data window remain unmapped and fault, as do unrelated ports. No PCI devices, PCI routing, or host port access are provided. Run 47418710387 reached 995,550,791 retired instructions and stopped on an OUT to CF8 in the higher-half kernel; the next diagnostic uses a 1.5-billion-instruction budget.
+
+Append `--checkpoint` for one versioned diagnostic line on stderr with the selected architectural registers, LAPIC state, the guest PCI CF8 latch and a digest of the guest RAM. Compare it with the stop and guest serial reports using the same kernel, initrd, RAM and instruction budget. The checksum detects divergence in the tested replay; this is not a save state, integrity attestation, or boot result. The default CLI and its guest-only stdout are unchanged.
+
+For a long standalone replay add `--progress-every=50000000` to report exact
+retirement milestones with current RIP on stderr. Each milestone is flushed
+before the next slice, so it remains visible if the host kills the replay.
+Choose a positive interval no greater than the total budget (at most 2,000
+milestones). The runner call count can increase; the total budget, guest serial
+output, and meaning of the final stop or `/init` marker do not change. This is
+a diagnostic, not a saved state or a proof of boot.
