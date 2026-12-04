@@ -29,6 +29,41 @@ static void instruction_fixture(void) {
  assert(ip==base+size&&!fault&&steps==9);
  free(image);free(stack);image=stack=NULL;size=0;
 }
+/* Incomplete instruction bytes or inaccessible operands cannot modify
+ * guest memory/registers/flags. The complete shift is the positive control. */
+static void group2_fault_fixture(void){
+ uint8_t code[8];
+ uint8_t saved_teb[sizeof teb];memcpy(saved_teb,teb,sizeof teb);
+ base=0x400000;image=code;
+ for(unsigned width=8;width<=32;width*=2){
+  unsigned prefix=width==16;
+  if(prefix)code[0]=0x66;
+  for(unsigned scenario=0;scenario<5;scenario++){
+   code[prefix]=(scenario==1||scenario==4)?(width==8?0xc0:0xc1):(width==8?0xd0:0xd1);
+   code[prefix+1]=scenario==1?0xe0:scenario==2?0x25:0x20;
+   code[prefix+2]=scenario==4?1:0;
+   size=prefix+(scenario==0?1:scenario==2||scenario==4?3:2);
+   ip=base;fault=0;steps=17;
+   for(unsigned i=0;i<8;i++)r[i]=0x12345678u+i;
+   r[0]=scenario==0||scenario==4?TEBBASE:scenario==1?0xa5b60181u:0;
+   zflag=0;sflag=1;cflag=0;oflag=1;pflag=0;aflag=1;dflag=1;
+   teb[0]=0x81;teb[1]=0x12;teb[2]=0x34;teb[3]=0x56;
+   uint32_t before[8];memcpy(before,r,sizeof r);
+   if(scenario==4){
+    assert(step()&&!fault&&steps==18&&ip==base+size);
+    assert(teb[0]==2&&teb[1]==(width==8?0x12:0x25));
+    assert(teb[2]==(width==32?0x68:0x34)&&teb[3]==(width==32?0xac:0x56));
+    assert(cflag==(width==8)&&!zflag&&dflag==1);
+   }else{
+    assert(!step()&&fault&&steps==17);
+    assert(teb[0]==0x81&&teb[1]==0x12&&teb[2]==0x34&&teb[3]==0x56);
+    assert(zflag==0&&sflag==1&&cflag==0&&oflag==1&&pflag==0&&aflag==1&&dflag==1);
+   }
+   assert(memcmp(before,r,sizeof r)==0);
+  }
+ }
+ memcpy(teb,saved_teb,sizeof teb);image=NULL;size=0;fault=0;
+}
 static void aad_fixture(void){
  static const struct { uint16_t ax; uint8_t radix, result, even_parity; } cases[]={
   {0x0203,10,23,1}, {0xff01,0,1,0}, {0x1000,16,0,1}, {0x0101,127,128,0}
@@ -617,4 +652,4 @@ static void d3d_fixture(void){
  assert(d3d_fixture_call(com_token(dev,2),(uint32_t[]){dev},1)==0&&!color_buffer&&!depth_buffer&&!d3d_root.refs);
  d3d_cleanup();free(image);free(stack);free(heap);image=stack=heap=NULL;size=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());dynamic_import_fixture();instruction_fixture();group2_fault_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
