@@ -84,6 +84,20 @@ def main():
                                    capture_output=True, timeout=30)
         assert empty_bus.returncode == 3 and empty_bus.stdout == bytes.fromhex("00 ff ff ff ff"), empty_bus
         assert b"stop=guest halted until an eligible interrupt" in empty_bus.stderr, empty_bus
+        # Disabled configuration data ports are unmapped, even after an enabled latch.
+        for setup in ("", "ba f8 0c 00 00 b8 00 12 34 80 ef b8 00 12 34 00 ef"):
+            for port, opcode in ((0xcfc, "ed"), (0xcfe, "66 ed"), (0xcff, "ec"),
+                                 (0xcfc, "ef"), (0xcfe, "66 ef"), (0xcff, "ee")):
+                disabled = image()
+                code = (bytes.fromhex(setup) + b"\xba" + struct.pack("<I", port)
+                        + bytes.fromhex(opcode + " f4"))
+                disabled[3072:3072 + len(code)] = code
+                kernel.write_bytes(disabled)
+                rejected = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
+                                          capture_output=True, timeout=30)
+                assert rejected.returncode == 3 and not rejected.stdout, rejected
+                assert b"stop=guest port I/O fault" in rejected.stderr, rejected
+                assert f"port={port:04x}".encode() in rejected.stderr, rejected
         # Unrelated ports remain fail-closed.
         unknown_port = image()
         unknown_port[3072:3078] = bytes.fromhex("ba 34 12 00 00 ec")
