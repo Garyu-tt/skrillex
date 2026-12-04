@@ -3,6 +3,24 @@
 #include "../source/main.c"
 #undef main
 #include <assert.h>
+/* Nonzero masked full-width ROL/ROR update CF even when data is unchanged.
+ * Full-ring RCL/RCR and a masked zero count leave CF unchanged. */
+static void rotate_full_width_fixture(void){
+ unsigned old[]={zflag,sflag,cflag,oflag,pflag,aflag,dflag};
+ for(unsigned w=8;w<=16;w*=2)for(unsigned g=0;g<4;g++)
+ for(unsigned a=0;a<(1u<<w);a++)for(unsigned carry=0;carry<2;carry++)
+ for(unsigned count=0;count<64;count++){
+  unsigned masked=count&31;
+  if(masked%(w+(g>=2)))continue;
+  unsigned expected=!masked||g>=2?carry:g==0?(a&1u):((a>>(w-1))&1u);
+  cflag=carry;zflag=1;sflag=0;pflag=1;aflag=0;dflag=1;oflag=1;
+  assert(shift_group(g,a,count,w)==a&&cflag==expected);
+  assert(zflag==1&&sflag==0&&pflag==1&&aflag==0&&dflag==1);
+  if(!masked)assert(oflag==1); /* OF is undefined for nonzero multi-bit rotates. */
+ }
+ zflag=old[0];sflag=old[1];cflag=old[2];oflag=old[3];
+ pflag=old[4];aflag=old[5];dflag=old[6];
+}
 static void instruction_fixture(void) {
  static const uint8_t program[]={
   0xb8,0x81,0x80,0x34,0x12, /* mov eax,12348081h */
@@ -652,4 +670,4 @@ static void d3d_fixture(void){
  assert(d3d_fixture_call(com_token(dev,2),(uint32_t[]){dev},1)==0&&!color_buffer&&!depth_buffer&&!d3d_root.refs);
  d3d_cleanup();free(image);free(stack);free(heap);image=stack=heap=NULL;size=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());dynamic_import_fixture();instruction_fixture();group2_fault_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();dynamic_import_fixture();instruction_fixture();group2_fault_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
