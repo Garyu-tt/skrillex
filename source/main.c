@@ -1322,9 +1322,13 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  case 0x9e:v=r[0]>>8;cflag=v&1;pflag=v>>2&1;aflag=v>>4&1;zflag=v>>6&1;sflag=v>>7&1;break;
  case 0x9f:v=2|cflag|(pflag<<2)|(aflag<<4)|(zflag<<6)|(sflag<<7);put8((Operand){1,4,0},v);break;
  case 0xc2:v=imm16();ip=pop();r[4]=ga(r[4],v);break;case 0xc3:ip=pop();break;case 0xc9:r[4]=r[5];r[5]=pop();break;
- case 0xa0:v=imm();put8((Operand){1,0,0},get8((Operand){0,0,fs?ga(v,TEBBASE):v}));break;
- case 0xa2:v=imm();put8((Operand){0,0,fs?ga(v,TEBBASE):v},r[0]);break;
- case 0xa1:v=imm();r[0]=read32(fs?ga(v,TEBBASE):v);break;case 0xa3:v=imm();write32(fs?ga(v,TEBBASE):v,r[0]);break;
+ case 0xa0:case 0xa1:case 0xa2:case 0xa3:
+  v=imm();if(fault){ip=start;break;}a=fs?ga(v,TEBBASE):v;
+  if(op==0xa0){b=get8((Operand){0,0,a});if(!fault)put8((Operand){1,0,0},b);}
+  else if(op==0xa1){b=read32(a);if(!fault)r[0]=b;}
+  else if(op==0xa2)put8((Operand){0,0,a},r[0]);else write32(a,r[0]);
+  if(fault)ip=start;
+  break;
  case 0x89:case 0x8b:case 0x8d:case 0x31:case 0x33:case 0x2b:case 0x29:case 0x85:case 0x01:case 0x03:case 0x39:case 0x3b:case 0x21:case 0x23:case 0x09:case 0x0b:case 0x11:case 0x13:case 0x19:case 0x1b:
  m=byte();g=m>>3&7;o=decode(m,op==0x8d?0:fs);if(fault)break;
  if(op==0x89)put(o,r[g]);else if(op==0x8b)r[g]=get(o);else if(op==0x8d){if(o.reg)goto unsupported;r[g]=o.addr;}
