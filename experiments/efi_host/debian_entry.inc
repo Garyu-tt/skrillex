@@ -113,7 +113,24 @@ static int allocate_reference(const SkrMachine *map, const SkrX64MmuConfig *pagi
             skr_x64_mmu_probe(map,paging,out+i,SKR_X64_MMU_READ,3,&walked) ||
             walked.physical_address!=out+i) return 0;
     }
+    /* The exact-address ABI already contains the requested address in the
+       caller's slot. Verify ownership, not just success and that address. */
+    const uint64_t key=pages->key, arena_address=observed_le(maximum,8);
+    uint64_t first=0;
+    if (exact) {
+        if (arena_address<pages->base) return 0;
+        first=(arena_address-pages->base)/SKR_EFI_PAGE_BYTES;
+        if (first>=pages->count || 8192>pages->count-first) return 0;
+        for (uint64_t n=first; n<first+8192; ++n)
+            if (pages->allocated[n]) return 0;
+    }
     state->registers[0]=skr_efi_call_page_service(pages,slot,state->registers);
+    if (exact && !state->registers[0]) {
+        if (pages->key!=key+1) return 0;
+        for (uint64_t n=first; n<first+8192; ++n)
+            if (!pages->allocated[n]) return 0;
+        puts("Exact arena ownership verified: 8192 pages");
+    }
     *return_pc=resume;
     *address=0;
     if (!state->registers[0] && skr_machine_read_le(map,out,8,address)) return 0;
