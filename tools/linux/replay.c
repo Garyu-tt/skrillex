@@ -92,13 +92,50 @@ static int canonical(uint64_t address) {
     return address <= UINT64_C(0x00007fffffffffff) ||
            address >= UINT64_C(0xffff800000000000);
 }
+/* Optional comparison evidence, not a restore format. Encode values
+   explicitly: raw C structs contain padding and are not a portable digest. */
+static void checkpoint(const SkrX64SystemState *cpu, const SkrX64MmuConfig *paging,
+                       const SkrX64SystemConfig *system, const SkrX64Lapic *lapic,
+                       const ReplayDevices *devices, const uint8_t *ram, size_t ram_size) {
+    uint64_t hash = UINT64_C(14695981039346656037);
+    for (size_t i = 0; i < ram_size; ++i)
+        hash = (hash ^ ram[i]) * UINT64_C(1099511628211);
+    fprintf(stderr, "checkpoint-v2 ram-bytes=%zu ram-fnv1a=%016" PRIx64
+                    " rip=%016" PRIx64 " rflags=%016" PRIx64 " defined=%016" PRIx64
+                    " cr2=%016" PRIx64 " cr3=%016" PRIx64 " cr4=%016" PRIx64
+                    " cs=%04x ss=%04x halted=%u shadow=%u gprs=",
+            ram_size, hash, cpu->rip, cpu->rflags, cpu->defined_flags,
+            cpu->cr2, cpu->cr3_loaded ? cpu->cr3 : paging->cr3,
+            cpu->cr4_loaded ? cpu->cr4 : paging->cr4,
+            (unsigned)(cpu->segments_loaded ? cpu->cs : system->idt.cs),
+            (unsigned)(cpu->segments_loaded ? cpu->ss : system->idt.ss),
+            cpu->halted, cpu->interrupt_shadow);
+    for (size_t i = 0; i < 16; ++i)
+        fprintf(stderr, "%s%016" PRIx64, i ? "," : "", cpu->registers[i]);
+    fprintf(stderr, " lapic=%u:%08x:%08x", (unsigned)lapic->mapped,
+            (unsigned)lapic->tpr, (unsigned)lapic->svr);
+    for (size_t i = 0; i < 8; ++i)
+        fprintf(stderr, ":%08x/%08x", (unsigned)lapic->irr[i], (unsigned)lapic->isr[i]);
+    fprintf(stderr, " pci-cf8=%08" PRIx32 "\n", devices->pci_address);
+}
+
 int main(int argc, char **argv) {
-    uint64_t mib, budget;
-    if (argc != 6 || sizeof(size_t) < 8 || !number(argv[3], &mib) ||
+    uint64_t mib, budget, progress = 0;
+    int report_checkpoint = 0, bad_option = 0;
+    static const char progress_option[] = "--progress-every=";
+    for (int i = 6; i < argc; ++i) {
+        if (!report_checkpoint && !strcmp(argv[i], "--checkpoint")) report_checkpoint = 1;
+        else if (!progress && !strncmp(argv[i], progress_option, sizeof progress_option - 1) &&
+                 number(argv[i] + sizeof progress_option - 1, &progress) && progress) {}
+        else bad_option = 1;
+    }
+    if (argc < 6 || bad_option || sizeof(size_t) < 8 || !number(argv[3], &mib) ||
         mib < 32 || mib > 1024 || !number(argv[4], &budget) ||
         !budget || budget > UINT64_C(2000000000) ||
+        (progress && (progress > budget || budget / progress > 2000)) ||
         (strcmp(argv[5], "reference") && strcmp(argv[5], "native"))) {
-        fprintf(stderr, "Usage: %s bzImage initrd-or-- RAM-MiB instruction-budget reference|native\n", argv[0]);
+        fprintf(stderr, "Usage: %s bzImage initrd-or-- RAM-MiB instruction-budget reference|native "
+                        "[--checkpoint] [--progress-every=INSTRUCTIONS]\n", argv[0]);
         return 2;
     }
     const size_t ram_size = (size_t)mib * MIB;
@@ -192,15 +229,25 @@ int main(int argc, char **argv) {
        without retiring an instruction. Resume their committed restart state.
        Independently bound runner calls and canonical-half transitions. */
     unsigned calls = 0, transitions = 0;
+    uint64_t next_progress = progress;
     const unsigned max_calls = 262144;
     for (; calls < max_calls && total < budget;) {
         const uint64_t old_rip = state.rip, old_count = state.registers[1];
         const uint64_t start = old_rip >> 63 ? UINT64_C(0xffff800000000000) : 0;
         if (!canonical(old_rip)) break;
         ++calls;
+        uint64_t slice = budget - total;
+        if (progress && next_progress - total < slice)
+            slice = next_progress - total;
         status = skr_x64_run_system(&machine, &paging, &system, start,
-                    (size_t)(UINT64_C(1) << 47), &state, (size_t)(budget - total), mode, &result);
+                    (size_t)(UINT64_C(1) << 47), &state, (size_t)slice, mode, &result);
         total += result.instructions;
+        if (progress && total == next_progress) {
+            fprintf(stderr, "progress retired=%" PRIu64 " rip=%016" PRIx64 "\n",
+                    total, state.rip);
+            fflush(stderr);
+            next_progress += progress;
+        }
         if (status == SKR_X64_RUN_BUDGET_EXHAUSTED && total < budget) {
             if (result.instructions ||
                 (state.rip == old_rip && state.registers[1] < old_count))
@@ -243,6 +290,7 @@ int main(int argc, char **argv) {
         }
         fputc('\n', stderr);
     }
+    if (report_checkpoint) checkpoint(&state, &paging, &system, &lapic, &serial, ram, ram_size);
     /* No stop status, including HLT, is a claim that Linux booted. */
     rc = 3;
 done:

@@ -41,27 +41,9 @@ jobs:
         run: |
           set -euo pipefail
           cd build/real-linux
-          status=0
-          timeout 1500s ../linux-replay bzImage initramfs.gz 512 1500000000 reference > serial.log 2> stop.log || status=$?
-          printf 'exit=%s\n' "$status" | tee result.txt
-          cat stop.log
-          tail -c 16384 serial.log
-          if tr -d '\r' < serial.log | grep -Fxq SKRILLEX_INIT_OK; then
-            echo 'LINUX_INIT_MARKER=observed' | tee -a result.txt
-          else
-            echo 'LINUX_INIT_MARKER=not_observed' | tee -a result.txt
-          fi
-          # Diagnostic success means a recorded runtime stop or bounded timeout,
-          # not a successful Linux boot. Invalid inputs/crashes fail this job.
-          case "$status" in 3|124) ;; *) exit 1 ;; esac
-          if [ "$status" = 3 ]; then grep -q '^stop=' stop.log; fi
-          if [ "$status" = 124 ]; then
-            status=0
-            timeout 120s ../linux-replay bzImage initramfs.gz 512 100000000 reference > short-serial.log 2> short-stop.log || status=$?
-            printf 'short_exit=%s\n' "$status" | tee -a result.txt
-            cat short-stop.log
-            case "$status" in 3|124) ;; *) exit 1 ;; esac
-          fi
+          # A bounded diagnostic is not proof of boot. Keep receipts from
+          # this invocation; do not replace timed-out evidence with a rerun.
+          bash ../../tools/linux/run_bounded_replay.sh ../linux-replay bzImage initramfs.gz 512 1500000000 1500s 50000000
       - name: Publish diagnostic evidence
         if: always()
         uses: actions/upload-artifact@v4
