@@ -228,7 +228,7 @@ static int first_entry(SkrMachine *map, const SkrPe64Image *image,
         .rflags=2,.defined_flags=SKR_X64_SYSTEM_DEFINED_FLAGS,
         .registers={[1]=IMAGE_HANDLE,[2]=TABLE,[4]=0x8000-40}};
     size_t retired=0;
-    int allocated=0, pooled=0, described=0, exact_allocated=0;
+    int allocated=0, pooled=0, described=0, exact_allocated=0, second_pooled=0;
     for (unsigned step=0; step<budget; ++step) {
         if (state.rip<image->code_start || state.rip-image->code_start>=image->code_size) {
             uint64_t resume,address=0;
@@ -236,8 +236,9 @@ static int first_entry(SkrMachine *map, const SkrPe64Image *image,
             /* AllocateMaxAddress bounds the end of the range; it need not select
                the highest fitting range. Both services share the same arena. */
             const int exact=described && !exact_allocated;
+            const int second_pool=exact_allocated && !second_pooled && state.registers[8]==0x7e28;
             const unsigned slot=(service==THUNK && (!allocated || exact))?SKR_EFI_ALLOCATE_PAGES_SLOT:
-                (service==THUNK+5 && allocated && !pooled)?SKR_EFI_ALLOCATE_POOL_SLOT:0;
+                (service==THUNK+5 && allocated && (!pooled || second_pool))?SKR_EFI_ALLOCATE_POOL_SLOT:0;
             if ((service==THUNK+3 &&
                  open_reference_protocol(map,paging,image,&state,IMAGE_HANDLE,LOADED_IMAGE,&resume)) ||
                 (slot && allocate_reference(map,paging,image,&state,pages,slot,exact,&resume,&address)) ||
@@ -258,7 +259,10 @@ static int first_entry(SkrMachine *map, const SkrPe64Image *image,
                     printf("AllocatePages returned: status=0x%" PRIx64 " pages=%u address=0x%" PRIx64
                            " resume RIP=0x%" PRIx64 "\n",state.registers[0],exact?8192u:6u,address,state.rip);
                 }else if (service==THUNK+5) {
-                    pooled=1;
+                    if (pooled) {
+                        second_pooled=1;
+                        printf("Second ");
+                    } else pooled=1;
                     printf("AllocatePool returned: status=0x%" PRIx64 " size=24 address=0x%" PRIx64
                            " resume RIP=0x%" PRIx64 "\n",state.registers[0],address,state.rip);
                 }else if (service==THUNK+2) {
