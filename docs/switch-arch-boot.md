@@ -1,0 +1,129 @@
+# Switch boot target: Hekate, Skrillex and Arch x86-64
+
+Keep the physical host and guest boot paths separate:
+
+1. **Physical Switch:** Hekate loads a supported **Switchroot L4T** ARM64
+   host profile. Start the ARM64 Linux build of Skrillex on that host.
+   The already-tested libnx homebrew NRO remains a separate Horizon smoke
+   test; it is not a Hekate payload or a Linux System-mode entry point.
+2. **Emulated x86-64 machine:** virtual x86-64 firmware loads
+   `EFI/BOOT/BOOTX64.EFI` from the guest EFI System Partition (ESP).
+   That executable is standalone GRUB for **x86_64-efi**, not an ARM
+   GRUB binary. GRUB loads the Arch kernel and initramfs, then the kernel
+   mounts the guest root filesystem by GPT PARTUUID.
+3. **Guest OS:** start with Arch's standard x86-64 `linux` package and its
+   matching initramfs on a plain GPT guest image. Keep the kernel and
+   initramfs hashes in every replay report. Do not select ARM Arch for
+   this guest or point the guest root at the Switch's physical storage.
+   Use the [Arch 2026.12.01 x86-64 release](https://archlinux.org/releng/releases/2026.12.01/)
+   as the initial reference; record the exact kernel and initramfs selected.
+
+The host handoff and guided Hekate entry come from the selected Switchroot
+distribution. See [Hekate configuration](https://github.com/CTCaer/hekate#bootloader-configuration)
+[the Switchroot boot stack](https://wiki.switchroot.org/wiki/linux/linux-bootstack-documentation)
+and [Arch GRUB UEFI installation](https://wiki.archlinux.org/title/GRUB#UEFI_systems).
+Do not add a payload entry pointing at the NRO. Keep any host test on a
+separate SD card from the current Switch installation.
+
+## Build the guest boot tree (no disk writes)
+
+Install or provide GRUB's `x86_64-efi` modules and host utilities. Supply
+boot files from a known Arch x86-64 release and the PARTUUID of the *guest*
+root partition. The output is a new directory, not a mounted-device target:
+
+```sh
+python3 tools/linux/make_arch_grub_bundle.py \
+  --kernel path/to/vmlinuz-linux \
+  --initramfs path/to/initramfs-linux.img \
+  --root-partuuid YOUR-GUEST-ROOT-GPT-PARTUUID \
+  build/arch-guest-esp
+(cd build/arch-guest-esp && sha256sum -c SHA256SUMS)
+```
+
+The reproducibility checkpoints are: host entered; guest firmware loaded
+the actual GRUB EFI executable; GRUB loaded the pinned x86-64 kernel and
+initramfs; the kernel ran `/init`; the Arch root mounted and reported
+`uname -m` as `x86_64`. A console marker emitted by the direct kernel replay
+tests the kernel and is not evidence that GRUB ran.
+
+## Implementation boundary
+
+The current System runner has prepared AMD64 paging, local APIC and
+a VirtIO-MMIO block device, but does not yet expose a guest EFI system
+table, EFI memory map or a firmware-visible boot disk. The first GRUB
+reference test should use QEMU/OVMF and a separate guest disk; success in
+that reference does not mean Skrillex itself can load GRUB. Missing
+Skrillex pieces are the ARM64 host launch frontend, the guest EFI
+firmware or a compatible boot-services bridge, and a boot disk that both
+GRUB and the Arch kernel can read. The direct bzImage replay remains
+valuable while the GRUB path is implemented separately.
+
+## Reference boot verified with QEMU and OVMF
+
+A disk-only QEMU 10.2.1 / OVMF run loaded the standalone GRUB 2.14
+executable from a FAT32 ESP on a GPT image. No QEMU `-kernel`, `-initrd`
+or network boot option was used. The serial log showed the firmware
+starting the disk's boot option, the GRUB menu, Linux identifying the
+`BOOT_IMAGE=/vmlinuz-linux` argument, and then:
+
+```text
+Run /init as init process
+SKRILLEX_INIT_OK
+```
+
+This control used the x86-64 WSL test kernel
+`6.18.33.2-microsoft-standard-WSL2` and the minimal archive from
+`tools/linux/make_smoke_initramfs.py`. The second GPT partition was
+empty: the smoke `/init` runs in RAM. The menu label names the intended
+Arch profile, not the kernel actually used for this control. This
+verifies the produced EFI bundle in QEMU, not Skrillex firmware or
+booting Arch on the physical Switch.
+
+To reproduce the control, use a **new regular file** as a GPT disk image
+with a FAT32 ESP containing the whole bundle tree. Create a second
+partition with the PARTUUID supplied to the bundle generator. Copy the
+OVMF variable template to a writable regular file in the test directory
+and launch with:
+
+```sh
+qemu-system-x86_64 -M q35 -accel tcg -m 1024 -smp 2 \
+  -drive if=pflash,format=raw,unit=0,readonly=on,file=/path/to/OVMF_CODE_4M.fd \
+  -drive if=pflash,format=raw,unit=1,file=guest-vars.fd \
+  -drive if=none,id=guestdisk,format=raw,file=guest.img,snapshot=on \
+  -device ide-hd,drive=guestdisk,bootindex=1 -boot strict=on \
+  -display none -monitor none -serial file:serial.log -nic none -no-reboot
+```
+
+A matching `SKRILLEX_INIT_OK` line is the test success condition. The
+minimal smoke process deliberately waits instead of powering off; stop
+the virtual machine after the marker. Validating actual Arch additionally
+requires its own matching kernel and initramfs, a populated root partition
+and proof that the guest boots from it.
+
+## Arch live reference profile
+
+The Arch 2026.12.01 ISO is usable as a read-only live root on a second
+guest drive. Verify its SHA256 against the [official release](https://archlinux.org/releng/releases/2026.12.01/).
+Extract the kernel and initramfs from `arch/boot/x86_64/` on that ISO.
+Use the ISO filesystem ID from `loader/entries/01-archiso-linux.conf`
+rather than passing an installed-root PARTUUID:
+
+```sh
+python3 tools/linux/make_arch_grub_bundle.py \
+  --kernel extracted/arch/boot/x86_64/vmlinuz-linux \
+  --initramfs extracted/arch/boot/x86_64/initramfs-linux.img \
+  --archiso-search-uuid 2026-12-01-16-10-24-00 \
+  build/arch-live-esp
+(cd build/arch-live-esp && sha256sum -c SHA256SUMS)
+```
+
+For the Q35 control above, use a FAT32 ESP large enough for the official
+initramfs. Put the GPT boot disk on `bus=ide.0` with `bootindex=1`;
+add the verified ISO as a read-only CD drive on `bus=ide.1`, without a
+boot index. The OVMF boot option must start the GPT disk, not the ISO.
+The sole purpose of the ISO drive is to supply the live root filesystem.
+Do not pass a kernel or initramfs directly to QEMU.
+
+The Arch reference mounted the ISO from `/dev/sr0`, mounted its SquashFS
+root and ran Arch's systemd as PID 1. This is a live Arch boot in QEMU,
+not an installed Arch root and not a boot inside Skrillex.

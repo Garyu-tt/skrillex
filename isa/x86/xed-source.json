@@ -1,0 +1,7 @@
+{
+  "default_scope": "base",
+  "license": "Apache-2.0",
+  "name": "intel-xed",
+  "revision": "65b44abb914477fa25fbe78f0dcc6abd4d6586f1",
+  "url": "https://github.com/intelxed/xed"
+}

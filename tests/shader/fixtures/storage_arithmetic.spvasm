@@ -1,0 +1,43 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Exact source fixture for the bounded SKRILLEX compute translation subset.
+
+OpCapability Shader
+OpMemoryModel Logical GLSL450
+OpEntryPoint GLCompute %main "main" %global_id %output_buffer
+OpExecutionMode %main LocalSize 64 1 1
+OpDecorate %global_id BuiltIn GlobalInvocationId
+OpDecorate %words ArrayStride 4
+OpMemberDecorate %Buffer 0 Offset 0
+OpDecorate %Buffer Block
+OpDecorate %output_buffer DescriptorSet 0
+OpDecorate %output_buffer Binding 0
+
+%void = OpTypeVoid
+%uint = OpTypeInt 32 0
+%uvec3 = OpTypeVector %uint 3
+%words = OpTypeRuntimeArray %uint
+%Buffer = OpTypeStruct %words
+%input_uvec3 = OpTypePointer Input %uvec3
+%buffer_pointer = OpTypePointer StorageBuffer %Buffer
+%element_pointer = OpTypePointer StorageBuffer %uint
+%function_type = OpTypeFunction %void
+
+%zero = OpConstant %uint 0
+%multiplier = OpConstant %uint 0x01020305
+%addend = OpConstant %uint 0x2468ace0
+%xor_mask = OpConstant %uint 0x13579bdf
+
+%global_id = OpVariable %input_uvec3 Input
+%output_buffer = OpVariable %buffer_pointer StorageBuffer
+
+%main = OpFunction %void None %function_type
+%entry = OpLabel
+%invocation = OpLoad %uvec3 %global_id
+%index = OpCompositeExtract %uint %invocation 0
+%multiplied = OpIMul %uint %index %multiplier
+%added = OpIAdd %uint %multiplied %addend
+%mixed = OpBitwiseXor %uint %added %xor_mask
+%destination = OpAccessChain %element_pointer %output_buffer %zero %index
+OpStore %destination %mixed
+OpReturn
+OpFunctionEnd

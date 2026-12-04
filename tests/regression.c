@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Public synthetic instruction fixtures; no game binary required. */
 #define main skrillex_runtime_main
 #include "../source/main.c"
@@ -268,6 +269,31 @@ static void cmpxchg8b_fixture(void){
  assert(!step()&&!fault&&steps==2);
  free(image);free(stack);image=stack=NULL;size=0;steps=0;
 }
+static void stack_forms_fixture(void){
+ static const uint8_t code[]={
+  0x8f,0xc3, /* pop ebx */
+  0x8f,0x04,0x24, /* pop [esp] */
+  0x66,0x8f,0xc1, /* pop cx */
+  0x66,0xff,0xf1, /* push cx */
+  0x8f,0xc4, /* pop esp */
+  0x8f,0xc8, /* invalid group */
+  0x8f,0x05,0x00,0x00,0x00,0x00 /* invalid destination */
+ };
+ base=0x400000;size=512;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);memcpy(image,code,sizeof code);
+ fault=0;ip=base;steps=0;memset(r,0,sizeof r);
+ uint32_t sp=BASESTACK+STACKSIZE-64;r[4]=sp;
+ write32(sp,0x11223344);write32(sp+4,0xaabbccdd);write32(sp+8,0x55667788);
+ cflag=zflag=sflag=oflag=pflag=aflag=dflag=1;
+ assert(step()&&r[3]==0x11223344&&r[4]==sp+4);
+ assert(step()&&r[4]==sp+8&&read32(sp+8)==0xaabbccdd);
+ r[1]=0x12340000;assert(step()&&r[1]==0x1234ccdd&&r[4]==sp+10);
+ assert(step()&&r[4]==sp+8&&get16((Operand){0,0,sp+8})==0xccdd);
+ write32(sp+8,sp+24);assert(step()&&r[4]==sp+24);
+ assert(cflag&&zflag&&sflag&&oflag&&pflag&&aflag&&dflag);
+ assert(!step()&&r[4]==sp+24&&!fault&&steps==5);
+ assert(!step()&&r[4]==sp+24&&fault&&steps==5);
+ free(image);free(stack);image=stack=NULL;size=0;steps=fault=0;
+}
 static void tsc_fixture(void){
  static const uint8_t program[]={0x0f,0x31,0x0f,0x31,0x0f,0xa2};
  base=0x400000;size=512;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);memcpy(image,program,sizeof program);
@@ -345,11 +371,65 @@ static uint32_t kernel_fixture_call(const char*name,const uint32_t*args,unsigned
  for(unsigned i=0;i<n;i++)write32(sp+4*i,args[i]);
  uint32_t token=kernel_export(name);assert(token&&api_call(token,1)==1&&!fault&&r[4]==sp+4*n);return r[0];
 }
+static void launch_identity_fixture(void){
+ base=0x400000;size=0x1000;image=calloc(1,size);stack=calloc(1,STACKSIZE);
+ heap=calloc(1,HEAPSIZE);assert(image&&stack&&heap);
+ fault=0;import_count=api_calls=0;memset(r,0,sizeof r);
+ const uint32_t output=base+0x100;
+ static const char module[]="C:\\guest\\Alpha Console.exe";
+ static const char command[]="\"C:\\guest\\Alpha Console.exe\"";
+ char wide_ascii[80];
+ set_guest_launch_identity("/reference/private/Alpha Console.exe");
+ uint32_t a=kernel_fixture_call("GetCommandLineA",NULL,0);
+ uint32_t w=kernel_fixture_call("GetCommandLineW",NULL,0);
+ assert(!memcmp(ptr(a,sizeof command),command,sizeof command));
+ assert(guest_ascii(w,wide_ascii,sizeof wide_ascii,1)&&!strcmp(wide_ascii,command));
+ assert(kernel_fixture_call("GetModuleFileNameA",(uint32_t[]){0,output,80},3)==
+        sizeof module-1&&!memcmp(ptr(output,sizeof module),module,sizeof module));
+ assert(kernel_fixture_call("GetModuleFileNameW",(uint32_t[]){base,output,80},3)==
+        sizeof module-1&&guest_ascii(output,wide_ascii,sizeof wide_ascii,1)&&
+        !strcmp(wide_ascii,module));
+ assert(kernel_fixture_call("GetCurrentDirectoryW",(uint32_t[]){80,output},2)==
+        sizeof "C:\\guest"-1&&guest_ascii(output,wide_ascii,sizeof wide_ascii,1)&&
+        !strcmp(wide_ascii,"C:\\guest"));
+
+ /* Changing the loaded basename updates both projections and keeps the
+    wide Unicode code point while the ANSI view applies the 1252 fallback. */
+ set_guest_launch_identity("D:\\Other workload\\r\xc3\xa9-\xf0\x9f\x94\xa7.exe");
+ static const char module_a[]="C:\\guest\\r\xe9-_.exe";
+ static const uint16_t module_w[]={'C',':','\\','g','u','e','s','t','\\',
+                                   'r',0xe9,'-',0xd83d,0xdd27,'.','e','x','e',0};
+ assert(kernel_fixture_call("GetModuleFileNameA",(uint32_t[]){0,output,80},3)==
+        sizeof module_a-1&&!memcmp(ptr(output,sizeof module_a),module_a,sizeof module_a));
+ unsigned units=sizeof module_w/sizeof module_w[0];
+ assert(kernel_fixture_call("GetModuleFileNameW",(uint32_t[]){0,output,units},3)==
+        units-1);
+ for(unsigned i=0;i<units;i++)assert(le16(ptr(output+2*i,2))==module_w[i]);
+ w=kernel_fixture_call("GetCommandLineW",NULL,0);
+ assert(le16(ptr(w,2))=='"');
+ for(unsigned i=0;i<units-1;i++)assert(le16(ptr(w+2*(i+1),2))==module_w[i]);
+ assert(le16(ptr(w+2*units,2))=='"'&&le16(ptr(w+2*(units+1),2))==0);
+
+ char longest[256];memset(longest,'r',sizeof longest-1);longest[sizeof longest-1]=0;
+ set_guest_launch_identity(longest);
+ a=kernel_fixture_call("GetCommandLineA",NULL,0);
+ w=kernel_fixture_call("GetCommandLineW",NULL,0);
+ uint32_t env=kernel_fixture_call("GetEnvironmentStringsW",NULL,0);
+ static const char prefix[]="\"C:\\guest\\";
+ unsigned longest_command=(unsigned)(sizeof prefix-1+sizeof longest);
+ assert(a+longest_command+1<=env&&env+4<=w);
+ assert(!memcmp(ptr(a,sizeof prefix-1),prefix,sizeof prefix-1)&&
+        *ptr(a+longest_command-1,1)=='"'&&*ptr(a+longest_command,1)==0);
+ assert(le16(ptr(w+2*(longest_command-1),2))=='"'&&
+        le16(ptr(w+2*longest_command,2))==0);
+ assert(!read32(env));
+ free(image);free(stack);free(heap);image=stack=heap=NULL;size=0;
+}
 static void file_fixture(void){
  char path[512];
- assert(resource_path("models\\gta3.img",path,sizeof path)&&!strcmp(path,"models/gta3.img"));
- assert(resource_path("C:\\games\\Grand Theft Auto San Andreas\\data\\gta.dat",path,sizeof path)&&!strcmp(path,"data/gta.dat"));
- const char*bad[]={"../file","a/../file","/file","D:/file","C:foo","a//b","a/","a/CON.txt","NUL","COM1","LPT9.txt","a/.. ","a/b:stream","a/."};
+ assert(resource_path("assets\\samples.bin",path,sizeof path)&&!strcmp(path,"assets/samples.bin"));
+ assert(resource_path("c:\\Guest\\data\\input.dat",path,sizeof path)&&!strcmp(path,"data/input.dat"));
+ const char*bad[]={"../file","a/../file","/file","D:/file","C:foo","C:/guest2/file","C:/guest/../file","a//b","a/","a/CON.txt","NUL","COM1","LPT9.txt","a/.. ","a/b:stream","a/."};
  for(unsigned i=0;i<sizeof bad/sizeof bad[0];i++)assert(!resource_path(bad[i],path,sizeof path));
  assert(!resource_path("long",path,3));
  base=0x400000;size=1024;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);
@@ -753,4 +833,4 @@ static void pushfd_fault_fixture(void){
  }
  image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();stack_forms_fixture();tsc_fixture();user_window_fixture();launch_identity_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}

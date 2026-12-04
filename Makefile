@@ -1,0 +1,434 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+BUILD_DIR ?= build
+CPPFLAGS += -Iinclude
+CFLAGS ?= -O2
+WARN = -std=c11 -Wall -Wextra -Werror
+PEDANTIC = $(WARN) -Wpedantic
+CROSS_CC ?= aarch64-linux-gnu-gcc
+QEMU_AARCH64 ?= qemu-aarch64
+PYTHON ?= python3
+SPIRV_AS ?= spirv-as
+SPIRV_VAL ?= spirv-val
+SPIRV_COMPUTE_GLSL ?= $(BUILD_DIR)/shader/storage-arithmetic.glsl
+SPIRV_INPUT_GLSL ?= $(BUILD_DIR)/shader/storage-input-arithmetic.glsl
+DEVKITPRO ?= /opt/devkitpro
+DEVKITA64 ?= $(DEVKITPRO)/devkitA64
+SWITCH_CC = $(DEVKITA64)/bin/aarch64-none-elf-gcc
+SWITCH_LIBNX ?= $(DEVKITPRO)/libnx
+SWITCH_FLAGS = -D__SWITCH__ -DSKR_ENABLE_TRANSLATION -march=armv8-a+crc+crypto \
+	-mtune=cortex-a57 -mtp=soft -fPIE -ffunction-sections -fdata-sections
+
+HEADERS = $(wildcard include/skrillex/*.h) source/x64_mmu_internal.h source/x64_lift_internal.h
+CORE = source/usir.c source/x86_lift.c
+OPTIMIZER = source/usir_opt.c
+EMITTER = source/aarch64_emit.c
+NATIVE = source/native_code.c
+CACHE = source/block_cache.c
+TRANSLATION = $(CORE) $(OPTIMIZER) $(EMITTER) $(NATIVE) $(CACHE) source/x86_translate.c
+MACHINE = source/machine.c
+VIRTIO_SPLIT = source/virtio_split.c $(MACHINE)
+VIRTIO_BLOCK = source/virtio_block.c $(VIRTIO_SPLIT)
+VIRTIO_MMIO = source/virtio_mmio.c $(VIRTIO_BLOCK)
+X64_MMU = source/x64_mmu.c $(MACHINE)
+X64_LAPIC = source/x64_lapic.c
+X64_PCI_CONFIG = source/x64_pci_config.c
+X64_INTERRUPT = source/x64_interrupt.c $(X64_LAPIC) $(X64_MMU)
+X64_AOT = source/x64_aot.c source/x64_lift.c source/usir.c $(OPTIMIZER) $(EMITTER)
+X64_SYSCALL = source/x64_syscall.c
+X64_CPUID = source/x64_cpuid.c
+X64 = source/x64_lift.c source/x64_run.c source/x64_aot.c source/pe64_image.c source/elf64_image.c $(X64_INTERRUPT) $(X64_SYSCALL) $(X64_CPUID)
+X64_TEST = source/usir.c $(OPTIMIZER) $(EMITTER) $(NATIVE) $(CACHE) $(X64)
+LINUX_BZIMAGE = source/linux_bzimage.c
+HOST_TESTS = legacy usir usir-opt emitter cache pipeline native translated-pe memory-transaction \
+	pe64-image elf64-image linux-bzimage x64-lift translated-x64 machine x64-aot virtio-split virtio-block \
+	virtio-mmio x64-mmu x64-paged x64-lapic x64-interrupt x64-virtio-machine x64-system-fault x64-system-cr3 x64-system-gdt x64-system-segments x64-system-tss x64-system-privilege x64-syscall x64-system-syscall x64-system-fs-gs x64-cpuid x64-system-cpuid x64-system-mmu-controls x64-system-stack x64-system-port-io x64-pci-config
+AARCH64_TESTS = emitter native translated-pe translated-x64 linux-bzimage machine x64-aot virtio-split \
+	virtio-block virtio-mmio x64-mmu x64-paged x64-lapic x64-interrupt x64-virtio-machine x64-system-fault x64-system-cr3 x64-system-gdt x64-system-segments x64-system-tss x64-system-privilege x64-syscall x64-system-syscall x64-system-fs-gs x64-cpuid x64-system-cpuid x64-system-mmu-controls x64-system-stack x64-system-port-io x64-pci-config
+
+.PHONY: all host check check-aarch64 check-isa switch cpu-fixture switch-gpu \
+	shader-compute shader-compute-input switch-gpu-spirv switch-gpu-spirv-input \
+	check-shader check-superopt x64-fixtures x64-aot-fixture check-x64-cli
+all: host
+host: $(BUILD_DIR)/skrillex
+
+$(BUILD_DIR):
+	mkdir -p "$@"
+
+$(BUILD_DIR)/aarch64:
+	mkdir -p "$@"
+
+$(BUILD_DIR)/skrillex: source/main.c $(TRANSLATION) $(X64) $(LINUX_BZIMAGE) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -DSKR_ENABLE_TRANSLATION $(filter %.c,$^) $(LDFLAGS) -lm -o "$@"
+
+$(BUILD_DIR)/legacy: tests/regression.c source/main.c | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $< $(LDFLAGS) -lm -o "$@"
+
+$(BUILD_DIR)/usir: tests/usir_regression.c $(CORE) source/main.c $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $(filter-out source/main.c,$(filter %.c,$^)) $(LDFLAGS) -lm -o "$@"
+
+$(BUILD_DIR)/usir-opt: tests/usir_opt_regression.c source/usir.c $(OPTIMIZER) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/cache: tests/block_cache_regression.c $(CACHE) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/pipeline: tests/universal_pipeline_regression.c $(CORE) $(EMITTER) $(CACHE) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/emitter: tests/aarch64_emit_regression.c $(CORE) $(EMITTER) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/native: tests/native_code_regression.c $(CORE) $(EMITTER) $(NATIVE) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/translated-pe: tests/translated_pe_regression.c $(TRANSLATION) $(X64) $(LINUX_BZIMAGE) source/main.c $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $(filter-out source/main.c,$(filter %.c,$^)) $(LDFLAGS) -lm -o "$@"
+
+$(BUILD_DIR)/memory-transaction: tests/x86_memory_transaction_regression.c $(filter-out $(NATIVE),$(TRANSLATION)) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/pe64-image: tests/pe64_image_regression.c source/pe64_image.c $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/elf64-image: tests/elf64_image_regression.c source/elf64_image.c $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/linux-bzimage: tests/linux_bzimage_regression.c $(LINUX_BZIMAGE) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-lift: tests/x64_lift_regression.c source/x64_lift.c source/usir.c $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/translated-x64: tests/translated_x64_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/machine: tests/machine_regression.c $(MACHINE) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-aot: tests/x64_aot_regression.c $(X64_AOT) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/virtio-split: tests/virtio_split_regression.c $(VIRTIO_SPLIT) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/virtio-block: tests/virtio_block_regression.c $(VIRTIO_BLOCK) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/virtio-mmio: tests/virtio_mmio_regression.c $(VIRTIO_MMIO) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-mmu: tests/x64_mmu_regression.c $(X64_MMU) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-lapic: tests/x64_lapic_regression.c $(X64_LAPIC) $(MACHINE) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-interrupt: tests/x64_interrupt_regression.c $(X64_INTERRUPT) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-virtio-machine: tests/x64_virtio_machine_regression.c $(X64_TEST) $(VIRTIO_MMIO) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-paged: tests/x64_paged_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-system-fault: tests/x64_system_fault_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-system-cr3: tests/x64_system_cr3_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-system-gdt: tests/x64_system_gdt_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-system-segments: tests/x64_system_segments_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-system-tss: tests/x64_system_tss_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-system-privilege: tests/x64_system_privilege_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-syscall: tests/x64_syscall_regression.c $(X64_SYSCALL) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-system-syscall: tests/x64_system_syscall_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-system-fs-gs: tests/x64_system_fs_gs_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-cpuid: tests/x64_cpuid_regression.c $(X64_CPUID) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-system-cpuid: tests/x64_system_cpuid_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-system-mmu-controls: tests/x64_system_mmu_controls_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-system-stack: tests/x64_system_stack_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-system-port-io: tests/x64_system_port_io_regression.c $(X64_TEST) $(X64_PCI_CONFIG) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-pci-config: tests/x64_pci_config_regression.c $(X64_PCI_CONFIG) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/emitter: tests/aarch64_emit_regression.c $(CORE) $(EMITTER) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/native: tests/native_code_regression.c $(CORE) $(EMITTER) $(NATIVE) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/translated-pe: tests/translated_pe_regression.c $(TRANSLATION) $(X64) $(LINUX_BZIMAGE) source/main.c $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -static $(filter-out source/main.c,$(filter %.c,$^)) $(LDFLAGS) -lm -o "$@"
+
+$(BUILD_DIR)/aarch64/translated-x64: tests/translated_x64_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/linux-bzimage: tests/linux_bzimage_regression.c $(LINUX_BZIMAGE) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/machine: tests/machine_regression.c $(MACHINE) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-aot: tests/x64_aot_regression.c $(X64_AOT) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/virtio-split: tests/virtio_split_regression.c $(VIRTIO_SPLIT) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/virtio-block: tests/virtio_block_regression.c $(VIRTIO_BLOCK) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/virtio-mmio: tests/virtio_mmio_regression.c $(VIRTIO_MMIO) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-mmu: tests/x64_mmu_regression.c $(X64_MMU) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-lapic: tests/x64_lapic_regression.c $(X64_LAPIC) $(MACHINE) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-interrupt: tests/x64_interrupt_regression.c $(X64_INTERRUPT) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-virtio-machine: tests/x64_virtio_machine_regression.c $(X64_TEST) $(VIRTIO_MMIO) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-paged: tests/x64_paged_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-system-fault: tests/x64_system_fault_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-system-cr3: tests/x64_system_cr3_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-system-gdt: tests/x64_system_gdt_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-system-segments: tests/x64_system_segments_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-system-tss: tests/x64_system_tss_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-system-privilege: tests/x64_system_privilege_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-syscall: tests/x64_syscall_regression.c $(X64_SYSCALL) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-system-syscall: tests/x64_system_syscall_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-system-fs-gs: tests/x64_system_fs_gs_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-cpuid: tests/x64_cpuid_regression.c $(X64_CPUID) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-system-cpuid: tests/x64_system_cpuid_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-system-mmu-controls: tests/x64_system_mmu_controls_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-system-stack: tests/x64_system_stack_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-system-port-io: tests/x64_system_port_io_regression.c $(X64_TEST) $(X64_PCI_CONFIG) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-pci-config: tests/x64_pci_config_regression.c $(X64_PCI_CONFIG) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/skrillex: source/main.c $(TRANSLATION) $(X64) $(LINUX_BZIMAGE) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -DSKR_ENABLE_TRANSLATION -static $(filter %.c,$^) $(LDFLAGS) -lm -o "$@"
+
+$(BUILD_DIR)/SkrillexCPU-test.exe: $(BUILD_DIR)/translated-pe
+	"$<" --write-pe "$@"
+
+$(BUILD_DIR)/Skrillex-memory-test.exe: $(BUILD_DIR)/translated-pe
+	"$<" --write-memory-pe "$@"
+
+$(BUILD_DIR)/Skrillex-memory-fault-test.exe: $(BUILD_DIR)/translated-pe
+	"$<" --write-memory-fault-pe "$@"
+
+cpu-fixture: $(BUILD_DIR)/SkrillexCPU-test.exe $(BUILD_DIR)/Skrillex-memory-test.exe \
+	$(BUILD_DIR)/Skrillex-memory-fault-test.exe
+
+$(BUILD_DIR)/SkrillexX64-test.exe: $(BUILD_DIR)/translated-x64
+	"$<" --write-pe "$@"
+
+$(BUILD_DIR)/SkrillexX64-test.elf: $(BUILD_DIR)/translated-x64
+	"$<" --write-elf "$@"
+
+$(BUILD_DIR)/SkrillexX64-memory-test.exe: $(BUILD_DIR)/translated-x64
+	"$<" --write-memory-pe "$@"
+
+$(BUILD_DIR)/SkrillexX64-segments-test.elf: $(BUILD_DIR)/translated-x64
+	"$<" --write-segmented-elf "$@"
+
+$(BUILD_DIR)/SkrillexX64-segments-fault.elf: $(BUILD_DIR)/translated-x64
+	"$<" --write-segmented-fault-elf "$@"
+
+$(BUILD_DIR)/SkrillexX64-sections-test.exe: $(BUILD_DIR)/translated-x64
+	"$<" --write-sectioned-pe "$@"
+
+x64-fixtures: $(BUILD_DIR)/SkrillexX64-test.exe $(BUILD_DIR)/SkrillexX64-test.elf \
+	$(BUILD_DIR)/SkrillexX64-memory-test.exe $(BUILD_DIR)/SkrillexX64-segments-test.elf \
+	$(BUILD_DIR)/SkrillexX64-segments-fault.elf $(BUILD_DIR)/SkrillexX64-sections-test.exe
+
+$(BUILD_DIR)/SkrillexX64-entry.skraot: $(BUILD_DIR)/SkrillexX64-test.exe $(BUILD_DIR)/skrillex
+	rm -f -- "$@"
+	"$(BUILD_DIR)/skrillex" --prepare-x64 "$<" "$@"
+
+x64-aot-fixture: $(BUILD_DIR)/SkrillexX64-entry.skraot
+
+check-x64-cli: host x64-fixtures x64-aot-fixture
+	@set -e; for ext in exe elf; do \
+		"$(BUILD_DIR)/skrillex" --x64 "$(BUILD_DIR)/SkrillexX64-test.$$ext" \
+			> "$(BUILD_DIR)/x64-$$ext.log"; \
+		grep -Fx 'AMD64 return RAX=0100000000000005' "$(BUILD_DIR)/x64-$$ext.log"; \
+	done
+	"$(BUILD_DIR)/skrillex" --x64 "$(BUILD_DIR)/SkrillexX64-memory-test.exe" > "$(BUILD_DIR)/x64-memory.log"
+	grep -Fx 'AMD64 return RAX=e1786a5240312abc' "$(BUILD_DIR)/x64-memory.log"
+	"$(BUILD_DIR)/skrillex" --x64 "$(BUILD_DIR)/SkrillexX64-segments-test.elf" > "$(BUILD_DIR)/x64-segments.log"
+	grep -Fx 'AMD64 return RAX=8877665544332211' "$(BUILD_DIR)/x64-segments.log"
+	"$(BUILD_DIR)/skrillex" --x64 "$(BUILD_DIR)/SkrillexX64-sections-test.exe" > "$(BUILD_DIR)/x64-sections.log"
+	grep -Fx 'AMD64 return RAX=1020304050607080' "$(BUILD_DIR)/x64-sections.log"
+	@status=0; "$(BUILD_DIR)/skrillex" --x64 "$(BUILD_DIR)/SkrillexX64-segments-fault.elf" \
+		> "$(BUILD_DIR)/x64-segments-fault.log" || status=$$?; test "$$status" = 3
+	grep -Fx 'AMD64 memory stop at 0000000140002000 width=8 (physical access denied)' \
+		"$(BUILD_DIR)/x64-segments-fault.log"
+	"$(BUILD_DIR)/skrillex" --verify-x64-aot "$(BUILD_DIR)/SkrillexX64-test.elf" \
+		"$(BUILD_DIR)/SkrillexX64-entry.skraot"
+
+check: host $(addprefix $(BUILD_DIR)/,$(HOST_TESTS)) check-x64-cli
+	"$(BUILD_DIR)/skrillex"
+	@set -e; for test in $(HOST_TESTS); do "$(BUILD_DIR)/$$test"; done
+
+check-aarch64: $(addprefix $(BUILD_DIR)/aarch64/,$(AARCH64_TESTS)) $(BUILD_DIR)/aarch64/skrillex cpu-fixture x64-fixtures x64-aot-fixture
+	@set -e; for test in $(AARCH64_TESTS); do $(QEMU_AARCH64) "$(BUILD_DIR)/aarch64/$$test"; done
+	@status=0; $(QEMU_AARCH64) "$(BUILD_DIR)/aarch64/skrillex" --translate \
+		"$(BUILD_DIR)/SkrillexCPU-test.exe" > "$(BUILD_DIR)/aarch64/translated-pe.log" || status=$$?; \
+		cat "$(BUILD_DIR)/aarch64/translated-pe.log"; test "$$status" = 6
+	grep -Fx 'Native blocks: 4; cache hits: 1; invalidated blocks: 1' "$(BUILD_DIR)/aarch64/translated-pe.log"
+	grep -Fx 'Executed guest instructions: 22' "$(BUILD_DIR)/aarch64/translated-pe.log"
+	@status=0; $(QEMU_AARCH64) "$(BUILD_DIR)/aarch64/skrillex" --translate \
+		"$(BUILD_DIR)/Skrillex-memory-test.exe" > "$(BUILD_DIR)/aarch64/translated-memory.log" || status=$$?; \
+		cat "$(BUILD_DIR)/aarch64/translated-memory.log"; test "$$status" = 6
+	grep -Fx 'Native blocks: 5; cache hits: 1; invalidated blocks: 1' "$(BUILD_DIR)/aarch64/translated-memory.log"
+	grep -Fx 'Native memory blocks: 1; memory fallbacks: 0' "$(BUILD_DIR)/aarch64/translated-memory.log"
+	grep -Fx 'Executed guest instructions: 22' "$(BUILD_DIR)/aarch64/translated-memory.log"
+	@status=0; $(QEMU_AARCH64) "$(BUILD_DIR)/aarch64/skrillex" --translate \
+		"$(BUILD_DIR)/Skrillex-memory-fault-test.exe" > "$(BUILD_DIR)/aarch64/translated-fault.log" || status=$$?; \
+		cat "$(BUILD_DIR)/aarch64/translated-fault.log"; test "$$status" = 3
+	grep -Fx 'Last memory fallback: guest address=00401ffe width=4' "$(BUILD_DIR)/aarch64/translated-fault.log"
+	grep -E '^Registers EAX=12345678 .* EIP=0040101f$$' "$(BUILD_DIR)/aarch64/translated-fault.log"
+	@set -e; for ext in exe elf; do \
+		$(QEMU_AARCH64) "$(BUILD_DIR)/aarch64/skrillex" --translate-x64 \
+			"$(BUILD_DIR)/SkrillexX64-test.$$ext" > "$(BUILD_DIR)/aarch64/x64-$$ext.log"; \
+		grep -Fx 'AMD64 instructions: 5; native blocks: 2; cache hits: 0' \
+			"$(BUILD_DIR)/aarch64/x64-$$ext.log"; \
+		grep -Fx 'AMD64 return RAX=0100000000000005' "$(BUILD_DIR)/aarch64/x64-$$ext.log"; \
+	done
+	$(QEMU_AARCH64) "$(BUILD_DIR)/aarch64/skrillex" --translate-x64 \
+		"$(BUILD_DIR)/SkrillexX64-memory-test.exe" > "$(BUILD_DIR)/aarch64/x64-memory.log"
+	grep -Fx 'AMD64 instructions: 5; native blocks: 4; cache hits: 0' "$(BUILD_DIR)/aarch64/x64-memory.log"
+	grep -Fx 'AMD64 return RAX=e1786a5240312abc' "$(BUILD_DIR)/aarch64/x64-memory.log"
+	$(QEMU_AARCH64) "$(BUILD_DIR)/aarch64/skrillex" --translate-x64 \
+		"$(BUILD_DIR)/SkrillexX64-segments-test.elf" > "$(BUILD_DIR)/aarch64/x64-segments.log"
+	grep -Fx 'AMD64 instructions: 5; native blocks: 5; cache hits: 0' "$(BUILD_DIR)/aarch64/x64-segments.log"
+	grep -Fx 'AMD64 return RAX=8877665544332211' "$(BUILD_DIR)/aarch64/x64-segments.log"
+	$(QEMU_AARCH64) "$(BUILD_DIR)/aarch64/skrillex" --translate-x64 \
+		"$(BUILD_DIR)/SkrillexX64-sections-test.exe" > "$(BUILD_DIR)/aarch64/x64-sections.log"
+	grep -Fx 'AMD64 instructions: 5; native blocks: 5; cache hits: 0' "$(BUILD_DIR)/aarch64/x64-sections.log"
+	grep -Fx 'AMD64 return RAX=1020304050607080' "$(BUILD_DIR)/aarch64/x64-sections.log"
+	@status=0; $(QEMU_AARCH64) "$(BUILD_DIR)/aarch64/skrillex" --translate-x64 \
+		"$(BUILD_DIR)/SkrillexX64-segments-fault.elf" > "$(BUILD_DIR)/aarch64/x64-segments-fault.log" \
+		|| status=$$?; test "$$status" = 3
+	grep -F 'AMD64 stopped at 000000014000100e opcode=48: guest memory fault' \
+		"$(BUILD_DIR)/aarch64/x64-segments-fault.log"
+	$(QEMU_AARCH64) "$(BUILD_DIR)/aarch64/skrillex" --verify-x64-aot \
+		"$(BUILD_DIR)/SkrillexX64-test.elf" "$(BUILD_DIR)/SkrillexX64-entry.skraot" \
+		> "$(BUILD_DIR)/aarch64/x64-aot.log"
+	grep -E '^AMD64 AOT verified entry=0000000140001000 size=[1-9][0-9]*$$' "$(BUILD_DIR)/aarch64/x64-aot.log"
+
+check-isa:
+	$(PYTHON) -B -m unittest discover -s tests/isa -p 'test_*.py'
+
+check-shader:
+	$(PYTHON) -B -m unittest discover -s tests/shader -p 'test_*.py'
+
+check-superopt:
+	$(PYTHON) -B -m unittest discover -s tests/superopt -p 'test_*.py'
+
+$(BUILD_DIR)/shader:
+	mkdir -p "$@"
+
+$(BUILD_DIR)/shader/storage-arithmetic.spv: tests/shader/fixtures/storage_arithmetic.spvasm | $(BUILD_DIR)/shader
+	$(SPIRV_AS) --target-env spv1.5 "$<" -o "$@"
+
+$(BUILD_DIR)/shader/storage-arithmetic.glsl: $(BUILD_DIR)/shader/storage-arithmetic.spv tools/shader/spirv_compute.py tools/isa/spirv_decode.py
+	$(PYTHON) -B tools/shader/spirv_compute.py "$<" --spirv-val "$(SPIRV_VAL)" --glsl "$@"
+
+$(BUILD_DIR)/shader/storage-input-arithmetic.spv: tests/shader/fixtures/storage_input_arithmetic.spvasm | $(BUILD_DIR)/shader
+	$(SPIRV_AS) --target-env spv1.5 "$<" -o "$@"
+
+$(BUILD_DIR)/shader/storage-input-arithmetic.glsl: $(BUILD_DIR)/shader/storage-input-arithmetic.spv tools/shader/spirv_compute.py tools/isa/spirv_decode.py
+	$(PYTHON) -B tools/shader/spirv_compute.py "$<" --spirv-val "$(SPIRV_VAL)" --glsl "$@"
+
+shader-compute: $(SPIRV_COMPUTE_GLSL)
+
+shader-compute-input: $(SPIRV_INPUT_GLSL)
+
+switch: $(BUILD_DIR)/Skrillex-Universal.nro
+
+switch-gpu:
+	$(MAKE) -C experiments/switch_gpu DEVKITPRO="$(DEVKITPRO)" SPIRV_COMPUTE_GLSL= SPIRV_INPUT_GLSL=
+
+switch-gpu-spirv: shader-compute
+	$(MAKE) -C experiments/switch_gpu DEVKITPRO="$(DEVKITPRO)" \
+		SPIRV_COMPUTE_GLSL="$(abspath $(SPIRV_COMPUTE_GLSL))" SPIRV_INPUT_GLSL=
+
+switch-gpu-spirv-input: shader-compute-input
+	$(MAKE) -C experiments/switch_gpu DEVKITPRO="$(DEVKITPRO)" \
+		SPIRV_COMPUTE_GLSL= SPIRV_INPUT_GLSL="$(abspath $(SPIRV_INPUT_GLSL))"
+
+$(BUILD_DIR)/Skrillex-Universal.elf: source/main.c $(TRANSLATION) $(X64) $(HEADERS) Makefile \
+		$(SWITCH_LIBNX)/switch.specs | $(BUILD_DIR)
+	"$(SWITCH_CC)" $(CPPFLAGS) $(CFLAGS) $(WARN) $(SWITCH_FLAGS) $(filter %.c,$^) \
+		-I"$(SWITCH_LIBNX)/include" -specs="$(SWITCH_LIBNX)/switch.specs" \
+		-Wl,--gc-sections -lm "$(SWITCH_LIBNX)/lib/libnx.a" -o "$@"
+
+$(BUILD_DIR)/Skrillex-Universal.nacp: Makefile | $(BUILD_DIR)
+	"$(DEVKITPRO)/tools/bin/nacptool" --create "Skrillex Universal" InfraCare 0.76.0 "$@"
+
+$(BUILD_DIR)/Skrillex-Universal.nro: $(BUILD_DIR)/Skrillex-Universal.elf $(BUILD_DIR)/Skrillex-Universal.nacp
+	"$(DEVKITPRO)/tools/bin/elf2nro" "$<" "$@" --nacp="$(word 2,$^)"
