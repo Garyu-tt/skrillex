@@ -48,15 +48,39 @@ tests the kernel and is not evidence that GRUB ran.
 
 ## Implementation boundary
 
-The current System runner has prepared AMD64 paging, local APIC and
-a VirtIO-MMIO block device, but does not yet expose a guest EFI system
-table, EFI memory map or a firmware-visible boot disk. The first GRUB
-reference test should use QEMU/OVMF and a separate guest disk; success in
-that reference does not mean Skrillex itself can load GRUB. Missing
-Skrillex pieces are the ARM64 host launch frontend, the guest EFI
-firmware or a compatible boot-services bridge, and a boot disk that both
-GRUB and the Arch kernel can read. The direct bzImage replay remains
-valuable while the GRUB path is implemented separately.
+The general System runner has AMD64 paging, a local APIC and a
+VirtIO-MMIO block device. It still lacks a complete EFI firmware path
+and a boot disk that both GRUB and the Arch kernel can read. The native
+host lab below supplies only a fixture-specific subset of EFI. Keep
+the reference disk boot and the direct bzImage replay as separate tests.
+
+## Skrillex-native signed GRUB checkpoint (Linux host lab only)
+
+The opt-in host preflight runs a pinned, signature-verified Debian GRUB
+with a deliberately small simulated EFI table and arena. This is separate
+from the QEMU disk boot below and from direct Ubuntu kernel replay. It
+does not provide a boot disk to this GRUB executable.
+
+On a Linux host with the C toolchain, OpenSSL development files, Python
+and `sbverify`, use the image and CA from the exact authenticated Debian
+packages listed in
+[`debian_grub_preflight.py`](../experiments/efi_host/debian_grub_preflight.py).
+Use paths to the extracted inputs, not a physical disk:
+
+```sh
+make build/debian-grub-entry build/debian-grub-map
+python3 experiments/efi_host/test_debian_grub_preflight.py --next-service \
+  /path/to/grubx64.efi.signed /path/to/debian-uefi-ca.der
+```
+
+The test requires the signed fixture to reach the first FreePages and
+FreePool returns, then stop at 1,962 retired instructions. The trace
+records a zero base register for the observed indirect call; the lab
+does not populate Runtime Services. The test separately requires the
+altered fixture to be rejected before entry. Neither the test exit code
+nor `Preflight passed` indicates a GRUB menu, verified Arch handoff, or
+physical Switch boot. Do not substitute trust variable values to advance
+this trace, and keep host signature verification enabled.
 
 ## Reference boot verified with QEMU and OVMF
 
