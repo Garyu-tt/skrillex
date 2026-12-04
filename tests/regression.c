@@ -59,11 +59,15 @@ static void alu16_immediate_fault_fixture(void){
   assert(memcmp(before,r,sizeof before)==0&&teb[0]==0x9a&&teb[1]==0xbc);
   assert(zflag==1&&sflag==0&&cflag==1&&oflag==1&&pflag==0&&aflag==1&&dflag==1);
  }
- /* Successful ADC reg,imm16 and SBB reg,sign-extended imm8 still execute. */
- code[0]=0xd0;code[1]=1;code[2]=0;size=3;ip=base;fault=0;r[0]=0x1234ffffu;cflag=1;
- assert(step16(0x81,0)&&!fault&&r[0]==0x12340001u&&cflag);
- code[0]=0xd8;code[1]=0xff;size=2;ip=base;fault=0;cflag=1;
- assert(step16(0x83,0)&&!fault&&r[0]==0x12340001u&&cflag);
+ /* Each operation observes both carry-in states and a carry transition. */
+ code[0]=0xd0;code[1]=1;code[2]=0;size=3;ip=base;fault=0;r[0]=0x1234ffffu;cflag=0;
+ assert(step16(0x81,0)&&!fault&&r[0]==0x12340000u&&cflag==1);
+ ip=base;fault=0;r[0]=0x12347fffu;cflag=1;
+ assert(step16(0x81,0)&&!fault&&r[0]==0x12348001u&&cflag==0);
+ code[0]=0xd8;code[1]=0xff;size=2;ip=base;fault=0;r[0]=0x12340000u;cflag=0;
+ assert(step16(0x83,0)&&!fault&&r[0]==0x12340001u&&cflag==1);
+ code[1]=1;ip=base;fault=0;r[0]=0x12340005u;cflag=1;
+ assert(step16(0x83,0)&&!fault&&r[0]==0x12340003u&&cflag==0);
  memcpy(r,saved,sizeof saved);memcpy(teb,saved_teb,sizeof saved_teb);
  zflag=saved_flags[0];sflag=saved_flags[1];cflag=saved_flags[2];oflag=saved_flags[3];pflag=saved_flags[4];aflag=saved_flags[5];dflag=saved_flags[6];
  fault=0;image=NULL;size=0;
