@@ -414,15 +414,24 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         if (position == size) return DECODE_INCOMPLETE;
         opcode = code[position++];
     }
-    /* Linux alignment padding: 66 2E 0F 1F /0. Do not broaden CS
-       acceptance for memory operations or unrelated instructions. */
-    const int cs_long_nop = system_mode && operand16 && position == 2 && opcode == 0x2e;
-    if (cs_long_nop) {
+    /* Linux alignment padding: one or more 66, then 2E 0F 1F /0.
+       Repeated prefixes are accepted only for this no-access NOP. */
+    int cs_long_nop = 0;
+    if (system_mode && operand16 && position == 2 &&
+        (opcode == 0x66 || opcode == 0x2e)) {
+        while (opcode == 0x66) {
+            if (position >= X64_MAX_INSTRUCTION_BYTES - 3) return DECODE_UNSUPPORTED;
+            if (position == size) return DECODE_INCOMPLETE;
+            opcode = code[position++];
+        }
+        if (opcode != 0x2e) return DECODE_UNSUPPORTED;
+        if (position >= X64_MAX_INSTRUCTION_BYTES - 2) return DECODE_UNSUPPORTED;
         if (position == size) return DECODE_INCOMPLETE;
         opcode = code[position++];
         if (opcode != 0x0f) return DECODE_UNSUPPORTED;
         if (position == size) return DECODE_INCOMPLETE;
         if (code[position] != 0x1f) return DECODE_UNSUPPORTED;
+        cs_long_nop = 1;
     }
     if ((opcode & 0xf0u) == 0x40u) {
         if (cs_padding && position >= X64_MAX_INSTRUCTION_BYTES - 1) return DECODE_UNSUPPORTED;
@@ -926,6 +935,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         return DECODE_UNSUPPORTED;
     }
 complete:
+    if (cs_long_nop && position > X64_MAX_INSTRUCTION_BYTES) return DECODE_UNSUPPORTED;
     decoded.length = position;
     *out = decoded;
     return DECODE_SUPPORTED;
