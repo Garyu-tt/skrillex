@@ -170,4 +170,33 @@ if hasattr(os, "symlink") and os.name != "nt":
             assert not missing.exists()
             assert all(link.is_symlink() and os.readlink(link) == target.name
                        for link, target in ((dangling, missing), (first, second), (second, first)))
+# Valid input symlinks are supported, but aliasing through either links or
+# distinct hardlink names must not overwrite the raw launcher.
+if hasattr(os, "symlink") and os.name != "nt":
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        src, hard, dst = (root / name for name in ("raw.bin", "hard.bin", "packed.bin"))
+        input_link, output_link = (root / name for name in ("input-link", "output-link"))
+        src.write_bytes(raw)
+        os.link(src, hard)
+        input_link.symlink_to(src.name)
+        output_link.symlink_to(hard.name)
+        def run(source, output):
+            return subprocess.run([sys.executable, spec.origin, str(source), str(output)],
+                                  capture_output=True, text=True, timeout=10)
+        for source, output in ((input_link, src), (src, input_link),
+                               (input_link, hard), (input_link, output_link),
+                               (output_link, input_link)):
+            refused = run(source, output)
+            assert refused.returncode == 2, refused.stderr
+            assert refused.stdout == "" and "input and output must differ" in refused.stderr
+            assert "Traceback" not in refused.stderr
+            assert src.read_bytes() == hard.read_bytes() == raw
+            assert src.samefile(hard)
+            assert input_link.is_symlink() and os.readlink(input_link) == src.name
+            assert output_link.is_symlink() and os.readlink(output_link) == hard.name
+        accepted = run(input_link, dst)
+        assert accepted.returncode == 0, accepted.stderr
+        assert dst.read_bytes() == p and src.read_bytes() == hard.read_bytes() == raw
+        assert src.samefile(hard) and input_link.is_symlink() and output_link.is_symlink()
 print("Exoboot launcher packaging: PASS")
