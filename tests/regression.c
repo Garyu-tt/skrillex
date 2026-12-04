@@ -80,8 +80,24 @@ static void aad_fixture(void){
   assert(r[0]==(0xabcd0000u|cases[i].result));
   assert(zflag==(cases[i].result==0)&&sflag==(cases[i].result>>7)&&pflag==cases[i].even_parity);
  }
- size=2;ip=base+1;r[0]=0x12345678;
- assert(!step()&&fault&&r[0]==0x12345678);
+ /* Both prefixed and unprefixed truncated AAD must leave architectural
+  * state and retirement bookkeeping intact, even with radix fallback zero. */
+ size=2;
+ for(unsigned prefixed=0;prefixed<2;prefixed++)for(unsigned seed=0;seed<2;seed++){
+  uint32_t before[8];TraceEntry trace_before[TRACE_LEN];
+  ip=base+!prefixed;fault=0;
+  for(unsigned i=0;i<8;i++)r[i]=0x12345678u+i;
+  memcpy(before,r,sizeof before);
+  zflag=cflag=pflag=dflag=seed;sflag=oflag=aflag=!seed;
+  unsigned before_steps=steps,before_trace=trace_count;
+  memcpy(trace_before,trace_ring,sizeof trace_before);
+  assert(!step()&&fault&&ip==base+size);
+  assert(!memcmp(before,r,sizeof before));
+  assert(zflag==seed&&cflag==seed&&pflag==seed&&dflag==seed);
+  assert(sflag==!seed&&oflag==!seed&&aflag==!seed);
+  assert(steps==before_steps&&trace_count==before_trace);
+  assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
+ }
  fault=0;image=NULL;size=0;
 }
 /* Cover every radix and AH value, with a per-radix permutation of AL.
