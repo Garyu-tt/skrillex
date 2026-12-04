@@ -201,14 +201,30 @@ static int reference_release(const SkrMachine *map, const SkrX64MmuConfig *pagin
         state->registers[1]!=pages->base+first*PAGE ||
         (!pool && state->registers[2]!=count) ||
         !observe_span(map,paging,state->registers[4],8,ret) ||
-        observed_le(ret,8)!=resume) return 0;
+        observed_le(ret,8)!=resume) {
+        puts("Entry release rejected: unexpected arguments or return context");
+        return 0;
+    }
     memcpy(before,pages->allocated,sizeof before);
-    for (unsigned i=first;i<first+count;++i) if (!before[i]) return 0;
+    for (unsigned i=first;i<first+count;++i) if (!before[i]) {
+        puts("Entry release rejected: missing allocation");
+        return 0;
+    }
     const uint64_t key=pages->key;
     state->registers[0]=skr_efi_call_page_service(pages,slot,state->registers);
-    if (state->registers[0] || pages->key!=key+1) return 0;
+    if (state->registers[0]) {
+        printf("Entry release rejected: EFI status=0x%" PRIx64 "\n",state->registers[0]);
+        return 0;
+    }
+    if (pages->key!=key+1) {
+        puts("Entry release rejected: map key postcondition");
+        return 0;
+    }
     memset(before+first,0,count);
-    if (memcmp(before,pages->allocated,sizeof before)) return 0;
+    if (memcmp(before,pages->allocated,sizeof before)) {
+        puts("Entry release rejected: ownership postcondition");
+        return 0;
+    }
     *return_pc=resume;
     return 1;
 }
@@ -265,14 +281,16 @@ static int first_entry(SkrMachine *map, const SkrPe64Image *image,
             const int second_pool=exact_allocated && !second_pooled && state.registers[8]==0x7e28;
             const unsigned slot=(service==THUNK && (!allocated || exact))?SKR_EFI_ALLOCATE_PAGES_SLOT:
                 (service==THUNK+5 && allocated && (!pooled || second_pool))?SKR_EFI_ALLOCATE_POOL_SLOT:0;
+            const int release_pages=service==THUNK+1 && extended==2 && second_pooled && !released;
+            const int release_pool=service==THUNK+6 && extended==2 && released && !pool_released;
             if ((service==THUNK+3 &&
                  open_reference_protocol(map,paging,image,&state,IMAGE_HANDLE,LOADED_IMAGE,&resume)) ||
                 (slot && allocate_reference(map,paging,image,&state,pages,slot,exact,&resume,&address)) ||
                 (service==THUNK+2 && pooled && !described &&
                  reference_memory_map(map,paging,image,&state,pages,&resume,&address)) ||
-                (service==THUNK+1 && extended==2 && second_pooled && !released &&
+                (release_pages &&
                  reference_release(map,paging,&state,pages,SKR_EFI_FREE_PAGES_SLOT,&resume)) ||
-                (service==THUNK+6 && extended==2 && released && !pool_released &&
+                (release_pool &&
                  reference_release(map,paging,&state,pages,SKR_EFI_FREE_POOL_SLOT,&resume))) {
                 SkrX64RunResult result={0};
                 SkrX64RunStatus rc=skr_x64_run_system(map,paging,&sys,service,1,
@@ -309,6 +327,12 @@ static int first_entry(SkrMachine *map, const SkrPe64Image *image,
                     printf("OpenProtocol returned EFI_INVALID_PARAMETER: no ConsoleIn, resume RIP=0x%" PRIx64 "\n",state.rip);
                 else printf("OpenProtocol dispatched: LoadedImage, resume RIP=0x%" PRIx64 "\n",state.rip);
                 continue;
+            }
+            /* A recognized release was attempted and failed. Do not turn
+               this into a successful, undispatched diagnostic boundary. */
+            if (release_pages || release_pool) {
+                printf("Entry firmware release stopped: %s\n",release_pool?"FreePool":"FreePages");
+                return 1;
             }
             if (state.rip==THUNK+3) {
                 uint8_t guid[16];
