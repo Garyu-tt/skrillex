@@ -718,4 +718,32 @@ static void near_ret_fault_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();near_ret_fault_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* LEAVE reads the saved frame pointer before committing ESP or EBP. */
+static void leave_fault_fixture(void){
+ uint8_t code[16]={0xc9,0,0,0,0,0,0,0,0x78,0x56,0x34,0x12};
+ image=code;base=0x400000;stack=calloc(1,STACKSIZE);assert(stack);
+ for(unsigned available=0;available<4;available++)for(unsigned seed=0;seed<128;seed++){
+  for(unsigned j=0;j<8;j++)r[j]=0x87654321u+j;
+  r[4]=BASESTACK+16;r[5]=base+8;
+  zflag=seed&1;sflag=seed>>1&1;cflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
+  uint32_t before[8];memcpy(before,r,sizeof before);
+  uint8_t bytes[sizeof code];memcpy(bytes,code,sizeof bytes);
+  TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+  unsigned old_steps=steps,old_trace=trace_count;
+  size=8+available;ip=base;fault=0;
+  assert(!step()&&fault&&ip==base&&!memcmp(r,before,sizeof before));
+  assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(!memcmp(bytes,code,sizeof bytes));
+  assert(zflag==(seed&1)&&sflag==(seed>>1&1)&&cflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+  size=sizeof code;fault=0;before[4]=base+12;before[5]=0x12345678u;
+  assert(step()&&!fault&&ip==base+1&&!memcmp(r,before,sizeof before));
+  assert(steps==old_steps+1&&trace_count==old_trace+1);
+  assert(!memcmp(bytes,code,sizeof bytes));
+  assert(zflag==(seed&1)&&sflag==(seed>>1&1)&&cflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+ }
+ /* A normal frame in the stack region uses EBP, not the old ESP. */
+ memcpy(stack+24,code+8,4);r[4]=BASESTACK+16;r[5]=BASESTACK+24;ip=base;fault=0;
+ assert(step()&&!fault&&ip==base+1&&r[4]==BASESTACK+28&&r[5]==0x12345678u);
+ free(stack);image=stack=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();near_ret_fault_fixture();leave_fault_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
