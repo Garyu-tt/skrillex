@@ -42,9 +42,13 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False):
         assert "6 regions, 2682880/2682880 bytes, entry 0x11000 RX" in valid.stdout
     if first_entry:
         dispatch = "OpenProtocol dispatched: LoadedImage, resume RIP=0x14dde"
-        stop = "Entry stop: retired=128 RIP=0x18f6f step budget exhausted"
+        # EFI_SIMPLE_TEXT_INPUT_EX_PROTOCOL in the UEFI spec, section 12.2.1.
+        next_call = ("OpenProtocol stopped (not dispatched), GUID bytes: "
+                     "34 75 9e dd 62 77 98 46 8c 14 f5 85 17 a6 25 aa")
+        stop = "Entry stop: retired=369 RIP=0x6003 outside image code"
         assert valid.stdout.count(dispatch) == 1
-        assert valid.stdout.index(dispatch) < valid.stdout.index(stop)
+        assert valid.stdout.count(next_call) == 1
+        assert valid.stdout.index(dispatch) < valid.stdout.index(next_call) < valid.stdout.index(stop)
         assert "OpenProtocol return stopped:" not in valid.stdout
     if large_arena:
         assert "8192 pages allocated, 16 more allocated" in valid.stdout
@@ -58,6 +62,7 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False):
         assert result.returncode == 1 and "Signature verification failed" in result.stdout
         assert "Entry stop:" not in result.stdout
         assert "OpenProtocol dispatched:" not in result.stdout
+        assert "OpenProtocol stopped" not in result.stdout
         assert "Preflight passed" not in result.stdout
         assert "Physical image map:" not in result.stdout
 
