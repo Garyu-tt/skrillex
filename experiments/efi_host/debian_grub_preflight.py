@@ -68,7 +68,14 @@ def check_layout(image):
         raise ValueError("unexpected WIN_CERTIFICATE length, revision or type")
 
 
+def check_profile(map_only, large_arena, first_entry, extended_entry, next_service):
+    execution = (first_entry, extended_entry, next_service)
+    if sum(execution) > 1 or (any(execution) and (map_only or large_arena)):
+        raise ValueError("select one execution or inspection profile")
+
+
 def preflight(path, anchor, map_only=False, large_arena=False, first_entry=False, extended_entry=False, next_service=False):
+    check_profile(map_only, large_arena, first_entry, extended_entry, next_service)
     with anchor.open("rb") as source:
         der = source.read(8193)
     if hashlib.sha256(der).hexdigest() != CA_SHA:
@@ -118,9 +125,10 @@ if __name__ == "__main__":
     parser.add_argument("--next-service", action="store_true",
                         help="trace at most 4096 reference steps with the same verified lab services")
     args = parser.parse_args()
-    execution = (args.first_entry, args.extended_entry, args.next_service)
-    if sum(execution) > 1 or (any(execution) and (args.map_only or args.large_arena)):
-        parser.error("select one execution or inspection profile")
+    try:
+        check_profile(args.map_only, args.large_arena, args.first_entry, args.extended_entry, args.next_service)
+    except ValueError as error:
+        parser.error(str(error))
     try:
         preflight(args.image, args.debian_ca_der, args.map_only, args.large_arena, args.first_entry, args.extended_entry, args.next_service)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
