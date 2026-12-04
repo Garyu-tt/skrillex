@@ -799,7 +799,15 @@ static void prefix_fetch_fault_fixture(void){
   uint32_t before[8];memcpy(before,r,sizeof before);
   TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
   unsigned old_steps=steps,old_trace=trace_count;
+  FILE *saved_log=logfile;
+  if(seed==0){logfile=tmpfile();assert(logfile);}
   assert(!step()&&fault&&ip==base&&!memcmp(before,r,sizeof before));
+  if(seed==0){
+   char diagnostic[128];rewind(logfile);
+   assert(fgets(diagnostic,sizeof diagnostic,logfile));
+   assert(!strcmp(diagnostic,"Guest memory stop at 00400000 op=00\n"));
+   fclose(logfile);logfile=saved_log;
+  }
   assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
   size=lengths[form];fault=0;
