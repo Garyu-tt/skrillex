@@ -19,6 +19,7 @@ typedef enum InstructionKind {
     X64_MULTIPLY_IMMEDIATE,
     X64_MULTIPLY_REGISTER,
     X64_BIT_TEST_IMMEDIATE,
+    X64_BIT_TEST_REGISTER,
     X64_BIT_TEST_SET_IMMEDIATE,
     X64_BIT_SCAN_FORWARD,
     X64_BIT_SCAN_REVERSE,
@@ -494,7 +495,14 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         ++position; /* Two-byte memory opcode. */
         if (position == size) return DECODE_INCOMPLETE;
         const unsigned modrm = code[position++];
-        if ((modrm >> 6) == 3u) return DECODE_UNSUPPORTED;
+        if ((modrm >> 6) == 3u) {
+            /* Linux decompressor: BT r64,r64. Only the register form of
+               unlocked qword BT is added; memory forms retain their path. */
+            if (!memory_bit_test) return DECODE_UNSUPPORTED;
+            decoded.kind = X64_BIT_TEST_REGISTER;
+            decoded.source = (modrm & 7u) | rm_extension;
+            decoded.destination = ((modrm >> 3) & 7u) | reg_extension;
+        } else {
         if (!decode_memory_address(code, size, &position, modrm, rex,
                                    instruction_pc, 0, &decoded.memory_access))
             return DECODE_INCOMPLETE;
@@ -512,6 +520,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         }
         if (memory_bit_modify) decoded.operation = secondary == 0xb3 ? USIR_OP_IXOR : USIR_OP_IOR;
         if (locked_add_exchange) decoded.operation = USIR_OP_IADD;
+        }
     } else if (opcode >= 0xb0 && opcode <= 0xbf) {
         unsigned count = decoded.width / 8;
         if (size - position < count) return DECODE_INCOMPLETE;
@@ -1370,6 +1379,16 @@ static int lift_multiply(UsirProgram *program, const DecodedInstruction *instruc
     return set_register(program, instruction->destination, value);
 }
 
+static int lift_bit_test_register(UsirProgram *program, const DecodedInstruction *instruction) {
+    const UsirValue source = read_register(program, 64, instruction->source);
+    const UsirValue index = read_register(program, 64, instruction->destination);
+    const UsirValue shift = binary(program, USIR_OP_IAND, 64, index, constant(program, 64, 63));
+    const UsirValue mask = binary(program, USIR_OP_SHL, 64, constant(program, 64, 1), shift);
+    const UsirValue selected = binary(program, USIR_OP_IAND, 64, source, mask);
+    const UsirValue bit = binary(program, USIR_OP_ICMP_EQ, 1, selected, mask);
+    return bit && emit_bit_test_flags(program, bit);
+}
+
 static int lift_bit_test_immediate(UsirProgram *program, const DecodedInstruction *instruction) {
     const unsigned width = instruction->width;
     const unsigned reg = instruction->source;
@@ -1621,6 +1640,8 @@ static int lift_register_effect(UsirProgram *program,
     case X64_MULTIPLY_REGISTER:
         return lift_multiply(program, instruction,
                              read_register(program, instruction->width, instruction->source));
+    case X64_BIT_TEST_REGISTER:
+        return lift_bit_test_register(program, instruction);
     case X64_BIT_TEST_IMMEDIATE:
     case X64_BIT_TEST_SET_IMMEDIATE:
         return lift_bit_test_immediate(program, instruction);

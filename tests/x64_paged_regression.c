@@ -2780,6 +2780,54 @@ static void verify_system_register_bt_immediate(SkrX64RunMode mode) {
     usir_program_free(&program);
 }
 
+/* Real Ubuntu decompressor 49 0f a3 f1: BT R9,RSI. */
+static void verify_system_register_bt_register(SkrX64RunMode mode) {
+    const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED;
+    const uint64_t undefined = UINT64_C(0x894);
+    const struct {
+        uint8_t code[4];
+        unsigned value_reg, index_reg;
+    } forms[] = {
+        {{0x49, 0x0f, 0xa3, 0xf1}, 9, 6},
+        {{0x4c, 0x0f, 0xa3, 0xd8}, 0, 11},
+        {{0x4d, 0x0f, 0xa3, 0xff}, 15, 15}
+    };
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrX64Lapic lapic = {0};
+    assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+    const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+    for (size_t form = 0; form < sizeof forms / sizeof forms[0]; ++form) {
+        memcpy(fixture.code[0], forms[form].code, 4);
+        for (unsigned i = 0; i < 128; ++i) for (unsigned seed = 0; seed < 2; ++seed) {
+            const uint64_t index = i < 64 ? i : UINT64_MAX - (i - 64);
+            const uint64_t mask = UINT64_C(1) << (index & 63);
+            SkrX64SystemState state = {
+                .registers = {[4] = DATA_VA + PAGE},
+                .rip = CODE_VA,
+                .rflags = fixed | undefined | (seed ? UINT64_C(0x400) : UINT64_C(0x40)),
+                .defined_flags = CMP_PF | CMP_AF | CMP_SF | CMP_OF | (seed ? CMP_DF : CMP_ZF)
+            };
+            state.registers[forms[form].value_reg] = seed ? mask : ~mask;
+            state.registers[forms[form].index_reg] = index;
+            const uint64_t expected_bit = (state.registers[forms[form].value_reg] >> (index & 63)) & 1;
+            state.rflags |= !expected_bit;
+            uint64_t expected[16];
+            memcpy(expected, state.registers, sizeof expected);
+            SkrX64RunResult result;
+            assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                                      4, &state, 1, mode, &result) ==
+                   SKR_X64_RUN_BUDGET_EXHAUSTED);
+            assert(result.instructions == 1 && state.rip == CODE_VA + 4);
+            assert(!memcmp(state.registers, expected, sizeof expected));
+            assert((state.rflags & ~undefined) ==
+                   (fixed | (seed ? UINT64_C(0x400) : UINT64_C(0x40)) | expected_bit));
+            assert(state.defined_flags == (CMP_CF | (seed ? CMP_DF : CMP_ZF)));
+            if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+        }
+    }
+}
+
 static void verify_system_register_bts_immediate(SkrX64RunMode mode) {
     const uint64_t base = UINT64_C(0x1122334455667788);
     const uint64_t undefined = UINT64_C(0x894); /* PF/AF/SF/OF */
@@ -4283,6 +4331,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_system_register_rotate_immediate(mode);
     verify_system_register_shr_byte_immediate(mode);
     verify_system_register_bt_immediate(mode);
+    verify_system_register_bt_register(mode);
     verify_system_register_bts_immediate(mode);
     verify_system_register_imul(mode);
     verify_system_accumulator_pair_sign_extension(mode);
