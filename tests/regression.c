@@ -806,6 +806,7 @@ static void prefix_fetch_fault_fixture(void){
    char diagnostic[128];rewind(logfile);
    assert(fgets(diagnostic,sizeof diagnostic,logfile));
    assert(!strcmp(diagnostic,"Guest memory stop at 00400000 op=00\n"));
+   assert(fgetc(logfile)==EOF&&feof(logfile)&&!ferror(logfile));
    fclose(logfile);logfile=saved_log;
   }
   assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
