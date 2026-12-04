@@ -77,9 +77,10 @@ static int open_loaded_image(const SkrMachine *map, const SkrX64MmuConfig *pagin
 }
 
 static int first_entry(SkrMachine *map, const SkrPe64Image *image,
-                       const SkrX64MmuConfig *paging, uint8_t *services) {
+                       const SkrX64MmuConfig *paging, uint8_t *services, int extended) {
     enum { TABLE=0x5000, THUNK=0x6000, END=THUNK+8, LOADED_IMAGE=TABLE+512, IMAGE_HANDLE=0x10000,
-           CON_OUT=TABLE+640, OUTPUT_THUNK=THUNK+7, BUDGET=1024 };
+           CON_OUT=TABLE+640, OUTPUT_THUNK=THUNK+7 };
+    const unsigned budget=extended?1024:128;
     uint8_t *tables=services, *thunks=services+PAGE, *stack=services+2*PAGE;
     const unsigned bs = 128;
     put(tables+64,8,CON_OUT);
@@ -116,7 +117,7 @@ static int first_entry(SkrMachine *map, const SkrPe64Image *image,
         .rflags=2,.defined_flags=SKR_X64_SYSTEM_DEFINED_FLAGS,
         .registers={[1]=IMAGE_HANDLE,[2]=TABLE,[4]=0x8000-40}};
     size_t retired=0;
-    for (unsigned step=0; step<BUDGET; ++step) {
+    for (unsigned step=0; step<budget; ++step) {
         if (state.rip<image->code_start || state.rip-image->code_start>=image->code_size) {
             uint64_t resume;
             if (state.rip==THUNK+3 && open_loaded_image(map,paging,image,&state,IMAGE_HANDLE,LOADED_IMAGE,&resume)) {

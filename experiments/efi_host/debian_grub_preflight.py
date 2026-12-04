@@ -68,7 +68,7 @@ def check_layout(image):
         raise ValueError("unexpected WIN_CERTIFICATE length, revision or type")
 
 
-def preflight(path, anchor, map_only=False, large_arena=False, first_entry=False):
+def preflight(path, anchor, map_only=False, large_arena=False, first_entry=False, extended_entry=False):
     with anchor.open("rb") as source:
         der = source.read(8193)
     if hashlib.sha256(der).hexdigest() != CA_SHA:
@@ -86,12 +86,14 @@ def preflight(path, anchor, map_only=False, large_arena=False, first_entry=False
                            pass_fds=(cert.fileno(), snapshot.fileno()), check=True, timeout=15)
             if hashlib.sha256(image).hexdigest() != IMAGE_SHA:
                 raise ValueError("unexpected Debian GRUB digest")
-            if map_only or large_arena or first_entry:
+            if map_only or large_arena or first_entry or extended_entry:
                 tool = Path(__file__).resolve().parents[2] / "build/debian-grub-map"
-                if first_entry:
+                if first_entry or extended_entry:
                     tool = tool.with_name("debian-grub-entry")
                 command = [tool, str(snapshot.fileno())]
-                if large_arena or first_entry:
+                if extended_entry:
+                    command.append("--extended-entry")
+                elif large_arena or first_entry:
                     command.append("--large-arena")
                 subprocess.run(command, pass_fds=(snapshot.fileno(),),
                                check=True, timeout=15)
@@ -109,10 +111,13 @@ if __name__ == "__main__":
                         help="construct and probe the physical image map; requires make build/debian-grub-map")
     parser.add_argument("--large-arena", action="store_true", help="inspect with an independently backed 8208-page arena")
     parser.add_argument("--first-entry", action="store_true", help="trace at most 128 reference steps on the verified snapshot")
+    parser.add_argument("--extended-entry", action="store_true",
+                        help="trace at most 1024 reference steps to the next unsupported service")
     args = parser.parse_args()
-    if args.first_entry and (args.map_only or args.large_arena):
+    if ((args.first_entry and args.extended_entry) or
+            ((args.first_entry or args.extended_entry) and (args.map_only or args.large_arena))):
         parser.error("select one execution or inspection profile")
     try:
-        preflight(args.image, args.debian_ca_der, args.map_only, args.large_arena, args.first_entry)
+        preflight(args.image, args.debian_ca_der, args.map_only, args.large_arena, args.first_entry, args.extended_entry)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         sys.exit(f"Preflight rejected: {error}")

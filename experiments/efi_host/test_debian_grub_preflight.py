@@ -8,7 +8,7 @@ import tempfile
 from debian_grub_preflight import SECTIONS, check_layout
 
 
-def main(image, ca, map_only=False, large_arena=False, first_entry=False):
+def main(image, ca, map_only=False, large_arena=False, first_entry=False, extended_entry=False):
     data = bytearray(image.read_bytes())
     check_layout(data)
     table = 128 + 24 + 240
@@ -31,7 +31,9 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False):
         raise AssertionError("certificate overlap accepted")
     tool = Path(__file__).with_name("debian_grub_preflight.py")
     command = [sys.executable, tool]
-    if first_entry:
+    if extended_entry:
+        command.append("--extended-entry")
+    elif first_entry:
         command.append("--first-entry")
     elif map_only or large_arena:
         command.append("--large-arena" if large_arena else "--map-only")
@@ -40,7 +42,11 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False):
     print(valid.stdout, end="")
     if map_only or large_arena:
         assert "6 regions, 2682880/2682880 bytes, entry 0x11000 RX" in valid.stdout
-    if first_entry:
+    if first_entry and not extended_entry:
+        assert "OpenProtocol dispatched: LoadedImage, resume RIP=0x14dde" in valid.stdout
+        assert "Entry stop: retired=128 RIP=0x18f6f step budget exhausted" in valid.stdout
+        assert "OpenProtocol stopped" not in valid.stdout
+    if extended_entry:
         dispatch = "OpenProtocol dispatched: LoadedImage, resume RIP=0x14dde"
         # EFI_SIMPLE_TEXT_INPUT_EX_PROTOCOL in the UEFI spec, section 12.2.1.
         next_call = ("OpenProtocol stopped (not dispatched), GUID bytes: "
@@ -75,5 +81,6 @@ if __name__ == "__main__":
     parser.add_argument("--map-only", action="store_true")
     parser.add_argument("--large-arena", action="store_true", help="inspect with an independently backed 8208-page arena")
     parser.add_argument("--first-entry", action="store_true")
+    parser.add_argument("--extended-entry", action="store_true")
     args = parser.parse_args()
-    main(args.image, args.ca, args.map_only, args.large_arena, args.first_entry)
+    main(args.image, args.ca, args.map_only, args.large_arena, args.first_entry, args.extended_entry)
