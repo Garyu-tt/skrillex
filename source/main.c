@@ -79,7 +79,11 @@ static uint32_t alu16(unsigned g,uint32_t a,uint32_t b){a&=65535;b&=65535;uint32
 static uint32_t shift_group(unsigned g,uint32_t a,unsigned count,unsigned width){
  uint32_t mask=width==32?UINT32_MAX:(UINT32_C(1)<<width)-1;
  a&=mask;count&=31;if(g==6)g=4;if(!count)return a;
- if(g<4){unsigned n=count%(width+(g>=2));if(!n)return a;
+ if(g<4){unsigned n=count%(width+(g>=2));if(!n){
+   if(g==0)cflag=a&1u;
+   else if(g==1)cflag=(a>>(width-1))&1u;
+   return a;
+  }
   for(unsigned i=0;i<n;i++){unsigned old=cflag;
    if(g==0||g==2){cflag=(a>>(width-1))&1;a=((a<<1)|(g==0?cflag:old))&mask;}
    else{cflag=a&1;a=(a>>1)|((g==1?cflag:old)<<(width-1));}
