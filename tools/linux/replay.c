@@ -173,21 +173,36 @@ int main(int argc, char **argv) {
     uint64_t total = 0;
     SkrX64RunStatus status = SKR_X64_RUN_INVALID_PC;
     SkrX64RunResult result = {0};
-    /* The runner accepts one canonical half at a time. Re-enter on a real
-       low/high transition only; never resume a fault or unsupported opcode. */
-    for (unsigned transition = 0; transition < 64 && total < budget; ++transition) {
-        const uint64_t start = state.rip >> 63 ? UINT64_C(0xffff800000000000) : 0;
-        if (!canonical(state.rip)) break;
+    /* Long REP operations yield after an internal iteration quantum, possibly
+       without retiring an instruction. Resume their committed restart state.
+       Independently bound runner calls and canonical-half transitions. */
+    unsigned calls = 0, transitions = 0;
+    const unsigned max_calls = 262144;
+    for (; calls < max_calls && total < budget;) {
+        const uint64_t old_rip = state.rip, old_count = state.registers[1];
+        const uint64_t start = old_rip >> 63 ? UINT64_C(0xffff800000000000) : 0;
+        if (!canonical(old_rip)) break;
+        ++calls;
         status = skr_x64_run_system(&machine, &paging, &system, start,
                     (size_t)(UINT64_C(1) << 47), &state, (size_t)(budget - total), mode, &result);
         total += result.instructions;
-        if (status != SKR_X64_RUN_INVALID_PC || !canonical(state.rip) ||
-            ((state.rip >> 63) == (start >> 63)) || !result.instructions) break;
+        if (status == SKR_X64_RUN_BUDGET_EXHAUSTED && total < budget) {
+            if (result.instructions ||
+                (state.rip == old_rip && state.registers[1] < old_count))
+                continue;
+            break; /* No demonstrated progress; do not spin. */
+        }
+        if (status == SKR_X64_RUN_INVALID_PC && canonical(state.rip) &&
+            ((state.rip >> 63) != (start >> 63)) && result.instructions &&
+            ++transitions < 64) continue;
+        break;
     }
     fprintf(stderr, "stop=%s rip=%016" PRIx64 " retired=%" PRIu64
-                    " opcode=%x memory=%016" PRIx64 " port=%04x\n",
+                    " opcode=%x memory=%016" PRIx64 " port=%04x calls=%u rcx=%016" PRIx64 "\n",
             skr_x64_run_status_name(status), state.rip, total, result.stop_opcode,
-            result.memory_address, (unsigned)result.port_io_port);
+            result.memory_address, (unsigned)result.port_io_port, calls, state.registers[1]);
+    if (calls == max_calls && total < budget && status == SKR_X64_RUN_BUDGET_EXHAUSTED)
+        fprintf(stderr, "runner-call limit reached\n");
     /* No stop status, including HLT, is a claim that Linux booted. */
     rc = 3;
 done:
