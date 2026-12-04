@@ -84,6 +84,7 @@ typedef struct SkrX64SystemInstruction {
     uint8_t repeat; /* F3 REP on a string instruction. */
     unsigned port_from_dx;
     unsigned operand16;
+    unsigned address32; /* System PUSH source offset wraps at 32 bits. */
     unsigned incomplete;
 } SkrX64SystemInstruction;
 

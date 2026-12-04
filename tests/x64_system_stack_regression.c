@@ -2026,7 +2026,51 @@ static void verify_push_memory(SkrX64RunMode mode) {
     }
 }
 
+static void verify_push_memory_prefixes(SkrX64RunMode mode) {
+    const struct { uint8_t bytes[8]; unsigned length; } cases[] = {
+        {{0x46, 0xff, 0x34, 0x03}, 4}, /* REX.R ignored, REX.X selects R8 index. */
+        {{0x64, 0xff, 0x33}, 3}, /* FS:[RBX]. */
+        {{0x65, 0x67, 0x46, 0xff, 0x34, 0x03}, 6}, /* GS:[EBX+R8D], wrap before segment. */
+        {{0x67, 0x64, 0xff, 0x35, 0, 0, 0, 0}, 8} /* FS:[EIP+0]. */
+    };
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        Fixture fixture;
+        init_fixture(&fixture);
+        const SkrMachine *machine = &fixture.machine;
+        const uint64_t rip = CODE_VA + PUSH_MEMORY, rsp = STACK_VA0 + 0x200;
+        const uint64_t value = UINT64_C(0x8123456789abcdef);
+        memcpy(fixture.code + PUSH_MEMORY, cases[i].bytes, cases[i].length);
+        write64(machine, STACK_PA1 + 0x40, value);
+        SkrX64SystemState state = initial_state(rip, rsp, 0);
+        if (i == 0) {
+            state.registers[3] = STACK_VA1 + 0x30;
+            state.registers[8] = 0x10;
+        } else if (i == 1) {
+            state.segment_bases.fs = STACK_VA1;
+            state.registers[3] = 0x40;
+        } else if (i == 2) {
+            state.segment_bases.gs = STACK_VA1;
+            state.registers[3] = UINT64_C(0x12345678fffffff0);
+            state.registers[8] = 0x50;
+        } else {
+            state.segment_bases.fs = STACK_VA1 + 0x40 - (uint32_t)(rip + cases[i].length);
+        }
+        const SkrX64SystemState before = state;
+        SkrX64RunResult result;
+        assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == rip + cases[i].length);
+        uint64_t expected[16];
+        memcpy(expected, before.registers, sizeof expected);
+        expected[4] -= 8;
+        assert(!memcmp(state.registers, expected, sizeof expected));
+        assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
+        assert(read_le(machine, STACK_PA0 + 0x1f8, 8) == value);
+        assert(read_le(machine, STACK_PA1 + 0x40, 8) == value);
+    }
+}
+
 static void verify_stack(SkrX64RunMode mode) {
+    verify_push_memory_prefixes(mode);
     verify_push_memory(mode);
     verify_push_call_and_return(mode, 0);
     verify_push_call_and_return(mode, 3);

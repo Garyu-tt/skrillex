@@ -42,7 +42,7 @@ jobs:
           set -euo pipefail
           cd build/real-linux
           status=0
-          timeout 180s ../linux-replay bzImage initramfs.gz 512 2000000 reference > serial.log 2> stop.log || status=$?
+          timeout 180s ../linux-replay bzImage initramfs.gz 512 100000000 reference > serial.log 2> stop.log || status=$?
           printf 'exit=%s\n' "$status" | tee result.txt
           cat stop.log
           tail -c 16384 serial.log
@@ -57,7 +57,7 @@ jobs:
           if [ "$status" = 3 ]; then grep -q '^stop=' stop.log; fi
           if [ "$status" = 124 ]; then
             status=0
-            timeout 60s ../linux-replay bzImage initramfs.gz 512 10000 reference > short-serial.log 2> short-stop.log || status=$?
+            timeout 60s ../linux-replay bzImage initramfs.gz 512 10000000 reference > short-serial.log 2> short-stop.log || status=$?
             printf 'short_exit=%s\n' "$status" | tee -a result.txt
             cat short-stop.log
             case "$status" in 3|124) ;; *) exit 1 ;; esac

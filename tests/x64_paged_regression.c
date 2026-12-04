@@ -2266,6 +2266,27 @@ static void verify_system_cs_long_nop(SkrX64RunMode mode) {
     }
 }
 
+/* Prefixes + ModR/M/SIB already prove this instruction cannot fit in 15 bytes. */
+static void verify_cs_nop_overlength_truncated(SkrX64RunMode mode) {
+    const uint8_t bytes[] = {0x66,0x66,0x66,0x66,0x66,0x66,0x66,0x2e,
+                             0x0f,0x1f,0x84,0x00,0,0,0,0};
+    for (unsigned available = 11; available <= 15; ++available) {
+        Fixture fixture;
+        init_fixture(&fixture);
+        SkrX64Lapic lapic = {0};
+        assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+        const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+        const uint64_t entry = CODE_VA + PAGE - available;
+        memcpy(fixture.code[0] + PAGE - available, bytes, available);
+        SkrX64SystemState state = {.rip = entry, .rflags = SKR_X64_INTERRUPT_RFLAGS_FIXED,
+                                   .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS};
+        SkrX64RunResult result;
+        assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                 PAGE, &state, 1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
+        assert(!result.instructions && state.rip == entry && !result.memory_width);
+    }
+}
+
 static void verify_system_operand_size_nop(SkrX64RunMode mode) {
     Fixture fixture;
     init_fixture(&fixture);
@@ -4443,6 +4464,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_system_adc_qword_immediate(mode);
     verify_system_operand_size_nop(mode);
     verify_system_cs_long_nop(mode);
+    verify_cs_nop_overlength_truncated(mode);
     verify_system_register_rotate_immediate(mode);
     verify_system_register_shr_byte_immediate(mode);
     verify_system_register_bt_immediate(mode);

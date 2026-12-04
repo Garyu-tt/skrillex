@@ -160,13 +160,14 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_IRETQ, .length = 2};
 
     size_t position = 0;
-    unsigned operand16 = 0;
+    unsigned operand16 = 0, address32 = 0;
     uint8_t repeat = 0;
     SkrX64AddressSegment source_segment = SKR_X64_ADDRESS_FLAT;
     for (;;) {
         const unsigned prefix = code[position];
         if (prefix == 0x66 && !operand16) operand16 = 1;
         else if (prefix == 0xf3 && !repeat) repeat = 1;
+        else if (prefix == 0x67 && !address32) address32 = 1;
         else if ((prefix == 0x64 || prefix == 0x65) && source_segment == SKR_X64_ADDRESS_FLAT)
             source_segment = prefix == 0x64 ? SKR_X64_ADDRESS_FS : SKR_X64_ADDRESS_GS;
         else break;
@@ -178,6 +179,24 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         if (position == size) goto incomplete;
     }
     const unsigned primary = code[position++];
+    /* FF /6 qword memory PUSH ignores REX.R; REX.X/B extend the address.
+       Only this operation accepts address-size override in this dispatcher. */
+    if (primary == 0xff && !operand16 && !repeat) {
+        if (position == size) goto incomplete;
+        const unsigned modrm = code[position];
+        if ((modrm & 0x38u) == 0x30u && (modrm >> 6) != 3u) {
+            ++position;
+            if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0, &decoded.address))
+                goto incomplete;
+            if (position > X64_MAX_INSTRUCTION_BYTES) return (SkrX64SystemInstruction){0};
+            decoded.opcode = SKR_X64_SYSTEM_PUSH_MEMORY;
+            decoded.length = position;
+            decoded.address32 = address32;
+            decoded.source_segment = source_segment;
+            return decoded;
+        }
+    }
+    if (address32) return decoded;
     const int move_string = primary == 0xa4 || primary == 0xa5;
     const int store_string = (primary == 0xaa || primary == 0xab) &&
                              source_segment == SKR_X64_ADDRESS_FLAT;
@@ -266,10 +285,6 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
                     decoded.opcode = segment == 2u ? SKR_X64_SYSTEM_CALL_NEAR_MEMORY
                                                     : SKR_X64_SYSTEM_JUMP_NEAR_MEMORY;
                 }
-            } else if (segment == 6u && (modrm >> 6) != 3u) {
-                if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0, &decoded.address))
-                    goto incomplete;
-                decoded.opcode = SKR_X64_SYSTEM_PUSH_MEMORY;
             } else {
                 if ((modrm >> 6) == 3u || segment != 5u || !(rex & 8u)) return decoded;
                 if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0, &decoded.address))
@@ -869,6 +884,17 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         const unsigned modrm = code[position++];
         const int to_memory = (modrm >> 6) != 3u;
         if (long_nop && (modrm & 0x38u)) return DECODE_UNSUPPORTED;
+        /* Reject known overlength CS NOPs before a truncated displacement
+           can incorrectly turn the decode into a guest fetch fault. */
+        if (cs_long_nop && to_memory) {
+            const unsigned mod = modrm >> 6, rm = modrm & 7u;
+            size_t required = position + (rm == 4u);
+            if (mod == 1u) required += 1;
+            else if (mod == 2u || (mod == 0u && rm == 5u)) required += 4;
+            else if (mod == 0u && rm == 4u && position < size &&
+                     (code[position] & 7u) == 5u) required += 4;
+            if (required > X64_MAX_INSTRUCTION_BYTES) return DECODE_UNSUPPORTED;
+        }
         if (to_memory) {
             if (!decode_memory_address(code, size, &position, modrm, rex, instruction_pc,
                                        0, &decoded.memory_access))
