@@ -13,7 +13,7 @@ def main(runner, control):
         probe = Path(directory) / "input.efi"
 
         def check(status, message):
-            result = subprocess.run([runner, "40", probe], capture_output=True, text=True)
+            result = subprocess.run([runner, "40", probe], capture_output=True, text=True, timeout=30)
             assert result.returncode == status, result
             assert message in result.stdout + result.stderr, result
 
@@ -27,9 +27,24 @@ def main(runner, control):
         check(2, "SizeOfImage=12288 exceeds image budget=8192")
         probe.write_bytes(image[:pe + 24 + 58])
         check(2, "invalid EFI PE32+ header")
+        # On-disk input and guest image budgets are independent, inclusive limits.
+        cap = 64 * 1024 * 1024
+        for length in (cap - 1, cap, cap + 1):
+            with probe.open("wb") as out:
+                out.write(image)
+                out.truncate(length)
+            if length <= cap:
+                check(0, "EFI return 0x0")
+            else:
+                check(2, "EFI file exceeds")
+            assert probe.stat().st_size == length
         with probe.open("wb") as out:
-            out.truncate(64 * 1024 * 1024 + 1)
-        check(2, "EFI file exceeds")
+            out.write(enlarged)
+            out.truncate(cap)
+        check(2, "SizeOfImage=12288 exceeds image budget=8192")
+        assert probe.stat().st_size == cap
+        probe.write_bytes(image)
+        check(0, "EFI return 0x0")
 
 
 if __name__ == "__main__":
