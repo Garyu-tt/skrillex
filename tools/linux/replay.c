@@ -1,5 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Bounded, direct long-mode bzImage entry experiment; no firmware or disk. */
+#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+#endif
 #include "skrillex/linux_bzimage.h"
 #include "skrillex/x64_run.h"
 #include <errno.h>
@@ -7,6 +10,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef _WIN32
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 enum { PAGE = 4096, MIB = 1024 * 1024, BOOT = 0x90000, COMMAND = 0x91000,
        STACK = 0x8f000, TABLE = 0x1000, GDT = 0x7000 };
@@ -14,14 +22,27 @@ static const char command[] =
     "console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 nokaslr maxcpus=1 rdinit=/init";
 
 static uint8_t *read_input(const char *path, size_t *length, size_t cap) {
+#ifdef _WIN32
     FILE *file = fopen(path, "rb");
+#else
+    int fd = open(path, O_RDONLY | O_NONBLOCK);
+    if (fd < 0) return NULL;
+    struct stat info;
+    if (fstat(fd, &info) || !S_ISREG(info.st_mode)) {
+        close(fd);
+        return NULL;
+    }
+    FILE *file = fdopen(fd, "rb");
+    if (!file) close(fd);
+#endif
     if (!file) return NULL;
     uint8_t *bytes = NULL;
     if (!fseek(file, 0, SEEK_END)) {
         long n = ftell(file);
         if (n > 0 && (uint64_t)n <= cap && !fseek(file, 0, SEEK_SET)) {
             bytes = malloc((size_t)n);
-            if (bytes && fread(bytes, 1, (size_t)n, file) == (size_t)n)
+            if (bytes && fread(bytes, 1, (size_t)n, file) == (size_t)n &&
+                fgetc(file) == EOF && !ferror(file))
                 *length = (size_t)n;
             else { free(bytes); bytes = NULL; }
         }
