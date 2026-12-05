@@ -671,6 +671,36 @@ class CatalogAndCoverageTests(unittest.TestCase):
         self.assertIn("| Decode | 3 | 0 | 0 | 0 | 0 |", rendered)
         self.assertIn("Cataloguing an XED entry does not prove", rendered)
 
+    def test_summary_checks_record_accounting_and_provenance(self) -> None:
+        support = empty_support()
+        counts = validate_support(self.catalog, support, REPO_ROOT)
+        expected = render_summary(self.catalog, support, counts)
+        for name in ("source_files", "parsed_records", "skipped_non_instruction_records"):
+            for value in (None, -1, True, 1.0, "1"):
+                with self.subTest(name=name, value=value):
+                    bad = copy.deepcopy(self.catalog)
+                    bad["statistics"][name] = value
+                    with self.assertRaisesRegex(XedFormatError, "nonnegative integer"):
+                        render_summary(bad, support, counts)
+        for mutate, diagnostic in (
+            (lambda c: c["instruction_files"].append(c["instruction_files"][0]), "duplicate paths"),
+            (lambda c: c["statistics"].update(source_files=0), "source_files does not match"),
+            (lambda c: c["statistics"].update(parsed_records=0), "parsed_records does not match"),
+            (lambda c: c["forms"][0]["provenance"].clear(), "must have record provenance"),
+            (lambda c: c["forms"][0]["provenance"].append(c["forms"][0]["provenance"][0]),
+             "duplicate catalog record provenance"),
+            (lambda c: c["forms"][0]["provenance"][0].update(file="unknown.txt"),
+             "invalid catalog record provenance"),
+            (lambda c: c["forms"][0]["provenance"][0].update(line=True),
+             "invalid catalog record provenance"),
+        ):
+            with self.subTest(diagnostic=diagnostic):
+                bad = copy.deepcopy(self.catalog)
+                mutate(bad)
+                with self.assertRaisesRegex(XedFormatError, diagnostic):
+                    render_summary(bad, support, counts)
+        self.assertEqual(render_summary(self.catalog, support, counts), expected)
+
     def test_unknown_form_claim_is_rejected(self) -> None:
         support = empty_support()
         support["forms"] = {"xed:does-not-exist": {}}
