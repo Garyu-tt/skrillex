@@ -45,6 +45,8 @@ def _validate_evidence(evidence: object, where: str, repo_root: Path) -> list[st
             raise XedFormatError(
                 f"{where}: evidence must start with test:, code:, command:, hardware:, or external:"
             )
+        if not detail.strip():
+            raise XedFormatError(f"{where}: evidence detail must be non-empty")
         if kind in {"test", "code"}:
             relative = detail.split("::", 1)[0]
             if not relative or Path(relative).is_absolute():
