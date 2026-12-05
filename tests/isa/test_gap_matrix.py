@@ -79,6 +79,31 @@ class GapMatrixTests(unittest.TestCase):
                 self.assertEqual(row["stages"]["decode"]["evidence"], [evidence])
 
 
+    def test_catalog_and_overlay_require_nonblank_source_provenance(self):
+        for key in ("name", "revision"):
+            for invalid in (None, "", " \t", 123, True, [], {}):
+                for target in ("both", "catalog", "support"):
+                    with self.subTest(key=key, invalid=invalid, target=target):
+                        catalog = {**self.catalog, "source": dict(self.source)}
+                        support = {**self.support, "catalog_source": dict(self.source)}
+                        for name, source in (("catalog", catalog["source"]),
+                                             ("support", support["catalog_source"])):
+                            if target in (name, "both"):
+                                source[key] = invalid
+                        with self.assertRaisesRegex(XedFormatError, "must be non-empty text"):
+                            build_gap_matrix(catalog, support, ROOT)
+            catalog = {**self.catalog, "source": dict(self.source)}
+            support = {**self.support, "catalog_source": dict(self.source)}
+            self.assertEqual(build_gap_matrix(catalog, support, ROOT)["entry_count"], 3)
+            support["catalog_source"][key] = "different"
+            with self.assertRaisesRegex(XedFormatError, "does not match catalog"):
+                build_gap_matrix(catalog, support, ROOT)
+            for source in (catalog["source"], support["catalog_source"]):
+                del source[key]
+            with self.assertRaisesRegex(XedFormatError, "must be non-empty text"):
+                build_gap_matrix(catalog, support, ROOT)
+
+
 class EvidencePathTests(unittest.TestCase):
     def test_resolution_errors_are_domain_errors(self):
         for error in (RuntimeError("Symlink loop"), OSError("I/O failure"), ValueError("bad path")):
