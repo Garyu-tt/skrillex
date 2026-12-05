@@ -19,6 +19,7 @@ from tools.isa.xed_model import (
     XedFormatError,
     build_catalog,
     canonical_json_bytes,
+    discover_instruction_files,
     normalize_record,
     parse_records,
 )
@@ -118,6 +119,46 @@ class CatalogAndCoverageTests(unittest.TestCase):
         self.assertEqual(statistics["unique_iclasses"], 3)
         self.assertEqual(statistics["forms_without_iform"], 2)
         self.assertEqual(statistics["forms_with_repeated_patterns"], 1)
+
+
+    def test_instruction_reference_cannot_escape_xed_root(self) -> None:
+        config = self.xed_root / "datafiles" / "files.cfg"
+        original = config.read_bytes()
+        outside = self.xed_root.parent / "outside.txt"
+        outside.write_text("not pinned XED data", encoding="utf-8")
+        values = ["../../outside.txt"]
+        if not any(c.isspace() for c in outside.as_posix()):
+            values.append(outside.as_posix())
+        for value in values:
+            with self.subTest(value=value):
+                config.write_text(f"# comment\ndec-instructions : {value}\n", encoding="utf-8")
+                with self.assertRaisesRegex(XedFormatError, "files.cfg:2: instruction file escapes XED root"):
+                    discover_instruction_files(self.xed_root, "base")
+        config.write_bytes(original)
+        self.assertEqual(discover_instruction_files(self.xed_root, "base"),
+                         [(config.parent / "xed-mini.xed.txt").resolve()])
+        nested = config.parent / "extension"
+        nested.mkdir()
+        (nested / "files.cfg").write_text("dec-instructions : ../xed-mini.xed.txt\n", encoding="utf-8")
+        self.assertEqual(discover_instruction_files(self.xed_root, "all"),
+                         [(config.parent / "xed-mini.xed.txt").resolve()])
+
+    def test_symlinked_xed_inputs_cannot_escape_root(self) -> None:
+        config = self.xed_root / "datafiles" / "files.cfg"
+        outside = self.xed_root.parent / "outside.txt"
+        outside.write_text("dec-instructions : xed-mini.xed.txt\n", encoding="utf-8")
+        link = config.parent / "linked.txt"
+        try:
+            link.symlink_to(outside)
+        except (OSError, NotImplementedError) as error:
+            self.skipTest(f"symlink unavailable: {error}")
+        config.write_text("dec-instructions : linked.txt\n", encoding="utf-8")
+        with self.assertRaisesRegex(XedFormatError, "instruction file escapes XED root"):
+            discover_instruction_files(self.xed_root, "base")
+        config.unlink()
+        config.symlink_to(outside)
+        with self.assertRaisesRegex(XedFormatError, "configuration escapes XED root"):
+            discover_instruction_files(self.xed_root, "base")
 
     def test_empty_overlay_makes_no_implicit_support_claims(self) -> None:
         counts = validate_support(self.catalog, empty_support(), REPO_ROOT)
