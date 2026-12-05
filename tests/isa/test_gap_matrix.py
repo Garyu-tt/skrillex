@@ -235,6 +235,27 @@ class JsonInputTests(unittest.TestCase):
             with self.assertRaisesRegex(XedFormatError, "invalid JSON constant"):
                 load_json(path)
 
+    def test_json_read_errors_are_domain_errors(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "input.json"
+            for unreadable in (path, Path(directory)):
+                with self.subTest(path=unreadable):
+                    with self.assertRaisesRegex(XedFormatError, "cannot read JSON") as caught:
+                        load_json(unreadable)
+                    self.assertIn(str(unreadable), str(caught.exception))
+                    self.assertIsInstance(caught.exception.__cause__, OSError)
+            path.write_text('{"value": 1}', encoding="utf-8")
+            error = PermissionError("injected permission denial")
+            with patch.object(Path, "read_text", side_effect=error):
+                with self.assertRaisesRegex(XedFormatError, "cannot read JSON") as caught:
+                    load_json(path)
+                self.assertIn(str(path), str(caught.exception))
+                self.assertIs(caught.exception.__cause__, error)
+            self.assertEqual(load_json(path), {"value": 1})
+            path.write_text('{', encoding="utf-8")
+            with self.assertRaisesRegex(XedFormatError, "invalid JSON"):
+                load_json(path)
+
     def test_source_lock_scope_rejects_every_wrong_json_type(self):
         path = Path("lock.json")
         source = {"name": "intel-xed", "url": "https://example.invalid/xed",
