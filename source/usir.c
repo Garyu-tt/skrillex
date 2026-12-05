@@ -262,6 +262,7 @@ static int opcode_produces_value(UsirOpcode opcode) {
     case USIR_OP_SELECT:
     case USIR_OP_ZERO_EXTEND:
     case USIR_OP_SIGN_EXTEND:
+    case USIR_OP_TRUNCATE:
     case USIR_OP_CARRY_ADD:
     case USIR_OP_OVERFLOW_ADD:
     case USIR_OP_OVERFLOW_SUB:
@@ -441,6 +442,14 @@ UsirStatus usir_validate(const UsirProgram *program, char *error,
                     source.bits < instruction->type.bits;
             break;
         }
+        case USIR_OP_TRUNCATE: {
+            UsirType source = input_type(program, instruction, 0);
+            valid = instruction->input_count == 1 && !instruction->immediate &&
+                    !instruction->auxiliary && extension_integer_type(source) &&
+                    extension_integer_type(instruction->type) &&
+                    source.bits > instruction->type.bits;
+            break;
+        }
         case USIR_OP_ICMP_EQ:
         case USIR_OP_ICMP_ULT:
         case USIR_OP_ICMP_SLT: {
@@ -604,6 +613,7 @@ int usir_opcode_is_executable(UsirOpcode opcode) {
     case USIR_OP_SELECT:
     case USIR_OP_ZERO_EXTEND:
     case USIR_OP_SIGN_EXTEND:
+    case USIR_OP_TRUNCATE:
     case USIR_OP_CARRY_ADD:
     case USIR_OP_OVERFLOW_ADD:
     case USIR_OP_OVERFLOW_SUB:
@@ -751,6 +761,9 @@ static UsirStatus execute_scalar(const UsirProgram *program, UsirMachine *machin
         }
         case USIR_OP_SELECT:
             result = input[0] ? input[1] : input[2];
+            break;
+        case USIR_OP_TRUNCATE:
+            result = input[0] & mask;
             break;
         case USIR_OP_ZERO_EXTEND:
             result = input[0]; /* SSA operand values are already width-normalized. */
@@ -924,7 +937,7 @@ const char *usir_opcode_name(UsirOpcode opcode) {
         "gpu_thread_id", "gpu_barrier",    "gpu_resource_load",
         "gpu_resource_store", "gpu_texture_sample", "get_register_slice",
         "set_register_slice", "set_flag_if", "undefine_flag_if",
-        "zero_extend", "sign_extend"};
+        "zero_extend", "sign_extend", "truncate"};
     return opcode >= 0 && opcode < USIR_OP_COUNT ? names[opcode] : "invalid";
 }
 
