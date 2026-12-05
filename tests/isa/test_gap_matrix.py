@@ -106,6 +106,75 @@ class GapMatrixTests(unittest.TestCase):
                 self.assertEqual(catalog.read_bytes(), catalog_bytes)
                 self.assertEqual(support.read_bytes(), support_bytes)
 
+    def test_publication_preserves_existing_output_on_write_and_replace_failures(self):
+        import json
+        from tempfile import NamedTemporaryFile
+        from tools.isa.gaps import _publish_report
+
+        report = {"count": 2, "forms": ["ADD", "SUB"]}
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / "matrix.json"
+            _publish_report(output, report)
+            self.assertEqual(json.loads(output.read_text(encoding="utf-8")), report)
+            report["count"] = 3
+            _publish_report(output, report)
+            self.assertEqual(json.loads(output.read_text(encoding="utf-8")), report)
+            original = output.read_bytes()
+
+            def fail_write(*args, **kwargs):
+                temporary = NamedTemporaryFile(*args, **kwargs)
+                write = temporary.write
+
+                def partial_write(payload):
+                    write(payload[:10])
+                    raise OSError("injected write failure")
+
+                temporary.write = partial_write
+                return temporary
+
+            for target in (output, root / "missing.json"):
+                for fault in ("write", "replace"):
+                    with self.subTest(target=target.name, fault=fault):
+                        context = (patch("tools.isa.gaps.NamedTemporaryFile", side_effect=fail_write)
+                                   if fault == "write" else
+                                   patch.object(Path, "replace", side_effect=OSError("injected rename failure")))
+                        with context, self.assertRaisesRegex(OSError, "injected"):
+                            _publish_report(target, {"new": True})
+                        self.assertEqual(output.read_bytes(), original)
+                        self.assertEqual(list(root.iterdir()), [output])
+
+    def test_publication_refuses_nonregular_destinations(self):
+        import os
+        from tools.isa.gaps import _publish_report
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / "protected.json"
+            target.write_bytes(b"original")
+            folder = root / "folder"
+            folder.mkdir()
+            with self.assertRaisesRegex(XedFormatError, "regular file"):
+                _publish_report(folder, {})
+            self.assertTrue(folder.is_dir())
+            if hasattr(os, "mkfifo"):
+                fifo = root / "pipe"
+                os.mkfifo(fifo)
+                with self.assertRaisesRegex(XedFormatError, "regular file"):
+                    _publish_report(fifo, {})
+                self.assertTrue(fifo.is_fifo())
+            link = root / "link"
+            try:
+                link.symlink_to(target)
+            except (OSError, NotImplementedError):
+                pass
+            else:
+                with self.assertRaisesRegex(XedFormatError, "regular file"):
+                    _publish_report(link, {})
+                self.assertTrue(link.is_symlink())
+            self.assertEqual(target.read_bytes(), b"original")
+            self.assertEqual(list(root.glob(".gap-matrix-*.tmp")), [])
+
     def test_deterministic_order_and_no_unknown_ids(self):
         expected = build_gap_matrix(self.catalog, self.support, ROOT)
         self.catalog["forms"].reverse()
