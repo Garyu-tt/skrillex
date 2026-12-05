@@ -397,6 +397,9 @@ def canonical_json_bytes(value: object) -> bytes:
             item = pending.pop()
             if not isinstance(item, (dict, list, tuple)) or id(item) in seen:
                 continue
+            # Subclasses may expose different keys to iteration and JSON encoding.
+            if type(item) not in (dict, list, tuple):
+                raise TypeError("canonical JSON requires plain containers")
             seen.add(id(item))
             if isinstance(item, dict):
                 if any(not isinstance(key, str) for key in item):
