@@ -54,5 +54,24 @@ class GapMatrixTests(unittest.TestCase):
             build_gap_matrix(self.catalog, self.support, ROOT)
 
 
+    def test_rejects_invalid_catalog_mnemonic_even_for_unclaimed_forms(self):
+        expected = build_gap_matrix(self.catalog, self.support, ROOT)
+        for index in (0, 1):  # unclaimed and claimed entries
+            form = self.catalog["forms"][index]
+            original = form["iclass"]
+            try:
+                for value in (None, "", " \t", " ADD", "ADD ", 0, True, [], {}):
+                    with self.subTest(index=index, value=value):
+                        form["iclass"] = value
+                        with self.assertRaisesRegex(XedFormatError, "iclass must be non-empty unpadded text"):
+                            build_gap_matrix(self.catalog, self.support, ROOT)
+                del form["iclass"]
+                with self.assertRaisesRegex(XedFormatError, "iclass must be non-empty unpadded text"):
+                    build_gap_matrix(self.catalog, self.support, ROOT)
+            finally:
+                form["iclass"] = original
+        self.assertEqual(build_gap_matrix(self.catalog, self.support, ROOT), expected)
+
+
 if __name__ == "__main__":
     unittest.main()
