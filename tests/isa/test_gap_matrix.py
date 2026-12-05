@@ -103,6 +103,16 @@ class GapMatrixTests(unittest.TestCase):
             with self.assertRaisesRegex(XedFormatError, "must be non-empty text"):
                 build_gap_matrix(catalog, support, ROOT)
 
+    def test_blank_catalog_form_ids_are_rejected_even_if_unclaimed(self):
+        for invalid in ("", " ", "\t\n", "\u2003"):
+            with self.subTest(invalid=invalid):
+                forms = [dict(form) for form in self.catalog["forms"]]
+                forms[0]["id"] = invalid
+                catalog = {**self.catalog, "forms": forms}
+                with self.assertRaisesRegex(XedFormatError, "invalid or duplicate form ID"):
+                    build_gap_matrix(catalog, self.support, ROOT)
+        self.assertEqual(build_gap_matrix(self.catalog, self.support, ROOT)["entry_count"], 3)
+
     def test_schema_version_must_be_integer_one(self):
         for invalid in (True, False, 1.0, 0, 2, "1", None, [], {}):
             for target in ("catalog", "support", "both"):
