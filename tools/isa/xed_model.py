@@ -266,10 +266,17 @@ def normalize_record(record: XedRecord, revision: str) -> dict[str, object] | No
     }
 
 
+def _resolve_xed_path(path: Path, source: str) -> Path:
+    try:
+        return path.resolve()
+    except (OSError, RuntimeError, ValueError) as error:
+        raise XedFormatError(f"{source}: cannot resolve XED path: {path}") from error
+
+
 def discover_instruction_files(xed_root: Path, scope: str) -> list[Path]:
     """Resolve authoritative ``dec-instructions`` entries from XED configs."""
 
-    xed_root = xed_root.resolve()
+    xed_root = _resolve_xed_path(xed_root, str(xed_root))
     datafiles = xed_root / "datafiles"
     if not datafiles.is_dir():
         raise XedFormatError(f"XED datafiles directory not found: {datafiles}")
@@ -282,7 +289,7 @@ def discover_instruction_files(xed_root: Path, scope: str) -> list[Path]:
     files: set[Path] = set()
     directive = re.compile(r"^\s*dec-instructions\s*:\s*([^#\s]*)")
     for config in configs:
-        if not config.resolve().is_relative_to(xed_root):
+        if not _resolve_xed_path(config, str(config)).is_relative_to(xed_root):
             raise XedFormatError(f"{config}: configuration escapes XED root")
         if not config.is_file():
             raise XedFormatError(f"XED configuration not found: {config}")
@@ -301,7 +308,7 @@ def discover_instruction_files(xed_root: Path, scope: str) -> list[Path]:
                 raise XedFormatError(f"{config}:{line_number}: empty dec-instructions path")
             if "\x00" in value:
                 raise XedFormatError(f"{config}:{line_number}: NUL in dec-instructions path")
-            instruction_file = (config.parent / value).resolve()
+            instruction_file = _resolve_xed_path(config.parent / value, f"{config}:{line_number}")
             if not instruction_file.is_relative_to(xed_root):
                 raise XedFormatError(
                     f"{config}:{line_number}: instruction file escapes XED root: {value}"
@@ -323,7 +330,7 @@ def build_catalog(
 ) -> dict[str, object]:
     """Build a deterministic catalog and merge exact duplicate records."""
 
-    xed_root = xed_root.resolve()
+    xed_root = _resolve_xed_path(xed_root, str(xed_root))
     revision = str(source["revision"])
     instruction_files = discover_instruction_files(xed_root, scope)
     by_id: dict[str, dict[str, object]] = {}
