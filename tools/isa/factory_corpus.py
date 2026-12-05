@@ -53,7 +53,7 @@ def build(out):
     for i,(asm,ra,rc) in enumerate(cases):
         graph=compile_one(raw[i*16:i*16+15])
         generated.append(render_c(graph,f"candidate_{i}"))
-        rows.append(f'    {{candidate_{i},UINT64_C({ra}),UINT64_C({rc}),{graph["length"]},"{asm}"}},')
+        rows.append(f'    {{candidate_{i},UINT64_C({ra}),UINT64_C({rc}),{graph["length"]},"{asm}",0x65}},')
     # Test the generic P-code primitive rather than any x86 mnemonic. The
     # existing C harness uses fixed input registers and checks all outputs.
     def reg(name,size):
@@ -85,15 +85,42 @@ def build(out):
                 graph={"nodes":compiler.finish(0x1000,1)}
                 i=len(rows)
                 generated.append(render_c(graph,f"candidate_{i}"))
-                rows.append(f'    {{candidate_{i},UINT64_C({expected}),UINT64_C({other}),1,"{kind} {width} count {count}"}},')
+                rows.append(f'    {{candidate_{i},UINT64_C({expected}),UINT64_C({other}),1,"{kind} {width} count {count}",0x65}},')
                 primitive_count+=1
+    # Actual decoded arithmetic with explicitly supplied architectural
+    # flag contract. Independent expected values are calculated below.
+    flag_cases=[]
+    for w,a,b in [(8,"al","cl"),(16,"ax","cx"),(32,"eax","ecx"),(64,"rax","rcx")]:
+        mask=(1<<w)-1
+        x,y=seed&mask,other&mask
+        sign=1<<(w-1)
+        for op in ("add","sub","cmp"):
+            v=(x+y if op=="add" else x-y)&mask
+            cf=(x+y>mask) if op=="add" else x<y
+            of=bool(((~(x^y) if op=="add" else (x^y))&(x^v))&sign)
+            af=bool((x^y^v)&16)
+            pf=(v&255).bit_count()%2==0
+            flags=64|int(cf)|(int(pf)<<1)|(int(af)<<2)|(int(v==0)<<3)|(int(bool(v&sign))<<4)|(int(of)<<5)
+            expected=seed if op=="cmp" else ((seed&~mask) if w<32 else 0)|v
+            flag_cases.append((f"{op} {a},{b}",expected,flags))
+    asm=".intel_syntax noprefix\n.text\n"+"\n".join(a+"\n.balign 16,0x90" for a,_,_ in flag_cases)+"\n"
+    (out/"flags.s").write_text(asm)
+    subprocess.run(["as","--64","-o",str(out/"flags.o"),str(out/"flags.s")],check=True)
+    subprocess.run(["objcopy","-O","binary","-j",".text",str(out/"flags.o"),str(out/"flags.bin")],check=True)
+    raw_flags=(out/"flags.bin").read_bytes()
+    assert len(raw_flags)==16*len(flag_cases)
+    for i,(asm,ra,flags) in enumerate(flag_cases):
+        graph=compile_one(raw_flags[i*16:i*16+15],flag_contract={"defined":list(range(6)),"undefined":[]})
+        name=f"candidate_{len(rows)}"
+        generated.append(render_c(graph,name))
+        rows.append(f'    {{{name},UINT64_C({ra}),UINT64_C({other}),{graph["length"]},"{asm}",{flags}}},')
     # Explicit negative controls: unsupported architectural effects are not NOPs.
     for raw_hex in ("488b01","c3","0f20c0","4801c8"):
         try: compile_one(bytes.fromhex(raw_hex))
         except Unsupported: pass
         else: raise AssertionError("unsafe admission "+raw_hex)
     generated.append("""static const struct {
-    int (*build)(UsirProgram *); uint64_t rax,rcx; unsigned length; const char *name;
+    int (*build)(UsirProgram *); uint64_t rax,rcx; unsigned length; const char *name; uint64_t flags;
 } cases[] = {""")
     generated.extend(rows)
     generated.append("""};
@@ -107,6 +134,7 @@ int main(void) {
         for (unsigned r=2;r<32;++r) initial.registers[r]=UINT64_C(0x1122334455667788)+r;
         UsirMachine reference=initial, expected=initial;
         expected.registers[0]=cases[i].rax; expected.registers[1]=cases[i].rcx;
+        expected.flags=cases[i].flags;
         expected.next_pc=0x1000+cases[i].length; expected.exited=1;
         if (usir_execute(&program,&reference,NULL)!=USIR_STATUS_OK ||
             memcmp(reference.registers,expected.registers,sizeof expected.registers) ||
