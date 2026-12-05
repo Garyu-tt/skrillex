@@ -177,6 +177,27 @@ static void check_efi_relocations(void) {
     assert(!memcmp(image.bytes + 0x4000, file + 0x800, 0x200));
     skr_pe64_free(&image);
 
+    /* The last complete operand is valid, but alignment padding and
+     * gaps between mapped sections are not relocation destinations. */
+    put_le(block + 8, 0xa004, 2);
+    assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_OK);
+    skr_pe64_free(&image);
+    put_le(block, 0x2000, 4);
+    assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_INVALID_FORMAT);
+    assert(!image.bytes);
+    put_le(block, CODE_RVA, 4);
+    put_le(block + 8, 0xa001, 2);
+
+    /* Mapped zero-fill in .data is valid at delta zero, not raw padding. */
+    put_le(block + 20, 0xa258, 2);
+    assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_OK);
+    for (size_t i = 0x4258; i < 0x4260; ++i) assert(image.bytes[i] == 0);
+    skr_pe64_free(&image);
+    put_le(block + 20, 0xa259, 2);
+    assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_INVALID_FORMAT);
+    assert(!image.bytes);
+    put_le(block + 20, 0xa001, 2);
+
     put_le(block + 8, 0xa005, 2); /* crosses the end of .text */
     assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_INVALID_FORMAT);
     put_le(block + 8, 0x3001, 2);
