@@ -694,7 +694,7 @@ static void d3d_fixture(void){
 /* REP MOVS preserves completed elements, then resumes at the prefix. */
 static void rep_movs_restart_fixture(void){
  uint8_t code[64];image=code;base=0x400000;stack=calloc(1,STACKSIZE);assert(stack);
- for(unsigned width=1;width<=4;width*=2)for(unsigned dest_fault=0;dest_fault<2;dest_fault++)for(unsigned seed=0;seed<64;seed++){
+ for(unsigned width=1;width<=4;width*=2)for(unsigned tail=0;tail<width;tail++)for(unsigned dest_fault=0;dest_fault<2;dest_fault++)for(unsigned seed=0;seed<64;seed++){
   memset(code,0,sizeof code);unsigned len=0;code[len++]=0xf3;if(width==2)code[len++]=0x66;code[len++]=width==1?0xa4:0xa5;
   uint8_t *src=dest_fault?stack+16:code+32,*dst=dest_fault?code+32:stack+16;
   uint8_t expected[12];for(unsigned j=0;j<3*width;j++)src[j]=expected[j]=(uint8_t)(0x31+j);
@@ -705,7 +705,8 @@ static void rep_movs_restart_fixture(void){
   uint32_t before[8];memcpy(before,r,sizeof before);
   TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
   unsigned old_steps=steps,old_trace=trace_count;
-  size=32+width;ip=base;fault=0;
+  /* A partially mapped faulting element must still remain wholly uncommitted. */
+  size=32+width+tail;ip=base;fault=0;
   assert(!step()&&fault&&ip==base);
   before[1]=2;before[6]+=width;before[7]+=width;assert(!memcmp(r,before,sizeof before));
   assert(!memcmp(dst,expected,width)&&!memcmp(src,expected,3*width));
