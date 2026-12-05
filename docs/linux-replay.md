@@ -35,3 +35,22 @@ implementation must preserve KASLR, keep timer functionality distinct
 from entropy claims, and avoid forwarding guest port accesses to the
 host. Do not treat a deterministic stub or a boot with KASLR disabled
 as acceptance.
+
+The checkpoint is tied to source commit
+`4072a632b1e109c8c92f534438a3c0b5069ca601`, Ubuntu package
+`linux-image-6.8.0-151-generic` version `6.8.0-151.151`, 512 MiB,
+reference execution, a 1,500,000,000-instruction budget and a 1,500-second
+host timeout. The recorded exit was 3, not a timeout. The job's SHA-256
+values identify the actual inputs:
+
+| Input | SHA-256 |
+| --- | --- |
+| Downloaded `.deb` | `0100b9df02a44fd4038bf4f0b98e3f8699bfb6c398d8eeac3c607af34f96a2f8` |
+| `bzImage` | `fc6f2a37b8dafff46ac1ff66361503b1f6eeab0e2df680447299235b7d6453be` |
+| `initramfs.gz` | `b16de6eb52651e62bd363383c1e5f6d7bc33f9386ee83050fe31d886b6eec85d` |
+
+The workflow resolves the current archive candidate and then downloads
+that exact package version; it does not freeze the version across runs.
+Compare the recorded input hashes and execution profile before treating a
+later stop as progress on the same kernel. A short fallback run after a
+host timeout is distinct evidence, not a continuation of the long run.
