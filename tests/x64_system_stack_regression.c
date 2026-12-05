@@ -503,7 +503,42 @@ static void verify_efi_pe_map_roundtrip(void) {
     skr_pe64_free(&image);
 }
 
+static void verify_efi_max_address_output(void) {
+    SkrMachine machine = {0};
+    SkrEfiPages pages = {0};
+    uint8_t ram[2 * PAGE] = {0};
+    uint8_t outputs[5][8];
+    const uint64_t base = 0x40000, out = 0x80000;
+    const unsigned permissions[] = {SKR_MACHINE_READ, SKR_MACHINE_WRITE,
+        SKR_MACHINE_READ | SKR_MACHINE_WRITE, SKR_MACHINE_READ | SKR_MACHINE_WRITE};
+    memset(outputs, 0xff, sizeof outputs);
+    for (unsigned i = 0; i < 4; ++i)
+        assert(skr_machine_map_ram(&machine, out + i * 16, outputs[i], i == 2 ? 7 : 8,
+                                   permissions[i]) == SKR_MACHINE_OK);
+    assert(skr_efi_pages_map(&pages, &machine, base, ram, 2) == SKR_MACHINE_OK);
+    uint8_t before[sizeof outputs];
+    memcpy(before, outputs, sizeof before);
+    uint8_t ownership[sizeof pages.allocated];
+    memcpy(ownership, pages.allocated, sizeof ownership);
+    const uint64_t invalid[] = {0, out, out + 16, out + 32, out + 49, out + 64};
+    for (unsigned i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
+        assert(skr_efi_allocate_pages(&pages, 1, 2, 1, invalid[i]) ==
+               UINT64_C(0x8000000000000002));
+        assert(pages.key == 1 && !memcmp(ownership, pages.allocated, sizeof ownership));
+        assert(!memcmp(before, outputs, sizeof before));
+    }
+    /* AnyPages does not consume the previous value, so write-only RAM is valid. */
+    assert(skr_efi_allocate_pages(&pages, 0, 2, 1, out + 16) == 0);
+    const uint8_t expected[] = {0, 0, 4, 0, 0, 0, 0, 0};
+    assert(!memcmp(outputs[1], expected, 8) && pages.key == 2);
+    assert(skr_efi_allocate_pages(&pages, 1, 2, 1, out + 48) == 0);
+    const uint8_t second[] = {0, 0x10, 4, 0, 0, 0, 0, 0};
+    assert(!memcmp(outputs[3], second, 8) && pages.key == 3);
+    assert(pages.allocated[0] && pages.allocated[1]);
+}
+
 static void verify_efi_page_errors(void) {
+    verify_efi_max_address_output();
     SkrMachine machine = {0};
     SkrEfiPages pages = {0};
     uint8_t ram[2 * PAGE], outputs[256] = {0};
