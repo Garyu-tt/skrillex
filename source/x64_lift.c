@@ -746,6 +746,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         /* Complete unlocked Group 1 immediate family in System mode.
            Keep the old non-System admission policy and LOCK allowlist separate. */
         const int system_group1 = system_mode && immediate_group && !locked &&
+                                  segment == SKR_X64_ADDRESS_FLAT &&
                                   !(opcode == 0x80 && operand16);
         const int adc = group == 2 && (system_group1 ||
                          (opcode == 0x83 && (decoded.width == 32 ||
