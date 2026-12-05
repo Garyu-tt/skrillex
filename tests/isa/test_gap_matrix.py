@@ -45,6 +45,23 @@ class GapMatrixTests(unittest.TestCase):
         self.assertEqual(report["stage_counts"]["decode"]["verified"], 0)
         self.assertEqual(sum(g["entries"] for g in report["families"]), 3)
 
+    def test_optional_catalog_array_container_types(self):
+        form = self.catalog["forms"][0]
+        for key in ("iforms", "patterns", "operands", "flags", "attributes", "provenance"):
+            for value in (None, False, 7, "bad", {"bad": []}):
+                with self.subTest(key=key, value=value):
+                    form[key] = value
+                    with self.assertRaisesRegex(XedFormatError, f"b: {key} must be an array"):
+                        build_gap_matrix(self.catalog, self.support, ROOT)
+            for value in ([], ["opaque", {"raw": "value"}]):
+                with self.subTest(key=key, value=value):
+                    form[key] = value
+                    rows = {row["id"]: row for row in build_gap_matrix(self.catalog, self.support, ROOT)["forms"]}
+                    self.assertEqual(rows["b"][key], value)
+            del form[key]
+            rows = {row["id"]: row for row in build_gap_matrix(self.catalog, self.support, ROOT)["forms"]}
+            self.assertEqual(rows["b"][key], [])
+
     def test_deterministic_order_and_no_unknown_ids(self):
         expected = build_gap_matrix(self.catalog, self.support, ROOT)
         self.catalog["forms"].reverse()
