@@ -1307,6 +1307,12 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  }
  if(op>=0xd8&&op<=0xdf&&!os16){if(!fp_step(op,fs))goto unsupported;goto completed;}
  if(op==0x9b&&!os16)goto completed;
+ /* Word near RET reads the complete return address before committing ESP/EIP. */
+ if(os16&&(op==0xc2||op==0xc3)){
+  v=op==0xc2?imm16():0;if(fault){ip=start;goto completed;}
+  uint32_t target=get16((Operand){0,0,r[4]});if(fault){ip=start;goto completed;}
+  r[4]=ga(r[4],2+v);ip=target;goto completed;
+ }
  if(os16){if(!step16(op,fs))goto unsupported;goto completed;}
  if(op>=0x50&&op<=0x57&&!fs){v=r[op-0x50];push(v);}
  else if(op>=0x58&&op<=0x5f&&!fs){v=pop();r[op-0x58]=v;}
