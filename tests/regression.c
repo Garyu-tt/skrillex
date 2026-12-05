@@ -811,7 +811,23 @@ static void prefix_fetch_fault_fixture(void){
   assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
   size=lengths[form];fault=0;
+  // Capture the successful retry at both sides of the normal trace cutoff.
+  if(seed<2){logfile=tmpfile();assert(logfile);steps=127+seed;}
   assert(step()&&!fault&&ip==base+size&&!memcmp(before,r,sizeof before));
+  if(seed<2){
+   char expected[128],line[128];
+   assert(steps==128+seed);
+   assert(!fflush(logfile));rewind(logfile);
+   if(seed==0){
+    const char *prefix="";
+    for(unsigned j=0;j+1<size;j++)if(image[j]==0x66)prefix="66 ";else if(image[j]==0x64&&!*prefix)prefix="64 ";
+    int n=snprintf(expected,sizeof expected,"%03u %08x %s%02x -> %08x\n",steps,base,prefix,(unsigned)image[size-1],base+size);
+    assert(n>0&&(size_t)n<sizeof expected);
+    assert(fgets(line,sizeof line,logfile)&&!strcmp(line,expected));
+   }
+   assert(fgetc(logfile)==EOF&&feof(logfile)&&!ferror(logfile));
+   assert(!fclose(logfile));logfile=saved_log;steps=old_steps+1;
+  }
   assert(steps==old_steps+1&&trace_count==old_trace+1);
   trace_before[old_trace%TRACE_LEN]=(TraceEntry){base,base+size,image[size-1],seed&15};
   assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
