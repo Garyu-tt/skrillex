@@ -45,7 +45,7 @@ FLAGS={"CF":0,"PF":1,"AF":2,"ZF":3,"SF":4,"OF":5,"DF":6}
 BOOL={"BOOL_AND":"IAND","BOOL_OR":"IOR","BOOL_XOR":"IXOR"}
 
 class Compiler:
-    def __init__(self,*,explore_flags=False):
+    def __init__(self,*,explore_flags=False,explore_memory=False,explore_control=False):
         self.nodes = []
         self.value_count=0
         self.registers = {}
@@ -56,6 +56,10 @@ class Compiler:
         self.flag_reads=set()
         self.flag_writes=set()
         self.arithmetic=[]
+        self.explore_memory=explore_memory
+        self.explore_control=explore_control
+        self.memory_reads=[]
+        self.branch=None
 
     def emit(self, op, inputs=(), bits=64, immediate=0, auxiliary=0):
         self.value_count+=1
@@ -103,6 +107,12 @@ class Compiler:
             self.registers[r]=self.emit("GET_REGISTER",auxiliary=r)
         return self.registers[r]
 
+    def load(self,address,bits):
+        if not self.explore_memory: raise Unsupported("primitive LOAD")
+        self.memory_reads.append(bits)
+        value=self.emit("LOAD",(address,),bits=bits)
+        return value if bits==64 else self.emit("ZERO_EXTEND",(value,))
+
     def read(self,v):
         bits=width(v)
         space=v.space.name
@@ -128,6 +138,8 @@ class Compiler:
                 byte=self.masked(self.shift("LSHR",node,bit),8)
                 value=self.binary("IOR",value,self.shift("SHL",byte,8*i))
             return value
+        if space=="ram" and self.explore_memory:
+            return self.load(self.const(v.offset),bits)
         raise Unsupported("read space "+space)
 
     def write(self,v,value):
@@ -154,13 +166,28 @@ class Compiler:
             self.registers[r]=self.binary("IOR",prior,self.shift("SHL",value,lane))
         self.dirty.add(r)
 
-    def lower(self,op):
+    def lower(self,op,*,terminal=False):
         name=op.opcode.name
-        if op.output is None: raise Unsupported("effect "+name)
         args=op.inputs
+        if name in ("BRANCH","CBRANCH") and self.explore_control:
+            # A direct external edge is different from a relative P-code
+            # micro-op branch. Only admit the final operation in this graph.
+            if (not terminal or op.output is not None or
+                len(args)!=(2 if name=="CBRANCH" else 1) or
+                args[0].space.name!="ram" or width(args[0])!=64):
+                raise Unsupported("internal or nonterminal control flow")
+            self.branch=(self.const(args[0].offset),
+                         self.truth(self.read(args[1])) if name=="CBRANCH" else None)
+            return
+        if op.output is None: raise Unsupported("effect "+name)
         bits=width(op.output)
         if name=="COPY" and len(args)==1:
             value=self.read(args[0])
+        elif name=="LOAD" and len(args)==2 and self.explore_memory:
+            if (args[0].space.name!="const" or args[0].getSpaceFromConst().name!="ram" or
+                width(args[1]) not in (32,64)):
+                raise Unsupported("nonflat LOAD address")
+            value=self.load(self.read(args[1]),bits)
         elif name in BINARY and len(args)==2 and all(width(a)==bits for a in args):
             a,b=self.read(args[0]),self.read(args[1])
             value=self.binary(BINARY[name],a,b)
@@ -273,10 +300,16 @@ class Compiler:
         for flag in sorted(undefined):
             self.nodes.append(dict(op="UNDEFINE_FLAG",inputs=[],auxiliary=flag))
         dest=self.const(pc+length)
-        self.nodes.append(dict(op="DISPATCH",inputs=[dest],auxiliary=0))
+        if self.branch is None:
+            self.nodes.append(dict(op="DISPATCH",inputs=[dest],auxiliary=0))
+        else:
+            target,condition=self.branch
+            self.nodes.append(dict(op="DISPATCH_IF" if condition is not None else "DISPATCH",
+                inputs=[condition,target,dest] if condition is not None else [target],auxiliary=0))
         return self.nodes
 
-def compile_one(code,pc=0x1000,*,context=None,flag_contract=None):
+def compile_one(code,pc=0x1000,*,context=None,flag_contract=None,
+                memory_contract=None,control_contract=None):
     import pypcode
     if not 1<=len(code)<=15 or not 0<=pc<=2**64-16:
         raise Unsupported("invalid instruction buffer/PC")
@@ -293,11 +326,27 @@ def compile_one(code,pc=0x1000,*,context=None,flag_contract=None):
         raise Unsupported("instruction boundary")
     mark=marks[0].inputs[0]
     if mark.offset!=pc or mark.size!=length: raise Unsupported("decoder disagreement")
-    return compile_ops(code[:length],pc,decoded[0].mnem,ops[1:],flag_contract=flag_contract)
+    return compile_ops(code[:length],pc,decoded[0].mnem,ops[1:],flag_contract=flag_contract,
+                       memory_contract=memory_contract,control_contract=control_contract)
 
-def compile_ops(code,pc,mnemonic,ops,*,explore_flags=False,flag_contract=None):
-    compiler=Compiler(explore_flags=explore_flags or flag_contract is not None)
-    for op in ops: compiler.lower(op)
+def compile_ops(code,pc,mnemonic,ops,*,explore_flags=False,flag_contract=None,
+                explore_memory=False,memory_contract=None,explore_control=False,control_contract=None):
+    if memory_contract not in (None,"flat-readonly-v1"):
+        raise Unsupported("unknown memory contract")
+    if control_contract not in (None,"terminal-direct-v1"):
+        raise Unsupported("unknown control contract")
+    # Segmented accesses, LOCK and address semantics outside the explicitly
+    # approved flat model are not silently accepted by an execution contract.
+    if memory_contract is not None:
+        for byte in code:
+            if byte in (0xf0,0x64,0x65):
+                raise Unsupported("memory contract excludes LOCK/FS/GS")
+            if byte not in (0x66,0x67,0xf2,0xf3,0x26,0x2e,0x36,0x3e) and not 0x40<=byte<=0x4f:
+                break
+    compiler=Compiler(explore_flags=explore_flags or flag_contract is not None,
+                      explore_memory=explore_memory or memory_contract is not None,
+                      explore_control=explore_control or control_contract is not None)
+    for index,op in enumerate(ops): compiler.lower(op,terminal=index==len(ops)-1)
     length=len(code)
     graph={"schema_version":1,"status":"candidate","architecture":"x86-64",
             "bytes":code[:length].hex(),"pc":pc,"length":length,
@@ -307,12 +356,21 @@ def compile_ops(code,pc,mnemonic,ops,*,explore_flags=False,flag_contract=None):
         graph["flag_reads"]=sorted(compiler.flag_reads)
         graph["flag_writes"]=sorted(compiler.flag_writes)
         graph["flag_contract"]=flag_contract
+    if compiler.memory_reads:
+        graph["memory_reads"]=compiler.memory_reads
+        graph["memory_contract"]=memory_contract
+    if compiler.branch is not None:
+        graph["control_contract"]=control_contract
     return graph
 
 def render_c(graph,name="build_candidate"):
     if not name.isidentifier() or not name.isascii(): raise ValueError("invalid function name")
     if ("flag_reads" in graph or "flag_writes" in graph) and graph.get("flag_contract") is None:
         raise Unsupported("unresolved architectural flag contract")
+    if "memory_reads" in graph and graph.get("memory_contract")!="flat-readonly-v1":
+        raise Unsupported("unresolved memory contract")
+    if "control_contract" in graph and graph["control_contract"]!="terminal-direct-v1":
+        raise Unsupported("unresolved control contract")
     lines=[f"static int {name}(UsirProgram *p) {{"]
     for node in graph["nodes"]:
         args=node["inputs"]

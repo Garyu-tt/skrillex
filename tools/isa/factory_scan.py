@@ -81,7 +81,8 @@ def scan():
         row["pcode_primitives"]=dict(sorted(primitive_counts.items()))
         operations.update(primitive_counts)
         try:
-            graph=compile_ops(code,PC,ins.mnem,ops[1:],explore_flags=True)
+            graph=compile_ops(code,PC,ins.mnem,ops[1:],explore_flags=True,
+                              explore_memory=True,explore_control=True)
         except Unsupported as exc:
             reason=str(exc)
             row.update(state="lowering_blocked",reason=reason)
@@ -93,6 +94,11 @@ def scan():
                 row["requires_flag_contract"]=True
                 row["flag_reads"]=graph["flag_reads"]
                 row["flag_writes"]=graph["flag_writes"]
+            if "memory_reads" in graph:
+                row["requires_memory_contract"]=True
+                row["memory_reads"]=graph["memory_reads"]
+            if "control_contract" in graph:
+                row["requires_control_contract"]=True
     rows=[unique[k] for k in sorted(unique)]
     states=Counter(row["state"] for row in rows)
     assert sum(states.values())==len(rows)
@@ -106,6 +112,8 @@ def scan():
             "mnemonics":len({r["mnemonic"] for r in rows}),
             "candidate_mnemonics":len({r["mnemonic"] for r in rows if r["state"]=="candidate"}),
             "flag_contract_pending":sum(bool(r.get("requires_flag_contract")) for r in rows),
+            "memory_contract_pending":sum(bool(r.get("requires_memory_contract")) for r in rows),
+            "control_contract_pending":sum(bool(r.get("requires_control_contract")) for r in rows),
             "first_lowering_blockers":dict(blockers.most_common()),
             "pcode_primitive_occurrences":dict(operations.most_common()),
             "records":rows,
