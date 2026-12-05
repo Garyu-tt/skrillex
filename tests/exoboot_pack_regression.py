@@ -144,4 +144,6 @@ if hasattr(os, "symlink") and os.name != "nt":
         replaced = run(alias)
         assert replaced.returncode == 0 and target.read_bytes() == p, replaced.stderr
         assert alias.is_symlink() and os.readlink(alias) == target.name and src.read_bytes() == raw
+subprocess.run([sys.executable, str(Path(__file__).with_name("exoboot_socket_regression.py"))],
+               check=True, timeout=30)
 print("Exoboot launcher packaging: PASS")
