@@ -1264,7 +1264,7 @@ static int fp_step(unsigned op,unsigned fs){unsigned m=byte(),g=m>>3&7,k=m&7;dou
 }
 static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0,repeat=0;Operand o;if(fault)return 0;for(unsigned p=0;p<4&&(op==0x64||op==0x66||op==0xf2||op==0xf3);p++){if(op==0x64)fs=1;else if(op==0x66)os16=1;else repeat=op;op=byte();if(fault)return 0;}if(op>=0xa4&&op<=0xaf&&(op<0xa8||op>0xa9)){
  unsigned width=(op&1)?(os16?2:4):1;uint32_t count=repeat?r[1]:1;
- if(count>1048576u){report("String operation limit at %08x count=%u\n",start,count);return 0;}
+ if(count>1048576u){report("String operation limit at %08x count=%u\n",start,count);ip=start;return 0;}
  const unsigned saved_c=cflag,saved_z=zflag,saved_s=sflag,saved_o=oflag,saved_p=pflag,saved_a=aflag;
  for(uint32_t i=0;i<count;i++){
   unsigned src=(op==0xa4||op==0xa5||op==0xa6||op==0xa7||op==0xac||op==0xad),dest=(op==0xa4||op==0xa5||op==0xa6||op==0xa7||op==0xaa||op==0xab||op==0xae||op==0xaf);
