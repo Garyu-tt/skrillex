@@ -144,6 +144,51 @@ class GapMatrixTests(unittest.TestCase):
                     build_gap_matrix(catalog, support, ROOT)
         self.assertEqual(build_gap_matrix(self.catalog, self.support, ROOT)["entry_count"], 3)
 
+    def test_each_stage_enforces_evidence_and_rationale_contract(self):
+        stages = ("decode", "semantics", "translation", "verification")
+        concrete = ["test:tests/isa/test_gap_matrix.py"]
+        code = ["code:tools/isa/gaps.py"]
+        invalid = [
+            ({"state": "missing", "evidence": concrete}, "missing state cannot claim evidence"),
+            *[({"state": state, "evidence": []}, "requires evidence")
+              for state in ("partial", "implemented_unverified", "verified")],
+            *[({"state": "verified", "evidence": evidence}, "verified requires test: or hardware:")
+              for evidence in (code, ["command:make check"], ["external:reference"],
+                               code + ["command:make check", "external:reference"])],
+            ({"state": "unsupported_by_design", "evidence": []}, "requires a rationale"),
+            ({"state": "unsupported_by_design", "evidence": [], "rationale": None}, "requires a rationale"),
+            *[({"state": "unsupported_by_design", "evidence": [], "rationale": reason},
+               "rationale must be non-empty text") for reason in ("", " \t", 7, True, [], {})],
+        ]
+        valid = [
+            {"state": "missing", "evidence": []},
+            {"state": "partial", "evidence": code},
+            {"state": "implemented_unverified", "evidence": ["command:make check"]},
+            {"state": "verified", "evidence": concrete},
+            {"state": "verified", "evidence": ["hardware:synthetic fixture"] + code},
+            {"state": "unsupported_by_design", "evidence": [], "rationale": "outside fixture scope"},
+        ]
+        for index, stage in enumerate(stages):
+            def with_claim(target):
+                claim = {key: ({"state": "verified", "evidence": concrete} if i < index
+                               else {"state": "missing", "evidence": []})
+                         for i, key in enumerate(stages)}
+                claim[stage] = target
+                return {**self.support, "forms": {"a": claim}}
+
+            for target, diagnostic in invalid:
+                with self.subTest(stage=stage, invalid=target):
+                    with self.assertRaisesRegex(XedFormatError, rf"a\.{stage}.*{diagnostic}"):
+                        build_gap_matrix(self.catalog, with_claim(target), ROOT)
+            for target in valid:
+                with self.subTest(stage=stage, valid=target):
+                    report = build_gap_matrix(self.catalog, with_claim(target), ROOT)
+                    row = next(row for row in report["forms"] if row["id"] == "a")
+                    self.assertEqual(row["stages"][stage], target)
+                    self.assertEqual(report["stage_counts"][stage][target["state"]],
+                                     3 if target["state"] == "missing" else 1)
+                    self.assertEqual(sum(report["stage_counts"][stage].values()), 3)
+
 
 class EvidencePathTests(unittest.TestCase):
     def test_resolution_errors_are_domain_errors(self):
