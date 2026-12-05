@@ -74,6 +74,14 @@ static unsigned get8(Operand o){if(o.reg)return (r[o.idx&3]>>((o.idx&4)?8:0))&25
 static void put8(Operand o,unsigned v){if(o.reg){unsigned shift=(o.idx&4)?8:0;r[o.idx&3]=(r[o.idx&3]&~(255u<<shift))|((v&255u)<<shift);}else{uint8_t*p=ptr(o.addr,1);if(p)*p=(uint8_t)v;}}
 static unsigned get16(Operand o){if(o.reg)return r[o.idx]&65535;uint8_t*p=ptr(o.addr,2);return p?le16(p):0;}
 static void put16(Operand o,unsigned v){if(o.reg)r[o.idx]=(r[o.idx]&0xffff0000u)|(v&65535);else{uint8_t*p=ptr(o.addr,2);if(p){p[0]=v;p[1]=v>>8;}}}
+/* MOV r, r/m must not commit a fallback value on a fetch or source fault. */
+static void mov_from_rm(Operand src,unsigned reg,unsigned width){
+ if(fault)return;
+ uint32_t v=width==8?get8(src):width==16?get16(src):get(src);
+ if(fault)return;
+ Operand dest={1,reg,0};
+ if(width==8)put8(dest,v);else if(width==16)put16(dest,v);else put(dest,v);
+}
 static uint32_t alu16(unsigned g,uint32_t a,uint32_t b){a&=65535;b&=65535;uint32_t v;if(g==2||g==3){unsigned c=cflag;int32_t aa=(int16_t)a,bb=(int16_t)b;int32_t signed_result=g==2?aa+bb+c:aa-bb-c;v=(g==2?ga(ga(a,b),c):gs(gs(a,b),c))&65535;cflag=g==2?(a+b+c>65535):(a<b+c);oflag=signed_result<INT16_MIN||signed_result>INT16_MAX;aflag=(a^b^v)>>4&1;commonflags(v);sflag=v>>15;return v;}if(g==0){v=ga(a,b)&65535;cflag=v<a;oflag=(~(a^b)&(a^v))>>15&1;aflag=(a^b^v)>>4&1;}else if(g==5||g==7){v=gs(a,b)&65535;cflag=a<b;oflag=((a^b)&(a^v))>>15&1;aflag=(a^b^v)>>4&1;}else{v=g==1?(a|b):g==4?(a&b):gx(a,b);cflag=oflag=aflag=0;}commonflags(v);sflag=v>>15;return v;}
 /* x86 group 2: count masking, rotate-through-carry, defined flag updates. */
 static uint32_t shift_group(unsigned g,uint32_t a,unsigned count,unsigned width){
@@ -232,7 +240,7 @@ static int step16(unsigned op,unsigned fs){unsigned m,g;uint32_t a,b,v;Operand o
  if(op==0x99){put16((Operand){1,2,0},r[0]&0x8000?65535:0);return 1;}
  if(op==0xc1||op==0xd1||op==0xd3){m=byte();g=m>>3&7;o=decode(m,fs);b=op==0xc1?byte():op==0xd1?1:r[1];v=shift_group(g,get16(o),b,16);put16(o,v);return !fault;}
  if(op==0x81||op==0x83){m=byte();g=m>>3&7;o=decode(m,fs);b=op==0x81?imm16():(uint32_t)(int32_t)(int8_t)byte();a=get16(o);v=alu16(g,a,b);if(g!=7)put16(o,v);return !fault;}
- if(op==0x89||op==0x8b||op==0x85||op==0x39||op==0x3b||op==0x01||op==0x03||op==0x29||op==0x2b||op==0x31||op==0x33||op==0x09||op==0x0b||op==0x11||op==0x13||op==0x19||op==0x1b||op==0x21||op==0x23){m=byte();g=m>>3&7;o=decode(m,fs);if(op==0x89)put16(o,r[g]);else if(op==0x8b)put16((Operand){1,g,0},get16(o));else if(op==0x85)(void)alu16(4,get16(o),r[g]);else{unsigned group=op>>3&7;Operand dest=(op&2)?(Operand){1,g,0}:o;v=alu16(group,get16(dest),(op&2)?get16(o):r[g]);if(group!=7)put16(dest,v);}return !fault;}
+ if(op==0x89||op==0x8b||op==0x85||op==0x39||op==0x3b||op==0x01||op==0x03||op==0x29||op==0x2b||op==0x31||op==0x33||op==0x09||op==0x0b||op==0x11||op==0x13||op==0x19||op==0x1b||op==0x21||op==0x23){m=byte();g=m>>3&7;o=decode(m,fs);if(op==0x89)put16(o,r[g]);else if(op==0x8b)mov_from_rm(o,g,16);else if(op==0x85)(void)alu16(4,get16(o),r[g]);else{unsigned group=op>>3&7;Operand dest=(op&2)?(Operand){1,g,0}:o;v=alu16(group,get16(dest),(op&2)?get16(o):r[g]);if(group!=7)put16(dest,v);}return !fault;}
  if(op==0xc7){m=byte();if((m>>3&7)!=0)return 0;o=decode(m,fs);v=imm16();put16(o,v);return !fault;}
  if(op==0x3d||op==0x05||op==0x2d||op==0x35||op==0x25||op==0x0d||op==0x15||op==0x1d){g=op>>3&7;v=alu16(g,r[0],imm16());if(g!=7)put16((Operand){1,0,0},v);return !fault;}
  return 0;}
@@ -1332,7 +1340,7 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  case 0xa1:v=imm();r[0]=read32(fs?ga(v,TEBBASE):v);break;case 0xa3:v=imm();write32(fs?ga(v,TEBBASE):v,r[0]);break;
  case 0x89:case 0x8b:case 0x8d:case 0x31:case 0x33:case 0x2b:case 0x29:case 0x85:case 0x01:case 0x03:case 0x39:case 0x3b:case 0x21:case 0x23:case 0x09:case 0x0b:case 0x11:case 0x13:case 0x19:case 0x1b:
  m=byte();g=m>>3&7;o=decode(m,op==0x8d?0:fs);if(fault)break;
- if(op==0x89)put(o,r[g]);else if(op==0x8b)r[g]=get(o);else if(op==0x8d){if(o.reg)goto unsupported;r[g]=o.addr;}
+ if(op==0x89)put(o,r[g]);else if(op==0x8b)mov_from_rm(o,g,32);else if(op==0x8d){if(o.reg)goto unsupported;r[g]=o.addr;}
  else if(op==0x85){(void)alu(4,get(o),r[g]);}
  else{unsigned group=(op>>3)&7;unsigned dest=op&2;if(dest){v=alu(group,r[g],get(o));if(group!=7)r[g]=v;}else{v=alu(group,get(o),r[g]);if(group!=7)put(o,v);}}
  break;
@@ -1348,7 +1356,7 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  case 0x04:case 0x0c:case 0x14:case 0x1c:case 0x24:case 0x2c:case 0x34:case 0x3c:case 0xa8:o=(Operand){1,0,0};g=op==0xa8?4:op>>3&7;v=alu8(g,get8(o),byte());if(g!=7&&op!=0xa8)put8(o,v);break;
  case 0xfe:m=byte();g=m>>3&7;o=decode(m,fs);if(g>1)goto unsupported;{unsigned old=cflag;v=alu8(g?5:0,get8(o),1);put8(o,v);cflag=old;}break;
  case 0xf6:m=byte();g=m>>3&7;o=decode(m,fs);a=get8(o);if(fault)break;if(g==0){b=byte();if(fault)break;(void)alu8(4,a,b);}else if(g==2)put8(o,~a);else if(g==3)put8(o,alu8(5,0,a));else if(!muldiv_narrow(8,g,a))goto unsupported;break;
- case 0x88:case 0x8a:m=byte();g=m>>3&7;o=decode(m,fs);if(op==0x88)put8(o,get8((Operand){1,g,0}));else put8((Operand){1,g,0},get8(o));break;
+ case 0x88:case 0x8a:m=byte();g=m>>3&7;o=decode(m,fs);if(op==0x88)put8(o,get8((Operand){1,g,0}));else mov_from_rm(o,g,8);break;
  case 0xc6:m=byte();if((m>>3&7)!=0)goto unsupported;o=decode(m,fs);v=byte();put8(o,v);break;
  case 0x0f:m=byte();if(m==0xa4||m==0xa5||m==0xac||m==0xad){if(!double_shift(m,fs,32))goto unsupported;}else if(m==0xc7){if(!cmpxchg8b(fs))goto unsupported;}else if(m==0xb0||m==0xb1){if(!cmpxchg(m,fs,0,0))goto unsupported;}else if(m==0xc0||m==0xc1){if(!xadd(m,fs,0,0))goto unsupported;}else if(m==0x31){uint64_t ticks=guest_ticks();r[0]=(uint32_t)ticks;r[2]=(uint32_t)(ticks>>32);}else if(m>=0x80&&m<=0x8f){v=imm();if(fault){ip=start;goto completed;}if(condition(m&15))ip=ga(ip,v);}else if(m==0xb6||m==0xbe||m==0xb7||m==0xbf){unsigned mm=byte();o=decode(mm,fs);v=(m&1)?get16(o):get8(o);r[mm>>3&7]=m==0xbe?(uint32_t)(int32_t)(int8_t)v:m==0xbf?(uint32_t)(int32_t)(int16_t)v:v;}else if(m>=0x90&&m<=0x9f){o=decode(byte(),fs);put8(o,condition(m&15));}else if(m==0xaf){unsigned mm=byte();o=decode(mm,fs);g=mm>>3&7;int64_t product=(int64_t)(int32_t)r[g]*(int32_t)get(o);r[g]=(uint32_t)product;cflag=oflag=product!=(int64_t)(int32_t)r[g];}else if(m==0xa3||m==0xab||m==0xb3||m==0xbb||m==0xba){if(!bit_op(m,fs,32,0))goto unsupported;}else if(m==0xbc||m==0xbd){if(!bit_scan(m,fs,32))goto unsupported;}else if(m==0xa2){uint32_t leaf=r[0];if(leaf==0){r[0]=1;r[3]=0x756e6547;r[2]=0x49656e69;r[1]=0x6c65746e;}else if(leaf==1){r[0]=0x00000600;r[3]=0;r[1]=0;r[2]=0x111;}else{r[0]=r[1]=r[2]=r[3]=0;}}else if(m>=0xc8&&m<=0xcf){g=m&7;v=r[g];r[g]=(v>>24)|((v>>8)&0xff00)|((v<<8)&0xff0000)|(v<<24);}else if(m>=0x40&&m<=0x4f){unsigned mm=byte();o=decode(mm,fs);v=get(o);if(condition(m&15))r[mm>>3&7]=v;}else{report("Unsupported 0f extension %02x\n",m);goto unsupported;}break;
  case 0x98:r[0]=(uint32_t)(int32_t)(int16_t)r[0];break;
