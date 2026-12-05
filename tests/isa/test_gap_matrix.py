@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 from pathlib import Path
+import os
+import socket
 import sys
 import unittest
 from tempfile import TemporaryDirectory
@@ -107,6 +109,40 @@ class EvidencePathTests(unittest.TestCase):
                 self.skipTest("symlinks unavailable")
             with self.assertRaisesRegex(XedFormatError, "evidence path"):
                 _validate_evidence(["test:cycle"], "a.decode", root)
+
+
+class EvidenceSpecialFileTests(unittest.TestCase):
+    def assert_special_file_refused(self, root, name):
+        (root / "valid.py").write_text("pass\n", encoding="utf-8")
+        for kind in ("test", "code"):
+            with self.subTest(kind=kind, name=name):
+                with patch.object(Path, "open", side_effect=AssertionError("evidence must not be opened")), \
+                     patch("builtins.open", side_effect=AssertionError("evidence must not be opened")):
+                    with self.assertRaisesRegex(XedFormatError, "a.decode: evidence path does not exist"):
+                        _validate_evidence([f"{kind}:{name}::case"], "a.decode", root)
+                    valid = f"{kind}:valid.py::case"
+                    self.assertEqual(_validate_evidence([valid], "a.decode", root), [valid])
+
+    def test_directory_cannot_be_evidence(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            (root / "not-file").mkdir()
+            self.assert_special_file_refused(root, "not-file")
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "FIFO unavailable")
+    def test_fifo_cannot_be_evidence(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            os.mkfifo(root / "pipe")
+            self.assert_special_file_refused(root, "pipe")
+
+    @unittest.skipUnless(hasattr(socket, "AF_UNIX") and os.name == "posix", "POSIX UNIX socket unavailable")
+    def test_socket_cannot_be_evidence(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+                listener.bind(str(root / "sock"))
+                self.assert_special_file_refused(root, "sock")
 
 
 if __name__ == "__main__":
