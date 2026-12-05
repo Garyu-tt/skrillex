@@ -434,6 +434,36 @@ class CatalogAndCoverageTests(unittest.TestCase):
                     config.unlink(missing_ok=True)
                     extension.rmdir()
 
+    def test_duplicate_base_entries_do_not_hide_a_later_invalid_directive(self) -> None:
+        root = self.xed_root.resolve()
+        datafiles = root / "datafiles"
+        config = datafiles / "files.cfg"
+        original = config.read_bytes()
+        expected = [(datafiles / "xed-mini.xed.txt").resolve()]
+        extension = datafiles / "a-extension"
+        extension.mkdir()
+        alias = extension / "files-extra.cfg"
+        alias.write_text("dec-instructions: ../xed-mini.xed.txt\n", encoding="utf-8")
+        prefix = "dec-instructions: xed-mini.xed.txt\ndec-instructions: ./xed-mini.xed.txt\n"
+        try:
+            for scope in ("base", "all"):
+                for value, diagnostic in (
+                    ("missing.txt", "instruction file not found: missing.txt"),
+                    ("", "empty dec-instructions path"),
+                    ('"broken', "mismatched dec-instructions path quotes"),
+                ):
+                    with self.subTest(scope=scope, value=value):
+                        config.write_text(prefix + f"dec-instructions: {value}\n", encoding="utf-8")
+                        with self.assertRaises(XedFormatError) as caught:
+                            discover_instruction_files(root, scope)
+                        self.assertEqual(str(caught.exception), f"{config}:3: {diagnostic}")
+                        config.write_text(prefix, encoding="utf-8")
+                        self.assertEqual(discover_instruction_files(root, scope), expected)
+        finally:
+            config.write_bytes(original)
+            alias.unlink()
+            extension.rmdir()
+
     def test_all_scope_rejects_directory_named_extension_config(self) -> None:
         root = self.xed_root.resolve()
         expected = {scope: build_catalog(root, SOURCE, scope)
