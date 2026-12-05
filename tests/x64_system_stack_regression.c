@@ -503,6 +503,55 @@ static void verify_efi_pe_map_roundtrip(void) {
     skr_pe64_free(&image);
 }
 
+/* Exhaust fragmented six-page arenas against an independent bitmask oracle. */
+static void verify_efi_max_address_fragmentation(void) {
+    enum { N = 6 };
+    const uint64_t base = 0x40000, out = 0x80000;
+    for (unsigned mask = 0; mask < (1u << N); ++mask) {
+        for (unsigned boundary = 0; boundary < 2*N+2; ++boundary) {
+            const uint64_t maximum = boundary == 0 ? base-1 :
+                boundary == 2*N+1 ? UINT64_MAX :
+                base + ((boundary+1)/2)*PAGE - 1 - (boundary%2);
+            for (unsigned count = 1; count <= N+1; ++count) {
+                SkrMachine machine = {0};
+                SkrEfiPages pages = {0};
+                uint8_t ram[N*PAGE], outputs[8] = {0};
+                memset(ram, 0xa5, sizeof ram);
+                assert(skr_machine_map_ram(&machine, out, outputs, sizeof outputs,
+                           SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+                assert(skr_efi_pages_map(&pages, &machine, base, ram, N) == SKR_MACHINE_OK);
+                assert(skr_efi_allocate_pages(&pages, 0, 2, N, out) == 0);
+                for (unsigned i = 0; i < N; ++i)
+                    if (!(mask & (1u << i)))
+                        assert(skr_efi_free_pages(&pages, base+i*PAGE, 1) == 0);
+                write64(&machine, out, maximum);
+                uint64_t key = pages.key;
+                unsigned expected = mask;
+                unsigned first = N;
+                for (unsigned i = 0; i+count <= N; ++i) {
+                    unsigned run = ((1u << count)-1) << i;
+                    if (!(mask & run) && base+(i+count)*PAGE-1 <= maximum) {
+                        expected |= run;
+                        first = i;
+                        break;
+                    }
+                }
+                uint64_t status = skr_efi_allocate_pages(&pages, 1, 2, count, out);
+                if (first == N) {
+                    assert(status == UINT64_C(0x8000000000000009));
+                    assert(read_le(&machine, out, 8) == maximum && pages.key == key);
+                } else {
+                    assert(status == 0);
+                    assert(read_le(&machine, out, 8) == base+first*PAGE && pages.key == key+1);
+                }
+                for (unsigned i = 0; i < N; ++i)
+                    assert(pages.allocated[i] == ((expected >> i) & 1u));
+                for (size_t i = 0; i < sizeof ram; ++i) assert(ram[i] == 0xa5);
+            }
+        }
+    }
+}
+
 static void verify_efi_page_errors(void) {
     SkrMachine machine = {0};
     SkrEfiPages pages = {0};
@@ -2397,6 +2446,7 @@ int main(int argc, char **argv) {
     }
     if (argc != 1) return 2;
     verify_efi_page_errors();
+    verify_efi_max_address_fragmentation();
     verify_registered_efi_pages(NULL);
     puts("EFI page registry: guest allocation, RAM access, maps and release: PASS");
     verify_efi_pe_map_roundtrip();
