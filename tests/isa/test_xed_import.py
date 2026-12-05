@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import re
 from pathlib import Path
 import shutil
@@ -292,6 +293,37 @@ class CatalogAndCoverageTests(unittest.TestCase):
                                  f"{root}: cannot resolve XED path: {root}")
                 self.assertIs(caught.exception.__cause__, failure)
         self.assertEqual(build_catalog(root, SOURCE, "base"), self.catalog)
+
+    def test_all_scope_scan_errors_refuse_partial_catalog(self) -> None:
+        root = self.xed_root.resolve()
+        datafiles = root / "datafiles"
+        extension = datafiles / "extension"
+        extension.mkdir()
+        (extension / "extra.txt").write_bytes(FIXTURE.read_bytes())
+        (extension / "files-extra.cfg").write_text(
+            "dec-instructions: extra.txt\n", encoding="utf-8"
+        )
+        expected = build_catalog(root, SOURCE, "all")
+        self.assertEqual(expected["instruction_files"],
+                         ["datafiles/extension/extra.txt", "datafiles/xed-mini.xed.txt"])
+        original_scan = os.scandir
+        for target in (datafiles, extension):
+            for kind in (PermissionError, OSError, FileNotFoundError):
+                with self.subTest(target=target, kind=kind):
+                    failure = kind("injected scan failure")
+
+                    def scan(path):
+                        if Path(path) == target:
+                            raise failure
+                        return original_scan(path)
+
+                    with patch.object(os, "scandir", scan):
+                        with self.assertRaises(XedFormatError) as caught:
+                            build_catalog(root, SOURCE, "all")
+                        self.assertEqual(build_catalog(root, SOURCE, "base"), self.catalog)
+                    self.assertIs(caught.exception.__cause__, failure)
+                    self.assertIn("cannot scan XED configurations", str(caught.exception))
+                    self.assertEqual(build_catalog(root, SOURCE, "all"), expected)
 
     def test_build_all_scope_resolution_errors_preserve_catalog(self) -> None:
         root = self.xed_root.resolve()
