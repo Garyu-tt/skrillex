@@ -434,6 +434,32 @@ class CatalogAndCoverageTests(unittest.TestCase):
                     config.unlink(missing_ok=True)
                     extension.rmdir()
 
+    def test_extension_nul_after_valid_duplicate_refuses_all_scope(self) -> None:
+        root = self.xed_root.resolve()
+        datafiles = root / "datafiles"
+        expected = [(datafiles / "xed-mini.xed.txt").resolve()]
+        valid = "dec-instructions: ../xed-mini.xed.txt\n"
+        for dirname in ("a-extension", "z-extension"):
+            extension = datafiles / dirname
+            extension.mkdir()
+            config = extension / "files-extra.cfg"
+            try:
+                for value in ("../xed-mini.xed.txt\x00", '"../xed-mini.xed.txt\x00"', "'\x00'"):
+                    with self.subTest(directory=dirname, value=value):
+                        config.write_text(valid + "dec-instructions: " + value + "\n",
+                                          encoding="utf-8")
+                        self.assertEqual(discover_instruction_files(root, "base"), expected)
+                        with self.assertRaises(XedFormatError) as caught:
+                            discover_instruction_files(root, "all")
+                        self.assertEqual(str(caught.exception),
+                                         f"{config}:2: NUL in dec-instructions path")
+                        config.write_text(valid, encoding="utf-8")
+                        self.assertEqual(discover_instruction_files(root, "all"), expected)
+            finally:
+                config.unlink(missing_ok=True)
+                extension.rmdir()
+        self.assertEqual(discover_instruction_files(root, "all"), expected)
+
     def test_all_scope_rejects_directory_named_extension_config(self) -> None:
         root = self.xed_root.resolve()
         expected = {scope: build_catalog(root, SOURCE, scope)
