@@ -293,6 +293,8 @@ def discover_instruction_files(xed_root: Path, scope: str) -> list[Path]:
             value = match.group(1).strip("\"'")
             if not value:
                 raise XedFormatError(f"{config}:{line_number}: empty dec-instructions path")
+            if "\x00" in value:
+                raise XedFormatError(f"{config}:{line_number}: NUL in dec-instructions path")
             instruction_file = (config.parent / value).resolve()
             if not instruction_file.is_relative_to(xed_root):
                 raise XedFormatError(
