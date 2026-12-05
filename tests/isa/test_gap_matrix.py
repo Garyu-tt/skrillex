@@ -196,6 +196,29 @@ class JsonInputTests(unittest.TestCase):
             self.assertEqual(load_json(path), {"nested": [{"id": 1}]})
 
 
+    @unittest.skipUnless(hasattr(sys, "set_int_max_str_digits"), "integer conversion limit unavailable")
+    def test_excessive_json_integer_is_a_domain_error(self):
+        previous = sys.get_int_max_str_digits()
+        self.addCleanup(sys.set_int_max_str_digits, previous)
+        sys.set_int_max_str_digits(640)
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "input.json"
+            digits = "9" * 641
+            for raw in (digits, "-" + digits, '{"nested": [' + digits + ']}'):
+                with self.subTest(raw=raw[:20]):
+                    path.write_text(raw, encoding="utf-8")
+                    with self.assertRaisesRegex(XedFormatError, "JSON integer exceeds parser limit") as caught:
+                        load_json(path)
+                    self.assertIn(str(path), str(caught.exception))
+                    self.assertIs(type(caught.exception.__cause__), ValueError)
+            path.write_text(digits[:-1], encoding="utf-8")
+            self.assertEqual(load_json(path), int(digits[:-1]))
+            path.write_text('"' + digits + '"', encoding="utf-8")
+            self.assertEqual(load_json(path), digits)
+            path.write_text('{"a": 1, "a": 2}', encoding="utf-8")
+            with self.assertRaisesRegex(XedFormatError, "duplicate JSON key"):
+                load_json(path)
+
     def test_source_lock_scope_rejects_every_wrong_json_type(self):
         path = Path("lock.json")
         source = {"name": "intel-xed", "url": "https://example.invalid/xed",
