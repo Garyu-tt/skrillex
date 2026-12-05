@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+import os
 from pathlib import Path
 import shutil
 import struct
@@ -6,7 +7,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 
-from tools.isa.spirv_decode import MAGIC, catalog_opcodes, decode_module
+from tools.isa.spirv_decode import MAGIC, catalog_opcodes, decode_module, read_bounded
 from tools.isa.spirv_model import SpirvFormatError
 
 
@@ -53,6 +54,27 @@ class SpirvDecodeTests(unittest.TestCase):
                      module(0x00030013, 1)):
             with self.subTest(data=data), self.assertRaises(SpirvFormatError):
                 decode_module(data, {})
+
+    def test_bounded_regular_input(self):
+        with TemporaryDirectory() as work:
+            root = Path(work)
+            path = root / "input"
+            path.write_bytes(b"abc")
+            self.assertEqual(read_bounded(path, 3, "SPIR-V module"), b"abc")
+            with self.assertRaisesRegex(SpirvFormatError, "byte limit"):
+                read_bounded(path, 2, "SPIR-V module")
+            for invalid in (root, root / "missing"):
+                with self.subTest(path=invalid):
+                    with self.assertRaisesRegex(SpirvFormatError, "regular file"):
+                        read_bounded(invalid, 3, "SPIR-V module")
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "requires POSIX FIFO support")
+    def test_fifo_is_not_opened_for_blocking_read(self):
+        with TemporaryDirectory() as work:
+            path = Path(work) / "fifo"
+            os.mkfifo(path)
+            with self.assertRaisesRegex(SpirvFormatError, "regular file"):
+                read_bounded(path, 3, "SPIR-V module")
 
     def test_catalog_duplicates_are_rejected(self):
         record = {"opcode": 19, "id": "spirv:opcode:19", "opname": "OpTypeVoid"}
