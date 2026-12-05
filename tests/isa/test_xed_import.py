@@ -163,6 +163,50 @@ class CatalogAndCoverageTests(unittest.TestCase):
         self.assertEqual(statistics["forms_with_repeated_patterns"], 1)
 
 
+    def test_conflicting_form_metadata_refuses_partial_catalog(self) -> None:
+        root = self.xed_root.resolve()
+        datafiles = root / "datafiles"
+        first = datafiles / "collision-a.txt"
+        second = datafiles / "collision-b.txt"
+        record = (
+            "{\nICLASS: SYNTHETIC_COLLISION\nIFORM: SYNTHETIC_COLLISION_FORM\n"
+            "PATTERN: 0x90\nOPERANDS: REG0=XED_REG_EAX:r\n"
+            "CATEGORY: BASE\nEXTENSION: BASE\nFLAGS: MUST [ZF-mod]\n}\n"
+        )
+        first.write_text(record, encoding="utf-8")
+        second.write_text(record, encoding="utf-8")
+        (datafiles / "files.cfg").write_text(
+            "dec-instructions: collision-a.txt\n"
+            "dec-instructions: collision-b.txt\n", encoding="utf-8"
+        )
+        for scope in ("base", "all"):
+            baseline = build_catalog(root, SOURCE, scope)
+            self.assertEqual(baseline["statistics"]["catalogued_forms"], 1)
+            form = baseline["forms"][0]
+            form_id = form["id"]
+            self.assertEqual([item["file"] for item in form["provenance"]],
+                             ["datafiles/collision-a.txt", "datafiles/collision-b.txt"])
+            for old, new in (
+                ("CATEGORY: BASE", "CATEGORY: OTHER"),
+                ("EXTENSION: BASE", "EXTENSION: OTHER"),
+                ("ZF-mod", "ZF-u"),
+            ):
+                with self.subTest(scope=scope, field=old):
+                    altered = record.replace(old, new)
+                    normalized = normalize_record(parse_records(altered, "changed.txt")[0], REVISION)
+                    self.assertEqual(normalized["id"], form_id)
+                    second.write_text(altered, encoding="utf-8")
+                    try:
+                        with self.assertRaises(XedFormatError) as caught:
+                            build_catalog(root, SOURCE, scope)
+                        self.assertEqual(str(caught.exception), f"stable ID collision for {form_id}")
+                        self.assertEqual(first.read_text(encoding="utf-8"), record)
+                        self.assertEqual(second.read_text(encoding="utf-8"), altered)
+                    finally:
+                        second.write_text(record, encoding="utf-8")
+                    self.assertEqual(canonical_json_bytes(build_catalog(root, SOURCE, scope)),
+                                     canonical_json_bytes(baseline))
+
     def test_empty_instruction_directive_cannot_be_ignored(self) -> None:
         config = self.xed_root / "datafiles" / "files.cfg"
         original = config.read_bytes()
