@@ -195,4 +195,29 @@ if hasattr(os, "symlink") and os.name != "nt":
                             capture_output=True, text=True, timeout=10)
         assert ok.returncode == 0 and dst.read_bytes() == p, ok.stderr
         assert src.read_bytes() == alias.read_bytes() == raw
+# Different input/output inodes remain valid even through chains of links.
+if hasattr(os, "symlink") and os.name != "nt":
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        src, source_alias = root / "raw.bin", root / "source-hardlink"
+        dst, dest_alias = root / "packed.bin", root / "dest-hardlink"
+        input_link, output_link = root / "input-link", root / "output-link"
+        outer_link = root / "outer-link"
+        src.write_bytes(raw)
+        os.link(src, source_alias)
+        dst.write_bytes(b"old output")
+        os.link(dst, dest_alias)
+        input_link.symlink_to(source_alias.name)
+        output_link.symlink_to(dest_alias.name)
+        outer_link.symlink_to(output_link.name)
+        assert not input_link.samefile(outer_link)
+        ok = subprocess.run([sys.executable, spec.origin, str(input_link), str(outer_link)],
+                            capture_output=True, text=True, timeout=10)
+        assert ok.returncode == 0, ok.stderr
+        assert dst.read_bytes() == dest_alias.read_bytes() == p
+        assert src.read_bytes() == source_alias.read_bytes() == raw
+        assert src.samefile(source_alias) and dst.samefile(dest_alias)
+        assert all(link.is_symlink() and os.readlink(link) == target.name
+                   for link, target in ((input_link, source_alias), (output_link, dest_alias),
+                                        (outer_link, output_link)))
 print("Exoboot launcher packaging: PASS")
