@@ -819,4 +819,41 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Relative displacement boundaries and modular EIP, independent of graph addition. */
+static void direct_branch_displacement_fixture(void){
+ uint8_t code[6];image=code;
+ const uint32_t bases[]={0x20u,0x400000u,0xfffffff0u};
+ const uint32_t short_offsets[]={0,0x7f,0x80,0xff};
+ const uint32_t near_offsets[]={0,0x7fffffffu,0x80000000u,UINT32_MAX};
+ for(unsigned bi=0;bi<3;bi++)for(unsigned form=0;form<6;form++){
+  /* JZ, JNZ, near JZ, near JNZ, short JMP, near JMP. */
+  unsigned head=form==2||form==3?2:1,width=form==2||form==3||form==5?4:1;
+  base=bases[bi];size=head+width;
+  code[0]=form<2?0x74+form:form<4?0x0f:form==4?0xeb:0xe9;
+  if(head==2)code[1]=0x84+form-2;
+  for(unsigned di=0;di<4;di++){
+   uint32_t raw=width==1?short_offsets[di]:near_offsets[di];
+   for(unsigned j=0;j<width;j++)code[head+j]=(uint8_t)(raw>>(8*j));
+   uint32_t disp=width==1&&raw>=128?raw-256u:raw;
+   for(unsigned seed=0;seed<128;seed++){
+    zflag=seed&1u;sflag=seed>>1&1u;cflag=seed>>2&1u;oflag=seed>>3&1u;
+    pflag=seed>>4&1u;aflag=seed>>5&1u;dflag=seed>>6&1u;
+    for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
+    uint32_t before[8];memcpy(before,r,sizeof before);
+    unsigned take=form>=4||((seed&1u)==(form%2==0));
+    uint32_t expected=base+head+width+(take?disp:0u);
+    unsigned prior_steps=steps,prior_trace=trace_count;
+    TraceEntry expected_trace[TRACE_LEN];memcpy(expected_trace,trace_ring,sizeof expected_trace);
+    expected_trace[prior_trace%TRACE_LEN]=(TraceEntry){base,expected,code[0],(seed>>2&1u)|((seed&1u)<<1)|((seed>>1&1u)<<2)|((seed>>3&1u)<<3)};
+    ip=base;fault=0;
+    assert(step()&&!fault&&ip==expected);
+    assert(steps==prior_steps+1&&trace_count==prior_trace+1);
+    assert(!memcmp(expected_trace,trace_ring,sizeof expected_trace)&&!memcmp(before,r,sizeof before));
+    assert(zflag==(seed&1u)&&sflag==(seed>>1&1u)&&cflag==(seed>>2&1u)&&oflag==(seed>>3&1u));
+    assert(pflag==(seed>>4&1u)&&aflag==(seed>>5&1u)&&dflag==(seed>>6&1u));
+   }
+  }
+ }
+ image=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();direct_branch_displacement_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
