@@ -41,6 +41,30 @@ def main():
     with tempfile.TemporaryDirectory() as temp:
         kernel = pathlib.Path(temp) / "synthetic"
         initrd = pathlib.Path(temp) / "initrd"
+        # Validate arguments before reading an image. A missing kernel lets
+        # valid boundary controls reach the input check without allocating RAM.
+        missing = pathlib.Path(temp) / "missing-kernel"
+        invalid_options = (
+            ("31", "100", "reference"), ("1025", "100", "reference"),
+            ("32", "0", "reference"), ("32", "2000000001", "reference"),
+            ("32", "18446744073709551616", "reference"),
+            ("18446744073709551616", "100", "reference"),
+            ("", "100", "reference"), ("32", "", "reference"),
+            ("+32", "100", "reference"), ("32", "-1", "reference"),
+            (" 32", "100", "reference"), ("32", "100 ", "reference"),
+            ("32MiB", "100", "reference"), ("32", "1e2", "reference"),
+            ("32", "100", "REFERENCE"), ("32", "100", ""),
+        )
+        for options in invalid_options:
+            rejected = subprocess.run(command + [str(missing), "-", *options],
+                                      capture_output=True, timeout=30)
+            assert rejected.returncode == 2 and not rejected.stdout, (options, rejected)
+            assert rejected.stderr.startswith(b"Usage: "), (options, rejected)
+        for options in (("32", "1", "reference"), ("1024", "2000000000", "native")):
+            accepted = subprocess.run(command + [str(missing), "-", *options],
+                                      capture_output=True, timeout=30)
+            assert accepted.returncode == 2 and not accepted.stdout, (options, accepted)
+            assert accepted.stderr == b"Unsupported or invalid relocatable bzImage/initrd\n", (options, accepted)
         kernel.write_bytes(image())
         initrd.write_bytes(b"I")
         run = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
