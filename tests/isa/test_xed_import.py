@@ -208,6 +208,33 @@ class CatalogAndCoverageTests(unittest.TestCase):
         finally:
             config.write_bytes(original)
 
+    def test_instruction_directive_refuses_trailing_tokens(self) -> None:
+        config = self.xed_root / "datafiles" / "files.cfg"
+        original = config.read_bytes()
+        baseline = {scope: build_catalog(self.xed_root, SOURCE, scope)
+                    for scope in ("base", "all")}
+        try:
+            for value in ('xed-mini.xed.txt second.txt',
+                          '"xed-mini.xed.txt" unexpected',
+                          'xed-mini.xed.txt\tgarbage # comment'):
+                config.write_text("# comment\ndec-instructions: " + value + "\n",
+                                  encoding="utf-8")
+                for scope in ("base", "all"):
+                    with self.subTest(value=value, scope=scope):
+                        with self.assertRaisesRegex(XedFormatError,
+                                "files.cfg:2: unexpected text after dec-instructions path"):
+                            build_catalog(self.xed_root, SOURCE, scope)
+            for value in ('xed-mini.xed.txt # comment',
+                          '"xed-mini.xed.txt"\t',
+                          'xed-mini.xed.txt#comment'):
+                config.write_text("dec-instructions: " + value + "\n", encoding="utf-8")
+                for scope in ("base", "all"):
+                    with self.subTest(value=value, scope=scope):
+                        self.assertEqual(build_catalog(self.xed_root, SOURCE, scope),
+                                         baseline[scope])
+        finally:
+            config.write_bytes(original)
+
     def test_instruction_reference_cannot_escape_xed_root(self) -> None:
         config = self.xed_root / "datafiles" / "files.cfg"
         original = config.read_bytes()
