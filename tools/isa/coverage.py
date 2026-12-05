@@ -198,7 +198,17 @@ def render_summary(
 ) -> str:
     source = _require_dict(catalog["source"], "catalog.source")
     statistics = _require_dict(catalog["statistics"], "catalog.statistics")
-    extensions_raw = _require_dict(statistics["extensions"], "catalog.statistics.extensions")
+    extensions_raw = _require_dict(statistics.get("extensions"), "catalog.statistics.extensions")
+    forms = catalog.get("forms")
+    if not isinstance(forms, list):
+        raise XedFormatError("catalog.forms must be a list")
+    expected_extensions = Counter(
+        str(_require_dict(form, "catalog.form").get("extension") or "UNSPECIFIED")
+        for form in forms
+    )
+    if (any(type(count) is not int or count <= 0 for count in extensions_raw.values())
+            or extensions_raw != dict(expected_extensions)):
+        raise XedFormatError("catalog.statistics.extensions must match catalog forms")
     extensions = sorted(
         ((str(name), int(count)) for name, count in extensions_raw.items()),
         key=lambda item: (-item[1], item[0]),
