@@ -53,7 +53,7 @@ def build(out):
     for i,(asm,ra,rc) in enumerate(cases):
         graph=compile_one(raw[i*16:i*16+15])
         generated.append(render_c(graph,f"candidate_{i}"))
-        rows.append(f'    {{candidate_{i},UINT64_C({ra}),UINT64_C({rc}),{graph["length"]},"{asm}",0x65}},')
+        rows.append(f'    {{candidate_{i},UINT64_C({ra}),UINT64_C({rc}),{graph["length"]},"{asm}",0x65,0}},')
     # Test the generic P-code primitive rather than any x86 mnemonic. The
     # existing C harness uses fixed input registers and checks all outputs.
     def reg(name,size):
@@ -85,7 +85,7 @@ def build(out):
                 graph={"nodes":compiler.finish(0x1000,1)}
                 i=len(rows)
                 generated.append(render_c(graph,f"candidate_{i}"))
-                rows.append(f'    {{candidate_{i},UINT64_C({expected}),UINT64_C({other}),1,"{kind} {width} count {count}",0x65}},')
+                rows.append(f'    {{candidate_{i},UINT64_C({expected}),UINT64_C({other}),1,"{kind} {width} count {count}",0x65,0}},')
                 primitive_count+=1
     # Actual decoded arithmetic with explicitly supplied architectural
     # flag contract. Independent expected values are calculated below.
@@ -123,7 +123,7 @@ def build(out):
                           "auxiliary_from":{"operation":operation,"width":width}})
         name=f"candidate_{len(rows)}"
         generated.append(render_c(graph,name))
-        rows.append(f'    {{{name},UINT64_C({ra}),UINT64_C({other}),{graph["length"]},"{asm}",{flags}}},')
+        rows.append(f'    {{{name},UINT64_C({ra}),UINT64_C({other}),{graph["length"]},"{asm}",{flags},0}},')
     # Do not admit incomplete or mismatched AF contracts.
     for contract in ({"defined":list(range(6)),"undefined":[]},
                      {"defined":list(range(6)),"undefined":[],"auxiliary_from":{"operation":"INT_SUB","width":8}},
@@ -136,8 +136,44 @@ def build(out):
         try: compile_one(bytes.fromhex(raw_hex))
         except Unsupported: pass
         else: raise AssertionError("unsafe admission "+raw_hex)
+    # Direct external branches: all 16 condition codes, short and near,
+    # two displacement signs. Expected predicates from fixed input flags.
+    cf,pf,zf,sf,of=True,False,False,False,True
+    conditions=(of,not of,cf,not cf,zf,not zf,cf or zf,not(cf or zf),
+                sf,not sf,pf,not pf,sf!=of,sf==of,zf or sf!=of,not zf and sf==of)
+    branch_count=0
+    for cc,taken in enumerate(conditions):
+        for near in (False,True):
+            for disp in (-17,23):
+                code=(bytes((0x0f,0x80+cc))+disp.to_bytes(4,"little",signed=True) if near else
+                      bytes((0x70+cc,disp&255)))
+                graph=compile_one(code,flag_contract={"defined":[],"undefined":[]})
+                name=f"candidate_{len(rows)}"
+                generated.append(render_c(graph,name))
+                dest=0x1000+len(code)+(disp if taken else 0)
+                rows.append(f'    {{{name},UINT64_C({seed}),UINT64_C({other}),{len(code)},"Jcc {cc} {near} {disp}",0x65,{dest}}},')
+                branch_count+=1
+    # JMP rel8/rel32 and both directions.
+    for size in (1,4):
+        for disp in (-17,23):
+            code=bytes((0xeb if size==1 else 0xe9,))+disp.to_bytes(size,"little",signed=True)
+            graph=compile_one(code)
+            name=f"candidate_{len(rows)}"
+            generated.append(render_c(graph,name))
+            rows.append(f'    {{{name},UINT64_C({seed}),UINT64_C({other}),{len(code)},"JMP {size} {disp}",0x65,{0x1000+len(code)+disp}}},')
+            branch_count+=1
+    # Refuse internal branch targets and branch-after-write.
+    def branch_op(space):
+        return SimpleNamespace(opcode=SimpleNamespace(name="BRANCH"),output=None,
+              inputs=[SimpleNamespace(space=SimpleNamespace(name=space),offset=1,size=8)])
+    for dirty,space in ((False,"const"),(True,"ram")):
+        compiler=Compiler()
+        if dirty: compiler.write(reg("RAX",8),compiler.const(1))
+        try: compiler.terminal_branch(branch_op(space),0x1001)
+        except Unsupported: pass
+        else: raise AssertionError("unsafe terminal branch admitted")
     generated.append("""static const struct {
-    int (*build)(UsirProgram *); uint64_t rax,rcx; unsigned length; const char *name; uint64_t flags;
+    int (*build)(UsirProgram *); uint64_t rax,rcx; unsigned length; const char *name; uint64_t flags,next_pc;
 } cases[] = {""")
     generated.extend(rows)
     generated.append("""};
@@ -152,7 +188,7 @@ int main(void) {
         UsirMachine reference=initial, expected=initial;
         expected.registers[0]=cases[i].rax; expected.registers[1]=cases[i].rcx;
         expected.flags=cases[i].flags;
-        expected.next_pc=0x1000+cases[i].length; expected.exited=1;
+        expected.next_pc=cases[i].next_pc?cases[i].next_pc:0x1000+cases[i].length; expected.exited=1;
         if (usir_execute(&program,&reference,NULL)!=USIR_STATUS_OK ||
             memcmp(reference.registers,expected.registers,sizeof expected.registers) ||
             reference.flags!=expected.flags || reference.defined_flags!=expected.defined_flags ||
@@ -160,7 +196,11 @@ int main(void) {
             fprintf(stderr,"semantic mismatch: %s\\n",cases[i].name); return 1;
         }
         uint8_t bytes[65536]; SkrAarch64EmitResult emit;
-        assert(skr_aarch64_emit_machine(&program,bytes,sizeof bytes,&emit)==SKR_AARCH64_EMIT_OK);
+        if (skr_aarch64_emit_machine(&program,bytes,sizeof bytes,&emit)!=SKR_AARCH64_EMIT_OK) {
+            fprintf(stderr,"emit %s: status=%d op=%u index=%zu error=%s\\n",cases[i].name,
+                    (int)emit.status,(unsigned)emit.failing_opcode,emit.failing_instruction,emit.error);
+            return 1;
+        }
 #if defined(__aarch64__) && defined(__linux__)
         UsirMachine generated=initial; SkrNativeCodeResult run;
         assert(skr_native_code_execute_machine(bytes,emit.code_size,&generated,&run)==SKR_NATIVE_CODE_OK);
@@ -176,5 +216,5 @@ int main(void) {
 }
 """)
     (out/"generated.c").write_text("\n".join(generated))
-    print(f"Generated {len(cases)} decoded candidate programs and {primitive_count} generic dynamic-shift cases; execution pending")
+    print(f"Generated {len(rows)} programs: {len(cases)} original, {primitive_count} shift, {len(flag_cases)} arithmetic, {branch_count} branch; execution pending")
 if __name__=="__main__": build(Path(sys.argv[1]))
