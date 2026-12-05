@@ -79,6 +79,32 @@ class GapMatrixTests(unittest.TestCase):
                 self.assertEqual(row["stages"]["decode"]["evidence"], [evidence])
 
 
+    def test_invalid_path_rejects_entire_verified_evidence_list(self):
+        from copy import deepcopy
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            (root / "valid.py").write_text("pass\n", encoding="utf-8")
+            valid = ["hardware:synthetic fixture", "code:valid.py"]
+            claim = {"state": "verified", "evidence": valid.copy()}
+            self.support["forms"]["a"]["decode"] = claim
+            expected = build_gap_matrix(self.catalog, self.support, root)
+            self.assertEqual(expected["stage_counts"]["decode"]["verified"], 1)
+            for kind in ("test", "code"):
+                for path in ("bad\0path", "absent.py"):
+                    for position in range(3):
+                        with self.subTest(kind=kind, path=path, position=position):
+                            evidence = valid.copy()
+                            evidence.insert(position, kind + ":" + path)
+                            claim["evidence"] = evidence
+                            before = deepcopy(self.support)
+                            with self.assertRaisesRegex(XedFormatError, r"a\.decode: .*evidence path"):
+                                build_gap_matrix(self.catalog, self.support, root)
+                            self.assertEqual(self.support, before)
+                            claim["evidence"] = valid.copy()
+                            self.assertEqual(build_gap_matrix(self.catalog, self.support, root), expected)
+
+
 class EvidencePathTests(unittest.TestCase):
     def test_resolution_errors_are_domain_errors(self):
         for error in (RuntimeError("Symlink loop"), OSError("I/O failure"), ValueError("bad path")):
