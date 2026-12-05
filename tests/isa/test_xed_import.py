@@ -21,6 +21,9 @@ from tools.isa.coverage import render_summary, validate_support
 from tools.isa.xed_model import (
     XedFormatError,
     _logical_lines,
+    _parse_operand,
+    _parse_pattern,
+    _parse_flags,
     build_catalog,
     canonical_json_bytes,
     discover_instruction_files,
@@ -138,6 +141,37 @@ class XedParserTests(unittest.TestCase):
     def test_unterminated_record_fails(self) -> None:
         with self.assertRaisesRegex(XedFormatError, "unterminated record"):
             parse_records("{\nICLASS: BAD\n", "bad.xed.txt")
+
+
+    def test_operand_slots_preserve_access_and_width_qualifiers(self) -> None:
+        for slot in ("REG0", "MEM0", "MEM1", "IMM0", "IMM1", "RELBR", "AGEN", "PTR"):
+            for access in ("r", "w", "rw", "rcw", "crw", "cw"):
+                for assigned in (False, True):
+                    with self.subTest(slot=slot, access=access, assigned=assigned):
+                        expression = "GPRv_R()" if assigned else slot
+                        raw = (slot + "=" if assigned else "") + f"{expression}:{access}:v:SUPP"
+                        self.assertEqual(_parse_operand(raw), {
+                            "raw": raw, "items": [{"slot": slot, "expression": expression,
+                                "qualifiers": [access, "v", "SUPP"], "access": access}],
+                        })
+        raw = "MEM0:v REG0=GPRv_R():w:v IMM0:r:b"
+        self.assertEqual([item["access"] for item in _parse_operand(raw)["items"]], [None, "w", "r"])
+        self.assertEqual([item["slot"] for item in _parse_operand(raw)["items"]], ["MEM0", "REG0", "IMM0"])
+
+    def test_pattern_and_flag_conditions_are_preserved_without_semantic_claim(self) -> None:
+        raw = "0x0f 0xA4 MOD[mm] REG[rrr] mode64 REXW=1 nolock_prefix"
+        self.assertEqual(_parse_pattern(raw), {
+            "raw": raw, "tokens": raw.split(), "literal_bytes": ["0X0F", "0XA4"],
+            "constraints": ["MOD[mm]", "REG[rrr]", "mode64", "REXW=1"],
+            "prefix_rules": ["nolock_prefix"],
+        })
+        for condition in ("MUST", "MAY", "REP MAY"):
+            with self.subTest(condition=condition):
+                raw = f"{condition} [of-mod CF-u ZF-0 SF-1 PF-tst]"
+                self.assertEqual(_parse_flags(raw), {"raw": raw, "condition": condition,
+                    "actions": [{"name": "OF", "action": "mod"}, {"name": "CF", "action": "u"},
+                                {"name": "ZF", "action": "0"}, {"name": "SF", "action": "1"},
+                                {"name": "PF", "action": "tst"}]})
 
 
 class CatalogAndCoverageTests(unittest.TestCase):
