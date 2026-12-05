@@ -66,6 +66,7 @@ typedef struct DecodedInstruction {
     unsigned memory_bit_immediate;
     unsigned shift_from_cl;
     unsigned memory_sar_one;
+    unsigned memory_bit_scan_reverse;
     SkrX64MemoryAccess memory_access;
 } DecodedInstruction;
 
@@ -646,10 +647,21 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         ++position; /* 0F BC / 0F BD */
         if (position == size) return DECODE_INCOMPLETE;
         const unsigned modrm = code[position++];
-        if ((modrm >> 6) != 3u) return DECODE_UNSUPPORTED;
-        decoded.kind = bit_scan_reverse ? X64_BIT_SCAN_REVERSE : X64_BIT_SCAN_FORWARD;
         decoded.destination = ((modrm >> 3) & 7u) | reg_extension;
-        decoded.source = (modrm & 7u) | rm_extension;
+        if ((modrm >> 6) == 3u) {
+            decoded.kind = bit_scan_reverse ? X64_BIT_SCAN_REVERSE : X64_BIT_SCAN_FORWARD;
+            decoded.source = (modrm & 7u) | rm_extension;
+        } else {
+            if (!system_mode || !bit_scan_reverse || decoded.width != 32 ||
+                segment != SKR_X64_ADDRESS_FLAT) return DECODE_UNSUPPORTED;
+            if (!decode_memory_address(code, size, &position, modrm, rex,
+                                       instruction_pc, 0, &decoded.memory_access))
+                return DECODE_INCOMPLETE;
+            decoded.kind = X64_MEMORY;
+            decoded.memory_bit_scan_reverse = 1;
+            decoded.memory_access.width = 4;
+            decoded.memory_access.is_read_only_alu = 1;
+        }
     } else if (secondary >= 0xc8 && secondary <= 0xcf) {
         ++position;
         decoded.kind = X64_BYTE_SWAP;
@@ -1241,6 +1253,9 @@ static int lift_memory_sar_one(UsirProgram *program, UsirValue address, UsirValu
     return usir_emit_effect(program, USIR_OP_STORE, store, 2, 0, 0) == USIR_STATUS_OK;
 }
 
+static int lift_bit_scan(UsirProgram *program, const DecodedInstruction *instruction,
+                         UsirValue memory_value);
+
 static int lift_memory(UsirProgram *program, const DecodedInstruction *instruction) {
     const SkrX64MemoryAccess *access = &instruction->memory_access;
     const unsigned width = instruction->width;
@@ -1253,6 +1268,8 @@ static int lift_memory(UsirProgram *program, const DecodedInstruction *instructi
         prior = usir_emit_value(
             program, USIR_OP_LOAD, usir_type_integer(access->width * 8u),
             &address, 1, 0, 0);
+        if (instruction->memory_bit_scan_reverse)
+            return prior && lift_bit_scan(program, instruction, prior);
         if (instruction->memory_sar_one)
             return lift_memory_sar_one(program, address, prior);
         if (instruction->compare_exchange)
@@ -1565,15 +1582,18 @@ static int lift_bit_test_immediate(UsirProgram *program, const DecodedInstructio
     return 1;
 }
 
-static int lift_bit_scan(UsirProgram *program, const DecodedInstruction *instruction) {
+static int lift_bit_scan(UsirProgram *program, const DecodedInstruction *instruction,
+                         UsirValue memory_value) {
     const unsigned width = instruction->width;
-    const int reverse = instruction->kind == X64_BIT_SCAN_REVERSE;
+    const int reverse = instruction->kind == X64_BIT_SCAN_REVERSE ||
+                        instruction->memory_bit_scan_reverse;
     const unsigned dest = instruction->destination;
     const UsirType i64 = usir_type_integer(64);
     const UsirValue zero = constant(program, 64, 0);
     const UsirValue prior = read_register(program, 64, dest);
-    UsirValue candidates = instruction->source == dest ? prior
-        : read_register(program, 64, instruction->source);
+    UsirValue candidates = memory_value
+        ? usir_emit_value(program, USIR_OP_ZERO_EXTEND, i64, &memory_value, 1, 0, 0)
+        : instruction->source == dest ? prior : read_register(program, 64, instruction->source);
     if (width < 64)
         candidates = binary(program, USIR_OP_IAND, 64, candidates,
                             constant(program, 64, UINT64_MAX >> (64 - width)));
@@ -1808,7 +1828,7 @@ static int lift_register_effect(UsirProgram *program,
         return lift_bit_test_immediate(program, instruction);
     case X64_BIT_SCAN_FORWARD:
     case X64_BIT_SCAN_REVERSE:
-        return lift_bit_scan(program, instruction);
+        return lift_bit_scan(program, instruction, 0);
     case X64_BYTE_SWAP: {
         const unsigned width = instruction->width;
         const unsigned dest = instruction->destination;

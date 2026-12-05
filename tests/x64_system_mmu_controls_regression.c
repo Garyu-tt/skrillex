@@ -2479,6 +2479,51 @@ static void verify_register_bit_scan(SkrX64RunMode mode) {
     usir_program_free(&program);
 }
 
+static void verify_memory_dword_bsr(SkrX64RunMode mode) {
+    const uint8_t code[] = {0x0f, 0xbd, 0x7d, 0xb8}; /* BSR EDI,[RBP-0x48]. */
+    const uint64_t rip = CODE_VA + AND_BYTE_MEMORY;
+    const uint64_t target = DATA_VA + DATA_OFFSET;
+    const uint64_t leaf = DATA_PA | PTE_PRESENT;
+    const uint64_t old_dest = UINT64_C(0x1234567812345678);
+    const uint64_t zero_flag = UINT64_C(1) << 6;
+    const uint64_t defined = (UINT64_C(1) << USIR_FLAG_DIRECTION) |
+                             (UINT64_C(1) << USIR_FLAG_ZERO);
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrMachine *machine = &fixture.machine;
+    memcpy(fixture.control + AND_BYTE_MEMORY, code, sizeof code);
+    SkrX64SystemState initial = initial_state(0, rip);
+    initial.registers[5] = target + 0x48;
+    initial.registers[7] = old_dest;
+    initial.rflags = ALU_INITIAL_RFLAGS;
+    SkrX64SystemState state = initial;
+    write64(machine, leaf_address(DATA_VA), 0);
+    assert(verify_page_fault(&fixture, &state, target, 0, mode) == 4);
+    assert(state.defined_flags == initial.defined_flags);
+
+    const uint64_t cases[] = {UINT64_C(0xaabbccdd80000001), UINT64_C(0xaabbccdd00000000),
+                              UINT64_C(0xaabbccdd00000001)};
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        const int is_zero = i == 1;
+        write64(machine, DATA_PA + DATA_OFFSET, cases[i]);
+        write64(machine, leaf_address(DATA_VA), leaf);
+        state = initial;
+        uint64_t expected[16];
+        memcpy(expected, state.registers, sizeof expected);
+        expected[7] = is_zero ? old_dest : i == 0 ? 31 : 0;
+        SkrX64RunResult result;
+        assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == rip + sizeof code);
+        assert(result.memory_address == target && result.memory_width == 4);
+        assert(!memcmp(state.registers, expected, sizeof expected));
+        assert((state.rflags & zero_flag) == (is_zero ? zero_flag : 0));
+        assert((state.rflags & RFLAGS_DF) && state.defined_flags == defined);
+        assert(read64(machine, DATA_PA + DATA_OFFSET) == cases[i]);
+        assert(read64(machine, leaf_address(DATA_VA)) == (leaf | PTE_ACCESSED));
+        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+    }
+}
+
 static void verify_rip_relative_memory_inc_dec(SkrX64RunMode mode) {
     const uint64_t pointer = CODE_VA + 0xf4000;
     const uint64_t leaf = DATA_PA | PTE_PRESENT | PTE_WRITE;
@@ -3363,6 +3408,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_memory_adc_immediate_dword(mode);
     verify_accumulator_al_or_immediate(mode);
     verify_register_bit_scan(mode);
+    verify_memory_dword_bsr(mode);
     verify_rip_relative_memory_inc_dec(mode);
     verify_split_memory_inc_dec(mode, 0);
     verify_memory_inc_dec_aliases(mode, 0);
@@ -3415,6 +3461,7 @@ int main(void) {
     puts("AMD64 memory dword ADC, carry validity and precise split writes: PASS");
     puts("AMD64 accumulator OR AL,imm8, partial register and logical flags: PASS");
     puts("AMD64 register BSF/BSR widths, BMI1-disabled F3 fallback and defined flags: PASS");
+    puts("AMD64 dword BSR from checked read-only RAM and precise faults: PASS");
     puts("AMD64 memory INC/DEC carry, split writes, PTE aliases and MMIO: PASS");
     puts("AMD64 serialized LOCK INC/DEC, carry, split faults and MMIO: PASS");
     puts("AMD64 serialized LOCK CMPXCHG qword, flags, split faults and aliases: PASS");
