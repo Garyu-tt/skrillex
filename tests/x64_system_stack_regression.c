@@ -370,7 +370,8 @@ static void verify_efi_get_memory_map(void) {
         assert(state.registers[4] == rsp && read_le(machine, STACK_PA0 + SIZE, 8) == 40);
         if (attempt == 0) {
             assert(state.registers[0] == UINT64_C(0x8000000000000005)); /* EFI_BUFFER_TOO_SMALL */
-            for (unsigned i = 0; i < 40; ++i) assert(fixture.stack[0][MAP + i] == 0xa5);
+            /* This synthetic short-buffer reply writes only MemoryMapSize. */
+            for (unsigned i = KEY; i <= MAP + 40; ++i) assert(fixture.stack[0][i] == 0xa5);
         } else {
             assert(state.registers[0] == 0 && read_le(machine, STACK_PA0 + KEY, 8) == 1);
             assert(read_le(machine, STACK_PA0 + STRIDE, 8) == 40);
