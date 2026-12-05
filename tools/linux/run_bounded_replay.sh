@@ -25,7 +25,18 @@ else
     printf 'last_progress_retired=not_recorded\n' | tee -a result.txt
 fi
 case "$status" in
-    3) grep -q '^stop=' stop.log ;;
-    124) echo 'termination=wall_timeout' | tee -a result.txt ;;
-    *) exit 1 ;;
+    3)
+        if grep -q '^stop=guest instruction budget exhausted rip=' stop.log; then
+            termination=instruction_budget
+        elif grep -q '^stop=' stop.log; then
+            termination=guest_stop
+        else
+            echo 'termination=missing_guest_stop' | tee -a result.txt
+            exit 1
+        fi ;;
+    124) termination=wall_timeout ;;
+    *)
+        echo 'termination=replay_error' | tee -a result.txt
+        exit 1 ;;
 esac
+printf 'termination=%s\n' "$termination" | tee -a result.txt
