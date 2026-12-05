@@ -791,9 +791,12 @@ static void rep_lods_restart_fixture(void){
 /* A truncated prefix sequence must restart at its first byte. */
 static void prefix_fetch_fault_fixture(void){
  uint8_t programs[][4]={{0xf3,0xaa},{0xf2,0x66,0xab},{0x64,0xf3,0x66,0xab},{0x66,0x64,0xf2,0xab}};
- const unsigned lengths[]={2,3,4,4};base=0x400000;
- for(unsigned form=0;form<4;form++)for(unsigned seed=0;seed<128;seed++)for(unsigned cut=0;cut<lengths[form];cut++){
-  image=programs[form];size=cut;ip=base;fault=0;
+ const unsigned lengths[]={2,3,4,4},offsets[]={0,17,4093};base=0x400000;
+ uint8_t padded[4097];
+ for(unsigned location=0;location<sizeof offsets/sizeof offsets[0];location++)for(unsigned form=0;form<4;form++)for(unsigned seed=0;seed<128;seed++)for(unsigned cut=0;cut<lengths[form];cut++){
+  unsigned offset=offsets[location];uint32_t start=base+offset;
+  memset(padded,0xcc,sizeof padded);memcpy(padded+offset,programs[form],lengths[form]);
+  image=padded;size=offset+cut;ip=start;fault=0;
   for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
   r[1]=0;cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
   uint32_t before[8];memcpy(before,r,sizeof before);
@@ -801,19 +804,20 @@ static void prefix_fetch_fault_fixture(void){
   unsigned old_steps=steps,old_trace=trace_count;
   FILE *saved_log=logfile;
   if(seed==0){logfile=tmpfile();assert(logfile);}
-  assert(!step()&&fault&&ip==base&&!memcmp(before,r,sizeof before));
+  assert(!step()&&fault&&ip==start&&!memcmp(before,r,sizeof before));
   if(seed==0){
-   char diagnostic[128];rewind(logfile);
+   char diagnostic[128],expected[128];rewind(logfile);
+   assert(snprintf(expected,sizeof expected,"Guest memory stop at %08x op=00\n",start)>0);
    assert(fgets(diagnostic,sizeof diagnostic,logfile));
-   assert(!strcmp(diagnostic,"Guest memory stop at 00400000 op=00\n"));
+   assert(!strcmp(diagnostic,expected));
    fclose(logfile);logfile=saved_log;
   }
   assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
-  size=lengths[form];fault=0;
-  assert(step()&&!fault&&ip==base+size&&!memcmp(before,r,sizeof before));
+  size=offset+lengths[form];fault=0;
+  assert(step()&&!fault&&ip==start+lengths[form]&&!memcmp(before,r,sizeof before));
   assert(steps==old_steps+1&&trace_count==old_trace+1);
-  trace_before[old_trace%TRACE_LEN]=(TraceEntry){base,base+size,image[size-1],seed&15};
+  trace_before[old_trace%TRACE_LEN]=(TraceEntry){start,start+lengths[form],image[size-1],seed&15};
   assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
  }
