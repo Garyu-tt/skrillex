@@ -54,7 +54,7 @@ def _normalize_space(value: str) -> str:
     return " ".join(value.split())
 
 
-def _logical_lines(text: str) -> Iterator[tuple[int, str]]:
+def _logical_lines(text: str, source: str | None = None) -> Iterator[tuple[int, str]]:
     """Yield XED logical lines, joining backslash continuations."""
 
     parts: list[str] = []
@@ -80,7 +80,8 @@ def _logical_lines(text: str) -> Iterator[tuple[int, str]]:
             parts = []
             start_line = 0
     if start_line:
-        raise XedFormatError(f"unterminated line continuation at line {start_line}")
+        prefix = f"{source}: " if source is not None else ""
+        raise XedFormatError(f"{prefix}unterminated line continuation at line {start_line}")
 
 
 def parse_records(text: str, source: str) -> list[XedRecord]:
@@ -90,7 +91,7 @@ def parse_records(text: str, source: str) -> list[XedRecord]:
     current: dict[str, list[FieldValue]] | None = None
     start_line = 0
     previous_key: str | None = None
-    for line_number, logical in _logical_lines(text):
+    for line_number, logical in _logical_lines(text, source):
         line = logical.strip()
         if line == "{":
             if current is not None:
