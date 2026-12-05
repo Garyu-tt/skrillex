@@ -60,6 +60,25 @@ def build(out):
                 expected=(~a if name=="INT_NEGATE" else -a)&mask
                 assert any(node["op"]=="GET_REGISTER" for node in p.nodes)
                 emit_case(c,rows,p,z,w,expected,name+("_ZERO_LOW" if zero_low else "_GPR"))
+    # Immediate shift counts, but register-derived operands of both signs.
+    for w in (128,256,512):
+        mask=(1<<w)-1
+        for negative in (False,True):
+            for n in (0,1,63,64,65,w-1,w,w+1):
+                for name in ("INT_LEFT","INT_RIGHT","INT_SRIGHT"):
+                    p=Compiler(); x,z=tmp(0,w),tmp(256,w)
+                    limbs=[]; a=0
+                    for i in range(w//64):
+                        value=p.read(reg("R"+str(8+i)))
+                        initial=REGISTER_SEED+8+i
+                        if negative and i==w//64-1:
+                            value=p.binary("IXOR",value,p.const(1<<63)); initial^=1<<63
+                        limbs.append(value); a|=initial<<(64*i)
+                    p.put_limbs(x,limbs); p.lower(op(name,z,x,imm(n,32)))
+                    signed=a-(1<<w) if negative else a
+                    expected={"INT_LEFT":a<<n,"INT_RIGHT":a>>n,"INT_SRIGHT":signed>>n}[name]
+                    assert any(node["op"]=="GET_REGISTER" for node in p.nodes)
+                    emit_case(c,rows,p,z,w,expected&mask,f"{name}_GPR_{'NEG' if negative else 'POS'}_{n}")
     # Cross-limb SUBPIECE, PIECE and sign/zero extension.
     for offset in (1,7,8,9,15,16,24):
         p=Compiler()
