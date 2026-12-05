@@ -1,0 +1,221 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Experimental SLEIGH -> scalar USIR compiler. No per-x86-opcode handlers.
+
+Offline candidate generation only. Unsupported spaces, control flow, flags,
+wide values and unproved dynamic shifts fail closed; no guest execution hook.
+"""
+from __future__ import annotations
+import argparse
+import json
+from pathlib import Path
+
+class Unsupported(ValueError):
+    pass
+
+REGS = {}
+for i, stem in enumerate(("A","C","D","B","SP","BP","SI","DI")):
+    if i < 4:
+        names = ("R"+stem+"X","E"+stem+"X",stem+"X",stem+"L")
+        REGS[stem+"H"] = (i,8,8)
+    else:
+        names = ("R"+stem,"E"+stem,stem,stem+"L")
+    for name, width in zip(names,(64,32,16,8)):
+        REGS[name] = (i,0,width)
+for i in range(8,16):
+    for suffix,width in (("",64),("D",32),("W",16),("B",8)):
+        REGS["R"+str(i)+suffix] = (i,0,width)
+
+BINARY = {
+    "INT_ADD":"IADD","INT_SUB":"ISUB","INT_MULT":"IMUL",
+    "INT_AND":"IAND","INT_OR":"IOR","INT_XOR":"IXOR"
+}
+SHIFT = {"INT_LEFT":"SHL","INT_RIGHT":"LSHR","INT_SRIGHT":"ASHR"}
+COMPARE = {"INT_EQUAL":"ICMP_EQ","INT_NOTEQUAL":"ICMP_EQ",
+           "INT_LESS":"ICMP_ULT","INT_SLESS":"ICMP_SLT",
+           "INT_LESSEQUAL":"ICMP_ULT","INT_SLESSEQUAL":"ICMP_SLT"}
+
+def width(v):
+    bits = v.size * 8
+    if bits not in (8,16,32,64):
+        raise Unsupported(f"width {bits}")
+    return bits
+
+class Compiler:
+    def __init__(self):
+        self.nodes = []
+        self.registers = {}
+        self.dirty = set()
+        self.unique = {}
+
+    def emit(self, op, inputs=(), bits=64, immediate=0, auxiliary=0):
+        ident = len(self.nodes)+1
+        self.nodes.append(dict(id=ident,op=op,inputs=list(inputs),bits=bits,
+                               immediate=immediate,auxiliary=auxiliary))
+        return ident
+
+    def const(self,x,bits=64):
+        return self.emit("CONSTANT",bits=bits,immediate=x & ((1<<bits)-1))
+
+    def binary(self,op,a,b,bits=64):
+        return self.emit(op,(a,b),bits)
+
+    def masked(self,a,bits):
+        return a if bits==64 else self.binary("IAND",a,self.const((1<<bits)-1))
+
+    def shift(self,op,a,n):
+        if n==0: return a
+        if not 0<n<64: raise Unsupported("out-of-range shift")
+        return self.binary(op,a,self.const(n))
+
+    def signed(self,a,bits):
+        return a if bits==64 else self.shift("ASHR",self.shift("SHL",a,64-bits),64-bits)
+
+    def boolean(self,v):
+        return self.emit("SELECT",(v,self.const(1),self.const(0)))
+
+    def reg(self,v):
+        name=v.getRegisterName().upper()
+        if name not in REGS or REGS[name][2]!=width(v):
+            raise Unsupported("register "+name)
+        return REGS[name]
+
+    def full(self,r):
+        if r not in self.registers:
+            self.registers[r]=self.emit("GET_REGISTER",auxiliary=r)
+        return self.registers[r]
+
+    def read(self,v):
+        bits=width(v)
+        space=v.space.name
+        if space=="const": return self.const(v.offset & ((1<<bits)-1))
+        if space=="register":
+            r,lane,bits=self.reg(v)
+            return self.masked(self.shift("LSHR",self.full(r),lane),bits)
+        if space=="unique":
+            cells=[self.unique.get(v.offset+i) for i in range(v.size)]
+            if any(c is None for c in cells): raise Unsupported("uninitialized unique slice")
+            first,shift=cells[0]
+            if all(c==(first,shift+8*i) for i,c in enumerate(cells)):
+                return self.masked(self.shift("LSHR",first,shift),bits)
+            value=self.const(0)
+            for i,(node,bit) in enumerate(cells):
+                byte=self.masked(self.shift("LSHR",node,bit),8)
+                value=self.binary("IOR",value,self.shift("SHL",byte,8*i))
+            return value
+        raise Unsupported("read space "+space)
+
+    def write(self,v,value):
+        bits=width(v)
+        value=self.masked(value,bits)
+        if v.space.name=="unique":
+            for i in range(v.size):
+                self.unique[v.offset+i]=(value,8*i)
+            return
+        if v.space.name!="register": raise Unsupported("write space "+v.space.name)
+        r,lane,bits=self.reg(v)
+        # P-code partial-register writes preserve other bytes. Explicit SLEIGH
+        # zero-extension writes to the full register are lowered separately.
+        if bits==64: self.registers[r]=value
+        else:
+            mask=((1<<bits)-1)<<lane
+            prior=self.binary("IAND",self.full(r),self.const(~mask))
+            self.registers[r]=self.binary("IOR",prior,self.shift("SHL",value,lane))
+        self.dirty.add(r)
+
+    def lower(self,op):
+        name=op.opcode.name
+        if op.output is None: raise Unsupported("effect "+name)
+        args=op.inputs
+        bits=width(op.output)
+        if name=="COPY" and len(args)==1:
+            value=self.read(args[0])
+        elif name in BINARY and len(args)==2 and all(width(a)==bits for a in args):
+            value=self.binary(BINARY[name],self.read(args[0]),self.read(args[1]))
+        elif name in ("INT_NEGATE","INT_2COMP") and len(args)==1:
+            a=self.read(args[0])
+            value=self.binary("IXOR",a,self.const(-1)) if name=="INT_NEGATE" else self.binary("ISUB",self.const(0),a)
+        elif name in SHIFT and len(args)==2 and args[1].space.name=="const":
+            n=args[1].offset
+            a=self.read(args[0])
+            if name=="INT_SRIGHT": a=self.signed(a,width(args[0]))
+            if n>=width(args[0]):
+                value=self.shift("ASHR",a,63) if name=="INT_SRIGHT" else self.const(0)
+            else: value=self.shift(SHIFT[name],a,n)
+        elif name in ("INT_ZEXT","INT_SEXT") and len(args)==1 and width(args[0])<bits:
+            value=self.read(args[0])
+            if name=="INT_SEXT": value=self.signed(value,width(args[0]))
+        elif name=="SUBPIECE" and len(args)==2 and args[1].space.name=="const":
+            n=args[1].offset*8
+            if n+bits>width(args[0]): raise Unsupported("subpiece bounds")
+            value=self.shift("LSHR",self.read(args[0]),n)
+        elif name=="PIECE" and len(args)==2 and sum(width(a) for a in args)==bits:
+            value=self.binary("IOR",self.shift("SHL",self.read(args[0]),width(args[1])),self.read(args[1]))
+        elif name in COMPARE and len(args)==2 and width(args[0])==width(args[1]):
+            a,b=(self.read(arg) for arg in args)
+            if name.startswith("INT_S"):
+                a,b=self.signed(a,width(args[0])),self.signed(b,width(args[1]))
+            invert=name in ("INT_NOTEQUAL","INT_LESSEQUAL","INT_SLESSEQUAL")
+            if name.endswith("LESSEQUAL"): a,b=b,a
+            test=self.binary(COMPARE[name],a,b,1)
+            if invert: test=self.binary("IXOR",test,self.const(1,1),1)
+            value=self.boolean(test)
+        else: raise Unsupported("primitive "+name)
+        self.write(op.output,value)
+
+    def finish(self,pc,length):
+        for reg in sorted(self.dirty):
+            self.nodes.append(dict(op="SET_REGISTER",inputs=[self.registers[reg]],auxiliary=reg))
+        dest=self.const(pc+length)
+        self.nodes.append(dict(op="DISPATCH",inputs=[dest],auxiliary=0))
+        return self.nodes
+
+def compile_one(code,pc=0x1000):
+    import pypcode
+    if not 1<=len(code)<=15 or not 0<=pc<=2**64-16:
+        raise Unsupported("invalid instruction buffer/PC")
+    ctx=pypcode.Context("x86:LE:64:default")
+    # The decoder may report a length beyond the supplied buffer; never accept it.
+    decoded=ctx.disassemble(code,base_address=pc,max_instructions=1).instructions
+    if len(decoded)!=1 or decoded[0].length>len(code):
+        raise Unsupported("incomplete instruction")
+    length=decoded[0].length
+    ops=ctx.translate(code[:length],base_address=pc,max_instructions=1).ops
+    marks=[op for op in ops if op.opcode.name=="IMARK"]
+    if not ops or ops[0].opcode.name!="IMARK" or len(marks)!=1 or len(marks[0].inputs)!=1:
+        raise Unsupported("instruction boundary")
+    mark=marks[0].inputs[0]
+    if mark.offset!=pc or mark.size!=length: raise Unsupported("decoder disagreement")
+    compiler=Compiler()
+    for op in ops[1:]: compiler.lower(op)
+    return {"schema_version":1,"status":"candidate","architecture":"x86-64",
+            "bytes":code[:length].hex(),"pc":pc,"length":length,
+            "mnemonic":decoded[0].mnem,"pcode_ops":len(ops)-1,
+            "nodes":compiler.finish(pc,length)}
+
+def render_c(graph,name="build_candidate"):
+    if not name.isidentifier() or not name.isascii(): raise ValueError("invalid function name")
+    lines=[f"static int {name}(UsirProgram *p) {{"]
+    for node in graph["nodes"]:
+        args=node["inputs"]
+        inputs="(UsirValue[]){"+",".join(f"v{i}" for i in args)+"}" if args else "NULL"
+        op="USIR_OP_"+node["op"]
+        aux=node["auxiliary"]
+        if "id" in node:
+            ident=node["id"]
+            lines.append(f"    UsirValue v{ident}=usir_emit_value(p,{op},usir_type_integer({node['bits']}),{inputs},{len(args)},UINT64_C({node['immediate']}),{aux});")
+            lines.append(f"    if (!v{ident}) return 0;")
+        else:
+            lines.append(f"    if (usir_emit_effect(p,{op},{inputs},{len(args)},0,{aux})!=USIR_STATUS_OK) return 0;")
+    return "\n".join(lines+["    return usir_validate(p,NULL,0)==USIR_STATUS_OK;","}",""])
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("hex")
+    parser.add_argument("--pc",type=lambda x:int(x,0),default=0x1000)
+    parser.add_argument("--format",choices=("json","c"),default="json")
+    args=parser.parse_args()
+    try: graph=compile_one(bytes.fromhex(args.hex),args.pc)
+    except (Unsupported,ValueError) as error: parser.exit(2,f"unsupported: {error}\n")
+    print(json.dumps(graph,sort_keys=True,indent=2) if args.format=="json" else render_c(graph))
+if __name__=="__main__": main()
