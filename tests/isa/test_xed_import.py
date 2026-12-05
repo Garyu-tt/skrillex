@@ -135,6 +135,28 @@ class XedParserTests(unittest.TestCase):
         with self.assertRaisesRegex(XedFormatError, "^datafiles/other.txt:1: unterminated record$"):
             parse_records("{", "datafiles/other.txt")
 
+    def test_legacy_field_continuations_preserve_occurrences_and_lines(self) -> None:
+        source = "datafiles/legacy.xed.txt"
+        lines = ["# generator", "{", "ICLASS: TEST", "PATTERN: 0x01",
+                 "  MOD[0b11]", "# comment", "  mode64", "pattern: 0x02",
+                 "  not64", "OPERANDS: REG0:r", "  REG1=GPRv_R():w", "}",
+                 "{", "ICLASS: OTHER", "PATTERN: 0x03", "}"]
+        for newline in ("\n", "\r\n"):
+            with self.subTest(newline=newline):
+                first, second = parse_records(newline.join(lines), source)
+                self.assertEqual((first.source, first.start_line, first.end_line),
+                                 (source, 2, 12))
+                self.assertEqual([(v.value, v.line) for v in first.fields["PATTERN"]],
+                                 [("0x01 MOD[0b11] mode64", 4), ("0x02 not64", 8)])
+                self.assertEqual([(v.value, v.line) for v in first.fields["OPERANDS"]],
+                                 [("REG0:r REG1=GPRv_R():w", 10)])
+                self.assertEqual((second.start_line, second.end_line), (13, 16))
+                self.assertEqual([(v.value, v.line) for v in second.fields["PATTERN"]],
+                                 [("0x03", 15)])
+        # A continuation cannot inherit a field from a prior closed record.
+        with self.assertRaisesRegex(XedFormatError, r"legacy\.xed\.txt:14: expected FIELD: value$"):
+            parse_records("\n".join(lines[:13] + ["  orphan continuation", "}"]), source)
+
     def test_unterminated_record_fails(self) -> None:
         with self.assertRaisesRegex(XedFormatError, "unterminated record"):
             parse_records("{\nICLASS: BAD\n", "bad.xed.txt")
