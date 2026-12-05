@@ -866,8 +866,8 @@ static void verify_memory_byte_register_or(SkrX64RunMode mode) {
     }
 }
 
-static void verify_memory_qword_register_or(SkrX64RunMode mode) {
-    const uint8_t opcode[] = {0x48, 0x09, 0x06}; /* Linux OR QWORD PTR [RSI],RAX */
+static void verify_memory_qword_register_logic(SkrX64RunMode mode, int is_and) {
+    const uint8_t opcode[] = {0x48, is_and ? 0x21 : 0x09, 0x06}; /* OR/AND [RSI],RAX. */
     const uint64_t rip = CODE_VA + OR_BYTE_MEMORY;
     const unsigned offset = PAGE_SIZE - 4;
     const uint64_t address = DATA_VA + offset;
@@ -883,7 +883,8 @@ static void verify_memory_qword_register_or(SkrX64RunMode mode) {
     memset(fixture.user_data, 0x5a, PAGE_SIZE);
     memset(fixture.data + offset, 0, 4);
     memset(fixture.user_data, 0, 4);
-    fixture.data[offset] = 4;
+    fixture.data[offset] = is_and ? 5 : 4;
+    if (is_and) fixture.user_data[3] = 0x43;
     SkrX64SystemState initial = initial_state(0, rip);
     initial.registers[0] = UINT64_C(0x8000000000000001);
     initial.registers[6] = address;
@@ -924,9 +925,9 @@ static void verify_memory_qword_register_or(SkrX64RunMode mode) {
     assert(result.instructions == 1 && state.rip == rip + sizeof opcode);
     assert(result.memory_address == address && result.memory_width == 8);
     assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
-    assert_byte_logic_flags(&state, 0x84); /* SF and even PF; CF and OF are cleared. */
-    low[offset] = 5;
-    high[3] = 0x80;
+    assert_byte_logic_flags(&state, is_and ? 0 : 0x84); /* AND=1; OR sets SF and PF. */
+    low[offset] = is_and ? 1 : 5;
+    high[3] = is_and ? 0 : 0x80;
     assert(!memcmp(fixture.data, low, PAGE_SIZE) && !memcmp(fixture.user_data, high, PAGE_SIZE));
     assert(read64(machine, leaf_address(DATA_VA)) == (first | PTE_ACCESSED | PTE_DIRTY));
     assert(read64(machine, leaf_address(USER_DATA_VA)) == (second | PTE_WRITE | PTE_ACCESSED | PTE_DIRTY));
@@ -3389,7 +3390,8 @@ static void verify_all(SkrX64RunMode mode) {
     verify_memory_byte_register_or(mode);
     verify_memory_byte_immediate_xor(mode);
     verify_memory_byte_immediate_add(mode);
-    verify_memory_qword_register_or(mode);
+    verify_memory_qword_register_logic(mode, 0);
+    verify_memory_qword_register_logic(mode, 1);
     verify_locked_memory_byte_or(mode);
     verify_memory_bit_test(mode);
     verify_memory_bit_immediate_set(mode);
@@ -3445,7 +3447,7 @@ int main(void) {
     puts("AMD64 byte register OR, precise RAM RMW and MMIO suppression: PASS");
     puts("AMD64 byte memory immediate XOR, exact RAM write, flags and faults: PASS");
     puts("AMD64 byte memory immediate ADD, exact RAM write and arithmetic flags: PASS");
-    puts("AMD64 OR qword register to RAM, flags and precise split writes: PASS");
+    puts("AMD64 OR/AND qword register to RAM, flags and precise split writes: PASS");
     puts("AMD64 serialized LOCK OR byte immediate, precise RAM RMW and flags: PASS");
     puts("AMD64 checked RAM BT bit-string offsets, flags and split read faults: PASS");
     puts("AMD64 checked RAM BTS without LOCK, signed offsets and split write faults: PASS");
