@@ -581,6 +581,49 @@ static void verify_word_register_and_imm8(SkrX64RunMode mode) {
     }
 }
 
+/* Cover all ModRM register codes, including the REX.B extension.
+ * The immediate is sign extended to a word, not zero extended. */
+static void verify_word_and_register_encodings(SkrX64RunMode mode) {
+    static const uint8_t masks[] = {0x00, 0x01, 0x7f, 0x80, 0xff};
+    const unsigned offset = AND_BYTE_MEMORY;
+    const uint64_t rip = CODE_VA + offset;
+    for (unsigned reg = 0; reg < 16; ++reg) {
+        for (size_t m = 0; m < sizeof masks / sizeof masks[0]; ++m) {
+            uint8_t code[5];
+            unsigned length = 0;
+            code[length++] = 0x66;
+            if (reg >= 8) code[length++] = 0x41;
+            code[length++] = 0x83;
+            code[length++] = (uint8_t)(0xe0 | (reg & 7));
+            code[length++] = masks[m];
+            Fixture fixture;
+            init_fixture(&fixture);
+            memcpy(fixture.control + offset, code, length);
+            SkrX64SystemState state = initial_state(reg & 1 ? 3 : 0, rip);
+            state.rflags = ALU_INITIAL_RFLAGS;
+            /* Keep even the stack pointer canonical; this register-only
+             * instruction must not dereference it. */
+            state.registers[reg] = UINT64_C(0x00001234567880f1);
+            uint64_t registers[16];
+            memcpy(registers, state.registers, sizeof registers);
+            const unsigned mask = masks[m] | (masks[m] & 0x80 ? 0xff00u : 0u);
+            const unsigned word = 0x80f1u & mask;
+            unsigned ones = 0;
+            for (unsigned bits = word & 0xffu; bits; bits >>= 1) ones += bits & 1u;
+            const uint64_t flags = (word == 0 ? 0x40u : 0u) |
+                                   (word & 0x8000u ? 0x80u : 0u) |
+                                   (ones % 2 == 0 ? 0x04u : 0u);
+            registers[reg] = (registers[reg] & ~UINT64_C(0xffff)) | word;
+            SkrX64RunResult result;
+            assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+            assert(result.instructions == 1 && state.rip == rip + length);
+            assert(!memcmp(state.registers, registers, sizeof registers));
+            assert_byte_logic_flags(&state, flags);
+            if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks > 0);
+        }
+    }
+}
+
 static void verify_byte_and_ram(SkrX64RunMode mode) {
     Fixture fixture;
     init_fixture(&fixture);
@@ -3290,6 +3333,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_cs_padded_register_xor(mode);
     verify_byte_and_registers(mode);
     verify_word_register_and_imm8(mode);
+    verify_word_and_register_encodings(mode);
     verify_byte_and_ram(mode);
     verify_byte_and_mmio(mode);
     verify_register_xor_memory(mode);
