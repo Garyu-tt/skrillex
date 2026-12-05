@@ -95,6 +95,32 @@ class XedParserTests(unittest.TestCase):
             self.assertEqual(load_json(path), expected)
             self.assertEqual(canonical_json_bytes(load_json(path)), encoded)
 
+    def test_json_syntax_errors_preserve_path_and_decoder_cause(self) -> None:
+        invalid = (
+            b'{"value":"\x00"}',
+            b'{"value":"\t"}',
+            br'{"value":"\q"}',
+            br'{"value":"\u12xz"}',
+            b'{"value":1} {"value":2}',
+            b'{"value":1,}',
+            b'{"value":01}',
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "fixture.json"
+            for source in invalid:
+                with self.subTest(source=source):
+                    path.write_bytes(source)
+                    with self.assertRaisesRegex(XedFormatError, "invalid JSON:") as caught:
+                        load_json(path)
+                    self.assertIn(str(path), str(caught.exception))
+                    self.assertIsInstance(caught.exception.__cause__, json.JSONDecodeError)
+                    self.assertEqual(path.read_bytes(), source)
+            expected = {"value": "\x00\t\n\\\""}
+            source = (" \r\n\t" + json.dumps(expected) + "\r\n").encode("utf-8")
+            path.write_bytes(source)
+            self.assertEqual(load_json(path), expected)
+            self.assertEqual(path.read_bytes(), source)
+
     def test_json_keys_preserve_exact_unicode_identity(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "fixture.json"
