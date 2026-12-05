@@ -116,6 +116,8 @@ def validate_support(
     raw_forms = catalog.get("forms")
     if not isinstance(raw_forms, list):
         raise XedFormatError("catalog.forms must be a list")
+    if not raw_forms:
+        raise XedFormatError("catalog.forms must not be empty")
     catalog_forms: dict[str, dict[str, object]] = {}
     for index, raw_form in enumerate(raw_forms):
         form = _require_dict(raw_form, f"catalog.forms[{index}]")
