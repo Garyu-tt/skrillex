@@ -17,8 +17,25 @@ def main(runner, control):
             assert result.returncode == status, result
             assert message in result.stdout + result.stderr, result
 
+        # Reject invalid RAM arguments before opening the nonexistent fixture.
+        for limit in ("", "39", "65569", "-40", "+40", " 40", "40 ",
+                      "\t40", "40\n", "0x28", "40.0", "4e1",
+                      "-18446744073709551576", "-4294967256",
+                      "18446744073709551616", "9" * 80):
+            result = subprocess.run([runner, limit, probe], capture_output=True,
+                                    text=True, timeout=10)
+            assert result.returncode == 2, result
+            assert "EFI RAM limit must be" in result.stderr, result
+            assert not result.stdout, result
+            assert not probe.exists()
+
         probe.write_bytes(image)
         check(0, "EFI return 0x0")
+        for limit in ("00040", "41", "65568"):
+            result = subprocess.run([runner, limit, probe], capture_output=True,
+                                    text=True, timeout=10)
+            assert result.returncode == 0, result
+            assert "EFI return 0x0" in result.stdout, result
         probe.write_bytes(image + bytes(512))
         check(0, "EFI return 0x0")
         enlarged = bytearray(image)
