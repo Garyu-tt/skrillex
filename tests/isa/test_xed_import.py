@@ -58,6 +58,20 @@ class XedParserTests(unittest.TestCase):
         self.text = FIXTURE.read_text(encoding="utf-8")
         self.records = parse_records(self.text, "datafiles/xed-mini.xed.txt")
 
+    def test_canonical_json_refuses_coerced_object_keys(self) -> None:
+        for value in ({1: "x"}, {True: "x"}, {None: "x"}, {1.5: "x"},
+                      {"nested": [{2: 3}]}, {"tuple": ({3: 4},)}):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(XedFormatError, "JSON object keys must be strings") as caught:
+                    canonical_json_bytes(value)
+                self.assertIsInstance(caught.exception.__cause__, TypeError)
+        shared = {"1": 1, "true": True, "null": None, "1.5": 1.5}
+        for value in (shared, {"nested": [shared, (shared,)]}):
+            with self.subTest(value=value):
+                expected = (json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True,
+                                       allow_nan=False) + "\n").encode("utf-8")
+                self.assertEqual(canonical_json_bytes(value), expected)
+
     def test_canonical_json_normalizes_type_and_recursion_errors(self) -> None:
         for value in (object(), {"nested": [set()]}, {"name": 1, 2: 3}):
             with self.subTest(value=value):
