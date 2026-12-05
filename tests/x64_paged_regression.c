@@ -1370,16 +1370,24 @@ static void verify_system_group1_immediate_matrix(SkrX64RunMode mode) {
         const uint64_t fixed=SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0x400);
         const uint64_t expected_flags=fixed | cases[i].flags;
         const uint64_t flag_mask=logical ? ~UINT64_C(0x10) : UINT64_MAX;
-        for (unsigned memory=0;memory<2;++memory) {
+        for (unsigned form=0;form<3;++form) {
+            const unsigned memory=form==1, accumulator=form==2;
+            if (accumulator && cases[i].short_imm) continue;
+            const unsigned reg=accumulator ? 0 : 9;
             Fixture fixture;
             init_fixture(&fixture);
             uint8_t code[10];
             size_t n=0;
             if (w==16) code[n++]=0x66;
-            code[n++]=w==64 ? 0x49 : 0x41; /* REX.B: R9 or [R9+disp8]. */
-            code[n++]=w==8 ? 0x80 : cases[i].short_imm ? 0x83 : 0x81;
-            code[n++]=(uint8_t)((memory?0x41:0xc1)|(g<<3));
-            if (memory) code[n++]=0x28;
+            if (accumulator) {
+                if (w==64) code[n++]=0x48;
+                code[n++]=(uint8_t)((g<<3)|(w==8?4u:5u));
+            } else {
+                code[n++]=w==64 ? 0x49 : 0x41; /* REX.B: R9 or [R9+disp8]. */
+                code[n++]=w==8 ? 0x80 : cases[i].short_imm ? 0x83 : 0x81;
+                code[n++]=(uint8_t)((memory?0x41:0xc1)|(g<<3));
+                if (memory) code[n++]=0x28;
+            }
             code[n++]=0x80;
             if (w!=8 && !cases[i].short_imm)
                 for (unsigned j=1;j<(w==16?2u:4u);++j) code[n++]=0;
@@ -1395,10 +1403,11 @@ static void verify_system_group1_immediate_matrix(SkrX64RunMode mode) {
             const uint64_t seed=UINT64_C(0x123456789abcdef0);
             const uint64_t initial_register=(seed & ~mask)|old;
             SkrX64SystemState state={
-                .registers={[9]=memory?DATA_VA:initial_register}, .rip=CODE_VA,
+                .rip=CODE_VA,
                 .rflags=fixed | (cases[i].carry?1:0) | UINT64_C(0x8d4),
                 .defined_flags=SKR_X64_SYSTEM_DEFINED_FLAGS
             };
+            state.registers[reg]=memory?DATA_VA:initial_register;
             SkrX64SystemState initial=state;
             SkrX64RunResult result;
             const uint64_t leaf=get_entry(&fixture,3,DATA_VA);
@@ -1425,7 +1434,7 @@ static void verify_system_group1_immediate_matrix(SkrX64RunMode mode) {
             assert(state.defined_flags==(SKR_X64_SYSTEM_DEFINED_FLAGS &
                   ~(logical?(uint64_t)CMP_AF:UINT64_C(0))));
             if (!memory && g!=7)
-                initial.registers[9]=(w==32?0:(initial_register & ~mask))|cases[i].value;
+                initial.registers[reg]=(w==32?0:(initial_register & ~mask))|cases[i].value;
             assert(!memcmp(state.registers,initial.registers,sizeof state.registers));
             assert(!memcmp(fixture.data,expected,sizeof expected));
             if (memory) {
