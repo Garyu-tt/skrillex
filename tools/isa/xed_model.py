@@ -316,7 +316,7 @@ def discover_instruction_files(xed_root: Path, scope: str) -> list[Path]:
     else:
         raise XedFormatError(f"unsupported catalog scope: {scope}")
     files: set[Path] = set()
-    directive = re.compile(r"^\s*dec-instructions\s*:\s*([^#\s]*)")
+    directive = re.compile(r"^\s*dec-instructions\s*:\s*([^#\s]*)([^#]*)")
     for config in configs:
         if not _resolve_xed_path(config, str(config)).is_relative_to(xed_root):
             raise XedFormatError(f"{config}: configuration escapes XED root")
@@ -328,6 +328,8 @@ def discover_instruction_files(xed_root: Path, scope: str) -> list[Path]:
             if not match:
                 continue
             token = match.group(1)
+            if match.group(2).strip():
+                raise XedFormatError(f"{config}:{line_number}: unexpected text after dec-instructions path")
             if token.startswith(("\"", "'")) or token.endswith(("\"", "'")):
                 if len(token) < 2 or token[0] not in ("\"", "'") or token[-1] != token[0]:
                     raise XedFormatError(f"{config}:{line_number}: mismatched dec-instructions path quotes")
