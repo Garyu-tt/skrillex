@@ -721,6 +721,69 @@ class CatalogAndCoverageTests(unittest.TestCase):
             self.assertTrue(directory.is_dir())
             self.assertEqual(run("--check", str(output))[0], 0)
 
+    def test_coverage_publication_preserves_previous_summary_on_replace_failure(self) -> None:
+        from contextlib import redirect_stdout, redirect_stderr
+        from io import StringIO
+        from tools.isa.coverage import main as coverage_main
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            catalog = root / "catalog.json"
+            support = root / "support.json"
+            catalog.write_text(json.dumps(self.catalog), encoding="utf-8")
+            support.write_text(json.dumps(empty_support()), encoding="utf-8")
+            output = root / "summary.md"
+            args = ["--catalog", str(catalog), "--support", str(support),
+                    "--repo-root", str(root), "--output", str(output)]
+
+            def run():
+                out, err = StringIO(), StringIO()
+                with redirect_stdout(out), redirect_stderr(err):
+                    result = coverage_main(args)
+                return result, out.getvalue(), err.getvalue()
+
+            expected = render_summary(self.catalog, empty_support(),
+                                      validate_support(self.catalog, empty_support(), root)).encode("utf-8")
+            for exists in (False, True):
+                with self.subTest(exists=exists):
+                    if exists:
+                        output.write_bytes(b"previous summary")
+                    before = set(root.iterdir())
+
+                    def fail(source, destination):
+                        self.assertEqual(Path(source).read_bytes(), expected)
+                        self.assertEqual(Path(destination), output)
+                        raise OSError("injected replace failure")
+
+                    with patch("tools.isa.coverage.os.replace", side_effect=fail):
+                        rc, out, err = run()
+                    self.assertEqual(rc, 2)
+                    self.assertEqual(out, "")
+                    self.assertIn("injected replace failure", err)
+                    self.assertEqual(set(root.iterdir()), before)
+                    if exists:
+                        self.assertEqual(output.read_bytes(), b"previous summary")
+                    else:
+                        self.assertFalse(output.exists())
+                    self.assertEqual(run()[0], 0)
+                    self.assertEqual(output.read_bytes(), expected)
+                    output.unlink()
+
+            # A non-input symlink must not be followed or overwritten.
+            other = root / "other.md"
+            other.write_bytes(b"keep")
+            try:
+                output.symlink_to(other)
+            except (OSError, NotImplementedError):
+                pass
+            else:
+                rc, out, err = run()
+                self.assertEqual(rc, 2)
+                self.assertEqual(out, "")
+                self.assertIn("not a regular file", err)
+                self.assertTrue(output.is_symlink())
+                self.assertEqual(other.read_bytes(), b"keep")
+
     def test_coverage_output_cannot_alias_either_input(self) -> None:
         from contextlib import redirect_stdout, redirect_stderr
         from io import StringIO
