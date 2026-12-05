@@ -510,6 +510,11 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         ((sbb_modrm || sub_modrm) && !(opcode & 2u));
     const int immediate_group = opcode == 0x80 || opcode == 0x81 || opcode == 0x83;
     const int test_group = opcode == 0xf6 || opcode == 0xf7;
+    /* Group 1 accumulator short forms: 04/05, 0c/0d, ... 3c/3d. */
+    const int system_accumulator_alu = system_mode && !locked &&
+        segment == SKR_X64_ADDRESS_FLAT && ((opcode & 0xc6u) == 0x04u) &&
+        (!(operand16 && !(opcode & 1u)));
+    const int accumulator_adc = system_accumulator_alu && ((opcode >> 3) & 7u) == 2u;
     const int or_al = opcode == 0x0c;
     const int cmp_al = opcode == 0x3c;
     const int multiply_immediate = opcode == 0x69 || opcode == 0x6b;
@@ -522,12 +527,13 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         byte_register_immediate || byte_move || byte_compare || byte_or || opcode == 0x80 || opcode == 0xa8 || opcode == 0xf6 ||
         opcode == 0x18 || opcode == 0x1a || opcode == 0x1c ||
         opcode == 0x20 || opcode == 0x22 || opcode == 0x28 || opcode == 0x2a ||
-        opcode == 0x30 || opcode == 0x32 || or_al || cmp_al;
+        opcode == 0x30 || opcode == 0x32 || or_al || cmp_al ||
+        (system_accumulator_alu && !(opcode & 1u));
     if ((segment != SKR_X64_ADDRESS_FLAT && !move && !compare && !immediate_group &&
          !test_group && !register_destination_alu && !sbb_modrm && !sub_modrm && !cmov &&
          !extend_move && !multiply_immediate && !multiply_register && !prefetch && !gs_dword_or && !gs_qword_add && opcode != 0xff) ||
         (operand16 && !sized_move && !sized_compare && !immediate_group && opcode != 0xf7 &&
-         opcode != 0xa9 && !register_destination_alu && !sbb_modrm && !sub_modrm && !sbb_accumulator &&
+         opcode != 0xa9 && !system_accumulator_alu && !register_destination_alu && !sbb_modrm && !sub_modrm && !sbb_accumulator &&
          !cmov && !setcc && !long_nop && !extend_move && !cmp_al && opcode != 0x25 && opcode != 0x3d &&
          !xor_modrm && !bit_test_immediate && !bit_scan_forward && !bit_scan_reverse &&
          !byte_or && !word_memory_alu && !byte_register_immediate && !extend_accumulator &&
@@ -656,14 +662,15 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             return DECODE_INCOMPLETE;
         decoded.kind = X64_LEA;
         decoded.destination = ((modrm >> 3) & 7u) | reg_extension;
-    } else if ((opcode & 0xc7u) == 0x05u || sbb_accumulator || or_al || cmp_al) {
+    } else if (system_accumulator_alu || (opcode & 0xc7u) == 0x05u || sbb_accumulator || or_al || cmp_al) {
         unsigned group = (opcode >> 3) & 7u;
-        decoded.operation = immediate_alu(group);
+        decoded.operation = accumulator_adc ? USIR_OP_IADD : immediate_alu(group);
         if (decoded.operation == USIR_OP_INVALID) return DECODE_UNSUPPORTED;
         const unsigned count = decoded.width < 32 ? decoded.width / 8 : 4;
         if (size - position < count) return DECODE_INCOMPLETE;
         decoded.kind = X64_ALU_IMMEDIATE;
         decoded.compare_only = group == 7;
+        if (accumulator_adc) decoded.integer_flags = X64_FLAGS_ADD_CARRY;
         if (sbb_accumulator) decoded.integer_flags = X64_FLAGS_SUBTRACT_BORROW;
         decoded.immediate = sign_extend(read_le(code + position, count), count * 8);
         position += count;
