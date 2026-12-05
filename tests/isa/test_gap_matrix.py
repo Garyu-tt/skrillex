@@ -66,6 +66,24 @@ class GapMatrixTests(unittest.TestCase):
                     with self.assertRaisesRegex(XedFormatError, "evidence detail must be non-empty"):
                         build_gap_matrix(self.catalog, self.support, ROOT)
 
+    def test_gap_matrix_exports_normalized_evidence_without_mutating_claim(self):
+        for raw, expected, state in (
+            ("  test:tests/isa/test_gap_matrix.py::case\t", "test:tests/isa/test_gap_matrix.py::case", "verified"),
+            ("\t hardware:synthetic fixture  ", "hardware:synthetic fixture", "verified"),
+            ("command:make test", "command:make test", "partial"),
+        ):
+            with self.subTest(raw=raw):
+                claim = {"state": state, "evidence": [raw]}
+                self.support["forms"]["a"]["decode"] = claim
+                report = build_gap_matrix(self.catalog, self.support, ROOT)
+                row = next(row for row in report["forms"] if row["id"] == "a")
+                exported = row["stages"]["decode"]["evidence"]
+                self.assertEqual(exported, [expected])
+                self.assertEqual(report["stage_counts"]["decode"][state], 1)
+                self.assertEqual(claim["evidence"], [raw])
+                exported.append("command:other")
+                self.assertEqual(claim["evidence"], [raw])
+
     def test_nonempty_evidence_details_are_preserved(self):
         for evidence in ("hardware:synthetic fixture", "command:make test",
                          "external:synthetic reference", "test:tests/isa/test_gap_matrix.py",
