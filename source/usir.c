@@ -394,7 +394,10 @@ UsirStatus usir_validate(const UsirProgram *program, char *error,
             break;
         }
         case USIR_OP_GET_FLAG:
-            valid = instruction->input_count == 0 &&
+            /* Optional i1 guard: false yields zero without reading the flag. */
+            valid = (instruction->input_count == 0 ||
+                     (instruction->input_count == 1 &&
+                      usir_type_equal(input_type(program,instruction,0),usir_type_integer(1)))) &&
                     usir_type_equal(instruction->type, usir_type_integer(1)) &&
                     instruction->auxiliary < USIR_FLAG_COUNT;
             break;
@@ -681,6 +684,7 @@ static UsirStatus execute_scalar(const UsirProgram *program, UsirMachine *machin
             break;
         }
         case USIR_OP_GET_FLAG: {
+            if (instruction->input_count && !input[0]) { result = 0; break; }
             uint64_t bit = UINT64_C(1) << instruction->auxiliary;
             if (!(machine->defined_flags & bit)) {
                 status = USIR_STATUS_UNDEFINED_VALUE;

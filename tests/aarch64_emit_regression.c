@@ -951,6 +951,45 @@ static void stateful_narrow_xor_fixture(void) {
     }
 }
 
+static void guarded_flag_read_fixture(void) {
+    UsirProgram p;
+    usir_program_init(&p);
+    const UsirType i1=usir_type_integer(1),i64=usir_type_integer(64);
+    const UsirValue reg=usir_emit_value(&p,USIR_OP_GET_REGISTER,i64,NULL,0,0,0);
+    const UsirValue guard=usir_emit_value(&p,USIR_OP_EXTRACT_BIT,i1,&reg,1,0,0);
+    const UsirValue cf=usir_emit_value(&p,USIR_OP_GET_FLAG,i1,&guard,1,0,USIR_FLAG_CARRY);
+    const UsirValue yes=constant(&p,i64,1),no=constant(&p,i64,0);
+    const UsirValue inputs[]={cf,yes,no};
+    const UsirValue value=usir_emit_value(&p,USIR_OP_SELECT,i64,inputs,3,0,0);
+    assert(value && usir_emit_effect(&p,USIR_OP_SET_REGISTER,&value,1,0,1)==USIR_STATUS_OK);
+    dispatch_to(&p,UINT32_C(0x2000));
+    size_t size;
+    uint8_t *code=emit_machine_code(&p,&size);
+#if defined(__aarch64__) && defined(__linux__)
+    ExecutableMachine executable=prepare_generated_machine(code,size);
+#endif
+    for (unsigned active=0;active<2;++active)
+    for (unsigned defined=0;defined<2;++defined)
+    for (unsigned bit=0;bit<2;++bit) {
+        UsirMachine reference={.registers={active,UINT64_MAX},.flags=bit,.defined_flags=defined};
+#if defined(__aarch64__) && defined(__linux__)
+        UsirMachine generated=reference;
+#endif
+        const UsirStatus expected=active&&!defined?USIR_STATUS_UNDEFINED_VALUE:USIR_STATUS_OK;
+        assert(usir_execute(&p,&reference,NULL)==expected);
+        assert(reference.registers[1]==(active&&!defined?UINT64_MAX:active?bit:0));
+#if defined(__aarch64__) && defined(__linux__)
+        assert(executable.function(&generated)==expected);
+        assert_machine_equal(&generated,&reference);
+#endif
+    }
+#if defined(__aarch64__) && defined(__linux__)
+    release_generated_machine(&executable);
+#endif
+    free(code);
+    usir_program_free(&p);
+}
+
 static void stateful_select_and_flag_guard_fixture(void) {
     enum { CF = 1u << USIR_FLAG_CARRY, OF = 1u << USIR_FLAG_OVERFLOW,
            DF = 1u << USIR_FLAG_DIRECTION };
@@ -1597,6 +1636,7 @@ int main(void) {
     stateful_narrow_alu_fixture(USIR_OP_IADD);
     stateful_narrow_xor_fixture();
     stateful_select_and_flag_guard_fixture();
+    guarded_flag_read_fixture();
     stateful_register_slice_rejection_fixture();
     stateful_memory_type_fixture();
     stateful_memory_qword_fixture();

@@ -458,7 +458,7 @@ static SkrAarch64EmitStatus preflight_machine(
                 return unsupported_machine_type(
                     result, index, opcode,
                     "stateful flag read type is not i1");
-            emitted = 6;
+            emitted = 6 + (instruction->input_count ? 3 : 0);
             plan->has_undefined_exit = 1;
             break;
         case USIR_OP_SET_FLAG:
@@ -771,6 +771,12 @@ static void emit_machine_get_flag(
     uint8_t *output, size_t *offset, const UsirInstruction *instruction,
     const MachinePlan *plan) {
     unsigned flag = instruction->auxiliary;
+    if (instruction->input_count) {
+        /* False guard yields zero and skips the six-word checked flag read. */
+        emit_spill_store(output, offset, 31, instruction->result);
+        emit_spill_load(output, offset, 9, instruction->inputs[0]);
+        emit_word(output, offset, UINT32_C(0x34000009) | UINT32_C(7) << 5);
+    }
     emit_word(output, offset,
               memory_unsigned_word(UINT32_C(0xf9400000), 9, 17,
                                    AARCH64_MACHINE_DEFINED_FLAGS_OFFSET, 3));
