@@ -208,6 +208,46 @@ class CatalogAndCoverageTests(unittest.TestCase):
         finally:
             config.write_bytes(original)
 
+    def test_instruction_directive_rejects_trailing_tokens_in_both_scopes(self) -> None:
+        root = self.xed_root.resolve()
+        datafiles = root / "datafiles"
+        config = datafiles / "files.cfg"
+        base = datafiles / "xed-mini.xed.txt"
+        extension = datafiles / "extension"
+        extension.mkdir()
+        extra = extension / "extra.txt"
+        extra.write_bytes(base.read_bytes())
+        ext_config = extension / "files-extra.cfg"
+        ext_config.write_text("dec-instructions: extra.txt\n", encoding="utf-8")
+        for target, filename, scopes in (
+            (config, base.name, ("base", "all")),
+            (ext_config, extra.name, ("all",)),
+        ):
+            original = target.read_bytes()
+            try:
+                for suffix in (" second.txt", '\t"second.txt"', " second.txt # comment", " \x00"):
+                    target.write_text("# first line\ndec-instructions: " + filename + suffix + "\n",
+                                      encoding="utf-8")
+                    for scope in scopes:
+                        with self.subTest(target=target, scope=scope, suffix=suffix):
+                            with self.assertRaises(XedFormatError) as caught:
+                                discover_instruction_files(root, scope)
+                            self.assertEqual(str(caught.exception),
+                                             f"{target}:2: unexpected text after dec-instructions path")
+                    if target == ext_config:
+                        self.assertEqual(discover_instruction_files(root, "base"), [base])
+                for value in (filename, '"' + filename + '"', "'" + filename + "'"):
+                    for suffix in ("", " \t", " # comment", "#comment"):
+                        target.write_text("dec-instructions : " + value + suffix + "\n",
+                                          encoding="utf-8")
+                        for scope in scopes:
+                            with self.subTest(target=target, scope=scope, value=value, suffix=suffix):
+                                self.assertEqual(discover_instruction_files(root, scope),
+                                                 [base] if scope == "base" else [extra, base])
+            finally:
+                target.write_bytes(original)
+        self.assertEqual(discover_instruction_files(root, "all"), [extra, base])
+
     def test_instruction_reference_cannot_escape_xed_root(self) -> None:
         config = self.xed_root / "datafiles" / "files.cfg"
         original = config.read_bytes()
