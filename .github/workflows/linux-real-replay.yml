@@ -67,11 +67,15 @@ jobs:
         run: |
           set -euo pipefail
           cd build/real-linux
+          # Refuse changed recorded inputs before replay and after each attempt.
+          sha256sum --check --strict SHA256SUMS
           status=0
-          timeout 1500s ../linux-replay bzImage initramfs.gz 512 1500000000 reference > serial.log 2> stop.log || status=$?
+          # Escalate an ignored TERM; exit 137 remains a failed diagnostic.
+          timeout --kill-after=10s 1500s ../linux-replay bzImage initramfs.gz 512 1500000000 reference > serial.log 2> stop.log || status=$?
           printf 'exit=%s\n' "$status" | tee result.txt
           cat stop.log
           tail -c 16384 serial.log
+          sha256sum --check --strict SHA256SUMS
           # Read all bytes in bounded pieces; never match the suffix of a long line.
           scan_init_marker() {
             local marker
@@ -95,9 +99,10 @@ jobs:
           if [ "$status" = 3 ]; then grep -q '^stop=' stop.log; fi
           if [ "$status" = 124 ]; then
             status=0
-            timeout 120s ../linux-replay bzImage initramfs.gz 512 100000000 reference > short-serial.log 2> short-stop.log || status=$?
+            timeout --kill-after=10s 120s ../linux-replay bzImage initramfs.gz 512 100000000 reference > short-serial.log 2> short-stop.log || status=$?
             printf 'short_exit=%s\n' "$status" | tee -a result.txt
             cat short-stop.log
+            sha256sum --check --strict SHA256SUMS
             scan_init_marker short-serial.log SHORT_LINUX_INIT_MARKER
             case "$status" in 3|124) ;; *) exit 1 ;; esac
             if [ "$status" = 3 ]; then grep -q '^stop=' short-stop.log; fi
