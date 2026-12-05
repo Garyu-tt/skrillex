@@ -24,6 +24,9 @@ def build_gap_matrix(catalog, support, repo_root):
     for form in sorted(catalog["forms"], key=lambda f: (
             str(f.get("extension") or "UNSPECIFIED"), str(f.get("category") or "UNSPECIFIED"),
             f["iclass"], f["id"])):
+        for key in ("iforms", "patterns", "operands", "flags", "attributes", "provenance"):
+            if key in form and not isinstance(form[key], list):
+                raise XedFormatError(f"{form['id']}: {key} must be an array")
         claim = support["forms"].get(form["id"], {})
         extension = str(form.get("extension") or "UNSPECIFIED")
         category = str(form.get("category") or "UNSPECIFIED")
