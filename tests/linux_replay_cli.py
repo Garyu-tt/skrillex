@@ -84,6 +84,22 @@ def main():
                                    capture_output=True, timeout=30)
         assert empty_bus.returncode == 3 and empty_bus.stdout == bytes.fromhex("00 ff ff ff ff"), empty_bus
         assert b"stop=guest halted until an eligible interrupt" in empty_bus.stderr, empty_bus
+        # Scratch is writable; modeled status registers are read-only.
+        # Only explicit COM1 data writes may produce UART octets.
+        uart = image()
+        code = bytes.fromhex(
+            "ba ff 03 00 00 b0 a5 ee ec ba f8 03 00 00 ee "
+            "ba fd 03 00 00 b0 00 ee ec ba f8 03 00 00 ee "
+            "ba fe 03 00 00 b0 ff ee ec ba f8 03 00 00 ee "
+            "ba fa 03 00 00 b0 ff ee ec ba f8 03 00 00 ee "
+            "ba ff 03 00 00 ec ba f8 03 00 00 ee "
+            "ba ff 03 00 00 b0 5a ee ec ba f8 03 00 00 ee f4")
+        uart[3072:3072 + len(code)] = code
+        kernel.write_bytes(uart)
+        serial = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
+                                capture_output=True, timeout=30)
+        assert serial.returncode == 3 and serial.stdout == bytes.fromhex("a5 60 b0 01 a5 5a"), serial
+        assert b"stop=guest halted until an eligible interrupt" in serial.stderr, serial
         # Unrelated ports remain fail-closed.
         unknown_port = image()
         unknown_port[3072:3078] = bytes.fromhex("ba 34 12 00 00 ec")
