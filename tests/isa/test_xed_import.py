@@ -713,5 +713,43 @@ class CatalogAndCoverageTests(unittest.TestCase):
             validate_support(self.catalog, support, REPO_ROOT)
 
 
+
+class XedLineEndingTests(unittest.TestCase):
+    def test_physical_line_provenance_is_portable(self):
+        from tools.isa.xed_model import FieldValue, parse_xed_file
+
+        lines = ["# heading", "", "{", "ICLASS: ADD", "PATTERN: 0x80 " + "\\",
+                 "# continued comment", "REG[0b000]", "OPERANDS: MEM0:rw:b",
+                 "PATTERN: 0x81", "OPERANDS: MEM0:rw:v", "}", "", "{",
+                 "ICLASS: NOP", "PATTERN: 0x90", "}"]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "records.txt"
+            for separator in ("\n", "\r\n", "\r"):
+                for final_newline in (False, True):
+                    with self.subTest(separator=repr(separator), final=final_newline):
+                        source = separator.join(lines) + (separator if final_newline else "")
+                        path.write_bytes(source.encode("utf-8"))
+                        records = parse_records(source, "records.txt")
+                        self.assertEqual(records, parse_xed_file(path, root))
+                        self.assertEqual([(r.source, r.start_line, r.end_line) for r in records],
+                                         [("records.txt", 3, 11), ("records.txt", 13, 16)])
+                        self.assertEqual(records[0].fields["PATTERN"],
+                                         (FieldValue("0x80 REG[0b000]", 5), FieldValue("0x81", 9)))
+                        self.assertEqual(records[0].fields["OPERANDS"],
+                                         (FieldValue("MEM0:rw:b", 8), FieldValue("MEM0:rw:v", 10)))
+                        self.assertEqual(records[1].fields["ICLASS"], (FieldValue("NOP", 14),))
+                        self.assertEqual(path.read_bytes(), source.encode("utf-8"))
+
+    def test_unterminated_continuation_reports_same_physical_line(self):
+        for separator in ("\n", "\r\n", "\r"):
+            source = separator.join(["# heading", "{", "ICLASS: ADD", "PATTERN: 0x80 " + "\\", "# comment"])
+            with self.subTest(separator=repr(separator)):
+                with self.assertRaises(XedFormatError) as caught:
+                    parse_records(source, "records.txt")
+                self.assertEqual(str(caught.exception),
+                                 "records.txt: unterminated line continuation at line 4")
+
+
 if __name__ == "__main__":
     unittest.main()
