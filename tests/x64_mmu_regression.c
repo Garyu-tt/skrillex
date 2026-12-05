@@ -170,7 +170,7 @@ static void test_cr4_load_validation(void) {
     assert(skr_x64_mmu_load_cr4(config, SKR_X64_CR4_PSE) == SKR_X64_MMU_INVALID_CONFIG);
     for (unsigned bit = 0; bit < 64; ++bit) {
         const uint64_t mask = UINT64_C(1) << bit;
-        if (mask & (SKR_X64_CR4_PSE | SKR_X64_CR4_PGE)) continue;
+        if (mask & (SKR_X64_CR4_TSD | SKR_X64_CR4_PSE | SKR_X64_CR4_PGE)) continue;
         assert(skr_x64_mmu_load_cr4(config, extended ^ mask) == SKR_X64_MMU_INVALID_CONFIG);
         assert(skr_x64_mmu_read_cr4(config) == extended && config->cr4 == before.cr4);
         assert(config->cr3 == before.cr3 && config->physical_address_bits == before.physical_address_bits);

@@ -17,6 +17,7 @@ enum {
     PREFIXED_INVLPG = 72,
     REX_INVLPG_WARMUP = 80,
     REX_INVLPG = 83,
+    RDTSC_OFFSET = 128,
     KERNEL_CS = 8,
     KERNEL_SS = 16,
     USER_CS_INDEX = 24,
@@ -72,7 +73,8 @@ static const uint8_t guest_code[] = {
     [PREFIXED_CPUID] = 0x66, 0x0f, 0xa2,
     [PREFIXED_INVLPG] = 0x66, 0x0f, 0x01, 0x3b,
     [REX_INVLPG_WARMUP] = 0x90, 0xeb, 0x00,
-    [REX_INVLPG] = 0x41, 0x0f, 0x01, 0x3b /* invlpg [r11] */
+    [REX_INVLPG] = 0x41, 0x0f, 0x01, 0x3b, /* invlpg [r11] */
+    [RDTSC_OFFSET] = 0x0f, 0x31, 0x90, 0x0f, 0x31 /* rdtsc; nop; rdtsc */
 };
 
 static const SkrX64MmuConfig full_paging = {
@@ -317,6 +319,37 @@ static void verify_public_and_encoding_boundaries(Fixture *fixture, SkrX64RunMod
     }
 }
 
+static void verify_rdtsc(Fixture *fixture, SkrX64RunMode mode) {
+    SkrX64SystemState split = initial_state(3, RDTSC_OFFSET);
+    split.virtual_tsc = UINT32_MAX;
+    SkrX64SystemState initial = split;
+    SkrX64SystemState single = split;
+    SkrX64RunResult result;
+    assert(run(fixture, &full_paging, &split, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(split.registers[0] == UINT32_MAX && split.registers[2] == 0);
+    assert(run(fixture, &full_paging, &split, 2, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(run(fixture, &full_paging, &single, 3, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(split.registers[0] == 1 && split.registers[2] == 1);
+    assert(split.rip == single.rip && split.rip == CODE_VA + RDTSC_OFFSET + 5);
+    assert(split.virtual_tsc == single.virtual_tsc && split.virtual_tsc == UINT64_C(0x100000002));
+    assert(!memcmp(split.registers, single.registers, sizeof split.registers));
+    for (size_t reg = 0; reg < 16; ++reg)
+        if (reg != 0 && reg != 2) assert(split.registers[reg] == initial.registers[reg]);
+    verify_control_state(&initial, &split);
+
+    SkrX64MmuConfig restricted = full_paging;
+    restricted.cr4 = SKR_X64_CR4_PAE | SKR_X64_CR4_TSD;
+    SkrX64SystemState denied = initial;
+    assert(run(fixture, &restricted, &denied, 1, mode, &result) == SKR_X64_RUN_PRIVILEGE_FAULT);
+    assert(result.instructions == 0 && denied.virtual_tsc == initial.virtual_tsc);
+    assert(denied.rip == initial.rip);
+    assert(!memcmp(denied.registers, initial.registers, sizeof denied.registers));
+    verify_control_state(&initial, &denied);
+    SkrX64SystemState supervisor = initial_state(0, RDTSC_OFFSET);
+    assert(run(fixture, &restricted, &supervisor, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(supervisor.virtual_tsc == 1 && supervisor.registers[0] == 0 && supervisor.registers[2] == 0);
+}
+
 static void verify_all(SkrX64RunMode mode) {
     Fixture fixture;
     init_fixture(&fixture);
@@ -325,15 +358,16 @@ static void verify_all(SkrX64RunMode mode) {
     verify_feature_branch(&fixture, 0, mode);
     verify_feature_branch(&fixture, 3, mode);
     verify_invlpg(&fixture, mode);
+    verify_rdtsc(&fixture, mode);
     verify_public_and_encoding_boundaries(&fixture, mode);
 }
 
 int main(void) {
     verify_all(SKR_X64_RUN_REFERENCE);
-    puts("AMD64 system -> USIR -> guest CPUID feature branch and INVLPG: PASS");
+    puts("AMD64 system -> USIR -> guest CPUID, INVLPG and deterministic RDTSC: PASS");
     if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
         verify_all(SKR_X64_RUN_NATIVE);
-        puts("AMD64 system -> AArch64 -> guest CPUID feature branch and INVLPG: PASS");
+        puts("AMD64 system -> AArch64 -> guest CPUID, INVLPG and deterministic RDTSC: PASS");
     }
     return 0;
 }

@@ -929,6 +929,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_STORE_STRING:
         case SKR_X64_SYSTEM_SYSCALL:
         case SKR_X64_SYSTEM_CPUID:
+        case SKR_X64_SYSTEM_RDTSC:
             break;
         case SKR_X64_SYSTEM_IRETQ:
         case SKR_X64_SYSTEM_WRITE_SS:
@@ -999,6 +1000,12 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             uint64_t previous_gs = cpu->segment_bases.gs;
             cpu->segment_bases.gs = cpu->segment_bases.kernel_gs;
             cpu->segment_bases.kernel_gs = previous_gs;
+        } else if (opcode == SKR_X64_SYSTEM_RDTSC) {
+            if (space->cpl != 0 && (skr_x64_mmu_read_cr4(space->paging) & SKR_X64_CR4_TSD))
+                return SKR_X64_RUN_PRIVILEGE_FAULT;
+            uint64_t timestamp = space->state->virtual_tsc + result->instructions;
+            result->machine.registers[0] = (uint32_t)timestamp;
+            result->machine.registers[2] = (uint32_t)(timestamp >> 32);
         } else if (opcode == SKR_X64_SYSTEM_CPUID) {
             uint64_t *registers = result->machine.registers;
             SkrX64CpuidResult identity = skr_x64_cpuid(
@@ -1593,6 +1600,7 @@ memory_fault:
 
 finish:
     if (space->state) {
+        space->state->virtual_tsc += result->instructions;
         memcpy(space->state->registers, result->machine.registers,
                sizeof space->state->registers);
         space->state->rip = result->guest_pc;
