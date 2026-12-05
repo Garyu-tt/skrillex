@@ -14,6 +14,8 @@ import hashlib
 import json
 import math
 import os
+from os import stat as _stat
+import stat
 from pathlib import Path
 import re
 from typing import Iterable, Iterator
@@ -274,6 +276,15 @@ def _resolve_xed_path(path: Path, source: str) -> Path:
         raise XedFormatError(f"{source}: cannot resolve XED path: {path}") from error
 
 
+def _has_xed_type(path: Path, source: str, predicate) -> bool:
+    try:
+        return predicate(_stat(path).st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError as error:
+        raise XedFormatError(f"{source}: cannot stat XED path: {path}") from error
+
+
 def _discover_configs(datafiles: Path) -> list[Path]:
     def fail(error: OSError) -> None:
         raise XedFormatError(f"{datafiles}: cannot scan XED configurations: {error}") from error
@@ -290,7 +301,7 @@ def discover_instruction_files(xed_root: Path, scope: str) -> list[Path]:
 
     xed_root = _resolve_xed_path(xed_root, str(xed_root))
     datafiles = xed_root / "datafiles"
-    if not datafiles.is_dir():
+    if not _has_xed_type(datafiles, str(datafiles), stat.S_ISDIR):
         raise XedFormatError(f"XED datafiles directory not found: {datafiles}")
     if scope == "base":
         configs = [datafiles / "files.cfg"]
@@ -303,7 +314,7 @@ def discover_instruction_files(xed_root: Path, scope: str) -> list[Path]:
     for config in configs:
         if not _resolve_xed_path(config, str(config)).is_relative_to(xed_root):
             raise XedFormatError(f"{config}: configuration escapes XED root")
-        if not config.is_file():
+        if not _has_xed_type(config, str(config), stat.S_ISREG):
             raise XedFormatError(f"XED configuration not found: {config}")
         for line_number, line in enumerate(_read_xed_text(config, str(config)).splitlines(), 1):
             match = directive.match(line)
@@ -325,7 +336,7 @@ def discover_instruction_files(xed_root: Path, scope: str) -> list[Path]:
                 raise XedFormatError(
                     f"{config}:{line_number}: instruction file escapes XED root: {value}"
                 )
-            if not instruction_file.is_file():
+            if not _has_xed_type(instruction_file, f"{config}:{line_number}", stat.S_ISREG):
                 raise XedFormatError(
                     f"{config}:{line_number}: instruction file not found: {value}"
                 )
