@@ -796,5 +796,33 @@ class CatalogAndCoverageTests(unittest.TestCase):
             validate_support(self.catalog, support, REPO_ROOT)
 
 
+class SameFileProvenanceTests(unittest.TestCase):
+    def test_identical_records_keep_distinct_line_provenance(self):
+        record = "{\nICLASS: ADD\nPATTERN: 0x80\nOPERANDS: REG0:r\n}\n"
+        source = {"revision": "65b44abb914477fa25fbe78f0dcc6abd4d6586f1"}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            datafiles = root / "datafiles"
+            datafiles.mkdir()
+            path = datafiles / "same.txt"
+            original = (record + "\n# between\n" + record).encode("utf-8")
+            path.write_bytes(original)
+            config = datafiles / "files.cfg"
+            config.write_text("dec-instructions: same.txt\ndec-instructions: ./same.txt\n", encoding="utf-8")
+            for scope in ("base", "all"):
+                with self.subTest(scope=scope):
+                    catalog = build_catalog(root, source, scope)
+                    stats = catalog["statistics"]
+                    self.assertEqual((stats["source_files"], stats["parsed_records"], stats["catalogued_forms"]), (1, 2, 1))
+                    self.assertEqual(catalog["instruction_files"], ["datafiles/same.txt"])
+                    form, = catalog["forms"]
+                    self.assertEqual(form["provenance"], [
+                        {"project": "intel-xed", "revision": source["revision"], "file": "datafiles/same.txt", "line": start, "end_line": end}
+                        for start, end in ((1, 5), (8, 12))
+                    ])
+                    self.assertEqual(canonical_json_bytes(catalog), canonical_json_bytes(build_catalog(root, source, scope)))
+                    self.assertEqual(path.read_bytes(), original)
+
+
 if __name__ == "__main__":
     unittest.main()
