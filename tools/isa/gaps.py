@@ -70,6 +70,24 @@ def build_gap_matrix(catalog, support, repo_root):
     }
 
 
+
+def _reject_input_alias(output, *inputs):
+    # A generated report must not replace either source, including aliases.
+    try:
+        resolved = output.resolve()
+        for source in inputs:
+            if resolved == source.resolve():
+                raise XedFormatError("gap matrix output aliases an input: " + str(source))
+            try:
+                same = output.samefile(source)
+            except FileNotFoundError:
+                same = False
+            if same:
+                raise XedFormatError("gap matrix output aliases an input: " + str(source))
+    except RuntimeError as error:
+        raise XedFormatError("cannot resolve gap matrix output or input path") from error
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--catalog", required=True, type=Path)
@@ -78,6 +96,7 @@ def main(argv=None):
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args(argv)
     try:
+        _reject_input_alias(args.output, args.catalog, args.support)
         report = build_gap_matrix(load_json(args.catalog), load_json(args.support), args.repo_root)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
