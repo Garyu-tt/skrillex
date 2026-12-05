@@ -303,6 +303,13 @@ def main(argv: list[str] | None = None) -> int:
             if not target.is_file() or target.read_bytes() != rendered:
                 raise XedFormatError(f"coverage summary is stale: regenerate {target}")
         else:
+            for source in (args.catalog, args.support):
+                try:
+                    aliases_input = target.samefile(source)
+                except FileNotFoundError:
+                    aliases_input = False
+                if aliases_input:
+                    raise XedFormatError(f"coverage output aliases input: {source}")
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(rendered)
     except (XedFormatError, KeyError, TypeError, ValueError, OSError) as error:
