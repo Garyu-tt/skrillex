@@ -1,6 +1,6 @@
 # Direct Linux entry experiment
 
-`make build/linux-replay` builds a bounded host runner for relocatable x86-64 bzImage files. Example: `build/linux-replay /path/to/bzImage /path/to/initramfs 512 1000000000 reference >serial.log`. Use `native` only on an AArch64 host with native execution support. The command reports the actual stop on stderr; exit 3 is a bounded execution stop, never boot success. Exit 2 rejects invalid input. The harness uses a fixed low reserved range, identity-mapped long mode, one CPU, a minimal polled COM1 and delay port, no disk, no EFI, and no additional fabricated port responses. This is a fresh boot, not the original external WSL checkpoint. A standalone real kernel and initrd must be supplied separately; only the synthetic entry fixture is part of CI. A kernel-generated `SKRILLEX_INIT_OK` line is required to demonstrate the minimal real Linux /init milestone.
+`make build/linux-replay` builds a bounded host runner for relocatable x86-64 bzImage files. Example: `build/linux-replay /path/to/bzImage /path/to/initramfs 512 1000000000 reference >serial.log`. Use `native` only on an AArch64 host with native execution support. The command reports the actual stop on stderr; exit 3 is a bounded execution stop, never boot success. Exit 2 rejects invalid input. The harness uses a fixed low reserved range, identity-mapped long mode, one CPU, a minimal polled COM1 and delay port, no disk, no EFI, and no additional fabricated port responses. This is a fresh boot, not the original external WSL checkpoint. A standalone real kernel and initrd must be supplied separately; only the synthetic entry fixture is part of CI. An exact `SKRILLEX_INIT_OK` line from the synthetic guest `/init` ELF is required to demonstrate the minimal real Linux /init milestone. The generator (`tools/linux/make_smoke_initramfs.py`) emits an ELF which writes the marker to stdout with the Linux syscall ABI and then pauses; the marker is not a kernel printk or the host's diagnostic summary.
 
 The runner resumes partial REP operations without charging unretired elements as retired instructions. The global instruction budget, an independent cap of 262,144 runner calls and a 64-transition cap bound the experiment. A synthetic regression spans three 1024-element yields and verifies both completion and exact four-instruction budget exhaustion. The real Ubuntu 6.8.0-151 run at 53636bb stopped after 1453 instructions at RIP 0x010002aa with budget exhausted; that was a frontend yield, not a demonstrated unsupported opcode. Subsequent runs record the actual next boundary.
 
@@ -24,8 +24,13 @@ The [Ubuntu run on 4072a632](https://github.com/Garyu-tt/skrillex/actions/runs/4
 passed the AND and ADD boundaries and reached 1,295,618,948 retired
 guest instructions. It stopped on guest port I/O at RIP ffffffff821f2d51
 on an OUT to port 0x43. The last serial text identifies the i8254 probe;
-the init marker was not observed. This is a device boundary, not an
-unsupported ALU instruction or a signed-GRUB/Arch result.
+the init marker was not observed. The final serial fragment is literally
+`Poking KASLR using i8254` (without a trailing newline in the job output,
+so the host summary `LINUX_INIT_MARKER=not_observed` follows on the same
+line). Preserve both observations alongside the `nokaslr` command line;
+the fragment alone does not establish the call path or entropy quality.
+This is a device boundary, not an unsupported ALU instruction or a
+signed-GRUB/Arch result.
 
 [Upstream Linux v6.8](https://github.com/torvalds/linux/blob/v6.8/arch/x86/lib/kaslr.c#L25-L79)
 uses a PIT status/counter readback as a fallback in early KASLR. That is
