@@ -6,10 +6,32 @@ Run every generated USIR candidate on the host and actual A64 code under QEMU.
 from pathlib import Path
 import subprocess
 import sys
-from tools.isa.sleigh_usir import compile_one, render_c, Unsupported, Compiler
+from tools.isa.sleigh_usir import compile_one, compile_ops, render_c, Unsupported, Compiler
 from types import SimpleNamespace
 
+def check_instruction_windows():
+    # Exercise both public entry points before the decoder or graph builder.
+    invalid=((b"",0),(bytes(16),0),(b"\x90",-1),(b"\x90",2**64-15),
+             (b"\x90",2**64),(b"\x90",True),(b"\x90",1.5),
+             ("90",0),(None,0))
+    for code,pc in invalid:
+        for invoke in (lambda:compile_one(code,pc),
+                       lambda:compile_ops(code,pc,"synthetic",[],explore_flags=True)):
+            try: invoke()
+            except Unsupported as error:
+                assert str(error)=="invalid instruction buffer/PC",error
+            else: raise AssertionError(f"invalid instruction window accepted: {code!r}, {pc!r}")
+    # Empty P-code is a synthetic no-effect graph, not an ISA decode claim.
+    for code,pc in ((b"\x90",0),(bytes(15),2**64-16)):
+        graph=compile_ops(code,pc,"synthetic",[])
+        assert graph["pc"]==pc and graph["length"]==len(code)
+        constant,dispatch=graph["nodes"]
+        assert constant["op"]=="CONSTANT" and constant["immediate"]==pc+len(code)
+        assert dispatch["op"]=="DISPATCH" and dispatch["inputs"]==[constant["id"]]
+    print("Instruction window checks: 18 refusals and 2 controls PASS")
+
 def build(out):
+    check_instruction_windows()
     out.mkdir(parents=True,exist_ok=True)
     seed=0x123456789abcdef0
     other=0xfedcba9876543210
