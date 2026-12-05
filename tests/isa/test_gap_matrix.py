@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 from pathlib import Path
 import sys
+import json
 import unittest
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -10,7 +11,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from tools.isa.gaps import build_gap_matrix
-from tools.isa.coverage import _validate_evidence
+from tools.isa.coverage import _validate_evidence, validate_support
 from tools.isa.xed_model import XedFormatError
 
 
@@ -107,6 +108,26 @@ class EvidencePathTests(unittest.TestCase):
                 self.skipTest("symlinks unavailable")
             with self.assertRaisesRegex(XedFormatError, "evidence path"):
                 _validate_evidence(["test:cycle"], "a.decode", root)
+
+
+class SchemaVersionTests(unittest.TestCase):
+    def test_schema_version_is_exact_integer(self):
+        source = {"name": "intel-xed", "revision": "fixture"}
+        catalog = {"schema_version": 1, "architecture": "x86", "catalog_state": "catalogued",
+                   "source": source, "forms": []}
+        support = {"schema_version": 1, "architecture": "x86", "catalog_source": source,
+                   "forms": {}}
+        root = Path('.')
+        expected = validate_support(catalog, support, root)
+        for document, diagnostic in ((catalog, "catalog must use"),
+                                     (support, "support overlay must use")):
+            for literal in ("true", "false", "1.0", "1e0", '"1"', "null", "0", "2", "[]", "{}"):
+                with self.subTest(document=diagnostic, literal=literal):
+                    document["schema_version"] = json.loads(literal)
+                    with self.assertRaisesRegex(XedFormatError, diagnostic):
+                        validate_support(catalog, support, root)
+                    document["schema_version"] = 1
+                    self.assertEqual(validate_support(catalog, support, root), expected)
 
 
 if __name__ == "__main__":
