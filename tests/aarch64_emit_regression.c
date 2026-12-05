@@ -580,9 +580,10 @@ static void stateful_rejection_fixture(void) {
     }
 
     usir_program_reset(&program);
-    UsirType i16 = usir_type_integer(16);
-    UsirValue narrow = constant(&program, i16, 3);
-    assert(narrow && binary(&program, USIR_OP_IMUL, i16, narrow, narrow));
+    /* i16 multiplication is now supported; i1 is not a machine multiply width. */
+    UsirType i1 = usir_type_integer(1);
+    UsirValue narrow = constant(&program, i1, 1);
+    assert(narrow && binary(&program, USIR_OP_IMUL, i1, narrow, narrow));
     dispatch_to(&program, UINT32_C(0x2000));
     assert(skr_aarch64_emit_machine(&program, output, sizeof output, &result) ==
            SKR_AARCH64_EMIT_UNSUPPORTED_TYPE);
@@ -650,6 +651,57 @@ static void stateful_multiply_fixture(void) {
 #if defined(__aarch64__) && defined(__linux__)
             assert(executable.function(&generated) == USIR_STATUS_OK);
             assert_machine_equal(&generated, &reference);
+#endif
+        }
+#if defined(__aarch64__) && defined(__linux__)
+        release_generated_machine(&executable);
+#endif
+        free(code);
+        usir_program_free(&program);
+    }
+}
+
+static void stateful_narrow_multiply_fixture(void) {
+    const uint64_t operands[][2] = {{0, 255}, {255, 255}, {65535, 65535},
+        {0x8000, 2}, {0x80, 2}, {0x1234, 0x4321}, {3, 7}};
+    for (unsigned width=8;width<=16;width*=2) {
+        const UsirType type=usir_type_integer(width);
+        const uint64_t mask=UINT64_MAX>>(64-width);
+        const uint64_t adjacent=UINT64_C(0x123456789abcdef0)&~mask;
+        UsirProgram program;
+        usir_program_init(&program);
+        const UsirValue left=usir_emit_value(&program, USIR_OP_GET_REGISTER_SLICE,
+            type,NULL,0,0,0);
+        const UsirValue right=usir_emit_value(&program, USIR_OP_GET_REGISTER_SLICE,
+            type,NULL,0,0,1);
+        const UsirValue product=binary(&program, USIR_OP_IMUL, type, left,right);
+        const UsirValue widened=usir_emit_value(&program, USIR_OP_ZERO_EXTEND,
+            usir_type_integer(64),&product,1,0,0);
+        assert(left && right && product && widened);
+        assert(usir_emit_effect(&program, USIR_OP_SET_REGISTER_SLICE,&product,1,0,2)==USIR_STATUS_OK);
+        assert(usir_emit_effect(&program, USIR_OP_SET_REGISTER,&widened,1,0,3)==USIR_STATUS_OK);
+        dispatch_to(&program, UINT32_C(0x2000));
+        size_t code_size;
+        uint8_t *code=emit_machine_code(&program,&code_size);
+#if defined(__aarch64__) && defined(__linux__)
+        ExecutableMachine executable=prepare_generated_machine(code,code_size);
+#endif
+        for (size_t i=0;i<sizeof operands/sizeof operands[0];++i) {
+            const uint64_t expected=(operands[i][0]*operands[i][1])&mask;
+            UsirMachine reference={.registers={adjacent|(operands[i][0]&mask),
+                adjacent|(operands[i][1]&mask),adjacent|mask,UINT64_MAX},
+                .flags=0x65,.defined_flags=0x6f};
+#if defined(__aarch64__) && defined(__linux__)
+            UsirMachine generated=reference;
+#endif
+            assert(usir_execute(&program,&reference,NULL)==USIR_STATUS_OK);
+            assert(reference.registers[2]==(adjacent|expected));
+            assert(reference.registers[3]==expected);
+            assert(reference.flags==0x65 && reference.defined_flags==0x6f);
+            assert(reference.next_pc==0x2000 && reference.exited && !reference.exception);
+#if defined(__aarch64__) && defined(__linux__)
+            assert(executable.function(&generated)==USIR_STATUS_OK);
+            assert_machine_equal(&generated,&reference);
 #endif
         }
 #if defined(__aarch64__) && defined(__linux__)
@@ -1537,6 +1589,7 @@ int main(void) {
     stateful_lift_fixture();
     stateful_rejection_fixture();
     stateful_multiply_fixture();
+    stateful_narrow_multiply_fixture();
     stateful_shift_fixture(USIR_OP_LSHR);
     stateful_shift_fixture(USIR_OP_SHL);
     stateful_shift_fixture(USIR_OP_ASHR);
