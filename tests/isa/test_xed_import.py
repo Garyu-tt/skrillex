@@ -76,6 +76,25 @@ class XedParserTests(unittest.TestCase):
                     path.write_text(source, encoding="utf-8")
                     self.assertEqual(load_json(path), {"😀": ["é", "😀"]})
 
+    def test_supplementary_json_keys_are_compared_after_decoding(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "fixture.json"
+            for source in (r'{"😀":1,"\ud83d\ude00":2}',
+                           r'{"nested":[{"\ud83d\ude00":1,"😀":2}]}'):
+                with self.subTest(source=source):
+                    path.write_text(source, encoding="utf-8")
+                    with self.assertRaisesRegex(XedFormatError, "duplicate JSON key") as caught:
+                        load_json(path)
+                    self.assertIn(str(path), str(caught.exception))
+            path.write_text(r'{"\ud83d\ude00":1,"nested":{"😀":2,"\ud83d\ude01":3}}',
+                            encoding="utf-8")
+            expected = {"😀": 1, "nested": {"😀": 2, "😁": 3}}
+            self.assertEqual(load_json(path), expected)
+            encoded = canonical_json_bytes(expected)
+            path.write_bytes(encoded)
+            self.assertEqual(load_json(path), expected)
+            self.assertEqual(canonical_json_bytes(load_json(path)), encoded)
+
     def test_canonical_json_refuses_coerced_object_keys(self) -> None:
         for value in ({1: "x"}, {True: "x"}, {None: "x"}, {1.5: "x"},
                       {"nested": [{2: 3}]}, {"tuple": ({3: 4},)}):
