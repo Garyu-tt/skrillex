@@ -415,6 +415,25 @@ class CatalogAndCoverageTests(unittest.TestCase):
                     config.write_bytes(original)
                 self.assertEqual(build_catalog(root, SOURCE, "all"), expected)
 
+    def test_all_scope_counts_base_entry_even_if_extension_references_same_file(self) -> None:
+        root = self.xed_root.resolve()
+        datafiles = root / "datafiles"
+        expected = [(datafiles / "xed-mini.xed.txt").resolve()]
+        for dirname in ("a-extension", "z-extension"):
+            with self.subTest(directory=dirname):
+                extension = datafiles / dirname
+                extension.mkdir()
+                config = extension / "files-extra.cfg"
+                try:
+                    config.write_text("dec-instructions: ../xed-mini.xed.txt\n",
+                                      encoding="utf-8")
+                    for scope in ("base", "all"):
+                        with self.subTest(scope=scope):
+                            self.assertEqual(discover_instruction_files(root, scope), expected)
+                finally:
+                    config.unlink(missing_ok=True)
+                    extension.rmdir()
+
     def test_all_scope_rejects_directory_named_extension_config(self) -> None:
         root = self.xed_root.resolve()
         expected = {scope: build_catalog(root, SOURCE, scope)
