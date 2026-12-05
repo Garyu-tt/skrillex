@@ -86,6 +86,21 @@ class EvidencePathTests(unittest.TestCase):
                 with self.assertRaisesRegex(XedFormatError, "invalid evidence path"):
                     _validate_evidence(["test:synthetic.py"], "a.decode", Path("."))
 
+    def test_anchored_evidence_paths_are_refused_before_resolution(self):
+        for relative in ("C:proof.txt", r"\proof.txt", r"C:\proof.txt",
+                         r"\\host\share\proof.txt", "/proof.txt"):
+            for kind in ("test", "code"):
+                with self.subTest(relative=relative, kind=kind):
+                    with patch.object(Path, "resolve", side_effect=AssertionError("must not resolve")):
+                        with self.assertRaisesRegex(XedFormatError, "evidence path does not exist"):
+                            _validate_evidence([f"{kind}:{relative}::case"], "a.decode", Path("."))
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            (root / "proof.txt").write_text("fixture", encoding="utf-8")
+            for kind in ("test", "code"):
+                evidence = [f"{kind}:proof.txt::case"]
+                self.assertEqual(_validate_evidence(evidence, "a.decode", root), evidence)
+
     def test_stat_errors_are_domain_errors(self):
         with TemporaryDirectory() as directory:
             root = Path(directory).resolve()
