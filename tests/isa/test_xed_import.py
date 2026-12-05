@@ -354,6 +354,24 @@ class CatalogAndCoverageTests(unittest.TestCase):
                         backup.rename(target)
                     self.assertEqual(build_catalog(root, SOURCE, scope), expected)
 
+    def test_all_scope_rejects_directory_named_extension_config(self) -> None:
+        root = self.xed_root.resolve()
+        expected = {scope: build_catalog(root, SOURCE, scope)
+                    for scope in ("base", "all")}
+        extension = root / "datafiles" / "zz-extension"
+        extension.mkdir()
+        config = extension / "files-extra.cfg"
+        config.mkdir()
+        self.assertEqual(build_catalog(root, SOURCE, "base"), expected["base"])
+        with self.assertRaises(XedFormatError) as caught:
+            build_catalog(root, SOURCE, "all")
+        self.assertEqual(str(caught.exception),
+                         f"XED configuration not found: {config}")
+        config.rmdir()
+        config.write_text("dec-instructions : ../xed-mini.xed.txt\n",
+                          encoding="utf-8")
+        self.assertEqual(build_catalog(root, SOURCE, "all"), expected["all"])
+
     def test_all_scope_scan_errors_refuse_partial_catalog(self) -> None:
         root = self.xed_root.resolve()
         datafiles = root / "datafiles"
