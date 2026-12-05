@@ -131,6 +131,27 @@ def build(out):
         try: compile_one(bytes.fromhex("00c8"),flag_contract=contract)
         except Unsupported: pass
         else: raise AssertionError("incorrect AF contract admitted")
+    # Direct P-code admission uses the same conservative bound as decoding.
+    for length,pc in ((0,0),(16,0),(1,-1),(1,2**64-15),(1,2**64),
+                      (1,1.0),(1,True)):
+        compiler=Compiler()
+        for check in (lambda: compiler.finish(pc,length),
+                      lambda: compile_ops(bytes(length),pc,"test",[])):
+            try: check()
+            except Unsupported: pass
+            else: raise AssertionError(f"invalid instruction boundary: {length}, {pc}")
+        assert not compiler.nodes
+    for length in (True,1.0):
+        compiler=Compiler()
+        try: compiler.finish(0,length)
+        except Unsupported: pass
+        else: raise AssertionError("noninteger length admitted")
+        assert not compiler.nodes
+    for length,pc in ((1,0),(15,0),(15,2**64-16),(1,2**64-16)):
+        graph=compile_ops(bytes(length),pc,"test",[])
+        assert graph["length"]==length
+        assert graph["nodes"][-2]["immediate"]==pc+length
+        assert graph["nodes"][-1]["op"]=="DISPATCH"
     # Schema checks must reject malformed contracts even without any P-code.
     for bad in ([], {}, {"defined":[]}, {"defined":[],"undefined":[],"typo":0},
                 {"defined":None,"undefined":[]}, {"defined":"0","undefined":[]},
