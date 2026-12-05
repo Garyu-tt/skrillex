@@ -3,6 +3,38 @@
 #include "../source/main.c"
 #undef main
 #include <assert.h>
+/* One-bit group-2 defined flags: independent bit formulas rather than the
+ * implementation's iterative shift. AF is undefined for shifts. */
+static void shift_one_defined_flags_fixture(void){
+ unsigned old[]={zflag,sflag,cflag,oflag,pflag,aflag,dflag};
+ static const uint32_t wide[]={0,1,2,3,0x7f,0x80,0xff,0x7fff,0x8000,0xffff,
+  0x7fffffff,0x80000000,0xffffffff,0xaaaaaaaa,0x55555555};
+ for(unsigned w=8;w<=32;w*=2){
+  uint32_t mask=w==32?UINT32_MAX:(UINT32_C(1)<<w)-1, high=UINT32_C(1)<<(w-1);
+  unsigned limit=w==8?256:sizeof wide/sizeof wide[0];
+  for(unsigned i=0;i<limit;i++)for(unsigned g=0;g<8;g++)
+  for(unsigned carry=0;carry<2;carry++)for(unsigned seed=0;seed<2;seed++)
+  for(unsigned count=1;count<=33;count+=32){
+   uint32_t a=(w==8?i:wide[i])&mask,v;
+   unsigned top=(a&high)!=0,low=a&1u,cf,of;
+   if(g==0||g==2||g==4||g==6){
+    cf=top;v=((a<<1)&mask)|(g==0?top:g==2?carry:0);
+    of=((v&high)!=0)^cf;
+   }else{
+    cf=low;v=(a>>1)|(g==1?(low?high:0):g==3?(carry?high:0):g==7?(a&high):0);
+    of=g<4?(((v&high)!=0)^((v&(high>>1))!=0)):g==5?top:0;
+   }
+   unsigned parity=1;for(unsigned bit=0;bit<8;bit++)parity^=(v>>bit)&1u;
+   zflag=seed;sflag=!seed;pflag=seed;aflag=!seed;dflag=seed;cflag=carry;oflag=!of;
+   assert(shift_group(g,a|~mask,count,w)==v);
+   assert(cflag==cf&&oflag==of&&dflag==seed);
+   if(g<4)assert(zflag==seed&&sflag==!seed&&pflag==seed&&aflag==!seed);
+   else assert(zflag==(v==0)&&sflag==((v&high)!=0)&&pflag==parity);
+  }
+ }
+ zflag=old[0];sflag=old[1];cflag=old[2];oflag=old[3];
+ pflag=old[4];aflag=old[5];dflag=old[6];
+}
 /* Nonzero masked full-width ROL/ROR update CF even when data is unchanged.
  * Full-ring RCL/RCR and a masked zero count leave CF unchanged. */
 static void rotate_full_width_fixture(void){
@@ -819,4 +851,4 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());shift_one_defined_flags_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
