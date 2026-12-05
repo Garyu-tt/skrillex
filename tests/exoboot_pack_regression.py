@@ -95,4 +95,28 @@ with tempfile.TemporaryDirectory() as tmp:
             assert src.read_bytes() == bad
             assert dst.read_bytes() == sentinel
             assert not absent.exists()
+# An already patched slot must not acquire a second blank trailer.
+for residue in range(16):
+    raw = bytes(range(32 + residue))
+    original = m.pack(raw)
+    for name in (b"skrillex/machines/a.ini", b"skrillex/machines/" + b"x" * 60 + b".ini"):
+        patched = bytearray(original)
+        patched[-132:-128] = len(name).to_bytes(4, "little")
+        patched[-128:-128 + len(name)] = name
+        try:
+            m.pack(bytes(patched))
+        except ValueError as exc:
+            assert str(exc) == "input already contains a nonblank V1 trailer"
+        else:
+            raise AssertionError("accepted patched trailer")
+    with tempfile.TemporaryDirectory() as tmp:
+        src = Path(tmp) / "input.bin"
+        dst = Path(tmp) / "output.bin"
+        src.write_bytes(patched)
+        dst.write_bytes(b"previous")
+        rejected = subprocess.run([sys.executable, spec.origin, str(src), str(dst)],
+                                  capture_output=True, timeout=10)
+        assert rejected.returncode == 2
+        assert dst.read_bytes() == b"previous" and src.read_bytes() == patched
+    assert m.pack(raw) == original
 print("Exoboot launcher packaging: PASS")
