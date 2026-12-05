@@ -721,6 +721,57 @@ class CatalogAndCoverageTests(unittest.TestCase):
             self.assertTrue(directory.is_dir())
             self.assertEqual(run("--check", str(output))[0], 0)
 
+    def test_coverage_output_cannot_alias_either_input(self) -> None:
+        from contextlib import redirect_stdout, redirect_stderr
+        from io import StringIO
+        from tools.isa.coverage import main as coverage_main
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            catalog = root / "catalog.json"
+            support = root / "support.json"
+            catalog.write_text(json.dumps(self.catalog), encoding="utf-8")
+            support.write_text(json.dumps(empty_support()), encoding="utf-8")
+            original = {path: path.read_bytes() for path in (catalog, support)}
+            args = ["--catalog", str(catalog), "--support", str(support),
+                    "--repo-root", str(root)]
+
+            def run(target):
+                out, err = StringIO(), StringIO()
+                with redirect_stdout(out), redirect_stderr(err):
+                    result = coverage_main(args + ["--output", str(target)])
+                return result, out.getvalue(), err.getvalue()
+
+            for source in (catalog, support):
+                aliases = [source]
+                hard = root / (source.stem + "-hard.json")
+                os.link(source, hard)
+                aliases.append(hard)
+                symbolic = root / (source.stem + "-sym.json")
+                try:
+                    symbolic.symlink_to(source)
+                except (OSError, NotImplementedError):
+                    pass  # Windows may deny symlink creation to this test user.
+                else:
+                    aliases.append(symbolic)
+                for alias in aliases:
+                    with self.subTest(alias=alias):
+                        rc, out, err = run(alias)
+                        self.assertEqual(rc, 2)
+                        self.assertEqual(out, "")
+                        self.assertIn("coverage output aliases input", err)
+                        for path, expected in original.items():
+                            self.assertEqual(path.read_bytes(), expected)
+                        self.assertTrue(alias.samefile(source))
+            target = root / "summary.md"
+            self.assertEqual(run(target)[0], 0)
+            summary = target.read_bytes()
+            target.write_bytes(b"old summary")
+            self.assertEqual(run(target)[0], 0)
+            self.assertEqual(target.read_bytes(), summary)
+            for path, expected in original.items():
+                self.assertEqual(path.read_bytes(), expected)
+
     def test_unknown_form_claim_is_rejected(self) -> None:
         support = empty_support()
         support["forms"] = {"xed:does-not-exist": {}}
