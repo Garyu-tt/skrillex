@@ -26,6 +26,7 @@ from tools.isa.xed_model import (
     discover_instruction_files,
     normalize_record,
     parse_records,
+    require_source_lock,
 )
 
 
@@ -58,6 +59,21 @@ class XedParserTests(unittest.TestCase):
     def setUp(self) -> None:
         self.text = FIXTURE.read_text(encoding="utf-8")
         self.records = parse_records(self.text, "datafiles/xed-mini.xed.txt")
+
+
+    def test_source_lock_requires_canonical_intel_xed_url(self) -> None:
+        path = Path("source-lock.json")
+        for url in (None, True, [], {}, "", "https://github.com/other/xed",
+                    "http://github.com/intelxed/xed", " https://github.com/intelxed/xed"):
+            with self.subTest(url=url):
+                source = dict(SOURCE, url=url)
+                with self.assertRaisesRegex(XedFormatError, "expected canonical Intel XED source URL"):
+                    require_source_lock(source, path)
+                self.assertEqual(source, dict(SOURCE, url=url))
+        for scope in ("base", "all"):
+            with self.subTest(scope=scope):
+                source = dict(SOURCE, default_scope=scope)
+                self.assertEqual(require_source_lock(source, path), source)
 
     def test_continuations_flags_and_operands_are_structured(self) -> None:
         self.assertEqual(len(self.records), 3)
