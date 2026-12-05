@@ -482,10 +482,10 @@ static SkrAarch64EmitStatus preflight_machine(
             emitted = 4 + (instruction->type.bits < 32);
             break;
         case USIR_OP_IMUL:
-            if (!scalar_width(instruction->type))
+            if (!machine_memory_bytes(instruction->type))
                 return unsupported_machine_type(result, index, opcode,
-                                                "stateful multiply type is not i32/i64");
-            emitted = 4;
+                                                "stateful multiply type is not i8/i16/i32/i64");
+            emitted = 4 + (instruction->type.bits < 32);
             break;
         case USIR_OP_IAND:
         case USIR_OP_IOR:
@@ -849,7 +849,8 @@ static void emit_machine_binary(
     uint32_t word = binary_base(opcode, machine_register_width(instruction->type));
     word |= UINT32_C(10) << 16 | UINT32_C(9) << 5 | UINT32_C(11);
     emit_word(output, offset, word);
-    if ((opcode == USIR_OP_IADD || opcode == USIR_OP_ISUB) && instruction->type.bits < 32)
+    if ((opcode == USIR_OP_IADD || opcode == USIR_OP_ISUB || opcode == USIR_OP_IMUL) &&
+        instruction->type.bits < 32)
         emit_word(output, offset, ubfm_word(32, 11, 11, 0, instruction->type.bits - 1));
     emit_spill_store(output, offset, 11, instruction->result);
 }
