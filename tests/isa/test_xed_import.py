@@ -736,6 +736,30 @@ class CatalogAndCoverageTests(unittest.TestCase):
         self.assertEqual(counts["decode"]["verified"], 1)
         self.assertEqual(counts["semantics"]["missing"], 3)
 
+    def test_explicit_evidence_selector_must_not_be_empty(self) -> None:
+        form_id = self.catalog["forms"][0]["id"]
+        for kind in ("test", "code"):
+            state = "verified" if kind == "test" else "partial"
+            support = empty_support()
+            claim = {
+                "decode": {"state": state, "evidence": []},
+                "semantics": missing_stage(),
+                "translation": missing_stage(),
+                "verification": missing_stage(),
+            }
+            support["forms"] = {form_id: claim}
+            path = f"{kind}:tests/isa/test_xed_import.py"
+            for suffix in ("", " ", "\t", "\u2003"):
+                with self.subTest(kind=kind, suffix=suffix):
+                    claim["decode"]["evidence"] = [path + "::" + suffix]
+                    with self.assertRaisesRegex(XedFormatError, "evidence selector must be non-empty"):
+                        validate_support(self.catalog, support, REPO_ROOT)
+            for suffix in ("", "::fixture", "::Fixture::method"):
+                with self.subTest(kind=kind, valid=suffix):
+                    claim["decode"]["evidence"] = [path + suffix]
+                    counts = validate_support(self.catalog, support, REPO_ROOT)
+                    self.assertEqual(counts["decode"][state], 1)
+
     def test_missing_evidence_path_is_rejected(self) -> None:
         form_id = self.catalog["forms"][0]["id"]
         support = empty_support()
