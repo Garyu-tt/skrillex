@@ -671,6 +671,31 @@ class CatalogAndCoverageTests(unittest.TestCase):
         self.assertIn("| Decode | 3 | 0 | 0 | 0 | 0 |", rendered)
         self.assertIn("Cataloguing an XED entry does not prove", rendered)
 
+    def test_summary_refuses_inconsistent_inventory_metadata(self) -> None:
+        support = empty_support()
+        counts = validate_support(self.catalog, support, REPO_ROOT)
+        baseline = render_summary(self.catalog, support, counts)
+        for field in ("unique_iclasses", "forms_with_iform",
+                      "forms_without_iform", "forms_with_repeated_patterns"):
+            value = self.catalog["statistics"][field]
+            for bad in (value + 1, str(value), True, None):
+                with self.subTest(field=field, bad=bad):
+                    changed = copy.deepcopy(self.catalog)
+                    changed["statistics"][field] = bad
+                    with self.assertRaisesRegex(XedFormatError, field):
+                        render_summary(changed, support, counts)
+            changed = copy.deepcopy(self.catalog)
+            del changed["statistics"][field]
+            with self.assertRaisesRegex(XedFormatError, field):
+                render_summary(changed, support, counts)
+        for field in ("iclass", "iforms", "patterns"):
+            with self.subTest(missing_metadata=field):
+                changed = copy.deepcopy(self.catalog)
+                del changed["forms"][0][field]
+                with self.assertRaisesRegex(XedFormatError, "invalid inventory metadata"):
+                    render_summary(changed, support, counts)
+        self.assertEqual(render_summary(self.catalog, support, counts), baseline)
+
     def test_unknown_form_claim_is_rejected(self) -> None:
         support = empty_support()
         support["forms"] = {"xed:does-not-exist": {}}
