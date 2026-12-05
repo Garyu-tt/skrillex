@@ -498,6 +498,34 @@ class CatalogAndCoverageTests(unittest.TestCase):
                     extension.rmdir()
                 self.assertEqual(build_catalog(root, SOURCE, "all"), baseline["all"])
 
+    def test_all_scope_config_name_matching_is_portable(self) -> None:
+        from pathlib import PureWindowsPath
+
+        root = self.xed_root.resolve()
+        datafiles = root / "datafiles"
+        extension = datafiles / "portable-case"
+        extension.mkdir()
+        (extension / "extra.txt").write_bytes(FIXTURE.read_bytes())
+        (extension / "files-extra.cfg").write_text(
+            "dec-instructions: extra.txt\n", encoding="utf-8"
+        )
+        for name in ("FILES-upper.cfg", "files-suffix.CFG"):
+            (extension / name).write_text(
+                "dec-instructions: absent.txt\n", encoding="utf-8"
+            )
+        (extension / "FILES-directory.cfg").mkdir()
+        expected = [(extension / "extra.txt").resolve(),
+                    (datafiles / "xed-mini.xed.txt").resolve()]
+        self.assertEqual(discover_instruction_files(root, "base"), expected[1:])
+        self.assertEqual(discover_instruction_files(root, "all"), expected)
+        # Model Windows pathlib's default case-insensitive match on POSIX too.
+        with patch.object(Path, "match",
+                          lambda path, pattern: PureWindowsPath(path.name).match(pattern)):
+            self.assertEqual(discover_instruction_files(root, "all"), expected)
+            self.assertEqual(build_catalog(root, SOURCE, "base"), self.catalog)
+            self.assertEqual(build_catalog(root, SOURCE, "all")["instruction_files"],
+                             ["datafiles/portable-case/extra.txt", "datafiles/xed-mini.xed.txt"])
+
     def test_all_scope_rejects_directory_named_extension_config(self) -> None:
         root = self.xed_root.resolve()
         expected = {scope: build_catalog(root, SOURCE, scope)
