@@ -7,6 +7,8 @@ launcher. The caller must link an appropriate BPMP first stage and locate
 the final trailer by its own linker contract.
 """
 import argparse
+import os
+import stat
 from pathlib import Path
 
 MAGIC = b"SKRHAND1" + (1).to_bytes(4, "little")
@@ -24,12 +26,26 @@ def pack(raw: bytes) -> bytes:
     return result
 
 def read_raw(path: Path) -> bytes:
-    # One extra byte detects an oversized input without reading the whole file.
-    with path.open("rb") as stream:
-        raw = stream.read(MAX_PAYLOAD - len(SLOT) + 1)
-    if len(raw) > MAX_PAYLOAD - len(SLOT):
-        raise ValueError("launcher exceeds Exoboot payload limit")
-    return raw
+    # Open without waiting on a FIFO, then check the opened descriptor rather
+    # than a pathname that may have been replaced. Regular symlinks still work.
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    fd = os.open(path, flags)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("raw launcher must be a regular file")
+        # One extra byte detects an oversized input without reading all of it.
+        limit = MAX_PAYLOAD - len(SLOT) + 1
+        raw = bytearray()
+        while len(raw) < limit:
+            chunk = os.read(fd, limit - len(raw))
+            if not chunk:
+                break
+            raw.extend(chunk)
+        if len(raw) == limit:
+            raise ValueError("launcher exceeds Exoboot payload limit")
+        return bytes(raw)
+    finally:
+        os.close(fd)
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
