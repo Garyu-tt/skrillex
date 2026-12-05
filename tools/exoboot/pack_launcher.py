@@ -7,6 +7,7 @@ launcher. The caller must link an appropriate BPMP first stage and locate
 the final trailer by its own linker contract.
 """
 import argparse
+import os
 import stat
 from pathlib import Path
 
@@ -35,6 +36,35 @@ def read_raw(path: Path) -> bytes:
         raise ValueError("launcher exceeds Exoboot payload limit")
     return raw
 
+def write_packed(path: Path, payload: bytes) -> None:
+    # Check the opened descriptor before truncating an existing output. This
+    # preserves regular-file aliases, not a general concurrent-path guarantee.
+    try:
+        expected = path.stat()
+    except FileNotFoundError:
+        if path.is_symlink():
+            raise OSError("dangling output symlink")
+        expected = None
+    else:
+        if not stat.S_ISREG(expected.st_mode):
+            raise OSError("expected a regular output file")
+    flags = os.O_WRONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
+    if expected is None:
+        flags |= os.O_CREAT | os.O_EXCL
+    fd = os.open(path, flags, 0o666)
+    try:
+        actual = os.fstat(fd)
+        if not stat.S_ISREG(actual.st_mode):
+            raise OSError("expected a regular output file")
+        if expected is not None and os.name != "nt" and not os.path.samestat(expected, actual):
+            raise OSError("output file changed before opening")
+        os.ftruncate(fd, 0)
+        with os.fdopen(fd, "wb", closefd=False) as stream:
+            if stream.write(payload) != len(payload):
+                raise OSError("short output write")
+    finally:
+        os.close(fd)
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("raw", type=Path)
@@ -53,16 +83,7 @@ def main():
     except ValueError as e:
         p.error(str(e))
     try:
-        try:
-            mode = a.output.stat().st_mode
-        except FileNotFoundError:
-            if a.output.is_symlink():
-                raise OSError("dangling output symlink")
-            pass  # A new output file is supported.
-        else:
-            if not stat.S_ISREG(mode):
-                raise OSError("expected a regular output file")
-        a.output.write_bytes(payload)
+        write_packed(a.output, payload)
     except OSError as e:
         p.error(f"cannot write packed launcher: {e}")
 
