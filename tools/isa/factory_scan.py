@@ -96,7 +96,9 @@ def scan():
                 row["flag_writes"]=graph["flag_writes"]
             if "memory_reads" in graph or "memory_store_bits" in graph:
                 row["requires_memory_contract"]=True
-                row["memory_reads"]=graph["memory_reads"]
+                row["memory_reads"]=graph.get("memory_reads",[])
+                if "memory_store_bits" in graph:
+                    row["memory_store_bits"]=graph["memory_store_bits"]
             if "control_contract" in graph:
                 row["requires_control_contract"]=True
     rows=[unique[k] for k in sorted(unique)]
