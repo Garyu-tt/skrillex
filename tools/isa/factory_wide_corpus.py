@@ -60,6 +60,19 @@ def build(out):
                 expected=(~a if name=="INT_NEGATE" else -a)&mask
                 assert any(node["op"]=="GET_REGISTER" for node in p.nodes)
                 emit_case(c,rows,p,z,w,expected,name+("_ZERO_LOW" if zero_low else "_GPR"))
+    # Cross-limb extraction from runtime GPRs, not just constant temporaries.
+    for w in (128,256,512):
+        for width in (64,128):
+            last=(w-width)//8
+            for offset in sorted({n for n in (0,1,7,8,9,last-1,last) if 0<=n<=last}):
+                p=Compiler(); x,z=tmp(0,w),tmp(256,width)
+                limbs=[p.read(reg("R"+str(8+i))) for i in range(w//64)]
+                a=sum((REGISTER_SEED+8+i)<<(64*i) for i in range(w//64))
+                p.put_limbs(x,limbs)
+                p.lower(op("SUBPIECE",z,x,imm(offset,32)))
+                expected=(a>>(8*offset))&((1<<width)-1)
+                assert any(node["op"]=="GET_REGISTER" for node in p.nodes)
+                emit_case(c,rows,p,z,width,expected,f"SUBPIECE_GPR_{w}_{width}_{offset}")
     # Cross-limb SUBPIECE, PIECE and sign/zero extension.
     for offset in (1,7,8,9,15,16,24):
         p=Compiler()
