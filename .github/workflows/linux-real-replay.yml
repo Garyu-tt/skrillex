@@ -46,7 +46,9 @@ jobs:
           printf 'exit=%s\n' "$status" | tee result.txt
           cat stop.log
           tail -c 16384 serial.log
-          if tr -d '\r' < serial.log | grep -Fxq SKRILLEX_INIT_OK; then
+          # Consume the whole stream: grep -q can close the pipe early,
+          # causing tr to fail with SIGPIPE under pipefail.
+          if tr -d '\r' < serial.log | grep -Fx SKRILLEX_INIT_OK > /dev/null; then
             echo 'LINUX_INIT_MARKER=observed' | tee -a result.txt
           else
             echo 'LINUX_INIT_MARKER=not_observed' | tee -a result.txt
