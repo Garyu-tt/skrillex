@@ -17,8 +17,27 @@ def main(runner, control):
             assert result.returncode == status, result
             assert message in result.stdout + result.stderr, result
 
+        # Validate all numeric options before opening the nonexistent image.
+        for index, diagnostic, valid in (
+            (0, "EFI RAM limit must be", "40"),
+            (2, "arena must fit", "1"),
+            (3, "EFI step budget must be", "1"),
+        ):
+            for invalid in ("", "+" + valid, " " + valid, valid + " ",
+                            valid + "\n", "0", "9" * 80,
+                            str(int(valid) - 2**64), str(int(valid) - 2**32)):
+                args = ["40", probe, "1", "1"]
+                args[index] = invalid
+                result = subprocess.run([runner, *args], capture_output=True,
+                                        text=True, timeout=10)
+                assert result.returncode == 2, result
+                assert diagnostic in result.stderr, result
+                assert not result.stdout, result
+                assert not probe.exists()
+
         probe.write_bytes(image)
         check(0, "EFI return 0x0")
+        check(0, "EFI return 0x0", extra=("0001", "0004096"))
         probe.write_bytes(image + bytes(512))
         check(0, "EFI return 0x0")
         # Enter on the second RX page, read R data, and store/read a RW word.
