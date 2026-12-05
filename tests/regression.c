@@ -792,6 +792,7 @@ static void rep_lods_restart_fixture(void){
 static void prefix_fetch_fault_fixture(void){
  uint8_t programs[][4]={{0xf3,0xaa},{0xf2,0x66,0xab},{0x64,0xf3,0x66,0xab},{0x66,0x64,0xf2,0xab}};
  const unsigned lengths[]={2,3,4,4};base=0x400000;
+ FILE *saved_log=logfile,*fault_log=tmpfile();assert(fault_log);
  for(unsigned form=0;form<4;form++)for(unsigned seed=0;seed<128;seed++)for(unsigned cut=0;cut<lengths[form];cut++){
   image=programs[form];size=cut;ip=base;fault=0;
   for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
@@ -799,15 +800,13 @@ static void prefix_fetch_fault_fixture(void){
   uint32_t before[8];memcpy(before,r,sizeof before);
   TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
   unsigned old_steps=steps,old_trace=trace_count;
-  FILE *saved_log=logfile;
-  if(seed==0){logfile=tmpfile();assert(logfile);}
+  assert(fseek(fault_log,0,SEEK_END)==0);
+  long offset=ftell(fault_log);assert(offset>=0);logfile=fault_log;
   assert(!step()&&fault&&ip==base&&!memcmp(before,r,sizeof before));
-  if(seed==0){
-   char diagnostic[128];rewind(logfile);
-   assert(fgets(diagnostic,sizeof diagnostic,logfile));
-   assert(!strcmp(diagnostic,"Guest memory stop at 00400000 op=00\n"));
-   fclose(logfile);logfile=saved_log;
-  }
+  logfile=saved_log;
+  char diagnostic[128];assert(fseek(fault_log,offset,SEEK_SET)==0);
+  assert(fgets(diagnostic,sizeof diagnostic,fault_log));
+  assert(!strcmp(diagnostic,"Guest memory stop at 00400000 op=00\n"));
   assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
   size=lengths[form];fault=0;
@@ -817,6 +816,6 @@ static void prefix_fetch_fault_fixture(void){
   assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
  }
- image=NULL;size=0;fault=0;
+ fclose(fault_log);image=NULL;size=0;fault=0;
 }
 int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();prefix_fetch_fault_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
