@@ -22,13 +22,18 @@ jobs:
           mkdir build/real-linux
           cd build/real-linux
           printf 'evidence_ready=true\n' >> "$GITHUB_OUTPUT"
+          # Setup provenance is not proof that downloaded inputs were validated.
+          checkout_commit=$(git rev-parse HEAD)
+          printf 'checkout_commit=%s\n' "$checkout_commit" > setup.txt
           sudo apt-get update
           # Consume all output: early awk exit can SIGPIPE apt-cache under pipefail.
           package=$(apt-cache depends --important linux-image-virtual | awk '!found && $1=="Depends:" && $2 ~ /^linux-image-[0-9].*-generic$/ {print $2; found=1}')
           test -n "$package"
+          printf 'requested_package=%s\n' "$package" >> setup.txt
           version=$(apt-cache policy "$package" | awk '!found && $1=="Candidate:" {print $2; found=1}')
           test -n "$version"
           test "$version" != "(none)"
+          printf 'requested_version=%s\n' "$version" >> setup.txt
           apt-get download "$package=$version"
           # Do not attribute a stale or different archive to the selected package.
           shopt -s nullglob
@@ -50,7 +55,7 @@ jobs:
           python3 ../../tools/linux/make_smoke_initramfs.py initramfs.gz
           printf 'package=%s\nversion=%s\n' "$package" "$version" | tee inputs.txt
           sha256sum "$deb" bzImage initramfs.gz | tee SHA256SUMS
-          git rev-parse HEAD >> inputs.txt
+          printf '%s\n' "$checkout_commit" >> inputs.txt
       - name: Run real x86-64 Linux under Skrillex
         shell: bash
         run: |
