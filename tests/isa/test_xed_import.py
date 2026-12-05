@@ -90,6 +90,33 @@ class XedParserTests(unittest.TestCase):
         shifted_ids = [normalize_record(record, REVISION)["id"] for record in shifted]
         self.assertEqual(original_ids, shifted_ids)
 
+    def test_stable_id_preserves_order_of_repeated_encoding_fields(self) -> None:
+        fields = {
+            "ICLASS": ["SYNTH"],
+            "IFORM": ["SYNTH_A", "SYNTH_B"],
+            "PATTERN": ["0x90", "0x91"],
+            "OPERANDS": ["REG0:r", "REG0:w"],
+            "CATEGORY": ["FIRST"],
+        }
+
+        def form_id(values):
+            text = "{\n" + "\n".join(
+                f"{key}: {value}" for key, entries in values.items() for value in entries
+            ) + "\n}\n"
+            records = parse_records(text, "datafiles/synthetic.xed.txt")
+            self.assertEqual(len(records), 1)
+            form = normalize_record(records[0], REVISION)
+            self.assertIsNotNone(form)
+            return form["id"]
+
+        original = form_id(fields)
+        for key in ("IFORM", "PATTERN", "OPERANDS"):
+            with self.subTest(field=key):
+                modified = {**fields, key: list(reversed(fields[key]))}
+                self.assertNotEqual(form_id(modified), original)
+                self.assertEqual(form_id({**modified, key: fields[key]}), original)
+        self.assertEqual(form_id({**fields, "CATEGORY": ["SECOND"]}), original)
+
     def test_stable_id_uses_encoding_identity_not_classification_metadata(self) -> None:
         reclassified = self.text.replace("EXTENSION: BASE", "EXTENSION: FUTURE")
         changed = parse_records(reclassified, "datafiles/xed-mini.xed.txt")
