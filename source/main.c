@@ -1305,6 +1305,15 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
   else put(dst,alu(group?5:0,get(dst),1));
   cflag=old;goto completed;
  }
+ /* XLAT uses an unsigned AL index, independent of operand-size override. */
+ if(op==0xd7&&!repeat){
+  uint32_t address=ga(r[3],r[0]&255u);
+  if(fs)address=ga(address,TEBBASE);
+  uint8_t *entry=ptr(address,1);
+  if(!entry){ip=start;goto completed;}
+  r[0]=(r[0]&0xffffff00u)|*entry;
+  goto completed;
+ }
  if(op>=0xd8&&op<=0xdf&&!os16){if(!fp_step(op,fs))goto unsupported;goto completed;}
  if(op==0x9b&&!os16)goto completed;
  if(os16){if(!step16(op,fs))goto unsupported;goto completed;}
