@@ -208,6 +208,41 @@ class CatalogAndCoverageTests(unittest.TestCase):
         finally:
             config.write_bytes(original)
 
+    def test_instruction_directive_uses_full_path_and_optional_priority(self) -> None:
+        config = self.xed_root / "datafiles" / "files.cfg"
+        original = config.read_bytes()
+        base = config.parent / "xed-mini.xed.txt"
+        spaced = config.parent / "xed-mini.xed.txt extra"
+        shutil.copyfile(base, spaced)
+        try:
+            for scope in ("base", "all"):
+                for value, expected in (
+                    ("xed-mini.xed.txt extra", spaced),
+                    ('"xed-mini.xed.txt extra"', spaced),
+                    ("'xed-mini.xed.txt extra' : 7", spaced),
+                    ("xed-mini.xed.txt:2", base),
+                    ("xed-mini.xed.txt : -2", base),
+                    ("xed-mini.xed.txt # comment", base),
+                ):
+                    with self.subTest(scope=scope, value=value):
+                        config.write_text(f"dec-instructions: {value}\n", encoding="utf-8")
+                        self.assertEqual(discover_instruction_files(self.xed_root, scope),
+                                         [expected.resolve()])
+                for value, diagnostic in (
+                    ("xed-mini.xed.txt missing", "instruction file not found"),
+                    ("xed-mini.xed.txt\x00 extra", "NUL in dec-instructions path"),
+                    ('"xed-mini.xed.txt', "mismatched dec-instructions path quotes"),
+                    (": 2", "empty dec-instructions path"),
+                ):
+                    with self.subTest(scope=scope, value=value):
+                        config.write_text("dec-instructions: xed-mini.xed.txt\n"
+                                          f"dec-instructions: {value}\n", encoding="utf-8")
+                        with self.assertRaises(XedFormatError) as caught:
+                            discover_instruction_files(self.xed_root, scope)
+                        self.assertIn(f"{config}:2: {diagnostic}", str(caught.exception))
+        finally:
+            config.write_bytes(original)
+
     def test_instruction_reference_cannot_escape_xed_root(self) -> None:
         config = self.xed_root / "datafiles" / "files.cfg"
         original = config.read_bytes()
