@@ -8,6 +8,8 @@ from collections import Counter
 import json
 from pathlib import Path
 import sys
+import stat
+from tempfile import NamedTemporaryFile
 
 try:
     from .coverage import STAGES, STATES, validate_support
@@ -88,6 +90,30 @@ def _reject_input_alias(output, *inputs):
         raise XedFormatError("cannot resolve gap matrix output or input path") from error
 
 
+def _publish_report(output, report):
+    """Publish complete JSON by replacing a regular output, never a partial file."""
+    payload = json.dumps(report, indent=2, sort_keys=True) + "\n"
+    output.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        mode = output.lstat().st_mode
+    except FileNotFoundError:
+        pass
+    else:
+        if not stat.S_ISREG(mode):
+            raise XedFormatError("gap matrix output must be a regular file")
+    temporary_path = None
+    try:
+        with NamedTemporaryFile(mode="w", encoding="utf-8", newline="\n",
+                                dir=output.parent, prefix=".gap-matrix-",
+                                suffix=".tmp", delete=False) as temporary:
+            temporary_path = Path(temporary.name)
+            temporary.write(payload)
+        temporary_path.replace(output)
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--catalog", required=True, type=Path)
@@ -98,8 +124,7 @@ def main(argv=None):
     try:
         _reject_input_alias(args.output, args.catalog, args.support)
         report = build_gap_matrix(load_json(args.catalog), load_json(args.support), args.repo_root)
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        _publish_report(args.output, report)
     except (XedFormatError, KeyError, TypeError, ValueError, OSError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
