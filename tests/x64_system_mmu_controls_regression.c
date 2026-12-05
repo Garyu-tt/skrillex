@@ -2337,7 +2337,7 @@ static void verify_register_adc_immediate_dword(SkrX64RunMode mode) {
     static const uint8_t rejected[][6] = {
         {0xf0, 0x83, 0x10, 0x00},       /* Locked memory ADC. */
         {0xf0, 0x83, 0xd6, 0x00},       /* LOCK. */
-        {0x15, 0, 0, 0, 0}             /* Accumulator ADC. */
+        {0xf0, 0x15, 0, 0, 0, 0}       /* Illegal LOCK on accumulator ADC. */
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
         memcpy(fixture.control + ADC_EXTENDED, rejected[sample], sizeof rejected[sample]);
