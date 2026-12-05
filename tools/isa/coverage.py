@@ -77,6 +77,9 @@ def validate_support(
 ) -> dict[str, Counter[str]]:
     """Validate the overlay strictly and return complete per-stage counts."""
 
+    catalog = _require_dict(catalog, "catalog")
+    support = _require_dict(support, "support overlay")
+
     if (type(catalog.get("schema_version")) is not int
             or catalog.get("schema_version") != 1 or catalog.get("architecture") != "x86"):
         raise XedFormatError("catalog must use x86 schema version 1")
