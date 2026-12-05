@@ -149,7 +149,7 @@ int main(int argc, char **argv) {
     unsigned long limit = strtoul(argv[1],&end,10);
     const unsigned overhead = 8 * PAGE;
     const unsigned max_kib = (SKR_PE64_MAX_IMAGE_BYTES + overhead) / 1024;
-    if (!*argv[1] || *end || limit < 40 || limit > max_kib) {
+    if (!*argv[1] || argv[1][strspn(argv[1],"0123456789")] || *end || limit < 40 || limit > max_kib) {
         fprintf(stderr,"EFI RAM limit must be 40..%u KiB\n",max_kib); return 2;
     }
     FILE *f = fopen(argv[2],"rb");
