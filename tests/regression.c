@@ -48,16 +48,22 @@ static void direct_branch_fetch_fixture(void){
  for(unsigned form=0;form<4;form++){
   unsigned head=form==1?2:1,width=form==1||form==3?4:1;
   unsigned conditions=form<2?16:1;
-  for(unsigned cc=0;cc<conditions;cc++)for(unsigned pattern=0;pattern<4;pattern++){
-   unsigned flags=(unsigned[]){0,127,2,8}[pattern];
+  for(unsigned cc=0;cc<conditions;cc++)for(unsigned flags=0;flags<128;flags++){
    code[0]=form==0?0x70+cc:form==1?0x0f:form==2?0xeb:0xe9;
    if(form==1)code[1]=0x80+cc;
    for(unsigned i=0;i<width;i++)code[head+i]=i?0xff:0xfe;
    for(unsigned i=0;i<8;i++)r[i]=0x12345678u+i;
    zflag=flags&1;sflag=flags>>1&1;cflag=flags>>2&1;oflag=flags>>3&1;
    pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
-   /* Independent truth table for the four flag patterns, indexed by cc. */
-   unsigned taken=form>=2||(((unsigned[]){0xaaaau,0x6555u,0x59aau,0x5aa9u}[pattern]>>cc)&1u);
+   /* Truth table derived from native x86 SETcc for ZF,SF,CF,OF,PF.
+    * AF and DF independently vary but do not affect the condition. */
+   static const unsigned masks[32]={
+    0xaaaau,0x6a5au,0x59aau,0x595au,0xaa66u,0x6a56u,0x5966u,0x5956u,
+    0x5aa9u,0x5a59u,0xa9a9u,0x6959u,0x5a65u,0x5a55u,0xa965u,0x6955u,
+    0xa6aau,0x665au,0x55aau,0x555au,0xa666u,0x6656u,0x5566u,0x5556u,
+    0x56a9u,0x5659u,0xa5a9u,0x6559u,0x5665u,0x5655u,0xa565u,0x6555u
+   };
+   unsigned taken=form>=2||((masks[flags&31u]>>cc)&1u);
    uint32_t before[8];memcpy(before,r,sizeof before);
    for(unsigned available=0;available<width;available++){
     TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
