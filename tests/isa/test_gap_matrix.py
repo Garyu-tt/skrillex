@@ -48,6 +48,64 @@ class GapMatrixTests(unittest.TestCase):
         self.assertEqual(report["stage_counts"]["decode"]["verified"], 0)
         self.assertEqual(sum(g["entries"] for g in report["families"]), 3)
 
+    def test_cli_rejects_output_aliasing_either_input(self):
+        import contextlib
+        import io
+        import json
+        import os
+        from tools.isa.gaps import main
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog, support = root / "catalog.json", root / "support.json"
+            catalog_bytes = json.dumps(self.catalog).encode("utf-8")
+            support_bytes = json.dumps(self.support).encode("utf-8")
+            catalog.write_bytes(catalog_bytes)
+            support.write_bytes(support_bytes)
+
+            def invoke(output):
+                with contextlib.redirect_stdout(io.StringIO()) as stdout, \
+                        contextlib.redirect_stderr(io.StringIO()) as stderr:
+                    status = main(["--catalog", str(catalog), "--support", str(support),
+                                   "--output", str(output), "--repo-root", str(ROOT)])
+                return status, stdout.getvalue(), stderr.getvalue()
+
+            for source in (catalog, support):
+                for kind in ("direct", "relative", "hardlink", "symlink"):
+                    with self.subTest(source=source.name, kind=kind):
+                        output = root / ("alias-" + kind)
+                        if kind == "direct":
+                            output = source
+                        elif kind == "relative":
+                            (root / "nested").mkdir(exist_ok=True)
+                            output = root / "nested" / ".." / source.name
+                        else:
+                            try:
+                                if kind == "hardlink":
+                                    os.link(source, output)
+                                else:
+                                    output.symlink_to(source)
+                            except (OSError, NotImplementedError) as error:
+                                self.skipTest("link creation unavailable: " + str(error))
+                        try:
+                            status, stdout, stderr = invoke(output)
+                            self.assertEqual(status, 2, stderr)
+                            self.assertEqual(stdout, "")
+                            self.assertIn("output aliases an input", stderr)
+                            self.assertEqual(catalog.read_bytes(), catalog_bytes)
+                            self.assertEqual(support.read_bytes(), support_bytes)
+                        finally:
+                            if kind in ("hardlink", "symlink"):
+                                output.unlink()
+            output = root / "generated" / "matrix.json"
+            for _ in range(2):
+                status, stdout, stderr = invoke(output)
+                self.assertEqual(status, 0, stderr)
+                self.assertEqual(json.loads(output.read_text(encoding="utf-8")),
+                                 build_gap_matrix(self.catalog, self.support, ROOT))
+                self.assertEqual(catalog.read_bytes(), catalog_bytes)
+                self.assertEqual(support.read_bytes(), support_bytes)
+
     def test_deterministic_order_and_no_unknown_ids(self):
         expected = build_gap_matrix(self.catalog, self.support, ROOT)
         self.catalog["forms"].reverse()
