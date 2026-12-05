@@ -301,6 +301,9 @@ def discover_instruction_files(xed_root: Path, scope: str) -> list[Path]:
 
     xed_root = _resolve_xed_path(xed_root, str(xed_root))
     datafiles = xed_root / "datafiles"
+    # Check the directory itself before either scope opens or scans it.
+    if not _resolve_xed_path(datafiles, str(datafiles)).is_relative_to(xed_root):
+        raise XedFormatError(f"{datafiles}: datafiles directory escapes XED root")
     if not _has_xed_type(datafiles, str(datafiles), stat.S_ISDIR):
         raise XedFormatError(f"XED datafiles directory not found: {datafiles}")
     if scope == "base":
