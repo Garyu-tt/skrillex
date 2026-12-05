@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+from copy import deepcopy
 from pathlib import Path
 import sys
 import unittest
@@ -52,6 +53,44 @@ class GapMatrixTests(unittest.TestCase):
         self.support["forms"]["unknown"] = {}
         with self.assertRaisesRegex(XedFormatError, "unknown form IDs"):
             build_gap_matrix(self.catalog, self.support, ROOT)
+
+
+
+    def test_rejects_invalid_scope_and_classification(self):
+        for value in (None, '', 'ALL', 'unknown', False, 1, [], {}):
+            with self.subTest(scope=value):
+                catalog = deepcopy(self.catalog)
+                catalog['scope'] = value
+                with self.assertRaisesRegex(XedFormatError, 'catalog.scope'):
+                    build_gap_matrix(catalog, self.support, ROOT)
+        for key in ('iclass', 'extension', 'category'):
+            for value in (False, 1, [], {}, ' padded ', '   '):
+                with self.subTest(field=key, value=value):
+                    catalog = deepcopy(self.catalog)
+                    catalog['forms'][0][key] = value
+                    with self.assertRaisesRegex(XedFormatError, key):
+                        build_gap_matrix(catalog, self.support, ROOT)
+        for value in (None, ''):
+            catalog = deepcopy(self.catalog)
+            catalog['forms'][0]['iclass'] = value
+            with self.assertRaisesRegex(XedFormatError, 'iclass'):
+                build_gap_matrix(catalog, self.support, ROOT)
+
+    def test_optional_classification_and_valid_scope(self):
+        for scope in ('base', 'all'):
+            for value in (None, ''):
+                catalog = deepcopy(self.catalog)
+                catalog['scope'] = scope
+                catalog['forms'][0]['extension'] = value
+                catalog['forms'][0].pop('category')
+                report = build_gap_matrix(catalog, self.support, ROOT)
+                row = next(row for row in report['forms'] if row['id'] == 'b')
+                self.assertEqual(report['catalog_scope'], scope)
+                self.assertEqual(row['extension'], 'UNSPECIFIED')
+                self.assertEqual(row['category'], 'UNSPECIFIED')
+                family = next(f for f in report['families']
+                              if (f['extension'], f['category']) == ('UNSPECIFIED', 'UNSPECIFIED'))
+                self.assertEqual(family['entries'], 1)
 
 
 if __name__ == "__main__":
