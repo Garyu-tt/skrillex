@@ -19,6 +19,10 @@ except ImportError:
 
 def build_gap_matrix(catalog, support, repo_root):
     counts = validate_support(catalog, support, repo_root.resolve())
+    for form in catalog["forms"]:
+        iclass = form.get("iclass")
+        if not isinstance(iclass, str) or not iclass.strip() or iclass != iclass.strip():
+            raise XedFormatError(f"{form['id']}: iclass must be non-empty unpadded text")
     rows = []
     groups = {}
     for form in sorted(catalog["forms"], key=lambda f: (
