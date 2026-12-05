@@ -54,5 +54,30 @@ class GapMatrixTests(unittest.TestCase):
             build_gap_matrix(self.catalog, self.support, ROOT)
 
 
+    def test_optional_claim_comment_is_text_and_does_not_change_stage_counts(self):
+        claim = self.support["forms"]["a"]
+        baseline = build_gap_matrix(self.catalog, self.support, ROOT)
+        for value in (None, False, True, 1, 1.5, [], {}, "", " \t\n"):
+            with self.subTest(value=value):
+                claim["comment"] = value
+                with self.assertRaisesRegex(XedFormatError, r"a\.comment must be non-empty text"):
+                    build_gap_matrix(self.catalog, self.support, ROOT)
+        for value in ("valid explanation", "  description Ω  "):
+            with self.subTest(value=value):
+                claim["comment"] = value
+                report = build_gap_matrix(self.catalog, self.support, ROOT)
+                expected = build_gap_matrix(self.catalog, {
+                    **self.support, "forms": {"a": {
+                        key: item for key, item in claim.items() if key != "comment"}}
+                }, ROOT)
+                self.assertEqual(expected, baseline)
+                row = next(item for item in report["forms"] if item["id"] == "a")
+                self.assertEqual(row.pop("comment"), value)
+                row["comment"] = None
+                self.assertEqual(report, baseline)
+        del claim["comment"]
+        self.assertEqual(build_gap_matrix(self.catalog, self.support, ROOT), baseline)
+
+
 if __name__ == "__main__":
     unittest.main()
