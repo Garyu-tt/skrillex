@@ -108,6 +108,30 @@ class EvidencePathTests(unittest.TestCase):
             with self.assertRaisesRegex(XedFormatError, "evidence path"):
                 _validate_evidence(["test:cycle"], "a.decode", root)
 
+    def test_path_errors_preserve_claim_context_and_original_cause(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            relative = "evidence file.py"
+            (root / relative).write_text("pass\n", encoding="utf-8")
+            cases = (("resolve", RuntimeError("loop")),
+                     ("resolve", OSError("resolve failure")),
+                     ("resolve", ValueError("bad path")),
+                     ("is_file", OSError("stat failure")),
+                     ("is_file", ValueError("bad stat path")))
+            for kind, stage in (("test", "decode"), ("code", "semantics")):
+                where = f"fixture.form.{stage}"
+                evidence = [f"{kind}:{relative}::case"]
+                for method, error in cases:
+                    with self.subTest(kind=kind, method=method, error=type(error).__name__):
+                        with patch.object(Path, method, side_effect=error) as probe:
+                            with self.assertRaises(XedFormatError) as caught:
+                                _validate_evidence(evidence, where, root)
+                            probe.assert_called_once()
+                        self.assertEqual(str(caught.exception),
+                                         f"{where}: invalid evidence path: {relative!r}")
+                        self.assertIs(caught.exception.__cause__, error)
+                        self.assertEqual(_validate_evidence(evidence, where, root), evidence)
+
 
 if __name__ == "__main__":
     unittest.main()
