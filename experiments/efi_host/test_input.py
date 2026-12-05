@@ -87,6 +87,13 @@ def main(runner, control):
         probe.write_bytes(fixture)
         check(2, "budget 4096 exhausted after 4096 instructions at 0x11000")
         check(2, "budget 4100 exhausted after 4100 instructions at 0x11000", extra=("1", "4100"))
+        # The branch retires on the final permitted step; inspecting its
+        # non-executable header target requires another host step.
+        fixture = bytearray(image)
+        fixture[raw:raw+5] = bytes.fromhex("e9 fb ef ff ff")
+        probe.write_bytes(fixture)
+        check(2, "budget 1 exhausted after 1 instructions at 0x10000", extra=("1", "1"))
+        check(2, "EFI stopped at 0x10000 after 1 instructions: outside code", extra=("1", "2"))
         for invalid in ("0", "65537", "12x"):
             check(2, "budget must be 1..65536", extra=("1", invalid))
         enlarged = bytearray(image)
