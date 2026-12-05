@@ -31,6 +31,10 @@ python -m unittest discover -s tests\isa -p "test_*.py"
 
 Use `--check` instead of `--output` with either generator to fail when an existing artifact is stale. Use `--scope all` to import every `dec-instructions` source referenced by XED's `files*.cfg` configurations; the committed summary uses the smaller `base` scope.
 
+## Reading a local ISA test result
+
+Record the exact commit and `python --version` with the catalog test result. On Python 3.14.4, the existing JSON nesting expectation failed in two subcases on both inventory base `941dd87c` and text-signature follow-up `1e751eef`. The eight targeted text-signature tests passed on `1e751eef`; this does not make the full suite green. Keep the compatibility check open until the complete suite passes on the reported interpreter. Do not treat either unit-test result as full pinned-corpus import or instruction execution.
+
 ## Evidence contract
 
 `isa/x86/support.json` is a reviewed overlay keyed by the stable XED entry ID. Each claim must state all four independent stages:
