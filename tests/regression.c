@@ -103,6 +103,79 @@ static void instruction_fixture(void) {
  assert(ip==base+size&&!fault&&steps==9);
  free(image);free(stack);image=stack=NULL;size=0;
 }
+static void aam_fixture(void){
+ static const struct { uint8_t al,radix; uint16_t ax; uint8_t parity; } cases[]={
+  {23,10,0x0203,1},{255,1,0xff00,1},{255,16,0x0f0f,1},{128,255,0x0080,0},{0,7,0,1}
+ };
+ uint8_t program[]={0x66,0xd4,0};
+ image=program;base=0x400000;size=sizeof program;
+ for(unsigned i=0;i<sizeof cases/sizeof cases[0];i++){
+  program[2]=cases[i].radix;
+  ip=base+(i&1);fault=0;r[0]=0xabcdff00u|cases[i].al;
+  assert(step()&&!fault&&ip==base+size);
+  assert(r[0]==(0xabcd0000u|cases[i].ax));
+  assert(zflag==((cases[i].ax&255)==0)&&sflag==((cases[i].ax&255)>>7)&&pflag==cases[i].parity);
+ }
+ program[2]=0;ip=base+1;r[0]=0x12345678;zflag=1;sflag=0;pflag=1;
+ unsigned before=steps;
+ assert(!step()&&r[0]==0x12345678&&zflag==1&&sflag==0&&pflag==1&&steps==before);
+ size=2;ip=base+1;fault=0;
+ assert(!step()&&fault&&r[0]==0x12345678&&steps==before);
+ fault=0;image=NULL;size=0;
+}
+/* A zero radix stops this reference interpreter without setting fault;
+ * a truncated immediate must set fault. Neither may commit guest state. */
+static void aam_failure_matrix(void){
+ uint8_t program[]={0x66,0xd4,0};
+ uint32_t old_regs[8];memcpy(old_regs,r,sizeof old_regs);
+ unsigned old_flags[]={zflag,sflag,pflag,cflag,oflag,aflag,dflag};
+ image=program;base=0x400000;
+ for(unsigned prefixed=0;prefixed<2;prefixed++)for(unsigned al=0;al<256;al++){
+  uint32_t saved[8];
+  for(unsigned i=0;i<8;i++)r[i]=0x12345600u+i*0x111100u+al;
+  memcpy(saved,r,sizeof saved);
+  zflag=al&1u;sflag=(al>>1)&1u;pflag=(al>>2)&1u;
+  cflag=(al>>3)&1u;oflag=(al>>4)&1u;aflag=(al>>5)&1u;dflag=(al>>6)&1u;
+  unsigned before=steps;
+  size=sizeof program;ip=base+!prefixed;fault=0;
+  assert(!step()&&!fault&&steps==before);
+  assert(memcmp(saved,r,sizeof saved)==0);
+  assert(zflag==(al&1u)&&sflag==((al>>1)&1u)&&pflag==((al>>2)&1u));
+  assert(cflag==((al>>3)&1u)&&oflag==((al>>4)&1u)&&aflag==((al>>5)&1u)&&dflag==((al>>6)&1u));
+  size=2;ip=base+!prefixed;fault=0;
+  assert(!step()&&fault&&steps==before);
+  assert(memcmp(saved,r,sizeof saved)==0);
+  assert(zflag==(al&1u)&&sflag==((al>>1)&1u)&&pflag==((al>>2)&1u));
+  assert(cflag==((al>>3)&1u)&&oflag==((al>>4)&1u)&&aflag==((al>>5)&1u)&&dflag==((al>>6)&1u));
+ }
+ memcpy(r,old_regs,sizeof old_regs);
+ zflag=old_flags[0];sflag=old_flags[1];pflag=old_flags[2];
+ cflag=old_flags[3];oflag=old_flags[4];aflag=old_flags[5];dflag=old_flags[6];
+ fault=0;image=NULL;size=0;
+}
+/* Independently derive the quotient/remainder by repeated subtraction.
+ * Every nonzero radix and AL value is exercised with and without 66. */
+static void aam_success_matrix(void){
+ uint8_t program[]={0x66,0xd4,0};
+ uint32_t saved[8];memcpy(saved,r,sizeof saved);
+ unsigned old[]={zflag,sflag,pflag,cflag,oflag,aflag,dflag};
+ image=program;base=0x400000;size=sizeof program;
+ for(unsigned radix=1;radix<256;radix++)for(unsigned al=0;al<256;al++)for(unsigned prefixed=0;prefixed<2;prefixed++){
+  unsigned rem=al,q=0,ones=0;
+  while(rem>=radix){rem-=radix;q++;}
+  for(unsigned bits=rem;bits;bits>>=1)ones+=bits&1u;
+  unsigned before=steps;
+  program[2]=(uint8_t)radix;ip=base+!prefixed;fault=0;
+  r[0]=0xabcd0000u|((255-al)<<8)|al;
+  zflag=rem!=0;sflag=!(rem>>7);pflag=ones&1u;dflag=prefixed;
+  assert(step()&&!fault&&ip==base+size&&steps==before+1);
+  assert(r[0]==(0xabcd0000u|(q<<8)|rem)&&memcmp(saved+1,r+1,7*sizeof r[0])==0);
+  assert(zflag==(rem==0)&&sflag==(rem>>7)&&pflag==!(ones&1u)&&dflag==prefixed);
+ }
+ memcpy(r,saved,sizeof saved);
+ zflag=old[0];sflag=old[1];pflag=old[2];cflag=old[3];oflag=old[4];aflag=old[5];dflag=old[6];
+ fault=0;image=NULL;size=0;
+}
 static void aad_fixture(void){
  static const struct { uint16_t ax; uint8_t radix, result, even_parity; } cases[]={
   {0x0203,10,23,1}, {0xff01,0,1,0}, {0x1000,16,0,1}, {0x0101,127,128,0}
@@ -819,4 +892,4 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();aam_fixture();aam_failure_matrix();aam_success_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
