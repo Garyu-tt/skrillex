@@ -19,6 +19,7 @@ if str(REPO_ROOT) not in sys.path:
 from tools.isa.coverage import render_summary, validate_support
 from tools.isa.xed_model import (
     XedFormatError,
+    _logical_lines,
     build_catalog,
     canonical_json_bytes,
     discover_instruction_files,
@@ -94,6 +95,24 @@ class XedParserTests(unittest.TestCase):
         original_ids = [normalize_record(record, REVISION)["id"] for record in self.records]
         changed_ids = [normalize_record(record, REVISION)["id"] for record in changed]
         self.assertEqual(original_ids, changed_ids)
+
+    def test_empty_continuation_is_not_silently_discarded(self) -> None:
+        slash = "\\"
+        for text, line in ((slash, 1), ("# comment\n" + slash + "\n# comment", 2),
+                           ("ICLASS: ADD " + slash, 1)):
+            with self.subTest(text=text):
+                with self.assertRaisesRegex(XedFormatError, f"unterminated line continuation at line {line}$"):
+                    list(_logical_lines(text))
+
+    def test_empty_continuation_preserves_start_line(self) -> None:
+        slash = "\\"
+        for text, expected in (
+            (slash + "\n# comment\nICLASS: ADD", (1, "ICLASS: ADD")),
+            ("ICLASS: " + slash + "\n# comment\nADD", (1, "ICLASS: ADD")),
+            ("# comment\n\nICLASS: ADD", (3, "ICLASS: ADD")),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(list(_logical_lines(text)), [expected])
 
     def test_unterminated_record_fails(self) -> None:
         with self.assertRaisesRegex(XedFormatError, "unterminated record"):
