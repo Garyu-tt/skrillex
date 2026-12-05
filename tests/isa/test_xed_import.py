@@ -163,6 +163,28 @@ class CatalogAndCoverageTests(unittest.TestCase):
         self.assertEqual(statistics["forms_with_repeated_patterns"], 1)
 
 
+    def test_non_instruction_records_and_duplicate_lines_have_exact_statistics(self) -> None:
+        path = self.xed_root / "datafiles" / "xed-mini.xed.txt"
+        instruction = "{\nICLASS: NOP\nIFORM: NOP\nPATTERN: 0x90\n}\n"
+        path.write_text(instruction, encoding="utf-8")
+        baseline = {scope: build_catalog(self.xed_root, SOURCE, scope) for scope in ("base", "all")}
+        mixed = instruction + "# separator\n{\nNAME: helper\n}\n\n" + instruction
+        path.write_text(mixed, encoding="utf-8")
+        for scope in ("base", "all"):
+            with self.subTest(scope=scope):
+                expected = copy.deepcopy(baseline[scope])
+                expected["statistics"]["parsed_records"] = 3
+                expected["statistics"]["skipped_non_instruction_records"] = 1
+                self.assertEqual(expected["statistics"]["catalogued_forms"], 1)
+                provenance = expected["forms"][0]["provenance"]
+                self.assertEqual(len(provenance), 1)
+                self.assertEqual((provenance[0]["line"], provenance[0]["end_line"]), (1, 5))
+                provenance.append({**provenance[0], "line": 11, "end_line": 15})
+                self.assertEqual(build_catalog(self.xed_root, SOURCE, scope), expected)
+        path.write_text(instruction, encoding="utf-8")
+        for scope in ("base", "all"):
+            self.assertEqual(build_catalog(self.xed_root, SOURCE, scope), baseline[scope])
+
     def test_empty_instruction_directive_cannot_be_ignored(self) -> None:
         config = self.xed_root / "datafiles" / "files.cfg"
         original = config.read_bytes()
