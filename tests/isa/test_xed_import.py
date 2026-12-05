@@ -23,6 +23,7 @@ from tools.isa.xed_model import (
     build_catalog,
     canonical_json_bytes,
     discover_instruction_files,
+    load_json,
     normalize_record,
     parse_records,
 )
@@ -57,6 +58,23 @@ class XedParserTests(unittest.TestCase):
     def setUp(self) -> None:
         self.text = FIXTURE.read_text(encoding="utf-8")
         self.records = parse_records(self.text, "datafiles/xed-mini.xed.txt")
+
+    def test_load_json_refuses_unpaired_surrogates(self) -> None:
+        invalid = (r'"\ud800"', r'"\udfff"', r'{"\ud800":1}',
+                   r'{"nested":["\udfff"]}', r'{"nested":{"\ud800\u0041":true}}')
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "fixture.json"
+            for source in invalid:
+                with self.subTest(source=source):
+                    path.write_text(source, encoding="utf-8")
+                    with self.assertRaisesRegex(XedFormatError, "unpaired Unicode surrogate") as caught:
+                        load_json(path)
+                    self.assertIn(str(path), str(caught.exception))
+                    self.assertIsInstance(caught.exception.__cause__, UnicodeEncodeError)
+            for source in (r'{"\ud83d\ude00":["\u00e9","\ud83d\ude00"]}', '{"😀":["é","😀"]}'):
+                with self.subTest(source=source):
+                    path.write_text(source, encoding="utf-8")
+                    self.assertEqual(load_json(path), {"😀": ["é", "😀"]})
 
     def test_canonical_json_refuses_coerced_object_keys(self) -> None:
         for value in ({1: "x"}, {True: "x"}, {None: "x"}, {1.5: "x"},

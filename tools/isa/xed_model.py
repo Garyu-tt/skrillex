@@ -440,10 +440,25 @@ def load_json(path: Path) -> object:
         return value
 
     try:
-        return json.loads(path.read_text(encoding="utf-8"),
-                          object_pairs_hook=reject_duplicate_keys,
-                          parse_constant=reject_constant, parse_int=parse_integer,
-                          parse_float=parse_finite_float)
+        value = json.loads(path.read_text(encoding="utf-8"),
+                           object_pairs_hook=reject_duplicate_keys,
+                           parse_constant=reject_constant, parse_int=parse_integer,
+                           parse_float=parse_finite_float)
+        # JSON escapes can introduce lone surrogates despite valid input UTF-8.
+        # Walk keys and values iteratively, accepting valid supplementary characters.
+        pending = [value]
+        while pending:
+            item = pending.pop()
+            if isinstance(item, str):
+                item.encode("utf-8")
+            elif isinstance(item, dict):
+                pending.extend(item.keys())
+                pending.extend(item.values())
+            elif isinstance(item, list):
+                pending.extend(item)
+        return value
+    except UnicodeEncodeError as error:
+        raise XedFormatError(f"{path}: JSON contains an unpaired Unicode surrogate") from error
     except UnicodeDecodeError as error:
         raise XedFormatError(f"{path}: invalid UTF-8: {error}") from error
     except json.JSONDecodeError as error:
