@@ -1,0 +1,31 @@
+name: A64 target inventory
+on:
+  push:
+    branches: ['isa/catalog-a64-*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate importer and import pinned AARCHMRS
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s tests/isa -p 'test_a64_inventory.py'
+          revision=$(python3 -c 'import json; print(json.load(open("isa/a64/switch-a57.json"))["source"]["revision"])')
+          git init "$RUNNER_TEMP/aarchmrs"
+          git -C "$RUNNER_TEMP/aarchmrs" fetch --depth 1 https://kernel.googlesource.com/pub/scm/linux/kernel/git/maz/AARCHMRS "$revision"
+          git -C "$RUNNER_TEMP/aarchmrs" checkout --detach FETCH_HEAD
+          python3 tools/isa/import_a64.py --source-root "$RUNNER_TEMP/aarchmrs" --profile isa/a64/switch-a57.json --output build/a64/target.json
+          python3 tools/isa/import_a64.py --source-root "$RUNNER_TEMP/aarchmrs" --profile isa/a64/switch-a57.json --output "$RUNNER_TEMP/second.json"
+          cmp build/a64/target.json "$RUNNER_TEMP/second.json"
+          (cd build/a64 && sha256sum target.json > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: a64-target-inventory
+          path: build/a64/
+          if-no-files-found: error
