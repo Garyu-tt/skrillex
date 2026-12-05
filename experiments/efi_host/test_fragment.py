@@ -1,9 +1,18 @@
 """Run with the fragment runner, original runner and exported synthetic EFI page probe."""
 from pathlib import Path
+import re
 import struct
 import subprocess
 import sys
 import tempfile
+
+def assert_expected_return(result, status):
+    markers = [line for line in result.stdout.splitlines() if line.startswith("EFI return ")]
+    expected = (rf"EFI return 0x{status:x}, AllocatePages=[0-9]+ FreePages=[0-9]+ "
+                r"GetMemoryMap=[0-9]+ key=[0-9]+")
+    if (result.returncode != status or len(markers) != 1 or
+            re.fullmatch(expected, markers[0]) is None):
+        raise RuntimeError((result.returncode, result.stdout, result.stderr))
 
 def main(fragment, original, control, source="fragment_read.S", assembler_opts=(), extra_controls=()):
     with tempfile.TemporaryDirectory() as temp:
@@ -28,8 +37,7 @@ def main(fragment, original, control, source="fragment_read.S", assembler_opts=(
         for runner, status in ((fragment, 0), (original, 1), *((runner, 1) for runner in extra_controls)):
             result = subprocess.run([runner, "40", probe], capture_output=True, text=True, timeout=10)
             print(runner, result.stdout, end="")
-            if result.returncode != status or f"EFI return 0x{status:x}," not in result.stdout:
-                raise RuntimeError((result.returncode, result.stdout, result.stderr))
+            assert_expected_return(result, status)
 
 if __name__ == "__main__":
     main(*map(Path, sys.argv[1:]))
