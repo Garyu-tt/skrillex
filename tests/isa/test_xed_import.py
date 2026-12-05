@@ -58,6 +58,25 @@ class XedParserTests(unittest.TestCase):
         self.text = FIXTURE.read_text(encoding="utf-8")
         self.records = parse_records(self.text, "datafiles/xed-mini.xed.txt")
 
+    def test_canonical_json_normalizes_type_and_recursion_errors(self) -> None:
+        for value in (object(), {"nested": [set()]}, {"name": 1, 2: 3}):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(XedFormatError, "canonical JSON.*unsupported type") as caught:
+                    canonical_json_bytes(value)
+                self.assertIsInstance(caught.exception.__cause__, TypeError)
+        cycle = []
+        cycle.append(cycle)
+        with self.assertRaisesRegex(XedFormatError, "canonical JSON.*invalid value") as caught:
+            canonical_json_bytes(cycle)
+        self.assertIsInstance(caught.exception.__cause__, ValueError)
+        with patch("tools.isa.xed_model.json.dumps", side_effect=RecursionError("injected limit")):
+            with self.assertRaisesRegex(XedFormatError, "canonical JSON.*nesting") as caught:
+                canonical_json_bytes([])
+        self.assertIsInstance(caught.exception.__cause__, RecursionError)
+        valid = {"z": [1, True, None, "é"], "a": {}}
+        expected = (json.dumps(valid, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
+        self.assertEqual(canonical_json_bytes(valid), expected)
+
     def test_canonical_json_refuses_nonfinite_values(self) -> None:
         for value in (float("nan"), {"nested": [float("inf")]},
                       {"nested": {"value": -float("inf")}}, {float("inf"): 1}):
