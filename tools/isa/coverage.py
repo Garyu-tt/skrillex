@@ -82,6 +82,8 @@ def validate_support(
         raise XedFormatError("catalog must use x86 schema version 1")
     if catalog.get("catalog_state") != "catalogued":
         raise XedFormatError("catalog must explicitly use the catalogued state")
+    if catalog.get("scope") not in ("base", "all"):
+        raise XedFormatError("catalog.scope must be base or all")
     if (type(support.get("schema_version")) is not int
             or support.get("schema_version") != 1 or support.get("architecture") != "x86"):
         raise XedFormatError("support overlay must use x86 schema version 1")
