@@ -247,12 +247,42 @@ class CatalogAndCoverageTests(unittest.TestCase):
         with self.assertRaisesRegex(XedFormatError, "configuration escapes XED root"):
             discover_instruction_files(self.xed_root, "base")
 
+    def test_datafiles_directory_link_cannot_escape_root(self) -> None:
+        root = self.xed_root.resolve()
+        datafiles = root / "datafiles"
+        internal = root / "internal-data"
+        outside = root.parent / "external-data"
+        datafiles.rename(internal)
+        outside.mkdir()
+        try:
+            # Both individual files resolve inside the root, but the directory
+            # containing them is outside it and must never be scanned.
+            for name in ("files.cfg", "xed-mini.xed.txt"):
+                (outside / name).symlink_to(internal / name)
+            datafiles.symlink_to(outside, target_is_directory=True)
+        except (OSError, NotImplementedError) as error:
+            self.skipTest(f"symlink unavailable: {error}")
+        for scope in ("base", "all"):
+            with self.subTest(scope=scope, location="external"):
+                with patch.object(os, "walk", side_effect=AssertionError("outside scan")):
+                    with self.assertRaises(XedFormatError) as caught:
+                        discover_instruction_files(root, scope)
+                self.assertEqual(str(caught.exception),
+                                 f"{datafiles}: datafiles directory escapes XED root")
+        datafiles.unlink()
+        datafiles.symlink_to(internal, target_is_directory=True)
+        for scope in ("base", "all"):
+            with self.subTest(scope=scope, location="internal"):
+                self.assertEqual(discover_instruction_files(root, scope),
+                                 [internal / "xed-mini.xed.txt"])
+
     def test_xed_path_resolution_errors_have_source_and_cause(self) -> None:
         root = self.xed_root.resolve()
         config = root / "datafiles" / "files.cfg"
         instruction = config.parent / "xed-mini.xed.txt"
         original_resolve = Path.resolve
-        for target, source in ((root, str(root)), (config, str(config)),
+        for target, source in ((root, str(root)), (config.parent, str(config.parent)),
+                               (config, str(config)),
                                (instruction, f"{config}:1")):
             for kind in (OSError, RuntimeError, ValueError):
                 with self.subTest(target=target, kind=kind):
