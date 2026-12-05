@@ -1,0 +1,32 @@
+name: Full ISA inventory
+on:
+  push:
+    branches: ['isa/catalog-*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  catalog:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Import pinned complete XED inventory
+        shell: bash
+        run: |
+          set -euo pipefail
+          revision=$(python3 -c 'import json; print(json.load(open("isa/x86/xed-source.json"))["revision"])')
+          git init "$RUNNER_TEMP/xed"
+          git -C "$RUNNER_TEMP/xed" fetch --depth 1 https://github.com/intelxed/xed.git "$revision"
+          git -C "$RUNNER_TEMP/xed" checkout --detach FETCH_HEAD
+          python3 tools/isa/import_xed.py --xed-root "$RUNNER_TEMP/xed" --source-lock isa/x86/xed-source.json --scope all --output build/isa/x86-all.json
+          python3 tools/isa/import_xed.py --xed-root "$RUNNER_TEMP/xed" --source-lock isa/x86/xed-source.json --scope all --check build/isa/x86-all.json
+          python3 tools/isa/gaps.py --catalog build/isa/x86-all.json --support isa/x86/support.json --output build/isa/x86-gaps.json
+          python3 -B -m unittest discover -s tests/isa -p 'test_*.py'
+          (cd build/isa && sha256sum x86-all.json x86-gaps.json > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: x86-full-inventory
+          path: build/isa/
+          if-no-files-found: error
