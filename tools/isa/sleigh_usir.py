@@ -41,15 +41,24 @@ def width(v):
         raise Unsupported(f"width {bits}")
     return bits
 
+FLAGS={"CF":0,"PF":1,"AF":2,"ZF":3,"SF":4,"OF":5,"DF":6}
+BOOL={"BOOL_AND":"IAND","BOOL_OR":"IOR","BOOL_XOR":"IXOR"}
+
 class Compiler:
-    def __init__(self):
+    def __init__(self,*,explore_flags=False):
         self.nodes = []
+        self.value_count=0
         self.registers = {}
         self.dirty = set()
         self.unique = {}
+        self.explore_flags=explore_flags
+        self.flags={}
+        self.flag_reads=set()
+        self.flag_writes=set()
 
     def emit(self, op, inputs=(), bits=64, immediate=0, auxiliary=0):
-        ident = len(self.nodes)+1
+        self.value_count+=1
+        ident=self.value_count
         self.nodes.append(dict(id=ident,op=op,inputs=list(inputs),bits=bits,
                                immediate=immediate,auxiliary=auxiliary))
         return ident
@@ -74,6 +83,14 @@ class Compiler:
     def boolean(self,v):
         return self.emit("SELECT",(v,self.const(1),self.const(0)))
 
+    def truth(self,v):
+        return self.binary("IXOR",self.binary("ICMP_EQ",v,self.const(0),1),self.const(1,1),1)
+
+    def flag_id(self,v):
+        if v.space.name!="register" or v.size!=1: return None
+        name=v.getRegisterName().upper()
+        return FLAGS.get(name)
+
     def reg(self,v):
         name=v.getRegisterName().upper()
         if name not in REGS or REGS[name][2]!=width(v):
@@ -90,6 +107,13 @@ class Compiler:
         space=v.space.name
         if space=="const": return self.const(v.offset & ((1<<bits)-1))
         if space=="register":
+            flag=self.flag_id(v)
+            if flag is not None:
+                if not self.explore_flags: raise Unsupported("register "+v.getRegisterName().upper())
+                if flag not in self.flags:
+                    self.flags[flag]=self.boolean(self.emit("GET_FLAG",bits=1,auxiliary=flag))
+                    self.flag_reads.add(flag)
+                return self.flags[flag]
             r,lane,bits=self.reg(v)
             return self.masked(self.shift("LSHR",self.full(r),lane),bits)
         if space=="unique":
@@ -113,6 +137,12 @@ class Compiler:
                 self.unique[v.offset+i]=(value,8*i)
             return
         if v.space.name!="register": raise Unsupported("write space "+v.space.name)
+        flag=self.flag_id(v)
+        if flag is not None:
+            if not self.explore_flags: raise Unsupported("register "+v.getRegisterName().upper())
+            self.flags[flag]=self.boolean(self.truth(value))
+            self.flag_writes.add(flag)
+            return
         r,lane,bits=self.reg(v)
         # P-code partial-register writes preserve other bytes. Explicit SLEIGH
         # zero-extension writes to the full register are lowered separately.
@@ -135,6 +165,32 @@ class Compiler:
         elif name in ("INT_NEGATE","INT_2COMP") and len(args)==1:
             a=self.read(args[0])
             value=self.binary("IXOR",a,self.const(-1)) if name=="INT_NEGATE" else self.binary("ISUB",self.const(0),a)
+        elif name=="BOOL_NEGATE" and len(args)==1 and bits==8 and width(args[0])==8:
+            value=self.boolean(self.binary("ICMP_EQ",self.read(args[0]),self.const(0),1))
+        elif name in BOOL and len(args)==2 and bits==8 and all(width(a)==8 for a in args):
+            a,b=(self.truth(self.read(arg)) for arg in args)
+            value=self.boolean(self.binary(BOOL[name],a,b,1))
+        elif name in ("INT_CARRY","INT_SCARRY","INT_SBORROW") and len(args)==2 and bits==8 and width(args[0])==width(args[1]):
+            w=width(args[0])
+            a,b=(self.read(arg) for arg in args)
+            result=self.masked(self.binary("ISUB" if name=="INT_SBORROW" else "IADD",a,b),w)
+            if name=="INT_CARRY":
+                test=self.binary("ICMP_ULT",result,a,1)
+            else:
+                ab=self.binary("IXOR",a,b)
+                ar=self.binary("IXOR",a,result)
+                if name=="INT_SCARRY": ab=self.binary("IXOR",ab,self.const(-1))
+                signs=self.binary("IAND",ab,ar)
+                test=self.emit("EXTRACT_BIT",(signs,),bits=1,immediate=w-1)
+            value=self.boolean(test)
+        elif name=="POPCOUNT" and len(args)==1:
+            # Generic scalar population count (parallel bit summation).
+            a=self.read(args[0])
+            a=self.binary("ISUB",a,self.binary("IAND",self.shift("LSHR",a,1),self.const(0x5555555555555555)))
+            a=self.binary("IADD",self.binary("IAND",a,self.const(0x3333333333333333)),
+                          self.binary("IAND",self.shift("LSHR",a,2),self.const(0x3333333333333333)))
+            a=self.binary("IAND",self.binary("IADD",a,self.shift("LSHR",a,4)),self.const(0x0f0f0f0f0f0f0f0f))
+            value=self.shift("LSHR",self.binary("IMUL",a,self.const(0x0101010101010101)),56)
         elif name in SHIFT and len(args)==2 and width(args[0])==bits:
             a=self.read(args[0])
             if name=="INT_SRIGHT": a=self.signed(a,bits)
@@ -171,14 +227,29 @@ class Compiler:
         else: raise Unsupported("primitive "+name)
         self.write(op.output,value)
 
-    def finish(self,pc,length):
+    def finish(self,pc,length,flag_contract=None):
         for reg in sorted(self.dirty):
             self.nodes.append(dict(op="SET_REGISTER",inputs=[self.registers[reg]],auxiliary=reg))
+        if flag_contract is not None:
+            defined=set(flag_contract["defined"])
+            undefined=set(flag_contract["undefined"])
+            if defined & undefined or not (defined|undefined)<=set(FLAGS.values()):
+                raise Unsupported("invalid flag contract")
+            if not defined<=self.flag_writes or not self.flag_writes<=defined|undefined:
+                raise Unsupported("flag contract disagrees with P-code writes")
+        else:
+            defined=self.flag_writes
+            undefined=set()
+        for flag in sorted(defined):
+            value=self.truth(self.flags[flag])
+            self.nodes.append(dict(op="SET_FLAG",inputs=[value],auxiliary=flag))
+        for flag in sorted(undefined):
+            self.nodes.append(dict(op="UNDEFINE_FLAG",inputs=[],auxiliary=flag))
         dest=self.const(pc+length)
         self.nodes.append(dict(op="DISPATCH",inputs=[dest],auxiliary=0))
         return self.nodes
 
-def compile_one(code,pc=0x1000,*,context=None):
+def compile_one(code,pc=0x1000,*,context=None,flag_contract=None):
     import pypcode
     if not 1<=len(code)<=15 or not 0<=pc<=2**64-16:
         raise Unsupported("invalid instruction buffer/PC")
@@ -195,19 +266,26 @@ def compile_one(code,pc=0x1000,*,context=None):
         raise Unsupported("instruction boundary")
     mark=marks[0].inputs[0]
     if mark.offset!=pc or mark.size!=length: raise Unsupported("decoder disagreement")
-    return compile_ops(code[:length],pc,decoded[0].mnem,ops[1:])
+    return compile_ops(code[:length],pc,decoded[0].mnem,ops[1:],flag_contract=flag_contract)
 
-def compile_ops(code,pc,mnemonic,ops):
-    compiler=Compiler()
+def compile_ops(code,pc,mnemonic,ops,*,explore_flags=False,flag_contract=None):
+    compiler=Compiler(explore_flags=explore_flags or flag_contract is not None)
     for op in ops: compiler.lower(op)
     length=len(code)
-    return {"schema_version":1,"status":"candidate","architecture":"x86-64",
+    graph={"schema_version":1,"status":"candidate","architecture":"x86-64",
             "bytes":code[:length].hex(),"pc":pc,"length":length,
             "mnemonic":mnemonic,"pcode_ops":len(ops),
-            "nodes":compiler.finish(pc,length)}
+            "nodes":compiler.finish(pc,length,flag_contract)}
+    if compiler.flag_reads or compiler.flag_writes or flag_contract is not None:
+        graph["flag_reads"]=sorted(compiler.flag_reads)
+        graph["flag_writes"]=sorted(compiler.flag_writes)
+        graph["flag_contract"]=flag_contract
+    return graph
 
 def render_c(graph,name="build_candidate"):
     if not name.isidentifier() or not name.isascii(): raise ValueError("invalid function name")
+    if ("flag_reads" in graph or "flag_writes" in graph) and graph.get("flag_contract") is None:
+        raise Unsupported("unresolved architectural flag contract")
     lines=[f"static int {name}(UsirProgram *p) {{"]
     for node in graph["nodes"]:
         args=node["inputs"]
