@@ -97,6 +97,26 @@ def main():
         reject = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
                                 capture_output=True, timeout=30)
         assert reject.returncode == 2 and not reject.stdout, reject
+        # The header's inclusive initrd limit can be smaller than the input itself.
+        tiny_limit = image()
+        struct.pack_into("<I", tiny_limit, 0x22c, 0)
+        kernel.write_bytes(tiny_limit)
+        for payload, reason in (
+            (b"II", b"Initrd size exceeds boot address limit or guest RAM"),
+            (b"I", b"Initrd overlaps kernel extent or low reserved memory"),
+        ):
+            initrd.write_bytes(payload)
+            refused = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
+                                     capture_output=True, timeout=30)
+            assert refused.returncode == 2 and not refused.stdout, refused
+            assert reason in refused.stderr and b"stop=" not in refused.stderr, refused
+        # Restoring valid inputs must still reach the ordinary synthetic HLT.
+        kernel.write_bytes(image())
+        initrd.write_bytes(b"I")
+        recovered = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
+                                   capture_output=True, timeout=30)
+        assert recovered.returncode == 3 and recovered.stdout == b"cI", recovered
+        assert b"stop=guest halted until an eligible interrupt" in recovered.stderr, recovered
     print("Direct bzImage entry, boot_params, initrd, COM1, HLT and rejection: PASS")
 
 if __name__ == "__main__":
