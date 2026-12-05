@@ -837,4 +837,26 @@ static void long_prefix_fixture(void){
  assert(!memcmp(before,r,sizeof before)&&!memcmp(trace_before,trace_ring,sizeof trace_before));
  fclose(logfile);logfile=previous;image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();prefix_fetch_fault_fixture();long_prefix_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Reject the 15th supported prefix without fetching a subsequent opcode. */
+static void overlong_prefix_diagnostic_fixture(void){
+ const uint8_t prefixes[]={0x64,0x66,0xf2,0xf3};
+ uint8_t code[16];base=0x400000;image=code;
+ for(unsigned p=0;p<4;p++)for(unsigned seed=0;seed<128;seed++)for(unsigned extra=0;extra<2;extra++){
+  memset(code,prefixes[p],15);code[15]=0xaa;size=15+extra;ip=base;fault=0;
+  for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
+  cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
+  uint32_t before[8];memcpy(before,r,sizeof before);
+  TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+  unsigned old_steps=steps,old_trace=trace_count;
+  FILE *previous=logfile;logfile=tmpfile();assert(logfile);
+  assert(!step()&&!fault&&ip==base&&steps==old_steps&&trace_count==old_trace);
+  assert(!memcmp(before,r,sizeof before)&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+  assert(!fflush(logfile));rewind(logfile);char diagnostic[128];
+  assert(fgets(diagnostic,sizeof diagnostic,logfile)&&!strcmp(diagnostic,"Unsupported x86 prefix length at 00400000\n"));
+  assert(fgetc(logfile)==EOF&&feof(logfile)&&!ferror(logfile));
+  assert(!fclose(logfile));logfile=previous;
+ }
+ image=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();prefix_fetch_fault_fixture();long_prefix_fixture();overlong_prefix_diagnostic_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
