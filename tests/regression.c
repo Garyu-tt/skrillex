@@ -819,4 +819,30 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* FABS clears the sign even for signed zero and quiet NaN in the binary64 model. */
+static void x87_fabs_sign_fixture(void){
+ const double values[]={-0.0,0.0,-1.25,1.25,-INFINITY,INFINITY,copysign(NAN,-1.0),copysign(NAN,1.0)};
+ double saved[8];memcpy(saved,fp,sizeof saved);
+ unsigned saved_top=fp_top,saved_mask=fp_mask;
+ uint16_t saved_status=fp_status,saved_control=fp_control;
+ uint8_t *saved_image=image,code=0xe1;
+ uint32_t saved_base=base,saved_size=size,saved_ip=ip;
+ int saved_fault=fault;
+ image=&code;base=0x400000;size=1;
+ for(unsigned top=0;top<8;top++)for(unsigned i=0;i<sizeof values/sizeof values[0];i++){
+  for(unsigned j=0;j<8;j++)fp[j]=j+0.5;
+  fp_top=top;fp_mask=(1u<<top)|(1u<<((top+1)&7));fp[top]=values[i];
+  unsigned mask=fp_mask;double before[8];memcpy(before,fp,sizeof before);
+  ip=base;fault=0;
+  assert(fp_step(0xd9,0)&&!fault&&ip==base+1);
+  assert(!signbit(fp[top]));
+  if(isnan(values[i]))assert(isnan(fp[top]));
+  else assert(fp[top]==(values[i]<0?-values[i]:values[i]));
+  assert(fp_top==top&&fp_mask==mask);
+  for(unsigned j=0;j<8;j++)if(j!=top)assert(!memcmp(&fp[j],&before[j],sizeof fp[j]));
+ }
+ memcpy(fp,saved,sizeof saved);fp_top=saved_top;fp_mask=saved_mask;
+ fp_status=saved_status;fp_control=saved_control;
+ image=saved_image;base=saved_base;size=saved_size;ip=saved_ip;fault=saved_fault;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();x87_fabs_sign_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
