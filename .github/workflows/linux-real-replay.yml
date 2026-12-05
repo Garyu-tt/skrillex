@@ -35,9 +35,14 @@ jobs:
           test "$(dpkg-deb -f "$deb" Package)" = "$package"
           test "$(dpkg-deb -f "$deb" Version)" = "$version"
           test "$(dpkg-deb -f "$deb" Architecture)" = amd64
+          # Refuse a reused extraction tree and ambiguous or unexpected images.
+          mkdir extracted
           dpkg-deb -x "$deb" extracted
-          image=$(find extracted/boot -maxdepth 1 -type f -name 'vmlinuz-*' -print -quit)
-          test -n "$image"
+          images=(extracted/boot/vmlinuz-*)
+          test "${#images[@]}" -eq 1
+          image=${images[0]}
+          test "$image" = "extracted/boot/vmlinuz-${package#linux-image-}"
+          test -f "$image" && test ! -L "$image" || exit 1
           cp "$image" bzImage
           python3 ../../tools/linux/make_smoke_initramfs.py initramfs.gz
           printf 'package=%s\nversion=%s\n' "$package" "$version" | tee inputs.txt
