@@ -13,6 +13,7 @@ from dataclasses import dataclass
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import re
 from typing import Iterable, Iterator
@@ -273,6 +274,17 @@ def _resolve_xed_path(path: Path, source: str) -> Path:
         raise XedFormatError(f"{source}: cannot resolve XED path: {path}") from error
 
 
+def _discover_configs(datafiles: Path) -> list[Path]:
+    def fail(error: OSError) -> None:
+        raise XedFormatError(f"{datafiles}: cannot scan XED configurations: {error}") from error
+
+    configs = []
+    for directory, dirs, names in os.walk(datafiles, onerror=fail):
+        configs.extend(Path(directory) / name for name in dirs + names
+                       if Path(name).match("files*.cfg"))
+    return sorted(configs, key=lambda path: path.as_posix())
+
+
 def discover_instruction_files(xed_root: Path, scope: str) -> list[Path]:
     """Resolve authoritative ``dec-instructions`` entries from XED configs."""
 
@@ -283,7 +295,7 @@ def discover_instruction_files(xed_root: Path, scope: str) -> list[Path]:
     if scope == "base":
         configs = [datafiles / "files.cfg"]
     elif scope == "all":
-        configs = sorted(datafiles.rglob("files*.cfg"), key=lambda path: path.as_posix())
+        configs = _discover_configs(datafiles)
     else:
         raise XedFormatError(f"unsupported catalog scope: {scope}")
     files: set[Path] = set()
