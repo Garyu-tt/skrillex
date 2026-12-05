@@ -323,6 +323,37 @@ class CatalogAndCoverageTests(unittest.TestCase):
                         self.assertIs(caught.exception.__cause__, failure)
                         self.assertEqual(build_catalog(root, SOURCE, scope), expected)
 
+    def test_xed_wrong_path_types_preserve_catalog(self) -> None:
+        root = self.xed_root.resolve()
+        datafiles = root / "datafiles"
+        config = datafiles / "files.cfg"
+        instruction = datafiles / "xed-mini.xed.txt"
+        for scope in ("base", "all"):
+            expected = build_catalog(root, SOURCE, scope)
+            for target, diagnostic in (
+                (datafiles, f"XED datafiles directory not found: {datafiles}"),
+                (config, f"XED configuration not found: {config}"),
+                (instruction, f"{config}:1: instruction file not found: xed-mini.xed.txt"),
+            ):
+                with self.subTest(scope=scope, target=target):
+                    backup = root / "saved-input"
+                    target.rename(backup)
+                    try:
+                        if target == datafiles:
+                            target.write_text("not a directory", encoding="utf-8")
+                        else:
+                            target.mkdir()
+                        with self.assertRaises(XedFormatError) as caught:
+                            build_catalog(root, SOURCE, scope)
+                        self.assertEqual(str(caught.exception), diagnostic)
+                    finally:
+                        if target.is_dir():
+                            target.rmdir()
+                        elif target.exists():
+                            target.unlink()
+                        backup.rename(target)
+                    self.assertEqual(build_catalog(root, SOURCE, scope), expected)
+
     def test_all_scope_scan_errors_refuse_partial_catalog(self) -> None:
         root = self.xed_root.resolve()
         datafiles = root / "datafiles"
