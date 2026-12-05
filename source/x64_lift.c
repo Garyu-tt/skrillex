@@ -24,6 +24,7 @@ typedef enum InstructionKind {
     X64_BIT_SCAN_FORWARD,
     X64_BIT_SCAN_REVERSE,
     X64_SIGN_ACCUMULATOR_PAIR,
+    X64_BYTE_SWAP,
     X64_NEGATE,
     X64_SHIFT,
     X64_ROTATE_LEFT_IMMEDIATE,
@@ -649,6 +650,10 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         decoded.kind = bit_scan_reverse ? X64_BIT_SCAN_REVERSE : X64_BIT_SCAN_FORWARD;
         decoded.destination = ((modrm >> 3) & 7u) | reg_extension;
         decoded.source = (modrm & 7u) | rm_extension;
+    } else if (secondary >= 0xc8 && secondary <= 0xcf) {
+        ++position;
+        decoded.kind = X64_BYTE_SWAP;
+        decoded.destination = (secondary & 7u) | rm_extension;
     } else if (extend_accumulator) {
         decoded.kind = X64_MOV_EXTEND;
         decoded.source_width = decoded.width / 2;
@@ -1804,6 +1809,25 @@ static int lift_register_effect(UsirProgram *program,
     case X64_BIT_SCAN_FORWARD:
     case X64_BIT_SCAN_REVERSE:
         return lift_bit_scan(program, instruction);
+    case X64_BYTE_SWAP: {
+        const unsigned width = instruction->width;
+        const unsigned dest = instruction->destination;
+        const uint64_t masks[] = {UINT64_C(0x00ff00ff00ff00ff),
+                                  UINT64_C(0x0000ffff0000ffff),
+                                  UINT64_C(0x00000000ffffffff)};
+        UsirValue value = read_register(program, width, dest);
+        for (unsigned stage = 0, distance = 8; distance < width; ++stage, distance *= 2) {
+            const uint64_t width_mask = width == 32 ? UINT32_MAX : UINT64_MAX;
+            const UsirValue mask = constant(program, width, masks[stage] & width_mask);
+            const UsirValue count = constant(program, width, distance);
+            const UsirValue low = binary(program, USIR_OP_IAND, width, value, mask);
+            const UsirValue high = binary(program, USIR_OP_LSHR, width, value, count);
+            value = binary(program, USIR_OP_IOR, width,
+                           binary(program, USIR_OP_SHL, width, low, count),
+                           binary(program, USIR_OP_IAND, width, high, mask));
+        }
+        return set_register(program, dest, value);
+    }
     case X64_SIGN_ACCUMULATOR_PAIR: {
         const unsigned width = instruction->width;
         UsirValue source = read_move_register(program, width, 0, 0);
