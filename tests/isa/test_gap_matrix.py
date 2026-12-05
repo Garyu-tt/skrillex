@@ -45,6 +45,34 @@ class GapMatrixTests(unittest.TestCase):
         self.assertEqual(report["stage_counts"]["decode"]["verified"], 0)
         self.assertEqual(sum(g["entries"] for g in report["families"]), 3)
 
+    def test_requires_nonempty_catalog_source_identity(self):
+        source = dict(self.source)
+        for key in ("name", "revision"):
+            for bad in (None, "", " \t", False, 1, [], {}):
+                with self.subTest(key=key, bad=bad):
+                    invalid = dict(source, **{key: bad})
+                    self.catalog["source"] = invalid
+                    self.support["catalog_source"] = dict(invalid)
+                    with self.assertRaisesRegex(XedFormatError, f"source.{key} must be non-empty text"):
+                        build_gap_matrix(self.catalog, self.support, ROOT)
+            for missing_from in ("catalog", "support", "both"):
+                with self.subTest(key=key, missing_from=missing_from):
+                    c, s = dict(source), dict(source)
+                    if missing_from != "support":
+                        c.pop(key)
+                    if missing_from != "catalog":
+                        s.pop(key)
+                    self.catalog["source"], self.support["catalog_source"] = c, s
+                    with self.assertRaisesRegex(XedFormatError, f"source.{key} must be non-empty text"):
+                        build_gap_matrix(self.catalog, self.support, ROOT)
+        self.catalog["source"] = source
+        self.support["catalog_source"] = dict(source)
+        self.assertEqual(build_gap_matrix(self.catalog, self.support, ROOT)["entry_count"], 3)
+        for key in ("name", "revision"):
+            self.support["catalog_source"] = dict(source, **{key: "different"})
+            with self.assertRaisesRegex(XedFormatError, "does not match catalog"):
+                build_gap_matrix(self.catalog, self.support, ROOT)
+
     def test_deterministic_order_and_no_unknown_ids(self):
         expected = build_gap_matrix(self.catalog, self.support, ROOT)
         self.catalog["forms"].reverse()
