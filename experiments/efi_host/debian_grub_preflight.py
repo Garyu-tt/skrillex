@@ -28,6 +28,12 @@ SECTIONS = (
 
 
 def sealed_file(name, data):
+    # A Python build can lack the Linux memfd or sealing constants even on Linux.
+    required = ((os, ('memfd_create', 'MFD_CLOEXEC', 'MFD_ALLOW_SEALING')),
+                (fcntl, ('F_ADD_SEALS', 'F_SEAL_WRITE', 'F_SEAL_GROW',
+                         'F_SEAL_SHRINK', 'F_SEAL_SEAL')))
+    if any(not hasattr(module, attr) for module, attrs in required for attr in attrs):
+        raise OSError('Linux memfd sealing support is required')
     stream = os.fdopen(os.memfd_create(name, os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING), "w+b")
     try:
         stream.write(data)
