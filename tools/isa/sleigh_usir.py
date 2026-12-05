@@ -186,9 +186,10 @@ def compile_one(code,pc=0x1000,*,context=None):
     ctx.reset()
     # The decoder may report a length beyond the supplied buffer; never accept it.
     decoded=ctx.disassemble(code,base_address=pc,max_instructions=1).instructions
-    if len(decoded)!=1 or decoded[0].length>len(code):
+    if len(decoded)!=1 or not 1<=decoded[0].length<=len(code):
         raise Unsupported("incomplete instruction")
     length=decoded[0].length
+    ctx.reset()
     ops=ctx.translate(code[:length],base_address=pc,max_instructions=1).ops
     marks=[op for op in ops if op.opcode.name=="IMARK"]
     if not ops or ops[0].opcode.name!="IMARK" or len(marks)!=1 or len(marks[0].inputs)!=1:
