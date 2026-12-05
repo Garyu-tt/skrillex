@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Exercise the real replay CLI with a synthetic header and guest serial code."""
+import os
 import pathlib
 import struct
 import subprocess
@@ -48,6 +49,27 @@ def main():
         assert run.returncode == 3, run.stderr
         assert run.stdout == b"cI", (run.stdout, run.stderr)
         assert b"stop=guest halted until an eligible interrupt" in run.stderr, run.stderr
+
+        # POSIX replay must reject FIFOs (including symlinks to them) without
+        # waiting for a writer; ordinary symlinks still name regular inputs.
+        if hasattr(os, "mkfifo"):
+            fifo = pathlib.Path(temp) / "fifo"
+            fifo_link = pathlib.Path(temp) / "fifo-link"
+            kernel_link = pathlib.Path(temp) / "kernel-link"
+            os.mkfifo(fifo)
+            fifo_link.symlink_to(fifo)
+            kernel_link.symlink_to(kernel)
+            for bad_kernel, bad_initrd in [(fifo, initrd), (kernel, fifo),
+                                           (fifo_link, initrd), (kernel, fifo_link),
+                                           (pathlib.Path(temp), initrd)]:
+                invalid = subprocess.run(command + [str(bad_kernel), str(bad_initrd),
+                                                    "32", "100", "reference"],
+                                         capture_output=True, timeout=5)
+                assert invalid.returncode == 2 and not invalid.stdout, invalid
+                assert b"Unsupported or invalid relocatable bzImage/initrd" in invalid.stderr, invalid
+            linked = subprocess.run(command + [str(kernel_link), str(initrd), "32", "100", "reference"],
+                                    capture_output=True, timeout=30)
+            assert linked.returncode == 3 and linked.stdout == b"cI", linked
         kernel.write_bytes(image(long_rep=True))
         repeated = subprocess.run(command + [str(kernel), str(initrd), "32", "20000", "reference"],
                                   capture_output=True, timeout=30)
