@@ -11,7 +11,7 @@ if str(ROOT) not in sys.path:
 
 from tools.isa.gaps import build_gap_matrix
 from tools.isa.coverage import _validate_evidence
-from tools.isa.xed_model import XedFormatError, load_json
+from tools.isa.xed_model import XedFormatError, load_json, require_source_lock
 
 
 class GapMatrixTests(unittest.TestCase):
@@ -194,6 +194,19 @@ class JsonInputTests(unittest.TestCase):
                     self.assertIsInstance(caught.exception.__cause__, RecursionError)
             path.write_text('{"nested": [{"id": 1}]}', encoding="utf-8")
             self.assertEqual(load_json(path), {"nested": [{"id": 1}]})
+
+
+    def test_source_lock_scope_rejects_every_wrong_json_type(self):
+        path = Path("lock.json")
+        source = {"name": "intel-xed", "url": "https://example.invalid/xed",
+                  "revision": "a" * 40, "license": "Apache-2.0"}
+        for invalid in (None, True, 1, 1.0, "", " base", "ALL", [], {}, ["base"], {"scope": "all"}):
+            with self.subTest(invalid=invalid):
+                with self.assertRaisesRegex(XedFormatError, r"lock\.json: default_scope must be base or all"):
+                    require_source_lock(dict(source, default_scope=invalid), path)
+        for valid in ("base", "all"):
+            lock = dict(source, default_scope=valid)
+            self.assertEqual(require_source_lock(lock, path), lock)
 
 
 class EvidencePathTests(unittest.TestCase):
