@@ -16,6 +16,9 @@ def main(runner, control):
             result = subprocess.run([runner, str(kib), probe, *extra], capture_output=True, text=True)
             assert result.returncode == status, result
             assert message in result.stdout + result.stderr, result
+            if message.startswith("EFI ConOut:"):
+                assert [line for line in result.stdout.splitlines(keepends=True)
+                        if line.startswith("EFI ConOut:")] == [message], result
 
         probe.write_bytes(image)
         check(0, "EFI return 0x0")
@@ -49,7 +52,7 @@ def main(runner, control):
         obj = probe.with_suffix(".o")
         binary = probe.with_suffix(".bin")
         for symbol, status, message in [
-            ("TEXT", 0, "EFI ConOut: Hi\\u001b[\\u000d\\u000a" + "\n"),
+            ("TEXT", 0, "EFI ConOut: Hi\\u001b[\\u000d\\u000a\\\\u001b" + "\n"),
             ("POOL", 0, "key=3"),
             ("MAX_ADDRESS", 0, "EFI return 0x0"),
             ("", 0, "EFI return 0x0"),
