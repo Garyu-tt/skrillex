@@ -12,15 +12,21 @@ def main(fragment, original, control, source="fragment_read.S", assembler_opts=(
         subprocess.run(["objcopy", "-O", "binary", "-j", ".text", root/"obj", root/"code"], check=True)
         code = (root/"code").read_bytes()
         image = bytearray(control.read_bytes())
+        if len(image) != 1024:
+            raise ValueError("expected a 1024-byte synthetic EFI control image")
         pe, = struct.unpack_from("<I", image, 60)
         section = pe + 24 + 240
+        if section + 40 > 512:
+            raise ValueError("synthetic EFI section header must fit before file data")
         size, offset = struct.unpack_from("<II", image, section+16)
-        assert size == offset == 512 and len(image) == 1024
+        if size != 512 or offset != 512:
+            raise ValueError("expected a single 512-byte synthetic EFI file sector")
         if source == "subdir_read.S":
             size = 1024  # Two file sectors within the original single RX page.
             struct.pack_into("<I", image, section+16, size)
             struct.pack_into("<I", image, pe+24+4, size)
-        assert len(code) <= size
+        if len(code) > size:
+            raise ValueError("assembled EFI probe exceeds the available file sectors")
         struct.pack_into("<I", image, section+8, len(code))
         image[offset:] = code.ljust(size, bytes(1))
         probe = root/"fragment.efi"
