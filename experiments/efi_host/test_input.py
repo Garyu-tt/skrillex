@@ -83,6 +83,12 @@ def main(runner, control):
         probe.write_bytes(fixture)
         check(2, "budget 1 exhausted after 1 instructions at 0x11002", extra=("1", "1"))
         check(0, "EFI return 0x0", extra=("1", "2"))
+        # Zero EFI status is not success if the guest returns with an unbalanced stack.
+        # POP RDX; PUSH RDX twice; XOR EAX,EAX; RET leaves RSP eight bytes too low.
+        fixture[raw:raw+6] = bytes.fromhex("5a 52 52 31 c0 c3")
+        probe.write_bytes(fixture)
+        check(2, "budget 4 exhausted after 4 instructions at 0x11005", extra=("1", "4"))
+        check(1, "EFI return 0x0", extra=("1", "5"))
         fixture[raw:raw+2] = bytes.fromhex("eb fe")
         probe.write_bytes(fixture)
         check(2, "budget 4096 exhausted after 4096 instructions at 0x11000")
