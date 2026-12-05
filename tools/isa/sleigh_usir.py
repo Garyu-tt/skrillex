@@ -32,8 +32,8 @@ BINARY = {
 }
 SHIFT = {"INT_LEFT":"SHL","INT_RIGHT":"LSHR","INT_SRIGHT":"ASHR"}
 COMPARE = {"INT_EQUAL":"ICMP_EQ","INT_NOTEQUAL":"ICMP_EQ",
-           "INT_LESS":"ICMP_ULT","INT_SLESS":"ICMP_SLT",
-           "INT_LESSEQUAL":"ICMP_ULT","INT_SLESSEQUAL":"ICMP_SLT"}
+           "INT_LESS":"ICMP_ULT","INT_SLESS":"ICMP_ULT",
+           "INT_LESSEQUAL":"ICMP_ULT","INT_SLESSEQUAL":"ICMP_ULT"}
 
 def width(v):
     bits = v.size * 8
@@ -222,7 +222,10 @@ class Compiler:
         elif name in COMPARE and len(args)==2 and width(args[0])==width(args[1]):
             a,b=(self.read(arg) for arg in args)
             if name.startswith("INT_S"):
-                a,b=self.signed(a,width(args[0])),self.signed(b,width(args[1]))
+                # Flipping the operand sign bit maps signed order into
+                # unsigned order, without requiring a new backend opcode.
+                bias=self.const(1<<(width(args[0])-1))
+                a,b=self.binary("IXOR",a,bias),self.binary("IXOR",b,bias)
             invert=name in ("INT_NOTEQUAL","INT_LESSEQUAL","INT_SLESSEQUAL")
             if name.endswith("LESSEQUAL"): a,b=b,a
             test=self.binary(COMPARE[name],a,b,1)
