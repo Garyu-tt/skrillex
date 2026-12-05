@@ -43,6 +43,17 @@ def main():
         initrd = pathlib.Path(temp) / "initrd"
         kernel.write_bytes(image())
         initrd.write_bytes(b"I")
+        # Reject malformed or out-of-range budgets before running guest code.
+        malformed = ("", " 32", "+32", "-32", "32 ", "32\n", "0x20",
+                     "18446744073709551616")
+        invalid = [(value, "100") for value in malformed + ("31", "1025", "0")]
+        invalid += [("32", value) for value in malformed +
+                    ("0", "2000000001", "18446744073709551615")]
+        for ram, budget in invalid:
+            rejected = subprocess.run(command + [str(kernel), str(initrd), ram, budget, "reference"],
+                                      capture_output=True, timeout=30)
+            assert rejected.returncode == 2 and not rejected.stdout, rejected
+            assert b"Usage:" in rejected.stderr, rejected
         run = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
                              capture_output=True, timeout=30)
         assert run.returncode == 3, run.stderr
