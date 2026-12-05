@@ -384,6 +384,8 @@ def load_json(path: Path) -> object:
 
     try:
         return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=reject_duplicate_keys, parse_constant=reject_constant)
+    except UnicodeDecodeError as error:
+        raise XedFormatError(f"{path}: invalid UTF-8: {error}") from error
     except json.JSONDecodeError as error:
         raise XedFormatError(f"{path}: invalid JSON: {error}") from error
 

@@ -168,6 +168,20 @@ class JsonInputTests(unittest.TestCase):
             self.assertEqual(load_json(path), {"labels": ["NaN", "Infinity", "-Infinity"], "number": 1.5})
 
 
+    def test_invalid_utf8_is_a_domain_error(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "input.json"
+            for raw in (b'"\xff"', b'"\xc0\xaf"', b'"\xed\xa0\x80"', b'"\xe2\x82'):
+                with self.subTest(raw=raw):
+                    path.write_bytes(raw)
+                    with self.assertRaisesRegex(XedFormatError, "invalid UTF-8") as caught:
+                        load_json(path)
+                    self.assertIn(str(path), str(caught.exception))
+                    self.assertIsInstance(caught.exception.__cause__, UnicodeDecodeError)
+            path.write_text('{"label": "é漢"}', encoding="utf-8")
+            self.assertEqual(load_json(path), {"label": "é漢"})
+
+
 class EvidencePathTests(unittest.TestCase):
     def test_resolution_errors_are_domain_errors(self):
         for error in (RuntimeError("Symlink loop"), OSError("I/O failure"), ValueError("bad path")):
