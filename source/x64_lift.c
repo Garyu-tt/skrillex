@@ -232,24 +232,31 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_PUSH_FLAGS,
                                          .length = position, .operand16 = operand16};
     /* F6/F7 MUL and IMUL are ordinary lifted arithmetic, not system helpers. */
-    if (primary == 0xf7 && ((rex & 8u) || !operand16) &&
-        position < size && (code[position] & 0xf8u) == 0xf0u)
-        return (SkrX64SystemInstruction){.opcode = (rex & 8u) ? SKR_X64_SYSTEM_DIVIDE_UNSIGNED_QWORD
-                                                             : SKR_X64_SYSTEM_DIVIDE_UNSIGNED_DWORD,
-                                         .length = position + 1,
-                                         .register_index = (code[position] & 7u) | ((rex & 1u) << 3)};
-    if (primary == 0xf7 && !operand16 && !(rex & 8u) && position < size &&
-        (code[position] & 0x38u) == 0x38u) {
-        const unsigned modrm = code[position++];
-        if ((modrm >> 6) == 3u)
-            return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_DIVIDE_SIGNED_DWORD,
-                                             .length = position,
-                                             .register_index = (modrm & 7u) | ((rex & 1u) << 3)};
-        if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0, &decoded.address))
-            goto incomplete;
-        decoded.opcode = SKR_X64_SYSTEM_DIVIDE_SIGNED_DWORD_MEMORY;
-        decoded.length = position;
-        return decoded;
+    /* DIV/IDIV share a checked arithmetic helper with precise #DE delivery. */
+    if (primary == 0xf6 || primary == 0xf7) {
+        if (position == size) goto incomplete;
+        const unsigned modrm = code[position];
+        const unsigned group = (modrm >> 3) & 7u;
+        if (group >= 6) {
+            ++position;
+            decoded.opcode = SKR_X64_SYSTEM_DIVIDE;
+            decoded.width = primary == 0xf6 ? 1 : (rex & 8u) ? 8 : operand16 ? 2 : 4;
+            decoded.divide_signed = group == 7;
+            decoded.divide_memory = (modrm >> 6) != 3u;
+            if (decoded.divide_memory) {
+                if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0,
+                                           &decoded.address)) goto incomplete;
+            } else {
+                decoded.register_index = (modrm & 7u) | ((rex & 1u) << 3);
+                if (decoded.width == 1 && !rex && decoded.register_index >= 4) {
+                    decoded.register_index -= 4;
+                    decoded.register_shift = 8;
+                }
+            }
+            if (position > X64_MAX_INSTRUCTION_BYTES) return (SkrX64SystemInstruction){0};
+            decoded.length = position;
+            return decoded;
+        }
     }
     if (!operand16 && primary >= 0x50 && primary <= 0x5f) {
         decoded.opcode = (primary & 8u) ? SKR_X64_SYSTEM_POP_REGISTER : SKR_X64_SYSTEM_PUSH_REGISTER;

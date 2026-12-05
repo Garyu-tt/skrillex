@@ -785,6 +785,152 @@ static void verify_unsigned_dword_division(SkrX64RunMode mode) {
     }
 }
 
+static void verify_divide_family_matrix(SkrX64RunMode mode) {
+    const struct { unsigned bits, sign; uint64_t high, low, divisor, q, r; unsigned fault; } cases[] = {
+        {8,0,UINT64_C(0x0),UINT64_C(0x13),UINT64_C(0x5),UINT64_C(0x3),UINT64_C(0x4),0},
+        {8,0,UINT64_C(0xff),UINT64_C(0xed),UINT64_C(0x5),UINT64_C(0x2f),UINT64_C(0x2),1},
+        {8,0,UINT64_C(0x0),UINT64_C(0xff),UINT64_C(0x1),UINT64_C(0xff),UINT64_C(0x0),0},
+        {8,0,UINT64_C(0x1),UINT64_C(0x0),UINT64_C(0x3),UINT64_C(0x55),UINT64_C(0x1),0},
+        {8,0,UINT64_C(0x0),UINT64_C(0x11),UINT64_C(0x0),UINT64_C(0x0),UINT64_C(0x0),1},
+        {8,0,UINT64_C(0x1),UINT64_C(0x0),UINT64_C(0x1),UINT64_C(0x0),UINT64_C(0x0),1},
+        {8,0,UINT64_C(0x80),UINT64_C(0x0),UINT64_C(0xff),UINT64_C(0x80),UINT64_C(0x80),0},
+        {8,0,UINT64_C(0x0),UINT64_C(0x80),UINT64_C(0xff),UINT64_C(0x0),UINT64_C(0x80),0},
+        {8,0,UINT64_C(0xff),UINT64_C(0x80),UINT64_C(0x1),UINT64_C(0x80),UINT64_C(0x0),1},
+        {8,0,UINT64_C(0x0),UINT64_C(0x7f),UINT64_C(0xff),UINT64_C(0x0),UINT64_C(0x7f),0},
+        {8,1,UINT64_C(0x0),UINT64_C(0x13),UINT64_C(0x5),UINT64_C(0x3),UINT64_C(0x4),0},
+        {8,1,UINT64_C(0xff),UINT64_C(0xed),UINT64_C(0x5),UINT64_C(0xfd),UINT64_C(0xfc),0},
+        {8,1,UINT64_C(0x0),UINT64_C(0xff),UINT64_C(0x1),UINT64_C(0xff),UINT64_C(0x0),1},
+        {8,1,UINT64_C(0x1),UINT64_C(0x0),UINT64_C(0x3),UINT64_C(0x55),UINT64_C(0x1),0},
+        {8,1,UINT64_C(0x0),UINT64_C(0x11),UINT64_C(0x0),UINT64_C(0x0),UINT64_C(0x0),1},
+        {8,1,UINT64_C(0x1),UINT64_C(0x0),UINT64_C(0x1),UINT64_C(0x0),UINT64_C(0x0),1},
+        {8,1,UINT64_C(0x80),UINT64_C(0x0),UINT64_C(0xff),UINT64_C(0x0),UINT64_C(0x0),1},
+        {8,1,UINT64_C(0x0),UINT64_C(0x80),UINT64_C(0xff),UINT64_C(0x80),UINT64_C(0x0),0},
+        {8,1,UINT64_C(0xff),UINT64_C(0x80),UINT64_C(0x1),UINT64_C(0x80),UINT64_C(0x0),0},
+        {8,1,UINT64_C(0x0),UINT64_C(0x7f),UINT64_C(0xff),UINT64_C(0x81),UINT64_C(0x0),0},
+        {16,0,UINT64_C(0x0),UINT64_C(0x13),UINT64_C(0x5),UINT64_C(0x3),UINT64_C(0x4),0},
+        {16,0,UINT64_C(0xffff),UINT64_C(0xffed),UINT64_C(0x5),UINT64_C(0x332f),UINT64_C(0x2),1},
+        {16,0,UINT64_C(0x0),UINT64_C(0xffff),UINT64_C(0x1),UINT64_C(0xffff),UINT64_C(0x0),0},
+        {16,0,UINT64_C(0x1),UINT64_C(0x0),UINT64_C(0x3),UINT64_C(0x5555),UINT64_C(0x1),0},
+        {16,0,UINT64_C(0x0),UINT64_C(0x11),UINT64_C(0x0),UINT64_C(0x0),UINT64_C(0x0),1},
+        {16,0,UINT64_C(0x1),UINT64_C(0x0),UINT64_C(0x1),UINT64_C(0x0),UINT64_C(0x0),1},
+        {16,0,UINT64_C(0x8000),UINT64_C(0x0),UINT64_C(0xffff),UINT64_C(0x8000),UINT64_C(0x8000),0},
+        {16,0,UINT64_C(0x0),UINT64_C(0x8000),UINT64_C(0xffff),UINT64_C(0x0),UINT64_C(0x8000),0},
+        {16,0,UINT64_C(0xffff),UINT64_C(0x8000),UINT64_C(0x1),UINT64_C(0x8000),UINT64_C(0x0),1},
+        {16,0,UINT64_C(0x0),UINT64_C(0x7fff),UINT64_C(0xffff),UINT64_C(0x0),UINT64_C(0x7fff),0},
+        {16,1,UINT64_C(0x0),UINT64_C(0x13),UINT64_C(0x5),UINT64_C(0x3),UINT64_C(0x4),0},
+        {16,1,UINT64_C(0xffff),UINT64_C(0xffed),UINT64_C(0x5),UINT64_C(0xfffd),UINT64_C(0xfffc),0},
+        {16,1,UINT64_C(0x0),UINT64_C(0xffff),UINT64_C(0x1),UINT64_C(0xffff),UINT64_C(0x0),1},
+        {16,1,UINT64_C(0x1),UINT64_C(0x0),UINT64_C(0x3),UINT64_C(0x5555),UINT64_C(0x1),0},
+        {16,1,UINT64_C(0x0),UINT64_C(0x11),UINT64_C(0x0),UINT64_C(0x0),UINT64_C(0x0),1},
+        {16,1,UINT64_C(0x1),UINT64_C(0x0),UINT64_C(0x1),UINT64_C(0x0),UINT64_C(0x0),1},
+        {16,1,UINT64_C(0x8000),UINT64_C(0x0),UINT64_C(0xffff),UINT64_C(0x0),UINT64_C(0x0),1},
+        {16,1,UINT64_C(0x0),UINT64_C(0x8000),UINT64_C(0xffff),UINT64_C(0x8000),UINT64_C(0x0),0},
+        {16,1,UINT64_C(0xffff),UINT64_C(0x8000),UINT64_C(0x1),UINT64_C(0x8000),UINT64_C(0x0),0},
+        {16,1,UINT64_C(0x0),UINT64_C(0x7fff),UINT64_C(0xffff),UINT64_C(0x8001),UINT64_C(0x0),0},
+        {32,0,UINT64_C(0x0),UINT64_C(0x13),UINT64_C(0x5),UINT64_C(0x3),UINT64_C(0x4),0},
+        {32,0,UINT64_C(0xffffffff),UINT64_C(0xffffffed),UINT64_C(0x5),UINT64_C(0x3333332f),UINT64_C(0x2),1},
+        {32,0,UINT64_C(0x0),UINT64_C(0xffffffff),UINT64_C(0x1),UINT64_C(0xffffffff),UINT64_C(0x0),0},
+        {32,0,UINT64_C(0x1),UINT64_C(0x0),UINT64_C(0x3),UINT64_C(0x55555555),UINT64_C(0x1),0},
+        {32,0,UINT64_C(0x0),UINT64_C(0x11),UINT64_C(0x0),UINT64_C(0x0),UINT64_C(0x0),1},
+        {32,0,UINT64_C(0x1),UINT64_C(0x0),UINT64_C(0x1),UINT64_C(0x0),UINT64_C(0x0),1},
+        {32,0,UINT64_C(0x80000000),UINT64_C(0x0),UINT64_C(0xffffffff),UINT64_C(0x80000000),UINT64_C(0x80000000),0},
+        {32,0,UINT64_C(0x0),UINT64_C(0x80000000),UINT64_C(0xffffffff),UINT64_C(0x0),UINT64_C(0x80000000),0},
+        {32,0,UINT64_C(0xffffffff),UINT64_C(0x80000000),UINT64_C(0x1),UINT64_C(0x80000000),UINT64_C(0x0),1},
+        {32,0,UINT64_C(0x0),UINT64_C(0x7fffffff),UINT64_C(0xffffffff),UINT64_C(0x0),UINT64_C(0x7fffffff),0},
+        {32,1,UINT64_C(0x0),UINT64_C(0x13),UINT64_C(0x5),UINT64_C(0x3),UINT64_C(0x4),0},
+        {32,1,UINT64_C(0xffffffff),UINT64_C(0xffffffed),UINT64_C(0x5),UINT64_C(0xfffffffd),UINT64_C(0xfffffffc),0},
+        {32,1,UINT64_C(0x0),UINT64_C(0xffffffff),UINT64_C(0x1),UINT64_C(0xffffffff),UINT64_C(0x0),1},
+        {32,1,UINT64_C(0x1),UINT64_C(0x0),UINT64_C(0x3),UINT64_C(0x55555555),UINT64_C(0x1),0},
+        {32,1,UINT64_C(0x0),UINT64_C(0x11),UINT64_C(0x0),UINT64_C(0x0),UINT64_C(0x0),1},
+        {32,1,UINT64_C(0x1),UINT64_C(0x0),UINT64_C(0x1),UINT64_C(0x0),UINT64_C(0x0),1},
+        {32,1,UINT64_C(0x80000000),UINT64_C(0x0),UINT64_C(0xffffffff),UINT64_C(0x0),UINT64_C(0x0),1},
+        {32,1,UINT64_C(0x0),UINT64_C(0x80000000),UINT64_C(0xffffffff),UINT64_C(0x80000000),UINT64_C(0x0),0},
+        {32,1,UINT64_C(0xffffffff),UINT64_C(0x80000000),UINT64_C(0x1),UINT64_C(0x80000000),UINT64_C(0x0),0},
+        {32,1,UINT64_C(0x0),UINT64_C(0x7fffffff),UINT64_C(0xffffffff),UINT64_C(0x80000001),UINT64_C(0x0),0},
+        {64,0,UINT64_C(0x0),UINT64_C(0x13),UINT64_C(0x5),UINT64_C(0x3),UINT64_C(0x4),0},
+        {64,0,UINT64_C(0xffffffffffffffff),UINT64_C(0xffffffffffffffed),UINT64_C(0x5),UINT64_C(0x333333333333332f),UINT64_C(0x2),1},
+        {64,0,UINT64_C(0x0),UINT64_C(0xffffffffffffffff),UINT64_C(0x1),UINT64_C(0xffffffffffffffff),UINT64_C(0x0),0},
+        {64,0,UINT64_C(0x1),UINT64_C(0x0),UINT64_C(0x3),UINT64_C(0x5555555555555555),UINT64_C(0x1),0},
+        {64,0,UINT64_C(0x0),UINT64_C(0x11),UINT64_C(0x0),UINT64_C(0x0),UINT64_C(0x0),1},
+        {64,0,UINT64_C(0x1),UINT64_C(0x0),UINT64_C(0x1),UINT64_C(0x0),UINT64_C(0x0),1},
+        {64,0,UINT64_C(0x8000000000000000),UINT64_C(0x0),UINT64_C(0xffffffffffffffff),UINT64_C(0x8000000000000000),UINT64_C(0x8000000000000000),0},
+        {64,0,UINT64_C(0x0),UINT64_C(0x8000000000000000),UINT64_C(0xffffffffffffffff),UINT64_C(0x0),UINT64_C(0x8000000000000000),0},
+        {64,0,UINT64_C(0xffffffffffffffff),UINT64_C(0x8000000000000000),UINT64_C(0x1),UINT64_C(0x8000000000000000),UINT64_C(0x0),1},
+        {64,0,UINT64_C(0x0),UINT64_C(0x7fffffffffffffff),UINT64_C(0xffffffffffffffff),UINT64_C(0x0),UINT64_C(0x7fffffffffffffff),0},
+        {64,1,UINT64_C(0x0),UINT64_C(0x13),UINT64_C(0x5),UINT64_C(0x3),UINT64_C(0x4),0},
+        {64,1,UINT64_C(0xffffffffffffffff),UINT64_C(0xffffffffffffffed),UINT64_C(0x5),UINT64_C(0xfffffffffffffffd),UINT64_C(0xfffffffffffffffc),0},
+        {64,1,UINT64_C(0x0),UINT64_C(0xffffffffffffffff),UINT64_C(0x1),UINT64_C(0xffffffffffffffff),UINT64_C(0x0),1},
+        {64,1,UINT64_C(0x1),UINT64_C(0x0),UINT64_C(0x3),UINT64_C(0x5555555555555555),UINT64_C(0x1),0},
+        {64,1,UINT64_C(0x0),UINT64_C(0x11),UINT64_C(0x0),UINT64_C(0x0),UINT64_C(0x0),1},
+        {64,1,UINT64_C(0x1),UINT64_C(0x0),UINT64_C(0x1),UINT64_C(0x0),UINT64_C(0x0),1},
+        {64,1,UINT64_C(0x8000000000000000),UINT64_C(0x0),UINT64_C(0xffffffffffffffff),UINT64_C(0x0),UINT64_C(0x0),1},
+        {64,1,UINT64_C(0x0),UINT64_C(0x8000000000000000),UINT64_C(0xffffffffffffffff),UINT64_C(0x8000000000000000),UINT64_C(0x0),0},
+        {64,1,UINT64_C(0xffffffffffffffff),UINT64_C(0x8000000000000000),UINT64_C(0x1),UINT64_C(0x8000000000000000),UINT64_C(0x0),0},
+        {64,1,UINT64_C(0x0),UINT64_C(0x7fffffffffffffff),UINT64_C(0xffffffffffffffff),UINT64_C(0x8000000000000001),UINT64_C(0x0),0},
+    };
+    for (size_t i=0;i<sizeof cases/sizeof cases[0];++i) for (unsigned mem=0;mem<2;++mem) {
+        Fixture fixture;
+        init_fixture(&fixture);
+        const unsigned bits=cases[i].bits, width=bits/8;
+        const uint64_t mask=UINT64_MAX>>(64-bits);
+        const uint64_t upper=UINT64_C(0xaabbccdd12345678);
+        const uint64_t rip=CODE_VA+IDIV_MEMORY, address=STACK_VA0+0x28;
+        uint8_t code[6];
+        size_t n=0;
+        if (bits==16) code[n++]=0x66;
+        code[n++]=bits==64?0x49:0x41;
+        code[n++]=bits==8?0xf6:0xf7;
+        code[n++]=(uint8_t)((mem?0x41:0xc1)|((cases[i].sign?7u:6u)<<3));
+        if (mem) code[n++]=0x28;
+        memcpy(fixture.code+IDIV_MEMORY,code,n);
+        assert(skr_machine_write_le(&fixture.machine,STACK_PA0+0x28,width,cases[i].divisor)==SKR_MACHINE_OK);
+        const uint64_t leaf=STACK_PA0|(STACK_LEAF&~PTE_WRITE);
+        write64(&fixture.machine,leaf_address(STACK_VA0),leaf);
+        SkrX64SystemState state=initial_state(rip,STACK_VA1+0x100,0);
+        state.registers[0]=bits==8?(upper&~UINT64_C(0xffff))|(cases[i].high<<8)|cases[i].low:
+                           (upper&~mask)|cases[i].low;
+        state.registers[2]=bits==8?upper:(upper&~mask)|cases[i].high;
+        state.registers[9]=mem?STACK_VA0:(upper&~mask)|cases[i].divisor;
+        state.cr2=UINT64_C(0x1002000);
+        const SkrX64SystemState before=state;
+        SkrX64RunResult result;
+        if (mem) {
+            write64(&fixture.machine,leaf_address(STACK_VA0),0);
+            assert(run(&fixture,&state,1,mode,&result)==SKR_X64_RUN_INTERRUPT_FAULT);
+            assert(!result.instructions && result.interrupt_vector==SKR_X64_INTERRUPT_PAGE_FAULT_VECTOR);
+            assert(state.rip==rip && state.cr2==address && state.rflags==before.rflags &&
+                   state.defined_flags==before.defined_flags);
+            assert(!memcmp(state.registers,before.registers,sizeof state.registers));
+            write64(&fixture.machine,leaf_address(STACK_VA0),leaf);
+            state=before;
+        }
+        if (cases[i].fault) {
+            assert(run(&fixture,&state,1,mode,&result)==SKR_X64_RUN_INTERRUPT_FAULT);
+            assert(!result.instructions && result.interrupt_vector==SKR_X64_INTERRUPT_DIVIDE_ERROR_VECTOR);
+            assert(state.rip==rip && state.cr2==before.cr2 && state.rflags==before.rflags &&
+                   state.defined_flags==before.defined_flags);
+            assert(!memcmp(state.registers,before.registers,sizeof state.registers));
+        } else {
+            assert(run(&fixture,&state,1,mode,&result)==SKR_X64_RUN_BUDGET_EXHAUSTED);
+            assert(result.instructions==1 && state.rip==rip+n && !result.exception_entries);
+            uint64_t expected[16];
+            memcpy(expected,before.registers,sizeof expected);
+            if (bits==8) expected[0]=(before.registers[0]&~UINT64_C(0xffff))|(cases[i].r<<8)|cases[i].q;
+            else {
+                expected[0]=(bits==16?before.registers[0]&~mask:0)|cases[i].q;
+                expected[2]=(bits==16?before.registers[2]&~mask:0)|cases[i].r;
+            }
+            assert(!memcmp(state.registers,expected,sizeof expected));
+            assert(state.defined_flags==(UINT64_C(1)<<USIR_FLAG_DIRECTION));
+        }
+        assert(read_le(&fixture.machine,STACK_PA0+0x28,width)==cases[i].divisor);
+        if (mem) {
+            assert(result.memory_address==address && result.memory_width==width);
+            assert(read_le(&fixture.machine,leaf_address(STACK_VA0),8)==(leaf|PTE_ACCESSED));
+        } else assert(read_le(&fixture.machine,leaf_address(STACK_VA0),8)==leaf);
+    }
+}
+
 static void set_divide_error_gate(Fixture *fixture, uint64_t handler) {
     const uint64_t low = (handler & 0xffff) | ((uint64_t)BOOT_CS << 16) |
                          (UINT64_C(0x8e) << 40) | ((handler & UINT64_C(0xffff0000)) << 32);
@@ -2099,6 +2245,7 @@ static void verify_stack(SkrX64RunMode mode) {
     verify_pushf_split_faults_and_retry(mode);
     verify_pushf_ram_only(mode);
     verify_signed_dword_division(mode);
+    verify_divide_family_matrix(mode);
     verify_divide_error_and_retry(mode);
     verify_unsigned_qword_division(mode);
     verify_qword_multiplication(mode);
