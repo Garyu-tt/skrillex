@@ -7,7 +7,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 import json
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import sys
 
 try:
@@ -49,7 +49,8 @@ def _validate_evidence(evidence: object, where: str, repo_root: Path) -> list[st
             raise XedFormatError(f"{where}: evidence detail must be non-empty")
         if kind in {"test", "code"}:
             relative = detail.split("::", 1)[0]
-            if not relative or Path(relative).is_absolute():
+            # Evidence paths are repository-relative on both POSIX and Windows.
+            if not relative or Path(relative).is_absolute() or PureWindowsPath(relative).anchor:
                 raise XedFormatError(f"{where}: evidence path does not exist: {relative}")
             try:
                 candidate = (repo_root / relative).resolve()
