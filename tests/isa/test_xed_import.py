@@ -134,6 +134,32 @@ class XedParserTests(unittest.TestCase):
         with self.assertRaisesRegex(XedFormatError, "^datafiles/other.txt:1: unterminated record$"):
             parse_records("{", "datafiles/other.txt")
 
+    def test_empty_iclass_is_not_catalogued(self) -> None:
+        source = "datafiles/bad.txt"
+        for text, line in (
+            ("{\nICLASS:\n}", 2),
+            ("{\nICLASS: \t\nPATTERN: 0x90\n}", 2),
+            ("{\nICLASS: ADD\nICLASS:\n}", 3),
+            ("{\nICLASS:\nICLASS: ADD\n}", 2),
+        ):
+            with self.subTest(text=text):
+                record = parse_records(text, source)[0]
+                with self.assertRaises(XedFormatError) as caught:
+                    normalize_record(record, REVISION)
+                self.assertEqual(str(caught.exception), f"{source}:{line}: empty ICLASS")
+        missing = parse_records("{\nPATTERN: 0x90\n}", source)[0]
+        self.assertIsNone(normalize_record(missing, REVISION))
+        for text, expected in (
+            ("{\nICLASS: ADD\n}", ["ADD"]),
+            ("{\nICLASS: ADD\nICLASS: SUB\n}", ["ADD", "SUB"]),
+            ("{\nICLASS: \\\nADD\n}", ["ADD"]),
+        ):
+            with self.subTest(text=text):
+                form = normalize_record(parse_records(text, source)[0], REVISION)
+                assert form is not None
+                self.assertEqual(form["iclass"], expected[0])
+                self.assertEqual(form["fields"]["ICLASS"], expected)
+
     def test_unterminated_record_fails(self) -> None:
         with self.assertRaisesRegex(XedFormatError, "unterminated record"):
             parse_records("{\nICLASS: BAD\n", "bad.xed.txt")
