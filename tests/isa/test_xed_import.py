@@ -415,6 +415,38 @@ class CatalogAndCoverageTests(unittest.TestCase):
                     self.assertEqual(build_catalog(root, SOURCE, "base"), self.catalog)
                 self.assertEqual(build_catalog(root, SOURCE, "all"), expected)
 
+    def test_all_scope_rejects_extension_symlink_cycles(self) -> None:
+        root = self.xed_root.resolve()
+        extension = root / "datafiles" / "zz-cycle"
+        extension.mkdir()
+        config = extension / "files-extra.cfg"
+        instruction = extension / "extra.txt"
+        config.write_text("dec-instructions: extra.txt\n", encoding="utf-8")
+        instruction.write_bytes((root / "datafiles" / "xed-mini.xed.txt").read_bytes())
+        probe = extension / "link-probe"
+        try:
+            probe.symlink_to(instruction.name)
+        except (OSError, NotImplementedError) as error:
+            self.skipTest(f"symlink unavailable: {error}")
+        probe.unlink()
+        expected_base = discover_instruction_files(root, "base")
+        expected_all = discover_instruction_files(root, "all")
+        self.assertIn(instruction, expected_all)
+        for target in (config, instruction):
+            with self.subTest(target=target.name):
+                original = target.read_bytes()
+                target.unlink()
+                try:
+                    target.symlink_to(target.name)
+                    with self.assertRaises(XedFormatError) as caught:
+                        discover_instruction_files(root, "all")
+                    self.assertIn(target.name, str(caught.exception))
+                    self.assertEqual(discover_instruction_files(root, "base"), expected_base)
+                finally:
+                    target.unlink(missing_ok=True)
+                    target.write_bytes(original)
+                self.assertEqual(discover_instruction_files(root, "all"), expected_all)
+
     def test_all_scope_scan_errors_refuse_partial_catalog(self) -> None:
         root = self.xed_root.resolve()
         datafiles = root / "datafiles"
