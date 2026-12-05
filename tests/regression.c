@@ -3,6 +3,23 @@
 #include "../source/main.c"
 #undef main
 #include <assert.h>
+/* Exhaust the byte ADC/SBB ALU contract independently of instruction decode. */
+static void carry_alu8_matrix(void){
+ unsigned old_df=dflag;
+ for(unsigned g=2;g<=3;g++)for(unsigned a=0;a<256;a++)for(unsigned b=0;b<256;b++)for(unsigned carry=0;carry<2;carry++)for(unsigned df=0;df<2;df++){
+  int sa=a<128?(int)a:(int)a-256,sb=b<128?(int)b:(int)b-256;
+  int raw=g==2?(int)a+(int)b+(int)carry:(int)a-(int)b-(int)carry;
+  int signed_raw=g==2?sa+sb+(int)carry:sa-sb-(int)carry;
+  int nibble=g==2?(int)(a%16)+(int)(b%16)+(int)carry:(int)(a%16)-(int)(b%16)-(int)carry;
+  unsigned v=(unsigned)raw&255u,ones=0;
+  for(unsigned bits=v;bits;bits>>=1)ones+=bits&1u;
+  unsigned cf=raw<0||raw>255,of=signed_raw< -128||signed_raw>127,af=nibble<0||nibble>15;
+  cflag=carry;oflag=!of;aflag=!af;zflag=v!=0;sflag=!(v>=128);pflag=ones%2;dflag=df;
+  assert(alu8(g,a,b)==v);
+  assert(cflag==cf&&oflag==of&&aflag==af&&zflag==(v==0)&&sflag==(v>=128)&&pflag==(ones%2==0)&&dflag==df);
+ }
+ dflag=old_df;
+}
 static void instruction_fixture(void) {
  static const uint8_t program[]={
   0xb8,0x81,0x80,0x34,0x12, /* mov eax,12348081h */
@@ -617,4 +634,4 @@ static void d3d_fixture(void){
  assert(d3d_fixture_call(com_token(dev,2),(uint32_t[]){dev},1)==0&&!color_buffer&&!depth_buffer&&!d3d_root.refs);
  d3d_cleanup();free(image);free(stack);free(heap);image=stack=heap=NULL;size=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
