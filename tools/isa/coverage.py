@@ -315,8 +315,12 @@ def _publish_summary(target: Path, rendered: bytes) -> None:
 
 
 def _summary_matches(target: Path, rendered: bytes) -> bool:
-    """Compare exact bytes without reading an arbitrarily large stale summary."""
-    if not target.is_file():
+    """Compare exact bytes of a regular summary, without following a final symlink."""
+    try:
+        mode = target.lstat().st_mode
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISREG(mode):
         return False
     with target.open("rb") as stream:
         return stream.read(len(rendered) + 1) == rendered
