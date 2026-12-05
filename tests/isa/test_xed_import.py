@@ -207,6 +207,32 @@ class CatalogAndCoverageTests(unittest.TestCase):
         finally:
             config.write_bytes(original)
 
+    def test_resolution_failure_has_source_and_cause(self) -> None:
+        root = self.xed_root.resolve()
+        config = root / "datafiles" / "files.cfg"
+        target = config.parent / "xed-mini.xed.txt"
+        original_bytes = config.read_bytes()
+        original_resolve = Path.resolve
+        try:
+            config.write_text("# comment\ndec-instructions: xed-mini.xed.txt\n", encoding="utf-8")
+            for failing_path, source in ((root, str(root)), (config, str(config)),
+                                         (target, f"{config}:2")):
+                for error in (OSError("denied"), RuntimeError("loop")):
+                    with self.subTest(path=failing_path, error=error):
+                        def resolve(path, *args, **kwargs):
+                            if path == failing_path:
+                                raise error
+                            return original_resolve(path, *args, **kwargs)
+
+                        with patch.object(Path, "resolve", autospec=True, side_effect=resolve):
+                            with self.assertRaises(XedFormatError) as caught:
+                                discover_instruction_files(root, "base")
+                        self.assertIn(source + ": cannot resolve XED path:", str(caught.exception))
+                        self.assertIs(caught.exception.__cause__, error)
+            self.assertEqual(discover_instruction_files(root, "base"), [target.resolve()])
+        finally:
+            config.write_bytes(original_bytes)
+
     def test_instruction_reference_cannot_escape_xed_root(self) -> None:
         config = self.xed_root / "datafiles" / "files.cfg"
         original = config.read_bytes()
