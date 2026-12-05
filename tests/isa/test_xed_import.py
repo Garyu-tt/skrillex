@@ -294,6 +294,34 @@ class CatalogAndCoverageTests(unittest.TestCase):
                 self.assertIs(caught.exception.__cause__, failure)
         self.assertEqual(build_catalog(root, SOURCE, "base"), self.catalog)
 
+    def test_xed_stat_failures_preserve_source_and_cause(self) -> None:
+        root = self.xed_root.resolve()
+        datafiles = root / "datafiles"
+        config = datafiles / "files.cfg"
+        instruction = datafiles / "xed-mini.xed.txt"
+        original_stat = Path.stat
+        for target, source in ((datafiles, str(datafiles)), (config, str(config)),
+                               (instruction, f"{config}:1")):
+            for kind in (PermissionError, OSError, ValueError):
+                with self.subTest(target=target, kind=kind):
+                    failure = kind("injected stat failure")
+
+                    def fail(path, *args, **kwargs):
+                        if path == target:
+                            raise failure
+                        return original_stat(path, *args, **kwargs)
+
+                    # Isolate the type check from any stat calls inside Path.resolve.
+                    # The fixture paths are already absolute and contain no symlinks.
+                    with patch("tools.isa.xed_model._resolve_xed_path",
+                               side_effect=lambda path, source: path), patch.object(Path, "stat", fail):
+                        with self.assertRaises(XedFormatError) as caught:
+                            discover_instruction_files(root, "base")
+                    self.assertEqual(str(caught.exception),
+                                     f"{source}: cannot stat XED path: {target}")
+                    self.assertIs(caught.exception.__cause__, failure)
+                    self.assertEqual(build_catalog(root, SOURCE, "base"), self.catalog)
+
     def test_all_scope_scan_errors_refuse_partial_catalog(self) -> None:
         root = self.xed_root.resolve()
         datafiles = root / "datafiles"
