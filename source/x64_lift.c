@@ -743,9 +743,13 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             (!to_memory || group != 0)) return DECODE_UNSUPPORTED;
         if (locked_byte_immediate && !byte_memory_or && !(byte_and && to_memory))
             return DECODE_UNSUPPORTED;
-        const int adc = opcode == 0x83 && group == 2 &&
-                        (decoded.width == 32 ||
-                         (system_mode && decoded.width == 64 && !to_memory));
+        /* Complete unlocked Group 1 immediate family in System mode.
+           Keep the old non-System admission policy and LOCK allowlist separate. */
+        const int system_group1 = system_mode && immediate_group && !locked &&
+                                  !(opcode == 0x80 && operand16);
+        const int adc = group == 2 && (system_group1 ||
+                         (opcode == 0x83 && (decoded.width == 32 ||
+                          (system_mode && decoded.width == 64 && !to_memory))));
         const int sbb = immediate_group && group == 3;
         const int byte_register_or_xor = opcode == 0x80 && (group == 1 || group == 6) && !to_memory;
         const int word_and_imm8 = system_mode && opcode == 0x83 && group == 4;
@@ -762,7 +766,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
                                    segment == SKR_X64_ADDRESS_FLAT && !locked;
         const int memory_or = group == 1 && to_memory &&
                               ((opcode == 0x83 && decoded.width >= 32) || dword_or_imm32);
-        const int rmw_group = adc || sbb || byte_and || byte_memory_sub || byte_memory_or || byte_memory_add_or_xor ||
+        const int rmw_group = (system_group1 && group != 7) ||
+                              adc || sbb || byte_and || byte_memory_sub || byte_memory_or || byte_memory_add_or_xor ||
                               (opcode == 0x83 && (group == 0 || group == 5)) || locked_qword_add_immediate ||
                               memory_and || memory_or;
         if (!test_group && (to_memory || operand16 || opcode == 0x80) &&

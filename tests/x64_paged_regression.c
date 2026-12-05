@@ -1245,6 +1245,199 @@ static void verify_system_locked_qword_add_imm32(SkrX64RunMode mode) {
     }
 }
 
+static void verify_system_group1_immediate_matrix(SkrX64RunMode mode) {
+    /* Native x86 register arithmetic oracle cross-checked for all 112 vectors.
+       Register and memory immediate forms use the same architectural semantics. */
+    const struct { unsigned width, short_imm, group, carry; uint64_t value, flags; } cases[] = {
+        {8,0,0,0,UINT64_C(0x7f),0x801},
+        {8,0,0,1,UINT64_C(0x7f),0x801},
+        {8,0,1,0,UINT64_C(0xff),0x84},
+        {8,0,1,1,UINT64_C(0xff),0x84},
+        {8,0,2,0,UINT64_C(0x7f),0x801},
+        {8,0,2,1,UINT64_C(0x80),0x91},
+        {8,0,3,0,UINT64_C(0x7f),0x0},
+        {8,0,3,1,UINT64_C(0x7e),0x4},
+        {8,0,4,0,UINT64_C(0x80),0x80},
+        {8,0,4,1,UINT64_C(0x80),0x80},
+        {8,0,5,0,UINT64_C(0x7f),0x0},
+        {8,0,5,1,UINT64_C(0x7f),0x0},
+        {8,0,6,0,UINT64_C(0x7f),0x0},
+        {8,0,6,1,UINT64_C(0x7f),0x0},
+        {8,0,7,0,UINT64_C(0xff),0x0},
+        {8,0,7,1,UINT64_C(0xff),0x0},
+        {16,0,0,0,UINT64_C(0x80ff),0x84},
+        {16,0,0,1,UINT64_C(0x80ff),0x84},
+        {16,0,1,0,UINT64_C(0x80ff),0x84},
+        {16,0,1,1,UINT64_C(0x80ff),0x84},
+        {16,0,2,0,UINT64_C(0x80ff),0x84},
+        {16,0,2,1,UINT64_C(0x8100),0x94},
+        {16,0,3,0,UINT64_C(0x7fff),0x804},
+        {16,0,3,1,UINT64_C(0x7ffe),0x800},
+        {16,0,4,0,UINT64_C(0x0),0x44},
+        {16,0,4,1,UINT64_C(0x0),0x44},
+        {16,0,5,0,UINT64_C(0x7fff),0x804},
+        {16,0,5,1,UINT64_C(0x7fff),0x804},
+        {16,0,6,0,UINT64_C(0x80ff),0x84},
+        {16,0,6,1,UINT64_C(0x80ff),0x84},
+        {16,0,7,0,UINT64_C(0x807f),0x804},
+        {16,0,7,1,UINT64_C(0x807f),0x804},
+        {16,1,0,0,UINT64_C(0x7fff),0x805},
+        {16,1,0,1,UINT64_C(0x7fff),0x805},
+        {16,1,1,0,UINT64_C(0xffff),0x84},
+        {16,1,1,1,UINT64_C(0xffff),0x84},
+        {16,1,2,0,UINT64_C(0x7fff),0x805},
+        {16,1,2,1,UINT64_C(0x8000),0x95},
+        {16,1,3,0,UINT64_C(0x80ff),0x85},
+        {16,1,3,1,UINT64_C(0x80fe),0x81},
+        {16,1,4,0,UINT64_C(0x8000),0x84},
+        {16,1,4,1,UINT64_C(0x8000),0x84},
+        {16,1,5,0,UINT64_C(0x80ff),0x85},
+        {16,1,5,1,UINT64_C(0x80ff),0x85},
+        {16,1,6,0,UINT64_C(0x7fff),0x4},
+        {16,1,6,1,UINT64_C(0x7fff),0x4},
+        {16,1,7,0,UINT64_C(0x807f),0x85},
+        {16,1,7,1,UINT64_C(0x807f),0x85},
+        {32,0,0,0,UINT64_C(0x800000ff),0x84},
+        {32,0,0,1,UINT64_C(0x800000ff),0x84},
+        {32,0,1,0,UINT64_C(0x800000ff),0x84},
+        {32,0,1,1,UINT64_C(0x800000ff),0x84},
+        {32,0,2,0,UINT64_C(0x800000ff),0x84},
+        {32,0,2,1,UINT64_C(0x80000100),0x94},
+        {32,0,3,0,UINT64_C(0x7fffffff),0x804},
+        {32,0,3,1,UINT64_C(0x7ffffffe),0x800},
+        {32,0,4,0,UINT64_C(0x0),0x44},
+        {32,0,4,1,UINT64_C(0x0),0x44},
+        {32,0,5,0,UINT64_C(0x7fffffff),0x804},
+        {32,0,5,1,UINT64_C(0x7fffffff),0x804},
+        {32,0,6,0,UINT64_C(0x800000ff),0x84},
+        {32,0,6,1,UINT64_C(0x800000ff),0x84},
+        {32,0,7,0,UINT64_C(0x8000007f),0x804},
+        {32,0,7,1,UINT64_C(0x8000007f),0x804},
+        {32,1,0,0,UINT64_C(0x7fffffff),0x805},
+        {32,1,0,1,UINT64_C(0x7fffffff),0x805},
+        {32,1,1,0,UINT64_C(0xffffffff),0x84},
+        {32,1,1,1,UINT64_C(0xffffffff),0x84},
+        {32,1,2,0,UINT64_C(0x7fffffff),0x805},
+        {32,1,2,1,UINT64_C(0x80000000),0x95},
+        {32,1,3,0,UINT64_C(0x800000ff),0x85},
+        {32,1,3,1,UINT64_C(0x800000fe),0x81},
+        {32,1,4,0,UINT64_C(0x80000000),0x84},
+        {32,1,4,1,UINT64_C(0x80000000),0x84},
+        {32,1,5,0,UINT64_C(0x800000ff),0x85},
+        {32,1,5,1,UINT64_C(0x800000ff),0x85},
+        {32,1,6,0,UINT64_C(0x7fffffff),0x4},
+        {32,1,6,1,UINT64_C(0x7fffffff),0x4},
+        {32,1,7,0,UINT64_C(0x8000007f),0x85},
+        {32,1,7,1,UINT64_C(0x8000007f),0x85},
+        {64,0,0,0,UINT64_C(0x80000000000000ff),0x84},
+        {64,0,0,1,UINT64_C(0x80000000000000ff),0x84},
+        {64,0,1,0,UINT64_C(0x80000000000000ff),0x84},
+        {64,0,1,1,UINT64_C(0x80000000000000ff),0x84},
+        {64,0,2,0,UINT64_C(0x80000000000000ff),0x84},
+        {64,0,2,1,UINT64_C(0x8000000000000100),0x94},
+        {64,0,3,0,UINT64_C(0x7fffffffffffffff),0x804},
+        {64,0,3,1,UINT64_C(0x7ffffffffffffffe),0x800},
+        {64,0,4,0,UINT64_C(0x0),0x44},
+        {64,0,4,1,UINT64_C(0x0),0x44},
+        {64,0,5,0,UINT64_C(0x7fffffffffffffff),0x804},
+        {64,0,5,1,UINT64_C(0x7fffffffffffffff),0x804},
+        {64,0,6,0,UINT64_C(0x80000000000000ff),0x84},
+        {64,0,6,1,UINT64_C(0x80000000000000ff),0x84},
+        {64,0,7,0,UINT64_C(0x800000000000007f),0x804},
+        {64,0,7,1,UINT64_C(0x800000000000007f),0x804},
+        {64,1,0,0,UINT64_C(0x7fffffffffffffff),0x805},
+        {64,1,0,1,UINT64_C(0x7fffffffffffffff),0x805},
+        {64,1,1,0,UINT64_C(0xffffffffffffffff),0x84},
+        {64,1,1,1,UINT64_C(0xffffffffffffffff),0x84},
+        {64,1,2,0,UINT64_C(0x7fffffffffffffff),0x805},
+        {64,1,2,1,UINT64_C(0x8000000000000000),0x95},
+        {64,1,3,0,UINT64_C(0x80000000000000ff),0x85},
+        {64,1,3,1,UINT64_C(0x80000000000000fe),0x81},
+        {64,1,4,0,UINT64_C(0x8000000000000000),0x84},
+        {64,1,4,1,UINT64_C(0x8000000000000000),0x84},
+        {64,1,5,0,UINT64_C(0x80000000000000ff),0x85},
+        {64,1,5,1,UINT64_C(0x80000000000000ff),0x85},
+        {64,1,6,0,UINT64_C(0x7fffffffffffffff),0x4},
+        {64,1,6,1,UINT64_C(0x7fffffffffffffff),0x4},
+        {64,1,7,0,UINT64_C(0x800000000000007f),0x85},
+        {64,1,7,1,UINT64_C(0x800000000000007f),0x85},
+    };
+    for (size_t i=0;i<sizeof cases/sizeof cases[0];++i) {
+        const unsigned w=cases[i].width, bytes=w/8, g=cases[i].group;
+        const uint64_t mask=UINT64_MAX>>(64-w);
+        const uint64_t old=(UINT64_C(1)<<(w-1))|127;
+        const unsigned logical=g==1||g==4||g==6;
+        const uint64_t fixed=SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0x400);
+        const uint64_t expected_flags=fixed | cases[i].flags;
+        const uint64_t flag_mask=logical ? ~UINT64_C(0x10) : UINT64_MAX;
+        for (unsigned memory=0;memory<2;++memory) {
+            Fixture fixture;
+            init_fixture(&fixture);
+            uint8_t code[10];
+            size_t n=0;
+            if (w==16) code[n++]=0x66;
+            code[n++]=w==64 ? 0x49 : 0x41; /* REX.B: R9 or [R9+disp8]. */
+            code[n++]=w==8 ? 0x80 : cases[i].short_imm ? 0x83 : 0x81;
+            code[n++]=(uint8_t)((memory?0x41:0xc1)|(g<<3));
+            if (memory) code[n++]=0x28;
+            code[n++]=0x80;
+            if (w!=8 && !cases[i].short_imm)
+                for (unsigned j=1;j<(w==16?2u:4u);++j) code[n++]=0;
+            memcpy(fixture.code[0],code,n);
+            for (unsigned j=0;j<bytes;++j)
+                fixture.data[0][0x28+j]=(uint8_t)(old>>(8*j));
+            uint8_t before[2][PAGE], expected[2][PAGE];
+            memcpy(before,fixture.data,sizeof before);
+            memcpy(expected,before,sizeof expected);
+            SkrX64Lapic lapic={0};
+            assert(skr_x64_lapic_map(&lapic,&fixture.machine,SKR_X64_LAPIC_BASE)==SKR_MACHINE_OK);
+            const SkrX64SystemConfig config={.idt={.cs=8,.ss=16},.lapic=&lapic};
+            const uint64_t seed=UINT64_C(0x123456789abcdef0);
+            const uint64_t initial_register=(seed & ~mask)|old;
+            SkrX64SystemState state={
+                .registers={[9]=memory?DATA_VA:initial_register}, .rip=CODE_VA,
+                .rflags=fixed | (cases[i].carry?1:0) | UINT64_C(0x8d4),
+                .defined_flags=SKR_X64_SYSTEM_DEFINED_FLAGS
+            };
+            SkrX64SystemState initial=state;
+            SkrX64RunResult result;
+            const uint64_t leaf=get_entry(&fixture,3,DATA_VA);
+            if (memory && g!=7) {
+                put_entry(&fixture,3,DATA_VA,leaf & ~PTE_WRITE);
+                assert(skr_x64_run_system(&fixture.machine,&fixture.config,&config,CODE_VA,
+                       n,&state,1,mode,&result)==SKR_X64_RUN_INTERRUPT_FAULT);
+                assert(!result.instructions && state.rip==CODE_VA && state.cr2==DATA_VA+0x28);
+                assert(state.rflags==initial.rflags && state.defined_flags==initial.defined_flags);
+                assert(!memcmp(state.registers,initial.registers,sizeof state.registers));
+                assert(!memcmp(fixture.data,before,sizeof before));
+                assert(get_entry(&fixture,3,DATA_VA)==(leaf & ~PTE_WRITE));
+                put_entry(&fixture,3,DATA_VA,leaf);
+                for (unsigned j=0;j<bytes;++j)
+                    expected[0][0x28+j]=(uint8_t)(cases[i].value>>(8*j));
+            } else if (memory) {
+                /* CMP must not require write permission. */
+                put_entry(&fixture,3,DATA_VA,leaf & ~PTE_WRITE);
+            }
+            assert(skr_x64_run_system(&fixture.machine,&fixture.config,&config,CODE_VA,
+                   n,&state,1,mode,&result)==SKR_X64_RUN_BUDGET_EXHAUSTED);
+            assert(result.instructions==1 && state.rip==CODE_VA+n);
+            assert((state.rflags & flag_mask)==expected_flags);
+            assert(state.defined_flags==(SKR_X64_SYSTEM_DEFINED_FLAGS &
+                  ~(logical?(uint64_t)CMP_AF:UINT64_C(0))));
+            if (!memory && g!=7)
+                initial.registers[9]=(w==32?0:(initial_register & ~mask))|cases[i].value;
+            assert(!memcmp(state.registers,initial.registers,sizeof state.registers));
+            assert(!memcmp(fixture.data,expected,sizeof expected));
+            if (memory) {
+                assert(result.memory_width==bytes && result.memory_address==DATA_VA+0x28);
+                assert(leaf_ad(&fixture,DATA_VA)==(PTE_ACCESSED|(g==7?0:PTE_DIRTY)));
+            } else assert(!result.memory_width && !leaf_ad(&fixture,DATA_VA));
+            assert(!leaf_ad(&fixture,DATA_VA+PAGE));
+            if (mode==SKR_X64_RUN_NATIVE) assert(result.native_blocks==1);
+        }
+    }
+}
+
 static void verify_system_locked_memory_and_byte(SkrX64RunMode mode) {
     const uint64_t linux_rip = UINT64_C(0xffffffff837e83c2);
     const uint64_t first = UINT64_C(0xffffffff83782a80);
@@ -5444,6 +5637,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_paged_word_register_or(mode);
     verify_system_memory_and_dword_imm32(mode);
     verify_system_memory_or_dword_imm32(mode);
+    verify_system_group1_immediate_matrix(mode);
     verify_system_locked_qword_add_imm32(mode);
     verify_system_memory_or_dword_negative_disp8(mode);
     verify_system_locked_memory_and_byte(mode);
