@@ -76,6 +76,25 @@ class XedParserTests(unittest.TestCase):
                     path.write_text(source, encoding="utf-8")
                     self.assertEqual(load_json(path), {"😀": ["é", "😀"]})
 
+    def test_load_json_surrogate_boundaries_and_diagnostic_precedence(self) -> None:
+        cases = (
+            (r'"\ud83d\ude00\ud800"', "unpaired Unicode surrogate"),
+            (r'{"\udfff\ud83d\ude00":1}', "unpaired Unicode surrogate"),
+            (r'{"\ud83d\ude00":1,"😀":2,"bad":"\ud800"}', "duplicate JSON key"),
+            (r'["\ud800",1e999]', "finite float range"),
+            (r'["\ud800",NaN]', "invalid JSON constant"),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "fixture.json"
+            for source, diagnostic in cases:
+                with self.subTest(source=source):
+                    path.write_text(source, encoding="utf-8")
+                    with self.assertRaisesRegex(XedFormatError, diagnostic) as caught:
+                        load_json(path)
+                    self.assertIn(str(path), str(caught.exception))
+            path.write_text(r'["\ud800\udc00","\udbff\udfff"]', encoding="utf-8")
+            self.assertEqual(load_json(path), ["\U00010000", "\U0010ffff"])
+
     def test_canonical_json_refuses_coerced_object_keys(self) -> None:
         for value in ({1: "x"}, {True: "x"}, {None: "x"}, {1.5: "x"},
                       {"nested": [{2: 3}]}, {"tuple": ({3: 4},)}):
