@@ -40,9 +40,14 @@ jobs:
           debs=(./*.deb)
           test "${#debs[@]}" -eq 1
           deb=${debs[0]}
-          test "$(dpkg-deb -f "$deb" Package)" = "$package"
-          test "$(dpkg-deb -f "$deb" Version)" = "$version"
-          test "$(dpkg-deb -f "$deb" Architecture)" = amd64
+          test -f "$deb" && test ! -L "$deb" || exit 1
+          # Preserve the status of each metadata reader; a comparison alone masks it.
+          actual_package=$(dpkg-deb -f "$deb" Package)
+          actual_version=$(dpkg-deb -f "$deb" Version)
+          actual_arch=$(dpkg-deb -f "$deb" Architecture)
+          test "$actual_package" = "$package"
+          test "$actual_version" = "$version"
+          test "$actual_arch" = amd64
           # Refuse a reused extraction tree and ambiguous or unexpected images.
           mkdir extracted
           dpkg-deb -x "$deb" extracted
