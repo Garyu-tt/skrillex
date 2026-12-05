@@ -208,6 +208,42 @@ class CatalogAndCoverageTests(unittest.TestCase):
         finally:
             config.write_bytes(original)
 
+    def test_explicit_add_and_priority_directives_are_inventoried(self) -> None:
+        datafiles = self.xed_root / "datafiles"
+        base = datafiles / "files.cfg"
+        original = base.read_bytes()
+        extension = datafiles / "extension"
+        extension.mkdir()
+        config = extension / "files-extra.cfg"
+        copy_path = extension / "copy with space.txt"
+        shutil.copyfile(datafiles / "xed-mini.xed.txt", copy_path)
+        expected_base = [(datafiles / "xed-mini.xed.txt").resolve()]
+        expected_all = sorted(expected_base + [copy_path.resolve()])
+        try:
+            base.write_text("dec-instructions: xed-mini.xed.txt:2\n", encoding="utf-8")
+            for directive in ('add: dec-instructions: "copy with space.txt" : 3',
+                              'dec-instructions: copy with space.txt: -1',
+                              'add: dec-instructions: "copy with space.txt"'):
+                with self.subTest(directive=directive):
+                    config.write_text(directive + " # comment\n", encoding="utf-8")
+                    self.assertEqual(discover_instruction_files(self.xed_root, "base"), expected_base)
+                    self.assertEqual(discover_instruction_files(self.xed_root, "all"), expected_all)
+            for directive in ('add: dec-instructions: "copy with space.txt":bad',
+                              'dec-instructions: copy with space.txt:',
+                              'dec-instructions: copy with space.txt:2:3'):
+                with self.subTest(directive=directive):
+                    config.write_text(directive + "\n", encoding="utf-8")
+                    self.assertEqual(discover_instruction_files(self.xed_root, "base"), expected_base)
+                    with self.assertRaisesRegex(XedFormatError, "files-extra.cfg:1: invalid dec-instructions priority"):
+                        discover_instruction_files(self.xed_root, "all")
+            config.write_text('add: dec-instructions: "copy with space.txt":1\n', encoding="utf-8")
+            self.assertEqual(discover_instruction_files(self.xed_root, "all"), expected_all)
+        finally:
+            base.write_bytes(original)
+            config.unlink(missing_ok=True)
+            copy_path.unlink(missing_ok=True)
+            extension.rmdir()
+
     def test_instruction_reference_cannot_escape_xed_root(self) -> None:
         config = self.xed_root / "datafiles" / "files.cfg"
         original = config.read_bytes()
