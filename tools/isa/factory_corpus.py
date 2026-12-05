@@ -6,7 +6,7 @@ Run every generated USIR candidate on the host and actual A64 code under QEMU.
 from pathlib import Path
 import subprocess
 import sys
-from tools.isa.sleigh_usir import compile_one, render_c, Unsupported, Compiler
+from tools.isa.sleigh_usir import compile_one, render_c, Unsupported, Compiler, compile_ops
 from types import SimpleNamespace
 
 def build(out):
@@ -131,6 +131,24 @@ def build(out):
         try: compile_one(bytes.fromhex("00c8"),flag_contract=contract)
         except Unsupported: pass
         else: raise AssertionError("incorrect AF contract admitted")
+    # Schema checks must reject malformed contracts even without any P-code.
+    for bad in ([], {}, {"defined":[]}, {"defined":[],"undefined":[],"typo":0},
+                {"defined":None,"undefined":[]}, {"defined":"0","undefined":[]},
+                {"defined":[True],"undefined":[]}, {"defined":[2.0],"undefined":[]},
+                {"defined":[[2]],"undefined":[]}, {"defined":[0,0],"undefined":[]},
+                {"defined":[7],"undefined":[]}, {"defined":[0],"undefined":[0]},
+                {"defined":[2],"undefined":[],"auxiliary_from":{"operation":"INT_ADD","width":8.0}},
+                {"defined":[2],"undefined":[],"auxiliary_from":{"operation":"INT_ADD"}},
+                {"defined":[2],"undefined":[],"auxiliary_from":[]}):
+        compiler=Compiler()
+        for check in (lambda: compiler.finish(0x1000,1,bad),
+                      lambda: compile_ops(b"\x90",0x1000,"test",[],flag_contract=bad)):
+            try: check()
+            except Unsupported: pass
+            else: raise AssertionError(f"malformed flag contract admitted: {bad!r}")
+        assert not compiler.nodes, "invalid schema emitted nodes"
+    assert compile_ops(b"\x90",0x1000,"test",[],
+                       flag_contract={"defined":[],"undefined":[]})["length"]==1
     # Explicit negative controls: unsupported architectural effects are not NOPs.
     for raw_hex in ("488b01","c3","0f20c0","4801c8"):
         try: compile_one(bytes.fromhex(raw_hex))
