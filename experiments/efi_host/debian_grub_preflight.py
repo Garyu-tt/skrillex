@@ -10,6 +10,7 @@ import mmap
 import os
 from pathlib import Path
 import ssl
+import stat
 import struct
 import subprocess
 import sys
@@ -74,14 +75,24 @@ def check_profile(map_only, large_arena, first_entry, extended_entry, next_servi
         raise ValueError("select one execution or inspection profile")
 
 
+def read_regular(path, limit):
+    # Do not wait for a FIFO writer. Check the opened descriptor, not a
+    # pre-open path stat, so replacing a path cannot bypass the type check.
+    def opener(name, flags):
+        return os.open(name, flags | os.O_NONBLOCK | os.O_NOCTTY)
+
+    with open(path, "rb", opener=opener) as source:
+        if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+            raise ValueError("expected regular input file")
+        return source.read(limit)
+
+
 def preflight(path, anchor, map_only=False, large_arena=False, first_entry=False, extended_entry=False, next_service=False):
     check_profile(map_only, large_arena, first_entry, extended_entry, next_service)
-    with anchor.open("rb") as source:
-        der = source.read(8193)
+    der = read_regular(anchor, 8193)
     if hashlib.sha256(der).hexdigest() != CA_SHA:
         raise ValueError("unexpected Debian CA")
-    with path.open("rb") as source:
-        data = source.read(FILE_SIZE+1)
+    data = read_regular(path, FILE_SIZE+1)
     if len(data) != FILE_SIZE:
         raise ValueError("unexpected Debian GRUB file size")
     with sealed_file("debian-grub", data) as snapshot, sealed_file(
