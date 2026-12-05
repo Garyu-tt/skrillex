@@ -738,6 +738,7 @@ static void verify_qword_multiplication(SkrX64RunMode mode) {
             assert(!memcmp(state.registers, expected, sizeof expected));
             assert(state.rflags == (fixed | (cases[sample].overflow ? UINT64_C(0x801) : 0)));
             assert(state.defined_flags == defined);
+            if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
         }
     }
 }
