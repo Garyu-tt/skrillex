@@ -671,6 +671,23 @@ class CatalogAndCoverageTests(unittest.TestCase):
         self.assertIn("| Decode | 3 | 0 | 0 | 0 | 0 |", rendered)
         self.assertIn("Cataloguing an XED entry does not prove", rendered)
 
+    def test_summary_refuses_contradictory_form_count(self) -> None:
+        support = empty_support()
+        counts = validate_support(self.catalog, support, REPO_ROOT)
+        baseline = render_summary(self.catalog, support, counts)
+        self.assertIn("| Catalogued XED entries | 3 |", baseline)
+        for invalid in (0, 4, True, "3", 3.0, None):
+            with self.subTest(invalid=invalid):
+                catalog = copy.deepcopy(self.catalog)
+                catalog["statistics"]["catalogued_forms"] = invalid
+                with self.assertRaisesRegex(XedFormatError, "catalog.statistics.catalogued_forms does not match catalog.forms"):
+                    render_summary(catalog, support, counts)
+        catalog = copy.deepcopy(self.catalog)
+        del catalog["statistics"]["catalogued_forms"]
+        with self.assertRaisesRegex(XedFormatError, "catalog.statistics.catalogued_forms does not match catalog.forms"):
+            render_summary(catalog, support, counts)
+        self.assertEqual(render_summary(self.catalog, support, counts), baseline)
+
     def test_unknown_form_claim_is_rejected(self) -> None:
         support = empty_support()
         support["forms"] = {"xed:does-not-exist": {}}
