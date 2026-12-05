@@ -44,6 +44,31 @@ def width(v):
 FLAGS={"CF":0,"PF":1,"AF":2,"ZF":3,"SF":4,"OF":5,"DF":6}
 BOOL={"BOOL_AND":"IAND","BOOL_OR":"IOR","BOOL_XOR":"IXOR"}
 
+def validate_flag_contract(contract):
+    if contract is None:
+        return
+    if (type(contract) is not dict or
+        not {"defined","undefined"} <= contract.keys() or
+        not contract.keys() <= {"defined","undefined","auxiliary_from"}):
+        raise Unsupported("invalid flag contract schema")
+    for key in ("defined","undefined"):
+        values=contract[key]
+        if (type(values) not in (list,tuple) or
+            any(type(v) is not int or v not in FLAGS.values() for v in values) or
+            len(set(values)) != len(values)):
+            raise Unsupported("invalid flag contract IDs")
+    if set(contract["defined"]) & set(contract["undefined"]):
+        raise Unsupported("overlapping flag contract IDs")
+    supplement=contract.get("auxiliary_from")
+    if supplement is not None and (
+        type(supplement) is not dict or
+        set(supplement)!={"operation","width"} or
+        type(supplement["operation"]) is not str or
+        supplement["operation"] not in ("INT_ADD","INT_SUB") or
+        type(supplement["width"]) is not int or
+        supplement["width"] not in (8,16,32,64)):
+        raise Unsupported("invalid auxiliary flag supplement schema")
+
 class Compiler:
     def __init__(self,*,explore_flags=False):
         self.nodes = []
@@ -232,6 +257,7 @@ class Compiler:
         self.write(op.output,value)
 
     def finish(self,pc,length,flag_contract=None):
+        validate_flag_contract(flag_contract)
         for reg in sorted(self.dirty):
             self.nodes.append(dict(op="SET_REGISTER",inputs=[self.registers[reg]],auxiliary=reg))
         if flag_contract is not None:
@@ -293,6 +319,7 @@ def compile_one(code,pc=0x1000,*,context=None,flag_contract=None):
     return compile_ops(code[:length],pc,decoded[0].mnem,ops[1:],flag_contract=flag_contract)
 
 def compile_ops(code,pc,mnemonic,ops,*,explore_flags=False,flag_contract=None):
+    validate_flag_contract(flag_contract)
     compiler=Compiler(explore_flags=explore_flags or flag_contract is not None)
     for op in ops: compiler.lower(op)
     length=len(code)
