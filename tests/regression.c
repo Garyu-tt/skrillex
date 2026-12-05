@@ -819,4 +819,30 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Flag-only instructions must not alter registers, memory or unrelated flags. */
+static void flag_control_fixture(void){
+ uint8_t code[1];
+ const uint8_t ops[]={0x90,0xf8,0xf9,0xfc,0xfd};
+ base=0x400000;image=code;size=sizeof code;
+ for(unsigned form=0;form<sizeof ops;form++)for(unsigned seed=0;seed<128;seed++){
+  code[0]=ops[form];ip=base;fault=0;
+  for(unsigned j=0;j<8;j++)r[j]=0x89abcdefu+j*0x11111111u;
+  uint32_t before[8];memcpy(before,r,sizeof before);
+  zflag=seed&1;sflag=seed>>1&1;cflag=seed>>2&1;oflag=seed>>3&1;
+  pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
+  unsigned cf=form==1?0:form==2?1:(seed>>2)&1;
+  unsigned df=form==3?0:form==4?1:(seed>>6)&1;
+  unsigned old_steps=steps,old_trace=trace_count;
+  TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+  assert(step()&&!fault&&ip==base+1&&code[0]==ops[form]);
+  assert(!memcmp(r,before,sizeof before));
+  assert(cflag==cf&&dflag==df&&zflag==(seed&1)&&sflag==(seed>>1&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1));
+  assert(steps==old_steps+1&&trace_count==old_trace+1);
+  unsigned slot=old_trace%TRACE_LEN;
+  const TraceEntry *entry=&trace_ring[slot];
+  assert(entry->from==base&&entry->to==base+1&&entry->op==ops[form]&&entry->flags==(cf|((seed&1)<<1)|(((seed>>1)&1)<<2)|(((seed>>3)&1)<<3)));
+  for(unsigned j=0;j<TRACE_LEN;j++)if(j!=slot)assert(!memcmp(&trace_ring[j],&trace_before[j],sizeof trace_ring[j]));
+ }
+ image=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();flag_control_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
