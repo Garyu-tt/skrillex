@@ -465,6 +465,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     /* BMI1 is disabled in this profile, so F3 0F BC executes as BSF. */
     if (repeat_prefix && !bit_scan_forward) return DECODE_UNSUPPORTED;
     const int locked_compare_exchange = locked && secondary == 0xb1;
+    const int gs_byte_compare_exchange = system_mode && !locked &&
+                                         segment == SKR_X64_ADDRESS_GS && secondary == 0xb0;
     const int locked_add_exchange = locked && secondary == 0xc1;
     const int memory_bit_modify = system_mode && (rex & 8u) &&
                                   (secondary == 0xab || (locked && secondary == 0xb3));
@@ -520,13 +522,13 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const int sign_accumulator_pair = opcode == 0x99;
     const int byte_register_immediate = opcode >= 0xb0 && opcode <= 0xb7;
     const int byte_operand =
-        byte_register_immediate || byte_move || byte_compare || byte_or || opcode == 0x80 || opcode == 0xa8 || opcode == 0xf6 ||
+        gs_byte_compare_exchange || byte_register_immediate || byte_move || byte_compare || byte_or || opcode == 0x80 || opcode == 0xa8 || opcode == 0xf6 ||
         opcode == 0x18 || opcode == 0x1a || opcode == 0x1c ||
         opcode == 0x20 || opcode == 0x22 || opcode == 0x28 || opcode == 0x2a ||
         opcode == 0x30 || opcode == 0x32 || or_al || cmp_al;
     if ((segment != SKR_X64_ADDRESS_FLAT && !move && !compare && !immediate_group &&
          !test_group && !register_destination_alu && !sbb_modrm && !sub_modrm && !cmov &&
-         !extend_move && !multiply_immediate && !multiply_register && !prefetch && !gs_dword_or && !gs_qword_add && opcode != 0xff) ||
+         !extend_move && !multiply_immediate && !multiply_register && !prefetch && !gs_dword_or && !gs_qword_add && !gs_byte_compare_exchange && opcode != 0xff) ||
         (operand16 && !sized_move && !sized_compare && !immediate_group && opcode != 0xf7 &&
          opcode != 0xa9 && !register_destination_alu && !sbb_modrm && !sub_modrm && !sbb_accumulator &&
          !cmov && !setcc && !long_nop && !extend_move && !cmp_al && opcode != 0x25 && opcode != 0x3d &&
@@ -542,7 +544,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     decoded.width = byte_operand ? 8 : rex & 8u ? 64 : operand16 ? 16 : 32;
     unsigned reg_extension = (rex & 4u) << 1;
     unsigned rm_extension = (rex & 1u) << 3;
-    if (locked_compare_exchange || locked_add_exchange || memory_bit_modify || memory_bit_test) {
+    if (locked_compare_exchange || gs_byte_compare_exchange || locked_add_exchange ||
+        memory_bit_modify || memory_bit_test) {
         ++position; /* Two-byte memory opcode. */
         if (position == size) return DECODE_INCOMPLETE;
         const unsigned modrm = code[position++];
@@ -563,7 +566,11 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         decoded.memory_access.is_store = !memory_bit_test;
         decoded.memory_access.is_read_modify_write = !memory_bit_test;
         decoded.memory_access.is_read_only_alu = memory_bit_test;
-        decoded.compare_exchange = locked_compare_exchange;
+        if (gs_byte_compare_exchange) {
+            decoded.memory_access.segment = (uint8_t)segment;
+            decoded.source_shift = byte_register_shift(&decoded.source, rex);
+        }
+        decoded.compare_exchange = locked_compare_exchange || gs_byte_compare_exchange;
         decoded.add_exchange = locked_add_exchange;
         if (memory_bit_modify || memory_bit_test) {
             decoded.memory_access.is_bit_string = 1;
@@ -1142,11 +1149,12 @@ static int lift_extend_move(UsirProgram *program, const DecodedInstruction *inst
 }
 
 static int lift_compare_exchange(UsirProgram *program, UsirValue address,
-                                 UsirValue prior, unsigned width, unsigned source_register) {
+                                 UsirValue prior, unsigned width, unsigned source_register,
+                                 unsigned source_shift) {
     const UsirType operand_type = usir_type_integer(width);
     const UsirType i64 = usir_type_integer(64);
-    const UsirValue accumulator = read_register(program, width, 0);
-    const UsirValue source = read_register(program, width, source_register);
+    const UsirValue accumulator = read_move_register(program, width, 0, 0);
+    const UsirValue source = read_move_register(program, width, source_register, source_shift);
     if (!source || !emit_integer_alu(program, width, USIR_OP_ISUB, X64_FLAGS_ALU,
                                       accumulator, prior))
         return 0;
@@ -1155,6 +1163,13 @@ static int lift_compare_exchange(UsirProgram *program, UsirValue address,
     const UsirValue store[] = {
         address, usir_emit_value(program, USIR_OP_SELECT, operand_type, memory_choice, 3, 0, 0)
     };
+    if (width == 8) {
+        const UsirValue choice[] = {matched, accumulator, prior};
+        const UsirValue next = usir_emit_value(program, USIR_OP_SELECT, operand_type, choice, 3, 0, 0);
+        return store[1] && next &&
+               usir_emit_effect(program, USIR_OP_STORE, store, 2, 0, 0) == USIR_STATUS_OK &&
+               write_move_register(program, 8, 0, 0, next);
+    }
     /* A match preserves all of RAX. Only a mismatch writes EAX or RAX. */
     const UsirValue full_accumulator = width == 64 ? accumulator : read_register(program, 64, 0);
     const UsirValue observed = width == 64 ? prior
@@ -1236,7 +1251,8 @@ static int lift_memory(UsirProgram *program, const DecodedInstruction *instructi
         if (instruction->memory_sar_one)
             return lift_memory_sar_one(program, address, prior);
         if (instruction->compare_exchange)
-            return lift_compare_exchange(program, address, prior, width, instruction->source);
+            return lift_compare_exchange(program, address, prior, width, instruction->source,
+                                         instruction->source_shift);
         if (access->is_bit_string || instruction->memory_bit_immediate)
             return lift_memory_bit_test(program, address, prior, instruction);
         if (access->load_register_width) return lift_extend_move(program, instruction, prior);

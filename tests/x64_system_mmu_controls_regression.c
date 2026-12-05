@@ -2674,6 +2674,46 @@ static void verify_locked_memory_inc_dec(SkrX64RunMode mode) {
     verify_memory_inc_dec_aliases(mode, 1);
 }
 
+static void verify_gs_byte_cmpxchg(SkrX64RunMode mode) {
+    for (unsigned kind = 0; kind < 4; ++kind) {
+        Fixture fixture;
+        init_fixture(&fixture);
+        uint8_t cl[] = {0x65, 0x0f, 0xb0, 0x0f}; /* cmpxchg gs:[rdi],cl */
+        uint8_t ah[] = {0x65, 0x0f, 0xb0, 0x27}; /* cmpxchg gs:[rdi],ah */
+        uint8_t r9[] = {0x65, 0x44, 0x0f, 0xb0, 0x0f}; /* cmpxchg gs:[rdi],r9b */
+        const uint8_t *code = kind == 2 ? ah : kind == 3 ? r9 : cl;
+        const size_t length = kind == 3 ? sizeof r9 : sizeof cl;
+        memcpy(fixture.control, code, length);
+        write64(&fixture.machine, leaf_address(DATA_VA), DATA_PA | PTE_PRESENT | PTE_WRITE);
+        const uint64_t memory = UINT64_C(0x1966345895f2aa01);
+        write64(&fixture.machine, DATA_PA + DATA_OFFSET, memory);
+
+        SkrX64SystemState state = initial_state(0, CODE_VA);
+        state.segment_bases.gs = DATA_VA;
+        state.registers[7] = DATA_OFFSET;
+        state.registers[1] = 0x71;
+        state.registers[9] = 0xa9;
+        state.registers[0] = UINT64_C(0x8b4a79123712e901) - (kind == 1);
+        const uint64_t flags_base = SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF | RFLAGS_DF;
+        SkrX64RunResult result;
+        const SkrX64RunStatus status = run(&fixture, &prepared, &state, 1, mode, &result);
+        if (status != SKR_X64_RUN_BUDGET_EXHAUSTED)
+            fprintf(stderr, "GS byte CMPXCHG case %u: %s (native=%u ir=%u)\n",
+                    kind, skr_x64_run_status_name(status), (unsigned)result.native_status,
+                    (unsigned)result.ir_status);
+        assert(status == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == CODE_VA + length);
+        assert(result.memory_address == DATA_VA + DATA_OFFSET && result.memory_width == 1);
+        assert(state.registers[0] == UINT64_C(0x8b4a79123712e901));
+        assert(state.registers[1] == 0x71 && state.registers[7] == DATA_OFFSET && state.registers[9] == 0xa9);
+        assert(state.rflags == (flags_base | (kind == 1 ? 0x95u : 0x44u)));
+        const uint64_t byte = kind == 0 ? 0x71 : kind == 1 ? 1 : kind == 2 ? 0xe9 : 0xa9;
+        assert(read64(&fixture.machine, DATA_PA + DATA_OFFSET) == ((memory & ~UINT64_C(0xff)) | byte));
+        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+    }
+    puts("AMD64 System GS byte CMPXCHG, lanes and flags: PASS");
+}
+
 static void verify_locked_cmpxchg_memory(SkrX64RunMode mode) {
     const uint64_t pointer = DATA_VA + DATA_OFFSET;
     const uint64_t other = USER_DATA_VA + DATA_OFFSET;
@@ -3328,6 +3368,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_memory_inc_dec_aliases(mode, 0);
     verify_locked_memory_inc_dec(mode);
     verify_locked_cmpxchg_memory(mode);
+    verify_gs_byte_cmpxchg(mode);
     verify_locked_cmpxchg_dword_memory(mode);
     verify_locked_cmpxchg_dword_split(mode);
     verify_locked_memory_xadd(mode);
