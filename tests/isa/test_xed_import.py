@@ -91,8 +91,11 @@ class XedParserTests(unittest.TestCase):
         self.assertEqual(original_ids, shifted_ids)
 
     def test_stable_id_uses_encoding_identity_not_classification_metadata(self) -> None:
-        reclassified = self.text.replace("EXTENSION: BASE", "EXTENSION: FUTURE")
+        reclassified, replacements = re.subn(r"(?m)^EXTENSION\s*:\s*BASE$", "EXTENSION: FUTURE", self.text)
+        self.assertEqual(replacements, 1)
         changed = parse_records(reclassified, "datafiles/xed-mini.xed.txt")
+        self.assertEqual(normalize_record(self.records[0], REVISION)["extension"], "BASE")
+        self.assertEqual(normalize_record(changed[0], REVISION)["extension"], "FUTURE")
         original_ids = [normalize_record(record, REVISION)["id"] for record in self.records]
         changed_ids = [normalize_record(record, REVISION)["id"] for record in changed]
         self.assertEqual(original_ids, changed_ids)
@@ -492,6 +495,37 @@ class CatalogAndCoverageTests(unittest.TestCase):
                             originals + [dict(item, file=relative) for item in originals],
                             key=lambda item: (item["file"], item["line"]))
                     self.assertEqual(build_catalog(root, SOURCE, "all"), expected)
+                finally:
+                    config.unlink(missing_ok=True)
+                    duplicate.unlink(missing_ok=True)
+                    extension.rmdir()
+                self.assertEqual(build_catalog(root, SOURCE, "all"), baseline["all"])
+
+    def test_distinct_files_with_conflicting_metadata_refuse_catalog(self) -> None:
+        root = self.xed_root.resolve()
+        datafiles = root / "datafiles"
+        original = (datafiles / "xed-mini.xed.txt").read_text(encoding="utf-8")
+        conflicting, replacements = re.subn(r"(?m)^EXTENSION\s*:\s*BASE$", "EXTENSION: FUTURE", original)
+        self.assertEqual(replacements, 1)
+        original_add = normalize_record(parse_records(original, "original")[0], REVISION)
+        changed_add = normalize_record(parse_records(conflicting, "conflicting")[0], REVISION)
+        self.assertEqual(original_add["extension"], "BASE")
+        self.assertEqual(changed_add["extension"], "FUTURE")
+        self.assertEqual(original_add["id"], changed_add["id"])
+        baseline = {scope: build_catalog(root, SOURCE, scope) for scope in ("base", "all")}
+        for dirname in ("a-extension", "z-extension"):
+            with self.subTest(dirname=dirname):
+                extension = datafiles / dirname
+                extension.mkdir()
+                duplicate = extension / "copy.xed.txt"
+                config = extension / "files-extra.cfg"
+                try:
+                    duplicate.write_text(conflicting, encoding="utf-8")
+                    config.write_text("dec-instructions: copy.xed.txt\n", encoding="utf-8")
+                    self.assertEqual(build_catalog(root, SOURCE, "base"), baseline["base"])
+                    with self.assertRaises(XedFormatError) as caught:
+                        build_catalog(root, SOURCE, "all")
+                    self.assertEqual(str(caught.exception), f"stable ID collision for {original_add['id']}")
                 finally:
                     config.unlink(missing_ok=True)
                     duplicate.unlink(missing_ok=True)
