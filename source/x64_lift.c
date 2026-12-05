@@ -66,6 +66,7 @@ typedef struct DecodedInstruction {
     unsigned memory_bit_immediate;
     unsigned shift_from_cl;
     unsigned narrow_shift_family;
+    unsigned rotate_family;
     unsigned memory_sar_one;
     unsigned memory_negate;
     unsigned wide_multiply; /* 1 = unsigned MUL, 2 = signed IMUL. */
@@ -518,6 +519,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const int immediate_group = opcode == 0x80 || opcode == 0x81 || opcode == 0x83;
     const int test_group = opcode == 0xf6 || opcode == 0xf7;
     const int byte_shift = opcode == 0xc0 || opcode == 0xd0 || opcode == 0xd2;
+    const int system_rotate = system_mode && segment == SKR_X64_ADDRESS_FLAT && !locked &&
+        ((byte_shift && !operand16) || opcode == 0xc1 || opcode == 0xd1 || opcode == 0xd3);
     const int system_narrow_shift = system_mode && segment == SKR_X64_ADDRESS_FLAT && !locked &&
         ((byte_shift && !operand16) ||
          (operand16 && !(rex & 8u) &&
@@ -551,7 +554,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
          !byte_or && !word_memory_alu && !byte_register_immediate && !extend_accumulator &&
          !sign_accumulator_pair &&
          !(opcode == 0x90 && !rex) && opcode != 0xc1 &&
-         !(system_mode && opcode == 0xd1) && !system_narrow_shift &&
+         !(system_mode && opcode == 0xd1) && !system_narrow_shift && !system_rotate &&
          !((multiply_immediate || multiply_register) && ((rex & 8u) ||
             (system_mode && segment == SKR_X64_ADDRESS_FLAT)))))
         return DECODE_UNSUPPORTED;
@@ -696,6 +699,21 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         decoded.compare_only = 1;
         decoded.immediate = sign_extend(read_le(code + position, count), count * 8);
         position += count;
+    } else if (system_rotate && position < size && (code[position] >> 6) == 3u &&
+               ((code[position] >> 3) & 7u) <= 1u) {
+        const unsigned modrm = code[position++];
+        decoded.kind = (modrm & 8u) ? X64_ROTATE_RIGHT_IMMEDIATE : X64_ROTATE_LEFT_IMMEDIATE;
+        if (byte_shift) decoded.width = 8;
+        decoded.destination = (modrm & 7u) | rm_extension;
+        if (byte_shift) decoded.destination_shift = byte_register_shift(&decoded.destination, rex);
+        decoded.rotate_family = 1;
+        if (opcode == 0xd2 || opcode == 0xd3) decoded.shift_from_cl = 1;
+        else if (opcode == 0xc0 || opcode == 0xc1) {
+            if (position == size) return DECODE_INCOMPLETE;
+            decoded.immediate = code[position++] & (decoded.width == 64 ? 63u : 31u);
+        } else decoded.immediate = 1;
+    } else if (system_rotate && position == size) {
+        return DECODE_INCOMPLETE;
     } else if (system_narrow_shift && position < size &&
                (code[position] >> 6) == 3u &&
                (((code[position] >> 3) & 7u) == 4u ||
@@ -1935,7 +1953,53 @@ static int lift_shift(UsirProgram *program, const DecodedInstruction *instructio
     return set_register(program, dest, shifted);
 }
 
+/* One widened rotate lowering for every System register width/count form.
+   The masked instruction count governs flags; its modulo-width distance
+   governs the data rotation. Neither shift can reach the host word size. */
+static int lift_rotate_family(UsirProgram *program, const DecodedInstruction *instruction) {
+    const unsigned width = instruction->width, lane = instruction->destination_shift;
+    const unsigned dest = instruction->destination;
+    const int rightward = instruction->kind == X64_ROTATE_RIGHT_IMMEDIATE;
+    const uint64_t mask_bits = UINT64_MAX >> (64 - width);
+    const UsirType i1 = usir_type_integer(1);
+    const UsirValue zero = constant(program,64,0), one = constant(program,64,1);
+    const UsirValue mask = constant(program,64,mask_bits);
+    const UsirValue prior = read_register(program,64,dest);
+    const UsirValue source = binary(program,USIR_OP_IAND,64,
+        lane ? binary(program,USIR_OP_LSHR,64,prior,constant(program,64,lane)) : prior,mask);
+    const UsirValue count = instruction->shift_from_cl ?
+        binary(program,USIR_OP_IAND,64,read_register(program,64,1),
+               constant(program,64,width==64?63u:31u)) :
+        constant(program,64,instruction->immediate);
+    const UsirValue distance_mask = constant(program,64,width-1);
+    const UsirValue distance = binary(program,USIR_OP_IAND,64,count,distance_mask);
+    const UsirValue complement = binary(program,USIR_OP_IAND,64,
+        binary(program,USIR_OP_ISUB,64,zero,distance),distance_mask);
+    const UsirValue left = binary(program,USIR_OP_SHL,64,source,rightward?complement:distance);
+    const UsirValue right = binary(program,USIR_OP_LSHR,64,source,rightward?distance:complement);
+    const UsirValue value = binary(program,USIR_OP_IAND,64,
+        binary(program,USIR_OP_IOR,64,left,right),mask);
+    const UsirValue nonzero = binary(program,USIR_OP_ICMP_ULT,1,zero,count);
+    const UsirValue single = binary(program,USIR_OP_ICMP_EQ,1,count,one);
+    const UsirValue multiple = binary(program,USIR_OP_ICMP_ULT,1,one,count);
+    const UsirValue msb = usir_emit_value(program,USIR_OP_EXTRACT_BIT,i1,&value,1,width-1,0);
+    const UsirValue carry = rightward ? msb :
+        usir_emit_value(program,USIR_OP_EXTRACT_BIT,i1,&value,1,0,0);
+    const UsirValue second = rightward ?
+        usir_emit_value(program,USIR_OP_EXTRACT_BIT,i1,&value,1,width-2,0) : carry;
+    const UsirValue overflow = binary(program,USIR_OP_IXOR,1,msb,second);
+    if (!set_flag_when(program,nonzero,USIR_FLAG_CARRY,carry) ||
+        !set_flag_when(program,single,USIR_FLAG_OVERFLOW,overflow) ||
+        usir_emit_effect(program,USIR_OP_UNDEFINE_FLAG_IF,&multiple,1,0,USIR_FLAG_OVERFLOW)!=USIR_STATUS_OK)
+        return 0;
+    if (width >= 32) return set_register(program,dest,value);
+    const UsirValue neighbors = binary(program,USIR_OP_IAND,64,prior,constant(program,64,~(mask_bits<<lane)));
+    const UsirValue placed = lane ? binary(program,USIR_OP_SHL,64,value,constant(program,64,lane)) : value;
+    return set_register(program,dest,binary(program,USIR_OP_IOR,64,neighbors,placed));
+}
+
 static int lift_rotate_immediate(UsirProgram *program, const DecodedInstruction *instruction) {
+    if (instruction->rotate_family) return lift_rotate_family(program,instruction);
     const unsigned width = instruction->width;
     const int rightward = instruction->kind == X64_ROTATE_RIGHT_IMMEDIATE;
     const unsigned value_width = width == 16 ? 64 : width;
