@@ -384,6 +384,50 @@ class CatalogAndCoverageTests(unittest.TestCase):
                         backup.rename(target)
                     self.assertEqual(build_catalog(root, SOURCE, scope), expected)
 
+    def test_dec_instruction_directive_rejects_trailing_noncomment_tokens(self) -> None:
+        root = self.xed_root.resolve()
+        datafiles = root / "datafiles"
+        base = datafiles / "files.cfg"
+        original = base.read_bytes()
+        base_file = datafiles / "xed-mini.xed.txt"
+        extension = datafiles / "extension"
+        extension.mkdir()
+        extra_file = extension / "extra.txt"
+        extra_file.write_bytes(base_file.read_bytes())
+        config = extension / "files-extra.cfg"
+        config.write_text("dec-instructions: extra.txt\n", encoding="utf-8")
+        expected = {"base": [base_file], "all": [extra_file, base_file]}
+        for path, name, scopes in (
+            (base, base_file.name, ("base", "all")),
+            (config, extra_file.name, ("all",)),
+        ):
+            saved = path.read_bytes()
+            try:
+                for token in (name, f'"{name}"', f"'{name}'"):
+                    for tail in ("", " \t # comment with extra words", "# comment"):
+                        with self.subTest(config=path.name, token=token, tail=tail):
+                            path.write_text(f"dec-instructions: {token}{tail}\n", encoding="utf-8")
+                            for scope in ("base", "all"):
+                                self.assertEqual(discover_instruction_files(root, scope), expected[scope])
+                    for tail in (" another.txt", "\tunexpected # comment"):
+                        with self.subTest(config=path.name, token=token, tail=tail):
+                            # A valid preceding directive must not hide malformed later input.
+                            path.write_text(f"dec-instructions: {name}\ndec-instructions: {token}{tail}\n", encoding="utf-8")
+                            malformed = path.read_bytes()
+                            for scope in scopes:
+                                with self.assertRaises(XedFormatError) as caught:
+                                    discover_instruction_files(root, scope)
+                                self.assertEqual(str(caught.exception), f"{path}:2: trailing text after dec-instructions path")
+                            if path == config:
+                                self.assertEqual(discover_instruction_files(root, "base"), expected["base"])
+                            self.assertEqual(path.read_bytes(), malformed)
+            finally:
+                path.write_bytes(saved)
+            for scope in ("base", "all"):
+                self.assertEqual(discover_instruction_files(root, scope), expected[scope])
+        self.assertEqual(base.read_bytes(), original)
+        self.assertEqual(extra_file.read_bytes(), base_file.read_bytes())
+
     def test_all_scope_requires_base_configuration_with_instruction_entries(self) -> None:
         root = self.xed_root.resolve()
         datafiles = root / "datafiles"
