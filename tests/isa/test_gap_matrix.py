@@ -262,6 +262,42 @@ class GapMatrixTests(unittest.TestCase):
         self.assertEqual(build_gap_matrix(self.catalog, self.support, ROOT)["entry_count"], 3)
 
 
+    def test_nonobject_inputs(self):
+        import contextlib
+        import io
+        import json
+        from tools.isa.gaps import main
+
+        source = {"name": "intel-xed", "revision": "fixture"}
+        valid_catalog = {"schema_version": 1, "architecture": "x86",
+                         "catalog_state": "catalogued", "scope": "all", "source": source,
+                         "forms": [{"id": "a", "iclass": "ADD", "state": "catalogued"}]}
+        valid_support = {"schema_version": 1, "architecture": "x86",
+                         "catalog_source": source, "forms": {}}
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog_path, support_path, output = (root / name for name in ("catalog.json", "support.json", "out.json"))
+            for invalid in (None, [], [1], "text", 0, 1.5, True, False):
+                for where in ("catalog", "support overlay"):
+                    with self.subTest(where=where, invalid=invalid):
+                        catalog = invalid if where == "catalog" else valid_catalog
+                        support = invalid if where == "support overlay" else valid_support
+                        with self.assertRaisesRegex(XedFormatError, where + " must be a JSON object"):
+                            build_gap_matrix(catalog, support, root)
+                        catalog_path.write_text(json.dumps(catalog), encoding="utf-8")
+                        support_path.write_text(json.dumps(support), encoding="utf-8")
+                        output.write_bytes(b"old report")
+                        with contextlib.redirect_stdout(io.StringIO()) as stdout, contextlib.redirect_stderr(io.StringIO()) as stderr:
+                            status = main(["--catalog", str(catalog_path), "--support", str(support_path), "--output", str(output)])
+                        self.assertEqual(status, 2)
+                        self.assertEqual(stdout.getvalue(), "")
+                        self.assertEqual(stderr.getvalue(), "error: " + where + " must be a JSON object\n")
+                        self.assertEqual(output.read_bytes(), b"old report")
+                        self.assertEqual(json.loads(catalog_path.read_text()), catalog)
+                        self.assertEqual(json.loads(support_path.read_text()), support)
+            self.assertEqual(build_gap_matrix(valid_catalog, valid_support, root)["entry_count"], 1)
+
+
 class JsonInputTests(unittest.TestCase):
     def test_duplicate_keys_are_rejected_at_every_object_depth(self):
         with TemporaryDirectory() as directory:
