@@ -234,6 +234,8 @@ def normalize_record(record: XedRecord, revision: str) -> dict[str, object] | No
     iclasses = fields.get("ICLASS", [])
     if not iclasses:
         return None
+    if len(set(iclasses)) > 1:
+        raise XedFormatError(f"{record.source}:{record.start_line}: conflicting ICLASS values")
     identity: dict[str, object] = {
         "iclass": iclasses,
         "iform": fields.get("IFORM", []),
