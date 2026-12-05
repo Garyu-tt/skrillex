@@ -190,6 +190,40 @@ static void check_efi_relocations(void) {
     put_le(directory + 4, 23, 4); /* truncated second block */
     assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_INVALID_FORMAT);
     assert(!image.bytes);
+
+    /* Each check uses valid relocation framing except for the named invariant. */
+    put_le(directory + 4, 24, 4);
+    put_le(block, CODE_RVA + 1, 4); /* unaligned page, otherwise mapped target */
+    assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_INVALID_FORMAT);
+    assert(!image.bytes);
+    put_le(block, CODE_RVA, 4);
+
+    put_le(block + 12, MULTI_IMAGE_SIZE, 4);
+    put_le(block + 20, 0, 2); /* ABSOLUTE only, so no operand check hides the bad page */
+    assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_INVALID_FORMAT);
+    assert(!image.bytes);
+    put_le(block + 12, 0x4000, 4);
+    put_le(block + 20, 0xa001, 2);
+
+    memcpy(file + 0x800, block, 24); /* valid table bytes in writable data */
+    put_le(directory, 0x4000, 4);
+    assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_INVALID_FORMAT);
+    assert(!image.bytes);
+    put_le(directory, 0x3000, 4);
+    memset(file + 0x800, 0x69, 0x200);
+
+    /* A complete third block exists in raw alignment padding, not in .rdata. */
+    put_le(block + 24, 0x4000, 4);
+    put_le(block + 28, 8, 4);
+    put_le(directory + 4, 32, 4);
+    assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_INVALID_FORMAT);
+    assert(!image.bytes);
+
+    put_le(directory + 4, 24, 4);
+    assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_OK);
+    assert(!memcmp(image.bytes + CODE_RVA, file + 0x400, 12));
+    assert(!memcmp(image.bytes + 0x4000, file + 0x800, 0x200));
+    skr_pe64_free(&image);
 }
 
 static void check_multisection_image(void) {
