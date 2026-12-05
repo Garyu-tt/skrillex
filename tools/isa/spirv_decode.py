@@ -7,7 +7,9 @@ from __future__ import annotations
 import argparse
 from dataclasses import asdict, dataclass
 import json
+import os
 from pathlib import Path
+import stat
 import struct
 import sys
 
@@ -102,19 +104,29 @@ def decode_module(data: bytes, opcodes: dict[int, tuple[str, str]]) -> Module:
     return Module(byte_order, major, minor, generator, bound, tuple(instructions))
 
 
+def read_bounded(path: Path, limit: int, label: str) -> bytes:
+    if not path.is_file():
+        raise SpirvFormatError(f"{label} must be a regular file: {path}")
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(path, flags)
+    with os.fdopen(fd, "rb") as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise SpirvFormatError(f"{label} must be a regular file: {path}")
+        data = stream.read(limit + 1)
+    if len(data) > limit:
+        raise SpirvFormatError(f"{label} exceeds the decoder byte limit")
+    return data
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--catalog", type=Path, required=True)
     parser.add_argument("module", type=Path)
     args = parser.parse_args(argv)
     try:
-        with args.catalog.open("rb") as stream:
-            catalog = stream.read(MAX_CATALOG_BYTES + 1)
-        if len(catalog) > MAX_CATALOG_BYTES:
-            raise SpirvFormatError("SPIR-V catalog exceeds the decoder byte limit")
+        catalog = read_bounded(args.catalog, MAX_CATALOG_BYTES, "SPIR-V catalog")
         opcodes = catalog_opcodes(parse_json_bytes(catalog, str(args.catalog)))
-        with args.module.open("rb") as stream:
-            data = stream.read(MAX_MODULE_BYTES + 1)
+        data = read_bounded(args.module, MAX_MODULE_BYTES, "SPIR-V module")
         module = decode_module(data, opcodes)
         print(json.dumps(asdict(module), ensure_ascii=True))
     except (OSError, RecursionError, SpirvFormatError) as error:
