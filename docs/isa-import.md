@@ -40,7 +40,7 @@ Use `--check` instead of `--output` with either generator to fail when an existi
 - `translation`
 - `verification`
 
-Allowed states are `missing`, `partial`, `implemented_unverified`, `verified`, and `unsupported_by_design`. Implemented states require evidence. Test and code evidence paths must exist. `unsupported_by_design` requires a rationale. A translation claim requires both decoding and semantics, and full verification requires all preceding stages to be verified.
+Allowed states are `missing`, `partial`, `implemented_unverified`, `verified`, and `unsupported_by_design`. Implemented states require evidence. Test and code evidence paths must exist. A file-only reference is allowed; if a `::` selector is supplied it must contain non-whitespace text. This validates the reference syntax and file existence, not whether the named selector was executed. `unsupported_by_design` requires a rationale. A translation claim requires both decoding and semantics, and full verification requires all preceding stages to be verified.
 
 Support is never inferred from `ICLASS`. For example, evidence for one `ADD` encoding does not imply support for all operand widths, ModRM forms, prefixes, or modes associated with `ADD`.
 
