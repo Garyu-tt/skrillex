@@ -1827,17 +1827,41 @@ static void verify_rip_relative_memory_and_immediate_dword(SkrX64RunMode mode) {
 
     uint8_t *code = fixture.control + AND_DWORD_RIP;
     memmove(code + 1, code, ARITHMETIC_RIP_LENGTH);
-    for (unsigned sample = 0; sample < 2; ++sample) {
-        code[0] = sample ? 0xf0 : 0x66;
-        SkrX64SystemState state = initial_state(0, rip);
-        const SkrX64SystemState before = state;
-        SkrX64RunResult result;
-        assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
-        assert(!result.instructions && result.stop_opcode == code[0] && state.rip == rip);
-        assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
-        assert(!memcmp(state.registers, before.registers, sizeof state.registers));
-        assert(read64(machine, slot) == (sentinel | UINT32_C(0x123456ca)));
-    }
+    /* Operand-size override is now supported. Its extra prefix also moves
+       RIP-relative addressing forward by one byte. Test the actual word lane. */
+    code[0] = 0x66;
+    write64(machine, slot, sentinel | UINT32_C(0x123457ca));
+    write64(machine, leaf_address(address), leaf & ~PTE_WRITE);
+    SkrX64SystemState state = initial_state(0, rip);
+    state.rflags = ALU_INITIAL_RFLAGS;
+    SkrX64SystemState before = state;
+    assert(verify_page_fault(&fixture, &state, address + 1,
+           SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_WRITE, mode) == 2);
+    assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
+    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+    assert(read64(machine, slot) == (sentinel | UINT32_C(0x123457ca)));
+    assert(read64(machine, leaf_address(address)) == (leaf & ~PTE_WRITE));
+    write64(machine, leaf_address(address), leaf);
+    SkrX64RunResult result;
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == next + 1);
+    assert(result.memory_address == address + 1 && result.memory_width == 2);
+    assert((state.rflags & ~UINT64_C(0x10)) == (preserved | UINT64_C(4)));
+    assert(state.defined_flags == defined);
+    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+    assert(read64(machine, slot) == (sentinel | UINT32_C(0x123456ca)));
+    assert(read64(machine, leaf_address(address)) == (leaf | PTE_ACCESSED | PTE_DIRTY));
+    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+
+    /* LOCK AND is still outside the implemented profile. */
+    code[0] = 0xf0;
+    state = initial_state(0, rip);
+    before = state;
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
+    assert(!result.instructions && result.stop_opcode == 0xf0 && state.rip == rip);
+    assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
+    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+    assert(read64(machine, slot) == (sentinel | UINT32_C(0x123456ca)));
 }
 
 static void verify_split_memory_and_immediate_dword(SkrX64RunMode mode) {
