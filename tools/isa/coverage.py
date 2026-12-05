@@ -108,6 +108,9 @@ def validate_support(
             raise XedFormatError(f"catalog contains invalid or duplicate form ID {form_id!r}")
         if form.get("state") != "catalogued":
             raise XedFormatError(f"{form_id}: imported forms must remain catalogued")
+        iclass = form.get("iclass")
+        if not isinstance(iclass, str) or not iclass.strip() or iclass != iclass.strip():
+            raise XedFormatError(f"{form_id}: iclass must be non-empty unpadded text")
         catalog_forms[form_id] = form
     claims = _require_dict(support.get("forms"), "support.forms")
     unknown = sorted(set(claims) - set(catalog_forms))
