@@ -14,6 +14,7 @@ jobs:
           cc -std=c11 -Wall -Wextra -Werror -pedantic -Iinclude source/exoboot_handoff.c tests/exoboot_handoff_regression.c -o /tmp/handoff
           /tmp/handoff
           python3 tests/exoboot_pack_regression.py
+          python3 tests/exoboot_pack_receiver_regression.py
       - run: |
           sudo apt-get update
           sudo apt-get install -y gcc-aarch64-linux-gnu qemu-user
