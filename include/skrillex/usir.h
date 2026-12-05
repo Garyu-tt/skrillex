@@ -126,6 +126,9 @@ typedef enum UsirOpcode {
     USIR_OP_ZERO_EXTEND,
     USIR_OP_SIGN_EXTEND,
 
+    /* Keep the low 8/16/32 bits of a wider scalar integer. */
+    USIR_OP_TRUNCATE,
+
     USIR_OP_COUNT
 } UsirOpcode;
 
