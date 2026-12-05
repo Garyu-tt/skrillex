@@ -32,8 +32,8 @@ BINARY = {
 }
 SHIFT = {"INT_LEFT":"SHL","INT_RIGHT":"LSHR","INT_SRIGHT":"ASHR"}
 COMPARE = {"INT_EQUAL":"ICMP_EQ","INT_NOTEQUAL":"ICMP_EQ",
-           "INT_LESS":"ICMP_ULT","INT_SLESS":"ICMP_SLT",
-           "INT_LESSEQUAL":"ICMP_ULT","INT_SLESSEQUAL":"ICMP_SLT"}
+           "INT_LESS":"ICMP_ULT","INT_SLESS":"ICMP_ULT",
+           "INT_LESSEQUAL":"ICMP_ULT","INT_SLESSEQUAL":"ICMP_ULT"}
 
 def width(v):
     bits = v.size * 8
@@ -222,7 +222,10 @@ class Compiler:
         elif name in COMPARE and len(args)==2 and width(args[0])==width(args[1]):
             a,b=(self.read(arg) for arg in args)
             if name.startswith("INT_S"):
-                a,b=self.signed(a,width(args[0])),self.signed(b,width(args[1]))
+                # Flip the sign bit within the source width: unsigned
+                # comparison now has exactly the same order as signed.
+                sign=self.const(1<<(width(args[0])-1))
+                a,b=self.binary("IXOR",a,sign),self.binary("IXOR",b,sign)
             invert=name in ("INT_NOTEQUAL","INT_LESSEQUAL","INT_SLESSEQUAL")
             if name.endswith("LESSEQUAL"): a,b=b,a
             test=self.binary(COMPARE[name],a,b,1)
@@ -231,7 +234,23 @@ class Compiler:
         else: raise Unsupported("primitive "+name)
         self.write(op.output,value)
 
-    def finish(self,pc,length,flag_contract=None):
+    def terminal_branch(self,op,fallthrough):
+        name=op.opcode.name
+        args=op.inputs
+        # Only a final direct architectural branch with no committed
+        # register/flag writes. P-code relative internal control flow,
+        # indirect targets, CALL/RET and multi-path effects are separate.
+        if (name not in ("BRANCH","CBRANCH") or op.output is not None or
+            len(args)!=(2 if name=="CBRANCH" else 1) or
+            args[0].space.name!="ram" or not 0<=args[0].offset<2**64 or
+            self.dirty or self.flag_writes):
+            raise Unsupported("unsupported terminal branch")
+        target=self.const(args[0].offset)
+        if name=="BRANCH": return target
+        if width(args[1])!=8: raise Unsupported("branch predicate width")
+        return self.emit("SELECT",(self.truth(self.read(args[1])),target,self.const(fallthrough)))
+
+    def finish(self,pc,length,flag_contract=None,branch_target=None):
         for reg in sorted(self.dirty):
             self.nodes.append(dict(op="SET_REGISTER",inputs=[self.registers[reg]],auxiliary=reg))
         if flag_contract is not None:
@@ -269,7 +288,7 @@ class Compiler:
             self.nodes.append(dict(op="SET_FLAG",inputs=[value],auxiliary=flag))
         for flag in sorted(undefined):
             self.nodes.append(dict(op="UNDEFINE_FLAG",inputs=[],auxiliary=flag))
-        dest=self.const(pc+length)
+        dest=self.const(pc+length) if branch_target is None else branch_target
         self.nodes.append(dict(op="DISPATCH",inputs=[dest],auxiliary=0))
         return self.nodes
 
@@ -294,12 +313,17 @@ def compile_one(code,pc=0x1000,*,context=None,flag_contract=None):
 
 def compile_ops(code,pc,mnemonic,ops,*,explore_flags=False,flag_contract=None):
     compiler=Compiler(explore_flags=explore_flags or flag_contract is not None)
-    for op in ops: compiler.lower(op)
     length=len(code)
+    branch_target=None
+    for index,op in enumerate(ops):
+        if op.opcode.name in ("BRANCH","CBRANCH") and index==len(ops)-1:
+            branch_target=compiler.terminal_branch(op,pc+length)
+        else:
+            compiler.lower(op)
     graph={"schema_version":1,"status":"candidate","architecture":"x86-64",
             "bytes":code[:length].hex(),"pc":pc,"length":length,
             "mnemonic":mnemonic,"pcode_ops":len(ops),
-            "nodes":compiler.finish(pc,length,flag_contract)}
+            "nodes":compiler.finish(pc,length,flag_contract,branch_target)}
     if compiler.flag_reads or compiler.flag_writes or flag_contract is not None:
         graph["flag_reads"]=sorted(compiler.flag_reads)
         graph["flag_writes"]=sorted(compiler.flag_writes)
