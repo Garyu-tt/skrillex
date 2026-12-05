@@ -55,6 +55,7 @@ class Compiler:
         self.flags={}
         self.flag_reads=set()
         self.flag_writes=set()
+        self.arithmetic=[]
 
     def emit(self, op, inputs=(), bits=64, immediate=0, auxiliary=0):
         self.value_count+=1
@@ -161,7 +162,10 @@ class Compiler:
         if name=="COPY" and len(args)==1:
             value=self.read(args[0])
         elif name in BINARY and len(args)==2 and all(width(a)==bits for a in args):
-            value=self.binary(BINARY[name],self.read(args[0]),self.read(args[1]))
+            a,b=self.read(args[0]),self.read(args[1])
+            value=self.binary(BINARY[name],a,b)
+            if name in ("INT_ADD","INT_SUB"):
+                self.arithmetic.append((name,bits,a,b,value))
         elif name in ("INT_NEGATE","INT_2COMP") and len(args)==1:
             a=self.read(args[0])
             value=self.binary("IXOR",a,self.const(-1)) if name=="INT_NEGATE" else self.binary("ISUB",self.const(0),a)
@@ -235,6 +239,26 @@ class Compiler:
             undefined=set(flag_contract["undefined"])
             if defined & undefined or not (defined|undefined)<=set(FLAGS.values()):
                 raise Unsupported("invalid flag contract")
+            # SLEIGH may omit AF. An explicit external contract may recover
+            # it from a unique two-input integer arithmetic event, not from
+            # the final register or a guessed mnemonic.
+            supplement=flag_contract.get("auxiliary_from")
+            if supplement is not None:
+                if (not isinstance(supplement,dict) or
+                    set(supplement)!={"operation","width"} or
+                    supplement["operation"] not in ("INT_ADD","INT_SUB") or
+                    supplement["width"] not in (8,16,32,64) or
+                    FLAGS["AF"] not in defined or FLAGS["AF"] in self.flag_writes or
+                    FLAGS["AF"] in self.flag_reads):
+                    raise Unsupported("invalid auxiliary flag supplement")
+                events=[e for e in self.arithmetic
+                        if e[:2]==(supplement["operation"],supplement["width"])]
+                if len(events)!=1:
+                    raise Unsupported("ambiguous auxiliary flag arithmetic event")
+                _,_,a,b,result=events[0]
+                changed=self.binary("IXOR",self.binary("IXOR",a,b),result)
+                self.flags[FLAGS["AF"]]=self.boolean(self.emit("EXTRACT_BIT",(changed,),bits=1,immediate=4))
+                self.flag_writes.add(FLAGS["AF"])
             if not defined<=self.flag_writes or not self.flag_writes<=defined|undefined:
                 raise Unsupported("flag contract disagrees with P-code writes")
         else:
