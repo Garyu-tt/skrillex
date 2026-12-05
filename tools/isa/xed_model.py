@@ -61,9 +61,9 @@ def _logical_lines(text: str) -> Iterator[tuple[int, str]]:
     start_line = 0
     for line_number, raw in enumerate(text.splitlines(), 1):
         stripped = raw.strip()
-        if not parts and (not stripped or stripped.startswith("#")):
+        if not start_line and (not stripped or stripped.startswith("#")):
             continue
-        if not parts:
+        if not start_line:
             start_line = line_number
         if stripped.startswith("#"):
             # A comment between continued lines carries no record data.
@@ -79,7 +79,7 @@ def _logical_lines(text: str) -> Iterator[tuple[int, str]]:
                 yield start_line, " ".join(parts)
             parts = []
             start_line = 0
-    if parts:
+    if start_line:
         raise XedFormatError(f"unterminated line continuation at line {start_line}")
 
 
