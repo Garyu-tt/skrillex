@@ -18,6 +18,9 @@ enum {
     REX_INVLPG_WARMUP = 80,
     REX_INVLPG = 83,
     RDTSC_OFFSET = 128,
+    BSWAP_RSI = 144,
+    BSWAP_R9D = 152,
+    BSWAP_SIXTEEN = 160,
     KERNEL_CS = 8,
     KERNEL_SS = 16,
     USER_CS_INDEX = 24,
@@ -74,7 +77,10 @@ static const uint8_t guest_code[] = {
     [PREFIXED_INVLPG] = 0x66, 0x0f, 0x01, 0x3b,
     [REX_INVLPG_WARMUP] = 0x90, 0xeb, 0x00,
     [REX_INVLPG] = 0x41, 0x0f, 0x01, 0x3b, /* invlpg [r11] */
-    [RDTSC_OFFSET] = 0x0f, 0x31, 0x90, 0x0f, 0x31 /* rdtsc; nop; rdtsc */
+    [RDTSC_OFFSET] = 0x0f, 0x31, 0x90, 0x0f, 0x31, /* rdtsc; nop; rdtsc */
+    [BSWAP_RSI] = 0x48, 0x0f, 0xce,
+    [BSWAP_R9D] = 0x41, 0x0f, 0xc9,
+    [BSWAP_SIXTEEN] = 0x66, 0x0f, 0xce
 };
 
 static const SkrX64MmuConfig full_paging = {
@@ -350,6 +356,34 @@ static void verify_rdtsc(Fixture *fixture, SkrX64RunMode mode) {
     assert(supervisor.virtual_tsc == 1 && supervisor.registers[0] == 0 && supervisor.registers[2] == 0);
 }
 
+static void verify_bswap(Fixture *fixture, SkrX64RunMode mode) {
+    const uint64_t input = UINT64_C(0xf10123b5476789ea);
+    const struct { size_t offset; unsigned reg; uint64_t value; } cases[] = {
+        {BSWAP_RSI, 6, UINT64_C(0xea896747b52301f1)},
+        {BSWAP_R9D, 9, UINT64_C(0xea896747)}
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        SkrX64SystemState state = initial_state(0, cases[i].offset);
+        state.registers[cases[i].reg] = input;
+        const SkrX64SystemState before = state;
+        SkrX64RunResult result;
+        assert(run(fixture, &full_paging, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == before.rip + 3);
+        for (size_t reg = 0; reg < 16; ++reg)
+            assert(state.registers[reg] == (reg == cases[i].reg ? cases[i].value : before.registers[reg]));
+        verify_control_state(&before, &state);
+        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+    }
+    SkrX64SystemState invalid = initial_state(0, BSWAP_SIXTEEN);
+    const SkrX64SystemState before = invalid;
+    SkrX64RunResult result;
+    assert(run(fixture, &full_paging, &invalid, 1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
+    assert(invalid.rip == before.rip && !result.instructions);
+    assert(!memcmp(invalid.registers, before.registers, sizeof invalid.registers));
+    verify_control_state(&before, &invalid);
+    puts("AMD64 BSWAP full register widths and preserved flags: PASS");
+}
+
 static void verify_all(SkrX64RunMode mode) {
     Fixture fixture;
     init_fixture(&fixture);
@@ -359,6 +393,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_feature_branch(&fixture, 3, mode);
     verify_invlpg(&fixture, mode);
     verify_rdtsc(&fixture, mode);
+    verify_bswap(&fixture, mode);
     verify_public_and_encoding_boundaries(&fixture, mode);
 }
 
