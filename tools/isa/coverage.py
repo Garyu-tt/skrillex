@@ -7,8 +7,11 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 import json
+import os
 from pathlib import Path
+import stat
 import sys
+import tempfile
 
 try:
     from .xed_model import XedFormatError, load_json
@@ -290,6 +293,27 @@ def make_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _publish_summary(target: Path, rendered: bytes) -> None:
+    """Replace a regular summary only after the complete new file is closed."""
+    try:
+        mode = target.lstat().st_mode
+    except FileNotFoundError:
+        mode = None
+    if mode is not None and not stat.S_ISREG(mode):
+        raise ValueError(f"coverage output is not a regular file: {target}")
+    staged = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=target.parent, prefix=".coverage-", delete=False) as stream:
+            staged = Path(stream.name)
+            stream.write(rendered)
+        if mode is not None:
+            staged.chmod(stat.S_IMODE(mode))
+        os.replace(staged, target)
+    finally:
+        if staged is not None:
+            staged.unlink(missing_ok=True)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = make_parser().parse_args(argv)
     try:
@@ -311,7 +335,7 @@ def main(argv: list[str] | None = None) -> int:
                 if aliases_input:
                     raise XedFormatError(f"coverage output aliases input: {source}")
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(rendered)
+            _publish_summary(target, rendered)
     except (XedFormatError, KeyError, TypeError, ValueError, OSError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
