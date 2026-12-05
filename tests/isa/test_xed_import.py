@@ -135,6 +135,29 @@ class XedParserTests(unittest.TestCase):
         with self.assertRaisesRegex(XedFormatError, "^datafiles/other.txt:1: unterminated record$"):
             parse_records("{", "datafiles/other.txt")
 
+    def test_comments_inside_continuations_preserve_physical_provenance(self) -> None:
+        source = "datafiles/commented.xed.txt"
+        lines = ["# header", "{", "ICLASS: ADD", "PATTERN: 0x80 \\",
+                 "  # }", "# ICLASS: NOT_AN_INSTRUCTION \\", "  MOD[0b11]",
+                 "PATTERN: 0x81", "}"]
+        for newline in ("\n", "\r\n"):
+            with self.subTest(newline=repr(newline)):
+                records = parse_records(newline.join(lines), source)
+                self.assertEqual(len(records), 1)
+                record = records[0]
+                self.assertEqual((record.source, record.start_line, record.end_line),
+                                 (source, 2, 9))
+                self.assertEqual(set(record.fields), {"ICLASS", "PATTERN"})
+                self.assertEqual([(item.value, item.line) for item in record.fields["ICLASS"]],
+                                 [("ADD", 3)])
+                self.assertEqual([(item.value, item.line) for item in record.fields["PATTERN"]],
+                                 [("0x80 MOD[0b11]", 4), ("0x81", 8)])
+                # A comment at EOF is not a continuation terminator.
+                truncated = newline.join(lines[:6])
+                with self.assertRaisesRegex(XedFormatError,
+                                            r"datafiles/commented\.xed\.txt: unterminated line continuation at line 4$"):
+                    parse_records(truncated, source)
+
     def test_unterminated_record_fails(self) -> None:
         with self.assertRaisesRegex(XedFormatError, "unterminated record"):
             parse_records("{\nICLASS: BAD\n", "bad.xed.txt")
