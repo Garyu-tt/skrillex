@@ -140,6 +140,23 @@ class XedParserTests(unittest.TestCase):
             parse_records("{\nICLASS: BAD\n", "bad.xed.txt")
 
 
+    def test_late_malformed_record_never_returns_partial_records(self) -> None:
+        source = "datafiles/zz-extension/extra.txt"
+        valid = "{\nICLASS: ADD\n}\n"
+        expected = parse_records(valid, source)
+        for suffix, diagnostic in (
+            ("{\nICLASS: BAD\n", f"{source}:4: unterminated record"),
+            ("}\n", f"{source}:4: unmatched closing brace"),
+            ("{\n{\n", f"{source}:5: nested record (opened at 4)"),
+            ("{\nICLASS: BAD " + "\\", f"{source}: unterminated line continuation at line 5"),
+        ):
+            with self.subTest(suffix=suffix):
+                with self.assertRaises(XedFormatError) as caught:
+                    parse_records(valid + suffix, source)
+                self.assertEqual(str(caught.exception), diagnostic)
+                self.assertEqual(parse_records(valid, source), expected)
+
+
 class CatalogAndCoverageTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()
