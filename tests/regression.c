@@ -835,6 +835,8 @@ static void lahf_sahf_fixture(void){
   assert(steps==old_steps+1&&trace_count==old_trace+1);
   TraceEntry entry=trace_ring[old_trace%TRACE_LEN];
   assert(entry.from==base&&entry.to==base+1&&entry.op==0x9e);
+  /* Poison AH so LAHF must read flags, not just normalize the previous AH. */
+  r[0]=(r[0]&0xffff00ffu)|((ah^255u)<<8);
   before[0]=(before[0]&0xffff00ffu)|((uint32_t)((ah&0xd5u)|2u)<<8);
   assert(step()&&!fault&&ip==base+2&&!memcmp(r,before,sizeof before));
   assert(cflag==(ah&1)&&pflag==(ah>>2&1)&&aflag==(ah>>4&1)&&zflag==(ah>>6&1)&&sflag==(ah>>7&1)&&oflag==prior[5]&&dflag==prior[6]);
