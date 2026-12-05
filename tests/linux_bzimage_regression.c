@@ -470,6 +470,38 @@ static void verify_invalid_zero_page_map(void) {
     expect_zero_page_failure(file, HEADER_END, sizeof file, no_ram, 2, invalid);
 }
 
+static void verify_unsigned_initrd_limit(void) {
+    static const uint32_t limits[] = {0, UINT32_C(0x7fffffff), UINT32_C(0x80000000),
+                                      UINT32_C(0x80000001), UINT32_MAX};
+    static const SkrLinuxE820Entry entries[] = {
+        {.address = 0, .size = PAGE_SIZE, .type = SKR_LINUX_E820_RESERVED},
+        {.address = UINT64_C(0x80000000), .size = PAGE_SIZE, .type = SKR_LINUX_E820_RAM}
+    };
+    const SkrLinuxBzImageOptions options = {.initrd_address = UINT32_C(0x80000000), .initrd_size = 1};
+    uint8_t file[IMAGE_BYTES], page[SKR_LINUX_BOOT_PARAMS_BYTES], before[sizeof page];
+    make_image(file, EXPLICIT_SETUP_SECTORS);
+    memset(before, 0xa5, sizeof before);
+    for (size_t i = 0; i < sizeof limits / sizeof limits[0]; ++i) {
+        put_le(file + INITRD_ADDRESS_MAX, limits[i], 4);
+        SkrLinuxBzImage image;
+        assert(skr_linux_bzimage_inspect_header(file, HEADER_END, sizeof file, &image) ==
+               SKR_LINUX_BZIMAGE_OK);
+        assert(image.initrd_addr_max == limits[i]);
+        memcpy(page, before, sizeof page);
+        const SkrLinuxBzImageStatus status = skr_linux_bzimage_build_zero_page_options(
+            file, HEADER_END, sizeof file, entries, sizeof entries / sizeof entries[0], &options, page);
+        if (limits[i] < options.initrd_address) {
+            assert(status == SKR_LINUX_BZIMAGE_INVALID_ARGUMENT);
+            assert(memcmp(page, before, sizeof page) == 0);
+        } else {
+            assert(status == SKR_LINUX_BZIMAGE_OK);
+            assert(get_le32(page + INITRD_ADDRESS_MAX) == limits[i]);
+            assert(get_le32(page + INITRD_ADDRESS) == options.initrd_address);
+            assert(get_le32(page + INITRD_SIZE) == 1);
+        }
+    }
+}
+
 int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "--write-fixture")) {
         uint8_t file[IMAGE_BYTES];
@@ -488,6 +520,7 @@ int main(int argc, char **argv) {
     verify_zero_page_layout();
     verify_full_zero_page_map();
     verify_initrd_options();
+    verify_unsigned_initrd_limit();
     verify_adjacent_initrd_ram();
     verify_invalid_initrd_options();
     verify_invalid_zero_page_map();
