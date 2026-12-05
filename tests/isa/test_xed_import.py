@@ -498,6 +498,41 @@ class CatalogAndCoverageTests(unittest.TestCase):
                     extension.rmdir()
                 self.assertEqual(build_catalog(root, SOURCE, "all"), baseline["all"])
 
+    def test_mixed_extension_records_preserve_exact_accounting(self) -> None:
+        root = self.xed_root.resolve()
+        datafiles = root / "datafiles"
+        baseline = {scope: build_catalog(root, SOURCE, scope)
+                    for scope in ("base", "all")}
+        self.assertEqual(baseline["all"]["statistics"]["skipped_non_instruction_records"], 0)
+        for dirname in ("a-extension", "z-extension"):
+            with self.subTest(dirname=dirname):
+                extension = datafiles / dirname
+                extension.mkdir()
+                mixed = extension / "mixed.xed.txt"
+                config = extension / "files-extra.cfg"
+                try:
+                    mixed.write_bytes(FIXTURE.read_bytes() + b"\n{\nPATTERN: 0x90\n}\n")
+                    config.write_text("dec-instructions: mixed.xed.txt\n"
+                                      "dec-instructions: ./mixed.xed.txt\n", encoding="utf-8")
+                    self.assertEqual(build_catalog(root, SOURCE, "base"), baseline["base"])
+                    expected = copy.deepcopy(baseline["all"])
+                    relative = mixed.relative_to(root).as_posix()
+                    expected["instruction_files"] = sorted(expected["instruction_files"] + [relative])
+                    expected["statistics"]["source_files"] += 1
+                    expected["statistics"]["parsed_records"] = 2 * expected["statistics"]["parsed_records"] + 1
+                    expected["statistics"]["skipped_non_instruction_records"] = 1
+                    for form in expected["forms"]:
+                        originals = form["provenance"][:]
+                        form["provenance"] = sorted(
+                            originals + [dict(item, file=relative) for item in originals],
+                            key=lambda item: (item["file"], item["line"]))
+                    self.assertEqual(build_catalog(root, SOURCE, "all"), expected)
+                finally:
+                    config.unlink(missing_ok=True)
+                    mixed.unlink(missing_ok=True)
+                    extension.rmdir()
+                self.assertEqual(build_catalog(root, SOURCE, "all"), baseline["all"])
+
     def test_all_scope_rejects_directory_named_extension_config(self) -> None:
         root = self.xed_root.resolve()
         expected = {scope: build_catalog(root, SOURCE, scope)
