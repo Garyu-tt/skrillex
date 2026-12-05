@@ -78,6 +78,21 @@ class XedParserTests(unittest.TestCase):
         self.assertEqual(len(form["operands"]), 2)
         self.assertEqual(form["patterns"][1]["literal_bytes"], ["0X0F", "0X09"])
 
+    def test_conflicting_classification_fields_are_refused(self) -> None:
+        for key in ("CATEGORY", "EXTENSION", "ISA_SET"):
+            for values in (("ONE", "TWO"), ("", "ONE"), ("ONE", "TWO", "ONE")):
+                with self.subTest(key=key, values=values):
+                    text = "{\nICLASS: TEST\n" + "".join(f"{key}: {value}\n" for value in values) + "}\n"
+                    record = parse_records(text, "fixture")[0]
+                    with self.assertRaisesRegex(XedFormatError, f"fixture:1: conflicting {key} values"):
+                        normalize_record(record, REVISION)
+            for values in ((), ("ONE",), ("ONE", "ONE"), ("", "")):
+                with self.subTest(key=key, values=values):
+                    text = "{\nICLASS: TEST\n" + "".join(f"{key}: {value}\n" for value in values) + "}\n"
+                    form = normalize_record(parse_records(text, "fixture")[0], REVISION)
+                    self.assertIsNotNone(form)
+                    self.assertEqual(form[key.lower()], values[0] if values else None)
+
     def test_missing_iform_is_explicit(self) -> None:
         form = normalize_record(self.records[2], REVISION)
         assert form is not None
