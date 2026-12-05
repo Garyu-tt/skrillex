@@ -198,6 +198,22 @@ def render_summary(
 ) -> str:
     source = _require_dict(catalog["source"], "catalog.source")
     statistics = _require_dict(catalog["statistics"], "catalog.statistics")
+    forms = catalog.get("forms")
+    if not isinstance(forms, list):
+        raise XedFormatError("catalog.forms must be a list")
+    records = [_require_dict(form, "catalog form") for form in forms]
+    for form in records:
+        if not isinstance(form.get("iclass"), str) or not isinstance(form.get("iforms"), list) or not isinstance(form.get("patterns"), list):
+            raise XedFormatError("catalog form has invalid inventory metadata")
+    expected_inventory = {
+        "unique_iclasses": len({form["iclass"] for form in records}),
+        "forms_with_iform": sum(bool(form["iforms"]) for form in records),
+        "forms_without_iform": sum(not form["iforms"] for form in records),
+        "forms_with_repeated_patterns": sum(len(form["patterns"]) > 1 for form in records),
+    }
+    for name, expected in expected_inventory.items():
+        if type(statistics.get(name)) is not int or statistics[name] != expected:
+            raise XedFormatError(f"catalog.statistics.{name} does not match forms")
     extensions_raw = _require_dict(statistics["extensions"], "catalog.statistics.extensions")
     extensions = sorted(
         ((str(name), int(count)) for name, count in extensions_raw.items()),
