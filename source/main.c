@@ -217,8 +217,8 @@ static int cmpxchg8b(unsigned fs){
 }
 static int step16(unsigned op,unsigned fs){unsigned m,g;uint32_t a,b,v;Operand o;
  if(op>=0xb8&&op<=0xbf){put16((Operand){1,op&7,0},imm16());return !fault;}
- if(op>=0x50&&op<=0x57){v=r[op-0x50]&65535;r[4]=gs(r[4],2);put16((Operand){0,0,r[4]},v);return !fault;}
- if(op>=0x58&&op<=0x5f){v=get16((Operand){0,0,r[4]});r[4]=ga(r[4],2);put16((Operand){1,op-0x58,0},v);return !fault;}
+ if(op>=0x50&&op<=0x57){v=r[op-0x50]&65535;uint32_t next=gs(r[4],2);put16((Operand){0,0,next},v);if(fault)return 0;r[4]=next;return 1;}
+ if(op>=0x58&&op<=0x5f){v=get16((Operand){0,0,r[4]});if(fault)return 0;r[4]=ga(r[4],2);put16((Operand){1,op-0x58,0},v);return 1;}
  if(op==0x68||op==0x6a){v=op==0x68?imm16():(uint32_t)(int32_t)(int8_t)byte();r[4]=gs(r[4],2);put16((Operand){0,0,r[4]},v);return !fault;}
  if(op>=0x40&&op<=0x4f){unsigned old=cflag;o=(Operand){1,op&7,0};v=alu16(op<0x48?0:5,get16(o),1);put16(o,v);cflag=old;return !fault;}
  if(op==0x0f){m=byte();if(m==0xa4||m==0xa5||m==0xac||m==0xad)return double_shift(m,fs,16);if(m==0xa3||m==0xab||m==0xb3||m==0xbb||m==0xba)return bit_op(m,fs,16,0);if(m==0xbc||m==0xbd)return bit_scan(m,fs,16);if(m==0xc7)return cmpxchg8b(fs);if(m==0xc0||m==0xc1)return xadd(m,fs,1,0);if(m==0xb0||m==0xb1)return cmpxchg(m,fs,1,0);if(m==0xaf){m=byte();o=decode(m,fs);g=m>>3&7;return imul16((Operand){1,g,0},(int16_t)r[g],(int16_t)get16(o));}return 0;}
@@ -1307,7 +1307,7 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  }
  if(op>=0xd8&&op<=0xdf&&!os16){if(!fp_step(op,fs))goto unsupported;goto completed;}
  if(op==0x9b&&!os16)goto completed;
- if(os16){if(!step16(op,fs))goto unsupported;goto completed;}
+ if(os16){if(!step16(op,fs)){if(fault&&op>=0x50&&op<=0x5f){ip=start;goto completed;}goto unsupported;}goto completed;}
  if(op>=0x50&&op<=0x57&&!fs){v=r[op-0x50];push(v);}
  else if(op>=0x58&&op<=0x5f&&!fs){v=pop();r[op-0x58]=v;}
  else if(op>=0xb8&&op<=0xbf&&!fs)r[op-0xb8]=imm();
