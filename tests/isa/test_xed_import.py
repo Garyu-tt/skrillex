@@ -71,6 +71,19 @@ class XedParserTests(unittest.TestCase):
         self.assertEqual(add["operands"][0]["items"][0]["access"], "rw")
         self.assertEqual(add["flags"][0]["actions"][0], {"name": "OF", "action": "mod"})
 
+    def test_hex_literal_byte_prefix_is_case_insensitive(self) -> None:
+        pattern = "0x00 0X00 0xAf 0XaF 0xFF 0Xff 0x0 0X000 0xGG 0XG0 x12 00x12 0x12, 0X12suffix"
+        records = parse_records(
+            "{\nICLASS: TEST\nPATTERN: " + pattern + "\n}\n",
+            "datafiles/hex-prefix.xed.txt",
+        )
+        form = normalize_record(records[0], REVISION)
+        assert form is not None
+        self.assertEqual(form["patterns"][0]["literal_bytes"],
+                         ["0X00", "0X00", "0XAF", "0XAF", "0XFF", "0XFF"])
+        self.assertEqual(form["patterns"][0]["raw"], pattern)
+        self.assertEqual(form["patterns"][0]["tokens"], pattern.split())
+
     def test_repeated_fields_are_preserved(self) -> None:
         form = normalize_record(self.records[1], REVISION)
         assert form is not None
