@@ -6,7 +6,21 @@ import sys
 import tempfile
 from itertools import combinations
 
-from debian_grub_preflight import SECTIONS, check_layout, preflight
+from debian_grub_preflight import FILE_SIZE, IMAGE_SHA, SECTIONS, check_layout, preflight
+
+
+def assert_success_report(stdout):
+    lines = stdout.splitlines()
+    expected = ["Signature verification OK",
+                *(f"{name.decode()} [{start:#x}, {end:#x})" for name, start, end in SECTIONS),
+                f"WIN_CERTIFICATE [0x28f000, {FILE_SIZE:#x}) file-only",
+                f"Preflight passed: {IMAGE_SHA}"]
+    previous = -1
+    for marker in expected:
+        assert lines.count(marker) == 1, (marker, stdout)
+        index = lines.index(marker)
+        assert index > previous, (marker, stdout)
+        previous = index
 
 
 def main(image, ca, map_only=False, large_arena=False, first_entry=False, extended_entry=False, next_service=False):
@@ -56,6 +70,7 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
     valid = subprocess.run([*command, image, ca], check=True, timeout=20,
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     print(valid.stdout, end="")
+    assert_success_report(valid.stdout)
     if not next_service:
         assert "Entry indirect call:" not in valid.stdout
     if map_only or large_arena:
