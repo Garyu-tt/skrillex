@@ -177,6 +177,22 @@ static void stack_forms_fixture(void){
  assert(cflag&&zflag&&sflag&&oflag&&pflag&&aflag&&dflag);
  assert(!step()&&r[4]==sp+24&&!fault&&steps==5);
  assert(!step()&&r[4]==sp+24&&fault&&steps==5);
+ /* PUSH reads [ESP] before decrement; POP decodes [ESP+2] after increment. */
+ static const uint8_t memory_code[]={
+  0x66,0xff,0x34,0x24, /* push word [esp] */
+  0x66,0x8f,0x44,0x24,0x02, /* pop word [esp+2] */
+  0x66,0xff,0x35,0,0,0,0, /* invalid source */
+  0x66,0xff,0xf1 /* push cx below stack base */
+ };
+ memcpy(image,memory_code,sizeof memory_code);ip=base;steps=fault=0;
+ sp=BASESTACK+64;r[4]=sp;
+ write32(sp-4,0xaabbccdd);write32(sp,0x33441122);write32(sp+4,0x77885566);
+ assert(step()&&r[4]==sp-2&&read32(sp-4)==0x1122ccdd&&read32(sp)==0x33441122);
+ assert(step()&&r[4]==sp&&read32(sp)==0x11221122&&read32(sp+4)==0x77885566);
+ assert(!step()&&fault&&r[4]==sp&&read32(sp-4)==0x1122ccdd&&read32(sp)==0x11221122&&steps==2);
+ fault=0;r[4]=BASESTACK;r[1]=0x12345678;write32(BASESTACK,0xdeadbeef);
+ assert(!step()&&fault&&r[4]==BASESTACK&&r[1]==0x12345678&&read32(BASESTACK)==0xdeadbeef&&steps==2);
+ assert(cflag&&zflag&&sflag&&oflag&&pflag&&aflag&&dflag);
  free(image);free(stack);image=stack=NULL;size=0;steps=fault=0;
 }
 static void tsc_fixture(void){
