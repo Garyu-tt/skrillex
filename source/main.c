@@ -1285,6 +1285,14 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  }
  if(repeat==0xf3&&op==0x90&&!os16&&!fs)goto completed;
  if(repeat)goto unsupported;
+ if(op==0x37||op==0x3f){ /* AAA/AAS: fixed AX width; undefined flags retained. */
+  unsigned adjust=(r[0]&15u)>9u||aflag;
+  uint32_t ax=r[0]&0xffffu;
+  if(adjust)ax=op==0x37?ga(ax,0x106u):gs(ax,0x106u);
+  r[0]=(r[0]&0xffff0000u)|(ax&0xff0fu);
+  aflag=cflag=adjust;
+  goto completed;
+ }
  if(op==0xd5){ /* AAD imm8 always operates on AX. */
   unsigned radix=byte();
   if(fault)return 0;
