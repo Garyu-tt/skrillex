@@ -263,6 +263,7 @@ def normalize_record(record: XedRecord, revision: str) -> dict[str, object] | No
 def discover_instruction_files(xed_root: Path, scope: str) -> list[Path]:
     """Resolve authoritative ``dec-instructions`` entries from XED configs."""
 
+    xed_root = xed_root.resolve()
     datafiles = xed_root / "datafiles"
     if not datafiles.is_dir():
         raise XedFormatError(f"XED datafiles directory not found: {datafiles}")
@@ -275,6 +276,8 @@ def discover_instruction_files(xed_root: Path, scope: str) -> list[Path]:
     files: set[Path] = set()
     directive = re.compile(r"^\s*dec-instructions\s*:\s*([^#\s]+)")
     for config in configs:
+        if not config.resolve().is_relative_to(xed_root):
+            raise XedFormatError(f"{config}: configuration escapes XED root")
         if not config.is_file():
             raise XedFormatError(f"XED configuration not found: {config}")
         for line_number, line in enumerate(config.read_text(encoding="utf-8").splitlines(), 1):
@@ -283,6 +286,10 @@ def discover_instruction_files(xed_root: Path, scope: str) -> list[Path]:
                 continue
             value = match.group(1).strip("\"'")
             instruction_file = (config.parent / value).resolve()
+            if not instruction_file.is_relative_to(xed_root):
+                raise XedFormatError(
+                    f"{config}:{line_number}: instruction file escapes XED root: {value}"
+                )
             if not instruction_file.is_file():
                 raise XedFormatError(
                     f"{config}:{line_number}: instruction file not found: {value}"
@@ -300,6 +307,7 @@ def build_catalog(
 ) -> dict[str, object]:
     """Build a deterministic catalog and merge exact duplicate records."""
 
+    xed_root = xed_root.resolve()
     revision = str(source["revision"])
     instruction_files = discover_instruction_files(xed_root, scope)
     by_id: dict[str, dict[str, object]] = {}
