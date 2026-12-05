@@ -45,7 +45,7 @@ FLAGS={"CF":0,"PF":1,"AF":2,"ZF":3,"SF":4,"OF":5,"DF":6}
 BOOL={"BOOL_AND":"IAND","BOOL_OR":"IOR","BOOL_XOR":"IXOR"}
 
 class Compiler:
-    def __init__(self,*,explore_flags=False,explore_memory=False,explore_control=False):
+    def __init__(self,*,explore_flags=False,explore_memory=False,explore_control=False,explore_store=False):
         self.nodes = []
         self.value_count=0
         self.registers = {}
@@ -59,6 +59,8 @@ class Compiler:
         self.explore_memory=explore_memory
         self.explore_control=explore_control
         self.memory_reads=[]
+        self.explore_store=explore_store
+        self.pending_store=None
         self.branch=None
 
     def emit(self, op, inputs=(), bits=64, immediate=0, auxiliary=0):
@@ -109,9 +111,16 @@ class Compiler:
 
     def load(self,address,bits):
         if not self.explore_memory: raise Unsupported("primitive LOAD")
+        if self.pending_store is not None: raise Unsupported('read after staged store')
         self.memory_reads.append(bits)
         value=self.emit("LOAD",(address,),bits=bits)
         return value if bits==64 else self.emit("ZERO_EXTEND",(value,))
+
+    def store(self,address,value,bits):
+        if not self.explore_store: raise Unsupported("effect STORE")
+        if self.pending_store is not None: raise Unsupported("multiple stores")
+        if bits!=64: value=self.emit("TRUNCATE",(value,),bits=bits)
+        self.pending_store=(address,value,bits)
 
     def read(self,v):
         bits=width(v)
@@ -149,6 +158,9 @@ class Compiler:
             for i in range(v.size):
                 self.unique[v.offset+i]=(value,8*i)
             return
+        if v.space.name=="ram" and self.explore_store:
+            self.store(self.const(v.offset),value,bits)
+            return
         if v.space.name!="register": raise Unsupported("write space "+v.space.name)
         flag=self.flag_id(v)
         if flag is not None:
@@ -178,6 +190,12 @@ class Compiler:
                 raise Unsupported("internal or nonterminal control flow")
             self.branch=(self.const(args[0].offset),
                          self.truth(self.read(args[1])) if name=="CBRANCH" else None)
+            return
+        if name=="STORE" and self.explore_store:
+            if (op.output is not None or len(args)!=3 or args[0].space.name!="const" or
+                args[0].getSpaceFromConst().name!="ram" or width(args[1]) not in (32,64)):
+                raise Unsupported("nonflat STORE address")
+            self.store(self.read(args[1]),self.read(args[2]),width(args[2]))
             return
         if op.output is None: raise Unsupported("effect "+name)
         bits=width(op.output)
@@ -262,8 +280,9 @@ class Compiler:
         self.write(op.output,value)
 
     def finish(self,pc,length,flag_contract=None):
+        commits=[]
         for reg in sorted(self.dirty):
-            self.nodes.append(dict(op="SET_REGISTER",inputs=[self.registers[reg]],auxiliary=reg))
+            commits.append(dict(op="SET_REGISTER",inputs=[self.registers[reg]],auxiliary=reg))
         if flag_contract is not None:
             defined=set(flag_contract["defined"])
             undefined=set(flag_contract["undefined"])
@@ -296,9 +315,15 @@ class Compiler:
             undefined=set()
         for flag in sorted(defined):
             value=self.truth(self.flags[flag])
-            self.nodes.append(dict(op="SET_FLAG",inputs=[value],auxiliary=flag))
+            commits.append(dict(op="SET_FLAG",inputs=[value],auxiliary=flag))
         for flag in sorted(undefined):
-            self.nodes.append(dict(op="UNDEFINE_FLAG",inputs=[],auxiliary=flag))
+            commits.append(dict(op="UNDEFINE_FLAG",inputs=[],auxiliary=flag))
+        # All potentially trapping reads and computations precede the only
+        # store. Register/flag effects cannot publish before its bounds check.
+        if self.pending_store is not None:
+            address,value,_=self.pending_store
+            self.nodes.append(dict(op="STORE",inputs=[address,value],auxiliary=0))
+        self.nodes.extend(commits)
         dest=self.const(pc+length)
         if self.branch is None:
             self.nodes.append(dict(op="DISPATCH",inputs=[dest],auxiliary=0))
@@ -331,7 +356,7 @@ def compile_one(code,pc=0x1000,*,context=None,flag_contract=None,
 
 def compile_ops(code,pc,mnemonic,ops,*,explore_flags=False,flag_contract=None,
                 explore_memory=False,memory_contract=None,explore_control=False,control_contract=None):
-    if memory_contract not in (None,"flat-readonly-v1"):
+    if memory_contract not in (None,"flat-readonly-v1","flat-single-store-v1"):
         raise Unsupported("unknown memory contract")
     if control_contract not in (None,"terminal-direct-v1"):
         raise Unsupported("unknown control contract")
@@ -345,7 +370,8 @@ def compile_ops(code,pc,mnemonic,ops,*,explore_flags=False,flag_contract=None,
                 break
     compiler=Compiler(explore_flags=explore_flags or flag_contract is not None,
                       explore_memory=explore_memory or memory_contract is not None,
-                      explore_control=explore_control or control_contract is not None)
+                      explore_control=explore_control or control_contract is not None,
+                      explore_store=explore_memory and memory_contract is None or memory_contract=="flat-single-store-v1")
     for index,op in enumerate(ops): compiler.lower(op,terminal=index==len(ops)-1)
     length=len(code)
     graph={"schema_version":1,"status":"candidate","architecture":"x86-64",
@@ -359,6 +385,12 @@ def compile_ops(code,pc,mnemonic,ops,*,explore_flags=False,flag_contract=None,
     if compiler.memory_reads:
         graph["memory_reads"]=compiler.memory_reads
         graph["memory_contract"]=memory_contract
+    if compiler.pending_store is not None:
+        # Implicitly atomic exchange is outside this flat non-atomic contract.
+        if memory_contract is not None and mnemonic.upper()=="XCHG":
+            raise Unsupported("implicit atomic exchange")
+        graph["memory_store_bits"]=compiler.pending_store[2]
+        graph["memory_contract"]=memory_contract
     if compiler.branch is not None:
         graph["control_contract"]=control_contract
     return graph
@@ -367,8 +399,10 @@ def render_c(graph,name="build_candidate"):
     if not name.isidentifier() or not name.isascii(): raise ValueError("invalid function name")
     if ("flag_reads" in graph or "flag_writes" in graph) and graph.get("flag_contract") is None:
         raise Unsupported("unresolved architectural flag contract")
-    if "memory_reads" in graph and graph.get("memory_contract")!="flat-readonly-v1":
+    if "memory_reads" in graph and graph.get("memory_contract") not in ("flat-readonly-v1","flat-single-store-v1"):
         raise Unsupported("unresolved memory contract")
+    if "memory_store_bits" in graph and graph.get("memory_contract")!="flat-single-store-v1":
+        raise Unsupported("unresolved store contract")
     if "control_contract" in graph and graph["control_contract"]!="terminal-direct-v1":
         raise Unsupported("unresolved control contract")
     lines=[f"static int {name}(UsirProgram *p) {{"]
