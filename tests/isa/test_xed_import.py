@@ -97,6 +97,31 @@ class XedParserTests(unittest.TestCase):
         changed_ids = [normalize_record(record, REVISION)["id"] for record in changed]
         self.assertEqual(original_ids, changed_ids)
 
+
+    def test_interleaved_fields_preserve_encoding_identity_and_occurrence_order(self) -> None:
+        def form(lines):
+            record, = parse_records("{\n" + "\n".join(lines) + "\n}", "synthetic.xed.txt")
+            result = normalize_record(record, REVISION)
+            assert result is not None
+            return result
+
+        common = ["ICLASS: ADD", "CATEGORY: BINARY", "IFORM: ADD_TEST"]
+        patterns = ["PATTERN: 0x80", "PATTERN: 0x81"]
+        operands = ["OPERANDS: REG0=GPR8():rw", "OPERANDS: REG0=GPR32():rw"]
+        baseline = form(common + patterns + operands)
+        for lines in (
+            common[::-1] + patterns + operands,
+            [common[0], patterns[0], operands[0], common[1], patterns[1], operands[1], common[2]],
+            operands + common + patterns,
+        ):
+            with self.subTest(lines=lines):
+                self.assertEqual(form(lines), baseline)
+        self.assertEqual([p["literal_bytes"] for p in baseline["patterns"]], [["0X80"], ["0X81"]])
+        self.assertEqual([o["raw"] for o in baseline["operands"]], [v.split(": ", 1)[1] for v in operands])
+        for lines in (common + patterns[::-1] + operands, common + patterns + operands[::-1]):
+            with self.subTest(lines=lines):
+                self.assertNotEqual(form(lines)["id"], baseline["id"])
+
     def test_empty_continuation_is_not_silently_discarded(self) -> None:
         slash = "\\"
         for text, line in ((slash, 1), ("# comment\n" + slash + "\n# comment", 2),
