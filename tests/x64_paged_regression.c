@@ -1447,6 +1447,74 @@ static void verify_system_group1_immediate_matrix(SkrX64RunMode mode) {
     }
 }
 
+static void verify_system_unary_group3_matrix(SkrX64RunMode mode) {
+    for (unsigned w=8;w<=64;w*=2) {
+        const unsigned bytes=w/8;
+        const uint64_t mask=UINT64_MAX>>(64-w), sign=UINT64_C(1)<<(w-1);
+        const uint64_t inputs[]={0,1,mask,sign,sign-1};
+        const uint64_t neg_flags[]={0x44,0x95,0x11,0x885,0x11};
+        for (unsigned neg=0;neg<2;++neg) for (unsigned mem=0;mem<2;++mem)
+        for (size_t i=0;i<sizeof inputs/sizeof inputs[0];++i) {
+            Fixture fixture;
+            init_fixture(&fixture);
+            uint8_t code[6];
+            size_t n=0;
+            if (w==16) code[n++]=0x66;
+            code[n++]=w==64?0x49:0x41;
+            code[n++]=w==8?0xf6:0xf7;
+            code[n++]=(uint8_t)((mem?0x41:0xc1)|((neg?3u:2u)<<3));
+            if (mem) code[n++]=0x28;
+            memcpy(fixture.code[0],code,n);
+            const uint64_t old=inputs[i], value=(neg?(UINT64_C(0)-old):~old)&mask;
+            for (unsigned j=0;j<bytes;++j) fixture.data[0][0x28+j]=(uint8_t)(old>>(8*j));
+            uint8_t before[2][PAGE], expected[2][PAGE];
+            memcpy(before,fixture.data,sizeof before);
+            memcpy(expected,before,sizeof expected);
+            if (mem) for (unsigned j=0;j<bytes;++j) expected[0][0x28+j]=(uint8_t)(value>>(8*j));
+            SkrX64Lapic lapic={0};
+            assert(skr_x64_lapic_map(&lapic,&fixture.machine,SKR_X64_LAPIC_BASE)==SKR_MACHINE_OK);
+            const SkrX64SystemConfig config={.idt={.cs=8,.ss=16},.lapic=&lapic};
+            const uint64_t fixed=SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0x400);
+            const uint64_t initial_reg=(UINT64_C(0x123456789abcdef0)&~mask)|old;
+            SkrX64SystemState state={.registers={[9]=mem?DATA_VA:initial_reg},
+                .rip=CODE_VA,.rflags=fixed|UINT64_C(0x8d5),
+                .defined_flags=SKR_X64_SYSTEM_DEFINED_FLAGS};
+            SkrX64SystemState initial=state;
+            SkrX64RunResult result;
+            const uint64_t leaf=get_entry(&fixture,3,DATA_VA);
+            if (mem) {
+                put_entry(&fixture,3,DATA_VA,leaf & ~PTE_WRITE);
+                assert(skr_x64_run_system(&fixture.machine,&fixture.config,&config,CODE_VA,
+                       n,&state,1,mode,&result)==SKR_X64_RUN_INTERRUPT_FAULT);
+                assert(!result.instructions && state.rip==CODE_VA && state.cr2==DATA_VA+0x28);
+                assert(state.rflags==initial.rflags && state.defined_flags==initial.defined_flags);
+                assert(!memcmp(state.registers,initial.registers,sizeof state.registers));
+                assert(!memcmp(fixture.data,before,sizeof before));
+                assert(get_entry(&fixture,3,DATA_VA)==(leaf & ~PTE_WRITE));
+                put_entry(&fixture,3,DATA_VA,leaf);
+            }
+            assert(skr_x64_run_system(&fixture.machine,&fixture.config,&config,CODE_VA,
+                   n,&state,1,mode,&result)==SKR_X64_RUN_BUDGET_EXHAUSTED);
+            assert(result.instructions==1 && state.rip==CODE_VA+n);
+            uint64_t flags=neg_flags[i];
+            if (neg && w==8 && i==3) flags=0x881; /* 0x80 has odd parity. */
+            if (neg && w>8 && i==1) flags=0x95;
+            if (neg && i==2) flags=0x11;
+            if (neg && i==4) flags=w==8?0x95:0x91;
+            assert(state.rflags==(neg?(fixed|flags):initial.rflags));
+            assert(state.defined_flags==initial.defined_flags);
+            if (!mem) initial.registers[9]=(w==32?0:(initial_reg&~mask))|value;
+            assert(!memcmp(state.registers,initial.registers,sizeof state.registers));
+            assert(!memcmp(fixture.data,expected,sizeof expected));
+            if (mem) {
+                assert(result.memory_address==DATA_VA+0x28 && result.memory_width==bytes);
+                assert(leaf_ad(&fixture,DATA_VA)==(PTE_ACCESSED|PTE_DIRTY));
+            } else assert(!result.memory_width && !leaf_ad(&fixture,DATA_VA));
+            if (mode==SKR_X64_RUN_NATIVE) assert(result.native_blocks==1);
+        }
+    }
+}
+
 static void verify_system_locked_memory_and_byte(SkrX64RunMode mode) {
     const uint64_t linux_rip = UINT64_C(0xffffffff837e83c2);
     const uint64_t first = UINT64_C(0xffffffff83782a80);
@@ -5647,6 +5715,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_system_memory_and_dword_imm32(mode);
     verify_system_memory_or_dword_imm32(mode);
     verify_system_group1_immediate_matrix(mode);
+    verify_system_unary_group3_matrix(mode);
     verify_system_locked_qword_add_imm32(mode);
     verify_system_memory_or_dword_negative_disp8(mode);
     verify_system_locked_memory_and_byte(mode);
