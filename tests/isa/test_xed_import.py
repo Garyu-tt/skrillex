@@ -384,6 +384,37 @@ class CatalogAndCoverageTests(unittest.TestCase):
                         backup.rename(target)
                     self.assertEqual(build_catalog(root, SOURCE, scope), expected)
 
+    def test_all_scope_requires_base_configuration_with_instruction_entries(self) -> None:
+        root = self.xed_root.resolve()
+        datafiles = root / "datafiles"
+        config = datafiles / "files.cfg"
+        original = config.read_bytes()
+        extension = datafiles / "extension"
+        extension.mkdir()
+        (extension / "extra.txt").write_bytes(FIXTURE.read_bytes())
+        (extension / "files-extra.cfg").write_text(
+            "dec-instructions: extra.txt\n", encoding="utf-8"
+        )
+        expected = build_catalog(root, SOURCE, "all")
+        self.assertEqual(expected["instruction_files"],
+                         ["datafiles/extension/extra.txt", "datafiles/xed-mini.xed.txt"])
+        for fault, diagnostic in (
+            ("missing", f"XED configuration not found: {config}"),
+            ("empty", f"{config}: no dec-instructions entries found in base configuration"),
+        ):
+            with self.subTest(fault=fault):
+                try:
+                    if fault == "missing":
+                        config.unlink()
+                    else:
+                        config.write_text("# no instruction entries\n", encoding="utf-8")
+                    with self.assertRaises(XedFormatError) as caught:
+                        build_catalog(root, SOURCE, "all")
+                    self.assertEqual(str(caught.exception), diagnostic)
+                finally:
+                    config.write_bytes(original)
+                self.assertEqual(build_catalog(root, SOURCE, "all"), expected)
+
     def test_all_scope_rejects_directory_named_extension_config(self) -> None:
         root = self.xed_root.resolve()
         expected = {scope: build_catalog(root, SOURCE, scope)
