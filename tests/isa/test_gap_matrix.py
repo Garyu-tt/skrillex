@@ -2,12 +2,15 @@
 from pathlib import Path
 import sys
 import unittest
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from tools.isa.gaps import build_gap_matrix
+from tools.isa.coverage import _validate_evidence
 from tools.isa.xed_model import XedFormatError
 
 
@@ -74,6 +77,36 @@ class GapMatrixTests(unittest.TestCase):
                 report = build_gap_matrix(self.catalog, self.support, ROOT)
                 row = next(row for row in report["forms"] if row["id"] == "a")
                 self.assertEqual(row["stages"]["decode"]["evidence"], [evidence])
+
+
+class EvidencePathTests(unittest.TestCase):
+    def test_resolution_errors_are_domain_errors(self):
+        for error in (RuntimeError("Symlink loop"), OSError("I/O failure"), ValueError("bad path")):
+            with self.subTest(error=type(error).__name__), patch.object(Path, "resolve", side_effect=error):
+                with self.assertRaisesRegex(XedFormatError, "invalid evidence path"):
+                    _validate_evidence(["test:synthetic.py"], "a.decode", Path("."))
+
+    def test_stat_errors_are_domain_errors(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            with patch.object(Path, "is_file", side_effect=OSError("I/O failure")):
+                with self.assertRaisesRegex(XedFormatError, "invalid evidence path"):
+                    _validate_evidence(["code:synthetic.py"], "a.decode", root)
+
+    def test_real_invalid_and_valid_paths(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            (root / "valid.py").write_text("pass\n", encoding="utf-8")
+            self.assertEqual(_validate_evidence(["test:valid.py::case"], "a.decode", root),
+                             ["test:valid.py::case"])
+            with self.assertRaisesRegex(XedFormatError, "evidence path"):
+                _validate_evidence(["test:bad\0path"], "a.decode", root)
+            try:
+                (root / "cycle").symlink_to("cycle")
+            except (OSError, NotImplementedError):
+                self.skipTest("symlinks unavailable")
+            with self.assertRaisesRegex(XedFormatError, "evidence path"):
+                _validate_evidence(["test:cycle"], "a.decode", root)
 
 
 if __name__ == "__main__":
