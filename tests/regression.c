@@ -77,6 +77,38 @@ static void direct_branch_fetch_fixture(void){
  }
  image=NULL;size=0;fault=0;
 }
+/* Accumulator immediate forms must fetch before changing any register or flag. */
+static void accumulator_immediate_fault_fixture(void){
+ uint8_t code[]={0,1,0,0,0};
+ image=code;base=0x400000;
+ for(unsigned width=1;width<=4;width+=3)for(unsigned group=0;group<9;group++){
+  code[0]=group==8?(width==1?0xa8:0xa9):(uint8_t)(group*8+(width==1?4:5));
+  for(unsigned seed=0;seed<128;seed++){
+   for(unsigned i=0;i<8;i++)r[i]=0x12345678u+i;
+   r[0]=0x1234567fu;
+   uint32_t before[8];memcpy(before,r,sizeof before);
+   cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
+   for(unsigned available=0;available<width;available++){
+    TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+    unsigned prior_steps=steps,prior_trace=trace_count;
+    size=1+available;ip=base;fault=0;
+    assert(!step()&&fault&&ip==base);
+    assert(!memcmp(before,r,sizeof before));
+    assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+    assert(steps==prior_steps&&trace_count==prior_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+   }
+   /* Retry with the complete immediate; reference the data result independently. */
+   size=1+width;fault=0;
+   uint32_t a=width==1?(before[0]&255u):before[0],v=a;
+   switch(group){case 0:v=a+1;break;case 1:v=a|1;break;case 2:v=a+1+(seed&1);break;case 3:v=a-1-(seed&1);break;case 4:v=a&1;break;case 5:v=a-1;break;case 6:v=a^1;break;default:break;}
+   if(group<7)before[0]=width==1?(before[0]&0xffffff00u)|(v&255u):v;
+   unsigned prior_steps=steps,prior_trace=trace_count;
+   assert(step()&&!fault&&ip==base+size&&!memcmp(before,r,sizeof before));
+   assert(dflag==(seed>>6&1)&&steps==prior_steps+1&&trace_count==prior_trace+1);
+  }
+ }
+ image=NULL;size=0;fault=0;
+}
 static void instruction_fixture(void) {
  static const uint8_t program[]={
   0xb8,0x81,0x80,0x34,0x12, /* mov eax,12348081h */
@@ -819,4 +851,4 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();accumulator_immediate_fault_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
