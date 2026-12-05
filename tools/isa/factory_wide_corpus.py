@@ -30,6 +30,32 @@ def build(out):
                 p.put_limbs(y,p.limbs(imm(b,w)))
                 p.lower(op(name,z,x,y))
                 emit_case(c,rows,p,z,w,expected&mask,name)
+        # Register-derived wide products cannot be reduced to a constant
+        # graph by the compiler. The C runner initializes GPR j to seed+j.
+        names=("RAX","RCX","RDX","RBX","RSP","RBP","RSI","RDI",
+               "R8","R9","R10","R11","R12","R13","R14","R15")
+        seed=0x123456789abcdef0
+        n=w//64
+        left=sum((seed+i)<<(64*i) for i in range(n))
+        right=sum((seed+8+i)<<(64*i) for i in range(n))
+        for label,b in (("register",right),("all-ones",mask),("high-bit",1<<(w-1))):
+            p=Compiler()
+            x,y,z=tmp(0,w),tmp(128,w),tmp(256,w)
+            p.put_limbs(x,[p.read(reg(name)) for name in names[:n]])
+            if label=="register":
+                p.put_limbs(y,[p.read(reg(name)) for name in names[8:8+n]])
+            else:
+                p.put_limbs(y,p.limbs(imm(b,w)))
+            p.lower(op("INT_MULT",z,x,y))
+            emit_case(c,rows,p,z,w,(left*b)&mask,f"INT_MULT {w} {label}")
+        if w==512:
+            # Maximal carry chain and modular truncation of the full product.
+            p=Compiler()
+            x,y,z=tmp(0,w),tmp(128,w),tmp(256,w)
+            p.put_limbs(x,p.limbs(imm(mask,w)))
+            p.put_limbs(y,p.limbs(imm(mask,w)))
+            p.lower(op("INT_MULT",z,x,y))
+            emit_case(c,rows,p,z,w,1,"INT_MULT 512 all-ones squared")
         a=(1<<(w-1))|0x123456789abcdef0
         signed=a-(1<<w)
         for n in (0,1,63,64,65,w-1,w,w+1):
