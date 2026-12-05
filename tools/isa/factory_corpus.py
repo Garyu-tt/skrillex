@@ -87,6 +87,30 @@ def build(out):
                 generated.append(render_c(graph,f"candidate_{i}"))
                 rows.append(f'    {{candidate_{i},UINT64_C({expected}),UINT64_C({other}),1,"{kind} {width} count {count}",0x65}},')
                 primitive_count+=1
+    compare_count=0
+    for width in (8,16,32,64):
+        mask=(1<<width)-1
+        sign=1<<(width-1)
+        values=(0,1,sign-1,sign,mask)
+        for op in ("INT_EQUAL","INT_NOTEQUAL","INT_LESS","INT_LESSEQUAL","INT_SLESS","INT_SLESSEQUAL"):
+            for a in values:
+                for b in values:
+                    compiler=Compiler()
+                    # Stage operands as unique temporaries, including sign
+                    # boundaries, equal values and both orderings.
+                    va=SimpleNamespace(size=width//8,space=SimpleNamespace(name="unique"),offset=0)
+                    vb=SimpleNamespace(size=width//8,space=SimpleNamespace(name="unique"),offset=16)
+                    compiler.write(va,compiler.const(a))
+                    compiler.write(vb,compiler.const(b))
+                    compiler.lower(SimpleNamespace(opcode=SimpleNamespace(name=op),output=reg("AL",1),inputs=[va,vb]))
+                    sa=a-(1<<width) if a&sign else a
+                    sb=b-(1<<width) if b&sign else b
+                    expected={"INT_EQUAL":a==b,"INT_NOTEQUAL":a!=b,"INT_LESS":a<b,
+                              "INT_LESSEQUAL":a<=b,"INT_SLESS":sa<sb,"INT_SLESSEQUAL":sa<=sb}[op]
+                    name=f"candidate_{len(rows)}"
+                    generated.append(render_c({"nodes":compiler.finish(0x1000,1)},name))
+                    rows.append(f'    {{{name},UINT64_C({(seed&~255)|int(expected)}),UINT64_C({other}),1,"{op} {width} {a} {b}",0x65}},')
+                    compare_count+=1
     # Actual decoded arithmetic with explicitly supplied architectural
     # flag contract. Independent expected values are calculated below.
     flag_cases=[]
@@ -160,7 +184,11 @@ int main(void) {
             fprintf(stderr,"semantic mismatch: %s\\n",cases[i].name); return 1;
         }
         uint8_t bytes[65536]; SkrAarch64EmitResult emit;
-        assert(skr_aarch64_emit_machine(&program,bytes,sizeof bytes,&emit)==SKR_AARCH64_EMIT_OK);
+        if (skr_aarch64_emit_machine(&program,bytes,sizeof bytes,&emit)!=SKR_AARCH64_EMIT_OK) {
+            fprintf(stderr,"emit failure: %s; opcode=%s index=%zu: %s\\n",cases[i].name,
+                    usir_opcode_name(emit.failing_opcode),emit.failing_instruction,emit.error);
+            return 1;
+        }
 #if defined(__aarch64__) && defined(__linux__)
         UsirMachine generated=initial; SkrNativeCodeResult run;
         assert(skr_native_code_execute_machine(bytes,emit.code_size,&generated,&run)==SKR_NATIVE_CODE_OK);
@@ -176,5 +204,5 @@ int main(void) {
 }
 """)
     (out/"generated.c").write_text("\n".join(generated))
-    print(f"Generated {len(cases)} decoded candidate programs and {primitive_count} generic dynamic-shift cases; execution pending")
+    print(f"Generated {len(cases)} decoded programs, {primitive_count} shift cases, {compare_count} comparison cases and {len(flag_cases)} arithmetic cases; execution pending")
 if __name__=="__main__": build(Path(sys.argv[1]))
