@@ -415,6 +415,53 @@ class CatalogAndCoverageTests(unittest.TestCase):
                     config.write_bytes(original)
                 self.assertEqual(build_catalog(root, SOURCE, "all"), expected)
 
+    def test_valid_extension_cannot_hide_base_configuration_read_failures(self) -> None:
+        root = self.xed_root.resolve()
+        datafiles = root / "datafiles"
+        config = datafiles / "files.cfg"
+        instruction = datafiles / "xed-mini.xed.txt"
+        extension = datafiles / "a-extension"
+        extension.mkdir()
+        extra = extension / "extra.txt"
+        extra.write_bytes(instruction.read_bytes())
+        extension_config = extension / "files-extra.cfg"
+        extension_config.write_text("dec-instructions: extra.txt\n", encoding="utf-8")
+        original = config.read_bytes()
+        extension_bytes = extension_config.read_bytes()
+        expected = {"base": [instruction], "all": [extra, instruction]}
+        original_read = Path.read_text
+        for scope in ("base", "all"):
+            self.assertEqual(discover_instruction_files(root, scope), expected[scope])
+            with self.subTest(scope=scope, fault="utf8"):
+                invalid = original + b"\xff"
+                try:
+                    config.write_bytes(invalid)
+                    with self.assertRaises(XedFormatError) as caught:
+                        discover_instruction_files(root, scope)
+                    self.assertEqual(str(caught.exception), f"{config}: input is not UTF-8")
+                    self.assertIsInstance(caught.exception.__cause__, UnicodeDecodeError)
+                    self.assertEqual(config.read_bytes(), invalid)
+                    self.assertEqual(extension_config.read_bytes(), extension_bytes)
+                finally:
+                    config.write_bytes(original)
+                self.assertEqual(discover_instruction_files(root, scope), expected[scope])
+            with self.subTest(scope=scope, fault="read"):
+                failure = PermissionError("injected base config read refusal")
+
+                def fail(target, *args, **kwargs):
+                    if target == config:
+                        raise failure
+                    return original_read(target, *args, **kwargs)
+
+                with patch.object(Path, "read_text", fail):
+                    with self.assertRaises(XedFormatError) as caught:
+                        discover_instruction_files(root, scope)
+                self.assertEqual(str(caught.exception), f"{config}: cannot read XED input: {failure}")
+                self.assertIs(caught.exception.__cause__, failure)
+                self.assertEqual(config.read_bytes(), original)
+                self.assertEqual(extension_config.read_bytes(), extension_bytes)
+                self.assertEqual(discover_instruction_files(root, scope), expected[scope])
+
     def test_all_scope_rejects_directory_named_extension_config(self) -> None:
         root = self.xed_root.resolve()
         expected = {scope: build_catalog(root, SOURCE, scope)
