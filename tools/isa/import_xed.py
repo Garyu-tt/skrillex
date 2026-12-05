@@ -42,14 +42,21 @@ def _git_revision(root: Path) -> str | None:
 
 def _write_or_check(data: bytes, output: Path | None, check: Path | None) -> None:
     if check is not None:
-        if not check.is_file():
-            raise XedFormatError(f"catalog check target does not exist: {check}")
-        if check.read_bytes() != data:
+        try:
+            if not check.is_file():
+                raise XedFormatError(f"catalog check target does not exist: {check}")
+            existing = check.read_bytes()
+        except OSError as error:
+            raise XedFormatError(f"cannot read catalog check target: {check}: {error}") from error
+        if existing != data:
             raise XedFormatError(f"catalog is stale: regenerate {check}")
         return
     assert output is not None
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_bytes(data)
+    try:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(data)
+    except OSError as error:
+        raise XedFormatError(f"cannot write catalog output: {output}: {error}") from error
 
 
 def make_parser() -> argparse.ArgumentParser:
