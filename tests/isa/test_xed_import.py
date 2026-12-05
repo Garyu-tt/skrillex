@@ -671,6 +671,33 @@ class CatalogAndCoverageTests(unittest.TestCase):
         self.assertIn("| Decode | 3 | 0 | 0 | 0 | 0 |", rendered)
         self.assertIn("Cataloguing an XED entry does not prove", rendered)
 
+    def test_summary_rejects_inconsistent_extension_statistics(self) -> None:
+        support = empty_support()
+        counts = validate_support(self.catalog, support, REPO_ROOT)
+        baseline = render_summary(self.catalog, support, counts)
+        groups = self.catalog["statistics"]["extensions"]
+        total = sum(groups.values())
+        name = next(iter(groups))
+        other = "SYNTHETIC-NOT-IN-CATALOG"
+        self.assertNotIn(other, groups)
+        for invalid in (
+            None, {other: total}, {**groups, name: str(groups[name])},
+            {**groups, name: True}, {**groups, name: float(groups[name])},
+            {**groups, other: 0}, {**groups, name: -1},
+            {**groups, name: groups[name] + 1},
+        ):
+            with self.subTest(invalid=invalid):
+                changed = copy.deepcopy(self.catalog)
+                changed["statistics"]["extensions"] = invalid
+                with self.assertRaisesRegex(XedFormatError, "catalog.statistics.extensions"):
+                    render_summary(changed, support, counts)
+        self.assertEqual(render_summary(self.catalog, support, counts), baseline)
+        unspecified = copy.deepcopy(self.catalog)
+        for form in unspecified["forms"]:
+            form["extension"] = None
+        unspecified["statistics"]["extensions"] = {"UNSPECIFIED": total}
+        self.assertIn(f"| UNSPECIFIED | {total} |", render_summary(unspecified, support, counts))
+
     def test_unknown_form_claim_is_rejected(self) -> None:
         support = empty_support()
         support["forms"] = {"xed:does-not-exist": {}}
