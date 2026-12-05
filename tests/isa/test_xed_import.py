@@ -189,6 +189,24 @@ class CatalogAndCoverageTests(unittest.TestCase):
         self.assertEqual(discover_instruction_files(self.xed_root, "base"),
                          [(config.parent / "xed-mini.xed.txt").resolve()])
 
+    def test_instruction_directive_requires_balanced_quotes(self) -> None:
+        config = self.xed_root / "datafiles" / "files.cfg"
+        original = config.read_bytes()
+        try:
+            for value in ('"xed-mini.xed.txt', "xed-mini.xed.txt'", '"xed-mini.xed.txt\''):
+                with self.subTest(value=value):
+                    config.write_text("dec-instructions: xed-mini.xed.txt\n" +
+                                      "dec-instructions: " + value + "\n", encoding="utf-8")
+                    with self.assertRaisesRegex(XedFormatError, "files.cfg:2: mismatched dec-instructions path quotes"):
+                        discover_instruction_files(self.xed_root, "base")
+            for value in ('xed-mini.xed.txt', '"xed-mini.xed.txt"', "'xed-mini.xed.txt'"):
+                with self.subTest(value=value):
+                    config.write_text("dec-instructions: " + value + " # comment\n", encoding="utf-8")
+                    self.assertEqual(discover_instruction_files(self.xed_root, "base"),
+                                     [(config.parent / "xed-mini.xed.txt").resolve()])
+        finally:
+            config.write_bytes(original)
+
     def test_instruction_reference_cannot_escape_xed_root(self) -> None:
         config = self.xed_root / "datafiles" / "files.cfg"
         original = config.read_bytes()
