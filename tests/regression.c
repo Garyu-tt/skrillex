@@ -101,6 +101,38 @@ static void aad_fixture(void){
  }
  fault=0;image=NULL;size=0;
 }
+/* The caller restores the original IP after extending a truncated AAD.
+ * Check one retirement, not automatic restart semantics. */
+static void aad_caller_retry_fixture(void){
+ uint8_t program[]={0x66,0xd5,0};
+ const unsigned radices[]={0,10,255};
+ image=program;base=0x400000;
+ for(unsigned prefixed=0;prefixed<2;prefixed++)for(unsigned seed=0;seed<128;seed++)for(unsigned k=0;k<3;k++){
+  uint32_t start=base+!prefixed,before[8];TraceEntry expected_trace[TRACE_LEN];
+  program[2]=radices[k];size=2;ip=start;fault=0;
+  for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
+  r[0]=0xabcdfe81u;memcpy(before,r,sizeof before);
+  zflag=seed&1u;cflag=seed>>1&1u;pflag=seed>>2&1u;dflag=seed>>3&1u;
+  sflag=seed>>4&1u;oflag=seed>>5&1u;aflag=seed>>6&1u;
+  unsigned prior_steps=steps,prior_trace=trace_count;
+  memcpy(expected_trace,trace_ring,sizeof expected_trace);
+  assert(!step()&&fault&&ip==base+2);
+  assert(!memcmp(r,before,sizeof before)&&steps==prior_steps&&trace_count==prior_trace);
+  assert(!memcmp(trace_ring,expected_trace,sizeof expected_trace));
+  assert(zflag==(seed&1u)&&cflag==(seed>>1&1u)&&pflag==(seed>>2&1u)&&dflag==(seed>>3&1u));
+  assert(sflag==(seed>>4&1u)&&oflag==(seed>>5&1u)&&aflag==(seed>>6&1u));
+  size=sizeof program;ip=start;fault=0;
+  unsigned result=(0x81u+0xfeu*radices[k])&255u,parity=1;
+  for(unsigned bit=0;bit<8;bit++)parity^=result>>bit&1u;
+  before[0]=0xabcd0000u|result;
+  assert(step()&&!fault&&ip==base+size&&!memcmp(r,before,sizeof before));
+  assert(zflag==(result==0)&&sflag==(result>>7)&&pflag==parity&&dflag==(seed>>3&1u));
+  assert(steps==prior_steps+1&&trace_count==prior_trace+1);
+  expected_trace[prior_trace%TRACE_LEN]=(TraceEntry){start,base+size,0xd5,(cflag?1u:0u)|(zflag?2u:0u)|(sflag?4u:0u)|(oflag?8u:0u)};
+  assert(!memcmp(trace_ring,expected_trace,sizeof expected_trace));
+ }
+ fault=0;image=NULL;size=0;
+}
 /* Cover every radix and AH value, with a per-radix permutation of AL.
  * Reference arithmetic uses repeated addition and explicit bit counts. */
 static void aad_radix_matrix(void){
@@ -672,4 +704,4 @@ static void d3d_fixture(void){
  assert(d3d_fixture_call(com_token(dev,2),(uint32_t[]){dev},1)==0&&!color_buffer&&!depth_buffer&&!d3d_root.refs);
  d3d_cleanup();free(image);free(stack);free(heap);image=stack=heap=NULL;size=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_caller_retry_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
