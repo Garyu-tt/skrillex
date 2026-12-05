@@ -219,6 +219,28 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         self.assertEqual(counts["decode"]["verified"], 1)
         self.assertEqual(counts["semantics"]["missing"], 2)
 
+    def test_evidence_prefix_alone_cannot_substantiate_claim(self) -> None:
+        support = empty_support(str(self.source["grammar_sha256"]))
+        claim = {stage: missing_stage() for stage in (
+            "decode", "validation", "semantics", "translation", "verification"
+        )}
+        support["forms"] = {"spirv:opcode:5": claim}
+        for kind, state in (("hardware", "verified"), ("command", "partial"),
+                            ("external", "partial")):
+            for suffix in ("", "  ", "\t"):
+                with self.subTest(kind=kind, suffix=suffix):
+                    claim["decode"] = {"state": state, "evidence": [kind + ":" + suffix]}
+                    with self.assertRaisesRegex(SpirvFormatError, "evidence detail must be non-empty"):
+                        validate_support(self.catalog, support, REPO_ROOT)
+        for kind, detail, state in (("hardware", "synthetic example", "verified"),
+                                    ("command", "python -m unittest", "partial"),
+                                    ("external", "synthetic reference", "partial")):
+            with self.subTest(valid=kind):
+                claim["decode"] = {"state": state, "evidence": [kind + ":" + detail]}
+                counts = validate_support(self.catalog, support, REPO_ROOT)
+                self.assertEqual(counts["decode"][state], 1)
+                self.assertEqual(counts["semantics"]["missing"], 2)
+
     def test_evidence_path_cannot_escape_repository(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
         support["forms"] = {
