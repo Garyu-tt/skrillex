@@ -25,12 +25,21 @@ def pack(raw: bytes) -> bytes:
         raise ValueError("launcher exceeds Exoboot payload limit")
     return result
 
+def open_raw(path, flags):
+    # A FIFO substituted after stat must not block the POSIX reader.
+    return os.open(path, flags | getattr(os, "O_NONBLOCK", 0))
+
 def read_raw(path: Path) -> bytes:
-    # Stable local paths only; this is not a concurrent path-replacement guard.
-    if not stat.S_ISREG(path.stat().st_mode):
+    before = path.stat()
+    if not stat.S_ISREG(before.st_mode):
         raise OSError("expected a regular input file")
     # One extra byte detects an oversized input without reading the whole file.
-    with path.open("rb") as stream:
+    with open(path, "rb", opener=open_raw) as stream:
+        opened = os.fstat(stream.fileno())
+        if not stat.S_ISREG(opened.st_mode):
+            raise OSError("expected a regular input file")
+        if (before.st_dev, before.st_ino) != (opened.st_dev, opened.st_ino):
+            raise OSError("input file changed before opening")
         raw = stream.read(MAX_PAYLOAD - len(SLOT) + 1)
     if len(raw) > MAX_PAYLOAD - len(SLOT):
         raise ValueError("launcher exceeds Exoboot payload limit")
