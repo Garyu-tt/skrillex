@@ -415,6 +415,53 @@ class CatalogAndCoverageTests(unittest.TestCase):
                     config.write_bytes(original)
                 self.assertEqual(build_catalog(root, SOURCE, "all"), expected)
 
+    def test_base_config_symlink_faults_with_valid_extension(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            datafiles = root / "datafiles"
+            extension = datafiles / "extension"
+            extension.mkdir(parents=True)
+            config = datafiles / "files.cfg"
+            original = b"dec-instructions: base.txt\n"
+            config.write_bytes(original)
+            (datafiles / "base.txt").write_bytes(b"base")
+            extra = extension / "extra.txt"
+            extra.write_bytes(b"extension")
+            extension_config = extension / "files-extra.cfg"
+            extension_config.write_bytes(b"dec-instructions: extra.txt\n")
+            expected = {scope: discover_instruction_files(root, scope)
+                        for scope in ("base", "all")}
+            for scope in ("base", "all"):
+                for fault, target in (("dangling", datafiles / "missing.cfg"), ("loop", config)):
+                    with self.subTest(scope=scope, fault=fault):
+                        config.unlink()
+                        try:
+                            try:
+                                config.symlink_to(target)
+                            except (OSError, NotImplementedError) as error:
+                                self.skipTest(f"symlink unavailable: {error}")
+                            with self.assertRaises(XedFormatError) as caught:
+                                discover_instruction_files(root, scope)
+                            if fault == "dangling":
+                                self.assertEqual(str(caught.exception),
+                                                 f"XED configuration not found: {config}")
+                            else:
+                                # Path.resolve behavior for loops varies by Python version.
+                                self.assertIn(str(caught.exception), (
+                                    f"{config}: cannot resolve XED path: {config}",
+                                    f"{config}: cannot stat XED path: {config}",
+                                ))
+                                self.assertIsInstance(caught.exception.__cause__, (OSError, RuntimeError))
+                            self.assertTrue(config.is_symlink())
+                            self.assertEqual(config.readlink(), target)
+                            self.assertEqual(extra.read_bytes(), b"extension")
+                            self.assertEqual(extension_config.read_bytes(), b"dec-instructions: extra.txt\n")
+                        finally:
+                            if config.is_symlink():
+                                config.unlink()
+                            config.write_bytes(original)
+                        self.assertEqual(discover_instruction_files(root, scope), expected[scope])
+
     def test_all_scope_rejects_directory_named_extension_config(self) -> None:
         root = self.xed_root.resolve()
         expected = {scope: build_catalog(root, SOURCE, scope)
