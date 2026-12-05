@@ -123,6 +123,19 @@ class GapMatrixTests(unittest.TestCase):
                     build_gap_matrix(catalog, self.support, ROOT)
         self.assertEqual(build_gap_matrix(self.catalog, self.support, ROOT)["entry_count"], 3)
 
+    def test_empty_catalog_is_not_a_complete_inventory(self):
+        support = {**self.support, "forms": {}}
+        for scope in ("base", "all"):
+            with self.subTest(scope=scope):
+                catalog = {**self.catalog, "scope": scope, "forms": []}
+                with self.assertRaisesRegex(XedFormatError, "catalog.forms must not be empty"):
+                    build_gap_matrix(catalog, support, ROOT)
+                catalog["forms"] = self.catalog["forms"]
+                report = build_gap_matrix(catalog, support, ROOT)
+                self.assertEqual(report["entry_count"], 3)
+                for counts in report["stage_counts"].values():
+                    self.assertEqual(counts["missing"], 3)
+
     def test_schema_version_must_be_integer_one(self):
         for invalid in (True, False, 1.0, 0, 2, "1", None, [], {}):
             for target in ("catalog", "support", "both"):
