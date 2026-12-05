@@ -1349,7 +1349,7 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  case 0x98:r[0]=(uint32_t)(int32_t)(int16_t)r[0];break;
  case 0x99:if(fs)goto unsupported;r[2]=(r[0]&0x80000000u)?UINT32_MAX:0;break;
  case 0xf7:m=byte();g=m>>3&7;o=decode(m,fs);a=get(o);if(fault)break;
- if(g==0){b=imm();(void)alu(4,a,b);}
+ if(g==0){b=imm();if(fault)break;(void)alu(4,a,b);}
  else if(g==2)put(o,~a);
  else if(g==3)put(o,alu(5,0,a));
  else if(g==4){uint64_t product=(uint64_t)r[0]*a;r[0]=(uint32_t)product;r[2]=(uint32_t)(product>>32);cflag=oflag=(r[2]!=0);}
