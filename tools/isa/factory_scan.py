@@ -81,7 +81,7 @@ def scan():
         row["pcode_primitives"]=dict(sorted(primitive_counts.items()))
         operations.update(primitive_counts)
         try:
-            graph=compile_ops(code,PC,ins.mnem,ops[1:])
+            graph=compile_ops(code,PC,ins.mnem,ops[1:],explore_flags=True)
         except Unsupported as exc:
             reason=str(exc)
             row.update(state="lowering_blocked",reason=reason)
@@ -89,6 +89,10 @@ def scan():
         else:
             row.update(state="candidate",usir_nodes=len(graph["nodes"]),
                        graph_sha256=hashlib.sha256(canonical(graph).encode()).hexdigest())
+            if "flag_reads" in graph:
+                row["requires_flag_contract"]=True
+                row["flag_reads"]=graph["flag_reads"]
+                row["flag_writes"]=graph["flag_writes"]
     rows=[unique[k] for k in sorted(unique)]
     states=Counter(row["state"] for row in rows)
     assert sum(states.values())==len(rows)
@@ -101,6 +105,7 @@ def scan():
             "distinct_decoded_bytes":len(rows),"states":dict(sorted(states.items())),
             "mnemonics":len({r["mnemonic"] for r in rows}),
             "candidate_mnemonics":len({r["mnemonic"] for r in rows if r["state"]=="candidate"}),
+            "flag_contract_pending":sum(bool(r.get("requires_flag_contract")) for r in rows),
             "first_lowering_blockers":dict(blockers.most_common()),
             "pcode_primitive_occurrences":dict(operations.most_common()),
             "records":rows,
