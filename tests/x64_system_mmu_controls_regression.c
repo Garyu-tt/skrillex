@@ -581,6 +581,47 @@ static void verify_word_register_and_imm8(SkrX64RunMode mode) {
     }
 }
 
+/* The new sign-extended imm8 word AND is a System register-only extension.
+ * In particular do not silently extend application decoding or memory RMW. */
+static void verify_word_and_imm8_decode_boundary(SkrX64RunMode mode) {
+    static const struct {
+        uint8_t code[5];
+        size_t length;
+        int memory;
+    } cases[] = {
+        {{0x66, 0x83, 0xe0, 0x40}, 4, 0}, /* AX */
+        {{0x66, 0x41, 0x83, 0xe0, 0x80}, 5, 0}, /* R8W */
+        {{0x66, 0x83, 0x23, 0x40}, 4, 1}, /* word [RBX] */
+        {{0x66, 0x41, 0x83, 0x23, 0x80}, 5, 1}, /* word [R11] */
+    };
+    const unsigned offset = AND_BYTE_MEMORY;
+    const uint64_t rip = CODE_VA + offset;
+    for (size_t n = 0; n < sizeof cases / sizeof cases[0]; ++n) {
+        Fixture fixture;
+        init_fixture(&fixture);
+        memcpy(fixture.control + offset, cases[n].code, cases[n].length);
+        SkrX64SystemState state = initial_state(0, rip);
+        state.registers[11] = state.registers[3];
+        state.rflags = ALU_INITIAL_RFLAGS;
+        uint8_t data_before[sizeof fixture.data];
+        memcpy(data_before, fixture.data, sizeof data_before);
+        SkrX64RunResult result;
+        assert(skr_x64_run_machine_paged(&fixture.machine, &prepared, 0, CODE_VA,
+                                         sizeof fixture.control, rip, state.registers, 1,
+                                         mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
+        assert(!result.instructions);
+        assert(!memcmp(fixture.data, data_before, sizeof data_before));
+        if (cases[n].memory) {
+            SkrX64SystemState before = state;
+            assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
+            assert(!result.instructions && state.rip == before.rip);
+            assert(!memcmp(state.registers, before.registers, sizeof before.registers));
+            assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
+            assert(!memcmp(fixture.data, data_before, sizeof data_before));
+        }
+    }
+}
+
 static void verify_byte_and_ram(SkrX64RunMode mode) {
     Fixture fixture;
     init_fixture(&fixture);
@@ -3290,6 +3331,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_cs_padded_register_xor(mode);
     verify_byte_and_registers(mode);
     verify_word_register_and_imm8(mode);
+    verify_word_and_imm8_decode_boundary(mode);
     verify_byte_and_ram(mode);
     verify_byte_and_mmio(mode);
     verify_register_xor_memory(mode);
