@@ -1,0 +1,43 @@
+name: Semantic factory prototype
+on:
+  push:
+    branches: ['isa/factory-*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  generated-usir:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned SLEIGH binding and ARM64 toolchain
+        run: |
+          python -m pip install 'pypcode==3.3.3'
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu qemu-user
+      - name: Generate actual USIR programs from assembled guest instructions
+        run: |
+          python -m tools.isa.factory_corpus build/factory
+          cp build/factory/generated.c build/factory/first.c
+          python -m tools.isa.factory_corpus build/factory
+          cmp build/factory/first.c build/factory/generated.c
+      - name: Run generated USIR and native ARM64 differential tests
+        run: |
+          set -eux
+          cc -std=gnu11 -O2 -Wall -Wextra -Werror -Iinclude build/factory/generated.c source/usir.c source/aarch64_emit.c source/native_code.c -o build/factory/host
+          build/factory/host
+          aarch64-linux-gnu-gcc -std=gnu11 -O2 -Wall -Wextra -Werror -Iinclude build/factory/generated.c source/usir.c source/aarch64_emit.c source/native_code.c -o build/factory/arm64
+          qemu-aarch64 -L /usr/aarch64-linux-gnu build/factory/arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: generated-usir-corpus
+          path: |
+            build/factory/generated.c
+            build/factory/corpus.s
+            build/factory/corpus.bin
+          if-no-files-found: error
