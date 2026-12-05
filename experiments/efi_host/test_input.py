@@ -83,6 +83,11 @@ def main(runner, control):
         probe.write_bytes(fixture)
         check(2, "budget 1 exhausted after 1 instructions at 0x11002", extra=("1", "1"))
         check(0, "EFI return 0x0", extra=("1", "2"))
+        # Guest failure at the exact step boundary is not budget exhaustion.
+        fixture[raw:raw+6] = bytes.fromhex("b8 01 00 00 00 c3")
+        probe.write_bytes(fixture)
+        check(2, "budget 1 exhausted after 1 instructions at 0x11005", extra=("1", "1"))
+        check(1, "EFI return 0x1", extra=("1", "2"))
         fixture[raw:raw+2] = bytes.fromhex("eb fe")
         probe.write_bytes(fixture)
         check(2, "budget 4096 exhausted after 4096 instructions at 0x11000")
