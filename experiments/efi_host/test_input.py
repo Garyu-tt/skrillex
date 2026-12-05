@@ -17,8 +17,19 @@ def main(runner, control):
             assert result.returncode == status, result
             assert message in result.stdout + result.stderr, result
 
+        # Invalid RAM syntax must fail before attempting to open the input.
+        # Exercise unsigned negation on both ILP32 and LP64 hosts.
+        for limit in ("", "-40", "+40", " 40", "40 ", "40x", "39", "65569",
+                      "99999999999999999999999999",
+                      str(-(2**32 - 40)), str(-(2**64 - 40))):
+            result = subprocess.run([runner, limit, probe], capture_output=True, text=True)
+            assert result.returncode == 2, result
+            assert "EFI RAM limit must be" in result.stderr, result
+            assert not result.stdout, result
         probe.write_bytes(image)
         check(0, "EFI return 0x0")
+        result = subprocess.run([runner, "00040", probe], capture_output=True, text=True)
+        assert result.returncode == 0 and "EFI return 0x0" in result.stdout, result
         probe.write_bytes(image + bytes(512))
         check(0, "EFI return 0x0")
         enlarged = bytearray(image)
