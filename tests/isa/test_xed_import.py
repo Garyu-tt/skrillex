@@ -247,6 +247,34 @@ class CatalogAndCoverageTests(unittest.TestCase):
         with self.assertRaisesRegex(XedFormatError, "configuration escapes XED root"):
             discover_instruction_files(self.xed_root, "base")
 
+    def test_in_root_xed_links_preserve_discovery_and_catalog(self) -> None:
+        root = self.xed_root.resolve()
+        datafiles = root / "datafiles"
+        config = datafiles / "files.cfg"
+        instruction = datafiles / "xed-mini.xed.txt"
+        alias = datafiles / "linked.txt"
+        expected = {scope: build_catalog(root, SOURCE, scope)
+                    for scope in ("base", "all")}
+        try:
+            alias.symlink_to(instruction.name)
+        except (OSError, NotImplementedError) as error:
+            self.skipTest(f"symlink unavailable: {error}")
+        config.write_text(
+            "dec-instructions : xed-mini.xed.txt\ndec-instructions : linked.txt\n",
+            encoding="utf-8",
+        )
+        for scope in ("base", "all"):
+            with self.subTest(scope=scope, link="instruction"):
+                self.assertEqual(discover_instruction_files(root, scope), [instruction])
+                self.assertEqual(build_catalog(root, SOURCE, scope), expected[scope])
+        backing = datafiles / "config-source.txt"
+        config.rename(backing)
+        config.symlink_to(backing.name)
+        for scope in ("base", "all"):
+            with self.subTest(scope=scope, link="configuration"):
+                self.assertEqual(discover_instruction_files(root, scope), [instruction])
+                self.assertEqual(build_catalog(root, SOURCE, scope), expected[scope])
+
     def test_xed_path_resolution_errors_have_source_and_cause(self) -> None:
         root = self.xed_root.resolve()
         config = root / "datafiles" / "files.cfg"
