@@ -120,7 +120,8 @@ def validate_support(
     for index, raw_form in enumerate(raw_forms):
         form = _require_dict(raw_form, f"catalog.forms[{index}]")
         form_id = form.get("id")
-        if not isinstance(form_id, str) or not form_id.strip() or form_id in catalog_forms:
+        if (not isinstance(form_id, str) or not form_id.strip()
+                or form_id != form_id.strip() or form_id in catalog_forms):
             raise XedFormatError(f"catalog contains invalid or duplicate form ID {form_id!r}")
         if form.get("state") != "catalogued":
             raise XedFormatError(f"{form_id}: imported forms must remain catalogued")

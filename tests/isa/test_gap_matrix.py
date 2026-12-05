@@ -113,6 +113,16 @@ class GapMatrixTests(unittest.TestCase):
                     build_gap_matrix(catalog, self.support, ROOT)
         self.assertEqual(build_gap_matrix(self.catalog, self.support, ROOT)["entry_count"], 3)
 
+    def test_whitespace_padded_catalog_form_ids_are_rejected(self):
+        for invalid in (" b", "b ", "\tb", "b\n", "\u2003b", "b\u2003"):
+            with self.subTest(invalid=invalid):
+                forms = [dict(form) for form in self.catalog["forms"]]
+                forms[0]["id"] = invalid
+                catalog = {**self.catalog, "forms": forms}
+                with self.assertRaisesRegex(XedFormatError, "invalid or duplicate form ID"):
+                    build_gap_matrix(catalog, self.support, ROOT)
+        self.assertEqual(build_gap_matrix(self.catalog, self.support, ROOT)["entry_count"], 3)
+
     def test_schema_version_must_be_integer_one(self):
         for invalid in (True, False, 1.0, 0, 2, "1", None, [], {}):
             for target in ("catalog", "support", "both"):
