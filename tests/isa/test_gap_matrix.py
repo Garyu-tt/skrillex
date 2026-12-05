@@ -123,6 +123,21 @@ class GapMatrixTests(unittest.TestCase):
                     build_gap_matrix(catalog, self.support, ROOT)
         self.assertEqual(build_gap_matrix(self.catalog, self.support, ROOT)["entry_count"], 3)
 
+    def test_catalog_scope_must_match_importer_contract(self):
+        for invalid in (None, "", " ", "BASE", " all", "base ", "unknown", 0, True, [], {}):
+            with self.subTest(scope=invalid):
+                catalog = {**self.catalog, "scope": invalid}
+                with self.assertRaisesRegex(XedFormatError, "catalog.scope must be base or all"):
+                    build_gap_matrix(catalog, self.support, ROOT)
+        catalog = dict(self.catalog)
+        del catalog["scope"]
+        with self.assertRaisesRegex(XedFormatError, "catalog.scope must be base or all"):
+            build_gap_matrix(catalog, self.support, ROOT)
+        for scope in ("base", "all"):
+            report = build_gap_matrix({**self.catalog, "scope": scope}, self.support, ROOT)
+            self.assertEqual(report["catalog_scope"], scope)
+            self.assertEqual(report["entry_count"], 3)
+
     def test_schema_version_must_be_integer_one(self):
         for invalid in (True, False, 1.0, 0, 2, "1", None, [], {}):
             for target in ("catalog", "support", "both"):
