@@ -94,7 +94,7 @@ def scan():
                 row["requires_flag_contract"]=True
                 row["flag_reads"]=graph["flag_reads"]
                 row["flag_writes"]=graph["flag_writes"]
-            if "memory_reads" in graph:
+            if "memory_reads" in graph or "memory_store_bits" in graph:
                 row["requires_memory_contract"]=True
                 row["memory_reads"]=graph["memory_reads"]
             if "control_contract" in graph:

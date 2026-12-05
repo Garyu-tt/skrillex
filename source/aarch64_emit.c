@@ -133,6 +133,7 @@ int skr_aarch64_machine_opcode_is_supported(UsirOpcode opcode) {
     case USIR_OP_SELECT:
     case USIR_OP_ZERO_EXTEND:
     case USIR_OP_SIGN_EXTEND:
+    case USIR_OP_TRUNCATE:
     case USIR_OP_CARRY_ADD:
     case USIR_OP_OVERFLOW_ADD:
     case USIR_OP_OVERFLOW_SUB:
@@ -434,6 +435,7 @@ static SkrAarch64EmitStatus preflight_machine(
             break;
         case USIR_OP_GET_REGISTER_SLICE:
         case USIR_OP_ZERO_EXTEND:
+        case USIR_OP_TRUNCATE:
             emitted = 3;
             break;
         case USIR_OP_SIGN_EXTEND:
@@ -1230,6 +1232,11 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
             emit_spill_load(output, &offset, 9, instruction->inputs[0]);
             emit_integer_extension(output, &offset, instruction, 9, 9,
                 value_type(program, instruction->inputs[0]).bits);
+            emit_spill_store(output, &offset, 9, instruction->result);
+            break;
+        case USIR_OP_TRUNCATE:
+            emit_spill_load(output, &offset, 9, instruction->inputs[0]);
+            emit_word(output, &offset, ubfm_word(32, 9, 9, 0, instruction->type.bits - 1));
             emit_spill_store(output, &offset, 9, instruction->result);
             break;
         case USIR_OP_SET_REGISTER_SLICE:

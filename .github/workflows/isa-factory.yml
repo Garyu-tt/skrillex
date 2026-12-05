@@ -41,6 +41,13 @@ jobs:
           build/factory/effects-host
           aarch64-linux-gnu-gcc -std=gnu11 -O2 -Wall -Wextra -Werror -Iinclude build/factory/effects.c source/usir.c source/aarch64_emit.c source/native_code.c -o build/factory/effects-arm64
           qemu-aarch64 -L /usr/aarch64-linux-gnu build/factory/effects-arm64
+      - name: Generate and run transactional flat-store corpus
+        run: |
+          python -m tools.isa.factory_store_corpus build/factory
+          cc -std=gnu11 -O2 -Wall -Wextra -Werror -Iinclude build/factory/stores.c source/usir.c source/aarch64_emit.c source/native_code.c -o build/factory/stores-host
+          build/factory/stores-host
+          aarch64-linux-gnu-gcc -std=gnu11 -O2 -Wall -Wextra -Werror -Iinclude build/factory/stores.c source/usir.c source/aarch64_emit.c source/native_code.c -o build/factory/stores-arm64
+          qemu-aarch64 -L /usr/aarch64-linux-gnu build/factory/stores-arm64
       - name: Experimental fast probe with reference pilot
         run: python -u -m tools.isa.colab_probe --output build/factory/probe-experimental.json
       - uses: actions/upload-artifact@v4
@@ -49,6 +56,7 @@ jobs:
           path: |
             build/factory/generated.c
             build/factory/effects.c
+            build/factory/stores.c
             build/factory/corpus.s
             build/factory/corpus.bin
             build/factory/flags.s
