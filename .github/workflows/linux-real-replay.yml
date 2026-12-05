@@ -68,6 +68,7 @@ jobs:
             printf 'short_exit=%s\n' "$status" | tee -a result.txt
             cat short-stop.log
             case "$status" in 3|124) ;; *) exit 1 ;; esac
+            if [ "$status" = 3 ]; then grep -q '^stop=' short-stop.log; fi
           fi
       - name: Publish diagnostic evidence
         if: always()
