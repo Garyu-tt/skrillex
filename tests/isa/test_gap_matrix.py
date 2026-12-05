@@ -101,6 +101,15 @@ class EvidencePathTests(unittest.TestCase):
                              ["test:valid.py::case"])
             with self.assertRaisesRegex(XedFormatError, "evidence path"):
                 _validate_evidence(["test:bad\0path"], "a.decode", root)
+            (root / "folder").mkdir()
+            for kind in ("test", "code"):
+                with self.subTest(kind=kind):
+                    with self.assertRaisesRegex(XedFormatError, "a.decode: evidence path does not exist: folder"):
+                        _validate_evidence([kind + ":folder::case"], "a.decode", root)
+
+    def test_real_symlink_cycle(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
             try:
                 (root / "cycle").symlink_to("cycle")
             except (OSError, NotImplementedError):
