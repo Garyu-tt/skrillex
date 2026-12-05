@@ -82,6 +82,36 @@ static void group2_fault_fixture(void){
  }
  memcpy(teb,saved_teb,sizeof teb);image=NULL;size=0;fault=0;
 }
+/* CL-count group 2: truncated SIB/disp8 must not reach a mapped decoy. */
+static void group2_sib_fault_fixture(void){
+ uint8_t code[]={0x64,0x22,1};
+ uint8_t saved_teb[sizeof teb],expected[sizeof teb];
+ uint32_t saved_r[8];memcpy(saved_r,r,sizeof r);memcpy(saved_teb,teb,sizeof teb);
+ unsigned saved_flags[]={zflag,sflag,cflag,oflag,pflag,aflag,dflag};
+ uint32_t saved_base=base,saved_size=size,saved_ip=ip;int saved_fault=fault;uint8_t *saved_image=image;
+ base=0x400000;image=code;
+ for(unsigned width=8;width<=32;width*=2)for(unsigned scenario=0;scenario<3;scenario++)for(unsigned flags=0;flags<128;flags++){
+  code[0]=scenario==0?0x24:0x64;size=scenario+1;ip=base;fault=0;
+  memset(teb,0xa5,sizeof teb);teb[0]=0x81;teb[1]=1;teb[2]=teb[3]=teb[4]=0;
+  memcpy(expected,teb,sizeof teb);
+  for(unsigned i=0;i<8;i++)r[i]=0x12345678u+i;
+  r[0]=TEBBASE/2;r[1]=1;r[2]=TEBBASE;
+  uint32_t before[8];memcpy(before,r,sizeof r);
+  zflag=flags&1;sflag=flags>>1&1;cflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
+  if(scenario==2){
+   expected[1]=2;
+   assert(group2(width==8?0xd2:0xd3,0,width)&&!fault&&ip==base+size);
+   assert(!zflag&&!sflag&&!cflag&&!oflag&&!pflag&&dflag==(flags>>6&1));
+  }else{
+   assert(!group2(width==8?0xd2:0xd3,0,width)&&fault);
+   assert(zflag==(flags&1)&&sflag==(flags>>1&1)&&cflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+  }
+  assert(!memcmp(before,r,sizeof r)&&!memcmp(expected,teb,sizeof teb));
+ }
+ memcpy(teb,saved_teb,sizeof teb);memcpy(r,saved_r,sizeof r);
+ zflag=saved_flags[0];sflag=saved_flags[1];cflag=saved_flags[2];oflag=saved_flags[3];pflag=saved_flags[4];aflag=saved_flags[5];dflag=saved_flags[6];
+ base=saved_base;size=saved_size;ip=saved_ip;fault=saved_fault;image=saved_image;
+}
 static void aad_fixture(void){
  static const struct { uint16_t ax; uint8_t radix, result, even_parity; } cases[]={
   {0x0203,10,23,1}, {0xff01,0,1,0}, {0x1000,16,0,1}, {0x0101,127,128,0}
@@ -670,4 +700,4 @@ static void d3d_fixture(void){
  assert(d3d_fixture_call(com_token(dev,2),(uint32_t[]){dev},1)==0&&!color_buffer&&!depth_buffer&&!d3d_root.refs);
  d3d_cleanup();free(image);free(stack);free(heap);image=stack=heap=NULL;size=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();dynamic_import_fixture();instruction_fixture();group2_fault_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();dynamic_import_fixture();instruction_fixture();group2_fault_fixture();group2_sib_fault_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
