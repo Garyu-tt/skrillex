@@ -498,6 +498,40 @@ class CatalogAndCoverageTests(unittest.TestCase):
                     extension.rmdir()
                 self.assertEqual(build_catalog(root, SOURCE, "all"), baseline["all"])
 
+    def test_internal_instruction_symlink_aliases_deduplicate(self) -> None:
+        root = self.xed_root.resolve()
+        datafiles = root / "datafiles"
+        config = datafiles / "files.cfg"
+        source = datafiles / "xed-mini.xed.txt"
+        original = config.read_bytes()
+        alias = datafiles / "alias.txt"
+        try:
+            alias.symlink_to(source.name)
+        except (OSError, NotImplementedError) as error:
+            self.skipTest(f"symlink unavailable: {error}")
+        try:
+            for dirname in ("a-extension", "z-extension"):
+                with self.subTest(dirname=dirname):
+                    extension = datafiles / dirname
+                    extension.mkdir()
+                    extra = extension / "files-extra.cfg"
+                    try:
+                        extra.write_text("dec-instructions: ../alias.txt\n", encoding="utf-8")
+                        config.write_text("dec-instructions: alias.txt\ndec-instructions: xed-mini.xed.txt\n", encoding="utf-8")
+                        for scope in ("base", "all"):
+                            self.assertEqual(discover_instruction_files(root, scope), [source])
+                        config.write_text("dec-instructions: alias.txt\n", encoding="utf-8")
+                        for scope in ("base", "all"):
+                            self.assertEqual(discover_instruction_files(root, scope), [source])
+                    finally:
+                        extra.unlink(missing_ok=True)
+                        extension.rmdir()
+        finally:
+            config.write_bytes(original)
+            alias.unlink(missing_ok=True)
+        for scope in ("base", "all"):
+            self.assertEqual(discover_instruction_files(root, scope), [source])
+
     def test_all_scope_rejects_directory_named_extension_config(self) -> None:
         root = self.xed_root.resolve()
         expected = {scope: build_catalog(root, SOURCE, scope)
