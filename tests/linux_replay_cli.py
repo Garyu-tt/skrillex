@@ -84,6 +84,26 @@ def main():
                                    capture_output=True, timeout=30)
         assert empty_bus.returncode == 3 and empty_bus.stdout == bytes.fromhex("00 ff ff ff ff"), empty_bus
         assert b"stop=guest halted until an eligible interrupt" in empty_bus.stderr, empty_bus
+        # DLAB aliases the data and interrupt-enable ports to the divisor.
+        # Save both readbacks, clear DLAB, then emit them and the line status.
+        # The divisor writes themselves must not produce UART output.
+        uart = image()
+        code = bytes.fromhex(
+            "ba fb 03 00 00 b0 80 ee "       # LCR: DLAB set
+            "ba f8 03 00 00 b0 34 ee "       # DLL
+            "ba f9 03 00 00 b0 12 ee "       # DLM
+            "ba f8 03 00 00 ec 89 c3 "       # DLL -> EBX
+            "ba f9 03 00 00 ec 89 c1 "       # DLM -> ECX
+            "ba fb 03 00 00 b0 03 ee "       # LCR: DLAB clear
+            "ba f8 03 00 00 89 d8 ee 89 c8 ee "
+            "ba fd 03 00 00 ec "             # LSR
+            "ba f8 03 00 00 ee f4")          # transmit LSR, HLT
+        uart[3072:3072 + len(code)] = code
+        kernel.write_bytes(uart)
+        divisor = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
+                                 capture_output=True, timeout=30)
+        assert divisor.returncode == 3 and divisor.stdout == bytes.fromhex("34 12 60"), divisor
+        assert b"stop=guest halted until an eligible interrupt" in divisor.stderr, divisor
         # Unrelated ports remain fail-closed.
         unknown_port = image()
         unknown_port[3072:3078] = bytes.fromhex("ba 34 12 00 00 ec")
