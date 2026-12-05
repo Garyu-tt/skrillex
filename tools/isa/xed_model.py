@@ -285,12 +285,18 @@ def _has_xed_type(path: Path, source: str, predicate) -> bool:
         raise XedFormatError(f"{source}: cannot stat XED path: {path}") from error
 
 
-def _discover_configs(datafiles: Path) -> list[Path]:
+def _discover_configs(datafiles: Path, xed_root: Path) -> list[Path]:
     def fail(error: OSError) -> None:
         raise XedFormatError(f"{datafiles}: cannot scan XED configurations: {error}") from error
 
     configs = []
     for directory, dirs, names in os.walk(datafiles, onerror=fail):
+        # os.walk does not follow nested directory symlinks. Refuse external
+        # targets rather than silently reporting an incomplete all-scope inventory.
+        for name in sorted(dirs):
+            child = Path(directory) / name
+            if not _resolve_xed_path(child, str(child)).is_relative_to(xed_root):
+                raise XedFormatError(f"{child}: configuration directory escapes XED root")
         configs.extend(Path(directory) / name for name in dirs + names
                        if Path(name).match("files*.cfg"))
     return sorted(configs, key=lambda path: path.as_posix())
@@ -309,7 +315,7 @@ def discover_instruction_files(xed_root: Path, scope: str) -> list[Path]:
     if scope == "base":
         configs = [datafiles / "files.cfg"]
     elif scope == "all":
-        configs = _discover_configs(datafiles)
+        configs = _discover_configs(datafiles, xed_root)
     else:
         raise XedFormatError(f"unsupported catalog scope: {scope}")
     files: set[Path] = set()
