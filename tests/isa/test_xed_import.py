@@ -72,6 +72,28 @@ class XedParserTests(unittest.TestCase):
                                        allow_nan=False) + "\n").encode("utf-8")
                 self.assertEqual(canonical_json_bytes(value), expected)
 
+    def test_canonical_json_refuses_custom_container_subclasses(self) -> None:
+        class HiddenKeys(dict):
+            def __iter__(self):
+                return iter(())
+
+        class CustomList(list):
+            pass
+
+        class CustomTuple(tuple):
+            pass
+
+        for value in (HiddenKeys({1: "x"}), {"nested": HiddenKeys({1: "x"})},
+                      CustomList([1]), {"nested": CustomTuple([1])}):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(XedFormatError, "plain containers") as caught:
+                    canonical_json_bytes(value)
+                self.assertIsInstance(caught.exception.__cause__, TypeError)
+        for value in ({"1": "x"}, {"nested": [1, ("x",)]}):
+            expected = (json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True,
+                                   allow_nan=False) + "\n").encode("utf-8")
+            self.assertEqual(canonical_json_bytes(value), expected)
+
     def test_canonical_json_normalizes_type_and_recursion_errors(self) -> None:
         for value in (object(), {"nested": [set()]}, {"name": 1, 2: 3}):
             with self.subTest(value=value):
