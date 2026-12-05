@@ -45,7 +45,8 @@ def _write_or_check(data: bytes, output: Path | None, check: Path | None) -> Non
         try:
             if not check.is_file():
                 raise XedFormatError(f"catalog check target does not exist: {check}")
-            existing = check.read_bytes()
+            with check.open("rb") as stream:
+                existing = stream.read(len(data) + 1)
         except OSError as error:
             raise XedFormatError(f"cannot read catalog check target: {check}: {error}") from error
         if existing != data:
