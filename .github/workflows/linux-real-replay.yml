@@ -51,6 +51,7 @@ jobs:
           # Refuse a reused extraction tree and ambiguous or unexpected images.
           mkdir extracted
           dpkg-deb -x "$deb" extracted
+          test -d extracted/boot && test ! -L extracted/boot || exit 1
           images=(extracted/boot/vmlinuz-*)
           test "${#images[@]}" -eq 1
           image=${images[0]}
