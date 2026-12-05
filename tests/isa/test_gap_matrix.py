@@ -145,6 +145,24 @@ class GapMatrixTests(unittest.TestCase):
         self.assertEqual(build_gap_matrix(self.catalog, self.support, ROOT)["entry_count"], 3)
 
 
+    def test_gap_matrix_rejects_invalid_iclass_even_for_one_unclaimed_form(self):
+        source = {'name': 'intel-xed', 'revision': 'fixture'}
+        catalog = {'schema_version': 1, 'architecture': 'x86', 'catalog_state': 'catalogued',
+                   'scope': 'all', 'source': source, 'forms': []}
+        support = {'schema_version': 1, 'architecture': 'x86', 'catalog_source': source, 'forms': {}}
+        form = {'id': 'b', 'state': 'catalogued', 'iclass': 'ADD', 'extension': 'BASE', 'category': 'BINARY'}
+        for invalid in (None, '', ' \t', ' ADD', 'ADD ', 7, True, [], {}):
+            with self.subTest(invalid=invalid):
+                catalog['forms'] = [{**form, 'iclass': invalid}]
+                with self.assertRaisesRegex(XedFormatError, 'b: iclass must be non-empty unpadded text'):
+                    build_gap_matrix(catalog, support, Path('.'))
+        catalog['forms'] = [{k: v for k, v in form.items() if k != 'iclass'}]
+        with self.assertRaisesRegex(XedFormatError, 'b: iclass must be non-empty unpadded text'):
+            build_gap_matrix(catalog, support, Path('.'))
+        catalog['forms'] = [form]
+        self.assertEqual(build_gap_matrix(catalog, support, Path('.'))['forms'][0]['iclass'], 'ADD')
+
+
 class EvidencePathTests(unittest.TestCase):
     def test_resolution_errors_are_domain_errors(self):
         for error in (RuntimeError("Symlink loop"), OSError("I/O failure"), ValueError("bad path")):
