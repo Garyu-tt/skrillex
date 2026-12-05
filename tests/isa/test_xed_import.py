@@ -135,6 +135,26 @@ class XedParserTests(unittest.TestCase):
         with self.assertRaisesRegex(XedFormatError, "^datafiles/other.txt:1: unterminated record$"):
             parse_records("{", "datafiles/other.txt")
 
+    def test_malformed_record_after_valid_record_is_not_a_partial_parse(self) -> None:
+        source = "datafiles/extension/records.txt"
+        prefix = "{\nICLASS: ADD\n}\n# separator\n\n"
+        cases = (
+            ("}\n", "6: unmatched closing brace"),
+            ("{\nICLASS: SUB\n# inside\n{\n}\n}",
+             "9: nested record (opened at 6)"),
+            ("{\nICLASS: SUB\n", "6: unterminated record"),
+        )
+        for newline in ("\n", "\r\n"):
+            for tail, expected in cases:
+                with self.subTest(newline=repr(newline), tail=tail):
+                    with self.assertRaises(XedFormatError) as caught:
+                        parse_records((prefix + tail).replace("\n", newline), source)
+                    self.assertEqual(str(caught.exception), f"{source}:{expected}")
+            records = parse_records((prefix + "{\nICLASS: SUB\n}").replace("\n", newline), source)
+            self.assertEqual([(r.source, r.start_line, r.end_line) for r in records],
+                             [(source, 1, 3), (source, 6, 8)])
+            self.assertEqual([r.fields["ICLASS"][0].value for r in records], ["ADD", "SUB"])
+
     def test_unterminated_record_fails(self) -> None:
         with self.assertRaisesRegex(XedFormatError, "unterminated record"):
             parse_records("{\nICLASS: BAD\n", "bad.xed.txt")
