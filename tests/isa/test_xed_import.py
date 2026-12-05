@@ -26,6 +26,7 @@ from tools.isa.xed_model import (
     discover_instruction_files,
     normalize_record,
     parse_records,
+    require_source_lock,
 )
 
 
@@ -52,6 +53,24 @@ def empty_support() -> dict[str, object]:
 
 def missing_stage() -> dict[str, object]:
     return {"state": "missing", "evidence": []}
+
+
+class SourceLockUrlTests(unittest.TestCase):
+    def test_url_requires_nonblank_string_without_changing_valid_metadata(self) -> None:
+        path = Path("source-lock.json")
+        for url in (None, False, 12, [], {}, "", " \t\n"):
+            with self.subTest(url=url):
+                with self.assertRaises(XedFormatError) as caught:
+                    require_source_lock(dict(SOURCE, url=url), path)
+                self.assertEqual(str(caught.exception),
+                                 f"{path}: source URL must be a nonblank string")
+        for scope in ("base", "all"):
+            for url in (SOURCE["url"], "https://example.invalid/xed-mirror"):
+                with self.subTest(scope=scope, url=url):
+                    value = dict(SOURCE, url=url, default_scope=scope)
+                    self.assertEqual(require_source_lock(value, path), value)
+        with self.assertRaisesRegex(XedFormatError, "missing source lock fields: url$"):
+            require_source_lock({k: v for k, v in SOURCE.items() if k != "url"}, path)
 
 
 class XedParserTests(unittest.TestCase):
