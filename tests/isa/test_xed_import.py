@@ -384,6 +384,37 @@ class CatalogAndCoverageTests(unittest.TestCase):
                         backup.rename(target)
                     self.assertEqual(build_catalog(root, SOURCE, scope), expected)
 
+    def test_invalid_base_instruction_reference_is_not_hidden_by_valid_extension(self) -> None:
+        root = self.xed_root.resolve()
+        datafiles = root / "datafiles"
+        config = datafiles / "files.cfg"
+        original = config.read_bytes()
+        extension = datafiles / "extension"
+        extension.mkdir()
+        extra = extension / "extra.txt"
+        extra.write_bytes(FIXTURE.read_bytes())
+        (extension / "files-extra.cfg").write_text("dec-instructions: extra.txt\n", encoding="utf-8")
+        (datafiles / "not-a-file").mkdir()
+        outside = root.parent / "outside.txt"
+        outside.write_bytes(FIXTURE.read_bytes())
+        for scope in ("base", "all"):
+            expected = discover_instruction_files(root, scope)
+            self.assertEqual(expected, ([extra] if scope == "all" else []) + [datafiles / "xed-mini.xed.txt"])
+            for value, reason in (("missing.txt", "instruction file not found"),
+                                  ("not-a-file", "instruction file not found"),
+                                  ("../../outside.txt", "instruction file escapes XED root")):
+                with self.subTest(scope=scope, value=value):
+                    try:
+                        config.write_text(f"# base\ndec-instructions: {value}\n", encoding="utf-8")
+                        with self.assertRaises(XedFormatError) as caught:
+                            discover_instruction_files(root, scope)
+                        self.assertEqual(str(caught.exception), f"{config}:2: {reason}: {value}")
+                        self.assertEqual(extra.read_bytes(), FIXTURE.read_bytes())
+                        self.assertEqual(outside.read_bytes(), FIXTURE.read_bytes())
+                    finally:
+                        config.write_bytes(original)
+                    self.assertEqual(discover_instruction_files(root, scope), expected)
+
     def test_all_scope_requires_base_configuration_with_instruction_entries(self) -> None:
         root = self.xed_root.resolve()
         datafiles = root / "datafiles"
