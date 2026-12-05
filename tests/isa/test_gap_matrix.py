@@ -11,7 +11,7 @@ if str(ROOT) not in sys.path:
 
 from tools.isa.gaps import build_gap_matrix
 from tools.isa.coverage import _validate_evidence
-from tools.isa.xed_model import XedFormatError
+from tools.isa.xed_model import XedFormatError, load_json
 
 
 class GapMatrixTests(unittest.TestCase):
@@ -133,6 +133,25 @@ class GapMatrixTests(unittest.TestCase):
                 with self.assertRaisesRegex(XedFormatError, "schema version 1"):
                     build_gap_matrix(catalog, support, ROOT)
         self.assertEqual(build_gap_matrix(self.catalog, self.support, ROOT)["entry_count"], 3)
+
+
+class JsonInputTests(unittest.TestCase):
+    def test_duplicate_keys_are_rejected_at_every_object_depth(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "input.json"
+            for raw in ('{"forms": {}, "forms": {}}',
+                        '{"forms": {"a": {"state": "missing", "state": "verified"}}}',
+                        r'{"id": 1, "\u0069d": 2}'):
+                with self.subTest(raw=raw):
+                    path.write_text(raw, encoding="utf-8")
+                    with self.assertRaisesRegex(XedFormatError, "duplicate JSON key") as caught:
+                        load_json(path)
+                    self.assertIn(str(path), str(caught.exception))
+            path.write_text('{"a": {"id": 1}, "b": {"id": 2}}', encoding="utf-8")
+            self.assertEqual(load_json(path), {"a": {"id": 1}, "b": {"id": 2}})
+            path.write_text("{", encoding="utf-8")
+            with self.assertRaisesRegex(XedFormatError, "invalid JSON"):
+                load_json(path)
 
 
 class EvidencePathTests(unittest.TestCase):
