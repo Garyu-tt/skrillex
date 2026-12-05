@@ -44,6 +44,11 @@ def width(v):
 FLAGS={"CF":0,"PF":1,"AF":2,"ZF":3,"SF":4,"OF":5,"DF":6}
 BOOL={"BOOL_AND":"IAND","BOOL_OR":"IOR","BOOL_XOR":"IXOR"}
 
+def validate_instruction_boundary(length,pc):
+    if (type(length) is not int or not 1<=length<=15 or
+        type(pc) is not int or not 0<=pc<=2**64-16):
+        raise Unsupported("invalid instruction buffer/PC")
+
 def validate_flag_contract(contract):
     if contract is None:
         return
@@ -257,6 +262,7 @@ class Compiler:
         self.write(op.output,value)
 
     def finish(self,pc,length,flag_contract=None):
+        validate_instruction_boundary(length,pc)
         validate_flag_contract(flag_contract)
         for reg in sorted(self.dirty):
             self.nodes.append(dict(op="SET_REGISTER",inputs=[self.registers[reg]],auxiliary=reg))
@@ -301,8 +307,7 @@ class Compiler:
 
 def compile_one(code,pc=0x1000,*,context=None,flag_contract=None):
     import pypcode
-    if not 1<=len(code)<=15 or not 0<=pc<=2**64-16:
-        raise Unsupported("invalid instruction buffer/PC")
+    validate_instruction_boundary(len(code),pc)
     ctx=context if context is not None else pypcode.Context("x86:LE:64:default")
     ctx.reset()
     # The decoder may report a length beyond the supplied buffer; never accept it.
@@ -310,6 +315,7 @@ def compile_one(code,pc=0x1000,*,context=None,flag_contract=None):
     if len(decoded)!=1 or decoded[0].length>len(code):
         raise Unsupported("incomplete instruction")
     length=decoded[0].length
+    validate_instruction_boundary(length,pc)
     ops=ctx.translate(code[:length],base_address=pc,max_instructions=1).ops
     marks=[op for op in ops if op.opcode.name=="IMARK"]
     if not ops or ops[0].opcode.name!="IMARK" or len(marks)!=1 or len(marks[0].inputs)!=1:
@@ -319,6 +325,7 @@ def compile_one(code,pc=0x1000,*,context=None,flag_contract=None):
     return compile_ops(code[:length],pc,decoded[0].mnem,ops[1:],flag_contract=flag_contract)
 
 def compile_ops(code,pc,mnemonic,ops,*,explore_flags=False,flag_contract=None):
+    validate_instruction_boundary(len(code),pc)
     validate_flag_contract(flag_contract)
     compiler=Compiler(explore_flags=explore_flags or flag_contract is not None)
     for op in ops: compiler.lower(op)
