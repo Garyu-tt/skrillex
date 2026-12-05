@@ -11,7 +11,6 @@ from collections import Counter
 import hashlib
 import json
 from pathlib import Path
-import pypcode
 from tools.isa.sleigh_usir import compile_ops, Unsupported
 
 PREFIXES=(b"",b"\x66",b"\x41",b"\x48",b"\x49",b"\xf2",b"\xf3",b"\x66\x48")
@@ -34,7 +33,23 @@ def probes():
 def canonical(value):
     return json.dumps(value,sort_keys=True,separators=(",",":"),ensure_ascii=True)
 
+def validate_counts(rows, states, counts, samples):
+    # These are evidence gates, not debug assertions: keep them under -O.
+    expected = len(PREFIXES) * len(MAPS) * 256 * len(MODRM)
+    if samples != expected:
+        raise RuntimeError(f"factory probe budget: expected {expected}, got {samples}")
+    if sum(states.values()) != len(rows):
+        raise RuntimeError("factory probe state total mismatch")
+    if counts["decoded_probes"] + counts["decode_rejected_probes"] != samples:
+        raise RuntimeError("factory probe decoded/rejected total mismatch")
+    if sum(row["probe_count"] for row in rows) != counts["decoded_probes"]:
+        raise RuntimeError("factory probe duplicate-count total mismatch")
+    if states["candidate"] <= 0 or states["lowering_blocked"] <= 0:
+        raise RuntimeError("factory probe requires both candidates and lowering blockers")
+
+
 def scan():
+    import pypcode
     ctx=pypcode.Context("x86:LE:64:default")
     errors=(pypcode.BadDataError,pypcode.DecoderError,pypcode.UnimplError)
     unique={}
@@ -91,10 +106,7 @@ def scan():
                        graph_sha256=hashlib.sha256(canonical(graph).encode()).hexdigest())
     rows=[unique[k] for k in sorted(unique)]
     states=Counter(row["state"] for row in rows)
-    assert sum(states.values())==len(rows)
-    assert counts["decoded_probes"]+counts["decode_rejected_probes"]==samples
-    assert sum(row["probe_count"] for row in rows)==counts["decoded_probes"]
-    assert states["candidate"]>0 and states["lowering_blocked"]>0
+    validate_counts(rows, states, counts, samples)
     return {"schema_version":1,"kind":"bounded_x86_64_byte_probe","pc":PC,
             "probe_count":samples,"decoded_probes":counts["decoded_probes"],
             "decode_rejected_probes":counts["decode_rejected_probes"],
