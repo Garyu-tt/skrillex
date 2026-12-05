@@ -144,4 +144,54 @@ if hasattr(os, "symlink") and os.name != "nt":
         replaced = run(alias)
         assert replaced.returncode == 0 and target.read_bytes() == p, replaced.stderr
         assert alias.is_symlink() and os.readlink(alias) == target.name and src.read_bytes() == raw
+# A substituted output must not be truncated before checking its descriptor.
+if os.name != "nt" and hasattr(os, "mkfifo"):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        dst, other, saved = (root / name for name in ("output", "other", "saved"))
+        for kind in ("regular", "fifo", "absent"):
+            if kind != "absent":
+                dst.write_bytes(raw)
+            other.write_bytes(b"other contents")
+            real_open = os.open
+            def swap(path, flags, mode=0o777):
+                assert flags & os.O_NONBLOCK and not flags & os.O_TRUNC
+                if kind != "absent":
+                    dst.rename(saved)
+                if kind == "fifo":
+                    os.mkfifo(dst)
+                else:
+                    os.link(other, dst)
+                return real_open(path, flags, mode)
+            with patch.object(os, "open", side_effect=swap):
+                try:
+                    m.write_packed(dst, p)
+                except OSError:
+                    pass
+                else:
+                    raise AssertionError("substituted output accepted")
+            assert other.read_bytes() == b"other contents"
+            if kind != "absent":
+                assert saved.read_bytes() == raw
+                saved.unlink()
+            dst.unlink()
+        m.write_packed(dst, p)
+        assert dst.read_bytes() == p
+        alias = root / "alias"
+        alias.symlink_to(dst.name)
+        m.write_packed(alias, b"next")
+        assert alias.is_symlink() and dst.read_bytes() == b"next"
+        hard = root / "hard"
+        os.link(dst, hard)
+        m.write_packed(hard, p)
+        assert dst.read_bytes() == p and hard.read_bytes() == p
+        dangling = root / "dangling"
+        dangling.symlink_to("missing")
+        try:
+            m.write_packed(dangling, p)
+        except OSError as exc:
+            assert "dangling output symlink" in str(exc)
+        else:
+            raise AssertionError("dangling output accepted")
+        assert dangling.is_symlink() and not (root / "missing").exists()
 print("Exoboot launcher packaging: PASS")
