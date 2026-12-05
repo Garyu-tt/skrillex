@@ -65,6 +65,7 @@ typedef struct DecodedInstruction {
     unsigned add_exchange;
     unsigned memory_bit_immediate;
     unsigned shift_from_cl;
+    unsigned narrow_shift_family;
     unsigned memory_sar_one;
     unsigned memory_negate;
     unsigned wide_multiply; /* 1 = unsigned MUL, 2 = signed IMUL. */
@@ -516,6 +517,11 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         ((sbb_modrm || sub_modrm) && !(opcode & 2u));
     const int immediate_group = opcode == 0x80 || opcode == 0x81 || opcode == 0x83;
     const int test_group = opcode == 0xf6 || opcode == 0xf7;
+    const int byte_shift = opcode == 0xc0 || opcode == 0xd0 || opcode == 0xd2;
+    const int system_narrow_shift = system_mode && segment == SKR_X64_ADDRESS_FLAT && !locked &&
+        ((byte_shift && !operand16) ||
+         (operand16 && !(rex & 8u) &&
+          (opcode == 0xc1 || opcode == 0xd1 || opcode == 0xd3)));
     /* Group 1 accumulator short forms: 04/05, 0c/0d, ... 3c/3d. */
     const int system_accumulator_alu = system_mode && !locked &&
         segment == SKR_X64_ADDRESS_FLAT && ((opcode & 0xc6u) == 0x04u) &&
@@ -545,7 +551,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
          !byte_or && !word_memory_alu && !byte_register_immediate && !extend_accumulator &&
          !sign_accumulator_pair &&
          !(opcode == 0x90 && !rex) && opcode != 0xc1 &&
-         !(system_mode && opcode == 0xd1) &&
+         !(system_mode && opcode == 0xd1) && !system_narrow_shift &&
          !((multiply_immediate || multiply_register) && ((rex & 8u) ||
             (system_mode && segment == SKR_X64_ADDRESS_FLAT)))))
         return DECODE_UNSUPPORTED;
@@ -690,6 +696,26 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         decoded.compare_only = 1;
         decoded.immediate = sign_extend(read_le(code + position, count), count * 8);
         position += count;
+    } else if (system_narrow_shift && position < size &&
+               (code[position] >> 6) == 3u &&
+               (((code[position] >> 3) & 7u) == 4u ||
+                ((code[position] >> 3) & 7u) == 5u ||
+                ((code[position] >> 3) & 7u) == 7u)) {
+        const unsigned modrm = code[position++];
+        const unsigned group = (modrm >> 3) & 7u;
+        decoded.kind = X64_SHIFT;
+        decoded.width = byte_shift ? 8 : 16;
+        decoded.operation = group == 4 ? USIR_OP_SHL : group == 5 ? USIR_OP_LSHR : USIR_OP_ASHR;
+        decoded.destination = (modrm & 7u) | rm_extension;
+        if (byte_shift) decoded.destination_shift = byte_register_shift(&decoded.destination, rex);
+        decoded.narrow_shift_family = 1;
+        if (opcode == 0xd2 || opcode == 0xd3) decoded.shift_from_cl = 1;
+        else if (opcode == 0xc0 || opcode == 0xc1) {
+            if (position == size) return DECODE_INCOMPLETE;
+            decoded.immediate = code[position++] & 31u;
+        } else decoded.immediate = 1;
+    } else if (system_narrow_shift && position == size) {
+        return DECODE_INCOMPLETE;
     } else if (opcode == 0xc0 || (system_mode && opcode == 0xd0)) {
         if (position == size) return DECODE_INCOMPLETE;
         const unsigned modrm = code[position++];
@@ -1820,7 +1846,65 @@ static int lift_shift_right_narrow(UsirProgram *program, const DecodedInstructio
     return set_register(program, dest, binary(program, USIR_OP_IOR, 64, neighbors, value));
 }
 
+/* Narrow Group 2 uses widened USIR values: x86 masks counts to five
+   bits, not to the operand width. Widening avoids an out-of-range host
+   shift and handles 8/16-bit operands with counts above their width. */
+static int lift_narrow_shift_family(UsirProgram *program, const DecodedInstruction *instruction) {
+    const unsigned width = instruction->width, lane = instruction->destination_shift;
+    const unsigned dest = instruction->destination;
+    const uint64_t mask_bits = UINT64_MAX >> (64 - width);
+    const int left = instruction->operation == USIR_OP_SHL;
+    const int arithmetic = instruction->operation == USIR_OP_ASHR;
+    const UsirType i1 = usir_type_integer(1);
+    const UsirValue zero = constant(program, 64, 0), one = constant(program, 64, 1);
+    const UsirValue mask = constant(program, 64, mask_bits);
+    const UsirValue narrow = read_move_register(program, width, dest, lane);
+    const UsirValue old = usir_emit_value(program, arithmetic ? USIR_OP_SIGN_EXTEND : USIR_OP_ZERO_EXTEND,
+        usir_type_integer(64), &narrow, 1, 0, 0);
+    const UsirValue count = instruction->shift_from_cl ?
+        binary(program, USIR_OP_IAND, 64, read_register(program, 64, 1), constant(program, 64, 31)) :
+        constant(program, 64, instruction->immediate);
+    const UsirValue nonzero = binary(program, USIR_OP_ICMP_ULT, 1, zero, count);
+    const UsirValue single = binary(program, USIR_OP_ICMP_EQ, 1, count, one);
+    const UsirValue multiple = binary(program, USIR_OP_ICMP_ULT, 1, one, count);
+    const UsirValue shifted = binary(program, USIR_OP_IAND, 64,
+        binary(program, instruction->operation, 64, old, count), mask);
+    const UsirValue sf = usir_emit_value(program, USIR_OP_EXTRACT_BIT, i1, &shifted, 1, width-1, 0);
+    const UsirValue pf = usir_emit_value(program, USIR_OP_PARITY8, i1, &shifted, 1, 0, 0);
+    const UsirValue zf = binary(program, USIR_OP_ICMP_EQ, 1, shifted, zero);
+    const UsirValue distance = binary(program, USIR_OP_IAND, 64,
+        binary(program, USIR_OP_ISUB, 64, left ? constant(program,64,width) : count,
+               left ? count : one), constant(program,64,63));
+    const UsirValue carry_source = binary(program, USIR_OP_LSHR, 64, old, distance);
+    const UsirValue carry = usir_emit_value(program, USIR_OP_EXTRACT_BIT, i1, &carry_source, 1, 0, 0);
+    const UsirValue old_sign = usir_emit_value(program, USIR_OP_EXTRACT_BIT, i1, &old, 1,width-1,0);
+    const UsirValue overflow = arithmetic ? constant(program,1,0) :
+        left ? binary(program,USIR_OP_IXOR,1,sf,carry) : old_sign;
+    if (!set_flag_when(program,nonzero,USIR_FLAG_SIGN,sf) ||
+        !set_flag_when(program,nonzero,USIR_FLAG_ZERO,zf) ||
+        !set_flag_when(program,nonzero,USIR_FLAG_PARITY,pf) ||
+        !set_flag_when(program,single,USIR_FLAG_OVERFLOW,overflow) ||
+        usir_emit_effect(program,USIR_OP_UNDEFINE_FLAG_IF,&multiple,1,0,USIR_FLAG_OVERFLOW)!=USIR_STATUS_OK ||
+        usir_emit_effect(program,USIR_OP_UNDEFINE_FLAG_IF,&nonzero,1,0,USIR_FLAG_AUXILIARY)!=USIR_STATUS_OK)
+        return 0;
+    if (arithmetic) {
+        if (!set_flag_when(program,nonzero,USIR_FLAG_CARRY,carry)) return 0;
+    } else {
+        const UsirValue in_range = binary(program,USIR_OP_ICMP_ULT,1,count,constant(program,64,width));
+        const UsirValue valid = binary(program,USIR_OP_IAND,1,nonzero,in_range);
+        const UsirValue invalid = binary(program,USIR_OP_IXOR,1,in_range,constant(program,1,1));
+        if (!set_flag_when(program,valid,USIR_FLAG_CARRY,carry) ||
+            usir_emit_effect(program,USIR_OP_UNDEFINE_FLAG_IF,&invalid,1,0,USIR_FLAG_CARRY)!=USIR_STATUS_OK)
+            return 0;
+    }
+    const UsirValue neighbors = binary(program,USIR_OP_IAND,64,read_register(program,64,dest),
+        constant(program,64,~(mask_bits<<lane)));
+    const UsirValue value = lane ? binary(program,USIR_OP_SHL,64,shifted,constant(program,64,lane)) : shifted;
+    return set_register(program,dest,binary(program,USIR_OP_IOR,64,neighbors,value));
+}
+
 static int lift_shift(UsirProgram *program, const DecodedInstruction *instruction) {
+    if (instruction->narrow_shift_family) return lift_narrow_shift_family(program,instruction);
     const unsigned width = instruction->width;
     if (width == 8 || width == 16) return lift_shift_right_narrow(program, instruction);
     const unsigned dest = instruction->destination;
