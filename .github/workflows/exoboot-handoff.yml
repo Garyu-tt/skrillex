@@ -13,9 +13,13 @@ jobs:
       - run: |
           cc -std=c11 -Wall -Wextra -Werror -pedantic -Iinclude source/exoboot_handoff.c tests/exoboot_handoff_regression.c -o /tmp/handoff
           /tmp/handoff
+          cc -std=c11 -Wall -Wextra -Werror -pedantic -Iinclude source/exoboot_handoff.c tests/exoboot_payload_span_regression.c -o /tmp/payload-span
+          /tmp/payload-span
           python3 tests/exoboot_pack_regression.py
       - run: |
           sudo apt-get update
           sudo apt-get install -y gcc-aarch64-linux-gnu qemu-user
           aarch64-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror -pedantic -Iinclude source/exoboot_handoff.c tests/exoboot_handoff_regression.c -o /tmp/handoff-arm64
           qemu-aarch64 /tmp/handoff-arm64
+          aarch64-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror -pedantic -Iinclude source/exoboot_handoff.c tests/exoboot_payload_span_regression.c -o /tmp/payload-span-arm64
+          qemu-aarch64 /tmp/payload-span-arm64
