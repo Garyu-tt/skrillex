@@ -47,17 +47,21 @@ jobs:
           cat stop.log
           tail -c 16384 serial.log
           # Read all bytes; only exact complete LF/CRLF marker lines qualify.
-          if marker=$(python3 -c 'import sys; f = open(sys.argv[1], "rb"); found = False
+          scan_init_marker() {
+            local marker
+            if marker=$(python3 -c 'import sys; f = open(sys.argv[1], "rb"); found = False
           with f:
               for line in f:
                   if line in (b"SKRILLEX_INIT_OK\n", b"SKRILLEX_INIT_OK\r\n"):
                       found = True
-          print("observed" if found else "not_observed")' serial.log); then
-            echo "LINUX_INIT_MARKER=$marker" | tee -a result.txt
-          else
-            echo 'LINUX_INIT_MARKER=scan_error' | tee -a result.txt
-            exit 1
-          fi
+          print("observed" if found else "not_observed")' "$1"); then
+              echo "$2=$marker" | tee -a result.txt
+            else
+              echo "$2=scan_error" | tee -a result.txt
+              return 1
+            fi
+          }
+          scan_init_marker serial.log LINUX_INIT_MARKER
           # Diagnostic success means a recorded runtime stop or bounded timeout,
           # not a successful Linux boot. Invalid inputs/crashes fail this job.
           case "$status" in 3|124) ;; *) exit 1 ;; esac
@@ -67,6 +71,7 @@ jobs:
             timeout 120s ../linux-replay bzImage initramfs.gz 512 100000000 reference > short-serial.log 2> short-stop.log || status=$?
             printf 'short_exit=%s\n' "$status" | tee -a result.txt
             cat short-stop.log
+            scan_init_marker short-serial.log SHORT_LINUX_INIT_MARKER
             case "$status" in 3|124) ;; *) exit 1 ;; esac
             if [ "$status" = 3 ]; then grep -q '^stop=' short-stop.log; fi
           fi
