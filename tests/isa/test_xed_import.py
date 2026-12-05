@@ -153,6 +153,27 @@ class CatalogAndCoverageTests(unittest.TestCase):
         )
         self.catalog = build_catalog(self.xed_root, SOURCE, "base")
 
+    def test_same_file_collision_identifies_both_record_lines(self) -> None:
+        path = self.xed_root / "datafiles" / "xed-mini.xed.txt"
+        first = "{\nICLASS: SAMPLE\nCATEGORY: FIRST\nPATTERN: 0x90\n}\n"
+        source = "datafiles/xed-mini.xed.txt"
+        path.write_text(first + first, encoding="utf-8")
+        for scope in ("base", "all"):
+            with self.subTest(scope=scope):
+                catalog = build_catalog(self.xed_root, SOURCE, scope)
+                form = catalog["forms"][0]
+                self.assertEqual([item["line"] for item in form["provenance"]], [1, 6])
+                path.write_text(first + first.replace("FIRST", "SECOND"), encoding="utf-8")
+                try:
+                    with self.assertRaises(XedFormatError) as caught:
+                        build_catalog(self.xed_root, SOURCE, scope)
+                    self.assertEqual(str(caught.exception),
+                                     f"stable ID collision for {form['id']}: "
+                                     f"{source}:1 conflicts with {source}:6")
+                finally:
+                    path.write_text(first + first, encoding="utf-8")
+                self.assertEqual(build_catalog(self.xed_root, SOURCE, scope), catalog)
+
     def test_catalog_is_deterministic_and_compact_stats_are_exact(self) -> None:
         again = build_catalog(self.xed_root, SOURCE, "base")
         self.assertEqual(canonical_json_bytes(self.catalog), canonical_json_bytes(again))
