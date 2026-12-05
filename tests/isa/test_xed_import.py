@@ -463,6 +463,49 @@ class CatalogAndCoverageTests(unittest.TestCase):
         finally:
             base.write_bytes(original)
 
+
+    def test_resolved_symlink_alias_does_not_duplicate_catalog_or_escape_root(self) -> None:
+        root = self.xed_root.resolve()
+        datafiles = root / "datafiles"
+        base = datafiles / "files.cfg"
+        original = base.read_bytes()
+        target = datafiles / "xed-mini.xed.txt"
+        outside = root.parent / "external-identical.txt"
+        outside.write_bytes(target.read_bytes())
+        alias = datafiles / "alias.txt"
+        expected = {scope: build_catalog(root, SOURCE, scope)
+                    for scope in ("base", "all")}
+        try:
+            alias.symlink_to(target)
+        except (OSError, NotImplementedError) as error:
+            self.skipTest(f"symlink unavailable: {error}")
+        extension = datafiles / "extension"
+        extension.mkdir()
+        config = extension / "files-extra.cfg"
+        config.write_text("dec-instructions: ../alias.txt\n", encoding="utf-8")
+        try:
+            base.write_bytes(original + b"dec-instructions: alias.txt\n")
+            for scope in ("base", "all"):
+                with self.subTest(scope=scope, phase="internal"):
+                    self.assertEqual(build_catalog(root, SOURCE, scope), expected[scope])
+            alias.unlink()
+            alias.symlink_to(outside)
+            for scope in ("base", "all"):
+                with self.subTest(scope=scope, phase="external"):
+                    with self.assertRaisesRegex(XedFormatError, "instruction file escapes XED root"):
+                        build_catalog(root, SOURCE, scope)
+            alias.unlink()
+            alias.symlink_to(target)
+            for scope in ("base", "all"):
+                with self.subTest(scope=scope, phase="recovery"):
+                    self.assertEqual(build_catalog(root, SOURCE, scope), expected[scope])
+            self.assertEqual(outside.read_bytes(), target.read_bytes())
+        finally:
+            base.write_bytes(original)
+            alias.unlink(missing_ok=True)
+            config.unlink(missing_ok=True)
+            extension.rmdir()
+
     def test_all_scope_rejects_directory_named_extension_config(self) -> None:
         root = self.xed_root.resolve()
         expected = {scope: build_catalog(root, SOURCE, scope)
