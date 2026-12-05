@@ -293,6 +293,46 @@ class CatalogAndCoverageTests(unittest.TestCase):
                 self.assertIs(caught.exception.__cause__, failure)
         self.assertEqual(build_catalog(root, SOURCE, "base"), self.catalog)
 
+    def test_build_all_scope_resolution_errors_preserve_catalog(self) -> None:
+        root = self.xed_root.resolve()
+        datafiles = root / "datafiles"
+        extension = datafiles / "extension"
+        extension.mkdir()
+        config = extension / "files-extra.cfg"
+        instruction = extension / "extra.txt"
+        instruction.write_bytes(FIXTURE.read_bytes())
+        config.write_text("# extension\ndec-instructions: extra.txt\n", encoding="utf-8")
+        expected = build_catalog(root, SOURCE, "all")
+        self.assertEqual(expected["instruction_files"],
+                         ["datafiles/extension/extra.txt", "datafiles/xed-mini.xed.txt"])
+        original_resolve = Path.resolve
+        for target, occurrence, source in (
+            (root, 2, str(root)),
+            (config, 1, str(config)),
+            (instruction, 1, f"{config}:2"),
+        ):
+            for kind in (OSError, RuntimeError, ValueError):
+                with self.subTest(target=target, kind=kind):
+                    failure = kind("injected all-scope resolution failure")
+                    calls = 0
+
+                    def fail(path, *args, **kwargs):
+                        nonlocal calls
+                        if path == target:
+                            calls += 1
+                            if calls == occurrence:
+                                raise failure
+                        return original_resolve(path, *args, **kwargs)
+
+                    with patch.object(Path, "resolve", fail):
+                        with self.assertRaises(XedFormatError) as caught:
+                            build_catalog(root, SOURCE, "all")
+                    self.assertEqual(calls, occurrence)
+                    self.assertEqual(str(caught.exception),
+                                     f"{source}: cannot resolve XED path: {target}")
+                    self.assertIs(caught.exception.__cause__, failure)
+                    self.assertEqual(build_catalog(root, SOURCE, "all"), expected)
+
     def test_xed_text_utf8_errors_have_source_and_cause(self) -> None:
         config = self.xed_root / "datafiles" / "files.cfg"
         instruction = config.parent / "xed-mini.xed.txt"
