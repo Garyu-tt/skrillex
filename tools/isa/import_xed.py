@@ -77,7 +77,7 @@ def main(argv: list[str] | None = None) -> int:
         catalog = build_catalog(args.xed_root.resolve(), source, scope)
         data = canonical_json_bytes(catalog)
         _write_or_check(data, args.output, args.check)
-    except XedFormatError as error:
+    except (XedFormatError, OSError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
     stats = catalog["statistics"]
