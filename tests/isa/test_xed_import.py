@@ -114,6 +114,26 @@ class XedParserTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(list(_logical_lines(text)), [expected])
 
+    def test_continuation_diagnostic_includes_source(self) -> None:
+        slash = "\\"
+        for source, text, line in (
+            ("datafiles/a.txt", slash, 1),
+            ("datafiles/b.txt", "# comment\n" + slash + "\n# comment", 2),
+            ("datafiles/c.txt", "{\nICLASS: ADD " + slash, 2),
+        ):
+            with self.subTest(source=source):
+                with self.assertRaises(XedFormatError) as caught:
+                    parse_records(text, source)
+                self.assertEqual(str(caught.exception),
+                                 f"{source}: unterminated line continuation at line {line}")
+        records = parse_records("{\nICLASS: " + slash + "\nADD\n}", "datafiles/ok.txt")
+        self.assertEqual(records[0].fields["ICLASS"][0].value, "ADD")
+        self.assertEqual(records[0].fields["ICLASS"][0].line, 2)
+        with self.assertRaisesRegex(XedFormatError, "^unterminated line continuation at line 1$"):
+            list(_logical_lines(slash))
+        with self.assertRaisesRegex(XedFormatError, "^datafiles/other.txt:1: unterminated record$"):
+            parse_records("{", "datafiles/other.txt")
+
     def test_unterminated_record_fails(self) -> None:
         with self.assertRaisesRegex(XedFormatError, "unterminated record"):
             parse_records("{\nICLASS: BAD\n", "bad.xed.txt")
