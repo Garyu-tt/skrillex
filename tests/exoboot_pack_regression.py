@@ -54,7 +54,7 @@ with tempfile.TemporaryDirectory() as tmp:
     before = dst.read_bytes()
     for length in (limit + 1, limit * 16):
         src.write_bytes(bytes(length))
-        with patch.object(Path, "open", autospec=True) as open_file:
+        with patch.object(m, "open", create=True) as open_file, patch.object(os, "fstat", return_value=src.stat()):
             stream = open_file.return_value.__enter__.return_value
             stream.read.return_value = bytes(limit + 1)
             try:
@@ -63,7 +63,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 assert str(exc) == "launcher exceeds Exoboot payload limit"
             else:
                 raise AssertionError("oversized raw launcher accepted")
-            open_file.assert_called_once_with(src, "rb")
+            open_file.assert_called_once_with(src, "rb", opener=m.open_raw)
             stream.read.assert_called_once_with(limit + 1)
         rejected = subprocess.run([sys.executable, spec.origin, str(src), str(dst)],
                                   capture_output=True, text=True, timeout=10)
@@ -144,4 +144,42 @@ if hasattr(os, "symlink") and os.name != "nt":
         replaced = run(alias)
         assert replaced.returncode == 0 and target.read_bytes() == p, replaced.stderr
         assert alias.is_symlink() and os.readlink(alias) == target.name and src.read_bytes() == raw
+# A path can change after the preliminary stat. Validate the actual opened
+# descriptor before reading, and do not block on a substituted POSIX FIFO.
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    src, other, fifo = (root / name for name in ("raw", "other", "fifo"))
+    src.write_bytes(raw)
+    other.write_bytes(b"other")
+    assert m.read_raw(src) == raw
+    hard = root / "hard"
+    os.link(src, hard)
+    assert m.read_raw(hard) == raw
+    if hasattr(os, "symlink") and os.name != "nt":
+        link = root / "link"
+        link.symlink_to(src.name)
+        assert m.read_raw(link) == raw
+    real_open = os.open
+    # Patch both the previous Path.open and the descriptor opener so the
+    # regression exercises replacement even against the old implementation.
+    with patch.object(os, "open", side_effect=lambda path, flags: real_open(other, flags)), \
+            patch.object(Path, "open", side_effect=lambda *args, **kwargs: open(other, "rb")):
+        try:
+            m.read_raw(src)
+        except OSError as error:
+            assert str(error) == "input file changed before opening"
+        else:
+            raise AssertionError("substituted input accepted")
+    if hasattr(os, "mkfifo") and hasattr(os, "O_NONBLOCK"):
+        os.mkfifo(fifo)
+        with patch.object(os, "open", side_effect=lambda path, flags: real_open(fifo, flags)) as patched:
+            try:
+                m.read_raw(src)
+            except OSError as error:
+                assert str(error) == "expected a regular input file"
+            else:
+                raise AssertionError("substituted FIFO accepted")
+            assert patched.call_args.args[1] & os.O_NONBLOCK
+        assert fifo.is_fifo()
+    assert src.read_bytes() == raw and other.read_bytes() == b"other"
 print("Exoboot launcher packaging: PASS")
