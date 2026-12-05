@@ -189,6 +189,25 @@ static void check_efi_relocations(void) {
     put_le(directory, 0x3004, 4);
     assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_UNSUPPORTED);
     put_le(directory, 0x3000, 4);
+    /* A discardable section must describe exactly the relocation directory. */
+    reloc_section[7] = 'x';
+    assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_UNSUPPORTED);
+    assert(!image.bytes);
+    reloc_section[7] = 0;
+    for (uint32_t size = 23; size <= 25; size += 2) {
+        put_le(reloc_section + 8, size, 4);
+        assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_UNSUPPORTED);
+        assert(!image.bytes);
+    }
+    put_le(reloc_section + 8, 24, 4);
+    put_le(reloc_section + 16, 16, 4);
+    assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_UNSUPPORTED);
+    assert(!image.bytes);
+    put_le(reloc_section + 16, 0x200, 4);
+    assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_OK);
+    assert(image.sections[1].permissions == SKR_PE64_SECTION_READ);
+    assert(!memcmp(image.sections[1].bytes, block, 24));
+    skr_pe64_free(&image);
     put_le(file + OPTIONAL + 24, 0, 8);
     put_le(file + 0x401, 0x4001, 8);
     put_le(file + 0x801, CODE_RVA, 8);
