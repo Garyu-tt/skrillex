@@ -732,5 +732,53 @@ class CatalogAndCoverageTests(unittest.TestCase):
             validate_support(self.catalog, support, REPO_ROOT)
 
 
+
+class XedCliIoTests(unittest.TestCase):
+    def test_catalog_destination_io_errors_are_cli_failures(self) -> None:
+        from contextlib import redirect_stdout, redirect_stderr
+        from io import StringIO
+        from tools.isa import import_xed
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = {"revision": "a" * 40, "default_scope": "base"}
+            catalog = {"statistics": {"catalogued_forms": 1, "source_files": 1}}
+            data = b"catalog\n"
+            blocker = root / "blocked"
+            blocker.write_bytes(b"keep")
+            existing = root / "existing.json"
+            existing.write_bytes(data)
+            common = ["--xed-root", str(root), "--source-lock", str(root / "lock.json")]
+            with patch.object(import_xed, "load_json", return_value=source), \
+                 patch.object(import_xed, "require_source_lock", return_value=source), \
+                 patch.object(import_xed, "_git_revision", return_value=None), \
+                 patch.object(import_xed, "build_catalog", return_value=catalog), \
+                 patch.object(import_xed, "canonical_json_bytes", return_value=data):
+                for mode, destination in (("--output", blocker / "out.json"),
+                                          ("--output", root), ("--check", existing)):
+                    with self.subTest(mode=mode, destination=destination):
+                        stdout, stderr = StringIO(), StringIO()
+                        with redirect_stdout(stdout), redirect_stderr(stderr):
+                            if mode == "--check":
+                                with patch.object(Path, "read_bytes", side_effect=PermissionError("read denied")):
+                                    status = import_xed.main(common + [mode, str(destination)])
+                            else:
+                                status = import_xed.main(common + [mode, str(destination)])
+                        self.assertEqual(status, 2)
+                        self.assertEqual(stdout.getvalue(), "")
+                        self.assertTrue(stderr.getvalue().startswith("error: "))
+                        self.assertNotIn("Traceback", stderr.getvalue())
+                self.assertEqual(blocker.read_bytes(), b"keep")
+                self.assertEqual(existing.read_bytes(), data)
+                for mode, destination in (("--output", root / "ok.json"), ("--check", existing)):
+                    with self.subTest(mode=mode, success=True):
+                        stdout, stderr = StringIO(), StringIO()
+                        with redirect_stdout(stdout), redirect_stderr(stderr):
+                            self.assertEqual(import_xed.main(common + [mode, str(destination)]), 0)
+                        self.assertIn("Imported 1", stdout.getvalue())
+                        self.assertEqual(stderr.getvalue(), "")
+                        self.assertEqual(destination.read_bytes(), data)
+
+
 if __name__ == "__main__":
     unittest.main()
