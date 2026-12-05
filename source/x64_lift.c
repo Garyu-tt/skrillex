@@ -18,6 +18,7 @@ typedef enum InstructionKind {
     X64_ALU_IMMEDIATE,
     X64_MULTIPLY_IMMEDIATE,
     X64_MULTIPLY_REGISTER,
+    X64_WIDE_MULTIPLY,
     X64_BIT_TEST_IMMEDIATE,
     X64_BIT_TEST_REGISTER,
     X64_BIT_TEST_SET_IMMEDIATE,
@@ -66,6 +67,7 @@ typedef struct DecodedInstruction {
     unsigned shift_from_cl;
     unsigned memory_sar_one;
     unsigned memory_negate;
+    unsigned wide_multiply; /* 1 = unsigned MUL, 2 = signed IMUL. */
     SkrX64MemoryAccess memory_access;
 } DecodedInstruction;
 
@@ -812,6 +814,26 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             }
             goto complete;
         }
+        if (system_mode && test_group && (group == 4 || group == 5) &&
+            segment == SKR_X64_ADDRESS_FLAT && !locked &&
+            !(opcode == 0xf6 && operand16)) {
+            decoded.wide_multiply = group - 3;
+            if (to_memory) {
+                if (!decode_memory_address(code, size, &position, modrm, rex,
+                                           instruction_pc, 0, &decoded.memory_access))
+                    return DECODE_INCOMPLETE;
+                decoded.kind = X64_MEMORY;
+                decoded.memory_access.width = (uint8_t)(decoded.width / 8);
+                decoded.memory_access.is_read_only_alu = 1;
+                decoded.memory_access.is_ram_only = 1;
+            } else {
+                decoded.kind = X64_WIDE_MULTIPLY;
+                decoded.source = (modrm & 7u) | rm_extension;
+                if (byte_operand)
+                    decoded.source_shift = byte_register_shift(&decoded.source, rex);
+            }
+            goto complete;
+        }
         if (opcode == 0xf7 && group == 3 && !to_memory) {
             decoded.kind = X64_NEGATE;
             decoded.destination = (modrm & 7u) | rm_extension;
@@ -1173,6 +1195,9 @@ static int lift_conditional_move(UsirProgram *program, const DecodedInstruction 
 static int lift_multiply(UsirProgram *program, const DecodedInstruction *instruction,
                          UsirValue source);
 
+static int lift_wide_multiply(UsirProgram *program, const DecodedInstruction *instruction,
+                              UsirValue source);
+
 static UsirValue emit_setcc_value(UsirProgram *program, unsigned condition);
 
 static int lift_extend_move(UsirProgram *program, const DecodedInstruction *instruction,
@@ -1275,6 +1300,8 @@ static int lift_memory(UsirProgram *program, const DecodedInstruction *instructi
         prior = usir_emit_value(
             program, USIR_OP_LOAD, usir_type_integer(access->width * 8u),
             &address, 1, 0, 0);
+        if (instruction->wide_multiply)
+            return lift_wide_multiply(program, instruction, prior);
         if (instruction->memory_sar_one)
             return lift_memory_sar_one(program, address, prior);
         if (instruction->compare_exchange)
@@ -1517,6 +1544,81 @@ static UsirValue multiply_qword_high(UsirProgram *program, UsirValue left, UsirV
     const UsirValue carries = binary(program, USIR_OP_IADD, 64, left_carry, right_carry);
     const UsirValue high_product = binary(program, USIR_OP_IMUL, 64, left_high, right_high);
     return binary(program, USIR_OP_IADD, 64, high_product, carries);
+}
+
+/* Both signed and unsigned products use the same low word. The signed
+   64-bit high half can be converted to unsigned by adding the other
+   operand for each negative input, modulo 2^64. */
+static UsirValue multiply_unsigned_qword_high(UsirProgram *program, UsirValue a,
+                                               UsirValue b, UsirValue high) {
+    const UsirValue shift = constant(program, 64, 63);
+    const UsirValue a_sign = binary(program, USIR_OP_ASHR, 64, a, shift);
+    const UsirValue b_sign = binary(program, USIR_OP_ASHR, 64, b, shift);
+    const UsirValue corr_a = binary(program, USIR_OP_IAND, 64, a_sign, b);
+    const UsirValue corr_b = binary(program, USIR_OP_IAND, 64, b_sign, a);
+    return binary(program, USIR_OP_IADD, 64,
+                  binary(program, USIR_OP_IADD, 64, high, corr_a), corr_b);
+}
+
+/* A low architectural lane is merged explicitly in 64-bit USIR so
+   writing AX or DX does not require an implicit narrowing operation. */
+static int write_product_lane(UsirProgram *program, unsigned reg, unsigned width,
+                              UsirValue value) {
+    if (width == 64 || width == 32) return set_register(program, reg, value);
+    const uint64_t mask = UINT64_MAX >> (64 - width);
+    const UsirValue prior = read_register(program, 64, reg);
+    const UsirValue upper = binary(program, USIR_OP_IAND, 64, prior,
+                                   constant(program, 64, ~mask));
+    const UsirValue low = binary(program, USIR_OP_IAND, 64, value,
+                                 constant(program, 64, mask));
+    return set_register(program, reg, binary(program, USIR_OP_IOR, 64, upper, low));
+}
+
+static int lift_wide_multiply(UsirProgram *program, const DecodedInstruction *instruction,
+                              UsirValue source) {
+    const unsigned width = instruction->width;
+    const int signed_product = instruction->wide_multiply == 2;
+    const UsirValue accumulator = read_move_register(program, width, 0, 0);
+    UsirValue a = accumulator, b = source;
+    if (!a || !b) return 0;
+    if (width < 64) {
+        const UsirOpcode ext = signed_product ? USIR_OP_SIGN_EXTEND : USIR_OP_ZERO_EXTEND;
+        a = usir_emit_value(program, ext, usir_type_integer(64), &accumulator, 1, 0, 0);
+        b = usir_emit_value(program, ext, usir_type_integer(64), &source, 1, 0, 0);
+    }
+    const UsirValue product = binary(program, USIR_OP_IMUL, 64, a, b);
+    const UsirValue mask = constant(program, 64, UINT64_MAX >> (64 - width));
+    const UsirValue low = binary(program, USIR_OP_IAND, 64, product, mask);
+    UsirValue high;
+    if (width == 64) {
+        high = multiply_qword_high(program, a, b);
+        if (!signed_product) high = multiply_unsigned_qword_high(program, a, b, high);
+    } else {
+        high = binary(program, USIR_OP_IAND, 64,
+            binary(program, USIR_OP_LSHR, 64, product, constant(program, 64, width)), mask);
+    }
+    UsirValue expected_high = constant(program, 64, 0);
+    if (signed_product) {
+        const UsirValue shifted = width == 64 ? low :
+            binary(program, USIR_OP_SHL, 64, low, constant(program, 64, 64 - width));
+        const UsirValue sign = binary(program, USIR_OP_ASHR, 64, shifted,
+                                      constant(program, 64, 63));
+        expected_high = binary(program, USIR_OP_IAND, 64, sign, mask);
+    }
+    const UsirValue fits = binary(program, USIR_OP_ICMP_EQ, 1, high, expected_high);
+    const UsirValue overflow = binary(program, USIR_OP_IXOR, 1, fits, constant(program, 1, 1));
+    if (!set_flag(program, USIR_FLAG_CARRY, overflow) ||
+        !set_flag(program, USIR_FLAG_OVERFLOW, overflow)) return 0;
+    static const UsirFlag undefined[] = {
+        USIR_FLAG_SIGN, USIR_FLAG_ZERO, USIR_FLAG_AUXILIARY, USIR_FLAG_PARITY
+    };
+    for (size_t i = 0; i < sizeof undefined / sizeof undefined[0]; ++i)
+        if (usir_emit_effect(program, USIR_OP_UNDEFINE_FLAG,
+                             NULL, 0, 0, undefined[i]) != USIR_STATUS_OK) return 0;
+    /* Byte MUL/IMUL writes AX, not AL and DL. */
+    if (width == 8) return write_product_lane(program, 0, 16, product);
+    return write_product_lane(program, 0, width, low) &&
+           write_product_lane(program, 2, width, high);
 }
 
 static UsirValue multiply_register_overflow(UsirProgram *program, unsigned width,
@@ -1825,6 +1927,10 @@ static int lift_register_effect(UsirProgram *program,
     case X64_MULTIPLY_REGISTER:
         return lift_multiply(program, instruction,
                              read_move_register(program, instruction->width, instruction->source, 0));
+    case X64_WIDE_MULTIPLY:
+        return lift_wide_multiply(program, instruction,
+            read_move_register(program, instruction->width, instruction->source,
+                               instruction->source_shift));
     case X64_BIT_TEST_REGISTER:
         return lift_bit_test_register(program, instruction);
     case X64_BIT_TEST_IMMEDIATE:
