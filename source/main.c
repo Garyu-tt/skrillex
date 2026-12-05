@@ -1262,7 +1262,7 @@ static int fp_step(unsigned op,unsigned fs){unsigned m=byte(),g=m>>3&7,k=m&7;dou
  if(op==0xd8||op==0xdc||op==0xda||op==0xde){unsigned w=op==0xdc?8:op==0xde?2:4;p=ptr(o.addr,w);if(!p||!fp_has(0))return 0;if(op==0xd8){float x;memcpy(&x,p,4);v=x;}else if(op==0xdc)memcpy(&v,p,8);else v=w==2?(int16_t)le16(p):(int32_t)le32(p);if(g==2||g==3){fp_compare(fp_get(0),v);return g==2||fp_pop();}if(!fp_arith(g,fp_get(0),v,&z))return 0;fp_put(0,z);return 1;}
  return 0;
 }
-static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0,repeat=0;Operand o;if(fault)goto completed;for(unsigned p=0;(op==0x64||op==0x66||op==0xf2||op==0xf3);p++){if(p==14){ip=start;report("Unsupported x86 prefix length at %08x\n",start);return 0;}if(op==0x64)fs=1;else if(op==0x66)os16=1;else repeat=op;op=byte();if(fault){ip=start;goto completed;}}if(op>=0xa4&&op<=0xaf&&(op<0xa8||op>0xa9)){
+static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0,repeat=0,prefix_count=0;Operand o;if(fault)goto completed;for(;(op==0x64||op==0x66||op==0xf2||op==0xf3);prefix_count++){if(prefix_count==14){ip=start;report("Unsupported x86 prefix length at %08x\n",start);return 0;}if(op==0x64)fs=1;else if(op==0x66)os16=1;else repeat=op;op=byte();if(fault){ip=start;goto completed;}}if(op>=0xa4&&op<=0xaf&&(op<0xa8||op>0xa9)){
  unsigned width=(op&1)?(os16?2:4):1;uint32_t count=repeat?r[1]:1;
  if(count>1048576u){report("String operation limit at %08x count=%u\n",start,count);return 0;}
  for(uint32_t i=0;i<count;i++){
@@ -1290,7 +1290,10 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
   goto completed;
  }
  if(op==0xf0){
+  // LOCK needs at least opcode + ModRM, or escape + opcode + ModRM.
+  if(prefix_count>=13){ip=start;report("Unsupported x86 prefix length at %08x\n",start);return 0;}
   unsigned locked=byte();
+  if(prefix_count==12&&locked==0x0f){ip=start;report("Unsupported x86 prefix length at %08x\n",start);return 0;}
   if(locked==0x0f){unsigned ext=byte();if((ext==0xc0||ext==0xc1)&&xadd(ext,fs,os16,1))goto completed;if((ext==0xb0||ext==0xb1)&&cmpxchg(ext,fs,os16,1))goto completed;if(ext==0xc7&&cmpxchg8b(fs))goto completed;if((ext==0xab||ext==0xb3||ext==0xbb||ext==0xba)&&bit_op(ext,fs,os16?16:32,1))goto completed;goto unsupported;}
   if(os16||fs)goto unsupported;
   unsigned mm=byte(),group=mm>>3&7;Operand dst=decode(mm,0);
