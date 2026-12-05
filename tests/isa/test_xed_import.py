@@ -671,6 +671,56 @@ class CatalogAndCoverageTests(unittest.TestCase):
         self.assertIn("| Decode | 3 | 0 | 0 | 0 | 0 |", rendered)
         self.assertIn("Cataloguing an XED entry does not prove", rendered)
 
+    def test_coverage_cli_filesystem_failures(self) -> None:
+        from contextlib import redirect_stdout, redirect_stderr
+        from io import StringIO
+        from tools.isa.coverage import main as coverage_main
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            catalog = root / "catalog.json"
+            support = root / "support.json"
+            catalog.write_text(json.dumps(self.catalog), encoding="utf-8")
+            support.write_text(json.dumps(empty_support()), encoding="utf-8")
+            args = ["--catalog", str(catalog), "--support", str(support),
+                    "--repo-root", str(root)]
+            output = root / "summary.md"
+            parent = root / "file-parent"
+            parent.write_bytes(b"keep")
+            directory = root / "directory"
+            directory.mkdir()
+
+            def run(*extra):
+                out, err = StringIO(), StringIO()
+                with redirect_stdout(out), redirect_stderr(err):
+                    result = coverage_main(args + list(extra))
+                return result, out.getvalue(), err.getvalue()
+
+            self.assertEqual(run("--output", str(output))[0], 0)
+            before = output.read_bytes()
+            for bad in (directory, parent / "summary.md"):
+                with self.subTest(bad=bad):
+                    rc, out, err = run("--output", str(bad))
+                    self.assertEqual(rc, 2)
+                    self.assertEqual(out, "")
+                    self.assertTrue(err.startswith("error: "), err)
+            original_read = Path.read_bytes
+
+            def fail(path):
+                if path == output:
+                    raise PermissionError("injected summary read refusal")
+                return original_read(path)
+
+            with patch.object(Path, "read_bytes", fail):
+                rc, out, err = run("--check", str(output))
+                self.assertEqual(rc, 2)
+                self.assertEqual(out, "")
+                self.assertIn("injected summary read refusal", err)
+            self.assertEqual(output.read_bytes(), before)
+            self.assertEqual(parent.read_bytes(), b"keep")
+            self.assertTrue(directory.is_dir())
+            self.assertEqual(run("--check", str(output))[0], 0)
+
     def test_unknown_form_claim_is_rejected(self) -> None:
         support = empty_support()
         support["forms"] = {"xed:does-not-exist": {}}
