@@ -704,14 +704,14 @@ class CatalogAndCoverageTests(unittest.TestCase):
                     self.assertEqual(rc, 2)
                     self.assertEqual(out, "")
                     self.assertTrue(err.startswith("error: "), err)
-            original_read = Path.read_bytes
+            original_open = Path.open
 
-            def fail(path):
+            def fail(path, *args, **kwargs):
                 if path == output:
                     raise PermissionError("injected summary read refusal")
-                return original_read(path)
+                return original_open(path, *args, **kwargs)
 
-            with patch.object(Path, "read_bytes", fail):
+            with patch.object(Path, "open", fail):
                 rc, out, err = run("--check", str(output))
                 self.assertEqual(rc, 2)
                 self.assertEqual(out, "")
@@ -720,6 +720,38 @@ class CatalogAndCoverageTests(unittest.TestCase):
             self.assertEqual(parent.read_bytes(), b"keep")
             self.assertTrue(directory.is_dir())
             self.assertEqual(run("--check", str(output))[0], 0)
+
+    def test_coverage_check_reads_only_expected_size_plus_one(self) -> None:
+        from unittest.mock import Mock
+        from tools.isa.coverage import _summary_matches
+
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "summary.md"
+            expected = render_summary(self.catalog, empty_support(),
+                                      validate_support(self.catalog, empty_support(), REPO_ROOT)).encode("utf-8")
+            self.assertFalse(_summary_matches(target, expected))
+            self.assertFalse(_summary_matches(Path(tmp), expected))
+            original_open = Path.open
+            for value, match in ((expected, True), (expected[:-1], False),
+                                 (expected + b"x", False), (b"X" + expected[1:], False)):
+                with self.subTest(value=value[:16], match=match):
+                    target.write_bytes(value)
+                    with original_open(target, "rb") as stream:
+                        mock = Mock(wraps=stream)
+                        manager = Mock()
+                        manager.__enter__ = Mock(return_value=mock)
+                        manager.__exit__ = Mock(return_value=False)
+                        with patch.object(Path, "open", return_value=manager):
+                            self.assertEqual(_summary_matches(target, expected), match)
+                        mock.read.assert_called_once_with(len(expected) + 1)
+                    self.assertEqual(target.read_bytes(), value)
+            with target.open("wb") as stream:
+                stream.write(expected)
+                stream.truncate(1024 * 1024)
+            self.assertFalse(_summary_matches(target, expected))
+            self.assertEqual(target.stat().st_size, 1024 * 1024)
+            target.write_bytes(expected)
+            self.assertTrue(_summary_matches(target, expected))
 
     def test_coverage_publication_preserves_previous_summary_on_replace_failure(self) -> None:
         from contextlib import redirect_stdout, redirect_stderr
