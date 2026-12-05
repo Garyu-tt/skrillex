@@ -434,6 +434,35 @@ class CatalogAndCoverageTests(unittest.TestCase):
                     config.unlink(missing_ok=True)
                     extension.rmdir()
 
+    def test_duplicate_config_references_do_not_inflate_catalog(self) -> None:
+        root = self.xed_root.resolve()
+        datafiles = root / "datafiles"
+        base = datafiles / "files.cfg"
+        original = base.read_bytes()
+        expected = {scope: build_catalog(root, SOURCE, scope)
+                    for scope in ("base", "all")}
+        base.write_bytes(original + b"dec-instructions: ./xed-mini.xed.txt\n")
+        try:
+            for scope in ("base", "all"):
+                with self.subTest(scope=scope, config="base-only"):
+                    self.assertEqual(build_catalog(root, SOURCE, scope), expected[scope])
+            for dirname in ("a-extension", "z-extension"):
+                extension = datafiles / dirname
+                extension.mkdir()
+                config = extension / "files-extra.cfg"
+                try:
+                    config.write_text("dec-instructions: ../xed-mini.xed.txt\n"
+                                      "dec-instructions: .././xed-mini.xed.txt\n",
+                                      encoding="utf-8")
+                    for scope in ("base", "all"):
+                        with self.subTest(scope=scope, config=dirname):
+                            self.assertEqual(build_catalog(root, SOURCE, scope), expected[scope])
+                finally:
+                    config.unlink(missing_ok=True)
+                    extension.rmdir()
+        finally:
+            base.write_bytes(original)
+
     def test_all_scope_rejects_directory_named_extension_config(self) -> None:
         root = self.xed_root.resolve()
         expected = {scope: build_catalog(root, SOURCE, scope)
