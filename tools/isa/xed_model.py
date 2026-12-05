@@ -292,7 +292,7 @@ def _discover_configs(datafiles: Path) -> list[Path]:
     configs = []
     for directory, dirs, names in os.walk(datafiles, onerror=fail):
         configs.extend(Path(directory) / name for name in dirs + names
-                       if Path(name).match("files*.cfg"))
+                       if name.startswith("files") and name.endswith(".cfg"))
     return sorted(configs, key=lambda path: path.as_posix())
 
 
