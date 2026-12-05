@@ -479,6 +479,9 @@ def require_source_lock(value: object, path: Path) -> dict[str, object]:
     missing = sorted(required - value.keys())
     if missing:
         raise XedFormatError(f"{path}: missing source lock fields: {', '.join(missing)}")
+    url = value.get("url")
+    if not isinstance(url, str) or not url.strip():
+        raise XedFormatError(f"{path}: source URL must be a nonblank string")
     revision = value.get("revision")
     if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise XedFormatError(f"{path}: revision must be a lowercase 40-digit Git SHA")
