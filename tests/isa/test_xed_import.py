@@ -153,6 +153,38 @@ class CatalogAndCoverageTests(unittest.TestCase):
         )
         self.catalog = build_catalog(self.xed_root, SOURCE, "base")
 
+    def test_cli_root_resolution_errors_are_format_diagnostics(self) -> None:
+        from contextlib import redirect_stderr, redirect_stdout
+        from io import StringIO
+        from tools.isa.import_xed import main
+
+        root = self.xed_root
+        lock = Path(self.temp.name) / "lock.json"
+        lock.write_bytes(canonical_json_bytes(SOURCE))
+        output = Path(self.temp.name) / "catalog.json"
+        argv = ["--xed-root", str(root), "--source-lock", str(lock),
+                "--output", str(output)]
+        original_resolve = Path.resolve
+        for kind in (OSError, RuntimeError, ValueError):
+            with self.subTest(kind=kind):
+                def fail(path, *args, **kwargs):
+                    if path == root:
+                        raise kind("injected resolution failure")
+                    return original_resolve(path, *args, **kwargs)
+
+                err, out = StringIO(), StringIO()
+                with patch.object(Path, "resolve", fail), patch(
+                    "tools.isa.import_xed._git_revision", return_value=None
+                ), redirect_stderr(err), redirect_stdout(out):
+                    self.assertEqual(main(argv), 2)
+                self.assertEqual(err.getvalue(),
+                                 f"error: {root}: cannot resolve XED path: {root}\n")
+                self.assertEqual(out.getvalue(), "")
+                self.assertFalse(output.exists())
+        with patch("tools.isa.import_xed._git_revision", return_value=None), redirect_stdout(StringIO()):
+            self.assertEqual(main(argv), 0)
+        self.assertEqual(output.read_bytes(), canonical_json_bytes(self.catalog))
+
     def test_catalog_is_deterministic_and_compact_stats_are_exact(self) -> None:
         again = build_catalog(self.xed_root, SOURCE, "base")
         self.assertEqual(canonical_json_bytes(self.catalog), canonical_json_bytes(again))
