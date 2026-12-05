@@ -33,7 +33,8 @@ def build_gap_matrix(catalog, support, repo_root):
         stages = {}
         for stage in STAGES:
             evidence = claim.get(stage, {"state": "missing", "evidence": []})
-            stages[stage] = dict(evidence)
+            # Match the normalized strings checked by validate_support.
+            stages[stage] = {**evidence, "evidence": [item.strip() for item in evidence["evidence"]]}
             group["stages"][stage][evidence["state"]] += 1
         rows.append({
             "id": form["id"],
