@@ -392,6 +392,10 @@ def canonical_json_bytes(value: object) -> bytes:
         raise XedFormatError("canonical JSON contains text that cannot be encoded as UTF-8") from error
     except ValueError as error:
         raise XedFormatError(f"canonical JSON contains an invalid value: {error}") from error
+    except TypeError as error:
+        raise XedFormatError(f"canonical JSON contains an unsupported type: {error}") from error
+    except RecursionError as error:
+        raise XedFormatError("canonical JSON nesting exceeds serializer limit") from error
 
 
 def load_json(path: Path) -> object:
