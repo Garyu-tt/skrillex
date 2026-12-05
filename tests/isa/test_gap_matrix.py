@@ -53,6 +53,28 @@ class GapMatrixTests(unittest.TestCase):
         with self.assertRaisesRegex(XedFormatError, "unknown form IDs"):
             build_gap_matrix(self.catalog, self.support, ROOT)
 
+    def test_empty_evidence_details_do_not_count_as_support(self):
+        for kind in ("hardware", "command", "external", "test", "code"):
+            for suffix in ("", " \t"):
+                with self.subTest(kind=kind, suffix=suffix):
+                    self.support["forms"]["a"]["decode"] = {
+                        "state": "verified", "evidence": [kind + ":" + suffix]
+                    }
+                    with self.assertRaisesRegex(XedFormatError, "evidence detail must be non-empty"):
+                        build_gap_matrix(self.catalog, self.support, ROOT)
+
+    def test_nonempty_evidence_details_are_preserved(self):
+        for evidence in ("hardware:synthetic fixture", "command:make test",
+                         "external:synthetic reference", "test:tests/isa/test_gap_matrix.py",
+                         "code:tools/isa/gaps.py"):
+            with self.subTest(evidence=evidence):
+                self.support["forms"]["a"]["decode"] = {
+                    "state": "partial", "evidence": [evidence]
+                }
+                report = build_gap_matrix(self.catalog, self.support, ROOT)
+                row = next(row for row in report["forms"] if row["id"] == "a")
+                self.assertEqual(row["stages"]["decode"]["evidence"], [evidence])
+
 
 if __name__ == "__main__":
     unittest.main()
