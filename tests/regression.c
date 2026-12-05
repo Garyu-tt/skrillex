@@ -3,6 +3,21 @@
 #include "../source/main.c"
 #undef main
 #include <assert.h>
+/* Independent predicate table; AF and DF must never affect a condition. */
+static void condition_matrix(void){
+ for(unsigned mask=0;mask<128;mask++){
+  cflag=mask&1;zflag=(mask>>1)&1;sflag=(mask>>2)&1;
+  oflag=(mask>>3)&1;pflag=(mask>>4)&1;aflag=(mask>>5)&1;dflag=(mask>>6)&1;
+  unsigned below=cflag, equal=zflag, less=sflag^oflag;
+  const unsigned positive[]={oflag,below,equal,below|equal,sflag,pflag,less,less|equal};
+  for(unsigned cc=0;cc<16;cc++){
+   unsigned expected=positive[cc/2]^(cc&1);
+   assert(condition(cc)==expected);
+   assert(cflag==(mask&1)&&zflag==((mask>>1)&1)&&sflag==((mask>>2)&1)&&oflag==((mask>>3)&1)&&pflag==((mask>>4)&1)&&aflag==((mask>>5)&1)&&dflag==((mask>>6)&1));
+  }
+ }
+ zflag=sflag=cflag=oflag=pflag=aflag=dflag=0;
+}
 static void instruction_fixture(void) {
  static const uint8_t program[]={
   0xb8,0x81,0x80,0x34,0x12, /* mov eax,12348081h */
@@ -617,4 +632,4 @@ static void d3d_fixture(void){
  assert(d3d_fixture_call(com_token(dev,2),(uint32_t[]){dev},1)==0&&!color_buffer&&!depth_buffer&&!d3d_root.refs);
  d3d_cleanup();free(image);free(stack);free(heap);image=stack=heap=NULL;size=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);condition_matrix();assert(test());dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
