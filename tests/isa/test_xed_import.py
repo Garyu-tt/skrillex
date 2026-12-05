@@ -498,6 +498,35 @@ class CatalogAndCoverageTests(unittest.TestCase):
                     extension.rmdir()
                 self.assertEqual(build_catalog(root, SOURCE, "all"), baseline["all"])
 
+    def test_repeated_records_in_one_file_preserve_both_line_ranges(self) -> None:
+        root = self.xed_root.resolve()
+        instruction = root / "datafiles" / "xed-mini.xed.txt"
+        original = instruction.read_bytes()
+        self.assertTrue(original.endswith(b"\n"))
+        separator = b"\n# Repeated synthetic records\n"
+        line_offset = (original + separator).count(b"\n")
+        baseline = {scope: build_catalog(root, SOURCE, scope)
+                    for scope in ("base", "all")}
+        try:
+            instruction.write_bytes(original + separator + original)
+            for scope in ("base", "all"):
+                with self.subTest(scope=scope):
+                    expected = copy.deepcopy(baseline[scope])
+                    expected["statistics"]["parsed_records"] *= 2
+                    expected["statistics"]["skipped_non_instruction_records"] *= 2
+                    for form in expected["forms"]:
+                        originals = form["provenance"][:]
+                        form["provenance"] = sorted(
+                            originals + [dict(item, line=item["line"] + line_offset,
+                                              end_line=item["end_line"] + line_offset)
+                                         for item in originals],
+                            key=lambda item: (item["file"], item["line"]))
+                    self.assertEqual(build_catalog(root, SOURCE, scope), expected)
+        finally:
+            instruction.write_bytes(original)
+        for scope in ("base", "all"):
+            self.assertEqual(build_catalog(root, SOURCE, scope), baseline[scope])
+
     def test_all_scope_rejects_directory_named_extension_config(self) -> None:
         root = self.xed_root.resolve()
         expected = {scope: build_catalog(root, SOURCE, scope)
