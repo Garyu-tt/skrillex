@@ -17,3 +17,21 @@ The direct replay platform now models an empty PCI configuration mechanism #1 bu
 The [Ubuntu job for 9b3b1f42](https://github.com/Garyu-tt/skrillex/actions/runs/47452873148/job/145458864813) used the pinned Ubuntu 6.8.0-151.151 kernel and retired 1,030,881,055 guest instructions. It stopped before executing RDTSC (0F 31) at guest RIP ffffffff81b60302. The init marker was not observed. A green diagnostic job means the bounded run and evidence collection completed, not that Linux booted. This is the direct kernel route; it is not a result for signed GRUB, Arch, or physical Switch hardware.
 
 The System runner now exposes a deterministic virtual RDTSC: one tick per retired guest instruction, carried between runner calls. It neither reads the host clock nor advertises a calibrated or invariant TSC. CR4.TSD rejects user-mode reads without retirement or register changes. Synthetic tests exercise the low-half rollover, preserved flags and split-budget equivalence. The real-kernel replay remains a separate diagnostic and must still observe the init marker before calling this a boot.
+
+### Exact i8254 checkpoint
+
+The [Ubuntu run on 4072a632](https://github.com/Garyu-tt/skrillex/actions/runs/47469681471/job/145514966383)
+passed the AND and ADD boundaries and reached 1,295,618,948 retired
+guest instructions. It stopped on guest port I/O at RIP ffffffff821f2d51
+on an OUT to port 0x43. The last serial text identifies the i8254 probe;
+the init marker was not observed. This is a device boundary, not an
+unsupported ALU instruction or a signed-GRUB/Arch result.
+
+[Upstream Linux v6.8](https://github.com/torvalds/linux/blob/v6.8/arch/x86/lib/kaslr.c#L25-L79)
+uses a PIT status/counter readback as a fallback in early KASLR. The
+current replay platform does not implement a PIT, and its deterministic
+instruction-count timestamp is not a source of entropy. A future device
+implementation must preserve KASLR, keep timer functionality distinct
+from entropy claims, and avoid forwarding guest port accesses to the
+host. Do not treat a deterministic stub or a boot with KASLR disabled
+as acceptance.
