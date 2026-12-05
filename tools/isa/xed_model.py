@@ -316,7 +316,10 @@ def discover_instruction_files(xed_root: Path, scope: str) -> list[Path]:
     else:
         raise XedFormatError(f"unsupported catalog scope: {scope}")
     files: set[Path] = set()
-    directive = re.compile(r"^\s*dec-instructions\s*:\s*([^#\s]*)")
+    # Inventory the union of direct and explicit add directives. The optional
+    # XED build priority is validated but does not filter this source inventory.
+    # Effective generator clear/remove/replace semantics are not modeled here.
+    directive = re.compile(r"^\s*(?:add\s*:\s*)?dec-instructions\s*:\s*([^#]*)")
     for config in configs:
         if not _resolve_xed_path(config, str(config)).is_relative_to(xed_root):
             raise XedFormatError(f"{config}: configuration escapes XED root")
@@ -327,7 +330,18 @@ def discover_instruction_files(xed_root: Path, scope: str) -> list[Path]:
             match = directive.match(line)
             if not match:
                 continue
-            token = match.group(1)
+            token = match.group(1).strip()
+            # Preserve a Windows absolute drive prefix for the containment check.
+            colon_start = token.index(":") + 1 if re.match(r"^[\"']?[A-Za-z]:[\\/]", token) else 0
+            if ":" in token[colon_start:]:
+                token, priority = token.rsplit(":", 1)
+                token = token.strip()
+                try:
+                    if ":" in token[colon_start:]:
+                        raise ValueError("extra colon")
+                    int(priority.strip())
+                except ValueError as error:
+                    raise XedFormatError(f"{config}:{line_number}: invalid dec-instructions priority") from error
             if token.startswith(("\"", "'")) or token.endswith(("\"", "'")):
                 if len(token) < 2 or token[0] not in ("\"", "'") or token[-1] != token[0]:
                     raise XedFormatError(f"{config}:{line_number}: mismatched dec-instructions path quotes")
