@@ -372,6 +372,49 @@ class CatalogAndCoverageTests(unittest.TestCase):
                           encoding="utf-8")
         self.assertEqual(build_catalog(root, SOURCE, "all"), expected["all"])
 
+    def test_all_scope_extension_read_failures_preserve_catalog(self) -> None:
+        root = self.xed_root.resolve()
+        extension = root / "datafiles" / "zz-extension"
+        extension.mkdir()
+        config = extension / "files-extra.cfg"
+        instruction = extension / "extra.txt"
+        config.write_text("dec-instructions: extra.txt\n", encoding="utf-8")
+        instruction.write_bytes(FIXTURE.read_bytes())
+        expected = build_catalog(root, SOURCE, "all")
+        self.assertIn("datafiles/zz-extension/extra.txt", expected["instruction_files"])
+        original_read = Path.read_text
+        for path, source in ((config, str(config)),
+                             (instruction, instruction.relative_to(root).as_posix())):
+            with self.subTest(path=path, fault="utf8"):
+                original = path.read_bytes()
+                try:
+                    path.write_bytes(b"\xff")
+                    with self.assertRaises(XedFormatError) as caught:
+                        build_catalog(root, SOURCE, "all")
+                    self.assertEqual(str(caught.exception),
+                                     f"{source}: input is not UTF-8")
+                    self.assertIsInstance(caught.exception.__cause__, UnicodeDecodeError)
+                    self.assertEqual(build_catalog(root, SOURCE, "base"), self.catalog)
+                finally:
+                    path.write_bytes(original)
+                self.assertEqual(build_catalog(root, SOURCE, "all"), expected)
+            with self.subTest(path=path, fault="read"):
+                failure = PermissionError("injected extension read refusal")
+
+                def fail(target, *args, **kwargs):
+                    if target == path:
+                        raise failure
+                    return original_read(target, *args, **kwargs)
+
+                with patch.object(Path, "read_text", fail):
+                    with self.assertRaises(XedFormatError) as caught:
+                        build_catalog(root, SOURCE, "all")
+                    self.assertEqual(str(caught.exception),
+                                     f"{source}: cannot read XED input: {failure}")
+                    self.assertIs(caught.exception.__cause__, failure)
+                    self.assertEqual(build_catalog(root, SOURCE, "base"), self.catalog)
+                self.assertEqual(build_catalog(root, SOURCE, "all"), expected)
+
     def test_all_scope_scan_errors_refuse_partial_catalog(self) -> None:
         root = self.xed_root.resolve()
         datafiles = root / "datafiles"
