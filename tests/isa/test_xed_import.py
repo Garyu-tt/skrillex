@@ -384,6 +384,28 @@ class CatalogAndCoverageTests(unittest.TestCase):
                         backup.rename(target)
                     self.assertEqual(build_catalog(root, SOURCE, scope), expected)
 
+    def test_config_names_have_case_sensitive_discovery_on_all_hosts(self):
+        from pathlib import PureWindowsPath
+        from tempfile import TemporaryDirectory
+        from tools.isa.xed_model import _discover_configs
+
+        with TemporaryDirectory() as directory:
+            datafiles = Path(directory)
+            ext = datafiles / "extension"
+            ext.mkdir()
+            base = datafiles / "files.cfg"
+            valid = ext / "files-extra.cfg"
+            decoys = [ext / "FILES-other.cfg", ext / "files-tail.CFG"]
+            for path in [base, valid, *decoys]:
+                path.write_text("# synthetic config\n", encoding="utf-8")
+            expected = sorted([base, valid], key=lambda path: path.as_posix())
+            self.assertEqual(_discover_configs(datafiles), expected)
+            # Exercise Windows-style Path.match even on POSIX CI.
+            with patch.object(Path, "match", lambda path, pattern: PureWindowsPath(path.name).match(pattern)):
+                self.assertEqual(_discover_configs(datafiles), expected)
+            self.assertTrue(all(path.read_text(encoding="utf-8") == "# synthetic config\n"
+                                for path in [base, valid, *decoys]))
+
     def test_all_scope_requires_base_configuration_with_instruction_entries(self) -> None:
         root = self.xed_root.resolve()
         datafiles = root / "datafiles"
