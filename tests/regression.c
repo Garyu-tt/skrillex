@@ -724,29 +724,35 @@ static void rep_movs_restart_fixture(void){
 /* Descending REP MOVS: extend the synthetic image downward for retry, while
    keeping instruction and data guest addresses stable. */
 static void rep_movs_backward_fixture(void){
- uint8_t data[32];const uint32_t low=0x400000,start=BASESTACK+64;
+ uint8_t data[34];const uint32_t low=0x400000,start=BASESTACK+64;
  stack=calloc(1,STACKSIZE);assert(stack);
  for(unsigned width=1;width<=4;width*=2)for(unsigned dest_fault=0;dest_fault<2;dest_fault++)for(unsigned seed=0;seed<64;seed++){
   memset(data,0,sizeof data);uint8_t *code=stack+64;unsigned len=0;code[len++]=0xf3;if(width==2)code[len++]=0x66;code[len++]=width==1?0xa4:0xa5;
-  uint8_t *src=dest_fault?stack+16:data,*dst=dest_fault?data:stack+16;
+  uint8_t encoded[3];memcpy(encoded,code,len);
+  uint8_t *src=dest_fault?stack+16:data+1,*dst=dest_fault?data+1:stack+16;
   uint8_t expected[12];for(unsigned j=0;j<3*width;j++)src[j]=expected[j]=(uint8_t)(0x31+j);
   memset(dst,0xa5,3*width);
+  src[-1]=0x91;src[3*width]=0x92;dst[-1]=0x93;dst[3*width]=0x94;
   for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
   r[1]=3;r[6]=(dest_fault?BASESTACK+16:low)+2*width;r[7]=(dest_fault?low:BASESTACK+16)+2*width;
   cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=1;
   uint32_t before[8];memcpy(before,r,sizeof before);
   TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
   unsigned old_steps=steps,old_trace=trace_count;
-  base=low+2*width;image=data+2*width;size=sizeof data-2*width;ip=start;fault=0;
+  base=low+2*width;image=data+1+2*width;size=sizeof data-2-2*width;ip=start;fault=0;
   assert(!step()&&fault&&ip==start);
   before[1]=2;before[6]-=width;before[7]-=width;assert(!memcmp(r,before,sizeof before));
   assert(!memcmp(dst+2*width,expected+2*width,width)&&!memcmp(src,expected,3*width));
+  assert(src[-1]==0x91&&src[3*width]==0x92&&dst[-1]==0x93&&dst[3*width]==0x94);
+  assert(!memcmp(code,encoded,len));
   for(unsigned j=0;j<2*width;j++)assert(dst[j]==0xa5);
   assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag);
-  base=low;image=data;size=sizeof data;fault=0;before[1]=0;before[6]-=2*width;before[7]-=2*width;
+  base=low;image=data+1;size=sizeof data-2;fault=0;before[1]=0;before[6]-=2*width;before[7]-=2*width;
   assert(step()&&!fault&&ip==start+len&&!memcmp(r,before,sizeof before));
   assert(!memcmp(dst,expected,3*width)&&!memcmp(src,expected,3*width));
+  assert(src[-1]==0x91&&src[3*width]==0x92&&dst[-1]==0x93&&dst[3*width]==0x94);
+  assert(!memcmp(code,encoded,len));
   assert(steps==old_steps+1&&trace_count==old_trace+1);
   TraceEntry entry=trace_ring[old_trace%TRACE_LEN];assert(entry.from==start&&entry.to==start+len&&entry.op==code[len-1]&&entry.flags==(seed&15));
   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag);
