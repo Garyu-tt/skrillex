@@ -671,6 +671,38 @@ class CatalogAndCoverageTests(unittest.TestCase):
         self.assertIn("| Decode | 3 | 0 | 0 | 0 | 0 |", rendered)
         self.assertIn("Cataloguing an XED entry does not prove", rendered)
 
+    def test_summary_rejects_inconsistent_inventory_statistics(self) -> None:
+        support = empty_support()
+        counts = validate_support(self.catalog, support, REPO_ROOT)
+        baseline = render_summary(self.catalog, support, counts)
+        for key, value in self.catalog["statistics"].items():
+            if key == "extensions":
+                variants = [{}, {**value, "NOT_AN_EXTENSION": 1}]
+                for name in value:
+                    variants.append({**value, name: float(value[name])})
+            elif type(value) is int:
+                variants = [value + 1, float(value), True, -1]
+            else:
+                continue
+            for changed in variants:
+                with self.subTest(key=key, changed=changed):
+                    catalog = copy.deepcopy(self.catalog)
+                    catalog["statistics"][key] = changed
+                    with self.assertRaisesRegex(XedFormatError, "catalog.statistics"):
+                        render_summary(catalog, support, counts)
+        self.assertEqual(render_summary(self.catalog, support, counts), baseline)
+
+    def test_summary_counts_merged_provenance_and_skipped_records(self) -> None:
+        catalog = copy.deepcopy(self.catalog)
+        catalog["forms"][0]["provenance"].append(copy.deepcopy(catalog["forms"][0]["provenance"][0]))
+        catalog["statistics"]["parsed_records"] += 2
+        catalog["statistics"]["skipped_non_instruction_records"] += 1
+        support = empty_support()
+        counts = validate_support(catalog, support, REPO_ROOT)
+        rendered = render_summary(catalog, support, counts)
+        self.assertIn(f"| Parsed brace records | {catalog['statistics']['parsed_records']} |", rendered)
+        self.assertIn("| Decode | 3 | 0 | 0 | 0 | 0 |", rendered)
+
     def test_unknown_form_claim_is_rejected(self) -> None:
         support = empty_support()
         support["forms"] = {"xed:does-not-exist": {}}
