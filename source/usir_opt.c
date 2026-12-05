@@ -90,6 +90,7 @@ static int fold_value(const UsirProgram *program, const UsirInstruction *instruc
 
     switch (opcode) {
     case USIR_OP_ZERO_EXTEND: *folded = input[0]; return 1;
+    case USIR_OP_TRUNCATE: *folded = input[0] & mask; return 1;
     case USIR_OP_SIGN_EXTEND: {
         unsigned bits = program->value_types[instruction->inputs[0] - 1].bits;
         uint64_t sign = UINT64_C(1) << (bits - 1);
@@ -260,6 +261,7 @@ static int removable_value(UsirOpcode opcode) {
     case USIR_OP_SELECT:
     case USIR_OP_ZERO_EXTEND:
     case USIR_OP_SIGN_EXTEND:
+    case USIR_OP_TRUNCATE:
     case USIR_OP_CARRY_ADD:
     case USIR_OP_OVERFLOW_ADD:
     case USIR_OP_OVERFLOW_SUB:
