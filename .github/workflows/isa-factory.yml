@@ -34,6 +34,10 @@ jobs:
           build/factory/host
           aarch64-linux-gnu-gcc -std=gnu11 -O2 -Wall -Wextra -Werror -Iinclude build/factory/generated.c source/usir.c source/aarch64_emit.c source/native_code.c -o build/factory/arm64
           qemu-aarch64 -L /usr/aarch64-linux-gnu build/factory/arm64
+      - name: Check probe accounting in normal and optimized Python
+        run: |
+          python -m unittest discover -s tests/isa -p 'test_factory_scan.py'
+          python -O -m unittest discover -s tests/isa -p 'test_factory_scan.py'
       - name: Bulk encoding probe and primitive-gap report
         run: |
           python -m tools.isa.factory_scan --output build/factory/probe.json
