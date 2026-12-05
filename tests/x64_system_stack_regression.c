@@ -543,6 +543,42 @@ static void verify_efi_page_errors(void) {
     assert(read_le(&machine, out+64, 4) == 7 && read_le(&machine, out+88, 8) == 2);
 }
 
+static void verify_efi_map_stack_argument(void) {
+    const uint64_t base = 0x40000, out = 0x80000, sp = 0x90000;
+    for (unsigned n = 0; n <= 8; ++n) {
+        SkrMachine machine = {0};
+        SkrEfiPages pages = {0};
+        uint8_t ram[PAGE] = {0}, outputs[128], before[128], stack[48] = {0};
+        memset(outputs, 0xa5, sizeof outputs);
+        assert(skr_machine_map_ram(&machine, out, outputs, sizeof outputs,
+                                   SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+        assert(skr_efi_pages_map(&pages, &machine, base, ram, 1) == SKR_MACHINE_OK);
+        for (unsigned i = 0; i < 8; ++i) {
+            outputs[i] = (uint8_t)(UINT64_C(40) >> (8 * i));
+            stack[40 + i] = (uint8_t)((out + 32) >> (8 * i));
+        }
+        assert(skr_machine_map_ram(&machine, sp, stack, 40 + n,
+                                   SKR_MACHINE_READ) == SKR_MACHINE_OK);
+        memcpy(before, outputs, sizeof before);
+        uint64_t args[16] = {[1] = out, [2] = out+64, [4] = sp, [8] = out+8, [9] = out+16};
+        uint64_t status = skr_efi_call_page_service(&pages, SKR_EFI_GET_MEMORY_MAP_SLOT, args);
+        if (n < 8) {
+            assert(status == UINT64_C(0x8000000000000002));
+            assert(!memcmp(before, outputs, sizeof before));
+        } else {
+            assert(status == 0);
+            assert(read_le(&machine, out, 8) == 40);
+            assert(read_le(&machine, out+8, 8) == 1);
+            assert(read_le(&machine, out+16, 8) == 40);
+            assert(read_le(&machine, out+32, 4) == 1);
+            assert(read_le(&machine, out+64, 4) == 7);
+            assert(read_le(&machine, out+72, 8) == base);
+            assert(read_le(&machine, out+88, 8) == 1);
+        }
+        assert(pages.key == 1 && !pages.allocated[0]);
+    }
+}
+
 static void verify_registered_efi_pages(const char *export_path) {
     static const uint8_t application[] = {
         0x53, /* push   rbx */
@@ -2397,6 +2433,7 @@ int main(int argc, char **argv) {
     }
     if (argc != 1) return 2;
     verify_efi_page_errors();
+    verify_efi_map_stack_argument();
     verify_registered_efi_pages(NULL);
     puts("EFI page registry: guest allocation, RAM access, maps and release: PASS");
     verify_efi_pe_map_roundtrip();
