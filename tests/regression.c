@@ -819,4 +819,41 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* DAA/DAS: compare the actual dispatcher to decimal arithmetic and the
+ * defined flags for all input AL/AF/CF values. OF is architecturally undefined. */
+static unsigned packed_decimal(unsigned n){return (n/10)*16+n%10;}
+static void decimal_adjust_case(unsigned op,unsigned old,unsigned cf,unsigned af,
+ unsigned expected,unsigned ec,unsigned ea,unsigned prefix){
+ uint8_t program[]={0x66,(uint8_t)op};
+ image=program;base=0x400000;size=sizeof program;ip=base+(prefix?0:1);fault=0;
+ for(unsigned i=0;i<8;i++)r[i]=0x12345600u+i;
+ r[0]=0x12345600u|old;
+ uint32_t before[7];memcpy(before,r+1,sizeof before);
+ unsigned prior_steps=steps,prior_trace=trace_count;
+ unsigned df=(old^cf^af)&1u;dflag=df;cflag=cf;aflag=af;zflag=sflag=pflag=oflag=df;
+ assert(step()&&!fault&&ip==base+size);
+ unsigned ones=0;for(unsigned i=0;i<8;i++)ones+=(expected>>i)&1u;
+ assert(r[0]==(0x12345600u|expected)&&!memcmp(before,r+1,sizeof before));
+ assert(cflag==ec&&aflag==ea&&sflag==(expected>>7)&&zflag==!expected&&pflag==!(ones&1u)&&dflag==df);
+ assert(steps==prior_steps+1&&trace_count==prior_trace+1);
+ assert(trace_ring[prior_trace%TRACE_LEN].from==base+(prefix?0:1));
+ assert(trace_ring[prior_trace%TRACE_LEN].to==base+size&&trace_ring[prior_trace%TRACE_LEN].op==op);
+ image=NULL;size=0;
+}
+static void decimal_adjust_fixture(void){
+ for(unsigned sub=0;sub<2;sub++)for(unsigned x=0;x<100;x++)for(unsigned y=0;y<100;y++){
+  unsigned a=packed_decimal(x),b=packed_decimal(y);
+  int binary=sub?(int)a-(int)b:(int)a+(int)b;
+  int decimal=sub?(int)x-(int)y:(int)x+(int)y;
+  unsigned cf=binary<0||binary>255,af=sub?(a&15)<(b&15):(a&15)+(b&15)>15;
+  decimal_adjust_case(sub?0x2f:0x27,(unsigned)binary&255,cf,af,
+   packed_decimal((unsigned)(decimal+100)%100),decimal<0||decimal>99,
+   sub?x%10<y%10:x%10+y%10>9,(x^y)&1u);
+ }
+ for(unsigned a=0;a<256;a++)for(unsigned c=0;c<2;c++)for(unsigned f=0;f<2;f++)for(unsigned sub=0;sub<2;sub++){
+  unsigned low=(a%16>9)||f,high=(a>153)||c;
+  int result=(int)a;if(low)result+=sub?-6:6;if(high)result+=sub?-96:96;
+  decimal_adjust_case(sub?0x2f:0x27,a,c,f,(unsigned)result&255,high||(sub&&low&&a<6),low,(a^c^f)&1u);
+ }
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();decimal_adjust_fixture();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
