@@ -58,6 +58,19 @@ class XedParserTests(unittest.TestCase):
         self.text = FIXTURE.read_text(encoding="utf-8")
         self.records = parse_records(self.text, "datafiles/xed-mini.xed.txt")
 
+    def test_canonical_json_refuses_unpaired_surrogates(self) -> None:
+        for source in (r'"\ud800"', r'{"name":"\udfff"}',
+                       r'{"\ud800":1}', r'{"nested":["\ud800\u0041"]}'):
+            with self.subTest(source=source):
+                value = json.loads(source)
+                with self.assertRaisesRegex(XedFormatError, "canonical JSON.*UTF-8") as caught:
+                    canonical_json_bytes(value)
+                self.assertIsInstance(caught.exception.__cause__, UnicodeEncodeError)
+        valid = json.loads(r'{"name":"\u00e9\ud83d\ude00"}')
+        expected = ('{\n  "name": "é😀"\n}\n').encode("utf-8")
+        self.assertEqual(canonical_json_bytes(valid), expected)
+        self.assertEqual(json.loads(expected), valid)
+
     def test_continuations_flags_and_operands_are_structured(self) -> None:
         self.assertEqual(len(self.records), 3)
         add = normalize_record(self.records[0], REVISION)

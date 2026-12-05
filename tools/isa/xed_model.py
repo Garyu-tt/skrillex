@@ -384,9 +384,12 @@ def build_catalog(
 def canonical_json_bytes(value: object) -> bytes:
     """Serialize generated artifacts reproducibly."""
 
-    return (
-        json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
-    ).encode("utf-8")
+    try:
+        return (
+            json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+        ).encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise XedFormatError("canonical JSON contains text that cannot be encoded as UTF-8") from error
 
 
 def load_json(path: Path) -> object:
