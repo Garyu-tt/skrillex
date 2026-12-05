@@ -162,6 +162,20 @@ class CatalogAndCoverageTests(unittest.TestCase):
         self.assertEqual(statistics["forms_with_repeated_patterns"], 1)
 
 
+    def test_empty_instruction_directive_cannot_be_ignored(self) -> None:
+        config = self.xed_root / "datafiles" / "files.cfg"
+        original = config.read_bytes()
+        for directive in ("dec-instructions:", " dec-instructions : # comment",
+                          'dec-instructions: ""', "dec-instructions: ''"):
+            with self.subTest(directive=directive):
+                config.write_text("dec-instructions: xed-mini.xed.txt\n" + directive + "\n",
+                                  encoding="utf-8")
+                with self.assertRaisesRegex(XedFormatError, "files.cfg:2: empty dec-instructions path"):
+                    discover_instruction_files(self.xed_root, "base")
+        config.write_bytes(original)
+        self.assertEqual(discover_instruction_files(self.xed_root, "base"),
+                         [(config.parent / "xed-mini.xed.txt").resolve()])
+
     def test_instruction_reference_cannot_escape_xed_root(self) -> None:
         config = self.xed_root / "datafiles" / "files.cfg"
         original = config.read_bytes()
