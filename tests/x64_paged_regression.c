@@ -3781,6 +3781,53 @@ static void verify_system_rotate_family(SkrX64RunMode mode) {
     }
 }
 
+
+/* CL is both the count source and part of the destination RCX.
+   The expected data/defined flags were cross-checked on native x86-64. */
+static void verify_system_rotate_cl_alias(SkrX64RunMode mode) {
+    const unsigned widths[] = {8,8,16,32,64};
+    const unsigned counts[] = {0,1,2,7,8,9,15,16,17,31,32,33,63,64,65,255};
+    for (unsigned form=0;form<5;++form) for (unsigned right=0;right<2;++right)
+    for (size_t i=0;i<sizeof counts/sizeof counts[0];++i) for (unsigned seed=0;seed<2;++seed) {
+        const unsigned w=widths[form],lane=form==1?8:0,c=counts[i];
+        const uint64_t prior=UINT64_C(0x123456789abcde00)|c;
+        const uint64_t mask=UINT64_MAX>>(64-w),source=(prior>>lane)&mask;
+        const unsigned count=c&(w==64?63u:31u),distance=count&(w-1),complement=(0u-distance)&(w-1);
+        const uint64_t value=((source<<(right?complement:distance))|
+                              (source>>(right?distance:complement)))&mask;
+        const uint64_t carry=right?value>>(w-1):value&1;
+        const uint64_t overflow=(value>>(w-1))^(right?((value>>(w-2))&1):carry);
+        const uint64_t fixed=SKR_X64_INTERRUPT_RFLAGS_FIXED|UINT64_C(0x4d4);
+        const uint64_t initial_flags=seed?UINT64_C(0x801):0;
+        const uint64_t flags=count?(carry|(count==1?overflow<<11:0)):initial_flags;
+        Fixture fixture;
+        init_fixture(&fixture);
+        uint8_t code[4];size_t n=0;
+        if(w==16) code[n++]=0x66;
+        if(w==64) code[n++]=0x48;
+        code[n++]=(uint8_t)(w==8?0xd2:0xd3);
+        code[n++]=(uint8_t)(0xc0|(right<<3)|(lane?5u:1u));
+        memcpy(fixture.code[0],code,n);
+        SkrX64Lapic lapic={0};
+        assert(skr_x64_lapic_map(&lapic,&fixture.machine,SKR_X64_LAPIC_BASE)==SKR_MACHINE_OK);
+        const SkrX64SystemConfig config={.idt={.cs=8,.ss=16},.lapic=&lapic};
+        SkrX64SystemState state={.rip=CODE_VA,.rflags=fixed|initial_flags,
+            .defined_flags=SKR_X64_SYSTEM_DEFINED_FLAGS};
+        state.registers[1]=prior;
+        SkrX64SystemState initial=state;
+        SkrX64RunResult result;
+        assert(skr_x64_run_system(&fixture.machine,&fixture.config,&config,CODE_VA,
+               n,&state,1,mode,&result)==SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions==1 && state.rip==CODE_VA+n && !result.memory_width);
+        initial.registers[1]=(w>=32?0:prior&~(mask<<lane))|(value<<lane);
+        assert(!memcmp(state.registers,initial.registers,sizeof state.registers));
+        const uint64_t defined=count>1?SKR_X64_SYSTEM_DEFINED_FLAGS&~CMP_OF:SKR_X64_SYSTEM_DEFINED_FLAGS;
+        assert(state.rflags==(fixed|flags) && state.defined_flags==defined);
+        assert(!leaf_ad(&fixture,DATA_VA) && !result.mmio_accesses);
+        if(mode==SKR_X64_RUN_NATIVE) assert(result.native_blocks==1);
+    }
+}
+
 static void verify_system_register_rotate_immediate(SkrX64RunMode mode) {
     const uint64_t upper = UINT64_C(0xffeeddcc45670000);
     const uint64_t wide = UINT64_C(0xffeeddcc80000001);
@@ -6611,6 +6658,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_cs_nop_overlength_truncated(mode);
     verify_system_register_rotate_immediate(mode);
     verify_system_rotate_family(mode);
+    verify_system_rotate_cl_alias(mode);
     verify_system_rotate_qword_one(mode);
     verify_system_register_shr_byte_immediate(mode);
     verify_system_register_shr_word_immediate(mode);
