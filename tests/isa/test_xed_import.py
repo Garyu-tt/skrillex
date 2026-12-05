@@ -671,6 +671,105 @@ class CatalogAndCoverageTests(unittest.TestCase):
         self.assertIn("| Decode | 3 | 0 | 0 | 0 | 0 |", rendered)
         self.assertIn("Cataloguing an XED entry does not prove", rendered)
 
+    def test_summary_refuses_contradictory_form_count(self) -> None:
+        support = empty_support()
+        counts = validate_support(self.catalog, support, REPO_ROOT)
+        baseline = render_summary(self.catalog, support, counts)
+        self.assertIn("| Catalogued XED entries | 3 |", baseline)
+        for invalid in (0, 4, True, "3", 3.0, None):
+            with self.subTest(invalid=invalid):
+                catalog = copy.deepcopy(self.catalog)
+                catalog["statistics"]["catalogued_forms"] = invalid
+                with self.assertRaisesRegex(XedFormatError, "catalog.statistics.catalogued_forms does not match catalog.forms"):
+                    render_summary(catalog, support, counts)
+        catalog = copy.deepcopy(self.catalog)
+        del catalog["statistics"]["catalogued_forms"]
+        with self.assertRaisesRegex(XedFormatError, "catalog.statistics.catalogued_forms does not match catalog.forms"):
+            render_summary(catalog, support, counts)
+        self.assertEqual(render_summary(self.catalog, support, counts), baseline)
+
+    def test_summary_rejects_inconsistent_extension_statistics(self) -> None:
+        support = empty_support()
+        counts = validate_support(self.catalog, support, REPO_ROOT)
+        baseline = render_summary(self.catalog, support, counts)
+        groups = self.catalog["statistics"]["extensions"]
+        total = sum(groups.values())
+        name = next(iter(groups))
+        other = "SYNTHETIC-NOT-IN-CATALOG"
+        self.assertNotIn(other, groups)
+        for invalid in (
+            None, {other: total}, {**groups, name: str(groups[name])},
+            {**groups, name: True}, {**groups, name: float(groups[name])},
+            {**groups, other: 0}, {**groups, name: -1},
+            {**groups, name: groups[name] + 1},
+        ):
+            with self.subTest(invalid=invalid):
+                changed = copy.deepcopy(self.catalog)
+                changed["statistics"]["extensions"] = invalid
+                with self.assertRaisesRegex(XedFormatError, "catalog.statistics.extensions"):
+                    render_summary(changed, support, counts)
+        self.assertEqual(render_summary(self.catalog, support, counts), baseline)
+        unspecified = copy.deepcopy(self.catalog)
+        for form in unspecified["forms"]:
+            form["extension"] = None
+        unspecified["statistics"]["extensions"] = {"UNSPECIFIED": total}
+        self.assertIn(f"| UNSPECIFIED | {total} |", render_summary(unspecified, support, counts))
+
+    def test_summary_refuses_inconsistent_inventory_metadata(self) -> None:
+        support = empty_support()
+        counts = validate_support(self.catalog, support, REPO_ROOT)
+        baseline = render_summary(self.catalog, support, counts)
+        for field in ("unique_iclasses", "forms_with_iform",
+                      "forms_without_iform", "forms_with_repeated_patterns"):
+            value = self.catalog["statistics"][field]
+            for bad in (value + 1, str(value), True, None):
+                with self.subTest(field=field, bad=bad):
+                    changed = copy.deepcopy(self.catalog)
+                    changed["statistics"][field] = bad
+                    with self.assertRaisesRegex(XedFormatError, field):
+                        render_summary(changed, support, counts)
+            changed = copy.deepcopy(self.catalog)
+            del changed["statistics"][field]
+            with self.assertRaisesRegex(XedFormatError, field):
+                render_summary(changed, support, counts)
+        for field in ("iclass", "iforms", "patterns"):
+            with self.subTest(missing_metadata=field):
+                changed = copy.deepcopy(self.catalog)
+                del changed["forms"][0][field]
+                with self.assertRaisesRegex(XedFormatError, "invalid inventory metadata"):
+                    render_summary(changed, support, counts)
+        self.assertEqual(render_summary(self.catalog, support, counts), baseline)
+
+    def test_summary_checks_record_accounting_and_provenance(self) -> None:
+        support = empty_support()
+        counts = validate_support(self.catalog, support, REPO_ROOT)
+        expected = render_summary(self.catalog, support, counts)
+        for name in ("source_files", "parsed_records", "skipped_non_instruction_records"):
+            for value in (None, -1, True, 1.0, "1"):
+                with self.subTest(name=name, value=value):
+                    bad = copy.deepcopy(self.catalog)
+                    bad["statistics"][name] = value
+                    with self.assertRaisesRegex(XedFormatError, "nonnegative integer"):
+                        render_summary(bad, support, counts)
+        for mutate, diagnostic in (
+            (lambda c: c["instruction_files"].append(c["instruction_files"][0]), "duplicate paths"),
+            (lambda c: c["statistics"].update(source_files=0), "source_files does not match"),
+            (lambda c: c["statistics"].update(parsed_records=0), "parsed_records does not match"),
+            (lambda c: c["forms"][0]["provenance"].clear(), "must have record provenance"),
+            (lambda c: c["forms"][0]["provenance"].append(c["forms"][0]["provenance"][0]),
+             "duplicate catalog record provenance"),
+            (lambda c: c["forms"][0]["provenance"][0].update(file="unknown.txt"),
+             "invalid catalog record provenance"),
+            (lambda c: c["forms"][0]["provenance"][0].update(line=True),
+             "invalid catalog record provenance"),
+        ):
+            with self.subTest(diagnostic=diagnostic):
+                bad = copy.deepcopy(self.catalog)
+                mutate(bad)
+                with self.assertRaisesRegex(XedFormatError, diagnostic):
+                    render_summary(bad, support, counts)
+        self.assertEqual(render_summary(self.catalog, support, counts), expected)
+
     def test_unknown_form_claim_is_rejected(self) -> None:
         support = empty_support()
         support["forms"] = {"xed:does-not-exist": {}}
