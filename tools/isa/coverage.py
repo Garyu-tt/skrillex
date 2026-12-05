@@ -191,6 +191,41 @@ def validate_support(
     return counts
 
 
+def _validate_record_counts(catalog, statistics):
+    """Check that rendered record counts account for every imported record."""
+    files = catalog.get("instruction_files")
+    if not isinstance(files, list) or not all(isinstance(path, str) and path for path in files):
+        raise XedFormatError("catalog.instruction_files must be a list of non-empty paths")
+    file_set = set(files)
+    if len(file_set) != len(files):
+        raise XedFormatError("catalog.instruction_files contains duplicate paths")
+    forms = catalog.get("forms")
+    if not isinstance(forms, list):
+        raise XedFormatError("catalog.forms must be a list")
+    locations = set()
+    for form in forms:
+        provenance = _require_dict(form, "catalog form").get("provenance")
+        if not isinstance(provenance, list) or not provenance:
+            raise XedFormatError("catalog form must have record provenance")
+        for raw in provenance:
+            entry = _require_dict(raw, "record provenance")
+            path, line = entry.get("file"), entry.get("line")
+            if not isinstance(path, str) or path not in file_set or type(line) is not int or line < 1:
+                raise XedFormatError("invalid catalog record provenance location")
+            location = (path, line)
+            if location in locations:
+                raise XedFormatError("duplicate catalog record provenance location")
+            locations.add(location)
+    for name in ("source_files", "parsed_records", "skipped_non_instruction_records"):
+        value = statistics.get(name)
+        if type(value) is not int or value < 0:
+            raise XedFormatError(f"catalog.statistics.{name} must be a nonnegative integer")
+    if statistics["source_files"] != len(files):
+        raise XedFormatError("catalog.statistics.source_files does not match instruction_files")
+    if statistics["parsed_records"] != len(locations) + statistics["skipped_non_instruction_records"]:
+        raise XedFormatError("catalog.statistics.parsed_records does not match record provenance and skipped records")
+
+
 def render_summary(
     catalog: dict[str, object],
     support: dict[str, object],
@@ -198,7 +233,34 @@ def render_summary(
 ) -> str:
     source = _require_dict(catalog["source"], "catalog.source")
     statistics = _require_dict(catalog["statistics"], "catalog.statistics")
-    extensions_raw = _require_dict(statistics["extensions"], "catalog.statistics.extensions")
+    _validate_record_counts(catalog, statistics)
+    forms = catalog.get("forms")
+    if not isinstance(forms, list):
+        raise XedFormatError("catalog.forms must be a list")
+    form_count = statistics.get("catalogued_forms")
+    if type(form_count) is not int or form_count != len(forms):
+        raise XedFormatError("catalog.statistics.catalogued_forms does not match catalog.forms")
+    records = [_require_dict(form, "catalog form") for form in forms]
+    for form in records:
+        if not isinstance(form.get("iclass"), str) or not isinstance(form.get("iforms"), list) or not isinstance(form.get("patterns"), list):
+            raise XedFormatError("catalog form has invalid inventory metadata")
+    expected_inventory = {
+        "unique_iclasses": len({form["iclass"] for form in records}),
+        "forms_with_iform": sum(bool(form["iforms"]) for form in records),
+        "forms_without_iform": sum(not form["iforms"] for form in records),
+        "forms_with_repeated_patterns": sum(len(form["patterns"]) > 1 for form in records),
+    }
+    for name, expected in expected_inventory.items():
+        if type(statistics.get(name)) is not int or statistics[name] != expected:
+            raise XedFormatError(f"catalog.statistics.{name} does not match forms")
+    extensions_raw = _require_dict(statistics.get("extensions"), "catalog.statistics.extensions")
+    expected_extensions = Counter(
+        str(_require_dict(form, "catalog.form").get("extension") or "UNSPECIFIED")
+        for form in forms
+    )
+    if (any(type(count) is not int or count <= 0 for count in extensions_raw.values())
+            or extensions_raw != dict(expected_extensions)):
+        raise XedFormatError("catalog.statistics.extensions must match catalog forms")
     extensions = sorted(
         ((str(name), int(count)) for name, count in extensions_raw.items()),
         key=lambda item: (-item[1], item[0]),
