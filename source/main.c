@@ -1321,7 +1321,7 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  case 0x9d:v=pop();cflag=v&1;pflag=v>>2&1;aflag=v>>4&1;zflag=v>>6&1;sflag=v>>7&1;dflag=v>>10&1;oflag=v>>11&1;break;
  case 0x9e:v=r[0]>>8;cflag=v&1;pflag=v>>2&1;aflag=v>>4&1;zflag=v>>6&1;sflag=v>>7&1;break;
  case 0x9f:v=2|cflag|(pflag<<2)|(aflag<<4)|(zflag<<6)|(sflag<<7);put8((Operand){1,4,0},v);break;
- case 0xc2:case 0xc3:v=op==0xc2?imm16():0;if(fault){ip=start;break;} {uint32_t target=read32(r[4]);if(fault){ip=start;break;}r[4]=ga(r[4],4+v);ip=target;}break;case 0xc9:v=read32(r[5]);if(fault){ip=start;break;}r[4]=ga(r[5],4);r[5]=v;break;
+ case 0xc2:case 0xc3:v=op==0xc2?imm16():0;if(fault){ip=start;break;} {uint32_t target=read32(r[4]);if(fault){ip=start;break;}r[4]=ga(r[4],4+v);ip=target;}break;case 0xc9:if(os16){uint8_t*p=ptr(r[5],2);if(!p){ip=start;break;}v=le16(p);r[4]=ga(r[5],2);r[5]=(r[5]&0xffff0000u)|v;}else{v=read32(r[5]);if(fault){ip=start;break;}r[4]=ga(r[5],4);r[5]=v;}break;
  case 0xa0:v=imm();put8((Operand){1,0,0},get8((Operand){0,0,fs?ga(v,TEBBASE):v}));break;
  case 0xa2:v=imm();put8((Operand){0,0,fs?ga(v,TEBBASE):v},r[0]);break;
  case 0xa1:v=imm();r[0]=read32(fs?ga(v,TEBBASE):v);break;case 0xa3:v=imm();write32(fs?ga(v,TEBBASE):v,r[0]);break;
