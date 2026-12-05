@@ -39,6 +39,27 @@ static void verify_map(SkrEfiPages *pages, unsigned key, int allocated) {
         assert(get(OUTPUT+128,8)==REQUEST);
     }
 }
+/* Test a sufficient buffer with one inaccessible output. No valid output
+ * or registry state may change before the complete pointer set is checked. */
+static void verify_invalid_map_outputs(SkrEfiPages *pages) {
+    const uint64_t sentinel=UINT64_C(0x5a5a5a5a5a5a5a5a);
+    const uint64_t invalid=UINT64_C(0x8000000000000002);
+    const uint64_t bad[]={END,IMAGE,OUTPUT+P-1};
+    for (unsigned b=0;b<sizeof bad/sizeof bad[0];++b) {
+        for (unsigned field=0;field<5;++field) {
+            uint64_t args[]={OUTPUT,OUTPUT+64,OUTPUT+8,OUTPUT+16,OUTPUT+24};
+            args[field]=bad[b];
+            for (unsigned i=0;i<=144;i+=8) put(OUTPUT+i,sentinel);
+            put(OUTPUT,80);
+            put(OUTPUT+P-8,sentinel);
+            assert(skr_efi_get_memory_map(pages,args[0],args[1],args[2],args[3],args[4])==invalid);
+            assert(get(OUTPUT,8)==80);
+            for (unsigned i=8;i<=144;i+=8) assert(get(OUTPUT+i,8)==sentinel);
+            assert(get(OUTPUT+P-8,8)==sentinel);
+            verify_map(pages,2,1);
+        }
+    }
+}
 int main(void) {
     const unsigned r=SKR_MACHINE_READ, w=SKR_MACHINE_WRITE, x=SKR_MACHINE_EXECUTE;
     SkrEfiPages pages={0};
@@ -81,6 +102,7 @@ int main(void) {
     put(OUTPUT,REQUEST_BASE);
     assert(!skr_efi_allocate_pages(&pages,2,1,REQUEST,OUTPUT) && get(OUTPUT,8)==REQUEST_BASE);
     verify_map(&pages,2,1);
+    verify_invalid_map_outputs(&pages);
     for (size_t i=0;i<(size_t)REQUEST*P;++i) assert(arena[REQUEST_BASE-ARENA+i]==0);
     put(REQUEST_BASE,1); put(END-8,2);
     assert(get(REQUEST_BASE,8)==1 && get(END-8,8)==2);
