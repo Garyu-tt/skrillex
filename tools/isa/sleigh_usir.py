@@ -308,11 +308,17 @@ class Compiler:
                 inputs=[condition,target,dest] if condition is not None else [target],auxiliary=0))
         return self.nodes
 
+def _validate_instruction_input(code,pc):
+    # Both the decoder and the predecoded scanner entry point must reject
+    # invalid instruction windows before graph construction or decoding.
+    if (not isinstance(code,(bytes,bytearray)) or type(pc) is not int or
+        not 1<=len(code)<=15 or not 0<=pc<=2**64-16):
+        raise Unsupported("invalid instruction buffer/PC")
+
 def compile_one(code,pc=0x1000,*,context=None,flag_contract=None,
                 memory_contract=None,control_contract=None):
+    _validate_instruction_input(code,pc)
     import pypcode
-    if not 1<=len(code)<=15 or not 0<=pc<=2**64-16:
-        raise Unsupported("invalid instruction buffer/PC")
     ctx=context if context is not None else pypcode.Context("x86:LE:64:default")
     ctx.reset()
     # The decoder may report a length beyond the supplied buffer; never accept it.
@@ -331,6 +337,7 @@ def compile_one(code,pc=0x1000,*,context=None,flag_contract=None,
 
 def compile_ops(code,pc,mnemonic,ops,*,explore_flags=False,flag_contract=None,
                 explore_memory=False,memory_contract=None,explore_control=False,control_contract=None):
+    _validate_instruction_input(code,pc)
     if memory_contract not in (None,"flat-readonly-v1"):
         raise Unsupported("unknown memory contract")
     if control_contract not in (None,"terminal-direct-v1"):
