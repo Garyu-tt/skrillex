@@ -132,16 +132,21 @@ def parse_records(text: str, source: str) -> list[XedRecord]:
     return records
 
 
+def _read_xed_text(path: Path, source: str) -> str:
+    try:
+        return path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as error:
+        raise XedFormatError(f"{source}: input is not UTF-8") from error
+    except OSError as error:
+        raise XedFormatError(f"{source}: cannot read XED input: {error}") from error
+
+
 def parse_xed_file(path: Path, relative_to: Path) -> list[XedRecord]:
     try:
         source = path.relative_to(relative_to).as_posix()
     except ValueError:
         source = path.as_posix()
-    try:
-        text = path.read_text(encoding="utf-8")
-    except UnicodeDecodeError as error:
-        raise XedFormatError(f"{source}: input is not UTF-8") from error
-    return parse_records(text, source)
+    return parse_records(_read_xed_text(path, source), source)
 
 
 def _values(record: XedRecord, key: str) -> list[str]:
@@ -280,7 +285,7 @@ def discover_instruction_files(xed_root: Path, scope: str) -> list[Path]:
             raise XedFormatError(f"{config}: configuration escapes XED root")
         if not config.is_file():
             raise XedFormatError(f"XED configuration not found: {config}")
-        for line_number, line in enumerate(config.read_text(encoding="utf-8").splitlines(), 1):
+        for line_number, line in enumerate(_read_xed_text(config, str(config)).splitlines(), 1):
             match = directive.match(line)
             if not match:
                 continue
