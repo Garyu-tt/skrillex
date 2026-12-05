@@ -122,6 +122,10 @@ def validate_support(
             raise XedFormatError(
                 f"{form_id}: unexpected support fields: {', '.join(unexpected)}"
             )
+        if "comment" in claim:
+            comment = claim["comment"]
+            if not isinstance(comment, str) or not comment.strip():
+                raise XedFormatError(f"{form_id}.comment must be non-empty text")
         missing_stages = [stage for stage in STAGES if stage not in claim]
         if missing_stages:
             raise XedFormatError(f"{form_id}: missing stages: {', '.join(missing_stages)}")
