@@ -65,6 +65,7 @@ typedef struct DecodedInstruction {
     unsigned memory_bit_immediate;
     unsigned shift_from_cl;
     unsigned memory_sar_one;
+    unsigned memory_negate;
     SkrX64MemoryAccess memory_access;
 } DecodedInstruction;
 
@@ -782,6 +783,33 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             group != 7 && !rmw_group && !byte_register_or_xor && !word_register_logical)
             return DECODE_UNSUPPORTED;
         if (!to_memory && segment != SKR_X64_ADDRESS_FLAT) return DECODE_UNSUPPORTED;
+        /* F6/F7 /2 NOT and /3 NEG: shared unary semantics, all widths.
+           Keep existing non-System and segmented policies unchanged. */
+        if (system_mode && test_group && (group == 2 || group == 3) &&
+            segment == SKR_X64_ADDRESS_FLAT && !locked &&
+            !(opcode == 0xf6 && operand16)) {
+            decoded.operation = group == 2 ? USIR_OP_IXOR : USIR_OP_ISUB;
+            decoded.integer_flags = group == 2 ? X64_FLAGS_UNCHANGED : X64_FLAGS_ALU;
+            decoded.immediate = UINT64_MAX;
+            if (to_memory) {
+                if (!decode_memory_address(code, size, &position, modrm, rex,
+                                           instruction_pc, 0, &decoded.memory_access))
+                    return DECODE_INCOMPLETE;
+                decoded.kind = X64_MEMORY;
+                decoded.memory_access.width = (uint8_t)(decoded.width / 8);
+                decoded.memory_access.is_store = 1;
+                decoded.memory_access.is_read_modify_write = 1;
+                decoded.memory_access.is_ram_only = 1;
+                decoded.alu_uses_immediate = 1;
+                decoded.memory_negate = group == 3;
+            } else {
+                decoded.kind = group == 2 ? X64_ALU_IMMEDIATE : X64_NEGATE;
+                decoded.destination = (modrm & 7u) | rm_extension;
+                if (byte_operand)
+                    decoded.destination_shift = byte_register_shift(&decoded.destination, rex);
+            }
+            goto complete;
+        }
         if (opcode == 0xf7 && group == 3 && !to_memory) {
             decoded.kind = X64_NEGATE;
             decoded.destination = (modrm & 7u) | rm_extension;
@@ -1280,7 +1308,10 @@ static int lift_memory(UsirProgram *program, const DecodedInstruction *instructi
         value = constant(program, width, access->store_value);
     else
         value = read_move_register(program, width, instruction->source, instruction->source_shift);
-    if (access->is_read_modify_write)
+    if (instruction->memory_negate)
+        value = emit_integer_alu(program, width, USIR_OP_ISUB, X64_FLAGS_ALU,
+                                 constant(program, width, 0), prior);
+    else if (access->is_read_modify_write)
         value = emit_integer_alu(program, width, instruction->operation,
                                  instruction->integer_flags, prior, value);
     UsirValue inputs[] = {address, value};
