@@ -198,6 +198,9 @@ def render_summary(
 ) -> str:
     source = _require_dict(catalog["source"], "catalog.source")
     statistics = _require_dict(catalog["statistics"], "catalog.statistics")
+    form_count = statistics.get("catalogued_forms")
+    if type(form_count) is not int or form_count != len(catalog["forms"]):
+        raise XedFormatError("catalog.statistics.catalogued_forms does not match catalog.forms")
     extensions_raw = _require_dict(statistics["extensions"], "catalog.statistics.extensions")
     extensions = sorted(
         ((str(name), int(count)) for name, count in extensions_raw.items()),
