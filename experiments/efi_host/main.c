@@ -143,13 +143,27 @@ done:
     return ok;
 }
 
+static int parse_ram_limit(const char *text, unsigned max_kib, unsigned *result) {
+    if (!*text) return 0;
+    unsigned value = 0;
+    for (const char *p = text; *p; ++p) {
+        if (*p < '0' || *p > '9') return 0;
+        unsigned digit = (unsigned)(*p - '0');
+        if (value > max_kib / 10 ||
+            (value == max_kib / 10 && digit > max_kib % 10)) return 0;
+        value = value * 10 + digit;
+    }
+    if (value < 40) return 0;
+    *result = value;
+    return 1;
+}
+
 int main(int argc, char **argv) {
     if (argc != 3) { fprintf(stderr,"usage: %s RAM-limit-KiB fixture.efi\n",argv[0]); return 2; }
-    char *end;
-    unsigned long limit = strtoul(argv[1],&end,10);
+    unsigned limit;
     const unsigned overhead = 8 * PAGE;
     const unsigned max_kib = (SKR_PE64_MAX_IMAGE_BYTES + overhead) / 1024;
-    if (!*argv[1] || *end || limit < 40 || limit > max_kib) {
+    if (!parse_ram_limit(argv[1],max_kib,&limit)) {
         fprintf(stderr,"EFI RAM limit must be 40..%u KiB\n",max_kib); return 2;
     }
     FILE *f = fopen(argv[2],"rb");
