@@ -41,6 +41,30 @@ static void carry_alu8_matrix(void){
  zflag=old[0];sflag=old[1];cflag=old[2];oflag=old[3];
  pflag=old[4];aflag=old[5];dflag=old[6];
 }
+/* Word ADC/SBB: boundary carries, borrows, signed overflow and input masking. */
+static void carry_alu16_boundary_fixture(void){
+ static const unsigned values[]={0,1,2,7,8,15,16,17,127,128,255,256,0x7ffe,0x7fff,0x8000,0x8001,0xfffe,0xffff};
+ unsigned old[]={zflag,sflag,cflag,oflag,pflag,aflag,dflag};
+ for(unsigned g=2;g<=3;g++)for(unsigned i=0;i<sizeof values/sizeof *values;i++)
+ for(unsigned j=0;j<sizeof values/sizeof *values;j++)for(unsigned carry=0;carry<2;carry++){
+  unsigned a=values[i],b=values[j];
+  int sa=a<32768?(int)a:(int)a-65536,sb=b<32768?(int)b:(int)b-65536;
+  int raw=g==2?(int)a+(int)b+(int)carry:(int)a-(int)b-(int)carry;
+  int signed_raw=g==2?sa+sb+(int)carry:sa-sb-(int)carry;
+  int nibble=g==2?(int)(a%16)+(int)(b%16)+(int)carry:(int)(a%16)-(int)(b%16)-(int)carry;
+  unsigned v=(unsigned)raw&65535u,ones=0;
+  for(unsigned bits=v&255u;bits;bits>>=1)ones+=bits&1u;
+  unsigned cf=raw<0||raw>65535,of=signed_raw< -32768||signed_raw>32767,af=nibble<0||nibble>15;
+  for(unsigned df=0;df<2;df++)for(unsigned upper=0;upper<4;upper++){
+   cflag=carry;oflag=!of;aflag=!af;zflag=v!=0;sflag=!(v>=32768);pflag=ones%2;dflag=df;
+   uint32_t aa=a|((upper&1)?UINT32_C(0xa5b60000):0),bb=b|((upper&2)?UINT32_C(0x5a490000):0);
+   assert(alu16(g,aa,bb)==v);
+   assert(cflag==cf&&oflag==of&&aflag==af&&zflag==(v==0)&&sflag==(v>=32768)&&pflag==(ones%2==0)&&dflag==df);
+  }
+ }
+ zflag=old[0];sflag=old[1];cflag=old[2];oflag=old[3];
+ pflag=old[4];aflag=old[5];dflag=old[6];
+}
 /* Truncated relative Jcc/JMP operands must leave the instruction restartable. */
 static void direct_branch_fetch_fixture(void){
  uint8_t code[6];
@@ -819,4 +843,4 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();carry_alu16_boundary_fixture();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
