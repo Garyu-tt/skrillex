@@ -503,7 +503,51 @@ static void verify_efi_pe_map_roundtrip(void) {
     skr_pe64_free(&image);
 }
 
+static void verify_efi_free_ownership_matrix(void) {
+    const uint64_t base = 0x40000, out = 0x80000;
+    const uint64_t counts[] = {0, 1, 2, 3, 4, 5, 6, UINT64_MAX};
+    for (unsigned mask = 0; mask < 16; ++mask)
+        for (int first = -1; first <= 4; ++first)
+            for (unsigned c = 0; c < sizeof counts / sizeof counts[0]; ++c) {
+                SkrMachine machine = {0};
+                SkrEfiPages pages = {0};
+                uint8_t ram[4 * SKR_EFI_PAGE_BYTES], outputs[8], before[8];
+                memset(ram, 0xa5, sizeof ram);
+                memset(outputs, 0x5a, sizeof outputs);
+                assert(skr_machine_map_ram(&machine, out, outputs, sizeof outputs,
+                           SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+                assert(skr_efi_pages_map(&pages, &machine, base, ram, 4) == SKR_MACHINE_OK);
+                assert(skr_efi_allocate_pages(&pages, 0, 2, 4, out) == 0);
+                for (unsigned i = 0; i < 4; ++i)
+                    if (!(mask & (1u << i)))
+                        assert(skr_efi_free_pages(&pages, base + i * SKR_EFI_PAGE_BYTES, 1) == 0);
+                memcpy(before, outputs, sizeof before);
+                uint8_t expected[SKR_EFI_MAX_PAGES];
+                memcpy(expected, pages.allocated, sizeof expected);
+                for (unsigned i = 0; i < 4; ++i)
+                    assert(expected[i] == ((mask >> i) & 1u));
+                const uint64_t count = counts[c], old_key = pages.key;
+                uint64_t status = UINT64_C(0x800000000000000e);
+                if (!count) status = UINT64_C(0x8000000000000002);
+                else if (first >= 0 && first < 4 && count <= (uint64_t)(4 - first)) {
+                    unsigned range = ((1u << (unsigned)count) - 1u) << (unsigned)first;
+                    if ((mask & range) == range) {
+                        status = 0;
+                        memset(expected + first, 0, (size_t)count);
+                    }
+                }
+                uint64_t address = base - SKR_EFI_PAGE_BYTES + (unsigned)(first + 1) * SKR_EFI_PAGE_BYTES;
+                assert(skr_efi_free_pages(&pages, address, count) == status);
+                assert(!memcmp(expected, pages.allocated, sizeof expected));
+                assert(pages.key == old_key + (status == 0));
+                assert(pages.base == base && pages.count == 4 && pages.machine == &machine);
+                assert(!memcmp(before, outputs, sizeof before));
+                for (size_t i = 0; i < sizeof ram; ++i) assert(ram[i] == 0xa5);
+            }
+}
+
 static void verify_efi_page_errors(void) {
+    verify_efi_free_ownership_matrix();
     SkrMachine machine = {0};
     SkrEfiPages pages = {0};
     uint8_t ram[2 * PAGE], outputs[256] = {0};
