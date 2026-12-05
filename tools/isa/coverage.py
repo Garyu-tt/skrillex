@@ -191,13 +191,59 @@ def validate_support(
     return counts
 
 
+def _validate_inventory_statistics(catalog: dict[str, object]) -> dict[str, object]:
+    """Do not render inventory totals that disagree with the catalog entries."""
+    statistics = _require_dict(catalog.get("statistics"), "catalog.statistics")
+    forms = catalog.get("forms")
+    files = catalog.get("instruction_files")
+    if not isinstance(forms, list) or not isinstance(files, list):
+        raise XedFormatError("catalog forms and instruction_files must be lists")
+    iclasses: set[str] = set()
+    extensions: Counter[str] = Counter()
+    with_iform = repeated_patterns = imported_records = 0
+    for index, raw_form in enumerate(forms):
+        form = _require_dict(raw_form, f"catalog.forms[{index}]")
+        iclass = form.get("iclass")
+        extension = form.get("extension")
+        iforms, patterns, provenance = (form.get(key) for key in ("iforms", "patterns", "provenance"))
+        if (not isinstance(iclass, str) or not isinstance(extension, (str, type(None)))
+                or not isinstance(iforms, list) or not isinstance(patterns, list)
+                or not isinstance(provenance, list) or not provenance):
+            raise XedFormatError(f"catalog.forms[{index}]: invalid inventory fields")
+        iclasses.add(iclass)
+        extensions[extension or "UNSPECIFIED"] += 1
+        with_iform += bool(iforms)
+        repeated_patterns += len(patterns) > 1
+        imported_records += len(provenance)
+    skipped = statistics.get("skipped_non_instruction_records")
+    if type(skipped) is not int or skipped < 0:
+        raise XedFormatError("catalog.statistics.skipped_non_instruction_records must be a nonnegative integer")
+    expected = {
+        "source_files": len(files),
+        "parsed_records": imported_records + skipped,
+        "catalogued_forms": len(forms),
+        "unique_iclasses": len(iclasses),
+        "forms_with_iform": with_iform,
+        "forms_without_iform": len(forms) - with_iform,
+        "forms_with_repeated_patterns": repeated_patterns,
+    }
+    for key, count in expected.items():
+        actual = statistics.get(key)
+        if type(actual) is not int or actual != count:
+            raise XedFormatError(f"catalog.statistics.{key} disagrees with inventory")
+    raw_extensions = _require_dict(statistics.get("extensions"), "catalog.statistics.extensions")
+    if any(type(count) is not int for count in raw_extensions.values()) or raw_extensions != dict(extensions):
+        raise XedFormatError("catalog.statistics.extensions disagrees with inventory")
+    return statistics
+
+
 def render_summary(
     catalog: dict[str, object],
     support: dict[str, object],
     counts: dict[str, Counter[str]],
 ) -> str:
     source = _require_dict(catalog["source"], "catalog.source")
-    statistics = _require_dict(catalog["statistics"], "catalog.statistics")
+    statistics = _validate_inventory_statistics(catalog)
     extensions_raw = _require_dict(statistics["extensions"], "catalog.statistics.extensions")
     extensions = sorted(
         ((str(name), int(count)) for name, count in extensions_raw.items()),
