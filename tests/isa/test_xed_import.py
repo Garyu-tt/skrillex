@@ -246,6 +246,30 @@ class CatalogAndCoverageTests(unittest.TestCase):
         with self.assertRaisesRegex(XedFormatError, "configuration escapes XED root"):
             discover_instruction_files(self.xed_root, "base")
 
+    def test_xed_path_resolution_errors_have_source_and_cause(self) -> None:
+        root = self.xed_root.resolve()
+        config = root / "datafiles" / "files.cfg"
+        instruction = config.parent / "xed-mini.xed.txt"
+        original_resolve = Path.resolve
+        for target, source in ((root, str(root)), (config, str(config)),
+                               (instruction, f"{config}:1")):
+            for kind in (OSError, RuntimeError, ValueError):
+                with self.subTest(target=target, kind=kind):
+                    failure = kind("injected resolution failure")
+
+                    def fail(path, *args, **kwargs):
+                        if path == target:
+                            raise failure
+                        return original_resolve(path, *args, **kwargs)
+
+                    with patch.object(Path, "resolve", fail):
+                        with self.assertRaises(XedFormatError) as caught:
+                            discover_instruction_files(root, "base")
+                    self.assertEqual(str(caught.exception),
+                                     f"{source}: cannot resolve XED path: {target}")
+                    self.assertIs(caught.exception.__cause__, failure)
+                    self.assertEqual(discover_instruction_files(root, "base"), [instruction])
+
     def test_xed_text_utf8_errors_have_source_and_cause(self) -> None:
         config = self.xed_root / "datafiles" / "files.cfg"
         instruction = config.parent / "xed-mini.xed.txt"
