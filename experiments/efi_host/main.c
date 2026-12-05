@@ -1,4 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+#ifndef _WIN32
+#define _POSIX_C_SOURCE 200809L
+#endif
 #include "skrillex/efi_pages.h"
 #include "skrillex/pe64_image.h"
 #include "skrillex/x64_run.h"
@@ -7,6 +10,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef _WIN32
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 /* Fixed, opt-in single-RX-section profile. Guest addresses are identity mapped.
  * Eight pages outside the PE image: four paging, tables, thunks, stack, arena. */
@@ -143,6 +152,31 @@ done:
     return ok;
 }
 
+/* A FIFO must not block the host before the seek/length checks. Validate
+ * the opened descriptor, not a separate path lookup. */
+static FILE *open_input(const char *path) {
+#ifdef _WIN32
+    return fopen(path,"rb");
+#else
+    int fd = open(path,O_RDONLY|O_NONBLOCK);
+    if (fd < 0) return NULL;
+    struct stat st;
+    if (fstat(fd,&st) || !S_ISREG(st.st_mode)) {
+        fprintf(stderr,"EFI input must be a regular file\n");
+        close(fd);
+        errno = EINVAL;
+        return NULL;
+    }
+    FILE *f = fdopen(fd,"rb");
+    if (!f) {
+        int saved = errno;
+        close(fd);
+        errno = saved;
+    }
+    return f;
+#endif
+}
+
 int main(int argc, char **argv) {
     if (argc != 3) { fprintf(stderr,"usage: %s RAM-limit-KiB fixture.efi\n",argv[0]); return 2; }
     char *end;
@@ -152,7 +186,7 @@ int main(int argc, char **argv) {
     if (!*argv[1] || *end || limit < 40 || limit > max_kib) {
         fprintf(stderr,"EFI RAM limit must be 40..%u KiB\n",max_kib); return 2;
     }
-    FILE *f = fopen(argv[2],"rb");
+    FILE *f = open_input(argv[2]);
     if (!f) { perror(argv[2]); return 2; }
     SkrPe64Image image = {0};
     int loaded = load_file(f,limit*1024-overhead,&image);
