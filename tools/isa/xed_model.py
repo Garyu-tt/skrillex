@@ -382,8 +382,16 @@ def load_json(path: Path) -> object:
     def reject_constant(token: str) -> object:
         raise XedFormatError(f"{path}: invalid JSON constant {token}")
 
+    def parse_integer(token: str) -> int:
+        try:
+            return int(token)
+        except ValueError as error:
+            raise XedFormatError(f"{path}: JSON integer exceeds parser limit") from error
+
     try:
-        return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=reject_duplicate_keys, parse_constant=reject_constant)
+        return json.loads(path.read_text(encoding="utf-8"),
+                          object_pairs_hook=reject_duplicate_keys,
+                          parse_constant=reject_constant, parse_int=parse_integer)
     except UnicodeDecodeError as error:
         raise XedFormatError(f"{path}: invalid UTF-8: {error}") from error
     except json.JSONDecodeError as error:
