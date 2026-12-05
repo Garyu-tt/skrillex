@@ -60,6 +60,23 @@ def build(out):
                 expected=(~a if name=="INT_NEGATE" else -a)&mask
                 assert any(node["op"]=="GET_REGISTER" for node in p.nodes)
                 emit_case(c,rows,p,z,w,expected,name+("_ZERO_LOW" if zero_low else "_GPR"))
+    # A borrow from bit zero must propagate through zero intermediate limbs.
+    # Construct the edge values from GPRs, not constant-only P-code inputs.
+    for w in (128,256,512):
+        mask=(1<<w)-1
+        for label,a in (("ZERO",0),("ONES",mask),("BORROW_CHAIN",(1<<(w-1))|1)):
+            for name in ("INT_NEGATE","INT_2COMP"):
+                p=Compiler(); x,z=tmp(0,w),tmp(256,w)
+                limbs=[]
+                for i in range(w//64):
+                    initial=REGISTER_SEED+8+i
+                    target=(a>>(64*i))&((1<<64)-1)
+                    value=p.read(reg("R"+str(8+i)))
+                    limbs.append(p.binary("IXOR",value,p.const(initial^target)))
+                p.put_limbs(x,limbs); p.lower(op(name,z,x))
+                expected=(~a if name=="INT_NEGATE" else -a)&mask
+                assert any(node["op"]=="GET_REGISTER" for node in p.nodes)
+                emit_case(c,rows,p,z,w,expected,name+"_"+label)
     # Cross-limb SUBPIECE, PIECE and sign/zero extension.
     for offset in (1,7,8,9,15,16,24):
         p=Compiler()
