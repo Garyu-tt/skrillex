@@ -306,10 +306,13 @@ def discover_instruction_files(xed_root: Path, scope: str) -> list[Path]:
         raise XedFormatError(f"{datafiles}: datafiles directory escapes XED root")
     if not _has_xed_type(datafiles, str(datafiles), stat.S_ISDIR):
         raise XedFormatError(f"XED datafiles directory not found: {datafiles}")
+    base_config = datafiles / "files.cfg"
     if scope == "base":
-        configs = [datafiles / "files.cfg"]
+        configs = [base_config]
     elif scope == "all":
         configs = _discover_configs(datafiles)
+        if base_config not in configs:
+            raise XedFormatError(f"XED configuration not found: {base_config}")
     else:
         raise XedFormatError(f"unsupported catalog scope: {scope}")
     files: set[Path] = set()
@@ -319,6 +322,7 @@ def discover_instruction_files(xed_root: Path, scope: str) -> list[Path]:
             raise XedFormatError(f"{config}: configuration escapes XED root")
         if not _has_xed_type(config, str(config), stat.S_ISREG):
             raise XedFormatError(f"XED configuration not found: {config}")
+        found_entry = False
         for line_number, line in enumerate(_read_xed_text(config, str(config)).splitlines(), 1):
             match = directive.match(line)
             if not match:
@@ -344,6 +348,9 @@ def discover_instruction_files(xed_root: Path, scope: str) -> list[Path]:
                     f"{config}:{line_number}: instruction file not found: {value}"
                 )
             files.add(instruction_file)
+            found_entry = True
+        if scope == "all" and config == base_config and not found_entry:
+            raise XedFormatError(f"{config}: no dec-instructions entries found in base configuration")
     if not files:
         raise XedFormatError(f"no dec-instructions entries found for scope {scope}")
     return sorted(files, key=lambda path: path.relative_to(xed_root).as_posix())
