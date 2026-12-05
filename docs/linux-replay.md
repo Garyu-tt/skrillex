@@ -28,13 +28,24 @@ the init marker was not observed. This is a device boundary, not an
 unsupported ALU instruction or a signed-GRUB/Arch result.
 
 [Upstream Linux v6.8](https://github.com/torvalds/linux/blob/v6.8/arch/x86/lib/kaslr.c#L25-L79)
-uses a PIT status/counter readback as a fallback in early KASLR. The
-current replay platform does not implement a PIT, and its deterministic
-instruction-count timestamp is not a source of entropy. A future device
-implementation must preserve KASLR, keep timer functionality distinct
-from entropy claims, and avoid forwarding guest port accesses to the
-host. Do not treat a deterministic stub or a boot with KASLR disabled
-as acceptance.
+uses a PIT status/counter readback as a fallback in early KASLR. That is
+background, not the demonstrated origin of the observed port access:
+the exact Ubuntu job's serial log reports `KASLR disabled: 'nokaslr' on
+cmdline.` and records the command line:
+
+```text
+console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 nokaslr maxcpus=1 rdinit=/init
+```
+
+The checkpoint therefore demonstrates only the device boundary in the
+existing no-KASLR diagnostic profile; it is not evidence of a KASLR-enabled
+boot or of entropy availability. The current replay platform does not
+implement a PIT, and its deterministic instruction-count timestamp is not
+a source of entropy. A future device implementation must keep timer
+functionality distinct from entropy claims and avoid forwarding guest port
+accesses to the host. Acceptance of a KASLR-enabled path requires a separate
+run without `nokaslr`, with the actual boot and entropy evidence; do not
+treat a deterministic stub or this diagnostic as that acceptance.
 
 The checkpoint is tied to source commit
 `4072a632b1e109c8c92f534438a3c0b5069ca601`, Ubuntu package
