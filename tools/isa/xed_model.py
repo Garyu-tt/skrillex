@@ -387,7 +387,12 @@ def build_catalog(
                 key: value for key, value in previous.items() if key != "provenance"
             }
             if comparable != old_comparable:
-                raise XedFormatError(f"stable ID collision for {form_id}")
+                first = previous["provenance"][0]  # type: ignore[index]
+                raise XedFormatError(
+                    f"stable ID collision for {form_id}: "
+                    f"{first['file']}:{first['line']} conflicts with "
+                    f"{record.source}:{record.start_line}"
+                )
             previous["provenance"].extend(form["provenance"])  # type: ignore[union-attr]
     forms = sorted(
         by_id.values(),
