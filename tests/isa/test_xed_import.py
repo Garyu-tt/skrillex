@@ -323,6 +323,31 @@ class CatalogAndCoverageTests(unittest.TestCase):
                         self.assertIs(caught.exception.__cause__, failure)
                         self.assertEqual(build_catalog(root, SOURCE, scope), expected)
 
+    def test_xed_type_absence_preserves_diagnostics(self) -> None:
+        root = self.xed_root.resolve()
+        datafiles = root / "datafiles"
+        config = datafiles / "files.cfg"
+        instruction = datafiles / "xed-mini.xed.txt"
+        for scope in ("base", "all"):
+            for target, expected in (
+                (datafiles, f"XED datafiles directory not found: {datafiles}"),
+                (config, f"XED configuration not found: {config}"),
+                (instruction, f"{config}:1: instruction file not found: xed-mini.xed.txt"),
+            ):
+                for kind in (FileNotFoundError, NotADirectoryError):
+                    with self.subTest(scope=scope, target=target, kind=kind):
+                        def fail(path):
+                            if path == target:
+                                raise kind("injected absence")
+                            return os.stat(path)
+
+                        with patch("tools.isa.xed_model._stat", side_effect=fail):
+                            with self.assertRaises(XedFormatError) as caught:
+                                discover_instruction_files(root, scope)
+                        self.assertEqual(str(caught.exception), expected)
+                        self.assertIsNone(caught.exception.__cause__)
+                        self.assertEqual(discover_instruction_files(root, scope), [instruction])
+
     def test_all_scope_scan_errors_refuse_partial_catalog(self) -> None:
         root = self.xed_root.resolve()
         datafiles = root / "datafiles"
