@@ -62,11 +62,11 @@ jobs:
               return 1
             fi
           }
-          scan_init_marker serial.log LINUX_INIT_MARKER
-          # Diagnostic success means a recorded runtime stop or bounded timeout,
+          require_stop_record() {
+            LC_ALL=C grep -Eq '^stop=[^[:space:]](.*[^[:space:]])? rip=[0-9a-f]{16} retired=[0-9]+ opcode=[0-9a-f]+ memory=[0-9a-f]{16} port=[0-9a-f]{4} calls=[0-9]+ rcx=[0-9a-f]{16}          # Diagnostic success means a recorded runtime stop or bounded timeout,
           # not a successful Linux boot. Invalid inputs/crashes fail this job.
           case "$status" in 3|124) ;; *) exit 1 ;; esac
-          if [ "$status" = 3 ]; then grep -q '^stop=' stop.log; fi
+          if [ "$status" = 3 ]; then require_stop_record stop.log; fi
           if [ "$status" = 124 ]; then
             status=0
             timeout 120s ../linux-replay bzImage initramfs.gz 512 100000000 reference > short-serial.log 2> short-stop.log || status=$?
@@ -74,7 +74,33 @@ jobs:
             cat short-stop.log
             scan_init_marker short-serial.log SHORT_LINUX_INIT_MARKER
             case "$status" in 3|124) ;; *) exit 1 ;; esac
-            if [ "$status" = 3 ]; then grep -q '^stop=' short-stop.log; fi
+            if [ "$status" = 3 ]; then require_stop_record short-stop.log; fi
+          fi
+      - name: Publish diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-real-kernel-diagnostic
+          path: |
+            build/real-linux/*.log
+            build/real-linux/*.txt
+            build/real-linux/SHA256SUMS
+          if-no-files-found: warn
+ "$1"
+          }
+          scan_init_marker serial.log LINUX_INIT_MARKER
+          # Diagnostic success means a recorded runtime stop or bounded timeout,
+          # not a successful Linux boot. Invalid inputs/crashes fail this job.
+          case "$status" in 3|124) ;; *) exit 1 ;; esac
+          if [ "$status" = 3 ]; then require_stop_record stop.log; fi
+          if [ "$status" = 124 ]; then
+            status=0
+            timeout 120s ../linux-replay bzImage initramfs.gz 512 100000000 reference > short-serial.log 2> short-stop.log || status=$?
+            printf 'short_exit=%s\n' "$status" | tee -a result.txt
+            cat short-stop.log
+            scan_init_marker short-serial.log SHORT_LINUX_INIT_MARKER
+            case "$status" in 3|124) ;; *) exit 1 ;; esac
+            if [ "$status" = 3 ]; then require_stop_record short-stop.log; fi
           fi
       - name: Publish diagnostic evidence
         if: always()
