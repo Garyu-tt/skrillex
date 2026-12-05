@@ -12,4 +12,9 @@ This is a verification checklist, not a new ABI or a hardware authorization. It 
 | Enhanced native Horizon | Confirm a native boot on a specifically identified revision and exercise each explicitly supported service separately. Native boot alone does not prove optional services or foreign app compatibility. | NOT RUN |
 | Cross-ISA x86-64 Arch | Record an unmodified guest image, ordinary signed GRUB, kernel start and a userspace marker through Skrillex on the same run. A host-direct kernel replay or independent QEMU/OVMF boot does not count. | NOT RUN |
 
+## Local follow-up evidence (not a hosted or resident pass)
+
+- [Producer/receiver replay](https://github.com/Garyu-tt/skrillex/pull/208#issuecomment-7444010226): the unmodified Exoboot wire test from preview `07a3fec6c6dd0804893e0d3ee191c808f8df9aa9` passed with the original receiver on x86-64 and with freestanding successor `6d8f325e8dad92eed1a73a7d3a9bba08b78629bc` on x86-64 and AArch64 (QEMU user mode for the latter). This is not a hosted run of the successor.
+- [Standalone static link and valid-slot call](https://github.com/Garyu-tt/skrillex/pull/208#issuecomment-7444644295): test-only descendant `098fe49f8e4f79f3c0455b01250c2b8e4c8c5ea4` linked without CRT/libc and ran on x86-64 and AArch64 QEMU user mode. This is a Linux test shim, not a firmware link, a resident entry on the board, or an OS boot.
+
 For any future PASS, record the exact source and artifact revisions, execution environment (host, emulator, or physical), raw evidence, and the observation that meets the gate. Keep a missing, ambiguous, or unperformed check as NOT RUN. Do not infer physical or resident readiness from receiver CI.
