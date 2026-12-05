@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "name": "switch-tegra-x1-cortex-a57",
+  "architecture": "Armv8.0-A",
+  "instruction_set": "A64",
+  "execution_levels": "EL availability must be determined by the launcher/runtime",
+  "source": {
+    "url": "https://kernel.googlesource.com/pub/scm/linux/kernel/git/maz/AARCHMRS",
+    "revision": "9ac81f76ee8753a82022707fe66584a6dadd03e8",
+    "license": "BSD-3-Clause",
+    "release": "2024-12"
+  },
+  "capability_policy": {
+    "baseline": [
+      "A64 integer",
+      "FP",
+      "Advanced SIMD"
+    ],
+    "optional_unconfirmed": [
+      "AES",
+      "SHA1",
+      "SHA256",
+      "CRC32"
+    ],
+    "excluded": [
+      "SVE",
+      "SVE2",
+      "SME",
+      "LSE"
+    ],
+    "unknown": "Do not emit until supported by architecture conditions and verified target capability; no inference from instruction name."
+  },
+  "physical_probe": "pending",
+  "references": [
+    "https://support.arm.com/documentation/ddi0488/h/",
+    "https://kernel.googlesource.com/pub/scm/linux/kernel/git/maz/AARCHMRS/+/9ac81f76ee8753a82022707fe66584a6dadd03e8/"
+  ]
+}
