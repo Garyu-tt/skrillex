@@ -662,6 +662,30 @@ class CatalogAndCoverageTests(unittest.TestCase):
                     self.assertIsInstance(caught.exception.__cause__, PermissionError)
                 self.assertEqual(build_catalog(self.xed_root, SOURCE, "base"), self.catalog)
 
+    def test_invalid_catalog_form_identity_and_state_are_rejected(self) -> None:
+        support = empty_support()
+        expected = validate_support(self.catalog, support, REPO_ROOT)
+        first_id = self.catalog["forms"][0]["id"]
+        last_id = self.catalog["forms"][-1]["id"]
+        self.assertNotEqual(first_id, last_id)
+        for field, value in (("id", first_id), ("id", ""), ("id", " "), ("id", None),
+                             ("state", "verified"), ("state", "missing"), ("state", None)):
+            with self.subTest(field=field, value=value):
+                bad = copy.deepcopy(self.catalog)
+                bad["forms"][-1][field] = value
+                before = copy.deepcopy(bad)
+                with self.assertRaises(XedFormatError) as caught:
+                    validate_support(bad, support, REPO_ROOT)
+                if field == "id":
+                    self.assertEqual(str(caught.exception),
+                                     f"catalog contains invalid or duplicate form ID {value!r}")
+                else:
+                    self.assertEqual(str(caught.exception),
+                                     f"{last_id}: imported forms must remain catalogued")
+                self.assertEqual(bad, before)
+                self.assertEqual(validate_support(self.catalog, support, REPO_ROOT), expected)
+                self.assertEqual(support, empty_support())
+
     def test_empty_overlay_makes_no_implicit_support_claims(self) -> None:
         counts = validate_support(self.catalog, empty_support(), REPO_ROOT)
         for stage in counts.values():
