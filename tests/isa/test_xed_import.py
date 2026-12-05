@@ -275,6 +275,35 @@ class CatalogAndCoverageTests(unittest.TestCase):
                 self.assertEqual(discover_instruction_files(root, scope), [instruction])
                 self.assertEqual(build_catalog(root, SOURCE, scope), expected[scope])
 
+    def test_all_scope_extension_links_cannot_escape_root(self) -> None:
+        root = self.xed_root.resolve()
+        datafiles = root / "datafiles"
+        extension = datafiles / "extension"
+        extension.mkdir()
+        outside = root.parent / "outside.txt"
+        outside.write_text("dec-instructions : ../xed-mini.xed.txt\n", encoding="utf-8")
+        original = outside.read_bytes()
+        config = extension / "files-extra.cfg"
+        alias = extension / "linked.txt"
+        try:
+            alias.symlink_to(outside)
+        except (OSError, NotImplementedError) as error:
+            self.skipTest(f"symlink unavailable: {error}")
+        expected = build_catalog(root, SOURCE, "all")
+        config.write_text("dec-instructions : linked.txt\n", encoding="utf-8")
+        with self.assertRaisesRegex(XedFormatError, "instruction file escapes XED root"):
+            build_catalog(root, SOURCE, "all")
+        self.assertEqual(build_catalog(root, SOURCE, "base"), self.catalog)
+        config.unlink()
+        config.symlink_to(outside)
+        with self.assertRaisesRegex(XedFormatError, "configuration escapes XED root"):
+            build_catalog(root, SOURCE, "all")
+        self.assertEqual(build_catalog(root, SOURCE, "base"), self.catalog)
+        config.unlink()
+        alias.unlink()
+        self.assertEqual(build_catalog(root, SOURCE, "all"), expected)
+        self.assertEqual(outside.read_bytes(), original)
+
     def test_xed_path_resolution_errors_have_source_and_cause(self) -> None:
         root = self.xed_root.resolve()
         config = root / "datafiles" / "files.cfg"
