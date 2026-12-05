@@ -3,7 +3,7 @@
 """Experimental SLEIGH -> scalar USIR compiler. No per-x86-opcode handlers.
 
 Offline candidate generation only. Unsupported spaces, control flow, flags,
-wide values and unproved dynamic shifts fail closed; no guest execution hook.
+wide values and unmodeled architectural effects fail closed; no guest execution hook.
 """
 from __future__ import annotations
 import argparse
@@ -135,13 +135,21 @@ class Compiler:
         elif name in ("INT_NEGATE","INT_2COMP") and len(args)==1:
             a=self.read(args[0])
             value=self.binary("IXOR",a,self.const(-1)) if name=="INT_NEGATE" else self.binary("ISUB",self.const(0),a)
-        elif name in SHIFT and len(args)==2 and args[1].space.name=="const":
-            n=args[1].offset
+        elif name in SHIFT and len(args)==2 and width(args[0])==bits:
             a=self.read(args[0])
-            if name=="INT_SRIGHT": a=self.signed(a,width(args[0]))
-            if n>=width(args[0]):
-                value=self.shift("ASHR",a,63) if name=="INT_SRIGHT" else self.const(0)
-            else: value=self.shift(SHIFT[name],a,n)
+            if name=="INT_SRIGHT": a=self.signed(a,bits)
+            fallback=self.shift("ASHR",a,63) if name=="INT_SRIGHT" else self.const(0)
+            if args[1].space.name=="const":
+                n=args[1].offset & ((1<<width(args[1]))-1)
+                value=fallback if n>=bits else self.shift(SHIFT[name],a,n)
+            else:
+                # P-code shifts saturate beyond operand width. USIR shifts
+                # trap outside their width: guard even the unselected path.
+                n=self.read(args[1])
+                valid=self.binary("ICMP_ULT",n,self.const(bits),1)
+                safe=self.binary("IAND",n,self.const(63))
+                shifted=self.binary(SHIFT[name],a,safe)
+                value=self.emit("SELECT",(valid,shifted,fallback))
         elif name in ("INT_ZEXT","INT_SEXT") and len(args)==1 and width(args[0])<bits:
             value=self.read(args[0])
             if name=="INT_SEXT": value=self.signed(value,width(args[0]))
@@ -170,11 +178,12 @@ class Compiler:
         self.nodes.append(dict(op="DISPATCH",inputs=[dest],auxiliary=0))
         return self.nodes
 
-def compile_one(code,pc=0x1000):
+def compile_one(code,pc=0x1000,*,context=None):
     import pypcode
     if not 1<=len(code)<=15 or not 0<=pc<=2**64-16:
         raise Unsupported("invalid instruction buffer/PC")
-    ctx=pypcode.Context("x86:LE:64:default")
+    ctx=context if context is not None else pypcode.Context("x86:LE:64:default")
+    ctx.reset()
     # The decoder may report a length beyond the supplied buffer; never accept it.
     decoded=ctx.disassemble(code,base_address=pc,max_instructions=1).instructions
     if len(decoded)!=1 or decoded[0].length>len(code):
@@ -186,11 +195,15 @@ def compile_one(code,pc=0x1000):
         raise Unsupported("instruction boundary")
     mark=marks[0].inputs[0]
     if mark.offset!=pc or mark.size!=length: raise Unsupported("decoder disagreement")
+    return compile_ops(code[:length],pc,decoded[0].mnem,ops[1:])
+
+def compile_ops(code,pc,mnemonic,ops):
     compiler=Compiler()
-    for op in ops[1:]: compiler.lower(op)
+    for op in ops: compiler.lower(op)
+    length=len(code)
     return {"schema_version":1,"status":"candidate","architecture":"x86-64",
             "bytes":code[:length].hex(),"pc":pc,"length":length,
-            "mnemonic":decoded[0].mnem,"pcode_ops":len(ops)-1,
+            "mnemonic":mnemonic,"pcode_ops":len(ops),
             "nodes":compiler.finish(pc,length)}
 
 def render_c(graph,name="build_candidate"):

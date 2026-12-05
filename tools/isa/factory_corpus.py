@@ -6,7 +6,8 @@ Run every generated USIR candidate on the host and actual A64 code under QEMU.
 from pathlib import Path
 import subprocess
 import sys
-from tools.isa.sleigh_usir import compile_one, render_c, Unsupported
+from tools.isa.sleigh_usir import compile_one, render_c, Unsupported, Compiler
+from types import SimpleNamespace
 
 def build(out):
     out.mkdir(parents=True,exist_ok=True)
@@ -53,6 +54,39 @@ def build(out):
         graph=compile_one(raw[i*16:i*16+15])
         generated.append(render_c(graph,f"candidate_{i}"))
         rows.append(f'    {{candidate_{i},UINT64_C({ra}),UINT64_C({rc}),{graph["length"]},"{asm}"}},')
+    # Test the generic P-code primitive rather than any x86 mnemonic. The
+    # existing C harness uses fixed input registers and checks all outputs.
+    def reg(name,size):
+        return SimpleNamespace(size=size,space=SimpleNamespace(name="register"),
+                               getRegisterName=lambda:name)
+    def const(value,size):
+        return SimpleNamespace(size=size,space=SimpleNamespace(name="const"),offset=value)
+    primitive_count=0
+    for width,src,dst in ((8,"al","al"),(16,"ax","ax"),(32,"eax","eax"),(64,"rax","rax")):
+        mask=(1<<width)-1
+        source=seed&mask
+        signed=source-(1<<width) if source&(1<<(width-1)) else source
+        for kind in ("INT_LEFT","INT_RIGHT","INT_SRIGHT"):
+            for count in (0,1,width-1,width,width+1,63,64,255):
+                compiler=Compiler()
+                # Store the dynamic count in RCX in the graph, then restore
+                # it afterwards. This exercises the dynamic lowering path.
+                compiler.write(reg("RCX",8),compiler.const(count))
+                compiler.lower(SimpleNamespace(opcode=SimpleNamespace(name=kind),
+                    output=reg(dst,width//8),inputs=[reg(src,width//8),reg("RCX",8)]))
+                if width==32:
+                    # P-code partial writes do not implicitly zero extend:
+                    # model the explicit full-register write made by SLEIGH.
+                    compiler.write(reg("RAX",8),compiler.read(reg("EAX",4)))
+                compiler.write(reg("RCX",8),compiler.const(other))
+                result=(source<<count if kind=="INT_LEFT" else
+                        source>>count if kind=="INT_RIGHT" else signed>>count)&mask
+                expected=((seed&~mask) if width<32 else 0)|result
+                graph={"nodes":compiler.finish(0x1000,1)}
+                i=len(rows)
+                generated.append(render_c(graph,f"candidate_{i}"))
+                rows.append(f'    {{candidate_{i},UINT64_C({expected}),UINT64_C({other}),1,"{kind} {width} count {count}"}},')
+                primitive_count+=1
     # Explicit negative controls: unsupported architectural effects are not NOPs.
     for raw_hex in ("488b01","c3","0f20c0","4801c8"):
         try: compile_one(bytes.fromhex(raw_hex))
@@ -97,5 +131,5 @@ int main(void) {
 }
 """)
     (out/"generated.c").write_text("\n".join(generated))
-    print(f"Generated {len(cases)} independent candidate programs; execution pending")
+    print(f"Generated {len(cases)} decoded candidate programs and {primitive_count} generic dynamic-shift cases; execution pending")
 if __name__=="__main__": build(Path(sys.argv[1]))

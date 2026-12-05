@@ -8,6 +8,7 @@ permissions:
 jobs:
   generated-usir:
     runs-on: ubuntu-24.04
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,6 +34,12 @@ jobs:
           build/factory/host
           aarch64-linux-gnu-gcc -std=gnu11 -O2 -Wall -Wextra -Werror -Iinclude build/factory/generated.c source/usir.c source/aarch64_emit.c source/native_code.c -o build/factory/arm64
           qemu-aarch64 -L /usr/aarch64-linux-gnu build/factory/arm64
+      - name: Bulk encoding probe and primitive-gap report
+        run: |
+          python -m tools.isa.factory_scan --output build/factory/probe.json
+          python -m tools.isa.factory_scan --output build/factory/probe-repeat.json
+          cmp build/factory/probe.json build/factory/probe-repeat.json
+          sha256sum build/factory/probe.json
       - uses: actions/upload-artifact@v4
         with:
           name: generated-usir-corpus
@@ -40,4 +47,5 @@ jobs:
             build/factory/generated.c
             build/factory/corpus.s
             build/factory/corpus.bin
+            build/factory/probe.json
           if-no-files-found: error
