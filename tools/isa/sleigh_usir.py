@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 class Unsupported(ValueError):
     pass
@@ -178,6 +179,133 @@ class Compiler:
             self.registers[r]=self.binary("IOR",prior,self.shift("SHL",value,lane))
         self.dirty.add(r)
 
+    # Wide P-code temporaries are split into ordinary i64 SSA limbs. The
+    # machine has no SIMD register file yet: never alias wide architectural
+    # registers to the scalar register array.
+    def limbs(self,v):
+        w=v.size*8
+        if w<=64: return [self.read(v)]
+        if w not in (128,256,512): raise Unsupported(f"width {w}")
+        if v.space.name=="const":
+            return [self.const(v.offset>>(64*i)) for i in range(w//64)]
+        if v.space.name!="unique": raise Unsupported("wide architectural space "+v.space.name)
+        return [self.read(SimpleNamespace(size=8,space=v.space,offset=v.offset+8*i))
+                for i in range(w//64)]
+
+    def put_limbs(self,v,values):
+        w=v.size*8
+        if w<=64:
+            if len(values)!=1: raise Unsupported("scalar limb count")
+            self.write(v,values[0])
+            return
+        if w not in (128,256,512) or len(values)!=w//64:
+            raise Unsupported("wide output width")
+        if v.space.name!="unique": raise Unsupported("wide architectural space "+v.space.name)
+        for i,value in enumerate(values):
+            self.write(SimpleNamespace(size=8,space=v.space,offset=v.offset+8*i),value)
+
+    def slice_limbs(self,values,start,bits):
+        if start<0 or bits<=0: raise Unsupported("wide slice bounds")
+        result=[]
+        for offset in range(start,start+bits,64):
+            index,shift=divmod(offset,64)
+            lo=values[index] if index<len(values) else self.const(0)
+            value=self.shift("LSHR",lo,shift)
+            if shift and index+1<len(values):
+                value=self.binary("IOR",value,self.shift("SHL",values[index+1],64-shift))
+            result.append(self.masked(value,min(64,start+bits-offset)))
+        return result
+
+    def wide_addsub(self,a,b,subtract):
+        carry=self.const(0)
+        result=[]
+        for x,y in zip(a,b):
+            v=self.binary("ISUB" if subtract else "IADD",x,y)
+            c1=self.binary("ICMP_ULT",x,y,1) if subtract else self.binary("ICMP_ULT",v,x,1)
+            out=self.binary("ISUB" if subtract else "IADD",v,carry)
+            c2=self.binary("ICMP_ULT",v,carry,1) if subtract else self.binary("ICMP_ULT",out,v,1)
+            carry=self.boolean(self.binary("IOR",c1,c2,1))
+            result.append(out)
+        return result
+
+    def wide_multiply(self,a,b):
+        # 32-bit digits: product + accumulator + carry fits exactly in u64.
+        mask=self.const(0xffffffff)
+        def digits(limbs):
+            return [part for v in limbs for part in
+                    (self.binary("IAND",v,mask),self.shift("LSHR",v,32))]
+        x,y=digits(a),digits(b)
+        out=[self.const(0) for _ in x]
+        for i,xx in enumerate(x):
+            carry=self.const(0)
+            for j in range(len(x)-i):
+                p=self.binary("IMUL",xx,y[j])
+                t=self.binary("IADD",self.binary("IADD",p,out[i+j]),carry)
+                out[i+j]=self.binary("IAND",t,mask)
+                carry=self.shift("LSHR",t,32)
+        return [self.binary("IOR",out[i],self.shift("SHL",out[i+1],32))
+                for i in range(0,len(out),2)]
+
+    def lower_wide(self,op):
+        name=op.opcode.name
+        args=op.inputs
+        w=op.output.size*8
+        sizes=[v.size*8 for v in args]
+        if w not in (8,16,32,64,128,256,512) or any(x not in (8,16,32,64,128,256,512) for x in sizes):
+            raise Unsupported("wide operand width")
+        if name=="COPY" and sizes==[w]:
+            out=self.limbs(args[0])
+        elif name in ("INT_AND","INT_OR","INT_XOR","INT_ADD","INT_SUB","INT_MULT") and sizes==[w,w] and w>64:
+            a,b=(self.limbs(v) for v in args)
+            if name=="INT_MULT": out=self.wide_multiply(a,b)
+            elif name in ("INT_ADD","INT_SUB"): out=self.wide_addsub(a,b,name=="INT_SUB")
+            else: out=[self.binary(BINARY[name],x,y) for x,y in zip(a,b)]
+        elif name in ("INT_NEGATE","INT_2COMP") and sizes==[w] and w>64:
+            a=self.limbs(args[0])
+            out=[self.binary("IXOR",x,self.const(-1)) for x in a] if name=="INT_NEGATE" else self.wide_addsub([self.const(0) for _ in a],a,True)
+        elif name=="SUBPIECE" and len(args)==2 and args[1].space.name=="const":
+            start=args[1].offset*8
+            if start+w>sizes[0]: raise Unsupported("wide subpiece bounds")
+            out=self.slice_limbs(self.limbs(args[0]),start,w)
+        elif name=="PIECE" and len(args)==2 and sum(sizes)==w:
+            # Combine nonoverlapping pieces, including sub-limb inputs.
+            high,low=(self.limbs(v) for v in args)
+            out=[]
+            for i in range((w+63)//64):
+                start=i*64
+                lower=self.slice_limbs(low,start,64)[0] if start<sizes[1] else self.const(0)
+                if start>=sizes[1]:
+                    upper=self.slice_limbs(high,start-sizes[1],64)[0]
+                elif start+64>sizes[1]:
+                    upper=self.shift("SHL",high[0],sizes[1]-start)
+                else: upper=self.const(0)
+                out.append(self.binary("IOR",lower,upper))
+        elif name in ("INT_ZEXT","INT_SEXT") and len(args)==1 and sizes[0]<w:
+            out=self.limbs(args[0])
+            fill=self.const(0)
+            if name=="INT_SEXT":
+                if sizes[0]<64: out[0]=self.signed(out[0],sizes[0])
+                fill=self.shift("ASHR",out[-1],63)
+            out=out+[fill]*((w+63)//64-len(out))
+        elif name in SHIFT and len(args)==2 and sizes[0]==w and w>64 and args[1].space.name=="const":
+            a=self.limbs(args[0])
+            n=args[1].offset
+            fill=self.shift("ASHR",a[-1],63) if name=="INT_SRIGHT" else self.const(0)
+            padded=a+[fill]*len(a)
+            if name=="INT_LEFT":
+                q,b=divmod(min(n,w),64)
+                out=[]
+                for i in range(len(a)):
+                    j=i-q
+                    v=self.shift("SHL",a[j],b) if j>=0 else self.const(0)
+                    if b and j>0: v=self.binary("IOR",v,self.shift("LSHR",a[j-1],64-b))
+                    out.append(v)
+            else:
+                out=self.slice_limbs(padded,min(n,w),w)
+        else:
+            raise Unsupported("wide primitive "+name)
+        self.put_limbs(op.output,out)
+
     def lower(self,op,*,terminal=False):
         name=op.opcode.name
         args=op.inputs
@@ -198,6 +326,9 @@ class Compiler:
             self.store(self.read(args[1]),self.read(args[2]),width(args[2]))
             return
         if op.output is None: raise Unsupported("effect "+name)
+        if op.output.size>8 or any(v.size>8 for v in args):
+            self.lower_wide(op)
+            return
         bits=width(op.output)
         if name=="COPY" and len(args)==1:
             value=self.read(args[0])
