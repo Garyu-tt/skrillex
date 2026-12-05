@@ -294,6 +294,35 @@ class CatalogAndCoverageTests(unittest.TestCase):
                 self.assertIs(caught.exception.__cause__, failure)
         self.assertEqual(build_catalog(root, SOURCE, "base"), self.catalog)
 
+    def test_xed_type_inspection_errors_preserve_catalog(self) -> None:
+        root = self.xed_root.resolve()
+        datafiles = root / "datafiles"
+        config = datafiles / "files.cfg"
+        instruction = datafiles / "xed-mini.xed.txt"
+        for scope in ("base", "all"):
+            expected = build_catalog(root, SOURCE, scope)
+            for target, source in (
+                (datafiles, str(datafiles)),
+                (config, str(config)),
+                (instruction, f"{config}:1"),
+            ):
+                for kind in (PermissionError, OSError):
+                    with self.subTest(scope=scope, target=target, kind=kind):
+                        failure = kind("injected stat failure")
+
+                        def fail(path):
+                            if path == target:
+                                raise failure
+                            return os.stat(path)
+
+                        with patch("tools.isa.xed_model._stat", side_effect=fail):
+                            with self.assertRaises(XedFormatError) as caught:
+                                build_catalog(root, SOURCE, scope)
+                        self.assertEqual(str(caught.exception),
+                                         f"{source}: cannot stat XED path: {target}")
+                        self.assertIs(caught.exception.__cause__, failure)
+                        self.assertEqual(build_catalog(root, SOURCE, scope), expected)
+
     def test_all_scope_scan_errors_refuse_partial_catalog(self) -> None:
         root = self.xed_root.resolve()
         datafiles = root / "datafiles"
