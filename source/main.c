@@ -1336,8 +1336,8 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  else if(op==0x85){(void)alu(4,get(o),r[g]);}
  else{unsigned group=(op>>3)&7;unsigned dest=op&2;if(dest){v=alu(group,r[g],get(o));if(group!=7)r[g]=v;}else{v=alu(group,get(o),r[g]);if(group!=7)put(o,v);}}
  break;
- case 0x86:m=byte();g=m>>3&7;o=decode(m,fs);{Operand reg={1,g,0};v=get8(o);put8(o,get8(reg));put8(reg,v);}break;
- case 0x87:m=byte();g=m>>3&7;o=decode(m,fs);v=get(o);put(o,r[g]);r[g]=v;break;
+ case 0x86:m=byte();g=m>>3&7;o=decode(m,fs);if(fault){ip=start;break;}{Operand reg={1,g,0};v=get8(o);if(fault){ip=start;break;}put8(o,get8(reg));if(fault){ip=start;break;}put8(reg,v);}break;
+ case 0x87:m=byte();g=m>>3&7;o=decode(m,fs);if(fault){ip=start;break;}v=get(o);if(fault){ip=start;break;}put(o,r[g]);if(fault){ip=start;break;}r[g]=v;break;
  case 0xc7:m=byte();if((m>>3&7)!=0)goto unsupported;o=decode(m,fs);v=imm();put(o,v);break;
  case 0x81:case 0x83:m=byte();g=m>>3&7;o=decode(m,fs);b=op==0x81?imm():(uint32_t)(int32_t)(int8_t)byte();a=get(o);v=alu(g,a,b);if(g!=7)put(o,v);break;
  case 0x05:case 0x0d:case 0x15:case 0x1d:case 0x25:case 0x2d:case 0x35:case 0x3d:g=op>>3&7;v=imm();v=alu(g,r[0],v);if(g!=7)r[0]=v;break;
