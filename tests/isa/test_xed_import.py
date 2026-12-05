@@ -78,6 +78,43 @@ class XedParserTests(unittest.TestCase):
         self.assertEqual(len(form["operands"]), 2)
         self.assertEqual(form["patterns"][1]["literal_bytes"], ["0X0F", "0X09"])
 
+    def test_repeated_flag_conditions_preserve_order_and_actions(self) -> None:
+        prefix = "{\nICLASS: SYNTHETIC\nPATTERN: 0x90\n"
+        lines = (
+            "FLAGS: MUST [cf-mod zf-u]",
+            "flags: MAY [CF-tst OF-0]",
+            "FLAGS: READ [sf]",
+            "FLAGS: DF-1 af-u",
+            "FLAGS: NONE []",
+        )
+        source = "datafiles/synthetic-flags.txt"
+        records = parse_records(prefix + "\n".join(lines) + "\n}\n", source)
+        self.assertEqual(len(records), 1)
+        record = records[0]
+        self.assertEqual([value.line for value in record.fields["FLAGS"]], [4, 5, 6, 7, 8])
+        form = normalize_record(record, REVISION)
+        self.assertIsNotNone(form)
+        expected = [
+            {"raw": "MUST [cf-mod zf-u]", "condition": "MUST", "actions": [
+                {"name": "CF", "action": "mod"}, {"name": "ZF", "action": "u"}]},
+            {"raw": "MAY [CF-tst OF-0]", "condition": "MAY", "actions": [
+                {"name": "CF", "action": "tst"}, {"name": "OF", "action": "0"}]},
+            {"raw": "READ [sf]", "condition": "READ", "actions": [{"name": "SF", "action": ""}]},
+            {"raw": "DF-1 af-u", "condition": "", "actions": [
+                {"name": "DF", "action": "1"}, {"name": "AF", "action": "u"}]},
+            {"raw": "NONE []", "condition": "NONE", "actions": []},
+        ]
+        self.assertEqual(form["flags"], expected)
+        self.assertEqual(form["fields"]["FLAGS"], [entry["raw"] for entry in expected])
+        self.assertEqual(form["state"], "catalogued")
+        for reordered in (tuple(reversed(lines)), lines[:1], ()):
+            with self.subTest(lines=reordered):
+                variant = normalize_record(parse_records(
+                    prefix + "\n".join(reordered) + "\n}\n", source)[0], REVISION)
+                self.assertEqual(variant["id"], form["id"])
+                self.assertEqual([flag["raw"] for flag in variant["flags"]],
+                                 [line.split(":", 1)[1].strip() for line in reordered])
+
     def test_missing_iform_is_explicit(self) -> None:
         form = normalize_record(self.records[2], REVISION)
         assert form is not None
