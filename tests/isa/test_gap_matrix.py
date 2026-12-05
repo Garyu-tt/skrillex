@@ -219,6 +219,22 @@ class JsonInputTests(unittest.TestCase):
             with self.assertRaisesRegex(XedFormatError, "duplicate JSON key"):
                 load_json(path)
 
+
+    def test_json_float_overflow_is_a_domain_error(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "input.json"
+            for raw in ("1e999", "-1E999", '{"nested": [1.8e308]}'):
+                with self.subTest(raw=raw):
+                    path.write_text(raw, encoding="utf-8")
+                    with self.assertRaisesRegex(XedFormatError, "JSON number exceeds finite float range") as caught:
+                        load_json(path)
+                    self.assertIn(str(path), str(caught.exception))
+            path.write_text('[1.7976931348623157e308, -1.25e-2, 0.0, "1e999"]', encoding="utf-8")
+            self.assertEqual(load_json(path), [1.7976931348623157e308, -0.0125, 0.0, "1e999"])
+            path.write_text('NaN', encoding="utf-8")
+            with self.assertRaisesRegex(XedFormatError, "invalid JSON constant"):
+                load_json(path)
+
     def test_source_lock_scope_rejects_every_wrong_json_type(self):
         path = Path("lock.json")
         source = {"name": "intel-xed", "url": "https://example.invalid/xed",

@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import hashlib
 import json
+import math
 from pathlib import Path
 import re
 from typing import Iterable, Iterator
@@ -388,10 +389,17 @@ def load_json(path: Path) -> object:
         except ValueError as error:
             raise XedFormatError(f"{path}: JSON integer exceeds parser limit") from error
 
+    def parse_finite_float(token: str) -> float:
+        value = float(token)
+        if not math.isfinite(value):
+            raise XedFormatError(f"{path}: JSON number exceeds finite float range")
+        return value
+
     try:
         return json.loads(path.read_text(encoding="utf-8"),
                           object_pairs_hook=reject_duplicate_keys,
-                          parse_constant=reject_constant, parse_int=parse_integer)
+                          parse_constant=reject_constant, parse_int=parse_integer,
+                          parse_float=parse_finite_float)
     except UnicodeDecodeError as error:
         raise XedFormatError(f"{path}: invalid UTF-8: {error}") from error
     except json.JSONDecodeError as error:
