@@ -10,7 +10,7 @@ import shutil
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import mock_open, patch
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -811,7 +811,7 @@ class CatalogDestinationTests(unittest.TestCase):
             with self.assertRaisesRegex(XedFormatError, "catalog check target does not exist"):
                 _write_or_check(data, None, root / "missing.json")
             for method, message, output, check in (
-                ("read_bytes", "cannot read catalog check target", None, target),
+                ("open", "cannot read catalog check target", None, target),
                 ("write_bytes", "cannot write catalog output", target, None),
             ):
                 with self.subTest(method=method):
@@ -836,6 +836,37 @@ class CatalogDestinationTests(unittest.TestCase):
             self.assertIn(f"cannot write catalog output: {root}", str(caught.exception))
             self.assertIsInstance(caught.exception.__cause__, OSError)
             self.assertEqual(target.read_bytes(), data)
+
+
+    def test_catalog_check_bounds_reads(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp) / "catalog.json"
+            data = b'{"catalog": 1}\n'
+            for contents in (data[:-1], data + b"x", b"x" * len(data), data):
+                with self.subTest(contents=contents):
+                    target.write_bytes(contents)
+                    if contents == data:
+                        _write_or_check(data, None, target)
+                    else:
+                        with self.assertRaisesRegex(XedFormatError, "catalog is stale"):
+                            _write_or_check(data, None, target)
+                    self.assertEqual(target.read_bytes(), contents)
+            target.write_bytes(data)
+            with target.open("r+b") as stream:
+                stream.truncate(1024 * 1024)
+            with self.assertRaisesRegex(XedFormatError, "catalog is stale"):
+                _write_or_check(data, None, target)
+            self.assertEqual(target.stat().st_size, 1024 * 1024)
+            with patch.object(Path, "open", mock_open(read_data=data)) as opened:
+                _write_or_check(data, None, target)
+                opened.assert_called_once_with("rb")
+                opened.return_value.read.assert_called_once_with(len(data) + 1)
+            fault = PermissionError("injected destination failure")
+            with patch.object(Path, "open", side_effect=fault):
+                with self.assertRaises(XedFormatError) as caught:
+                    _write_or_check(data, None, target)
+            self.assertIs(caught.exception.__cause__, fault)
+            self.assertEqual(target.stat().st_size, 1024 * 1024)
 
 
 if __name__ == "__main__":
