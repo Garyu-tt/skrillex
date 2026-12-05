@@ -103,6 +103,27 @@ class GapMatrixTests(unittest.TestCase):
             with self.assertRaisesRegex(XedFormatError, "must be non-empty text"):
                 build_gap_matrix(catalog, support, ROOT)
 
+    def test_schema_version_must_be_integer_one(self):
+        for invalid in (True, False, 1.0, 0, 2, "1", None, [], {}):
+            for target in ("catalog", "support", "both"):
+                with self.subTest(invalid=invalid, target=target):
+                    catalog = dict(self.catalog)
+                    support = dict(self.support)
+                    if target in ("catalog", "both"):
+                        catalog["schema_version"] = invalid
+                    if target in ("support", "both"):
+                        support["schema_version"] = invalid
+                    with self.assertRaisesRegex(XedFormatError, "schema version 1"):
+                        build_gap_matrix(catalog, support, ROOT)
+        for target in ("catalog", "support"):
+            with self.subTest(absent=target):
+                catalog = dict(self.catalog)
+                support = dict(self.support)
+                del (catalog if target == "catalog" else support)["schema_version"]
+                with self.assertRaisesRegex(XedFormatError, "schema version 1"):
+                    build_gap_matrix(catalog, support, ROOT)
+        self.assertEqual(build_gap_matrix(self.catalog, self.support, ROOT)["entry_count"], 3)
+
 
 class EvidencePathTests(unittest.TestCase):
     def test_resolution_errors_are_domain_errors(self):
