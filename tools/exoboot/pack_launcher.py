@@ -18,6 +18,9 @@ def pack(raw: bytes) -> bytes:
         raise ValueError("expected an already linked raw BPMP first stage")
     if raw.endswith(SLOT):
         raise ValueError("input already contains a blank V1 trailer")
+    # An aligned final V1 header also identifies a previously patched slot.
+    if len(raw) >= len(SLOT) and len(raw) % 16 == 0 and raw[-len(SLOT):].startswith(MAGIC):
+        raise ValueError("input already contains a nonblank V1 trailer")
     result = raw + bytes(-len(raw) % 16) + SLOT
     if len(result) > MAX_PAYLOAD:
         raise ValueError("launcher exceeds Exoboot payload limit")
