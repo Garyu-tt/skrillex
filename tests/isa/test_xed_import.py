@@ -58,6 +58,18 @@ class XedParserTests(unittest.TestCase):
         self.text = FIXTURE.read_text(encoding="utf-8")
         self.records = parse_records(self.text, "datafiles/xed-mini.xed.txt")
 
+    def test_canonical_json_refuses_nonfinite_values(self) -> None:
+        for value in (float("nan"), {"nested": [float("inf")]},
+                      {"nested": {"value": -float("inf")}}, {float("inf"): 1}):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(XedFormatError, "canonical JSON.*invalid value") as caught:
+                    canonical_json_bytes(value)
+                self.assertIsInstance(caught.exception.__cause__, ValueError)
+        valid = {"values": [1.25, -0.0, "Infinity", "NaN"]}
+        expected = (json.dumps(valid, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
+        self.assertEqual(canonical_json_bytes(valid), expected)
+        self.assertEqual(json.loads(expected), valid)
+
     def test_canonical_json_refuses_unpaired_surrogates(self) -> None:
         for source in (r'"\ud800"', r'{"name":"\udfff"}',
                        r'{"\ud800":1}', r'{"nested":["\ud800\u0041"]}'):

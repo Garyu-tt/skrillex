@@ -386,10 +386,12 @@ def canonical_json_bytes(value: object) -> bytes:
 
     try:
         return (
-            json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+            json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True, allow_nan=False) + "\n"
         ).encode("utf-8")
     except UnicodeEncodeError as error:
         raise XedFormatError("canonical JSON contains text that cannot be encoded as UTF-8") from error
+    except ValueError as error:
+        raise XedFormatError(f"canonical JSON contains an invalid value: {error}") from error
 
 
 def load_json(path: Path) -> object:
