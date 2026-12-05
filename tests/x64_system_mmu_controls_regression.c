@@ -1104,7 +1104,7 @@ static void verify_memory_byte_immediate_add(SkrX64RunMode mode) {
         {0xf0, 0x41, 0x80, 0x44, 0x24, 0x05, 0x01}, /* LOCK. */
         {0x66, 0x41, 0x80, 0x44, 0x24, 0x05, 0x01}, /* Operand-size prefix. */
         {0x65, 0x41, 0x80, 0x44, 0x24, 0x05, 0x01}, /* GS. */
-        {0x80, 0xc0, 0x01}                          /* Register destination. */
+        {0xf0, 0x80, 0xc0, 0x01}                    /* Illegal LOCK on register. */
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
         memcpy(fixture.control + offset, rejected[sample], sizeof rejected[sample]);
@@ -1116,6 +1116,25 @@ static void verify_memory_byte_immediate_add(SkrX64RunMode mode) {
         assert(!memcmp(fixture.data, expected, sizeof expected));
         assert(!calls && !result.mmio_accesses && read64(machine, leaf_address(DATA_VA)) == mmio_leaf);
     }
+    /* ADD AL,imm8 is now supported by the complete flat Group 1 matrix.
+       Execute it with the MMIO mapping still present: no memory access is legal. */
+    const uint8_t reg_add[] = {0x80, 0xc0, 1};
+    memcpy(fixture.control + offset, reg_add, sizeof reg_add);
+    state = original;
+    state.registers[0] = UINT64_C(0x123456789abcdeff);
+    state.rflags = SKR_X64_INTERRUPT_RFLAGS_FIXED;
+    state.defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS;
+    uint64_t expected_regs[16];
+    memcpy(expected_regs, state.registers, sizeof expected_regs);
+    expected_regs[0] = UINT64_C(0x123456789abcde00);
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == rip + sizeof reg_add && !result.memory_width);
+    assert(state.rflags == (SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0x55)));
+    assert(state.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
+    assert(!memcmp(state.registers, expected_regs, sizeof expected_regs));
+    assert(!memcmp(fixture.data, expected, sizeof expected));
+    assert(!calls && !result.mmio_accesses && read64(machine, leaf_address(DATA_VA)) == mmio_leaf);
+    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
 }
 
 static void verify_locked_memory_byte_or(SkrX64RunMode mode) {
