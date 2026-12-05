@@ -59,6 +59,7 @@ typedef struct SkrX64MmuResult {
 #define SKR_X64_CR0_AM (UINT64_C(1) << 18)
 #define SKR_X64_CR0_PG (UINT64_C(1) << 31)
 #define SKR_X64_CR0_EXTRA_FLAGS (SKR_X64_CR0_MP | SKR_X64_CR0_AM)
+#define SKR_X64_CR4_TSD (UINT64_C(1) << 2)
 #define SKR_X64_CR4_PSE (UINT64_C(1) << 4)
 #define SKR_X64_CR4_PAE (UINT64_C(1) << 5)
 #define SKR_X64_CR4_PGE (UINT64_C(1) << 7)
@@ -89,7 +90,7 @@ SkrX64MmuStatus skr_x64_mmu_load_cr3(SkrX64MmuConfig *config, uint64_t value);
  * config returns zero. A guest write must keep PAE set and may change PSE
  * and PGE. Four-level page sizes come from the paging entries and the active
  * 1-GiB page capability. The uncached walk treats global and ordinary pages
- * alike. All other CR4 bits must be zero. A failed write leaves config unchanged.
+ * alike. TSD gates unprivileged timestamp reads. Other CR4 bits must be zero. A failed write leaves config unchanged.
  */
 uint64_t skr_x64_mmu_read_cr4(const SkrX64MmuConfig *config);
 SkrX64MmuStatus skr_x64_mmu_load_cr4(SkrX64MmuConfig *config, uint64_t value);
