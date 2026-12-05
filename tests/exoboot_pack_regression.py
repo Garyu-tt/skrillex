@@ -220,4 +220,24 @@ if hasattr(os, "symlink") and os.name != "nt":
         assert all(link.is_symlink() and os.readlink(link) == target.name
                    for link, target in ((input_link, source_alias), (output_link, dest_alias),
                                         (outer_link, output_link)))
+        # Invalid input must not modify distinct output aliases after validation fails.
+        for invalid, diagnostic in (
+            (b"", "expected an already linked raw BPMP first stage"),
+            (b"MZ", "expected an already linked raw BPMP first stage"),
+            (p, "input already contains a blank V1 trailer"),
+            (bytes(m.MAX_PAYLOAD - len(m.SLOT) + 1), "launcher exceeds Exoboot payload limit"),
+        ):
+            src.write_bytes(invalid)
+            dst.write_bytes(b"preserve linked output")
+            refused = subprocess.run([sys.executable, spec.origin, str(input_link), str(outer_link)],
+                                     capture_output=True, text=True, timeout=10)
+            assert refused.returncode == 2, refused.stderr
+            assert refused.stdout == "" and refused.stderr.splitlines()[-1].endswith(": error: " + diagnostic)
+            assert src.read_bytes() == source_alias.read_bytes() == invalid
+            assert dst.read_bytes() == dest_alias.read_bytes() == b"preserve linked output"
+            assert src.samefile(source_alias) and dst.samefile(dest_alias)
+            assert not input_link.samefile(outer_link)
+            assert all(link.is_symlink() and os.readlink(link) == target.name
+                       for link, target in ((input_link, source_alias), (output_link, dest_alias),
+                                            (outer_link, output_link)))
 print("Exoboot launcher packaging: PASS")
