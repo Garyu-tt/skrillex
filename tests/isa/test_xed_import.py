@@ -434,6 +434,39 @@ class CatalogAndCoverageTests(unittest.TestCase):
                     config.unlink(missing_ok=True)
                     extension.rmdir()
 
+    def test_late_invalid_instruction_entry_never_returns_partial_catalog(self) -> None:
+        root = self.xed_root.resolve()
+        datafiles = root / "datafiles"
+        base = datafiles / "files.cfg"
+        configs = [base]
+        for dirname in ("a-extension", "z-extension"):
+            extension = datafiles / dirname
+            extension.mkdir()
+            config = extension / "files-extra.cfg"
+            config.write_text("dec-instructions: ../xed-mini.xed.txt\n", encoding="utf-8")
+            configs.append(config)
+        expected = {scope: build_catalog(root, SOURCE, scope) for scope in ("base", "all")}
+        for config in configs:
+            original = config.read_bytes()
+            for value, diagnostic in (
+                ("missing.txt", "instruction file not found: missing.txt"),
+                ("", "empty dec-instructions path"),
+                ('"missing.txt', "mismatched dec-instructions path quotes"),
+            ):
+                with self.subTest(config=config, value=value):
+                    try:
+                        config.write_bytes(original + f"dec-instructions: {value}\n".encode("utf-8"))
+                        for scope in (("base", "all") if config == base else ("all",)):
+                            with self.assertRaises(XedFormatError) as caught:
+                                build_catalog(root, SOURCE, scope)
+                            self.assertEqual(str(caught.exception), f"{config}:2: {diagnostic}")
+                        if config != base:
+                            self.assertEqual(build_catalog(root, SOURCE, "base"), expected["base"])
+                    finally:
+                        config.write_bytes(original)
+                    for scope in ("base", "all"):
+                        self.assertEqual(build_catalog(root, SOURCE, scope), expected[scope])
+
     def test_all_scope_rejects_directory_named_extension_config(self) -> None:
         root = self.xed_root.resolve()
         expected = {scope: build_catalog(root, SOURCE, scope)
