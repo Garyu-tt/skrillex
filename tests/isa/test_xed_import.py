@@ -71,6 +71,30 @@ class XedParserTests(unittest.TestCase):
         self.assertEqual(add["operands"][0]["items"][0]["access"], "rw")
         self.assertEqual(add["flags"][0]["actions"][0], {"name": "OF", "action": "mod"})
 
+    def test_instruction_requires_nonempty_encoding_patterns(self) -> None:
+        for fields in ("", "PATTERN:\n", "PATTERN:  \t\n",
+                       "PATTERN: 0x90\nPATTERN:\n", "PATTERN:\nPATTERN: 0x90\n"):
+            with self.subTest(fields=fields):
+                record = parse_records("\n\n\n{\nICLASS: NOP\n" + fields + "}\n", "mini.txt")[0]
+                with self.assertRaisesRegex(
+                    XedFormatError, r"^mini\.txt:4: instruction record requires nonempty PATTERN$"
+                ):
+                    normalize_record(record, REVISION)
+        for fields, patterns in (
+            ("PATTERN: 0x90\n", ["0x90"]),
+            ("PATTERN: 0x90\nPATTERN: 0x91\n", ["0x90", "0x91"]),
+            ("PATTERN:  0x90 \n", ["0x90"]),
+        ):
+            with self.subTest(fields=fields):
+                record = parse_records("{\nICLASS: NOP\n" + fields + "OPERANDS:\n}\n", "mini.txt")[0]
+                form = normalize_record(record, REVISION)
+                self.assertIsNotNone(form)
+                self.assertEqual([item["raw"] for item in form["patterns"]], patterns)
+                self.assertEqual(form["operands"][0]["items"], [])
+        self.assertIsNone(normalize_record(
+            parse_records("{\nOTHER: value\n}\n", "mini.txt")[0], REVISION
+        ))
+
     def test_repeated_fields_are_preserved(self) -> None:
         form = normalize_record(self.records[1], REVISION)
         assert form is not None
