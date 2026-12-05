@@ -107,6 +107,43 @@ static void aad_radix_matrix(void){
  }
  dflag=old_df;image=NULL;size=0;
 }
+/* F7 /0 TEST must fetch the complete imm32 before changing flags. */
+static void test_imm32_fetch_fixture(void){
+ uint8_t program[]={0xf7,0xc0,1,0,0,0x80},saved_teb[4];
+ memcpy(saved_teb,teb,sizeof saved_teb);
+ teb[0]=1;teb[1]=teb[2]=0;teb[3]=0x80;
+ image=program;base=0x400000;
+ for(unsigned mem=0;mem<2;mem++){
+  program[1]=mem?0x03:0xc0;
+  for(unsigned n=2;n<sizeof program;n++)for(unsigned seed=0;seed<128;seed++){
+   uint32_t before[8];TraceEntry trace_before[TRACE_LEN];
+   for(unsigned i=0;i<8;i++)r[i]=0x12345678u+i;
+   r[0]=0x80000001u;r[3]=TEBBASE;memcpy(before,r,sizeof before);
+   zflag=seed&1u;sflag=(seed>>1)&1u;cflag=(seed>>2)&1u;oflag=(seed>>3)&1u;
+   pflag=(seed>>4)&1u;aflag=(seed>>5)&1u;dflag=(seed>>6)&1u;
+   size=n;ip=base;fault=0;
+   unsigned before_steps=steps,before_trace=trace_count;
+   memcpy(trace_before,trace_ring,sizeof trace_before);
+   assert(!step()&&fault&&ip==base+2);
+   assert(!memcmp(before,r,sizeof before)&&teb[0]==1&&teb[1]==0&&teb[2]==0&&teb[3]==0x80);
+   assert(zflag==(seed&1u)&&sflag==((seed>>1)&1u)&&cflag==((seed>>2)&1u)&&oflag==((seed>>3)&1u));
+   assert(pflag==((seed>>4)&1u)&&aflag==((seed>>5)&1u)&&dflag==((seed>>6)&1u));
+   assert(steps==before_steps&&trace_count==before_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+  }
+  for(unsigned zero=0;zero<2;zero++){
+   uint32_t before[8];memcpy(before,r,sizeof before);
+   program[2]=zero?0:1;program[5]=zero?0:0x80;
+   size=sizeof program;ip=base;fault=0;cflag=oflag=dflag=1;zflag=sflag=pflag=0;
+   unsigned before_steps=steps,before_trace=trace_count;
+   assert(step()&&!fault&&ip==base+size);
+   assert(!memcmp(before,r,sizeof before)&&teb[0]==1&&teb[1]==0&&teb[2]==0&&teb[3]==0x80);
+   assert(zflag==zero&&sflag==!zero&&pflag==zero&&!cflag&&!oflag&&dflag);
+   assert(steps==before_steps+1&&trace_count==before_trace+1);
+  }
+  program[2]=1;program[5]=0x80;
+ }
+ memcpy(teb,saved_teb,sizeof saved_teb);fault=0;image=NULL;size=0;
+}
 static void xadd_fixture(void){
  static const uint8_t code[]={
   0x0f,0xc1,0xd8, /* xadd eax, ebx */
@@ -655,4 +692,4 @@ static void d3d_fixture(void){
  assert(d3d_fixture_call(com_token(dev,2),(uint32_t[]){dev},1)==0&&!color_buffer&&!depth_buffer&&!d3d_root.refs);
  d3d_cleanup();free(image);free(stack);free(heap);image=stack=heap=NULL;size=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();test_imm32_fetch_fixture();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
