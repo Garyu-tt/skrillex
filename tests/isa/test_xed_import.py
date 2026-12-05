@@ -276,6 +276,46 @@ class CatalogAndCoverageTests(unittest.TestCase):
                 self.assertEqual(discover_instruction_files(root, scope),
                                  [internal / "xed-mini.xed.txt"])
 
+    def test_nested_external_directory_refuses_all_scope(self) -> None:
+        root = self.xed_root.resolve()
+        datafiles = root / "datafiles"
+        instruction = datafiles / "xed-mini.xed.txt"
+        internal = datafiles / "extension"
+        internal.mkdir()
+        extra = internal / "extra.txt"
+        extra.write_bytes(FIXTURE.read_bytes())
+        (internal / "files-extra.cfg").write_text(
+            "dec-instructions: extra.txt\n", encoding="utf-8"
+        )
+        outside = root.parent / "xed-other"
+        outside.mkdir()
+        (outside / "files-extra.cfg").write_text(
+            "dec-instructions: extra.txt\n", encoding="utf-8"
+        )
+        (outside / "extra.txt").write_text("outside", encoding="utf-8")
+        alias = datafiles / "linked-extension"
+        try:
+            alias.symlink_to(outside, target_is_directory=True)
+        except (OSError, NotImplementedError) as error:
+            self.skipTest(f"symlink unavailable: {error}")
+        original_scan = os.scandir
+
+        def scan(path):
+            self.assertFalse(Path(path).resolve().is_relative_to(outside))
+            return original_scan(path)
+
+        with patch.object(os, "scandir", scan):
+            with self.assertRaises(XedFormatError) as caught:
+                discover_instruction_files(root, "all")
+            self.assertEqual(str(caught.exception),
+                             f"{alias}: configuration directory escapes XED root")
+            self.assertEqual(discover_instruction_files(root, "base"), [instruction])
+        alias.unlink()
+        alias.symlink_to(internal, target_is_directory=True)
+        self.assertEqual(discover_instruction_files(root, "all"), [extra, instruction])
+        alias.unlink()
+        self.assertEqual(discover_instruction_files(root, "all"), [extra, instruction])
+
     def test_xed_path_resolution_errors_have_source_and_cause(self) -> None:
         root = self.xed_root.resolve()
         config = root / "datafiles" / "files.cfg"
