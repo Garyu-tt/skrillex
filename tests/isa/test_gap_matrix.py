@@ -123,6 +123,52 @@ class GapMatrixTests(unittest.TestCase):
                     build_gap_matrix(catalog, self.support, ROOT)
         self.assertEqual(build_gap_matrix(self.catalog, self.support, ROOT)["entry_count"], 3)
 
+    def test_all_stage_state_combinations_respect_dependencies(self):
+        from itertools import product
+
+        stages = ("decode", "semantics", "translation", "verification")
+        states = ("missing", "partial", "implemented_unverified", "verified", "unsupported_by_design")
+        implemented = {"partial", "implemented_unverified", "verified"}
+        catalog = {**self.catalog, "forms": [self.catalog["forms"][1]]}
+        def claim(state):
+            evidence = (["test:tests/isa/test_gap_matrix.py"] if state == "verified" else
+                        ["code:tools/isa/gaps.py"] if state in implemented else [])
+            result = {"state": state, "evidence": evidence}
+            if state == "unsupported_by_design":
+                result["rationale"] = "synthetic exclusion"
+            return result
+
+        accepted = rejected = 0
+        for vector in product(states, repeat=4):
+            decode, semantics, translation, verification = vector
+            with self.subTest(vector=vector):
+                support = {**self.support, "forms": {"a": {
+                    stage: claim(state) for stage, state in zip(stages, vector)}}}
+                missing_prerequisite = (translation in implemented and
+                                        (decode not in implemented or semantics not in implemented))
+                premature_verification = (verification == "verified" and
+                                          vector[:3] != ("verified",) * 3)
+                if missing_prerequisite or premature_verification:
+                    reason = ("translation cannot be implemented" if missing_prerequisite else
+                              "full verification requires verified")
+                    with self.assertRaisesRegex(XedFormatError, reason):
+                        build_gap_matrix(catalog, support, ROOT)
+                    rejected += 1
+                else:
+                    report = build_gap_matrix(catalog, support, ROOT)
+                    self.assertEqual(report["entry_count"], 1)
+                    row = report["forms"][0]
+                    self.assertEqual(row["id"], "a")
+                    for stage, state in zip(stages, vector):
+                        self.assertEqual(row["stages"][stage], claim(state))
+                        expected = {name: int(name == state) for name in states}
+                        self.assertEqual(report["stage_counts"][stage], expected)
+                        self.assertEqual(report["families"][0]["stage_counts"][stage], expected)
+                    accepted += 1
+        self.assertEqual(accepted + rejected, 625)
+        self.assertGreater(accepted, 0)
+        self.assertGreater(rejected, 0)
+
     def test_schema_version_must_be_integer_one(self):
         for invalid in (True, False, 1.0, 0, 2, "1", None, [], {}):
             for target in ("catalog", "support", "both"):
