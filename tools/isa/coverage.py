@@ -314,6 +314,14 @@ def _publish_summary(target: Path, rendered: bytes) -> None:
             staged.unlink(missing_ok=True)
 
 
+def _summary_matches(target: Path, rendered: bytes) -> bool:
+    """Compare exact bytes without reading an arbitrarily large stale summary."""
+    if not target.is_file():
+        return False
+    with target.open("rb") as stream:
+        return stream.read(len(rendered) + 1) == rendered
+
+
 def main(argv: list[str] | None = None) -> int:
     args = make_parser().parse_args(argv)
     try:
@@ -324,7 +332,7 @@ def main(argv: list[str] | None = None) -> int:
         target = args.check or args.output
         assert target is not None
         if args.check:
-            if not target.is_file() or target.read_bytes() != rendered:
+            if not _summary_matches(target, rendered):
                 raise XedFormatError(f"coverage summary is stale: regenerate {target}")
         else:
             for source in (args.catalog, args.support):
