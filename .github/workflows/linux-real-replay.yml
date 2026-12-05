@@ -46,12 +46,17 @@ jobs:
           printf 'exit=%s\n' "$status" | tee result.txt
           cat stop.log
           tail -c 16384 serial.log
-          # Consume the whole stream: grep -q can close the pipe early,
-          # causing tr to fail with SIGPIPE under pipefail.
-          if tr -d '\r' < serial.log | grep -Fx SKRILLEX_INIT_OK > /dev/null; then
-            echo 'LINUX_INIT_MARKER=observed' | tee -a result.txt
+          # Read all bytes; only exact complete LF/CRLF marker lines qualify.
+          if marker=$(python3 -c 'import sys; f = open(sys.argv[1], "rb"); found = False
+          with f:
+              for line in f:
+                  if line in (b"SKRILLEX_INIT_OK\n", b"SKRILLEX_INIT_OK\r\n"):
+                      found = True
+          print("observed" if found else "not_observed")' serial.log); then
+            echo "LINUX_INIT_MARKER=$marker" | tee -a result.txt
           else
-            echo 'LINUX_INIT_MARKER=not_observed' | tee -a result.txt
+            echo 'LINUX_INIT_MARKER=scan_error' | tee -a result.txt
+            exit 1
           fi
           # Diagnostic success means a recorded runtime stop or bounded timeout,
           # not a successful Linux boot. Invalid inputs/crashes fail this job.
