@@ -270,6 +270,30 @@ class CatalogAndCoverageTests(unittest.TestCase):
                     self.assertIs(caught.exception.__cause__, failure)
                     self.assertEqual(discover_instruction_files(root, "base"), [instruction])
 
+    def test_build_catalog_root_resolution_fails_before_discovery(self) -> None:
+        root = self.xed_root.resolve()
+        original_resolve = Path.resolve
+        for kind in (OSError, RuntimeError, ValueError):
+            with self.subTest(kind=kind):
+                failure = kind("injected build root resolution failure")
+
+                def fail(path, *args, **kwargs):
+                    if path == root:
+                        raise failure
+                    return original_resolve(path, *args, **kwargs)
+
+                with patch.object(Path, "resolve", fail), patch(
+                    "tools.isa.xed_model.discover_instruction_files"
+                ) as discover:
+                    with self.assertRaises(XedFormatError) as caught:
+                        build_catalog(root, SOURCE, "base")
+                    discover.assert_not_called()
+                self.assertEqual(str(caught.exception),
+                                 f"{root}: cannot resolve XED path: {root}")
+                self.assertIs(caught.exception.__cause__, failure)
+        self.assertEqual(canonical_json_bytes(build_catalog(root, SOURCE, "base")),
+                         canonical_json_bytes(self.catalog))
+
     def test_xed_text_utf8_errors_have_source_and_cause(self) -> None:
         config = self.xed_root / "datafiles" / "files.cfg"
         instruction = config.parent / "xed-mini.xed.txt"
