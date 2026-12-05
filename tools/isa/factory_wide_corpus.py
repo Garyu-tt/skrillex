@@ -6,6 +6,8 @@ from types import SimpleNamespace as N
 import sys
 from tools.isa.sleigh_usir import Compiler,render_c,Unsupported
 
+REGISTER_SEED=0x123456789abcdef0
+
 def tmp(offset,bits): return N(size=bits//8,space=N(name="unique"),offset=offset)
 def imm(value,bits): return N(size=bits//8,space=N(name="const"),offset=value)
 def reg(name): return N(size=8,space=N(name="register"),getRegisterName=lambda:name)
@@ -14,7 +16,8 @@ def op(name,out,*args): return N(opcode=N(name=name),output=out,inputs=args)
 def build(out):
     out.mkdir(parents=True,exist_ok=True)
     c=['#include "skrillex/usir.h"','#include "skrillex/aarch64_emit.h"',
-       '#include "skrillex/native_code.h"','#include <assert.h>','#include <stdio.h>','#include <string.h>']
+       '#include "skrillex/native_code.h"','#include <assert.h>','#include <stdio.h>','#include <string.h>',
+       f'#define REGISTER_SEED UINT64_C(0x{REGISTER_SEED:x})']
     rows=[]
     for w in (128,256,512):
         mask=(1<<w)-1
@@ -39,6 +42,24 @@ def build(out):
                 p.put_limbs(x,p.limbs(imm(a,w)))
                 p.lower(op(name,z,x,imm(n,32)))
                 emit_case(c,rows,p,z,w,expected&mask,name)
+    # Register-derived unary operations: the compiler cannot assume the GPR
+    # inputs are constants. Include both an immediate borrow and zero low limbs.
+    for w in (128,256,512):
+        mask=(1<<w)-1
+        for zero_low in (False,True):
+            for name in ("INT_NEGATE","INT_2COMP"):
+                p=Compiler(); x,z=tmp(0,w),tmp(256,w)
+                limbs=[]; a=0
+                for i in range(w//64):
+                    value=p.read(reg("R"+str(8+i)))
+                    initial=REGISTER_SEED+8+i
+                    if zero_low and i<w//64-1:
+                        value=p.binary("IXOR",value,p.const(initial)); initial=0
+                    limbs.append(value); a|=initial<<(64*i)
+                p.put_limbs(x,limbs); p.lower(op(name,z,x))
+                expected=(~a if name=="INT_NEGATE" else -a)&mask
+                assert any(node["op"]=="GET_REGISTER" for node in p.nodes)
+                emit_case(c,rows,p,z,w,expected,name+("_ZERO_LOW" if zero_low else "_GPR"))
     # Cross-limb SUBPIECE, PIECE and sign/zero extension.
     for offset in (1,7,8,9,15,16,24):
         p=Compiler()
@@ -69,7 +90,7 @@ int main(void) {
         UsirProgram p; usir_program_init(&p);
         assert(cases[i].build(&p));
         UsirMachine initial={.flags=0x65,.defined_flags=0x7f};
-        for(unsigned j=0;j<32;++j) initial.registers[j]=UINT64_C(0x123456789abcdef0)+j;
+        for(unsigned j=0;j<32;++j) initial.registers[j]=REGISTER_SEED+j;
         UsirMachine expected=initial,ref=initial;
         for(unsigned j=0;j<cases[i].n;++j) expected.registers[j]=cases[i].expected[j];
         assert(usir_execute(&p,&ref,NULL)==USIR_STATUS_OK);
