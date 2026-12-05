@@ -305,7 +305,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(rendered)
-    except (XedFormatError, KeyError, TypeError, ValueError) as error:
+    except (XedFormatError, KeyError, TypeError, ValueError, OSError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
     print(f"Validated {len(support['forms'])} evidence-backed entry claims.")
