@@ -484,6 +484,8 @@ def require_source_lock(value: object, path: Path) -> dict[str, object]:
         raise XedFormatError(f"{path}: revision must be a lowercase 40-digit Git SHA")
     if value.get("name") != "intel-xed":
         raise XedFormatError(f"{path}: unsupported source name {value.get('name')!r}")
+    if value.get("url") != "https://github.com/intelxed/xed":
+        raise XedFormatError(f"{path}: expected canonical Intel XED source URL")
     if value.get("license") != "Apache-2.0":
         raise XedFormatError(f"{path}: expected Intel XED Apache-2.0 license")
     if value.get("default_scope") not in ("base", "all"):
