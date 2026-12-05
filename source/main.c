@@ -1285,6 +1285,14 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  }
  if(repeat==0xf3&&op==0x90&&!os16&&!fs)goto completed;
  if(repeat)goto unsupported;
+ if(op==0x27||op==0x2f){ /* DAA/DAS: adjust AL using the original AF/CF. OF is undefined. */
+  unsigned old=r[0]&255u,carry=cflag,low=(old&15u)>9u||aflag,high=old>0x99u||carry;
+  unsigned correction=(low?6u:0u)+(high?0x60u:0u);
+  unsigned result=(op==0x27?ga(old,correction):gs(old,correction))&255u;
+  aflag=low;cflag=high||(op==0x2f&&low&&old<6u);
+  r[0]=(r[0]&0xffffff00u)|result;commonflags(result);sflag=result>>7;
+  goto completed;
+ }
  if(op==0xd5){ /* AAD imm8 always operates on AX. */
   unsigned radix=byte();
   if(fault)return 0;
