@@ -138,11 +138,15 @@ def parse_records(text: str, source: str) -> list[XedRecord]:
 
 def _read_xed_text(path: Path, source: str) -> str:
     try:
-        return path.read_text(encoding="utf-8")
+        # A single encoding signature at byte zero is not record content.
+        text = path.read_text(encoding="utf-8-sig")
     except UnicodeDecodeError as error:
         raise XedFormatError(f"{source}: input is not UTF-8") from error
     except OSError as error:
         raise XedFormatError(f"{source}: cannot read XED input: {error}") from error
+    if text.startswith("\ufeff"):
+        raise XedFormatError(f"{source}: repeated UTF-8 signature")
+    return text
 
 
 def parse_xed_file(path: Path, relative_to: Path) -> list[XedRecord]:
