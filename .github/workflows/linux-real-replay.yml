@@ -14,11 +14,14 @@ jobs:
       - name: Build direct replay and test synthetic entry
         run: make -j2 check-linux-replay
       - name: Obtain Ubuntu archive kernel and record exact inputs
+        id: obtain
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p build/real-linux
+          # Publish evidence only from a newly created receipt directory.
+          mkdir build/real-linux
           cd build/real-linux
+          printf 'evidence_ready=true\n' >> "$GITHUB_OUTPUT"
           sudo apt-get update
           # Consume all output: early awk exit can SIGPIPE apt-cache under pipefail.
           package=$(apt-cache depends --important linux-image-virtual | awk '!found && $1=="Depends:" && $2 ~ /^linux-image-[0-9].*-generic$/ {print $2; found=1}')
@@ -89,7 +92,7 @@ jobs:
             if [ "$status" = 3 ]; then grep -q '^stop=' short-stop.log; fi
           fi
       - name: Publish diagnostic evidence
-        if: always()
+        if: ${{ always() && steps.obtain.outputs.evidence_ready == 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: linux-real-kernel-diagnostic
