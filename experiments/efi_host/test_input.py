@@ -87,6 +87,20 @@ def main(runner, control):
         probe.write_bytes(fixture)
         check(2, "budget 4096 exhausted after 4096 instructions at 0x11000")
         check(2, "budget 4100 exhausted after 4100 instructions at 0x11000", extra=("1", "4100"))
+        check(2, "budget 65536 exhausted after 65536 instructions at 0x11000",
+              extra=("1", "65536"))
+        # Two setup instructions, 32766 pairs of SUB/JNZ, XOR and RET:
+        # exactly 65536 instructions. One fewer leaves RIP at RET.
+        payload = bytes.fromhex("31 c0 b9 fe 7f 00 00 83 e9 01 75 fb 31 c0 c3")
+        fixture = bytearray(image)
+        raw_size = struct.unpack_from("<I", image, section + 16)[0]
+        assert len(payload) <= raw_size
+        struct.pack_into("<I", fixture, section + 8, len(payload))
+        fixture[raw:raw+len(payload)] = payload
+        probe.write_bytes(fixture)
+        check(2, "budget 65535 exhausted after 65535 instructions at 0x1100e",
+              extra=("1", "65535"))
+        check(0, "EFI return 0x0", extra=("1", "65536"))
         for invalid in ("0", "65537", "12x"):
             check(2, "budget must be 1..65536", extra=("1", invalid))
         enlarged = bytearray(image)
