@@ -102,18 +102,35 @@ def build(out):
             pf=(v&255).bit_count()%2==0
             flags=64|int(cf)|(int(pf)<<1)|(int(af)<<2)|(int(v==0)<<3)|(int(bool(v&sign))<<4)|(int(of)<<5)
             expected=seed if op=="cmp" else ((seed&~mask) if w<32 else 0)|v
-            flag_cases.append((f"{op} {a},{b}",expected,flags))
-    asm=".intel_syntax noprefix\n.text\n"+"\n".join(a+"\n.balign 16,0x90" for a,_,_ in flag_cases)+"\n"
+            flag_cases.append((f"{op} {a},{b}",expected,flags,w,"INT_ADD" if op=="add" else "INT_SUB"))
+        # Borrow across bit 3 must set AF. All four low lanes end in zero.
+        v=(x-1)&mask
+        flags=64|int(x==0)|(int((v&255).bit_count()%2==0)<<1)|4|(int(v==0)<<3)|(int(bool(v&sign))<<4)|(int(x==sign)<<5)
+        flag_cases.append((f"sub {a},1",((seed&~mask) if w<32 else 0)|v,flags,w,"INT_SUB"))
+    # AH=0xde, plus 3 crosses the low nibble and preserves AL.
+    x=(seed>>8)&255
+    v=(x+3)&255
+    flags=64|int(x+3>255)|(int((v&255).bit_count()%2==0)<<1)|(int(bool((x^3^v)&16))<<2)|(int(v==0)<<3)|(int(bool(v&128))<<4)|(int(bool((~(x^3)&(x^v))&128))<<5)
+    flag_cases.append(("add ah,3",(seed&~0xff00)|(v<<8),flags,8,"INT_ADD"))
+    asm=".intel_syntax noprefix\n.text\n"+"\n".join(a+"\n.balign 16,0x90" for a,_,_,_,_ in flag_cases)+"\n"
     (out/"flags.s").write_text(asm)
     subprocess.run(["as","--64","-o",str(out/"flags.o"),str(out/"flags.s")],check=True)
     subprocess.run(["objcopy","-O","binary","-j",".text",str(out/"flags.o"),str(out/"flags.bin")],check=True)
     raw_flags=(out/"flags.bin").read_bytes()
     assert len(raw_flags)==16*len(flag_cases)
-    for i,(asm,ra,flags) in enumerate(flag_cases):
-        graph=compile_one(raw_flags[i*16:i*16+15],flag_contract={"defined":list(range(6)),"undefined":[]})
+    for i,(asm,ra,flags,width,operation) in enumerate(flag_cases):
+        graph=compile_one(raw_flags[i*16:i*16+15],flag_contract={"defined":list(range(6)),"undefined":[],
+                          "auxiliary_from":{"operation":operation,"width":width}})
         name=f"candidate_{len(rows)}"
         generated.append(render_c(graph,name))
         rows.append(f'    {{{name},UINT64_C({ra}),UINT64_C({other}),{graph["length"]},"{asm}",{flags}}},')
+    # Do not admit incomplete or mismatched AF contracts.
+    for contract in ({"defined":list(range(6)),"undefined":[]},
+                     {"defined":list(range(6)),"undefined":[],"auxiliary_from":{"operation":"INT_SUB","width":8}},
+                     {"defined":list(range(6)),"undefined":[],"auxiliary_from":{"operation":"INT_ADD","width":16}}):
+        try: compile_one(bytes.fromhex("00c8"),flag_contract=contract)
+        except Unsupported: pass
+        else: raise AssertionError("incorrect AF contract admitted")
     # Explicit negative controls: unsupported architectural effects are not NOPs.
     for raw_hex in ("488b01","c3","0f20c0","4801c8"):
         try: compile_one(bytes.fromhex(raw_hex))
