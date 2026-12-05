@@ -84,6 +84,26 @@ class XedParserTests(unittest.TestCase):
         self.assertEqual(form["iforms"], [])
         self.assertEqual(form["patterns"][0]["constraints"], ["not64"])
 
+    def test_empty_iform_is_not_counted_as_an_instruction_form(self) -> None:
+        source = "datafiles/iform-mini.txt"
+        for body, line in (("IFORM:\n", 3),
+                           ("IFORM: \t \n", 3),
+                           ("IFORM: VALID\nIFORM:\n", 4),
+                           ("IFORM:\nIFORM: VALID\n", 3)):
+            with self.subTest(body=body):
+                record, = parse_records("{\nICLASS: NOP\n" + body + "PATTERN: 0x90\n}\n", source)
+                with self.assertRaisesRegex(XedFormatError, rf"^{source}:{line}: empty IFORM$"):
+                    normalize_record(record, REVISION)
+        for body, expected in (("", []),
+                               ("IFORM: NOP\n", ["NOP"]),
+                               ("IFORM: NOP\nIFORM: NOP_ALT\n", ["NOP", "NOP_ALT"])):
+            with self.subTest(body=body):
+                record, = parse_records("{\nICLASS: NOP\n" + body + "PATTERN: 0x90\n}\n", source)
+                form = normalize_record(record, REVISION)
+                assert form is not None
+                self.assertEqual(form["iforms"], expected)
+                self.assertTrue(form["id"].startswith("xed:"))
+
     def test_stable_id_ignores_path_and_line_movement(self) -> None:
         shifted = parse_records("\n\n\n" + self.text, "elsewhere/copied.xed.txt")
         original_ids = [normalize_record(record, REVISION)["id"] for record in self.records]
