@@ -385,9 +385,26 @@ def canonical_json_bytes(value: object) -> bytes:
     """Serialize generated artifacts reproducibly."""
 
     try:
-        return (
+        encoded = (
             json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True, allow_nan=False) + "\n"
         ).encode("utf-8")
+        # The encoder accepts non-string mapping keys and silently converts them
+        # to strings. Check after encoding to preserve existing error diagnostics
+        # (e.g. nonfinite keys and cycles), including nested containers.
+        pending = [value]
+        seen = set()
+        while pending:
+            item = pending.pop()
+            if not isinstance(item, (dict, list, tuple)) or id(item) in seen:
+                continue
+            seen.add(id(item))
+            if isinstance(item, dict):
+                if any(not isinstance(key, str) for key in item):
+                    raise TypeError("JSON object keys must be strings")
+                pending.extend(item.values())
+            else:
+                pending.extend(item)
+        return encoded
     except UnicodeEncodeError as error:
         raise XedFormatError("canonical JSON contains text that cannot be encoded as UTF-8") from error
     except ValueError as error:
