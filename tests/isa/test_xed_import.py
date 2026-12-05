@@ -415,6 +415,41 @@ class CatalogAndCoverageTests(unittest.TestCase):
                     self.assertEqual(build_catalog(root, SOURCE, "base"), self.catalog)
                 self.assertEqual(build_catalog(root, SOURCE, "all"), expected)
 
+    def test_dangling_extension_symlinks_fail_closed_and_recover(self) -> None:
+        root = self.xed_root.resolve()
+        base = discover_instruction_files(root, "base")
+        extension = root / "datafiles" / "zz-extension"
+        extension.mkdir()
+        config = extension / "files-extra.cfg"
+        real_config = extension / "real.cfg"
+        instruction = extension / "alias.txt"
+        real_instruction = extension / "real.txt"
+        real_config.write_text("dec-instructions: alias.txt\n", encoding="utf-8")
+        real_instruction.write_bytes(base[0].read_bytes())
+        try:
+            config.symlink_to(real_config.name)
+            instruction.symlink_to(real_instruction.name)
+        except (OSError, NotImplementedError) as error:
+            self.skipTest(f"symlink unavailable: {error}")
+        expected = [*base, real_instruction]
+        self.assertEqual(discover_instruction_files(root, "all"), expected)
+        for target, diagnostic in (
+            (real_config, f"XED configuration not found: {config}"),
+            (real_instruction, f"{config}:1: instruction file not found: alias.txt"),
+        ):
+            with self.subTest(target=target):
+                saved = target.with_suffix(".saved")
+                target.rename(saved)
+                try:
+                    self.assertEqual(discover_instruction_files(root, "base"), base)
+                    with self.assertRaises(XedFormatError) as caught:
+                        discover_instruction_files(root, "all")
+                    self.assertEqual(str(caught.exception), diagnostic)
+                finally:
+                    saved.rename(target)
+                self.assertEqual(discover_instruction_files(root, "all"), expected)
+                self.assertEqual(discover_instruction_files(root, "base"), base)
+
     def test_all_scope_scan_errors_refuse_partial_catalog(self) -> None:
         root = self.xed_root.resolve()
         datafiles = root / "datafiles"
