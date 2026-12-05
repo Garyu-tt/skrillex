@@ -628,6 +628,45 @@ class CatalogAndCoverageTests(unittest.TestCase):
         with self.assertRaisesRegex(XedFormatError, "escapes the repository"):
             validate_support(self.catalog, support, self.xed_root)
 
+
+    def test_evidence_paths_with_real_links(self) -> None:
+        from tools.isa.coverage import _validate_evidence
+
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp).resolve()
+            root = parent / "repo"
+            root.mkdir()
+            inside = root / "inside.txt"
+            inside.write_text("inside", encoding="utf-8")
+            outside = parent / "outside.txt"
+            outside.write_text("outside", encoding="utf-8")
+            (root / "directory").mkdir()
+            try:
+                (root / "inside-link").symlink_to(inside)
+                (root / "outside-link").symlink_to(outside)
+                (root / "dangling-link").symlink_to(root / "missing")
+                (root / "directory-link").symlink_to(
+                    root / "directory", target_is_directory=True
+                )
+            except OSError as error:
+                if os.name == "nt":
+                    self.skipTest(f"symlinks unavailable: {error}")
+                raise
+            for kind in ("test", "code"):
+                for name, diagnostic in (
+                    ("directory", "does not exist"),
+                    ("directory-link", "does not exist"),
+                    ("outside-link", "escapes the repository"),
+                    ("dangling-link", "does not exist"),
+                ):
+                    with self.subTest(kind=kind, name=name):
+                        with self.assertRaisesRegex(XedFormatError, diagnostic):
+                            _validate_evidence([f"{kind}:{name}::fixture"], "form.decode", root)
+                for name in ("inside.txt", "inside-link"):
+                    with self.subTest(kind=kind, name=name):
+                        evidence = [f"{kind}:{name}::fixture"]
+                        self.assertEqual(_validate_evidence(evidence, "form.decode", root), evidence)
+
     def test_command_alone_cannot_mark_a_stage_verified(self) -> None:
         form_id = self.catalog["forms"][0]["id"]
         support = empty_support()
