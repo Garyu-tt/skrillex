@@ -379,8 +379,11 @@ def load_json(path: Path) -> object:
             result[key] = value
         return result
 
+    def reject_constant(token: str) -> object:
+        raise XedFormatError(f"{path}: invalid JSON constant {token}")
+
     try:
-        return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=reject_duplicate_keys)
+        return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=reject_duplicate_keys, parse_constant=reject_constant)
     except json.JSONDecodeError as error:
         raise XedFormatError(f"{path}: invalid JSON: {error}") from error
 

@@ -153,6 +153,20 @@ class JsonInputTests(unittest.TestCase):
             with self.assertRaisesRegex(XedFormatError, "invalid JSON"):
                 load_json(path)
 
+    def test_non_json_constants_are_rejected(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "input.json"
+            for token in ("NaN", "Infinity", "-Infinity"):
+                for raw in (token, '{"meta": [' + token + ']}'):
+                    with self.subTest(raw=raw):
+                        path.write_text(raw, encoding="utf-8")
+                        with self.assertRaisesRegex(XedFormatError, "invalid JSON constant") as caught:
+                            load_json(path)
+                        self.assertIn(str(path), str(caught.exception))
+                        self.assertIn(token, str(caught.exception))
+            path.write_text('{"labels": ["NaN", "Infinity", "-Infinity"], "number": 1.5}', encoding="utf-8")
+            self.assertEqual(load_json(path), {"labels": ["NaN", "Infinity", "-Infinity"], "number": 1.5})
+
 
 class EvidencePathTests(unittest.TestCase):
     def test_resolution_errors_are_domain_errors(self):
