@@ -13,7 +13,7 @@ def main(runner, control):
         probe = Path(directory) / "input.efi"
 
         def check(status, message, kib=40, extra=()):
-            result = subprocess.run([runner, str(kib), probe, *extra], capture_output=True, text=True)
+            result = subprocess.run([runner, str(kib), probe, *extra], capture_output=True, text=True, timeout=60)
             assert result.returncode == status, result
             assert message in result.stdout + result.stderr, result
 
@@ -60,8 +60,8 @@ def main(runner, control):
             if symbol == "POOL":
                 source = asm.with_name("pool.S")
             args = ["--defsym", symbol + "=1"] if symbol else []
-            subprocess.run(["as", "--64", *args, "-o", obj, source], check=True)
-            subprocess.run(["objcopy", "-O", "binary", "-j", ".text", obj, binary], check=True)
+            subprocess.run(["as", "--64", *args, "-o", obj, source], check=True, timeout=30)
+            subprocess.run(["objcopy", "-O", "binary", "-j", ".text", obj, binary], check=True, timeout=30)
             payload = binary.read_bytes()
             fixture = bytearray(image)
             section = pe + 24 + struct.unpack_from("<H", image, pe + 20)[0]
