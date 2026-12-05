@@ -463,6 +463,44 @@ class CatalogAndCoverageTests(unittest.TestCase):
         finally:
             base.write_bytes(original)
 
+    def test_conflicting_record_metadata_cannot_be_merged_as_provenance(self) -> None:
+        root = self.xed_root.resolve()
+        datafiles = root / "datafiles"
+        original = FIXTURE.read_text(encoding="utf-8")
+        baseline = build_catalog(root, SOURCE, "all")
+        add = next(form for form in baseline["forms"] if form["iclass"] == "ADD")
+        for dirname in ("a-extension", "z-extension"):
+            extension = datafiles / dirname
+            extension.mkdir()
+            config = extension / "files-extra.cfg"
+            duplicate = extension / "extra.txt"
+            try:
+                config.write_text("dec-instructions: extra.txt\n", encoding="utf-8")
+                for old, new in (
+                    ("CATEGORY   : BINARY", "CATEGORY   : MISC"),
+                    ("EXTENSION  : BASE", "EXTENSION  : FUTURE"),
+                    ("ISA_SET    : I86", "ISA_SET    : FUTURE"),
+                    ("of-mod sf-mod", "of-u sf-mod"),
+                ):
+                    with self.subTest(directory=dirname, field=old):
+                        self.assertEqual(original.count(old), 1)
+                        duplicate.write_text(original.replace(old, new), encoding="utf-8")
+                        self.assertEqual(build_catalog(root, SOURCE, "base"), self.catalog)
+                        with self.assertRaises(XedFormatError) as caught:
+                            build_catalog(root, SOURCE, "all")
+                        self.assertEqual(str(caught.exception), f"stable ID collision for {add['id']}")
+                        duplicate.write_text(original, encoding="utf-8")
+                        recovered = build_catalog(root, SOURCE, "all")
+                        self.assertEqual(recovered["statistics"]["catalogued_forms"],
+                                         baseline["statistics"]["catalogued_forms"])
+                        merged = next(form for form in recovered["forms"] if form["id"] == add["id"])
+                        self.assertEqual(len(merged["provenance"]), 2)
+            finally:
+                duplicate.unlink(missing_ok=True)
+                config.unlink(missing_ok=True)
+                extension.rmdir()
+            self.assertEqual(build_catalog(root, SOURCE, "all"), baseline)
+
     def test_all_scope_rejects_directory_named_extension_config(self) -> None:
         root = self.xed_root.resolve()
         expected = {scope: build_catalog(root, SOURCE, scope)
