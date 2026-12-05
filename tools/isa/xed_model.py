@@ -280,7 +280,7 @@ def discover_instruction_files(xed_root: Path, scope: str) -> list[Path]:
     else:
         raise XedFormatError(f"unsupported catalog scope: {scope}")
     files: set[Path] = set()
-    directive = re.compile(r"^\s*dec-instructions\s*:\s*([^#\s]+)")
+    directive = re.compile(r"^\s*dec-instructions\s*:\s*([^#\s]*)")
     for config in configs:
         if not config.resolve().is_relative_to(xed_root):
             raise XedFormatError(f"{config}: configuration escapes XED root")
@@ -291,6 +291,8 @@ def discover_instruction_files(xed_root: Path, scope: str) -> list[Path]:
             if not match:
                 continue
             value = match.group(1).strip("\"'")
+            if not value:
+                raise XedFormatError(f"{config}:{line_number}: empty dec-instructions path")
             instruction_file = (config.parent / value).resolve()
             if not instruction_file.is_relative_to(xed_root):
                 raise XedFormatError(
