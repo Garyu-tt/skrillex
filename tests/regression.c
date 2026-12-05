@@ -107,6 +107,35 @@ static void aad_radix_matrix(void){
  }
  dflag=old_df;image=NULL;size=0;
 }
+
+/* CMOVcc reads a memory operand even when the condition is false. */
+static void cmov_fault_fixture(void){
+ uint8_t program[]={0x0f,0x40,0x0c,0x25,8,0,0x40,0,0x78,0x56,0x34,0x12};
+ static const unsigned lengths[]={2,3,4,5,6,7,8,9,10,11};
+ image=program;base=0x400000;
+ for(unsigned cc=0;cc<16;cc++)for(unsigned seed=0;seed<128;seed++){
+  unsigned cf=seed&1u,zf=(seed>>1)&1u,sf=(seed>>2)&1u,of=(seed>>3)&1u,pf=(seed>>4)&1u,af=(seed>>5)&1u,df=(seed>>6)&1u;
+  unsigned truth[]={of,!of,cf,!cf,zf,!zf,cf||zf,!cf&&!zf,sf,!sf,pf,!pf,sf!=of,sf==of,zf||sf!=of,!zf&&sf==of};
+  for(unsigned k=0;k<sizeof lengths/sizeof lengths[0];k++){
+   uint32_t before[8],expected[8];uint8_t bytes[sizeof program];TraceEntry trace_before[TRACE_LEN];
+   program[1]=(uint8_t)(0x40+cc);size=lengths[k];ip=base;fault=0;
+   for(unsigned j=0;j<8;j++)r[j]=0x12345670u+j;
+   memcpy(before,r,sizeof before);memcpy(expected,r,sizeof expected);memcpy(bytes,program,sizeof bytes);
+   cflag=cf;zflag=zf;sflag=sf;oflag=of;pflag=pf;aflag=af;dflag=df;
+   unsigned before_steps=steps,before_trace=trace_count;memcpy(trace_before,trace_ring,sizeof trace_before);
+   assert(!step()&&fault&&ip==base);
+   assert(!memcmp(before,r,sizeof before)&&!memcmp(bytes,program,sizeof bytes));
+   assert(cflag==cf&&zflag==zf&&sflag==sf&&oflag==of&&pflag==pf&&aflag==af&&dflag==df);
+   assert(steps==before_steps&&trace_count==before_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+   size=sizeof program;fault=0;if(truth[cc])expected[1]=0x12345678u;
+   assert(step()&&!fault&&ip==base+8);
+   assert(!memcmp(expected,r,sizeof expected)&&!memcmp(bytes,program,sizeof bytes));
+   assert(cflag==cf&&zflag==zf&&sflag==sf&&oflag==of&&pflag==pf&&aflag==af&&dflag==df);
+   assert(steps==before_steps+1&&trace_count==before_trace+1);
+  }
+ }
+ fault=0;image=NULL;size=0;
+}
 static void xadd_fixture(void){
  static const uint8_t code[]={
   0x0f,0xc1,0xd8, /* xadd eax, ebx */
@@ -655,4 +684,4 @@ static void d3d_fixture(void){
  assert(d3d_fixture_call(com_token(dev,2),(uint32_t[]){dev},1)==0&&!color_buffer&&!depth_buffer&&!d3d_root.refs);
  d3d_cleanup();free(image);free(stack);free(heap);image=stack=heap=NULL;size=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();cmov_fault_fixture();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
