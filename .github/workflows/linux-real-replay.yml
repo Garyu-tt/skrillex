@@ -20,10 +20,11 @@ jobs:
           mkdir -p build/real-linux
           cd build/real-linux
           sudo apt-get update
+          # Parse stable English apt-cache labels regardless of runner locale.
           # Consume all output: early awk exit can SIGPIPE apt-cache under pipefail.
-          package=$(apt-cache depends --important linux-image-virtual | awk '!found && $1=="Depends:" && $2 ~ /^linux-image-[0-9].*-generic$/ {print $2; found=1}')
+          package=$(LC_ALL=C apt-cache depends --important linux-image-virtual | awk '!found && $1=="Depends:" && $2 ~ /^linux-image-[0-9].*-generic$/ {print $2; found=1}')
           test -n "$package"
-          version=$(apt-cache policy "$package" | awk '!found && $1=="Candidate:" {print $2; found=1}')
+          version=$(LC_ALL=C apt-cache policy "$package" | awk '!found && $1=="Candidate:" {print $2; found=1}')
           test -n "$version"
           test "$version" != "(none)"
           apt-get download "$package=$version"
