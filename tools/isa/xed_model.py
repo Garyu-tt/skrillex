@@ -23,7 +23,7 @@ from typing import Iterable, Iterator
 
 SCHEMA_VERSION = 1
 _FIELD_RE = re.compile(r"^([A-Za-z0-9_-]+)\s*:\s*(.*)$")
-_HEX_BYTE_RE = re.compile(r"^0x[0-9A-Fa-f]{2}$")
+_HEX_BYTE_RE = re.compile(r"^0[xX][0-9A-Fa-f]{2}$")
 _ACCESS_QUALIFIERS = {
     "r",
     "w",
