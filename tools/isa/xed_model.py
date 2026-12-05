@@ -338,6 +338,9 @@ def discover_instruction_files(xed_root: Path, scope: str) -> list[Path]:
                 raise XedFormatError(f"{config}:{line_number}: empty dec-instructions path")
             if "\x00" in value:
                 raise XedFormatError(f"{config}:{line_number}: NUL in dec-instructions path")
+            # A directive names one path; only whitespace or an inline comment may follow it.
+            if line[match.end():].split("#", 1)[0].strip():
+                raise XedFormatError(f"{config}:{line_number}: trailing text after dec-instructions path")
             instruction_file = _resolve_xed_path(config.parent / value, f"{config}:{line_number}")
             if not instruction_file.is_relative_to(xed_root):
                 raise XedFormatError(
