@@ -234,6 +234,11 @@ def normalize_record(record: XedRecord, revision: str) -> dict[str, object] | No
     iclasses = fields.get("ICLASS", [])
     if not iclasses:
         return None
+    patterns = fields.get("PATTERN", [])
+    if not patterns or any(not pattern for pattern in patterns):
+        raise XedFormatError(
+            f"{record.source}:{record.start_line}: instruction record requires nonempty PATTERN"
+        )
     identity: dict[str, object] = {
         "iclass": iclasses,
         "iform": fields.get("IFORM", []),
