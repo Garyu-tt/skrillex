@@ -46,14 +46,15 @@ jobs:
           printf 'exit=%s\n' "$status" | tee result.txt
           cat stop.log
           tail -c 16384 serial.log
-          # Read all bytes; only exact complete LF/CRLF marker lines qualify.
+          # Read all bytes in bounded pieces; never match the suffix of a long line.
           scan_init_marker() {
             local marker
-            if marker=$(python3 -c 'import sys; f = open(sys.argv[1], "rb"); found = False
-          with f:
-              for line in f:
-                  if line in (b"SKRILLEX_INIT_OK\n", b"SKRILLEX_INIT_OK\r\n"):
+            if marker=$(python3 -c 'import sys; found = False; at_start = True
+          with open(sys.argv[1], "rb") as f:
+              while chunk := f.readline(64):
+                  if at_start and chunk in (b"SKRILLEX_INIT_OK\n", b"SKRILLEX_INIT_OK\r\n"):
                       found = True
+                  at_start = chunk.endswith(b"\n")
           print("observed" if found else "not_observed")' "$1"); then
               echo "$2=$marker" | tee -a result.txt
             else
