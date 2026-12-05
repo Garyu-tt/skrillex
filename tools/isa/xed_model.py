@@ -63,6 +63,9 @@ def _logical_lines(text: str, source: str | None = None) -> Iterator[tuple[int, 
     parts: list[str] = []
     start_line = 0
     for line_number, raw in enumerate(text.splitlines(), 1):
+        if "\x00" in raw:
+            prefix = f"{source}:" if source is not None else ""
+            raise XedFormatError(f"{prefix}{line_number}: NUL in XED instruction text")
         stripped = raw.strip()
         if not start_line and (not stripped or stripped.startswith("#")):
             continue
