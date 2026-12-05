@@ -74,7 +74,7 @@ def main(argv: list[str] | None = None) -> int:
                 f"XED revision mismatch: lock has {expected_revision}, checkout has {actual_revision}"
             )
         scope = args.scope or str(source["default_scope"])
-        catalog = build_catalog(args.xed_root.resolve(), source, scope)
+        catalog = build_catalog(args.xed_root, source, scope)
         data = canonical_json_bytes(catalog)
         _write_or_check(data, args.output, args.check)
     except XedFormatError as error:
