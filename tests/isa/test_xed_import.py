@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from pathlib import Path
 import shutil
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -159,6 +161,38 @@ class CatalogAndCoverageTests(unittest.TestCase):
         config.symlink_to(outside)
         with self.assertRaisesRegex(XedFormatError, "configuration escapes XED root"):
             discover_instruction_files(self.xed_root, "base")
+
+    def test_xed_text_utf8_errors_have_source_and_cause(self) -> None:
+        config = self.xed_root / "datafiles" / "files.cfg"
+        instruction = config.parent / "xed-mini.xed.txt"
+        for path in (config, instruction):
+            with self.subTest(path=path):
+                original = path.read_bytes()
+                try:
+                    path.write_bytes(b"\xff")
+                    with self.assertRaisesRegex(XedFormatError, re.escape(path.name) + ": input is not UTF-8") as caught:
+                        build_catalog(self.xed_root, SOURCE, "base")
+                    self.assertIsInstance(caught.exception.__cause__, UnicodeDecodeError)
+                finally:
+                    path.write_bytes(original)
+                self.assertEqual(build_catalog(self.xed_root, SOURCE, "base"), self.catalog)
+
+    def test_xed_text_read_errors_have_source_and_cause(self) -> None:
+        config = self.xed_root / "datafiles" / "files.cfg"
+        instruction = config.parent / "xed-mini.xed.txt"
+        original_read = Path.read_text
+        for path in (config, instruction):
+            with self.subTest(path=path):
+                def fail(target, *args, **kwargs):
+                    if target == path.resolve():
+                        raise PermissionError("injected read refusal")
+                    return original_read(target, *args, **kwargs)
+
+                with patch.object(Path, "read_text", fail):
+                    with self.assertRaisesRegex(XedFormatError, re.escape(path.name) + ": cannot read XED input") as caught:
+                        build_catalog(self.xed_root, SOURCE, "base")
+                    self.assertIsInstance(caught.exception.__cause__, PermissionError)
+                self.assertEqual(build_catalog(self.xed_root, SOURCE, "base"), self.catalog)
 
     def test_empty_overlay_makes_no_implicit_support_claims(self) -> None:
         counts = validate_support(self.catalog, empty_support(), REPO_ROOT)
