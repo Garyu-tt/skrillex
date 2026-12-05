@@ -439,3 +439,4 @@ $(BUILD_DIR)/linux-replay: tools/linux/replay.c $(X64_TEST) $(LINUX_BZIMAGE) $(H
 
 check-linux-replay: $(BUILD_DIR)/linux-replay
 	$(PYTHON) tests/linux_replay_cli.py "$(BUILD_DIR)/linux-replay"
+	$(PYTHON) tests/linux_replay_wrapper.py "$(BUILD_DIR)/linux-replay"
