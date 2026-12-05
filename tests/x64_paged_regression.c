@@ -3964,6 +3964,74 @@ static void verify_system_register_bts_immediate(SkrX64RunMode mode) {
     usir_program_free(&program);
 }
 
+static void verify_system_imul_word_family(SkrX64RunMode mode) {
+    const struct { int32_t source, factor; } cases[] = {
+        {0,-128},{32767,2},{-32768,-1},{-32768,1},{-129,127},{-7,-7},
+        {4660,-128},{3,32767},{-2,-32768}
+    };
+    for (unsigned form=0;form<3;++form) for (unsigned mem=0;mem<2;++mem)
+    for (size_t i=0;i<sizeof cases/sizeof cases[0];++i) {
+        const int32_t a=cases[i].source,b=cases[i].factor;
+        if (form==2 && (b < -128 || b > 127)) continue;
+        const int32_t full=a*b;
+        const uint16_t low=(uint16_t)full;
+        const uint64_t flags=(full < -32768 || full > 32767)?UINT64_C(0x801):0;
+        Fixture fixture;
+        init_fixture(&fixture);
+        uint8_t code[9];
+        size_t n=0;
+        code[n++]=0x66;
+        code[n++]=0x45; /* R8W destination, R9W or [R9+disp8] source. */
+        if (form==0) { code[n++]=0x0f; code[n++]=0xaf; }
+        else code[n++]=form==1?0x69:0x6b;
+        code[n++]=mem?0x41:0xc1;
+        if (mem) code[n++]=0x28;
+        if (form) code[n++]=(uint8_t)b;
+        if (form==1) code[n++]=(uint8_t)((uint16_t)b>>8);
+        memcpy(fixture.code[0],code,n);
+        fixture.data[0][0x28]=(uint8_t)a;
+        fixture.data[0][0x29]=(uint8_t)((uint16_t)a>>8);
+        uint8_t before[2][PAGE];
+        memcpy(before,fixture.data,sizeof before);
+        SkrX64Lapic lapic={0};
+        assert(skr_x64_lapic_map(&lapic,&fixture.machine,SKR_X64_LAPIC_BASE)==SKR_MACHINE_OK);
+        const SkrX64SystemConfig config={.idt={.cs=8,.ss=16},.lapic=&lapic};
+        const uint64_t upper=UINT64_C(0x123456789abc0000);
+        const uint64_t fixed=SKR_X64_INTERRUPT_RFLAGS_FIXED|UINT64_C(0x400);
+        SkrX64SystemState state={.registers={[8]=upper|(uint16_t)b,
+            [9]=mem?DATA_VA:upper|(uint16_t)a},.rip=CODE_VA,
+            .rflags=fixed|UINT64_C(0xd4)|(flags^UINT64_C(0x801)),
+            .defined_flags=SKR_X64_SYSTEM_DEFINED_FLAGS};
+        SkrX64SystemState initial=state;
+        SkrX64RunResult result;
+        const uint64_t leaf=get_entry(&fixture,3,DATA_VA);
+        if (mem) {
+            put_entry(&fixture,3,DATA_VA,0);
+            assert(skr_x64_run_system(&fixture.machine,&fixture.config,&config,CODE_VA,
+                   n,&state,1,mode,&result)==SKR_X64_RUN_INTERRUPT_FAULT);
+            assert(!result.instructions && state.rip==CODE_VA && state.cr2==DATA_VA+0x28);
+            assert(state.rflags==initial.rflags && state.defined_flags==initial.defined_flags);
+            assert(!memcmp(state.registers,initial.registers,sizeof state.registers));
+            assert(!memcmp(fixture.data,before,sizeof before));
+            assert(!get_entry(&fixture,3,DATA_VA));
+            put_entry(&fixture,3,DATA_VA,leaf & ~PTE_WRITE);
+        }
+        assert(skr_x64_run_system(&fixture.machine,&fixture.config,&config,CODE_VA,
+               n,&state,1,mode,&result)==SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions==1 && state.rip==CODE_VA+n);
+        assert((state.rflags & ~UINT64_C(0xd4))==(fixed|flags));
+        assert(state.defined_flags==(CMP_CF|CMP_OF|CMP_DF));
+        initial.registers[8]=upper|low;
+        assert(!memcmp(state.registers,initial.registers,sizeof state.registers));
+        assert(!memcmp(fixture.data,before,sizeof before));
+        if (mem) {
+            assert(result.memory_address==DATA_VA+0x28 && result.memory_width==2);
+            assert(get_entry(&fixture,3,DATA_VA)==((leaf & ~PTE_WRITE)|PTE_ACCESSED));
+        } else assert(!result.memory_width && !leaf_ad(&fixture,DATA_VA));
+        if (mode==SKR_X64_RUN_NATIVE) assert(result.native_blocks==1);
+    }
+}
+
 static void verify_system_register_imul(SkrX64RunMode mode) {
     const uint64_t sign64 = UINT64_C(0x8000000000000000);
     const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED;
@@ -5766,6 +5834,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_system_register_bt_register(mode);
     verify_system_register_bts_immediate(mode);
     verify_system_register_imul(mode);
+    verify_system_imul_word_family(mode);
     verify_system_accumulator_pair_sign_extension(mode);
     verify_system_accumulator_widening(mode);
     verify_system_register_inc(mode);

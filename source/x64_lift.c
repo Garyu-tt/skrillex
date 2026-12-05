@@ -541,7 +541,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
          !sign_accumulator_pair &&
          !(opcode == 0x90 && !rex) && opcode != 0xc1 &&
          !(system_mode && opcode == 0xd1) &&
-         !((multiply_immediate || multiply_register) && (rex & 8u))))
+         !((multiply_immediate || multiply_register) && ((rex & 8u) ||
+            (system_mode && segment == SKR_X64_ADDRESS_FLAT)))))
         return DECODE_UNSUPPORTED;
 
     DecodedInstruction decoded = {0};
@@ -591,7 +592,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         if (multiply_register) ++position; /* 0F AF */
         if (position == size) return DECODE_INCOMPLETE;
         const unsigned modrm = code[position++];
-        const unsigned count = !multiply_immediate ? 0 : opcode == 0x6b ? 1 : 4;
+        const unsigned count = !multiply_immediate ? 0 : opcode == 0x6b ? 1 :
+                               decoded.width == 16 ? 2 : 4;
         decoded.destination = ((modrm >> 3) & 7u) | reg_extension;
         decoded.alu_uses_immediate = multiply_immediate;
         if ((modrm >> 6) != 3u) {
@@ -1521,7 +1523,7 @@ static UsirValue multiply_register_overflow(UsirProgram *program, unsigned width
                                             UsirValue left, UsirValue right, UsirValue product) {
     UsirValue full_or_high;
     UsirValue sign_extension;
-    if (width == 32) {
+    if (width <= 32) {
         const UsirType i64 = usir_type_integer(64);
         const UsirValue wide_left = usir_emit_value(program, USIR_OP_SIGN_EXTEND, i64, &left, 1, 0, 0);
         const UsirValue wide_right = usir_emit_value(program, USIR_OP_SIGN_EXTEND, i64, &right, 1, 0, 0);
@@ -1543,7 +1545,7 @@ static int lift_multiply(UsirProgram *program, const DecodedInstruction *instruc
                               instruction->destination == instruction->source;
     const UsirValue factor = immediate
         ? constant(program, width, instruction->immediate & (UINT64_MAX >> (64 - width)))
-        : same_register ? source : read_register(program, width, instruction->destination);
+        : same_register ? source : read_move_register(program, width, instruction->destination, 0);
     const UsirValue value = binary(program, USIR_OP_IMUL, width, source, factor);
     if (!value) return 0;
     const UsirValue overflow = immediate
@@ -1558,7 +1560,7 @@ static int lift_multiply(UsirProgram *program, const DecodedInstruction *instruc
         if (usir_emit_effect(program, USIR_OP_UNDEFINE_FLAG,
                              NULL, 0, 0, undefined[i]) != USIR_STATUS_OK) return 0;
     }
-    return set_register(program, instruction->destination, value);
+    return write_move_register(program, width, instruction->destination, 0, value);
 }
 
 static int lift_bit_test_register(UsirProgram *program, const DecodedInstruction *instruction) {
@@ -1822,7 +1824,7 @@ static int lift_register_effect(UsirProgram *program,
     case X64_MULTIPLY_IMMEDIATE:
     case X64_MULTIPLY_REGISTER:
         return lift_multiply(program, instruction,
-                             read_register(program, instruction->width, instruction->source));
+                             read_move_register(program, instruction->width, instruction->source, 0));
     case X64_BIT_TEST_REGISTER:
         return lift_bit_test_register(program, instruction);
     case X64_BIT_TEST_IMMEDIATE:
