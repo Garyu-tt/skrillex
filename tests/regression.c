@@ -42,6 +42,31 @@ static void carry_alu8_matrix(void){
  pflag=old[4];aflag=old[5];dflag=old[6];
 }
 /* Truncated relative Jcc/JMP operands must leave the instruction restartable. */
+/* A truncated 0F escape is a fetch fault, not an unsupported extension. */
+static void truncated_escape_fixture(void){
+ uint8_t code[]={0x0f,0x31};
+ image=code;base=0x400000;
+ for(unsigned flags=0;flags<128;flags++){
+  for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
+  zflag=flags&1;sflag=flags>>1&1;cflag=flags>>2&1;oflag=flags>>3&1;
+  pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
+  uint32_t before[8];memcpy(before,r,sizeof before);
+  TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+  unsigned prior_steps=steps,prior_trace=trace_count;
+  size=1;ip=base;fault=0;
+  assert(!step()&&fault&&ip==base);
+  assert(steps==prior_steps&&trace_count==prior_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(!memcmp(before,r,sizeof before));
+  assert(zflag==(flags&1)&&sflag==(flags>>1&1)&&cflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+  size=sizeof code;fault=0;
+  assert(step()&&!fault&&ip==base+2&&steps==prior_steps+1&&trace_count==prior_trace+1);
+  assert(zflag==(flags&1)&&sflag==(flags>>1&1)&&cflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+  assert(!memcmp(before+1,r+1,sizeof(uint32_t))&&!memcmp(before+3,r+3,5*sizeof(uint32_t)));
+  TraceEntry entry=trace_ring[prior_trace%TRACE_LEN];
+  assert(entry.from==base&&entry.to==base+2&&entry.op==0x0f);
+ }
+ image=NULL;size=0;fault=0;
+}
 static void direct_branch_fetch_fixture(void){
  uint8_t code[6];
  image=code;base=0x400000;
@@ -819,4 +844,4 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();truncated_escape_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
