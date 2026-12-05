@@ -91,11 +91,18 @@ class XedParserTests(unittest.TestCase):
         self.assertEqual(original_ids, shifted_ids)
 
     def test_stable_id_uses_encoding_identity_not_classification_metadata(self) -> None:
-        reclassified = self.text.replace("EXTENSION: BASE", "EXTENSION: FUTURE")
+        reclassified, count = re.subn(
+            r"(?m)^(EXTENSION[ \t]*:[ \t]*)BASE([ \t]*)$", r"\g<1>FUTURE\2", self.text
+        )
+        self.assertEqual(count, 1)
         changed = parse_records(reclassified, "datafiles/xed-mini.xed.txt")
-        original_ids = [normalize_record(record, REVISION)["id"] for record in self.records]
-        changed_ids = [normalize_record(record, REVISION)["id"] for record in changed]
-        self.assertEqual(original_ids, changed_ids)
+        original_forms = [normalize_record(record, REVISION) for record in self.records]
+        changed_forms = [normalize_record(record, REVISION) for record in changed]
+        self.assertEqual(original_forms[0]["extension"], "BASE")
+        self.assertEqual(changed_forms[0]["extension"], "FUTURE")
+        self.assertEqual([form["id"] for form in original_forms],
+                         [form["id"] for form in changed_forms])
+        self.assertEqual(original_forms[1:], changed_forms[1:])
 
     def test_empty_continuation_is_not_silently_discarded(self) -> None:
         slash = "\\"
