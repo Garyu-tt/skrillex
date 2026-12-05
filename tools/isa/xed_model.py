@@ -231,6 +231,9 @@ def normalize_record(record: XedRecord, revision: str) -> dict[str, object] | No
     iclasses = fields.get("ICLASS", [])
     if not iclasses:
         return None
+    for occurrence in record.fields["ICLASS"]:
+        if not _normalize_space(occurrence.value):
+            raise XedFormatError(f"{record.source}:{occurrence.line}: empty ICLASS")
     identity: dict[str, object] = {
         "iclass": iclasses,
         "iform": fields.get("IFORM", []),
