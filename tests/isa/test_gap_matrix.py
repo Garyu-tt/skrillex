@@ -108,6 +108,35 @@ class EvidencePathTests(unittest.TestCase):
             with self.assertRaisesRegex(XedFormatError, "evidence path"):
                 _validate_evidence(["test:cycle"], "a.decode", root)
 
+class EvidenceLinkTests(unittest.TestCase):
+    def test_evidence_links_resolve_inside_repository_only(self):
+        with TemporaryDirectory() as directory:
+            parent = Path(directory).resolve()
+            root = parent / "repo"
+            root.mkdir()
+            inside = root / "inside.py"
+            outside = parent / "outside.py"
+            inside.write_bytes(b"inside\n")
+            outside.write_bytes(b"outside\n")
+            try:
+                (root / "local").symlink_to(inside)
+                (root / "external").symlink_to(outside)
+                (root / "chain").symlink_to(root / "external")
+                (root / "local-chain").symlink_to(root / "local")
+            except (OSError, NotImplementedError):
+                self.skipTest("symlinks unavailable")
+            for kind in ("test", "code"):
+                for name in ("external", "chain"):
+                    with self.subTest(kind=kind, name=name):
+                        with self.assertRaisesRegex(XedFormatError, "evidence path escapes the repository"):
+                            _validate_evidence([f"{kind}:{name}::case"], "a.decode", root)
+                for name in ("inside.py", "local", "local-chain"):
+                    with self.subTest(kind=kind, name=name):
+                        evidence = [f"{kind}:{name}::case"]
+                        self.assertEqual(_validate_evidence(evidence, "a.decode", root), evidence)
+            self.assertEqual(inside.read_bytes(), b"inside\n")
+            self.assertEqual(outside.read_bytes(), b"outside\n")
+
 
 if __name__ == "__main__":
     unittest.main()
