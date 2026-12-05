@@ -17,6 +17,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from tools.isa.import_xed import _write_or_check
 from tools.isa.coverage import render_summary, validate_support
 from tools.isa.xed_model import (
     XedFormatError,
@@ -794,6 +795,47 @@ class CatalogAndCoverageTests(unittest.TestCase):
         support["auto_promote_iclass"] = True
         with self.assertRaisesRegex(XedFormatError, "unexpected fields"):
             validate_support(self.catalog, support, REPO_ROOT)
+
+
+class CatalogDestinationTests(unittest.TestCase):
+    def test_catalog_destination_io_errors_are_contextual(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            target = root / "nested" / "catalog.json"
+            data = b'{"catalog": 1}\n'
+            _write_or_check(data, target, None)
+            self.assertEqual(target.read_bytes(), data)
+            _write_or_check(data, None, target)
+            with self.assertRaisesRegex(XedFormatError, "catalog is stale"):
+                _write_or_check(b"different", None, target)
+            with self.assertRaisesRegex(XedFormatError, "catalog check target does not exist"):
+                _write_or_check(data, None, root / "missing.json")
+            for method, message, output, check in (
+                ("read_bytes", "cannot read catalog check target", None, target),
+                ("write_bytes", "cannot write catalog output", target, None),
+            ):
+                with self.subTest(method=method):
+                    fault = PermissionError("injected destination failure")
+                    with patch.object(Path, method, side_effect=fault):
+                        with self.assertRaises(XedFormatError) as caught:
+                            _write_or_check(data, output, check)
+                    self.assertIn(message, str(caught.exception))
+                    self.assertIn(str(target), str(caught.exception))
+                    self.assertIs(caught.exception.__cause__, fault)
+                    self.assertEqual(target.read_bytes(), data)
+            blocked = root / "blocked"
+            blocked.write_bytes(b"sentinel")
+            destination = blocked / "catalog.json"
+            with self.assertRaises(XedFormatError) as caught:
+                _write_or_check(data, destination, None)
+            self.assertIn(f"cannot write catalog output: {destination}", str(caught.exception))
+            self.assertIsInstance(caught.exception.__cause__, OSError)
+            self.assertEqual(blocked.read_bytes(), b"sentinel")
+            with self.assertRaises(XedFormatError) as caught:
+                _write_or_check(data, root, None)
+            self.assertIn(f"cannot write catalog output: {root}", str(caught.exception))
+            self.assertIsInstance(caught.exception.__cause__, OSError)
+            self.assertEqual(target.read_bytes(), data)
 
 
 if __name__ == "__main__":
