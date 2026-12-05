@@ -753,6 +753,32 @@ class CatalogAndCoverageTests(unittest.TestCase):
             target.write_bytes(expected)
             self.assertTrue(_summary_matches(target, expected))
 
+    def test_coverage_check_rejects_symlink_summary_aliases(self) -> None:
+        from tools.isa.coverage import _summary_matches
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "summary.md"
+            original = root / "original.md"
+            expected = b"expected\n"
+            original.write_bytes(expected)
+            try:
+                target.symlink_to(original)
+            except (OSError, NotImplementedError) as error:
+                self.skipTest(f"symlink unavailable: {error}")
+            self.assertFalse(_summary_matches(target, expected))
+            self.assertTrue(target.is_symlink())
+            self.assertEqual(original.read_bytes(), expected)
+            target.unlink()
+            missing = root / "missing.md"
+            target.symlink_to(missing)
+            self.assertFalse(_summary_matches(target, expected))
+            self.assertTrue(target.is_symlink())
+            self.assertFalse(missing.exists())
+            target.unlink()
+            target.write_bytes(expected)
+            self.assertTrue(_summary_matches(target, expected))
+
     def test_coverage_publication_preserves_previous_summary_on_replace_failure(self) -> None:
         from contextlib import redirect_stdout, redirect_stderr
         from io import StringIO
