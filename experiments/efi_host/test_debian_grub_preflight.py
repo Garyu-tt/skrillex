@@ -53,6 +53,43 @@ def guard_image_access(image):
             assert not attempts, f"image path accessed before CA rejection: {attempts}"
 
 
+def verify_image_guard(image):
+    """Exercise each image probe hook without touching the guarded path."""
+    targets = [(os, name, "path") for name in
+               ("stat", "lstat", "open", "access", "readlink", "listdir", "scandir")]
+    targets.extend((module, "open", "file") for module in (builtins, io))
+    for module, name, keyword in targets:
+        original = getattr(module, name)
+        calls = []
+
+        def sentinel(*args, **kwargs):
+            calls.append((args, kwargs))
+            raise OSError("synthetic image probe")
+
+        sentinel.__name__ = name
+        with patch.object(module, name, sentinel):
+            for args, kwargs, forbidden in (
+                ((image,), {}, True),
+                ((os.fsencode(image),), {}, True),
+                ((), {keyword: str(image)}, True),
+                ((image.with_name("unrelated.efi"),), {}, False),
+            ):
+                calls.clear()
+                try:
+                    with guard_image_access(image):
+                        try:
+                            getattr(module, name)(*args, **kwargs)
+                        except OSError as error:
+                            assert str(error) == "synthetic image probe"
+                except AssertionError as error:
+                    assert forbidden and str(error) == f"image path accessed before CA rejection: {[name]}", (module, name, error)
+                else:
+                    assert not forbidden, (module, name, args, kwargs)
+                assert calls == [(args, kwargs)]
+                assert getattr(module, name) is sentinel
+        assert getattr(module, name) is original
+
+
 def verify_child_guard(image):
     """Check each supported launch hook without ever launching a process."""
     with guard_image_access(image):
@@ -195,6 +232,7 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
         missing_image = Path(temp) / "must-not-open.efi"
         assert not missing_image.exists()
         verify_child_guard(missing_image)
+        verify_image_guard(missing_image)
         for profile in ("", "map_only", "large_arena", "first_entry", "extended_entry", "next_service"):
             options = {profile: True} if profile else {}
             with guard_image_access(missing_image):
