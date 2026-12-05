@@ -71,7 +71,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
-    except SpirvFormatError as error:
+    except (SpirvFormatError, OSError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
     statistics = catalog["statistics"]
