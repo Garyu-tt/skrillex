@@ -4644,6 +4644,11 @@ static void verify_segmented_add_decode_scope(SkrX64RunMode mode) {
     const struct { uint8_t code[10]; size_t size; } rejected[] = {
         {{0x65, 0x4c, 0x01, 0x38}, 4},                      /* GS:[RAX], not RIP-relative. */
         {{0x65, 0x4c, 0x01, 0x3c, 0x20}, 5},                /* GS:[RAX] through SIB. */
+        {{0x65, 0x48, 0x01, 0x04, 0xe5, 0x40, 0x05, 0x03, 0}, 9}, /* No index. */
+        {{0x65, 0x48, 0x01, 0x04, 0x15, 0x40, 0x05, 0x03, 0}, 9}, /* Scale 1. */
+        {{0x65, 0x48, 0x01, 0x04, 0x55, 0x40, 0x05, 0x03, 0}, 9}, /* Scale 2. */
+        {{0x65, 0x48, 0x01, 0x04, 0x95, 0x40, 0x05, 0x03, 0}, 9}, /* Scale 4. */
+        {{0x65, 0x48, 0x01, 0x04, 0xd0}, 5},                /* SIB with base RAX. */
         {{0x64, 0x4c, 0x01, 0x3d, 0x18, 0x20, 0, 0}, 8},   /* FS RIP-relative. */
         {{0x65, 0x44, 0x01, 0x3d, 0x18, 0x20, 0, 0}, 8},   /* GS dword memory ADD. */
         {{0x65, 0x4c, 0x01, 0xf8}, 4},                      /* GS on register ADD. */
@@ -4679,8 +4684,9 @@ static void verify_segmented_add_decode_scope(SkrX64RunMode mode) {
     }
 }
 
-static void verify_gs_indexed_qword_add(SkrX64RunMode mode) {
-    const uint8_t code[] = {0x65,0x48,0x01,0x04,0xd5,0x40,0x05,0x03,0x00};
+static void verify_gs_indexed_qword_add(SkrX64RunMode mode, unsigned extended) {
+    const uint8_t code[] = {0x65,extended ? 0x4a : 0x48,0x01,0x04,
+                            extended ? 0xe5 : 0xd5,0x40,0x05,0x03,0x00};
     const size_t offset=0x18;
     const uint64_t target=DATA_VA+PAGE+offset;
     Fixture fixture;
@@ -4699,7 +4705,8 @@ static void verify_gs_indexed_qword_add(SkrX64RunMode mode) {
     assert(skr_x64_lapic_map(&lapic,&fixture.machine,SKR_X64_LAPIC_BASE)==SKR_MACHINE_OK);
     const SkrX64SystemConfig config={.idt={.cs=8,.ss=16},.lapic=&lapic};
     const SkrX64SystemState initial={
-        .registers={[0]=UINT64_C(0x100000002),[2]=3,[5]=DATA_VA+0x180},
+        .registers={[0]=UINT64_C(0x100000002),[2]=extended ? 5 : 3,
+                    [4]=7,[5]=DATA_VA+0x180,[12]=extended ? 3 : 5},
         .rip=CODE_VA,.rflags=SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0xcd5),
         .defined_flags=SKR_X64_SYSTEM_DEFINED_FLAGS,
         .segment_bases={.gs=DATA_VA+PAGE-0x30540}
@@ -5511,7 +5518,8 @@ static void verify_all(SkrX64RunMode mode) {
     verify_word_memory_sar_split(mode);
     verify_word_memory_sar_scope(mode);
     verify_segmented_add_decode_scope(mode);
-    verify_gs_indexed_qword_add(mode);
+    verify_gs_indexed_qword_add(mode,0);
+    verify_gs_indexed_qword_add(mode,1);
     verify_paged_cmov_conditions(mode);
     verify_paged_cmov_false_read_fault(mode);
     verify_segmented_cmov(mode);
