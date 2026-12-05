@@ -135,6 +135,26 @@ class XedParserTests(unittest.TestCase):
         with self.assertRaisesRegex(XedFormatError, "^datafiles/other.txt:1: unterminated record$"):
             parse_records("{", "datafiles/other.txt")
 
+    def test_nul_in_instruction_text_is_refused_with_source_line(self) -> None:
+        source = "datafiles/nul.xed.txt"
+        cases = (
+            ("{\nICLASS: AD\x00D\n}", 2),
+            ("# comment\x00\n{\nICLASS: ADD\n}", 1),
+            ("{\nICLASS: " + "\\" + "\nA\x00DD\n}", 3),
+            ("{\r\nICLASS: ADD\r\n}\r\ngenerator\x00", 4),
+        )
+        for text, line in cases:
+            with self.subTest(line=line):
+                with self.assertRaises(XedFormatError) as caught:
+                    parse_records(text, source)
+                self.assertEqual(str(caught.exception),
+                                 f"{source}:{line}: NUL in XED instruction text")
+        records = parse_records("# comment\n{\nICLASS: " + "\\" + "\nADD\n}", source)
+        self.assertEqual(records[0].fields["ICLASS"][0].value, "ADD")
+        self.assertEqual(records[0].fields["ICLASS"][0].line, 3)
+        with self.assertRaisesRegex(XedFormatError, "^1: NUL in XED instruction text$"):
+            list(_logical_lines("\x00"))
+
     def test_unterminated_record_fails(self) -> None:
         with self.assertRaisesRegex(XedFormatError, "unterminated record"):
             parse_records("{\nICLASS: BAD\n", "bad.xed.txt")
