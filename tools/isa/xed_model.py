@@ -388,6 +388,8 @@ def load_json(path: Path) -> object:
         raise XedFormatError(f"{path}: invalid UTF-8: {error}") from error
     except json.JSONDecodeError as error:
         raise XedFormatError(f"{path}: invalid JSON: {error}") from error
+    except RecursionError as error:
+        raise XedFormatError(f"{path}: JSON nesting exceeds parser limit") from error
 
 
 def require_source_lock(value: object, path: Path) -> dict[str, object]:

@@ -181,6 +181,20 @@ class JsonInputTests(unittest.TestCase):
             path.write_text('{"label": "é漢"}', encoding="utf-8")
             self.assertEqual(load_json(path), {"label": "é漢"})
 
+    def test_excessive_json_nesting_is_a_domain_error(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "input.json"
+            depth = 20000
+            for opening, closing in (("[", "]"), ('{"nested":', "}")):
+                with self.subTest(opening=opening):
+                    path.write_text(opening * depth + "0" + closing * depth, encoding="utf-8")
+                    with self.assertRaisesRegex(XedFormatError, "JSON nesting exceeds parser limit") as caught:
+                        load_json(path)
+                    self.assertIn(str(path), str(caught.exception))
+                    self.assertIsInstance(caught.exception.__cause__, RecursionError)
+            path.write_text('{"nested": [{"id": 1}]}', encoding="utf-8")
+            self.assertEqual(load_json(path), {"nested": [{"id": 1}]})
+
 
 class EvidencePathTests(unittest.TestCase):
     def test_resolution_errors_are_domain_errors(self):
