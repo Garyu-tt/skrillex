@@ -835,7 +835,7 @@ static void x87_stack_matrix(void){
   for(unsigned k=0;k<8;k++)before[k]=(double)(k+1)*-0.5;
   memcpy(fp,before,sizeof fp);fp_top=top;fp_mask=mask;
   occupied=(mask>>top)&1;
-  assert(fp_pop()==occupied);
+  assert(fp_pop()==(occupied != 0));
   assert(fp_top==(occupied?(top+1)%8:top)&&fp_mask==(occupied?mask&~(1u<<top):mask));
   assert(!memcmp(fp,before,sizeof fp)&&fp_control==saved_control&&fp_status==saved_status);
  }
