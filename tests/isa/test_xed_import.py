@@ -109,6 +109,27 @@ class XedParserTests(unittest.TestCase):
         self.assertEqual(len(form["operands"]), 2)
         self.assertEqual(form["patterns"][1]["literal_bytes"], ["0X0F", "0X09"])
 
+    def test_empty_iclass_refuses_catalog_identity(self) -> None:
+        source = "datafiles/empty.txt"
+        for values in (("",), ("   ",), ("ADD", ""), ("", "ADD"),
+                       ("ADD", "\t"), ("ADD", "SUB", "  ")):
+            with self.subTest(values=values):
+                raw = "{\n" + "\n".join("ICLASS: " + v for v in values) + "\n}"
+                record = parse_records(raw, source)[0]
+                line = next(i + 2 for i, v in enumerate(values) if not v.strip())
+                with self.assertRaises(XedFormatError) as caught:
+                    normalize_record(record, REVISION)
+                self.assertEqual(str(caught.exception), f"{source}:{line}: empty ICLASS field")
+        for values in ((), ("ADD",), ("ADD", "SUB"), ("  ADD  ",)):
+            with self.subTest(values=values):
+                raw = "{\n" + "\n".join("ICLASS: " + v for v in values) + "\n}"
+                form = normalize_record(parse_records(raw, source)[0], REVISION)
+                if values:
+                    self.assertEqual(form["iclass"], values[0].strip())
+                    self.assertEqual(form["state"], "catalogued")
+                else:
+                    self.assertIsNone(form)
+
     def test_missing_iform_is_explicit(self) -> None:
         form = normalize_record(self.records[2], REVISION)
         assert form is not None
