@@ -1233,6 +1233,17 @@ static int fp_pop(void){if(!fp_has(0))return 0;fp_mask&=~(1u<<fp_top);fp_top=(fp
 static void fp_compare(double a,double b){fp_status&=~0x4500u;if(a!=a||b!=b)fp_status|=0x4500;else if(a<b)fp_status|=0x100;else if(a==b)fp_status|=0x4000;}
 static uint16_t fp_sw(void){return (fp_status&~0x3800u)|(fp_top<<11);}
 static int fp_arith(unsigned g,double a,double b,double*out){switch(g){case 0:*out=a+b;break;case 1:*out=a*b;break;case 4:*out=a-b;break;case 5:*out=b-a;break;case 6:if(b==0)return 0;*out=a/b;break;case 7:if(a==0)return 0;*out=b/a;break;default:return 0;}return 1;}
+/* Binary64 reference rounding; no host rounding-mode change or exception delivery. */
+static double fp_round_integer(double value,unsigned mode){
+ double magnitude=fabs(value),rounded;
+ if(!isfinite(value)||magnitude>=0x1p52)return value;
+ if(mode==1)rounded=floor(value);
+ else if(mode==2)rounded=ceil(value);
+ else if(mode==3)rounded=trunc(value);
+ else{double whole=floor(magnitude),part=magnitude-whole;
+  rounded=copysign(whole+(part>0.5||(part==0.5&&fmod(whole,2.0)!=0.0)),value);}
+ return rounded==0.0?copysign(0.0,value):rounded;
+}
 static int fp_step(unsigned op,unsigned fs){unsigned m=byte(),g=m>>3&7,k=m&7;double v=0,z=0;Operand o;uint8_t*p;
  if(fault)return 0;
  if(m>=192){
@@ -1243,6 +1254,7 @@ static int fp_step(unsigned op,unsigned fs){unsigned m=byte(),g=m>>3&7,k=m&7;dou
   if(op==0xd9&&g==0){return fp_has(k)&&fp_push(fp_get(k));}
   if(op==0xdd&&g==0){fp_mask&=~(1u<<((fp_top+k)&7));return 1;}
   if(!fp_has(0))return 0;
+  if(op==0xd9&&m==0xfc){v=fp_get(0);z=fp_round_integer(v,(fp_control>>10)&3);fp_status=(fp_status&~0x0200u)|(fabs(z)>fabs(v)?0x0200u:0);fp_put(0,z);return 1;}
   if(op==0xd9&&m==0xe0){fp_put(0,-fp_get(0));return 1;}
   if(op==0xd9&&m==0xe1){v=fp_get(0);fp_put(0,v<0?-v:v);return 1;}
   if(op==0xd9&&m==0xe4){fp_compare(fp_get(0),0);return 1;}
