@@ -1006,6 +1006,39 @@ static void verify_popfq_privilege(SkrX64RunMode mode) {
     }
 }
 
+static void verify_rflags_id(SkrX64RunMode mode) {
+    const uint64_t id = SKR_X64_SYSTEM_RFLAGS_ID;
+    const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED;
+    for (unsigned cpl = 0; cpl <= 3; cpl += 3) {
+        for (unsigned initial = 0; initial < 2; ++initial) {
+            for (unsigned requested = 0; requested < 2; ++requested) {
+                Fixture fixture;
+                init_fixture(&fixture);
+                const uint64_t rsp = STACK_VA0 + 0x120;
+                const uint64_t slot = STACK_PA0 + 0x120;
+                SkrX64SystemState state = initial_state(CODE_VA + POPFQ, rsp, cpl);
+                state.rflags = fixed | (initial ? id : 0);
+                const uint64_t image = fixed | UINT64_C(0x41) | (requested ? id : 0);
+                write64(&fixture.machine, slot, image);
+                SkrX64RunResult result;
+                assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+                assert(result.instructions == 1 && state.rflags == image);
+                assert(state.registers[4] == rsp + 8);
+                /* PUSHFQ in a separate runner invocation observes the persisted ID. */
+                state.rip = CODE_VA + PUSHFQ;
+                assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+                assert(result.instructions == 1 && state.rflags == image);
+                assert(state.registers[4] == rsp && read_le(&fixture.machine, slot, 8) == image);
+                /* Word PUSHF truncates ID but does not clear it. */
+                state.rip = CODE_VA + PUSHF;
+                assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+                assert(state.rflags == image && state.registers[4] == rsp - 2);
+                assert(read_le(&fixture.machine, slot - 2, 2) == (uint16_t)image);
+            }
+        }
+    }
+}
+
 static void verify_popfq_precise_faults(SkrX64RunMode mode) {
     const uint64_t rip = CODE_VA + POPFQ;
     const uint64_t rsp = STACK_VA1 - 4;
@@ -1033,9 +1066,9 @@ static void verify_popfq_precise_faults(SkrX64RunMode mode) {
     assert(read_le(machine, leaf_address(STACK_VA1), 8) == (STACK_PA1 | STACK_LEAF | PTE_ACCESSED));
 
     /* Unsupported mode bits fail after reading the complete qword and before making it visible. */
-    const unsigned unavailable_bits[] = {8, 14, 18, 21, 12, 13}; /* TF, NT, AC, ID, IOPL */
+    const unsigned unavailable_bits[] = {8, 14, 18, 12, 13}; /* TF, NT, AC, IOPL */
     for (unsigned cpl = 0; cpl <= 3; cpl += 3) {
-        const size_t count = cpl ? 4 : sizeof unavailable_bits / sizeof unavailable_bits[0];
+        const size_t count = cpl ? 3 : sizeof unavailable_bits / sizeof unavailable_bits[0];
         for (size_t sample = 0; sample < count; ++sample) {
             init_fixture(&fixture);
             const uint64_t slot_offset = 0x120;
@@ -2055,6 +2088,7 @@ static void verify_stack(SkrX64RunMode mode) {
     verify_far_return_descriptor_fault(mode);
     verify_pop_register(mode);
     verify_popfq_privilege(mode);
+    verify_rflags_id(mode);
     verify_popfq_precise_faults(mode);
     verify_register_jump(mode);
     verify_notrack_memory(mode);
