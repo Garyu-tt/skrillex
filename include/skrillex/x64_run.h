@@ -86,6 +86,15 @@ typedef struct SkrX64DebugState {
     uint32_t control; /* No breakpoint enables or general-detect bit. */
 } SkrX64DebugState;
 
+/* Scoped x87 environment for the prepared long-mode profile (EM=TS=0).
+ * Register payload arithmetic and exception delivery are not modeled here. */
+typedef struct SkrX64X87Environment {
+    uint16_t control;
+    uint16_t status;
+    uint16_t tag;
+    unsigned initialized;
+} SkrX64X87Environment;
+
 typedef struct SkrX64SystemState {
     uint64_t registers[16];
     uint64_t rip;
@@ -122,6 +131,7 @@ typedef struct SkrX64SystemState {
     unsigned cr4_loaded; /* Zero seeds CR4 from the paging configuration. */
     uint64_t cr0_extra_flags; /* Active CR0.MP and CR0.AM after mmu_controls_loaded. */
     SkrX64DebugState debug;
+    SkrX64X87Environment x87;
 } SkrX64SystemState;
 
 /* Run before each interrupt poll. Lapic is NULL when an external source is
