@@ -150,3 +150,35 @@ class BatchParsing(unittest.TestCase):
                     path.write_text(raw, encoding="utf-8")
                     with self.assertRaises(ValueError):
                         read_batch(path)
+
+
+class ArtifactQueue(unittest.TestCase):
+    def test_ambiguous_basename_preserves_exact_candidates(self):
+        paths = ["source/shift.h", "other/shift.h", "source/shift.c"]
+        requests = [{"isa": "any", "kind": "artifact", "value": name}
+                    for name in ("shift.h", "source/shift.h", "missing/shift.h", "shift.h")]
+        def plan(requests, paths, hashes=None, registry=REGISTRY):
+            return build_queue(requests, {}, paths, registry,
+                               {"source/usir.c": "abc"} if hashes is None else hashes, "runtime-a")
+        queue = plan(requests, paths)
+        self.assertEqual(queue, plan(list(reversed(requests)), list(reversed(paths))))
+        self.assertEqual(queue["requests"], 4)
+        self.assertEqual(queue["task_count"], 3)
+        tasks = {t["target"]: t for t in queue["tasks"]}
+        self.assertEqual(set(tasks), {"source/shift.h", "other/shift.h", "missing/shift.h"})
+        self.assertEqual(tasks["source/shift.h"]["selectors"], ["shift.h", "source/shift.h"])
+        self.assertEqual(tasks["other/shift.h"]["selectors"], ["shift.h"])
+        self.assertEqual(tasks["missing/shift.h"]["selectors"], ["missing/shift.h"])
+        for name in ("source/shift.h", "other/shift.h"):
+            self.assertEqual(tasks[name]["status"], "source_candidate_only")
+            self.assertEqual(tasks[name]["required_gates"], ["identify_contract", "license_review"])
+        self.assertEqual(tasks["missing/shift.h"]["status"], "unknown")
+        self.assertEqual(tasks["missing/shift.h"]["required_gates"], ["discover_contract"])
+        self.assertEqual(queue["runtime_admitted"], 0)
+        self.assertTrue(all(not t["runtime_admitted"] and not t["candidate_prs"] for t in tasks.values()))
+        ids = {t["id"] for t in tasks.values()}
+        self.assertEqual(len(ids), 3)
+        for changed in (plan(requests, paths, {"source/usir.c": "def"}),
+                        plan(requests, paths, registry={**REGISTRY, "archive_commit": "changed"}),
+                        plan(requests, paths, registry={**REGISTRY, "source_commit": "changed"})):
+            self.assertTrue(ids.isdisjoint(t["id"] for t in changed["tasks"]))
