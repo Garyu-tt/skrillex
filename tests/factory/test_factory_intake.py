@@ -231,3 +231,26 @@ class CoherentRuntimeHashes(unittest.TestCase):
         for family in report["families"]:
             self.assertEqual(hashes, {path: record["runtime"] for path, record in family["backend_hashes"].items()})
             self.assertTrue(all(record["exact"] for record in family["backend_hashes"].values()))
+
+
+class StrictEvidenceJson(unittest.TestCase):
+    def test_duplicate_fields_in_registry_and_pinned_evidence(self):
+        from tools.factory_intake import read
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "evidence.json"
+            for raw in (b'{"schema":1,"schema":2}',
+                        b'{"nested":{"status":"blocked","status":"qualified"}}',
+                        b'{"key":1,"\\u006bey":2}',
+                        b'{"items":[{"x":1,"x":1}]}'):
+                path.write_bytes(raw)
+                expected = hashlib.sha256(raw).hexdigest()
+                for load in (lambda: read(path), lambda: read_pinned(path, expected)):
+                    with self.subTest(raw=raw, load=load), self.assertRaisesRegex(ValueError, "duplicate JSON field"):
+                        load()
+            raw = b'{"left":{"x":1},"right":{"x":2},"items":[{"x":3},{"x":4}]}'
+            path.write_bytes(raw)
+            expected = hashlib.sha256(raw).hexdigest()
+            self.assertEqual(read(path), json.loads(raw))
+            self.assertEqual(read_pinned(path, expected), json.loads(raw))
+            with self.assertRaisesRegex(ValueError, "evidence.json hash"):
+                read_pinned(path, "0" * 64)
