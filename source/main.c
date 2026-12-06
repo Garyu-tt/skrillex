@@ -232,7 +232,7 @@ static int step16(unsigned op,unsigned fs){unsigned m,g;uint32_t a,b,v;Operand o
  if(op==0x99){put16((Operand){1,2,0},r[0]&0x8000?65535:0);return 1;}
  if(op==0xc1||op==0xd1||op==0xd3){m=byte();g=m>>3&7;o=decode(m,fs);b=op==0xc1?byte():op==0xd1?1:r[1];v=shift_group(g,get16(o),b,16);put16(o,v);return !fault;}
  if(op==0x81||op==0x83){m=byte();g=m>>3&7;o=decode(m,fs);b=op==0x81?imm16():(uint32_t)(int32_t)(int8_t)byte();a=get16(o);v=alu16(g,a,b);if(g!=7)put16(o,v);return !fault;}
- if(op==0x89||op==0x8b||op==0x85||op==0x39||op==0x3b||op==0x01||op==0x03||op==0x29||op==0x2b||op==0x31||op==0x33||op==0x09||op==0x0b||op==0x11||op==0x13||op==0x19||op==0x1b||op==0x21||op==0x23){m=byte();g=m>>3&7;o=decode(m,fs);if(op==0x89)put16(o,r[g]);else if(op==0x8b)put16((Operand){1,g,0},get16(o));else if(op==0x85)(void)alu16(4,get16(o),r[g]);else{unsigned group=op>>3&7;Operand dest=(op&2)?(Operand){1,g,0}:o;v=alu16(group,get16(dest),(op&2)?get16(o):r[g]);if(group!=7)put16(dest,v);}return !fault;}
+ if(op==0x89||op==0x8b||op==0x39||op==0x3b||op==0x01||op==0x03||op==0x29||op==0x2b||op==0x31||op==0x33||op==0x09||op==0x0b||op==0x11||op==0x13||op==0x19||op==0x1b||op==0x21||op==0x23){m=byte();g=m>>3&7;o=decode(m,fs);if(op==0x89)put16(o,r[g]);else if(op==0x8b)put16((Operand){1,g,0},get16(o));else{unsigned group=op>>3&7;Operand dest=(op&2)?(Operand){1,g,0}:o;v=alu16(group,get16(dest),(op&2)?get16(o):r[g]);if(group!=7)put16(dest,v);}return !fault;}
  if(op==0xc7){m=byte();if((m>>3&7)!=0)return 0;o=decode(m,fs);v=imm16();put16(o,v);return !fault;}
  if(op==0x3d||op==0x05||op==0x2d||op==0x35||op==0x25||op==0x0d||op==0x15||op==0x1d){g=op>>3&7;v=alu16(g,r[0],imm16());if(g!=7)put16((Operand){1,0,0},v);return !fault;}
  return 0;}
@@ -1285,6 +1285,13 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  }
  if(repeat==0xf3&&op==0x90&&!os16&&!fs)goto completed;
  if(repeat)goto unsupported;
+ if(op==0x85||(op==0x84&&!os16)){
+  m=byte();g=m>>3&7;o=decode(m,fs);if(fault){ip=start;goto completed;}
+  a=op==0x84?get8(o):os16?get16(o):get(o);if(fault){ip=start;goto completed;}
+  if(op==0x84)(void)alu8(4,a,get8((Operand){1,g,0}));
+  else if(os16)(void)alu16(4,a,r[g]);else (void)alu(4,a,r[g]);
+  goto completed;
+ }
  if(op==0xd5){ /* AAD imm8 always operates on AX. */
   unsigned radix=byte();
   if(fault)return 0;
@@ -1330,10 +1337,9 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  case 0xa0:v=imm();put8((Operand){1,0,0},get8((Operand){0,0,fs?ga(v,TEBBASE):v}));break;
  case 0xa2:v=imm();put8((Operand){0,0,fs?ga(v,TEBBASE):v},r[0]);break;
  case 0xa1:v=imm();r[0]=read32(fs?ga(v,TEBBASE):v);break;case 0xa3:v=imm();write32(fs?ga(v,TEBBASE):v,r[0]);break;
- case 0x89:case 0x8b:case 0x8d:case 0x31:case 0x33:case 0x2b:case 0x29:case 0x85:case 0x01:case 0x03:case 0x39:case 0x3b:case 0x21:case 0x23:case 0x09:case 0x0b:case 0x11:case 0x13:case 0x19:case 0x1b:
+ case 0x89:case 0x8b:case 0x8d:case 0x31:case 0x33:case 0x2b:case 0x29:case 0x01:case 0x03:case 0x39:case 0x3b:case 0x21:case 0x23:case 0x09:case 0x0b:case 0x11:case 0x13:case 0x19:case 0x1b:
  m=byte();g=m>>3&7;o=decode(m,op==0x8d?0:fs);if(fault)break;
  if(op==0x89)put(o,r[g]);else if(op==0x8b)r[g]=get(o);else if(op==0x8d){if(o.reg)goto unsupported;r[g]=o.addr;}
- else if(op==0x85){(void)alu(4,get(o),r[g]);}
  else{unsigned group=(op>>3)&7;unsigned dest=op&2;if(dest){v=alu(group,r[g],get(o));if(group!=7)r[g]=v;}else{v=alu(group,get(o),r[g]);if(group!=7)put(o,v);}}
  break;
  case 0x86:m=byte();g=m>>3&7;o=decode(m,fs);{Operand reg={1,g,0};v=get8(o);put8(o,get8(reg));put8(reg,v);}break;
@@ -1343,8 +1349,8 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  case 0x05:case 0x0d:case 0x15:case 0x1d:case 0x25:case 0x2d:case 0x35:case 0x3d:g=op>>3&7;v=imm();v=alu(g,r[0],v);if(g!=7)r[0]=v;break;
  case 0xa9:v=imm();(void)alu(4,r[0],v);break;
  case 0x80:m=byte();g=m>>3&7;o=decode(m,fs);b=byte();v=alu8(g,get8(o),b);if(g!=7)put8(o,v);break;
- case 0x00:case 0x02:case 0x08:case 0x0a:case 0x10:case 0x12:case 0x18:case 0x1a:case 0x20:case 0x22:case 0x28:case 0x2a:case 0x30:case 0x32:case 0x38:case 0x3a:case 0x84:
- m=byte();g=m>>3&7;o=decode(m,fs);{Operand reg={1,g,0};if(op==0x84)(void)alu8(4,get8(o),get8(reg));else{unsigned group=op>>3&7;Operand dest=(op&2)?reg:o;v=alu8(group,get8(dest),(op&2)?get8(o):get8(reg));if(group!=7)put8(dest,v);}}break;
+ case 0x00:case 0x02:case 0x08:case 0x0a:case 0x10:case 0x12:case 0x18:case 0x1a:case 0x20:case 0x22:case 0x28:case 0x2a:case 0x30:case 0x32:case 0x38:case 0x3a:
+ m=byte();g=m>>3&7;o=decode(m,fs);{Operand reg={1,g,0};{unsigned group=op>>3&7;Operand dest=(op&2)?reg:o;v=alu8(group,get8(dest),(op&2)?get8(o):get8(reg));if(group!=7)put8(dest,v);}}break;
  case 0x04:case 0x0c:case 0x14:case 0x1c:case 0x24:case 0x2c:case 0x34:case 0x3c:case 0xa8:o=(Operand){1,0,0};g=op==0xa8?4:op>>3&7;v=alu8(g,get8(o),byte());if(g!=7&&op!=0xa8)put8(o,v);break;
  case 0xfe:m=byte();g=m>>3&7;o=decode(m,fs);if(g>1)goto unsupported;{unsigned old=cflag;v=alu8(g?5:0,get8(o),1);put8(o,v);cflag=old;}break;
  case 0xf6:m=byte();g=m>>3&7;o=decode(m,fs);a=get8(o);if(fault)break;if(g==0){b=byte();if(fault)break;(void)alu8(4,a,b);}else if(g==2)put8(o,~a);else if(g==3)put8(o,alu8(5,0,a));else if(!muldiv_narrow(8,g,a))goto unsupported;break;
