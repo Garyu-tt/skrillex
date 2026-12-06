@@ -246,6 +246,23 @@ class Compiler:
         return [self.binary("IOR",out[i],self.shift("SHL",out[i+1],32))
                 for i in range(0,len(out),2)]
 
+    def wide_compare(self,name,a,b):
+        equal=self.const(1,1)
+        less=self.const(0,1)
+        for i,(x,y) in enumerate(zip(a,b)):
+            if name.startswith("INT_S") and i==len(a)-1:
+                bias=self.const(1<<63)
+                x,y=self.binary("IXOR",x,bias),self.binary("IXOR",y,bias)
+            same=self.binary("ICMP_EQ",x,y,1)
+            lower=self.binary("ICMP_ULT",x,y,1)
+            less=self.binary("IOR",lower,self.binary("IAND",same,less,1),1)
+            equal=self.binary("IAND",equal,same,1)
+        if name=="INT_EQUAL": result=equal
+        elif name=="INT_NOTEQUAL": result=self.binary("IXOR",equal,self.const(1,1),1)
+        elif name.endswith("LESSEQUAL"): result=self.binary("IOR",less,equal,1)
+        else: result=less
+        return self.boolean(result)
+
     def lower_wide(self,op):
         name=op.opcode.name
         args=op.inputs
@@ -260,6 +277,9 @@ class Compiler:
             if name=="INT_MULT": out=self.wide_multiply(a,b)
             elif name in ("INT_ADD","INT_SUB"): out=self.wide_addsub(a,b,name=="INT_SUB")
             else: out=[self.binary(BINARY[name],x,y) for x,y in zip(a,b)]
+        elif name in COMPARE and w==8 and len(sizes)==2 and sizes[0]==sizes[1] and sizes[0]>64:
+            a,b=(self.limbs(v) for v in args)
+            out=[self.wide_compare(name,a,b)]
         elif name in ("INT_NEGATE","INT_2COMP") and sizes==[w] and w>64:
             a=self.limbs(args[0])
             out=[self.binary("IXOR",x,self.const(-1)) for x in a] if name=="INT_NEGATE" else self.wide_addsub([self.const(0) for _ in a],a,True)
