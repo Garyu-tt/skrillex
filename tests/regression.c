@@ -839,7 +839,16 @@ static void mov_reg_immediate_restart_fixture(void){
   assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_ring,before,sizeof before));
   assert(!memcmp(code,original,len));
   assert(cflag==(flags&1)&&zflag==(flags>>1&1)&&sflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
-  if(width==4)expected[reg]=value;else{unsigned shift=reg>=4?8:0;expected[reg&3]=(expected[reg&3]&~(255u<<shift))|((value&255u)<<shift);}
+  /* Retry the same truncated instruction before repairing its immediate bytes. */
+  fault=0;
+  assert(!step()&&fault&&ip==base&&!memcmp(r,expected,sizeof expected));
+  assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_ring,before,sizeof before));
+  assert(!memcmp(code,original,len));
+  assert(cflag==(flags&1)&&zflag==(flags>>1&1)&&sflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+  const uint32_t repaired=0x76543210u;
+  for(unsigned j=0;j<width;j++)code[operand_start+j]=(uint8_t)(repaired>>(8*j));
+  memcpy(original,code,len);
+  if(width==4)expected[reg]=repaired;else{unsigned shift=reg>=4?8:0;expected[reg&3]=(expected[reg&3]&~(255u<<shift))|((repaired&255u)<<shift);}
   size=len;fault=0;
   assert(step()&&!fault&&ip==base+len&&!memcmp(r,expected,sizeof expected));
   assert(steps==old_steps+1&&trace_count==old_trace+1);
