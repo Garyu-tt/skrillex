@@ -127,3 +127,47 @@ class BatchQueue(unittest.TestCase):
                 self.plan([request])
         with self.assertRaises(ValueError):
             self.plan([{}] * 10001)
+
+
+class NamespaceQueue(unittest.TestCase):
+    def test_equal_target_text_never_merges_namespaces(self):
+        from itertools import permutations
+        # The same spelling can denote three unrelated selectors. Qualified
+        # helper evidence must not be attached to an opcode or artifact.
+        for target in ("90", "dead", "beef", "ff"):
+            for helper_status in ("unknown", "not_qualified", "factory_qualified"):
+                for present in (False, True):
+                    with self.subTest(target=target, helper=helper_status, present=present):
+                        evidence = {"status": helper_status, "revision": "R112"}
+                        index = {} if helper_status == "unknown" else {target: evidence}
+                        paths = [target] if present else []
+                        requests = [
+                            {"isa": "amd64", "kind": "opcode", "value": target},
+                            {"isa": "rv64", "kind": "helper", "value": target},
+                            {"isa": "any", "kind": "artifact", "value": target},
+                        ]
+                        def plan(items):
+                            return build_queue(items, index, paths, REGISTRY,
+                                               {"source/usir.c": "abc"}, "runtime-a")
+                        queue = plan(requests)
+                        for ordering in permutations(requests):
+                            self.assertEqual(queue, plan(list(ordering)))
+                        self.assertEqual(queue["task_count"], 3)
+                        tasks = {(t["isa"], t["kind"]): t for t in queue["tasks"]}
+                        self.assertEqual(set(tasks), {("amd64", "opcode"), ("rv64", "helper"), ("any", "artifact")})
+                        self.assertEqual(len({t["id"] for t in tasks.values()}), 3)
+                        self.assertTrue(all(t["target"] == target and t["selectors"] == [target]
+                                            for t in tasks.values()))
+                        opcode, helper, artifact = (tasks[k] for k in
+                            (("amd64", "opcode"), ("rv64", "helper"), ("any", "artifact")))
+                        self.assertEqual(opcode["status"], "unmapped")
+                        self.assertEqual(opcode["required_gates"], ["discover_contract"])
+                        self.assertEqual(helper["status"], helper_status)
+                        self.assertEqual(helper["evidence"], index.get(target))
+                        self.assertEqual(artifact["status"], "source_candidate_only" if present else "unknown")
+                        self.assertEqual(artifact["required_gates"], ["identify_contract", "license_review"] if present else ["discover_contract"])
+                        self.assertIsNone(opcode["evidence"])
+                        self.assertIsNone(artifact["evidence"])
+                        self.assertEqual(queue["runtime_admitted"], 0)
+                        self.assertTrue(all(not t["runtime_admitted"] and not t["candidate_prs"]
+                                            for t in tasks.values()))
