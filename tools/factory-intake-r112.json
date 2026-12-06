@@ -6,6 +6,7 @@
   "source_tree": "fed5727a8e8477ba90d0915e06aa70c488610bba",
   "bundle_sha256": "5cde2e46c64a629be6c3103fdeb28a003613682437cdd1874d53dff5ef63a275",
   "coverage_sha256": "e3e5df626f881eae2664e99c8d23a7bf510ce2e897784d4759472619c33f3a35",
+  "manifest_sha256": "adb328058a673958ff9753247efae4389669fd36a5ad3a78e2fc259662f53eed",
   "source_license": "GPL-3.0-or-later",
   "production_license": "GPL-2.0-or-later",
   "families": [
@@ -26,6 +27,7 @@
       ],
       "scope": "register immediate, no LOCK, exact supported prefix subset",
       "receipt": "r61-shift-summary.json",
+      "receipt_sha256": "f188b226a35d2d68889a66e98d5264fe9eb08802f716cae4f518a252bad15b42",
       "templates": 1344,
       "logical_sha256": "16fb273fafb035a5549e7f0a4337100c69976925757e30ec65844c6feef38020",
       "candidate_prs": [
