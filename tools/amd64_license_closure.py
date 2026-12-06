@@ -42,7 +42,7 @@ def inventory():
         grants = [m.group(1).strip() for line in lines[:30]
                   if (m := re.match(r"^\s*(?:/\*+|//|\*|#|<!--)\s*SPDX-License-Identifier:\s*(.*?)\s*(?:\*/|-->)?\s*$", line))]
         notices = [line.strip() for line in lines
-                   if re.search(r"(?i)copyright|SPDX-FileCopyrightText|derived from|adapted from|copied from", line)][:30]
+                   if re.search(r"(?i)copyright|SPDX-FileCopyrightText|derived from|adapted from|copied from", line)]
         history = run("git", "log", "--follow", "--format=%H%x09%aN", "--", name).splitlines()
         records.append({"path":name, "sha256":hashlib.sha256(data).hexdigest(),
                         "spdx":grants, "notices":notices,
