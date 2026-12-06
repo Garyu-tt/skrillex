@@ -88,7 +88,36 @@ static void check_rejected_shapes(void) {
     assert(value == sentinel && device.address == address);
 }
 
+static void check_port_space(void) {
+    const uint32_t sentinel = UINT32_C(0xfedcba99);
+    static const unsigned widths[] = {1, 2, 4};
+    for (unsigned enabled = 0; enabled <= 1; ++enabled) {
+        const uint32_t address = UINT32_C(0x00123454) | (enabled ? UINT32_C(0x80000000) : 0);
+        for (uint32_t port = 0; port <= UINT16_MAX; ++port) {
+            for (unsigned w = 0; w < 3; ++w) {
+                unsigned width = widths[w];
+                int latch = port == 0xcf8 && width == 4;
+                int data = enabled && ((width == 1 && port >= 0xcfc && port <= 0xcff) ||
+                    (width == 2 && (port == 0xcfc || port == 0xcfe)) ||
+                    (width == 4 && port == 0xcfc));
+                for (unsigned write = 0; write <= 1; ++write) {
+                    SkrX64EmptyPciConfig device = {.address = address};
+                    uint32_t value = sentinel;
+                    SkrMachineStatus status = skr_x64_empty_pci_config_access(&device, (uint16_t)port, width, write, &value);
+                    assert(status == (latch || data ? SKR_MACHINE_OK : SKR_MACHINE_UNMAPPED));
+                    assert(device.address == (latch && write ? UINT32_C(0x80dcba98) : address));
+                    uint32_t expected = sentinel;
+                    if (!write && latch) expected = address;
+                    if (!write && data) expected = width == 1 ? 0xffu : width == 2 ? 0xffffu : UINT32_MAX;
+                    assert(value == expected);
+                }
+            }
+        }
+    }
+}
+
 int main(void) {
+    check_port_space();
     check_empty_bus();
     check_rejected_shapes();
     puts("Empty legacy PCI mechanism 1 config: PASS");
