@@ -1285,6 +1285,11 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  }
  if(repeat==0xf3&&op==0x90&&!os16&&!fs)goto completed;
  if(repeat)goto unsupported;
+ if(op==0xd7){ /* XLAT: unsigned AL indexes DS:[EBX] (or modeled FS). */
+  a=ga(r[3],r[0]&255u);if(fs)a=ga(a,TEBBASE);
+  v=get8((Operand){0,0,a});if(fault){ip=start;goto completed;}
+  put8((Operand){1,0,0},v);goto completed;
+ }
  if(op==0xd5){ /* AAD imm8 always operates on AX. */
   unsigned radix=byte();
   if(fault)return 0;
