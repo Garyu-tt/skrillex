@@ -1233,6 +1233,23 @@ static int fp_pop(void){if(!fp_has(0))return 0;fp_mask&=~(1u<<fp_top);fp_top=(fp
 static void fp_compare(double a,double b){fp_status&=~0x4500u;if(a!=a||b!=b)fp_status|=0x4500;else if(a<b)fp_status|=0x100;else if(a==b)fp_status|=0x4000;}
 static uint16_t fp_sw(void){return (fp_status&~0x3800u)|(fp_top<<11);}
 static int fp_arith(unsigned g,double a,double b,double*out){switch(g){case 0:*out=a+b;break;case 1:*out=a*b;break;case 4:*out=a-b;break;case 5:*out=b-a;break;case 6:if(b==0)return 0;*out=a/b;break;case 7:if(a==0)return 0;*out=b/a;break;default:return 0;}return 1;}
+/* Exact binary64 subset: reject exceptional or inexact/out-of-range results.
+ * No host libm or host rounding-mode dependency. */
+static int fp_scale_exact(double value,double scale,double*out){
+ uint64_t bits;memcpy(&bits,&value,sizeof bits);
+ const uint64_t hidden=UINT64_C(1)<<52,frac=hidden-1;
+ int e=(int)((bits>>52)&0x7ff);uint64_t mant=bits&frac;
+ if(!isfinite(scale)||e==0x7ff)return 0;
+ if(!e&&!mant){*out=value;return 1;}
+ if(scale>4096||scale< -4096)return 0;
+ if(e)mant|=hidden;
+ else{e=1;while(!(mant&hidden)){mant<<=1;--e;}}
+ e+=(int)scale; /* truncation toward zero; range checked before cast */
+ if(e>=0x7ff)return 0;
+ if(e<=0){unsigned shift=(unsigned)(1-e);if(shift>52||(mant&((UINT64_C(1)<<shift)-1)))return 0;mant>>=shift;e=0;}
+ bits=(bits&(UINT64_C(1)<<63))|((uint64_t)e<<52)|(mant&frac);
+ memcpy(out,&bits,sizeof bits);return 1;
+}
 static int fp_step(unsigned op,unsigned fs){unsigned m=byte(),g=m>>3&7,k=m&7;double v=0,z=0;Operand o;uint8_t*p;
  if(fault)return 0;
  if(m>=192){
@@ -1243,6 +1260,7 @@ static int fp_step(unsigned op,unsigned fs){unsigned m=byte(),g=m>>3&7,k=m&7;dou
   if(op==0xd9&&g==0){return fp_has(k)&&fp_push(fp_get(k));}
   if(op==0xdd&&g==0){fp_mask&=~(1u<<((fp_top+k)&7));return 1;}
   if(!fp_has(0))return 0;
+  if(op==0xd9&&m==0xfd){if(!fp_has(1)||!fp_scale_exact(fp_get(0),fp_get(1),&z))return 0;fp_put(0,z);fp_status&=~0x0200u;return 1;}
   if(op==0xd9&&m==0xe0){fp_put(0,-fp_get(0));return 1;}
   if(op==0xd9&&m==0xe1){v=fp_get(0);fp_put(0,v<0?-v:v);return 1;}
   if(op==0xd9&&m==0xe4){fp_compare(fp_get(0),0);return 1;}
