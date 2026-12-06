@@ -2748,6 +2748,71 @@ static void verify_system_register_bt_immediate(SkrX64RunMode mode) {
     usir_program_free(&program);
 }
 
+static void verify_system_memory_bit_immediate(SkrX64RunMode mode) {
+    const uint64_t undefined = UINT64_C(0x894);
+    const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED;
+    for (unsigned width = 2; width <= 8; width *= 2) {
+        for (unsigned extension = 4; extension <= 7; ++extension) {
+            for (unsigned imm = 0; imm < 256; ++imm) {
+                for (unsigned old = 0; old < 2; ++old) {
+                    Fixture fixture;
+                    init_fixture(&fixture);
+                    SkrX64Lapic lapic = {0};
+                    assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+                    const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+                    unsigned n = 0;
+                    uint8_t code[9];
+                    if (width == 2) code[n++] = 0x66;
+                    if (width == 8) code[n++] = 0x48;
+                    code[n++] = 0x0f;
+                    code[n++] = 0xba;
+                    code[n++] = (uint8_t)(0x05u | (extension << 3));
+                    /* RIP-relative target straddles two guest pages. */
+                    const uint64_t target = DATA_VA + PAGE - 1;
+                    const uint32_t disp = (uint32_t)(target - (CODE_VA + n + 5));
+                    for (unsigned j = 0; j < 4; ++j) code[n++] = (uint8_t)(disp >> (8*j));
+                    code[n++] = (uint8_t)imm;
+                    memcpy(fixture.code[0], code, n);
+                    const unsigned bit = imm & (width*8 - 1);
+                    const uint64_t mask = UINT64_C(1) << bit;
+                    const uint64_t initial = (UINT64_C(0xa5a55a5aa5a55a5a) & ~mask) | (old ? mask : 0);
+                    uint64_t expected = initial;
+                    if (extension == 5) expected |= mask;
+                    if (extension == 6) expected &= ~mask;
+                    if (extension == 7) expected ^= mask;
+                    uint8_t expected_data[2][PAGE];
+                    fixture.data[0][PAGE-1] = (uint8_t)initial;
+                    for (unsigned j = 1; j < width; ++j)
+                        fixture.data[1][j-1] = (uint8_t)(initial >> (8*j));
+                    memcpy(expected_data, fixture.data, sizeof expected_data);
+                    expected_data[0][PAGE-1] = (uint8_t)expected;
+                    for (unsigned j = 1; j < width; ++j)
+                        expected_data[1][j-1] = (uint8_t)(expected >> (8*j));
+                    SkrX64SystemState state = {
+                        .registers = {[0] = UINT64_C(0x123456789abcdef0), [4] = DATA_VA + 2*PAGE},
+                        .rip = CODE_VA, .rflags = fixed | UINT64_C(0x440) | undefined | !old,
+                        .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
+                    };
+                    const SkrX64SystemState before = state;
+                    SkrX64RunResult result;
+                    assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                              n, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+                    assert(result.instructions == 1 && state.rip == CODE_VA + n);
+                    assert(result.memory_address == target && result.memory_width == width);
+                    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+                    assert((state.rflags & ~undefined) == (fixed | UINT64_C(0x440) | old));
+                    assert(state.defined_flags == (CMP_CF | CMP_ZF | CMP_DF));
+                    assert(!memcmp(fixture.data, expected_data, sizeof expected_data));
+                    const uint64_t ad = PTE_ACCESSED | (extension == 4 ? 0 : PTE_DIRTY);
+                    assert(leaf_ad(&fixture, DATA_VA) == ad);
+                    assert(leaf_ad(&fixture, DATA_VA + PAGE) == ad);
+                    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+                }
+            }
+        }
+    }
+}
+
 static void verify_system_register_bts_immediate(SkrX64RunMode mode) {
     const uint64_t base = UINT64_C(0x1122334455667788);
     const uint64_t undefined = UINT64_C(0x894); /* PF/AF/SF/OF */
@@ -4252,6 +4317,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_system_register_shr_byte_immediate(mode);
     verify_system_register_bt_immediate(mode);
     verify_system_register_bts_immediate(mode);
+    verify_system_memory_bit_immediate(mode);
     verify_system_register_imul(mode);
     verify_system_accumulator_pair_sign_extension(mode);
     verify_system_accumulator_widening(mode);
