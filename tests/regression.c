@@ -834,7 +834,7 @@ static void x87_control_memory_fixture(void){
   fp_control=seed;fp_status=0x4100;fp_top=top;fp_mask=mask;memcpy(fp,values,sizeof fp);
   r[0]=base+(short_read?sizeof code-1:4);ip=base;fault=0;
   if(store&&!short_read){expected[4]=(uint8_t)seed;expected[5]=(uint8_t)(seed>>8);}
-  assert(fp_step(0xd9,0)==!short_read&&fault==short_read&&ip==base+1);
+  assert(fp_step(0xd9,0)==!short_read&&fault==(int)short_read&&ip==base+1);
   assert(fp_control==(!store&&!short_read?words[k]:seed));
   assert(fp_status==0x4100&&fp_top==top&&fp_mask==mask&&!memcmp(fp,values,sizeof fp));
   assert(!memcmp(code,expected,sizeof code)&&r[0]==base+(short_read?sizeof code-1:4));
