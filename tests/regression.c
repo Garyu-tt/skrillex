@@ -3,6 +3,21 @@
 #include "../source/main.c"
 #undef main
 #include <assert.h>
+/* Word operand helper contract; independent of instruction decoding. */
+static void word_register_matrix(void){
+ uint32_t saved[8];memcpy(saved,r,sizeof saved);unsigned saved_fault=fault;
+ static const uint32_t vals[]={0,1,0x7fff,0x8000,0xffff,0x10000,0xa5a51234,0xffffffff};
+ for(unsigned reg=0;reg<8;reg++)for(unsigned a=0;a<sizeof vals/sizeof vals[0];a++)for(unsigned b=0;b<sizeof vals/sizeof vals[0];b++){
+  uint32_t before[8];for(unsigned j=0;j<8;j++)r[j]=before[j]=0x12345678u+0x11110000u*j;
+  r[reg]=before[reg]=vals[a];fault=0;
+  Operand o={1,reg,0xffffffffu};assert(get16(o)==(before[reg]&0xffffu)&&!fault);
+  assert(!memcmp(r,before,sizeof before));put16(o,vals[b]);
+  before[reg]=(before[reg]&0xffff0000u)|(vals[b]&0xffffu);
+  assert(!fault&&!memcmp(r,before,sizeof before));assert(get16(o)==(vals[b]&0xffffu));
+ }
+ memcpy(r,saved,sizeof saved);fault=saved_fault;
+}
+
 static void instruction_fixture(void) {
  static const uint8_t program[]={
   0xb8,0x81,0x80,0x34,0x12, /* mov eax,12348081h */
@@ -617,4 +632,4 @@ static void d3d_fixture(void){
  assert(d3d_fixture_call(com_token(dev,2),(uint32_t[]){dev},1)==0&&!color_buffer&&!depth_buffer&&!d3d_root.refs);
  d3d_cleanup();free(image);free(stack);free(heap);image=stack=heap=NULL;size=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());word_register_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
