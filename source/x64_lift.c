@@ -224,6 +224,20 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         }
         return decoded;
     }
+    if (!repeat && !notrack && !(rex & 4u) && (primary == 0xff || primary == 0x8f)) {
+        if (position == size) goto incomplete;
+        const unsigned modrm = code[position];
+        if ((modrm >> 6) != 3u && (modrm & 0x38u) == (primary == 0xff ? 0x30u : 0)) {
+            ++position;
+            if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0, &decoded.address))
+                goto incomplete;
+            decoded.opcode = primary == 0xff ? SKR_X64_SYSTEM_PUSH_MEMORY : SKR_X64_SYSTEM_POP_MEMORY;
+            decoded.operand16 = operand16; /* long-mode stack operand size defaults to 64 */
+            decoded.source_segment = source_segment;
+            decoded.length = position;
+            return decoded;
+        }
+    }
     if (repeat || source_segment != SKR_X64_ADDRESS_FLAT) return decoded;
     const int immediate_port = primary >= 0xe4 && primary <= 0xe7;
     const int dx_port = primary >= 0xec && primary <= 0xef;

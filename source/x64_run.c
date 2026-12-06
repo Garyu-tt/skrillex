@@ -551,6 +551,43 @@ static SkrX64RunStatus read_near_pointer(const AddressSpace *space,
     return SKR_X64_RUN_OK;
 }
 
+static SkrX64RunStatus execute_memory_stack(const AddressSpace *space,
+                                           const SkrX64SystemInstruction *instruction,
+                                           const SystemCpu *cpu, SkrX64InterruptState *arch,
+                                           SkrBlockCache *cache, SkrX64RunResult *result) {
+    const unsigned width = instruction->operand16 ? 2u : 8u;
+    const int pop = instruction->opcode == SKR_X64_SYSTEM_POP_MEMORY;
+    const uint64_t next_rsp = pop ? arch->rsp + width : arch->rsp - width;
+    UsirMachine address_state = result->machine;
+    /* POP computes an RSP-based destination after increment, PUSH reads
+       its source using the original RSP. Do not commit RSP until both pass. */
+    if (pop) address_state.registers[4] = next_rsp;
+    uint64_t operand = skr_x64_memory_address(&instruction->address, &address_state);
+    if (instruction->source_segment == SKR_X64_ADDRESS_FS) operand += cpu->segment_bases.fs;
+    if (instruction->source_segment == SKR_X64_ADDRESS_GS) operand += cpu->segment_bases.gs;
+    const uint64_t read_address = pop ? arch->rsp : operand;
+    const uint64_t write_address = pop ? operand : next_rsp;
+    DataStage source = {0}, destination = {0};
+    AccessFault fault = {0};
+    AddressSpace ram = *space;
+    ram.allow_mmio = 0;
+    if (!stage_data(&ram, read_address, width, DATA_READ, &source, &fault) ||
+        !stage_data(&ram, write_address, width, DATA_WRITE, &destination, &fault))
+        return report_access_fault(result, &fault, (uint8_t)width, SKR_X64_RUN_MEMORY_FAULT);
+    /* The operand can overlap the destination or its page tables. Both
+       translations are checked before any architecturally visible write. */
+    skr_x64_mmu_apply_ad(&source.updates);
+    skr_x64_mmu_apply_ad(&destination.updates);
+    copy_staged_data(&source, 0);
+    memcpy(destination.bytes, source.bytes, width);
+    write_staged_data(&destination);
+    invalidate_all_blocks(cache, result);
+    result->memory_address = write_address;
+    result->memory_width = (uint8_t)width;
+    arch->rsp = next_rsp;
+    return SKR_X64_RUN_OK;
+}
+
 static SkrX64RunStatus execute_near_stack(const AddressSpace *space,
                                          const SkrX64SystemInstruction *instruction,
                                          SkrX64InterruptState *arch, SkrBlockCache *cache,
@@ -961,6 +998,8 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_READ_TR:
         case SKR_X64_SYSTEM_SGDT:
         case SKR_X64_SYSTEM_PUSH_REGISTER:
+        case SKR_X64_SYSTEM_PUSH_MEMORY:
+        case SKR_X64_SYSTEM_POP_MEMORY:
         case SKR_X64_SYSTEM_POP_REGISTER:
         case SKR_X64_SYSTEM_POP_FLAGS:
         case SKR_X64_SYSTEM_LEAVE:
@@ -1154,6 +1193,9 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             if (result->interrupt_status != SKR_X64_INTERRUPT_OK)
                 return report_descriptor_fault(result);
             invalidate_all_blocks(cache, result);
+        } else if (opcode == SKR_X64_SYSTEM_PUSH_MEMORY || opcode == SKR_X64_SYSTEM_POP_MEMORY) {
+            SkrX64RunStatus status = execute_memory_stack(space, instruction, cpu, &arch, cache, result);
+            if (status != SKR_X64_RUN_OK) return status;
         } else if (opcode == SKR_X64_SYSTEM_PUSH_REGISTER || opcode == SKR_X64_SYSTEM_POP_REGISTER ||
                    opcode == SKR_X64_SYSTEM_PUSH_IMMEDIATE || opcode == SKR_X64_SYSTEM_PUSH_FLAGS ||
                    is_near_call(opcode) || opcode == SKR_X64_SYSTEM_RETURN_NEAR ||

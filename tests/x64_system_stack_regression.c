@@ -85,6 +85,7 @@ enum {
     X87_SW_AX = 0x1da,
     X87_CLEAR = 0x1dc,
     STRING_COMPARE = 0x200,
+    MEMORY_STACK = 0x220,
     BOOT_CS = 8,
     BOOT_SS = 16,
     TARGET_CS = 24,
@@ -235,7 +236,8 @@ static const uint8_t guest_code[] = {
     [X87_CW_MEM] = 0xd9, 0x7c, 0x24, 0x0c,
     [X87_SW_AX] = 0xdf, 0xe0,
     [X87_CLEAR] = 0xdb, 0xe2,
-    [STRING_COMPARE+15] = 0xcc
+    [STRING_COMPARE+15] = 0xcc,
+    [MEMORY_STACK+15] = 0xcc
 };
 
 static const SkrX64MmuConfig paging = {
@@ -948,6 +950,60 @@ static void verify_unsigned_qword_divide_error_and_retry(SkrX64RunMode mode) {
     assert(state.registers[0] == 19 && state.registers[2] == 0 && state.registers[7] == 0);
     assert(state.registers[4] == rsp - 40 && state.cr2 == cr2);
     assert(read_le(&fixture.machine, frame - 8, 8) == SENTINEL);
+}
+
+static void verify_memory_stack(SkrX64RunMode mode) {
+    const uint64_t value = UINT64_C(0x123456789abcdef0);
+    for(unsigned cpl=0;cpl<=3;cpl+=3)
+    for(unsigned width=2;width<=8;width+=6)
+    for(unsigned pop=0;pop<2;pop++){
+        Fixture fixture; init_fixture(&fixture);
+        uint8_t *code=fixture.code+MEMORY_STACK;
+        unsigned n=0;
+        if(width==2)code[n++]=0x66;
+        code[n++]=pop?0x8f:0xff;
+        code[n++]=pop?0x44:0x74;
+        code[n++]=0x24; code[n++]=0x48;
+        const uint64_t rsp=STACK_VA0+0x180;
+        const uint64_t read_pa=STACK_PA0+0x180+(pop?0:0x48);
+        const uint64_t write_pa=pop?STACK_PA0+0x180+width+0x48:STACK_PA0+0x180-width;
+        write64(&fixture.machine,read_pa,value);
+        SkrX64SystemState state=initial_state(CODE_VA+MEMORY_STACK,rsp,cpl);
+        SkrX64SystemState before=state;
+        SkrX64RunResult result;
+        assert(run(&fixture,&state,1,mode,&result)==SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions==1&&state.rip==before.rip+n);
+        before.registers[4]=pop?rsp+width:rsp-width;
+        assert(!memcmp(state.registers,before.registers,sizeof state.registers));
+        assert(state.rflags==before.rflags&&state.defined_flags==before.defined_flags);
+        const uint64_t mask=UINT64_MAX>>(64-width*8);
+        assert(read_le(&fixture.machine,write_pa,8)==((SENTINEL&~mask)|(value&mask)));
+        assert(read_le(&fixture.machine,read_pa,8)==value);
+    }
+    /* Source or destination crosses an unmapped page; no partially committed push/pop. */
+    for(unsigned pop=0;pop<2;pop++)
+    for(unsigned bad_source=0;bad_source<2;bad_source++){
+        Fixture fixture; init_fixture(&fixture);
+        uint8_t *code=fixture.code+MEMORY_STACK;
+        code[0]=pop?0x8f:0xff; code[1]=pop?0x03:0x33; /* [RBX] */
+        const int bad_stack = (pop && bad_source)||(!pop&&!bad_source);
+        const uint64_t rsp=bad_stack?(pop?STACK_VA1-4:STACK_VA1+4):STACK_VA0+0x180;
+        const uint64_t operand=bad_stack?STACK_VA0+0x100:STACK_VA1-4;
+        write64(&fixture.machine,leaf_address(STACK_VA1),0);
+        SkrX64SystemState state=initial_state(CODE_VA+MEMORY_STACK,rsp,0);
+        state.registers[3]=operand;
+        const SkrX64SystemState before=state;
+        uint8_t expected[2][PAGE]; memcpy(expected,fixture.stack,sizeof expected);
+        SkrX64RunResult result;
+        assert(run(&fixture,&state,1,mode,&result)==SKR_X64_RUN_INTERRUPT_FAULT);
+        verify_unhandled_fault(&state,&result,before.rip,rsp,STACK_VA1,bad_source?0:SKR_X64_MMU_PF_WRITE);
+        assert(!memcmp(state.registers,before.registers,sizeof state.registers));
+        assert(!memcmp(expected,fixture.stack,sizeof expected));
+        write64(&fixture.machine,leaf_address(STACK_VA1),STACK_PA1|STACK_LEAF);
+        assert(run(&fixture,&state,1,mode,&result)==SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions==1&&state.rip==before.rip+2);
+        assert(state.registers[4]==(pop?rsp+8:rsp-8));
+    }
 }
 
 static void verify_pop_register(SkrX64RunMode mode) {
@@ -2171,6 +2227,7 @@ static void verify_stack(SkrX64RunMode mode) {
     verify_far_return_stack_read_fault(mode);
     verify_far_return_descriptor_fault(mode);
     verify_pop_register(mode);
+    verify_memory_stack(mode);
     verify_popfq_privilege(mode);
     verify_rflags_id(mode);
     verify_popfq_precise_faults(mode);
