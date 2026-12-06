@@ -619,17 +619,20 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         const unsigned modrm = code[position++];
         const unsigned extension = (modrm >> 3) & 7u;
         if ((modrm >> 6) != 3u) {
-            if (!system_mode || decoded.width != 64 || extension != 5u)
+            if (!system_mode || extension < 4u)
                 return DECODE_UNSUPPORTED;
             if (!decode_memory_address(code, size, &position, modrm, rex,
                                        instruction_pc, 1, &decoded.memory_access))
                 return DECODE_INCOMPLETE;
             decoded.kind = X64_MEMORY;
-            decoded.memory_access.width = 8;
-            decoded.memory_access.is_store = 1;
-            decoded.memory_access.is_read_modify_write = 1;
+            decoded.memory_access.width = (uint8_t)(decoded.width / 8);
+            decoded.memory_access.is_store = extension != 4u;
+            decoded.memory_access.is_read_modify_write = extension != 4u;
+            decoded.memory_access.is_read_only_alu = extension == 4u;
+            decoded.memory_access.is_ram_only = 1;
             decoded.memory_bit_immediate = 1;
-            decoded.operation = USIR_OP_IOR;
+            decoded.operation = extension == 5u ? USIR_OP_IOR :
+                                extension == 7u ? USIR_OP_IXOR : USIR_OP_IAND;
         } else {
             if (extension != 4u && extension != 5u) return DECODE_UNSUPPORTED;
             decoded.kind = extension == 4u ? X64_BIT_TEST_IMMEDIATE : X64_BIT_TEST_SET_IMMEDIATE;
@@ -1121,21 +1124,28 @@ static int lift_memory_bit_test(UsirProgram *program, UsirValue address,
                                 UsirValue prior, const DecodedInstruction *instruction) {
     const SkrX64MemoryAccess *access = &instruction->memory_access;
     const UsirOpcode operation = instruction->operation;
+    const unsigned width = access->width * 8u;
     UsirValue mask;
     if (instruction->memory_bit_immediate) {
-        mask = constant(program, 64, UINT64_C(1) << instruction->immediate);
+        mask = constant(program, width, UINT64_C(1) << instruction->immediate);
     } else {
         const UsirValue index = read_register(program, 64, access->data_register);
         const UsirValue shift = binary(program, USIR_OP_IAND, 64, index, constant(program, 64, 63));
         mask = binary(program, USIR_OP_SHL, 64, constant(program, 64, 1), shift);
     }
-    const UsirValue selected = binary(program, USIR_OP_IAND, 64, prior, mask);
+    const UsirValue selected = binary(program, USIR_OP_IAND, width, prior, mask);
     const UsirValue old_bit = binary(program, USIR_OP_ICMP_EQ, 1, selected, mask);
     if (!emit_bit_test_flags(program, old_bit)) return 0;
     if (!access->is_store) return 1;
-    /* XOR clears only an already-set selected bit. */
-    const UsirValue operand = operation == USIR_OP_IXOR ? selected : mask;
-    const UsirValue value = binary(program, operation, 64, prior, operand);
+    /* The existing register-index BTR uses XOR with the selected bit.
+       Immediate BTR uses AND with the inverted mask; BTC toggles the mask. */
+    UsirValue operand = mask;
+    if (operation == USIR_OP_IAND)
+        operand = binary(program, USIR_OP_IXOR, width, mask,
+                         constant(program, width, UINT64_MAX >> (64 - width)));
+    else if (operation == USIR_OP_IXOR && !instruction->memory_bit_immediate)
+        operand = selected;
+    const UsirValue value = binary(program, operation, width, prior, operand);
     const UsirValue store[] = {address, value};
     return value && usir_emit_effect(program, USIR_OP_STORE, store, 2, 0, 0) == USIR_STATUS_OK;
 }
