@@ -19,6 +19,29 @@ class IntakeLookup(unittest.TestCase):
             self.assertEqual(lookup(raw, REGISTRY), [])
 
 
+    def test_group2_classifier_prefix_modrm_and_length_matrix(self):
+        # Contract of this evidence classifier, not the complete AMD64 ISA.
+        for word in (False, True):
+            for rex in (None, *range(0x40, 0x50)):
+                prefix = bytes(([0x66] if word else []) + ([] if rex is None else [rex]))
+                allowed = {0xc1: ('immediate-register', {0, 1, 2, 3, 4, 5, 7})}
+                if not word:
+                    allowed[0xc0] = allowed[0xc1]
+                    for op in (0xd0, 0xd2):
+                        allowed[op] = ('narrow-register-one-cl', {4, 5, 7})
+                elif rex is None or rex < 0x48:
+                    for op in (0xd1, 0xd3):
+                        allowed[op] = ('narrow-register-one-cl', {4, 5, 7})
+                for op in (0xc0, 0xc1, 0xd0, 0xd1, 0xd2, 0xd3):
+                    for modrm in range(256):
+                        code = prefix + bytes([op, modrm]) + (b'\x04' if op in (0xc0, 0xc1) else b'')
+                        family, groups = allowed.get(op, ('', set()))
+                        expected = ['amd64.group2.' + family] if modrm >= 0xc0 and (modrm // 8) % 8 in groups else []
+                        for candidate, result in ((code, expected), (code[:-1], []),
+                                                  (code+b'\x90', []), (b'\xf0'+code, [])):
+                            self.assertEqual(lookup(candidate.hex(), REGISTRY), result, candidate.hex())
+
+
 class HelperIndex(unittest.TestCase):
     def setUp(self):
         self.coverage = {
