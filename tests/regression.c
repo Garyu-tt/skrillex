@@ -128,9 +128,11 @@ static void loop_rel8_fixture(void){
  }
  size=sizeof program;
  for(unsigned op=0xe0;op<=0xe3;op++)for(unsigned zero=0;zero<2;zero++)
- for(unsigned count=0;count<3;count++)for(unsigned back=0;back<2;back++){
-  uint32_t expected[8];
-  program[0]=(uint8_t)op;program[1]=back?0xfe:2;ip=base;fault=0;
+ for(unsigned k=0;k<5;k++)for(unsigned rel=0;rel<256;rel++){
+  const uint32_t counts[]={0,1,2,0x80000000u,0xffffffffu};
+  uint32_t count=counts[k],expected[8];
+  int delta=rel<128?(int)rel:(int)rel-256;
+  program[0]=(uint8_t)op;program[1]=(uint8_t)rel;ip=base;fault=0;
   for(unsigned i=0;i<8;i++)r[i]=0x12345678u+i;
   r[1]=count;memcpy(expected,r,sizeof expected);
   zflag=zero;cflag=pflag=dflag=1;sflag=oflag=aflag=0;
@@ -138,7 +140,7 @@ static void loop_rel8_fixture(void){
   if(op==0xe3)take=count==0;
   else{expected[1]--;take=expected[1]!=0&&(op==0xe2||(op==0xe1?zero:!zero));}
   unsigned before_steps=steps,before_trace=trace_count;
-  assert(step()&&!fault&&ip==base+(take?(back?0:4):2));
+  assert(step()&&!fault&&ip==base+2u+(take?(uint32_t)delta:0u));
   assert(!memcmp(expected,r,sizeof expected));
   assert(zflag==zero&&cflag&&pflag&&dflag&&!sflag&&!oflag&&!aflag);
   assert(steps==before_steps+1&&trace_count==before_trace+1);
