@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Reserve the Exoboot V1 initialized trailer in an already linked raw launcher.
+
+This utility cannot turn a guest ISO, NRO, or ARM64 program into an ARM7
+launcher. The caller must link an appropriate BPMP first stage and locate
+the final trailer by its own linker contract.
+"""
+import argparse
+from pathlib import Path
+
+MAGIC = b"SKRHAND1" + (1).to_bytes(4, "little")
+SLOT = MAGIC + bytes(132)
+MAX_PAYLOAD = 0x30000
+
+def pack(raw: bytes) -> bytes:
+    if not raw or raw.startswith((b"\x7fELF", b"MZ")) or raw[16:20] == b"NRO0":
+        raise ValueError("expected an already linked raw BPMP first stage")
+    if raw.endswith(SLOT):
+        raise ValueError("input already contains a blank V1 trailer")
+    result = raw + bytes(-len(raw) % 16) + SLOT
+    if len(result) > MAX_PAYLOAD:
+        raise ValueError("launcher exceeds Exoboot payload limit")
+    return result
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("raw", type=Path)
+    p.add_argument("output", type=Path)
+    a = p.parse_args()
+    if a.raw.resolve() == a.output.resolve():
+        p.error("input and output must differ")
+    try:
+        a.output.write_bytes(pack(a.raw.read_bytes()))
+    except ValueError as e:
+        p.error(str(e))
+
+if __name__ == "__main__":
+    main()
