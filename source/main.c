@@ -1233,6 +1233,17 @@ static int fp_pop(void){if(!fp_has(0))return 0;fp_mask&=~(1u<<fp_top);fp_top=(fp
 static void fp_compare(double a,double b){fp_status&=~0x4500u;if(a!=a||b!=b)fp_status|=0x4500;else if(a<b)fp_status|=0x100;else if(a==b)fp_status|=0x4000;}
 static uint16_t fp_sw(void){return (fp_status&~0x3800u)|(fp_top<<11);}
 static int fp_arith(unsigned g,double a,double b,double*out){switch(g){case 0:*out=a+b;break;case 1:*out=a*b;break;case 4:*out=a-b;break;case 5:*out=b-a;break;case 6:if(b==0)return 0;*out=a/b;break;case 7:if(a==0)return 0;*out=b/a;break;default:return 0;}return 1;}
+/* Binary64 reference for the documented -1..1 domain, not full x87 rounding/exception semantics. */
+static int fp_f2xm1(void){
+ double x=fp_get(0);
+ if(!(x>=-1.0&&x<=1.0))return 0;
+ if(x==-1.0){fp_put(0,-0.5);return 1;}
+ if(x==1.0){fp_put(0,1.0);return 1;}
+ /* exp(t)-1 via Horner evaluation, avoiding cancellation near zero and a new libm link dependency. */
+ double t=x*0x1.62e42fefa39efp-1,y=1.0;
+ for(unsigned n=20;n>=2;n--)y=1.0+t*y/n;
+ fp_put(0,t*y);return 1;
+}
 static int fp_step(unsigned op,unsigned fs){unsigned m=byte(),g=m>>3&7,k=m&7;double v=0,z=0;Operand o;uint8_t*p;
  if(fault)return 0;
  if(m>=192){
@@ -1243,6 +1254,7 @@ static int fp_step(unsigned op,unsigned fs){unsigned m=byte(),g=m>>3&7,k=m&7;dou
   if(op==0xd9&&g==0){return fp_has(k)&&fp_push(fp_get(k));}
   if(op==0xdd&&g==0){fp_mask&=~(1u<<((fp_top+k)&7));return 1;}
   if(!fp_has(0))return 0;
+  if(op==0xd9&&m==0xf0)return fp_f2xm1();
   if(op==0xd9&&m==0xe0){fp_put(0,-fp_get(0));return 1;}
   if(op==0xd9&&m==0xe1){v=fp_get(0);fp_put(0,v<0?-v:v);return 1;}
   if(op==0xd9&&m==0xe4){fp_compare(fp_get(0),0);return 1;}
