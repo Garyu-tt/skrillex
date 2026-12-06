@@ -1,0 +1,57 @@
+{
+  "schema": 1,
+  "archive_commit": "e102dec5c5bd3835899ee1442c37fea0c9189ffa",
+  "archive_dir": "archive/factory-r112",
+  "source_commit": "567c998f44ff941c808209554d5f84cabe04dff1",
+  "source_tree": "fed5727a8e8477ba90d0915e06aa70c488610bba",
+  "bundle_sha256": "5cde2e46c64a629be6c3103fdeb28a003613682437cdd1874d53dff5ef63a275",
+  "coverage_sha256": "e3e5df626f881eae2664e99c8d23a7bf510ce2e897784d4759472619c33f3a35",
+  "source_license": "GPL-3.0-or-later",
+  "production_license": "GPL-2.0-or-later",
+  "families": [
+    {
+      "id": "amd64.group2.immediate-register",
+      "opcode": [
+        "c0",
+        "c1"
+      ],
+      "groups": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        7
+      ],
+      "scope": "register immediate, no LOCK, exact supported prefix subset",
+      "receipt": "r61-shift-summary.json",
+      "templates": 1344,
+      "logical_sha256": "16fb273fafb035a5549e7f0a4337100c69976925757e30ec65844c6feef38020",
+      "candidate_prs": [
+        147,
+        266
+      ],
+      "admission": "blocked_license_and_backend_requalification"
+    },
+    {
+      "id": "amd64.group2.narrow-register-one-cl",
+      "opcode": [
+        "d0",
+        "d1",
+        "d2",
+        "d3"
+      ],
+      "groups": [
+        4,
+        5,
+        7
+      ],
+      "scope": "byte or word register shift by one or CL; candidate, not a local R61 proof",
+      "candidate_prs": [
+        266
+      ],
+      "admission": "blocked_license_and_backend_requalification"
+    }
+  ]
+}
