@@ -194,6 +194,29 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         decoded.source_segment = source_segment;
         return decoded;
     }
+    if (!repeat && !operand16 && (primary == 0xdb || primary == 0xdf ||
+                                  primary == 0xdd || primary == 0xd9)) {
+        if (position == size) goto incomplete;
+        const unsigned modrm = code[position++];
+        if (source_segment == SKR_X64_ADDRESS_FLAT && !rex) {
+            if (primary == 0xdb && (modrm == 0xe3 || modrm == 0xe2))
+                return (SkrX64SystemInstruction){.opcode = modrm == 0xe3 ? SKR_X64_SYSTEM_FNINIT :
+                                                      SKR_X64_SYSTEM_FNCLEX, .length = position};
+            if (primary == 0xdf && modrm == 0xe0)
+                return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_FNSTSW_AX, .length = position};
+        }
+        if ((primary == 0xdd || primary == 0xd9) && (modrm >> 6) != 3u &&
+            (modrm & 0x38u) == 0x38u) {
+            if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0, &decoded.address))
+                goto incomplete;
+            decoded.opcode = primary == 0xdd ? SKR_X64_SYSTEM_FNSTSW_MEMORY :
+                                              SKR_X64_SYSTEM_FNSTCW_MEMORY;
+            decoded.source_segment = source_segment;
+            decoded.length = position;
+            return decoded;
+        }
+        return decoded;
+    }
     if (repeat || source_segment != SKR_X64_ADDRESS_FLAT) return decoded;
     const int immediate_port = primary >= 0xe4 && primary <= 0xe7;
     const int dx_port = primary >= 0xec && primary <= 0xef;

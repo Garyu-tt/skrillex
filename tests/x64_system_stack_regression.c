@@ -79,6 +79,11 @@ enum {
     NOTRACK_JMP_R11 = 0x1b0,
     NOTRACK_CALL_RIP = 0x1b8,
     NOTRACK_JMP_RIP = 0x1c0,
+    X87_INIT = 0x1d0,
+    X87_SW_MEM = 0x1d2,
+    X87_CW_MEM = 0x1d6,
+    X87_SW_AX = 0x1da,
+    X87_CLEAR = 0x1dc,
     BOOT_CS = 8,
     BOOT_SS = 16,
     TARGET_CS = 24,
@@ -223,7 +228,12 @@ static const uint8_t guest_code[] = {
     [NOTRACK_JMP_RAX] = 0x3e, 0xff, 0xe0,
     [NOTRACK_JMP_R11] = 0x3e, 0x41, 0xff, 0xe3,
     [NOTRACK_CALL_RIP] = 0x3e, 0xff, 0x15, 0x41, 0x1f, 0, 0, /* [STACK_VA1+0x100] */
-    [NOTRACK_JMP_RIP] = 0x3e, 0xff, 0x25, 0x39, 0x1f, 0, 0
+    [NOTRACK_JMP_RIP] = 0x3e, 0xff, 0x25, 0x39, 0x1f, 0, 0,
+    [X87_INIT] = 0xdb, 0xe3,
+    [X87_SW_MEM] = 0xdd, 0x7c, 0x24, 0x0e,
+    [X87_CW_MEM] = 0xd9, 0x7c, 0x24, 0x0c,
+    [X87_SW_AX] = 0xdf, 0xe0,
+    [X87_CLEAR] = 0xdb, 0xe2
 };
 
 static const SkrX64MmuConfig paging = {
@@ -1999,7 +2009,43 @@ static void verify_application_ret_stays_terminal(SkrX64RunMode mode) {
     assert(result.machine.registers[4] == 0);
 }
 
+static void verify_x87_environment(SkrX64RunMode mode) {
+    for (unsigned cpl = 0; cpl <= 3; cpl += 3) {
+        Fixture fixture;
+        init_fixture(&fixture);
+        const uint64_t rsp = STACK_VA1 - 15;
+        SkrX64SystemState state = initial_state(CODE_VA + X87_INIT, rsp, cpl);
+        state.registers[0] = UINT64_C(0xfedcba9876543210);
+        state.x87 = (SkrX64X87Environment){.control = 0x077f, .status = 0xffff,
+                                           .tag = 0x1234, .initialized = 1};
+        const SkrX64SystemState before = state;
+        SkrX64RunResult result;
+        assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == CODE_VA + X87_SW_MEM);
+        assert(state.x87.control == 0x037f && !state.x87.status && state.x87.tag == 0xffff);
+        assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == CODE_VA + X87_CW_MEM);
+        assert(fixture.stack[0][PAGE-1] == 0 && fixture.stack[1][0] == 0);
+        assert(fixture.stack[1][1] == 0xa5 && fixture.stack[0][PAGE-2] == 0xa5);
+        assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == CODE_VA + X87_SW_AX);
+        assert(read_le(&fixture.machine, STACK_PA0 + PAGE - 3, 2) == 0x037f);
+        assert(fixture.stack[0][PAGE-4] == 0xa5);
+        assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+        assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
+        state.x87.status = 0xffff;
+        assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == CODE_VA + X87_CLEAR);
+        assert(state.registers[0] == UINT64_C(0xfedcba987654ffff));
+        assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == CODE_VA + X87_CLEAR + 2);
+        assert(state.x87.status == 0x7f00 && state.x87.control == 0x037f && state.x87.tag == 0xffff);
+        assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
+    }
+}
+
 static void verify_stack(SkrX64RunMode mode) {
+    verify_x87_environment(mode);
     verify_push_call_and_return(mode, 0);
     verify_push_call_and_return(mode, 3);
     verify_push_call_write_faults(mode);

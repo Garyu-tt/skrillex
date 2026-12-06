@@ -37,6 +37,7 @@ typedef struct SystemCpu {
     SkrX64InterruptConfig idt;
     SkrX64SyscallMsrs syscall;
     SkrX64DebugState debug;
+    SkrX64X87Environment x87;
     SkrX64SegmentBases segment_bases;
     uint16_t data_selectors[SKR_X64_SEG_GS + 1];
     unsigned supervisor_data_segments;
@@ -922,6 +923,11 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_STORE_STRING:
         case SKR_X64_SYSTEM_SYSCALL:
         case SKR_X64_SYSTEM_CPUID:
+        case SKR_X64_SYSTEM_FNINIT:
+        case SKR_X64_SYSTEM_FNCLEX:
+        case SKR_X64_SYSTEM_FNSTSW_AX:
+        case SKR_X64_SYSTEM_FNSTSW_MEMORY:
+        case SKR_X64_SYSTEM_FNSTCW_MEMORY:
             break;
         case SKR_X64_SYSTEM_IRETQ:
         case SKR_X64_SYSTEM_WRITE_SS:
@@ -1000,6 +1006,28 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             registers[3] = identity.ebx;
             registers[1] = identity.ecx;
             registers[2] = identity.edx;
+        } else if (opcode == SKR_X64_SYSTEM_FNINIT) {
+            cpu->x87 = (SkrX64X87Environment){.control = 0x037f, .tag = 0xffff, .initialized = 1};
+        } else if (opcode == SKR_X64_SYSTEM_FNCLEX) {
+            cpu->x87.status &= (uint16_t)~0x80ffu;
+        } else if (opcode == SKR_X64_SYSTEM_FNSTSW_AX) {
+            result->machine.registers[0] = (result->machine.registers[0] & ~UINT64_C(0xffff)) |
+                                           cpu->x87.status;
+        } else if (opcode == SKR_X64_SYSTEM_FNSTSW_MEMORY || opcode == SKR_X64_SYSTEM_FNSTCW_MEMORY) {
+            uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
+            if (instruction->source_segment == SKR_X64_ADDRESS_FS) address += cpu->segment_bases.fs;
+            else if (instruction->source_segment == SKR_X64_ADDRESS_GS) address += cpu->segment_bases.gs;
+            DataStage stage = {0};
+            AccessFault fault = {0};
+            result->memory_address = address;
+            result->memory_width = 2;
+            if (!stage_data(space, address, 2, DATA_WRITE, &stage, &fault) || stage.is_mmio)
+                return report_access_fault(result, &fault, 2, SKR_X64_RUN_MEMORY_FAULT);
+            const uint16_t word = opcode == SKR_X64_SYSTEM_FNSTSW_MEMORY ? cpu->x87.status : cpu->x87.control;
+            stage.bytes[0] = (uint8_t)word;
+            stage.bytes[1] = (uint8_t)(word >> 8);
+            write_staged_data(&stage);
+            invalidate_all_blocks(cache, result);
         } else if (opcode == SKR_X64_SYSTEM_PORT_IN || opcode == SKR_X64_SYSTEM_PORT_OUT) {
             uint64_t *registers = result->machine.registers;
             const unsigned write = opcode == SKR_X64_SYSTEM_PORT_OUT;
@@ -1252,6 +1280,8 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         cpu.idt = space->system->idt;
         cpu.syscall = space->state->syscall;
         cpu.debug = space->state->debug;
+        cpu.x87 = space->state->x87.initialized ? space->state->x87 :
+            (SkrX64X87Environment){.control = 0x037f, .tag = 0xffff, .initialized = 1};
         cpu.segment_bases = space->state->segment_bases;
         cpu.data_selectors[SKR_X64_SEG_ES] = space->state->es;
         cpu.data_selectors[SKR_X64_SEG_DS] = space->state->ds;
@@ -1610,6 +1640,7 @@ finish:
         space->state->tr = cpu.idt.tr;
         space->state->syscall = cpu.syscall;
         space->state->debug = cpu.debug;
+        space->state->x87 = cpu.x87;
         space->state->segment_bases = cpu.segment_bases;
         space->state->es = cpu.data_selectors[SKR_X64_SEG_ES];
         space->state->ds = cpu.data_selectors[SKR_X64_SEG_DS];
