@@ -177,6 +177,21 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         self.assertIn("does not imply shader validation", summary)
         self.assertIn("| Semantics | 2 | 0 | 0 | 0 | 0 |", summary)
 
+    def test_schema_version_requires_exact_json_integer(self) -> None:
+        for target in ("catalog", "support"):
+            for version in (True, False, 1.0, 0.0, 2, 0, "1", None, [], {}):
+                with self.subTest(target=target, version=version):
+                    catalog = copy.deepcopy(self.catalog)
+                    support = empty_support(str(self.source["grammar_sha256"]))
+                    (catalog if target == "catalog" else support)["schema_version"] = version
+                    reason = "catalog must" if target == "catalog" else "support overlay must"
+                    with self.assertRaisesRegex(SpirvFormatError, reason):
+                        validate_support(catalog, support, REPO_ROOT)
+        counts = validate_support(
+            self.catalog, empty_support(str(self.source["grammar_sha256"])), REPO_ROOT
+        )
+        self.assertEqual(counts["decode"]["missing"], 2)
+
     def test_unknown_opcode_claim_is_rejected(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
         support["forms"] = {"spirv:opcode:999": {}}
