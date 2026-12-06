@@ -3,7 +3,7 @@ import copy
 import json
 import unittest
 from pathlib import Path
-from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact
+from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, build_queue
 
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
 
@@ -82,3 +82,48 @@ class ArtifactLookup(unittest.TestCase):
         for bad in ("", "../shift.c", "/source/shift.c", "source//shift.c"):
             with self.assertRaises(ValueError):
                 lookup_artifact(bad, paths)
+
+
+class BatchQueue(unittest.TestCase):
+    def plan(self, requests, commit="runtime-a"):
+        index = {"fadd_d": {"status": "factory_qualified", "revision": "R112"},
+                 "csrr": {"status": "not_qualified"}}
+        return build_queue(requests, index, ["source/x64_uied_shift.h"],
+                           REGISTRY, {"source/usir.c": "abc"}, commit)
+
+    def test_batch_deduplicates_without_cross_isa_aliasing(self):
+        requests = [
+            {"isa": "amd64", "kind": "opcode", "value": "66 c1 eb 04"},
+            {"isa": "amd64", "kind": "opcode", "value": "66C1EB04"},
+            {"isa": "amd64", "kind": "opcode", "value": "66 c1 e3 02"},
+            {"isa": "amd64", "kind": "opcode", "value": "90"},
+            {"isa": "rv64", "kind": "helper", "value": "fadd_d"},
+            {"isa": "rv64", "kind": "helper", "value": "csrr"},
+            {"isa": "rv64", "kind": "helper", "value": "SHR"},
+            {"isa": "any", "kind": "artifact", "value": "x64_uied_shift.h"},
+            {"isa": "any", "kind": "artifact", "value": "source/x64_uied_shift.h"},
+        ]
+        plan = self.plan(requests)
+        self.assertEqual(plan, self.plan(list(reversed(requests))))
+        self.assertEqual(plan["task_count"], 6)
+        tasks = {t["target"]: t for t in plan["tasks"]}
+        self.assertEqual(tasks["amd64.group2.immediate-register"]["selectors"],
+                         ["66c1e302", "66c1eb04"])
+        self.assertEqual(tasks["90"]["status"], "unmapped")
+        self.assertEqual(tasks["csrr"]["required_gates"], ["factory_qualification"])
+        self.assertEqual(tasks["SHR"]["status"], "unknown")
+        self.assertEqual(tasks["fadd_d"]["evidence"]["revision"], "R112")
+        self.assertEqual(plan["runtime_admitted"], 0)
+        self.assertTrue(all(not t["runtime_admitted"] for t in plan["tasks"]))
+        self.assertTrue(set(t["id"] for t in plan["tasks"]).isdisjoint(
+            t["id"] for t in self.plan(requests, "runtime-b")["tasks"]))
+
+    def test_fail_closed_requests(self):
+        for request in ({"isa": "amd64", "kind": "helper", "value": "fadd_d"},
+                        {"isa": "amd64", "kind": "opcode", "value": "zz"},
+                        {"isa": "amd64", "kind": "opcode", "value": "90" * 16},
+                        {"isa": "rv64", "kind": "helper", "value": "fadd_d", "admit": True}):
+            with self.assertRaises(ValueError):
+                self.plan([request])
+        with self.assertRaises(ValueError):
+            self.plan([{}] * 10001)
