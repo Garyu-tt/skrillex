@@ -254,3 +254,29 @@ class StrictEvidenceJson(unittest.TestCase):
             self.assertEqual(read_pinned(path, expected), json.loads(raw))
             with self.assertRaisesRegex(ValueError, "evidence.json hash"):
                 read_pinned(path, "0" * 64)
+
+
+class StrictJsonConstants(unittest.TestCase):
+    def test_nonstandard_constants_in_all_readers(self):
+        from tools.factory_intake import read
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "evidence.json"
+            for token in ("NaN", "Infinity", "-Infinity"):
+                for template in ('[%s]', '[{"nested":{"value":%s}}]', '[{"items":[0,%s]}]'):
+                    raw = (template % token).encode("utf-8")
+                    path.write_bytes(raw)
+                    expected = hashlib.sha256(raw).hexdigest()
+                    for load in (lambda: read(path), lambda: read_pinned(path, expected),
+                                 lambda: read_batch(path)):
+                        with self.subTest(raw=raw, load=load):
+                            with self.assertRaisesRegex(ValueError, "non-JSON constant"):
+                                load()
+            raw = b'[{"value":"NaN","nested":["Infinity","-Infinity",null,true,1.5]}]'
+            path.write_bytes(raw)
+            expected = hashlib.sha256(raw).hexdigest()
+            self.assertEqual(read(path), json.loads(raw))
+            self.assertEqual(read_pinned(path, expected), json.loads(raw))
+            self.assertEqual(read_batch(path), json.loads(raw))
+            path.write_bytes(b'[NaN]')
+            with self.assertRaisesRegex(ValueError, "evidence.json hash"):
+                read_pinned(path, "0" * 64)
