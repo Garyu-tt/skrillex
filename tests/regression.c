@@ -871,4 +871,44 @@ static void mov_extension_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());mov_extension_restart_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* FS-relative MOVZX/MOVSX must preserve all state on truncated disp32 or
+ * a source crossing the end of the synthetic TEB. */
+static void mov_extension_fs_fixture(void){
+ uint8_t code[8]={0x64,0x0f,0,0,0,0,0,0},saved[sizeof teb],original[sizeof teb];
+ memcpy(original,teb,sizeof original);
+ const unsigned ops[]={0xb6,0xb7,0xbe,0xbf};
+ image=code;base=0x400000;
+ for(unsigned j=0;j<4;j++)for(unsigned dst=0;dst<8;dst++)for(unsigned seed=0;seed<128;seed++){
+  unsigned width=1+(ops[j]&1);uint32_t offset=(uint32_t)sizeof teb-width;
+  code[2]=(uint8_t)ops[j];code[3]=(uint8_t)((dst<<3)|5);
+  for(unsigned k=0;k<4;k++)code[4+k]=(uint8_t)(offset>>(8*k));
+  memset(teb,0xa5,sizeof teb);teb[offset]=0x81;if(width==2)teb[offset+1]=0x80;
+  memcpy(saved,teb,sizeof saved);
+  for(unsigned k=0;k<8;k++)r[k]=0x87654321u+k;
+  uint32_t before[8];memcpy(before,r,sizeof before);
+  cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
+  unsigned old_steps=steps,old_trace=trace_count;TraceEntry history[TRACE_LEN];memcpy(history,trace_ring,sizeof history);
+  for(unsigned available=3;available<sizeof code;available++){
+   size=available;ip=base;fault=0;
+   assert(!step()&&fault&&ip==base&&!memcmp(r,before,sizeof before));
+   assert(steps==old_steps&&trace_count==old_trace&&!memcmp(history,trace_ring,sizeof history)&&!memcmp(teb,saved,sizeof saved));
+   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+  }
+  /* One byte beyond the last valid starting address must fail. */
+  for(unsigned k=0;k<4;k++)code[4+k]=(uint8_t)((offset+1)>>(8*k));
+  size=sizeof code;ip=base;fault=0;
+  assert(!step()&&fault&&ip==base&&!memcmp(r,before,sizeof before));
+  assert(steps==old_steps&&trace_count==old_trace&&!memcmp(history,trace_ring,sizeof history)&&!memcmp(teb,saved,sizeof saved));
+  assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+  for(unsigned k=0;k<4;k++)code[4+k]=(uint8_t)(offset>>(8*k));
+  ip=base;fault=0;
+  before[dst]=width==1?(j>=2?0xffffff81u:0x81u):(j>=2?0xffff8081u:0x8081u);
+  assert(step()&&!fault&&ip==base+sizeof code&&!memcmp(r,before,sizeof before)&&!memcmp(teb,saved,sizeof saved));
+  assert(steps==old_steps+1&&trace_count==old_trace+1);
+  history[old_trace%TRACE_LEN]=(TraceEntry){base,base+sizeof code,0x0f,seed&15};
+  assert(!memcmp(history,trace_ring,sizeof history));
+  assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+ }
+ memcpy(teb,original,sizeof original);image=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());mov_extension_restart_fixture();mov_extension_fs_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
