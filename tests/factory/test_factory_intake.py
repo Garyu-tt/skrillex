@@ -5,7 +5,7 @@ import json
 import unittest
 import tempfile
 from pathlib import Path
-from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, build_queue, read_batch, audit, read_pinned
+from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, build_queue, read_batch, audit, read_pinned, snapshot_bundle
 
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
 
@@ -174,3 +174,19 @@ class IntakeEvidence(unittest.TestCase):
             (archive / "manifest.json").write_text("{}", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, r"manifest\.json hash"):
                 audit(archive, archive, REGISTRY)
+
+    def test_bundle_snapshot_is_independent_of_source_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source, copy_path = root / "source.bundle", root / "copy.bundle"
+            data = b"a" * (1024 * 1024) + b"tail"
+            expected = hashlib.sha256(data).hexdigest()
+            source.write_bytes(data)
+            self.assertEqual(snapshot_bundle(source, copy_path, expected), copy_path)
+            source.write_bytes(b"replacement")
+            self.assertEqual(copy_path.read_bytes(), data)
+            with self.assertRaisesRegex(ValueError, "bundle hash"):
+                snapshot_bundle(source, root / "bad.bundle", expected)
+            with self.assertRaises(FileExistsError):
+                snapshot_bundle(source, copy_path, expected)
+            self.assertEqual(copy_path.read_bytes(), data)
