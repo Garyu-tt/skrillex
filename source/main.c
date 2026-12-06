@@ -1262,6 +1262,17 @@ static int fp_rem_complete(double x,double y,double*out,unsigned*cc){
  *cc=((q&4)<<6)|((q&2)<<13)|((q&1)<<9);
  return 1;
 }
+/* Finite complete FPREM1: nearest integer quotient, ties to even. */
+static int fp_rem1_complete(double x,double y,double*out,unsigned*cc){
+ double rem;unsigned bits;
+ if(!fp_rem_complete(x,y,&rem,&bits))return 0;
+ unsigned q=((bits>>6)&4)|((bits>>13)&2)|((bits>>9)&1);
+ double r=fabs(rem),d=fabs(y),other=d-r;
+ if(r>other||(r==other&&(q&1))){q=(q+1)&7;rem=copysign(other,-x);}
+ else rem=copysign(r,x);
+ *out=rem;*cc=((q&4)<<6)|((q&2)<<13)|((q&1)<<9);
+ return 1;
+}
 static int fp_step(unsigned op,unsigned fs){unsigned m=byte(),g=m>>3&7,k=m&7;double v=0,z=0;Operand o;uint8_t*p;
  if(fault)return 0;
  if(m>=192){
@@ -1273,6 +1284,7 @@ static int fp_step(unsigned op,unsigned fs){unsigned m=byte(),g=m>>3&7,k=m&7;dou
   if(op==0xdd&&g==0){fp_mask&=~(1u<<((fp_top+k)&7));return 1;}
   if(!fp_has(0))return 0;
   if(op==0xd9&&m==0xf8){unsigned cc;if(!fp_has(1)||!fp_rem_complete(fp_get(0),fp_get(1),&v,&cc))return 0;fp_put(0,v);fp_status=(fp_status&~0x4700u)|cc;return 1;}
+  if(op==0xd9&&m==0xf5){unsigned cc;if(!fp_has(1)||!fp_rem1_complete(fp_get(0),fp_get(1),&v,&cc))return 0;fp_put(0,v);fp_status=(fp_status&~0x4700u)|cc;return 1;}
   if(op==0xd9&&m==0xe0){fp_put(0,-fp_get(0));return 1;}
   if(op==0xd9&&m==0xe1){v=fp_get(0);fp_put(0,v<0?-v:v);return 1;}
   if(op==0xd9&&m==0xe4){fp_compare(fp_get(0),0);return 1;}
