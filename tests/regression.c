@@ -819,4 +819,64 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* POP r/m uses the incremented stack pointer for an ESP-based destination.
+ * Any failed decode, stack read or destination write must be restartable. */
+static unsigned poprm_flags(void){return cflag|(zflag<<1)|(sflag<<2)|(oflag<<3)|(pflag<<4)|(aflag<<5)|(dflag<<6);}
+static void poprm_seed(unsigned f){cflag=f&1;zflag=f>>1&1;sflag=f>>2&1;oflag=f>>3&1;pflag=f>>4&1;aflag=f>>5&1;dflag=f>>6&1;}
+static void poprm_fixture(void){
+ uint8_t code[64],saved[64],stack_before[16],end_before[16],teb_before[16];
+ stack=calloc(1,STACKSIZE);assert(stack);image=code;base=0x400000;
+ for(unsigned width=2;width<=4;width*=2)for(unsigned form=0;form<12;form++)for(unsigned seed=0;seed<128;seed++){
+  unsigned len=0;memset(code,0x90,sizeof code);memset(stack+64,0xa5,16);memset(teb,0xa5,16);
+  if(form==11)code[len++]=0x64;
+  if(width==2)code[len++]=0x66;
+  code[len++]=0x8f;
+  if(form<8)code[len++]=0xc0|form;
+  else if(form==8){code[len++]=0x04;code[len++]=0x24;} /* [ESP] */
+  else if(form==9){code[len++]=0x44;code[len++]=0x24;code[len++]=(uint8_t)(-width);} /* old ESP */
+  else {code[len++]=0x05;uint32_t address=form==10?base+32:4;for(unsigned j=0;j<4;j++)code[len++]=(uint8_t)(address>>(8*j));}
+  const uint32_t value=0x89abcdefu;
+  for(unsigned j=0;j<width;j++)stack[64+j]=(uint8_t)(value>>(8*j));
+  memcpy(saved,code,sizeof code);memcpy(stack_before,stack+64,16);memcpy(teb_before,teb,16);
+  for(unsigned j=0;j<8;j++)r[j]=0x12340000u+j;
+  r[4]=BASESTACK+64;uint32_t expected[8];memcpy(expected,r,sizeof expected);expected[4]+=width;
+  if(form<8)expected[form]=width==4?value:(expected[form]&0xffff0000u)|(value&65535u);
+  else if(form==8)memcpy(stack_before+width,stack_before,width);
+  else if(form==10)memcpy(saved+32,stack_before,width);
+  else if(form==11)memcpy(teb_before+4,stack_before,width);
+  size=sizeof code;ip=base;fault=0;poprm_seed(seed);
+  unsigned old_steps=steps,old_trace=trace_count;TraceEntry expected_trace[TRACE_LEN];memcpy(expected_trace,trace_ring,sizeof expected_trace);
+  assert(step()&&!fault&&ip==base+len);
+  assert(!memcmp(expected,r,sizeof expected)&&poprm_flags()==seed);
+  assert(!memcmp(saved,code,sizeof code)&&!memcmp(stack_before,stack+64,16)&&!memcmp(teb_before,teb,16));
+  assert(steps==old_steps+1&&trace_count==old_trace+1);
+  expected_trace[old_trace%TRACE_LEN]=(TraceEntry){base,base+len,0x8f,seed&15u};
+  assert(!memcmp(expected_trace,trace_ring,sizeof expected_trace));
+ }
+ for(unsigned width=2;width<=4;width*=2)for(unsigned kind=0;kind<8;kind++)for(unsigned seed=0;seed<128;seed++){
+  unsigned len=0;memset(code,0x90,sizeof code);memset(stack+64,0xa5,16);memset(stack+STACKSIZE-16,0xb6,16);
+  if(width==2)code[len++]=0x66;
+  code[len++]=0x8f;
+  if(kind==1)code[len++]=0x04; /* missing SIB */
+  else if(kind>=2){code[len++]=0x05;uint32_t address=kind==7?base+sizeof code-1:base+32;
+   unsigned available=kind<=5?kind-2:4;for(unsigned j=0;j<available;j++)code[len++]=(uint8_t)(address>>(8*j));}
+  size=kind<6?len:sizeof code;ip=base;fault=0;poprm_seed(seed);
+  for(unsigned j=0;j<8;j++)r[j]=0x56780000u+j;
+  r[4]=kind==6?BASESTACK+STACKSIZE-width+1:BASESTACK+64;
+  uint32_t before[8];memcpy(before,r,sizeof before);memcpy(saved,code,sizeof code);
+  memcpy(stack_before,stack+64,16);memcpy(end_before,stack+STACKSIZE-16,16);
+  unsigned old_steps=steps,old_trace=trace_count;TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+  assert(!step()&&fault&&ip==base);
+  assert(!memcmp(before,r,sizeof before)&&poprm_flags()==seed);
+  assert(!memcmp(saved,code,sizeof code)&&!memcmp(stack_before,stack+64,16)&&!memcmp(end_before,stack+STACKSIZE-16,16));
+  assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+ }
+ /* Unsupported /1 through /7 cannot modify ESP or retire. */
+ for(unsigned ext=1;ext<8;ext++){
+  code[0]=0x8f;code[1]=0xc0|(ext<<3);size=2;ip=base;fault=0;r[4]=BASESTACK+64;
+  unsigned old_steps=steps,old_trace=trace_count;uint32_t before[8];memcpy(before,r,sizeof before);
+  assert(!step()&&!fault&&!memcmp(before,r,sizeof before)&&steps==old_steps&&trace_count==old_trace);
+ }
+ free(stack);image=stack=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();poprm_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
