@@ -22,7 +22,47 @@ def require(condition, message):
 def git(path, *args):
     return subprocess.check_output(["git", "-C", str(path), *args], text=True).strip()
 
-def audit(root, archive, registry):
+
+def helper_index(cov):
+    """Validate and index every named RV64 helper without importing factory code."""
+    require(cov["schema"] == 1, "coverage schema")
+    require(cov["scope"] == "bounded_helper_evidence_not_guest_isa_or_runtime_coverage", "coverage scope")
+    qualified, remaining = cov["qualified"], cov["remaining"]
+    require(isinstance(qualified, dict) and isinstance(remaining, list), "helper index types")
+    require(all(isinstance(n, str) and n and n.isascii() and
+                all(c.isalnum() or c == "_" for c in n)
+                for n in list(qualified) + remaining), "helper name")
+    require(len(qualified) == cov["qualified_names"], "qualified count")
+    require(len(set(remaining)) == len(remaining) == cov["remaining_count"], "remaining count")
+    require(not set(qualified).intersection(remaining), "overlapping helpers")
+    require(len(qualified) + len(remaining) == cov["catalog_helpers"], "catalog count")
+    evidence = {}
+    for entry in cov["evidence"]:
+        revision = entry["revision"]
+        require(revision not in evidence, "duplicate evidence revision")
+        for key in ("manifest_sha256", "receipt_sha256"):
+            digest = entry[key]
+            require(isinstance(digest, str) and len(digest) == 64 and
+                    all(c in "0123456789abcdef" for c in digest), "evidence digest")
+        require(type(entry["cases_per_host"]) is int and entry["cases_per_host"] > 0, "case count")
+        evidence[revision] = entry
+    counts = {}
+    for revision in qualified.values():
+        require(revision in evidence, "missing helper evidence")
+        counts[revision] = counts.get(revision, 0) + 1
+    require(counts == {r: e["helpers"] for r, e in evidence.items()}, "revision helper counts")
+    return {n: {"isa": "rv64", "helper": n, "status": "factory_qualified",
+                "revision": r, "evidence": evidence[r], "runtime_admitted": False}
+            for n, r in qualified.items()} | {
+            n: {"isa": "rv64", "helper": n, "status": "not_qualified",
+                "runtime_admitted": False} for n in remaining}
+
+def lookup_helper(name, index):
+    """Exact helper symbol only; never infer equivalence to another guest ISA."""
+    return index.get(name, {"isa": "rv64", "helper": name, "status": "unknown",
+                            "runtime_admitted": False})
+
+def audit(root, archive, registry, helper=None):
     require(registry["schema"] == 1, "unknown registry schema")
     receipt = read(archive / "manifest.json")
     for key in ("source_commit", "source_tree", "bundle_sha256", "source_license"):
@@ -34,6 +74,10 @@ def audit(root, archive, registry):
     cov = read(archive / "coverage.json")
     require(cov["scope"] == "bounded_helper_evidence_not_guest_isa_or_runtime_coverage", "coverage scope")
     require(cov["catalog_helpers"] == cov["qualified_names"] + cov["remaining_count"], "coverage count")
+    index = helper_index(cov)
+    require(receipt["coverage"]["qualified"] == cov["qualified_names"] and
+            receipt["coverage"]["catalog"] == cov["catalog_helpers"] and
+            receipt["coverage"]["remaining"] == cov["remaining_count"], "manifest coverage counts")
     # Unbundle into a disposable bare repository. Do not check out or run any source.
     with tempfile.TemporaryDirectory(prefix="skr-factory-intake-") as tmp:
         subprocess.run(["git", "init", "--bare", "-q", tmp], check=True)
@@ -57,9 +101,13 @@ def audit(root, archive, registry):
         families.append({"id": rule["id"], "candidate_prs": rule["candidate_prs"],
                          "backend_hashes": backend, "status": "not_admitted",
                          "reason": rule["admission"]})
-    return {"source_commit": registry["source_commit"], "archive_commit": registry["archive_commit"],
+    report = {"source_commit": registry["source_commit"], "archive_commit": registry["archive_commit"],
             "coverage": {k: cov[k] for k in ("scope","catalog_helpers","qualified_names","remaining_count")},
-            "families": families, "admitted": 0}
+            "families": families, "admitted": 0,
+            "helper_index": {"isa": "rv64", "indexed": len(index), "runtime_admitted": 0}}
+    if helper is not None:
+        report["helper_match"] = lookup_helper(helper, index)
+    return report
 
 def lookup(raw, registry):
     code = bytes.fromhex(raw)
@@ -97,9 +145,10 @@ def main():
     p.add_argument("--root", type=Path, default=Path("."))
     p.add_argument("--archive", type=Path, required=True)
     p.add_argument("--opcode")
+    p.add_argument("--helper", help="Exact RV64 helper symbol, not an opcode")
     a = p.parse_args()
     registry = read(a.root / "tools/factory-intake-r112.json")
-    report = audit(a.root, a.archive, registry)
+    report = audit(a.root, a.archive, registry, a.helper)
     if a.opcode is not None:
         report["matches"] = lookup(a.opcode, registry)
     print(json.dumps(report, sort_keys=True, indent=2))
