@@ -17,6 +17,9 @@ enum {
     PREFIXED_INVLPG = 72,
     REX_INVLPG_WARMUP = 80,
     REX_INVLPG = 83,
+    TSC_SEQUENCE = 96,
+    TSC_READ_MSR = 104,
+    TSC_WRITE_MSR = 108,
     KERNEL_CS = 8,
     KERNEL_SS = 16,
     USER_CS_INDEX = 24,
@@ -44,6 +47,7 @@ enum {
 #define INITIAL_RFLAGS (SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF | UINT64_C(0xcd5))
 #define HIGH_REGISTER UINT64_C(0x91fe263500000000)
 #define INITIAL_CR2 UINT64_C(0x1234abcde)
+#define CPUID_TSC (UINT32_C(1) << 4)
 #define CPUID_MSR (UINT32_C(1) << 5)
 #define CPUID_PAE (UINT32_C(1) << 6)
 #define CPUID_PGE (UINT32_C(1) << 13)
@@ -72,7 +76,10 @@ static const uint8_t guest_code[] = {
     [PREFIXED_CPUID] = 0x66, 0x0f, 0xa2,
     [PREFIXED_INVLPG] = 0x66, 0x0f, 0x01, 0x3b,
     [REX_INVLPG_WARMUP] = 0x90, 0xeb, 0x00,
-    [REX_INVLPG] = 0x41, 0x0f, 0x01, 0x3b /* invlpg [r11] */
+    [REX_INVLPG] = 0x41, 0x0f, 0x01, 0x3b, /* invlpg [r11] */
+    [TSC_SEQUENCE] = 0x0f, 0x31, 0x90, 0x0f, 0x31, 0xcc,
+    [TSC_READ_MSR] = 0x0f, 0x32, 0xcc,
+    [TSC_WRITE_MSR] = 0x0f, 0x30, 0xcc
 };
 
 static const SkrX64MmuConfig full_paging = {
@@ -201,7 +208,7 @@ static void verify_leaf(Fixture *fixture, const SkrX64MmuConfig *paging, unsigne
 static void verify_cpuid_leaves(Fixture *fixture, unsigned cpl, SkrX64RunMode mode) {
     const Query queries[] = {
         {0, UINT32_MAX, 7, UINT32_C(0x69726b53), UINT32_C(0x21555043), UINT32_C(0x78656c6c)},
-        {1, 17, UINT32_C(0x600), 0, 0, CPUID_MSR | CPUID_PAE | CPUID_PGE | CPUID_CMOV},
+        {1, 17, UINT32_C(0x600), 0, 0, CPUID_TSC | CPUID_MSR | CPUID_PAE | CPUID_PGE | CPUID_CMOV},
         {.leaf = 2},
         {.leaf = 7},
         {.leaf = 7, .subleaf = UINT32_MAX},
@@ -317,6 +324,57 @@ static void verify_public_and_encoding_boundaries(Fixture *fixture, SkrX64RunMod
     }
 }
 
+static void verify_tsc(Fixture *fixture, SkrX64RunMode mode) {
+    const uint64_t starts[] = {0, UINT64_C(0x12345678fffffffe), UINT64_MAX - 1};
+    for (unsigned cpl = 0; cpl <= 3; cpl += 3) {
+        for (size_t i = 0; i < sizeof starts / sizeof starts[0]; ++i) {
+            SkrX64SystemState state = initial_state(cpl, TSC_SEQUENCE);
+            state.tsc = starts[i];
+            const SkrX64SystemState before = state;
+            SkrX64RunResult result;
+            assert(run(fixture, &full_paging, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+            assert(result.instructions == 1 && state.tsc == starts[i] + 1);
+            assert(state.registers[0] == (uint32_t)starts[i] && state.registers[2] == starts[i] >> 32);
+            assert(state.registers[1] == before.registers[1] && state.registers[3] == before.registers[3]);
+            assert(!memcmp(state.registers+4, before.registers+4, 12*sizeof(uint64_t)));
+            verify_control_state(&before, &state);
+            assert(run(fixture, &full_paging, &state, 2, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+            const uint64_t second = starts[i] + 2;
+            assert(result.instructions == 2 && state.tsc == starts[i] + 3);
+            assert(state.registers[0] == (uint32_t)second && state.registers[2] == second >> 32);
+            verify_control_state(&before, &state);
+            assert(run(fixture, &full_paging, &state, 1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
+            assert(!result.instructions && state.tsc == starts[i] + 3);
+            /* Same sequence must be independent of the instruction budget partition. */
+            SkrX64SystemState combined = before;
+            assert(run(fixture, &full_paging, &combined, 3, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+            assert(combined.tsc == state.tsc && !memcmp(combined.registers,state.registers,sizeof state.registers));
+        }
+        SkrX64SystemState state = initial_state(cpl, TSC_WRITE_MSR);
+        state.registers[1] = SKR_X64_MSR_TSC;
+        state.registers[0] = UINT32_C(0xfffffffe);
+        state.registers[2] = UINT32_C(0x12345678);
+        const uint64_t written = UINT64_C(0x12345678fffffffe);
+        SkrX64RunResult result;
+        if (cpl) {
+            assert(run(fixture, &full_paging, &state, 1, mode, &result) == SKR_X64_RUN_PRIVILEGE_FAULT);
+            assert(!result.instructions && !state.tsc);
+        } else {
+            assert(run(fixture, &full_paging, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+            assert(state.tsc == written + 1);
+        }
+        state.rip = CODE_VA + TSC_READ_MSR;
+        if (cpl) {
+            assert(run(fixture, &full_paging, &state, 1, mode, &result) == SKR_X64_RUN_PRIVILEGE_FAULT);
+            assert(!result.instructions && !state.tsc);
+        } else {
+            assert(run(fixture, &full_paging, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+            assert(state.registers[0] == (uint32_t)(written + 1) && state.registers[2] == (written + 1) >> 32);
+            assert(state.tsc == written + 2);
+        }
+    }
+}
+
 static void verify_all(SkrX64RunMode mode) {
     Fixture fixture;
     init_fixture(&fixture);
@@ -325,6 +383,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_feature_branch(&fixture, 0, mode);
     verify_feature_branch(&fixture, 3, mode);
     verify_invlpg(&fixture, mode);
+    verify_tsc(&fixture, mode);
     verify_public_and_encoding_boundaries(&fixture, mode);
 }
 

@@ -50,6 +50,7 @@ typedef struct SystemCpu {
     unsigned halted;
     unsigned resume_flag;
     unsigned id_flag;
+    uint64_t tsc_base;
 } SystemCpu;
 
 typedef struct AccessFault {
@@ -926,6 +927,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_STORE_STRING:
         case SKR_X64_SYSTEM_SYSCALL:
         case SKR_X64_SYSTEM_CPUID:
+        case SKR_X64_SYSTEM_RDTSC:
         case SKR_X64_SYSTEM_FNINIT:
         case SKR_X64_SYSTEM_FNCLEX:
         case SKR_X64_SYSTEM_FNSTSW_AX:
@@ -992,8 +994,22 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
     } else {
         if (opcode == SKR_X64_SYSTEM_RDMSR || opcode == SKR_X64_SYSTEM_WRMSR) {
             unsigned previous_nx = space->paging->nx_enabled;
-            result->syscall_status = execute_msr(cpu, space,
-                opcode == SKR_X64_SYSTEM_WRMSR, result->machine.registers);
+            uint64_t *registers = result->machine.registers;
+            if ((uint32_t)registers[1] == SKR_X64_MSR_TSC) {
+                if (opcode == SKR_X64_SYSTEM_WRMSR) {
+                    const uint64_t value = ((uint64_t)(uint32_t)registers[2] << 32) | (uint32_t)registers[0];
+                    /* The retiring WRMSR is the first tick after the requested value. */
+                    cpu->tsc_base = value - result->instructions;
+                } else {
+                    const uint64_t value = cpu->tsc_base + result->instructions;
+                    registers[0] = (uint32_t)value;
+                    registers[2] = value >> 32;
+                }
+                result->syscall_status = SKR_X64_SYSCALL_OK;
+            } else {
+                result->syscall_status = execute_msr(cpu, space,
+                    opcode == SKR_X64_SYSTEM_WRMSR, registers);
+            }
             if (result->syscall_status != SKR_X64_SYSCALL_OK)
                 return SKR_X64_RUN_SYSCALL_FAULT;
             if (space->paging->nx_enabled != previous_nx) invalidate_all_blocks(cache, result);
@@ -1009,6 +1025,10 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             registers[3] = identity.ebx;
             registers[1] = identity.ecx;
             registers[2] = identity.edx;
+        } else if (opcode == SKR_X64_SYSTEM_RDTSC) {
+            const uint64_t value = cpu->tsc_base + result->instructions;
+            result->machine.registers[0] = (uint32_t)value;
+            result->machine.registers[2] = value >> 32;
         } else if (opcode == SKR_X64_SYSTEM_FNINIT) {
             cpu->x87 = (SkrX64X87Environment){.control = 0x037f, .tag = 0xffff, .initialized = 1};
         } else if (opcode == SKR_X64_SYSTEM_FNCLEX) {
@@ -1283,6 +1303,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         cpu.idt = space->system->idt;
         cpu.syscall = space->state->syscall;
         cpu.debug = space->state->debug;
+        cpu.tsc_base = space->state->tsc;
         cpu.x87 = space->state->x87.initialized ? space->state->x87 :
             (SkrX64X87Environment){.control = 0x037f, .tag = 0xffff, .initialized = 1};
         cpu.segment_bases = space->state->segment_bases;
@@ -1645,6 +1666,7 @@ finish:
         space->state->syscall = cpu.syscall;
         space->state->debug = cpu.debug;
         space->state->x87 = cpu.x87;
+        space->state->tsc = cpu.tsc_base + result->instructions;
         space->state->segment_bases = cpu.segment_bases;
         space->state->es = cpu.data_selectors[SKR_X64_SEG_ES];
         space->state->ds = cpu.data_selectors[SKR_X64_SEG_DS];

@@ -70,6 +70,7 @@ typedef struct SkrX64RunResult {
 #define SKR_X64_SYSTEM_RFLAGS_ID (UINT64_C(1) << 21)
 #define SKR_X64_SYSTEM_RFLAGS_MASK (UINT64_C(0xed7) | SKR_X64_INTERRUPT_RFLAGS_RF | SKR_X64_SYSTEM_RFLAGS_ID)
 
+#define SKR_X64_MSR_TSC UINT32_C(0x10)
 #define SKR_X64_MSR_FS_BASE UINT32_C(0xc0000100)
 #define SKR_X64_MSR_GS_BASE UINT32_C(0xc0000101)
 #define SKR_X64_MSR_KERNEL_GS_BASE UINT32_C(0xc0000102)
@@ -133,6 +134,7 @@ typedef struct SkrX64SystemState {
     uint64_t cr0_extra_flags; /* Active CR0.MP and CR0.AM after mmu_controls_loaded. */
     SkrX64DebugState debug;
     SkrX64X87Environment x87;
+    uint64_t tsc; /* Deterministic virtual ticks: one per retired instruction, modulo 2^64. */
 } SkrX64SystemState;
 
 /* Run before each interrupt poll. Lapic is NULL when an external source is
