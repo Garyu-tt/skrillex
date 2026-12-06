@@ -819,4 +819,54 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Verify the reference bit-scan helper separately from prefix/retirement logic. */
+static void bit_scan_matrix_fixture(void){
+ uint8_t modrm=0xc1;
+ for(unsigned width=16;width<=32;width*=2)for(unsigned ext=0xbc;ext<=0xbd;ext++){
+  unsigned limit=width==16?65536:66;
+  for(unsigned n=0;n<limit;n++){
+   uint32_t v=width==16?n:n==0?0:n==65?UINT32_MAX:n<=32?UINT32_C(1)<<(n-1):~(UINT32_C(1)<<(n-33));
+   image=&modrm;base=0x400000;size=1;ip=base;fault=0;
+   for(unsigned j=0;j<8;j++)r[j]=0xabcd0000u+j;
+   r[1]=width==16?0xface0000u|v:v;
+   uint32_t expected[8];memcpy(expected,r,sizeof expected);
+   if(v){unsigned wanted=0;for(unsigned b=0;b<width;b++)if((v>>b)&1){wanted=b;if(ext==0xbc)break;}
+    expected[0]=width==16?(expected[0]&0xffff0000u)|wanted:wanted;
+   }
+   cflag=sflag=oflag=pflag=aflag=dflag=n&1;zflag=!!v;
+   assert(bit_scan(ext,0,width)&&!fault&&ip==base+1);
+   assert(zflag==!v&&!memcmp(r,expected,sizeof expected)&&modrm==0xc1);
+   /* The model preserves these flags; x86 does not define all of them. */
+   assert(cflag==(n&1)&&sflag==cflag&&oflag==cflag&&pflag==cflag&&aflag==cflag&&dflag==cflag);
+  }
+ }
+ image=NULL;size=0;fault=0;dflag=0;
+}
+/* Exercise every register pair, including src == dst and zero input. */
+static void bit_scan_register_alias_fixture(void){
+ uint8_t modrm;image=&modrm;base=0x400000;size=1;
+ unsigned old[]={zflag,sflag,cflag,oflag,pflag,aflag,dflag};
+ for(unsigned width=16;width<=32;width*=2)for(unsigned ext=0xbc;ext<=0xbd;ext++)
+ for(unsigned src=0;src<8;src++)for(unsigned dst=0;dst<8;dst++)for(unsigned seed=0;seed<128;seed++){
+  uint32_t values[]={0,1,UINT32_C(1)<<(width-1),0x8181,0x80008000u,UINT32_MAX};
+  for(unsigned k=0;k<sizeof values/sizeof values[0];k++){
+   uint32_t v=width==16?values[k]&65535u:values[k];
+   modrm=(uint8_t)(0xc0|(dst<<3)|src);ip=base;fault=0;
+   for(unsigned j=0;j<8;j++)r[j]=0xabcd1230u+j;
+   r[src]=width==16?0xface0000u|v:v;
+   uint32_t expected[8];memcpy(expected,r,sizeof expected);
+   if(v){unsigned bit=0;for(unsigned b=0;b<width;b++)if((v>>b)&1u){bit=b;if(ext==0xbc)break;}
+    expected[dst]=width==16?(expected[dst]&0xffff0000u)|bit:bit;
+   }
+   zflag=seed&1;sflag=seed>>1&1;cflag=seed>>2&1;oflag=seed>>3&1;
+   pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
+   assert(bit_scan(ext,0,width)&&!fault&&ip==base+1);
+   assert(!memcmp(r,expected,sizeof expected)&&modrm==(0xc0u|(dst<<3)|src)&&zflag==!v);
+   /* Preserve the model's flags; most are architecturally undefined. */
+   assert(sflag==(seed>>1&1)&&cflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+  }
+ }
+ zflag=old[0];sflag=old[1];cflag=old[2];oflag=old[3];pflag=old[4];aflag=old[5];dflag=old[6];
+ image=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();bit_scan_matrix_fixture();bit_scan_register_alias_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
