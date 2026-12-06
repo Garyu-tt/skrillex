@@ -821,7 +821,7 @@ static void rep_scas_restart_fixture(void){
 }
 /* CBW and CWD preserve flags, upper register halves and unrelated registers. */
 static void cbw_cwd_fixture(void){
- for(unsigned op=0x98;op<=0x99;op++)for(unsigned ax=0;ax<65536;ax++)for(unsigned seed=0;seed<=127;seed+=127){
+ for(unsigned op=0x98;op<=0x99;op++)for(unsigned ax=0;ax<65536;ax++)for(unsigned seed=0;seed<=127;seed+=(ax==0||ax==0x7f||ax==0x80||ax==0xff||ax==0x100||ax==0x7fff||ax==0x8000||ax==0xffff)?1:127){
   uint8_t code[]={0x66,(uint8_t)op};
   image=code;base=0x400000;size=sizeof code;ip=base;fault=0;
   for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j*0x11110001u;
