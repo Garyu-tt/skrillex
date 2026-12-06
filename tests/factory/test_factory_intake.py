@@ -44,6 +44,16 @@ class HelperIndex(unittest.TestCase):
             self.assertEqual(lookup_helper(name, index)["status"], "unknown")
         self.assertTrue(all(not x["runtime_admitted"] for x in index.values()))
 
+    def test_reject_malformed_helper_selectors(self):
+        index = helper_index(self.coverage)
+        for name in (None, 7, [], {}, "", "fadd d", "fadd-d", "fadd/d",
+                     "fadd.d", "fadd_d\u0000", "fadd_\u00e9"):
+            with self.subTest(name=name):
+                with self.assertRaises(ValueError):
+                    lookup_helper(name, index)
+        for name in ("UNKNOWN_2", "fadd_d", "FADD_D"):
+            self.assertEqual(lookup_helper(name, index)["helper"], name)
+
     def test_invalid_catalog(self):
         for key, value in (
             ("schema", 2), ("scope", "guest_isa"), ("catalog_helpers", 4),
@@ -118,6 +128,14 @@ class BatchQueue(unittest.TestCase):
         self.assertTrue(all(not t["runtime_admitted"] for t in plan["tasks"]))
         self.assertTrue(set(t["id"] for t in plan["tasks"]).isdisjoint(
             t["id"] for t in self.plan(requests, "runtime-b")["tasks"]))
+
+    def test_reject_malformed_helper_batch(self):
+        for name in ("fadd d", "../fadd_d", "fadd_d\u0000", "fadd_\u00e9"):
+            with self.subTest(name=name):
+                with self.assertRaises(ValueError):
+                    self.plan([{"isa": "rv64", "kind": "helper", "value": name}])
+        self.assertEqual(self.plan([{"isa": "rv64", "kind": "helper", "value": "UNKNOWN_2"}])
+                         ["tasks"][0]["status"], "unknown")
 
     def test_fail_closed_requests(self):
         for request in ({"isa": "amd64", "kind": "helper", "value": "fadd_d"},
