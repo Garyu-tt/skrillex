@@ -75,6 +75,10 @@ enum {
     MUL_RAX = 0x198,
     MUL_R14 = 0x19c,
     IDIV_MEMORY = 0x1a0,
+    NOTRACK_JMP_RAX = 0x1a8,
+    NOTRACK_JMP_R11 = 0x1b0,
+    NOTRACK_CALL_RIP = 0x1b8,
+    NOTRACK_JMP_RIP = 0x1c0,
     BOOT_CS = 8,
     BOOT_SS = 16,
     TARGET_CS = 24,
@@ -215,7 +219,11 @@ static const uint8_t guest_code[] = {
     [MUL_RDX] = 0x48, 0xf7, 0xe2,                                  /* Linux MUL RDX. */
     [MUL_RAX] = 0x48, 0xf7, 0xe0,
     [MUL_R14] = 0x49, 0xf7, 0xe6,
-    [IDIV_MEMORY] = 0xf7, 0x7d, 0xc8                            /* Linux IDIV [RBP-0x38]. */
+    [IDIV_MEMORY] = 0xf7, 0x7d, 0xc8,                           /* Linux IDIV [RBP-0x38]. */
+    [NOTRACK_JMP_RAX] = 0x3e, 0xff, 0xe0,
+    [NOTRACK_JMP_R11] = 0x3e, 0x41, 0xff, 0xe3,
+    [NOTRACK_CALL_RIP] = 0x3e, 0xff, 0x15, 0x41, 0x1f, 0, 0, /* [STACK_VA1+0x100] */
+    [NOTRACK_JMP_RIP] = 0x3e, 0xff, 0x25, 0x39, 0x1f, 0, 0
 };
 
 static const SkrX64MmuConfig paging = {
@@ -1038,7 +1046,8 @@ static void verify_popfq_precise_faults(SkrX64RunMode mode) {
 
 static void verify_register_jump(SkrX64RunMode mode) {
     const struct { unsigned instruction, reg, cpl; } cases[] = {
-        {JMP_RAX, 0, 0}, {JMP_R11, 11, 3}
+        {JMP_RAX, 0, 0}, {JMP_R11, 11, 3},
+        {NOTRACK_JMP_RAX, 0, 0}, {NOTRACK_JMP_R11, 11, 3}
     };
     const uint64_t rsp = STACK_VA0 + 0x100;
     const uint64_t target = CODE_VA + JMP_TARGET;
@@ -1072,6 +1081,25 @@ static void verify_register_jump(SkrX64RunMode mode) {
     }
 }
 
+static void verify_notrack_memory(SkrX64RunMode mode) {
+    for (unsigned call = 0; call <= 1; ++call) {
+        Fixture fixture;
+        init_fixture(&fixture);
+        const uint64_t rip = CODE_VA + (call ? NOTRACK_CALL_RIP : NOTRACK_JMP_RIP);
+        const uint64_t target = CODE_VA + JMP_TARGET;
+        const uint64_t rsp = STACK_VA0 + 0x400;
+        write64(&fixture.machine, STACK_PA1 + 0x100, target);
+        SkrX64SystemState state = initial_state(rip, rsp, 0);
+        const SkrX64SystemState before = state;
+        SkrX64RunResult result;
+        assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == target);
+        assert(state.registers[4] == rsp - (call ? 8 : 0));
+        assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
+        assert(read_le(&fixture.machine, STACK_PA0 + 0x3f8, 8) ==
+               (call ? rip + 7 : SENTINEL));
+    }
+}
 static void verify_register_jump_deferred_fetch(SkrX64RunMode mode) {
     Fixture fixture;
     init_fixture(&fixture);
@@ -1983,6 +2011,7 @@ static void verify_stack(SkrX64RunMode mode) {
     verify_popfq_privilege(mode);
     verify_popfq_precise_faults(mode);
     verify_register_jump(mode);
+    verify_notrack_memory(mode);
     verify_register_jump_deferred_fetch(mode);
     verify_indirect_jump_memory(mode);
     verify_indirect_jump_precise_faults(mode);
