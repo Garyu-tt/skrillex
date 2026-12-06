@@ -13,3 +13,15 @@ Next admission work:
 Run: `python3 tools/factory_intake.py --archive PATH_TO_ARCHIVE_DIRECTORY --opcode '66 c1 eb 04'`.
 
 This is the beginning of a shared, versioned candidate catalog; no production opcode support is changed.
+
+## RV64 evidence lookup
+
+The same pinned coverage archive supplies every RV64 helper name, not a manually maintained per-family list. The intake checks the full qualified/remaining partition, unique evidence revisions, per-revision counts and receipt digest format. The coverage file itself is SHA-256 pinned. The per-revision receipt hashes are provenance pointers, not an independent replay of the underlying tests.
+
+Examples:
+```sh
+python3 tools/factory_intake.py --archive PATH_TO_ARCHIVE_DIRECTORY --helper fadd_d
+python3 tools/factory_intake.py --archive PATH_TO_ARCHIVE_DIRECTORY --helper csrr
+```
+
+Exact names return `factory_qualified`, `not_qualified`, or `unknown`. All results are RV64-specific and have `runtime_admitted: false`. No mnemonic aliasing or cross-ISA equivalence is inferred. AMD64 opcode lookup remains deliberately limited to Group 2 candidates; broader decoder-to-contract mappings require their own evidence.
