@@ -840,7 +840,7 @@ static void not_memory_restart_fixture(void){
   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
   size=w;fault=0;
   assert(step()&&!fault&&ip==start+sizeof code&&steps==prior_steps+1&&trace_count==prior_trace+1);
-  for(unsigned j=0;j<w;j++)saved[j]^=255u;
+  for(unsigned j=0;j<sizeof saved;j++)if(j<w)saved[j]^=255u;
   assert(!memcmp(data,saved,sizeof data)&&!memcmp(r,before,sizeof before)&&!memcmp(stack+64,code,sizeof code));
   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
  }
