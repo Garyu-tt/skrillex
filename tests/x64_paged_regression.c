@@ -1361,7 +1361,7 @@ static void verify_paged_locked_bts_register(SkrX64RunMode mode) {
     const struct { uint8_t bytes[5]; unsigned length; } rejected[] = {
         {{0xf0, 0x48, 0x0f, 0xab, 0xc0}, 5}, /* Register destination. */
         {{0xf0, 0x0f, 0xab, 0x00}, 4},       /* Dword destination. */
-        {{0x66, 0x0f, 0xab, 0x00}, 4}        /* Word destination. */
+        {{0xf0, 0x66, 0x0f, 0xab, 0x00}, 5}  /* LOCK word destination remains unsupported. */
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
         memcpy(fixture.code[0], rejected[sample].bytes, rejected[sample].length);
@@ -1489,7 +1489,6 @@ static void verify_paged_locked_btr_register(SkrX64RunMode mode) {
     static const struct { uint8_t bytes[6]; unsigned length; } rejected[] = {
         {{0xf0, 0x49, 0x0f, 0xb3, 0xdd}, 5},       /* Register BTR. */
         {{0xf0, 0x0f, 0xb3, 0x5d, 0x30}, 5},       /* Dword BTR. */
-        {{0x49, 0x0f, 0xb3, 0x5d, 0x30}, 5},       /* Unlocked BTR. */
         {{0xf0, 0x49, 0x0f, 0xa3, 0x5d, 0x30}, 6}  /* LOCK BT. */
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
@@ -2746,6 +2745,72 @@ static void verify_system_register_bt_immediate(SkrX64RunMode mode) {
         assert(!lift.needs_more && !lift.instruction_count && !program.instruction_count);
     }
     usir_program_free(&program);
+}
+
+static void verify_system_memory_bit_register(SkrX64RunMode mode) {
+    const uint64_t undefined = UINT64_C(0x894);
+    const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED;
+    const unsigned opcodes[] = {0xa3, 0xab, 0xb3, 0xbb};
+    for (unsigned width = 2; width <= 8; width *= 2) {
+        const int64_t bits = width * 8;
+        const int64_t offsets[] = {-2*bits-1, -bits-1, -bits, -1, 0, 1, bits-1, bits, 2*bits+1};
+        for (unsigned op = 0; op < 4; ++op) {
+            for (unsigned i = 0; i < sizeof offsets / sizeof offsets[0]; ++i) {
+                for (unsigned old = 0; old < 2; ++old) {
+                    Fixture fixture;
+                    init_fixture(&fixture);
+                    SkrX64Lapic lapic = {0};
+                    assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+                    const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+                    unsigned n = 0;
+                    uint8_t code[5];
+                    if (width == 2) code[n++] = 0x66;
+                    code[n++] = width == 8 ? 0x4c : 0x44;
+                    code[n++] = 0x0f;
+                    code[n++] = (uint8_t)opcodes[op];
+                    code[n++] = 0x00; /* [RAX], R8W/R8D/R8 */
+                    memcpy(fixture.code[0], code, n);
+                    const int64_t offset = offsets[i];
+                    const int64_t quotient = offset / bits - (offset % bits < 0);
+                    const unsigned bit = (unsigned)(offset - quotient * bits);
+                    const uint64_t mask = UINT64_C(1) << bit;
+                    const uint64_t target = DATA_VA + PAGE - 1;
+                    const uint64_t initial = (UINT64_C(0x5a5aa5a55a5aa5a5) & ~mask) | (old ? mask : 0);
+                    uint64_t expected = initial;
+                    if (op == 1) expected |= mask;
+                    if (op == 2) expected &= ~mask;
+                    if (op == 3) expected ^= mask;
+                    uint8_t expected_data[2][PAGE];
+                    fixture.data[0][PAGE-1] = (uint8_t)initial;
+                    for (unsigned j = 1; j < width; ++j) fixture.data[1][j-1] = (uint8_t)(initial >> (8*j));
+                    memcpy(expected_data, fixture.data, sizeof expected_data);
+                    expected_data[0][PAGE-1] = (uint8_t)expected;
+                    for (unsigned j = 1; j < width; ++j) expected_data[1][j-1] = (uint8_t)(expected >> (8*j));
+                    const uint64_t low_mask = UINT64_MAX >> (64 - bits);
+                    SkrX64SystemState state = {
+                        .registers = {[0] = target - (uint64_t)(quotient * width),
+                                      [4] = DATA_VA + 2*PAGE,
+                                      [8] = ((uint64_t)offset & low_mask) | (UINT64_C(0x123456789abcdef0) & ~low_mask)},
+                        .rip = CODE_VA, .rflags = fixed | UINT64_C(0x440) | undefined | !old,
+                        .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
+                    };
+                    const SkrX64SystemState before = state;
+                    SkrX64RunResult result;
+                    assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                              n, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+                    assert(result.instructions == 1 && state.rip == CODE_VA + n);
+                    assert(result.memory_address == target && result.memory_width == width);
+                    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+                    assert((state.rflags & ~undefined) == (fixed | UINT64_C(0x440) | old));
+                    assert(state.defined_flags == (CMP_CF | CMP_ZF | CMP_DF));
+                    assert(!memcmp(fixture.data, expected_data, sizeof expected_data));
+                    const uint64_t ad = PTE_ACCESSED | (op == 0 ? 0 : PTE_DIRTY);
+                    assert(leaf_ad(&fixture, DATA_VA) == ad && leaf_ad(&fixture, DATA_VA + PAGE) == ad);
+                    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+                }
+            }
+        }
+    }
 }
 
 static void verify_system_memory_bit_immediate(SkrX64RunMode mode) {
@@ -4318,6 +4383,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_system_register_bt_immediate(mode);
     verify_system_register_bts_immediate(mode);
     verify_system_memory_bit_immediate(mode);
+    verify_system_memory_bit_register(mode);
     verify_system_register_imul(mode);
     verify_system_accumulator_pair_sign_extension(mode);
     verify_system_accumulator_widening(mode);
