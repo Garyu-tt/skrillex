@@ -80,7 +80,7 @@ static uint64_t sign_extend(uint64_t value, unsigned width) {
 
 static UsirOpcode register_alu(unsigned opcode) {
     switch (opcode) {
-    case 0x01: case 0x03: return USIR_OP_IADD;
+    case 0x01: case 0x03: case 0x10: case 0x11: case 0x12: case 0x13: return USIR_OP_IADD;
     case 0x08: case 0x09: case 0x0a: case 0x0b: return USIR_OP_IOR;
     case 0x18: case 0x19: case 0x1a: case 0x1b: return USIR_OP_ISUB;
     case 0x20: case 0x21: case 0x22: case 0x23: return USIR_OP_IAND;
@@ -533,6 +533,9 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const int byte_compare = opcode == 0x38 || opcode == 0x3a || opcode == 0x84;
     const int sized_compare = opcode == 0x39 || opcode == 0x3b || opcode == 0x85;
     const int compare = byte_compare || sized_compare;
+    const int adc_modrm = system_mode && opcode >= 0x10 && opcode <= 0x13;
+    const int adc_accumulator = system_mode && (opcode == 0x14 || opcode == 0x15);
+    if (!system_mode && opcode >= 0x10 && opcode <= 0x13) return DECODE_UNSUPPORTED;
     const int sbb_modrm = opcode >= 0x18 && opcode <= 0x1b;
     const int sbb_accumulator = opcode == 0x1c || opcode == 0x1d;
     const int sub_modrm = opcode >= 0x28 && opcode <= 0x2b;
@@ -542,10 +545,10 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const int register_destination_alu =
         opcode == 0x03 || opcode == 0x0b || opcode == 0x23 ||
         ((opcode == 0x22 || opcode == 0x33) && !operand16 && segment == SKR_X64_ADDRESS_FLAT) ||
-        ((sbb_modrm || sub_modrm) && (opcode & 2u));
+        ((adc_modrm || sbb_modrm || sub_modrm) && (opcode & 2u));
     const int qword_memory_or = opcode == 0x09 && (rex & 8u);
     const int register_source_rmw = opcode == 0x01 || opcode == 0x08 || word_memory_alu || qword_memory_or ||
-        ((sbb_modrm || sub_modrm) && !(opcode & 2u));
+        ((adc_modrm || sbb_modrm || sub_modrm) && !(opcode & 2u));
     const int immediate_group = opcode == 0x80 || opcode == 0x81 || opcode == 0x83;
     const int test_group = opcode == 0xf6 || opcode == 0xf7;
     const int or_al = opcode == 0x0c;
@@ -558,14 +561,15 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const int byte_register_immediate = opcode >= 0xb0 && opcode <= 0xb7;
     const int byte_operand =
         byte_register_immediate || byte_move || byte_compare || byte_or || opcode == 0x80 || opcode == 0xa8 || opcode == 0xf6 ||
+        opcode == 0x10 || opcode == 0x12 || opcode == 0x14 ||
         opcode == 0x18 || opcode == 0x1a || opcode == 0x1c ||
         opcode == 0x20 || opcode == 0x22 || opcode == 0x28 || opcode == 0x2a ||
         opcode == 0x30 || opcode == 0x32 || or_al || cmp_al;
     if ((segment != SKR_X64_ADDRESS_FLAT && !move && !compare && !immediate_group &&
-         !test_group && !register_destination_alu && !sbb_modrm && !sub_modrm && !cmov &&
+         !test_group && !register_destination_alu && !adc_modrm && !sbb_modrm && !sub_modrm && !cmov &&
          !extend_move && !multiply_immediate && !multiply_register && opcode != 0xff) ||
         (operand16 && !sized_move && !sized_compare && !immediate_group && opcode != 0xf7 &&
-         opcode != 0xa9 && !register_destination_alu && !sbb_modrm && !sub_modrm && !sbb_accumulator &&
+         opcode != 0xa9 && !register_destination_alu && !adc_modrm && !sbb_modrm && !sub_modrm && !sbb_accumulator && !adc_accumulator &&
          !cmov && !setcc && !long_nop && !extend_move && !cmp_al && opcode != 0x25 && opcode != 0x3d &&
          !xor_modrm && !bit_test_immediate && !memory_bit_modify && !memory_bit_test && !bit_scan_forward && !bit_scan_reverse &&
          !byte_or && !word_memory_alu && !byte_register_immediate && !extend_accumulator &&
@@ -689,15 +693,16 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             return DECODE_INCOMPLETE;
         decoded.kind = X64_LEA;
         decoded.destination = ((modrm >> 3) & 7u) | reg_extension;
-    } else if ((opcode & 0xc7u) == 0x05u || sbb_accumulator || or_al || cmp_al) {
+    } else if ((opcode & 0xc7u) == 0x05u || sbb_accumulator || adc_accumulator || or_al || cmp_al) {
         unsigned group = (opcode >> 3) & 7u;
-        decoded.operation = immediate_alu(group);
+        decoded.operation = adc_accumulator ? USIR_OP_IADD : immediate_alu(group);
         if (decoded.operation == USIR_OP_INVALID) return DECODE_UNSUPPORTED;
         const unsigned count = decoded.width < 32 ? decoded.width / 8 : 4;
         if (size - position < count) return DECODE_INCOMPLETE;
         decoded.kind = X64_ALU_IMMEDIATE;
         decoded.compare_only = group == 7;
         if (sbb_accumulator) decoded.integer_flags = X64_FLAGS_SUBTRACT_BORROW;
+        if (adc_accumulator) decoded.integer_flags = X64_FLAGS_ADD_CARRY;
         decoded.immediate = sign_extend(read_le(code + position, count), count * 8);
         position += count;
     } else if (opcode == 0xa8 || opcode == 0xa9) {
@@ -753,7 +758,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         if (locked_dword_add_immediate && (!to_memory || group != 0)) return DECODE_UNSUPPORTED;
         if (locked_byte_immediate && !byte_memory_or && !(byte_and && to_memory))
             return DECODE_UNSUPPORTED;
-        const int adc = opcode == 0x83 && group == 2 && decoded.width == 32;
+        const int adc = immediate_group && group == 2 &&
+            (system_mode || (opcode == 0x83 && decoded.width == 32));
         const int sbb = immediate_group && group == 3;
         const int byte_register_or_xor = opcode == 0x80 && (group == 1 || group == 6) && !to_memory;
         const int word_register_logical = opcode == 0x81 && (group == 1 || group == 4) &&
@@ -874,6 +880,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         unsigned reg = ((modrm >> 3) & 7u) | reg_extension;
         const unsigned reg_shift = byte_operand ? byte_register_shift(&reg, rex) : 0;
         if (sbb_modrm) decoded.integer_flags = X64_FLAGS_SUBTRACT_BORROW;
+        if (adc_modrm) decoded.integer_flags = X64_FLAGS_ADD_CARRY;
         if ((modrm & 0xc0u) != 0xc0u) {
             if (cs_padding || (!move && !compare && !register_destination_alu && !register_source_rmw))
                 return DECODE_UNSUPPORTED;
