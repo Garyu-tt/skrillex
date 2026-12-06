@@ -161,6 +161,8 @@ def build_queue(requests, index, paths, registry, runtime_hashes, runtime_commit
 
 def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_helpers=False):
     require(registry["schema"] == 1, "unknown registry schema")
+    queue_requested = batch is not None or all_helpers
+    runtime_commit = git(root, "rev-parse", "HEAD") if queue_requested else None
     receipt = read_pinned(archive / "manifest.json", registry["manifest_sha256"])
     for key in ("source_commit", "source_tree", "bundle_sha256", "source_license"):
         require(receipt[key] == registry[key], "archive " + key)
@@ -216,14 +218,16 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
     report["source_inventory"] = {"paths": len(paths), "runtime_admitted": 0}
     if artifact_matches is not None:
         report["artifact_matches"] = artifact_matches
-    if batch is not None or all_helpers:
+    if queue_requested:
         requests = [] if batch is None else batch
         require(isinstance(requests, list), "batch requests")
         if all_helpers:
             requests = requests + [{"isa": "rv64", "kind": "helper", "value": n} for n in sorted(index)]
         runtime_hashes = {p: runtime_hash(p) for p in ("source/usir.c", "source/aarch64_emit.c")}
         report["queue"] = build_queue(requests, index, paths, registry, runtime_hashes,
-                                      git(root, "rev-parse", "HEAD"))
+                                      runtime_commit)
+        require(git(root, "rev-parse", "HEAD") == runtime_commit,
+                "runtime HEAD changed during queue planning")
     return report
 
 def lookup(raw, registry):
