@@ -6,6 +6,17 @@ import tempfile
 from pathlib import Path
 
 
+def require_result(result, status, message):
+    # These checks are acceptance gates, not optional debugging assertions.
+    if result.returncode != status or (message not in result.stdout and message not in result.stderr):
+        raise RuntimeError(f"EFI CLI evidence mismatch: expected exit {status} and {message!r}; {result!r}")
+
+
+def require_payload_fit(payload, raw_size):
+    if len(payload) > raw_size:
+        raise RuntimeError(f"EFI fixture payload exceeds raw section: {len(payload)} > {raw_size}")
+
+
 def main(runner, control):
     image = control.read_bytes()
     pe = struct.unpack_from("<I", image, 60)[0]
@@ -14,8 +25,7 @@ def main(runner, control):
 
         def check(status, message, kib=40, extra=()):
             result = subprocess.run([runner, str(kib), probe, *extra], capture_output=True, text=True)
-            assert result.returncode == status, result
-            assert message in result.stdout + result.stderr, result
+            require_result(result, status, message)
 
         probe.write_bytes(image)
         check(0, "EFI return 0x0")
@@ -66,7 +76,7 @@ def main(runner, control):
             fixture = bytearray(image)
             section = pe + 24 + struct.unpack_from("<H", image, pe + 20)[0]
             raw_size, raw = struct.unpack_from("<II", image, section + 16)
-            assert len(payload) <= raw_size
+            require_payload_fit(payload, raw_size)
             struct.pack_into("<I", fixture, section + 8, len(payload))
             fixture[raw:raw + len(payload)] = payload
             probe.write_bytes(fixture)
