@@ -39,6 +39,26 @@ def build(out):
                 p.put_limbs(x,p.limbs(imm(a,w)))
                 p.lower(op(name,z,x,imm(n,32)))
                 emit_case(c,rows,p,z,w,expected&mask,name)
+    # Wide POPCOUNT is a generic primitive, not an architectural SIMD claim.
+    for w in (128,256,512):
+        for bits in (8,16,32,64):
+            if (1<<bits)<=w:
+                p=Compiler()
+                try: p.lower(op("POPCOUNT",tmp(256,bits),imm((1<<w)-1,w)))
+                except Unsupported: pass
+                else: raise AssertionError("narrow wide count admitted")
+                continue
+            for value in (0,(1<<w)-1,1,1<<(w-1),int("aa"*(w//8),16)):
+                p=Compiler(); x,z=tmp(0,w),tmp(256,bits)
+                p.put_limbs(x,p.limbs(imm(value,w)))
+                p.lower(op("POPCOUNT",z,x))
+                emit_case(c,rows,p,z,64,value.bit_count(),"POPCOUNT")
+            p=Compiler(); x,z=tmp(0,w),tmp(256,bits)
+            names=("RAX","RCX","RDX","RBX","RSP","RBP","RSI","RDI")
+            p.put_limbs(x,[p.read(reg(name)) for name in names[:w//64]])
+            p.lower(op("POPCOUNT",z,x))
+            expected=sum((0x123456789abcdef0+i).bit_count() for i in range(w//64))
+            emit_case(c,rows,p,z,64,expected,"POPCOUNT register-derived")
     # Cross-limb SUBPIECE, PIECE and sign/zero extension.
     for offset in (1,7,8,9,15,16,24):
         p=Compiler()
