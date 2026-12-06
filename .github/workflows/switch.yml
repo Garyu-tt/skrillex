@@ -14,15 +14,15 @@ jobs:
       - uses: actions/checkout@v4
       - name: Compile and run built-in regressions
         run: |
-          cc -std=c11 -O2 -Wall -Wextra -Werror source/main.c -o skrillex-host
+          cc -std=c11 -O2 -Wall -Wextra -Werror source/main.c -o skrillex-host -lm
           ./skrillex-host
-          cc -std=c11 -O2 -Wall -Wextra -Werror tests/regression.c -o skrillex-regression
+          cc -std=c11 -O2 -Wall -Wextra -Werror tests/regression.c -o skrillex-regression -lm
           ./skrillex-regression
       - name: Sanitizer regression
         run: |
-          cc -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all source/main.c -o skrillex-sanitize
+          cc -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all source/main.c -o skrillex-sanitize -lm
           ./skrillex-sanitize
-          cc -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all tests/regression.c -o skrillex-regression-sanitize
+          cc -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all tests/regression.c -o skrillex-regression-sanitize -lm
           ./skrillex-regression-sanitize
   build:
     needs: host-regression
@@ -37,7 +37,7 @@ jobs:
           export DEVKITPRO=/opt/devkitpro
           export DEVKITA64="$DEVKITPRO/devkitA64"
           export PATH="$DEVKITA64/bin:$DEVKITPRO/tools/bin:$PATH"
-          aarch64-none-elf-gcc -O2 -Wall -Wextra -D__SWITCH__ -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE -ffunction-sections -fdata-sections -I"$DEVKITPRO/libnx/include" -L"$DEVKITPRO/libnx/lib" -specs="$DEVKITPRO/libnx/switch.specs" source/main.c -Wl,--gc-sections -lnx -o Skrillex-R51.elf
+          aarch64-none-elf-gcc -O2 -Wall -Wextra -D__SWITCH__ -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE -ffunction-sections -fdata-sections -I"$DEVKITPRO/libnx/include" -L"$DEVKITPRO/libnx/lib" -specs="$DEVKITPRO/libnx/switch.specs" source/main.c -Wl,--gc-sections -lnx -lm -o Skrillex-R51.elf
           nacptool --create Skrillex InfraCare 0.51.0 Skrillex-R51.nacp
           elf2nro Skrillex-R51.elf Skrillex-R51.nro --nacp=Skrillex-R51.nacp --icon="$DEVKITPRO/libnx/default_icon.jpg"
           test "$(dd if=Skrillex-R51.nro bs=1 skip=16 count=4 2>/dev/null)" = NRO0
