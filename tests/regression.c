@@ -896,9 +896,10 @@ static void cbw_cwd_upper_halves_fixture(void){
 static void cwde_cdq_boundaries_fixture(void){
  const uint32_t eax[]={0,0x00007fffu,0x00008000u,0x7fffffffu,0x80000000u,0x80007fffu,0x80008000u,UINT32_MAX};
  const uint32_t edx[]={0,0x12345678u,0x80000000u,UINT32_MAX};
- for(unsigned op=0x98;op<=0x99;op++)for(unsigned i=0;i<8;i++)for(unsigned j=0;j<4;j++)for(unsigned seed=0;seed<128;seed++)for(unsigned padded=0;padded<2;padded++){
-  uint8_t code[]={(uint8_t)op,0xa5,0x5a};
-  image=code;base=0x400000;size=padded?sizeof code:1;ip=base;fault=0;
+ for(unsigned op=0x98;op<=0x99;op++)for(unsigned i=0;i<8;i++)for(unsigned j=0;j<4;j++)for(unsigned seed=0;seed<128;seed++)for(unsigned padded=0;padded<2;padded++)for(unsigned prefixed=0;prefixed<2;prefixed++){
+  uint8_t code[]={0x64,(uint8_t)op,0xa5,0x5a};
+  unsigned len=1+prefixed;
+  image=code+1-prefixed;base=0x400000;size=padded?len+2:len;ip=base;fault=0;
   for(unsigned n=0;n<8;n++)r[n]=0x12345678u+n*0x11110001u;
   r[0]=eax[i];r[2]=edx[j];
   uint32_t expected[8];memcpy(expected,r,sizeof expected);
@@ -908,13 +909,13 @@ static void cwde_cdq_boundaries_fixture(void){
   for(unsigned slot=0;slot<TRACE_LEN;slot++)trace_ring[slot]=(TraceEntry){0x1000u+slot,0x2000u+slot,0x90u+slot,slot&15u};
   TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
   unsigned old_steps=steps,old_trace=trace_count;
-  assert(step()&&!fault&&ip==base+1&&!memcmp(expected,r,sizeof expected));
+  assert(step()&&!fault&&ip==base+len&&!memcmp(expected,r,sizeof expected));
   assert((cflag|zflag<<1|sflag<<2|oflag<<3|pflag<<4|aflag<<5|dflag<<6)==seed);
   assert(steps==old_steps+1&&trace_count==old_trace+1);
-  trace_before[old_trace%TRACE_LEN]=(TraceEntry){base,base+1,op,seed&15u};
+  trace_before[old_trace%TRACE_LEN]=(TraceEntry){base,base+len,op,seed&15u};
   assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
-  assert(code[0]==op&&code[1]==0xa5&&code[2]==0x5a);
-  assert(image==code&&base==0x400000&&size==(padded?sizeof code:1));
+  assert(code[0]==0x64&&code[1]==op&&code[2]==0xa5&&code[3]==0x5a);
+  assert(image==code+1-prefixed&&base==0x400000&&size==(padded?len+2:len));
  }
  image=NULL;size=0;fault=0;dflag=0;
 }
