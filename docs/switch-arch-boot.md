@@ -1,8 +1,16 @@
 # Switch boot target: Hekate, Skrillex and Arch x86-64
 
-Keep the physical host and guest boot paths separate:
+The [pre-OS product target](https://github.com/Garyu-tt/skrillex/issues/346)
+starts Skrillex below the guest OS, with no installed host Linux required.
+Ordinary Hekate boot remains the default with Skrillex disabled; translated
+boot is opt-in. The resident path is a target, not a result of any host lab
+below. No end-to-end pre-OS boot of signed GRUB and Arch through Skrillex
+has been verified.
 
-1. **Physical Switch:** Hekate loads a supported **Switchroot L4T** ARM64
+Keep the development host and guest boot paths separate:
+
+1. **Linux-host development path (not the pre-OS target):** Hekate loads
+   a supported **Switchroot L4T** ARM64
    host profile. Start the ARM64 Linux build of Skrillex on that host.
    The already-tested libnx homebrew NRO remains a separate Horizon smoke
    test; it is not a Hekate payload or a Linux System-mode entry point.
@@ -53,6 +61,13 @@ VirtIO-MMIO block device. It still lacks a complete EFI firmware path
 and a boot disk that both GRUB and the Arch kernel can read. The native
 host lab below supplies only a fixture-specific subset of EFI. Keep
 the reference disk boot and the direct bzImage replay as separate tests.
+
+| Evidence lane | What counts | Not established by that lane |
+| --- | --- | --- |
+| Direct bzImage replay | Exact kernel and initramfs hashes and the observed kernel stop or init marker | GRUB, EFI disk boot, or pre-OS launch |
+| QEMU/OVMF disk control | Firmware loads GRUB from the guest ESP and Arch reaches its own init | Skrillex firmware or execution on Switch |
+| Skrillex signed-GRUB host lab | Signature verified with the pinned inputs and the exact observed EFI checkpoint | A GRUB menu, usable guest disk, Arch handoff, or resident execution |
+| Target pre-OS end-to-end | One run: pre-OS entry, verified signed GRUB from guest disk, pinned Arch kernel and initramfs, and the x86-64 Arch root reaching init | NOT RUN; do not combine separate lab results to pass this row |
 
 ## Skrillex-native signed GRUB checkpoint (Linux host lab only)
 
