@@ -819,4 +819,35 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* FS override uses the modeled TEB, not the same flat offset. */
+static void x87_fs_control_fixture(void){
+ uint8_t code[1],saved_teb[sizeof teb],expected[sizeof teb],*old_image=image;
+ uint32_t old_base=base,old_size=size,old_ip=ip,old_eax=r[0];int old_fault=fault;
+ double old_fp[8];memcpy(old_fp,fp,sizeof fp);memcpy(saved_teb,teb,sizeof teb);
+ unsigned old_top=fp_top,old_mask=fp_mask;uint16_t old_control=fp_control,old_status=fp_status;
+ const unsigned offsets[]={0,31,sizeof teb-2,sizeof teb-1};
+ const unsigned masks[]={0,1,0x55,0xff};
+ const uint16_t words[]={0,0x037f,0xffff,0x1234,0x8000,0x55aa};
+ const double values[]={2,-3,4,-5,6,-7,8,-9};
+ image=code;base=0x400000;size=sizeof code;
+ for(unsigned top=0;top<8;top++)for(unsigned m=0;m<sizeof masks/sizeof *masks;m++)
+ for(unsigned k=0;k<sizeof words/sizeof *words;k++)for(unsigned j=0;j<sizeof offsets/sizeof *offsets;j++)
+ for(unsigned store=0;store<2;store++)for(unsigned fs=0;fs<2;fs++){
+  unsigned off=offsets[j];int ok=fs&&off+2<=sizeof teb;
+  uint16_t seed=(uint16_t)~words[k];code[0]=store?0x38:0x28;
+  memset(teb,0xa5,sizeof teb);teb[off]=(uint8_t)words[k];
+  if(off+1<sizeof teb)teb[off+1]=(uint8_t)(words[k]>>8);
+  memcpy(expected,teb,sizeof teb);
+  if(store&&ok){expected[off]=(uint8_t)seed;expected[off+1]=(uint8_t)(seed>>8);}
+  fp_control=seed;fp_status=0x4100;fp_top=top;fp_mask=masks[m];memcpy(fp,values,sizeof fp);
+  r[0]=off;ip=base;fault=0;
+  assert(fp_step(0xd9,fs)==ok&&fault==!ok&&ip==base+1);
+  assert(fp_control==(!store&&ok?words[k]:seed));
+  assert(fp_status==0x4100&&fp_top==top&&fp_mask==masks[m]&&!memcmp(fp,values,sizeof fp));
+  assert(!memcmp(teb,expected,sizeof teb)&&r[0]==off&&code[0]==(store?0x38:0x28));
+ }
+ memcpy(teb,saved_teb,sizeof teb);memcpy(fp,old_fp,sizeof fp);
+ fp_top=old_top;fp_mask=old_mask;fp_control=old_control;fp_status=old_status;
+ image=old_image;base=old_base;size=old_size;ip=old_ip;r[0]=old_eax;fault=old_fault;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();x87_fs_control_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
