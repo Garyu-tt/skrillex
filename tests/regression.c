@@ -1084,4 +1084,54 @@ static void fprem1_mixed_scale_fixture(void){
   }
  }
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());fprem1_mixed_scale_fixture();fprem1_stack_mask_fixture();fprem1_half_neighbors_fixture();fprem_complete_fixture();fprem_gap_fixture();fprem_significand_fixture();fprem1_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+static void fprem1_large_quotient_fixture(void){
+ /* Exact integer oracle for large quotients, including nearest-even wrap. */
+ const uint64_t numerator=UINT64_C(1)<<63;
+ const int scales[]={-1074,-1022,-512,0,512,959};
+ for(unsigned i=0;i<sizeof scales/sizeof scales[0];i++)for(unsigned d=1;d<64;d++)
+ for(unsigned signs=0;signs<4;signs++){
+  uint64_t q=numerator/d,r=numerator%d;
+  int up=2*r>d||(2*r==d&&(q&1));
+  if(up){q++;r=d-r;}
+  double unit=ldexp(1.0,scales[i]),x=ldexp(unit,63),y=d*unit,want=r*unit,z=123.;
+  unsigned cc=0xdead;
+  if(signs&1)x=-x;
+  if(signs&2)y=-y;
+  if(!!(signs&1)!=up)want=-want;
+  assert(fp_rem1_complete(x,y,&z,&cc));
+  uint64_t bits,expected_bits;memcpy(&bits,&z,8);memcpy(&expected_bits,&want,8);
+  assert(bits==expected_bits&&cc==(((q&4)<<6)|((q&2)<<13)|((q&1)<<9)));
+ }
+}
+/* Independent integer oracle for normal binary64 operands at different scales.
+ * The remainder stays below a 53-bit divisor, so even a 63-bit shift needs
+ * no wide integer or remquo link dependency. */
+static void fprem1_normal_scale_fixture(void){
+ uint64_t seed=UINT64_C(0x4a77a930d4c02e19);
+ for(unsigned e=1;e<=1983;e+=31)for(unsigned gap=0;gap<64;gap++){
+  seed=seed*UINT64_C(6364136223846793005)+1;
+  uint64_t xb=((uint64_t)(e+gap)<<52)|(seed&UINT64_C(0xfffffffffffff));
+  seed=seed*UINT64_C(6364136223846793005)+1;
+  uint64_t yb=((uint64_t)e<<52)|(seed&UINT64_C(0xfffffffffffff));
+  uint64_t n=(xb&UINT64_C(0xfffffffffffff))|(UINT64_C(1)<<52);
+  uint64_t d=(yb&UINT64_C(0xfffffffffffff))|(UINT64_C(1)<<52);
+  unsigned low=(unsigned)(n/d)&7u;uint64_t rem=n%d;
+  for(unsigned shift=0;shift<gap;shift++){
+   rem*=2;low=(low*2+(rem>=d))&7u;
+   if(rem>=d)rem-=d;
+  }
+  int up=2*rem>d||(2*rem==d&&(low&1));
+  if(up){rem=d-rem;low=(low+1)&7u;}
+  double x,y;memcpy(&x,&xb,8);memcpy(&y,&yb,8);
+  for(unsigned signs=0;signs<4;signs++){
+   double a=signs&1?-x:x,b=signs&2?-y:y,z=123.;unsigned cc=0xdead;
+   double want=ldexp((double)rem,(int)e-1075);
+   if(!!(signs&1)!=up)want=-want;
+   uint64_t actual,expected;
+   assert(fp_rem1_complete(a,b,&z,&cc));
+   memcpy(&actual,&z,8);memcpy(&expected,&want,8);
+   assert(actual==expected&&cc==(((low&4)<<6)|((low&2)<<13)|((low&1)<<9)));
+  }
+ }
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());fprem1_large_quotient_fixture();fprem1_normal_scale_fixture();fprem1_mixed_scale_fixture();fprem1_stack_mask_fixture();fprem1_half_neighbors_fixture();fprem_complete_fixture();fprem_gap_fixture();fprem_significand_fixture();fprem1_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
