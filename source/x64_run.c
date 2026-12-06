@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "skrillex/x64_run.h"
 
 #include "skrillex/aarch64_emit.h"
