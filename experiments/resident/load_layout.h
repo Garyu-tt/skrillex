@@ -56,4 +56,39 @@ static inline int skr_lab_validate_layout(struct skr_lab_span aperture,
     }
     return entry_ok;
 }
+/* Conservative page mapping contract: each rounded segment footprint owns
+ * its pages exclusively, even if adjacent segments have identical flags.
+ * Caller supplies the intended granule; this does not probe hardware.
+ * Reserved byte ranges cannot be exposed by any rounded mapping. */
+static inline int skr_lab_page_footprint(struct skr_lab_span span,
+    uint64_t granule, struct skr_lab_span *out)
+{
+    if (!out || !skr_lab_span_valid(span) ||
+        (granule != 4096 && granule != 16384 && granule != 65536)) return 0;
+    const uint64_t mask=granule-1;
+    const uint64_t start=span.start & ~mask;
+    const uint64_t end=span.start+span.size;
+    const uint64_t padding=(granule-(end & mask)) & mask;
+    if (padding>UINT64_MAX-end) return 0;
+    *out=(struct skr_lab_span){start,end+padding-start};
+    return 1;
+}
+static inline int skr_lab_validate_page_layout(struct skr_lab_span aperture,
+    const struct skr_lab_segment *segments, size_t count,
+    const struct skr_lab_span *reserved, size_t reserved_count,
+    uint64_t entry, uint64_t granule)
+{
+    if (!skr_lab_validate_layout(aperture,segments,count,reserved,reserved_count,entry))
+        return 0;
+    struct skr_lab_span pages[SKR_LAB_MAX_SEGMENTS];
+    for (size_t i=0;i<count;i++) {
+        if (!skr_lab_page_footprint(segments[i].span,granule,&pages[i]) ||
+            !skr_lab_contains(aperture,pages[i])) return 0;
+        for (size_t j=0;j<i;j++)
+            if (skr_lab_overlaps(pages[i],pages[j])) return 0;
+        for (size_t j=0;j<reserved_count;j++)
+            if (skr_lab_overlaps(pages[i],reserved[j])) return 0;
+    }
+    return 1;
+}
 #endif
