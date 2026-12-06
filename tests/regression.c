@@ -819,4 +819,47 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* BOUND: both operand widths, signed inclusive comparisons, no changes
+ * to registers, flags or memory; fault/invalid/range stops do not retire. */
+static void bound_fixture(void){
+ uint8_t data[8],saved[8],code[8];stack=calloc(1,STACKSIZE);assert(stack);
+ for(unsigned width=2;width<=4;width*=2)for(unsigned reg=0;reg<8;reg++){
+  int32_t vals[]={width==2?-32768:INT32_MIN,-2,-1,0,1,2,width==2?32767:INT32_MAX};
+  unsigned len=0;if(width==2)code[len++]=0x66;code[len++]=0x62;code[len++]=(uint8_t)(reg<<3|5);
+  base=0x400000;for(unsigned j=0;j<4;j++)code[len++]=(uint8_t)(base>>(8*j));
+  uint32_t start=BASESTACK+64;memcpy(stack+64,code,len);image=data;size=2*width;
+  for(unsigned lo=0;lo<7;lo++)for(unsigned hi=0;hi<7;hi++)for(unsigned x=0;x<7;x++){
+   for(unsigned j=0;j<width;j++){data[j]=(uint8_t)((uint32_t)vals[lo]>>(8*j));data[width+j]=(uint8_t)((uint32_t)vals[hi]>>(8*j));}
+   memcpy(saved,data,2*width);for(unsigned j=0;j<8;j++)r[j]=0xdeadbeefu+j;
+   r[reg]=width==2?0x98760000u|((uint32_t)vals[x]&0xffffu):(uint32_t)vals[x];
+   unsigned seed=lo*49+hi*7+x;cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
+   uint32_t prior[8];memcpy(prior,r,sizeof prior);unsigned old_steps=steps,old_trace=trace_count;
+   TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+   ip=start;fault=0;int ok=vals[x]>=vals[lo]&&vals[x]<=vals[hi];
+   assert(step()==ok&&!fault&&ip==(ok?start+len:start));
+   assert(!memcmp(r,prior,sizeof prior)&&!memcmp(data,saved,2*width));
+   assert(steps==old_steps+(unsigned)ok&&trace_count==old_trace+(unsigned)ok);
+   if(ok)trace_before[old_trace%TRACE_LEN]=(TraceEntry){start,start+len,0x62,seed&15};
+   assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
+   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+  }
+  memset(data,0,sizeof data);r[reg]=0;uint32_t prior[8];memcpy(prior,r,sizeof prior);
+  for(unsigned available=0;available<2*width;available++){
+   size=available;ip=start;fault=0;unsigned old_steps=steps,old_trace=trace_count;
+   assert(!step()&&fault&&ip==start&&!memcmp(r,prior,sizeof prior));
+   assert(steps==old_steps&&trace_count==old_trace);
+   size=2*width;fault=0;assert(step()&&!fault&&ip==start+len&&!memcmp(r,prior,sizeof prior));
+  }
+  /* ModRM register-direct is illegal. */
+  stack[64+(width==2?2:1)]=(uint8_t)(0xc0|reg<<3);ip=start;fault=0;
+  unsigned old_steps=steps,old_trace=trace_count;assert(!step()&&!fault&&ip==start&&!memcmp(r,prior,sizeof prior));
+  assert(steps==old_steps&&trace_count==old_trace);
+  /* Decode truncation in the ModRM/displacement, starting with mapped opcode. */
+  image=code;base=0x400000;for(unsigned available=width==2?2:1;available<len;available++){
+   size=available;ip=base;fault=0;assert(!step()&&fault&&ip==base&&!memcmp(r,prior,sizeof prior));
+   assert(steps==old_steps&&trace_count==old_trace);
+  }
+ }
+ free(stack);image=stack=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());bound_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
