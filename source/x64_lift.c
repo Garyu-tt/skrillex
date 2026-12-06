@@ -158,12 +158,17 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     if (size >= 2 && code[0] == 0x48 && code[1] == 0xcf)
         return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_IRETQ, .length = 2};
 
-    size_t position = 0;
+    /* CET/IBT is disabled in this system profile. The DS/NOTRACK
+     * prefix on near indirect CALL/JMP therefore retains ordinary semantics. */
+    const int notrack = code[0] == 0x3e;
+    size_t position = notrack ? 1 : 0;
+    if (position == size) goto incomplete;
     unsigned operand16 = 0;
     uint8_t repeat = 0;
     SkrX64AddressSegment source_segment = SKR_X64_ADDRESS_FLAT;
     for (;;) {
         const unsigned prefix = code[position];
+        if (notrack) break; /* only optional REX, then FF /2 or /4 */
         if (prefix == 0x66 && !operand16) operand16 = 1;
         else if (prefix == 0xf3 && !repeat) repeat = 1;
         else if ((prefix == 0x64 || prefix == 0x65) && source_segment == SKR_X64_ADDRESS_FLAT)
@@ -177,6 +182,7 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         if (position == size) goto incomplete;
     }
     const unsigned primary = code[position++];
+    if (notrack && primary != 0xff) return decoded;
     const int move_string = primary == 0xa4 || primary == 0xa5;
     const int store_string = (primary == 0xaa || primary == 0xab) &&
                              source_segment == SKR_X64_ADDRESS_FLAT;
@@ -253,6 +259,7 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         const unsigned modrm = code[position++];
         const unsigned segment = (modrm >> 3) & 7u;
         if (primary == 0xff) {
+            if (notrack && segment != 2u && segment != 4u) return decoded;
             if (segment == 2u || segment == 4u) {
                 if ((modrm >> 6) == 3u) {
                     decoded.opcode = segment == 2u ? SKR_X64_SYSTEM_CALL_NEAR_REGISTER
