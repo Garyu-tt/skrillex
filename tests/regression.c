@@ -824,9 +824,12 @@ static void carry_alu_wide_boundaries(void){
  unsigned old[]={zflag,sflag,cflag,oflag,pflag,aflag,dflag};
  for(unsigned w=16;w<=32;w*=2){
   uint64_t modulus=UINT64_C(1)<<w,sign=modulus/2,mask=modulus-1;
-  uint32_t values[]={0,1,15,16,127,128,255,256,(uint32_t)(sign-1),(uint32_t)sign,(uint32_t)(sign+1),(uint32_t)(mask-1),(uint32_t)mask};
-  for(unsigned g=2;g<=3;g++)for(unsigned i=0;i<sizeof values/sizeof values[0];i++)
-  for(unsigned j=0;j<sizeof values/sizeof values[0];j++)for(unsigned carry=0;carry<2;carry++)for(unsigned df=0;df<2;df++){
+  uint32_t values[13+3*32]={0,1,15,16,127,128,255,256,(uint32_t)(sign-1),(uint32_t)sign,(uint32_t)(sign+1),(uint32_t)(mask-1),(uint32_t)mask};
+  unsigned n=13;
+  /* Probe immediately below, at and above every carry boundary. */
+  for(unsigned bit=0;bit<w;bit++){uint32_t v=UINT32_C(1)<<bit;values[n++]=v-1;values[n++]=v;values[n++]=v+1;}
+  for(unsigned g=2;g<=3;g++)for(unsigned i=0;i<n;i++)
+  for(unsigned j=0;j<n;j++)for(unsigned carry=0;carry<2;carry++)for(unsigned df=0;df<2;df++){
    uint32_t a=values[i],b=values[j];
    int64_t sa=a>=sign?(int64_t)a-(int64_t)modulus:a,sb=b>=sign?(int64_t)b-(int64_t)modulus:b;
    int64_t raw=g==2?(int64_t)a+b+carry:(int64_t)a-b-carry;
