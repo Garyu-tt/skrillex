@@ -377,6 +377,41 @@ static unsigned byte_register_shift(unsigned *index, unsigned rex) {
 
 static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instruction_pc,
                             int system_mode, DecodedInstruction *out) {
+    /* Linux alignment NOP: one or more 66 prefixes, CS override,
+     * and 0F 1F /0. Decode its length without touching the operand. */
+    if (system_mode && code[0] == 0x66) {
+        size_t p = 1;
+        while (p < size && p < X64_MAX_INSTRUCTION_BYTES && code[p] == 0x66)
+            ++p;
+        if (p >= X64_MAX_INSTRUCTION_BYTES) return DECODE_UNSUPPORTED;
+        if (p == size) return DECODE_INCOMPLETE;
+        if (code[p] == 0x2e) {
+            if (p + 4 > X64_MAX_INSTRUCTION_BYTES) return DECODE_UNSUPPORTED;
+            ++p;
+            if (p == size) return DECODE_INCOMPLETE;
+            if (code[p++] != 0x0f) return DECODE_UNSUPPORTED;
+            if (p == size) return DECODE_INCOMPLETE;
+            if (code[p++] != 0x1f) return DECODE_UNSUPPORTED;
+            if (p == size) return DECODE_INCOMPLETE;
+            const unsigned modrm = code[p++];
+            if (modrm & 0x38u) return DECODE_UNSUPPORTED;
+            const unsigned mod = modrm >> 6;
+            unsigned base = modrm & 7u;
+            if (mod != 3u && base == 4u) {
+                const unsigned min_disp = mod == 1u ? 1u : mod == 2u ? 4u : 0u;
+                if (p + 1 + min_disp > X64_MAX_INSTRUCTION_BYTES)
+                    return DECODE_UNSUPPORTED;
+                if (p == size) return DECODE_INCOMPLETE;
+                base = code[p++] & 7u;
+            }
+            const unsigned disp = mod == 1u ? 1u :
+                                  mod == 2u || (mod == 0u && base == 5u) ? 4u : 0u;
+            if (p + disp > X64_MAX_INSTRUCTION_BYTES) return DECODE_UNSUPPORTED;
+            if (size - p < disp) return DECODE_INCOMPLETE;
+            *out = (DecodedInstruction){.kind = X64_NOP, .length = p + disp};
+            return DECODE_SUPPORTED;
+        }
+    }
     const int repeat_prefix = code[0] == 0xf3;
     if (repeat_prefix) {
         static const uint8_t endbr64[] = {0xf3, 0x0f, 0x1e, 0xfa};
