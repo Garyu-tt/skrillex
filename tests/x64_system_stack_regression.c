@@ -1006,6 +1006,51 @@ static void verify_memory_stack(SkrX64RunMode mode) {
     }
 }
 
+static void verify_memory_stack_segments(SkrX64RunMode mode) {
+    const uint64_t values[] = {UINT64_C(0x123456789abcdef0),
+        UINT64_C(0x8000ff00a5a50001), UINT64_MAX, 0};
+    /* Segment overrides apply only to the explicit memory operand, not RSP. */
+    for (unsigned cpl = 0; cpl <= 3; cpl += 3)
+    for (unsigned segment = 0; segment < 2; ++segment)
+    for (unsigned width = 2; width <= 8; width += 6)
+    for (unsigned pop = 0; pop < 2; ++pop)
+    for (size_t sample = 0; sample < sizeof values / sizeof values[0]; ++sample) {
+        Fixture fixture;
+        init_fixture(&fixture);
+        uint8_t *code = fixture.code + MEMORY_STACK;
+        unsigned n = 0;
+        code[n++] = segment ? 0x65 : 0x64;
+        if (width == 2) code[n++] = 0x66;
+        code[n++] = pop ? 0x8f : 0xff;
+        code[n++] = pop ? 0x03 : 0x33; /* [RBX] */
+        const uint64_t rsp = STACK_VA0 + 0x180;
+        const unsigned stack_offset = pop ? 0x180 : 0x180 - width;
+        const unsigned operand_offset = 0x80;
+        const uint64_t value = values[sample];
+        const uint64_t operand_pa = (segment ? STACK_PA1 : STACK_PA0) + operand_offset;
+        if (pop) write64(&fixture.machine, STACK_PA0 + stack_offset, value);
+        else write64(&fixture.machine, operand_pa, value);
+        uint8_t expected[2][PAGE];
+        memcpy(expected, fixture.stack, sizeof expected);
+        if (pop) memcpy(expected[segment] + operand_offset, expected[0] + stack_offset, width);
+        else memcpy(expected[0] + stack_offset, expected[segment] + operand_offset, width);
+        SkrX64SystemState state = initial_state(CODE_VA + MEMORY_STACK, rsp, cpl);
+        state.segment_bases.fs = STACK_VA0;
+        state.segment_bases.gs = STACK_VA1;
+        state.registers[3] = operand_offset;
+        SkrX64SystemState before = state;
+        SkrX64RunResult result;
+        assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == before.rip + n);
+        before.registers[4] = pop ? rsp + width : rsp - width;
+        assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+        assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
+        assert(state.segment_bases.fs == before.segment_bases.fs &&
+               state.segment_bases.gs == before.segment_bases.gs);
+        assert(!memcmp(expected, fixture.stack, sizeof expected));
+    }
+}
+
 static void verify_pop_register(SkrX64RunMode mode) {
     Fixture fixture;
     init_fixture(&fixture);
@@ -2228,6 +2273,7 @@ static void verify_stack(SkrX64RunMode mode) {
     verify_far_return_descriptor_fault(mode);
     verify_pop_register(mode);
     verify_memory_stack(mode);
+    verify_memory_stack_segments(mode);
     verify_popfq_privilege(mode);
     verify_rflags_id(mode);
     verify_popfq_precise_faults(mode);
