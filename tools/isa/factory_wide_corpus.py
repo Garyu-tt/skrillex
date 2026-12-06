@@ -57,6 +57,27 @@ def build(out):
     p=Compiler(); z=tmp(256,128)
     p.lower(op("PIECE",z,imm(0xfedcba9876543210,64),imm(0x123456789abcdef0,64)))
     emit_case(c,rows,p,z,128,0xfedcba9876543210123456789abcdef0,"PIECE")
+    # Scalar overlays within a wide SSA temporary, including across the
+    # 64-bit limb boundary. The overlay value comes from the initial machine
+    # register, not a P-code constant. Preserve every untouched byte.
+    for w in (128,256,512):
+        a=int.from_bytes(bytes((i*37+11)&255 for i in range(w//8)),"little")
+        for width in (8,16,32,64):
+            for offset in sorted({0,1,7,8,9,w//8-width//8}):
+                if offset+width//8>w//8:
+                    continue
+                p=Compiler(); x=tmp(0,w)
+                p.put_limbs(x,p.limbs(imm(a,w)))
+                p.write(tmp(offset,width),p.read(reg("RAX")))
+                mask=((1<<width)-1)<<(8*offset)
+                expected=(a&~mask)|((0x123456789abcdef0&((1<<width)-1))<<(8*offset))
+                emit_case(c,rows,p,x,w,expected,f"unique overlay {w} {width} at {offset}")
+    # A wide read must not fabricate bytes in an uninitialized second limb.
+    p=Compiler()
+    p.write(tmp(0,64),p.const(1))
+    try: p.limbs(tmp(0,128))
+    except Unsupported: pass
+    else: raise AssertionError("uninitialized wide slice admitted")
     # Reject architectural wide state instead of mapping it onto GPRs.
     try: Compiler().limbs(N(size=16,space=N(name="register")))
     except Unsupported: pass
