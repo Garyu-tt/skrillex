@@ -50,3 +50,6 @@ python3 tools/factory_intake.py --archive PATH_TO_ARCHIVE_DIRECTORY --batch bloc
 ```
 
 The optional full helper sweep adds all 1131 names from verified coverage, including 115 unqualified entries. The planner normalizes hex, deduplicates exact targets and recognized AMD64 families, preserves unique selectors, and sorts by stable SHA-256 task identity. IDs bind source/archive commits and runtime HEAD plus USIR/emitter content hashes; a different runtime revision invalidates IDs. The queue is a planning receipt, not an executable job dispatcher or proof of a clean runtime checkout. It carries existing helper/registry evidence and explicit required gates. Unknown instructions remain discovery work, not assumed equivalent to an RV64 helper. No task can admit itself or execute source; only the existing independent qualification and licensing process may admit production code. AMD64 recognition remains Group 2 only.
+
+
+The manifest, coverage catalog and named shift receipt are parsed only from the exact bytes matching their pinned SHA-256 digests. Batch selectors must be a JSON array with no duplicate object keys. Neither validation changes admission or grants execution rights.
