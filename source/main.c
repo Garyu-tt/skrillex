@@ -1233,45 +1233,60 @@ static int fp_pop(void){if(!fp_has(0))return 0;fp_mask&=~(1u<<fp_top);fp_top=(fp
 static void fp_compare(double a,double b){fp_status&=~0x4500u;if(a!=a||b!=b)fp_status|=0x4500;else if(a<b)fp_status|=0x100;else if(a==b)fp_status|=0x4000;}
 static uint16_t fp_sw(void){return (fp_status&~0x3800u)|(fp_top<<11);}
 static int fp_arith(unsigned g,double a,double b,double*out){switch(g){case 0:*out=a+b;break;case 1:*out=a*b;break;case 4:*out=a-b;break;case 5:*out=b-a;break;case 6:if(b==0)return 0;*out=a/b;break;case 7:if(a==0)return 0;*out=b/a;break;default:return 0;}return 1;}
-/* Finite binary64 FPREM, complete reductions only (exponent gap < 64).
- * The quotient magnitude's low three bits map to C0/C3/C1. */
+/* Complete binary64 FPREM/FPREM1, independent of host FP rounding/flush mode.
+ * Work on normalized 53-bit integers; the exponent is the highest bit index
+ * in units of the smallest binary64 subnormal. Partial reductions still refuse. */
 static unsigned fp_bin64_exp(uint64_t magnitude){
  unsigned e=(unsigned)(magnitude>>52);
  if(e)return e+51;
  unsigned top=0;while(magnitude>>=1)top++;
  return top;
 }
-static int fp_rem_complete(double x,double y,double*out,unsigned*cc){
+static uint64_t fp_bin64_sig(uint64_t magnitude,unsigned e){
+ const uint64_t hidden=UINT64_C(1)<<52;
+ return magnitude>=hidden?hidden|(magnitude&(hidden-1)):magnitude<<(52-e);
+}
+static uint64_t fp_bin64_pack(uint64_t sig,unsigned e){
+ if(!sig)return 0;
+ unsigned top=fp_bin64_exp(sig);
+ int result_exp=(int)e+(int)top-52;
+ if(result_exp<52)return e<52?sig>>(52-e):sig<<(e-52);
+ return ((uint64_t)(result_exp-51)<<52)|((sig<<(52-top))&((UINT64_C(1)<<52)-1));
+}
+static int fp_rem_integer(double x,double y,double*out,unsigned*cc,int nearest){
  uint64_t xb,yb;memcpy(&xb,&x,8);memcpy(&yb,&y,8);
  const uint64_t sign=UINT64_C(1)<<63,mag=sign-1;
- uint64_t ax=xb&mag,ay=yb&mag;
+ uint64_t ax=xb&mag,ay=yb&mag,result=ax,result_sign=xb&sign;
  if((ax>>52)==2047||(ay>>52)==2047||!ay)return 0;
  unsigned q=0;
- if(ax>=ay){
-  unsigned gap=fp_bin64_exp(ax)-fp_bin64_exp(ay);
-  if(gap>=64)return 0;
-  double a,d;memcpy(&a,&ax,8);memcpy(&d,&ay,8);
-  double divisors[64];divisors[0]=d;
-  for(unsigned i=1;i<=gap;i++)divisors[i]=divisors[i-1]*2.0;
-  for(unsigned i=gap+1;i--;){
-   if(a>=divisors[i]){a-=divisors[i];if(i<3)q|=1u<<i;}
+ if(ax){
+  unsigned ex=fp_bin64_exp(ax),ey=fp_bin64_exp(ay);
+  if(ex>=ey){
+   unsigned gap=ex-ey;
+   if(gap>=64)return 0;
+   uint64_t r=fp_bin64_sig(ax,ex),d=fp_bin64_sig(ay,ey);
+   for(unsigned i=gap+1;i--;){
+    unsigned bit=r>=d;
+    if(bit)r-=d;
+    q=((q<<1)|bit)&7;
+    if(i)r<<=1;
+   }
+   if(nearest&&(2*r>d||(2*r==d&&(q&1)))){r=d-r;q=(q+1)&7;result_sign^=sign;}
+   result=fp_bin64_pack(r,ey);
+  }else if(nearest&&ey-ex==1){
+   uint64_t r=fp_bin64_sig(ax,ex),d=fp_bin64_sig(ay,ey);
+   if(r>d){result=fp_bin64_pack(2*d-r,ex);q=1;result_sign^=sign;}
   }
-  memcpy(&ax,&a,8);
  }
- ax|=xb&sign;memcpy(out,&ax,8);
+ result|=result_sign;memcpy(out,&result,8);
  *cc=((q&4)<<6)|((q&2)<<13)|((q&1)<<9);
  return 1;
 }
-/* Finite complete FPREM1: nearest integer quotient, ties to even. */
+static int fp_rem_complete(double x,double y,double*out,unsigned*cc){
+ return fp_rem_integer(x,y,out,cc,0);
+}
 static int fp_rem1_complete(double x,double y,double*out,unsigned*cc){
- double rem;unsigned bits;
- if(!fp_rem_complete(x,y,&rem,&bits))return 0;
- unsigned q=((bits>>6)&4)|((bits>>13)&2)|((bits>>9)&1);
- double r=fabs(rem),d=fabs(y),other=d-r;
- if(r>other||(r==other&&(q&1))){q=(q+1)&7;rem=copysign(other,-x);}
- else rem=copysign(r,x);
- *out=rem;*cc=((q&4)<<6)|((q&2)<<13)|((q&1)<<9);
- return 1;
+ return fp_rem_integer(x,y,out,cc,1);
 }
 static int fp_step(unsigned op,unsigned fs){unsigned m=byte(),g=m>>3&7,k=m&7;double v=0,z=0;Operand o;uint8_t*p;
  if(fault)return 0;
