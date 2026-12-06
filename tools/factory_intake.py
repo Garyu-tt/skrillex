@@ -71,6 +71,8 @@ def helper_index(cov):
 
 def lookup_helper(name, index):
     """Exact helper symbol only; never infer equivalence to another guest ISA."""
+    require(isinstance(name, str) and name and name.isascii() and
+            all(c.isalnum() or c == "_" for c in name), "helper name")
     return index.get(name, {"isa": "rv64", "helper": name, "status": "unknown",
                             "runtime_admitted": False})
 
