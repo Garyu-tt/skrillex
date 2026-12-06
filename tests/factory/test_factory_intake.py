@@ -172,6 +172,27 @@ class BatchParsing(unittest.TestCase):
                         read_batch(path)
 
 
+    def test_reject_non_json_constants(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            for raw in ('[NaN]', '[Infinity]', '[-Infinity]',
+                        '[{"isa":"rv64","kind":"helper","value":NaN}]'):
+                with self.subTest(raw=raw):
+                    path.write_text(raw, encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "invalid JSON constant"):
+                        read_batch(path)
+
+    def test_explicit_batch_size_boundary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            request = {"isa": "rv64", "kind": "helper", "value": "fadd_d"}
+            path.write_text(json.dumps([request] * 10000), encoding="utf-8")
+            self.assertEqual(len(read_batch(path)), 10000)
+            path.write_text(json.dumps([request] * 10001), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "batch size"):
+                read_batch(path)
+
+
 class IntakeEvidence(unittest.TestCase):
     def test_pinned_bytes(self):
         with tempfile.TemporaryDirectory() as tmp:
