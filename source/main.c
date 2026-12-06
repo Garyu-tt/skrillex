@@ -1362,8 +1362,11 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  else if(g==6||g==7){uint64_t bits=((uint64_t)r[2]<<32)|r[0];if(!a){report("Guest divide by zero at %08x\n",start);return 0;}if(g==6){uint64_t quot=bits/a;if(quot>UINT32_MAX){report("Guest divide overflow at %08x\n",start);return 0;}r[0]=(uint32_t)quot;r[2]=(uint32_t)(bits%a);}else{int64_t dividend=(int64_t)bits,divisor=(int32_t)a;if(dividend==INT64_MIN&&divisor==-1){report("Guest signed divide overflow at %08x\n",start);return 0;}int64_t quot=dividend/divisor;if(quot<INT32_MIN||quot>INT32_MAX){report("Guest signed divide overflow at %08x\n",start);return 0;}r[0]=(uint32_t)quot;r[2]=(uint32_t)(dividend%divisor);}}
  else goto unsupported;
  break;
- case 0xc0:case 0xd0:case 0xd2:m=byte();g=m>>3&7;o=decode(m,fs);b=op==0xc0?byte():op==0xd0?1:r[1];v=shift_group(g,get8(o),b,8);put8(o,v);break;
- case 0xc1:case 0xd1:case 0xd3:m=byte();g=m>>3&7;o=decode(m,fs);b=op==0xc1?byte():op==0xd1?1:r[1];v=shift_group(g,get(o),b,32);put(o,v);break;
+ case 0xc0:case 0xd0:case 0xd2:case 0xc1:case 0xd1:case 0xd3:
+  m=byte();if(fault){ip=start;break;}g=m>>3&7;o=decode(m,fs);if(fault){ip=start;break;}
+  b=op==0xc0||op==0xc1?byte():op==0xd0||op==0xd1?1:r[1];if(fault){ip=start;break;}
+  a=(op&1)?get(o):get8(o);if(fault){ip=start;break;}
+  v=shift_group(g,a,b,(op&1)?32:8);if(op&1)put(o,v);else put8(o,v);break;
  case 0x69:case 0x6b:m=byte();g=m>>3&7;o=decode(m,fs);b=op==0x69?imm():(uint32_t)(int32_t)(int8_t)byte();{int64_t product=(int64_t)(int32_t)get(o)*(int32_t)b;r[g]=(uint32_t)product;cflag=oflag=product!=(int64_t)(int32_t)r[g];}break;
  case 0xff:m=byte();g=m>>3&7;o=decode(m,fs);if(g==2||g==4){v=get(o);int ap=api_call(v,g==2);if(ap==0)return 0;if(ap==1)break;if(v>=base&&v-base<size){if(g==2)push(ip);ip=v;break;}report("Indirect transfer not implemented at %08x target=%08x slot=%08x\n",start,v,o.addr);return 0;}if(g==6){v=get(o);push(v);break;}if(g<=1){unsigned old=cflag;v=alu(g?5:0,get(o),1);put(o,v);cflag=old;break;}goto unsupported;
  default:goto unsupported;}
