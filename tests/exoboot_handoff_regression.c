@@ -3,8 +3,34 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+static void boundary_inputs(void)
+{
+    uint8_t slot[SKR_EXOBOOT_SLOT_SIZE+1]="SKRHAND1";
+    slot[8]=1;
+    const char *name="skrillex/machines/arch-01.ini";
+    slot[12]=(uint8_t)strlen(name);
+    memcpy(slot+16,name,strlen(name));
+    uint8_t saved[sizeof slot];
+    memcpy(saved,slot,sizeof slot);
+    char out[SKR_EXOBOOT_PATH_CAP], original[sizeof out];
+    memset(out,0x5a,sizeof out);
+    memcpy(original,out,sizeof out);
+    assert(!skr_exoboot_machine_path(NULL,SKR_EXOBOOT_SLOT_SIZE,out));
+    assert(!memcmp(out,original,sizeof out));
+    assert(!skr_exoboot_machine_path(slot,SKR_EXOBOOT_SLOT_SIZE,NULL));
+    assert(!skr_exoboot_machine_path(slot,sizeof slot,out));
+    assert(!memcmp(out,original,sizeof out));
+    assert(!skr_exoboot_machine_path(slot,SIZE_MAX,out));
+    assert(!memcmp(out,original,sizeof out));
+    assert(!memcmp(saved,slot,sizeof slot));
+    assert(skr_exoboot_machine_path(slot,SKR_EXOBOOT_SLOT_SIZE,out));
+    assert(!strcmp(out,name));
+    assert(!memcmp(saved,slot,sizeof slot));
+}
+
 int main(void)
 {
+    boundary_inputs();
     uint8_t slot[SKR_EXOBOOT_SLOT_SIZE] = "SKRHAND1";
     slot[8]=1;
     char out[SKR_EXOBOOT_PATH_CAP];
