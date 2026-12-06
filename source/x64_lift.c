@@ -324,6 +324,7 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
             case 0x30: decoded.opcode = SKR_X64_SYSTEM_WRMSR; break;
             case 0x32: decoded.opcode = SKR_X64_SYSTEM_RDMSR; break;
             case 0xa2: decoded.opcode = SKR_X64_SYSTEM_CPUID; break;
+            case 0x31: decoded.opcode = SKR_X64_SYSTEM_RDTSC; break;
         }
     } else if (!operand16 && (rex & 8u) && opcode == 0x07) {
         decoded.opcode = SKR_X64_SYSTEM_SYSRETQ;

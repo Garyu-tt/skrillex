@@ -32,14 +32,15 @@ jobs:
           print("Historical transition: 34/34 exact SPDX-only changes; current closure: 34/34 GPLv2-compatible")
           PY
       - run: |
-          make -j2 build/machine build/x64-lift build/translated-x64 build/x64-aot build/x64-paged build/x64-system-cr3 build/x64-system-stack build/pe64-image
-          for t in machine x64-lift translated-x64 x64-aot x64-paged x64-system-cr3 x64-system-stack pe64-image; do
+          make -j2 build/machine build/x64-lift build/translated-x64 build/x64-aot build/x64-paged build/x64-system-cr3 build/x64-system-stack build/x64-cpuid build/x64-system-cpuid build/pe64-image
+          for t in machine x64-lift translated-x64 x64-aot x64-paged x64-system-cr3 x64-system-stack x64-cpuid x64-system-cpuid pe64-image; do
             "build/$t"
           done
       - name: AArch64 system stack and paged regression
         run: |
           sudo apt-get update
           sudo apt-get install -y gcc-aarch64-linux-gnu qemu-user
-          make -j2 CROSS_CC=aarch64-linux-gnu-gcc build/aarch64/x64-system-stack build/aarch64/x64-paged
+          make -j2 CROSS_CC=aarch64-linux-gnu-gcc build/aarch64/x64-system-stack build/aarch64/x64-paged build/aarch64/x64-system-cpuid
           qemu-aarch64 build/aarch64/x64-system-stack
           qemu-aarch64 build/aarch64/x64-paged
+          qemu-aarch64 build/aarch64/x64-system-cpuid
