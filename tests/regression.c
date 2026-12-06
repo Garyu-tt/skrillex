@@ -819,4 +819,32 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* XLAT uses unsigned AL, updates AL only, and ignores operand-size override. */
+static void xlat_fixture(void){
+ uint8_t table[256],saved[256],old_teb[256];
+ stack=calloc(1,STACKSIZE);assert(stack);memcpy(old_teb,teb,sizeof old_teb);
+ const uint32_t start=BASESTACK+64;
+ for(unsigned i=0;i<256;i++)table[i]=(uint8_t)(255-i);
+ memcpy(saved,table,sizeof saved);memcpy(teb,table,sizeof table);
+ image=table;base=0x400000;size=sizeof table;
+ for(unsigned fs=0;fs<2;fs++)for(unsigned os=0;os<2;os++)for(unsigned index=0;index<256;index++)for(unsigned bad=0;bad<2;bad++){
+  uint8_t *code=stack+64;unsigned len=0;if(fs)code[len++]=0x64;if(os)code[len++]=0x66;code[len++]=0xd7;
+  for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
+  r[0]=0xa5c30000u|index;r[3]=fs?(bad?0x1000u:0u):(bad?0x500000u:base);
+  unsigned seed=index&127u;
+  cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
+  uint32_t before[8];memcpy(before,r,sizeof before);
+  TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+  unsigned old_steps=steps,old_trace=trace_count;ip=start;fault=0;
+  if(bad){assert(!step()&&fault&&ip==start);assert(steps==old_steps&&trace_count==old_trace);}
+  else{assert(step()&&!fault&&ip==start+len);before[0]=(before[0]&~255u)|saved[index];assert(steps==old_steps+1&&trace_count==old_trace+1);trace_before[old_trace%TRACE_LEN]=(TraceEntry){start,start+len,0xd7,seed&15};}
+  assert(!memcmp(before,r,sizeof before)&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(!memcmp(table,saved,sizeof table)&&!memcmp(teb,saved,sizeof table));
+  assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+ }
+ /* Effective address wraps at 32 bits, including the unsigned AL addition. */
+ base=0;stack[64]=0xd7;ip=start;fault=0;r[3]=UINT32_MAX;r[0]=0x11223301u;
+ assert(step()&&!fault&&r[0]==0x112233ffu);
+ memcpy(teb,old_teb,sizeof old_teb);free(stack);image=stack=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();xlat_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
