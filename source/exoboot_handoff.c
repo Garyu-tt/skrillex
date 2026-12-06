@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "skrillex/exoboot_handoff.h"
 #include <string.h>
 int skr_exoboot_machine_path(const uint8_t *slot, size_t size,
