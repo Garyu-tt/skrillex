@@ -989,6 +989,12 @@ static void verify_memory_stack(SkrX64RunMode mode) {
         const int bad_stack = (pop && bad_source)||(!pop&&!bad_source);
         const uint64_t rsp=bad_stack?(pop?STACK_VA1-4:STACK_VA1+4):STACK_VA0+0x180;
         const uint64_t operand=bad_stack?STACK_VA0+0x100:STACK_VA1-4;
+        const size_t source_offset=(size_t)((pop?rsp:operand)-STACK_VA0);
+        const size_t destination_offset=(size_t)((pop?operand:rsp-8)-STACK_VA0);
+        /* Nonuniform bytes expose missing transfers and byte-order mistakes on retry,
+           including a source split across distinct physical pages. */
+        for(size_t i=0;i<8;i++)
+            fixture.stack[(source_offset+i)/PAGE][(source_offset+i)%PAGE]=(uint8_t)(0x31+i*17);
         write64(&fixture.machine,leaf_address(STACK_VA1),0);
         SkrX64SystemState state=initial_state(CODE_VA+MEMORY_STACK,rsp,0);
         state.registers[3]=operand;
@@ -1003,6 +1009,15 @@ static void verify_memory_stack(SkrX64RunMode mode) {
         assert(run(&fixture,&state,1,mode,&result)==SKR_X64_RUN_BUDGET_EXHAUSTED);
         assert(result.instructions==1&&state.rip==before.rip+2);
         assert(state.registers[4]==(pop?rsp+8:rsp-8));
+        for(size_t reg=0;reg<sizeof state.registers/sizeof state.registers[0];reg++)
+            if(reg!=4)assert(state.registers[reg]==before.registers[reg]);
+        assert(state.rflags==before.rflags&&state.defined_flags==before.defined_flags);
+        /* Source and destination are disjoint in these cases. Compare both entire
+           pages to cover the payload, original source and every neighboring byte. */
+        for(size_t i=0;i<8;i++)
+            expected[(destination_offset+i)/PAGE][(destination_offset+i)%PAGE]=
+                expected[(source_offset+i)/PAGE][(source_offset+i)%PAGE];
+        assert(!memcmp(expected,fixture.stack,sizeof expected));
     }
 }
 
