@@ -1243,6 +1243,14 @@ static int fp_step(unsigned op,unsigned fs){unsigned m=byte(),g=m>>3&7,k=m&7;dou
   if(op==0xd9&&g==0){return fp_has(k)&&fp_push(fp_get(k));}
   if(op==0xdd&&g==0){fp_mask&=~(1u<<((fp_top+k)&7));return 1;}
   if(!fp_has(0))return 0;
+  /* DA/DB C0-DF: all eight FCMOVcc conditions, binary64 reference model. */
+  if((op==0xda||op==0xdb)&&g<4){
+   if(!fp_has(k))return 0;
+   unsigned take=g==0?cflag:g==1?zflag:g==2?(cflag||zflag):pflag;
+   if(op==0xdb)take=!take;
+   if(take)fp_put(0,fp_get(k));
+   return 1;
+  }
   if(op==0xd9&&m==0xe0){fp_put(0,-fp_get(0));return 1;}
   if(op==0xd9&&m==0xe1){v=fp_get(0);fp_put(0,v<0?-v:v);return 1;}
   if(op==0xd9&&m==0xe4){fp_compare(fp_get(0),0);return 1;}
