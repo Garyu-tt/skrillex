@@ -1,0 +1,30 @@
+name: Skrillex factory evidence intake
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  intake:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Garyu-tt/skrillex
+          ref: e102dec5c5bd3835899ee1442c37fea0c9189ffa
+          path: _factory_archive
+          persist-credentials: false
+          sparse-checkout: archive/factory-r112
+      - run: |
+          python3 -m unittest discover -s tests/factory -p test_factory_intake.py
+          python3 tools/factory_intake.py --archive _factory_archive/archive/factory-r112 --opcode '66 c1 eb 04' > /tmp/factory-intake.json
+          cat /tmp/factory-intake.json
+          python3 - <<'PY'
+          import json
+          r=json.load(open('/tmp/factory-intake.json'))
+          assert r['admitted']==0
+          assert r['matches']==['amd64.group2.immediate-register']
+          assert r['coverage']['qualified_names']==1016
+          PY
