@@ -2818,7 +2818,8 @@ static void verify_system_carry_arithmetic(SkrX64RunMode mode) {
     for (unsigned sub=0;sub<2;sub++)
     for (unsigned form=0;form<7;form++)
     for (unsigned carry=0;carry<2;carry++)
-    for (unsigned sample=0;sample<5;sample++) {
+    for (unsigned sample=0;sample<5;sample++)
+    for (unsigned upper=0;upper<(width==8?1u:2u);upper++) {
         if (form==0 && width==1) continue; /* 83 is not a byte opcode. */
         Fixture fixture; init_fixture(&fixture);
         SkrX64Lapic lapic={0};
@@ -2856,7 +2857,12 @@ static void verify_system_carry_arithmetic(SkrX64RunMode mode) {
         const uint64_t mem_initial=memory_src?right:a;
         fixture.data[0][PAGE-1]=(uint8_t)mem_initial;
         for(unsigned j=1;j<width;j++)fixture.data[1][j-1]=(uint8_t)(mem_initial>>(8*j));
-        SkrX64SystemState state={.registers={[0]=a,[1]=right,[3]=addr,[4]=DATA_VA+2*PAGE},
+        /* A narrow source must ignore its high bits. AL/AX writes preserve
+           the rest of RAX, EAX writes zero-extend, and memory-only forms
+           must not modify RAX at all. */
+        const uint64_t initial_rax=a|(upper?(UINT64_C(0xA5C3E19B78563412)&~mask):0);
+        const uint64_t initial_rcx=right|(upper?(UINT64_C(0x5A3C1E6487A9CBED)&~mask):0);
+        SkrX64SystemState state={.registers={[0]=initial_rax,[1]=initial_rcx,[3]=addr,[4]=DATA_VA+2*PAGE},
             .rip=CODE_VA,.rflags=SKR_X64_INTERRUPT_RFLAGS_FIXED|0x400|carry,
             .defined_flags=SKR_X64_SYSTEM_DEFINED_FLAGS};
         const SkrX64SystemState before=state;
@@ -2871,7 +2877,9 @@ static void verify_system_carry_arithmetic(SkrX64RunMode mode) {
         assert(skr_x64_run_system(&fixture.machine,&fixture.config,&config,CODE_VA,n,&state,1,mode,&result)==SKR_X64_RUN_BUDGET_EXHAUSTED);
         assert(result.instructions==1&&state.rip==CODE_VA+n&&state.rflags==flags);
         assert(state.defined_flags==SKR_X64_SYSTEM_DEFINED_FLAGS);
-        assert(state.registers[0]==(memory_dest?a:expected));
+        const uint64_t expected_rax=memory_dest?initial_rax:
+            (expected|(width<4?(initial_rax&~mask):0));
+        assert(state.registers[0]==expected_rax);
         for(unsigned k=1;k<16;k++)assert(state.registers[k]==before.registers[k]);
         const uint64_t mem_expected=memory_dest?expected:mem_initial;
         assert(fixture.data[0][PAGE-1]==(uint8_t)mem_expected);
