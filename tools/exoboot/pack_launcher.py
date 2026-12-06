@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Reserve the Exoboot V1 initialized trailer in an already linked raw launcher.
 
 This utility cannot turn a guest ISO, NRO, or ARM64 program into an ARM7
