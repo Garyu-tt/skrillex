@@ -190,3 +190,44 @@ class IntakeEvidence(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 snapshot_bundle(source, copy_path, expected)
             self.assertEqual(copy_path.read_bytes(), data)
+
+
+class CoherentRuntimeHashes(unittest.TestCase):
+    def test_audit_reuses_runtime_hash_observations(self):
+        import tools.factory_intake as module
+        from unittest.mock import patch
+        rule = {"id": "family-a", "receipt": "proof.json", "receipt_sha256": "proof",
+                "templates": 1, "logical_sha256": "logical", "candidate_prs": [], "admission": "pending"}
+        registry = {"schema": 1, "source_commit": "source", "source_tree": "tree", "bundle_sha256": "bundle",
+                    "source_license": "license", "archive_commit": "archive", "manifest_sha256": "manifest",
+                    "coverage_sha256": "coverage", "families": [rule, dict(rule, id="family-b")]}
+        manifest = dict(registry, kind="immutable_factory_archive_not_runtime", source_history_commits=1,
+                        coverage={"qualified": 0, "catalog": 0, "remaining": 0})
+        coverage = {"schema": 1, "scope": "bounded_helper_evidence_not_guest_isa_or_runtime_coverage",
+                    "catalog_helpers": 0, "qualified_names": 0, "remaining_count": 0,
+                    "qualified": {}, "remaining": [], "evidence": []}
+        proof = {"metadata": {"counts": {"model_proven": 1}, "logical_sha256": "logical",
+                              "usir_semantics_sha256": "usir-1", "native_emitter_sha256": "emit-1"}, "blocked": []}
+        evidence = {"manifest.json": manifest, "coverage.json": coverage, "proof.json": proof}
+        counts = {}
+        def changing_sha(path):
+            name = path.name
+            counts[name] = counts.get(name, 0) + 1
+            return ("usir" if name == "usir.c" else "emit") + "-" + str(counts[name])
+        def fake_git(path, *args):
+            if args[0] == "rev-list": return "1"
+            if args[0] == "rev-parse": return "runtime" if args[1] == "HEAD" else "tree"
+            return ""
+        with patch.object(module, "read_pinned", side_effect=lambda path, expected: evidence[path.name]), \
+             patch.object(module, "snapshot_bundle", side_effect=lambda source, dest, expected: dest), \
+             patch.object(module, "git", side_effect=fake_git), \
+             patch.object(module.subprocess, "run"), \
+             patch.object(module.subprocess, "check_output", return_value=b"source/file.c\0"), \
+             patch.object(module, "sha", side_effect=changing_sha):
+            report = audit(Path("."), Path("archive"), registry,
+                           batch=[{"isa": "rv64", "kind": "helper", "value": "unknown"}])
+        self.assertEqual(counts, {"usir.c": 1, "aarch64_emit.c": 1})
+        hashes = report["queue"]["tasks"][0]["runtime_hashes"]
+        for family in report["families"]:
+            self.assertEqual(hashes, {path: record["runtime"] for path, record in family["backend_hashes"].items()})
+            self.assertTrue(all(record["exact"] for record in family["backend_hashes"].values()))
