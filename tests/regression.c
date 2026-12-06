@@ -848,6 +848,27 @@ static void movext_fault_fixture(void){
   assert(step()&&!fault&&ip==base+3);
   assert(r[g]==(j==0?0x80u:j==1?0x8080u:j==2?0xffffff80u:0xffff8080u));
  }
+ /* All register sources, including AH/CH/DH/BH, with destination aliasing. */
+ const uint32_t patterns[]={0x12347f80u,0xabcd807fu,0x98760000u};
+ for(unsigned j=0;j<4;j++)for(unsigned g=0;g<8;g++)for(unsigned rm=0;rm<8;rm++)for(unsigned p=0;p<3;p++){
+  uint8_t code[]={0x0f,ops[j],(uint8_t)(0xc0|(g<<3)|rm)};
+  image=code;base=0x400000;size=sizeof code;ip=base;fault=0;
+  for(unsigned k=0;k<8;k++)r[k]=patterns[(p+k)%3];
+  uint32_t before[8];memcpy(before,r,sizeof before);
+  unsigned width=(j&1)?16:8;
+  uint32_t raw=(width==16?before[rm]:before[rm&3]>>((rm&4)?8:0))&((1u<<width)-1);
+  uint32_t expected=raw;if(j>=2&&(raw&(1u<<(width-1))))expected|=UINT32_MAX<<width;
+  assert(step()&&!fault&&ip==base+3);
+  before[g]=expected;assert(!memcmp(before,r,sizeof before));
+ }
+ /* A missing SIB must not commit even when fallback registers point to mapped memory. */
+ for(unsigned j=0;j<4;j++)for(unsigned g=0;g<8;g++){
+  uint8_t code[]={0x0f,ops[j],(uint8_t)((g<<3)|4)};
+  image=code;base=0x400000;size=sizeof code;ip=base;fault=0;
+  for(unsigned k=0;k<8;k++)r[k]=base;
+  uint32_t before[8];memcpy(before,r,sizeof before);
+  assert(!step()&&fault&&ip==base&&!memcmp(before,r,sizeof before));
+ }
  image=NULL;size=0;fault=0;
 }
 int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();movext_fault_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
