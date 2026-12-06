@@ -821,30 +821,31 @@ static void rep_scas_restart_fixture(void){
 }
 /* MOV immediate register forms must not change the destination on a short fetch. */
 static void mov_reg_immediate_restart_fixture(void){
- uint8_t code[6];base=0x400000;image=code;
+ uint8_t code[11];base=0x400000;image=code;
+ for(unsigned offset=0;offset<=5;offset+=5)
  for(unsigned width=1;width<=4;width*=4)for(unsigned prefix=0;prefix<=(width==1);prefix++)
  for(unsigned reg=0;reg<8;reg++)for(unsigned flags=0;flags<128;flags++)for(unsigned cut=0;cut<width;cut++){
-  unsigned len=0;if(prefix)code[len++]=0x64;
+  memset(code,0xa5,sizeof code);unsigned len=offset;if(prefix)code[len++]=0x64;
   unsigned op=(width==1?0xb0:0xb8)+reg;code[len++]=(uint8_t)op;
   unsigned operand_start=len;const uint32_t value=0x89abcdefu;
   for(unsigned j=0;j<width;j++)code[len++]=(uint8_t)(value>>(8*j));
-  uint8_t original[6];memcpy(original,code,len);
+  uint8_t original[sizeof code];memcpy(original,code,sizeof code);
   for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
   uint32_t expected[8];memcpy(expected,r,sizeof expected);
   cflag=flags&1;zflag=flags>>1&1;sflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
   unsigned old_steps=steps,old_trace=trace_count;
   TraceEntry before[TRACE_LEN];memcpy(before,trace_ring,sizeof before);
-  size=operand_start+cut;ip=base;fault=0;
-  assert(!step()&&fault&&ip==base&&!memcmp(r,expected,sizeof expected));
+  size=operand_start+cut;ip=base+offset;fault=0;
+  assert(!step()&&fault&&ip==base+offset&&!memcmp(r,expected,sizeof expected));
   assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_ring,before,sizeof before));
-  assert(!memcmp(code,original,len));
+  assert(!memcmp(code,original,sizeof code));
   assert(cflag==(flags&1)&&zflag==(flags>>1&1)&&sflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
   if(width==4)expected[reg]=value;else{unsigned shift=reg>=4?8:0;expected[reg&3]=(expected[reg&3]&~(255u<<shift))|((value&255u)<<shift);}
   size=len;fault=0;
   assert(step()&&!fault&&ip==base+len&&!memcmp(r,expected,sizeof expected));
   assert(steps==old_steps+1&&trace_count==old_trace+1);
-  before[old_trace%TRACE_LEN]=(TraceEntry){base,base+len,op,flags&15};
-  assert(!memcmp(trace_ring,before,sizeof before)&&!memcmp(code,original,len));
+  before[old_trace%TRACE_LEN]=(TraceEntry){base+offset,base+len,op,flags&15};
+  assert(!memcmp(trace_ring,before,sizeof before)&&!memcmp(code,original,sizeof code));
   assert(cflag==(flags&1)&&zflag==(flags>>1&1)&&sflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
  }
  image=NULL;size=0;fault=0;
