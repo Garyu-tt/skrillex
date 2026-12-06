@@ -830,13 +830,23 @@ static void x87_fnop_fixture(void){
   for(unsigned k=0;k<8;k++){before[k]=k+0.25;regs[k]=0x12345678u+k;}
   memcpy(fp,before,sizeof fp);memcpy(r,regs,sizeof r);
   fp_top=top;fp_mask=mask;fp_status=statuses[j];fp_control=0x027f;
-  cflag=j&1;zflag=j>>1;sflag=j&1;oflag=j>>1;pflag=j&1;aflag=j>>1;dflag=j&1;
+  unsigned flags=mask&127u;
+  cflag=flags&1;zflag=flags>>1&1;sflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
   unsigned old_steps=steps,old_trace=trace_count;
   base=0x400000;image=code;size=sizeof code;ip=base;fault=0;
+  if(top==0&&j==0&&mask<128){
+   size=1;
+   assert(!step()&&fault&&steps==old_steps&&trace_count==old_trace);
+   assert(fp_top==top&&fp_mask==mask&&fp_status==statuses[j]&&fp_control==0x027f);
+   assert(!memcmp(fp,before,sizeof fp)&&!memcmp(r,regs,sizeof r));
+   assert((cflag|(zflag<<1)|(sflag<<2)|(oflag<<3)|(pflag<<4)|(aflag<<5)|(dflag<<6))==flags);
+   assert(code[0]==0xd9&&code[1]==0xd0);
+   size=sizeof code;ip=base;fault=0;
+  }
   assert(step()&&!fault&&ip==base+2&&steps==old_steps+1&&trace_count==old_trace+1);
   assert(fp_top==top&&fp_mask==mask&&fp_status==statuses[j]&&fp_control==0x027f);
   assert(!memcmp(fp,before,sizeof fp)&&!memcmp(r,regs,sizeof r));
-  assert(cflag==(j&1)&&zflag==(j>>1)&&sflag==(j&1)&&oflag==(j>>1)&&pflag==(j&1)&&aflag==(j>>1)&&dflag==(j&1));
+  assert((cflag|(zflag<<1)|(sflag<<2)|(oflag<<3)|(pflag<<4)|(aflag<<5)|(dflag<<6))==flags);
   assert(code[0]==0xd9&&code[1]==0xd0);
  }
  memcpy(fp,saved_fp,sizeof fp);fp_top=saved_top;fp_mask=saved_mask;fp_control=saved_control;fp_status=saved_status;
