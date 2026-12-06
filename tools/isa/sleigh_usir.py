@@ -246,6 +246,22 @@ class Compiler:
         return [self.binary("IOR",out[i],self.shift("SHL",out[i+1],32))
                 for i in range(0,len(out),2)]
 
+    def popcount64(self,a):
+        # Parallel bit summation, with modulo-2**64 arithmetic.
+        a=self.binary("ISUB",a,self.binary("IAND",self.shift("LSHR",a,1),self.const(0x5555555555555555)))
+        a=self.binary("IADD",self.binary("IAND",a,self.const(0x3333333333333333)),
+                      self.binary("IAND",self.shift("LSHR",a,2),self.const(0x3333333333333333)))
+        a=self.binary("IAND",self.binary("IADD",a,self.shift("LSHR",a,4)),self.const(0x0f0f0f0f0f0f0f0f))
+        return self.shift("LSHR",self.binary("IMUL",a,self.const(0x0101010101010101)),56)
+
+    def wide_popcount(self,values,bits):
+        if bits not in (8,16,32,64) or (1<<bits)<=64*len(values):
+            raise Unsupported("wide population count output width")
+        total=self.const(0)
+        for value in values:
+            total=self.binary("IADD",total,self.popcount64(value))
+        return total
+
     def lower_wide(self,op):
         name=op.opcode.name
         args=op.inputs
@@ -263,6 +279,8 @@ class Compiler:
         elif name in ("INT_NEGATE","INT_2COMP") and sizes==[w] and w>64:
             a=self.limbs(args[0])
             out=[self.binary("IXOR",x,self.const(-1)) for x in a] if name=="INT_NEGATE" else self.wide_addsub([self.const(0) for _ in a],a,True)
+        elif name=="POPCOUNT" and len(args)==1 and sizes[0]>64:
+            out=[self.wide_popcount(self.limbs(args[0]),w)]
         elif name=="SUBPIECE" and len(args)==2 and args[1].space.name=="const":
             start=args[1].offset*8
             if start+w>sizes[0]: raise Unsupported("wide subpiece bounds")
@@ -364,13 +382,7 @@ class Compiler:
                 test=self.emit("EXTRACT_BIT",(signs,),bits=1,immediate=w-1)
             value=self.boolean(test)
         elif name=="POPCOUNT" and len(args)==1:
-            # Generic scalar population count (parallel bit summation).
-            a=self.read(args[0])
-            a=self.binary("ISUB",a,self.binary("IAND",self.shift("LSHR",a,1),self.const(0x5555555555555555)))
-            a=self.binary("IADD",self.binary("IAND",a,self.const(0x3333333333333333)),
-                          self.binary("IAND",self.shift("LSHR",a,2),self.const(0x3333333333333333)))
-            a=self.binary("IAND",self.binary("IADD",a,self.shift("LSHR",a,4)),self.const(0x0f0f0f0f0f0f0f0f))
-            value=self.shift("LSHR",self.binary("IMUL",a,self.const(0x0101010101010101)),56)
+            value=self.popcount64(self.read(args[0]))
         elif name in SHIFT and len(args)==2 and width(args[0])==bits:
             a=self.read(args[0])
             if name=="INT_SRIGHT": a=self.signed(a,bits)
