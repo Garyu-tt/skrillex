@@ -15,6 +15,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: |
+          python3 tests/license_audit_test.py
           python3 tools/license_audit.py --ref HEAD > /tmp/license-audit.json
           python3 - <<'PY'
           import json, collections
