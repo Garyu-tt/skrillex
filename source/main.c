@@ -1346,7 +1346,7 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  case 0x00:case 0x02:case 0x08:case 0x0a:case 0x10:case 0x12:case 0x18:case 0x1a:case 0x20:case 0x22:case 0x28:case 0x2a:case 0x30:case 0x32:case 0x38:case 0x3a:case 0x84:
  m=byte();g=m>>3&7;o=decode(m,fs);{Operand reg={1,g,0};if(op==0x84)(void)alu8(4,get8(o),get8(reg));else{unsigned group=op>>3&7;Operand dest=(op&2)?reg:o;v=alu8(group,get8(dest),(op&2)?get8(o):get8(reg));if(group!=7)put8(dest,v);}}break;
  case 0x04:case 0x0c:case 0x14:case 0x1c:case 0x24:case 0x2c:case 0x34:case 0x3c:case 0xa8:o=(Operand){1,0,0};g=op==0xa8?4:op>>3&7;v=alu8(g,get8(o),byte());if(g!=7&&op!=0xa8)put8(o,v);break;
- case 0xfe:m=byte();g=m>>3&7;o=decode(m,fs);if(g>1)goto unsupported;{unsigned old=cflag;v=alu8(g?5:0,get8(o),1);put8(o,v);cflag=old;}break;
+ case 0xfe:m=byte();g=m>>3&7;o=decode(m,fs);if(fault){ip=start;goto completed;}if(g>1)goto unsupported;a=get8(o);if(fault){ip=start;goto completed;}{unsigned old=cflag;v=alu8(g?5:0,a,1);put8(o,v);cflag=old;}break;
  case 0xf6:m=byte();g=m>>3&7;o=decode(m,fs);a=get8(o);if(fault)break;if(g==0){b=byte();if(fault)break;(void)alu8(4,a,b);}else if(g==2)put8(o,~a);else if(g==3)put8(o,alu8(5,0,a));else if(!muldiv_narrow(8,g,a))goto unsupported;break;
  case 0x88:case 0x8a:m=byte();g=m>>3&7;o=decode(m,fs);if(op==0x88)put8(o,get8((Operand){1,g,0}));else put8((Operand){1,g,0},get8(o));break;
  case 0xc6:m=byte();if((m>>3&7)!=0)goto unsupported;o=decode(m,fs);v=byte();put8(o,v);break;
@@ -1365,7 +1365,7 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  case 0xc0:case 0xd0:case 0xd2:m=byte();g=m>>3&7;o=decode(m,fs);b=op==0xc0?byte():op==0xd0?1:r[1];v=shift_group(g,get8(o),b,8);put8(o,v);break;
  case 0xc1:case 0xd1:case 0xd3:m=byte();g=m>>3&7;o=decode(m,fs);b=op==0xc1?byte():op==0xd1?1:r[1];v=shift_group(g,get(o),b,32);put(o,v);break;
  case 0x69:case 0x6b:m=byte();g=m>>3&7;o=decode(m,fs);b=op==0x69?imm():(uint32_t)(int32_t)(int8_t)byte();{int64_t product=(int64_t)(int32_t)get(o)*(int32_t)b;r[g]=(uint32_t)product;cflag=oflag=product!=(int64_t)(int32_t)r[g];}break;
- case 0xff:m=byte();g=m>>3&7;o=decode(m,fs);if(g==2||g==4){v=get(o);int ap=api_call(v,g==2);if(ap==0)return 0;if(ap==1)break;if(v>=base&&v-base<size){if(g==2)push(ip);ip=v;break;}report("Indirect transfer not implemented at %08x target=%08x slot=%08x\n",start,v,o.addr);return 0;}if(g==6){v=get(o);push(v);break;}if(g<=1){unsigned old=cflag;v=alu(g?5:0,get(o),1);put(o,v);cflag=old;break;}goto unsupported;
+ case 0xff:m=byte();g=m>>3&7;o=decode(m,fs);if(g==2||g==4){v=get(o);int ap=api_call(v,g==2);if(ap==0)return 0;if(ap==1)break;if(v>=base&&v-base<size){if(g==2)push(ip);ip=v;break;}report("Indirect transfer not implemented at %08x target=%08x slot=%08x\n",start,v,o.addr);return 0;}if(g==6){v=get(o);push(v);break;}if(g<=1){if(fault){ip=start;goto completed;}a=get(o);if(fault){ip=start;goto completed;}unsigned old=cflag;v=alu(g?5:0,a,1);put(o,v);cflag=old;break;}goto unsupported;
  default:goto unsupported;}
  completed:
  if(fault){report("Guest memory stop at %08x op=%02x\n",start,op);return 0;}trace_ring[trace_count%TRACE_LEN]=(TraceEntry){start,ip,op,(cflag?1u:0u)|(zflag?2u:0u)|(sflag?4u:0u)|(oflag?8u:0u)};trace_count++;steps++;if(steps<=128)report("%03u %08x %s%02x -> %08x\n",steps,start,os16?"66 ":fs?"64 ":"",op,ip);return 1;
