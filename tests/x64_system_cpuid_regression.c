@@ -20,6 +20,7 @@ enum {
     TSC_SEQUENCE = 96,
     TSC_READ_MSR = 104,
     TSC_WRITE_MSR = 108,
+    TSC_WRITE_SEQUENCE = 112,
     KERNEL_CS = 8,
     KERNEL_SS = 16,
     USER_CS_INDEX = 24,
@@ -79,7 +80,8 @@ static const uint8_t guest_code[] = {
     [REX_INVLPG] = 0x41, 0x0f, 0x01, 0x3b, /* invlpg [r11] */
     [TSC_SEQUENCE] = 0x0f, 0x31, 0x90, 0x0f, 0x31, 0xcc,
     [TSC_READ_MSR] = 0x0f, 0x32, 0xcc,
-    [TSC_WRITE_MSR] = 0x0f, 0x30, 0xcc
+    [TSC_WRITE_MSR] = 0x0f, 0x30, 0xcc,
+    [TSC_WRITE_SEQUENCE] = 0x90, 0x0f, 0x30, 0x0f, 0x32, 0x0f, 0x31, 0xcc
 };
 
 static const SkrX64MmuConfig full_paging = {
@@ -375,6 +377,48 @@ static void verify_tsc(Fixture *fixture, SkrX64RunMode mode) {
     }
 }
 
+/* WRMSR must compensate for earlier retired instructions in the same run.
+ * A max-value write wraps on retirement; splitting the budget cannot change it. */
+static void verify_tsc_write_partition(Fixture *fixture, SkrX64RunMode mode) {
+    const uint64_t values[] = {0, 1, UINT64_C(0xffffffff),
+        UINT64_C(0x12345678fffffffe), UINT64_MAX - 1, UINT64_MAX};
+    for (size_t i = 0; i < sizeof values / sizeof values[0]; ++i) {
+        for (size_t j = 0; j < sizeof values / sizeof values[0]; ++j) {
+            const uint64_t written = values[j];
+            SkrX64SystemState state = initial_state(0, TSC_WRITE_SEQUENCE);
+            state.tsc = values[i];
+            state.registers[1] = HIGH_REGISTER | SKR_X64_MSR_TSC;
+            state.registers[0] = HIGH_REGISTER | (uint32_t)written;
+            state.registers[2] = HIGH_REGISTER | (uint32_t)(written >> 32);
+            const SkrX64SystemState before = state;
+            SkrX64SystemState combined = before;
+            SkrX64RunResult result;
+            assert(run(fixture, &full_paging, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+            assert(result.instructions == 1 && state.tsc == values[i] + 1);
+            assert(state.rip == CODE_VA + TSC_WRITE_SEQUENCE + 1);
+            assert(run(fixture, &full_paging, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+            assert(result.instructions == 1 && state.tsc == written + 1);
+            assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+            assert(run(fixture, &full_paging, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+            const uint64_t read = written + 1;
+            assert(state.registers[0] == (uint32_t)read && state.registers[2] == read >> 32);
+            assert(result.instructions == 1 && state.tsc == written + 2);
+            assert(run(fixture, &full_paging, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+            const uint64_t tick = written + 2;
+            assert(state.registers[0] == (uint32_t)tick && state.registers[2] == tick >> 32);
+            assert(result.instructions == 1 && state.tsc == written + 3);
+            assert(state.rip == CODE_VA + TSC_WRITE_SEQUENCE + 7);
+            assert(state.registers[1] == before.registers[1] && state.registers[3] == before.registers[3]);
+            assert(!memcmp(state.registers + 4, before.registers + 4, 12 * sizeof(uint64_t)));
+            assert(run(fixture, &full_paging, &combined, 4, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+            assert(result.instructions == 4 && combined.tsc == state.tsc && combined.rip == state.rip);
+            assert(!memcmp(combined.registers, state.registers, sizeof state.registers));
+            verify_control_state(&before, &state);
+            verify_control_state(&before, &combined);
+        }
+    }
+}
+
 static void verify_all(SkrX64RunMode mode) {
     Fixture fixture;
     init_fixture(&fixture);
@@ -384,6 +428,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_feature_branch(&fixture, 3, mode);
     verify_invlpg(&fixture, mode);
     verify_tsc(&fixture, mode);
+    verify_tsc_write_partition(&fixture, mode);
     verify_public_and_encoding_boundaries(&fixture, mode);
 }
 
