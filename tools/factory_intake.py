@@ -37,6 +37,17 @@ def read_pinned(path, expected):
     require(hashlib.sha256(data).hexdigest() == expected, path.name + " hash")
     return json.loads(data.decode("utf-8"))
 
+def snapshot_bundle(source, destination, expected):
+    """Hash the private copy that Git will actually read."""
+    digest = hashlib.sha256()
+    with source.open("rb") as src, destination.open("xb") as dst:
+        while chunk := src.read(1024 * 1024):
+            digest.update(chunk)
+            dst.write(chunk)
+    require(digest.hexdigest() == expected, "bundle hash")
+    return destination
+
+
 def git(path, *args):
     return subprocess.check_output(["git", "-C", str(path), *args], text=True).strip()
 
@@ -155,7 +166,6 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
         require(receipt[key] == registry[key], "archive " + key)
     require(receipt["kind"] == "immutable_factory_archive_not_runtime", "archive boundary")
     bundle = archive / "factory-r112.bundle"
-    require(sha(bundle) == registry["bundle_sha256"], "bundle hash")
     cov = read_pinned(archive / "coverage.json", registry["coverage_sha256"])
     require(cov["scope"] == "bounded_helper_evidence_not_guest_isa_or_runtime_coverage", "coverage scope")
     require(cov["catalog_helpers"] == cov["qualified_names"] + cov["remaining_count"], "coverage count")
@@ -165,13 +175,15 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
             receipt["coverage"]["remaining"] == cov["remaining_count"], "manifest coverage counts")
     # Unbundle into a disposable bare repository. Do not check out or run any source.
     with tempfile.TemporaryDirectory(prefix="skr-factory-intake-") as tmp:
-        subprocess.run(["git", "init", "--bare", "-q", tmp], check=True)
-        git(tmp, "bundle", "verify", str(bundle.resolve()))
-        git(tmp, "bundle", "unbundle", str(bundle.resolve()))
+        pinned = snapshot_bundle(bundle, Path(tmp) / "verified.bundle", registry["bundle_sha256"])
+        bare = Path(tmp) / "repo.git"
+        subprocess.run(["git", "init", "--bare", "-q", str(bare)], check=True)
+        git(bare, "bundle", "verify", str(pinned.resolve()))
+        git(bare, "bundle", "unbundle", str(pinned.resolve()))
         commit = registry["source_commit"]
-        require(git(tmp, "rev-parse", commit + "^{tree}") == registry["source_tree"], "source tree")
-        require(int(git(tmp, "rev-list", "--count", commit)) == receipt["source_history_commits"], "source history")
-        paths = subprocess.check_output(["git", "-C", tmp, "ls-tree", "-r", "--name-only", "-z", commit]).decode("utf-8", errors="surrogateescape").split(chr(0))
+        require(git(bare, "rev-parse", commit + "^{tree}") == registry["source_tree"], "source tree")
+        require(int(git(bare, "rev-list", "--count", commit)) == receipt["source_history_commits"], "source history")
+        paths = subprocess.check_output(["git", "-C", str(bare), "ls-tree", "-r", "--name-only", "-z", commit]).decode("utf-8", errors="surrogateescape").split(chr(0))
         paths = [path for path in paths if path]
         artifact_matches = lookup_artifact(artifact, paths) if artifact is not None else None
     families = []
