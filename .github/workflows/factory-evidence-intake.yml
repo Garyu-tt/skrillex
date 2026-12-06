@@ -19,7 +19,7 @@ jobs:
           sparse-checkout: archive/factory-r112
       - run: |
           python3 -m unittest discover -s tests/factory -p test_factory_intake.py
-          python3 tools/factory_intake.py --archive _factory_archive/archive/factory-r112 --opcode '66 c1 eb 04' > /tmp/factory-intake.json
+          python3 tools/factory_intake.py --archive _factory_archive/archive/factory-r112 --opcode '66 c1 eb 04' --helper fadd_d --artifact x64_uied_shift.h > /tmp/factory-intake.json
           cat /tmp/factory-intake.json
           python3 - <<'PY'
           import json
@@ -27,4 +27,9 @@ jobs:
           assert r['admitted']==0
           assert r['matches']==['amd64.group2.immediate-register']
           assert r['coverage']['qualified_names']==1016
+          assert r['helper_index']['indexed']==1131
+          assert r['helper_match']['revision']=='R112'
+          assert not r['helper_match']['runtime_admitted']
+          assert r['artifact_matches']
+          assert all(not a['runtime_admitted'] for a in r['artifact_matches'])
           PY
