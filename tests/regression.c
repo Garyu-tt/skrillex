@@ -819,4 +819,42 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* FSQRT reference: exact binary64 results, guest rounding, no stack movement. */
+static void x87_fsqrt_fixture(void){
+ const uint64_t input[]={0,UINT64_C(0x8000000000000000),UINT64_C(0x4010000000000000),
+  UINT64_C(0x4000000000000000),1,UINT64_C(0x7ff0000000000000)};
+ const uint64_t result[]={0,UINT64_C(0x8000000000000000),UINT64_C(0x4000000000000000),
+  UINT64_C(0x3ff6a09e667f3bcc),UINT64_C(0x1e60000000000000),UINT64_C(0x7ff0000000000000)};
+ uint8_t code[]={0xfa};image=code;base=0x400000;size=sizeof code;
+ const double values[]={1,2,3,4,5,6,7,8};
+ for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)
+ for(unsigned rc=0;rc<4;rc++)for(unsigned i=0;i<sizeof input/sizeof *input;i++){
+  fp_top=top;fp_mask=mask;fp_control=(uint16_t)(0x37f|(rc<<10));fp_status=0x4700;
+  memcpy(fp,values,sizeof fp);memcpy(&fp[top],&input[i],8);
+  double before[8];memcpy(before,fp,sizeof fp);
+  unsigned up=i==3&&(rc==0||rc==2),present=(mask>>top)&1;
+  uint64_t want=result[i]+up;
+  ip=base;fault=0;
+  assert(fp_step(0xd9,0)==(int)present&&!fault&&ip==base+1);
+  assert(fp_top==top&&fp_mask==mask&&fp_control==(0x37f|(rc<<10)));
+  if(present){memcpy(&before[top],&want,8);assert(fp_status==(0x4500|(up?0x200:0)|(i==3?0x20:0)));}
+  else assert(fp_status==0x4700);
+  assert(!memcmp(fp,before,sizeof fp));
+ }
+ const uint64_t invalid[]={UINT64_C(0xbff0000000000000),UINT64_C(0xfff0000000000000),UINT64_C(0x7ff8000000000001)};
+ for(unsigned i=0;i<sizeof invalid/sizeof *invalid;i++){
+  fp_top=0;fp_mask=1;fp_control=0x37f;fp_status=0x4700;
+  memcpy(&fp[0],&invalid[i],8);ip=base;fault=0;
+  assert(!fp_step(0xd9,0)&&!fault&&fp_status==0x4700&&fp_mask==1&&fp_top==0);
+  assert(!memcmp(&fp[0],&invalid[i],8));
+ }
+ fp[0]=2;fp_control=0x35f;ip=base;fault=0; /* precision unmasked */
+ assert(!fp_step(0xd9,0)&&fp[0]==2&&fp_status==0x4700);
+ fp_control=0x7f;ip=base;fault=0; /* unsupported single precision */
+ assert(!fp_step(0xd9,0)&&fp[0]==2&&fp_status==0x4700);
+ fp_control=0x37f;fp_status=0x20;fp[0]=4;ip=base;fault=0;
+ assert(fp_step(0xd9,0)&&fp[0]==2&&fp_status==0x20); /* sticky PE */
+ memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
+ image=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fsqrt_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
