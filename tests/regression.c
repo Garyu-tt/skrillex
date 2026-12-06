@@ -853,21 +853,29 @@ static void mov_extension_restart_fixture(void){
  }
  /* The code remains mapped in stack while the source mapping is extended
   * after the fault, so the exact same instruction can be retried. */
- for(unsigned extidx=0;extidx<4;extidx++)for(unsigned dst=0;dst<8;dst++){
+ for(unsigned extidx=0;extidx<4;extidx++)for(unsigned dst=0;dst<8;dst++)for(unsigned flags=0;flags<128;flags++){
   unsigned ext=(unsigned[]){0xb6,0xb7,0xbe,0xbf}[extidx],width=1+(ext&1);
   uint32_t start=BASESTACK+64;image=data;base=0x400000;size=width-1;
   uint8_t *ins=stack+64;ins[0]=0x0f;ins[1]=(uint8_t)ext;ins[2]=(uint8_t)((dst<<3)|5);
   for(unsigned j=0;j<4;j++)ins[3+j]=(uint8_t)(base>>(8*j));
   for(unsigned j=0;j<8;j++)r[j]=0xa5a5a5a5u+j;
   uint32_t prior[8];memcpy(prior,r,sizeof prior);
+  cflag=flags&1;zflag=flags>>1&1;sflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
+  uint8_t original[7];memcpy(original,ins,sizeof original);
   unsigned old_steps=steps,old_trace=trace_count;TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
   ip=start;fault=0;
   assert(!step()&&fault&&ip==start&&!memcmp(r,prior,sizeof prior));
   assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(cflag==(flags&1)&&zflag==(flags>>1&1)&&sflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+  assert(data[0]==0x81&&data[1]==0x80&&!memcmp(original,ins,sizeof original));
   size=width;fault=0;
   prior[dst]=width==1?(ext&8?0xffffff81u:0x81u):(ext&8?0xffff8081u:0x8081u);
   assert(step()&&!fault&&ip==start+7&&!memcmp(r,prior,sizeof prior));
   assert(steps==old_steps+1&&trace_count==old_trace+1);
+  trace_before[old_trace%TRACE_LEN]=(TraceEntry){start,start+7,0x0f,flags&15};
+  assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(cflag==(flags&1)&&zflag==(flags>>1&1)&&sflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+  assert(data[0]==0x81&&data[1]==0x80&&!memcmp(original,ins,sizeof original));
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
