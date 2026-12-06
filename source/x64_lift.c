@@ -1137,7 +1137,27 @@ static int lift_memory_bit_test(UsirProgram *program, UsirValue address,
     } else {
         const UsirValue index = read_move_register(program, width, access->data_register, 0);
         const UsirValue shift = binary(program, USIR_OP_IAND, width, index, constant(program, width, width - 1));
-        mask = binary(program, USIR_OP_SHL, width, constant(program, width, 1), shift);
+        if (width == 16) {
+            /* The native emitter supports i16 logic/select, but variable shifts
+               only at i32/i64. Build the one-hot i16 mask with a select tree. */
+            UsirValue candidates[16];
+            for (unsigned bit = 0; bit < 16; ++bit)
+                candidates[bit] = constant(program, 16, UINT64_C(1) << bit);
+            for (unsigned level = 0; level < 4; ++level) {
+                const UsirValue flag = constant(program, 16, UINT64_C(1) << level);
+                const UsirValue selected_bit = binary(program, USIR_OP_IAND, 16, shift, flag);
+                const UsirValue choose_high = binary(program, USIR_OP_ICMP_EQ, 1, selected_bit, flag);
+                const unsigned count = 16u >> (level + 1);
+                for (unsigned i = 0; i < count; ++i) {
+                    const UsirValue inputs[] = {choose_high, candidates[2*i+1], candidates[2*i]};
+                    candidates[i] = usir_emit_value(program, USIR_OP_SELECT, usir_type_integer(16),
+                                                    inputs, 3, 0, 0);
+                }
+            }
+            mask = candidates[0];
+        } else {
+            mask = binary(program, USIR_OP_SHL, width, constant(program, width, 1), shift);
+        }
     }
     const UsirValue selected = binary(program, USIR_OP_IAND, width, prior, mask);
     const UsirValue old_bit = binary(program, USIR_OP_ICMP_EQ, 1, selected, mask);
