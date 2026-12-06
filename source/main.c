@@ -1308,8 +1308,8 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  if(op>=0xd8&&op<=0xdf&&!os16){if(!fp_step(op,fs))goto unsupported;goto completed;}
  if(op==0x9b&&!os16)goto completed;
  if(os16){unsigned ext=0;if(op==0x0f){ext=byte();if(fault){ip=start;goto completed;}}if(!step16(op,fs,ext)){if(fault&&op>=0x58&&op<=0x5f){ip=start;goto completed;}goto unsupported;}goto completed;}
- if(op>=0x50&&op<=0x57&&!fs){v=r[op-0x50];push(v);}
- else if(op>=0x58&&op<=0x5f&&!fs){v=pop();r[op-0x58]=v;}
+ if(op>=0x50&&op<=0x57&&!fs){v=r[op-0x50];a=gs(r[4],4);write32(a,v);if(fault){ip=start;goto completed;}r[4]=a;}
+ else if(op>=0x58&&op<=0x5f&&!fs){v=read32(r[4]);if(fault){ip=start;goto completed;}r[4]=ga(r[4],4);r[op-0x58]=v;}
  else if(op>=0xb8&&op<=0xbf&&!fs)r[op-0xb8]=imm();
  else if(op>=0x70&&op<=0x7f){v=(uint32_t)(int32_t)(int8_t)byte();if(fault){ip=start;goto completed;}if(condition(op&15))ip=ga(ip,v);}
  else if(op>=0x40&&op<=0x4f){unsigned old=cflag;g=op&7;r[g]=alu(op<0x48?0:5,r[g],1);cflag=old;}
