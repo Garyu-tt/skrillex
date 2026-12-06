@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "skrillex/x64_run.h"
+#include "../source/x64_lift_internal.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -2044,7 +2045,35 @@ static void verify_stack(SkrX64RunMode mode) {
     verify_application_ret_stays_terminal(mode);
 }
 
+static void verify_notrack_decode(void) {
+    const uint64_t pc = UINT64_C(0x140001000);
+    for (unsigned group = 2; group <= 4; group += 2) {
+        for (unsigned reg = 0; reg < 16; ++reg) {
+            uint8_t code[] = {0x3e, 0x41, 0xff, (uint8_t)(0xc0u | (group << 3) | (reg & 7u))};
+            size_t length = sizeof code;
+            if (reg < 8) { code[1] = code[2]; code[2] = code[3]; --length; }
+            const SkrX64SystemInstruction full = skr_x64_decode_system(code, length, pc);
+            assert(full.opcode == (group == 2 ? SKR_X64_SYSTEM_CALL_NEAR_REGISTER : SKR_X64_SYSTEM_JUMP_NEAR_REGISTER));
+            assert(full.length == length && full.register_index == reg && !full.incomplete);
+            for (size_t size = 1; size < length; ++size) {
+                const SkrX64SystemInstruction partial = skr_x64_decode_system(code, size, pc);
+                assert(partial.opcode == SKR_X64_SYSTEM_NONE && partial.incomplete && !partial.length);
+            }
+        }
+    }
+    for (unsigned group = 0; group < 8; ++group) {
+        if (group == 2 || group == 4) continue;
+        const uint8_t code[] = {0x3e, 0x48, 0xff, (uint8_t)(group << 3)};
+        const SkrX64SystemInstruction decoded = skr_x64_decode_system(code, sizeof code, pc);
+        assert(decoded.opcode == SKR_X64_SYSTEM_NONE && !decoded.incomplete && !decoded.length);
+    }
+    const uint8_t unrelated[] = {0x3e, 0xc9};
+    const SkrX64SystemInstruction decoded = skr_x64_decode_system(unrelated, sizeof unrelated, pc);
+    assert(decoded.opcode == SKR_X64_SYSTEM_NONE && !decoded.incomplete && !decoded.length);
+}
+
 int main(void) {
+    verify_notrack_decode();
     verify_stack(SKR_X64_RUN_REFERENCE);
     puts("AMD64 system -> USIR -> stack transfers, MOVS and precise faults: PASS");
     puts("AMD64 system -> USIR -> POPFQ privilege and register JMP: PASS");
