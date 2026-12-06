@@ -39,6 +39,37 @@ def build(out):
                 p.put_limbs(x,p.limbs(imm(a,w)))
                 p.lower(op(name,z,x,imm(n,32)))
                 emit_case(c,rows,p,z,w,expected&mask,name)
+    # Generic wide comparisons, including cross-limb order and signed boundary.
+    # Replace the low limb of the first operand with a register-derived value
+    # so the generated backend cannot assume both operands are constants.
+    initial=0x123456789abcdef0+7
+    for w in (128,256,512):
+        mask=(1<<w)-1
+        sign=1<<(w-1)
+        pairs=((0,0),(mask,mask),(0,mask),(mask,0),(sign,sign-1),
+               (sign-1,sign),(1<<64,(1<<64)-1),((1<<64)-1,1<<64),
+               (sign+1,sign+2),(sign+2,sign+1),(initial,initial))
+        for dynamic in (False,True):
+            for a,b in pairs:
+                for name in ("INT_EQUAL","INT_NOTEQUAL","INT_LESS",
+                             "INT_LESSEQUAL","INT_SLESS","INT_SLESSEQUAL"):
+                    p=Compiler()
+                    x,y,z=tmp(0,w),tmp(128,w),tmp(256,8)
+                    limbs=p.limbs(imm(a,w))
+                    left=a
+                    if dynamic:
+                        limbs[0]=p.read(reg("RDI"))
+                        left=(a&~((1<<64)-1))|initial
+                    p.put_limbs(x,limbs)
+                    p.put_limbs(y,p.limbs(imm(b,w)))
+                    p.lower(op(name,z,x,y))
+                    l,r=left,b
+                    if name.startswith("INT_S"):
+                        l=l-(1<<w) if l&sign else l
+                        r=r-(1<<w) if r&sign else r
+                    expected=int(l==r if name=="INT_EQUAL" else l!=r if name=="INT_NOTEQUAL"
+                                 else l<=r if name.endswith("LESSEQUAL") else l<r)
+                    emit_case(c,rows,p,z,64,expected,name)
     # Cross-limb SUBPIECE, PIECE and sign/zero extension.
     for offset in (1,7,8,9,15,16,24):
         p=Compiler()
