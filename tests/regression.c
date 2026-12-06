@@ -828,14 +828,17 @@ static void fnclex_status_matrix(void){
  base=0x400000;image=code;size=sizeof code;
  for(unsigned top=0;top<8;top++)for(unsigned status=0;status<=UINT16_MAX;status++){
   memcpy(fp,values,sizeof fp);fp_top=top;fp_mask=status&255;fp_control=(uint16_t)(status^0x037f);fp_status=(uint16_t)status;ip=base;fault=0;
+  unsigned pattern=(status^(status>>7)^top)&127u;
+  cflag=pattern&1u;zflag=(pattern>>1)&1u;sflag=(pattern>>2)&1u;oflag=(pattern>>3)&1u;pflag=(pattern>>4)&1u;aflag=(pattern>>5)&1u;dflag=(pattern>>6)&1u;
   assert(fp_step(0xdb,0)&&!fault&&ip==base+1);
   uint16_t expected=(uint16_t)(status&0x7f00u);
   assert(fp_status==expected&&fp_sw()==((expected&0x4700u)|(top<<11)));
   assert(fp_top==top&&fp_mask==(status&255)&&fp_control==(uint16_t)(status^0x037f));
   assert(!memcmp(fp,values,sizeof fp)&&!memcmp(r,regs,sizeof regs)&&code[0]==0xe2);
-  assert(cflag==flags[0]&&zflag==flags[1]&&sflag==flags[2]&&oflag==flags[3]&&pflag==flags[4]&&aflag==flags[5]&&dflag==flags[6]);
+  assert((cflag|(zflag<<1)|(sflag<<2)|(oflag<<3)|(pflag<<4)|(aflag<<5)|(dflag<<6))==pattern);
  }
  memcpy(fp,old_fp,sizeof fp);fp_top=old_top;fp_mask=old_mask;fp_control=old_control;fp_status=old_status;
+ cflag=flags[0];zflag=flags[1];sflag=flags[2];oflag=flags[3];pflag=flags[4];aflag=flags[5];dflag=flags[6];
  image=old_image;base=old_base;ip=old_ip;size=old_size;fault=old_fault;
 }
 int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());fnclex_status_matrix();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
