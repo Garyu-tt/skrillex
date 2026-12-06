@@ -59,6 +59,37 @@ class XedParserTests(unittest.TestCase):
         self.text = FIXTURE.read_text(encoding="utf-8")
         self.records = parse_records(self.text, "datafiles/xed-mini.xed.txt")
 
+    def test_flag_clauses_preserve_separate_conditions(self) -> None:
+        # The pinned xed-isa.txt uses this shift/rotate syntax.
+        raw = "IMM1 MUST [ of-mod cf-mod ], IMMx MUST [ of-u cf-mod ]"
+        comment = "MAY [ of-u cf-mod ] # REMOVED cf-tst 2009-02-08"
+        record = parse_records(
+            "{\nICLASS: SYNTH_SHIFT\nFLAGS: " + raw + "\nFLAGS: " + comment + "\n}",
+            "datafiles/synthetic.txt",
+        )[0]
+        form = normalize_record(record, REVISION)
+        assert form is not None
+        self.assertEqual(form["fields"]["FLAGS"], [raw, comment])
+        self.assertEqual(form["flags"], [
+            {"raw": "IMM1 MUST [ of-mod cf-mod ]", "condition": "IMM1 MUST",
+             "actions": [{"name": "OF", "action": "mod"}, {"name": "CF", "action": "mod"}]},
+            {"raw": "IMMx MUST [ of-u cf-mod ]", "condition": "IMMx MUST",
+             "actions": [{"name": "OF", "action": "u"}, {"name": "CF", "action": "mod"}]},
+            {"raw": comment, "condition": "MAY",
+             "actions": [{"name": "OF", "action": "u"}, {"name": "CF", "action": "mod"}]},
+        ])
+
+    def test_malformed_flags_clauses_report_source_line(self) -> None:
+        for raw in ("MUST [ cf-mod", "MUST cf-mod ]", "MUST [[ cf-mod ]]",
+                    "MUST [ cf-mod ],", "MUST [ cf-mod ] junk",
+                    "MUST [ cf-mod ] MAY [ of-u ]", "MUST [ cf-mod ], , MAY [ of-u ]"):
+            with self.subTest(raw=raw):
+                record = parse_records(
+                    "{\nICLASS: SYNTH_SHIFT\nFLAGS: " + raw + "\n}", "bad-flags.txt"
+                )[0]
+                with self.assertRaisesRegex(XedFormatError, r"bad-flags\.txt:3: malformed FLAGS clause"):
+                    normalize_record(record, REVISION)
+
     def test_continuations_flags_and_operands_are_structured(self) -> None:
         self.assertEqual(len(self.records), 3)
         add = normalize_record(self.records[0], REVISION)
