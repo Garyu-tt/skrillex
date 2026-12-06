@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 import copy
+import hashlib
 import json
 import unittest
 import tempfile
 from pathlib import Path
-from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, build_queue, read_batch
+from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, build_queue, read_batch, audit, read_pinned
 
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
 
@@ -150,3 +151,26 @@ class BatchParsing(unittest.TestCase):
                     path.write_text(raw, encoding="utf-8")
                     with self.assertRaises(ValueError):
                         read_batch(path)
+
+
+class IntakeEvidence(unittest.TestCase):
+    def test_pinned_bytes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("manifest.json", "coverage.json", "r61-shift-summary.json"):
+                path = Path(tmp) / name
+                data = b'{"value":1}'
+                expected = hashlib.sha256(data).hexdigest()
+                path.write_bytes(data)
+                self.assertEqual(read_pinned(path, expected), {"value": 1})
+                for changed in (data + b" ", b'{"value":2}', b'not json'):
+                    with self.subTest(name=name, changed=changed):
+                        path.write_bytes(changed)
+                        with self.assertRaisesRegex(ValueError, name.replace(".", r"\.") + " hash"):
+                            read_pinned(path, expected)
+
+    def test_audit_rejects_unpinned_manifest_before_bundle(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp)
+            (archive / "manifest.json").write_text("{}", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, r"manifest\.json hash"):
+                audit(archive, archive, REGISTRY)
