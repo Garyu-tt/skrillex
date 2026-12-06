@@ -655,4 +655,48 @@ static void d3d_fixture(void){
  assert(d3d_fixture_call(com_token(dev,2),(uint32_t[]){dev},1)==0&&!color_buffer&&!depth_buffer&&!d3d_root.refs);
  d3d_cleanup();free(image);free(stack);free(heap);image=stack=heap=NULL;size=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Dword immediate IMUL must stop before changing any state on fetch/read fault. */
+static void imul_imm_fault_fixture(void){
+ static const struct {uint8_t code[10];unsigned len;} bad[]={
+  {{0x69},1},{{0x6b},1},{{0x69,0x04},2},{{0x6b,0x04},2},
+  {{0x69,0x84,0x24,0x01},4},{{0x6b,0x84,0x24,0x01},4},
+  {{0x69,0xc1,0x07,0x00,0x00},5},{{0x6b,0xc1},2},
+  {{0x69,0x05,0,0,0,0x10,7,0,0,0},10},{{0x6b,0x05,0,0,0,0x10,7},7}
+ };
+ uint8_t code[20],saved_code[20];uint32_t saved[8];TraceEntry saved_trace[TRACE_LEN];
+ base=0x400000;image=code;
+ for(unsigned i=0;i<sizeof bad/sizeof bad[0];i++)for(unsigned seed=0;seed<128;seed++){
+  memset(code,0x5a,sizeof code);memcpy(code,bad[i].code,bad[i].len);memcpy(saved_code,code,sizeof code);
+  size=bad[i].len;ip=base;fault=0;
+  for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
+  memcpy(saved,r,sizeof saved);memcpy(saved_trace,trace_ring,sizeof saved_trace);
+  unsigned before_steps=steps,before_trace=trace_count;
+  zflag=seed&1;sflag=seed>>1&1;cflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
+  assert(!step()&&fault);
+  assert(!memcmp(saved,r,sizeof saved)&&!memcmp(saved_code,code,sizeof code));
+  assert(zflag==(seed&1)&&sflag==(seed>>1&1)&&cflag==(seed>>2&1)&&oflag==(seed>>3&1));
+  assert(pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+  assert(steps==before_steps&&trace_count==before_trace&&!memcmp(saved_trace,trace_ring,sizeof saved_trace));
+ }
+ static const struct {uint8_t code[10];unsigned len;uint32_t input,result;unsigned overflow;} good[]={
+  {{0x69,0xc1,7,0,0,0},6,0xfffffffdu,0xffffffebu,0},
+  {{0x6b,0xc1,0xfe},3,0xfffffffdu,6,0},
+  {{0x69,0xc1,2,0,0,0},6,0x7fffffffu,0xfffffffeu,1},
+  {{0x6b,0xc1,2},3,0x80000000u,0,1},
+  {{0x69,0x05,0x10,0,0x40,0,7,0,0,0},10,3,21,0},
+  {{0x6b,0x05,0x10,0,0x40,0,0xfe},7,3,0xfffffffau,0}
+ };
+ for(unsigned i=0;i<sizeof good/sizeof good[0];i++){
+  memset(code,0,sizeof code);memcpy(code,good[i].code,good[i].len);size=sizeof code;
+  ip=base;fault=0;r[1]=good[i].input;write32(base+16,good[i].input);
+  memcpy(saved_code,code,sizeof code);memcpy(saved,r,sizeof saved);
+  zflag=sflag=pflag=aflag=dflag=1;cflag=oflag=!good[i].overflow;
+  unsigned before_steps=steps,before_trace=trace_count;
+  assert(step()&&!fault&&ip==base+good[i].len&&r[0]==good[i].result);
+  assert(cflag==good[i].overflow&&oflag==good[i].overflow&&zflag&&sflag&&pflag&&aflag&&dflag);
+  assert(!memcmp(saved+1,r+1,sizeof saved-sizeof saved[0])&&!memcmp(saved_code,code,sizeof code));
+  assert(steps==before_steps+1&&trace_count==before_trace+1);
+ }
+ fault=0;image=NULL;size=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();imul_imm_fault_fixture();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
