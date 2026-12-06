@@ -49,6 +49,7 @@ typedef struct SystemCpu {
     unsigned shadow;
     unsigned halted;
     unsigned resume_flag;
+    unsigned id_flag;
 } SystemCpu;
 
 typedef struct AccessFault {
@@ -293,6 +294,7 @@ static uint64_t export_rflags(const UsirMachine *machine, const SystemCpu *cpu) 
     uint64_t rflags = SKR_X64_INTERRUPT_RFLAGS_FIXED;
     if (cpu->interrupt_enabled) rflags |= SKR_X64_INTERRUPT_RFLAGS_IF;
     if (cpu->resume_flag) rflags |= SKR_X64_INTERRUPT_RFLAGS_RF;
+    if (cpu->id_flag) rflags |= SKR_X64_SYSTEM_RFLAGS_ID;
     /* Undefined USIR values get a deterministic zero in a concrete frame. */
     uint64_t defined = machine->flags & machine->defined_flags;
     for (unsigned flag = 0; flag < USIR_FLAG_COUNT; ++flag)
@@ -312,6 +314,7 @@ static void publish_interrupt_state(const SkrX64InterruptState *arch,
                                     SkrX64RunResult *result, SystemCpu *cpu) {
     cpu->interrupt_enabled = (arch->rflags & SKR_X64_INTERRUPT_RFLAGS_IF) != 0;
     cpu->resume_flag = (arch->rflags & SKR_X64_INTERRUPT_RFLAGS_RF) != 0;
+    cpu->id_flag = (arch->rflags & SKR_X64_SYSTEM_RFLAGS_ID) != 0;
     cpu->idt.cs = arch->cs;
     cpu->idt.ss = arch->ss;
     cpu->shadow = 0;
@@ -589,7 +592,7 @@ static SkrX64RunStatus execute_near_stack(const AddressSpace *space,
         if (returning && !canonical_span(value, 1)) return bad_control_target(result, value);
         if (pop_flags) {
             /* The supplied value may only enable modes represented by the runner. */
-            uint64_t unavailable = UINT64_C(0x244100); /* ID, AC, NT, TF. */
+            uint64_t unavailable = UINT64_C(0x44100); /* AC, NT, TF. */
             if (space->cpl == 0) unavailable |= UINT64_C(3) << 12; /* IOPL */
             if (value & unavailable) {
                 result->ir_status = USIR_STATUS_UNSUPPORTED;
@@ -1308,6 +1311,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         cpu.interrupt_enabled =
             (space->state->rflags & SKR_X64_INTERRUPT_RFLAGS_IF) != 0;
         cpu.resume_flag = (space->state->rflags & SKR_X64_INTERRUPT_RFLAGS_RF) != 0;
+        cpu.id_flag = (space->state->rflags & SKR_X64_SYSTEM_RFLAGS_ID) != 0;
         cpu.shadow = space->state->interrupt_shadow;
         cpu.halted = space->state->halted;
     }
