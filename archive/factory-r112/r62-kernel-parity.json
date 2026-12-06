@@ -1,0 +1,50 @@
+{
+  "arch": {
+    "start": 646000001,
+    "end": 646250001,
+    "results": {
+      "r56": {
+        "seconds": 4.540839642984793,
+        "sha256": "d15250f2bc9f8bf23cfe65bebd8e7adc171bb0bcc3349b9c9087be27b34447d1",
+        "exact": true,
+        "profile": "profile blocks=165518 block_insns=250000 memory_blocks=102808 system_dispatches=0 lift_misses=164 prefix_blocks=0 cache_hits=165354 fast_mov=91122 short_fetch=89642 chains=39123 chain_insns=137099 chain_branches=26886 fused=0 fused_insns=0 fused_memory=0 fused_dynamic=0 fused_affine=0 multi_read=0"
+      },
+      "r62-reference": {
+        "seconds": 3.9633348550414667,
+        "sha256": "d15250f2bc9f8bf23cfe65bebd8e7adc171bb0bcc3349b9c9087be27b34447d1",
+        "exact": true,
+        "profile": "profile blocks=167192 block_insns=250000 memory_blocks=102808 system_dispatches=0 lift_misses=166 prefix_blocks=0 cache_hits=167026 fast_mov=91122 short_fetch=89642 chains=39123 chain_insns=137099 chain_branches=26886 fused=0 fused_insns=0 fused_memory=0 fused_dynamic=0 fused_affine=0 multi_read=0"
+      },
+      "r62-native": {
+        "seconds": 12.01112895598635,
+        "sha256": "d15250f2bc9f8bf23cfe65bebd8e7adc171bb0bcc3349b9c9087be27b34447d1",
+        "exact": true,
+        "profile": "profile blocks=167192 block_insns=250000 memory_blocks=102808 system_dispatches=0 lift_misses=166 prefix_blocks=0 cache_hits=167026 fast_mov=0 short_fetch=0 chains=0 chain_insns=0 chain_branches=0 fused=0 fused_insns=0 fused_memory=0 fused_dynamic=0 fused_affine=0 multi_read=0"
+      }
+    }
+  },
+  "ubuntu": {
+    "start": 692000016,
+    "end": 692250016,
+    "results": {
+      "r56": {
+        "seconds": 4.4956713010324165,
+        "sha256": "0b3ab917bdfcd5d7ccaa955929956b9a5419fdfebdb8fb0e3e4c92d1eb6481bb",
+        "exact": true,
+        "profile": "profile blocks=154362 block_insns=249982 memory_blocks=96783 system_dispatches=18 lift_misses=218 prefix_blocks=6 cache_hits=154144 fast_mov=88141 short_fetch=83816 chains=37590 chain_insns=130824 chain_branches=26185 fused=0 fused_insns=0 fused_memory=0 fused_dynamic=0 fused_affine=0 multi_read=0"
+      },
+      "r62-reference": {
+        "seconds": 3.6673666440183297,
+        "sha256": "0b3ab917bdfcd5d7ccaa955929956b9a5419fdfebdb8fb0e3e4c92d1eb6481bb",
+        "exact": true,
+        "profile": "profile blocks=159751 block_insns=249982 memory_blocks=96783 system_dispatches=18 lift_misses=231 prefix_blocks=5 cache_hits=159520 fast_mov=88141 short_fetch=83816 chains=37593 chain_insns=132652 chain_branches=26642 fused=0 fused_insns=0 fused_memory=0 fused_dynamic=0 fused_affine=0 multi_read=0"
+      },
+      "r62-native": {
+        "seconds": 12.338706283015199,
+        "sha256": "0b3ab917bdfcd5d7ccaa955929956b9a5419fdfebdb8fb0e3e4c92d1eb6481bb",
+        "exact": true,
+        "profile": "profile blocks=159751 block_insns=249982 memory_blocks=96783 system_dispatches=18 lift_misses=231 prefix_blocks=5 cache_hits=159520 fast_mov=0 short_fetch=0 chains=0 chain_insns=0 chain_branches=0 fused=0 fused_insns=0 fused_memory=0 fused_dynamic=0 fused_affine=0 multi_read=0"
+      }
+    }
+  }
+}

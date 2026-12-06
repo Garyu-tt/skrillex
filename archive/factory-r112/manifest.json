@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "kind": "immutable_factory_archive_not_runtime",
+  "source_branch": "factory/universal-r112",
+  "source_commit": "567c998f44ff941c808209554d5f84cabe04dff1",
+  "source_tree": "fed5727a8e8477ba90d0915e06aa70c488610bba",
+  "bundle_ref": "refs/heads/archive/factory-r112",
+  "bundle_bytes": 1527954,
+  "bundle_sha256": "5cde2e46c64a629be6c3103fdeb28a003613682437cdd1874d53dff5ef63a275",
+  "bundle_git_blob": "b9bf4c1de90f91914014c49d614b5a42426cc9cb",
+  "source_history_commits": 123,
+  "source_license": "GPL-3.0-or-later",
+  "runtime_baseline": "0e2edf586b41e7d48c774623d9a4163858a62f6a",
+  "runtime_license": "GPL-2.0-or-later (scoped closure)",
+  "common_ancestor": null,
+  "coverage": {
+    "scope": "bounded helper evidence, not runtime/ISA coverage",
+    "qualified": 1016,
+    "catalog": 1131,
+    "remaining": 115,
+    "sha256": "e3e5df626f881eae2664e99c8d23a7bf510ce2e897784d4759472619c33f3a35"
+  },
+  "shift": {
+    "model_proven_templates": 1344,
+    "logical_sha256": "16fb273fafb035a5549e7f0a4337100c69976925757e30ec65844c6feef38020"
+  },
+  "admission": "not admitted; no GPLv3 production imports, separate archive branch; requalify against runtime semantics"
+}

@@ -1,0 +1,8 @@
+{
+  "cases": 415460,
+  "helpers": 95,
+  "manifest_sha256": "22e7208e9cc53a6fb26864803b85053acbf63f74514c027a2a9c198b247f8608",
+  "output_sha256": "2f9584eee721b7e4ed0350a019897d4bd1dfc6ae8bb4c29dad0707e51e82061f",
+  "schema": 1,
+  "scope": "bounded_scalar_rv64_fp_modern_priv_nanbox_and_zfinx_not_runtime_admission"
+}
