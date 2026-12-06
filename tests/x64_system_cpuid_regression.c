@@ -231,6 +231,11 @@ static void verify_cpuid_leaves(Fixture *fixture, unsigned cpl, SkrX64RunMode mo
                              (paging.allow_1g_pages ? CPUID_1G : 0u);
         verify_leaf(fixture, &paging, cpl,
                     (Query){.leaf = UINT32_C(0x80000001), .subleaf = UINT32_MAX, .edx = edx}, mode);
+        /* Deterministic TSC does not advertise invariant frequency or RDTSCP. */
+        verify_leaf(fixture, &paging, cpl,
+                    (Query){.leaf = UINT32_C(0x80000007)}, mode);
+        verify_leaf(fixture, &paging, cpl,
+                    (Query){.leaf = UINT32_C(0x80000007), .subleaf = UINT32_MAX}, mode);
         verify_leaf(fixture, &paging, cpl,
                     (Query){.leaf = UINT32_C(0x80000008), .subleaf = 7,
                             .eax = (48u << 8) | widths[index]}, mode);
@@ -295,7 +300,7 @@ static void verify_invlpg(Fixture *fixture, SkrX64RunMode mode) {
 }
 
 static void verify_public_and_encoding_boundaries(Fixture *fixture, SkrX64RunMode mode) {
-    const size_t system_offsets[] = {0, INVLPG_OFFSET};
+    const size_t system_offsets[] = {0, INVLPG_OFFSET, TSC_SEQUENCE, TSC_READ_MSR, TSC_WRITE_MSR};
     for (size_t index = 0; index < sizeof system_offsets / sizeof system_offsets[0]; ++index) {
         const size_t offset = system_offsets[index];
         const uint64_t rip = CODE_VA + offset;
