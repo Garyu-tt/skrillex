@@ -819,4 +819,42 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Immediate PUSH must fetch the full operand and validate the whole write
+ * before updating ESP. Cover truncation with a separately mapped stack. */
+static void push_immediate_restart_matrix(void){
+ uint8_t code[32],expected[32];stack=calloc(1,STACKSIZE);assert(stack);
+ for(unsigned width=2;width<=4;width+=2)for(unsigned shortimm=0;shortimm<2;shortimm++)for(unsigned sign=0;sign<2;sign++)for(unsigned seed=0;seed<128;seed++){
+  memset(code,0xa5,sizeof code);unsigned len=0;
+  if(width==2)code[len++]=0x66;
+  code[len++]=shortimm?0x6a:0x68;unsigned opcode_end=len;
+  uint32_t value=shortimm?(sign?0xffffff80u:0x7fu):(sign?0x87654321u:0x12345678u);
+  for(unsigned j=0;j<(shortimm?1:width);j++)code[len++]=(uint8_t)(value>>(8*j));
+  image=code;base=0x400000;for(unsigned j=0;j<8;j++)r[j]=0xa5a50000u+j;
+  cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
+  uint32_t prior[8];r[4]=BASESTACK+32+width;memcpy(prior,r,sizeof prior);
+  memset(stack+32,0xcc,8);memcpy(expected,code,sizeof code);
+  unsigned old_steps=steps,old_trace=trace_count;TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+  for(unsigned available=opcode_end;available<len;available++){
+   size=available;ip=base;fault=0;assert(!step()&&fault&&ip==base&&!memcmp(r,prior,sizeof prior));
+   for(unsigned j=0;j<8;j++)assert(stack[32+j]==0xcc);
+   assert(!memcmp(code,expected,sizeof code)&&steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+  }
+  /* Full code, separately truncated destination, then exact retry. */
+  r[4]=base+16+width;memcpy(prior,r,sizeof prior);
+  for(unsigned available=0;available<width;available++){
+   size=16+available;ip=base;fault=0;assert(!step()&&fault&&ip==base&&!memcmp(r,prior,sizeof prior));
+   assert(!memcmp(code,expected,sizeof code)&&steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+  }
+  size=sizeof code;fault=0;prior[4]-=width;
+  for(unsigned j=0;j<width;j++)expected[16+j]=(uint8_t)(value>>(8*j));
+  assert(step()&&!fault&&ip==base+len&&!memcmp(r,prior,sizeof prior)&&!memcmp(code,expected,sizeof code));
+  assert(steps==old_steps+1&&trace_count==old_trace+1);
+  trace_before[old_trace%TRACE_LEN]=(TraceEntry){base,base+len,shortimm?0x6a:0x68,seed&15};
+  assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+ }
+ free(stack);image=stack=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());push_immediate_restart_matrix();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
