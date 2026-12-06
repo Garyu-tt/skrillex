@@ -820,9 +820,10 @@ static void rep_scas_restart_fixture(void){
  free(stack);image=stack=NULL;size=0;fault=0;
 }
 /* FTST clears C1 on successful comparison in the binary64 model.
+ * Unordered NaNs set C0/C2/C3 in this reference model, not native exceptions.
  * Empty ST(0) retains the existing explicit refusal contract. */
 static void x87_ftst_fixture(void){
- const struct {double value;uint16_t cc;} cases[]={{1,0},{-1,0x100},{0,0x4000},{-0.0,0x4000},{INFINITY,0},{-INFINITY,0x100}};
+ const struct {double value;uint16_t cc;} cases[]={{1,0},{-1,0x100},{0,0x4000},{-0.0,0x4000},{INFINITY,0},{-INFINITY,0x100},{NAN,0x4500},{-NAN,0x4500}};
  const uint16_t seeds[]={0,0x0200,0xffff,0x8080};
  double saved_fp[8];memcpy(saved_fp,fp,sizeof fp);
  unsigned saved_top=fp_top,saved_mask=fp_mask;
