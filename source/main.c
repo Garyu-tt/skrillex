@@ -228,6 +228,7 @@ static int step16(unsigned op,unsigned fs){unsigned m,g;uint32_t a,b,v;Operand o
   else return muldiv_narrow(16,g,a);
   return !fault;}
  if(op==0x69||op==0x6b){m=byte();g=m>>3&7;o=decode(m,fs);b=op==0x69?imm16():(uint32_t)(int32_t)(int8_t)byte();return imul16((Operand){1,g,0},(int16_t)get16(o),(int16_t)b);}
+ if(op==0x8d){m=byte();if(fault)return 0;o=decode(m,0);if(fault||o.reg)return 0;put16((Operand){1,m>>3&7,0},o.addr);return 1;}
  if(op==0x98){put16((Operand){1,0,0},(uint16_t)(int16_t)(int8_t)r[0]);return 1;}
  if(op==0x99){put16((Operand){1,2,0},r[0]&0x8000?65535:0);return 1;}
  if(op==0xc1||op==0xd1||op==0xd3){m=byte();g=m>>3&7;o=decode(m,fs);b=op==0xc1?byte():op==0xd1?1:r[1];v=shift_group(g,get16(o),b,16);put16(o,v);return !fault;}
