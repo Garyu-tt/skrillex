@@ -150,3 +150,47 @@ class BatchParsing(unittest.TestCase):
                     path.write_text(raw, encoding="utf-8")
                     with self.assertRaises(ValueError):
                         read_batch(path)
+
+
+class QueueLimits(unittest.TestCase):
+    def plan(self, requests):
+        return build_queue(requests, {}, [], REGISTRY, {"source/usir.c": "abc"}, "runtime-a")
+
+    def test_request_limit_before_deduplication(self):
+        request = {"isa": "rv64", "kind": "helper", "value": "unmapped_helper"}
+        requests = [request] * 10000
+        plan = self.plan(requests)
+        self.assertEqual(plan["requests"], 10000)
+        self.assertEqual(plan["task_count"], 1)
+        self.assertEqual(plan["tasks"][0]["selectors"], ["unmapped_helper"])
+        self.assertEqual(plan["runtime_admitted"], 0)
+        with self.assertRaisesRegex(ValueError, "batch size"):
+            self.plan(requests + [request])
+        self.assertEqual(request, {"isa": "rv64", "kind": "helper", "value": "unmapped_helper"})
+
+    def test_distinct_requests_at_limit_are_not_truncated(self):
+        requests = [{"isa": "rv64", "kind": "helper", "value": f"missing_{i}"}
+                    for i in range(10000)]
+        plan = self.plan(requests)
+        self.assertEqual(plan["task_count"], len(requests))
+        ids = [task["id"] for task in plan["tasks"]]
+        self.assertEqual(ids, sorted(set(ids)))
+        self.assertEqual({task["target"] for task in plan["tasks"]},
+                         {request["value"] for request in requests})
+        self.assertTrue(all(task["status"] == "unknown" and
+                            task["required_gates"] == ["discover_contract"] and
+                            not task["runtime_admitted"] for task in plan["tasks"]))
+        self.assertEqual(plan, self.plan(list(reversed(requests))))
+
+    def test_selector_and_opcode_length_boundaries(self):
+        for isa, kind, valid, invalid, error in (
+            ("any", "artifact", "a" * 4096, "a" * 4097, "request value"),
+            ("amd64", "opcode", "90 " * 15, "90 " * 16, "opcode length"),
+        ):
+            with self.subTest(isa=isa):
+                plan = self.plan([{"isa": isa, "kind": kind, "value": valid}])
+                self.assertEqual(plan["task_count"], 1)
+                self.assertFalse(plan["tasks"][0]["runtime_admitted"])
+                self.assertEqual(plan["tasks"][0]["target"], valid if kind == "artifact" else "90" * 15)
+                with self.assertRaisesRegex(ValueError, error):
+                    self.plan([{"isa": isa, "kind": kind, "value": invalid}])
