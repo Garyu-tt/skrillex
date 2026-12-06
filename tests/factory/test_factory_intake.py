@@ -82,3 +82,31 @@ class ArtifactLookup(unittest.TestCase):
         for bad in ("", "../shift.c", "/source/shift.c", "source//shift.c"):
             with self.assertRaises(ValueError):
                 lookup_artifact(bad, paths)
+
+
+class IntakePrefixMatrix(unittest.TestCase):
+    def test_group2_exact_candidate_boundary(self):
+        immediate = "amd64.group2.immediate-register"
+        narrow = "amd64.group2.narrow-register-one-cl"
+        for word in (False, True):
+            for rex in (None, *range(0x40, 0x50)):
+                prefix = ([0x66] if word else []) + ([] if rex is None else [rex])
+                allowed = {
+                    0xc0: immediate if not word else None,
+                    0xc1: immediate,
+                    0xd0: narrow if not word else None,
+                    0xd2: narrow if not word else None,
+                    0xd1: narrow if word and (rex is None or rex < 0x48) else None,
+                    0xd3: narrow if word and (rex is None or rex < 0x48) else None,
+                }
+                for opcode, family in allowed.items():
+                    for modrm in range(256):
+                        group = (modrm // 8) % 8
+                        tail = [0xa5] if opcode in (0xc0, 0xc1) else []
+                        encoded = bytes(prefix + [opcode, modrm] + tail)
+                        supported = (family is not None and modrm >= 192 and
+                                     group in ((0, 1, 2, 3, 4, 5, 7) if family == immediate else (4, 5, 7)))
+                        expected = [family] if supported else []
+                        self.assertEqual(lookup(encoded.hex(), REGISTRY), expected, encoded.hex())
+                        self.assertEqual(lookup((encoded + b"\x90").hex(), REGISTRY), [], encoded.hex())
+                        self.assertEqual(lookup(encoded[:-1].hex(), REGISTRY), [], encoded.hex())
