@@ -835,6 +835,10 @@ static void x87_fidiv_memory_fixture(void){
   for(unsigned j=0;j<width;j++)code[4+j]=(uint8_t)(bits>>(8*j));
   uint8_t saved[sizeof code];memcpy(saved,code,sizeof code);
   fp_top=top;fp_mask=mask;fp_status=0x4100;fp_control=0x37f;
+  /* Complementary occupancy masks share each flag seed, covering both
+   * occupied and empty ST(0) with every seed at each TOP. */
+  unsigned flags=(mask&127u)^((mask&128u)?127u:0u);
+  cflag=flags&1;zflag=flags>>1&1;sflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
   memcpy(fp,values,sizeof fp);
   for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
   r[0]=short_read?base+sizeof code-width+1:base+4;ip=base;fault=0;
@@ -847,8 +851,10 @@ static void x87_fidiv_memory_fixture(void){
   assert(fp_step(op,0)==ok&&!!fault==short_read&&ip==base+1);
   assert(!memcmp(fp,expected,sizeof fp)&&!memcmp(code,saved,sizeof code));
   assert(!memcmp(r,registers,sizeof r)&&fp_top==top&&fp_mask==mask&&fp_status==0x4100&&fp_control==0x37f);
+  assert(cflag==(flags&1)&&zflag==(flags>>1&1)&&sflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
  }
  memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
  memset(r,0,sizeof r);image=NULL;size=0;fault=0;
+ cflag=zflag=sflag=oflag=pflag=aflag=dflag=0;
 }
 int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
