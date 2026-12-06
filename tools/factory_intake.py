@@ -12,8 +12,16 @@ def sha(path):
     with path.open("rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
 
+def unique_json_fields(pairs):
+    # Hash integrity cannot disambiguate repeated keys within the bytes.
+    result = {}
+    for key, value in pairs:
+        require(key not in result, "duplicate JSON field: " + key)
+        result[key] = value
+    return result
+
 def read(path):
-    return json.loads(path.read_text(encoding="utf-8"))
+    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_json_fields)
 
 def require(condition, message):
     if not condition:
@@ -35,7 +43,7 @@ def read_pinned(path, expected):
     # Validate the very bytes that will be parsed, rather than a separate read.
     data = path.read_bytes()
     require(hashlib.sha256(data).hexdigest() == expected, path.name + " hash")
-    return json.loads(data.decode("utf-8"))
+    return json.loads(data.decode("utf-8"), object_pairs_hook=unique_json_fields)
 
 def snapshot_bundle(source, destination, expected):
     """Hash the private copy that Git will actually read."""
