@@ -1029,4 +1029,35 @@ static void fprem1_stack_mask_fixture(void){
  }
  image=NULL;size=0;fault=0;fp_top=fp_mask=fp_status=0;fp_control=0x37f;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());fprem1_stack_mask_fixture();fprem1_half_neighbors_fixture();fprem_complete_fixture();fprem_gap_fixture();fprem_significand_fixture();fprem1_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Mixed subnormal/normal operands, with independently known exponent gap.
+ * Both directions exercise the zero-quotient path and the cutoff. */
+static void fprem1_mixed_scale_fixture(void){
+ const uint64_t mantissas[]={1,3,5,UINT64_C(0x7ffffffffffff),UINT64_C(0x8000000000000),UINT64_C(0xfffffffffffff)};
+ const unsigned exponents[]={1,2,11,12,13,63,64,65,1023,2046};
+ const uint64_t fractions[]={0,1,UINT64_C(0x8000000000000),UINT64_C(0xfffffffffffff)};
+ for(unsigned i=0;i<sizeof mantissas/sizeof mantissas[0];i++){
+  uint64_t m=mantissas[i];unsigned top=0;
+  for(uint64_t v=m;v>>=1;)top++;
+  for(unsigned j=0;j<sizeof exponents/sizeof exponents[0];j++)
+  for(unsigned k=0;k<sizeof fractions/sizeof fractions[0];k++)
+  for(unsigned reverse=0;reverse<2;reverse++)for(unsigned signs=0;signs<4;signs++){
+   uint64_t normal=((uint64_t)exponents[j]<<52)|fractions[k];
+   uint64_t xb=reverse?m:normal,yb=reverse?normal:m;
+   if(signs&1)xb|=UINT64_C(1)<<63;
+   if(signs&2)yb|=UINT64_C(1)<<63;
+   double x,y,z=123.;unsigned cc=0xdead;
+   memcpy(&x,&xb,8);memcpy(&y,&yb,8);
+   if(!reverse&&exponents[j]+51-top>=64){
+    assert(!fp_rem1_complete(x,y,&z,&cc)&&z==123.&&cc==0xdead);
+   }else{
+    int q;double want=remquo(x,y,&q);
+    unsigned low=(q<0?0u-(unsigned)q:(unsigned)q)&7u;
+    uint64_t actual,expected;
+    assert(fp_rem1_complete(x,y,&z,&cc));
+    memcpy(&actual,&z,8);memcpy(&expected,&want,8);
+    assert(actual==expected&&cc==(((low&4)<<6)|((low&2)<<13)|((low&1)<<9)));
+   }
+  }
+ }
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());fprem1_mixed_scale_fixture();fprem1_stack_mask_fixture();fprem1_half_neighbors_fixture();fprem_complete_fixture();fprem_gap_fixture();fprem_significand_fixture();fprem1_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
