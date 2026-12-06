@@ -82,3 +82,27 @@ class ArtifactLookup(unittest.TestCase):
         for bad in ("", "../shift.c", "/source/shift.c", "source//shift.c"):
             with self.assertRaises(ValueError):
                 lookup_artifact(bad, paths)
+
+class StrictCoverageCounts(unittest.TestCase):
+    def setUp(self):
+        self.coverage = {"schema":1,"scope":"bounded_helper_evidence_not_guest_isa_or_runtime_coverage",
+                         "catalog_helpers":2,"qualified_names":1,"remaining_count":1,
+                         "qualified":{"fadd_d":"R1"},"remaining":["csrr"],
+                         "evidence":[{"revision":"R1","helpers":1,"cases_per_host":32,
+                                      "manifest_sha256":"a"*64,"receipt_sha256":"b"*64}]}
+
+    def test_counts(self):
+        self.assertEqual(len(helper_index(self.coverage)),2)
+        for key in ("schema","catalog_helpers","qualified_names","remaining_count"):
+            for value in (True,False,float(self.coverage[key]),str(self.coverage[key]),None,-1):
+                with self.subTest(key=key,value=value):
+                    invalid=copy.deepcopy(self.coverage)
+                    invalid[key]=value
+                    with self.assertRaises(ValueError):
+                        helper_index(invalid)
+        for value in (True,False,1.0,"1",None,0,-1):
+            with self.subTest(helpers=value):
+                invalid=copy.deepcopy(self.coverage)
+                invalid["evidence"][0]["helpers"]=value
+                with self.assertRaises(ValueError):
+                    helper_index(invalid)
