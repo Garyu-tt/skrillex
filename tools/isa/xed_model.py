@@ -198,23 +198,37 @@ def _parse_operand(raw: str) -> dict[str, object]:
     return {"raw": raw, "items": items}
 
 
-def _parse_flags(raw: str) -> dict[str, object]:
-    open_bracket = raw.find("[")
-    close_bracket = raw.rfind("]")
-    if open_bracket >= 0 and close_bracket > open_bracket:
-        condition = _normalize_space(raw[:open_bracket])
-        tokens = raw[open_bracket + 1 : close_bracket].split()
-    else:
-        condition = ""
-        tokens = raw.split()
-    actions: list[dict[str, str]] = []
-    for token in tokens:
-        if "-" in token:
-            name, action = token.rsplit("-", 1)
-        else:
-            name, action = token, ""
-        actions.append({"name": name.upper(), "action": action})
-    return {"raw": raw, "condition": condition, "actions": actions}
+def _parse_flags(raw: str, source: str) -> list[dict[str, object]]:
+    """Preserve each conditional clause; the original field stays in fields."""
+    def clause(value: str, condition: str, tokens: list[str]) -> dict[str, object]:
+        actions: list[dict[str, str]] = []
+        for token in tokens:
+            if "-" in token:
+                name, action = token.rsplit("-", 1)
+            else:
+                name, action = token, ""
+            actions.append({"name": name.upper(), "action": action})
+        return {"raw": value, "condition": condition, "actions": actions}
+
+    remaining = raw.split("#", 1)[0].strip()
+    if "[" not in remaining and "]" not in remaining:
+        return [clause(raw, "", remaining.split())]
+    clauses = []
+    while True:
+        match = re.match(r"([^,\[\]]*)\[([^\[\]]*)\]", remaining)
+        if not match:
+            raise XedFormatError(f"{source}: malformed FLAGS clause")
+        clauses.append(clause(match.group(0).strip(), _normalize_space(match.group(1)),
+                              match.group(2).split()))
+        remaining = remaining[match.end():].strip()
+        if not remaining:
+            break
+        if not remaining.startswith(","):
+            raise XedFormatError(f"{source}: malformed FLAGS clause separator")
+        remaining = remaining[1:].strip()
+    if len(clauses) == 1:
+        clauses[0]["raw"] = raw
+    return clauses
 
 
 def _stable_form_id(identity: dict[str, object]) -> str:
@@ -255,7 +269,12 @@ def normalize_record(record: XedRecord, revision: str) -> dict[str, object] | No
         "attributes": attributes,
         "patterns": [_parse_pattern(value) for value in fields.get("PATTERN", [])],
         "operands": [_parse_operand(value) for value in fields.get("OPERANDS", [])],
-        "flags": [_parse_flags(value) for value in fields.get("FLAGS", [])],
+        "flags": [
+            clause
+            for occurrence in record.fields.get("FLAGS", ())
+            for clause in _parse_flags(_normalize_space(occurrence.value),
+                                       f"{record.source}:{occurrence.line}")
+        ],
         "fields": fields,
         "provenance": [
             {
