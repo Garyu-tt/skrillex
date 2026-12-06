@@ -1016,6 +1016,10 @@ static void fprem1_stack_mask_fixture(void){
   unsigned needed=(1u<<top)|(1u<<((top+1)&7));
   int ok=kind<2&&(mask&needed)==needed;
   if(ok)expected[top]=kind==0?(signs&1?0.5:-0.5):(signs&1?-1.:1.);
+  unsigned flags=(top+mask+kind+signs)&127;
+  cflag=flags&1;zflag=(flags>>1)&1;sflag=(flags>>2)&1;oflag=(flags>>3)&1;
+  pflag=(flags>>4)&1;aflag=(flags>>5)&1;dflag=(flags>>6)&1;
+  for(unsigned i=0;i<TRACE_LEN;i++)trace_ring[i]=(TraceEntry){0x11110000u+i,0x22220000u+i,i&255,i&15};
   unsigned old_steps=steps,old_trace=trace_count;
   TraceEntry old_ring[TRACE_LEN];memcpy(old_ring,trace_ring,sizeof old_ring);
   ip=base;fault=0;
@@ -1024,8 +1028,13 @@ static void fprem1_stack_mask_fixture(void){
   assert(!memcmp(fp,expected,sizeof fp));
   assert(fp_status==(ok?(0x007fu|(kind==0?0x100u:0x4000u)):0x477fu));
   assert(steps==old_steps+(unsigned)ok&&trace_count==old_trace+(unsigned)ok);
-  if(ok)assert(ip==base+2);
-  else assert(!memcmp(old_ring,trace_ring,sizeof old_ring));
+  assert(cflag==(flags&1)&&zflag==((flags>>1)&1)&&sflag==((flags>>2)&1)&&oflag==((flags>>3)&1));
+  assert(pflag==((flags>>4)&1)&&aflag==((flags>>5)&1)&&dflag==((flags>>6)&1));
+  if(ok){
+   assert(ip==base+2);
+   old_ring[old_trace%TRACE_LEN]=(TraceEntry){base,base+2,0xd9,flags&15};
+  }
+  assert(!memcmp(old_ring,trace_ring,sizeof old_ring));
  }
  image=NULL;size=0;fault=0;fp_top=fp_mask=fp_status=0;fp_control=0x37f;
 }
