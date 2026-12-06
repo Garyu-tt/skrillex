@@ -30,7 +30,9 @@ enum { PAGE_OWNER = 1, POOL_OWNER = 2 };
 static uint64_t reserve_pages(SkrEfiPages *pages, uint64_t count, uint64_t maximum,
                               unsigned owner, uint8_t *dst) {
     unsigned available = 0;
-    for (unsigned i = 0; i < pages->count; ++i) {
+    /* A pool buffer is a non-null pointer; physical page zero is still
+     * valid for AllocatePages, but must never become a FreePool token. */
+    for (unsigned i = owner == POOL_OWNER && pages->base == 0 ? 1u : 0u; i < pages->count; ++i) {
         uint64_t last_byte = pages->base + (i + 1u) * SKR_EFI_PAGE_BYTES - 1u;
         if (last_byte > maximum) break;
         available = pages->allocated[i] ? 0 : available + 1;
