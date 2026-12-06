@@ -158,6 +158,30 @@ static void expect_failure(const uint8_t *header, size_t header_size, size_t fil
     assert(memcmp(before, &image, sizeof before) == 0);
 }
 
+static void verify_all_setup_header_jumps(void) {
+    static const uint16_t protocols[] = {0x020c, 0x020d, 0x020e, 0x020f, 0x0210};
+    for (size_t p = 0; p < sizeof protocols / sizeof protocols[0]; ++p) {
+        uint8_t file[IMAGE_BYTES];
+        make_image(file, EXPLICIT_SETUP_SECTORS);
+        put_le(file + VERSION, protocols[p], 2);
+        const size_t minimum = protocols[p] < 0x020f ? 0x268 : 0x26c;
+        for (unsigned jump = 0; jump <= UINT8_MAX; ++jump) {
+            file[HEADER_JUMP + 1] = (uint8_t)jump;
+            const size_t end = HEADER_MAGIC + jump;
+            if (jump > 0x7f || end < minimum) {
+                expect_failure(file, sizeof file, sizeof file, SKR_LINUX_BZIMAGE_INVALID_FORMAT);
+                continue;
+            }
+            SkrLinuxBzImage image;
+            assert(skr_linux_bzimage_inspect_header(file, end, sizeof file, &image) ==
+                   SKR_LINUX_BZIMAGE_OK);
+            assert(image.setup_header_end == end && image.protocol_version == protocols[p]);
+            expect_failure(file, end - 1, sizeof file, SKR_LINUX_BZIMAGE_INVALID_FORMAT);
+            expect_failure(file, end, end - 1, SKR_LINUX_BZIMAGE_INVALID_FORMAT);
+        }
+    }
+}
+
 static void verify_truncated_ranges(void) {
     uint8_t file[IMAGE_BYTES];
     size_t protected_offset = make_image(file, EXPLICIT_SETUP_SECTORS);
@@ -471,6 +495,7 @@ static void verify_invalid_zero_page_map(void) {
 int main(void) {
     verify_modern_layout();
     verify_header_extent_and_absent_payload();
+    verify_all_setup_header_jumps();
     verify_truncated_ranges();
     verify_invalid_headers();
     verify_zero_page_layout();
