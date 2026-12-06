@@ -854,6 +854,20 @@ static void fprem_complete_fixture(void){
  assert(fp_rem_complete(-0.0,2.0,&z,&cc)&&cc==0);memcpy(&bits,&z,8);assert(bits==(UINT64_C(1)<<63));
  assert(fp_rem_complete(0x1p63,1.0,&z,&cc)&&z==0.0&&cc==0);
  assert(fp_rem_complete(0x0.0000000000003p-1022,0x0.0000000000002p-1022,&z,&cc)&&z==0x0.0000000000001p-1022&&cc==0x200);
+ /* Use exact half-divisor units so expected residues are 0 or one unit.
+  * Include both operand signs and preserve the sign bit of a zero residue. */
+ const double units[]={0x1p-1074,0x1p-1073,0x1p-1050,0x1p-1023,0x1p-1022,0x1p-1000,
+                       0x1p-100,1.0,0x1p100,0x1p900,0x1p1018,0x1p1020};
+ for(unsigned i=0;i<sizeof units/sizeof units[0];i++)for(unsigned q=0;q<8;q++)
+ for(unsigned half=0;half<2;half++)for(unsigned signs=0;signs<4;signs++){
+  double unit=units[i],x=(2*q+half)*unit,y=2*unit,want=half*unit;
+  if(signs&1){x=-x;want=-want;}
+  if(signs&2)y=-y;
+  assert(fp_rem_complete(x,y,&z,&cc));
+  uint64_t expected_bits;
+  memcpy(&bits,&z,sizeof bits);memcpy(&expected_bits,&want,sizeof expected_bits);
+  assert(bits==expected_bits&&cc==(((q&4)<<6)|((q&2)<<13)|((q&1)<<9)));
+ }
  image=NULL;size=0;fault=0;fp_top=fp_mask=fp_status=0;fp_control=0x37f;
 }
 int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());fprem_complete_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
