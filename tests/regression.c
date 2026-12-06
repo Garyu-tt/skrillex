@@ -873,4 +873,89 @@ static void pop16_restart_fixture(void){
  }
  image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());operand16_extension_fetch_fixture();pop16_restart_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* PUSH r32 snapshots the source (including ESP) before committing a stack write. */
+static void push_register_restart_fixture(void){
+ uint8_t data[6];stack=calloc(1,STACKSIZE);assert(stack);
+ const uint32_t start=BASESTACK+64,data_base=0x400000;
+ for(unsigned reg=0;reg<8;reg++)for(unsigned flags=0;flags<128;flags++){
+  stack[64]=(uint8_t)(0x50+reg);
+  memset(data,0xa5,sizeof data);image=data+1;base=data_base;
+  for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
+  r[4]=base+4;
+  cflag=flags&1;zflag=flags>>1&1;sflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
+  uint32_t prior[8],expected[8];memcpy(prior,r,sizeof prior);memcpy(expected,r,sizeof expected);expected[4]=base;
+  TraceEntry saved[TRACE_LEN];memcpy(saved,trace_ring,sizeof saved);
+  unsigned old_steps=steps,old_trace=trace_count;
+  for(unsigned n=0;n<4;n++){
+   size=n;ip=start;fault=0;
+   assert(!step()&&fault&&ip==start&&!memcmp(r,prior,sizeof prior));
+   for(unsigned j=0;j<sizeof data;j++)assert(data[j]==0xa5);
+   assert(steps==old_steps&&trace_count==old_trace&&!memcmp(saved,trace_ring,sizeof saved));
+   assert(cflag==(flags&1)&&zflag==(flags>>1&1)&&sflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+  }
+  size=4;fault=0;
+  assert(step()&&!fault&&ip==start+1&&!memcmp(r,expected,sizeof expected));
+  assert(data[0]==0xa5&&data[5]==0xa5&&le32(data+1)==prior[reg]);
+  assert(steps==old_steps+1&&trace_count==old_trace+1);
+  saved[old_trace%TRACE_LEN]=(TraceEntry){start,start+1,0x50+reg,flags&15};
+  assert(!memcmp(saved,trace_ring,sizeof saved));
+  assert(cflag==(flags&1)&&zflag==(flags>>1&1)&&sflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+ }
+ free(stack);image=stack=NULL;size=0;fault=0;
+}
+/* POP r32 must not commit a partial stack read; POP ESP uses the popped value. */
+static void pop_register_fault_fixture(void){
+ uint8_t data[]={0x78,0x56,0x34,0x12};
+ const uint8_t saved[]={0x78,0x56,0x34,0x12};
+ stack=calloc(1,STACKSIZE);assert(stack);
+ const uint32_t start=BASESTACK+64;
+ base=0x400000;image=data;
+ for(unsigned dst=0;dst<8;dst++)for(unsigned available=0;available<4;available++)for(unsigned seed=0;seed<128;seed++){
+  stack[64]=(uint8_t)(0x58+dst);size=available;
+  for(unsigned j=0;j<8;j++)r[j]=0x87654321u+j;
+  r[4]=base;ip=start;fault=0;
+  cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
+  uint32_t before[8];memcpy(before,r,sizeof before);
+  TraceEntry history[TRACE_LEN];memcpy(history,trace_ring,sizeof history);
+  unsigned old_steps=steps,old_trace=trace_count;
+  assert(!step()&&fault&&ip==start&&!memcmp(before,r,sizeof before));
+  assert(steps==old_steps&&trace_count==old_trace&&!memcmp(history,trace_ring,sizeof history));
+  assert(!memcmp(data,saved,sizeof data)&&stack[64]==0x58+dst);
+  assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+  size=sizeof data;fault=0;
+  before[4]=base+4;before[dst]=0x12345678u;
+  assert(step()&&!fault&&ip==start+1&&!memcmp(before,r,sizeof before));
+  assert(steps==old_steps+1&&trace_count==old_trace+1);
+  history[old_trace%TRACE_LEN]=(TraceEntry){start,start+1,0x58+dst,seed&15};
+  assert(!memcmp(history,trace_ring,sizeof history));
+  assert(!memcmp(data,saved,sizeof data)&&stack[64]==0x58+dst);
+  assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+ }
+ free(stack);image=stack=NULL;size=0;fault=0;
+}
+/* Combined PUSH/POP faults and retry preserve the pushed value and ESP aliasing. */
+static void register_stack_roundtrip_fixture(void){
+ uint8_t data[6],saved[6];stack=calloc(1,STACKSIZE);assert(stack);
+ const uint32_t start=BASESTACK+64;
+ base=0x400000;image=data+1;
+ for(unsigned src=0;src<8;src++)for(unsigned dst=0;dst<8;dst++)for(unsigned n=0;n<4;n++)for(unsigned seed=0;seed<128;seed++){
+  stack[64]=(uint8_t)(0x50+src);stack[65]=(uint8_t)(0x58+dst);
+  for(unsigned j=0;j<8;j++)r[j]=0xabcdef00u+j+seed;
+  r[4]=base+4;ip=start;fault=0;size=n;memset(data,0xa5,sizeof data);
+  cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
+  unsigned old_steps=steps,old_trace=trace_count;
+  uint32_t before[8],expected[8];memcpy(before,r,sizeof before);
+  assert(!step()&&fault&&ip==start&&steps==old_steps&&trace_count==old_trace&&!memcmp(before,r,sizeof before));
+  for(unsigned j=0;j<sizeof data;j++)assert(data[j]==0xa5);
+  fault=0;size=4;memcpy(expected,before,sizeof expected);expected[4]=base;
+  assert(step()&&!fault&&ip==start+1&&steps==old_steps+1&&trace_count==old_trace+1&&!memcmp(expected,r,sizeof expected));
+  assert(data[0]==0xa5&&data[5]==0xa5&&le32(data+1)==before[src]);memcpy(saved,data,sizeof saved);
+  size=n;
+  assert(!step()&&fault&&ip==start+1&&steps==old_steps+1&&trace_count==old_trace+1&&!memcmp(expected,r,sizeof expected)&&!memcmp(saved,data,sizeof saved));
+  fault=0;size=4;expected[4]=base+4;expected[dst]=before[src];
+  assert(step()&&!fault&&ip==start+2&&steps==old_steps+2&&trace_count==old_trace+2&&!memcmp(expected,r,sizeof expected)&&!memcmp(saved,data,sizeof saved));
+  assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+ }
+ free(stack);image=stack=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());push_register_restart_fixture();pop_register_fault_fixture();register_stack_roundtrip_fixture();operand16_extension_fetch_fixture();pop16_restart_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
