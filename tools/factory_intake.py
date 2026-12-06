@@ -74,7 +74,7 @@ def lookup_artifact(name, paths):
              "runtime_admitted": False} for path in sorted(matches)]
 
 
-def build_queue(requests, index, paths, registry, runtime_hashes):
+def build_queue(requests, index, paths, registry, runtime_hashes, runtime_commit):
     """Plan candidates only, using exact ISA-specific selectors and a stable identity."""
     require(isinstance(requests, list) and len(requests) <= 10000, "batch size")
     families = {f["id"]: f for f in registry["families"]}
@@ -115,11 +115,12 @@ def build_queue(requests, index, paths, registry, runtime_hashes):
             identity = {"isa": isa, "kind": target_kind, "target": target,
                         "source_commit": registry["source_commit"],
                         "archive_commit": registry["archive_commit"],
-                        "runtime_hashes": runtime_hashes}
+                        "runtime_hashes": runtime_hashes, "runtime_commit": runtime_commit}
             key = hashlib.sha256(json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
             item = tasks.setdefault(key, {**identity, "id": key, "status": status,
                                         "required_gates": gates, "runtime_admitted": False,
-                                        "selectors": set(), "candidate_prs": families.get(target, {}).get("candidate_prs", []) if target_kind == "family" else []})
+                                        "selectors": set(), "evidence": index.get(target) if target_kind == "helper" else families.get(target) if target_kind == "family" else None,
+                                        "candidate_prs": families.get(target, {}).get("candidate_prs", []) if target_kind == "family" else []})
             item["selectors"].add(value)
     ordered = []
     for key in sorted(tasks):
@@ -186,7 +187,8 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
         if all_helpers:
             requests = requests + [{"isa": "rv64", "kind": "helper", "value": n} for n in sorted(index)]
         runtime_hashes = {p: sha(root / p) for p in ("source/usir.c", "source/aarch64_emit.c")}
-        report["queue"] = build_queue(requests, index, paths, registry, runtime_hashes)
+        report["queue"] = build_queue(requests, index, paths, registry, runtime_hashes,
+                                      git(root, "rev-parse", "HEAD"))
     return report
 
 def lookup(raw, registry):
