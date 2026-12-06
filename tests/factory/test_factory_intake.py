@@ -150,3 +150,24 @@ class BatchParsing(unittest.TestCase):
                     path.write_text(raw, encoding="utf-8")
                     with self.assertRaises(ValueError):
                         read_batch(path)
+
+ 
+class ArtifactNulSelectors(unittest.TestCase):
+    def test_impossible_git_paths_rejected_without_normalizing_valid_names(self):
+        paths = ["source/shift.h", "other/shift.h",
+                 "source/space name.h", "source/tab\tname.h"]
+        for name in ("\x00", "shift.h\x00", "source/\x00shift.h",
+                     "source/shift\x00.h", "source/shift.h\x00/next"):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "invalid artifact query"):
+                lookup_artifact(name, paths)
+            with self.subTest(queue=name), self.assertRaisesRegex(ValueError, "invalid artifact query"):
+                build_queue([{"isa": "any", "kind": "artifact", "value": name}],
+                            {}, paths, REGISTRY, {}, "runtime-a")
+        for name, expected in (("shift.h", ["other/shift.h", "source/shift.h"]),
+                               ("source/shift.h", ["source/shift.h"]),
+                               ("missing.h", []),
+                               ("source/space name.h", ["source/space name.h"]),
+                               ("source/tab\tname.h", ["source/tab\tname.h"])):
+            with self.subTest(name=name):
+                self.assertEqual([entry["path"] for entry in lookup_artifact(name, paths)],
+                                 expected)
