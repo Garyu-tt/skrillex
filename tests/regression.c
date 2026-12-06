@@ -819,4 +819,59 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+static void x87_fnop_fixture(void){
+ static const uint16_t seeds[]={0,0x0100,0x4000,0x4700};
+ uint8_t code[]={0xd9,0xd0};
+ for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)
+ for(unsigned j=0;j<sizeof seeds/sizeof seeds[0];j++){
+  double before[8];for(unsigned k=0;k<8;k++)before[k]=(double)k+0.25;
+  memcpy(fp,before,sizeof fp);fp_top=top;fp_mask=mask;fp_control=0x027f;fp_status=seeds[j];
+  image=code;base=0x400000;size=sizeof code;ip=base;fault=0;
+  uint32_t regs[8];memcpy(regs,r,sizeof regs);
+  unsigned old_steps=steps,old_trace=trace_count;
+  assert(step()&&!fault&&ip==base+2);
+  assert(fp_top==top&&fp_mask==mask&&fp_control==0x027f&&fp_status==seeds[j]);
+  assert(!memcmp(fp,before,sizeof fp)&&!memcmp(r,regs,sizeof regs));
+  assert(steps==old_steps+1&&trace_count==old_trace+1);
+ }
+ image=NULL;size=0;fault=0;
+}
+static void x87_top_rotation_fixture(void){
+ uint8_t code[2]={0xd9,0xf6};image=code;base=0x400000;size=sizeof code;
+ for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)for(unsigned inc=0;inc<2;inc++)for(unsigned c1=0;c1<2;c1++){
+  code[1]=(uint8_t)(0xf6+inc);ip=base;fault=0;
+  fp_top=top;fp_mask=mask;fp_status=0x4511|(c1<<9);fp_control=0x37f;
+  for(unsigned j=0;j<8;j++){fp[j]=j+0.5;r[j]=0x12345678u+j;}
+  cflag=1;zflag=0;sflag=1;oflag=0;pflag=1;aflag=0;dflag=1;
+  double data[8];uint32_t gpr[8];memcpy(data,fp,sizeof data);memcpy(gpr,r,sizeof gpr);
+  unsigned old_steps=steps,old_trace=trace_count;
+  assert(step()&&!fault&&ip==base+2&&steps==old_steps+1&&trace_count==old_trace+1);
+  unsigned expected=inc?(top==7?0:top+1):(top==0?7:top-1);
+  assert(fp_top==expected&&fp_mask==mask&&fp_status==0x4511&&fp_control==0x37f);
+  assert(fp_sw()==(0x4511|(expected<<11)));
+  assert(!memcmp(fp,data,sizeof data)&&!memcmp(r,gpr,sizeof gpr));
+  assert(cflag&&!zflag&&sflag&&!oflag&&pflag&&!aflag&&dflag);
+ }
+ image=NULL;size=0;fault=0;
+}
+/* Combined sequence: FNOP is state-neutral around inverse TOP rotations. */
+static void x87_fnop_top_roundtrip_fixture(void){
+ uint8_t code[]={0xd9,0xd0,0xd9,0xf6,0xd9,0xd0,0xd9,0xf7};
+ image=code;base=0x400000;size=sizeof code;
+ for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)for(unsigned c1=0;c1<2;c1++)for(unsigned dir=0;dir<2;dir++){
+  code[3]=(uint8_t)(0xf6+dir);code[7]=(uint8_t)(0xf7-dir);ip=base;fault=0;
+  fp_top=top;fp_mask=mask;fp_status=0x4511|(c1<<9);fp_control=0x37f;
+  for(unsigned j=0;j<8;j++){fp[j]=j+0.5;r[j]=0x12345678u+j;}
+  double before[8];uint32_t regs[8];memcpy(before,fp,sizeof before);memcpy(regs,r,sizeof regs);
+  unsigned old_steps=steps,old_trace=trace_count;
+  assert(step()&&!fault&&ip==base+2&&fp_top==top&&fp_status==(0x4511|(c1<<9)));
+  unsigned rotated=dir?(top+1)%8:(top+7)%8;
+  assert(step()&&!fault&&ip==base+4&&fp_top==rotated&&fp_status==0x4511);
+  assert(step()&&!fault&&ip==base+6&&fp_top==rotated&&fp_status==0x4511);
+  assert(step()&&!fault&&ip==base+8&&fp_top==top&&fp_status==0x4511);
+  assert(fp_mask==mask&&fp_control==0x37f&&!memcmp(fp,before,sizeof before)&&!memcmp(r,regs,sizeof regs));
+  assert(steps==old_steps+4&&trace_count==old_trace+4);
+ }
+ image=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();x87_fnop_fixture();x87_top_rotation_fixture();x87_fnop_top_roundtrip_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
