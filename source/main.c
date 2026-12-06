@@ -1240,7 +1240,7 @@ static int fp_step(unsigned op,unsigned fs){unsigned m=byte(),g=m>>3&7,k=m&7;dou
   if(op==0xdb&&m==0xe3){fp_top=fp_mask=fp_status=0;fp_control=0x37f;return 1;}
   if(op==0xdb&&m==0xe2){fp_status&=~0x80ffu;return 1;}
   if(op==0xd9&&m>=0xe8&&m<=0xee){static const double constants[]={1,3.321928094887362,1.4426950408889634,3.141592653589793,0.3010299956639812,0.6931471805599453,0};return fp_push(constants[m-0xe8]);}
-  if(op==0xd9&&g==0){return fp_has(k)&&fp_push(fp_get(k));}
+  if(op==0xd9&&g==0){if(!fp_has(k)||!fp_push(fp_get(k)))return 0;fp_status&=~0x0200u;return 1;}
   if(op==0xdd&&g==0){fp_mask&=~(1u<<((fp_top+k)&7));return 1;}
   if(!fp_has(0))return 0;
   if(op==0xd9&&m==0xe0){fp_put(0,-fp_get(0));return 1;}
