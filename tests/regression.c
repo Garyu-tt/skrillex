@@ -877,12 +877,16 @@ static void cbw_cwd_upper_halves_fixture(void){
   if(op==0x98)expected[0]=upper[i]|(ax&255u)|((ax&128u)?0xff00u:0u);
   else expected[2]=upper[j]|((ax&0x8000u)?0xffffu:0u);
   cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
+  for(unsigned slot=0;slot<TRACE_LEN;slot++)trace_ring[slot]=(TraceEntry){0x1000u+slot,0x2000u+slot,0x90u+slot,slot&15u};
+  TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
   unsigned old_steps=steps,old_trace=trace_count;
   assert(step()&&!fault&&ip==base+2&&!memcmp(expected,r,sizeof expected));
   assert((cflag|zflag<<1|sflag<<2|oflag<<3|pflag<<4|aflag<<5|dflag<<6)==seed);
   assert(steps==old_steps+1&&trace_count==old_trace+1);
   const TraceEntry *entry=&trace_ring[old_trace%TRACE_LEN];
   assert(entry->from==base&&entry->to==base+2&&entry->op==op&&entry->flags==(seed&15));
+  trace_before[old_trace%TRACE_LEN]=(TraceEntry){base,base+2,op,seed&15u};
+  assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
   assert(code[0]==0x66&&code[1]==op);
  }
  image=NULL;size=0;fault=0;dflag=0;
