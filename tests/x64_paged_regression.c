@@ -2813,6 +2813,73 @@ static void verify_system_memory_bit_register(SkrX64RunMode mode) {
     }
 }
 
+static void verify_system_carry_arithmetic(SkrX64RunMode mode) {
+    for (unsigned width=1;width<=8;width*=2)
+    for (unsigned sub=0;sub<2;sub++)
+    for (unsigned form=0;form<7;form++)
+    for (unsigned carry=0;carry<2;carry++)
+    for (unsigned sample=0;sample<5;sample++) {
+        if (form==0 && width==1) continue; /* 83 is not a byte opcode. */
+        Fixture fixture; init_fixture(&fixture);
+        SkrX64Lapic lapic={0};
+        assert(skr_x64_lapic_map(&lapic,&fixture.machine,SKR_X64_LAPIC_BASE)==SKR_MACHINE_OK);
+        const SkrX64SystemConfig config={.idt={.cs=8,.ss=16},.lapic=&lapic};
+        const uint64_t mask=UINT64_MAX>>(64-width*8), sign=UINT64_C(1)<<(width*8-1);
+        const uint64_t values[]={0,1,mask,sign,sign-1};
+        const uint64_t a=values[sample], b=sample==0?0:sample==1?1:sample==2?mask:1;
+        uint8_t code[16]; unsigned n=0;
+        if(width==2)code[n++]=0x66;
+        if(width==8)code[n++]=0x48;
+        const unsigned op=sub?0x18:0x10;
+        const unsigned group=sub?3:2;
+        const unsigned imm_bytes=width==8?4:width;
+        uint64_t right=b;
+        if(form==0||form==1||form==2||form==6){
+            if(form==2) code[n++]=(uint8_t)(op+(width==1?4:5));
+            else {
+                code[n++]=(uint8_t)(width==1?0x80:form==0?0x83:0x81);
+                code[n++]=(uint8_t)((form==6?0x03:0xc0)|(group<<3));
+            }
+            const unsigned count=form==0?1:imm_bytes;
+            const uint64_t raw=b & (UINT64_MAX>>(64-8*count));
+            right=raw;
+            if(count<width && (raw&(UINT64_C(1)<<(count*8-1))))
+                right|=mask & ~(UINT64_MAX>>(64-8*count));
+            for(unsigned j=0;j<count;j++)code[n++]=(uint8_t)(raw>>(8*j));
+        } else {
+            code[n++]=(uint8_t)(op+(width!=1)+(form==5?2:0));
+            code[n++]=(uint8_t)(form==3?0xc8:form==4?0x0b:0x03);
+        }
+        memcpy(fixture.code[0],code,n);
+        const uint64_t addr=DATA_VA+PAGE-1;
+        const int memory_dest=form==4||form==6, memory_src=form==5;
+        const uint64_t mem_initial=memory_src?right:a;
+        fixture.data[0][PAGE-1]=(uint8_t)mem_initial;
+        for(unsigned j=1;j<width;j++)fixture.data[1][j-1]=(uint8_t)(mem_initial>>(8*j));
+        SkrX64SystemState state={.registers={[0]=a,[1]=right,[3]=addr,[4]=DATA_VA+2*PAGE},
+            .rip=CODE_VA,.rflags=SKR_X64_INTERRUPT_RFLAGS_FIXED|0x400|carry,
+            .defined_flags=SKR_X64_SYSTEM_DEFINED_FLAGS};
+        const SkrX64SystemState before=state;
+        const uint64_t ordinary=sub?(a-right)&mask:(a+right)&mask;
+        const uint64_t expected=sub?(ordinary-carry)&mask:(ordinary+carry)&mask;
+        unsigned parity=1;for(unsigned k=0;k<8;k++)parity^=(unsigned)((expected>>k)&1);
+        const unsigned cf=sub?(a<right||(carry&&a==right)):(a>mask-right||(carry&&ordinary==mask));
+        const unsigned of=!!((sub?(a^right):~(a^right))&(a^expected)&sign);
+        const uint64_t flags=SKR_X64_INTERRUPT_RFLAGS_FIXED|0x400|cf|(parity<<2)|
+            (!!((a^right^expected)&16)<<4)|((expected==0)<<6)|(!!(expected&sign)<<7)|(of<<11);
+        SkrX64RunResult result;
+        assert(skr_x64_run_system(&fixture.machine,&fixture.config,&config,CODE_VA,n,&state,1,mode,&result)==SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions==1&&state.rip==CODE_VA+n&&state.rflags==flags);
+        assert(state.defined_flags==SKR_X64_SYSTEM_DEFINED_FLAGS);
+        assert(state.registers[0]==(memory_dest?a:expected));
+        for(unsigned k=1;k<16;k++)assert(state.registers[k]==before.registers[k]);
+        const uint64_t mem_expected=memory_dest?expected:mem_initial;
+        assert(fixture.data[0][PAGE-1]==(uint8_t)mem_expected);
+        for(unsigned j=1;j<width;j++)assert(fixture.data[1][j-1]==(uint8_t)(mem_expected>>(8*j)));
+        if(mode==SKR_X64_RUN_NATIVE)assert(result.native_blocks==1);
+    }
+}
+
 static void verify_system_memory_bit_immediate(SkrX64RunMode mode) {
     const uint64_t undefined = UINT64_C(0x894);
     const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED;
@@ -4383,6 +4450,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_system_register_bt_immediate(mode);
     verify_system_register_bts_immediate(mode);
     verify_system_memory_bit_immediate(mode);
+    verify_system_carry_arithmetic(mode);
     verify_system_memory_bit_register(mode);
     verify_system_register_imul(mode);
     verify_system_accumulator_pair_sign_extension(mode);
