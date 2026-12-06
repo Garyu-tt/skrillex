@@ -47,6 +47,8 @@ typedef enum SkrX64SystemOpcode {
     SKR_X64_SYSTEM_POP_FLAGS,
     SKR_X64_SYSTEM_JUMP_NEAR_REGISTER,
     SKR_X64_SYSTEM_STORE_STRING,
+    SKR_X64_SYSTEM_COMPARE_STRING,
+    SKR_X64_SYSTEM_SCAN_STRING,
     SKR_X64_SYSTEM_CALL_NEAR_REGISTER,
     SKR_X64_SYSTEM_CALL_NEAR_MEMORY,
     SKR_X64_SYSTEM_LEAVE,
@@ -86,7 +88,7 @@ typedef struct SkrX64SystemInstruction {
     SkrX64SegmentRegister segment_register;
     SkrX64AddressSegment source_segment;
     uint8_t width;  /* String or port data width in bytes. */
-    uint8_t repeat; /* F3 REP on a string instruction. */
+    uint8_t repeat; /* 0: none, 1: F3 REP/REPE, 2: F2 REPNE. */
     unsigned port_from_dx;
     unsigned operand16;
     unsigned incomplete;

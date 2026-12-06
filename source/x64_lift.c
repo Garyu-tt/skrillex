@@ -171,6 +171,7 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         if (notrack) break; /* only optional REX, then FF /2 or /4 */
         if (prefix == 0x66 && !operand16) operand16 = 1;
         else if (prefix == 0xf3 && !repeat) repeat = 1;
+        else if (prefix == 0xf2 && !repeat) repeat = 2;
         else if ((prefix == 0x64 || prefix == 0x65) && source_segment == SKR_X64_ADDRESS_FLAT)
             source_segment = prefix == 0x64 ? SKR_X64_ADDRESS_FS : SKR_X64_ADDRESS_GS;
         else break;
@@ -186,8 +187,14 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     const int move_string = primary == 0xa4 || primary == 0xa5;
     const int store_string = (primary == 0xaa || primary == 0xab) &&
                              source_segment == SKR_X64_ADDRESS_FLAT;
-    if ((move_string || store_string) && (!rex || rex == 0x48)) {
-        decoded.opcode = move_string ? SKR_X64_SYSTEM_MOVE_STRING : SKR_X64_SYSTEM_STORE_STRING;
+    const int compare_string = primary == 0xa6 || primary == 0xa7;
+    const int scan_string = (primary == 0xae || primary == 0xaf) &&
+                            source_segment == SKR_X64_ADDRESS_FLAT;
+    if (((repeat != 2 && (move_string || store_string)) || compare_string || scan_string) &&
+        (!rex || rex == 0x48)) {
+        decoded.opcode = move_string ? SKR_X64_SYSTEM_MOVE_STRING :
+                         store_string ? SKR_X64_SYSTEM_STORE_STRING :
+                         compare_string ? SKR_X64_SYSTEM_COMPARE_STRING : SKR_X64_SYSTEM_SCAN_STRING;
         decoded.length = position;
         decoded.width = !(primary & 1u) ? 1 : rex ? 8 : operand16 ? 2 : 4;
         decoded.repeat = repeat;
