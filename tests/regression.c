@@ -819,4 +819,60 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Boundary matrix for wider ADC/SBB: independent integer reference, both CF/DF. */
+static void carry_alu_wide_boundaries(void){
+ unsigned old[]={zflag,sflag,cflag,oflag,pflag,aflag,dflag};
+ for(unsigned w=16;w<=32;w*=2){
+  uint64_t modulus=UINT64_C(1)<<w,sign=modulus/2,mask=modulus-1;
+  uint32_t values[13+3*32]={0,1,15,16,127,128,255,256,(uint32_t)(sign-1),(uint32_t)sign,(uint32_t)(sign+1),(uint32_t)(mask-1),(uint32_t)mask};
+  unsigned n=13;
+  /* Probe immediately below, at and above every carry boundary. */
+  for(unsigned bit=0;bit<w;bit++){uint32_t v=UINT32_C(1)<<bit;values[n++]=v-1;values[n++]=v;values[n++]=v+1;}
+  for(unsigned g=2;g<=3;g++)for(unsigned i=0;i<n;i++)
+  for(unsigned j=0;j<n;j++)for(unsigned carry=0;carry<2;carry++)for(unsigned df=0;df<2;df++){
+   uint32_t a=values[i],b=values[j];
+   int64_t sa=a>=sign?(int64_t)a-(int64_t)modulus:a,sb=b>=sign?(int64_t)b-(int64_t)modulus:b;
+   int64_t raw=g==2?(int64_t)a+b+carry:(int64_t)a-b-carry;
+   int64_t sr=g==2?sa+sb+carry:sa-sb-carry;
+   int nibble=g==2?(int)(a&15)+(int)(b&15)+(int)carry:(int)(a&15)-(int)(b&15)-(int)carry;
+   uint32_t v=(uint32_t)((uint64_t)raw&mask);
+   unsigned ones=0;for(unsigned bits=v&255;bits;bits>>=1)ones+=bits&1;
+   unsigned cf=raw<0||raw>=(int64_t)modulus,of=sr<-(int64_t)sign||sr>=(int64_t)sign,af=nibble<0||nibble>15;
+   cflag=carry;dflag=df;oflag=!of;aflag=!af;sflag=!(v>=sign);zflag=v!=0;pflag=ones%2;
+   uint32_t got=w==16?alu16(g,a|0xabcd0000u,b|0x76540000u):alu(g,a,b);
+   assert(got==v&&cflag==cf&&oflag==of&&aflag==af&&sflag==(v>=sign)&&zflag==(v==0)&&pflag==(ones%2==0)&&dflag==df);
+  }
+ }
+ zflag=old[0];sflag=old[1];cflag=old[2];oflag=old[3];pflag=old[4];aflag=old[5];dflag=old[6];
+}
+/* Accumulator immediate ADC/SBB: check width decoding and untouched upper lanes. */
+static void carry_accumulator_immediate_fixture(void){
+ uint8_t code[5];base=0x400000;image=code;
+ for(unsigned w=8;w<=32;w*=2){
+  uint64_t mod=UINT64_C(1)<<w,sign=mod/2;uint32_t mask=(uint32_t)(mod-1);
+  uint32_t values[]={0,1,15,16,(uint32_t)(sign-1),(uint32_t)sign,mask-1,mask};
+  for(unsigned sub=0;sub<2;sub++)for(unsigned i=0;i<8;i++)for(unsigned j=0;j<8;j++)for(unsigned flags=0;flags<128;flags++){
+   uint32_t a=values[i],b=values[j];unsigned carry=flags&1;
+   unsigned len=0;if(w==16)code[len++]=0x66;code[len++]=(uint8_t)((w==8?0x14:0x15)+8*sub);
+   for(unsigned k=0;k<w/8;k++)code[len++]=(uint8_t)(b>>(8*k));
+   uint8_t saved_code[5];memcpy(saved_code,code,len);
+   for(unsigned k=0;k<8;k++)r[k]=0xa5c30000u+k;
+   r[0]=(0xa5c3b700u&~mask)|a;
+   uint32_t expected[8];memcpy(expected,r,sizeof expected);
+   int64_t sa=a>=sign?(int64_t)a-(int64_t)mod:a,sb=b>=sign?(int64_t)b-(int64_t)mod:b;
+   int64_t raw=sub?(int64_t)a-b-carry:(int64_t)a+b+carry;
+   int64_t sr=sub?sa-sb-carry:sa+sb+carry;
+   int nibble=sub?(int)(a&15)-(int)(b&15)-(int)carry:(int)(a&15)+(int)(b&15)+(int)carry;
+   uint32_t v=(uint32_t)((uint64_t)raw&mask);expected[0]=(expected[0]&~mask)|v;
+   unsigned ones=0;for(unsigned bits=v&255;bits;bits>>=1)ones+=bits&1;
+   cflag=carry;zflag=flags>>1&1;sflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
+   unsigned before=steps,traces=trace_count;size=len;ip=base;fault=0;
+   assert(step()&&!fault&&ip==base+len&&steps==before+1&&trace_count==traces+1);
+   assert(!memcmp(r,expected,sizeof expected)&&!memcmp(code,saved_code,len));
+   assert(cflag==(raw<0||raw>=(int64_t)mod)&&oflag==(sr<-(int64_t)sign||sr>=(int64_t)sign));
+   assert(aflag==(nibble<0||nibble>15)&&zflag==(v==0)&&sflag==(v>=sign)&&pflag==(ones%2==0)&&dflag==(flags>>6&1));
+  }
+ }
+ image=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());carry_alu_wide_boundaries();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();carry_accumulator_immediate_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
