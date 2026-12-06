@@ -97,6 +97,24 @@ nor `Preflight passed` indicates a GRUB menu, verified Arch handoff, or
 physical Switch boot. Do not substitute trust variable values to advance
 this trace, and keep host signature verification enabled.
 
+## Separate Ubuntu EFI diagnostic (not a boot result)
+
+The [pinned Exoboot diagnostic job](https://github.com/Garyu-tt/exoboot/actions/runs/47696346539/job/146230098389)
+pairs Exoboot `c20f03a91dec63cab2ba3c40760b32fa40c83f69`
+with Skrillex `0e2edf586b41e7d48c774623d9a4163858a62f6a`.
+The input is an Ubuntu amd64 EFI image with SHA-256
+`83c9ad01c3198d234cdf451e416bb10f969c369b04855be1b5bcf9133b0c13cd`.
+Both invocations stop on an unsupported guest instruction after
+8,183,912 retired instructions and 12 EFI calls. A green diagnostic
+job records that stop; it is not kernel entry or an init marker.
+
+This direct EFI image is neither the signed Debian GRUB image in the
+previous section nor the Arch guest disk below. Keep its input hash,
+two repository revisions and terminal marker together. To move the
+signed-GRUB row forward, collect a new trace from that same signed GRUB
+path showing its menu and a read from the pinned guest disk; neither
+event can be borrowed from an Ubuntu EFI or QEMU/OVMF trace.
+
 ## Reference boot verified with QEMU and OVMF
 
 A disk-only QEMU 10.2.1 / OVMF run loaded the standalone GRUB 2.14
