@@ -1243,7 +1243,9 @@ static int fp_step(unsigned op,unsigned fs){unsigned m=byte(),g=m>>3&7,k=m&7;dou
   if(op==0xd9&&g==0){return fp_has(k)&&fp_push(fp_get(k));}
   if(op==0xdd&&g==0){fp_mask&=~(1u<<((fp_top+k)&7));return 1;}
   if(!fp_has(0))return 0;
-  if(op==0xd9&&m==0xe0){fp_put(0,-fp_get(0));return 1;}
+  /* FPATAN binary64 reference: refuse NaNs/empty stack; C1 rounding is not modeled. */
+ if(op==0xd9&&m==0xf3){if(!fp_has(1))return 0;v=fp_get(0);z=fp_get(1);if(isnan(v)||isnan(z))return 0;fp_put(1,atan2(z,v));fp_status&=~0x0200u;return fp_pop();}
+ if(op==0xd9&&m==0xe0){fp_put(0,-fp_get(0));return 1;}
   if(op==0xd9&&m==0xe1){v=fp_get(0);fp_put(0,v<0?-v:v);return 1;}
   if(op==0xd9&&m==0xe4){fp_compare(fp_get(0),0);return 1;}
   if(op==0xd9&&g==1){if(!fp_has(k))return 0;v=fp_get(k);fp_put(k,fp_get(0));fp_put(0,v);return 1;}
