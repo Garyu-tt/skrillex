@@ -84,6 +84,7 @@ enum {
     X87_CW_MEM = 0x1d6,
     X87_SW_AX = 0x1da,
     X87_CLEAR = 0x1dc,
+    STRING_COMPARE = 0x200,
     BOOT_CS = 8,
     BOOT_SS = 16,
     TARGET_CS = 24,
@@ -233,7 +234,8 @@ static const uint8_t guest_code[] = {
     [X87_SW_MEM] = 0xdd, 0x7c, 0x24, 0x0e,
     [X87_CW_MEM] = 0xd9, 0x7c, 0x24, 0x0c,
     [X87_SW_AX] = 0xdf, 0xe0,
-    [X87_CLEAR] = 0xdb, 0xe2
+    [X87_CLEAR] = 0xdb, 0xe2,
+    [STRING_COMPARE+15] = 0xcc
 };
 
 static const SkrX64MmuConfig paging = {
@@ -1857,6 +1859,88 @@ static void verify_rep_movs_work_quantum(SkrX64RunMode mode) {
     assert(state.registers[7] == destination + QUANTUM + 1 && fixture.stack[0][START + QUANTUM] == 0x3c);
 }
 
+static void verify_string_compare(SkrX64RunMode mode) {
+    const unsigned widths[] = {1,2,4,8};
+    for (unsigned scan = 0; scan < 2; ++scan)
+    for (unsigned wi = 0; wi < 4; ++wi)
+    for (unsigned repeat = 0; repeat < 3; ++repeat)
+    for (unsigned backward = 0; backward < 2; ++backward) {
+        Fixture fixture;
+        init_fixture(&fixture);
+        const unsigned width = widths[wi];
+        unsigned n = 0;
+        uint8_t *code = fixture.code + STRING_COMPARE;
+        if (repeat) code[n++] = repeat == 1 ? 0xf3 : 0xf2;
+        if (width == 2) code[n++] = 0x66;
+        if (width == 8) code[n++] = 0x48;
+        code[n++] = (uint8_t)((scan ? 0xae : 0xa6) + (width != 1));
+        const unsigned offset = 0x180 + (backward ? width : 0);
+        const uint64_t source = GDT_VA1 + offset, dest = STACK_VA0 + offset;
+        const int step = backward ? -(int)width : (int)width;
+        const uint64_t mask = UINT64_MAX >> (64 - width*8);
+        const uint64_t value = (UINT64_C(1) << (8*width-1)) - 1;
+        /* REPE: equal, then mismatch; REPNE: mismatch, then equal. */
+        for (unsigned i = 0; i < 2; ++i) {
+            const unsigned at = (unsigned)((int)offset + (int)i*step);
+            const int equal = repeat == 2 ? i == 1 : i == 0 && repeat == 1;
+            const uint64_t right = equal ? value : (value+1)&mask;
+            for (unsigned j = 0; j < width; ++j) {
+                fixture.gdt[1][at+j] = (uint8_t)(value >> (8*j));
+                fixture.stack[0][at+j] = (uint8_t)(right >> (8*j));
+            }
+        }
+        SkrX64SystemState state = initial_state(CODE_VA + STRING_COMPARE, STACK_VA1, 0);
+        if (!backward) state.rflags &= ~RFLAGS_DF;
+        state.registers[0] = value;
+        state.registers[1] = 3;
+        state.registers[6] = source; state.registers[7] = dest;
+        const SkrX64SystemState before = state;
+        uint8_t expected[PAGE]; memcpy(expected,fixture.stack[0],PAGE);
+        SkrX64RunResult result;
+        assert(run(&fixture,&state,1,mode,&result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == before.rip+n);
+        const unsigned count = repeat ? 2 : 1;
+        assert(state.registers[1] == (repeat ? 1u : 3u));
+        assert(state.registers[6] == (scan ? source : source + (uint64_t)((int)count*step)));
+        assert(state.registers[7] == dest + (uint64_t)((int)count*step));
+        assert(state.registers[0] == value && state.registers[4] == before.registers[4]);
+        /* equal: PF|ZF; signed max minus signed min: CF|PF|SF|OF. */
+        const uint64_t arithmetic = repeat == 2 ? UINT64_C(0x44) : UINT64_C(0x885);
+        assert(state.rflags == ((before.rflags & ~UINT64_C(0x8d5)) | arithmetic));
+        assert(state.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
+        assert(!memcmp(expected,fixture.stack[0],PAGE));
+        assert(read_le(&fixture.machine,leaf_address(STACK_VA0),8) == (STACK_PA0|STACK_LEAF|PTE_ACCESSED));
+        if (repeat) {
+            state = before; state.registers[1] = 0;
+            state.registers[6] = state.registers[7] = UINT64_C(0x0000800000000000);
+            assert(run(&fixture,&state,1,mode,&result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+            assert(state.rflags == before.rflags && state.registers[1] == 0 &&
+                   state.registers[6] == UINT64_C(0x0000800000000000) &&
+                   state.registers[7] == state.registers[6]);
+        }
+    }
+    /* First comparison completes, second faults: original flags survive,
+       indices/count restart at the faulting element. */
+    Fixture fixture; init_fixture(&fixture);
+    fixture.code[STRING_COMPARE] = 0xf3; fixture.code[STRING_COMPARE+1] = 0xa6;
+    fixture.gdt[1][0x100] = fixture.stack[0][PAGE-1] = 0x35;
+    fixture.gdt[1][0x101] = fixture.stack[1][0] = 0x36;
+    write64(&fixture.machine,leaf_address(STACK_VA1),0);
+    SkrX64SystemState state = initial_state(CODE_VA+STRING_COMPARE,STACK_VA1,0);
+    state.rflags &= ~RFLAGS_DF;
+    state.registers[1]=2; state.registers[6]=GDT_VA1+0x100; state.registers[7]=STACK_VA1-1;
+    const uint64_t original_flags = state.rflags;
+    SkrX64RunResult result;
+    assert(run(&fixture,&state,1,mode,&result)==SKR_X64_RUN_INTERRUPT_FAULT);
+    assert(!result.instructions && state.rip==CODE_VA+STRING_COMPARE && state.rflags==original_flags);
+    assert(state.registers[1]==1 && state.registers[6]==GDT_VA1+0x101 && state.registers[7]==STACK_VA1);
+    assert(result.mmu.page_fault_error==0 && state.cr2==STACK_VA1);
+    write64(&fixture.machine,leaf_address(STACK_VA1),STACK_PA1|STACK_LEAF);
+    assert(run(&fixture,&state,1,mode,&result)==SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions==1 && state.registers[1]==0 && state.rip==CODE_VA+STRING_COMPARE+2);
+    assert((state.rflags & UINT64_C(0x8d5))==0x44);
+}
+
 static void verify_stos_widths_and_direction(SkrX64RunMode mode) {
     const struct { unsigned instruction, length, width, repeat; } cases[] = {
         {STOS_BYTE, 1, 1, 0}, {STOS_WORD, 2, 2, 0}, {STOS_DWORD, 1, 4, 0}, {STOS_QWORD, 2, 8, 0},
@@ -2118,6 +2202,7 @@ static void verify_stack(SkrX64RunMode mode) {
     verify_rep_movs_split_fault_and_resume(mode);
     verify_rep_movs_work_quantum(mode);
     verify_stos_widths_and_direction(mode);
+    verify_string_compare(mode);
     verify_rep_stos_split_fault_and_resume(mode);
     verify_rep_stos_zero_count_and_quantum(mode);
     verify_stos_ram_only(mode);

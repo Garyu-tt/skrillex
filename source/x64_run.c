@@ -729,11 +729,41 @@ static SkrX64SyscallStatus execute_msr(SystemCpu *cpu, const AddressSpace *space
     return SKR_X64_SYSCALL_OK;
 }
 
+static uint64_t string_value(const uint8_t *bytes, unsigned width) {
+    uint64_t value = 0;
+    for (unsigned i = 0; i < width; ++i) value |= (uint64_t)bytes[i] << (8*i);
+    return value;
+}
+
+static void string_compare_flags(UsirMachine *machine, uint64_t left, uint64_t right, unsigned width) {
+    const uint64_t mask = UINT64_MAX >> (64 - width*8);
+    const uint64_t sign = UINT64_C(1) << (width*8 - 1);
+    const uint64_t difference = (left - right) & mask;
+    unsigned parity = 1;
+    for (unsigned bit = 0; bit < 8; ++bit) parity ^= (unsigned)((difference >> bit) & 1u);
+    const uint64_t flags =
+        ((uint64_t)(left < right) << USIR_FLAG_CARRY) |
+        ((uint64_t)parity << USIR_FLAG_PARITY) |
+        ((uint64_t)(((left ^ right ^ difference) & 0x10u) != 0) << USIR_FLAG_AUXILIARY) |
+        ((uint64_t)(difference == 0) << USIR_FLAG_ZERO) |
+        ((uint64_t)((difference & sign) != 0) << USIR_FLAG_SIGN) |
+        ((uint64_t)(((left ^ right) & (left ^ difference) & sign) != 0) << USIR_FLAG_OVERFLOW);
+    const uint64_t direction = UINT64_C(1) << USIR_FLAG_DIRECTION;
+    machine->flags = (machine->flags & direction) | flags;
+    machine->defined_flags |= SKR_X64_SYSTEM_DEFINED_FLAGS & ~direction;
+}
+
+static int is_string_opcode(SkrX64SystemOpcode opcode) {
+    return opcode == SKR_X64_SYSTEM_MOVE_STRING || opcode == SKR_X64_SYSTEM_STORE_STRING ||
+           opcode == SKR_X64_SYSTEM_COMPARE_STRING || opcode == SKR_X64_SYSTEM_SCAN_STRING;
+}
+
 static SkrX64RunStatus execute_string_element(const AddressSpace *space,
                                              const SkrX64SystemInstruction *instruction,
                                              SystemCpu *cpu, SkrBlockCache *cache,
-                                             SkrX64RunResult *result) {
+                                             SkrX64RunResult *result, int *again) {
     uint64_t *registers = result->machine.registers;
+    *again = 0;
     if (instruction->repeat && registers[1] == 0) return SKR_X64_RUN_OK;
 
     const uint64_t direction_flag = UINT64_C(1) << USIR_FLAG_DIRECTION;
@@ -743,6 +773,9 @@ static SkrX64RunStatus execute_string_element(const AddressSpace *space,
     }
 
     const int copy = instruction->opcode == SKR_X64_SYSTEM_MOVE_STRING;
+    const int compare = instruction->opcode == SKR_X64_SYSTEM_COMPARE_STRING;
+    const int scan = instruction->opcode == SKR_X64_SYSTEM_SCAN_STRING;
+    const int reads_source = copy || compare;
     uint64_t source_address = registers[6];
     if (instruction->source_segment == SKR_X64_ADDRESS_FS)
         source_address += cpu->segment_bases.fs;
@@ -754,9 +787,30 @@ static SkrX64RunStatus execute_string_element(const AddressSpace *space,
     DataStage source = {0}, destination = {0};
     AccessFault fault = {0};
     const uint8_t width = instruction->width;
-    if ((copy && !stage_data(&ram, source_address, width, DATA_READ, &source, &fault)) ||
-        !stage_data(&ram, registers[7], width, DATA_WRITE, &destination, &fault))
+    if ((reads_source && !stage_data(&ram, source_address, width, DATA_READ, &source, &fault)) ||
+        !stage_data(&ram, registers[7], width, compare || scan ? DATA_READ : DATA_WRITE, &destination, &fault))
         return report_access_fault(result, &fault, width, SKR_X64_RUN_MEMORY_FAULT);
+
+    if (compare || scan) {
+        /* Both reads preflight before either A/D update; no dirty bits or data writes. */
+        if (compare) skr_x64_mmu_apply_ad(&source.updates);
+        skr_x64_mmu_apply_ad(&destination.updates);
+        if (compare) copy_staged_data(&source, 0);
+        copy_staged_data(&destination, 0);
+        const uint64_t left = compare ? string_value(source.bytes, width) :
+                                       registers[0] & (UINT64_MAX >> (64 - 8*width));
+        const uint64_t right = string_value(destination.bytes, width);
+        const uint64_t step = (result->machine.flags & direction_flag) ? UINT64_C(0) - width : width;
+        if (compare) registers[6] += step;
+        registers[7] += step;
+        if (instruction->repeat) --registers[1];
+        *again = instruction->repeat && registers[1] &&
+                 ((instruction->repeat == 1) == (left == right));
+        /* Preserve the incoming flags on an unfinished compare, including a
+           later fault or work-quantum yield. Publish the terminating subtraction. */
+        if (!*again) string_compare_flags(&result->machine, left, right, width);
+        return SKR_X64_RUN_OK;
+    }
 
     /* Commit one complete element before publishing the next restart state. */
     if (copy) {
@@ -772,6 +826,7 @@ static SkrX64RunStatus execute_string_element(const AddressSpace *space,
     if (copy) registers[6] += step;
     registers[7] += step;
     if (instruction->repeat) --registers[1];
+    *again = instruction->repeat && registers[1];
     return SKR_X64_RUN_OK;
 }
 
@@ -925,6 +980,8 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_JUMP_NEAR_MEMORY:
         case SKR_X64_SYSTEM_MOVE_STRING:
         case SKR_X64_SYSTEM_STORE_STRING:
+        case SKR_X64_SYSTEM_COMPARE_STRING:
+        case SKR_X64_SYSTEM_SCAN_STRING:
         case SKR_X64_SYSTEM_SYSCALL:
         case SKR_X64_SYSTEM_CPUID:
         case SKR_X64_SYSTEM_RDTSC:
@@ -1147,12 +1204,12 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             if (!canonical_span(target, 1)) return bad_control_target(result, target);
             skr_x64_mmu_apply_ad(&pointer.updates);
             arch.rip = target;
-        } else if (opcode == SKR_X64_SYSTEM_MOVE_STRING || opcode == SKR_X64_SYSTEM_STORE_STRING) {
-            SkrX64RunStatus status = execute_string_element(space, instruction, cpu, cache, result);
+        } else if (is_string_opcode(opcode)) {
+            int again;
+            SkrX64RunStatus status = execute_string_element(space, instruction, cpu, cache, result, &again);
             if (status != SKR_X64_RUN_OK) return status;
             result->ir_status = USIR_STATUS_OK;
-            if (instruction->repeat && result->machine.registers[1] != 0)
-                return SKR_X64_RUN_OK;
+            if (again) return SKR_X64_RUN_OK;
         } else if (opcode == SKR_X64_SYSTEM_WRITE_SS || opcode == SKR_X64_SYSTEM_JUMP_FAR) {
             SkrX64RunStatus status = load_segment(space, instruction, cpu, &arch, cache, result);
             if (status != SKR_X64_RUN_OK) return status;
@@ -1457,8 +1514,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             if (status != SKR_X64_RUN_OK) goto memory_fault;
             result->stop_opcode = 0;
             /* Long REP instructions yield with their restart state even if none retired. */
-            if ((system_instruction.opcode == SKR_X64_SYSTEM_MOVE_STRING ||
-                 system_instruction.opcode == SKR_X64_SYSTEM_STORE_STRING) &&
+            if (is_string_opcode(system_instruction.opcode) &&
                 result->guest_pc == pc && ++pending_string_steps == X64_STRING_ITERATION_QUANTUM) {
                 status = SKR_X64_RUN_BUDGET_EXHAUSTED;
                 goto finish;
