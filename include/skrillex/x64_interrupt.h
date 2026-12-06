@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 #ifndef SKRILLEX_X64_INTERRUPT_H
 #define SKRILLEX_X64_INTERRUPT_H
 

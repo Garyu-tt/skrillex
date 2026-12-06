@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "x64_mmu_internal.h"
 
 #define PAGE_PRESENT (UINT64_C(1) << 0)
