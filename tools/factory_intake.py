@@ -26,8 +26,12 @@ def read_batch(path):
             require(key not in result, "duplicate batch field: " + key)
             result[key] = value
         return result
-    requests = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_fields)
+    def reject_constant(value):
+        raise ValueError("invalid JSON constant: " + value)
+    requests = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_fields,
+                          parse_constant=reject_constant)
     require(isinstance(requests, list), "batch requests must be an array")
+    require(len(requests) <= 10000, "batch size")
     return requests
 
 
