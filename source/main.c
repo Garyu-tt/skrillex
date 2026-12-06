@@ -1327,6 +1327,13 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  case 0x9e:v=r[0]>>8;cflag=v&1;pflag=v>>2&1;aflag=v>>4&1;zflag=v>>6&1;sflag=v>>7&1;break;
  case 0x9f:v=2|cflag|(pflag<<2)|(aflag<<4)|(zflag<<6)|(sflag<<7);put8((Operand){1,4,0},v);break;
  case 0xc2:v=imm16();ip=pop();r[4]=ga(r[4],v);break;case 0xc3:ip=pop();break;case 0xc9:r[4]=r[5];r[5]=pop();break;
+ case 0xc8: /* ENTER imm16, imm8: 32-bit frame, nesting level zero only. */
+  v=imm16();m=byte();if(fault){ip=start;goto completed;}
+  if(fs||(m&31)){ip=start;goto unsupported;}
+  a=gs(r[4],4);b=gs(a,v);
+  /* Probe both the saved frame and the final stack position before writing. */
+  if(!ptr(a,4)||!ptr(b,4)){ip=start;goto completed;}
+  write32(a,r[5]);r[5]=a;r[4]=b;break;
  case 0xa0:v=imm();put8((Operand){1,0,0},get8((Operand){0,0,fs?ga(v,TEBBASE):v}));break;
  case 0xa2:v=imm();put8((Operand){0,0,fs?ga(v,TEBBASE):v},r[0]);break;
  case 0xa1:v=imm();r[0]=read32(fs?ga(v,TEBBASE):v);break;case 0xa3:v=imm();write32(fs?ga(v,TEBBASE):v,r[0]);break;
