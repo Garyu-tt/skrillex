@@ -1233,6 +1233,39 @@ static int fp_pop(void){if(!fp_has(0))return 0;fp_mask&=~(1u<<fp_top);fp_top=(fp
 static void fp_compare(double a,double b){fp_status&=~0x4500u;if(a!=a||b!=b)fp_status|=0x4500;else if(a<b)fp_status|=0x100;else if(a==b)fp_status|=0x4000;}
 static uint16_t fp_sw(void){return (fp_status&~0x3800u)|(fp_top<<11);}
 static int fp_arith(unsigned g,double a,double b,double*out){switch(g){case 0:*out=a+b;break;case 1:*out=a*b;break;case 4:*out=a-b;break;case 5:*out=b-a;break;case 6:if(b==0)return 0;*out=a/b;break;case 7:if(a==0)return 0;*out=b/a;break;default:return 0;}return 1;}
+/* Binary64 reference FSQRT: 53 two-bit restoring-root steps, then guest RC.
+ * No host floating-point rounding mode or libm dependency. Extended/24-bit
+ * precision and architectural exception delivery are outside this model. */
+static int fp_sqrt64(double v,unsigned control,double*out,unsigned*up,unsigned*inexact){
+ uint64_t bits;memcpy(&bits,&v,8);
+ unsigned exp=(unsigned)(bits>>52)&2047u,pc=(control>>8)&3u;
+ uint64_t mant=bits&UINT64_C(0xfffffffffffff);
+ *up=*inexact=0;
+ if(pc!=2&&pc!=3)return 0;
+ if((bits>>63)&&(exp||mant))return 0;
+ if(exp==2047&&mant)return 0;
+ if((!exp&&!mant)||exp==2047){*out=v;return 1;}
+ int e;
+ if(exp){mant|=UINT64_C(1)<<52;e=(int)exp-1023;}
+ else{e=-1022;while(!(mant&(UINT64_C(1)<<52))){mant<<=1;e--;}}
+ if(e%2){mant<<=1;e--;}
+ uint64_t root=0,rem=0;
+ for(int i=52;i>=0;i--){
+  unsigned pair=i>=26?(unsigned)(mant>>(2*i-52))&3u:0u;
+  rem=(rem<<2)|pair;
+  uint64_t trial=(root<<2)|1u;
+  root<<=1;
+  if(rem>=trial){rem-=trial;root|=1u;}
+ }
+ *inexact=rem!=0;
+ unsigned rc=(control>>10)&3u;
+ *up=rc==0?rem>root:rc==2&&rem!=0;
+ root+=*up;
+ e/=2;
+ if(root==(UINT64_C(1)<<53)){root>>=1;e++;}
+ bits=((uint64_t)(e+1023)<<52)|(root&UINT64_C(0xfffffffffffff));
+ memcpy(out,&bits,8);return 1;
+}
 static int fp_step(unsigned op,unsigned fs){unsigned m=byte(),g=m>>3&7,k=m&7;double v=0,z=0;Operand o;uint8_t*p;
  if(fault)return 0;
  if(m>=192){
@@ -1243,6 +1276,11 @@ static int fp_step(unsigned op,unsigned fs){unsigned m=byte(),g=m>>3&7,k=m&7;dou
   if(op==0xd9&&g==0){return fp_has(k)&&fp_push(fp_get(k));}
   if(op==0xdd&&g==0){fp_mask&=~(1u<<((fp_top+k)&7));return 1;}
   if(!fp_has(0))return 0;
+  if(op==0xd9&&m==0xfa){
+   unsigned up,ix;
+   if(!fp_sqrt64(fp_get(0),fp_control,&z,&up,&ix)||(ix&&!(fp_control&0x20u)))return 0;
+   fp_put(0,z);fp_status=(fp_status&~0x0200u)|(up?0x0200u:0)|(ix?0x20u:0);return 1;
+  }
   if(op==0xd9&&m==0xe0){fp_put(0,-fp_get(0));return 1;}
   if(op==0xd9&&m==0xe1){v=fp_get(0);fp_put(0,v<0?-v:v);return 1;}
   if(op==0xd9&&m==0xe4){fp_compare(fp_get(0),0);return 1;}
