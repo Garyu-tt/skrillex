@@ -1233,6 +1233,46 @@ static int fp_pop(void){if(!fp_has(0))return 0;fp_mask&=~(1u<<fp_top);fp_top=(fp
 static void fp_compare(double a,double b){fp_status&=~0x4500u;if(a!=a||b!=b)fp_status|=0x4500;else if(a<b)fp_status|=0x100;else if(a==b)fp_status|=0x4000;}
 static uint16_t fp_sw(void){return (fp_status&~0x3800u)|(fp_top<<11);}
 static int fp_arith(unsigned g,double a,double b,double*out){switch(g){case 0:*out=a+b;break;case 1:*out=a*b;break;case 4:*out=a-b;break;case 5:*out=b-a;break;case 6:if(b==0)return 0;*out=a/b;break;case 7:if(a==0)return 0;*out=b/a;break;default:return 0;}return 1;}
+/* Finite binary64 FPREM, complete reductions only (exponent gap < 64).
+ * The quotient magnitude's low three bits map to C0/C3/C1. */
+static unsigned fp_bin64_exp(uint64_t magnitude){
+ unsigned e=(unsigned)(magnitude>>52);
+ if(e)return e+51;
+ unsigned top=0;while(magnitude>>=1)top++;
+ return top;
+}
+static int fp_rem_complete(double x,double y,double*out,unsigned*cc){
+ uint64_t xb,yb;memcpy(&xb,&x,8);memcpy(&yb,&y,8);
+ const uint64_t sign=UINT64_C(1)<<63,mag=sign-1;
+ uint64_t ax=xb&mag,ay=yb&mag;
+ if((ax>>52)==2047||(ay>>52)==2047||!ay)return 0;
+ unsigned q=0;
+ if(ax>=ay){
+  unsigned gap=fp_bin64_exp(ax)-fp_bin64_exp(ay);
+  if(gap>=64)return 0;
+  double a,d;memcpy(&a,&ax,8);memcpy(&d,&ay,8);
+  double divisors[64];divisors[0]=d;
+  for(unsigned i=1;i<=gap;i++)divisors[i]=divisors[i-1]*2.0;
+  for(unsigned i=gap+1;i--;){
+   if(a>=divisors[i]){a-=divisors[i];if(i<3)q|=1u<<i;}
+  }
+  memcpy(&ax,&a,8);
+ }
+ ax|=xb&sign;memcpy(out,&ax,8);
+ *cc=((q&4)<<6)|((q&2)<<13)|((q&1)<<9);
+ return 1;
+}
+/* Finite complete FPREM1: nearest integer quotient, ties to even. */
+static int fp_rem1_complete(double x,double y,double*out,unsigned*cc){
+ double rem;unsigned bits;
+ if(!fp_rem_complete(x,y,&rem,&bits))return 0;
+ unsigned q=((bits>>6)&4)|((bits>>13)&2)|((bits>>9)&1);
+ double r=fabs(rem),d=fabs(y),other=d-r;
+ if(r>other||(r==other&&(q&1))){q=(q+1)&7;rem=copysign(other,-x);}
+ else rem=copysign(r,x);
+ *out=rem;*cc=((q&4)<<6)|((q&2)<<13)|((q&1)<<9);
+ return 1;
+}
 static int fp_step(unsigned op,unsigned fs){unsigned m=byte(),g=m>>3&7,k=m&7;double v=0,z=0;Operand o;uint8_t*p;
  if(fault)return 0;
  if(m>=192){
@@ -1243,6 +1283,8 @@ static int fp_step(unsigned op,unsigned fs){unsigned m=byte(),g=m>>3&7,k=m&7;dou
   if(op==0xd9&&g==0){return fp_has(k)&&fp_push(fp_get(k));}
   if(op==0xdd&&g==0){fp_mask&=~(1u<<((fp_top+k)&7));return 1;}
   if(!fp_has(0))return 0;
+  if(op==0xd9&&m==0xf8){unsigned cc;if(!fp_has(1)||!fp_rem_complete(fp_get(0),fp_get(1),&v,&cc))return 0;fp_put(0,v);fp_status=(fp_status&~0x4700u)|cc;return 1;}
+  if(op==0xd9&&m==0xf5){unsigned cc;if(!fp_has(1)||!fp_rem1_complete(fp_get(0),fp_get(1),&v,&cc))return 0;fp_put(0,v);fp_status=(fp_status&~0x4700u)|cc;return 1;}
   if(op==0xd9&&m==0xe0){fp_put(0,-fp_get(0));return 1;}
   if(op==0xd9&&m==0xe1){v=fp_get(0);fp_put(0,v<0?-v:v);return 1;}
   if(op==0xd9&&m==0xe4){fp_compare(fp_get(0),0);return 1;}

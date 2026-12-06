@@ -819,4 +819,214 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* FPREM: complete binary64 reductions, quotient bits and ring preservation.
+ * Unsupported partial reductions and invalid inputs are non-mutating refusals. */
+static void fprem_complete_fixture(void){
+ uint8_t code[]={0xd9,0xf8};
+ image=code;base=0x400000;size=sizeof code;
+ for(unsigned top=0;top<8;top++)for(unsigned signs=0;signs<4;signs++)
+ for(unsigned q=0;q<64;q++){
+  double x=(signs&1?-1.0:1.0)*(q+0.5),y=signs&2?-1.0:1.0;
+  fp_top=top;fp_mask=255;fp_control=0x37f;fp_status=0x457fu;
+  for(unsigned i=0;i<8;i++)fp[i]=(double)i+10;
+  fp_put(0,x);fp_put(1,y);
+  double expected[8];memcpy(expected,fp,sizeof expected);
+  expected[top]=signs&1?-0.5:0.5;
+  unsigned old_steps=steps,old_trace=trace_count;
+  ip=base;fault=0;
+  assert(step()&&!fault&&ip==base+2);
+  assert(fp_top==top&&fp_mask==255&&fp_control==0x37f&&!memcmp(fp,expected,sizeof fp));
+  assert(fp_status==(0x007fu|((q&4)<<6)|((q&2)<<13)|((q&1)<<9)));
+  assert(steps==old_steps+1&&trace_count==old_trace+1);
+ }
+ for(unsigned top=0;top<8;top++)for(unsigned kind=0;kind<4;kind++){
+  fp_top=top;fp_mask=255;fp_control=0x37f;fp_status=0x467fu;
+  fp_put(0,kind==0?0x1p64:1.0);fp_put(1,kind==1?0.0:1.0);
+  if(kind==2)fp_mask&=~(1u<<top);
+  if(kind==3)fp_mask&=~(1u<<((top+1)&7));
+  double old[8];memcpy(old,fp,sizeof old);unsigned mask=fp_mask;
+  unsigned old_steps=steps,old_trace=trace_count;
+  ip=base;fault=0;
+  assert(!step()&&fp_top==top&&fp_mask==mask&&fp_status==0x467f&&fp_control==0x37f);
+  assert(!memcmp(fp,old,sizeof old)&&steps==old_steps&&trace_count==old_trace);
+ }
+ double z;unsigned cc;uint64_t bits;
+ assert(fp_rem_complete(-0.0,2.0,&z,&cc)&&cc==0);memcpy(&bits,&z,8);assert(bits==(UINT64_C(1)<<63));
+ assert(fp_rem_complete(0x1p63,1.0,&z,&cc)&&z==0.0&&cc==0);
+ assert(fp_rem_complete(0x0.0000000000003p-1022,0x0.0000000000002p-1022,&z,&cc)&&z==0x0.0000000000001p-1022&&cc==0x200);
+ /* Use exact half-divisor units so expected residues are 0 or one unit.
+  * Include both operand signs and preserve the sign bit of a zero residue. */
+ const double units[]={0x1p-1074,0x1p-1073,0x1p-1050,0x1p-1023,0x1p-1022,0x1p-1000,
+                       0x1p-100,1.0,0x1p100,0x1p900,0x1p1018,0x1p1020};
+ for(unsigned i=0;i<sizeof units/sizeof units[0];i++)for(unsigned q=0;q<8;q++)
+ for(unsigned half=0;half<2;half++)for(unsigned signs=0;signs<4;signs++){
+  double unit=units[i],x=(2*q+half)*unit,y=2*unit,want=half*unit;
+  if(signs&1){x=-x;want=-want;}
+  if(signs&2)y=-y;
+  assert(fp_rem_complete(x,y,&z,&cc));
+  uint64_t expected_bits;
+  memcpy(&bits,&z,sizeof bits);memcpy(&expected_bits,&want,sizeof expected_bits);
+  assert(bits==expected_bits&&cc==(((q&4)<<6)|((q&2)<<13)|((q&1)<<9)));
+ }
+ image=NULL;size=0;fault=0;fp_top=fp_mask=fp_status=0;fp_control=0x37f;
+}
+static void fprem_gap_fixture(void){
+ /* 2^63 / odd divisor, with the exact quotient/remainder known in uint64_t. */
+ const uint64_t numerator=UINT64_C(1)<<63;
+ const int exponents[]={-1074,-1022,-512,0,512,959};
+ for(unsigned i=0;i<sizeof exponents/sizeof exponents[0];i++)for(unsigned d=1;d<16;d+=2)
+ for(unsigned signs=0;signs<4;signs++){
+  double unit=ldexp(1.0,exponents[i]),x=ldexp(unit,63),y=d*unit;
+  uint64_t q=numerator/d,r=numerator%d;
+  double want=r*unit,z=123.0;unsigned cc=0xdead;
+  if(signs&1){x=-x;want=-want;}
+  if(signs&2)y=-y;
+  assert(fp_rem_complete(x,y,&z,&cc));
+  uint64_t bits,expected_bits;memcpy(&bits,&z,8);memcpy(&expected_bits,&want,8);
+  assert(bits==expected_bits&&cc==(((q&4)<<6)|((q&2)<<13)|((q&1)<<9)));
+  if(d==1){z=123.0;cc=0xdead;assert(!fp_rem_complete(x*2,y,&z,&cc)&&z==123.0&&cc==0xdead);}
+ }
+ const double invalid[]={INFINITY,-INFINITY,NAN};
+ for(unsigned i=0;i<sizeof invalid/sizeof invalid[0];i++){
+  double z=123.0;unsigned cc=0xdead;
+  assert(!fp_rem_complete(invalid[i],1.0,&z,&cc)&&z==123.0&&cc==0xdead);
+  assert(!fp_rem_complete(1.0,invalid[i],&z,&cc)&&z==123.0&&cc==0xdead);
+ }
+}
+/* Exact integer significands at common binary scales, including subnormals. */
+static void fprem_significand_fixture(void){
+ const uint64_t ns[]={0,1,3,UINT64_C(0x10000000000000),UINT64_C(0x10000000000001),UINT64_C(0x1ffffffffffffd),UINT64_C(0x1ffffffffffffe),UINT64_C(0x1fffffffffffff)};
+ const uint64_t ds[]={1,3,7,17,UINT64_C(0xfffffffffffff),UINT64_C(0x10000000000000),UINT64_C(0x10000000000001),UINT64_C(0x1fffffffffffff)};
+ const int scales[]={-1074,-1022,-512,0,512,970};
+ for(unsigned i=0;i<sizeof ns/sizeof ns[0];i++)for(unsigned j=0;j<sizeof ds/sizeof ds[0];j++)
+ for(unsigned k=0;k<sizeof scales/sizeof scales[0];k++)for(unsigned signs=0;signs<4;signs++){
+  uint64_t q=ns[i]/ds[j],r=ns[i]%ds[j];
+  double x=ldexp((double)ns[i],scales[k]),y=ldexp((double)ds[j],scales[k]);
+  double want=ldexp((double)r,scales[k]),z=123.0;unsigned cc=0xdead;
+  if(signs&1){x=-x;want=-want;}
+  if(signs&2)y=-y;
+  assert(fp_rem_complete(x,y,&z,&cc));
+  uint64_t bits,expected_bits;memcpy(&bits,&z,8);memcpy(&expected_bits,&want,8);
+  assert(bits==expected_bits&&cc==(((q&4)<<6)|((q&2)<<13)|((q&1)<<9)));
+ }
+}
+/* FPREM1: nearest-even quotient and signed residue, independently checked
+ * with integer significands. No partial reduction or exception-model claim. */
+static void fprem1_fixture(void){
+ const uint64_t ns[]={0,1,2,3,4,5,6,7,9,15,UINT64_C(0x10000000000000),UINT64_C(0x10000000000001),UINT64_C(0x1ffffffffffffd),UINT64_C(0x1fffffffffffff)};
+ const uint64_t ds[]={1,2,3,4,7,17,UINT64_C(0xfffffffffffff),UINT64_C(0x10000000000000),UINT64_C(0x1fffffffffffff)};
+ const int scales[]={-1074,-1022,-512,0,512,970};
+ for(unsigned i=0;i<sizeof ns/sizeof ns[0];i++)for(unsigned j=0;j<sizeof ds/sizeof ds[0];j++)
+ for(unsigned k=0;k<sizeof scales/sizeof scales[0];k++)for(unsigned signs=0;signs<4;signs++){
+  uint64_t q=ns[i]/ds[j],r=ns[i]%ds[j];
+  int up=2*r>ds[j]||(2*r==ds[j]&&(q&1));
+  if(up){q++;r=ds[j]-r;}
+  double x=ldexp((double)ns[i],scales[k]),y=ldexp((double)ds[j],scales[k]);
+  double want=ldexp((double)r,scales[k]),z=123.0;unsigned cc=0xdead;
+  if(signs&1)x=-x;
+  if(signs&2)y=-y;
+  if(!!(signs&1)!=up)want=-want;
+  assert(fp_rem1_complete(x,y,&z,&cc));
+  uint64_t bits,expected_bits;memcpy(&bits,&z,8);memcpy(&expected_bits,&want,8);
+  assert(bits==expected_bits&&cc==(((q&4)<<6)|((q&2)<<13)|((q&1)<<9)));
+ }
+ for(unsigned s=0;s<4;s++){
+  double x=s&1?-0x1p64:0x1p64,y=s&2?-1.:1.,z=123.;unsigned cc=0xdead;
+  assert(!fp_rem1_complete(x,y,&z,&cc)&&z==123.&&cc==0xdead);
+ }
+ const double invalid[]={INFINITY,-INFINITY,NAN};
+ for(unsigned i=0;i<sizeof invalid/sizeof invalid[0];i++){
+  double z=123.;unsigned cc=0xdead;
+  assert(!fp_rem1_complete(invalid[i],1.,&z,&cc)&&z==123.&&cc==0xdead);
+  assert(!fp_rem1_complete(1.,invalid[i],&z,&cc)&&z==123.&&cc==0xdead);
+ }
+ double z=123.;unsigned cc=0xdead;
+ assert(!fp_rem1_complete(1.,0.,&z,&cc)&&z==123.&&cc==0xdead);
+ /* Real opcode D9 F5: exact ties under every guest rounding control.
+  * Preserve ST(1), other slots, TOP, tags, control and non-condition bits. */
+ uint8_t code[]={0xd9,0xf5};
+ image=code;base=0x400000;size=sizeof code;
+ for(unsigned top=0;top<8;top++)for(unsigned signs=0;signs<4;signs++)
+ for(unsigned q=0;q<16;q++)for(unsigned rc=0;rc<4;rc++){
+  double x=(signs&1?-1.:1.)*(q+0.5),y=signs&2?-1.:1.;
+  unsigned rounded=q+(q&1);double want=!!(signs&1)!=!!(q&1)?-0.5:0.5;
+  fp_top=top;fp_mask=255;fp_control=(uint16_t)(0x37f|(rc<<10));fp_status=0x477f;
+  for(unsigned i=0;i<8;i++)fp[i]=(double)i+10;
+  fp_put(0,x);fp_put(1,y);
+  double expected[8];memcpy(expected,fp,sizeof expected);expected[top]=want;
+  unsigned old_steps=steps,old_trace=trace_count;
+  ip=base;fault=0;
+  assert(step()&&!fault&&ip==base+2);
+  assert(fp_top==top&&fp_mask==255&&fp_control==(0x37fu|(rc<<10))&&!memcmp(fp,expected,sizeof fp));
+  assert(fp_status==(0x007fu|((rounded&4)<<6)|((rounded&2)<<13)|((rounded&1)<<9)));
+  assert(steps==old_steps+1&&trace_count==old_trace+1);
+ }
+ for(unsigned top=0;top<8;top++)for(unsigned kind=0;kind<4;kind++){
+  fp_top=top;fp_mask=255;fp_control=0x37f;fp_status=0x467f;
+  fp_put(0,kind==0?0x1p64:1.0);fp_put(1,kind==1?0.0:1.0);
+  if(kind==2)fp_mask&=~(1u<<top);
+  if(kind==3)fp_mask&=~(1u<<((top+1)&7));
+  double old[8];memcpy(old,fp,sizeof old);unsigned mask=fp_mask;
+  unsigned old_steps=steps,old_trace=trace_count;
+  ip=base;fault=0;
+  assert(!step()&&fp_top==top&&fp_mask==mask&&fp_status==0x467f&&fp_control==0x37f);
+  assert(!memcmp(fp,old,sizeof old)&&steps==old_steps&&trace_count==old_trace);
+ }
+ image=NULL;size=0;fault=0;fp_top=fp_mask=fp_status=0;fp_control=0x37f;
+}
+/* Test one exact integer unit on either side of the nearest-even boundary.
+ * All numerators fit in 53 bits; scales span subnormal to large finite. */
+static void fprem1_half_neighbors_fixture(void){
+ const uint64_t divisors[]={2,UINT64_C(1)<<47,(UINT64_C(1)<<47)+2};
+ const int scales[]={-1074,-1022,-512,0,512,970};
+ for(unsigned i=0;i<sizeof divisors/sizeof divisors[0];i++)
+ for(unsigned k=0;k<sizeof scales/sizeof scales[0];k++)
+ for(unsigned q=0;q<32;q++)for(int offset=-1;offset<=1;offset++)
+ for(unsigned signs=0;signs<4;signs++){
+  uint64_t d=divisors[i],n=q*d+d/2;
+  if(offset<0)n--;else if(offset>0)n++;
+  uint64_t quotient=n/d,r=n%d;
+  int up=2*r>d||(2*r==d&&(quotient&1));
+  if(up){quotient++;r=d-r;}
+  double x=ldexp((double)n,scales[k]),y=ldexp((double)d,scales[k]);
+  double want=ldexp((double)r,scales[k]),z=123.;unsigned cc=0xdead;
+  if(signs&1)x=-x;
+  if(signs&2)y=-y;
+  if(!!(signs&1)!=up)want=-want;
+  assert(fp_rem1_complete(x,y,&z,&cc));
+  uint64_t bits,expected;memcpy(&bits,&z,8);memcpy(&expected,&want,8);
+  assert(bits==expected&&cc==(((quotient&4)<<6)|((quotient&2)<<13)|((quotient&1)<<9)));
+ }
+}
+/* FPREM1: every ring occupancy, both operand signs and finite refusal boundaries.
+ * The binary64 model does not implement partial reduction or x87 exceptions. */
+static void fprem1_stack_mask_fixture(void){
+ uint8_t code[]={0xd9,0xf5};
+ image=code;base=0x400000;size=sizeof code;
+ for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)
+ for(unsigned kind=0;kind<4;kind++)for(unsigned signs=0;signs<4;signs++){
+  double x=kind==0?7.5:kind==1?5.:kind==2?1.:0x1p65;
+  double y=kind==2?0.:2.;
+  if(signs&1)x=-x;
+  if(signs&2)y=-y;
+  fp_top=top;fp_mask=mask;fp_control=(uint16_t)(0x37f|((mask&3)<<10));fp_status=0x477f;
+  for(unsigned i=0;i<8;i++)fp[i]=(double)i+10.;
+  fp[top]=x;fp[(top+1)&7]=y;
+  double expected[8];memcpy(expected,fp,sizeof expected);
+  unsigned needed=(1u<<top)|(1u<<((top+1)&7));
+  int ok=kind<2&&(mask&needed)==needed;
+  if(ok)expected[top]=kind==0?(signs&1?0.5:-0.5):(signs&1?-1.:1.);
+  unsigned old_steps=steps,old_trace=trace_count;
+  TraceEntry old_ring[TRACE_LEN];memcpy(old_ring,trace_ring,sizeof old_ring);
+  ip=base;fault=0;
+  assert(step()==ok&&!fault);
+  assert(fp_top==top&&fp_mask==mask&&fp_control==(0x37fu|((mask&3)<<10)));
+  assert(!memcmp(fp,expected,sizeof fp));
+  assert(fp_status==(ok?(0x007fu|(kind==0?0x100u:0x4000u)):0x477fu));
+  assert(steps==old_steps+(unsigned)ok&&trace_count==old_trace+(unsigned)ok);
+  if(ok)assert(ip==base+2);
+  else assert(!memcmp(old_ring,trace_ring,sizeof old_ring));
+ }
+ image=NULL;size=0;fault=0;fp_top=fp_mask=fp_status=0;fp_control=0x37f;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());fprem1_stack_mask_fixture();fprem1_half_neighbors_fixture();fprem_complete_fixture();fprem_gap_fixture();fprem_significand_fixture();fprem1_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
