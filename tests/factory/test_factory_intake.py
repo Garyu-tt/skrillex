@@ -150,3 +150,21 @@ class BatchParsing(unittest.TestCase):
                     path.write_text(raw, encoding="utf-8")
                     with self.assertRaises(ValueError):
                         read_batch(path)
+
+
+class ArtifactNul(unittest.TestCase):
+    def test_impossible_nul_path(self):
+        for bad in ("\x00", "shift.c\x00", "source/\x00shift.c", "source/shift.c\x00other"):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "invalid artifact query"):
+                lookup_artifact(bad, ["source/shift.c"])
+            with self.subTest(batch=bad), self.assertRaisesRegex(ValueError, "invalid artifact query"):
+                build_queue([{"isa": "any", "kind": "artifact", "value": bad}],
+                            {}, ["source/shift.c"], REGISTRY, {}, "runtime-a")
+
+    def test_opaque_valid_path_characters(self):
+        for name in ("line\nbreak.c", "tab\tname.c", "opaque\udcff.c"):
+            path = "source/" + name
+            with self.subTest(name=name):
+                self.assertEqual(lookup_artifact(name, [path]),
+                    [{"path": path, "status": "source_candidate_only", "runtime_admitted": False}])
+                self.assertEqual(lookup_artifact(path, [path]), lookup_artifact(name, [path]))
