@@ -2747,7 +2747,7 @@ static void verify_system_register_bt_immediate(SkrX64RunMode mode) {
     usir_program_free(&program);
 }
 
-static void verify_system_memory_bit_register(SkrX64RunMode mode) {
+static void verify_system_memory_bit_register(SkrX64RunMode mode, int rip_relative) {
     const uint64_t undefined = UINT64_C(0x894);
     const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED;
     const unsigned opcodes[] = {0xa3, 0xab, 0xb3, 0xbb};
@@ -2763,18 +2763,25 @@ static void verify_system_memory_bit_register(SkrX64RunMode mode) {
                     assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
                     const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
                     unsigned n = 0;
-                    uint8_t code[5];
+                    uint8_t code[9];
                     if (width == 2) code[n++] = 0x66;
                     code[n++] = width == 8 ? 0x4c : 0x44;
                     code[n++] = 0x0f;
                     code[n++] = (uint8_t)opcodes[op];
-                    code[n++] = 0x00; /* [RAX], R8W/R8D/R8 */
-                    memcpy(fixture.code[0], code, n);
+                    code[n++] = rip_relative ? 0x05 : 0x00; /* [RIP+disp32] or [RAX], R8W/R8D/R8 */
                     const int64_t offset = offsets[i];
                     const int64_t quotient = offset / bits - (offset % bits < 0);
                     const unsigned bit = (unsigned)(offset - quotient * bits);
                     const uint64_t mask = UINT64_C(1) << bit;
                     const uint64_t target = DATA_VA + PAGE - 1;
+                    const uint64_t base = target - (uint64_t)(quotient * width);
+                    if (rip_relative) {
+                        /* The displacement is relative to the complete instruction, not its opcode. */
+                        const uint32_t displacement = (uint32_t)(base - (CODE_VA + n + 4));
+                        for (unsigned j = 0; j < 4; ++j)
+                            code[n++] = (uint8_t)(displacement >> (8*j));
+                    }
+                    memcpy(fixture.code[0], code, n);
                     const uint64_t initial = (UINT64_C(0x5a5aa5a55a5aa5a5) & ~mask) | (old ? mask : 0);
                     uint64_t expected = initial;
                     if (op == 1) expected |= mask;
@@ -2788,7 +2795,7 @@ static void verify_system_memory_bit_register(SkrX64RunMode mode) {
                     for (unsigned j = 1; j < width; ++j) expected_data[1][j-1] = (uint8_t)(expected >> (8*j));
                     const uint64_t low_mask = UINT64_MAX >> (64 - bits);
                     SkrX64SystemState state = {
-                        .registers = {[0] = target - (uint64_t)(quotient * width),
+                        .registers = {[0] = rip_relative ? UINT64_C(0xdeadbeef) : base,
                                       [4] = DATA_VA + 2*PAGE,
                                       [8] = ((uint64_t)offset & low_mask) | (UINT64_C(0x123456789abcdef0) & ~low_mask)},
                         .rip = CODE_VA, .rflags = fixed | UINT64_C(0x440) | undefined | !old,
@@ -4383,7 +4390,8 @@ static void verify_all(SkrX64RunMode mode) {
     verify_system_register_bt_immediate(mode);
     verify_system_register_bts_immediate(mode);
     verify_system_memory_bit_immediate(mode);
-    verify_system_memory_bit_register(mode);
+    verify_system_memory_bit_register(mode, 0);
+    verify_system_memory_bit_register(mode, 1);
     verify_system_register_imul(mode);
     verify_system_accumulator_pair_sign_extension(mode);
     verify_system_accumulator_widening(mode);
