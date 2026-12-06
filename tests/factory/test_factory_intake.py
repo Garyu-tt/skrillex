@@ -3,7 +3,7 @@ import copy
 import json
 import unittest
 from pathlib import Path
-from tools.factory_intake import helper_index, lookup, lookup_helper
+from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact
 
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
 
@@ -68,3 +68,17 @@ class HelperIndex(unittest.TestCase):
         invalid["evidence"].append(copy.deepcopy(invalid["evidence"][0]))
         with self.assertRaises(ValueError):
             helper_index(invalid)
+
+
+class ArtifactLookup(unittest.TestCase):
+    def test_exact_paths_and_basenames(self):
+        paths = ["source/x64_uied_shift.h", "other/x64_uied_shift.h", "source/shift.c"]
+        result = lookup_artifact("x64_uied_shift.h", paths)
+        self.assertEqual([r["path"] for r in result],
+                         ["other/x64_uied_shift.h", "source/x64_uied_shift.h"])
+        self.assertTrue(all(not r["runtime_admitted"] for r in result))
+        self.assertEqual(len(lookup_artifact("source/x64_uied_shift.h", paths)), 1)
+        self.assertEqual(lookup_artifact("shift", paths), [])
+        for bad in ("", "../shift.c", "/source/shift.c", "source//shift.c"):
+            with self.assertRaises(ValueError):
+                lookup_artifact(bad, paths)
