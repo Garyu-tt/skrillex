@@ -489,9 +489,10 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     if (repeat_prefix && !bit_scan_forward) return DECODE_UNSUPPORTED;
     const int locked_compare_exchange = locked && secondary == 0xb1;
     const int locked_add_exchange = locked && secondary == 0xc1;
-    const int memory_bit_modify = system_mode && (rex & 8u) &&
-                                  (secondary == 0xab || (locked && secondary == 0xb3));
-    const int memory_bit_test = system_mode && !locked && secondary == 0xa3 && (rex & 8u);
+    const int memory_bit_modify = system_mode &&
+        ((!locked && (secondary == 0xab || secondary == 0xb3 || secondary == 0xbb)) ||
+         (locked && (rex & 8u) && (secondary == 0xab || secondary == 0xb3)));
+    const int memory_bit_test = system_mode && !locked && secondary == 0xa3;
     const int locked_byte_immediate = locked && opcode == 0x80;
     const int locked_dword_add_immediate = locked && opcode == 0x83 && !(rex & 8u);
     if (locked && (operand16 || segment != SKR_X64_ADDRESS_FLAT ||
@@ -544,7 +545,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         (operand16 && !sized_move && !sized_compare && !immediate_group && opcode != 0xf7 &&
          opcode != 0xa9 && !register_destination_alu && !sbb_modrm && !sub_modrm && !sbb_accumulator &&
          !cmov && !setcc && !long_nop && !extend_move && !cmp_al && opcode != 0x25 && opcode != 0x3d &&
-         !xor_modrm && !bit_test_immediate && !bit_scan_forward && !bit_scan_reverse &&
+         !xor_modrm && !bit_test_immediate && !memory_bit_modify && !memory_bit_test && !bit_scan_forward && !bit_scan_reverse &&
          !byte_or && !word_memory_alu && !byte_register_immediate && !extend_accumulator &&
          !sign_accumulator_pair &&
          !(opcode == 0x90 && !rex) && opcode != 0xc1 &&
@@ -573,9 +574,11 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         decoded.add_exchange = locked_add_exchange;
         if (memory_bit_modify || memory_bit_test) {
             decoded.memory_access.is_bit_string = 1;
+            decoded.memory_access.is_ram_only = 1;
             decoded.memory_access.data_register = (uint8_t)decoded.source;
         }
-        if (memory_bit_modify) decoded.operation = secondary == 0xb3 ? USIR_OP_IXOR : USIR_OP_IOR;
+        if (memory_bit_modify) decoded.operation = secondary == 0xb3 ? USIR_OP_IAND :
+                                                    secondary == 0xbb ? USIR_OP_IXOR : USIR_OP_IOR;
         if (locked_add_exchange) decoded.operation = USIR_OP_IADD;
     } else if (opcode >= 0xb0 && opcode <= 0xbf) {
         unsigned count = decoded.width / 8;
@@ -1026,11 +1029,14 @@ uint64_t skr_x64_memory_address(const SkrX64MemoryAccess *access,
     if (access->index_register != SKR_X64_NO_ADDRESS_REGISTER)
         address += machine->registers[access->index_register] << access->scale_shift;
     if (access->is_bit_string) {
-        const uint64_t bit_offset = machine->registers[access->data_register];
+        const unsigned bits = access->width * 8u;
+        const unsigned shift = bits == 16 ? 4 : bits == 32 ? 5 : 6;
+        const uint64_t bit_offset = sign_extend(
+            machine->registers[access->data_register] & (UINT64_MAX >> (64 - bits)), bits);
         const uint64_t sign_fill = UINT64_C(0) - (bit_offset >> 63);
-        /* Signed floor division by 64, then scale the qword index by eight. */
-        const uint64_t qword_index = (bit_offset >> 6) | (sign_fill << 58);
-        address += qword_index << 3;
+        /* Signed floor division by operand bits, then scale by operand bytes. */
+        const uint64_t word_index = (bit_offset >> shift) | (sign_fill << (64 - shift));
+        address += word_index * access->width;
     }
     return address;
 }
@@ -1129,22 +1135,39 @@ static int lift_memory_bit_test(UsirProgram *program, UsirValue address,
     if (instruction->memory_bit_immediate) {
         mask = constant(program, width, UINT64_C(1) << instruction->immediate);
     } else {
-        const UsirValue index = read_register(program, 64, access->data_register);
-        const UsirValue shift = binary(program, USIR_OP_IAND, 64, index, constant(program, 64, 63));
-        mask = binary(program, USIR_OP_SHL, 64, constant(program, 64, 1), shift);
+        const UsirValue index = read_move_register(program, width, access->data_register, 0);
+        const UsirValue shift = binary(program, USIR_OP_IAND, width, index, constant(program, width, width - 1));
+        if (width == 16) {
+            /* The native emitter supports i16 logic/select, but variable shifts
+               only at i32/i64. Build the one-hot i16 mask with a select tree. */
+            UsirValue candidates[16];
+            for (unsigned bit = 0; bit < 16; ++bit)
+                candidates[bit] = constant(program, 16, UINT64_C(1) << bit);
+            for (unsigned level = 0; level < 4; ++level) {
+                const UsirValue flag = constant(program, 16, UINT64_C(1) << level);
+                const UsirValue selected_bit = binary(program, USIR_OP_IAND, 16, shift, flag);
+                const UsirValue choose_high = binary(program, USIR_OP_ICMP_EQ, 1, selected_bit, flag);
+                const unsigned count = 16u >> (level + 1);
+                for (unsigned i = 0; i < count; ++i) {
+                    const UsirValue inputs[] = {choose_high, candidates[2*i+1], candidates[2*i]};
+                    candidates[i] = usir_emit_value(program, USIR_OP_SELECT, usir_type_integer(16),
+                                                    inputs, 3, 0, 0);
+                }
+            }
+            mask = candidates[0];
+        } else {
+            mask = binary(program, USIR_OP_SHL, width, constant(program, width, 1), shift);
+        }
     }
     const UsirValue selected = binary(program, USIR_OP_IAND, width, prior, mask);
     const UsirValue old_bit = binary(program, USIR_OP_ICMP_EQ, 1, selected, mask);
     if (!emit_bit_test_flags(program, old_bit)) return 0;
     if (!access->is_store) return 1;
-    /* The existing register-index BTR uses XOR with the selected bit.
-       Immediate BTR uses AND with the inverted mask; BTC toggles the mask. */
+    /* BTR clears the selected bit; BTC toggles it. */
     UsirValue operand = mask;
     if (operation == USIR_OP_IAND)
         operand = binary(program, USIR_OP_IXOR, width, mask,
                          constant(program, width, UINT64_MAX >> (64 - width)));
-    else if (operation == USIR_OP_IXOR && !instruction->memory_bit_immediate)
-        operand = selected;
     const UsirValue value = binary(program, operation, width, prior, operand);
     const UsirValue store[] = {address, value};
     return value && usir_emit_effect(program, USIR_OP_STORE, store, 2, 0, 0) == USIR_STATUS_OK;
