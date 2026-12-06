@@ -41,6 +41,42 @@ static void carry_alu8_matrix(void){
  zflag=old[0];sflag=old[1];cflag=old[2];oflag=old[3];
  pflag=old[4];aflag=old[5];dflag=old[6];
 }
+/* Truncated relative Jcc/JMP operands must leave the instruction restartable. */
+static void direct_branch_fetch_fixture(void){
+ uint8_t code[6];
+ image=code;base=0x400000;
+ for(unsigned form=0;form<4;form++){
+  unsigned head=form==1?2:1,width=form==1||form==3?4:1;
+  unsigned conditions=form<2?16:1;
+  for(unsigned cc=0;cc<conditions;cc++)for(unsigned pattern=0;pattern<4;pattern++){
+   unsigned flags=(unsigned[]){0,127,2,8}[pattern];
+   code[0]=form==0?0x70+cc:form==1?0x0f:form==2?0xeb:0xe9;
+   if(form==1)code[1]=0x80+cc;
+   for(unsigned i=0;i<width;i++)code[head+i]=i?0xff:0xfe;
+   for(unsigned i=0;i<8;i++)r[i]=0x12345678u+i;
+   zflag=flags&1;sflag=flags>>1&1;cflag=flags>>2&1;oflag=flags>>3&1;
+   pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
+   /* Independent truth table for the four flag patterns, indexed by cc. */
+   unsigned taken=form>=2||(((unsigned[]){0xaaaau,0x6555u,0x59aau,0x5aa9u}[pattern]>>cc)&1u);
+   uint32_t before[8];memcpy(before,r,sizeof before);
+   for(unsigned available=0;available<width;available++){
+    TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+    unsigned prior_steps=steps,prior_trace=trace_count;
+    size=head+available;ip=base;fault=0;
+    assert(!step()&&fault&&ip==base);
+    assert(steps==prior_steps&&trace_count==prior_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+    assert(!memcmp(before,r,sizeof before));
+    assert(zflag==(flags&1)&&sflag==(flags>>1&1)&&cflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+    size=head+width;fault=0;
+    assert(step()&&!fault&&ip==base+head+width-(taken?2u:0u));
+    assert(steps==prior_steps+1&&trace_count==prior_trace+1);
+    assert(!memcmp(before,r,sizeof before));
+    assert(zflag==(flags&1)&&sflag==(flags>>1&1)&&cflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+   }
+  }
+ }
+ image=NULL;size=0;fault=0;
+}
 static void instruction_fixture(void) {
  static const uint8_t program[]={
   0xb8,0x81,0x80,0x34,0x12, /* mov eax,12348081h */
@@ -655,6 +691,134 @@ static void d3d_fixture(void){
  assert(d3d_fixture_call(com_token(dev,2),(uint32_t[]){dev},1)==0&&!color_buffer&&!depth_buffer&&!d3d_root.refs);
  d3d_cleanup();free(image);free(stack);free(heap);image=stack=heap=NULL;size=0;
 }
+/* POPFD must not consume stack data or change tracked flags on a failed read. */
+static void popfd_fault_fixture(void){
+ uint8_t code[16]={0x9d};image=code;base=0x400000;
+ for(unsigned available=0;available<4;available++)for(unsigned seed=0;seed<128;seed++){
+  unsigned bits=seed^127u;
+  uint32_t payload=0x202u|((bits&1u)<<6)|(((bits>>1)&1u)<<7)|((bits>>2)&1u)|(((bits>>3)&1u)<<11)|(((bits>>4)&1u)<<2)|(((bits>>5)&1u)<<4)|(((bits>>6)&1u)<<10);
+  for(unsigned j=0;j<4;j++)code[8+j]=(uint8_t)(payload>>(j*8));
+  for(unsigned j=0;j<8;j++)r[j]=0x87654321u+j;
+  r[4]=base+8;
+  zflag=seed&1;sflag=seed>>1&1;cflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
+  uint32_t before[8];memcpy(before,r,sizeof before);
+  uint8_t bytes[sizeof code];memcpy(bytes,code,sizeof bytes);
+  TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+  unsigned old_steps=steps,old_trace=trace_count;
+  size=8+available;ip=base;fault=0;
+  assert(!step()&&fault&&ip==base&&!memcmp(r,before,sizeof before));
+  assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(!memcmp(bytes,code,sizeof bytes));
+  assert(zflag==(seed&1)&&sflag==(seed>>1&1)&&cflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+  size=sizeof code;fault=0;before[4]+=4;
+  assert(step()&&!fault&&ip==base+1&&!memcmp(r,before,sizeof before));
+  assert(steps==old_steps+1&&trace_count==old_trace+1&&!memcmp(bytes,code,sizeof bytes));
+  assert(zflag==(bits&1)&&sflag==(bits>>1&1)&&cflag==(bits>>2&1)&&oflag==(bits>>3&1)&&pflag==(bits>>4&1)&&aflag==(bits>>5&1)&&dflag==(bits>>6&1));
+  unsigned slot=old_trace%TRACE_LEN;
+  const TraceEntry *entry=&trace_ring[slot];
+  const unsigned expected_flags=((bits>>2)&1u)|((bits&1u)<<1)|(((bits>>1)&1u)<<2)|(((bits>>3)&1u)<<3);
+  assert(entry->from==base&&entry->to==base+1&&entry->op==0x9d&&entry->flags==expected_flags);
+  for(unsigned j=0;j<TRACE_LEN;j++)if(j!=slot)assert(!memcmp(&trace_ring[j],&trace_before[j],sizeof trace_ring[j]));
+ }
+ image=NULL;size=0;fault=0;
+}
+/* A failed 32-bit PUSHFD must preserve the pending instruction and stack. */
+static void pushfd_fault_fixture(void){
+ uint8_t code[16];image=code;base=0x400000;
+ for(unsigned available=0;available<4;available++)for(unsigned seed=0;seed<128;seed++){
+  memset(code,0xa5,sizeof code);code[0]=0x9c;
+  for(unsigned j=0;j<8;j++)r[j]=0x87654321u+j;
+  r[4]=base+12;
+  zflag=seed&1;sflag=seed>>1&1;cflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
+  const uint32_t payload=0x202u|((seed&1u)<<6)|(((seed>>1)&1u)<<7)|((seed>>2)&1u)|(((seed>>3)&1u)<<11)|(((seed>>4)&1u)<<2)|(((seed>>5)&1u)<<4)|(((seed>>6)&1u)<<10);
+  uint32_t before[8];memcpy(before,r,sizeof before);
+  uint8_t expected[sizeof code];memcpy(expected,code,sizeof expected);
+  TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+  unsigned old_steps=steps,old_trace=trace_count;
+  size=8+available;ip=base;fault=0;
+  assert(!step()&&fault&&ip==base&&!memcmp(r,before,sizeof before));
+  assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(!memcmp(expected,code,sizeof code));
+  assert(zflag==(seed&1)&&sflag==(seed>>1&1)&&cflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+  size=sizeof code;fault=0;before[4]-=4;
+  for(unsigned j=0;j<4;j++)expected[8+j]=(uint8_t)(payload>>(j*8));
+  assert(step()&&!fault&&ip==base+1&&!memcmp(r,before,sizeof before));
+  assert(steps==old_steps+1&&trace_count==old_trace+1&&!memcmp(expected,code,sizeof code));
+  assert(zflag==(seed&1)&&sflag==(seed>>1&1)&&cflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+  unsigned slot=old_trace%TRACE_LEN;
+  const TraceEntry *entry=&trace_ring[slot];
+  const unsigned expected_flags=((seed>>2)&1u)|((seed&1u)<<1)|(((seed>>1)&1u)<<2)|(((seed>>3)&1u)<<3);
+  assert(entry->from==base&&entry->to==base+1&&entry->op==0x9c&&entry->flags==expected_flags);
+  for(unsigned j=0;j<TRACE_LEN;j++)if(j!=slot)assert(!memcmp(&trace_ring[j],&trace_before[j],sizeof trace_ring[j]));
+ }
+ image=NULL;size=0;fault=0;
+}
+/* A faulting REP LODS element preserves the last completed accumulator. */
+static void rep_lods_restart_fixture(void){
+ uint8_t data[12],saved[12];stack=calloc(1,STACKSIZE);assert(stack);
+ const uint32_t start=BASESTACK+64,data_base=0x400000;
+ for(unsigned width=1;width<=4;width*=2)for(unsigned direction=0;direction<2;direction++)for(unsigned seed=0;seed<64;seed++){
+  uint8_t *code=stack+64;unsigned len=0;code[len++]=0xf3;if(width==2)code[len++]=0x66;code[len++]=width==1?0xac:0xad;
+  for(unsigned j=0;j<sizeof data;j++)data[j]=(uint8_t)(0x91+7*j);
+  memcpy(saved,data,sizeof data);
+  unsigned first=direction?2*width:0,last=direction?0:2*width;
+  image=data+first;base=data_base+first;size=width;
+  for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
+  r[1]=3;r[6]=base;
+  cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=direction;
+  uint32_t before[8];memcpy(before,r,sizeof before);
+  TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+  unsigned old_steps=steps,old_trace=trace_count;
+  uint32_t mask=width==1?0xffu:width==2?0xffffu:UINT32_MAX;
+  uint32_t first_value=0,last_value=0;
+  for(unsigned j=0;j<width;j++){first_value|=(uint32_t)data[first+j]<<(8*j);last_value|=(uint32_t)data[last+j]<<(8*j);}
+  ip=start;fault=0;
+  assert(!step()&&fault&&ip==start);
+  before[0]=(before[0]&~mask)|first_value;before[1]=2;before[6]=direction?before[6]-width:before[6]+width;
+  assert(!memcmp(r,before,sizeof before)&&!memcmp(data,saved,sizeof data));
+  assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==direction);
+  image=data;base=data_base;size=3*width;fault=0;
+  before[0]=(before[0]&~mask)|last_value;before[1]=0;before[6]=direction?before[6]-2*width:before[6]+2*width;
+  assert(step()&&!fault&&ip==start+len&&!memcmp(r,before,sizeof before)&&!memcmp(data,saved,sizeof data));
+  assert(steps==old_steps+1&&trace_count==old_trace+1);
+  trace_before[old_trace%TRACE_LEN]=(TraceEntry){start,start+len,code[len-1],seed&15};
+  assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==direction);
+ }
+ free(stack);image=stack=NULL;size=0;fault=0;
+}
+/* REPE/REPNE SCAS must restore pre-instruction flags on a fault. */
+static void rep_scas_restart_fixture(void){
+ uint8_t data[12],saved[12];stack=calloc(1,STACKSIZE);assert(stack);
+ const uint32_t start=BASESTACK+64,data_base=0x400000;
+ for(unsigned width=1;width<=4;width*=2)for(unsigned direction=0;direction<2;direction++)for(unsigned prefix=0xf2;prefix<=0xf3;prefix++)for(unsigned seed=0;seed<64;seed++){
+  uint8_t *code=stack+64;unsigned len=0;code[len++]=prefix;if(width==2)code[len++]=0x66;code[len++]=width==1?0xae:0xaf;
+  unsigned first=direction?2*width:0,second=width;
+  memset(data,0,sizeof data);data[first]=prefix==0xf3?0x11:0x10;data[second]=prefix==0xf3?0x10:0x11;
+  memcpy(saved,data,sizeof data);image=data+first;base=data_base+first;size=width;
+  for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
+  r[0]=0x11;r[1]=3;r[7]=base;
+  cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=direction;
+  uint32_t before[8];memcpy(before,r,sizeof before);
+  TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+  unsigned old_steps=steps,old_trace=trace_count;
+  ip=start;fault=0;
+  assert(!step()&&fault&&ip==start);
+  before[1]=2;before[7]=data_base+second;
+  assert(!memcmp(r,before,sizeof before)&&!memcmp(data,saved,sizeof data));
+  assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==direction);
+  image=data;base=data_base;size=3*width;fault=0;
+  before[1]=1;before[7]=data_base+(direction?0:2*width);
+  assert(step()&&!fault&&ip==start+len&&!memcmp(r,before,sizeof before)&&!memcmp(data,saved,sizeof data));
+  assert(!cflag&&zflag==(prefix==0xf2)&&!sflag&&!oflag&&pflag==(prefix==0xf2)&&!aflag&&dflag==direction);
+  assert(steps==old_steps+1&&trace_count==old_trace+1);
+  trace_before[old_trace%TRACE_LEN]=(TraceEntry){start,start+len,code[len-1],prefix==0xf2?2u:0u};
+  assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
+ }
+ free(stack);image=stack=NULL;size=0;fault=0;
+}
 /* Dword immediate IMUL must stop before changing any state on fetch/read fault. */
 static void imul_imm_fault_fixture(void){
  static const struct {uint8_t code[10];unsigned len;} bad[]={
@@ -699,4 +863,4 @@ static void imul_imm_fault_fixture(void){
  }
  fault=0;image=NULL;size=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();imul_imm_fault_fixture();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();imul_imm_fault_fixture();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
