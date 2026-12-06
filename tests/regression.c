@@ -844,7 +844,8 @@ static void cbw_cwd_fixture(void){
 /* CWDE and CDQ: sign extension of AX/EAX, no flags or unrelated register writes. */
 static void cwde_cdq_fixture(void){
  const uint32_t high[]={0,0x12340000u,0x80000000u,0xffff0000u};
- for(unsigned op=0x98;op<=0x99;op++)for(unsigned h=0;h<4;h++)for(unsigned ax=0;ax<65536;ax++){
+ for(unsigned op=0x98;op<=0x99;op++)for(unsigned h=0;h<4;h++)for(unsigned ax=0;ax<65536;ax++)
+ for(unsigned extra=0;extra<((ax==0||ax==0x7f||ax==0x80||ax==0xff||ax==0x100||ax==0x7fff||ax==0x8000||ax==0xffff)?128u:1u);extra++){
   uint8_t code[]={(uint8_t)op};
   image=code;base=0x400000;size=sizeof code;ip=base;fault=0;
   for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j*0x11110001u;
@@ -852,7 +853,7 @@ static void cwde_cdq_fixture(void){
   uint32_t expected[8];memcpy(expected,r,sizeof expected);
   if(op==0x98)expected[0]=ax|((ax&0x8000u)?0xffff0000u:0u);
   else expected[2]=h>=2?UINT32_MAX:0u;
-  unsigned seed=(ax+37u*h)&127u;
+  unsigned seed=(ax+37u*h+extra)&127u;
   cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
   unsigned old_steps=steps,old_trace=trace_count;
   assert(step()&&!fault&&ip==base+1&&!memcmp(expected,r,sizeof expected));
