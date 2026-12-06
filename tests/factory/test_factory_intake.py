@@ -57,6 +57,25 @@ class HelperIndex(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     helper_index(invalid)
 
+    def test_count_fields_require_exact_integers(self):
+        fixture = copy.deepcopy(self.coverage)
+        fixture.update(catalog_helpers=2, qualified_names=1,
+                       qualified={"fadd_d": "R1"})
+        fixture["evidence"][0]["helpers"] = 1
+        self.assertEqual(len(helper_index(fixture)), 2)
+        zero = copy.deepcopy(fixture)
+        zero.update(catalog_helpers=1, qualified_names=0, qualified={}, evidence=[])
+        self.assertEqual(len(helper_index(zero)), 1)
+        for key in ("schema", "catalog_helpers", "qualified_names", "remaining_count", "helpers"):
+            value = 1 if key == "helpers" else fixture[key]
+            for malformed in (float(value), True, False, str(value), -1, None):
+                with self.subTest(key=key, malformed=malformed):
+                    invalid = copy.deepcopy(fixture)
+                    dest = invalid["evidence"][0] if key == "helpers" else invalid
+                    dest[key] = malformed
+                    with self.assertRaises(ValueError):
+                        helper_index(invalid)
+
     def test_invalid_evidence(self):
         for key, value in (("helpers", 1), ("cases_per_host", 0),
                            ("receipt_sha256", "not-a-digest")):
