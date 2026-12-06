@@ -31,6 +31,12 @@ def read_batch(path):
     return requests
 
 
+def read_pinned(path, expected):
+    # Validate the very bytes that will be parsed, rather than a separate read.
+    data = path.read_bytes()
+    require(hashlib.sha256(data).hexdigest() == expected, path.name + " hash")
+    return json.loads(data.decode("utf-8"))
+
 def git(path, *args):
     return subprocess.check_output(["git", "-C", str(path), *args], text=True).strip()
 
@@ -144,14 +150,13 @@ def build_queue(requests, index, paths, registry, runtime_hashes, runtime_commit
 
 def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_helpers=False):
     require(registry["schema"] == 1, "unknown registry schema")
-    receipt = read(archive / "manifest.json")
+    receipt = read_pinned(archive / "manifest.json", registry["manifest_sha256"])
     for key in ("source_commit", "source_tree", "bundle_sha256", "source_license"):
         require(receipt[key] == registry[key], "archive " + key)
     require(receipt["kind"] == "immutable_factory_archive_not_runtime", "archive boundary")
     bundle = archive / "factory-r112.bundle"
     require(sha(bundle) == registry["bundle_sha256"], "bundle hash")
-    require(sha(archive / "coverage.json") == registry["coverage_sha256"], "coverage hash")
-    cov = read(archive / "coverage.json")
+    cov = read_pinned(archive / "coverage.json", registry["coverage_sha256"])
     require(cov["scope"] == "bounded_helper_evidence_not_guest_isa_or_runtime_coverage", "coverage scope")
     require(cov["catalog_helpers"] == cov["qualified_names"] + cov["remaining_count"], "coverage count")
     index = helper_index(cov)
@@ -173,7 +178,7 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
     for rule in registry["families"]:
         backend = {}
         if "receipt" in rule:
-            proof = read(archive / rule["receipt"])
+            proof = read_pinned(archive / rule["receipt"], rule["receipt_sha256"])
             meta = proof["metadata"]
             require(meta["counts"] == {"model_proven": rule["templates"]} and not proof["blocked"], "shift receipt scope")
             require(meta["logical_sha256"] == rule["logical_sha256"], "shift proof identity")
