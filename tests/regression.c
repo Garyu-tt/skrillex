@@ -822,15 +822,16 @@ static void rep_scas_restart_fixture(void){
 /* Exercise each primary x87 opcode with existing memory forms, plus stores. */
 static void x87_memory_restart_fixture(void){
  static const unsigned forms[][3]={{0xd8,0,4},{0xd9,0,4},{0xda,0,4},{0xdb,0,4},{0xdc,0,8},{0xdd,0,8},{0xde,0,2},{0xdf,0,2},{0xd9,2,4},{0xdd,3,8},{0xd9,5,2},{0xd9,7,2},{0xdd,7,2}};
- uint8_t code[6],data[8];stack=calloc(1,STACKSIZE);assert(stack);
+ uint8_t code[6],data[10];stack=calloc(1,STACKSIZE);assert(stack);
  for(unsigned form=0;form<sizeof forms/sizeof forms[0];form++)for(unsigned phase=0;phase<2;phase++){
   unsigned op=forms[form][0],g=forms[form][1],width=forms[form][2];
-  uint32_t start=phase?BASESTACK+64:0x400000,target=phase?0x400000:BASESTACK+128;
+  uint32_t start=phase?BASESTACK+64:0x400000,target=phase?0x400001:BASESTACK+128;
   code[0]=op;code[1]=0x05|(g<<3);for(unsigned j=0;j<4;j++)code[2+j]=(uint8_t)(target>>(8*j));
-  memset(data,0,sizeof data);memset(stack+128,0,8);
+  memset(data,0xa5,sizeof data);memset(stack+127,0xa5,10);
   if(phase)memcpy(stack+64,code,sizeof code);
   image=phase?data:code;base=0x400000;
-  uint8_t *operand=phase?data:stack+128;
+  uint8_t *operand=phase?data+1:stack+128;
+  memset(operand,0,width);
   for(unsigned j=0;j<8;j++){r[j]=0x12345678u+j;fp[j]=2.0+j;}
   fp_top=3;fp_mask=1u<<3;fp_status=0x4100;fp_control=0x37f;
   cflag=1;zflag=0;sflag=1;oflag=0;pflag=1;aflag=0;dflag=1;
@@ -838,23 +839,29 @@ static void x87_memory_restart_fixture(void){
   TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
   unsigned old_steps=steps,old_trace=trace_count;
   for(unsigned available=phase?0:1;available<(phase?width:sizeof code);available++){
-   size=available;ip=start;fault=0;
+   size=phase?available+1:available;ip=start;fault=0;
    assert(!step()&&fault&&ip==start);
    assert(!memcmp(r,prior,sizeof prior)&&!memcmp(fp,prior_fp,sizeof prior_fp));
    assert(fp_top==3&&fp_mask==(1u<<3)&&fp_status==0x4100&&fp_control==0x37f);
    assert(cflag&&!zflag&&sflag&&!oflag&&pflag&&!aflag&&dflag);
    assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
-   for(unsigned j=0;j<8;j++)assert(operand[j]==0);
+   assert(operand[-1]==0xa5);
+   for(unsigned j=0;j<width;j++)assert(operand[j]==0);
+   for(unsigned j=width;j<9;j++)assert(operand[j]==0xa5);
    if(phase)assert(!memcmp(stack+64,code,sizeof code));
   }
-  size=phase?width:sizeof code;ip=start;fault=0;
+  size=phase?width+1:sizeof code;ip=start;fault=0;
   assert(step()&&!fault&&ip==start+sizeof code&&steps==old_steps+1&&trace_count==old_trace+1);
   assert(!memcmp(r,prior,sizeof prior)&&cflag&&!zflag&&sflag&&!oflag&&pflag&&!aflag&&dflag);
   assert(fp_status==0x4100&&fp_control==(op==0xd9&&g==5?0:0x37f));
   if(g==0&&(op==0xd9||op==0xdb||op==0xdd||op==0xdf)){assert(fp_top==2&&fp_mask==12&&fp_get(0)==0);}
   else if(op==0xdd&&g==3){assert(fp_top==4&&!fp_mask);double v;memcpy(&v,operand,8);assert(v==5.0);}
   else{assert(fp_top==3&&fp_mask==8&&fp_get(0)==5.0);if(op==0xd9&&g==2){float v;memcpy(&v,operand,4);assert(v==5.0);}if(op==0xd9&&g==7)assert(le16(operand)==0x37f);if(op==0xdd&&g==7)assert(le16(operand)==0x5900);}
-  for(unsigned j=width;j<8;j++)assert(operand[j]==0);
+  assert(operand[-1]==0xa5);
+  for(unsigned j=width;j<9;j++)assert(operand[j]==0xa5);
+  if(phase)assert(!memcmp(stack+64,code,sizeof code));
+  trace_before[old_trace%TRACE_LEN]=(TraceEntry){start,start+sizeof code,op,5};
+  assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
