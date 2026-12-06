@@ -819,4 +819,21 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+static void pe32_layout_fixture(void){
+ const uint32_t heap_end=HEAPBASE+HEAPSIZE;
+ assert(valid_image_layout(0x400000,4096,0,512));
+ assert(valid_image_layout(HEAPBASE-4096,4096,4095,4096));
+ assert(valid_image_layout(heap_end,4096,0,0));
+ assert(valid_image_layout(BASESTACK-4096,4096,0,0));
+ assert(!valid_image_layout(HEAPBASE-4095,4096,0,0));
+ assert(!valid_image_layout(HEAPBASE,4096,0,0));
+ assert(!valid_image_layout(heap_end-1,4096,0,0));
+ assert(!valid_image_layout(HEAPBASE-4096,HEAPSIZE+8192,0,0));
+ assert(!valid_image_layout(0x400000,0,0,0));
+ assert(!valid_image_layout(0x400000,64u*1024*1024+1,0,0));
+ assert(!valid_image_layout(0x400000,4096,4096,0));
+ assert(!valid_image_layout(0x400000,4096,0,4097));
+ assert(!valid_image_layout(BASESTACK-4095,4096,0,0));
+ assert(!valid_image_layout(UINT32_MAX-10,4096,0,0));
+}
+int main(void){pe32_layout_fixture();setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
