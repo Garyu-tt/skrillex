@@ -1243,6 +1243,19 @@ static int fp_step(unsigned op,unsigned fs){unsigned m=byte(),g=m>>3&7,k=m&7;dou
   if(op==0xd9&&g==0){return fp_has(k)&&fp_push(fp_get(k));}
   if(op==0xdd&&g==0){fp_mask&=~(1u<<((fp_top+k)&7));return 1;}
   if(!fp_has(0))return 0;
+  if((op==0xdb||op==0xdf)&&(g==5||g==6)){
+   /* Binary64 model: ordered compares and quiet-NaN FUCOMI/P only.
+      Invalid-operation delivery (including signaling NaN) is not modeled. */
+   if(!fp_has(k))return 0;
+   uint64_t u,vbits;memcpy(&u,&fp[fp_top],8);memcpy(&vbits,&fp[(fp_top+k)&7],8);
+   const uint64_t magnitude=UINT64_C(0x7fffffffffffffff),inf=UINT64_C(0x7ff0000000000000),quiet=UINT64_C(0x0008000000000000);
+   unsigned na=(u&magnitude)>inf,nb=(vbits&magnitude)>inf;
+   if((na&&!(u&quiet))||(nb&&!(vbits&quiet))||(g==6&&(na||nb)))return 0;
+   if(na||nb)cflag=zflag=pflag=1;
+   else {double lhs=fp_get(0),rhs=fp_get(k);cflag=lhs<rhs;zflag=lhs==rhs;pflag=0;}
+   oflag=sflag=aflag=0;fp_status&=~0x0200u;
+   return op==0xdb||fp_pop();
+  }
   if(op==0xd9&&m==0xe0){fp_put(0,-fp_get(0));return 1;}
   if(op==0xd9&&m==0xe1){v=fp_get(0);fp_put(0,v<0?-v:v);return 1;}
   if(op==0xd9&&m==0xe4){fp_compare(fp_get(0),0);return 1;}
