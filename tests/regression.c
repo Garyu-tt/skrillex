@@ -216,6 +216,46 @@ static void double_shift_fixture(void){
  assert(steps==9&&!fault);
  free(image);free(stack);image=stack=NULL;size=0;steps=0;
 }
+/* All decoded BT/BTS/BTR/BTC forms must restart on truncated operands or a
+ * partial data mapping, including LOCK and 16-bit operand-size prefixes. */
+static void bit_restart_fixture(void){
+ static const uint8_t exts[]={0xa3,0xab,0xb3,0xbb};
+ uint8_t mem[64],before[64];
+ TraceEntry trace_before[TRACE_LEN];
+ uint32_t regs_before[8];
+ base=0x400000;image=mem;
+ for(unsigned width=16;width<=32;width*=2)for(unsigned locked=0;locked<2;locked++)
+ for(unsigned immediate=0;immediate<2;immediate++)for(unsigned kind=4;kind<=7;kind++){
+  if(locked&&kind==4)continue;
+  for(unsigned seed=0;seed<2;seed++)for(unsigned bit=0;bit<2;bit++){
+   memset(mem,0,sizeof mem);unsigned n=0;
+   if(width==16)mem[n++]=0x66;
+   if(locked)mem[n++]=0xf0;
+   mem[n++]=0x0f;mem[n++]=immediate?0xba:exts[kind-4];unsigned ext_end=n;
+   mem[n++]=immediate?(uint8_t)((kind<<3)|5):0x0d;
+   mem[n++]=0x20;mem[n++]=0;mem[n++]=0x40;mem[n++]=0;
+   if(immediate)mem[n++]=1;
+   mem[32]=(uint8_t)(bit*2);memcpy(before,mem,sizeof mem);
+   for(unsigned cut=ext_end;cut<=n;cut++){
+    memcpy(mem,before,sizeof mem);size=cut==n?32+width/8-1:cut;ip=base;fault=0;
+    for(unsigned i=0;i<8;i++)r[i]=0x12345678u+i;
+    r[1]=1;memcpy(regs_before,r,sizeof r);
+    cflag=!bit;zflag=sflag=oflag=pflag=aflag=dflag=seed;
+    unsigned old_steps=steps,old_trace=trace_count;memcpy(trace_before,trace_ring,sizeof trace_ring);
+    assert(!step()&&fault&&ip==base);
+    assert(!memcmp(mem,before,sizeof mem)&&!memcmp(r,regs_before,sizeof r));
+    assert(cflag==!bit&&zflag==seed&&sflag==seed&&oflag==seed&&pflag==seed&&aflag==seed&&dflag==seed);
+    assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_ring));
+    size=sizeof mem;fault=0;
+    assert(step()&&!fault&&ip==base+n&&steps==old_steps+1&&trace_count==old_trace+1);
+    unsigned expected=kind==4?bit:kind==5?1:kind==6?0:!bit;
+    assert(mem[32]==2*expected);mem[32]=before[32];assert(!memcmp(mem,before,sizeof mem)&&!memcmp(r,regs_before,sizeof r));
+    assert(cflag==bit&&zflag==seed&&sflag==seed&&oflag==seed&&pflag==seed&&aflag==seed&&dflag==seed);
+   }
+  }
+ }
+ image=NULL;size=0;fault=0;
+}
 static void cmpxchg8b_fixture(void){
  static const uint8_t code[]={
   0x0f,0xc7,0x0d,0x00,0x01,0x40,0x00,
@@ -655,4 +695,4 @@ static void d3d_fixture(void){
  assert(d3d_fixture_call(com_token(dev,2),(uint32_t[]){dev},1)==0&&!color_buffer&&!depth_buffer&&!d3d_root.refs);
  d3d_cleanup();free(image);free(stack);free(heap);image=stack=heap=NULL;size=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();bit_restart_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
