@@ -59,6 +59,29 @@ def build(out):
             p.lower(op("POPCOUNT",z,x))
             expected=sum((0x123456789abcdef0+i).bit_count() for i in range(w//64))
             emit_case(c,rows,p,z,64,expected,"POPCOUNT register-derived")
+    # Use runtime register reads, including low limbs that evaluate to zero.
+    # This makes two's-complement subtraction exercise an inter-limb borrow.
+    names=("RAX","RCX","RDX","RBX","RSP","RBP","RSI","RDI")
+    for w in (128,256,512):
+        n=w//64
+        mask=(1<<w)-1
+        seeds=[0x123456789abcdef0+i for i in range(n)]
+        for zero_low in (False,True):
+            for name in ("INT_NEGATE","INT_2COMP"):
+                p=Compiler()
+                x,z=tmp(0,w),tmp(256,w)
+                limbs=[p.read(reg(register)) for register in names[:n]]
+                values=seeds
+                if zero_low:
+                    limbs=[p.binary("ISUB",limb,p.const(seed))
+                           for limb,seed in zip(limbs[:-1],seeds[:-1])]+limbs[-1:]
+                    values=[0]*(n-1)+seeds[-1:]
+                p.put_limbs(x,limbs)
+                p.lower(op(name,z,x))
+                value=sum(limb<<(64*i) for i,limb in enumerate(values))
+                expected=~value if name=="INT_NEGATE" else -value
+                emit_case(c,rows,p,z,w,expected&mask,name+" register-derived")
+
     # Cross-limb SUBPIECE, PIECE and sign/zero extension.
     for offset in (1,7,8,9,15,16,24):
         p=Compiler()
