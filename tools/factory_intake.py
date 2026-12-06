@@ -186,6 +186,12 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
         paths = subprocess.check_output(["git", "-C", str(bare), "ls-tree", "-r", "--name-only", "-z", commit]).decode("utf-8", errors="surrogateescape").split(chr(0))
         paths = [path for path in paths if path]
         artifact_matches = lookup_artifact(artifact, paths) if artifact is not None else None
+    # Reuse the same observations for the family report and queue identity.
+    runtime_hash_cache = {}
+    def runtime_hash(path):
+        if path not in runtime_hash_cache:
+            runtime_hash_cache[path] = sha(root / path)
+        return runtime_hash_cache[path]
     families = []
     for rule in registry["families"]:
         backend = {}
@@ -196,7 +202,7 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
             require(meta["logical_sha256"] == rule["logical_sha256"], "shift proof identity")
             for path, key in (("source/usir.c", "usir_semantics_sha256"),
                               ("source/aarch64_emit.c", "native_emitter_sha256")):
-                backend[path] = {"factory": meta[key], "runtime": sha(root / path)}
+                backend[path] = {"factory": meta[key], "runtime": runtime_hash(path)}
                 backend[path]["exact"] = backend[path]["factory"] == backend[path]["runtime"]
         families.append({"id": rule["id"], "candidate_prs": rule["candidate_prs"],
                          "backend_hashes": backend, "status": "not_admitted",
@@ -215,7 +221,7 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
         require(isinstance(requests, list), "batch requests")
         if all_helpers:
             requests = requests + [{"isa": "rv64", "kind": "helper", "value": n} for n in sorted(index)]
-        runtime_hashes = {p: sha(root / p) for p in ("source/usir.c", "source/aarch64_emit.c")}
+        runtime_hashes = {p: runtime_hash(p) for p in ("source/usir.c", "source/aarch64_emit.c")}
         report["queue"] = build_queue(requests, index, paths, registry, runtime_hashes,
                                       git(root, "rev-parse", "HEAD"))
     return report
