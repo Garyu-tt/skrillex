@@ -845,4 +845,106 @@ static void extension_fetch_restart_fixture(void){
  }
  image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());extension_fetch_restart_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* MOVZX/MOVSX must not write a destination until ModRM, displacement
+ * and source reads have all succeeded. */
+static void mov_extension_restart_fixture(void){
+ uint8_t code[8],data[2]={0x81,0x80};stack=calloc(1,STACKSIZE);assert(stack);
+ for(unsigned extidx=0;extidx<4;extidx++)for(unsigned dst=0;dst<8;dst++)for(unsigned src=0;src<9;src++)for(unsigned seed=0;seed<4;seed++){
+  unsigned ext=(unsigned[]){0xb6,0xb7,0xbe,0xbf}[extidx],width=1+(ext&1),flags=(unsigned[]){0,127,42,85}[seed];
+  uint32_t target=BASESTACK+32;unsigned len=0;
+  code[len++]=0x0f;code[len++]=(uint8_t)ext;
+  code[len++]=(uint8_t)((dst<<3)|(src<8?(0xc0|src):5));
+  if(src==8)for(unsigned j=0;j<4;j++)code[len++]=(uint8_t)(target>>(8*j));
+  memcpy(stack+32,data,sizeof data);image=code;base=0x400000;
+  for(unsigned j=0;j<8;j++)r[j]=0xa580817fu+j*0x101u;
+  uint32_t prior[8],expected[8];memcpy(prior,r,sizeof prior);memcpy(expected,r,sizeof expected);
+  uint32_t raw=src==8?(width==1?data[0]:0x8081u):width==1?(prior[src&3]>>((src&4)?8:0))&255u:prior[src]&65535u;
+  uint32_t sign=width==1?0x80u:0x8000u,mask=width==1?0xffu:0xffffu;
+  expected[dst]=(ext&8)&&(raw&sign)?raw|~mask:raw;
+  cflag=flags&1;zflag=flags>>1&1;sflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
+  unsigned old_steps=steps,old_trace=trace_count;TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+  for(unsigned available=2;available<len;available++){
+   size=available;ip=base;fault=0;
+   assert(!step()&&fault&&ip==base&&!memcmp(r,prior,sizeof prior));
+   assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+   assert(!memcmp(stack+32,data,sizeof data));
+   assert(cflag==(flags&1)&&zflag==(flags>>1&1)&&sflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+  }
+  size=len;ip=base;fault=0;
+  assert(step()&&!fault&&ip==base+len&&!memcmp(r,expected,sizeof expected));
+  assert(steps==old_steps+1&&trace_count==old_trace+1&&!memcmp(stack+32,data,sizeof data));
+  trace_before[old_trace%TRACE_LEN]=(TraceEntry){base,base+len,0x0f,flags&15};
+  assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(cflag==(flags&1)&&zflag==(flags>>1&1)&&sflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+ }
+ /* The code remains mapped in stack while the source mapping is extended
+  * after the fault, so the exact same instruction can be retried. */
+ for(unsigned extidx=0;extidx<4;extidx++)for(unsigned dst=0;dst<8;dst++)for(unsigned flags=0;flags<128;flags++){
+  unsigned ext=(unsigned[]){0xb6,0xb7,0xbe,0xbf}[extidx],width=1+(ext&1);
+  uint32_t start=BASESTACK+64;image=data;base=0x400000;size=width-1;
+  uint8_t *ins=stack+64;ins[0]=0x0f;ins[1]=(uint8_t)ext;ins[2]=(uint8_t)((dst<<3)|5);
+  for(unsigned j=0;j<4;j++)ins[3+j]=(uint8_t)(base>>(8*j));
+  for(unsigned j=0;j<8;j++)r[j]=0xa5a5a5a5u+j;
+  uint32_t prior[8];memcpy(prior,r,sizeof prior);
+  uint8_t instruction_before[7];memcpy(instruction_before,ins,sizeof instruction_before);
+  cflag=flags&1;zflag=flags>>1&1;sflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
+  unsigned old_steps=steps,old_trace=trace_count;TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+  ip=start;fault=0;
+  assert(!step()&&fault&&ip==start&&!memcmp(r,prior,sizeof prior));
+  assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(cflag==(flags&1)&&zflag==(flags>>1&1)&&sflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+  assert(!memcmp(ins,instruction_before,sizeof instruction_before)&&data[0]==0x81&&data[1]==0x80);
+  size=width;fault=0;
+  prior[dst]=width==1?(ext&8?0xffffff81u:0x81u):(ext&8?0xffff8081u:0x8081u);
+  assert(step()&&!fault&&ip==start+7&&!memcmp(r,prior,sizeof prior));
+  assert(steps==old_steps+1&&trace_count==old_trace+1);
+  trace_before[old_trace%TRACE_LEN]=(TraceEntry){start,start+7,0x0f,flags&15};
+  assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(cflag==(flags&1)&&zflag==(flags>>1&1)&&sflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+  assert(!memcmp(ins,instruction_before,sizeof instruction_before)&&data[0]==0x81&&data[1]==0x80);
+ }
+ free(stack);image=stack=NULL;size=0;fault=0;
+}
+/* CMOVcc fetches its source even when the condition is false. */
+static void cmov_restart_fixture(void){
+ uint8_t code[7],data[4]={0x78,0x56,0x34,0x92};stack=calloc(1,STACKSIZE);assert(stack);
+ for(unsigned cc=0;cc<16;cc++)for(unsigned flags=0;flags<128;flags++)for(unsigned mode=0;mode<2;mode++){
+  unsigned dst=(flags>>4)&7,src=flags&7;
+  unsigned c=flags&1,z=flags>>1&1,s=flags>>2&1,o=flags>>3&1,p=flags>>4&1;
+  unsigned even[]={o,c,z,c||z,s,p,s!=o,z||s!=o};
+  unsigned take=even[cc>>1]^(cc&1);
+  cflag=c;zflag=z;sflag=s;oflag=o;pflag=p;aflag=flags>>5&1;dflag=flags>>6&1;
+  for(unsigned j=0;j<8;j++)r[j]=0xa5812340u+j;
+  uint32_t before[8],expected[8];memcpy(before,r,sizeof before);memcpy(expected,r,sizeof expected);
+  unsigned len=mode?7:3;code[0]=0x0f;code[1]=(uint8_t)(0x40+cc);code[2]=(uint8_t)((dst<<3)|(mode?5:0xc0|src));
+  uint32_t target=BASESTACK+32;for(unsigned j=0;j<4;j++)code[3+j]=(uint8_t)(target>>(8*j));
+  memcpy(stack+32,data,sizeof data);image=code;base=0x400000;
+  if(take)expected[dst]=mode?0x92345678u:before[src];
+  unsigned old_steps=steps,old_trace=trace_count;TraceEntry saved[TRACE_LEN];memcpy(saved,trace_ring,sizeof saved);
+  for(unsigned n=2;n<len;n++){
+   size=n;ip=base;fault=0;assert(!step()&&fault&&ip==base&&!memcmp(r,before,sizeof before));
+   assert(steps==old_steps&&trace_count==old_trace&&!memcmp(saved,trace_ring,sizeof saved));
+   assert(cflag==c&&zflag==z&&sflag==s&&oflag==o&&pflag==p&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+  }
+  size=len;ip=base;fault=0;assert(step()&&!fault&&ip==base+len&&!memcmp(r,expected,sizeof expected));
+  assert(steps==old_steps+1&&trace_count==old_trace+1&&!memcmp(stack+32,data,sizeof data));
+  saved[old_trace%TRACE_LEN]=(TraceEntry){base,base+len,0x0f,flags&15};assert(!memcmp(saved,trace_ring,sizeof saved));
+  assert(cflag==c&&zflag==z&&sflag==s&&oflag==o&&pflag==p&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+  if(!mode)continue;
+  /* Memory source must be fetched even when the condition is false. */
+  uint32_t start=BASESTACK+64;uint8_t *ins=stack+64;memcpy(ins,code,7);
+  for(unsigned j=0;j<4;j++)ins[3+j]=(uint8_t)(base>>(8*j));
+  image=data;memcpy(r,before,sizeof before);old_steps=steps;old_trace=trace_count;memcpy(saved,trace_ring,sizeof saved);
+  for(unsigned n=0;n<4;n++){
+   size=n;ip=start;fault=0;assert(!step()&&fault&&ip==start&&!memcmp(r,before,sizeof before));
+   assert(steps==old_steps&&trace_count==old_trace&&!memcmp(saved,trace_ring,sizeof saved));
+   assert(cflag==c&&zflag==z&&sflag==s&&oflag==o&&pflag==p&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+  }
+  size=4;fault=0;assert(step()&&!fault&&ip==start+7&&!memcmp(r,expected,sizeof expected));
+  assert(steps==old_steps+1&&trace_count==old_trace+1&&data[0]==0x78&&data[1]==0x56&&data[2]==0x34&&data[3]==0x92);
+  saved[old_trace%TRACE_LEN]=(TraceEntry){start,start+7,0x0f,flags&15};assert(!memcmp(saved,trace_ring,sizeof saved));
+  assert(cflag==c&&zflag==z&&sflag==s&&oflag==o&&pflag==p&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+ }
+ free(stack);image=stack=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());extension_fetch_restart_fixture();mov_extension_restart_fixture();cmov_restart_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
