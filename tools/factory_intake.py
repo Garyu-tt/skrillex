@@ -97,7 +97,7 @@ def audit(root, archive, registry, helper=None, artifact=None):
         commit = registry["source_commit"]
         require(git(tmp, "rev-parse", commit + "^{tree}") == registry["source_tree"], "source tree")
         require(int(git(tmp, "rev-list", "--count", commit)) == receipt["source_history_commits"], "source history")
-        paths = subprocess.check_output(["git", "-C", tmp, "ls-tree", "-r", "--name-only", "-z", commit]).decode("utf-8", errors="surrogateescape").split("\\0")
+        paths = subprocess.check_output(["git", "-C", tmp, "ls-tree", "-r", "--name-only", "-z", commit]).decode("utf-8", errors="surrogateescape").split(chr(0))
         paths = [path for path in paths if path]
         artifact_matches = lookup_artifact(artifact, paths) if artifact is not None else None
     families = []
