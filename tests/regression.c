@@ -3,6 +3,9 @@
 #include "../source/main.c"
 #undef main
 #include <assert.h>
+#if defined(__x86_64__) && defined(__SSE2__)
+#include <xmmintrin.h>
+#endif
 /* Nonzero masked full-width ROL/ROR update CF even when data is unchanged.
  * Full-ring RCL/RCR and a masked zero count leave CF unchanged. */
 static void rotate_full_width_fixture(void){
@@ -1149,4 +1152,31 @@ static void fprem_signed_zero_dispatch_fixture(void){
  }
  image=NULL;size=0;fault=0;fp_top=fp_mask=fp_status=0;fp_control=0x37f;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());fprem1_nonfinite_dispatch_fixture();fprem_signed_zero_dispatch_fixture();fprem1_mixed_scale_fixture();fprem1_stack_mask_fixture();fprem1_half_neighbors_fixture();fprem_complete_fixture();fprem_gap_fixture();fprem_significand_fixture();fprem1_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Both complete remainder helpers must preserve exact subnormal bits even
+ * when the x86-64 host uses flush-to-zero (FTZ). On other hosts the same
+ * integer oracle checks ordinary execution. Restore MXCSR before assertions. */
+static void fprem_host_flush_fixture(void){
+ const uint64_t sign=UINT64_C(1)<<63;
+#if defined(__x86_64__) && defined(__SSE2__)
+ unsigned saved=_mm_getcsr();
+#endif
+ for(unsigned a=0;a<128;a++)for(unsigned b=1;b<128;b++)
+ for(unsigned signs=0;signs<4;signs++)for(unsigned nearest=0;nearest<2;nearest++){
+  uint64_t xb=a|(signs&1?sign:0),yb=b|(signs&2?sign:0);
+  unsigned q=a/b,r=a%b,up=nearest&&(2*r>b||(2*r==b&&(q&1)));
+  if(up){q++;r=b-r;}
+  uint64_t expected=r|((!!(signs&1)!=!!up)?sign:0),actual;
+  double x,y,z;unsigned cc;
+  memcpy(&x,&xb,8);memcpy(&y,&yb,8);
+#if defined(__x86_64__) && defined(__SSE2__)
+  _mm_setcsr(saved|0x8000u);
+#endif
+  int ok=nearest?fp_rem1_complete(x,y,&z,&cc):fp_rem_complete(x,y,&z,&cc);
+#if defined(__x86_64__) && defined(__SSE2__)
+  _mm_setcsr(saved);
+#endif
+  assert(ok);memcpy(&actual,&z,8);
+  assert(actual==expected&&cc==(((q&4)<<6)|((q&2)<<13)|((q&1)<<9)));
+ }
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());fprem_host_flush_fixture();fprem1_nonfinite_dispatch_fixture();fprem_signed_zero_dispatch_fixture();fprem1_mixed_scale_fixture();fprem1_stack_mask_fixture();fprem1_half_neighbors_fixture();fprem_complete_fixture();fprem_gap_fixture();fprem_significand_fixture();fprem1_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
