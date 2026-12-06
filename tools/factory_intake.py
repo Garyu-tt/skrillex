@@ -20,8 +20,11 @@ def unique_json_fields(pairs):
         result[key] = value
     return result
 
+def reject_json_constant(token):
+    raise ValueError("non-JSON constant: " + token)
+
 def read(path):
-    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_json_fields)
+    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_json_fields, parse_constant=reject_json_constant)
 
 def require(condition, message):
     if not condition:
@@ -34,7 +37,7 @@ def read_batch(path):
             require(key not in result, "duplicate batch field: " + key)
             result[key] = value
         return result
-    requests = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_fields)
+    requests = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_fields, parse_constant=reject_json_constant)
     require(isinstance(requests, list), "batch requests must be an array")
     return requests
 
@@ -43,7 +46,7 @@ def read_pinned(path, expected):
     # Validate the very bytes that will be parsed, rather than a separate read.
     data = path.read_bytes()
     require(hashlib.sha256(data).hexdigest() == expected, path.name + " hash")
-    return json.loads(data.decode("utf-8"), object_pairs_hook=unique_json_fields)
+    return json.loads(data.decode("utf-8"), object_pairs_hook=unique_json_fields, parse_constant=reject_json_constant)
 
 def snapshot_bundle(source, destination, expected):
     """Hash the private copy that Git will actually read."""
