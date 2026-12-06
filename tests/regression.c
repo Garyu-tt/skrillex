@@ -819,4 +819,24 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Independent modulo-2^32 oracle for the threshold-graph integer primitives. */
+static void graph_reference_pair(uint32_t a,uint32_t b){
+ assert(ga(a,b)==(uint32_t)((uint64_t)a+b));
+ assert(gs(a,b)==(uint32_t)((uint64_t)a-b));
+ assert(gx(a,b)==(a^b));
+}
+static void graph_reference_fixture(void){
+ const uint32_t edges[]={0,1,2,0xff,0xffff,0x7fffffffu,0x80000000u,0xaaaaaaaau,0x55555555u,UINT32_MAX};
+ for(unsigned i=0;i<sizeof edges/sizeof edges[0];i++)for(unsigned j=0;j<sizeof edges/sizeof edges[0];j++)graph_reference_pair(edges[i],edges[j]);
+ for(unsigned a=0;a<256;a++)for(unsigned b=0;b<256;b++)graph_reference_pair(a,b);
+ for(unsigned i=0;i<32;i++)for(unsigned j=0;j<32;j++){
+  uint32_t a=(UINT32_C(1)<<i)-1,b=UINT32_C(1)<<j;
+  graph_reference_pair(a,b);graph_reference_pair(b,a);
+ }
+ uint32_t state=UINT32_C(0x5eeda123);
+ for(unsigned i=0;i<4096;i++){
+  state=state*UINT32_C(1664525)+UINT32_C(1013904223);uint32_t a=state;
+  state=state*UINT32_C(1664525)+UINT32_C(1013904223);graph_reference_pair(a,state);
+ }
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());graph_reference_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
