@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 #ifndef SKRILLEX_AARCH64_EMIT_H
 #define SKRILLEX_AARCH64_EMIT_H
 
