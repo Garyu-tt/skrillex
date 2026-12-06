@@ -834,6 +834,13 @@ static void push_register_restart_fixture(void){
   uint32_t prior[8],expected[8];memcpy(prior,r,sizeof prior);memcpy(expected,r,sizeof expected);expected[4]=base;
   TraceEntry saved[TRACE_LEN];memcpy(saved,trace_ring,sizeof saved);
   unsigned old_steps=steps,old_trace=trace_count;
+  /* The lower mapping boundary must reject a store even if its last three bytes fit. */
+  image=data+2;base=data_base+1;size=3;ip=start;fault=0;
+  assert(!step()&&fault&&ip==start&&!memcmp(r,prior,sizeof prior));
+  for(unsigned j=0;j<sizeof data;j++)assert(data[j]==0xa5);
+  assert(steps==old_steps&&trace_count==old_trace&&!memcmp(saved,trace_ring,sizeof saved));
+  assert(cflag==(flags&1)&&zflag==(flags>>1&1)&&sflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+  image=data+1;base=data_base;
   for(unsigned n=0;n<4;n++){
    size=n;ip=start;fault=0;
    assert(!step()&&fault&&ip==start&&!memcmp(r,prior,sizeof prior));
