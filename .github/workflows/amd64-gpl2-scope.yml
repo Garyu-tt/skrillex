@@ -36,3 +36,9 @@ jobs:
           for t in machine x64-lift translated-x64 x64-aot x64-paged x64-system-cr3 x64-system-stack pe64-image; do
             "build/$t"
           done
+      - name: AArch64 system stack regression
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu qemu-user
+          make -j2 CROSS_CC=aarch64-linux-gnu-gcc build/aarch64/x64-system-stack
+          qemu-aarch64 build/aarch64/x64-system-stack
