@@ -33,3 +33,21 @@ jobs:
           assert r['artifact_matches']
           assert all(not a['runtime_admitted'] for a in r['artifact_matches'])
           PY
+          cat > /tmp/factory-batch.json <<'JSON'
+          [{"isa":"amd64","kind":"opcode","value":"66 c1 eb 04"},{"isa":"amd64","kind":"opcode","value":"66c1eb04"},{"isa":"amd64","kind":"opcode","value":"90"},{"isa":"any","kind":"artifact","value":"x64_uied_shift.h"}]
+          JSON
+          python3 tools/factory_intake.py --archive _factory_archive/archive/factory-r112 --all-helpers --batch /tmp/factory-batch.json > /tmp/factory-queue.json
+          python3 - <<'PY'
+          import json
+          from collections import Counter
+          q=json.load(open('/tmp/factory-queue.json'))['queue']
+          counts=Counter(t['status'] for t in q['tasks'] if t['isa']=='rv64')
+          assert counts=={'factory_qualified':1016,'not_qualified':115}
+          assert q['requests']==1135
+          assert len({t['id'] for t in q['tasks']})==q['task_count']
+          assert q['runtime_admitted']==0 and not any(t['runtime_admitted'] for t in q['tasks'])
+          assert sum(t['kind']=='family' for t in q['tasks'])==1
+          assert sum(t['status']=='unmapped' for t in q['tasks'])==1
+          assert any(t['status']=='source_candidate_only' for t in q['tasks'])
+          print(counts, 'total tasks', q['task_count'])
+          PY
