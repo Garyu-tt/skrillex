@@ -215,11 +215,21 @@ static int cmpxchg8b(unsigned fs){
  else{r[0]=lo;r[2]=hi;}
  return !fault;
 }
+/* Rebased from fix/immediate-push-fault-1204; commit ESP only after
+ * operand fetch and the entire destination mapping succeed. */
+static int push_immediate(unsigned op,unsigned width){
+ uint32_t v=op==0x68?(width==2?imm16():imm()):(uint32_t)(int32_t)(int8_t)byte();
+ if(fault)return 0;
+ uint32_t next=gs(r[4],width);uint8_t*p=ptr(next,width);
+ if(!p)return 0;
+ for(unsigned i=0;i<width;i++)p[i]=(uint8_t)(v>>(8*i));
+ r[4]=next;return 1;
+}
 static int step16(unsigned op,unsigned fs){unsigned m,g;uint32_t a,b,v;Operand o;
  if(op>=0xb8&&op<=0xbf){put16((Operand){1,op&7,0},imm16());return !fault;}
  if(op>=0x50&&op<=0x57){v=r[op-0x50]&65535;r[4]=gs(r[4],2);put16((Operand){0,0,r[4]},v);return !fault;}
  if(op>=0x58&&op<=0x5f){v=get16((Operand){0,0,r[4]});r[4]=ga(r[4],2);put16((Operand){1,op-0x58,0},v);return !fault;}
- if(op==0x68||op==0x6a){v=op==0x68?imm16():(uint32_t)(int32_t)(int8_t)byte();r[4]=gs(r[4],2);put16((Operand){0,0,r[4]},v);return !fault;}
+ if(op==0x68||op==0x6a)return push_immediate(op,2);
  if(op>=0x40&&op<=0x4f){unsigned old=cflag;o=(Operand){1,op&7,0};v=alu16(op<0x48?0:5,get16(o),1);put16(o,v);cflag=old;return !fault;}
  if(op==0x0f){m=byte();if(m==0xa4||m==0xa5||m==0xac||m==0xad)return double_shift(m,fs,16);if(m==0xa3||m==0xab||m==0xb3||m==0xbb||m==0xba)return bit_op(m,fs,16,0);if(m==0xbc||m==0xbd)return bit_scan(m,fs,16);if(m==0xc7)return cmpxchg8b(fs);if(m==0xc0||m==0xc1)return xadd(m,fs,1,0);if(m==0xb0||m==0xb1)return cmpxchg(m,fs,1,0);if(m==0xaf){m=byte();o=decode(m,fs);g=m>>3&7;return imul16((Operand){1,g,0},(int16_t)r[g],(int16_t)get16(o));}return 0;}
  if(op==0xf7){m=byte();g=m>>3&7;o=decode(m,fs);a=get16(o);if(fault)return 0;
@@ -1307,7 +1317,7 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  }
  if(op>=0xd8&&op<=0xdf&&!os16){if(!fp_step(op,fs))goto unsupported;goto completed;}
  if(op==0x9b&&!os16)goto completed;
- if(os16){if(!step16(op,fs))goto unsupported;goto completed;}
+ if(os16){if(!step16(op,fs)){if(fault&&(op==0x68||op==0x6a)){ip=start;goto completed;}goto unsupported;}goto completed;}
  if(op>=0x50&&op<=0x57&&!fs){v=r[op-0x50];push(v);}
  else if(op>=0x58&&op<=0x5f&&!fs){v=pop();r[op-0x58]=v;}
  else if(op>=0xb8&&op<=0xbf&&!fs)r[op-0xb8]=imm();
@@ -1320,7 +1330,7 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  case 0x60:v=r[4];for(unsigned j=0;j<8;j++)push(j==4?v:r[j]);break;
  case 0x61:for(int j=7;j>=0;j--){v=pop();if(j!=4)r[j]=v;}break;
  case 0xe0:case 0xe1:case 0xe2:case 0xe3:v=(uint32_t)(int32_t)(int8_t)byte();if(op!=0xe3)r[1]=gs(r[1],1);if(op==0xe3?!r[1]:r[1]&&(op==0xe2||(op==0xe1?zflag:!zflag)))ip=ga(ip,v);break;
- case 0x68:v=imm();push(v);break;case 0x6a:v=(uint32_t)(int32_t)(int8_t)byte();push(v);break;
+ case 0x68:case 0x6a:if(!push_immediate(op,4))ip=start;break;
  case 0xe8:v=imm();push(ip);ip=ga(ip,v);break;case 0xe9:v=imm();if(fault){ip=start;goto completed;}ip=ga(ip,v);break;case 0xeb:v=(uint32_t)(int32_t)(int8_t)byte();if(fault){ip=start;goto completed;}ip=ga(ip,v);break;
  case 0x9c:v=2|cflag|(pflag<<2)|(aflag<<4)|(zflag<<6)|(sflag<<7)|(dflag<<10)|(oflag<<11)|0x200;a=gs(r[4],4);write32(a,v);if(fault){ip=start;break;}r[4]=a;break;
  case 0x9d:v=read32(r[4]);if(fault){ip=start;break;}r[4]=ga(r[4],4);cflag=v&1;pflag=v>>2&1;aflag=v>>4&1;zflag=v>>6&1;sflag=v>>7&1;dflag=v>>10&1;oflag=v>>11&1;break;
