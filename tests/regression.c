@@ -822,11 +822,13 @@ static void rep_scas_restart_fixture(void){
 /* MOV immediate register forms must not change the destination on a short fetch. */
 static void mov_reg_immediate_restart_fixture(void){
  uint8_t code[6];base=0x400000;image=code;
+ static const uint32_t values[]={0,1,0x7f,0x80,0xff,0x100,0x7fffffffu,0x80000000u,0xffffffffu,0x89abcdefu};
  for(unsigned width=1;width<=4;width*=4)for(unsigned prefix=0;prefix<=(width==1);prefix++)
- for(unsigned reg=0;reg<8;reg++)for(unsigned flags=0;flags<128;flags++)for(unsigned cut=0;cut<width;cut++){
+ for(unsigned reg=0;reg<8;reg++)for(unsigned flags=0;flags<128;flags++)for(unsigned cut=0;cut<width;cut++)
+ for(unsigned sample=0;sample<sizeof values/sizeof values[0];sample++){
   unsigned len=0;if(prefix)code[len++]=0x64;
   unsigned op=(width==1?0xb0:0xb8)+reg;code[len++]=(uint8_t)op;
-  unsigned operand_start=len;const uint32_t value=0x89abcdefu;
+  unsigned operand_start=len;const uint32_t value=values[sample];
   for(unsigned j=0;j<width;j++)code[len++]=(uint8_t)(value>>(8*j));
   uint8_t original[6];memcpy(original,code,len);
   for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
