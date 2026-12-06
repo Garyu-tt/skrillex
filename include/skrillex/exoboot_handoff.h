@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 #ifndef SKR_EXOBOOT_HANDOFF_H
 #define SKR_EXOBOOT_HANDOFF_H
 #include <stddef.h>
