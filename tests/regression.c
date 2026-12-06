@@ -998,4 +998,35 @@ static void fprem1_half_neighbors_fixture(void){
   assert(bits==expected&&cc==(((quotient&4)<<6)|((quotient&2)<<13)|((quotient&1)<<9)));
  }
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());fprem1_half_neighbors_fixture();fprem_complete_fixture();fprem_gap_fixture();fprem_significand_fixture();fprem1_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* FPREM1: every ring occupancy, both operand signs and finite refusal boundaries.
+ * The binary64 model does not implement partial reduction or x87 exceptions. */
+static void fprem1_stack_mask_fixture(void){
+ uint8_t code[]={0xd9,0xf5};
+ image=code;base=0x400000;size=sizeof code;
+ for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)
+ for(unsigned kind=0;kind<4;kind++)for(unsigned signs=0;signs<4;signs++){
+  double x=kind==0?7.5:kind==1?5.:kind==2?1.:0x1p65;
+  double y=kind==2?0.:2.;
+  if(signs&1)x=-x;
+  if(signs&2)y=-y;
+  fp_top=top;fp_mask=mask;fp_control=(uint16_t)(0x37f|((mask&3)<<10));fp_status=0x477f;
+  for(unsigned i=0;i<8;i++)fp[i]=(double)i+10.;
+  fp[top]=x;fp[(top+1)&7]=y;
+  double expected[8];memcpy(expected,fp,sizeof expected);
+  unsigned needed=(1u<<top)|(1u<<((top+1)&7));
+  int ok=kind<2&&(mask&needed)==needed;
+  if(ok)expected[top]=kind==0?(signs&1?0.5:-0.5):(signs&1?-1.:1.);
+  unsigned old_steps=steps,old_trace=trace_count;
+  TraceEntry old_ring[TRACE_LEN];memcpy(old_ring,trace_ring,sizeof old_ring);
+  ip=base;fault=0;
+  assert(step()==ok&&!fault);
+  assert(fp_top==top&&fp_mask==mask&&fp_control==(0x37fu|((mask&3)<<10)));
+  assert(!memcmp(fp,expected,sizeof fp));
+  assert(fp_status==(ok?(0x007fu|(kind==0?0x100u:0x4000u)):0x477fu));
+  assert(steps==old_steps+(unsigned)ok&&trace_count==old_trace+(unsigned)ok);
+  if(ok)assert(ip==base+2);
+  else assert(!memcmp(old_ring,trace_ring,sizeof old_ring));
+ }
+ image=NULL;size=0;fault=0;fp_top=fp_mask=fp_status=0;fp_control=0x37f;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());fprem1_stack_mask_fixture();fprem1_half_neighbors_fixture();fprem_complete_fixture();fprem_gap_fixture();fprem_significand_fixture();fprem1_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
