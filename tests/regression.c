@@ -819,4 +819,77 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* CBW and CWD preserve flags, upper register halves and unrelated registers. */
+static void cbw_cwd_fixture(void){
+ for(unsigned op=0x98;op<=0x99;op++)for(unsigned ax=0;ax<65536;ax++)for(unsigned seed=0;seed<=127;seed+=(ax==0||ax==0x7f||ax==0x80||ax==0xff||ax==0x100||ax==0x7fff||ax==0x8000||ax==0xffff)?1:127){
+  uint8_t code[]={0x66,(uint8_t)op};
+  image=code;base=0x400000;size=sizeof code;ip=base;fault=0;
+  for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j*0x11110001u;
+  r[0]=0xa5a50000u|ax;
+  uint32_t expected[8];memcpy(expected,r,sizeof expected);
+  if(op==0x98)expected[0]=0xa5a50000u|(ax&255u)|((ax&128u)?0xff00u:0u);
+  else expected[2]=(r[2]&0xffff0000u)|((ax&0x8000u)?0xffffu:0u);
+  cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
+  unsigned old_steps=steps,old_trace=trace_count;
+  assert(step()&&!fault&&ip==base+2&&!memcmp(expected,r,sizeof expected));
+  assert((cflag|zflag<<1|sflag<<2|oflag<<3|pflag<<4|aflag<<5|dflag<<6)==seed);
+  assert(steps==old_steps+1&&trace_count==old_trace+1);
+  const TraceEntry *entry=&trace_ring[old_trace%TRACE_LEN];
+  assert(entry->from==base&&entry->to==base+2&&entry->op==op&&entry->flags==(seed&15));
+  assert(code[0]==0x66&&code[1]==op);
+ }
+ image=NULL;size=0;fault=0;dflag=0;
+}
+
+/* CWDE and CDQ: sign extension of AX/EAX, no flags or unrelated register writes. */
+static void cwde_cdq_fixture(void){
+ const uint32_t high[]={0,0x12340000u,0x80000000u,0xffff0000u};
+ for(unsigned op=0x98;op<=0x99;op++)for(unsigned h=0;h<4;h++)for(unsigned ax=0;ax<65536;ax++){
+  uint8_t code[]={(uint8_t)op};
+  image=code;base=0x400000;size=sizeof code;ip=base;fault=0;
+  for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j*0x11110001u;
+  r[0]=high[h]|ax;
+  uint32_t expected[8];memcpy(expected,r,sizeof expected);
+  if(op==0x98)expected[0]=ax|((ax&0x8000u)?0xffff0000u:0u);
+  else expected[2]=h>=2?UINT32_MAX:0u;
+  unsigned seed=(ax+37u*h)&127u;
+  cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
+  unsigned old_steps=steps,old_trace=trace_count;
+  assert(step()&&!fault&&ip==base+1&&!memcmp(expected,r,sizeof expected));
+  assert((cflag|zflag<<1|sflag<<2|oflag<<3|pflag<<4|aflag<<5|dflag<<6)==seed);
+  assert(steps==old_steps+1&&trace_count==old_trace+1);
+  const TraceEntry *entry=&trace_ring[old_trace%TRACE_LEN];
+  assert(entry->from==base&&entry->to==base+1&&entry->op==op&&entry->flags==(seed&15));
+  assert(code[0]==op);
+ }
+ image=NULL;size=0;fault=0;dflag=0;
+}
+/* Word-width sign extension must preserve independently varied upper halves. */
+static void cbw_cwd_upper_halves_fixture(void){
+ const uint32_t upper[]={0,0x00010000u,0x80000000u,0xffff0000u};
+ const unsigned ax_values[]={0,0x7f,0x80,0xff,0x100,0x7fff,0x8000,0xffff};
+ for(unsigned op=0x98;op<=0x99;op++)for(unsigned i=0;i<4;i++)for(unsigned j=0;j<4;j++)for(unsigned k=0;k<8;k++)for(unsigned seed=0;seed<128;seed++)for(unsigned padded=0;padded<2;padded++){
+  unsigned ax=ax_values[k];uint8_t code[]={0x66,(uint8_t)op,0xa5,0x5a};
+  image=code;base=0x400000;size=padded?sizeof code:2;ip=base;fault=0;
+  for(unsigned n=0;n<8;n++)r[n]=0x12345678u+n*0x11110001u;
+  r[0]=upper[i]|ax;r[2]=upper[j]|0x5aa5u;
+  uint32_t expected[8];memcpy(expected,r,sizeof expected);
+  if(op==0x98)expected[0]=upper[i]|(ax&255u)|((ax&128u)?0xff00u:0u);
+  else expected[2]=upper[j]|((ax&0x8000u)?0xffffu:0u);
+  cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
+  for(unsigned slot=0;slot<TRACE_LEN;slot++)trace_ring[slot]=(TraceEntry){0x1000u+slot,0x2000u+slot,0x90u+slot,slot&15u};
+  TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+  unsigned old_steps=steps,old_trace=trace_count;
+  assert(step()&&!fault&&ip==base+2&&!memcmp(expected,r,sizeof expected));
+  assert((cflag|zflag<<1|sflag<<2|oflag<<3|pflag<<4|aflag<<5|dflag<<6)==seed);
+  assert(steps==old_steps+1&&trace_count==old_trace+1);
+  const TraceEntry *entry=&trace_ring[old_trace%TRACE_LEN];
+  assert(entry->from==base&&entry->to==base+2&&entry->op==op&&entry->flags==(seed&15));
+  trace_before[old_trace%TRACE_LEN]=(TraceEntry){base,base+2,op,seed&15u};
+  assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(code[0]==0x66&&code[1]==op&&code[2]==0xa5&&code[3]==0x5a);
+  assert(image==code&&base==0x400000&&size==(padded?sizeof code:2));
+ }
+ image=NULL;size=0;fault=0;dflag=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();cbw_cwd_fixture();cwde_cdq_fixture();cbw_cwd_upper_halves_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
