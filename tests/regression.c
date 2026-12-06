@@ -868,9 +868,9 @@ static void cwde_cdq_fixture(void){
 static void cbw_cwd_upper_halves_fixture(void){
  const uint32_t upper[]={0,0x00010000u,0x80000000u,0xffff0000u};
  const unsigned ax_values[]={0,0x7f,0x80,0xff,0x100,0x7fff,0x8000,0xffff};
- for(unsigned op=0x98;op<=0x99;op++)for(unsigned i=0;i<4;i++)for(unsigned j=0;j<4;j++)for(unsigned k=0;k<8;k++)for(unsigned seed=0;seed<128;seed++){
-  unsigned ax=ax_values[k];uint8_t code[]={0x66,(uint8_t)op};
-  image=code;base=0x400000;size=sizeof code;ip=base;fault=0;
+ for(unsigned op=0x98;op<=0x99;op++)for(unsigned i=0;i<4;i++)for(unsigned j=0;j<4;j++)for(unsigned k=0;k<8;k++)for(unsigned seed=0;seed<128;seed++)for(unsigned padded=0;padded<2;padded++){
+  unsigned ax=ax_values[k];uint8_t code[]={0x66,(uint8_t)op,0xa5,0x5a};
+  image=code;base=0x400000;size=padded?sizeof code:2;ip=base;fault=0;
   for(unsigned n=0;n<8;n++)r[n]=0x12345678u+n*0x11110001u;
   r[0]=upper[i]|ax;r[2]=upper[j]|0x5aa5u;
   uint32_t expected[8];memcpy(expected,r,sizeof expected);
@@ -887,7 +887,8 @@ static void cbw_cwd_upper_halves_fixture(void){
   assert(entry->from==base&&entry->to==base+2&&entry->op==op&&entry->flags==(seed&15));
   trace_before[old_trace%TRACE_LEN]=(TraceEntry){base,base+2,op,seed&15u};
   assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
-  assert(code[0]==0x66&&code[1]==op);
+  assert(code[0]==0x66&&code[1]==op&&code[2]==0xa5&&code[3]==0x5a);
+  assert(image==code&&base==0x400000&&size==(padded?sizeof code:2));
  }
  image=NULL;size=0;fault=0;dflag=0;
 }
