@@ -819,4 +819,32 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Signed register bit offsets cross operand boundaries; refusal must not write. */
+static void bit_offset_memory_matrix(void){
+ uint8_t data[40],expected[40];uint32_t regs[8];
+ image=data;base=0x400000;
+ for(unsigned width=16;width<=32;width*=2)for(unsigned kind=0;kind<4;kind++)
+ for(unsigned i=0;i<8;i++)for(unsigned old=0;old<2;old++)
+ for(unsigned locked=0;locked<2;locked++)for(unsigned short_read=0;short_read<2;short_read++){
+  const int w=(int)width;
+  const int offsets[]={-2*w,-w-1,-w,-1,0,w-1,w,2*w};
+  const int words[]={-2,-2,-1,-1,0,0,1,2};
+  const unsigned bits[]={0,width-1,0,width-1,0,width-1,0,0};
+  const unsigned ext[]={0xa3,0xab,0xb3,0xbb};
+  const unsigned bytes=width/8,at=(unsigned)(16+words[i]*(int)bytes);
+  const unsigned bitbyte=at+bits[i]/8,mask=1u<<(bits[i]%8);
+  memset(data,0xa5,sizeof data);data[0]=0x08; /* [EAX], ECX */
+  data[bitbyte]=(uint8_t)((data[bitbyte]&~mask)|(old?mask:0));
+  memcpy(expected,data,sizeof data);
+  for(unsigned j=0;j<8;j++)r[j]=0xdead0000u+j;
+  r[0]=base+16;r[1]=width==16?0xbeef0000u|(uint16_t)offsets[i]:(uint32_t)offsets[i];
+  memcpy(regs,r,sizeof regs);ip=base;size=short_read?at+bytes-1:sizeof data;fault=0;cflag=1-old;
+  const unsigned illegal=locked&&kind==0,ok=!illegal&&!short_read;
+  if(ok&&kind){const unsigned next=kind==1?1:kind==2?0:1-old;expected[bitbyte]=(uint8_t)((expected[bitbyte]&~mask)|(next?mask:0));}
+  assert(bit_op(ext[kind],0,width,locked)==(int)ok);
+  assert(fault==(int)(!illegal&&short_read)&&ip==base+1&&cflag==(ok?old:1-old));
+  assert(!memcmp(data,expected,sizeof data)&&!memcmp(r,regs,sizeof regs));
+ }
+ memset(r,0,sizeof r);image=NULL;size=0;fault=0;cflag=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());bit_offset_memory_matrix();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
