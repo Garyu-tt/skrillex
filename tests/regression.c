@@ -1117,4 +1117,36 @@ static void fprem1_nonfinite_dispatch_fixture(void){
  }
  image=NULL;size=0;fault=0;fp_top=fp_mask=fp_status=0;fp_control=0x37f;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());fprem1_nonfinite_dispatch_fixture();fprem1_mixed_scale_fixture();fprem1_stack_mask_fixture();fprem1_half_neighbors_fixture();fprem_complete_fixture();fprem_gap_fixture();fprem_significand_fixture();fprem1_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Both complete remainder opcodes must retire a signed-zero dividend
+ * without losing its sign, even with extreme finite nonzero divisors. */
+static void fprem_signed_zero_dispatch_fixture(void){
+ const uint64_t ds[]={UINT64_C(1),UINT64_C(0xfffffffffffff),UINT64_C(0x10000000000000),UINT64_C(0x3ff0000000000000),UINT64_C(0x7fefffffffffffff)};
+ uint8_t code[]={0xd9,0xf8};
+ image=code;base=0x400000;size=sizeof code;
+ for(unsigned op=0;op<2;op++)for(unsigned top=0;top<8;top++)
+ for(unsigned signs=0;signs<4;signs++)for(unsigned d=0;d<sizeof ds/sizeof ds[0];d++)
+ for(unsigned flags=0;flags<128;flags++){
+  code[1]=op?0xf5:0xf8;
+  uint64_t xb=(uint64_t)(signs&1)<<63,yb=ds[d]|((uint64_t)(signs>>1)<<63);
+  fp_top=top;fp_mask=255;fp_control=(uint16_t)(0x37f|((flags&3)<<10));fp_status=0x477f;
+  for(unsigned i=0;i<8;i++)fp[i]=(double)i+10.;
+  memcpy(&fp[top],&xb,8);memcpy(&fp[(top+1)&7],&yb,8);
+  double old[8];memcpy(old,fp,sizeof old);
+  cflag=flags&1;zflag=(flags>>1)&1;sflag=(flags>>2)&1;oflag=(flags>>3)&1;
+  pflag=(flags>>4)&1;aflag=(flags>>5)&1;dflag=(flags>>6)&1;
+  for(unsigned i=0;i<TRACE_LEN;i++)trace_ring[i]=(TraceEntry){0x11110000u+i,0x22220000u+i,i&255,i&15};
+  TraceEntry ring[TRACE_LEN];memcpy(ring,trace_ring,sizeof ring);
+  unsigned old_steps=steps,old_trace=trace_count;
+  ip=base;fault=0;
+  assert(step()&&!fault&&ip==base+2);
+  assert(fp_top==top&&fp_mask==255&&fp_control==(0x37fu|((flags&3)<<10))&&fp_status==0x007f);
+  assert(!memcmp(fp,old,sizeof old)&&steps==old_steps+1&&trace_count==old_trace+1);
+  ring[old_trace%TRACE_LEN]=(TraceEntry){base,base+2,0xd9,flags&15};
+  assert(!memcmp(ring,trace_ring,sizeof ring));
+  assert(cflag==(flags&1)&&zflag==((flags>>1)&1)&&sflag==((flags>>2)&1)&&oflag==((flags>>3)&1));
+  assert(pflag==((flags>>4)&1)&&aflag==((flags>>5)&1)&&dflag==((flags>>6)&1));
+  assert(code[0]==0xd9&&code[1]==(op?0xf5:0xf8));
+ }
+ image=NULL;size=0;fault=0;fp_top=fp_mask=fp_status=0;fp_control=0x37f;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());fprem1_nonfinite_dispatch_fixture();fprem_signed_zero_dispatch_fixture();fprem1_mixed_scale_fixture();fprem1_stack_mask_fixture();fprem1_half_neighbors_fixture();fprem_complete_fixture();fprem_gap_fixture();fprem_significand_fixture();fprem1_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
