@@ -1059,11 +1059,26 @@ static void fprem1_mixed_scale_fixture(void){
    if(!reverse&&exponents[j]+51-top>=64){
     assert(!fp_rem1_complete(x,y,&z,&cc)&&z==123.&&cc==0xdead);
    }else{
-    int q;double want=remquo(x,y,&q);
-    unsigned low=(q<0?0u-(unsigned)q:(unsigned)q)&7u;
-    uint64_t actual,expected;
+    /* Independent integer oracle in units of the smallest subnormal.
+     * Long division keeps the remainder bounded by the divisor; only
+     * three quotient bits are needed. No host libm link is required. */
+    uint64_t n=(UINT64_C(1)<<52)|fractions[k],rem;
+    unsigned low=0,up=0;
+    if(reverse){
+     rem=m;
+     if(exponents[j]==1&&2*rem>n){up=1;rem=n-rem;low=1;}
+    }else{
+     low=(unsigned)(n/m)&7u;rem=n%m;
+     for(unsigned shift=1;shift<exponents[j];shift++){
+      rem*=2;low=(low*2+(rem>=m))&7u;
+      if(rem>=m)rem-=m;
+     }
+     if(2*rem>m||(2*rem==m&&(low&1))){up=1;rem=m-rem;low=(low+1)&7u;}
+    }
+    uint64_t actual,expected=rem;
+    if(!!(signs&1)!=!!up)expected|=UINT64_C(1)<<63;
     assert(fp_rem1_complete(x,y,&z,&cc));
-    memcpy(&actual,&z,8);memcpy(&expected,&want,8);
+    memcpy(&actual,&z,8);
     assert(actual==expected&&cc==(((low&4)<<6)|((low&2)<<13)|((low&1)<<9)));
    }
   }
