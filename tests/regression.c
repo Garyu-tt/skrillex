@@ -841,6 +841,13 @@ static void xchg_fault_fixture(void){
   r[0]=0x12345678u;r[1]=0xabcdef12u;ip=base;fault=0;
   assert(step()&&!fault&&ip==base+2);
   assert(r[0]==(op==0x86?0x12345612u:0xabcdef12u)&&r[1]==(op==0x86?0xabcdef78u:0x12345678u));
+  /* Successful memory exchange, including preserved neighboring bytes. */
+  uint8_t mem[]={op,0x08,0x11,0x22,0x33,0x44};
+  image=mem;size=sizeof mem;r[0]=base+2;r[1]=0xabcdef12u;ip=base;fault=0;
+  assert(step()&&!fault&&ip==base+2&&r[0]==base+2);
+  assert(r[1]==(op==0x86?0xabcdef11u:0x44332211u));
+  assert(le32(mem+2)==(op==0x86?0x44332212u:0xabcdef12u));
+  assert(mem[0]==op&&mem[1]==0x08);
  }
  image=NULL;size=0;fault=0;
 }
