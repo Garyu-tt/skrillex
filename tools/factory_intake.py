@@ -19,6 +19,18 @@ def require(condition, message):
     if not condition:
         raise ValueError(message)
 
+def read_batch(path):
+    def unique_fields(pairs):
+        result = {}
+        for key, value in pairs:
+            require(key not in result, "duplicate batch field: " + key)
+            result[key] = value
+        return result
+    requests = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_fields)
+    require(isinstance(requests, list), "batch requests must be an array")
+    return requests
+
+
 def git(path, *args):
     return subprocess.check_output(["git", "-C", str(path), *args], text=True).strip()
 
@@ -73,7 +85,64 @@ def lookup_artifact(name, paths):
     return [{"path": path, "status": "source_candidate_only",
              "runtime_admitted": False} for path in sorted(matches)]
 
-def audit(root, archive, registry, helper=None, artifact=None):
+
+def build_queue(requests, index, paths, registry, runtime_hashes, runtime_commit):
+    """Plan candidates only, using exact ISA-specific selectors and a stable identity."""
+    require(isinstance(requests, list) and len(requests) <= 10000, "batch size")
+    families = {f["id"]: f for f in registry["families"]}
+    require(len(families) == len(registry["families"]), "duplicate family ID")
+    tasks = {}
+    for req in requests:
+        require(isinstance(req, dict) and set(req) == {"isa", "kind", "value"}, "request fields")
+        isa, kind, value = req["isa"], req["kind"], req["value"]
+        require(all(isinstance(x, str) and x and len(x) <= 4096 for x in (isa, kind, value)), "request value")
+        targets = []
+        if (isa, kind) == ("rv64", "helper"):
+            result = lookup_helper(value, index)
+            status = result["status"]
+            targets = [("helper", value, status,
+                        ["license_review", "runtime_abi_mapping", "runtime_requalification"] if status == "factory_qualified"
+                        else ["factory_qualification"] if status == "not_qualified" else ["discover_contract"])]
+        elif (isa, kind) == ("amd64", "opcode"):
+            try:
+                raw = bytes.fromhex(value)
+            except ValueError as exc:
+                raise ValueError("invalid opcode hex") from exc
+            require(0 < len(raw) <= 15, "opcode length")
+            value = raw.hex()
+            matches = lookup(value, registry)
+            targets = [("family", f, "candidate", ["license_review", "runtime_abi_mapping",
+                       "runtime_requalification"]) for f in matches]
+            if not targets:
+                targets = [("opcode", value, "unmapped", ["discover_contract"])]
+        elif (isa, kind) == ("any", "artifact"):
+            matches = lookup_artifact(value, paths)
+            targets = [("artifact", a["path"], "source_candidate_only",
+                        ["identify_contract", "license_review"]) for a in matches]
+            if not targets:
+                targets = [("artifact", value, "unknown", ["discover_contract"])]
+        else:
+            raise ValueError("unsupported ISA/selector pair")
+        for target_kind, target, status, gates in targets:
+            identity = {"isa": isa, "kind": target_kind, "target": target,
+                        "source_commit": registry["source_commit"],
+                        "archive_commit": registry["archive_commit"],
+                        "runtime_hashes": runtime_hashes, "runtime_commit": runtime_commit}
+            key = hashlib.sha256(json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+            item = tasks.setdefault(key, {**identity, "id": key, "status": status,
+                                        "required_gates": gates, "runtime_admitted": False,
+                                        "selectors": set(), "evidence": index.get(target) if target_kind == "helper" else families.get(target) if target_kind == "family" else None,
+                                        "candidate_prs": families.get(target, {}).get("candidate_prs", []) if target_kind == "family" else []})
+            item["selectors"].add(value)
+    ordered = []
+    for key in sorted(tasks):
+        item = tasks[key]
+        item["selectors"] = sorted(item["selectors"])
+        ordered.append(item)
+    return {"schema": 1, "scope": "planning_only", "requests": len(requests),
+            "tasks": ordered, "task_count": len(ordered), "runtime_admitted": 0}
+
+def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_helpers=False):
     require(registry["schema"] == 1, "unknown registry schema")
     receipt = read(archive / "manifest.json")
     for key in ("source_commit", "source_tree", "bundle_sha256", "source_license"):
@@ -124,6 +193,14 @@ def audit(root, archive, registry, helper=None, artifact=None):
     report["source_inventory"] = {"paths": len(paths), "runtime_admitted": 0}
     if artifact_matches is not None:
         report["artifact_matches"] = artifact_matches
+    if batch is not None or all_helpers:
+        requests = [] if batch is None else batch
+        require(isinstance(requests, list), "batch requests")
+        if all_helpers:
+            requests = requests + [{"isa": "rv64", "kind": "helper", "value": n} for n in sorted(index)]
+        runtime_hashes = {p: sha(root / p) for p in ("source/usir.c", "source/aarch64_emit.c")}
+        report["queue"] = build_queue(requests, index, paths, registry, runtime_hashes,
+                                      git(root, "rev-parse", "HEAD"))
     return report
 
 def lookup(raw, registry):
@@ -164,9 +241,12 @@ def main():
     p.add_argument("--opcode")
     p.add_argument("--helper", help="Exact RV64 helper symbol, not an opcode")
     p.add_argument("--artifact", help="Exact factory path or basename (discovery only)")
+    p.add_argument("--batch", type=Path, help="JSON array of ISA-specific selectors")
+    p.add_argument("--all-helpers", action="store_true", help="Plan the entire RV64 catalog")
     a = p.parse_args()
     registry = read(a.root / "tools/factory-intake-r112.json")
-    report = audit(a.root, a.archive, registry, a.helper, a.artifact)
+    report = audit(a.root, a.archive, registry, a.helper, a.artifact,
+                   read_batch(a.batch) if a.batch is not None else None, a.all_helpers)
     if a.opcode is not None:
         report["matches"] = lookup(a.opcode, registry)
     print(json.dumps(report, sort_keys=True, indent=2))
