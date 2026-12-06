@@ -867,4 +867,47 @@ static void x87_fimul_memory_fixture(void){
  cflag=saved_flags[0];zflag=saved_flags[1];sflag=saved_flags[2];oflag=saved_flags[3];pflag=saved_flags[4];aflag=saved_flags[5];dflag=saved_flags[6];
  image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fimul_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Signed FIMUL: address decoding is separate from arithmetic; no retirement claim. */
+static void x87_fimul_address_fixture(void){
+ uint32_t saved_regs[8];memcpy(saved_regs,r,sizeof saved_regs);
+ uint8_t code[40],original[40];image=code;base=0x400000;
+ const double values[8]={2,-3,4,-5,6,-7,8,-9};
+ for(unsigned width=2;width<=4;width*=2)for(unsigned mode=0;mode<5;mode++)
+ for(unsigned top=0;top<8;top++)for(unsigned occupied=0;occupied<2;occupied++)for(unsigned k=0;k<3;k++){
+  const int32_t factors[3]={width==2?INT16_MIN:INT32_MIN,-1,width==2?INT16_MAX:INT32_MAX};
+  memset(code,0xa5,sizeof code);for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
+  unsigned len=0;uint32_t disp=0;
+  switch(mode){
+   case 0:code[len++]=0x0d;disp=base+32;break; /* absolute */
+   case 1:code[len++]=0x4d;code[len++]=0xfc;r[5]=base+36;break; /* EBP-4 */
+   case 2:code[len++]=0x89;disp=16;r[1]=base+16;break; /* ECX+disp32 */
+   case 3:code[len++]=0x4c;code[len++]=0x93;code[len++]=0xfc;r[3]=base+28;r[2]=2;break;
+   case 4:code[len++]=0x0c;code[len++]=0x95;disp=base+24;r[2]=2;break; /* scaled index, no base */
+  }
+  if(mode==0||mode==2||mode==4)for(unsigned j=0;j<4;j++)code[len++]=(uint8_t)(disp>>(8*j));
+  for(unsigned j=0;j<width;j++)code[32+j]=(uint8_t)((uint32_t)factors[k]>>(8*j));
+  memcpy(original,code,sizeof code);uint32_t before[8];memcpy(before,r,sizeof before);
+  fp_top=top;fp_mask=occupied?255u:255u^(1u<<top);unsigned tags=fp_mask;
+  fp_status=0x4100;fp_control=0x37f;memcpy(fp,values,sizeof fp);
+  unsigned op=width==2?0xde:0xda;
+  for(unsigned cut=0;cut<len;cut++){
+   size=cut;ip=base;fault=0;
+   assert(!fp_step(op,0)&&fault);
+   assert(!memcmp(fp,values,sizeof fp)&&!memcmp(code,original,sizeof code)&&!memcmp(r,before,sizeof before));
+   assert(fp_top==top&&fp_mask==tags&&fp_status==0x4100&&fp_control==0x37f);
+  }
+  size=32+width-1;ip=base;fault=0;
+  assert(!fp_step(op,0)&&fault&&ip==base+len);
+  assert(!memcmp(fp,values,sizeof fp)&&!memcmp(code,original,sizeof code)&&!memcmp(r,before,sizeof before));
+  assert(fp_top==top&&fp_mask==tags&&fp_status==0x4100&&fp_control==0x37f);
+  double expected[8];memcpy(expected,values,sizeof expected);
+  if(occupied)expected[top]=values[top]*(double)factors[k];
+  size=sizeof code;ip=base;fault=0;
+  assert(fp_step(op,0)==(int)occupied&&!fault&&ip==base+len);
+  assert(!memcmp(fp,expected,sizeof fp)&&!memcmp(code,original,sizeof code)&&!memcmp(r,before,sizeof before));
+  assert(fp_top==top&&fp_mask==tags&&fp_status==0x4100&&fp_control==0x37f);
+ }
+ memcpy(r,saved_regs,sizeof saved_regs);memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
+ image=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fimul_memory_fixture();x87_fimul_address_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
