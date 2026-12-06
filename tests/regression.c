@@ -910,4 +910,68 @@ static void fprem_significand_fixture(void){
   assert(bits==expected_bits&&cc==(((q&4)<<6)|((q&2)<<13)|((q&1)<<9)));
  }
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());fprem_complete_fixture();fprem_gap_fixture();fprem_significand_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* FPREM1: nearest-even quotient and signed residue, independently checked
+ * with integer significands. No partial reduction or exception-model claim. */
+static void fprem1_fixture(void){
+ const uint64_t ns[]={0,1,2,3,4,5,6,7,9,15,UINT64_C(0x10000000000000),UINT64_C(0x10000000000001),UINT64_C(0x1ffffffffffffd),UINT64_C(0x1fffffffffffff)};
+ const uint64_t ds[]={1,2,3,4,7,17,UINT64_C(0xfffffffffffff),UINT64_C(0x10000000000000),UINT64_C(0x1fffffffffffff)};
+ const int scales[]={-1074,-1022,-512,0,512,970};
+ for(unsigned i=0;i<sizeof ns/sizeof ns[0];i++)for(unsigned j=0;j<sizeof ds/sizeof ds[0];j++)
+ for(unsigned k=0;k<sizeof scales/sizeof scales[0];k++)for(unsigned signs=0;signs<4;signs++){
+  uint64_t q=ns[i]/ds[j],r=ns[i]%ds[j];
+  int up=2*r>ds[j]||(2*r==ds[j]&&(q&1));
+  if(up){q++;r=ds[j]-r;}
+  double x=ldexp((double)ns[i],scales[k]),y=ldexp((double)ds[j],scales[k]);
+  double want=ldexp((double)r,scales[k]),z=123.0;unsigned cc=0xdead;
+  if(signs&1)x=-x;
+  if(signs&2)y=-y;
+  if(!!(signs&1)!=up)want=-want;
+  assert(fp_rem1_complete(x,y,&z,&cc));
+  uint64_t bits,expected_bits;memcpy(&bits,&z,8);memcpy(&expected_bits,&want,8);
+  assert(bits==expected_bits&&cc==(((q&4)<<6)|((q&2)<<13)|((q&1)<<9)));
+ }
+ for(unsigned s=0;s<4;s++){
+  double x=s&1?-0x1p64:0x1p64,y=s&2?-1.:1.,z=123.;unsigned cc=0xdead;
+  assert(!fp_rem1_complete(x,y,&z,&cc)&&z==123.&&cc==0xdead);
+ }
+ const double invalid[]={INFINITY,-INFINITY,NAN};
+ for(unsigned i=0;i<sizeof invalid/sizeof invalid[0];i++){
+  double z=123.;unsigned cc=0xdead;
+  assert(!fp_rem1_complete(invalid[i],1.,&z,&cc)&&z==123.&&cc==0xdead);
+  assert(!fp_rem1_complete(1.,invalid[i],&z,&cc)&&z==123.&&cc==0xdead);
+ }
+ double z=123.;unsigned cc=0xdead;
+ assert(!fp_rem1_complete(1.,0.,&z,&cc)&&z==123.&&cc==0xdead);
+ /* Real opcode D9 F5: exact ties under every guest rounding control.
+  * Preserve ST(1), other slots, TOP, tags, control and non-condition bits. */
+ uint8_t code[]={0xd9,0xf5};
+ image=code;base=0x400000;size=sizeof code;
+ for(unsigned top=0;top<8;top++)for(unsigned signs=0;signs<4;signs++)
+ for(unsigned q=0;q<16;q++)for(unsigned rc=0;rc<4;rc++){
+  double x=(signs&1?-1.:1.)*(q+0.5),y=signs&2?-1.:1.;
+  unsigned rounded=q+(q&1);double want=!!(signs&1)!=!!(q&1)?-0.5:0.5;
+  fp_top=top;fp_mask=255;fp_control=(uint16_t)(0x37f|(rc<<10));fp_status=0x477f;
+  for(unsigned i=0;i<8;i++)fp[i]=(double)i+10;
+  fp_put(0,x);fp_put(1,y);
+  double expected[8];memcpy(expected,fp,sizeof expected);expected[top]=want;
+  unsigned old_steps=steps,old_trace=trace_count;
+  ip=base;fault=0;
+  assert(step()&&!fault&&ip==base+2);
+  assert(fp_top==top&&fp_mask==255&&fp_control==(0x37fu|(rc<<10))&&!memcmp(fp,expected,sizeof fp));
+  assert(fp_status==(0x007fu|((rounded&4)<<6)|((rounded&2)<<13)|((rounded&1)<<9)));
+  assert(steps==old_steps+1&&trace_count==old_trace+1);
+ }
+ for(unsigned top=0;top<8;top++)for(unsigned kind=0;kind<4;kind++){
+  fp_top=top;fp_mask=255;fp_control=0x37f;fp_status=0x467f;
+  fp_put(0,kind==0?0x1p64:1.0);fp_put(1,kind==1?0.0:1.0);
+  if(kind==2)fp_mask&=~(1u<<top);
+  if(kind==3)fp_mask&=~(1u<<((top+1)&7));
+  double old[8];memcpy(old,fp,sizeof old);unsigned mask=fp_mask;
+  unsigned old_steps=steps,old_trace=trace_count;
+  ip=base;fault=0;
+  assert(!step()&&fp_top==top&&fp_mask==mask&&fp_status==0x467f&&fp_control==0x37f);
+  assert(!memcmp(fp,old,sizeof old)&&steps==old_steps&&trace_count==old_trace);
+ }
+ image=NULL;size=0;fault=0;fp_top=fp_mask=fp_status=0;fp_control=0x37f;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());fprem_complete_fixture();fprem_gap_fixture();fprem_significand_fixture();fprem1_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
