@@ -62,7 +62,18 @@ def lookup_helper(name, index):
     return index.get(name, {"isa": "rv64", "helper": name, "status": "unknown",
                             "runtime_admitted": False})
 
-def audit(root, archive, registry, helper=None):
+
+def lookup_artifact(name, paths):
+    """Discover exact paths or basenames in the pinned tree; not a proof of support."""
+    require(isinstance(name, str) and name and not name.startswith("/") and
+            all(part not in ("", ".", "..") for part in name.split("/")),
+            "invalid artifact query")
+    matches = [path for path in paths
+               if path == name or ("/" not in name and path.rsplit("/", 1)[-1] == name)]
+    return [{"path": path, "status": "source_candidate_only",
+             "runtime_admitted": False} for path in sorted(matches)]
+
+def audit(root, archive, registry, helper=None, artifact=None):
     require(registry["schema"] == 1, "unknown registry schema")
     receipt = read(archive / "manifest.json")
     for key in ("source_commit", "source_tree", "bundle_sha256", "source_license"):
@@ -86,6 +97,9 @@ def audit(root, archive, registry, helper=None):
         commit = registry["source_commit"]
         require(git(tmp, "rev-parse", commit + "^{tree}") == registry["source_tree"], "source tree")
         require(int(git(tmp, "rev-list", "--count", commit)) == receipt["source_history_commits"], "source history")
+        paths = subprocess.check_output(["git", "-C", tmp, "ls-tree", "-r", "--name-only", "-z", commit]).decode("utf-8", errors="surrogateescape").split("\\0")
+        paths = [path for path in paths if path]
+        artifact_matches = lookup_artifact(artifact, paths) if artifact is not None else None
     families = []
     for rule in registry["families"]:
         backend = {}
@@ -107,6 +121,9 @@ def audit(root, archive, registry, helper=None):
             "helper_index": {"isa": "rv64", "indexed": len(index), "runtime_admitted": 0}}
     if helper is not None:
         report["helper_match"] = lookup_helper(helper, index)
+    report["source_inventory"] = {"paths": len(paths), "runtime_admitted": 0}
+    if artifact_matches is not None:
+        report["artifact_matches"] = artifact_matches
     return report
 
 def lookup(raw, registry):
@@ -146,9 +163,10 @@ def main():
     p.add_argument("--archive", type=Path, required=True)
     p.add_argument("--opcode")
     p.add_argument("--helper", help="Exact RV64 helper symbol, not an opcode")
+    p.add_argument("--artifact", help="Exact factory path or basename (discovery only)")
     a = p.parse_args()
     registry = read(a.root / "tools/factory-intake-r112.json")
-    report = audit(a.root, a.archive, registry, a.helper)
+    report = audit(a.root, a.archive, registry, a.helper, a.artifact)
     if a.opcode is not None:
         report["matches"] = lookup(a.opcode, registry)
     print(json.dumps(report, sort_keys=True, indent=2))
