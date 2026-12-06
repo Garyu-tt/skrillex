@@ -824,7 +824,7 @@ static void rep_scas_restart_fixture(void){
 static void mov_rm_immediate_restart_fixture(void){
  uint8_t code[12];stack=calloc(1,STACKSIZE);assert(stack);
  image=code;base=0x400000;
- for(unsigned width=1;width<=4;width*=2)for(unsigned form=0;form<10;form++)for(unsigned seed=0;seed<4;seed++){
+ for(unsigned width=1;width<=4;width*=2)for(unsigned form=0;form<12;form++)for(unsigned seed=0;seed<4;seed++){
   unsigned flags=(unsigned[]){0,127,42,85}[seed];
   unsigned prefix=width==2,op=width==1?0xc6:0xc7,len=0;
   uint32_t value=0x89abcdefu,target=BASESTACK+32;
@@ -832,10 +832,14 @@ static void mov_rm_immediate_restart_fixture(void){
   code[len++]=(uint8_t)op;
   if(form<8)code[len++]=(uint8_t)(0xc0|form);
   else if(form==8){code[len++]=0x40;code[len++]=0x10;}
-  else{code[len++]=0x05;for(unsigned j=0;j<4;j++)code[len++]=(uint8_t)(target>>(8*j));}
+  else if(form==9){code[len++]=0x05;for(unsigned j=0;j<4;j++)code[len++]=(uint8_t)(target>>(8*j));}
+  else if(form==10){code[len++]=0x44;code[len++]=0x88;code[len++]=0x10;} /* [EAX+ECX*4+16] */
+  else{code[len++]=0x04;code[len++]=0x4d;for(unsigned j=0;j<4;j++)code[len++]=(uint8_t)((target-6)>>(8*j));} /* [ECX*2+disp32] */
   for(unsigned j=0;j<width;j++)code[len++]=(uint8_t)(value>>(8*j));
   for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
   if(form==8)r[0]=target-16;
+  if(form==10){r[0]=target-28;r[1]=3;}
+  if(form==11)r[1]=3;
   uint32_t prior[8],expected[8];memcpy(prior,r,sizeof r);memcpy(expected,r,sizeof r);
   if(form<8){
    unsigned idx=width==1?form&3:form,shift=width==1&&form>=4?8:0;
