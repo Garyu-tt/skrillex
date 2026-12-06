@@ -823,16 +823,19 @@ static void rep_scas_restart_fixture(void){
  * and source reads have all succeeded. */
 static void mov_extension_restart_fixture(void){
  uint8_t code[8],data[2]={0x81,0x80};stack=calloc(1,STACKSIZE);assert(stack);
- for(unsigned extidx=0;extidx<4;extidx++)for(unsigned dst=0;dst<8;dst++)for(unsigned src=0;src<9;src++)for(unsigned seed=0;seed<4;seed++){
+ for(unsigned extidx=0;extidx<4;extidx++)for(unsigned dst=0;dst<8;dst++)for(unsigned src=0;src<11;src++)for(unsigned seed=0;seed<4;seed++){
   unsigned ext=(unsigned[]){0xb6,0xb7,0xbe,0xbf}[extidx],width=1+(ext&1),flags=(unsigned[]){0,127,42,85}[seed];
   uint32_t target=BASESTACK+32;unsigned len=0;
   code[len++]=0x0f;code[len++]=(uint8_t)ext;
-  code[len++]=(uint8_t)((dst<<3)|(src<8?(0xc0|src):5));
-  if(src==8)for(unsigned j=0;j<4;j++)code[len++]=(uint8_t)(target>>(8*j));
+  code[len++]=(uint8_t)((dst<<3)|(src<8?(0xc0|src):src==8?5:src==9?4:0x44));
+  if(src==9)code[len++]=0x25; /* SIB: no index, no base, disp32 */
+  if(src==8||src==9)for(unsigned j=0;j<4;j++)code[len++]=(uint8_t)(target>>(8*j));
+  if(src==10){code[len++]=0x4b;code[len++]=0xf0;} /* [EBX+ECX*2-16] */
   memcpy(stack+32,data,sizeof data);image=code;base=0x400000;
   for(unsigned j=0;j<8;j++)r[j]=0xa580817fu+j*0x101u;
+  if(src==10){r[1]=4;r[3]=target+8;}
   uint32_t prior[8],expected[8];memcpy(prior,r,sizeof prior);memcpy(expected,r,sizeof expected);
-  uint32_t raw=src==8?(width==1?data[0]:0x8081u):width==1?(prior[src&3]>>((src&4)?8:0))&255u:prior[src]&65535u;
+  uint32_t raw=src>=8?(width==1?data[0]:0x8081u):width==1?(prior[src&3]>>((src&4)?8:0))&255u:prior[src]&65535u;
   uint32_t sign=width==1?0x80u:0x8000u,mask=width==1?0xffu:0xffffu;
   expected[dst]=(ext&8)&&(raw&sign)?raw|~mask:raw;
   cflag=flags&1;zflag=flags>>1&1;sflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
