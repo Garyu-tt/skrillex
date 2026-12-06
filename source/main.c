@@ -1307,6 +1307,19 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  }
  if(op>=0xd8&&op<=0xdf&&!os16){if(!fp_step(op,fs))goto unsupported;goto completed;}
  if(op==0x9b&&!os16)goto completed;
+ if(op==0x8f){ /* POP r/m16 or r/m32; ESP-based effective address uses post-pop ESP. */
+  m=byte();if(fault){ip=start;goto completed;}
+  if((m>>3&7)!=0)goto unsupported;
+  unsigned width=os16?2:4;uint32_t old_sp=r[4],next_sp=ga(old_sp,width);
+  r[4]=next_sp;o=decode(m,fs);r[4]=old_sp;
+  if(fault){ip=start;goto completed;}
+  v=os16?get16((Operand){0,0,old_sp}):read32(old_sp);
+  if(fault){ip=start;goto completed;}
+  r[4]=next_sp;
+  if(os16)put16(o,v);else put(o,v);
+  if(fault){r[4]=old_sp;ip=start;}
+  goto completed;
+ }
  if(os16){if(!step16(op,fs))goto unsupported;goto completed;}
  if(op>=0x50&&op<=0x57&&!fs){v=r[op-0x50];push(v);}
  else if(op>=0x58&&op<=0x5f&&!fs){v=pop();r[op-0x58]=v;}
