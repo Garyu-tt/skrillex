@@ -819,4 +819,44 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* NOT/NEG must restart at their opcode on a truncated operand or memory read. */
+static void group3_unary_restart_fixture(void){
+ uint8_t code[7],data[4];const uint32_t low=0x400000,target=BASESTACK+16;
+ stack=calloc(1,STACKSIZE);assert(stack);
+ for(unsigned width=1;width<=4;width*=4)for(unsigned g=2;g<=3;g++)for(unsigned sib=0;sib<2;sib++)for(unsigned seed=0;seed<128;seed++){
+  const uint32_t mask=width==1?255u:UINT32_MAX,sign=width==1?128u:0x80000000u;
+  const uint32_t value=(seed&3)==0?0:(seed&3)==1?1:(seed&3)==2?sign:mask;
+  const uint32_t expected=(g==2?~value:0u-value)&mask;
+  for(unsigned scenario=0;scenario<2;scenario++){
+   const uint32_t address=scenario?low:target,start=scenario?BASESTACK+64:low;
+   unsigned len=0;code[len++]=width==1?0xf6:0xf7;code[len++]=(uint8_t)((g<<3)|(sib?4:5));if(sib)code[len++]=0x25;
+   for(unsigned j=0;j<4;j++)code[len++]=(uint8_t)(address>>(8*j));
+   uint8_t *operand=scenario?data:stack+16;
+   if(scenario)memcpy(stack+64,code,len);
+   for(unsigned cut=scenario?0:1;cut<(scenario?width:len);cut++){
+    for(unsigned j=0;j<4;j++)operand[j]=(uint8_t)(value>>(8*j));
+    uint8_t saved[4];memcpy(saved,operand,4);
+    for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
+    uint32_t before[8];memcpy(before,r,sizeof before);
+    cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
+    unsigned old_steps=steps,old_trace=trace_count;
+    TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+    base=low;image=scenario?data:code;size=cut;ip=start;fault=0;
+    assert(!step()&&fault&&ip==start&&!memcmp(r,before,sizeof before)&&!memcmp(operand,saved,4));
+    assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+    assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+    size=scenario?width:len;fault=0;
+    assert(step()&&!fault&&ip==start+len&&!memcmp(r,before,sizeof before));
+    for(unsigned j=0;j<width;j++)assert(operand[j]==(uint8_t)(expected>>(8*j)));
+    for(unsigned j=width;j<4;j++)assert(operand[j]==saved[j]);
+    unsigned parity=1;for(unsigned j=0;j<8;j++)parity^=expected>>j&1;
+    assert(cflag==(g==2?(seed&1):(value!=0))&&zflag==(g==2?(seed>>1&1):(expected==0))&&sflag==(g==2?(seed>>2&1):!!(expected&sign))&&oflag==(g==2?(seed>>3&1):(value==sign))&&pflag==(g==2?(seed>>4&1):parity)&&aflag==(g==2?(seed>>5&1):!!(value&15))&&dflag==(seed>>6&1));
+    assert(steps==old_steps+1&&trace_count==old_trace+1);
+    trace_before[old_trace%TRACE_LEN]=(TraceEntry){start,start+len,code[0],cflag|(zflag<<1)|(sflag<<2)|(oflag<<3)};
+    assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
+   }
+  }
+ }
+ free(stack);image=stack=NULL;size=0;fault=0;dflag=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();group3_unary_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
