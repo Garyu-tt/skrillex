@@ -819,4 +819,39 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Missing LOCK opcode/0F extension is a fetch fault, not an unsupported instruction.
+ * Retry with LOCK XADD [EAX],ECX (or FS and/or word override). */
+static void lock_fetch_restart_fixture(void){
+ uint8_t code[16],saved_teb[4];memcpy(saved_teb,teb,sizeof saved_teb);
+ base=0x400000;image=code;
+ for(unsigned prefix=0;prefix<4;prefix++)for(unsigned flags=0;flags<128;flags++)for(unsigned cut=0;cut<2;cut++){
+  unsigned len=0;memset(code,0,sizeof code);
+  if(prefix&1)code[len++]=0x64;
+  if(prefix&2)code[len++]=0x66;
+  code[len++]=0xf0;code[len++]=0x0f;code[len++]=0xc1;code[len++]=0x08;
+  uint8_t *target=prefix&1?teb:code+8;
+  target[0]=2;target[1]=target[2]=target[3]=0;
+  uint8_t saved_code[16],saved_target[4];memcpy(saved_code,code,sizeof code);memcpy(saved_target,target,4);
+  for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
+  r[0]=prefix&1?0:base+8;r[1]=1;
+  uint32_t saved[8];memcpy(saved,r,sizeof r);
+  cflag=flags&1;zflag=flags>>1&1;sflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
+  unsigned old_steps=steps,old_trace=trace_count;
+  TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+  size=len-3+cut;ip=base;fault=0;
+  assert(!step()&&fault&&ip==base&&!memcmp(saved,r,sizeof r));
+  assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(!memcmp(saved_code,code,sizeof code)&&!memcmp(saved_target,target,4));
+  assert(cflag==(flags&1)&&zflag==(flags>>1&1)&&sflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+  size=sizeof code;fault=0;saved[1]=2;saved_target[0]=3;
+  if(!(prefix&1))saved_code[8]=3;
+  assert(step()&&!fault&&ip==base+len&&!memcmp(saved,r,sizeof r));
+  assert(!memcmp(saved_code,code,sizeof code)&&!memcmp(saved_target,target,4));
+  assert(steps==old_steps+1&&trace_count==old_trace+1);
+  trace_before[old_trace%TRACE_LEN]=(TraceEntry){base,base+len,0xf0,0};
+  assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(!cflag&&!zflag&&!sflag&&!oflag&&pflag&&!aflag&&dflag==(flags>>6&1));
+ }
+ memcpy(teb,saved_teb,sizeof saved_teb);image=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());lock_fetch_restart_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
