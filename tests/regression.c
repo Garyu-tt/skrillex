@@ -841,4 +841,29 @@ static void x87_reset_fixture(void){
  memcpy(fp,saved_fp,sizeof fp);fp_top=saved_top;fp_mask=saved_mask;fp_control=saved_control;fp_status=saved_status;
  image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_reset_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* FCHS changes only the sign of a present logical ST(0), including signed zero. */
+static void x87_fchs_fixture(void){
+ static const double values[]={0.0,-0.0,1.25,-1.25,INFINITY,-INFINITY};
+ for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)
+ for(unsigned j=0;j<sizeof values/sizeof values[0];j++){
+  const int present=(mask>>top)&1;
+  /* One empty-stack control per TOP avoids thousands of diagnostic lines. */
+  if(!present&&(mask!=0||j!=0))continue;
+  uint8_t code[]={0xd9,0xe0};
+  double before[8];for(unsigned k=0;k<8;k++)before[k]=(double)k+0.25;
+  before[top]=values[j];memcpy(fp,before,sizeof fp);
+  fp_top=top;fp_mask=mask;fp_status=0x4500;fp_control=0x027f;
+  const unsigned flags[]={cflag,zflag,sflag,oflag,pflag,aflag,dflag};
+  uint32_t regs[8];memcpy(regs,r,sizeof r);
+  base=0x400000;image=code;size=sizeof code;ip=base;fault=0;
+  const unsigned old_steps=steps,old_trace=trace_count;
+  assert(step()==present&&!fault&&ip==base+2);
+  if(present)before[top]=copysign(fabs(values[j]),signbit(values[j])?1.0:-1.0);
+  assert(!memcmp(fp,before,sizeof fp)&&!memcmp(r,regs,sizeof r));
+  assert(fp_top==top&&fp_mask==mask&&fp_status==0x4500&&fp_control==0x027f);
+  assert(cflag==flags[0]&&zflag==flags[1]&&sflag==flags[2]&&oflag==flags[3]&&pflag==flags[4]&&aflag==flags[5]&&dflag==flags[6]);
+  assert(steps==old_steps+(unsigned)present&&trace_count==old_trace+(unsigned)present);
+ }
+ image=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_reset_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();x87_fchs_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
