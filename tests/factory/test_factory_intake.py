@@ -231,3 +231,47 @@ class CoherentRuntimeHashes(unittest.TestCase):
         for family in report["families"]:
             self.assertEqual(hashes, {path: record["runtime"] for path, record in family["backend_hashes"].items()})
             self.assertTrue(all(record["exact"] for record in family["backend_hashes"].values()))
+
+
+class QueueHeadStability(unittest.TestCase):
+    def test_head_change_is_refused_and_nonqueue_audit_needs_no_head(self):
+        import tools.factory_intake as module
+        from unittest.mock import patch
+        registry = {"schema": 1, "source_commit": "source", "source_tree": "tree",
+                    "bundle_sha256": "bundle", "source_license": "license",
+                    "archive_commit": "archive", "manifest_sha256": "manifest",
+                    "coverage_sha256": "coverage", "families": []}
+        manifest = dict(registry, kind="immutable_factory_archive_not_runtime",
+                        source_history_commits=1,
+                        coverage={"qualified": 0, "catalog": 0, "remaining": 0})
+        coverage = {"schema": 1, "scope": "bounded_helper_evidence_not_guest_isa_or_runtime_coverage",
+                    "catalog_helpers": 0, "qualified_names": 0, "remaining_count": 0,
+                    "qualified": {}, "remaining": [], "evidence": []}
+        evidence = {"manifest.json": manifest, "coverage.json": coverage}
+        for options in ({"batch": []}, {"all_helpers": True}, {}):
+            for changed in (False, True):
+                with self.subTest(options=options, changed=changed):
+                    observations = []
+                    def fake_git(path, *args):
+                        if args == ("rev-parse", "HEAD"):
+                            observations.append("head")
+                            return "runtime-b" if changed and observations.count("head") == 2 else "runtime-a"
+                        if args[0] == "rev-list": return "1"
+                        if args[0] == "rev-parse": return "tree"
+                        return ""
+                    def backend_sha(path):
+                        observations.append("hash")
+                        return "backend-hash"
+                    with patch.object(module, "read_pinned", side_effect=lambda path, expected: evidence[path.name]), \
+                         patch.object(module, "snapshot_bundle", side_effect=lambda source, dest, expected: dest), \
+                         patch.object(module, "git", side_effect=fake_git), \
+                         patch.object(module.subprocess, "run"), \
+                         patch.object(module.subprocess, "check_output", return_value=b"source/file.c\0"), \
+                         patch.object(module, "sha", side_effect=backend_sha):
+                        if options and changed:
+                            with self.assertRaisesRegex(ValueError, "runtime HEAD changed"):
+                                audit(Path("."), Path("archive"), registry, **options)
+                        else:
+                            result = audit(Path("."), Path("archive"), registry, **options)
+                            self.assertEqual("queue" in result, bool(options))
+                        self.assertEqual(observations, ["head", "hash", "hash", "head"] if options else [])
