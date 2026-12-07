@@ -836,4 +836,45 @@ static void pe_image_range_fixture(void){
  assert(!valid_pe_image_range(0x400000u,64u*1024*1024+1));
  assert(!valid_pe_image_range(UINT32_MAX,2));
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());pe_image_range_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+static void null_mapping_fixture(void){
+ static uint8_t mapped_stack[STACKSIZE];uint8_t mapped_image[8]={0};
+ uint8_t *old_image=image,*old_stack=stack;uint32_t old_base=base,old_size=size;int old_fault=fault;
+ base=0x400000;size=sizeof mapped_image;image=stack=NULL;
+ const uint32_t unmapped[]={base,base+1,BASESTACK,BASESTACK+1};
+ for(unsigned i=0;i<sizeof unmapped/sizeof unmapped[0];i++){
+  fault=0;assert(ptr(unmapped[i],1)==NULL&&fault);
+ }
+ image=mapped_image;stack=mapped_stack;fault=0;
+ assert(ptr(base,8)==mapped_image&&!fault);
+ assert(ptr(base+7,1)==mapped_image+7&&!fault);
+ assert(ptr(BASESTACK,1)==mapped_stack&&!fault);
+ assert(ptr(BASESTACK+STACKSIZE-1,1)==mapped_stack+STACKSIZE-1&&!fault);
+ assert(ptr(TEBBASE,1)==teb&&!fault);
+ fault=0;assert(ptr(base+7,2)==NULL&&fault);
+ fault=0;assert(ptr(BASESTACK+STACKSIZE-1,2)==NULL&&fault);
+ image=old_image;stack=old_stack;base=old_base;size=old_size;fault=old_fault;
+}
+/* Verify backing-presence and range checks together at adjacent guest mappings. */
+static void pe_mapping_presence_fixture(void){
+ static uint8_t im[8],hp[HEAPSIZE],st[STACKSIZE];
+ uint8_t *old_image=image,*old_heap=heap,*old_stack=stack;
+ uint32_t old_base=base,old_size=size;int old_fault=fault;
+ const uint32_t bases[]={HEAPBASE-8,HEAPBASE+HEAPSIZE,BASESTACK-8,0x400000};
+ for(unsigned b=0;b<sizeof bases/sizeof bases[0];b++){
+  base=bases[b];size=sizeof im;assert(valid_pe_image_range(base,size));
+  const uint32_t starts[]={base,HEAPBASE,BASESTACK,TEBBASE};
+  const uint32_t lengths[]={sizeof im,HEAPSIZE,STACKSIZE,sizeof teb};
+  uint8_t *const data[]={im,hp,st,teb};
+  for(unsigned mask=0;mask<8;mask++){
+   image=mask&1?im:NULL;heap=mask&2?hp:NULL;stack=mask&4?st:NULL;
+   for(unsigned m=0;m<4;m++)for(unsigned w=1;w<=4;w*=2){
+    int present=m==3||(mask&(1u<<m));
+    fault=0;assert(ptr(starts[m],w)==(present?data[m]:NULL)&&fault==!present);
+    fault=0;assert(ptr(starts[m]+lengths[m]-w,w)==(present?data[m]+lengths[m]-w:NULL)&&fault==!present);
+    if(w>1){fault=0;assert(ptr(starts[m]+lengths[m]-w+1,w)==NULL&&fault);}
+   }
+  }
+ }
+ image=old_image;heap=old_heap;stack=old_stack;base=old_base;size=old_size;fault=old_fault;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());pe_image_range_fixture();null_mapping_fixture();pe_mapping_presence_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
