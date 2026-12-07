@@ -870,6 +870,7 @@ static void x87_fimul_memory_fixture(void){
 /* Signed FIMUL: address decoding is separate from arithmetic; no retirement claim. */
 static void x87_fimul_address_fixture(void){
  uint32_t saved_regs[8];memcpy(saved_regs,r,sizeof saved_regs);
+ unsigned saved_flags[]={cflag,zflag,sflag,oflag,pflag,aflag,dflag};
  uint8_t code[40],original[40];image=code;base=0x400000;
  const double values[8]={2,-3,4,-5,6,-7,8,-9};
  for(unsigned width=2;width<=4;width*=2)for(unsigned mode=0;mode<5;mode++)
@@ -890,23 +891,31 @@ static void x87_fimul_address_fixture(void){
   fp_top=top;fp_mask=occupied?255u:255u^(1u<<top);unsigned tags=fp_mask;
   fp_status=0x4100;fp_control=0x37f;memcpy(fp,values,sizeof fp);
   unsigned op=width==2?0xde:0xda;
+  unsigned seed=(mode*29+top*7+k*13+occupied*31)&127u;
+  cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
   for(unsigned cut=0;cut<len;cut++){
    size=cut;ip=base;fault=0;
    assert(!fp_step(op,0)&&fault);
    assert(!memcmp(fp,values,sizeof fp)&&!memcmp(code,original,sizeof code)&&!memcmp(r,before,sizeof before));
    assert(fp_top==top&&fp_mask==tags&&fp_status==0x4100&&fp_control==0x37f);
+   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
   }
-  size=32+width-1;ip=base;fault=0;
-  assert(!fp_step(op,0)&&fault&&ip==base+len);
-  assert(!memcmp(fp,values,sizeof fp)&&!memcmp(code,original,sizeof code)&&!memcmp(r,before,sizeof before));
-  assert(fp_top==top&&fp_mask==tags&&fp_status==0x4100&&fp_control==0x37f);
+  for(unsigned available=0;available<width;available++){
+   size=32+available;ip=base;fault=0;
+   assert(!fp_step(op,0)&&fault&&ip==base+len);
+   assert(!memcmp(fp,values,sizeof fp)&&!memcmp(code,original,sizeof code)&&!memcmp(r,before,sizeof before));
+   assert(fp_top==top&&fp_mask==tags&&fp_status==0x4100&&fp_control==0x37f);
+   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+  }
   double expected[8];memcpy(expected,values,sizeof expected);
   if(occupied)expected[top]=values[top]*(double)factors[k];
-  size=sizeof code;ip=base;fault=0;
+  size=32+width;ip=base;fault=0;
   assert(fp_step(op,0)==(int)occupied&&!fault&&ip==base+len);
   assert(!memcmp(fp,expected,sizeof fp)&&!memcmp(code,original,sizeof code)&&!memcmp(r,before,sizeof before));
   assert(fp_top==top&&fp_mask==tags&&fp_status==0x4100&&fp_control==0x37f);
+   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
  }
+ cflag=saved_flags[0];zflag=saved_flags[1];sflag=saved_flags[2];oflag=saved_flags[3];pflag=saved_flags[4];aflag=saved_flags[5];dflag=saved_flags[6];
  memcpy(r,saved_regs,sizeof saved_regs);memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
  image=NULL;size=0;fault=0;
 }
