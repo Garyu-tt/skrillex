@@ -819,4 +819,30 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Exhaust block metadata without exhausting the backing bytes. */
+static void heap_capacity_fixture(void){
+ assert(!heap&&!block_count);uint32_t saved_next=heapnext,saved_error=last_error;
+ heap=malloc(HEAPSIZE);assert(heap);memset(heap,0xa5,HEAPSIZE);heapnext=4096;
+ uint32_t first=heap_alloc(HEAPBASE,0,8),spare=heap_alloc(HEAPBASE,0,32);
+ assert(first==HEAPBASE+4096&&spare==first+16);
+ for(unsigned i=2;i<MAXBLOCKS;i++)assert(heap_alloc(HEAPBASE,0,16)==spare+32+16*(i-2));
+ uint32_t end=heapnext;assert(block_count==MAXBLOCKS&&end<HEAPSIZE);
+ uint8_t *p=heap+first-HEAPBASE;memset(p,0x5a,8);
+ assert(!heap_alloc(HEAPBASE,0,1)&&last_error==8);
+ assert(!heap_realloc(HEAPBASE,8,first,32)&&last_error==8);
+ assert(find_block(HEAPBASE,first)->requested==8&&heapnext==end&&block_count==MAXBLOCKS);
+ for(unsigned i=0;i<8;i++)assert(p[i]==0x5a);
+ assert(heap_realloc(HEAPBASE,8,first,16)==first);
+ for(unsigned i=0;i<16;i++)assert(p[i]==(i<8?0x5a:0));
+ find_block(HEAPBASE,spare)->live=0;
+ assert(!heap_realloc(HEAPBASE,16,first,32)&&last_error==8);
+ assert(!find_block(HEAPBASE,spare)&&find_block(HEAPBASE,first)->requested==16);
+ assert(heap_realloc(HEAPBASE,8,first,32)==spare);
+ assert(!find_block(HEAPBASE,first)&&find_block(HEAPBASE,spare)->requested==32);
+ for(unsigned i=0;i<32;i++)assert(heap[spare-HEAPBASE+i]==(i<8?0x5a:0));
+ assert(heapnext==end&&block_count==MAXBLOCKS);
+ assert(heap_alloc(HEAPBASE,8,16)==first);
+ for(unsigned i=0;i<16;i++)assert(p[i]==0);
+ free(heap);heap=NULL;memset(blocks,0,sizeof blocks);block_count=0;heapnext=saved_next;last_error=saved_error;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());heap_capacity_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
