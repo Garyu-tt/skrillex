@@ -1003,4 +1003,40 @@ static void mov_byte_override_group_refusal_fixture(void){
  }
  memcpy(teb,saved_teb,sizeof teb);free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());mov_byte_operand_override_fixture();mov_byte_override_group_refusal_fixture();mov_rm_immediate_restart_fixture();mov_rm_immediate_fs_fixture();mov_rm_immediate_group_refusal_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Compose 66 C6 with SIB addressing and both FS prefix orders. Each short
+ * fetch must leave registers, code, destination, flags and trace unchanged. */
+static void mov_byte_override_sib_fixture(void){
+ uint8_t code[12],saved_teb[sizeof teb];memcpy(saved_teb,teb,sizeof teb);
+ stack=calloc(1,STACKSIZE);assert(stack);image=code;base=0x400000;
+ for(unsigned prefix=0;prefix<3;prefix++)for(unsigned form=0;form<3;form++)for(unsigned flags=0;flags<128;flags++){
+  unsigned len=0;if(prefix==1)code[len++]=0x64;
+  code[len++]=0x66;if(prefix==2)code[len++]=0x64;
+  code[len++]=0xc6;unsigned cut_start=len;
+  uint32_t target=prefix?32:BASESTACK+32;
+  for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
+  r[1]=3;r[0]=target+4;
+  if(form==0){code[len++]=0x44;code[len++]=0x88;code[len++]=0xf0;} /* EAX+ECX*4-16 */
+  else{
+   code[len++]=form==1?0x84:0x04;code[len++]=form==1?0x88:0x4d;
+   uint32_t disp=form==1?UINT32_C(0xfffffff0):target-6;
+   for(unsigned j=0;j<4;j++)code[len++]=(uint8_t)(disp>>(8*j));
+  }
+  code[len++]=0xa7;
+  uint8_t *dest=prefix?teb+24:stack+24,saved[16],original[12];
+  memset(dest,0x5a,sizeof saved);memcpy(saved,dest,sizeof saved);memcpy(original,code,len);
+  uint32_t before[8];memcpy(before,r,sizeof before);
+  cflag=flags&1;zflag=flags>>1&1;sflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
+  TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+  unsigned old_steps=steps,old_trace=trace_count;
+  for(unsigned available=cut_start;available<=len;available++){
+   size=available;ip=base;fault=0;
+   if(available<len){assert(!step()&&fault&&ip==base);}
+   else{assert(step()&&!fault&&ip==base+len);saved[8]=0xa7;trace_before[old_trace%TRACE_LEN]=(TraceEntry){base,base+len,0xc6,flags&15};}
+   assert(!memcmp(r,before,sizeof before)&&!memcmp(dest,saved,sizeof saved)&&!memcmp(code,original,len));
+   assert(steps==old_steps+(available==len)&&trace_count==old_trace+(available==len)&&!memcmp(trace_ring,trace_before,sizeof trace_before));
+   assert(cflag==(flags&1)&&zflag==(flags>>1&1)&&sflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+  }
+ }
+ memcpy(teb,saved_teb,sizeof teb);free(stack);image=stack=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());mov_byte_override_sib_fixture();mov_byte_operand_override_fixture();mov_byte_override_group_refusal_fixture();mov_rm_immediate_restart_fixture();mov_rm_immediate_fs_fixture();mov_rm_immediate_group_refusal_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
