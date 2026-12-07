@@ -819,4 +819,36 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Every modeled region must reject a crossing access without partial writes. */
+static void memory_width_boundary_fixture(void){
+ uint8_t code[32],saved_teb[sizeof teb];memcpy(saved_teb,teb,sizeof teb);
+ image=code;base=0x400000;size=sizeof code;
+ stack=malloc(STACKSIZE);heap=malloc(HEAPSIZE);assert(stack&&heap);
+ const struct {uint32_t start;unsigned len;uint8_t *bytes;} regions[]={
+  {base,size,image},{BASESTACK,STACKSIZE,stack},{HEAPBASE,HEAPSIZE,heap},{TEBBASE,sizeof teb,teb}
+ };
+ for(unsigned i=0;i<sizeof regions/sizeof regions[0];i++){
+  uint32_t start=regions[i].start,end=start+regions[i].len;uint8_t *mem=regions[i].bytes;
+  for(unsigned width=1;width<=4;width*=2)for(int delta=-4;delta<=1;delta++){
+   uint32_t addr=end+delta;unsigned valid=delta<0&&(unsigned)(-delta)>=width;
+   uint8_t expected[8];for(unsigned j=0;j<8;j++)expected[j]=(uint8_t)(0x50+j);
+   memcpy(mem+regions[i].len-8,expected,8);memset(mem,0xa7,8);
+   Operand o={0,0,addr};uint32_t value=0,observed;fault=0;
+   if(valid)for(unsigned j=0;j<width;j++)value|=(uint32_t)expected[8+delta+j]<<(8*j);
+   observed=width==1?get8(o):width==2?get16(o):get(o);
+   assert(observed==value&&fault==!valid);
+   assert(!memcmp(mem+regions[i].len-8,expected,8));
+   fault=0;value=0x12345678;
+   if(width==1)put8(o,value);else if(width==2)put16(o,value);else put(o,value);
+   if(valid)for(unsigned j=0;j<width;j++)expected[8+delta+j]=(uint8_t)(value>>(8*j));
+   assert(fault==!valid&&!memcmp(mem+regions[i].len-8,expected,8));
+   for(unsigned j=0;j<8;j++)assert(mem[j]==0xa7);
+  }
+  fault=0;assert(!ptr(start-1,1)&&fault);
+  fault=0;assert(!ptr(start+1,UINT_MAX)&&fault);
+ }
+ fault=0;assert(!ptr(UINT32_MAX,4)&&fault);
+ free(stack);free(heap);image=stack=heap=NULL;base=size=0;fault=0;
+ memcpy(teb,saved_teb,sizeof teb);
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);memory_width_boundary_fixture();assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
