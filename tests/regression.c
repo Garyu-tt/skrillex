@@ -819,4 +819,41 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Argument fetch must complete before any of these setters mutate modeled state. */
+static void setter_argument_fault_fixture(void){
+ base=0x400000;size=64;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);
+ uint32_t end=BASESTACK+STACKSIZE;
+ const uint32_t values[]={0,1,0xdecafbad,UINT32_MAX};
+ const char* names[]={"SetLastError","SetUnhandledExceptionFilter","SetStdHandle"};
+ uint32_t old_handles[3];memcpy(old_handles,std_handles,sizeof old_handles);
+ uint32_t old_error=last_error,old_filter=exception_filter;
+ for(unsigned iscall=0;iscall<2;iscall++)for(unsigned op=0;op<6;op++){
+  uint32_t token=kernel_export(names[op<2?op:2]);assert(token);
+  unsigned argc=op<2?1:2,offset=iscall?0:4;
+  for(unsigned k=0;k<4;k++)for(unsigned available=0;available<argc*4;available++){
+   uint32_t value=values[k],selector=op==5?0:0xfffffff6u-(op>=2?op-2:0);
+   uint32_t saved[3]={0x11111111,0x22222222,0x33333333};memcpy(std_handles,saved,sizeof saved);
+   last_error=0x1234;exception_filter=0x98765432;
+   memset(r,0,sizeof r);r[0]=0xabcdef12;r[4]=end-offset-available;ip=base+4;fault=0;
+   uint32_t sp=r[4],prior=api_calls;
+   if(offset)write32(sp,base+8);
+   if(available>=4)write32(sp+offset,op<2?value:selector);
+   assert(!fault&&!api_call(token,iscall)&&fault);
+   assert(last_error==0x1234&&exception_filter==0x98765432&&!memcmp(std_handles,saved,sizeof saved));
+   assert(api_calls==prior&&r[0]==0xabcdef12&&r[4]==sp&&ip==base+4);
+   fault=0;sp=end-offset-argc*4;r[4]=sp;
+   if(offset)write32(sp,base+8);
+   write32(sp+offset,op<2?value:selector);if(argc==2)write32(sp+offset+4,value);
+   assert(!fault&&api_call(token,iscall)==1&&!fault&&r[4]==end&&api_calls==prior+1);
+   if(op>=2&&op<5)saved[op-2]=value;
+   assert(!memcmp(std_handles,saved,sizeof saved));
+   assert(exception_filter==(op==1?value:0x98765432));
+   assert(last_error==(op==0?value:op==5?87u:0x1234u));
+   assert(r[0]==(op==1?0x98765432u:op>=2&&op<5?1u:0u));
+   assert(ip==(iscall?base+4:base+8));
+  }
+ }
+ memcpy(std_handles,old_handles,sizeof old_handles);last_error=old_error;exception_filter=old_filter;
+ free(image);free(stack);image=stack=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();setter_argument_fault_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
