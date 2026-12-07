@@ -220,3 +220,38 @@ class IntakeEvidence(unittest.TestCase):
             (archive / "manifest.json").write_text("{}", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, r"manifest\.json hash"):
                 audit(archive, archive, REGISTRY)
+
+
+class QueueIdentity(unittest.TestCase):
+    def test_every_identity_pin_invalidates_all_helper_tasks(self):
+        registry = {"families": [], "source_commit": "a" * 40, "archive_commit": "b" * 40}
+        hashes = {"source/usir.c": "c" * 64, "source/aarch64_emit.c": "d" * 64}
+        head = "e" * 40
+        index = {"fadd_d": {"status": "factory_qualified"}, "csrr": {"status": "not_qualified"}}
+        requests = [{"isa": "rv64", "kind": "helper", "value": n} for n in ("fadd_d", "csrr", "missing")]
+        def plan(r, h, commit):
+            return build_queue(requests, index, [], r, h, commit)
+        base = plan(registry, hashes, head)
+        ids = {t["id"] for t in base["tasks"]}
+        self.assertEqual(len(ids), 3)
+        self.assertEqual(base, plan(registry, dict(reversed(list(hashes.items()))), head))
+        for t in base["tasks"]:
+            identity = {"isa": "rv64", "kind": "helper", "target": t["target"],
+                        "source_commit": registry["source_commit"], "archive_commit": registry["archive_commit"],
+                        "runtime_hashes": hashes, "runtime_commit": head}
+            expected = hashlib.sha256(json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+            self.assertEqual(t["id"], expected)
+        variants = [(dict(registry, source_commit="f" * 40), hashes, head),
+                    (dict(registry, archive_commit="f" * 40), hashes, head),
+                    (registry, dict(hashes, **{"source/usir.c": "f" * 64}), head),
+                    (registry, dict(hashes, **{"source/aarch64_emit.c": "f" * 64}), head),
+                    (registry, hashes, "f" * 40)]
+        for r, h, commit in variants:
+            with self.subTest(registry=r, hashes=h, commit=commit):
+                changed = plan(r, h, commit)
+                self.assertEqual(changed["task_count"], 3)
+                self.assertTrue(ids.isdisjoint(t["id"] for t in changed["tasks"]))
+                self.assertEqual({t["target"]: t["status"] for t in changed["tasks"]},
+                                 {t["target"]: t["status"] for t in base["tasks"]})
+                self.assertEqual(changed["runtime_admitted"], 0)
+                self.assertTrue(all(not t["runtime_admitted"] for t in changed["tasks"]))
