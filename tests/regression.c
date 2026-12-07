@@ -819,4 +819,21 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+static void unmapped_guest_regions_fixture(void){
+ uint8_t data[8]={0};static uint8_t stack_data[STACKSIZE];
+ uint32_t old_base=base,old_size=size;int old_fault=fault;
+ assert(!image&&!stack&&!heap);
+ base=0x400000u;size=sizeof data;
+ const uint32_t missing[]={base,base+1,BASESTACK,BASESTACK+1,HEAPBASE,HEAPBASE+1};
+ for(unsigned i=0;i<sizeof missing/sizeof missing[0];i++){
+  fault=0;assert(!ptr(missing[i],1)&&fault);
+ }
+ image=data;stack=stack_data;
+ fault=0;assert(ptr(base+7,1)==data+7&&!fault);
+ fault=0;assert(ptr(BASESTACK+STACKSIZE-1,1)==stack_data+STACKSIZE-1&&!fault);
+ fault=0;assert(!ptr(base+7,2)&&fault);
+ fault=0;assert(!ptr(BASESTACK+STACKSIZE-1,2)&&fault);
+ fault=0;assert(ptr(TEBBASE+sizeof teb-1,1)==teb+sizeof teb-1&&!fault);
+ image=stack=NULL;base=old_base;size=old_size;fault=old_fault;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);unmapped_guest_regions_fixture();assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
