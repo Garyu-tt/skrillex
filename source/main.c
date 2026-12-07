@@ -1243,6 +1243,13 @@ static int fp_step(unsigned op,unsigned fs){unsigned m=byte(),g=m>>3&7,k=m&7;dou
   if(op==0xd9&&g==0){return fp_has(k)&&fp_push(fp_get(k));}
   if(op==0xdd&&g==0){fp_mask&=~(1u<<((fp_top+k)&7));return 1;}
   if(!fp_has(0))return 0;
+  /* FYL2XP1: bounded finite binary64 reference model; no x87 exception emulation. */
+  if(op==0xd9&&m==0xf9){
+   if(!fp_has(1))return 0;
+   double x=fp_get(0),y=fp_get(1);
+   if(!isfinite(x)||!isfinite(y)||fabs(x)>0x1.2bec333018866p-2)return 0;
+   fp_put(1,y*(log1p(x)*0x1.71547652b82fep+0));return fp_pop();
+  }
   if(op==0xd9&&m==0xe0){fp_put(0,-fp_get(0));return 1;}
   if(op==0xd9&&m==0xe1){v=fp_get(0);fp_put(0,v<0?-v:v);return 1;}
   if(op==0xd9&&m==0xe4){fp_compare(fp_get(0),0);return 1;}
