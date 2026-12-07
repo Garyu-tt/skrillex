@@ -345,6 +345,37 @@ static uint32_t kernel_fixture_call(const char*name,const uint32_t*args,unsigned
  for(unsigned i=0;i<n;i++)write32(sp+4*i,args[i]);
  uint32_t token=kernel_export(name);assert(token&&api_call(token,1)==1&&!fault&&r[4]==sp+4*n);return r[0];
 }
+/* File size calls must preflight all arguments and both output words before writes. */
+static void filesize_restart_fixture(void){
+ uint8_t data[16],saved[16];image=data;stack=calloc(1,STACKSIZE);assert(stack);base=0x400000;
+ fault=0;import_count=api_calls=0;
+ FILE*f=tmpfile();assert(f);uint32_t handle=file_adopt(f);assert(handle!=UINT32_MAX);
+ GuestFile*file=file_find(handle);assert(file);file->length=UINT64_C(0x1234567887654321);
+ for(unsigned ex=0;ex<2;ex++)for(unsigned direct=0;direct<2;direct++){
+  uint32_t token=kernel_export(ex?"GetFileSizeEx":"GetFileSize");assert(token);
+  unsigned width=ex?8:4,offset=direct?0:4;
+  for(unsigned avail=0;avail<width;avail++){
+   memset(data,0xa5,sizeof data);memcpy(saved,data,sizeof data);size=avail;fault=0;uint32_t sp=BASESTACK+64;
+   if(!direct){write32(sp,0xabcdef);}write32(sp+offset,handle);write32(sp+offset+4,base);
+   r[4]=sp;r[0]=0xcafef00d;ip=0x123456;last_error=0x9876;unsigned old=api_calls;
+   assert(!api_call(token,direct)&&fault&&r[4]==sp&&r[0]==0xcafef00d&&ip==0x123456&&last_error==0x9876&&api_calls==old&&!memcmp(data,saved,sizeof data));
+   size=width;fault=0;assert(api_call(token,direct)&&!fault&&r[4]==sp+offset+8&&r[0]==(ex?1u:0x87654321u)&&ip==(direct?0x123456u:0xabcdefu)&&api_calls==old+1&&last_error==(ex?0x9876u:0u));
+   assert(le32(data)==(ex?0x87654321u:0x12345678u));if(ex)assert(le32(data+4)==0x12345678u);
+   assert(!memcmp(data+width,saved+width,sizeof data-width));
+  }
+  for(unsigned avail=offset;avail<offset+8;avail++){
+   size=sizeof data;fault=0;uint32_t sp=base,out=BASESTACK+128;memset(stack+128,0xa5,8);
+   if(!direct){write32(sp,0xabcdef);}write32(sp+offset,handle);write32(sp+offset+4,out);
+   size=avail;r[4]=sp;r[0]=0xcafef00d;ip=0x123456;last_error=0x9876;unsigned old=api_calls;
+   assert(!api_call(token,direct)&&fault&&r[4]==sp&&r[0]==0xcafef00d&&ip==0x123456&&last_error==0x9876&&api_calls==old);
+   for(unsigned j=0;j<8;j++)assert(stack[128+j]==0xa5);
+   size=offset+8;fault=0;assert(api_call(token,direct)&&!fault&&r[4]==sp+offset+8&&r[0]==(ex?1u:0x87654321u)&&ip==(direct?0x123456u:0xabcdefu)&&api_calls==old+1&&last_error==(ex?0x9876u:0u));
+   assert(le32(stack+128)==(ex?0x87654321u:0x12345678u));if(ex)assert(le32(stack+132)==0x12345678u);
+  }
+ }
+ assert(file->length==UINT64_C(0x1234567887654321)&&ftell(f)==0);
+ close_guest_files();free(stack);image=stack=NULL;size=0;fault=0;
+}
 static void file_fixture(void){
  char path[512];
  assert(resource_path("models\\gta3.img",path,sizeof path)&&!strcmp(path,"models/gta3.img"));
@@ -819,4 +850,4 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();filesize_restart_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
