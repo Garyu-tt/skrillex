@@ -819,4 +819,33 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Every required texture argument must be readable before state or output changes. */
+static void texture_argument_preflight_fixture(void){
+ const char*const names[]={"TexSetLOD","TexGetLevelDesc","TexLockRect","TexUnlockRect"};
+ const unsigned counts[]={2,3,5,2};
+ const uint32_t object=0x12345678u,out=BASESTACK+32;
+ uint8_t args[24],before[48];stack=calloc(1,STACKSIZE);assert(stack);
+ image=args;base=0x400000;r[4]=base;
+ for(unsigned offset=0;offset<=4;offset+=4)for(unsigned pool=0;pool<=1;pool++)for(unsigned kind=0;kind<4;kind++){
+  api_arg_offset=offset;size=sizeof args;fault=0;memset(args,0,sizeof args);
+  write32(base+offset,object);write32(base+offset+4,kind==3?0:1);write32(base+offset+8,out);
+  textures[0]=(GuestTexture){.com={object,0,1},.data=HEAPBASE+4096,.width=8,.height=8,.format=21,.pool=pool,.locked=kind==3?1:0,.levels=3,.lod=2};
+  GuestTexture prior;memcpy(&prior,&textures[0],sizeof prior);
+  memset(stack+24,0xa5,sizeof before);memcpy(before,stack+24,sizeof before);
+  for(unsigned available=0;available<counts[kind]*4;available++){
+   unsigned argc=0;uint32_t ret=0xfeedfaceu;size=offset+available;fault=0;
+   assert(!texture_call(names[kind],&argc,&ret)&&fault);
+   assert(!memcmp(&textures[0],&prior,sizeof prior)&&!memcmp(stack+24,before,sizeof before));
+   size=offset+counts[kind]*4;fault=0;argc=0;ret=0xfeedfaceu;
+   assert(texture_call(names[kind],&argc,&ret)&&!fault&&argc==counts[kind]);
+   if(kind==0){assert(ret==(pool?2u:0u)&&textures[0].lod==(pool?1u:2u));assert(!memcmp(stack+24,before,sizeof before));}
+   if(kind==1){assert(ret==0&&read32(out)==21&&read32(out+4)==1&&read32(out+12)==pool&&read32(out+24)==4&&read32(out+28)==4);assert(!memcmp(&textures[0],&prior,sizeof prior));}
+   if(kind==2){assert(ret==0&&textures[0].locked==2&&read32(out)==16&&read32(out+4)==HEAPBASE+4096+256);}
+   if(kind==3){assert(ret==0&&!textures[0].locked);assert(!memcmp(stack+24,before,sizeof before));}
+   assert(!fault&&!memcmp(stack+24,before,8)&&!memcmp(stack+64,before+40,8));
+   memcpy(&textures[0],&prior,sizeof prior);memcpy(stack+24,before,sizeof before);
+  }
+ }
+ memset(&textures[0],0,sizeof textures[0]);free(stack);image=stack=NULL;size=0;fault=0;api_arg_offset=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();texture_argument_preflight_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
