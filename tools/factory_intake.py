@@ -40,8 +40,11 @@ def helper_index(cov):
     require(len(set(remaining)) == len(remaining) == cov["remaining_count"], "remaining count")
     require(not set(qualified).intersection(remaining), "overlapping helpers")
     require(len(qualified) + len(remaining) == cov["catalog_helpers"], "catalog count")
+    require(isinstance(cov.get("evidence"), list), "evidence list")
     evidence = {}
     for entry in cov["evidence"]:
+        require(isinstance(entry, dict) and {"revision", "manifest_sha256", "receipt_sha256",
+                "cases_per_host", "helpers"} <= entry.keys(), "evidence record")
         revision = entry["revision"]
         require(isinstance(revision, str) and revision, "evidence revision identity")
         require(revision not in evidence, "duplicate evidence revision")
