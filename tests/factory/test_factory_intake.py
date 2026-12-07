@@ -5,6 +5,7 @@ import json
 import unittest
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, build_queue, read_batch, artifact_query_index, lookup_indexed_artifact, audit, read_pinned
 
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
@@ -282,3 +283,53 @@ class IntakeEvidence(unittest.TestCase):
             (archive / "manifest.json").write_text("{}", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, r"manifest\.json hash"):
                 audit(archive, archive, REGISTRY)
+
+
+class BatchBudget(unittest.TestCase):
+    def test_parser_limit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            item = {"isa": "rv64", "kind": "helper", "value": "csrr"}
+            for count in (0, 9999, 10000, 10001):
+                with self.subTest(count=count):
+                    requests = [item] * count
+                    path.write_text(json.dumps(requests), encoding="utf-8")
+                    if count <= 10000:
+                        self.assertEqual(read_batch(path), requests)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "batch size"):
+                            read_batch(path)
+
+    def test_audit_rejects_over_budget_before_archive_access(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            absent = Path(tmp) / "absent"
+            with self.assertRaisesRegex(ValueError, "batch size"):
+                audit(absent, absent, {"schema": 1}, batch=[{}] * 10001)
+            with self.assertRaisesRegex(ValueError, "batch requests"):
+                audit(absent, absent, {"schema": 1}, batch={})
+
+    def test_all_helpers_budget_before_git(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            def save(name, data):
+                raw = json.dumps(data).encode()
+                (root / name).write_bytes(raw)
+                return hashlib.sha256(raw).hexdigest()
+            bundle = b"synthetic bundle, never opened by git"
+            (root / "factory-r112.bundle").write_bytes(bundle)
+            registry = {"schema": 1, "source_commit": "c", "source_tree": "t",
+                        "source_license": "test", "bundle_sha256": hashlib.sha256(bundle).hexdigest()}
+            registry["manifest_sha256"] = save("manifest.json", {**registry,
+                "kind": "immutable_factory_archive_not_runtime", "coverage": {"qualified": 0, "catalog": 2, "remaining": 2}})
+            registry["coverage_sha256"] = save("coverage.json", {"schema": 1,
+                "scope": "bounded_helper_evidence_not_guest_isa_or_runtime_coverage",
+                "catalog_helpers": 2, "qualified_names": 0, "remaining_count": 2,
+                "qualified": {}, "remaining": ["a", "b"], "evidence": []})
+            request = {"isa": "rv64", "kind": "helper", "value": "a"}
+            with patch("tools.factory_intake.subprocess.run", side_effect=RuntimeError("git reached")) as git_run:
+                with self.assertRaisesRegex(ValueError, "batch size"):
+                    audit(root, root, registry, batch=[request] * 9999, all_helpers=True)
+                git_run.assert_not_called()
+                with self.assertRaisesRegex(RuntimeError, "git reached"):
+                    audit(root, root, registry, batch=[request] * 9998, all_helpers=True)
+                git_run.assert_called_once()
