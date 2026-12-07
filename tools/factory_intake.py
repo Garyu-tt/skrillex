@@ -28,8 +28,12 @@ def read_batch(path):
             require(key not in result, "duplicate batch field: " + key)
             result[key] = value
         return result
-    requests = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_fields)
+    def reject_constant(value):
+        raise ValueError("invalid JSON constant: " + value)
+    requests = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_fields,
+                          parse_constant=reject_constant)
     require(isinstance(requests, list), "batch requests must be an array")
+    require(len(requests) <= 10000, "batch size")
     return requests
 
 
@@ -45,7 +49,9 @@ def git(path, *args):
 
 def helper_index(cov):
     """Validate and index every named RV64 helper without importing factory code."""
-    require(cov["schema"] == 1, "coverage schema")
+    require(type(cov["schema"]) is int and cov["schema"] == 1, "coverage schema")
+    for key in ("catalog_helpers", "qualified_names", "remaining_count"):
+        require(type(cov[key]) is int and cov[key] >= 0, "integer coverage count: " + key)
     require(cov["scope"] == "bounded_helper_evidence_not_guest_isa_or_runtime_coverage", "coverage scope")
     qualified, remaining = cov["qualified"], cov["remaining"]
     require(isinstance(qualified, dict) and isinstance(remaining, list), "helper index types")
@@ -64,6 +70,7 @@ def helper_index(cov):
             digest = entry[key]
             require(isinstance(digest, str) and len(digest) == 64 and
                     all(c in "0123456789abcdef" for c in digest), "evidence digest")
+        require(type(entry["helpers"]) is int and entry["helpers"] > 0, "integer evidence helper count")
         require(type(entry["cases_per_host"]) is int and entry["cases_per_host"] > 0, "case count")
         evidence[revision] = entry
     counts = {}
