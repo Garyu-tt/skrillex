@@ -252,6 +252,44 @@ static void double_shift_fixture(void){
  assert(steps==9&&!fault);
  free(image);free(stack);image=stack=NULL;size=0;steps=0;
 }
+/* SHLD/SHRD must restart after a truncated ModRM, displacement, immediate
+ * or memory operand, without modifying flags, registers, memory or trace. */
+static void double_shift_restart_fixture(void){
+ const unsigned extensions[]={0xa4,0xa5,0xac,0xad};
+ uint8_t code[32];image=code;base=0x400000;
+ for(unsigned width=16;width<=32;width*=2)for(unsigned k=0;k<4;k++){
+  unsigned ext=extensions[k],prefix=width==16,n=0;
+  memset(code,0,sizeof code);
+  if(prefix)code[n++]=0x66;
+  code[n++]=0x0f;code[n++]=(uint8_t)ext;code[n++]=0x1d;
+  code[n++]=0x10;code[n++]=0;code[n++]=0x40;code[n++]=0;
+  if(!(ext&1))code[n++]=1;
+  for(unsigned cut=prefix+2;cut<n+width/8;cut++){
+   code[16]=0x67;code[17]=0x45;code[18]=0x23;code[19]=0x81;
+   for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
+   r[1]=1;r[3]=0xabcdef01u;
+   cflag=zflag=oflag=pflag=aflag=dflag=1;sflag=0;
+   uint32_t before[8];memcpy(before,r,sizeof before);
+   uint8_t bytes[sizeof code];memcpy(bytes,code,sizeof bytes);
+   TraceEntry traces[TRACE_LEN];memcpy(traces,trace_ring,sizeof traces);
+   unsigned old_steps=steps,old_trace=trace_count;
+   size=cut<n?cut:16+cut-n;ip=base;fault=0;
+   assert(!step()&&fault&&ip==base&&!memcmp(r,before,sizeof before));
+   assert(cflag&&zflag&&oflag&&pflag&&aflag&&dflag&&!sflag);
+   assert(steps==old_steps&&trace_count==old_trace&&!memcmp(traces,trace_ring,sizeof traces));
+   assert(!memcmp(bytes,code,sizeof bytes));
+   size=16+width/8;fault=0;
+   uint32_t mask=width==16?65535u:UINT32_MAX,a=0x81234567u&mask,b=r[3]&mask;
+   uint32_t expected=(ext&8)?(a>>1)|((b&1u)<<(width-1)):((a<<1)|(b>>(width-1)))&mask;
+   for(unsigned j=0;j<width/8;j++)bytes[16+j]=(uint8_t)(expected>>(8*j));
+   assert(step()&&!fault&&ip==base+n&&!memcmp(r,before,sizeof before));
+   assert(!memcmp(bytes,code,sizeof bytes)&&steps==old_steps+1&&trace_count==old_trace+1);
+   assert(cflag==((ext&8)?(a&1u):(a>>(width-1)))&&oflag==((a^expected)>>(width-1)));
+   assert(sflag==(expected>>(width-1))&&zflag==!expected&&aflag&&dflag);
+  }
+ }
+ image=NULL;size=0;fault=0;
+}
 static void cmpxchg8b_fixture(void){
  static const uint8_t code[]={
   0x0f,0xc7,0x0d,0x00,0x01,0x40,0x00,
@@ -819,4 +857,4 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();double_shift_restart_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
