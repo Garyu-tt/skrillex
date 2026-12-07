@@ -2,8 +2,9 @@
 import copy
 import json
 import unittest
+import tempfile
 from pathlib import Path
-from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact
+from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, read
 
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
 
@@ -106,3 +107,19 @@ class ArtifactLookup(unittest.TestCase):
         for bad in ("", "../shift.c", "/source/shift.c", "source//shift.c"):
             with self.assertRaises(ValueError):
                 lookup_artifact(bad, paths)
+
+
+class ReadEvidence(unittest.TestCase):
+    def test_duplicate_keys_are_rejected_at_every_depth(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "evidence.json"
+            for raw in ('{"schema":2,"schema":1}',
+                        '{"coverage":{"qualified":0,"qualified":1}}',
+                        '{"evidence":[{"revision":"R1","revision":"R2"}]}',
+                        r'{"a":0,"\u0061":1}'):
+                with self.subTest(raw=raw):
+                    path.write_text(raw, encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "duplicate JSON key"):
+                        read(path)
+            path.write_text('{"outer":{"schema":1},"other":{"schema":2},"Schema":3}', encoding="utf-8")
+            self.assertEqual(read(path), {"outer":{"schema":1},"other":{"schema":2},"Schema":3})
