@@ -1208,8 +1208,9 @@ static int api_call(uint32_t target,unsigned iscall){
   }
  }else if(eqi(n,"GetStringTypeW")||eqi(n,"GetStringTypeA")){
   unsigned wide=eqi(n,"GetStringTypeW");argc=wide?4:5;unsigned shift=wide?0:1;uint32_t kind=arg(shift),src=arg(shift+1),out=arg(shift+3);int32_t len=(int32_t)arg(shift+2);unsigned w=wide?2:1;
+  if(fault)return 0;
   if(kind!=1){report("Unsupported string type %u\n",kind);return 0;}
-  if(len==-1){len=0;while(len<65536){uint8_t*c=ptr(src+(unsigned)len*w,w);if(!c)return 0;len++;if(!(wide?le16(c):*c))break;}}
+  if(len==-1){unsigned i;for(i=0;i<65536;i++){uint8_t*c=ptr(src+i*w,w);if(!c)return 0;if(!(wide?le16(c):*c))break;}len=i<65536?(int32_t)(i+1):0;}
   if(len<=0||len>65536){last_error=87;}else{uint8_t*in=ptr(src,(unsigned)len*w);dst=ptr(out,(unsigned)len*2);if(!in||!dst)return 0;for(int32_t i=0;i<len;i++){unsigned u=wide?le16(in+2*i):cp1252_decode(in[i]);unsigned f=type1252(u);dst[2*i]=f;dst[2*i+1]=f>>8;}ret=1;}
  }else if(eqi(n,"GetCPInfo")){argc=2;p=arg(0);q=arg(1);if(p==0||p==1252||p==437||p==1){dst=ptr(q,20);if(!dst)return 0;memset(dst,0,20);write32(q,1);dst[4]='?';ret=1;}else last_error=87;}
  else if(eqi(n,"IsValidCodePage")){argc=1;p=arg(0);ret=p==1252||p==437;}

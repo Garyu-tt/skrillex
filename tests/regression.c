@@ -345,6 +345,40 @@ static uint32_t kernel_fixture_call(const char*name,const uint32_t*args,unsigned
  for(unsigned i=0;i<n;i++)write32(sp+4*i,args[i]);
  uint32_t token=kernel_export(name);assert(token&&api_call(token,1)==1&&!fault&&r[4]==sp+4*n);return r[0];
 }
+/* NUL-terminated classification must find the terminator within the modeled cap.
+ * Explicit lengths do not require a NUL. Faults must not retire or write output. */
+static void stringtype_cap_fixture(void){
+ base=0x400000;size=0x60000;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);
+ fault=0;import_count=api_calls=0;memset(r,0,sizeof r);
+ for(unsigned wide=0;wide<2;wide++){
+  const char*name=wide?"GetStringTypeW":"GetStringTypeA";
+  unsigned w=wide?2:1,n=wide?4:5,shift=wide?0:1;
+  uint32_t args[5]={0};args[shift]=1;args[shift+1]=base;args[shift+2]=UINT32_MAX;args[shift+3]=base+0x20000;
+  memset(image,0,size);for(unsigned i=0;i<65536;i++)image[i*w]='A';
+  memset(image+0x20000,0xa5,0x20000);last_error=123;
+  assert(!kernel_fixture_call(name,args,n)&&last_error==87);
+  for(unsigned i=0;i<0x20000;i++)assert(image[0x20000+i]==0xa5);
+  args[shift+2]=65536;assert(kernel_fixture_call(name,args,n)==1);
+  for(unsigned i=0;i<65536;i++)assert(le16(image+0x20000+2*i)==type1252('A'));
+  args[shift+2]=UINT32_MAX;image[65535*w]=0;
+  memset(image+0x20000,0xa5,0x20000);
+  assert(kernel_fixture_call(name,args,n)==1);
+  for(unsigned i=0;i<65535;i++)assert(le16(image+0x20000+2*i)==type1252('A'));
+  assert(le16(image+0x20000+2*65535)==type1252(0));
+  image[0]=0;memset(image+0x20000,0xa5,0x20000);
+  assert(kernel_fixture_call(name,args,n)==1&&le16(image+0x20000)==type1252(0));
+  for(unsigned i=2;i<0x20000;i++)assert(image[0x20000+i]==0xa5);
+  uint32_t token=kernel_export(name);assert(token);
+  uint32_t sp=BASESTACK+STACKSIZE-4*(n-1);r[4]=sp;
+  args[shift+2]=UINT32_MAX-1;
+  for(unsigned i=0;i<n-1;i++)write32(sp+4*i,args[i]);
+  uint32_t old_r[8];memcpy(old_r,r,sizeof r);unsigned old_calls=api_calls;
+  last_error=123;fault=0;
+  assert(!api_call(token,1)&&fault&&last_error==123&&api_calls==old_calls&&!memcmp(old_r,r,sizeof r));
+  fault=0;
+ }
+ free(image);free(stack);image=stack=NULL;size=0;
+}
 static void file_fixture(void){
  char path[512];
  assert(resource_path("models\\gta3.img",path,sizeof path)&&!strcmp(path,"models/gta3.img"));
@@ -819,4 +853,4 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();stringtype_cap_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
