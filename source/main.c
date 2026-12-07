@@ -1191,6 +1191,9 @@ static int api_call(uint32_t target,unsigned iscall){
  else if(eqi(n,"GetFileType")){argc=1;p=arg(0);if(file_find(p))ret=1;else if(p>=0x10001u&&p<=0x10003u&&std_live[p-0x10001u])ret=2;else last_error=6;}
  else if(eqi(n,"CloseHandle")){argc=1;p=arg(0);GuestFile*f=file_find(p);if(f){int status=fclose(f->f);f->f=NULL;ret=status==0;if(!ret)last_error=30;}else if(p>=0x10001u&&p<=0x10003u&&std_live[p-0x10001u]){std_live[p-0x10001u]=0;ret=1;}else last_error=6;}
  else if(eqi(n,"WriteFile")||eqi(n,"ReadFile")){argc=5;p=arg(0);q=arg(1);t=arg(2);uint32_t done=arg(3),overlap=arg(4);
+  /* A truncated frame or thunk return slot must not mutate file or guest state. */
+  if(!iscall)(void)read32(r[4]);
+  if(fault)return 0;
   if(overlap){report("Asynchronous file IO unavailable\n");return 0;}
   if(done)write32(done,0);
   if(t>FILE_LIMIT){report("Guest IO request too large\n");return 0;}
