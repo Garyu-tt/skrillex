@@ -369,6 +369,30 @@ static void file_fixture(void){
  assert(!kernel_fixture_call("WriteFile",(uint32_t[]){h,base+0x200,2,base+0x110,0},5)&&last_error==5);
  assert(kernel_fixture_call("CloseHandle",(uint32_t[]){h},1)==1&&!file_find(h));
  assert(!kernel_fixture_call("CloseHandle",(uint32_t[]){h},1)&&last_error==6);
+ /* Exercise reserved device aliases through both guest string encodings. */
+ const unsigned serial_before_aliases=file_serial;
+ for(unsigned wide=0;wide<2;wide++){
+  for(unsigned i=0;i<sizeof device_aliases/sizeof device_aliases[0];i++){
+   size_t len=strlen(device_aliases[i]);assert(2*(len+1)<=size);
+   memset(image,0xa5,size);
+   if(wide){for(size_t j=0;j<=len;j++){image[2*j]=(uint8_t)device_aliases[i][j];image[2*j+1]=0;}}
+   else memcpy(image,device_aliases[i],len+1);
+   last_error=0;
+   assert(kernel_fixture_call(wide?"CreateFileW":"CreateFileA",(uint32_t[]){base,0x80000000,1,0,3,0,0},7)==UINT32_MAX&&last_error==123);
+   assert(file_serial==serial_before_aliases);
+   for(unsigned j=0;j<FILE_MAX;j++)assert(!files[j].f);
+  }
+  for(unsigned i=0;i<sizeof ordinary_names/sizeof ordinary_names[0];i++){
+   size_t len=strlen(ordinary_names[i]);assert(2*(len+1)<=size);
+   memset(image,0xa5,size);
+   if(wide){for(size_t j=0;j<=len;j++){image[2*j]=(uint8_t)ordinary_names[i][j];image[2*j+1]=0;}}
+   else memcpy(image,ordinary_names[i],len+1);
+   last_error=0;
+   assert(kernel_fixture_call(wide?"CreateFileW":"CreateFileA",(uint32_t[]){base,0x80000000,1,0,3,0,0},7)==UINT32_MAX&&last_error==2);
+   assert(file_serial==serial_before_aliases);
+   for(unsigned j=0;j<FILE_MAX;j++)assert(!files[j].f);
+  }
+ }
  memcpy(image,"../file",8);
  assert(kernel_fixture_call("CreateFileA",(uint32_t[]){base,0x80000000,1,0,3,0,0},7)==UINT32_MAX&&last_error==123);
  memcpy(image,"valid.dat",10);
