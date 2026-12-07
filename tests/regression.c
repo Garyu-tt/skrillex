@@ -921,17 +921,19 @@ static void mov_rm_immediate_fs_fixture(void){
 static void mov_byte_operand_override_fixture(void){
  uint8_t code[8],saved_teb[sizeof teb];memcpy(saved_teb,teb,sizeof teb);
  stack=calloc(1,STACKSIZE);assert(stack);image=code;base=0x400000;
- for(unsigned prefix=0;prefix<3;prefix++)for(unsigned form=0;form<9;form++)for(unsigned flags=0;flags<128;flags++){
+ for(unsigned prefix=0;prefix<3;prefix++)for(unsigned form=0;form<9;form++)for(unsigned sample=0;sample<384;sample++){
+  /* Keep all original flag cases, then vary every immediate byte. */
+  unsigned flags=sample&127,value=sample<128?0xa7u:sample-128;
   unsigned len=0;
   if(prefix==1)code[len++]=0x64;
   code[len++]=0x66;
   if(prefix==2)code[len++]=0x64;
   code[len++]=0xc6;unsigned operand_start=len;
-  code[len++]=form<8?(uint8_t)(0xc0|form):0x00;code[len++]=0xa7;
+  code[len++]=form<8?(uint8_t)(0xc0|form):0x00;code[len++]=(uint8_t)value;
   for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
   if(form==8)r[0]=prefix?32:BASESTACK+32;
   uint32_t before[8],expected[8];memcpy(before,r,sizeof before);memcpy(expected,r,sizeof expected);
-  if(form<8){unsigned shift=(form&4)?8:0;expected[form&3]=(expected[form&3]&~(255u<<shift))|(0xa7u<<shift);}
+  if(form<8){unsigned shift=(form&4)?8:0;expected[form&3]=(expected[form&3]&~(255u<<shift))|(value<<shift);}
   uint8_t *dest=prefix?teb+24:stack+24;uint8_t bytes[16];memset(dest,0x5a,sizeof bytes);memcpy(bytes,dest,sizeof bytes);
   cflag=flags&1;zflag=flags>>1&1;sflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
   TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
@@ -943,7 +945,7 @@ static void mov_byte_operand_override_fixture(void){
    assert(cflag==(flags&1)&&zflag==(flags>>1&1)&&sflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
   }
   size=len;ip=base;fault=0;
-  if(form==8)bytes[8]=0xa7;
+  if(form==8)bytes[8]=(uint8_t)value;
   assert(step()&&!fault&&ip==base+len&&!memcmp(r,expected,sizeof expected)&&!memcmp(dest,bytes,sizeof bytes));
   assert(steps==old_steps+1&&trace_count==old_trace+1);
   trace_before[old_trace%TRACE_LEN]=(TraceEntry){base,base+len,0xc6,flags&15};
