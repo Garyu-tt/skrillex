@@ -355,6 +355,31 @@ static void file_fixture(void){
  base=0x400000;size=1024;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);
  fault=0;import_count=api_calls=0;memset(r,0,sizeof r);
  FILE*f=tmpfile();assert(f);assert(fwrite("abcdef",1,6,f)==6);uint32_t h=file_adopt(f);assert(h!=UINT32_MAX);
+ /* Faulting buffer/count/argument and over-limit cases must not consume data
+  * or change the count, guest state, or error value. */
+ unsigned old_live[3];memcpy(old_live,std_live,sizeof old_live);
+ std_live[0]=std_live[1]=1;
+ uint32_t saved_error=last_error;
+ for(unsigned kind=0;kind<3;kind++)for(unsigned mode=0;mode<4;mode++){
+  const char*name=kind==2?"WriteFile":"ReadFile";
+  uint32_t token=kernel_export(name);assert(token);
+  uint32_t args[]={kind==0?h:kind==1?0x10001u:0x10002u,base+0x200,4,base+0x110,0};
+  unsigned count=5;
+  if(mode==0)args[1]=base+size-2;
+  else if(mode==1)args[3]=base+size-2;
+  else if(mode==2)count=4;
+  else args[2]=FILE_LIMIT+1;
+  memset(image,0xa5,size);uint8_t saved[1024];memcpy(saved,image,sizeof saved);
+  uint32_t sp=BASESTACK+STACKSIZE-4*count;
+  r[4]=sp;r[0]=0x12345678u;fault=0;last_error=77;
+  for(unsigned i=0;i<count;i++)write32(sp+4*i,args[i]);
+  unsigned before=api_calls;
+  assert(api_call(token,1)==0&&fault==(mode!=3));
+  assert(r[4]==sp&&r[0]==0x12345678u&&api_calls==before&&last_error==77);
+  assert(!memcmp(saved,image,sizeof saved)&&ftell(f)==0);
+ }
+ memcpy(std_live,old_live,sizeof old_live);
+ memset(image,0,size);fault=0;last_error=saved_error;
  assert(kernel_fixture_call("GetFileType",(uint32_t[]){h},1)==1);
  assert(kernel_fixture_call("GetFileSizeEx",(uint32_t[]){h,base+0x100},2)==1&&read32(base+0x100)==6&&read32(base+0x104)==0);
  assert(kernel_fixture_call("ReadFile",(uint32_t[]){h,base+0x200,4,base+0x110,0},5)==1&&read32(base+0x110)==4&&!memcmp(image+0x200,"abcd",4));
