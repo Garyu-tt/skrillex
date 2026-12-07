@@ -357,6 +357,35 @@ static void file_fixture(void){
  FILE*f=tmpfile();assert(f);assert(fwrite("abcdef",1,6,f)==6);uint32_t h=file_adopt(f);assert(h!=UINT32_MAX);
  assert(kernel_fixture_call("GetFileType",(uint32_t[]){h},1)==1);
  assert(kernel_fixture_call("GetFileSizeEx",(uint32_t[]){h,base+0x100},2)==1&&read32(base+0x100)==6&&read32(base+0x104)==0);
+
+ /* Faulting output or argument ranges must not partially write or retire a size call. */
+ for(unsigned ex=0;ex<2;ex++){
+  const char*name=ex?"GetFileSizeEx":"GetFileSize";
+  uint32_t token=kernel_export(name);assert(token);
+  unsigned need=ex?8:4;uint32_t sp=BASESTACK+STACKSIZE-256;
+  for(unsigned tail=0;tail<need;tail++){
+   memset(image+size-8,0xa5,8);r[4]=sp;r[0]=0xcafe;last_error=0x1234;
+   write32(sp,h);write32(sp+4,base+size-tail);
+   uint32_t saved_ip=ip;unsigned calls=api_calls;
+   assert(api_call(token,1)==0&&fault&&r[4]==sp&&r[0]==0xcafe&&ip==saved_ip&&api_calls==calls&&last_error==0x1234);
+   for(unsigned j=0;j<8;j++)assert(image[size-8+j]==0xa5);
+   fault=0;
+   assert(kernel_fixture_call(name,(uint32_t[]){h,base+size-need},2)==(ex?1u:6u));
+   assert(read32(base+size-need)==(ex?6u:0u));if(ex)assert(read32(base+size-4)==0);
+  }
+  for(unsigned valid=0;valid<2;valid++)for(unsigned len=0;len<8;len++){
+   sp=BASESTACK+STACKSIZE-8;write32(sp,valid?h:0);write32(sp+4,base+0x100);
+   /* Place exactly len argument bytes at the mapped stack end. */
+   memmove(stack+STACKSIZE-len,stack+STACKSIZE-8,len);sp=BASESTACK+STACKSIZE-len;
+   r[4]=sp;r[0]=0xcafe;last_error=0x1234;memset(image+0x100,0xa5,8);
+   uint32_t saved_ip=ip;unsigned calls=api_calls;
+   assert(api_call(token,1)==0&&fault&&r[4]==sp&&r[0]==0xcafe&&ip==saved_ip&&api_calls==calls&&last_error==0x1234);
+   for(unsigned j=0;j<8;j++)assert(image[0x100+j]==0xa5);
+   fault=0;
+  }
+ }
+ assert(kernel_fixture_call("GetFileSize",(uint32_t[]){h,0},2)==6&&last_error==0);
+
  assert(kernel_fixture_call("ReadFile",(uint32_t[]){h,base+0x200,4,base+0x110,0},5)==1&&read32(base+0x110)==4&&!memcmp(image+0x200,"abcd",4));
  assert(kernel_fixture_call("SetFilePointerEx",(uint32_t[]){h,0xfffffffe,UINT32_MAX,base+0x120,2},5)==1&&read32(base+0x120)==4);
  assert(kernel_fixture_call("ReadFile",(uint32_t[]){h,base+0x200,4,base+0x110,0},5)==1&&read32(base+0x110)==2&&!memcmp(image+0x200,"ef",2));
