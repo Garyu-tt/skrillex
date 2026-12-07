@@ -824,7 +824,7 @@ static void x87_fnstsw_address_fixture(void){
  uint8_t code[32],want[32];const double values[8]={-0.0,1,-2,3,-4,5,6,7};
  unsigned old_flags[]={cflag,zflag,sflag,oflag,pflag,aflag,dflag};
  image=code;base=0x400000;
- for(unsigned form=0;form<6;form++)for(unsigned top=0;top<8;top++)
+ for(unsigned form=0;form<8;form++)for(unsigned top=0;top<8;top++)
  for(unsigned flags=0;flags<128;flags++)for(unsigned phase=0;phase<9;phase++){
   unsigned off=phase==1?31:phase==2?30:24,len=1;uint32_t target=base+off,disp=0;
   memset(code,0xa5,sizeof code);for(unsigned i=0;i<8;i++)r[i]=0x12345678u+i;
@@ -835,8 +835,10 @@ static void x87_fnstsw_address_fixture(void){
    case 3:code[0]=0x3d;disp=target;break;
    case 4:code[0]=0x3c;code[len++]=0x8d;r[1]=3;disp=target-12;break;
    case 5:code[0]=0x7c;code[len++]=0x8b;code[len++]=0xf8;r[1]=3;r[3]=target-4;break;
+   case 6:code[0]=0x3c;code[len++]=0x24;r[4]=target;break; /* [ESP], no index */
+   case 7:code[0]=0xbc;code[len++]=0xcb;r[1]=3;disp=0x87654321u;r[3]=target-24-disp;break;
   }
-  if(form>=2&&form<=4)for(unsigned i=0;i<4;i++)code[len++]=(uint8_t)(disp>>(8*i));
+  if((form>=2&&form<=4)||form==7)for(unsigned i=0;i<4;i++)code[len++]=(uint8_t)(disp>>(8*i));
   if(phase>=3&&phase-3>=len)continue; /* each incomplete instruction length */
   uint32_t before[8];memcpy(before,r,sizeof before);memcpy(want,code,sizeof code);
   cflag=flags&1;zflag=flags>>1&1;sflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
