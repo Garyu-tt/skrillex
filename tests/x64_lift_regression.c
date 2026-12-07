@@ -927,6 +927,58 @@ static void check_pop_decode(UsirProgram *program) {
     assert(decoded.opcode == SKR_X64_SYSTEM_NONE && !decoded.incomplete);
 }
 
+
+static void check_near_branch_rex_r(void) {
+    const uint64_t pc = UINT64_C(0x140001000);
+    unsigned cases=0;
+    for (unsigned notrack = 0; notrack < 2; ++notrack) {
+        for (unsigned group = 2; group <= 4; group += 2) {
+            for (unsigned rex = 0x40; rex <= 0x4b; ++rex) {
+                if (rex & 4u) continue;
+                for (unsigned mod = 0; mod < 4; ++mod) {
+                    for (unsigned rm = 0; rm < 8; ++rm) {
+                        uint8_t bytes[10] = {0};
+                        size_t n = 0;
+                        if (notrack) bytes[n++] = 0x3e;
+                        const size_t rex_at = n;
+                        bytes[n++] = (uint8_t)rex;
+                        bytes[n++] = 0xff;
+                        bytes[n++] = (uint8_t)((mod << 6) | (group << 3) | rm);
+                        if (mod != 3 && rm == 4) bytes[n++] = 0x8b;
+                        const unsigned disp = mod == 1 ? 1 : (mod == 2 || (mod == 0 && rm == 5)) ? 4 : 0;
+                        for (unsigned i = 0; i < disp; ++i) bytes[n++] = 0xff;
+                        SkrX64SystemInstruction plain = skr_x64_decode_system(bytes, n, pc);
+                        bytes[rex_at] |= 4;
+                        SkrX64SystemInstruction extended = skr_x64_decode_system(bytes, n, pc);
+                        const unsigned expected = mod == 3
+                            ? (group == 2 ? SKR_X64_SYSTEM_CALL_NEAR_REGISTER : SKR_X64_SYSTEM_JUMP_NEAR_REGISTER)
+                            : (group == 2 ? SKR_X64_SYSTEM_CALL_NEAR_MEMORY : SKR_X64_SYSTEM_JUMP_NEAR_MEMORY);
+                        assert(plain.opcode == expected && extended.opcode == expected);
+                        assert(plain.length == n && extended.length == n && !plain.incomplete && !extended.incomplete);
+                        if (mod == 3) {
+                            assert(extended.register_index == (rm | ((rex & 1u) << 3)));
+                        } else {
+                            assert(extended.address.base_register == plain.address.base_register);
+                            assert(extended.address.index_register == plain.address.index_register);
+                            assert(extended.address.scale_shift == plain.address.scale_shift);
+                            assert(extended.address.displacement == plain.address.displacement);
+                            if (mod == 0 && rm == 5) assert(extended.address.displacement == pc + n - 1);
+                        }
+                        for (size_t cut = 1; cut < n; ++cut) {
+                            SkrX64SystemInstruction partial = skr_x64_decode_system(bytes, cut, pc);
+                            assert(partial.opcode == SKR_X64_SYSTEM_NONE && partial.incomplete);
+                        }
+                        ++cases;
+                    }
+                }
+            }
+        }
+    }
+    const uint8_t unsupported[] = {0x4c, 0xff, 0x28}; /* Other FF forms remain scoped. */
+    assert(skr_x64_decode_system(unsupported, sizeof unsupported, pc).opcode == SKR_X64_SYSTEM_NONE);
+    assert(cases == 1024);
+}
+
 static void check_rejected(UsirProgram *program) {
     static const struct {
         uint8_t bytes[8];
@@ -998,6 +1050,7 @@ int main(void) {
     check_string_move_decode(&program);
     check_endbr64_decode(&program);
     check_pop_decode(&program);
+    check_near_branch_rex_r();
     check_rejected(&program);
     usir_program_free(&program);
     puts("x86-64 register, flags, isolated memory and high-PC dispatch: PASS");
