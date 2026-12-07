@@ -1052,4 +1052,21 @@ static void fabs_bits_fixture(void){
  }
  image=NULL;size=0;fault=0;fp_top=fp_mask=fp_status=0;fp_control=0x37f;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());fabs_bits_fixture();fprem1_stack_mask_fixture();fprem1_half_neighbors_fixture();fprem_complete_fixture();fprem_gap_fixture();fprem_significand_fixture();fprem1_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+static void x87_fchs_c1_fixture(void){
+ static const double values[]={0.0,-0.0,1.25,-1.25,INFINITY,-INFINITY};
+ uint8_t code[]={0xe0};image=code;base=0x400000;size=sizeof code;
+ for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)
+ for(unsigned seed=0;seed<2;seed++)for(unsigned j=0;j<sizeof values/sizeof values[0];j++){
+  double expected[8];for(unsigned k=0;k<8;k++)expected[k]=(double)k+0.25;
+  expected[top]=values[j];memcpy(fp,expected,sizeof fp);
+  fp_top=top;fp_mask=mask;fp_status=0x4500u|(seed<<9);fp_control=0x027f;
+  const unsigned present=(mask>>top)&1u;ip=base;fault=0;
+  assert(fp_step(0xd9,0)==(int)present&&!fault&&ip==base+1);
+  if(present)expected[top]=copysign(fabs(values[j]),signbit(values[j])?1.0:-1.0);
+  assert(!memcmp(fp,expected,sizeof fp)&&fp_top==top&&fp_mask==mask);
+  assert(fp_status==(0x4500u|((present?0u:seed)<<9))&&fp_control==0x027f);
+ }
+ memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
+ image=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fchs_c1_fixture();fabs_bits_fixture();fprem1_stack_mask_fixture();fprem1_half_neighbors_fixture();fprem_complete_fixture();fprem_gap_fixture();fprem_significand_fixture();fprem1_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
