@@ -4,6 +4,7 @@
 import argparse
 import hashlib
 import json
+import os
 import subprocess
 import tempfile
 from pathlib import Path
@@ -37,8 +38,14 @@ def read_pinned(path, expected):
     require(hashlib.sha256(data).hexdigest() == expected, path.name + " hash")
     return json.loads(data.decode("utf-8"))
 
+def git_env():
+    # Explicit repository paths must not be redirected by inherited Git overrides.
+    return {**{k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")},
+            "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+
+
 def git(path, *args):
-    return subprocess.check_output(["git", "-C", str(path), *args], text=True).strip()
+    return subprocess.check_output(["git", "-C", str(path), *args], text=True, env=git_env()).strip()
 
 
 def helper_index(cov):
@@ -165,13 +172,13 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
             receipt["coverage"]["remaining"] == cov["remaining_count"], "manifest coverage counts")
     # Unbundle into a disposable bare repository. Do not check out or run any source.
     with tempfile.TemporaryDirectory(prefix="skr-factory-intake-") as tmp:
-        subprocess.run(["git", "init", "--bare", "-q", tmp], check=True)
+        subprocess.run(["git", "init", "--bare", "-q", "--template=", tmp], check=True, env=git_env())
         git(tmp, "bundle", "verify", str(bundle.resolve()))
         git(tmp, "bundle", "unbundle", str(bundle.resolve()))
         commit = registry["source_commit"]
         require(git(tmp, "rev-parse", commit + "^{tree}") == registry["source_tree"], "source tree")
         require(int(git(tmp, "rev-list", "--count", commit)) == receipt["source_history_commits"], "source history")
-        paths = subprocess.check_output(["git", "-C", tmp, "ls-tree", "-r", "--name-only", "-z", commit]).decode("utf-8", errors="surrogateescape").split(chr(0))
+        paths = subprocess.check_output(["git", "-C", tmp, "ls-tree", "-r", "--name-only", "-z", commit], env=git_env()).decode("utf-8", errors="surrogateescape").split(chr(0))
         paths = [path for path in paths if path]
         artifact_matches = lookup_artifact(artifact, paths) if artifact is not None else None
     families = []
