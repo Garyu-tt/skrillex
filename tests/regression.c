@@ -819,4 +819,32 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Verify modeled CP1252 conversions, not general Windows NLS equivalence. */
+static void cp1252_conversion_fixture(void){
+ uint8_t data[1100],before[sizeof data];
+ uint8_t *saved_image=image;uint32_t saved_base=base,saved_size=size,saved_error=last_error;int saved_fault=fault;
+ base=0x400000;size=sizeof data;image=data;fault=0;
+ memset(data,0xa5,sizeof data);for(unsigned i=0;i<256;i++)data[i]=(uint8_t)i;
+ unsigned used=0;memcpy(before,data,sizeof data);
+ assert(convert1252(0,base,256,0,0,'?',&used)==256&&!used&&!memcmp(data,before,sizeof data));
+ assert(!convert1252(0,base,256,base+256,255,'?',&used)&&last_error==122&&!fault&&!memcmp(data,before,sizeof data));
+ assert(convert1252(0,base,256,base+256,256,'?',&used)==256&&!used&&!fault);
+ const uint16_t expected[32]={0x20ac,0x81,0x201a,0x192,0x201e,0x2026,0x2020,0x2021,0x2c6,0x2030,0x160,0x2039,0x152,0x8d,0x17d,0x8f,0x90,0x2018,0x2019,0x201c,0x201d,0x2022,0x2013,0x2014,0x2dc,0x2122,0x161,0x203a,0x153,0x9d,0x17e,0x178};
+ for(unsigned i=0;i<256;i++)assert(le16(data+256+2*i)==(i>=128&&i<160?expected[i-128]:i));
+ memcpy(before,data,sizeof data);
+ assert(convert1252(1,base+256,256,0,0,'?',&used)==256&&!used&&!memcmp(data,before,sizeof data));
+ assert(!convert1252(1,base+256,256,base+768,255,'?',&used)&&last_error==122&&!fault&&!memcmp(data,before,sizeof data));
+ assert(convert1252(1,base+256,256,base+768,256,'?',&used)==256&&!used&&!fault);
+ assert(!memcmp(data,data+768,256)&&!memcmp(data,before,768)&&!memcmp(data+1024,before+1024,sizeof data-1024));
+ /* Embedded zero was data above; terminated input includes exactly one zero. */
+ data[0]=0x80;data[1]=0;data[2]=0x81;memset(data+256,0xa5,8);
+ assert(convert1252(0,base,-1,base+256,2,'?',&used)==2&&le16(data+256)==0x20ac&&!le16(data+258)&&data[260]==0xa5);
+ data[256]=0x03;data[257]=0x26;data[258]=0;data[259]=0;data[768]=data[769]=data[770]=0xa5;
+ used=0;assert(convert1252(1,base+256,-1,0,0,'!',&used)==2&&used==1&&data[768]==0xa5);
+ used=0;assert(convert1252(1,base+256,-1,base+768,2,'!',&used)==2&&used==1&&data[768]=='!'&&!data[769]&&data[770]==0xa5);
+ memcpy(before,data,sizeof data);fault=0;
+ assert(!convert1252(0,base+size-1,2,base+256,2,'?',&used)&&fault&&!memcmp(data,before,sizeof data));fault=0;
+ assert(!convert1252(1,base+256,2,base+size-1,2,'?',&used)&&fault&&!memcmp(data,before,sizeof data));
+ image=saved_image;base=saved_base;size=saved_size;last_error=saved_error;fault=saved_fault;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());cp1252_conversion_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
