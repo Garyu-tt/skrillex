@@ -42,6 +42,7 @@ def helper_index(cov):
     evidence = {}
     for entry in cov["evidence"]:
         revision = entry["revision"]
+        require(isinstance(revision, str) and bool(revision), "evidence revision type")
         require(revision not in evidence, "duplicate evidence revision")
         for key in ("manifest_sha256", "receipt_sha256"):
             digest = entry[key]
@@ -52,6 +53,7 @@ def helper_index(cov):
         evidence[revision] = entry
     counts = {}
     for revision in qualified.values():
+        require(isinstance(revision, str) and bool(revision), "helper revision type")
         require(revision in evidence, "missing helper evidence")
         counts[revision] = counts.get(revision, 0) + 1
     require(counts == {r: e["helpers"] for r, e in evidence.items()}, "revision helper counts")
