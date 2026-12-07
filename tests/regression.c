@@ -851,4 +851,29 @@ static void x87_fidiv_memory_fixture(void){
  memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
  memset(r,0,sizeof r);image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* FS-relative integer division: verify TEB boundary and independent memory canaries. */
+static void x87_fidiv_fs_boundary_fixture(void){
+ uint8_t code[1],saved_teb[sizeof teb],expected_teb[sizeof teb];
+ memcpy(saved_teb,teb,sizeof teb);image=code;base=0x400000;size=sizeof code;
+ for(unsigned width=2;width<=4;width*=2)for(unsigned group=6;group<=7;group++)
+ for(unsigned top=0;top<8;top++)for(unsigned occupied=0;occupied<2;occupied++)
+ for(unsigned position=0;position<3;position++)for(unsigned sign=0;sign<2;sign++){
+  int32_t divisor=sign?-3:2;
+  unsigned offset=position==0?0:(unsigned)sizeof teb-width+(position==2);
+  code[0]=(uint8_t)(group<<3);memset(teb,0xa5,sizeof teb);
+  for(unsigned j=0;j<width&&offset+j<sizeof teb;j++)teb[offset+j]=(uint8_t)((uint32_t)divisor>>(8*j));
+  memcpy(expected_teb,teb,sizeof teb);
+  for(unsigned j=0;j<8;j++){fp[j]=j+0.25;r[j]=0x12345678u+j;}
+  fp[top]=12.0;fp_top=top;fp_mask=occupied?255u:255u^(1u<<top);fp_status=0x4100;fp_control=0x37f;
+  r[0]=offset;ip=base;fault=0;
+  double expected[8];uint32_t regs[8];memcpy(expected,fp,sizeof fp);memcpy(regs,r,sizeof r);
+  unsigned mask=fp_mask;int ok=occupied&&position!=2;
+  if(ok)expected[top]=group==6?12.0/divisor:divisor/12.0;
+  assert(fp_step(width==2?0xde:0xda,1)==ok&&!!fault==(position==2)&&ip==base+1);
+  assert(!memcmp(fp,expected,sizeof fp)&&fp_top==top&&fp_mask==mask&&fp_status==0x4100&&fp_control==0x37f);
+  assert(!memcmp(teb,expected_teb,sizeof teb)&&!memcmp(r,regs,sizeof r)&&code[0]==(group<<3));
+ }
+ memcpy(teb,saved_teb,sizeof teb);memset(fp,0,sizeof fp);memset(r,0,sizeof r);
+ fp_top=fp_mask=fp_status=0;fp_control=0x37f;image=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fidiv_memory_fixture();x87_fidiv_fs_boundary_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
