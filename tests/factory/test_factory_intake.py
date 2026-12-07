@@ -150,3 +150,34 @@ class BatchParsing(unittest.TestCase):
                     path.write_text(raw, encoding="utf-8")
                     with self.assertRaises(ValueError):
                         read_batch(path)
+
+
+class QueueIdentity(unittest.TestCase):
+    def test_provenance_fields_and_artifact_fanout(self):
+        requests = [{"isa": "rv64", "kind": "helper", "value": "same.h"},
+                    {"isa": "any", "kind": "artifact", "value": "same.h"},
+                    {"isa": "any", "kind": "artifact", "value": "a/same.h"}]
+        paths = ["a/same.h", "b/same.h"]
+        hashes = {"source/usir.c": "u", "source/aarch64_emit.c": "e"}
+
+        def plan(registry=REGISTRY, backend=hashes, commit="runtime-a", inventory=paths):
+            return build_queue(requests, {}, inventory, registry, backend, commit)
+
+        baseline = plan()
+        self.assertEqual(baseline, plan(backend=dict(reversed(list(hashes.items()))),
+                                       inventory=list(reversed(paths))))
+        self.assertEqual(baseline["task_count"], 3)
+        ids = {t["id"] for t in baseline["tasks"]}
+        self.assertEqual(len(ids), 3)
+        self.assertEqual({t["target"]: t["selectors"] for t in baseline["tasks"]},
+                         {"same.h": ["same.h"], "a/same.h": ["a/same.h", "same.h"],
+                          "b/same.h": ["same.h"]})
+        variants = [plan(commit="runtime-b")]
+        for key in ("source_commit", "archive_commit"):
+            variants.append(plan(registry={**REGISTRY, key: "different"}))
+        for key in hashes:
+            variants.append(plan(backend={**hashes, key: "different"}))
+        for variant in variants:
+            self.assertEqual(variant["task_count"], 3)
+            self.assertTrue(ids.isdisjoint(t["id"] for t in variant["tasks"]))
+            self.assertTrue(all(not t["runtime_admitted"] for t in variant["tasks"]))
