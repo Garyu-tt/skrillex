@@ -415,8 +415,8 @@ static int user_call(const char*n,unsigned*argc,uint32_t*ret){
   *argc=2;h=arg(0);p=arg(1);w=window_find(h);if(!w){last_error=1400;return 1;}
   int client=eqi(n,"GetClientRect");if(!ptr(p,16))return 0;write32(p,client?0:(uint32_t)w->x);write32(p+4,client?0:(uint32_t)w->y);write32(p+8,client?(uint32_t)w->w:(uint32_t)(w->x+w->w));write32(p+12,client?(uint32_t)w->h:(uint32_t)(w->y+w->h));*ret=1;return 1;
  }
- if(eqi(n,"PostMessageA")){*argc=4;h=arg(0);p=arg(1);q=arg(2);v=arg(3);if(h&&!window_find(h)){last_error=1400;return 1;}*ret=enqueue(h,p,q,v);return 1;}
- if(eqi(n,"PostQuitMessage")){*argc=1;return enqueue(0,0x12,arg(0),0);}
+ if(eqi(n,"PostMessageA")){*argc=4;h=arg(0);p=arg(1);q=arg(2);v=arg(3);if(fault)return 0;if(h&&!window_find(h)){last_error=1400;return 1;}*ret=enqueue(h,p,q,v);return 1;}
+ if(eqi(n,"PostQuitMessage")){*argc=1;p=arg(0);if(fault)return 0;return enqueue(0,0x12,p,0);}
  if(eqi(n,"PeekMessageA")){
   *argc=5;p=arg(0);h=arg(1);uint32_t min=arg(2),max=arg(3),mode=arg(4);
   if(mode>1){report("Unsupported PeekMessage flags %x\n",mode);return 0;}
