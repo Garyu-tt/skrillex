@@ -819,4 +819,27 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Unsupported register forms in this interpreter must not mutate its modeled
+ * state. This is not a claim about native #UD or x87 exception delivery. */
+static void x87_unsupported_register_fixture(void){
+ uint8_t code[1];image=code;base=0x400000;size=sizeof code;
+ const double values[8]={-0.0,1,-2,3,-4,5,6,7};
+ for(unsigned op=0xd9;op<=0xdf;op++)for(unsigned m=0xc0;m<=0xff;m++){
+  if(!((op==0xd9&&m>=0xd1&&m<=0xd7)||(op==0xdd&&m>=0xc8&&m<=0xcf)||
+       (op==0xde&&m>=0xd8&&m<=0xdf&&m!=0xd9)||(op==0xdf&&m>=0xe1&&m<=0xe7)))continue;
+  for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++){
+   fp_top=top;fp_mask=mask;fp_status=0xa55a;fp_control=0x37f;
+   memcpy(fp,values,sizeof fp);
+   for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
+   code[0]=(uint8_t)m;ip=base;fault=0;
+   assert(!fp_step(op,0)&&!fault&&ip==base+1);
+   assert(fp_top==top&&fp_mask==mask&&fp_status==0xa55a&&fp_control==0x37f);
+   assert(!memcmp(fp,values,sizeof fp));
+   for(unsigned j=0;j<8;j++)assert(r[j]==0x12345678u+j);
+   assert(code[0]==m);
+  }
+ }
+ memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
+ memset(r,0,sizeof r);image=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_unsupported_register_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
