@@ -345,7 +345,28 @@ static uint32_t kernel_fixture_call(const char*name,const uint32_t*args,unsigned
  for(unsigned i=0;i<n;i++)write32(sp+4*i,args[i]);
  uint32_t token=kernel_export(name);assert(token&&api_call(token,1)==1&&!fault&&r[4]==sp+4*n);return r[0];
 }
+/* Device stems are forbidden in every component, independent of ASCII case
+ * and extension; similarly named ordinary files remain accessible. */
+static void resource_device_matrix(void){
+ const char *stems[]={"CON","PRN","AUX","NUL","COM1","COM2","COM3","COM4","COM5","COM6","COM7","COM8","COM9","LPT1","LPT2","LPT3","LPT4","LPT5","LPT6","LPT7","LPT8","LPT9"};
+ const char *prefixes[]={"","dir/","dir\\"};
+ const char *suffixes[]={"",".txt",".tar.gz"};
+ char stem[5],input[64],expected[64],out[512];
+ for(unsigned i=0;i<sizeof stems/sizeof stems[0];i++)for(unsigned mask=0;mask<8;mask++){
+  strcpy(stem,stems[i]);for(unsigned j=0;j<3;j++)if(mask&(1u<<j))stem[j]=(char)(stem[j]+('a'-'A'));
+  for(unsigned p=0;p<3;p++)for(unsigned s=0;s<3;s++){
+   snprintf(input,sizeof input,"%s%s%s",prefixes[p],stem,suffixes[s]);
+   assert(!resource_path(input,out,sizeof out));
+   snprintf(input,sizeof input,"%s%s%s/file",prefixes[p],stem,suffixes[s]);
+   assert(!resource_path(input,out,sizeof out));
+   snprintf(input,sizeof input,"%s%s_%s",prefixes[p],stem,suffixes[s]);
+   snprintf(expected,sizeof expected,"%s%s_%s",p?"dir/":"",stem,suffixes[s]);
+   assert(resource_path(input,out,sizeof out)&&!strcmp(out,expected));
+  }
+ }
+}
 static void file_fixture(void){
+ resource_device_matrix();
  char path[512];
  assert(resource_path("models\\gta3.img",path,sizeof path)&&!strcmp(path,"models/gta3.img"));
  assert(resource_path("C:\\games\\Grand Theft Auto San Andreas\\data\\gta.dat",path,sizeof path)&&!strcmp(path,"data/gta.dat"));
