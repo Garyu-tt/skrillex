@@ -1053,18 +1053,22 @@ static void fabs_bits_fixture(void){
  image=NULL;size=0;fault=0;fp_top=fp_mask=fp_status=0;fp_control=0x37f;
 }
 static void x87_fchs_c1_fixture(void){
- static const double values[]={0.0,-0.0,1.25,-1.25,INFINITY,-INFINITY};
+ static const uint64_t values[]={0,UINT64_C(0x8000000000000000),1,UINT64_C(0x8000000000000001),UINT64_C(0x000fffffffffffff),UINT64_C(0x0010000000000000),UINT64_C(0x3ff8000000000000),UINT64_C(0xc004000000000000),UINT64_C(0x7ff0000000000000),UINT64_C(0xfff0000000000000),UINT64_C(0x7ff8000000001234),UINT64_C(0xfff8000000005678)};
  uint8_t code[]={0xe0};image=code;base=0x400000;size=sizeof code;
+ uint32_t old_r[8];memcpy(old_r,r,sizeof r);
  for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)
  for(unsigned seed=0;seed<2;seed++)for(unsigned j=0;j<sizeof values/sizeof values[0];j++){
-  double expected[8];for(unsigned k=0;k<8;k++)expected[k]=(double)k+0.25;
-  expected[top]=values[j];memcpy(fp,expected,sizeof fp);
+  uint64_t before[8],expected[8];for(unsigned k=0;k<8;k++)before[k]=UINT64_C(0x3ff0000000000000)+k;
+  before[top]=values[j];memcpy(fp,before,sizeof fp);memcpy(expected,before,sizeof expected);
   fp_top=top;fp_mask=mask;fp_status=0x4500u|(seed<<9);fp_control=0x027f;
   const unsigned present=(mask>>top)&1u;ip=base;fault=0;
   assert(fp_step(0xd9,0)==(int)present&&!fault&&ip==base+1);
-  if(present)expected[top]=copysign(fabs(values[j]),signbit(values[j])?1.0:-1.0);
-  assert(!memcmp(fp,expected,sizeof fp)&&fp_top==top&&fp_mask==mask);
+  if(present)expected[top]^=UINT64_C(0x8000000000000000);
+  assert(!memcmp(fp,expected,sizeof fp)&&fp_top==top&&fp_mask==mask&&!memcmp(r,old_r,sizeof r));
   assert(fp_status==(0x4500u|((present?0u:seed)<<9))&&fp_control==0x027f);
+  if(present){ip=base;assert(fp_step(0xd9,0)&&!fault&&ip==base+1);
+   assert(!memcmp(fp,before,sizeof fp)&&fp_top==top&&fp_mask==mask&&!memcmp(r,old_r,sizeof r));
+   assert(fp_status==0x4500u&&fp_control==0x027f);}
  }
  memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
  image=NULL;size=0;fault=0;
