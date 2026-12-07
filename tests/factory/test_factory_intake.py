@@ -127,3 +127,51 @@ class BatchQueue(unittest.TestCase):
                 self.plan([request])
         with self.assertRaises(ValueError):
             self.plan([{}] * 10001)
+
+
+class BatchInput(unittest.TestCase):
+    def invoke(self, raw, all_helpers=False, expected_error=None):
+        import contextlib
+        import io
+        import tempfile
+        from unittest import mock
+        from tools import factory_intake
+
+        with tempfile.TemporaryDirectory() as directory:
+            batch = Path(directory) / "batch.json"
+            batch.write_text(raw, encoding="utf-8")
+            argv = ["factory_intake", "--archive", directory, "--batch", str(batch)]
+            if all_helpers:
+                argv.append("--all-helpers")
+            with mock.patch("sys.argv", argv), mock.patch.object(factory_intake, "audit", return_value={}) as audit, contextlib.redirect_stdout(io.StringIO()):
+                if expected_error is not None:
+                    with self.assertRaisesRegex(ValueError, expected_error):
+                        factory_intake.main()
+                    audit.assert_not_called()
+                else:
+                    factory_intake.main()
+                    self.assertEqual(audit.call_count, 1)
+                    self.assertEqual(audit.call_args.args[5], json.loads(raw))
+                    self.assertEqual(audit.call_args.args[6], all_helpers)
+
+    def test_reject_non_array_before_audit(self):
+        for raw in ("null", "{}", '"text"', "true", "1"):
+            for all_helpers in (False, True):
+                with self.subTest(raw=raw, all_helpers=all_helpers):
+                    self.invoke(raw, all_helpers, "batch requests")
+
+    def test_reject_duplicate_keys_before_audit(self):
+        for raw in (
+            '[{"isa":"rv64","isa":"amd64","kind":"opcode","value":"90"}]',
+            '[{"isa":"rv64","kind":"helper","value":"fadd_d","value":"fadd_d"}]',
+            r'[{"isa":"rv64","kind":"helper","value":"a","\u0076alue":"b"}]',
+        ):
+            with self.subTest(raw=raw):
+                self.invoke(raw, expected_error="duplicate batch field")
+
+    def test_accept_empty_and_repeated_selectors(self):
+        for raw in ("[]", '[{"isa":"rv64","kind":"helper","value":"fadd_d"}]',
+                    '[{"isa":"amd64","kind":"opcode","value":"90"},{"isa":"amd64","kind":"opcode","value":"90"}]'):
+            for all_helpers in (False, True):
+                with self.subTest(raw=raw, all_helpers=all_helpers):
+                    self.invoke(raw, all_helpers)

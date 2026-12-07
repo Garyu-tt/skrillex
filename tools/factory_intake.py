@@ -19,6 +19,20 @@ def require(condition, message):
     if not condition:
         raise ValueError(message)
 
+def read_batch(path):
+    """Reject ambiguous JSON selectors before opening the factory archive."""
+    def unique_object(pairs):
+        obj = {}
+        for key, value in pairs:
+            require(key not in obj, "duplicate batch field")
+            obj[key] = value
+        return obj
+
+    batch = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
+    require(isinstance(batch, list), "batch requests")
+    return batch
+
+
 def git(path, *args):
     return subprocess.check_output(["git", "-C", str(path), *args], text=True).strip()
 
@@ -234,7 +248,7 @@ def main():
     a = p.parse_args()
     registry = read(a.root / "tools/factory-intake-r112.json")
     report = audit(a.root, a.archive, registry, a.helper, a.artifact,
-                   read(a.batch) if a.batch is not None else None, a.all_helpers)
+                   read_batch(a.batch) if a.batch is not None else None, a.all_helpers)
     if a.opcode is not None:
         report["matches"] = lookup(a.opcode, registry)
     print(json.dumps(report, sort_keys=True, indent=2))
