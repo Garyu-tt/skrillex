@@ -819,4 +819,20 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Independently round the normalized product using quotient/remainder. */
+static unsigned modulate_reference(unsigned a,unsigned b){
+ unsigned product=a*b,q=product/255u,r=product%255u;
+ return q+(2u*r>255u);
+}
+static void texture_modulate_matrix(void){
+ for(unsigned lane=0;lane<4;lane++)for(unsigned a=0;a<256;a++)for(unsigned b=0;b<256;b++){
+  unsigned shift=lane*8;uint32_t mask=UINT32_C(255)<<shift;
+  uint32_t x=(UINT32_C(0x2b64af13)&~mask)|((uint32_t)a<<shift);
+  uint32_t y=(UINT32_C(0xf19c37e5)&~mask)|((uint32_t)b<<shift);
+  uint32_t expected=0;
+  for(unsigned k=0;k<32;k+=8)expected|=(uint32_t)modulate_reference((x>>k)&255u,(y>>k)&255u)<<k;
+  assert(texture_modulate(x,y)==expected);
+  assert(texture_modulate(y,x)==expected);
+ }
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());texture_modulate_matrix();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
