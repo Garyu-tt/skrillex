@@ -74,6 +74,8 @@ static unsigned get8(Operand o){if(o.reg)return (r[o.idx&3]>>((o.idx&4)?8:0))&25
 static void put8(Operand o,unsigned v){if(o.reg){unsigned shift=(o.idx&4)?8:0;r[o.idx&3]=(r[o.idx&3]&~(255u<<shift))|((v&255u)<<shift);}else{uint8_t*p=ptr(o.addr,1);if(p)*p=(uint8_t)v;}}
 static unsigned get16(Operand o){if(o.reg)return r[o.idx]&65535;uint8_t*p=ptr(o.addr,2);return p?le16(p):0;}
 static void put16(Operand o,unsigned v){if(o.reg)r[o.idx]=(r[o.idx]&0xffff0000u)|(v&65535);else{uint8_t*p=ptr(o.addr,2);if(p){p[0]=v;p[1]=v>>8;}}}
+/* Legacy protected-mode ARPL reference: fixed 16-bit selector, only RPL and ZF. */
+static int arpl(unsigned fs){unsigned m=byte();if(fault)return 0;Operand o=decode(m,fs);if(fault)return 0;unsigned dst=get16(o),src=r[(m>>3)&7]&3u;if(fault)return 0;unsigned adjust=(dst&3u)<src;if(adjust)put16(o,(dst&~3u)|src);if(fault)return 0;zflag=adjust;return 1;}
 static uint32_t alu16(unsigned g,uint32_t a,uint32_t b){a&=65535;b&=65535;uint32_t v;if(g==2||g==3){unsigned c=cflag;int32_t aa=(int16_t)a,bb=(int16_t)b;int32_t signed_result=g==2?aa+bb+c:aa-bb-c;v=(g==2?ga(ga(a,b),c):gs(gs(a,b),c))&65535;cflag=g==2?(a+b+c>65535):(a<b+c);oflag=signed_result<INT16_MIN||signed_result>INT16_MAX;aflag=(a^b^v)>>4&1;commonflags(v);sflag=v>>15;return v;}if(g==0){v=ga(a,b)&65535;cflag=v<a;oflag=(~(a^b)&(a^v))>>15&1;aflag=(a^b^v)>>4&1;}else if(g==5||g==7){v=gs(a,b)&65535;cflag=a<b;oflag=((a^b)&(a^v))>>15&1;aflag=(a^b^v)>>4&1;}else{v=g==1?(a|b):g==4?(a&b):gx(a,b);cflag=oflag=aflag=0;}commonflags(v);sflag=v>>15;return v;}
 /* x86 group 2: count masking, rotate-through-carry, defined flag updates. */
 static uint32_t shift_group(unsigned g,uint32_t a,unsigned count,unsigned width){
@@ -1307,6 +1309,7 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  }
  if(op>=0xd8&&op<=0xdf&&!os16){if(!fp_step(op,fs))goto unsupported;goto completed;}
  if(op==0x9b&&!os16)goto completed;
+ if(op==0x63){if(!arpl(fs)){if(fault)ip=start;goto unsupported;}goto completed;}
  if(os16){if(!step16(op,fs))goto unsupported;goto completed;}
  if(op>=0x50&&op<=0x57&&!fs){v=r[op-0x50];push(v);}
  else if(op>=0x58&&op<=0x5f&&!fs){v=pop();r[op-0x58]=v;}
