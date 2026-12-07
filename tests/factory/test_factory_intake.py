@@ -5,7 +5,7 @@ import json
 import unittest
 import tempfile
 from pathlib import Path
-from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, build_queue, read_batch, audit, read_pinned
+from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, build_queue, read_batch, artifact_query_index, lookup_indexed_artifact, audit, read_pinned
 
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
 
@@ -130,6 +130,52 @@ class BatchQueue(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.plan([{}] * 10001)
 
+
+    def test_artifact_batch_indexes_tree_once(self):
+        class CountedPaths(list):
+            scans = 0
+            def __iter__(self):
+                self.scans += 1
+                return super().__iter__()
+
+        paths = CountedPaths(["shift.h", "b/shift.h", "a/shift.h", "a/other", "other"])
+        selectors = ["shift.h", "a/shift.h", "b/shift.h", "other", "a/other", "missing"]
+        requests = [{"isa": "any", "kind": "artifact", "value": q} for q in selectors]
+        plan = build_queue(requests, {}, paths, REGISTRY, {}, "head")
+        self.assertEqual(paths.scans, 1)
+        self.assertEqual(plan["task_count"], 6)
+        self.assertEqual(plan["requests"], len(selectors))
+        self.assertEqual(plan, build_queue(list(reversed(requests)), {}, paths, REGISTRY, {}, "head"))
+        tasks = {t["target"]: t for t in plan["tasks"]}
+        self.assertEqual(tasks["a/shift.h"]["selectors"], ["a/shift.h", "shift.h"])
+        self.assertEqual(tasks["shift.h"]["selectors"], ["shift.h"])
+        self.assertEqual(tasks["missing"]["status"], "unknown")
+        self.assertTrue(all(not t["runtime_admitted"] for t in plan["tasks"]))
+        index = artifact_query_index(paths)
+        for q in selectors:
+            self.assertEqual(lookup_indexed_artifact(q, index), lookup_artifact(q, paths))
+        for q in ("", "../shift.h", "a//shift.h", "/shift.h", "a/.."):
+            with self.assertRaises(ValueError):
+                lookup_indexed_artifact(q, index)
+        paths.scans = 0
+        build_queue([{"isa": "rv64", "kind": "helper", "value": "unknown"}],
+                    {}, paths, REGISTRY, {}, "head")
+        self.assertEqual(paths.scans, 0)
+
+    def test_nul_artifact_refusal_in_direct_and_indexed_paths(self):
+        paths = ["shift.h", "a/shift.h", "a/other"]
+        index = artifact_query_index(paths)
+        for q in ("\x00", "shift.h\x00", "a/\x00shift.h", "missing\x00"):
+            with self.subTest(query=q):
+                with self.assertRaisesRegex(ValueError, "invalid artifact query"):
+                    lookup_artifact(q, paths)
+                with self.assertRaisesRegex(ValueError, "invalid artifact query"):
+                    lookup_indexed_artifact(q, index)
+                with self.assertRaisesRegex(ValueError, "invalid artifact query"):
+                    build_queue([{"isa": "any", "kind": "artifact", "value": q}],
+                                {}, paths, REGISTRY, {}, "head")
+        for q in ("shift.h", "a/shift.h", "missing"):
+            self.assertEqual(lookup_indexed_artifact(q, index), lookup_artifact(q, paths))
 
 class BatchParsing(unittest.TestCase):
     def test_valid_arrays(self):
