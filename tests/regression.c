@@ -836,4 +836,44 @@ static void pe_image_range_fixture(void){
  assert(!valid_pe_image_range(0x400000u,64u*1024*1024+1));
  assert(!valid_pe_image_range(UINT32_MAX,2));
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());pe_image_range_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Exercise actual PE mapping, not only the range predicate. A C11 exclusive
+ * create cannot overwrite a pre-existing file; remove before assertions. */
+static void pe_range_store32(uint8_t *p,uint32_t v){for(unsigned i=0;i<4;i++)p[i]=(uint8_t)(v>>(8*i));}
+static void pe_image_load_range_fixture(void){
+ const char *path="skrillex-pe-range-fixture.tmp";
+ const struct{uint32_t address,length;int accepted;} cases[]={
+  {HEAPBASE-0x1000u,0x1000u,1},{HEAPBASE-0x1000u,0x1001u,0},
+  {HEAPBASE,0x1000u,0},{HEAPBASE+HEAPSIZE-1,0x1000u,0},
+  {HEAPBASE+HEAPSIZE,0x1000u,1},{HEAPBASE-0x1000u,HEAPSIZE+0x2000u,0},
+  {0x400000u,0x1000u,1},{BASESTACK-0x1000u,0x1000u,1},
+  {BASESTACK-0x1000u,0x1001u,0}
+ };
+ assert(!image&&!stack&&!heap);
+ uint32_t old_base=base,old_size=size,old_ip=ip,old_sp=r[4];
+ int old_fault=fault;uint8_t old_teb[sizeof teb];memcpy(old_teb,teb,sizeof teb);
+ for(unsigned k=0;k<sizeof cases/sizeof cases[0];k++){
+  uint8_t pe[512]={0};pe[0]='M';pe[1]='Z';pe[60]=64;
+  pe[64]='P';pe[65]='E';pe[68]=0x4c;pe[69]=1;pe[70]=1;pe[84]=96;
+  pe[88]=0x0b;pe[89]=1;
+  pe_range_store32(pe+88+16,0x200);pe_range_store32(pe+88+28,cases[k].address);
+  pe_range_store32(pe+88+56,cases[k].length);pe_range_store32(pe+88+60,sizeof pe);
+  FILE *f=fopen(path,"wbx");assert(f);
+  size_t written=fwrite(pe,1,sizeof pe,f);int closed=fclose(f);
+  if(written!=sizeof pe||closed){remove(path);assert(0);}
+  fault=0;int loaded=load(path);int removed=remove(path);assert(!removed);
+  assert(loaded==cases[k].accepted);
+  if(loaded){
+   assert(image&&stack&&heap&&!fault&&ip==base+0x200);
+   assert(ptr(base,1)==image&&ptr(base+size-1,1)==image+size-1);
+   assert(ptr(HEAPBASE,1)==heap&&ptr(HEAPBASE+HEAPSIZE-1,1)==heap+HEAPSIZE-1);
+   assert(ptr(BASESTACK,1)==stack);
+   *ptr(base+size-1,1)=0x5a;*ptr(HEAPBASE,1)=0xa5;
+   assert(image[size-1]==0x5a&&heap[0]==0xa5);
+   assert(!ptr(base+size-1,2)&&fault);
+  }else assert(!image&&!stack&&!heap);
+  free(image);free(stack);free(heap);image=stack=heap=NULL;
+ }
+ base=old_base;size=old_size;ip=old_ip;r[4]=old_sp;fault=old_fault;
+ memcpy(teb,old_teb,sizeof teb);
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());pe_image_range_fixture();pe_image_load_range_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
