@@ -254,11 +254,14 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     if (!operand16 && rex == 0x48 && primary == 0xcb)
         return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_RETURN_FAR, .length = position};
     if (primary == 0x8c || primary == 0x8e || (!operand16 && primary == 0xff)) {
-        if (rex & 4u) return decoded;
+        if ((rex & 4u) && primary != 0xff) return decoded;
         if (position == size) goto incomplete;
         const unsigned modrm = code[position++];
         const unsigned segment = (modrm >> 3) & 7u;
         if (primary == 0xff) {
+            /* For near CALL/JMP, ModRM.reg is an opcode extension, not
+             * a register selector. REX.R is ignored; keep other forms scoped. */
+            if ((rex & 4u) && segment != 2u && segment != 4u) return decoded;
             if (notrack && segment != 2u && segment != 4u) return decoded;
             if (segment == 2u || segment == 4u) {
                 if ((modrm >> 6) == 3u) {
