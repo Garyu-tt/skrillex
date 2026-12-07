@@ -836,4 +836,21 @@ static void x87_fabs_sign_matrix(void){
  memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
  image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fabs_sign_matrix();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Exact binary64 sign clearing at subnormal, normal and finite endpoints. */
+static void x87_fabs_finite_bits(void){
+ static const uint64_t magnitude[]={0,1,0x000fffffffffffffULL,0x0010000000000000ULL,0x0010000000000001ULL,0x7fefffffffffffffULL};
+ uint8_t code[]={0xe1};image=code;base=0x400000;size=sizeof code;
+ for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)for(unsigned sign=0;sign<2;sign++)for(unsigned i=0;i<sizeof magnitude/sizeof magnitude[0];i++){
+  double before[8];for(unsigned j=0;j<8;j++)before[j]=j+1.0;
+  uint64_t bits=magnitude[i]|((uint64_t)sign<<63);memcpy(&before[top],&bits,sizeof bits);
+  memcpy(fp,before,sizeof fp);fp_top=top;fp_mask=mask;fp_control=0x27f;fp_status=0x4500;
+  unsigned ready=(mask>>top)&1;ip=base;fault=0;
+  assert(fp_step(0xd9,0)==(int)ready&&!fault&&ip==base+1);
+  assert(fp_top==top&&fp_mask==mask&&fp_control==0x27f&&fp_status==0x4500);
+  uint64_t actual;memcpy(&actual,&fp[top],sizeof actual);assert(actual==(ready?magnitude[i]:bits));
+  for(unsigned j=0;j<8;j++)if(j!=top)assert(!memcmp(&fp[j],&before[j],sizeof(double)));
+ }
+ memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
+ image=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fabs_sign_matrix();x87_fabs_finite_bits();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
