@@ -136,6 +136,20 @@ class HelperIndex(unittest.TestCase):
         empty["evidence"] = []
         self.assertEqual(lookup_helper("csrr", helper_index(empty))["status"], "not_qualified")
 
+    def test_coverage_document_shape(self):
+        for value in (None, True, 1, 1.0, "", [], ["schema"]):
+            with self.subTest(document=value):
+                with self.assertRaises(ValueError):
+                    helper_index(value)
+        for key in self.coverage:
+            with self.subTest(missing=key):
+                invalid = copy.deepcopy(self.coverage)
+                del invalid[key]
+                with self.assertRaises(ValueError):
+                    helper_index(invalid)
+        self.assertEqual(helper_index(self.coverage),
+                         helper_index(dict(self.coverage, metadata="optional")))
+
     def test_invalid_evidence(self):
         for key, value in (("helpers", 1), ("cases_per_host", 0),
                            ("receipt_sha256", "not-a-digest")):
