@@ -379,6 +379,35 @@ static void stringtype_cap_fixture(void){
  }
  free(image);free(stack);image=stack=NULL;size=0;
 }
+/* Verify both partial source and destination mappings without changing arguments
+ * on retry. A failed call must not alter guest bytes or retire. */
+static void stringtype_mapping_fault_fixture(void){
+ const uint32_t capacity=0x60000,limit=0x50000;
+ base=0x400000;size=capacity;image=calloc(1,capacity);stack=calloc(1,STACKSIZE);
+ uint8_t *before=malloc(capacity);assert(image&&stack&&before);
+ for(unsigned wide=0;wide<2;wide++)for(unsigned terminated=0;terminated<2;terminated++)for(unsigned source_fault=0;source_fault<2;source_fault++){
+  size=limit;fault=0;memset(image,0xa5,capacity);memset(r,0,sizeof r);
+  const char *name=wide?"GetStringTypeW":"GetStringTypeA";
+  unsigned w=wide?2:1,n=wide?4:5,shift=wide?0:1;
+  uint32_t src=source_fault?limit-w:0x1000,out=source_fault?0x2000:limit-2;
+  memset(image+src,0,2*w);image[src]='A';
+  uint32_t args[5]={0};args[shift]=1;args[shift+1]=base+src;args[shift+2]=terminated?UINT32_MAX:2;args[shift+3]=base+out;
+  uint32_t token=kernel_export(name),sp=BASESTACK+STACKSIZE-256;assert(token);r[4]=sp;
+  for(unsigned i=0;i<n;i++)write32(sp+4*i,args[i]);
+  memcpy(before,image,capacity);uint32_t old_r[8];memcpy(old_r,r,sizeof r);
+  unsigned old_calls=api_calls;uint32_t old_ip=ip;last_error=123;
+  assert(!api_call(token,1)&&fault&&last_error==123&&api_calls==old_calls&&ip==old_ip);
+  assert(!memcmp(old_r,r,sizeof r)&&!memcmp(before,image,capacity));
+  for(unsigned i=0;i<n;i++)assert(read32(sp+4*i)==args[i]);
+  size=capacity;fault=0;
+  assert(api_call(token,1)==1&&!fault&&r[0]==1&&r[4]==sp+4*n&&api_calls==old_calls+1&&ip==old_ip);
+  unsigned a=type1252('A'),z=type1252(0);
+  before[out]=a;before[out+1]=a>>8;before[out+2]=z;before[out+3]=z>>8;
+  assert(!memcmp(before,image,capacity));
+  for(unsigned i=1;i<8;i++)if(i!=4)assert(r[i]==old_r[i]);
+ }
+ free(before);free(image);free(stack);image=stack=NULL;size=0;fault=0;
+}
 static void file_fixture(void){
  char path[512];
  assert(resource_path("models\\gta3.img",path,sizeof path)&&!strcmp(path,"models/gta3.img"));
@@ -853,4 +882,4 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();stringtype_cap_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();stringtype_cap_fixture();stringtype_mapping_fault_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
