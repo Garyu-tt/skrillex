@@ -118,6 +118,33 @@ class BatchQueue(unittest.TestCase):
         self.assertTrue(set(t["id"] for t in plan["tasks"]).isdisjoint(
             t["id"] for t in self.plan(requests, "runtime-b")["tasks"]))
 
+    def test_queue_provenance_is_detached(self):
+        evidence = {"revision": "R112", "evidence": {"manifest_sha256": "a" * 64},
+                    "status": "factory_qualified"}
+        index = {"fadd_d": evidence, "fsub_d": evidence}
+        hashes = {"source/usir.c": "abc"}
+        requests = [{"isa": "rv64", "kind": "helper", "value": n} for n in index]
+        plan = build_queue(requests, index, [], REGISTRY, hashes, "head")
+        saved = copy.deepcopy(plan)
+        hashes["source/usir.c"] = "changed"
+        evidence["evidence"]["manifest_sha256"] = "b" * 64
+        self.assertEqual(plan, saved)
+
+    def test_sibling_task_provenance_is_detached(self):
+        evidence = {"revision": "R112", "evidence": {"manifest_sha256": "a" * 64},
+                    "status": "factory_qualified"}
+        index = {"fadd_d": evidence, "fsub_d": evidence}
+        hashes = {"source/usir.c": "abc"}
+        requests = [{"isa": "rv64", "kind": "helper", "value": n} for n in index]
+        plan = build_queue(requests, index, [], REGISTRY, hashes, "head")
+        a, b = plan["tasks"]
+        saved = copy.deepcopy(b)
+        a["runtime_hashes"]["source/usir.c"] = "changed"
+        a["evidence"]["evidence"]["manifest_sha256"] = "b" * 64
+        self.assertEqual(b, saved)
+        self.assertEqual(hashes, {"source/usir.c": "abc"})
+        self.assertEqual(evidence["evidence"]["manifest_sha256"], "a" * 64)
+
     def test_fail_closed_requests(self):
         for request in ({"isa": "amd64", "kind": "helper", "value": "fadd_d"},
                         {"isa": "amd64", "kind": "opcode", "value": "zz"},
