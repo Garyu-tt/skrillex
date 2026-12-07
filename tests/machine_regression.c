@@ -226,7 +226,56 @@ static void bounded_map(void) {
            SKR_MACHINE_INVALID_ARGUMENT && !span);
 }
 
+static void ram_access_matrix(void) {
+    const uint64_t base = UINT64_C(0x300000000);
+    static const uint8_t original[8] = {0x10, 0x21, 0x32, 0x43, 0x54, 0x65, 0x76, 0x87};
+    static const uint8_t input[8] = {0x8f, 0x7e, 0x6d, 0x5c, 0x4b, 0x3a, 0x29, 0x18};
+    for (unsigned mapped = 1; mapped <= 7; ++mapped) {
+        SkrMachine machine = {0};
+        uint8_t ram[8];
+        memcpy(ram, original, sizeof ram);
+        assert(skr_machine_map_ram(&machine, base, ram, sizeof ram, mapped) == SKR_MACHINE_OK);
+        for (size_t offset = 0; offset < sizeof ram; ++offset) {
+            for (size_t size = 1; size <= sizeof ram; ++size) {
+                const int fits = size <= sizeof ram - offset;
+                for (unsigned requested = 1; requested <= 7; ++requested) {
+                    const SkrMachineStatus expected = !fits ? SKR_MACHINE_RANGE :
+                        (mapped & requested) == requested ? SKR_MACHINE_OK : SKR_MACHINE_PERMISSION;
+                    const uint8_t *span = original;
+                    assert(skr_machine_ram_span(&machine, base + offset, size, requested, &span) == expected);
+                    assert(span == (expected == SKR_MACHINE_OK ? ram + offset : NULL));
+                }
+                const SkrMachineStatus readable = !fits ? SKR_MACHINE_RANGE :
+                    mapped & SKR_MACHINE_READ ? SKR_MACHINE_OK : SKR_MACHINE_PERMISSION;
+                const SkrMachineStatus executable = !fits ? SKR_MACHINE_RANGE :
+                    mapped & SKR_MACHINE_EXECUTE ? SKR_MACHINE_OK : SKR_MACHINE_PERMISSION;
+                const SkrMachineStatus writable = !fits ? SKR_MACHINE_RANGE :
+                    mapped & SKR_MACHINE_WRITE ? SKR_MACHINE_OK : SKR_MACHINE_PERMISSION;
+                uint8_t out[8], expected[8], *span = ram;
+                memset(out, 0xa5, sizeof out);
+                memset(expected, 0xa5, sizeof expected);
+                if (readable == SKR_MACHINE_OK) memcpy(expected, original + offset, size);
+                assert(skr_machine_read(&machine, base + offset, out, size) == readable);
+                assert(!memcmp(out, expected, sizeof out));
+                memset(out, 0xa5, sizeof out);
+                memset(expected, 0xa5, sizeof expected);
+                if (executable == SKR_MACHINE_OK) memcpy(expected, original + offset, size);
+                assert(skr_machine_fetch(&machine, base + offset, out, size) == executable);
+                assert(!memcmp(out, expected, sizeof out));
+                assert(skr_machine_ram_write_span(&machine, base + offset, size, &span) == writable);
+                assert(span == (writable == SKR_MACHINE_OK ? ram + offset : NULL));
+                memcpy(expected, original, sizeof expected);
+                if (writable == SKR_MACHINE_OK) memcpy(expected + offset, input, size);
+                assert(skr_machine_write(&machine, base + offset, input, size) == writable);
+                assert(!memcmp(ram, expected, sizeof ram));
+                memcpy(ram, original, sizeof ram);
+            }
+        }
+    }
+}
+
 int main(void) {
+    ram_access_matrix();
     ram_permissions();
     full_width_physical_addresses();
     mmio_dispatch();
