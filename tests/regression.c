@@ -377,7 +377,34 @@ static uint32_t d3d_fixture_call(uint32_t token,const uint32_t*args,unsigned n){
  assert(token&&api_call(token,1)==1&&!fault&&r[4]==sp+4*n);return r[0];
 }
 static uint32_t com_token(uint32_t obj,unsigned slot){return read32(read32(obj)+4*slot);}
+static void dxt_alpha_matrix(void){
+ /* Constant red RGB isolates alpha, including selectors spanning byte boundaries. */
+ uint8_t block[16]={0};block[9]=0xf8;
+ for(unsigned i=0;i<16;i++)for(unsigned a=0;a<16;a++){
+  memset(block,0,8);block[i/2]=(uint8_t)(a<<(4*(i%2)));
+  assert(dxt_texel(block,FMT_DXT3,i)==((uint32_t)(a*17)<<24|0x00ff0000u));
+  for(unsigned j=0;j<16;j++)if(j!=i)assert(dxt_texel(block,FMT_DXT3,j)==0x00ff0000u);
+ }
+ const unsigned endpoints[]={0,1,17,127,128,254,255};
+ for(unsigned ai=0;ai<sizeof endpoints/sizeof endpoints[0];ai++)
+ for(unsigned bi=0;bi<sizeof endpoints/sizeof endpoints[0];bi++){
+  unsigned a=endpoints[ai],b=endpoints[bi],palette[8]={a,b};
+  unsigned divisor=a>b?7:5;
+  for(unsigned step=1;step<divisor;step++)palette[step+1]=((divisor-step)*a+step*b)/divisor;
+  if(a<=b){palette[6]=0;palette[7]=255;}
+  block[0]=(uint8_t)a;block[1]=(uint8_t)b;
+  for(unsigned i=0;i<16;i++)for(unsigned sel=0;sel<8;sel++){
+   memset(block+2,0,6);
+   for(unsigned bit=0;bit<3;bit++)if(sel&(1u<<bit)){
+    unsigned offset=3*i+bit;block[2+offset/8]|=(uint8_t)(1u<<(offset%8));
+   }
+   assert(dxt_texel(block,FMT_DXT5,i)==((uint32_t)palette[sel]<<24|0x00ff0000u));
+   for(unsigned j=0;j<16;j++)if(j!=i)assert(dxt_texel(block,FMT_DXT5,j)==((uint32_t)a<<24|0x00ff0000u));
+  }
+ }
+}
 static void d3d_fixture(void){
+ dxt_alpha_matrix();
  base=0x400000;size=1024;image=calloc(1,size);stack=calloc(1,STACKSIZE);heap=calloc(1,HEAPSIZE);assert(image&&stack&&heap);
  fault=0;import_count=api_calls=0;heapnext=4096;memset(r,0,sizeof r);memset(windows,0,sizeof windows);
  windows[0]=(GuestWindow){0x20001,base,0,0,4,3,1};
