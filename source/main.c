@@ -1307,6 +1307,31 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  }
  if(op>=0xd8&&op<=0xdf&&!os16){if(!fp_step(op,fs))goto unsupported;goto completed;}
  if(op==0x9b&&!os16)goto completed;
+ /* MOVBE is memory-only; F2 0F 38 F0/F1 is a different instruction (CRC32).
+  * Resolve the complete operand before committing register or memory changes. */
+ if(op==0x0f){
+  uint8_t *extension=ptr(ip,1);
+  if(!extension){ip=start;goto completed;}
+  if(*extension==0x38){
+   (void)byte();unsigned ext=byte();
+   if(fault){ip=start;goto completed;}
+   if(repeat||(ext!=0xf0&&ext!=0xf1)){ip=start;goto unsupported;}
+   unsigned mm=byte();
+   if(fault){ip=start;goto completed;}
+   o=decode(mm,fs);g=mm>>3&7;
+   if(fault){ip=start;goto completed;}
+   if(o.reg){ip=start;goto unsupported;}
+   unsigned width=os16?2u:4u;uint8_t *data=ptr(o.addr,width);
+   if(!data){ip=start;goto completed;}
+   if(ext==0xf0){
+    v=0;for(unsigned j=0;j<width;j++)v=(v<<8)|data[j];
+    if(os16)put16((Operand){1,g,0},v);else r[g]=v;
+   }else{
+    v=r[g];for(unsigned j=0;j<width;j++)data[j]=(uint8_t)(v>>(8*(width-1-j)));
+   }
+   goto completed;
+  }
+ }
  if(os16){if(!step16(op,fs))goto unsupported;goto completed;}
  if(op>=0x50&&op<=0x57&&!fs){v=r[op-0x50];push(v);}
  else if(op>=0x58&&op<=0x5f&&!fs){v=pop();r[op-0x58]=v;}
