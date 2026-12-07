@@ -822,17 +822,22 @@ static void rep_scas_restart_fixture(void){
 /* BSWAP must reverse only the selected dword, without changing any flags. */
 static void bswap_register_fixture(void){
  static const uint32_t values[]={0,UINT32_MAX,0x01234567u,0x80ff007fu,0x00000080u,0x80000000u,0xa5a5a5a5u};
+ const unsigned fixed=sizeof values/sizeof values[0];
  uint8_t code[3];image=code;base=0x400000;
- for(unsigned prefixed=0;prefixed<2;prefixed++)for(unsigned reg=0;reg<8;reg++)for(unsigned seed=0;seed<128;seed++)for(unsigned n=0;n<sizeof values/sizeof values[0];n++){
+ for(unsigned prefixed=0;prefixed<2;prefixed++)for(unsigned reg=0;reg<8;reg++)for(unsigned seed=0;seed<128;seed++)for(unsigned n=0;n<fixed+64;n++){
   size=2+prefixed;
   if(prefixed)code[0]=0x64;
   code[prefixed]=0x0f;code[prefixed+1]=(uint8_t)(0xc8+reg);
   uint8_t original[3];memcpy(original,code,size);
   for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
-  r[reg]=values[n];
+  /* Exercise every individual bit and its complement, including sign bits. */
+  uint32_t value=n<fixed?values[n]:(UINT32_C(1)<<((n-fixed)%32));
+  if(n>=fixed+32)value=~value;
+  r[reg]=value;
   cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
   uint32_t before[8];memcpy(before,r,sizeof before);
-  uint32_t reversed=0;for(unsigned j=0;j<4;j++)reversed=(reversed<<8)|((values[n]>>(8*j))&255u);
+  uint32_t reversed=0;for(unsigned j=0;j<4;j++)reversed=(reversed<<8)|((value>>(8*j))&255u);
+  if(n>=fixed){unsigned bit=(n-fixed)%32;uint32_t target=UINT32_C(1)<<((3-bit/8)*8+bit%8);assert(reversed==(n>=fixed+32?~target:target));}
   TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
   unsigned old_steps=steps,old_trace=trace_count;
   ip=base;fault=0;before[reg]=reversed;
@@ -842,7 +847,7 @@ static void bswap_register_fixture(void){
   assert(steps==old_steps+1&&trace_count==old_trace+1);
   trace_before[old_trace%TRACE_LEN]=(TraceEntry){base,base+size,0x0f,seed&15};
   assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
-  ip=base;before[reg]=values[n];
+  ip=base;before[reg]=value;
   assert(step()&&!fault&&ip==base+size&&!memcmp(r,before,sizeof before));
   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
   assert(steps==old_steps+2&&trace_count==old_trace+2);
