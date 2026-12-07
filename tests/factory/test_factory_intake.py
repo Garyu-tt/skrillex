@@ -1,9 +1,13 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 import copy
 import json
+import os
+import subprocess
+import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
-from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, build_queue
+from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, build_queue, git, git_env
 
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
 
@@ -127,3 +131,24 @@ class BatchQueue(unittest.TestCase):
                 self.plan([request])
         with self.assertRaises(ValueError):
             self.plan([{}] * 10001)
+
+
+class GitIsolation(unittest.TestCase):
+    def test_repository_and_configuration_overrides(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            repos = [root / "runtime", root / "other"]
+            for repo in repos:
+                subprocess.run(["git", "init", "--bare", "--template=", "-q", str(repo)],
+                               check=True, env=git_env())
+            config = root / "invalid-config"
+            config.write_text("[invalid\n", encoding="utf-8")
+            for env in ({"GIT_DIR": str(repos[1])},
+                        {"GIT_CONFIG_GLOBAL": str(config)},
+                        {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.bare",
+                         "GIT_CONFIG_VALUE_0": "false"},
+                        {"GIT_DIR": str(repos[1]), "GIT_CONFIG_GLOBAL": str(config)}):
+                with self.subTest(env=env), patch.dict(os.environ, env):
+                    self.assertEqual(Path(git(repos[0], "rev-parse", "--absolute-git-dir")), repos[0])
+                    self.assertEqual(git(repos[0], "rev-parse", "--is-bare-repository"), "true")
+            self.assertEqual(config.read_text(encoding="utf-8"), "[invalid\n")
