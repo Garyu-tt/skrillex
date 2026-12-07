@@ -243,7 +243,8 @@ static int bind_imports(void){
  if(imports_rva>=size||imports_size<20||imports_size>size-imports_rva)return 0;
  for(uint32_t i=0;i+20<=imports_size&&i+20<=size-imports_rva;i+=20){
   uint8_t*d=image+imports_rva+i;uint32_t orig=le32(d),nr=le32(d+12),iat=le32(d+16);
-  if(!nr&&!iat&&!orig){report("Bound imports: %u\n",import_count);return 1;}
+  if(!nr&&!iat&&!orig&&!le32(d+4)&&!le32(d+8)){report("Bound imports: %u\n",import_count);return 1;}
+  if(!nr)return 0;
   const char*dll=namestr(nr);uint32_t lookup=orig?orig:iat;
   if(!dll||!iat||lookup>=size||iat>=size)return 0;
   for(uint32_t k=0;;k++){
