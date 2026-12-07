@@ -150,3 +150,39 @@ class BatchParsing(unittest.TestCase):
                     path.write_text(raw, encoding="utf-8")
                     with self.assertRaises(ValueError):
                         read_batch(path)
+
+
+class QueueIdentity(unittest.TestCase):
+    def test_identity_inputs_and_basename_fanout(self):
+        requests = [
+            {"isa": "any", "kind": "artifact", "value": "same"},
+            {"isa": "any", "kind": "artifact", "value": "a/same"},
+            {"isa": "rv64", "kind": "helper", "value": "same"},
+            {"isa": "amd64", "kind": "opcode", "value": "66 c1 eb 04"},
+        ]
+        paths = ["a/same", "b/same"]
+        hashes = {"source/usir.c": "u", "source/aarch64_emit.c": "e"}
+
+        def plan(req=requests, files=paths, registry=REGISTRY, backend=hashes, commit="runtime"):
+            return build_queue(req, {}, files, registry, backend, commit)
+
+        original = plan()
+        tasks = {(t["isa"], t["target"]): t for t in original["tasks"]}
+        self.assertEqual(set(tasks), {("any", "a/same"), ("any", "b/same"),
+                                     ("rv64", "same"), ("amd64", "amd64.group2.immediate-register")})
+        self.assertEqual(tasks[("any", "a/same")]["selectors"], ["a/same", "same"])
+        self.assertEqual(tasks[("any", "b/same")]["selectors"], ["same"])
+        self.assertEqual(tasks[("rv64", "same")]["status"], "unknown")
+        self.assertEqual(original, plan(list(reversed(requests)), list(reversed(paths)),
+                                       backend=dict(reversed(list(hashes.items())))))
+        ids = {t["id"] for t in original["tasks"]}
+        self.assertEqual(len(ids), 4)
+        for key in hashes:
+            with self.subTest(backend=key):
+                self.assertTrue(ids.isdisjoint(t["id"] for t in plan(backend={**hashes, key: "changed"})["tasks"]))
+        for key in ("source_commit", "archive_commit"):
+            with self.subTest(registry=key):
+                self.assertTrue(ids.isdisjoint(t["id"] for t in plan(registry={**REGISTRY, key: "changed"})["tasks"]))
+        self.assertTrue(ids.isdisjoint(t["id"] for t in plan(commit="changed")["tasks"]))
+        self.assertEqual(original["runtime_admitted"], 0)
+        self.assertTrue(all(not t["runtime_admitted"] for t in original["tasks"]))
