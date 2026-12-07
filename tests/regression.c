@@ -855,4 +855,63 @@ static void pe_directory_count_fixture(void){
  base=old_base;size=old_size;ip=old_ip;r[4]=old_sp;imports_rva=old_rva;imports_size=old_import_size;fault=old_fault;
  memcpy(teb,old_teb,sizeof teb);
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());pe_directory_count_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Reject a declared import directory outside the image, even if an early
+ * zero descriptor would otherwise make the walk succeed. */
+static void pe_import_span_fixture(void){
+ uint8_t data[128]={0};
+ uint8_t *old_image=image;
+ uint32_t old_base=base,old_size=size,old_rva=imports_rva,old_bytes=imports_size;
+ unsigned old_count=import_count;int old_fault=fault;Import old_import=imports[0];
+ const uint32_t rvas[]={0,1,4,20,44,45,63,64,65,UINT32_MAX};
+ const uint32_t spans[]={0,1,19,20,21,44,63,64,65,UINT32_MAX};
+ image=data;base=0x400000;size=64;import_count=0;fault=0;
+ for(unsigned i=0;i<sizeof rvas/sizeof rvas[0];i++)for(unsigned j=0;j<sizeof spans/sizeof spans[0];j++){
+  imports_rva=rvas[i];imports_size=spans[j];
+  int ok=(!imports_rva&&!imports_size)||(imports_rva&&imports_size>=20&&(uint64_t)imports_rva+imports_size<=size);
+  uint8_t before[sizeof data];memcpy(before,data,sizeof before);
+  assert(bind_imports()==ok);
+  assert(!fault&&!import_count&&!memcmp(data,before,sizeof data));
+ }
+ /* An actual import followed by a zero descriptor: an out-of-range declared
+  * span must fail before writing the IAT or incrementing the token count. */
+ size=sizeof data;imports_rva=8;imports_size=size-imports_rva+1;
+ write32(base+8,56);write32(base+20,80);write32(base+24,64);
+ write32(base+56,0x80000007u);write32(base+64,0x80000007u);
+ memcpy(data+80,"KERNEL32.DLL",13);
+ uint8_t before[sizeof data];memcpy(before,data,sizeof before);
+ assert(!bind_imports()&&!fault&&!import_count&&!memcmp(data,before,sizeof data));
+ imports_size=size-imports_rva;
+ assert(bind_imports()&&!fault&&import_count==1);
+ assert(read32(base+64)==APITOKEN&&imports[0].ordinal==7&&imports[0].dll==(char*)data+80);
+ imports[0]=old_import;import_count=old_count;fault=old_fault;
+ image=old_image;base=old_base;size=old_size;imports_rva=old_rva;imports_size=old_bytes;
+}
+/* Exercise the interaction of optional-header directory count and declared span. */
+static void pe_directory_count_span_fixture(void){
+ const char *path="skrillex-pe-count-span.tmp";
+ const struct {unsigned count;uint32_t rva,span;int ok,bound;} cases[]={
+  {0,384,UINT32_MAX,1,0},{1,384,UINT32_MAX,1,0},{2,0,0,1,0},{2,0,40,0,0},
+  {2,384,19,0,0},{2,384,40,1,1},{2,384,3712,1,1},{2,384,3713,0,0},{2,384,UINT32_MAX,0,0},
+  {2,4096,20,0,0},{2,4095,20,0,0},{2,4076,20,1,0},{2,4076,21,0,0}
+ };
+ uint32_t old_base=base,old_size=size,old_ip=ip,old_sp=r[4],old_rva=imports_rva,old_import_size=imports_size;
+ int old_fault=fault;uint8_t old_teb[sizeof teb];memcpy(old_teb,teb,sizeof teb);Import old_import=imports[0];
+ assert(!image&&!stack&&!heap&&!import_count);
+ for(unsigned i=0;i<sizeof cases/sizeof cases[0];i++){
+  uint8_t pe[512]={0};pe[0]='M';pe[1]='Z';pe[60]=64;pe[64]='P';pe[65]='E';pe[68]=0x4c;pe[69]=1;pe[70]=1;pe[84]=112;pe[88]=0x0b;pe[89]=1;
+  const unsigned offsets[]={104,116,144,148,180,192,196};
+  const uint32_t values[]={512,0x400000,4096,512,cases[i].count,cases[i].rva,cases[i].span};
+  for(unsigned j=0;j<sizeof offsets/sizeof offsets[0];j++)for(unsigned k=0;k<4;k++)pe[offsets[j]+k]=(uint8_t)(values[j]>>(8*k));
+  pe[384]=0xc0;pe[385]=1;pe[396]=0xd0;pe[397]=1;pe[400]=0xc8;pe[401]=1;pe[448]=7;pe[451]=0x80;memcpy(pe+464,"KERNEL32.dll",13);
+  FILE *f=fopen(path,"wbx");assert(f);size_t written=fwrite(pe,1,sizeof pe,f);int closed=fclose(f);
+  if(written!=sizeof pe||closed!=0){remove(path);assert(0);}
+  fault=0;int accepted=load(path);assert(remove(path)==0);assert(accepted==cases[i].ok);
+  assert(import_count==(unsigned)cases[i].bound&&!fault);
+  if(cases[i].bound)assert(read32(base+0x1c8)==APITOKEN&&imports[0].ordinal==7&&!fault);
+  else if(image)assert(read32(base+0x1c8)==0&&!fault);
+  free(image);free(stack);free(heap);image=stack=heap=NULL;import_count=0;imports[0]=old_import;
+ }
+ base=old_base;size=old_size;ip=old_ip;r[4]=old_sp;imports_rva=old_rva;imports_size=old_import_size;fault=old_fault;
+ memcpy(teb,old_teb,sizeof teb);
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());pe_directory_count_fixture();pe_import_span_fixture();pe_directory_count_span_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
