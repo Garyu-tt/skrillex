@@ -345,7 +345,29 @@ static uint32_t kernel_fixture_call(const char*name,const uint32_t*args,unsigned
  for(unsigned i=0;i<n;i++)write32(sp+4*i,args[i]);
  uint32_t token=kernel_export(name);assert(token&&api_call(token,1)==1&&!fault&&r[4]==sp+4*n);return r[0];
 }
+static void resource_character_fixture(void){
+ char raw[128],expected[128],out[512];
+ const char*formats[]={"x%cy","dir/x%cy/file","C:/games/Grand Theft Auto San Andreas/x%cy"};
+ const char*outputs[]={"x%cy","dir/x%cy/file","x%cy"};
+ for(unsigned i=0;i<sizeof formats/sizeof formats[0];i++)for(unsigned c=1;c<=255;c++){
+  int allowed=c>=32&&c<127&&!strchr(":*?\"<>|",(int)c);
+  assert(snprintf(raw,sizeof raw,formats[i],(int)c)>0);
+  assert(resource_path(raw,out,sizeof out)==allowed);
+  if(allowed){assert(snprintf(expected,sizeof expected,outputs[i],c=='\\'?'/':(int)c)>0);assert(!strcmp(out,expected));}
+ }
+ const char*devices[]={"CON","PRN","AUX","NUL","COM1","COM2","COM3","COM4","COM5","COM6","COM7","COM8","COM9","LPT1","LPT2","LPT3","LPT4","LPT5","LPT6","LPT7","LPT8","LPT9"};
+ const char*device_formats[]={"%s","%s.txt","dir/%s.bin","%s/child","C:/games/Grand Theft Auto San Andreas/%s"};
+ for(unsigned i=0;i<sizeof devices/sizeof devices[0];i++)for(unsigned mask=0;mask<8;mask++){
+  char name[5];strcpy(name,devices[i]);for(unsigned j=0;j<3;j++)if(mask&(1u<<j))name[j]=(char)(name[j]+('a'-'A'));
+  for(unsigned j=0;j<sizeof device_formats/sizeof device_formats[0];j++){
+   assert(snprintf(raw,sizeof raw,device_formats[j],name)>0);assert(!resource_path(raw,out,sizeof out));
+  }
+ }
+ const char*near[]={"CONSOLE","PRNX","AUX2","NULL","COM0","COM10","LPT0","LPT10","a.CON","COM1x.txt"};
+ for(unsigned i=0;i<sizeof near/sizeof near[0];i++)assert(resource_path(near[i],out,sizeof out)&&!strcmp(out,near[i]));
+}
 static void file_fixture(void){
+ resource_character_fixture();
  char path[512];
  assert(resource_path("models\\gta3.img",path,sizeof path)&&!strcmp(path,"models/gta3.img"));
  assert(resource_path("C:\\games\\Grand Theft Auto San Andreas\\data\\gta.dat",path,sizeof path)&&!strcmp(path,"data/gta.dat"));
