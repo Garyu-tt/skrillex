@@ -8,10 +8,13 @@ from itertools import combinations
 import os
 import io
 import builtins
+import errno
+import fcntl
+import mmap
 from contextlib import contextmanager, ExitStack
 from unittest.mock import patch
 
-from debian_grub_preflight import SECTIONS, check_layout, preflight
+from debian_grub_preflight import SECTIONS, check_layout, preflight, sealed_file
 
 
 @contextmanager
@@ -41,7 +44,46 @@ def guard_image_access(image):
             assert not attempts, f"image path accessed before CA rejection: {attempts}"
 
 
+def check_sealed_snapshot():
+    payload = bytes(range(256)) * 17
+    expected = (fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW |
+                fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_SEAL)
+    with sealed_file("synthetic-seal-test", payload) as stream:
+        fd = stream.fileno()
+        assert stream.tell() == 0
+        assert not os.get_inheritable(fd)
+        assert fcntl.fcntl(fd, fcntl.F_GET_SEALS) & expected == expected
+        attempts = (
+            lambda: os.pwrite(fd, b"X", 0),
+            lambda: os.ftruncate(fd, len(payload) + 1),
+            lambda: os.ftruncate(fd, len(payload) - 1),
+            lambda: fcntl.fcntl(fd, fcntl.F_ADD_SEALS, fcntl.F_SEAL_WRITE),
+        )
+        for attempt in attempts:
+            try:
+                attempt()
+            except OSError as error:
+                assert error.errno == errno.EPERM, error
+            else:
+                raise AssertionError("sealed snapshot accepted mutation")
+        try:
+            with mmap.mmap(fd, len(payload), access=mmap.ACCESS_WRITE):
+                raise AssertionError("sealed snapshot accepted writable mapping")
+        except OSError as error:
+            assert error.errno == errno.EPERM, error
+        with mmap.mmap(fd, 0, access=mmap.ACCESS_READ) as view:
+            assert view[:] == payload
+        child = subprocess.run(
+            [sys.executable, "-c", "import pathlib,sys; sys.stdout.buffer.write(pathlib.Path('/proc/self/fd/'+sys.argv[1]).read_bytes())", str(fd)],
+            pass_fds=(fd,), stdout=subprocess.PIPE, check=True, timeout=10)
+        assert child.stdout == payload
+        assert os.pread(fd, len(payload) + 1, 0) == payload
+        assert os.fstat(fd).st_size == len(payload)
+    assert stream.closed
+
+
 def main(image, ca, map_only=False, large_arena=False, first_entry=False, extended_entry=False, next_service=False):
+    check_sealed_snapshot()
     with tempfile.TemporaryDirectory() as empty:
         missing = Path(empty) / "must-not-be-read"
         execution_modes = ("first_entry", "extended_entry", "next_service")
