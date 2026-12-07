@@ -819,4 +819,23 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Unallocated image/stack regions must fault, even with stale range metadata. */
+static void unmapped_backing_fixture(void){
+ uint8_t *old_image=image,*old_stack=stack,*old_heap=heap;
+ uint32_t old_base=base,old_size=size;int old_fault=fault;
+ uint8_t sample[16]={0};image=stack=heap=NULL;base=0x400000;size=sizeof sample;
+ for(unsigned n=1;n<=8;n*=2)for(unsigned offset=0;offset<=8;offset++){
+  fault=0;assert(!ptr(base+offset,n)&&fault);
+  fault=0;assert(!ptr(BASESTACK+offset,n)&&fault);
+  fault=0;assert(!ptr(HEAPBASE+offset,n)&&fault);
+  fault=0;assert(ptr(TEBBASE+offset,n)==teb+offset&&!fault);
+  image=sample;fault=0;assert(ptr(base+offset,n)==sample+offset&&!fault);image=NULL;
+  stack=sample;fault=0;assert(ptr(BASESTACK+offset,n)==sample+offset&&!fault);stack=NULL;
+  heap=sample;fault=0;assert(ptr(HEAPBASE+offset,n)==sample+offset&&!fault);heap=NULL;
+ }
+ /* A stale image range must not shadow a live heap or stack. */
+ base=HEAPBASE;heap=sample;fault=0;assert(ptr(HEAPBASE+4,4)==sample+4&&!fault);heap=NULL;
+ base=BASESTACK;stack=sample;fault=0;assert(ptr(BASESTACK+4,4)==sample+4&&!fault);stack=NULL;
+ image=old_image;stack=old_stack;heap=old_heap;base=old_base;size=old_size;fault=old_fault;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());unmapped_backing_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
