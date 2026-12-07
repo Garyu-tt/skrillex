@@ -819,4 +819,32 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Synthetic streams only: exhaustion must not consume a handle serial,
+ * and reuse of a slot must not revive a previously closed handle. */
+static void file_table_lifetime_fixture(void){
+ unsigned saved_serial=file_serial,saved_error=last_error;
+ uint32_t handles[FILE_MAX];
+ for(unsigned i=0;i<FILE_MAX;i++)assert(!files[i].f);
+ file_serial=0;
+ for(unsigned i=0;i<FILE_MAX;i++){
+  FILE*f=tmpfile();assert(f);assert(fputc((int)i,f)!=EOF);
+  handles[i]=file_adopt(f);assert(handles[i]==FILE_BASE+i+1);
+  GuestFile*g=file_find(handles[i]);assert(g&&g->length==1&&ftell(g->f)==0);
+ }
+ FILE*extra=tmpfile();assert(extra);
+ assert(file_adopt(extra)==UINT32_MAX&&last_error==4&&file_serial==FILE_MAX);
+ for(unsigned i=0;i<FILE_MAX;i++)assert(file_find(handles[i])&&fgetc(file_find(handles[i])->f)==(int)i);
+ close_guest_files();
+ for(unsigned i=0;i<FILE_MAX;i++)assert(!file_find(handles[i]));
+ FILE*f=tmpfile();assert(f);uint32_t h=file_adopt(f);
+ assert(h==FILE_BASE+FILE_MAX+1&&file_find(h)&&!file_find(handles[0]));
+ close_guest_files();assert(!file_find(h));
+ file_serial=0xfffe;
+ f=tmpfile();assert(f);h=file_adopt(f);assert(h==FILE_BASE+0xffff&&file_find(h));
+ extra=tmpfile();assert(extra);assert(file_adopt(extra)==UINT32_MAX&&last_error==4&&file_serial==0xffff);
+ close_guest_files();assert(!file_find(h));
+ extra=tmpfile();assert(extra);assert(file_adopt(extra)==UINT32_MAX&&last_error==4&&file_serial==0xffff);
+ for(unsigned i=0;i<FILE_MAX;i++)assert(!files[i].f);
+ file_serial=saved_serial;last_error=saved_error;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();file_table_lifetime_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
