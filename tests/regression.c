@@ -384,6 +384,30 @@ static void lcmap_argument_fault_fixture(void){
  }
  free(image);free(stack);image=stack=NULL;size=0;
 }
+/* All six arguments are readable but the thunk return address is not.
+ * Both successful mapping and parameter-error paths must be restartable. */
+static void lcmap_thunk_return_fault_fixture(void){
+ base=0x400000;size=64;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);
+ fault=0;import_count=api_calls=0;memset(r,0,sizeof r);
+ for(unsigned wide=0;wide<2;wide++){
+  uint32_t token=kernel_export(wide?"LCMapStringW":"LCMapStringA");assert(token);
+  for(unsigned mode=0x100;mode<=0x200;mode+=0x100)for(unsigned valid=0;valid<2;valid++){
+   uint32_t args[6]={0x409,mode,base,valid,base+32,1},next=base+16;
+   memset(image,0,size);image[0]=mode==0x100?'A':'a';memset(image+32,0xa5,16);
+   fault=0;for(unsigned j=0;j<6;j++)write32(BASESTACK+4*j,args[j]);
+   r[4]=BASESTACK-4;ip=base+8;last_error=123;
+   uint32_t saved[8];memcpy(saved,r,sizeof r);unsigned calls=api_calls;
+   assert(!api_call(token,0)&&fault&&last_error==123&&ip==base+8&&api_calls==calls&&!memcmp(saved,r,sizeof r));
+   for(unsigned j=0;j<16;j++)assert(image[32+j]==0xa5);
+   fault=0;r[4]=BASESTACK;write32(BASESTACK,next);for(unsigned j=0;j<6;j++)write32(BASESTACK+4+4*j,args[j]);
+   assert(api_call(token,0)==1&&!fault&&r[0]==valid&&r[4]==BASESTACK+28&&ip==next&&api_calls==calls+1);
+   assert(last_error==(valid?123u:87u));
+   if(valid){assert(image[32]==(mode==0x100?'a':'A'));if(wide)assert(image[33]==0);}
+   for(unsigned j=valid*(wide?2:1);j<16;j++)assert(image[32+j]==0xa5);
+  }
+ }
+ free(image);free(stack);image=stack=NULL;size=0;fault=0;
+}
 static void file_fixture(void){
  char path[512];
  assert(resource_path("models\\gta3.img",path,sizeof path)&&!strcmp(path,"models/gta3.img"));
@@ -858,4 +882,4 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();lcmap_argument_fault_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();lcmap_argument_fault_fixture();lcmap_thunk_return_fault_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
