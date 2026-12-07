@@ -59,6 +59,30 @@ class HelperIndex(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     helper_index(invalid)
 
+    def test_count_types_cannot_alias_integers(self):
+        valid = copy.deepcopy(self.coverage)
+        valid["qualified"].pop("vadd_vv_b")
+        valid["qualified_names"] = 1
+        valid["catalog_helpers"] = 2
+        valid["evidence"][0]["helpers"] = 1
+        self.assertEqual(len(helper_index(valid)), 2)
+        for key in ("schema", "qualified_names", "remaining_count", "catalog_helpers"):
+            values = [float(valid[key]), -1]
+            if valid[key] == 1:
+                values.append(True)
+            for value in values:
+                with self.subTest(key=key, value=value):
+                    invalid = copy.deepcopy(valid)
+                    invalid[key] = value
+                    with self.assertRaises(ValueError):
+                        helper_index(invalid)
+        for value in (True, 1.0, 0, -1):
+            with self.subTest(helpers=value):
+                invalid = copy.deepcopy(valid)
+                invalid["evidence"][0]["helpers"] = value
+                with self.assertRaises(ValueError):
+                    helper_index(invalid)
+
     def test_invalid_evidence(self):
         for key, value in (("helpers", 1), ("cases_per_host", 0),
                            ("receipt_sha256", "not-a-digest")):
@@ -247,6 +271,17 @@ class BatchParsing(unittest.TestCase):
                 with self.subTest(requests=requests):
                     path.write_text(json.dumps(requests), encoding="utf-8")
                     self.assertEqual(read_batch(path), requests)
+
+    def test_non_json_constants_and_batch_limit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            for raw in ("[NaN]", "[Infinity]", "[-Infinity]", json.dumps([{}] * 10001)):
+                with self.subTest(prefix=raw[:30]):
+                    path.write_text(raw, encoding="utf-8")
+                    with self.assertRaises(ValueError):
+                        read_batch(path)
+            path.write_text(json.dumps([{}] * 10000), encoding="utf-8")
+            self.assertEqual(len(read_batch(path)), 10000)
 
     def test_invalid_array_or_duplicate_fields(self):
         with tempfile.TemporaryDirectory() as tmp:
