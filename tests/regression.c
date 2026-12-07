@@ -1003,4 +1003,28 @@ static void mov_byte_override_group_refusal_fixture(void){
  }
  memcpy(teb,saved_teb,sizeof teb);free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());mov_byte_operand_override_fixture();mov_byte_override_group_refusal_fixture();mov_rm_immediate_restart_fixture();mov_rm_immediate_fs_fixture();mov_rm_immediate_group_refusal_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* The implemented C7 MOV subset rejects non-/0 groups at ModRM even when
+ * the FS destination would require a missing SIB/displacement. This does
+ * not specify behavior of other architectural instructions such as XBEGIN. */
+static void mov_word_dword_fs_group_early_refusal_fixture(void){
+ uint8_t code[4],saved_teb[sizeof teb],prior_teb[sizeof teb];
+ memcpy(saved_teb,teb,sizeof teb);memset(teb,0x5a,sizeof teb);memcpy(prior_teb,teb,sizeof teb);
+ image=code;base=0x400000;
+ for(unsigned prefix=0;prefix<3;prefix++)for(unsigned group=1;group<8;group++)
+ for(unsigned form=0;form<32;form++)for(unsigned flags=0;flags<128;flags++){
+  unsigned len=0;if(prefix==1)code[len++]=0x66;code[len++]=0x64;if(prefix==2)code[len++]=0x66;
+  code[len++]=0xc7;code[len++]=(uint8_t)(((form>>3)<<6)|(group<<3)|(form&7));
+  uint8_t original[4];memcpy(original,code,len);
+  for(unsigned j=0;j<8;j++)r[j]=32+j;
+  uint32_t before[8];memcpy(before,r,sizeof before);
+  cflag=flags&1;zflag=flags>>1&1;sflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
+  unsigned old_steps=steps,old_trace=trace_count;TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+  size=len;ip=base;fault=0;
+  assert(!step()&&!fault&&ip==base+len&&!memcmp(r,before,sizeof before));
+  assert(!memcmp(teb,prior_teb,sizeof teb)&&!memcmp(code,original,len));
+  assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(cflag==(flags&1)&&zflag==(flags>>1&1)&&sflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+ }
+ memcpy(teb,saved_teb,sizeof teb);image=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());mov_word_dword_fs_group_early_refusal_fixture();mov_byte_operand_override_fixture();mov_byte_override_group_refusal_fixture();mov_rm_immediate_restart_fixture();mov_rm_immediate_fs_fixture();mov_rm_immediate_group_refusal_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
