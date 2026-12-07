@@ -1181,7 +1181,7 @@ static int api_call(uint32_t target,unsigned iscall){
   if(p&&p!=base){last_error=6;}else if(!t){last_error=122;}else{unsigned ncopy=t<=len?t:len+1;dst=ptr(q,ncopy*(wide?2:1));if(!dst)return 0;for(unsigned i=0;i<ncopy;i++){if(wide){dst[i*2]=(uint8_t)path[i];dst[i*2+1]=0;}else dst[i]=(uint8_t)path[i];}ret=t<=len?t:len;if(t<=len)last_error=122;}
  }else if(eqi(n,"lstrlenA")||eqi(n,"lstrlenW")){
   argc=1;p=arg(0);unsigned w=eqi(n,"lstrlenW")?2:1;if(p){for(uint32_t i=0;i<65536;i++){dst=ptr(p+i*w,w);if(!dst)return 0;if(!(w==1?dst[0]:le16(dst))){ret=i;break;}if(i==65535){report("Guest string limit\n");return 0;}}}
- }else if(eqi(n,"GetStdHandle")){argc=1;p=arg(0);if(p==0xfffffff6u||p==0xfffffff5u||p==0xfffffff4u)ret=std_handles[0xfffffff6u-p];else{last_error=87;ret=UINT32_MAX;}}
+ }else if(eqi(n,"GetStdHandle")){argc=1;p=arg(0);if(fault||(!iscall&&!ptr(r[4],4)))return 0;if(p==0xfffffff6u||p==0xfffffff5u||p==0xfffffff4u)ret=std_handles[0xfffffff6u-p];else{last_error=87;ret=UINT32_MAX;}}
  else if(eqi(n,"SetStdHandle")){argc=2;p=arg(0);q=arg(1);if(p==0xfffffff6u||p==0xfffffff5u||p==0xfffffff4u){std_handles[0xfffffff6u-p]=q;ret=1;}else last_error=87;}
  else if(eqi(n,"CreateFileA")||eqi(n,"CreateFileW")){argc=7;uint32_t v[7];for(unsigned i=0;i<7;i++)v[i]=arg(i);if(fault)return 0;ret=file_open_guest(v[0],eqi(n,"CreateFileW"),v[1],v[2],v[3],v[4],v[5],v[6]);}
  else if(eqi(n,"GetFileAttributesA")||eqi(n,"GetFileAttributesW")){argc=1;char raw[512],path[512];ret=UINT32_MAX;if(guest_ascii(arg(0),raw,sizeof raw,eqi(n,"GetFileAttributesW"))&&resource_path(raw,path,sizeof path)){FILE*f=resource_open(path);if(f){fclose(f);ret=0x80;}}else last_error=123;}
