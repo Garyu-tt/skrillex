@@ -839,6 +839,20 @@ static void pe_image_range_fixture(void){
 /* Exercise actual PE mapping, not only the range predicate. A C11 exclusive
  * create cannot overwrite a pre-existing file; remove before assertions. */
 static void pe_range_store32(uint8_t *p,uint32_t v){for(unsigned i=0;i<4;i++)p[i]=(uint8_t)(v>>(8*i));}
+/* Adjacent guest ranges must not permit a multi-byte access to straddle
+ * two independent host allocations. Verify both fault and non-mutation. */
+static void pe_range_word_boundary(uint32_t boundary,uint8_t *left,uint8_t *right){
+ uint8_t saved_left[4],saved_right[4];
+ memcpy(saved_left,left,4);memcpy(saved_right,right,4);
+ fault=0;write32(boundary-4,0x12345678u);write32(boundary,0x89abcdefu);
+ assert(!fault&&read32(boundary-4)==0x12345678u&&read32(boundary)==0x89abcdefu&&!fault);
+ for(unsigned offset=1;offset<=3;offset++){
+  fault=0;assert(read32(boundary-offset)==0&&fault);
+  fault=0;write32(boundary-offset,0xa5a5a5a5u);assert(fault);
+  assert(le32(left)==0x12345678u&&le32(right)==0x89abcdefu);
+ }
+ memcpy(left,saved_left,4);memcpy(right,saved_right,4);fault=0;
+}
 static void pe_image_load_range_fixture(void){
  const char *path="skrillex-pe-range-fixture.tmp";
  const struct{uint32_t address,length;int accepted;} cases[]={
@@ -869,6 +883,9 @@ static void pe_image_load_range_fixture(void){
    assert(ptr(BASESTACK,1)==stack);
    *ptr(base+size-1,1)=0x5a;*ptr(HEAPBASE,1)=0xa5;
    assert(image[size-1]==0x5a&&heap[0]==0xa5);
+   if(base+size==HEAPBASE)pe_range_word_boundary(HEAPBASE,image+size-4,heap);
+   if(base==HEAPBASE+HEAPSIZE)pe_range_word_boundary(base,heap+HEAPSIZE-4,image);
+   if(base+size==BASESTACK)pe_range_word_boundary(BASESTACK,image+size-4,stack);
    assert(!ptr(base+size-1,2)&&fault);
   }else assert(!image&&!stack&&!heap);
   free(image);free(stack);free(heap);image=stack=heap=NULL;
