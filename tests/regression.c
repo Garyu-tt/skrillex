@@ -819,4 +819,21 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+static void pe_image_range_fixture(void){
+ assert(valid_pe_image_range(0x400000u,0x1000u));
+ assert(valid_pe_image_range(HEAPBASE-1,1));
+ assert(!valid_pe_image_range(HEAPBASE-1,2));
+ assert(!valid_pe_image_range(HEAPBASE,1));
+ assert(!valid_pe_image_range(HEAPBASE+1,1));
+ assert(!valid_pe_image_range(HEAPBASE+HEAPSIZE-1,1));
+ assert(valid_pe_image_range(HEAPBASE+HEAPSIZE,1));
+ assert(!valid_pe_image_range(HEAPBASE-0x1000u,HEAPSIZE+0x2000u));
+ assert(valid_pe_image_range(BASESTACK-1,1));
+ assert(!valid_pe_image_range(BASESTACK-1,2));
+ assert(!valid_pe_image_range(BASESTACK,1));
+ assert(!valid_pe_image_range(0x400000u,0));
+ assert(valid_pe_image_range(0x400000u,64u*1024*1024));
+ assert(!valid_pe_image_range(0x400000u,64u*1024*1024+1));
+ assert(!valid_pe_image_range(UINT32_MAX,2));
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());pe_image_range_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
