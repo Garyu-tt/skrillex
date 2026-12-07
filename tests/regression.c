@@ -850,4 +850,34 @@ static void pe_import_span_fixture(void){
  imports[0]=old_import;import_count=old_count;fault=old_fault;
  image=old_image;base=old_base;size=old_size;imports_rva=old_rva;imports_size=old_bytes;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());pe_import_span_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Only a fully zero descriptor terminates the directory; ordinary descriptors
+ * require a nonempty DLL name at a nonzero RVA. */
+static void pe_import_descriptor_fixture(void){
+ uint8_t data[128],before[sizeof data];
+ uint8_t *old_image=image;
+ uint32_t old_base=base,old_size=size,old_rva=imports_rva,old_bytes=imports_size;
+ unsigned old_count=import_count;int old_fault=fault;Import old_import=imports[0];
+ image=data;base=0x400000;size=sizeof data;imports_rva=8;imports_size=40;
+ const uint32_t metadata[]={0,1,UINT32_MAX};
+ for(unsigned t=0;t<3;t++)for(unsigned f=0;f<3;f++){
+  memset(data,0,sizeof data);import_count=0;fault=0;
+  write32(base+12,metadata[t]);write32(base+16,metadata[f]);
+  memcpy(before,data,sizeof data);
+  assert(bind_imports()==(!t&&!f));
+  assert(!fault&&!import_count&&!memcmp(before,data,sizeof data));
+ }
+ for(unsigned n=0;n<3;n++)for(unsigned t=0;t<3;t++)for(unsigned f=0;f<3;f++){
+  memset(data,0,sizeof data);import_count=0;fault=0;imports[0]=(Import){0};
+  write32(base+8,56);write32(base+12,metadata[t]);write32(base+16,metadata[f]);
+  write32(base+20,n==0?0:80);write32(base+24,64);
+  write32(base+56,0x80000007u);write32(base+64,0x80000007u);
+  if(n==2)memcpy(data+80,"KERNEL32.DLL",13);
+  memcpy(before,data,sizeof data);
+  assert(bind_imports()==(n==2));assert(!fault);
+  if(n==2){assert(import_count==1&&read32(base+64)==APITOKEN);assert(imports[0].ordinal==7&&imports[0].dll==(char*)data+80);}
+  else assert(!import_count&&!memcmp(before,data,sizeof data));
+ }
+ imports[0]=old_import;import_count=old_count;fault=old_fault;
+ image=old_image;base=old_base;size=old_size;imports_rva=old_rva;imports_size=old_bytes;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());pe_import_span_fixture();pe_import_descriptor_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
