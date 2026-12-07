@@ -819,4 +819,19 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Both the raw bytes and the zero-filled virtual extent must fit SizeOfImage. */
+static void pe_section_span_fixture(void){
+ static const struct{uint32_t va,raw,virt,size;int ok;} cases[]={
+  {0x1000,0x200,0x1000,0x2000,1},{0x1000,0x1000,0x200,0x2000,1},
+  {0x1000,0x200,0x1001,0x2000,0},{0x1000,0x1001,0x200,0x2000,0},
+  {0x1000,0,0x1000,0x2000,1},{0x1000,0,0x1001,0x2000,0},
+  {0x1000,0x1000,0,0x2000,1},{0x2000,0,0,0x2000,1},
+  {0x2001,0,0,0x2000,0},{0x2000,0,1,0x2000,0},
+  {0x2000,1,0,0x2000,0},{UINT32_MAX,1,0,UINT32_MAX,0},
+  {UINT32_MAX,0,1,UINT32_MAX,0},{1,0,UINT32_MAX,UINT32_MAX,0},
+  {1,UINT32_MAX,0,UINT32_MAX,0},{0,0,UINT32_MAX,UINT32_MAX,1}
+ };
+ for(unsigned i=0;i<sizeof cases/sizeof cases[0];i++)
+  assert(pe_section_fits(cases[i].va,cases[i].raw,cases[i].virt,cases[i].size)==cases[i].ok);
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());pe_section_span_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
