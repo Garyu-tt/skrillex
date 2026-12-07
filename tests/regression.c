@@ -821,9 +821,12 @@ static void rep_scas_restart_fixture(void){
 }
 /* Operand-size-prefixed accumulator XCHG, including the AX/AX NOP. */
 static void xchg_ax_short_fixture(void){
- for(unsigned g=0;g<8;g++)for(unsigned seed=0;seed<128;seed++){
-  uint8_t code[]={0x66,(uint8_t)(0x90+g)};
-  image=code;base=0x400000;size=sizeof code;
+ for(unsigned prefix=0;prefix<3;prefix++)for(unsigned g=0;g<8;g++)for(unsigned seed=0;seed<128;seed++){
+  uint8_t code[3]={0x66,0x64,(uint8_t)(0x90+g)};
+  unsigned len=prefix?3:2;
+  if(!prefix)code[1]=code[2];else if(prefix==1){code[0]=0x64;code[1]=0x66;}
+  uint8_t saved[3];memcpy(saved,code,sizeof code);
+  image=code;base=0x400000;size=len;
   for(unsigned j=0;j<8;j++)r[j]=0x12340000u*(j+1)+0xab00u+j;
   uint32_t expected[8];memcpy(expected,r,sizeof expected);
   expected[0]=(r[0]&0xffff0000u)|(r[g]&65535);
@@ -832,13 +835,13 @@ static void xchg_ax_short_fixture(void){
   unsigned old_steps=steps,old_trace=trace_count;
   TraceEntry history[TRACE_LEN];memcpy(history,trace_ring,sizeof history);
   ip=base;fault=0;
-  assert(step()&&!fault&&ip==base+2&&!memcmp(expected,r,sizeof expected));
+  assert(step()&&!fault&&ip==base+len&&!memcmp(expected,r,sizeof expected));
   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
   assert(steps==old_steps+1&&trace_count==old_trace+1);
   unsigned slot=old_trace%TRACE_LEN;const TraceEntry *entry=&trace_ring[slot];
-  assert(entry->from==base&&entry->to==base+2&&entry->op==code[1]&&entry->flags==(seed&15));
+  assert(entry->from==base&&entry->to==base+len&&entry->op==code[len-1]&&entry->flags==(seed&15));
   for(unsigned j=0;j<TRACE_LEN;j++)if(j!=slot)assert(!memcmp(&history[j],&trace_ring[j],sizeof history[j]));
-  assert(code[0]==0x66&&code[1]==0x90+g);
+  assert(!memcmp(saved,code,sizeof code));
  }
  image=NULL;size=0;fault=0;dflag=0;
 }
