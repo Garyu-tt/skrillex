@@ -836,10 +836,19 @@ static void pe_import_span_fixture(void){
   assert(bind_imports()==ok);
   assert(!fault&&!import_count&&!memcmp(data,before,sizeof data));
  }
+ /* All five descriptor fields must be zero for a terminator. */
+ size=sizeof data;imports_rva=8;imports_size=40;
+ for(unsigned mask=0;mask<4;mask++){
+  memset(data,0,sizeof data);write32(base+12,mask&1?1:0);write32(base+16,mask&2?1:0);
+  uint8_t before[sizeof data];memcpy(before,data,sizeof before);
+  assert(bind_imports()==(mask==0));
+  assert(!fault&&!import_count&&!memcmp(data,before,sizeof data));
+ }
+ memset(data,0,sizeof data);
  /* An actual import followed by a zero descriptor: an out-of-range declared
   * span must fail before writing the IAT or incrementing the token count. */
  size=sizeof data;imports_rva=8;imports_size=size-imports_rva+1;
- write32(base+8,56);write32(base+20,80);write32(base+24,64);
+ write32(base+8,56);write32(base+12,1);write32(base+16,1);write32(base+20,80);write32(base+24,64);
  write32(base+56,0x80000007u);write32(base+64,0x80000007u);
  memcpy(data+80,"KERNEL32.DLL",13);
  uint8_t before[sizeof data];memcpy(before,data,sizeof before);
