@@ -847,4 +847,36 @@ static void fp_trig_fixture(void){
  image=NULL;size=0;fault=0;fp_top=fp_mask=fp_status=0;fp_control=0x37f;
  printf("FSIN/FCOS: %u cases\n",checks);
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();fp_trig_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* FSINCOS: finite binary64 reference; no x87 exception/rounding emulation. */
+static void fp_sincos_fixture(void){
+ const double inputs[]={0.0,-0.0,0.5,-0.5,1.0,-1.0,0x1p63,-0x1p63,0x1.fffffffffffffp62,-0x1.fffffffffffffp62,INFINITY,-INFINITY,NAN};
+ const double s[]={0.0,-0.0,0.479425538604203,-0.479425538604203,0.8414709848078965,-0.8414709848078965};
+ const double c[]={1.0,1.0,0.8775825618903728,0.8775825618903728,0.5403023058681398,0.5403023058681398};
+ uint8_t code=0xfb;unsigned checks=0;
+ for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)for(unsigned i=0;i<sizeof inputs/sizeof *inputs;i++){
+  unsigned dest=(top+7)&7;
+  fp_top=top;fp_mask=mask;fp_status=(uint16_t)(0x42a5u|((i&1)?0x400u:0));fp_control=0x77f;
+  for(unsigned k=0;k<8;k++)fp[k]=k+0.125;
+  fp[top]=inputs[i];double before[8];memcpy(before,fp,sizeof before);uint16_t status=fp_status;
+  for(unsigned k=0;k<8;k++)r[k]=0x12345678u+k;
+  uint32_t regs[8];memcpy(regs,r,sizeof regs);
+  image=&code;base=0x400000;ip=base;size=1;fault=0;
+  int valid=(mask&(1u<<top))&&!(mask&(1u<<dest))&&isfinite(inputs[i]);int range=i==6||i==7;
+  assert(fp_step(0xd9,0)==valid&&!fault&&ip==base+1);
+  assert(fp_control==0x77f&&!memcmp(r,regs,sizeof regs));
+  if(!valid||range){
+   assert(fp_top==top&&fp_mask==mask&&!memcmp(fp,before,sizeof before));
+   assert(fp_status==(valid&&range?((status&~0x0200u)|0x0400u):status));
+  }else{
+   assert(fp_top==dest&&fp_mask==(mask|(1u<<dest)));
+   assert(fp_status==(status&~(i<2?0x0600u:0x0400u)));
+   for(unsigned k=0;k<8;k++)if(k!=top&&k!=dest)assert(!memcmp(&fp[k],&before[k],sizeof(double)));
+   if(i<6){assert(fabs(fp[top]-s[i])<1e-15&&fabs(fp[dest]-c[i])<1e-15);if(s[i]==0)assert(!!signbit(fp[top])==!!signbit(s[i]));}
+   else assert(isfinite(fp[top])&&isfinite(fp[dest])&&fabs(fp[top])<=1&&fabs(fp[dest])<=1);
+  }
+  checks++;
+ }
+ image=NULL;size=0;fault=0;fp_top=fp_mask=fp_status=0;fp_control=0x37f;
+ printf("FSINCOS: %u cases\n",checks);
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();fp_trig_fixture();fp_sincos_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
