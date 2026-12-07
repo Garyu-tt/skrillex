@@ -158,3 +158,18 @@ class BatchQueue(unittest.TestCase):
         build_queue([{"isa": "rv64", "kind": "helper", "value": "unknown"}],
                     {}, paths, REGISTRY, {}, "head")
         self.assertEqual(paths.scans, 0)
+
+    def test_nul_artifact_refusal_in_direct_and_indexed_paths(self):
+        paths = ["shift.h", "a/shift.h", "a/other"]
+        index = artifact_query_index(paths)
+        for q in ("\x00", "shift.h\x00", "a/\x00shift.h", "missing\x00"):
+            with self.subTest(query=q):
+                with self.assertRaisesRegex(ValueError, "invalid artifact query"):
+                    lookup_artifact(q, paths)
+                with self.assertRaisesRegex(ValueError, "invalid artifact query"):
+                    lookup_indexed_artifact(q, index)
+                with self.assertRaisesRegex(ValueError, "invalid artifact query"):
+                    build_queue([{"isa": "any", "kind": "artifact", "value": q}],
+                                {}, paths, REGISTRY, {}, "head")
+        for q in ("shift.h", "a/shift.h", "missing"):
+            self.assertEqual(lookup_indexed_artifact(q, index), lookup_artifact(q, paths))
