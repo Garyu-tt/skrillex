@@ -971,4 +971,32 @@ static void pe_import_empty_name_fixture(void){
  imports[0]=old_import;import_count=old_count;fault=old_fault;
  image=old_image;base=old_base;size=old_size;imports_rva=old_rva;imports_size=old_bytes;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());pe_import_span_fixture();pe_import_ordinal_fixture();pe_import_slot_fixture();pe_import_capacity_fixture();pe_import_empty_name_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* The terminating NUL must lie within the declared image, not merely its
+ * backing allocation. Exercise DLL and hint/name strings independently. */
+static void pe_import_string_boundary_fixture(void){
+ uint8_t data[132];uint8_t *old_image=image;
+ uint32_t old_base=base,old_size=size,old_rva=imports_rva,old_bytes=imports_size;
+ unsigned old_count=import_count;int old_fault=fault;Import old_import=imports[0];
+ const Import sentinel={"old.dll","OldName",99};
+ image=data;base=0x400000;size=128;imports_rva=8;imports_size=40;
+ for(unsigned fallback=0;fallback<2;fallback++)for(unsigned symbol=0;symbol<2;symbol++)for(unsigned c=0;c<5;c++){
+  memset(data,0,sizeof data);imports[0]=sentinel;import_count=0;fault=0;
+  /* Two valid suffixes, an unterminated one, and two out-of-range starts. */
+  uint32_t start=(uint32_t[]){125,126,127,128,129}[c];
+  memset(data+start,'X',c==0?2:1);
+  write32(base+8,fallback?0:56);write32(base+20,symbol?80:start);write32(base+24,64);
+  uint32_t entry=symbol?start-2:0x80000007u;
+  write32(base+56,entry);write32(base+64,entry);
+  if(symbol)memcpy(data+80,"KERNEL32.DLL",13);
+  uint8_t expected[sizeof data];memcpy(expected,data,sizeof data);
+  int ok=c<2;
+  if(ok)for(unsigned b=0;b<4;b++)expected[64+b]=(uint8_t)(APITOKEN>>(8*b));
+  assert(bind_imports()==ok);assert(!fault&&import_count==(unsigned)ok);
+  assert(!memcmp(data,expected,sizeof data));
+  if(ok)assert(imports[0].dll==(char*)data+(symbol?80:start)&&imports[0].name==(symbol?(char*)data+start:NULL)&&imports[0].ordinal==(symbol?0u:7u));
+  else assert(imports[0].dll==sentinel.dll&&imports[0].name==sentinel.name&&imports[0].ordinal==sentinel.ordinal);
+ }
+ imports[0]=old_import;import_count=old_count;fault=old_fault;
+ image=old_image;base=old_base;size=old_size;imports_rva=old_rva;imports_size=old_bytes;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());pe_import_span_fixture();pe_import_ordinal_fixture();pe_import_slot_fixture();pe_import_capacity_fixture();pe_import_empty_name_fixture();pe_import_string_boundary_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
