@@ -357,6 +357,32 @@ static void file_fixture(void){
  FILE*f=tmpfile();assert(f);assert(fwrite("abcdef",1,6,f)==6);uint32_t h=file_adopt(f);assert(h!=UINT32_MAX);
  assert(kernel_fixture_call("GetFileType",(uint32_t[]){h},1)==1);
  assert(kernel_fixture_call("GetFileSizeEx",(uint32_t[]){h,base+0x100},2)==1&&read32(base+0x100)==6&&read32(base+0x104)==0);
+ /* All argument and output bytes must be mapped before any output or error-state mutation. */
+ file_find(h)->length=UINT64_C(0x1234567889abcdef);
+ for(unsigned ex=0;ex<2;ex++){
+  const char*name=ex?"GetFileSizeEx":"GetFileSize";uint32_t token=kernel_export(name);assert(token);
+  unsigned width=ex?8:4;
+  for(unsigned available=0;available<2;available++){
+   uint32_t sp=BASESTACK+STACKSIZE-4*available;r[4]=sp;r[0]=0xa5a5a5a5;
+   if(available)write32(sp,h);
+   unsigned calls=api_calls;last_error=77;fault=0;
+   assert(!api_call(token,1)&&fault&&r[4]==sp&&r[0]==0xa5a5a5a5&&last_error==77&&api_calls==calls);
+   fault=0;
+  }
+  for(unsigned available=0;available<width;available++){
+   uint32_t sp=BASESTACK+STACKSIZE-16;r[4]=sp;r[0]=0xa5a5a5a5;
+   write32(sp,h);write32(sp+4,base+size-available);
+   memset(image+size-8,0xa5,8);last_error=77;unsigned calls=api_calls;
+   assert(!api_call(token,1)&&fault&&r[4]==sp&&r[0]==0xa5a5a5a5&&last_error==77&&api_calls==calls);
+   for(unsigned i=0;i<8;i++)assert(image[size-8+i]==0xa5);
+   fault=0;
+   assert(kernel_fixture_call(name,(uint32_t[]){h,base+size-width},2)==(ex?1u:0x89abcdefu));
+   assert(read32(base+size-4)==0x12345678u);
+   if(ex)assert(read32(base+size-8)==0x89abcdefu);
+  }
+ }
+ file_find(h)->length=6;
+
  assert(kernel_fixture_call("ReadFile",(uint32_t[]){h,base+0x200,4,base+0x110,0},5)==1&&read32(base+0x110)==4&&!memcmp(image+0x200,"abcd",4));
  assert(kernel_fixture_call("SetFilePointerEx",(uint32_t[]){h,0xfffffffe,UINT32_MAX,base+0x120,2},5)==1&&read32(base+0x120)==4);
  assert(kernel_fixture_call("ReadFile",(uint32_t[]){h,base+0x200,4,base+0x110,0},5)==1&&read32(base+0x110)==2&&!memcmp(image+0x200,"ef",2));
