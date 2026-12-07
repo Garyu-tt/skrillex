@@ -109,10 +109,17 @@ def build_queue(requests, index, paths, registry, runtime_hashes, runtime_commit
     families = {f["id"]: f for f in registry["families"]}
     require(len(families) == len(registry["families"]), "duplicate family ID")
     tasks = {}
+    seen_selectors = set()
     for req in requests:
         require(isinstance(req, dict) and set(req) == {"isa", "kind", "value"}, "request fields")
         isa, kind, value = req["isa"], req["kind"], req["value"]
         require(all(isinstance(x, str) and x and len(x) <= 4096 for x in (isa, kind, value)), "request value")
+        # A validated exact duplicate adds no selector or task to the receipt.
+        # Keep the raw request count, and preserve distinct aliases.
+        selector = (isa, kind, value)
+        if selector in seen_selectors:
+            continue
+        seen_selectors.add(selector)
         targets = []
         if (isa, kind) == ("rv64", "helper"):
             result = lookup_helper(value, index)
