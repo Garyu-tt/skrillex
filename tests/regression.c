@@ -849,4 +849,37 @@ static void time_output_preflight_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;steps=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();time_output_preflight_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+
+/* A partially mapped output or unreadable argument must not retire the API. */
+static void file_size_preflight_fixture(void){
+ uint8_t data[32],expected[32];base=0x400000;image=data;stack=calloc(1,STACKSIZE);assert(stack);
+ import_count=api_calls=0;assert(!files[0].f);FILE*f=tmpfile();assert(f);
+ const uint32_t handle=FILE_BASE+1;const uint64_t length=UINT64_C(0x12345678abcdef01);
+ files[0]=(GuestFile){f,handle,length};
+ for(unsigned ex=0;ex<2;ex++)for(unsigned direct=0;direct<2;direct++){
+  uint32_t token=kernel_export(ex?"GetFileSizeEx":"GetFileSize");assert(token);
+  unsigned width=ex?8:4,offset=direct?0:4;
+  for(unsigned available=0;available<width;available++){
+   uint32_t sp=BASESTACK+STACKSIZE-32;size=8+available;fault=0;
+   memset(data,0xa5,sizeof data);memset(expected,0xa5,sizeof expected);
+   if(!direct){write32(sp,0x400123);}write32(sp+offset,handle);write32(sp+offset+4,base+8);
+   r[0]=0x12345678;r[4]=sp;ip=0x400045;last_error=0xabcdef;unsigned calls=api_calls;
+   assert(api_call(token,direct)==0&&fault);
+   assert(!memcmp(data,expected,sizeof data)&&r[0]==0x12345678&&r[4]==sp&&ip==0x400045&&api_calls==calls&&last_error==0xabcdef);
+   size=8+width;fault=0;assert(api_call(token,direct)==1&&!fault);
+   uint64_t value=ex?length:length>>32;
+   for(unsigned b=0;b<width;b++)expected[8+b]=(uint8_t)(value>>(8*b));
+   assert(!memcmp(data,expected,sizeof data)&&r[0]==(ex?1u:(uint32_t)length)&&r[4]==sp+offset+8&&ip==(direct?0x400045u:0x400123u)&&api_calls==calls+1&&last_error==(ex?0xabcdefu:0u));
+  }
+  for(unsigned valid=0;valid<2;valid++){
+   uint32_t sp=BASESTACK+STACKSIZE-offset-4;size=16;fault=0;
+   memset(data,0xa5,sizeof data);memset(expected,0xa5,sizeof expected);
+   if(!direct){write32(sp,0x400123);}write32(sp+offset,valid?handle:0);
+   r[0]=0x12345678;r[4]=sp;ip=0x400045;last_error=0xabcdef;unsigned calls=api_calls;
+   assert(api_call(token,direct)==0&&fault);
+   assert(!memcmp(data,expected,sizeof data)&&r[0]==0x12345678&&r[4]==sp&&ip==0x400045&&api_calls==calls&&last_error==0xabcdef);
+  }
+ }
+ assert(!fclose(f));files[0]=(GuestFile){0};free(stack);image=stack=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();time_output_preflight_fixture();file_size_preflight_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
