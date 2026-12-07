@@ -1191,10 +1191,15 @@ static int api_call(uint32_t target,unsigned iscall){
  else if(eqi(n,"GetFileType")){argc=1;p=arg(0);if(file_find(p))ret=1;else if(p>=0x10001u&&p<=0x10003u&&std_live[p-0x10001u])ret=2;else last_error=6;}
  else if(eqi(n,"CloseHandle")){argc=1;p=arg(0);GuestFile*f=file_find(p);if(f){int status=fclose(f->f);f->f=NULL;ret=status==0;if(!ret)last_error=30;}else if(p>=0x10001u&&p<=0x10003u&&std_live[p-0x10001u]){std_live[p-0x10001u]=0;ret=1;}else last_error=6;}
  else if(eqi(n,"WriteFile")||eqi(n,"ReadFile")){argc=5;p=arg(0);q=arg(1);t=arg(2);uint32_t done=arg(3),overlap=arg(4);
+  if(fault)return 0;
   if(overlap){report("Asynchronous file IO unavailable\n");return 0;}
-  if(done)write32(done,0);
   if(t>FILE_LIMIT){report("Guest IO request too large\n");return 0;}
-  GuestFile*f=file_find(p);if(f){if(eqi(n,"WriteFile")){last_error=5;}else{dst=t?ptr(q,t):NULL;if(t&&!dst)return 0;if(fault)return 0;size_t got=t?fread(dst,1,t,f->f):0;if(done)write32(done,(uint32_t)got);if(ferror(f->f)){last_error=30;clearerr(f->f);}else ret=1;}}else
+  GuestFile*f=file_find(p);
+  /* Validate the output and any buffer this operation will access before writing or performing I/O. */
+  if(done&&!ptr(done,4))return 0;
+  if(t&&((f&&eqi(n,"ReadFile"))||(!f&&eqi(n,"WriteFile")&&(p==0x10002u||p==0x10003u)&&std_live[p-0x10001u])||(!f&&eqi(n,"ReadFile")&&p==0x10001u&&std_live[0]))&&!ptr(q,t))return 0;
+  if(done)write32(done,0);
+  if(f){if(eqi(n,"WriteFile")){last_error=5;}else{dst=t?ptr(q,t):NULL;if(t&&!dst)return 0;if(fault)return 0;size_t got=t?fread(dst,1,t,f->f):0;if(done)write32(done,(uint32_t)got);if(ferror(f->f)){last_error=30;clearerr(f->f);}else ret=1;}}else
   if(eqi(n,"WriteFile")&&(p==0x10002u||p==0x10003u)&&std_live[p-0x10001u]){dst=t?ptr(q,t):NULL;if(t&&!dst)return 0;if(t){report("Guest console wrote %u bytes\n",t);if(logfile)fwrite(dst,1,t,logfile);}if(done)write32(done,t);ret=1;}
   else if(eqi(n,"ReadFile")&&p==0x10001u&&std_live[0]){if(t&&!ptr(q,t))return 0;ret=1;}else last_error=6;
  }else if(eqi(n,"GetConsoleMode")){argc=2;p=arg(0);q=arg(1);if(p>=0x10001u&&p<=0x10003u&&std_live[p-0x10001u]){write32(q,p==0x10001u?7:3);ret=1;}else last_error=6;}

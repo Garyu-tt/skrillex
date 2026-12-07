@@ -372,6 +372,39 @@ static void file_fixture(void){
  assert(kernel_fixture_call("CreateFileA",(uint32_t[]){base,0x80000000,1,0,3,0,0},7)==UINT32_MAX&&last_error==2);
  close_guest_files();free(image);free(stack);image=stack=NULL;size=0;
 }
+/* Invalid synchronous I/O arguments must not clear the guest count or advance the file. */
+static void file_io_preflight_fixture(void){
+ base=0x400000;size=1024;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);
+ fault=0;import_count=api_calls=0;memset(r,0,sizeof r);
+ unsigned saved_live[3];memcpy(saved_live,std_live,sizeof saved_live);
+ std_live[0]=std_live[1]=std_live[2]=1;
+ FILE*f=tmpfile();assert(f&&fwrite("abcdef",1,6,f)==6);
+ uint32_t h=file_adopt(f);assert(h!=UINT32_MAX&&ftell(f)==0);
+ const char*names[]={"ReadFile","ReadFile","WriteFile","WriteFile"};
+ uint32_t handles[]={h,0x10001u,0x10002u,0x10003u};
+ for(unsigned i=0;i<4;i++)for(unsigned kind=0;kind<4;kind++){
+  uint32_t q=base+0x100,done=base+0x10,n=3,overlap=0;
+  if(kind==0)q=base+size-2;
+  if(kind==1)done=base+size-2;
+  if(kind==2)n=FILE_LIMIT+1;
+  if(kind==3)overlap=1;
+  memset(image,0xa5,size);uint8_t before[1024];memcpy(before,image,sizeof before);
+  uint32_t sp=BASESTACK+STACKSIZE-256;r[4]=sp;fault=0;
+  const uint32_t args[]={handles[i],q,n,done,overlap};
+  for(unsigned j=0;j<5;j++)write32(sp+4*j,args[j]);
+  uint32_t token=kernel_export(names[i]);assert(token);
+  uint32_t calls=api_calls;
+  assert(api_call(token,1)==0&&fault==(kind<2));
+  assert(r[4]==sp&&api_calls==calls&&ftell(f)==0&&!memcmp(image,before,sizeof before));
+ }
+ fault=0;
+ assert(kernel_fixture_call("ReadFile",(uint32_t[]){h,base+0x100,3,base+0x10,0},5)==1);
+ assert(!memcmp(image+0x100,"abc",3)&&read32(base+0x10)==3&&ftell(f)==3);
+ assert(kernel_fixture_call("ReadFile",(uint32_t[]){0x10001u,base+0x100,3,base+0x10,0},5)==1&&read32(base+0x10)==0);
+ assert(!kernel_fixture_call("WriteFile",(uint32_t[]){h,base+0x100,3,base+0x10,0},5)&&last_error==5&&read32(base+0x10)==0);
+ close_guest_files();memcpy(std_live,saved_live,sizeof saved_live);
+ free(image);free(stack);image=stack=NULL;size=0;fault=0;
+}
 static uint32_t d3d_fixture_call(uint32_t token,const uint32_t*args,unsigned n){
  uint32_t sp=BASESTACK+STACKSIZE-256;r[4]=sp;for(unsigned i=0;i<n;i++)write32(sp+4*i,args[i]);
  assert(token&&api_call(token,1)==1&&!fault&&r[4]==sp+4*n);return r[0];
@@ -819,4 +852,4 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();file_io_preflight_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
