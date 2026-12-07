@@ -3,7 +3,7 @@ import copy
 import json
 import unittest
 from pathlib import Path
-from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact
+from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, validate_shift_counts
 
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
 
@@ -130,3 +130,23 @@ class ArtifactLookup(unittest.TestCase):
         for bad in ("", "../shift.c", "/source/shift.c", "source//shift.c"):
             with self.assertRaises(ValueError):
                 lookup_artifact(bad, paths)
+
+
+class ShiftCounts(unittest.TestCase):
+    def test_exact_positive_counts(self):
+        for n in (1, 1344):
+            validate_shift_counts({"model_proven": n}, n)
+
+    def test_non_integer_and_wrong_counts(self):
+        for counts, templates in (({"model_proven": 1344.0}, 1344),
+                                  ({"model_proven": True}, 1),
+                                  ({"model_proven": 1344}, 1344.0),
+                                  ({"model_proven": 1}, True),
+                                  ({"model_proven": 0}, 0),
+                                  ({"model_proven": -1}, -1),
+                                  ({"model_proven": 1343}, 1344),
+                                  ({"model_proven": 1344, "blocked": 0}, 1344),
+                                  ({}, 1344), (None, 1344), ([1344], 1344)):
+            with self.subTest(counts=counts, templates=templates):
+                with self.assertRaises(ValueError):
+                    validate_shift_counts(counts, templates)
