@@ -453,8 +453,8 @@ static int resource_path(const char*raw,char*out,unsigned cap){
  while(*p){const char*q=p;while(*q&&*q!='/')q++;unsigned k=(unsigned)(q-p);
   if(!k||p[k-1]=='.'||p[k-1]==' '||p[0]==' '||k>255)return 0;
   if((k==1&&p[0]=='.')||(k==2&&p[0]=='.'&&p[1]=='.'))return 0;
-  char stem[256];unsigned j=0;for(;j<k&&p[j]!='.';j++)stem[j]=p[j];stem[j]=0;
-  if(eqi(stem,"CON")||eqi(stem,"PRN")||eqi(stem,"AUX")||eqi(stem,"NUL")||((j==4)&&(stem[3]>='1'&&stem[3]<='9')&&(((stem[0]=='C'||stem[0]=='c')&&(stem[1]=='O'||stem[1]=='o')&&(stem[2]=='M'||stem[2]=='m'))||((stem[0]=='L'||stem[0]=='l')&&(stem[1]=='P'||stem[1]=='p')&&(stem[2]=='T'||stem[2]=='t')))))return 0;
+  char stem[256];unsigned j=0;for(;j<k&&p[j]!='.';j++)stem[j]=p[j];while(j&&stem[j-1]==' ')j--;stem[j]=0;
+  if(eqi(stem,"CON")||eqi(stem,"PRN")||eqi(stem,"AUX")||eqi(stem,"NUL")||eqi(stem,"CONIN$")||eqi(stem,"CONOUT$")||((j==4)&&(stem[3]>='1'&&stem[3]<='9')&&(((stem[0]=='C'||stem[0]=='c')&&(stem[1]=='O'||stem[1]=='o')&&(stem[2]=='M'||stem[2]=='m'))||((stem[0]=='L'||stem[0]=='l')&&(stem[1]=='P'||stem[1]=='p')&&(stem[2]=='T'||stem[2]=='t')))))return 0;
   for(j=0;j<k;j++){unsigned char c=p[j];if(c==':'||c=='*'||c=='?'||c=='"'||c=='<'||c=='>'||c=='|')return 0;}
   if(n+k+1+(*q!=0)>cap)return 0;
   memcpy(out+n,p,k);n+=k;if(!*q)break;out[n++]='/';p=q+1;if(!*p)return 0;
