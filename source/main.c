@@ -1244,7 +1244,7 @@ static int fp_step(unsigned op,unsigned fs){unsigned m=byte(),g=m>>3&7,k=m&7;dou
   if(op==0xdd&&g==0){fp_mask&=~(1u<<((fp_top+k)&7));return 1;}
   if(!fp_has(0))return 0;
   if(op==0xd9&&m==0xe0){fp_put(0,-fp_get(0));return 1;}
-  if(op==0xd9&&m==0xe1){v=fp_get(0);fp_put(0,v<0?-v:v);return 1;}
+  if(op==0xd9&&m==0xe1){uint64_t bits;memcpy(&bits,&fp[fp_top],sizeof bits);bits&=UINT64_C(0x7fffffffffffffff);memcpy(&fp[fp_top],&bits,sizeof bits);return 1;}
   if(op==0xd9&&m==0xe4){fp_compare(fp_get(0),0);return 1;}
   if(op==0xd9&&g==1){if(!fp_has(k))return 0;v=fp_get(k);fp_put(k,fp_get(0));fp_put(0,v);return 1;}
   if(op==0xdd&&(g==2||g==3)){fp_put(k,fp_get(0));return g==2||fp_pop();}
