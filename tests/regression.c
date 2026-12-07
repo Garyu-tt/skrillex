@@ -819,14 +819,14 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-/* TEST AL/EAX,imm must fetch the complete operand before changing flags. */
+/* TEST AL/EAX,imm must fetch the complete operand before changing flags, with or without FS. */
 static void test_acc_fetch_fixture(void){
- uint8_t code[5],saved[5];image=code;base=0x400000;
+ uint8_t code[6]={0},saved[6];image=code;base=0x400000;
  static const uint32_t values[]={0,0xffffffffu,0x80000080u,0x12345678u};
- for(unsigned op=0xa8;op<=0xa9;op++)for(unsigned x=0;x<4;x++)for(unsigned y=0;y<4;y++)
+ for(unsigned prefix=0;prefix<2;prefix++)for(unsigned op=0xa8;op<=0xa9;op++)for(unsigned x=0;x<4;x++)for(unsigned y=0;y<4;y++)
  for(unsigned seed=0;seed<128;seed++){
-  unsigned width=op==0xa8?1:4;code[0]=(uint8_t)op;
-  for(unsigned j=0;j<4;j++)code[1+j]=(uint8_t)(values[y]>>(8*j));
+  unsigned width=op==0xa8?1:4,header=1+prefix; if(prefix)code[0]=0x64;code[prefix]=(uint8_t)op;
+  for(unsigned j=0;j<4;j++)code[header+j]=(uint8_t)(values[y]>>(8*j));
   memcpy(saved,code,sizeof code);
   for(unsigned available=0;available<width;available++){
    for(unsigned j=0;j<8;j++)r[j]=0x87654321u+j;
@@ -834,18 +834,18 @@ static void test_acc_fetch_fixture(void){
    cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
    TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
    unsigned old_steps=steps,old_trace=trace_count;
-   size=1+available;ip=base;fault=0;
+   size=header+available;ip=base;fault=0;
    assert(!step()&&fault&&ip==base&&!memcmp(r,before,sizeof before)&&!memcmp(code,saved,sizeof code));
    assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
    assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
-   size=1+width;fault=0;
+   size=header+width;fault=0;
    uint32_t value=values[x]&values[y];if(width==1)value&=255;
    unsigned sign=(value>>(width*8-1))&1,parity=1;
    for(unsigned j=0;j<8;j++)parity^=(value>>j)&1;
-   assert(step()&&!fault&&ip==base+1+width&&!memcmp(r,before,sizeof before)&&!memcmp(code,saved,sizeof code));
+   assert(step()&&!fault&&ip==base+header+width&&!memcmp(r,before,sizeof before)&&!memcmp(code,saved,sizeof code));
    assert(!cflag&&!oflag&&!aflag&&zflag==!value&&sflag==sign&&pflag==parity&&dflag==(seed>>6&1));
    assert(steps==old_steps+1&&trace_count==old_trace+1);
-   trace_before[old_trace%TRACE_LEN]=(TraceEntry){base,base+1+width,op,(!value?2u:0u)|(sign?4u:0u)};
+   trace_before[old_trace%TRACE_LEN]=(TraceEntry){base,base+header+width,op,(!value?2u:0u)|(sign?4u:0u)};
    assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
   }
  }
