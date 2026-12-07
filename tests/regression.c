@@ -819,4 +819,26 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Wrong owners and invalid pointers must not change allocation metadata or payload. */
+static void heap_owner_fixture(void){
+ assert(!heap&&!block_count&&heap_live[0]&&!heap_live[1]);
+ uint32_t saved_next=heapnext,saved_error=last_error;
+ heap=malloc(HEAPSIZE);assert(heap);memset(heap,0xa5,HEAPSIZE);heapnext=4096;heap_live[1]=1;
+ uint32_t other=HEAPBASE+4,p=heap_alloc(HEAPBASE,0,8),q=heap_alloc(other,0,8);
+ assert(p&&q&&p!=q);memset(heap+p-HEAPBASE,0x51,8);memset(heap+q-HEAPBASE,0x62,8);
+ uint32_t end=heapnext;HeapBlock before[2];memcpy(before,blocks,sizeof before);
+ const uint32_t cases[][2]={{other,p},{HEAPBASE,q},{HEAPBASE+8,p},{HEAPBASE+1,p},{HEAPBASE,p+1},{other,q+1},{other,0}};
+ for(unsigned i=0;i<sizeof cases/sizeof cases[0];i++)for(unsigned f=0;f<4;f++)for(unsigned n=0;n<3;n++){
+  const uint32_t flags[]={0,8,16,24},lengths[]={0,16,32};
+  last_error=0;assert(!heap_realloc(cases[i][0],flags[f],cases[i][1],lengths[n])&&last_error==6);
+  assert(block_count==2&&heapnext==end&&!memcmp(before,blocks,sizeof before));
+  for(unsigned j=0;j<16;j++){assert(heap[p-HEAPBASE+j]==(j<8?0x51:0xa5));assert(heap[q-HEAPBASE+j]==(j<8?0x62:0xa5));}
+ }
+ assert(heap_realloc(other,8,q,16)==q&&find_block(other,q)->requested==16);
+ for(unsigned j=0;j<16;j++)assert(heap[q-HEAPBASE+j]==(j<8?0x62:0));
+ uint32_t moved=heap_realloc(HEAPBASE,8,p,32);assert(moved&&moved!=p&&!find_block(HEAPBASE,p));
+ assert(find_block(HEAPBASE,moved)->requested==32&&find_block(other,q)->requested==16);
+ for(unsigned j=0;j<32;j++)assert(heap[moved-HEAPBASE+j]==(j<8?0x51:0));
+ free(heap);heap=NULL;memset(blocks,0,sizeof blocks);block_count=0;heap_live[1]=0;heapnext=saved_next;last_error=saved_error;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());heap_owner_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
