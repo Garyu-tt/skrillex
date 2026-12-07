@@ -238,8 +238,9 @@ static int step16(unsigned op,unsigned fs){unsigned m,g;uint32_t a,b,v;Operand o
  return 0;}
 static const char* namestr(uint32_t rva){if(rva>=size||!memchr(image+rva,0,size-rva))return NULL;return (const char*)(image+rva);}
 static int bind_imports(void){
- if(!imports_rva)return 1;
- if(imports_rva>=size)return 0;
+ /* Require the declared directory to fit before reading or binding any entries. */
+ if(!imports_rva)return imports_size==0;
+ if(imports_rva>=size||imports_size<20||imports_size>size-imports_rva)return 0;
  for(uint32_t i=0;i+20<=imports_size&&i+20<=size-imports_rva;i+=20){
   uint8_t*d=image+imports_rva+i;uint32_t orig=le32(d),nr=le32(d+12),iat=le32(d+16);
   if(!nr&&!iat&&!orig){report("Bound imports: %u\n",import_count);return 1;}
