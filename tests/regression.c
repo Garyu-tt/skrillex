@@ -363,8 +363,35 @@ static void resource_capacity_fixture(void){
  raw[511]='b';raw[512]=0;
  assert(!resource_path(raw,guard+1,512));
 }
+static void resource_prefixed_capacity_fixture(void){
+ const char*prefixes[]={"C:/games/Grand Theft Auto San Andreas/","c:\\GAMES\\GRAND THEFT AUTO SAN ANDREAS\\","C:/games\\Grand Theft Auto San Andreas/"};
+ char raw[513],expected[512],guard[514];
+ for(unsigned i=0;i<sizeof prefixes/sizeof prefixes[0];i++){
+  unsigned plen=(unsigned)strlen(prefixes[i]);
+  memcpy(raw,prefixes[i],plen);
+  for(unsigned len=1;len<=511-plen;len++){
+   memset(expected,'x',len);expected[len]=0;
+   if(len>255)expected[254]='/';
+   memcpy(raw+plen,expected,len+1);
+   if(len>255&&i!=0)raw[plen+254]='\\';
+   unsigned caps[]={0,len,len+1,len+2};
+   for(unsigned j=0;j<sizeof caps/sizeof caps[0];j++){
+    unsigned cap=caps[j];memset(guard,0x5a,sizeof guard);
+    assert(resource_path(raw,guard+1,cap)==(cap>=len+1));
+    if(cap>=len+1)assert(!strcmp(guard+1,expected));
+    assert(guard[0]==0x5a);
+    for(unsigned k=cap+1;k<sizeof guard;k++)assert(guard[k]==0x5a);
+   }
+  }
+  raw[511]='x';raw[512]=0;
+  memset(guard,0x5a,sizeof guard);
+  assert(!resource_path(raw,guard+1,512));
+  for(unsigned k=0;k<sizeof guard;k++)assert(guard[k]==0x5a);
+ }
+}
 static void file_fixture(void){
  resource_capacity_fixture();
+ resource_prefixed_capacity_fixture();
  char path[512];
  assert(resource_path("models\\gta3.img",path,sizeof path)&&!strcmp(path,"models/gta3.img"));
  assert(resource_path("C:\\games\\Grand Theft Auto San Andreas\\data\\gta.dat",path,sizeof path)&&!strcmp(path,"data/gta.dat"));
