@@ -819,4 +819,35 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* All partially readable argument blocks must fail before touching last_error
+ * or the destination. Restore the mapping and retry the same call frame. */
+static void module_filename_argument_fault_fixture(void){
+ static const char path[]="C:\\games\\Grand Theft Auto San Andreas\\gta_sa.exe";
+ uint8_t bytes[256],before[256];base=0x400000;image=bytes;stack=NULL;
+ for(unsigned wide=0;wide<2;wide++)for(unsigned iscall=0;iscall<2;iscall++)
+ for(unsigned variant=0;variant<3;variant++)for(unsigned available=0;available<12;available++){
+  const uint32_t sp=base+192,offset=iscall?0:4,return_ip=0x12345678;
+  const unsigned capacity=variant==2?0:64;
+  size=sizeof bytes;fault=0;memset(bytes,0xa5,sizeof bytes);
+  if(!iscall)write32(sp,return_ip);
+  write32(sp+offset,variant==1?base+1:base);write32(sp+offset+4,base);write32(sp+offset+8,capacity);
+  for(unsigned j=0;j<8;j++)r[j]=0xabc00000u+j;
+  r[4]=sp;ip=base+160;last_error=0x1234;
+  uint32_t regs[8];memcpy(regs,r,sizeof regs);memcpy(before,bytes,sizeof before);
+  unsigned calls=api_calls;uint32_t token=kernel_export(wide?"GetModuleFileNameW":"GetModuleFileNameA");assert(token);
+  size=192+offset+available;
+  assert(api_call(token,iscall)==0&&fault&&last_error==0x1234);
+  assert(!memcmp(regs,r,sizeof regs)&&!memcmp(before,bytes,sizeof bytes)&&ip==base+160&&api_calls==calls);
+  size=sizeof bytes;fault=0;
+  assert(api_call(token,iscall)==1&&!fault&&api_calls==calls+1&&r[4]==sp+offset+12);
+  assert(ip==(iscall?base+160:return_ip));
+  if(!variant){
+   assert(r[0]==sizeof path-1&&last_error==0x1234);
+   for(unsigned j=0;j<sizeof path;j++){before[j*(wide?2:1)]=(uint8_t)path[j];if(wide)before[2*j+1]=0;}
+  }else assert(!r[0]&&last_error==(variant==1?6u:122u));
+  assert(!memcmp(before,bytes,sizeof bytes));
+  for(unsigned j=1;j<8;j++)if(j!=4)assert(r[j]==regs[j]);
+ }
+ image=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();module_filename_argument_fault_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
