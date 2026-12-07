@@ -3,7 +3,7 @@ import copy
 import json
 import unittest
 from pathlib import Path
-from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact
+from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, validate_manifest_counts
 
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
 
@@ -82,3 +82,28 @@ class ArtifactLookup(unittest.TestCase):
         for bad in ("", "../shift.c", "/source/shift.c", "source//shift.c"):
             with self.assertRaises(ValueError):
                 lookup_artifact(bad, paths)
+
+
+class ManifestCounts(unittest.TestCase):
+    def test_exact_manifest_integer_counts(self):
+        cov = {"qualified_names": 1, "catalog_helpers": 1, "remaining_count": 0}
+        receipt = {"coverage": {"qualified": 1, "catalog": 1, "remaining": 0},
+                   "source_history_commits": 1}
+        validate_manifest_counts(receipt, cov)
+        for key, original in receipt["coverage"].items():
+            for value in (bool(original), float(original), -1, None, "1", 2):
+                with self.subTest(key=key, value=value, kind=type(value)):
+                    bad = copy.deepcopy(receipt)
+                    bad["coverage"][key] = value
+                    with self.assertRaises(ValueError):
+                        validate_manifest_counts(bad, cov)
+        for value in (True, 1.0, 0, -1, None, "1", []):
+            with self.subTest(history=value, kind=type(value)):
+                bad = copy.deepcopy(receipt)
+                bad["source_history_commits"] = value
+                with self.assertRaises(ValueError):
+                    validate_manifest_counts(bad, cov)
+        for value in (None, [], 1):
+            with self.subTest(coverage=value):
+                with self.assertRaises(ValueError):
+                    validate_manifest_counts({**receipt, "coverage": value}, cov)
