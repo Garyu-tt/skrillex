@@ -82,3 +82,33 @@ class ArtifactLookup(unittest.TestCase):
         for bad in ("", "../shift.c", "/source/shift.c", "source//shift.c"):
             with self.assertRaises(ValueError):
                 lookup_artifact(bad, paths)
+
+
+class Group2SelectorMatrix(unittest.TestCase):
+    def test_exact_register_prefix_and_length_matrix(self):
+        # Enumerate the documented intake subset, not architectural ISA coverage.
+        immediate = "amd64.group2.immediate-register"
+        narrow = "amd64.group2.narrow-register-one-cl"
+        prefixes = [b"", b"\x66"] + [bytes([r]) for r in range(0x40, 0x50)] + [
+            bytes([0x66, r]) for r in range(0x40, 0x50)]
+        for prefix in prefixes:
+            word = prefix.startswith(b"\x66")
+            wide = bool(prefix and 0x48 <= prefix[-1] <= 0x4f)
+            allowed = {0xc1: (immediate, (0, 1, 2, 3, 4, 5, 7), 1)}
+            if not word:
+                allowed[0xc0] = (immediate, (0, 1, 2, 3, 4, 5, 7), 1)
+                for op in (0xd0, 0xd2):
+                    allowed[op] = (narrow, (4, 5, 7), 0)
+            elif not wide:
+                for op in (0xd1, 0xd3):
+                    allowed[op] = (narrow, (4, 5, 7), 0)
+            for op in (0xc0, 0xc1, 0xd0, 0xd1, 0xd2, 0xd3):
+                for modrm in range(256):
+                    for tail in (b"", b"\x80", b"\x80\x90"):
+                        raw = prefix + bytes([op, modrm]) + tail
+                        family, groups, size = allowed.get(op, (None, (), -1))
+                        expected = [family] if (modrm >= 192 and (modrm // 8) % 8 in groups
+                                                and len(tail) == size) else []
+                        actual = lookup(raw.hex(), REGISTRY)
+                        if actual != expected:
+                            self.fail(f"{raw.hex()}: expected {expected}, got {actual}")
