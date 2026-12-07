@@ -345,6 +345,39 @@ static uint32_t kernel_fixture_call(const char*name,const uint32_t*args,unsigned
  for(unsigned i=0;i<n;i++)write32(sp+4*i,args[i]);
  uint32_t token=kernel_export(name);assert(token&&api_call(token,1)==1&&!fault&&r[4]==sp+4*n);return r[0];
 }
+/* A partial argument frame is a memory fault, not a Win32 parameter error.
+ * Both direct and thunk calls must preserve state and succeed on retry. */
+static void lcmap_argument_fault_fixture(void){
+ base=0x400000;size=0x1000;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);
+ fault=0;import_count=api_calls=0;memset(r,0,sizeof r);
+ for(unsigned wide=0;wide<2;wide++)for(unsigned up=0;up<2;up++){
+  const char*name=wide?"LCMapStringW":"LCMapStringA";
+  uint32_t token=kernel_export(name);assert(token);
+  unsigned w=wide?2:1;
+  uint32_t args[6]={0,up?0x200:0x100,base,1,base+0x100,1};
+  for(unsigned thunk=0;thunk<2;thunk++)for(unsigned cut=0;cut<6;cut++){
+   memset(image,0,size);image[0]=up?'a':'A';memset(image+0x100,0xa5,8);
+   uint8_t before[0x1000];memcpy(before,image,size);
+   uint32_t sp=BASESTACK+STACKSIZE-4*(cut+thunk);r[4]=sp;
+   if(thunk)write32(sp,0x12345678);
+   for(unsigned i=0;i<cut;i++)write32(sp+4*(i+thunk),args[i]);
+   uint32_t old_r[8];memcpy(old_r,r,sizeof r);
+   uint32_t old_ip=ip;unsigned old_calls=api_calls;
+   last_error=123;fault=0;
+   assert(!api_call(token,!thunk)&&fault&&last_error==123);
+   assert(ip==old_ip&&api_calls==old_calls&&!memcmp(old_r,r,sizeof r)&&!memcmp(before,image,size));
+   fault=0;sp=BASESTACK+STACKSIZE-4*(6+thunk);r[4]=sp;
+   if(thunk)write32(sp,0x12345678);
+   for(unsigned i=0;i<6;i++)write32(sp+4*(i+thunk),args[i]);
+   assert(api_call(token,!thunk)==1&&!fault&&r[0]==1&&last_error==123);
+   assert(r[4]==sp+4*(6+thunk)&&api_calls==old_calls+1);
+   assert(ip==(thunk?0x12345678:old_ip)&&image[0x100]==(up?'A':'a'));
+   if(wide)assert(image[0x101]==0);
+   for(unsigned i=w;i<8;i++)assert(image[0x100+i]==0xa5);
+  }
+ }
+ free(image);free(stack);image=stack=NULL;size=0;fault=0;
+}
 static void file_fixture(void){
  char path[512];
  assert(resource_path("models\\gta3.img",path,sizeof path)&&!strcmp(path,"models/gta3.img"));
@@ -819,4 +852,4 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();lcmap_argument_fault_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
