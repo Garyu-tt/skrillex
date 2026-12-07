@@ -377,6 +377,28 @@ static uint32_t d3d_fixture_call(uint32_t token,const uint32_t*args,unsigned n){
  assert(token&&api_call(token,1)==1&&!fault&&r[4]==sp+4*n);return r[0];
 }
 static uint32_t com_token(uint32_t obj,unsigned slot){return read32(read32(obj)+4*slot);}
+/* Truncated call-style unbind arguments must not drop a live resource. */
+static void d3d_unbind_fault_fixture(uint32_t dev,unsigned method,unsigned words){
+ uint32_t before[8];memcpy(before,r,sizeof before);
+ unsigned old_calls=api_calls;uint32_t old_ip=ip;
+ GuestTexture*tex=texture0;GuestVB*vb=stream0;GuestIB*ib=index_stream;
+ unsigned tr=tex?tex->com.refs:0,vr=vb?vb->com.refs:0,ir=ib?ib->com.refs:0;
+ unsigned off=stream_offset,stride=stream_stride;
+ uint32_t token=com_token(dev,method);
+ for(unsigned avail=1;avail<words;avail++){
+  uint32_t sp=BASESTACK+STACKSIZE-4*avail;
+  uint8_t saved[20];memcpy(saved,stack+STACKSIZE-4*avail,4*avail);
+  r[4]=sp;write32(sp,dev);for(unsigned j=1;j<avail;j++)write32(sp+4*j,0);
+  uint32_t expected[8];memcpy(expected,r,sizeof expected);
+  assert(api_call(token,1)==0&&fault);
+  assert(!memcmp(expected,r,sizeof expected)&&ip==old_ip&&api_calls==old_calls);
+  assert(texture0==tex&&stream0==vb&&index_stream==ib);
+  assert((!tex||tex->com.refs==tr)&&(!vb||vb->com.refs==vr)&&(!ib||ib->com.refs==ir));
+  assert(stream_offset==off&&stream_stride==stride);
+  memcpy(stack+STACKSIZE-4*avail,saved,4*avail);fault=0;
+ }
+ memcpy(r,before,sizeof before);
+}
 static void d3d_fixture(void){
  base=0x400000;size=1024;image=calloc(1,size);stack=calloc(1,STACKSIZE);heap=calloc(1,HEAPSIZE);assert(image&&stack&&heap);
  fault=0;import_count=api_calls=0;heapnext=4096;memset(r,0,sizeof r);memset(windows,0,sizeof windows);
@@ -450,6 +472,7 @@ static void d3d_fixture(void){
  assert(d3d_fixture_call(com_token(vb,12),(uint32_t[]){vb},1)==0);
  assert(d3d_fixture_call(com_token(vb,13),(uint32_t[]){vb,base+0x1b0},2)==0&&read32(base+0x1c0)==60&&read32(base+0x1c4)==0x44);
  assert(d3d_fixture_call(com_token(dev,100),(uint32_t[]){dev,0,vb,0,20},5)==0&&vb_find(vb)->com.refs==2);
+ d3d_unbind_fault_fixture(dev,100,5);
  assert(d3d_fixture_call(com_token(dev,101),(uint32_t[]){dev,0,base+0x1d0,base+0x1d4,base+0x1d8},5)==0);
  assert(read32(base+0x1d0)==vb&&read32(base+0x1d4)==0&&read32(base+0x1d8)==20&&vb_find(vb)->com.refs==3);
  assert(d3d_fixture_call(com_token(vb,2),(uint32_t[]){vb},1)==2);
@@ -471,6 +494,7 @@ static void d3d_fixture(void){
   assert(d3d_fixture_call(com_token(ib,12),(uint32_t[]){ib},1)==0);
   assert(d3d_fixture_call(com_token(ib,13),(uint32_t[]){ib,base+0x1b0},2)==0&&read32(base+0x1b0)==fmt&&read32(base+0x1c0)==3*iw);
   assert(d3d_fixture_call(com_token(dev,104),(uint32_t[]){dev,ib},2)==0);
+  d3d_unbind_fault_fixture(dev,104,2);
   assert(d3d_fixture_call(com_token(dev,105),(uint32_t[]){dev,ibout},2)==0&&read32(ibout)==ib&&ib_find(ib)->com.refs==3);
   assert(d3d_fixture_call(com_token(ib,2),(uint32_t[]){ib},1)==2);
   assert(d3d_fixture_call(com_token(dev,43),(uint32_t[]){dev,0,0,1,0xff000000,0,0},7)==0);
@@ -498,6 +522,7 @@ static void d3d_fixture(void){
  assert(d3d_fixture_call(com_token(dev,65),(uint32_t[]){dev,0,tex},3)==D3D_INVALID);
  assert(d3d_fixture_call(com_token(tex,20),(uint32_t[]){tex,0},2)==0);
  assert(d3d_fixture_call(com_token(dev,65),(uint32_t[]){dev,0,tex},3)==0);
+ d3d_unbind_fault_fixture(dev,65,3);
  assert(d3d_fixture_call(com_token(dev,64),(uint32_t[]){dev,0,texout},3)==0&&read32(texout)==tex&&texture_find(tex)->com.refs==3);
  assert(d3d_fixture_call(com_token(tex,2),(uint32_t[]){tex},1)==2);
  assert(texture_sample(16384,16384)==0xffff0000);
