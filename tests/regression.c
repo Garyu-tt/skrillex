@@ -855,4 +855,32 @@ static void pe_directory_count_fixture(void){
  base=old_base;size=old_size;ip=old_ip;r[4]=old_sp;imports_rva=old_rva;imports_size=old_import_size;fault=old_fault;
  memcpy(teb,old_teb,sizeof teb);
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());pe_directory_count_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Section table must fit inside SizeOfHeaders before any allocations. */
+static void pe_section_table_fixture(void){
+ const char *path="skrillex-pe-section-table.tmp";
+ uint32_t old_base=base,old_size=size,old_ip=ip,old_sp=r[4],old_rva=imports_rva,old_import_size=imports_size;
+ int old_fault=fault;uint8_t old_teb[sizeof teb];memcpy(old_teb,teb,sizeof teb);
+ assert(!image&&!stack&&!heap&&!import_count);
+ for(unsigned n=1;n<=3;n++)for(unsigned os=96;os<=224;os+=64){
+  unsigned end=64+24+os+40*n;
+  const unsigned lengths[]={0,end-41,end-1,end,512};
+  for(unsigned i=0;i<sizeof lengths/sizeof lengths[0];i++){
+   uint8_t pe[512]={0};
+   pe[0]='M';pe[1]='Z';pe[60]=64;pe[64]='P';pe[65]='E';pe[68]=0x4c;pe[69]=1;pe[70]=n;
+   pe[84]=(uint8_t)os;pe[88]=0x0b;pe[89]=1;
+   const unsigned offsets[]={104,116,144,148};
+   const uint32_t values[]={512,0x400000,4096,lengths[i]};
+   for(unsigned j=0;j<4;j++)for(unsigned k=0;k<4;k++)pe[offsets[j]+k]=(uint8_t)(values[j]>>(8*k));
+   FILE *f=fopen(path,"wbx");assert(f);size_t written=fwrite(pe,1,sizeof pe,f);int closed=fclose(f);
+   if(written!=sizeof pe||closed!=0){remove(path);assert(0);}
+   fault=0;
+   int accepted=load(path);assert(remove(path)==0);assert(accepted==(lengths[i]>=end));
+   if(!accepted)assert(!image&&!stack&&!heap);
+   else assert(!memcmp(image,pe,lengths[i])&&!fault&&!imports_rva&&!imports_size);
+   free(image);free(stack);free(heap);image=stack=heap=NULL;
+  }
+ }
+ base=old_base;size=old_size;ip=old_ip;r[4]=old_sp;imports_rva=old_rva;imports_size=old_import_size;fault=old_fault;
+ memcpy(teb,old_teb,sizeof teb);
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());pe_directory_count_fixture();pe_section_table_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
