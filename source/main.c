@@ -960,7 +960,7 @@ static int d3d_call(const char*n,unsigned*argc,uint32_t*ret){
   *t=(GuestTexture){.com=obj,.data=data,.width=w,.height=h,.format=fmt,.pool=pool,.locked=0,.levels=levels,.lod=0};write32(out,obj.obj);*ret=0;return 1;
  }
  if(!strcmp(n,"SetTexture")){
-  *argc=3;if(arg(1))return 1;uint32_t obj=arg(2);GuestTexture*t=obj?texture_find(obj):NULL;
+  *argc=3;uint32_t stage=arg(1),obj=arg(2);if(fault)return 0;if(stage)return 1;GuestTexture*t=obj?texture_find(obj):NULL;
   if(obj&&(!t||t->locked||t->com.refs==UINT32_MAX))return 1;
   if(t)t->com.refs++;
   if(texture0)texture_unref(texture0);
@@ -993,7 +993,7 @@ static int d3d_call(const char*n,unsigned*argc,uint32_t*ret){
   *b=(GuestIB){obj,data,len,usage,fmt,pool,0};write32(out,obj.obj);*ret=0;return 1;
  }
  if(!strcmp(n,"SetIndices")){
-  *argc=2;uint32_t obj=arg(1);GuestIB*b=obj?ib_find(obj):NULL;
+  *argc=2;uint32_t obj=arg(1);if(fault)return 0;GuestIB*b=obj?ib_find(obj):NULL;
   if(obj&&(!b||b->locked||b->com.refs==UINT32_MAX))return 1;
   if(b)b->com.refs++;
   if(index_stream)ib_unref(index_stream);
@@ -1023,6 +1023,7 @@ static int d3d_call(const char*n,unsigned*argc,uint32_t*ret){
  }
  if(!strcmp(n,"SetStreamSource")){
   *argc=5;uint32_t stream=arg(1),obj=arg(2),offset=arg(3),stride=arg(4);
+  if(fault)return 0;
   if(stream)return 1;
   GuestVB*b=obj?vb_find(obj):NULL;
   if(obj&&(!b||b->locked||offset>=b->length||stride<16||stride>256||b->com.refs==UINT32_MAX))return 1;
