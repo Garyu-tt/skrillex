@@ -3,7 +3,7 @@ import copy
 import json
 import unittest
 from pathlib import Path
-from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact
+from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, validate_manifest_counts
 
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
 
@@ -92,6 +92,35 @@ class HelperIndex(unittest.TestCase):
         invalid["evidence"].append(copy.deepcopy(invalid["evidence"][0]))
         with self.assertRaises(ValueError):
             helper_index(invalid)
+
+
+class ManifestCounts(unittest.TestCase):
+    def test_manifest_counts_require_exact_integers(self):
+        coverage = {"qualified_names": 1, "catalog_helpers": 2, "remaining_count": 1}
+        valid = {"qualified": 1, "catalog": 2, "remaining": 1}
+        validate_manifest_counts({"coverage": valid}, coverage)
+        for key in valid:
+            for value in (float(valid[key]), True, False, str(valid[key]), -1, valid[key] + 1, None):
+                with self.subTest(key=key, value=value):
+                    malformed = dict(valid, **{key: value})
+                    with self.assertRaises(ValueError):
+                        validate_manifest_counts({"coverage": malformed}, coverage)
+            missing = dict(valid)
+            del missing[key]
+            with self.assertRaises(ValueError):
+                validate_manifest_counts({"coverage": missing}, coverage)
+        for malformed in ([], None, "counts"):
+            with self.assertRaises(ValueError):
+                validate_manifest_counts({"coverage": malformed}, coverage)
+
+    def test_zero_is_not_false(self):
+        coverage = {"qualified_names": 0, "catalog_helpers": 0, "remaining_count": 0}
+        validate_manifest_counts({"coverage": {"qualified": 0, "catalog": 0, "remaining": 0}}, coverage)
+        for key in ("qualified", "catalog", "remaining"):
+            counts = {"qualified": 0, "catalog": 0, "remaining": 0}
+            counts[key] = False
+            with self.assertRaises(ValueError):
+                validate_manifest_counts({"coverage": counts}, coverage)
 
 
 class ArtifactLookup(unittest.TestCase):
