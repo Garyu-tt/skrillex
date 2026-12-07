@@ -246,7 +246,7 @@ static int bind_imports(void){
   if(!nr&&!iat&&!orig&&!le32(d+4)&&!le32(d+8)){report("Bound imports: %u\n",import_count);return 1;}
   if(!nr)return 0;
   const char*dll=namestr(nr);uint32_t lookup=orig?orig:iat;
-  if(!dll||!iat||lookup>=size||iat>=size)return 0;
+  if(!dll||!*dll||!iat||lookup>=size||iat>=size)return 0;
   for(uint32_t k=0;;k++){
    if(k>=(size-lookup)/4||k>=(size-iat)/4)return 0;
    uint32_t ent=le32(image+lookup+k*4);if(!ent)break;
@@ -255,7 +255,7 @@ static int bind_imports(void){
    if((ent&0x80000000u)&&(ent&0x7fff0000u))return 0;
    Import x={dll,NULL,0};
    if(ent&0x80000000u)x.ordinal=ent&65535;
-   else{if(ent>size-2||!(x.name=namestr(ent+2)))return 0;}
+   else{if(ent>size-2||!(x.name=namestr(ent+2))||!*x.name)return 0;}
    imports[import_count]=x;
    write32(base+iat+k*4,APITOKEN+4*import_count++);
   }
