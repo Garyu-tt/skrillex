@@ -819,4 +819,35 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* No mutation before fetching all initialization arguments. */
+static void critical_init_argument_fault_fixture(void){
+ base=0x400000;size=64;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);
+ Critical saved[256];memcpy(saved,criticals,sizeof saved);
+ const uint32_t end=BASESTACK+STACKSIZE,address=base+16,spins[]={0,1,0xdecafbad};
+ for(unsigned iscall=0;iscall<2;iscall++)for(unsigned spin=0;spin<2;spin++)for(unsigned live=0;live<2;live++){
+  uint32_t token=kernel_export(spin?"InitializeCriticalSectionAndSpinCount":"InitializeCriticalSection");assert(token);
+  unsigned argc=spin?2:1,offset=iscall?0:4;
+  for(unsigned k=0;k<3;k++)for(unsigned available=0;available<argc*4;available++){
+   memset(criticals,0,sizeof criticals);if(live)criticals[7]=(Critical){address,3,1};
+   Critical before[256];memcpy(before,criticals,sizeof before);
+   memset(image,0x5a,size);uint8_t bytes[64];memcpy(bytes,image,sizeof bytes);
+   memset(r,0,sizeof r);r[0]=0xabcdef12;r[4]=end-offset-available;ip=base+4;fault=0;
+   uint32_t sp=r[4],prior=api_calls;
+   if(offset)write32(sp,base+8);
+   if(available>=4)write32(sp+offset,address);
+   assert(!fault&&!api_call(token,iscall)&&fault);
+   assert(!memcmp(criticals,before,sizeof before)&&!memcmp(image,bytes,sizeof bytes));
+   assert(r[0]==0xabcdef12&&r[4]==sp&&ip==base+4&&api_calls==prior);
+   fault=0;sp=end-offset-argc*4;r[4]=sp;if(offset)write32(sp,base+8);
+   write32(sp+offset,address);if(spin)write32(sp+offset+4,spins[k]);
+   assert(!fault&&api_call(token,iscall)==1&&!fault&&r[4]==end&&api_calls==prior+1);
+   before[live?7:0]=(Critical){address,0,1};assert(!memcmp(criticals,before,sizeof before));
+   memset(bytes+16,0,24);memset(bytes+20,0xff,4);
+   if(spin)for(unsigned j=0;j<4;j++)bytes[36+j]=(uint8_t)(spins[k]>>(j*8));
+   assert(!memcmp(image,bytes,sizeof bytes));
+   assert(r[0]==spin&&ip==(iscall?base+4:base+8));
+  }
+ }
+ memcpy(criticals,saved,sizeof saved);free(image);free(stack);image=stack=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();critical_init_argument_fault_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
