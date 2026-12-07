@@ -1307,7 +1307,8 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  if(op>=0xd8&&op<=0xdf&&!os16){if(!fp_step(op,fs))goto unsupported;goto completed;}
  if(op==0x9b&&!os16)goto completed;
  /* MOV r/m, immediate: complete decoding and fetch before any destination write. */
- if(op==0xc7||(op==0xc6&&!os16)){
+ /* The operand-size override has no effect on the byte form C6. */
+ if(op==0xc7||op==0xc6){
   m=byte();if(fault){ip=start;goto completed;}
   if((m>>3&7)!=0)goto unsupported;
   o=decode(m,fs);if(fault){ip=start;goto completed;}
