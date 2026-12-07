@@ -859,4 +859,29 @@ static void pe_import_span_fixture(void){
  imports[0]=old_import;import_count=old_count;fault=old_fault;
  image=old_image;base=old_base;size=old_size;imports_rva=old_rva;imports_size=old_bytes;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());pe_import_span_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* A malformed first ordinal thunk must not allocate a token or alter the IAT. */
+static void pe_import_ordinal_fixture(void){
+ uint8_t data[128]={0};
+ uint8_t *old_image=image;
+ uint32_t old_base=base,old_size=size,old_rva=imports_rva,old_bytes=imports_size;
+ unsigned old_count=import_count;int old_fault=fault;Import old_import=imports[0];
+ const uint32_t ordinals[]={0,1,0x7fff,0x8000,0xffff};
+ image=data;base=0x400000;size=sizeof data;imports_rva=8;imports_size=40;
+ for(unsigned alias=0;alias<2;alias++)for(unsigned i=0;i<sizeof ordinals/sizeof ordinals[0];i++)for(unsigned bit=15;bit<31;bit++){
+  const uint32_t ent=0x80000000u|ordinals[i]|(bit==15?0:1u<<bit);
+  memset(data,0,sizeof data);import_count=0;fault=0;imports[0]=(Import){0};
+  write32(base+8,alias?0:56);write32(base+20,80);write32(base+24,64);
+  write32(base+56,ent);write32(base+64,ent);memcpy(data+80,"KERNEL32.DLL",13);
+  uint8_t before[sizeof data];memcpy(before,data,sizeof data);
+  assert(bind_imports()==(bit==15));assert(!fault);
+  if(bit==15){
+   assert(import_count==1&&read32(base+64)==APITOKEN);
+   assert(imports[0].ordinal==ordinals[i]&&imports[0].dll==(char*)data+80);
+  }else{
+   assert(!import_count&&!memcmp(data,before,sizeof data)&&!imports[0].dll);
+  }
+ }
+ imports[0]=old_import;import_count=old_count;fault=old_fault;
+ image=old_image;base=old_base;size=old_size;imports_rva=old_rva;imports_size=old_bytes;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());pe_import_span_fixture();pe_import_ordinal_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
