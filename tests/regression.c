@@ -822,10 +822,12 @@ static void rep_scas_restart_fixture(void){
 /* A word immediate IMUL operand fault must restart at the instruction prefix. */
 static void imul_word_restart_fixture(void){
  uint8_t code[16];
- for(unsigned wide=0;wide<2;wide++)for(unsigned dst=0;dst<8;dst++)for(unsigned memory=0;memory<2;memory++)for(unsigned overflow=0;overflow<2;overflow++)for(unsigned flags=0;flags<128;flags++){
+ for(unsigned prefix=0;prefix<3;prefix++)for(unsigned wide=0;wide<2;wide++)for(unsigned dst=0;dst<8;dst++)for(unsigned memory=0;memory<2;memory++)for(unsigned overflow=0;overflow<2;overflow++)for(unsigned flags=0;flags<128;flags++){
+  if(prefix&&memory)continue; /* FS override is irrelevant for register operands. */
   unsigned op=wide?0x69:0x6b,len=0;
   memset(code,0xcc,sizeof code);base=0x400000;image=code;
-  code[len++]=0x66;code[len++]=(uint8_t)op;code[len++]=(uint8_t)((dst<<3)|(memory?5:0xc3));
+  if(prefix==1)code[len++]=0x64;
+  code[len++]=0x66;if(prefix==2)code[len++]=0x64;code[len++]=(uint8_t)op;code[len++]=(uint8_t)((dst<<3)|(memory?5:0xc3));
   if(memory)for(unsigned j=0;j<4;j++)code[len++]=(uint8_t)((base+12)>>(8*j));
   for(unsigned j=0;j<(wide?2u:1u);j++)code[len++]=0xff;
   uint32_t src=overflow?0x8000u:123u;code[12]=(uint8_t)src;code[13]=(uint8_t)(src>>8);
@@ -834,7 +836,7 @@ static void imul_word_restart_fixture(void){
   uint32_t expected[8];memcpy(expected,r,sizeof expected);uint8_t saved[sizeof code];memcpy(saved,code,sizeof code);
   cflag=flags&1;zflag=flags>>1&1;sflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
   unsigned old_steps=steps,old_trace=trace_count;TraceEntry prior[TRACE_LEN];memcpy(prior,trace_ring,sizeof prior);
-  for(unsigned cut=2;cut<(memory?14u:len);cut++){
+  for(unsigned cut=prefix?3:2;cut<(memory?14u:len);cut++){
    if(cut>=len&&cut<12)continue;
    size=cut;ip=base;fault=0;
    assert(!step()&&fault&&ip==base&&!memcmp(r,expected,sizeof expected));
