@@ -1003,4 +1003,37 @@ static void mov_byte_override_group_refusal_fixture(void){
  }
  memcpy(teb,saved_teb,sizeof teb);free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());mov_byte_operand_override_fixture();mov_byte_override_group_refusal_fixture();mov_rm_immediate_restart_fixture();mov_rm_immediate_fs_fixture();mov_rm_immediate_group_refusal_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Immediate MOV may target its own instruction bytes. Read all bytes before
+ * mutation and refuse incomplete instruction fetch even if destination fits. */
+static void mov_rm_immediate_overlap_fixture(void){
+ uint8_t code[16],original[16],expected[16];
+ image=code;base=0x400000;
+ for(unsigned width=1;width<=4;width*=2)for(unsigned flags=0;flags<128;flags++){
+  unsigned prefix=width==2,op=width==1?0xc6:0xc7,len=prefix+2+width;
+  for(unsigned dest=0;dest<len;dest++){
+   memset(code,0xa5,sizeof code);unsigned p=0;if(prefix)code[p++]=0x66;
+   code[p++]=op;code[p++]=0x00; /* [EAX] */
+   for(unsigned j=0;j<width;j++)code[p++]=(uint8_t)(0x89abcdefu>>(8*j));
+   memcpy(original,code,sizeof code);memcpy(expected,code,sizeof code);
+   for(unsigned j=0;j<width;j++)expected[dest+j]=(uint8_t)(0x89abcdefu>>(8*j));
+   for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
+   r[0]=base+dest;
+   uint32_t prior[8];memcpy(prior,r,sizeof prior);
+   cflag=flags&1;zflag=flags>>1&1;sflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
+   TraceEntry before[TRACE_LEN];memcpy(before,trace_ring,sizeof before);unsigned old_steps=steps,old_trace=trace_count;
+   for(unsigned available=prefix+1;available<len;available++){
+    size=available;ip=base;fault=0;assert(!step()&&fault&&ip==base);
+    assert(!memcmp(code,original,sizeof code)&&!memcmp(r,prior,sizeof prior));
+    assert(steps==old_steps&&trace_count==old_trace&&!memcmp(before,trace_ring,sizeof before));
+    assert(cflag==(flags&1)&&zflag==(flags>>1&1)&&sflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+   }
+   size=sizeof code;ip=base;fault=0;
+   assert(step()&&!fault&&ip==base+len&&!memcmp(code,expected,sizeof code)&&!memcmp(r,prior,sizeof prior));
+   assert(steps==old_steps+1&&trace_count==old_trace+1);
+   before[old_trace%TRACE_LEN]=(TraceEntry){base,base+len,op,flags&15};assert(!memcmp(before,trace_ring,sizeof before));
+   assert(cflag==(flags&1)&&zflag==(flags>>1&1)&&sflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+  }
+ }
+ image=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());mov_rm_immediate_overlap_fixture();mov_byte_operand_override_fixture();mov_byte_override_group_refusal_fixture();mov_rm_immediate_restart_fixture();mov_rm_immediate_fs_fixture();mov_rm_immediate_group_refusal_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
