@@ -5,7 +5,7 @@ import json
 import unittest
 import tempfile
 from pathlib import Path
-from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, build_queue, read_batch, audit, read_pinned, snapshot_bundle
+from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, build_queue, read_batch, artifact_query_index, lookup_indexed_artifact, audit, read_pinned, snapshot_bundle
 
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
 
@@ -120,6 +120,68 @@ class BatchQueue(unittest.TestCase):
         self.assertTrue(set(t["id"] for t in plan["tasks"]).isdisjoint(
             t["id"] for t in self.plan(requests, "runtime-b")["tasks"]))
 
+    def test_queue_provenance_is_detached(self):
+        evidence = {"revision": "R112", "evidence": {"manifest_sha256": "a" * 64},
+                    "status": "factory_qualified"}
+        index = {"fadd_d": evidence, "fsub_d": evidence}
+        hashes = {"source/usir.c": "abc"}
+        requests = [{"isa": "rv64", "kind": "helper", "value": n} for n in index]
+        plan = build_queue(requests, index, [], REGISTRY, hashes, "head")
+        saved = copy.deepcopy(plan)
+        hashes["source/usir.c"] = "changed"
+        evidence["evidence"]["manifest_sha256"] = "b" * 64
+        self.assertEqual(plan, saved)
+
+    def test_sibling_task_provenance_is_detached(self):
+        evidence = {"revision": "R112", "evidence": {"manifest_sha256": "a" * 64},
+                    "status": "factory_qualified"}
+        index = {"fadd_d": evidence, "fsub_d": evidence}
+        hashes = {"source/usir.c": "abc"}
+        requests = [{"isa": "rv64", "kind": "helper", "value": n} for n in index]
+        plan = build_queue(requests, index, [], REGISTRY, hashes, "head")
+        a, b = plan["tasks"]
+        saved = copy.deepcopy(b)
+        a["runtime_hashes"]["source/usir.c"] = "changed"
+        a["evidence"]["evidence"]["manifest_sha256"] = "b" * 64
+        self.assertEqual(b, saved)
+        self.assertEqual(hashes, {"source/usir.c": "abc"})
+        self.assertEqual(evidence["evidence"]["manifest_sha256"], "a" * 64)
+
+    def test_mixed_queue_family_provenance_and_identity(self):
+        registry = copy.deepcopy(REGISTRY)
+        hashes = {"source/usir.c": "abc"}
+        evidence = {"status": "factory_qualified", "evidence": {"manifest_sha256": "a" * 64}}
+        index = {"fadd_d": evidence, "fsub_d": evidence}
+        paths = ["a/shift.h", "b/shift.h"]
+        requests = [{"isa": "rv64", "kind": "helper", "value": n} for n in index] + [
+            {"isa": "amd64", "kind": "opcode", "value": "66 c1 eb 04"},
+            {"isa": "any", "kind": "artifact", "value": "shift.h"},
+            {"isa": "any", "kind": "artifact", "value": "a/shift.h"},
+        ]
+        plan = build_queue(requests, index, paths, registry, hashes, "head")
+        self.assertEqual(plan, build_queue(list(reversed(requests)), index, paths, registry, hashes, "head"))
+        self.assertEqual(plan["task_count"], 5)
+        self.assertTrue(all(not t["runtime_admitted"] for t in plan["tasks"]))
+        saved = copy.deepcopy(plan)
+        hashes["source/usir.c"] = "changed"
+        evidence["evidence"]["manifest_sha256"] = "b" * 64
+        next(f for f in registry["families"] if f["id"] == "amd64.group2.immediate-register")["candidate_prs"].append(999999)
+        self.assertEqual(plan, saved)
+        helpers = [t for t in plan["tasks"] if t["kind"] == "helper"]
+        family = next(t for t in plan["tasks"] if t["kind"] == "family")
+        sibling = copy.deepcopy(helpers[1])
+        helpers[0]["evidence"]["evidence"]["manifest_sha256"] = "c" * 64
+        helpers[0]["runtime_hashes"]["source/usir.c"] = "other"
+        self.assertEqual(helpers[1], sibling)
+        self.assertEqual(family["runtime_hashes"]["source/usir.c"], "abc")
+        self.assertNotIn(999999, family["candidate_prs"])
+        self.assertNotIn(999999, family["evidence"]["candidate_prs"])
+        for task in saved["tasks"]:
+            identity = {k: task[k] for k in ("isa", "kind", "target", "source_commit",
+                                           "archive_commit", "runtime_hashes", "runtime_commit")}
+            self.assertEqual(task["id"], hashlib.sha256(json.dumps(
+                identity, sort_keys=True, separators=(",", ":")).encode()).hexdigest())
+
     def test_fail_closed_requests(self):
         for request in ({"isa": "amd64", "kind": "helper", "value": "fadd_d"},
                         {"isa": "amd64", "kind": "opcode", "value": "zz"},
@@ -130,6 +192,52 @@ class BatchQueue(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.plan([{}] * 10001)
 
+
+    def test_artifact_batch_indexes_tree_once(self):
+        class CountedPaths(list):
+            scans = 0
+            def __iter__(self):
+                self.scans += 1
+                return super().__iter__()
+
+        paths = CountedPaths(["shift.h", "b/shift.h", "a/shift.h", "a/other", "other"])
+        selectors = ["shift.h", "a/shift.h", "b/shift.h", "other", "a/other", "missing"]
+        requests = [{"isa": "any", "kind": "artifact", "value": q} for q in selectors]
+        plan = build_queue(requests, {}, paths, REGISTRY, {}, "head")
+        self.assertEqual(paths.scans, 1)
+        self.assertEqual(plan["task_count"], 6)
+        self.assertEqual(plan["requests"], len(selectors))
+        self.assertEqual(plan, build_queue(list(reversed(requests)), {}, paths, REGISTRY, {}, "head"))
+        tasks = {t["target"]: t for t in plan["tasks"]}
+        self.assertEqual(tasks["a/shift.h"]["selectors"], ["a/shift.h", "shift.h"])
+        self.assertEqual(tasks["shift.h"]["selectors"], ["shift.h"])
+        self.assertEqual(tasks["missing"]["status"], "unknown")
+        self.assertTrue(all(not t["runtime_admitted"] for t in plan["tasks"]))
+        index = artifact_query_index(paths)
+        for q in selectors:
+            self.assertEqual(lookup_indexed_artifact(q, index), lookup_artifact(q, paths))
+        for q in ("", "../shift.h", "a//shift.h", "/shift.h", "a/.."):
+            with self.assertRaises(ValueError):
+                lookup_indexed_artifact(q, index)
+        paths.scans = 0
+        build_queue([{"isa": "rv64", "kind": "helper", "value": "unknown"}],
+                    {}, paths, REGISTRY, {}, "head")
+        self.assertEqual(paths.scans, 0)
+
+    def test_nul_artifact_refusal_in_direct_and_indexed_paths(self):
+        paths = ["shift.h", "a/shift.h", "a/other"]
+        index = artifact_query_index(paths)
+        for q in ("\x00", "shift.h\x00", "a/\x00shift.h", "missing\x00"):
+            with self.subTest(query=q):
+                with self.assertRaisesRegex(ValueError, "invalid artifact query"):
+                    lookup_artifact(q, paths)
+                with self.assertRaisesRegex(ValueError, "invalid artifact query"):
+                    lookup_indexed_artifact(q, index)
+                with self.assertRaisesRegex(ValueError, "invalid artifact query"):
+                    build_queue([{"isa": "any", "kind": "artifact", "value": q}],
+                                {}, paths, REGISTRY, {}, "head")
+        for q in ("shift.h", "a/shift.h", "missing"):
+            self.assertEqual(lookup_indexed_artifact(q, index), lookup_artifact(q, paths))
 
 class BatchParsing(unittest.TestCase):
     def test_valid_arrays(self):
