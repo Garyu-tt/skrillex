@@ -1307,6 +1307,7 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  }
  if(op>=0xd8&&op<=0xdf&&!os16){if(!fp_step(op,fs))goto unsupported;goto completed;}
  if(op==0x9b&&!os16)goto completed;
+ if(op==0xf5){cflag^=1u;goto completed;} /* CMC: operand size and segment do not affect CF. */
  if(os16){if(!step16(op,fs))goto unsupported;goto completed;}
  if(op>=0x50&&op<=0x57&&!fs){v=r[op-0x50];push(v);}
  else if(op>=0x58&&op<=0x5f&&!fs){v=pop();r[op-0x58]=v;}
