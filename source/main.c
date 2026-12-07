@@ -1200,6 +1200,7 @@ static int api_call(uint32_t target,unsigned iscall){
  }else if(eqi(n,"GetConsoleMode")){argc=2;p=arg(0);q=arg(1);if(p>=0x10001u&&p<=0x10003u&&std_live[p-0x10001u]){write32(q,p==0x10001u?7:3);ret=1;}else last_error=6;}
  else if(eqi(n,"LCMapStringW")||eqi(n,"LCMapStringA")){
   argc=6;unsigned wide=eqi(n,"LCMapStringW"),w=wide?2:1;uint32_t mode=arg(1),src=arg(2),out=arg(4);int32_t len=(int32_t)arg(3),cap=(int32_t)arg(5);
+  if(fault)return 0;
   if(mode!=0x100&&mode!=0x200){report("Unsupported LCMapString flags %08x\n",mode);return 0;}
   if(len==-1){unsigned i;for(i=0;i<65536;i++){uint8_t*c=ptr(src+i*w,w);if(!c)return 0;if(!(wide?le16(c):*c))break;}len=i<65536?(int32_t)(i+1):0;}
   if(len<=0||len>65536||cap<0){last_error=87;}else if(cap&&cap<len){last_error=122;}else{
