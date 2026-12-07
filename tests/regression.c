@@ -969,4 +969,42 @@ static void pe_import_empty_names_fixture(void){
  imports[0]=old_import;import_count=old_count;fault=old_fault;
  image=old_image;base=old_base;size=old_size;imports_rva=old_rva;imports_size=old_bytes;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());pe_import_span_fixture();pe_import_ordinal_fixture();pe_import_slot_fixture();pe_import_capacity_fixture();pe_import_empty_names_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Full-word boundaries apply to both thunk tables, including their zero
+ * terminator. A partial tail must never become a readable/writable word. */
+static void pe_import_thunk_boundary_fixture(void){
+ uint8_t data[136];uint8_t *old_image=image;
+ uint32_t old_base=base,old_size=size,old_rva=imports_rva,old_bytes=imports_size;
+ unsigned old_count=import_count;int old_fault=fault;
+ Import saved[3]={imports[0],imports[1],imports[2]};
+ const Import sentinel={"old.dll","OldName",99};
+ image=data;base=0x400000;size=128;imports_rva=8;imports_size=40;
+ for(unsigned mode=0;mode<3;mode++)for(unsigned words=0;words<=3;words++)
+ for(unsigned tail=0;tail<4;tail++)for(unsigned n=0;n<=2;n++){
+  uint32_t edge=size-4*words-tail,lookup=mode==1?56:edge,iat=mode==0?72:edge;
+  unsigned accepted=n<words?n:words;
+  memset(data,0,sizeof data);memset(data+size,0xa5,sizeof data-size);
+  imports[0]=imports[1]=imports[2]=sentinel;import_count=0;fault=0;
+  write32(base+8,mode==2?0:lookup);write32(base+20,88);write32(base+24,iat);
+  memcpy(data+88,"KERNEL32.DLL",13);
+  for(unsigned j=0;j<n;j++){
+   uint32_t ent=0x80000000u|(7+j);
+   if(mode==1||j<words)write32(base+lookup+4*j,ent);
+   if(mode==0||j<words)write32(base+iat+4*j,ent);
+  }
+  uint8_t expected[sizeof data];memcpy(expected,data,sizeof data);
+  for(unsigned j=0;j<accepted;j++){
+   uint32_t token=APITOKEN+4*j;
+   for(unsigned b=0;b<4;b++)expected[iat+4*j+b]=(uint8_t)(token>>(8*b));
+  }
+  assert(bind_imports()==(n<words));assert(!fault&&import_count==accepted);
+  assert(!memcmp(data,expected,sizeof data));
+  for(unsigned j=0;j<3;j++){
+   Import x=imports[j];
+   if(j<accepted)assert(x.dll==(char*)data+88&&!x.name&&x.ordinal==7+j);
+   else assert(x.dll==sentinel.dll&&x.name==sentinel.name&&x.ordinal==sentinel.ordinal);
+  }
+ }
+ imports[0]=saved[0];imports[1]=saved[1];imports[2]=saved[2];import_count=old_count;fault=old_fault;
+ image=old_image;base=old_base;size=old_size;imports_rva=old_rva;imports_size=old_bytes;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());pe_import_span_fixture();pe_import_ordinal_fixture();pe_import_slot_fixture();pe_import_capacity_fixture();pe_import_empty_names_fixture();pe_import_thunk_boundary_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
