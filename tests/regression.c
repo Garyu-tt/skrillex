@@ -374,6 +374,33 @@ static void file_handle_capacity_fixture(void){
  close_guest_files();assert(!file_find(last));
  file_serial=saved_serial;last_error=saved_error;
 }
+/* Close one live slot, reuse it with a new ID, and reject stale guest handles. */
+static void file_slot_reuse_fixture(void){
+ unsigned saved_serial=file_serial,saved_error=last_error;
+ uint32_t handles[3];
+ for(unsigned i=0;i<FILE_MAX;i++)assert(!files[i].f);
+ file_serial=0;
+ for(unsigned i=0;i<3;i++){
+  FILE*f=tmpfile();assert(f);assert(fputc('A'+(int)i,f)=='A'+(int)i);assert(fputc('a'+(int)i,f)=='a'+(int)i);
+  handles[i]=file_adopt(f);assert(handles[i]==FILE_BASE+i+1);
+  assert(file_find(handles[i])==&files[i]);
+  assert(fgetc(files[i].f)=='A'+(int)i);
+ }
+ assert(kernel_fixture_call("CloseHandle",(uint32_t[]){handles[1]},1)==1&&!file_find(handles[1]));
+ FILE*f=tmpfile();assert(f);assert(fputc('Z',f)=='Z');
+ uint32_t replacement=file_adopt(f);assert(replacement==FILE_BASE+4&&file_find(replacement)==&files[1]);
+ assert(!kernel_fixture_call("CloseHandle",(uint32_t[]){handles[1]},1)&&last_error==6);
+ assert(!kernel_fixture_call("GetFileType",(uint32_t[]){handles[1]},1)&&last_error==6);
+ assert(kernel_fixture_call("GetFileType",(uint32_t[]){replacement},1)==1&&ftell(files[1].f)==0&&fgetc(files[1].f)=='Z');
+ for(unsigned i=0;i<3;i+=2){
+  assert(kernel_fixture_call("GetFileType",(uint32_t[]){handles[i]},1)==1&&file_find(handles[i])==&files[i]);
+  assert(ftell(files[i].f)==1&&fgetc(files[i].f)=='a'+(int)i);
+ }
+ assert(kernel_fixture_call("CloseHandle",(uint32_t[]){replacement},1)==1&&!file_find(replacement));
+ for(unsigned i=0;i<3;i+=2)assert(kernel_fixture_call("CloseHandle",(uint32_t[]){handles[i]},1)==1&&!file_find(handles[i]));
+ for(unsigned i=0;i<FILE_MAX;i++)assert(!files[i].f);
+ file_serial=saved_serial;last_error=saved_error;
+}
 static void file_fixture(void){
  file_handle_capacity_fixture();
  char path[512];
@@ -400,6 +427,7 @@ static void file_fixture(void){
  memcpy(image,"valid.dat",10);
  assert(kernel_fixture_call("CreateFileA",(uint32_t[]){base,0x40000000,1,0,2,0,0},7)==UINT32_MAX&&last_error==5);
  assert(kernel_fixture_call("CreateFileA",(uint32_t[]){base,0x80000000,1,0,3,0,0},7)==UINT32_MAX&&last_error==2);
+ file_slot_reuse_fixture();
  close_guest_files();free(image);free(stack);image=stack=NULL;size=0;
 }
 static uint32_t d3d_fixture_call(uint32_t token,const uint32_t*args,unsigned n){
