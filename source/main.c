@@ -1197,7 +1197,7 @@ static int api_call(uint32_t target,unsigned iscall){
   GuestFile*f=file_find(p);if(f){if(eqi(n,"WriteFile")){last_error=5;}else{dst=t?ptr(q,t):NULL;if(t&&!dst)return 0;if(fault)return 0;size_t got=t?fread(dst,1,t,f->f):0;if(done)write32(done,(uint32_t)got);if(ferror(f->f)){last_error=30;clearerr(f->f);}else ret=1;}}else
   if(eqi(n,"WriteFile")&&(p==0x10002u||p==0x10003u)&&std_live[p-0x10001u]){dst=t?ptr(q,t):NULL;if(t&&!dst)return 0;if(t){report("Guest console wrote %u bytes\n",t);if(logfile)fwrite(dst,1,t,logfile);}if(done)write32(done,t);ret=1;}
   else if(eqi(n,"ReadFile")&&p==0x10001u&&std_live[0]){if(t&&!ptr(q,t))return 0;ret=1;}else last_error=6;
- }else if(eqi(n,"GetConsoleMode")){argc=2;p=arg(0);q=arg(1);if(p>=0x10001u&&p<=0x10003u&&std_live[p-0x10001u]){write32(q,p==0x10001u?7:3);ret=1;}else last_error=6;}
+ }else if(eqi(n,"GetConsoleMode")){argc=2;p=arg(0);q=arg(1);if(fault)return 0;if(p>=0x10001u&&p<=0x10003u&&std_live[p-0x10001u]){write32(q,p==0x10001u?7:3);ret=1;}else last_error=6;}
  else if(eqi(n,"LCMapStringW")||eqi(n,"LCMapStringA")){
   argc=6;unsigned wide=eqi(n,"LCMapStringW"),w=wide?2:1;uint32_t mode=arg(1),src=arg(2),out=arg(4);int32_t len=(int32_t)arg(3),cap=(int32_t)arg(5);
   if(mode!=0x100&&mode!=0x200){report("Unsupported LCMapString flags %08x\n",mode);return 0;}
@@ -1211,7 +1211,7 @@ static int api_call(uint32_t target,unsigned iscall){
   if(kind!=1){report("Unsupported string type %u\n",kind);return 0;}
   if(len==-1){len=0;while(len<65536){uint8_t*c=ptr(src+(unsigned)len*w,w);if(!c)return 0;len++;if(!(wide?le16(c):*c))break;}}
   if(len<=0||len>65536){last_error=87;}else{uint8_t*in=ptr(src,(unsigned)len*w);dst=ptr(out,(unsigned)len*2);if(!in||!dst)return 0;for(int32_t i=0;i<len;i++){unsigned u=wide?le16(in+2*i):cp1252_decode(in[i]);unsigned f=type1252(u);dst[2*i]=f;dst[2*i+1]=f>>8;}ret=1;}
- }else if(eqi(n,"GetCPInfo")){argc=2;p=arg(0);q=arg(1);if(p==0||p==1252||p==437||p==1){dst=ptr(q,20);if(!dst)return 0;memset(dst,0,20);write32(q,1);dst[4]='?';ret=1;}else last_error=87;}
+ }else if(eqi(n,"GetCPInfo")){argc=2;p=arg(0);q=arg(1);if(fault)return 0;if(p==0||p==1252||p==437||p==1){dst=ptr(q,20);if(!dst)return 0;memset(dst,0,20);write32(q,1);dst[4]='?';ret=1;}else last_error=87;}
  else if(eqi(n,"IsValidCodePage")){argc=1;p=arg(0);ret=p==1252||p==437;}
  else if(eqi(n,"GetThreadLocale")||eqi(n,"GetUserDefaultLCID")||eqi(n,"GetSystemDefaultLCID")){ret=0x409;}
  else if(eqi(n,"GetUserDefaultLangID")||eqi(n,"GetSystemDefaultLangID")){ret=0x409;}
