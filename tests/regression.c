@@ -1149,4 +1149,33 @@ static void fprem_signed_zero_dispatch_fixture(void){
  }
  image=NULL;size=0;fault=0;fp_top=fp_mask=fp_status=0;fp_control=0x37f;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());fprem1_nonfinite_dispatch_fixture();fprem_signed_zero_dispatch_fixture();fprem1_mixed_scale_fixture();fprem1_stack_mask_fixture();fprem1_half_neighbors_fixture();fprem_complete_fixture();fprem_gap_fixture();fprem_significand_fixture();fprem1_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Compare complete reductions with native x87 on x86 GCC/Clang hosts.
+ * Other architectures retain the portable integer-oracle fixtures. */
+static void fprem_native_oracle_fixture(void){
+#if (defined(__i386__) || defined(__x86_64__)) && (defined(__GNUC__) || defined(__clang__))
+ uint64_t seed=UINT64_C(0xd29fb53e72346a11);
+ for(unsigned e=1;e<=1983;e+=127)for(unsigned gap=0;gap<64;gap++){
+  seed=seed*UINT64_C(6364136223846793005)+1;
+  uint64_t xb=((uint64_t)(e+gap)<<52)|(seed&UINT64_C(0xfffffffffffff));
+  seed=seed*UINT64_C(6364136223846793005)+1;
+  uint64_t yb=((uint64_t)e<<52)|(seed&UINT64_C(0xfffffffffffff));
+  for(unsigned signs=0;signs<4;signs++)for(unsigned nearest=0;nearest<2;nearest++){
+   uint64_t a=xb^((uint64_t)(signs&1)<<63),b=yb^((uint64_t)(signs>>1)<<63);
+   double x,y,z,want;unsigned cc;uint16_t sw;
+   memcpy(&x,&a,8);memcpy(&y,&b,8);
+   if(nearest){
+    __asm__ volatile("fldl %3; fldl %2; fprem1; fnstsw %1; fstpl %0; fstp %%st(0)"
+      : "=m"(want),"=m"(sw) : "m"(x),"m"(y) : "st","st(1)");
+    assert(fp_rem1_complete(x,y,&z,&cc));
+   }else{
+    __asm__ volatile("fldl %3; fldl %2; fprem; fnstsw %1; fstpl %0; fstp %%st(0)"
+      : "=m"(want),"=m"(sw) : "m"(x),"m"(y) : "st","st(1)");
+    assert(fp_rem_complete(x,y,&z,&cc));
+   }
+   assert((sw&0x400u)==0&&cc==(sw&0x4700u));
+   assert(!memcmp(&z,&want,sizeof z));
+  }
+ }
+#endif
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());fprem_native_oracle_fixture();fprem1_nonfinite_dispatch_fixture();fprem_signed_zero_dispatch_fixture();fprem1_mixed_scale_fixture();fprem1_stack_mask_fixture();fprem1_half_neighbors_fixture();fprem_complete_fixture();fprem_gap_fixture();fprem_significand_fixture();fprem1_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
