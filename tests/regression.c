@@ -859,4 +859,24 @@ static void pe_import_span_fixture(void){
  imports[0]=old_import;import_count=old_count;fault=old_fault;
  image=old_image;base=old_base;size=old_size;imports_rva=old_rva;imports_size=old_bytes;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());pe_import_span_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+static void pe_import_ordinal_fixture(void){
+ uint8_t data[128];uint8_t *old_image=image;
+ uint32_t old_base=base,old_size=size,old_rva=imports_rva,old_bytes=imports_size;
+ unsigned old_count=import_count;int old_fault=fault;Import old_import=imports[0];
+ const uint32_t ordinals[]={1,7,0x8000,0xffff};
+ image=data;base=0x400000;size=sizeof data;imports_rva=8;imports_size=40;
+ for(unsigned fallback=0;fallback<2;fallback++)for(unsigned o=0;o<sizeof ordinals/sizeof ordinals[0];o++)for(unsigned bit=0;bit<17;bit++){
+  uint32_t reserved=bit==0?0:bit==16?0x7fff0000u:1u<<(15+bit);
+  uint32_t entry=0x80000000u|ordinals[o]|reserved;
+  memset(data,0,sizeof data);imports[0]=(Import){0};import_count=0;fault=0;
+  write32(base+8,fallback?0:56);write32(base+20,80);write32(base+24,64);
+  write32(base+56,entry);write32(base+64,entry);memcpy(data+80,"KERNEL32.DLL",13);
+  uint8_t before[sizeof data];memcpy(before,data,sizeof before);
+  assert(bind_imports()==(reserved==0));assert(!fault);
+  if(reserved){assert(!import_count&&!imports[0].dll&&!imports[0].name&&!imports[0].ordinal&&!memcmp(data,before,sizeof data));}
+  else{assert(import_count==1&&imports[0].ordinal==ordinals[o]&&imports[0].dll==(char*)data+80);assert(read32(base+64)==APITOKEN);}
+ }
+ imports[0]=old_import;import_count=old_count;fault=old_fault;
+ image=old_image;base=old_base;size=old_size;imports_rva=old_rva;imports_size=old_bytes;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());pe_import_span_fixture();pe_import_ordinal_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
