@@ -819,4 +819,18 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+static void pe_directory_count_fixture(void){
+ uint8_t opt[512];
+ const uint32_t counts[]={0,1,2,3,16,51,52,53,UINT32_MAX};
+ for(unsigned os=0;os<=sizeof opt;os++)for(unsigned k=0;k<sizeof counts/sizeof counts[0];k++){
+  memset(opt,0xa5,sizeof opt);
+  uint32_t count=counts[k];
+  for(unsigned j=0;j<4;j++)opt[92+j]=(uint8_t)(count>>(8*j));
+  uint32_t rva=0x12345678u,bytes=0x87654321u;
+  int ok=os>=96&&(uint64_t)96+8*(uint64_t)count<=os;
+  assert(pe_import_directory(opt,os,&rva,&bytes)==ok);
+  if(ok){assert(rva==(count>=2?0xa5a5a5a5u:0));assert(bytes==(count>=2?0xa5a5a5a5u:0));}
+  else{assert(rva==0x12345678u&&bytes==0x87654321u);}
+ }
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());pe_directory_count_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
