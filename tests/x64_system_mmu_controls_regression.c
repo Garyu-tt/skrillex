@@ -586,6 +586,43 @@ static void verify_word_register_and_imm8(SkrX64RunMode mode) {
         assert_byte_logic_flags(&state, cases[n].flags);
         if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks > 0);
     }
+    /* Exercise every register encoding, both REX.B states and both signs
+       of imm8.  ZF/SF are word-wide, PF is low-byte only, and CF/OF clear. */
+    static const int masks[] = {0, 1, 127, -128, -1};
+    static const uint16_t words[] = {0, 1, 0x0080, 0x0100, 0x8000, 0xffff};
+    for (unsigned reg = 0; reg < 16; ++reg) {
+        for (size_t m = 0; m < sizeof masks / sizeof masks[0]; ++m) {
+            for (size_t w = 0; w < sizeof words / sizeof words[0]; ++w) {
+                Fixture fixture;
+                init_fixture(&fixture);
+                uint8_t code[5] = {0x66};
+                unsigned length = 1;
+                if (reg >= 8) code[length++] = 0x41;
+                code[length++] = 0x83;
+                code[length++] = (uint8_t)(0xe0 | (reg & 7));
+                code[length++] = (uint8_t)masks[m];
+                memcpy(fixture.control + offset, code, length);
+                SkrX64SystemState state = initial_state((reg + w) % 2 ? 3 : 0, rip);
+                state.rflags = ALU_INITIAL_RFLAGS;
+                uint64_t initial = UINT64_C(0xa5b6c7d8e9fa0000) | words[w];
+                state.registers[reg] = initial;
+                uint16_t word = words[w] & (uint16_t)(int16_t)masks[m];
+                unsigned parity = 0;
+                for (unsigned bit = 0; bit < 8; ++bit) parity ^= (word >> bit) & 1u;
+                uint64_t flags = (parity ? 0 : 4) | (word == 0 ? 0x40 : 0) |
+                                 (word & 0x8000 ? 0x80 : 0);
+                uint64_t registers[16];
+                memcpy(registers, state.registers, sizeof registers);
+                registers[reg] = (initial & ~UINT64_C(0xffff)) | word;
+                SkrX64RunResult result;
+                assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+                assert(result.instructions == 1 && state.rip == rip + length);
+                assert(!memcmp(state.registers, registers, sizeof registers));
+                assert_byte_logic_flags(&state, flags);
+                if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks > 0);
+            }
+        }
+    }
 }
 
 static void verify_byte_and_ram(SkrX64RunMode mode) {
