@@ -323,6 +323,8 @@ static int convert1252(int wide_to_mb,uint32_t src,int32_t len,uint32_t dest,int
  if(len>65536){last_error=87;return 0;}
  uint8_t*in=ptr(src,(unsigned)len*sw);if(!in)return 0;
  if(cap&&(!dest||cap<len)){last_error=cap<len?122:87;return 0;}
+ /* The modeled conversion requires disjoint actual input/output byte ranges. */
+ if(cap&&(uint64_t)src<(uint64_t)dest+(unsigned)len*dw&&(uint64_t)dest<(uint64_t)src+(unsigned)len*sw){last_error=87;return 0;}
  uint8_t*out=cap?ptr(dest,(unsigned)len*dw):NULL;if(cap&&!out)return 0;
  for(int32_t i=0;i<len;i++){unsigned v=wide_to_mb?cp1252_encode(le16(in+2*i),fallback,used):cp1252_decode(in[i]);if(out){out[i*dw]=(uint8_t)v;if(dw==2)out[i*dw+1]=v>>8;}}
  return len;
