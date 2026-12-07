@@ -79,6 +79,11 @@ def lookup_artifact(name, paths):
     return [{"path": path, "status": "source_candidate_only",
              "runtime_admitted": False} for path in sorted(matches)]
 
+def validate_shift_counts(counts, templates):
+    require(type(templates) is int and templates > 0, "shift template count type")
+    require(isinstance(counts, dict) and set(counts) == {"model_proven"}, "shift receipt counts")
+    require(type(counts["model_proven"]) is int and counts["model_proven"] == templates, "shift receipt count")
+
 def audit(root, archive, registry, helper=None, artifact=None):
     require(registry["schema"] == 1, "unknown registry schema")
     receipt = read(archive / "manifest.json")
@@ -112,7 +117,8 @@ def audit(root, archive, registry, helper=None, artifact=None):
         if "receipt" in rule:
             proof = read(archive / rule["receipt"])
             meta = proof["metadata"]
-            require(meta["counts"] == {"model_proven": rule["templates"]} and not proof["blocked"], "shift receipt scope")
+            validate_shift_counts(meta["counts"], rule["templates"])
+            require(not proof["blocked"], "shift receipt scope")
             require(meta["logical_sha256"] == rule["logical_sha256"], "shift proof identity")
             for path, key in (("source/usir.c", "usir_semantics_sha256"),
                               ("source/aarch64_emit.c", "native_emitter_sha256")):
