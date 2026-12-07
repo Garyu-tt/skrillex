@@ -819,4 +819,41 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* A fault fetching the argument or structure length is not an invalid-size API result. */
+static void version_fetch_fault_fixture(void){
+ const char*names[]={"GetVersionExA","GetVersionExW"};
+ uint8_t data[320],saved[320];base=0x400000;image=data;stack=calloc(1,STACKSIZE);assert(stack);
+ for(unsigned wide=0;wide<2;wide++){
+  uint32_t token=kernel_export(names[wide]);assert(token);
+  for(unsigned direct=0;direct<2;direct++)for(unsigned extended=0;extended<2;extended++){
+   unsigned basic=wide?276:148,wanted=basic+8*extended;
+   for(unsigned mode=0;mode<2;mode++)for(unsigned available=0;available<4;available++){
+    size=sizeof data;fault=0;memset(data,0xa5,sizeof data);write32(base+8,wanted);memcpy(saved,data,sizeof data);
+    uint32_t goodsp=BASESTACK+STACKSIZE-16;
+    if(!direct)write32(goodsp,0x400123);
+    write32(goodsp+(direct?0:4),base+8);
+    uint32_t sp=goodsp;
+    if(mode==0){sp=BASESTACK+STACKSIZE-available-(direct?0:4);if(!direct)write32(sp,0x400123);}
+    else size=8+available;
+    r[0]=0x12345678;r[4]=sp;ip=0x400045;last_error=0xabcdef;unsigned calls=api_calls;fault=0;
+    assert(!api_call(token,direct)&&fault);
+    assert(r[0]==0x12345678&&r[4]==sp&&ip==0x400045&&last_error==0xabcdef&&api_calls==calls);
+    assert(!memcmp(data,saved,sizeof data));
+    size=sizeof data;r[4]=goodsp;fault=0;
+    if(!direct)write32(goodsp,0x400123);
+    write32(goodsp+(direct?0:4),base+8);
+    assert(api_call(token,direct)&&!fault&&r[0]==1&&last_error==0xabcdef&&api_calls==calls+1);
+    assert(r[4]==goodsp+(direct?4:8)&&ip==(direct?0x400045u:0x400123u));
+    assert(read32(base+8)==wanted&&read32(base+12)==5&&read32(base+16)==1&&read32(base+20)==2600&&read32(base+24)==2);
+    assert(data[7]==0xa5&&data[8+wanted]==0xa5);if(extended)assert(data[8+basic+6]==1);
+   }
+   /* A genuinely readable but unsupported length still sets ERROR_INSUFFICIENT_BUFFER. */
+   size=sizeof data;fault=0;memset(data,0xa5,sizeof data);write32(base+8,0);memcpy(saved,data,sizeof data);
+   uint32_t sp=BASESTACK+STACKSIZE-16;if(!direct)write32(sp,0x400123);write32(sp+(direct?0:4),base+8);
+   r[0]=0x12345678;r[4]=sp;ip=0x400045;last_error=0xabcdef;unsigned calls=api_calls;
+   assert(api_call(token,direct)&&!fault&&!r[0]&&last_error==122&&api_calls==calls+1&&!memcmp(data,saved,sizeof data));
+  }
+ }
+ free(stack);image=stack=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();version_fetch_fault_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
