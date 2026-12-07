@@ -819,4 +819,24 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+static void color_write_mask_fixture(void){
+ const unsigned channel_bits[4]={4,2,1,8}; /* packed BGRA byte order */
+ const unsigned saved=color_mask;
+ for(unsigned mask=0;mask<16;mask++){
+  color_mask=mask;
+  for(unsigned lane=0;lane<4;lane++)for(unsigned a=0;a<256;a++)for(unsigned b=0;b<256;b++){
+   unsigned shift=8*lane;
+   uint32_t lane_mask=UINT32_C(255)<<shift;
+   uint32_t src=(UINT32_C(0x1375b9df)&~lane_mask)|((uint32_t)a<<shift);
+   uint32_t dst=(UINT32_C(0xe2a64c08)&~lane_mask)|((uint32_t)b<<shift);
+   uint32_t got=masked_color(src,dst);
+   for(unsigned k=0;k<4;k++){
+    uint32_t selected=(mask&channel_bits[k])?src:dst;
+    assert(((got>>(8*k))&255u)==((selected>>(8*k))&255u));
+   }
+   assert(color_mask==mask);
+  }
+ }
+ color_mask=saved;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());color_write_mask_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
