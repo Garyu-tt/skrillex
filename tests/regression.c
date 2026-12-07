@@ -819,4 +819,30 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* A short guest CRITICAL_SECTION record must not mutate recursion depth or
+ * guest bytes. Restore the mapping and retry the very same import. */
+static void critical_section_fault_fixture(void){
+ static const char*names[]={"EnterCriticalSection","TryEnterCriticalSection","LeaveCriticalSection"};
+ base=0x400000;size=128;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);
+ fault=0;import_count=api_calls=0;memset(r,0,sizeof r);
+ uint32_t p=base+32,sp=BASESTACK+STACKSIZE-256;
+ for(unsigned kind=0;kind<3;kind++)for(unsigned span=0;span<24;span++){
+  size=128;fault=0;memset(criticals,0,sizeof criticals);memset(image,0xa5,size);
+  kernel_fixture_call("InitializeCriticalSection",(uint32_t[]){p},1);
+  if(kind==2)kernel_fixture_call("EnterCriticalSection",(uint32_t[]){p},1);
+  Critical*c=critical_find(p,0);assert(c&&c->depth==(kind==2?1u:0u));
+  uint32_t token=kernel_export(names[kind]);assert(token);
+  r[4]=sp;write32(sp,p);uint32_t saved_r[8];memcpy(saved_r,r,sizeof r);
+  unsigned calls=api_calls,depth=c->depth;uint8_t saved[128];memcpy(saved,image,sizeof saved);
+  size=32+span;
+  assert(api_call(token,1)==0&&fault);
+  assert(c->active&&c->address==p&&c->depth==depth&&!memcmp(saved,image,sizeof saved));
+  assert(api_calls==calls&&!memcmp(saved_r,r,sizeof r));
+  size=128;fault=0;
+  assert(api_call(token,1)==1&&!fault&&api_calls==calls+1&&r[4]==sp+4);
+  assert(c->depth==(kind==2?0u:1u)&&read32(p+8)==c->depth);
+  assert(read32(p+4)==(kind==2?UINT32_MAX:0u)&&read32(p+12)==(kind==2?0u:1u));
+ }
+ memset(criticals,0,sizeof criticals);free(image);free(stack);image=stack=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());critical_section_fault_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
