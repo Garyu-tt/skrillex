@@ -251,6 +251,8 @@ static int bind_imports(void){
    if(k>=(size-lookup)/4||k>=(size-iat)/4)return 0;
    uint32_t ent=le32(image+lookup+k*4);if(!ent)break;
    if(import_count>=MAXIMPORT)return 0;
+   /* PE32 ordinal thunks reserve bits 16 through 30. */
+   if((ent&0x80000000u)&&(ent&0x7fff0000u))return 0;
    Import *x=&imports[import_count];x->dll=dll;
    if(ent&0x80000000u)x->ordinal=ent&65535;
    else{if(ent>size-2||!(x->name=namestr(ent+2)))return 0;}
