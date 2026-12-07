@@ -345,6 +345,49 @@ static uint32_t kernel_fixture_call(const char*name,const uint32_t*args,unsigned
  for(unsigned i=0;i<n;i++)write32(sp+4*i,args[i]);
  uint32_t token=kernel_export(name);assert(token&&api_call(token,1)==1&&!fault&&r[4]==sp+4*n);return r[0];
 }
+static void file_size_fault_fixture(uint32_t h){
+ GuestFile*f=file_find(h);assert(f);uint64_t saved_length=f->length;
+ f->length=UINT64_C(0x12345678abcdef01);
+ uint8_t saved[16];memcpy(saved,image+size-16,16);
+ for(unsigned ex=0;ex<2;ex++){
+  uint32_t token=kernel_export(ex?"GetFileSizeEx":"GetFileSize");assert(token);
+  unsigned width=ex?8:4;
+  for(unsigned iscall=0;iscall<2;iscall++){
+   unsigned offset=iscall?0:4;
+   for(unsigned mapped=0;mapped<width;mapped++){
+    uint32_t sp=BASESTACK+STACKSIZE-64,output=base+size-mapped;
+    memset(image+size-16,0xa5,16);r[4]=sp;fault=0;
+    if(!iscall)write32(sp,base+8);
+    write32(sp+offset,h);write32(sp+offset+4,output);
+    r[0]=0xdeadbeef;last_error=77;ip=base+4;
+    uint32_t before[8];memcpy(before,r,sizeof before);unsigned calls=api_calls;
+    assert(!api_call(token,iscall)&&fault&&!memcmp(r,before,sizeof before));
+    assert(last_error==77&&api_calls==calls&&ip==base+4);
+    for(unsigned i=0;i<16;i++)assert(image[size-16+i]==0xa5);
+    fault=0;write32(sp+offset+4,base+size-width);
+    assert(api_call(token,iscall)==1&&!fault&&api_calls==calls+1);
+    assert(r[0]==(ex?1u:0xabcdef01u)&&r[4]==sp+offset+8);
+    assert(ip==base+(iscall?4:8)&&last_error==(ex?77u:0u));
+    assert(read32(base+size-width)==(ex?0xabcdef01u:0x12345678u));
+    if(ex)assert(read32(base+size-4)==0x12345678u);
+    for(unsigned i=0;i<16-width;i++)assert(image[size-16+i]==0xa5);
+   }
+   for(unsigned mapped=0;mapped<8;mapped++){
+    uint32_t sp=BASESTACK+STACKSIZE-mapped-offset;
+    r[4]=sp;fault=0;
+    if(!iscall)write32(sp,base+8);
+    if(mapped>=4)write32(sp+offset,h);
+    r[0]=0xdeadbeef;last_error=77;ip=base+4;
+    uint32_t before[8];memcpy(before,r,sizeof before);unsigned calls=api_calls;
+    uint8_t prior[16];memcpy(prior,image+size-16,16);
+    assert(!api_call(token,iscall)&&fault&&!memcmp(r,before,sizeof before));
+    assert(last_error==77&&api_calls==calls&&ip==base+4&&!memcmp(prior,image+size-16,16));
+    fault=0;
+   }
+  }
+ }
+ f->length=saved_length;memcpy(image+size-16,saved,16);fault=0;
+}
 static void file_fixture(void){
  char path[512];
  assert(resource_path("models\\gta3.img",path,sizeof path)&&!strcmp(path,"models/gta3.img"));
@@ -357,6 +400,7 @@ static void file_fixture(void){
  FILE*f=tmpfile();assert(f);assert(fwrite("abcdef",1,6,f)==6);uint32_t h=file_adopt(f);assert(h!=UINT32_MAX);
  assert(kernel_fixture_call("GetFileType",(uint32_t[]){h},1)==1);
  assert(kernel_fixture_call("GetFileSizeEx",(uint32_t[]){h,base+0x100},2)==1&&read32(base+0x100)==6&&read32(base+0x104)==0);
+ file_size_fault_fixture(h);
  assert(kernel_fixture_call("ReadFile",(uint32_t[]){h,base+0x200,4,base+0x110,0},5)==1&&read32(base+0x110)==4&&!memcmp(image+0x200,"abcd",4));
  assert(kernel_fixture_call("SetFilePointerEx",(uint32_t[]){h,0xfffffffe,UINT32_MAX,base+0x120,2},5)==1&&read32(base+0x120)==4);
  assert(kernel_fixture_call("ReadFile",(uint32_t[]){h,base+0x200,4,base+0x110,0},5)==1&&read32(base+0x110)==2&&!memcmp(image+0x200,"ef",2));
