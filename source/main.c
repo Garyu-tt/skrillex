@@ -253,9 +253,10 @@ static int bind_imports(void){
    if(import_count>=MAXIMPORT)return 0;
    /* PE32 ordinal thunks reserve bits 30:16; do not silently mask them. */
    if((ent&0x80000000u)&&(ent&0x7fff0000u))return 0;
-   Import *x=&imports[import_count];x->dll=dll;
-   if(ent&0x80000000u)x->ordinal=ent&65535;
-   else{if(ent>size-2||!(x->name=namestr(ent+2)))return 0;}
+   Import x={dll,NULL,0};
+   if(ent&0x80000000u)x.ordinal=ent&65535;
+   else{if(ent>size-2||!(x.name=namestr(ent+2)))return 0;}
+   imports[import_count]=x;
    write32(base+iat+k*4,APITOKEN+4*import_count++);
   }
  }
