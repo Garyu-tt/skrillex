@@ -345,7 +345,37 @@ static uint32_t kernel_fixture_call(const char*name,const uint32_t*args,unsigned
  for(unsigned i=0;i<n;i++)write32(sp+4*i,args[i]);
  uint32_t token=kernel_export(name);assert(token&&api_call(token,1)==1&&!fault&&r[4]==sp+4*n);return r[0];
 }
+static void file_handle_capacity_fixture(void){
+ unsigned saved_serial=file_serial,saved_error=last_error;
+ uint32_t handles[FILE_MAX];
+ for(unsigned i=0;i<FILE_MAX;i++)assert(!files[i].f);
+ file_serial=0;
+ for(unsigned i=0;i<FILE_MAX;i++){
+  FILE*f=tmpfile();assert(f);assert(fputc((int)i,f)==(int)i);
+  handles[i]=file_adopt(f);assert(handles[i]==FILE_BASE+i+1);
+  GuestFile*g=file_find(handles[i]);assert(g&&g->length==1&&ftell(g->f)==0);
+ }
+ FILE*extra=tmpfile();assert(extra);last_error=0;
+ assert(file_adopt(extra)==UINT32_MAX&&last_error==4&&file_serial==FILE_MAX);
+ for(unsigned i=0;i<FILE_MAX;i++){
+  GuestFile*g=file_find(handles[i]);assert(g&&ftell(g->f)==0&&fgetc(g->f)==(int)i);
+ }
+ close_guest_files();
+ for(unsigned i=0;i<FILE_MAX;i++)assert(!file_find(handles[i]));
+ extra=tmpfile();assert(extra);
+ uint32_t next=file_adopt(extra);assert(next==FILE_BASE+FILE_MAX+1&&file_find(next));
+ for(unsigned i=0;i<FILE_MAX;i++)assert(!file_find(handles[i]));
+ close_guest_files();assert(!file_find(next));
+ /* Exhaust the serial independently of the number of free slots. */
+ file_serial=0xfffe;extra=tmpfile();assert(extra);
+ uint32_t last=file_adopt(extra);assert(last==FILE_BASE+0xffff&&file_find(last));
+ extra=tmpfile();assert(extra);last_error=0;
+ assert(file_adopt(extra)==UINT32_MAX&&last_error==4&&file_serial==0xffff&&file_find(last));
+ close_guest_files();assert(!file_find(last));
+ file_serial=saved_serial;last_error=saved_error;
+}
 static void file_fixture(void){
+ file_handle_capacity_fixture();
  char path[512];
  assert(resource_path("models\\gta3.img",path,sizeof path)&&!strcmp(path,"models/gta3.img"));
  assert(resource_path("C:\\games\\Grand Theft Auto San Andreas\\data\\gta.dat",path,sizeof path)&&!strcmp(path,"data/gta.dat"));
