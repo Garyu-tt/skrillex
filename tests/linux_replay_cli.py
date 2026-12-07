@@ -101,6 +101,26 @@ def main():
         assert full_bus.returncode == 3, full_bus
         assert full_bus.stdout == bytes.fromhex("00 00 00 00 fc ff ff 80 ff ff ff ff ff ff"), full_bus
         assert b"stop=guest halted until an eligible interrupt" in full_bus.stderr, full_bus
+        # Each aligned write must be ignored, preserve the entire latch, and
+        # leave the corresponding absent data lane reading all ones.
+        for width in (1, 2, 4):
+            for port in range(0xcfc, 0xd00, width):
+                aligned = image()
+                io_write = {1: "ee", 2: "66 ef", 4: "ef"}[width]
+                io_read = {1: "ec", 2: "66 ed", 4: "ed"}[width]
+                select_port = b"\xba" + struct.pack("<I", port)
+                emit = bytes.fromhex("ba f8 03 00 00 ee" + " c1 e8 08 ee" * (width - 1))
+                code = (bytes.fromhex("ba f8 0c 00 00 b8 7c aa 55 80 ef")
+                        + select_port + bytes.fromhex("b8 78 56 34 12 " + io_write)
+                        + select_port + bytes.fromhex(io_read) + emit
+                        + bytes.fromhex("ba f8 0c 00 00 ed") + emit4 + b"\xf4")
+                aligned[3072:3072 + len(code)] = code
+                kernel.write_bytes(aligned)
+                lane = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
+                                      capture_output=True, timeout=30)
+                assert lane.returncode == 3, (port, width, lane)
+                assert lane.stdout == b"\xff" * width + bytes.fromhex("7c aa 55 80"), (port, width, lane)
+                assert b"stop=guest halted until an eligible interrupt" in lane.stderr, lane
         # Disabled configuration data ports are unmapped, even after an enabled latch.
         for setup in ("", "ba f8 0c 00 00 b8 00 12 34 80 ef b8 00 12 34 00 ef"):
             for port, opcode in ((0xcfc, "ed"), (0xcfe, "66 ed"), (0xcff, "ec"),
