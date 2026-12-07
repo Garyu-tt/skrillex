@@ -821,10 +821,10 @@ static void rep_scas_restart_fixture(void){
 }
 /* A missing 0F extension byte must stop before dispatch and permit retry. */
 static void extension_fetch_restart_fixture(void){
- uint8_t code[3];base=0x400000;image=code;
- for(unsigned prefixed=0;prefixed<2;prefixed++)for(unsigned flags=0;flags<128;flags++){
-  unsigned len=0;if(prefixed)code[len++]=0x64;code[len++]=0x0f;code[len++]=0x31;
-  uint8_t original[3];memcpy(original,code,len);
+ uint8_t code[6];base=0x400000;image=code;
+ for(unsigned prefixed=0;prefixed<=4;prefixed++)for(unsigned flags=0;flags<128;flags++){
+  unsigned len=0;for(unsigned p=0;p<prefixed;p++)code[len++]=0x64;code[len++]=0x0f;code[len++]=0x31;
+  uint8_t original[6];memcpy(original,code,len);
   for(unsigned j=0;j<8;j++)r[j]=0xa5a5a5a5u+j;
   uint32_t expected[8];memcpy(expected,r,sizeof expected);
   cflag=flags&1;zflag=flags>>1&1;sflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
