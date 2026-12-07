@@ -2,10 +2,13 @@
 import copy
 import hashlib
 import json
+import os
+import subprocess
 import unittest
 import tempfile
 from pathlib import Path
-from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, build_queue, read_batch, audit, read_pinned
+from unittest.mock import patch
+from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, build_queue, read_batch, audit, read_pinned, git, git_env
 
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
 
@@ -174,3 +177,19 @@ class IntakeEvidence(unittest.TestCase):
             (archive / "manifest.json").write_text("{}", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, r"manifest\.json hash"):
                 audit(archive, archive, REGISTRY)
+
+
+class GitIsolation(unittest.TestCase):
+    def test_explicit_repository_ignores_ambient_git_dir(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            expected, other = root / "expected", root / "other"
+            for path in (expected, other):
+                subprocess.run(["git", "init", "--bare", "-q", str(path)], check=True, env=git_env())
+                git(path, "symbolic-ref", "HEAD", "refs/heads/" + path.name)
+            with patch.dict(os.environ, {"GIT_DIR": str(other), "GIT_CONFIG_COUNT": "1",
+                                         "GIT_CONFIG_KEY_0": "core.bare", "GIT_CONFIG_VALUE_0": "false"}):
+                self.assertEqual(git(expected, "symbolic-ref", "HEAD"), "refs/heads/expected")
+                self.assertEqual(git(expected, "config", "--bool", "core.bare"), "true")
+                self.assertEqual(git(other, "symbolic-ref", "HEAD"), "refs/heads/other")
+                self.assertEqual(os.environ["GIT_DIR"], str(other))
