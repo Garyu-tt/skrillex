@@ -127,3 +127,25 @@ class BatchQueue(unittest.TestCase):
                 self.plan([request])
         with self.assertRaises(ValueError):
             self.plan([{}] * 10001)
+
+    def test_task_ids_bind_each_backend_hash_independently(self):
+        requests = [
+            {"isa": "amd64", "kind": "opcode", "value": "66 c1 eb 04"},
+            {"isa": "rv64", "kind": "helper", "value": "fadd_d"},
+            {"isa": "any", "kind": "artifact", "value": "source/x64_uied_shift.h"},
+        ]
+        index = {"fadd_d": {"status": "factory_qualified", "revision": "R112"}}
+        paths = ["source/x64_uied_shift.h"]
+        hashes = {"source/usir.c": "a" * 64, "source/aarch64_emit.c": "b" * 64}
+        def plan(h):
+            return build_queue(requests, index, paths, REGISTRY, h, "runtime-a")
+        original = plan(hashes)
+        self.assertEqual(original, plan(dict(reversed(list(hashes.items())))))
+        ids = {t["id"] for t in original["tasks"]}
+        self.assertEqual(len(ids), 3)
+        for path in hashes:
+            changed = plan({**hashes, path: "c" * 64})
+            self.assertTrue(ids.isdisjoint(t["id"] for t in changed["tasks"]))
+            self.assertEqual(changed["task_count"], 3)
+            self.assertEqual(changed["runtime_admitted"], 0)
+            self.assertTrue(all(not t["runtime_admitted"] for t in changed["tasks"]))
