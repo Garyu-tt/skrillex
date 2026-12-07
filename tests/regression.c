@@ -819,4 +819,26 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Argument-fetch failure is not a completed FreeEnvironmentStrings operation. */
+static void free_environment_argument_fault_fixture(void){
+ base=0x400000;size=64;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);
+ const uint32_t end=BASESTACK+STACKSIZE,sentinel=0x13579bdf;
+ uint32_t saved_error=last_error;
+ for(unsigned wide=0;wide<2;wide++)for(unsigned iscall=0;iscall<2;iscall++){
+  uint32_t token=kernel_export(wide?"FreeEnvironmentStringsW":"FreeEnvironmentStringsA");assert(token);
+  unsigned offset=iscall?0:4;
+  for(unsigned available=0;available<4;available++)for(unsigned good=0;good<2;good++){
+   fault=0;memset(r,0,sizeof r);r[4]=end-offset-available;r[0]=0xabcdef12;ip=base+4;last_error=sentinel;
+   uint32_t sp=r[4],prior=api_calls;
+   if(offset)write32(sp,base+8);
+   assert(!fault&&!api_call(token,iscall)&&fault);
+   assert(last_error==sentinel&&r[4]==sp&&r[0]==0xabcdef12&&ip==base+4&&api_calls==prior);
+   fault=0;sp=end-offset-4;r[4]=sp;if(offset)write32(sp,base+8);
+   write32(sp+offset,good?HEAPBASE+0x400:HEAPBASE+0x404);
+   assert(!fault&&api_call(token,iscall)==1&&!fault);
+   assert(r[0]==good&&last_error==(good?sentinel:87u)&&r[4]==end&&ip==(iscall?base+4:base+8)&&api_calls==prior+1);
+  }
+ }
+ last_error=saved_error;free(image);free(stack);image=stack=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();free_environment_argument_fault_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
