@@ -319,6 +319,8 @@ static unsigned cp1252_encode(uint32_t u,unsigned fallback,unsigned*used){if(u<1
 static int convert1252(int wide_to_mb,uint32_t src,int32_t len,uint32_t dest,int32_t cap,unsigned fallback,unsigned*used){
  unsigned sw=wide_to_mb?2:1,dw=wide_to_mb?1:2;
  if(!src||len==0||len< -1||cap<0){last_error=87;return 0;}
+ /* The conversion APIs reject identical input/output pointers for actual writes. */
+ if(cap>0&&src==dest){last_error=87;return 0;}
  if(len==-1){unsigned i;for(i=0;i<65536;i++){uint8_t*p=ptr(src+i*sw,sw);if(!p)return 0;if(!(sw==2?le16(p):p[0]))break;}if(i==65536){last_error=87;return 0;}len=(int32_t)(i+1);}
  if(len>65536){last_error=87;return 0;}
  uint8_t*in=ptr(src,(unsigned)len*sw);if(!in)return 0;
