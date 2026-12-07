@@ -363,8 +363,38 @@ static void resource_capacity_fixture(void){
  raw[511]='b';raw[512]=0;
  assert(!resource_path(raw,guard+1,512));
 }
+static void resource_rejection_capacity_fixture(void){
+ const char*bad[]={".","..","CON.txt","pRn","AuX.bin","nUl","cOm1.dat","LpT9","a.","a "," a","x:y","x*y","x?y","x\"y","x<y","x>y","x|y","x\177y","x\001y",""};
+ const char*good[]={"COM0","COM10","LPT0","LPT10","CONSOLE",".hidden","a b","x-y"};
+ char raw[128],expected[128],guard[66];
+ for(unsigned sep=0;sep<2;sep++)for(unsigned placement=0;placement<2;placement++){
+  const char s=sep?'\\':'/';
+  for(unsigned i=0;i<sizeof bad/sizeof bad[0];i++){
+   if(placement)snprintf(raw,sizeof raw,"ok%c%s%ctail",s,bad[i],s);
+   else snprintf(raw,sizeof raw,"ok%c%s",s,bad[i]);
+   for(unsigned cap=0;cap<=64;cap++){
+    memset(guard,0x5a,sizeof guard);
+    assert(!resource_path(raw,guard+1,cap));
+    assert(guard[0]==0x5a);
+    for(unsigned j=cap+1;j<sizeof guard;j++)assert(guard[j]==0x5a);
+   }
+  }
+  for(unsigned i=0;i<sizeof good/sizeof good[0];i++){
+   if(placement){snprintf(raw,sizeof raw,"ok%c%s%ctail",s,good[i],s);snprintf(expected,sizeof expected,"ok/%s/tail",good[i]);}
+   else {snprintf(raw,sizeof raw,"ok%c%s",s,good[i]);snprintf(expected,sizeof expected,"ok/%s",good[i]);}
+   for(unsigned cap=0;cap<=64;cap++){
+    memset(guard,0x5a,sizeof guard);
+    assert(resource_path(raw,guard+1,cap)==(cap>strlen(expected)));
+    if(cap>strlen(expected))assert(!strcmp(guard+1,expected));
+    assert(guard[0]==0x5a);
+    for(unsigned j=cap+1;j<sizeof guard;j++)assert(guard[j]==0x5a);
+   }
+  }
+ }
+}
 static void file_fixture(void){
  resource_capacity_fixture();
+ resource_rejection_capacity_fixture();
  char path[512];
  assert(resource_path("models\\gta3.img",path,sizeof path)&&!strcmp(path,"models/gta3.img"));
  assert(resource_path("C:\\games\\Grand Theft Auto San Andreas\\data\\gta.dat",path,sizeof path)&&!strcmp(path,"data/gta.dat"));
