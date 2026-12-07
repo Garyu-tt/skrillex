@@ -3,6 +3,7 @@
 #include "../source/main.c"
 #undef main
 #include <assert.h>
+#include <float.h>
 /* Nonzero masked full-width ROL/ROR update CF even when data is unchanged.
  * Full-ring RCL/RCR and a masked zero count leave CF unchanged. */
 static void rotate_full_width_fixture(void){
@@ -822,9 +823,9 @@ static void rep_scas_restart_fixture(void){
 /* FTST comparison against zero in the existing binary64 model.
  * This is not a native x87 exception or C1-conformance test. */
 static void ftst_fixture(void){
- uint8_t code[]={0xe4};const double values[]={-INFINITY,-3.5,-0.0,0.0,3.5,INFINITY,NAN};
- const unsigned expected[]={0x100,0x100,0x4000,0x4000,0,0,0x4500};
- for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)for(unsigned v=0;v<7;v++)for(unsigned seed=0;seed<2;seed++){
+ uint8_t code[]={0xe4};const double values[]={-INFINITY,-DBL_MAX,-3.5,-DBL_MIN,-DBL_TRUE_MIN,-0.0,0.0,DBL_TRUE_MIN,DBL_MIN,3.5,DBL_MAX,INFINITY,NAN};
+ const unsigned expected[]={0x100,0x100,0x100,0x100,0x100,0x4000,0x4000,0,0,0,0,0,0x4500};
+ for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)for(unsigned v=0;v<sizeof values/sizeof *values;v++)for(unsigned seed=0;seed<2;seed++){
   fp_top=top;fp_mask=mask;fp_status=seed?0xffffu:0x2a5au;fp_control=seed?0x037f:0x0b7f;
   for(unsigned j=0;j<8;j++)fp[j]=j+0.25;
   fp[top]=values[v];double prior[8];memcpy(prior,fp,sizeof prior);
