@@ -1029,27 +1029,29 @@ static void fprem1_stack_mask_fixture(void){
  }
  image=NULL;size=0;fault=0;fp_top=fp_mask=fp_status=0;fp_control=0x37f;
 }
-/* FABS: clear only the sign bit, including zeros and NaN payloads;
+/* FCHS/FABS: toggle/clear only the sign bit, including zeros and NaN payloads;
  * C1 is cleared on success, while empty ST(0) is a model refusal. */
-static void fabs_bits_fixture(void){
+static void x87_sign_bits_fixture(void){
  const uint64_t mags[]={0,1,UINT64_C(0xfffffffffffff),UINT64_C(0x10000000000000),UINT64_C(0x3ff0000000000000),UINT64_C(0x7fefffffffffffff),UINT64_C(0x7ff0000000000000),UINT64_C(0x7ff8000000001234),UINT64_C(0x7ff0000000001234)};
  uint8_t code[]={0xd9,0xe1};
  image=code;base=0x400000;size=sizeof code;
- for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)
- for(unsigned i=0;i<sizeof mags/sizeof mags[0];i++)for(unsigned sign=0;sign<2;sign++){
-  fp_top=top;fp_mask=mask;fp_status=0x477f;fp_control=0x37f;
+ for(unsigned op=0xe0;op<=0xe1;op++)for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)
+ for(unsigned i=0;i<sizeof mags/sizeof mags[0];i++)for(unsigned sign=0;sign<2;sign++)for(unsigned seed=0;seed<2;seed++){
+  code[1]=(uint8_t)op;
+  fp_top=top;fp_mask=mask;fp_status=(uint16_t)(0x457f|(seed<<9));fp_control=0x37f;
   for(unsigned j=0;j<8;j++)fp[j]=j+1.;
   uint64_t input=mags[i]|((uint64_t)sign<<63);memcpy(&fp[top],&input,8);
   double expected[8];memcpy(expected,fp,sizeof expected);
-  int ok=(mask>>top)&1;if(ok)memcpy(&expected[top],&mags[i],8);
+  int ok=(mask>>top)&1;uint64_t wanted=mags[i]|((uint64_t)(op==0xe0&&!sign)<<63);
+  if(ok)memcpy(&expected[top],&wanted,8);
   unsigned old_steps=steps,old_trace=trace_count;
   ip=base;fault=0;
   assert(step()==ok&&!fault);
-  assert(fp_top==top&&fp_mask==mask&&fp_control==0x37f&&fp_status==(ok?0x457fu:0x477fu));
+  assert(fp_top==top&&fp_mask==mask&&fp_control==0x37f&&fp_status==(0x457fu|((ok?0u:seed)<<9)));
   assert(!memcmp(expected,fp,sizeof expected));
   assert(steps==old_steps+(unsigned)ok&&trace_count==old_trace+(unsigned)ok);
   if(ok)assert(ip==base+2);
  }
  image=NULL;size=0;fault=0;fp_top=fp_mask=fp_status=0;fp_control=0x37f;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());fabs_bits_fixture();fprem1_stack_mask_fixture();fprem1_half_neighbors_fixture();fprem_complete_fixture();fprem_gap_fixture();fprem_significand_fixture();fprem1_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_sign_bits_fixture();fprem1_stack_mask_fixture();fprem1_half_neighbors_fixture();fprem_complete_fixture();fprem_gap_fixture();fprem_significand_fixture();fprem1_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
