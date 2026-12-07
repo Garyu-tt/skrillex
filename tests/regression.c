@@ -386,7 +386,26 @@ static void resource_prefixed_capacity_fixture(void){
  assert(!resource_path(raw,guard+1,512));
  for(unsigned j=0;j<sizeof guard;j++)assert(guard[j]==0x5a);
 }
+static void resource_combined_fixture(void){
+ const char*bad[]={"CON .txt","a/CONIN$","c:/games/Grand Theft Auto San Andreas/a/COM9 .bin","a\\conout$.txt"};
+ const char*good[]={"CONx.txt","a/CONIN$x","c:/games/Grand Theft Auto San Andreas/a/COM90.bin","a\\conout$x.txt"};
+ const char*expected[]={"CONx.txt","a/CONIN$x","a/COM90.bin","a/conout$x.txt"};
+ char guard[66];
+ for(unsigned i=0;i<sizeof bad/sizeof bad[0];i++)for(unsigned cap=0;cap<=64;cap++){
+  memset(guard,0x5a,sizeof guard);
+  assert(!resource_path(bad[i],guard+1,cap));
+  assert(guard[0]==0x5a);
+  for(unsigned j=cap+1;j<sizeof guard;j++)assert(guard[j]==0x5a);
+  memset(guard,0x5a,sizeof guard);
+  unsigned need=(unsigned)strlen(expected[i])+1;
+  assert(resource_path(good[i],guard+1,cap)==(cap>=need));
+  if(cap>=need)assert(!strcmp(guard+1,expected[i]));
+  assert(guard[0]==0x5a);
+  for(unsigned j=cap+1;j<sizeof guard;j++)assert(guard[j]==0x5a);
+ }
+}
 static void file_fixture(void){
+ resource_combined_fixture();
  resource_capacity_fixture();
  resource_prefixed_capacity_fixture();
  char path[512];
@@ -394,6 +413,10 @@ static void file_fixture(void){
  assert(resource_path("C:\\games\\Grand Theft Auto San Andreas\\data\\gta.dat",path,sizeof path)&&!strcmp(path,"data/gta.dat"));
  const char*bad[]={"../file","a/../file","/file","D:/file","C:foo","a//b","a/","a/CON.txt","NUL","COM1","LPT9.txt","a/.. ","a/b:stream","a/."};
  for(unsigned i=0;i<sizeof bad/sizeof bad[0];i++)assert(!resource_path(bad[i],path,sizeof path));
+ const char*device_aliases[]={"CON .txt","prn  .log","a/AuX .bin","NUL .x","COM1 .dat","a/lPt9  .txt","CONIN$","conout$.txt","a/ConIn$ .txt","C:\\games\\Grand Theft Auto San Andreas\\COM9 .bin"};
+ const char*ordinary_names[]={"CONSOLE.txt","COM10.txt","LPT0.txt","NULx .txt","CONIN$x.txt","a/normal name.txt"};
+ for(unsigned i=0;i<sizeof device_aliases/sizeof device_aliases[0];i++)assert(!resource_path(device_aliases[i],path,sizeof path));
+ for(unsigned i=0;i<sizeof ordinary_names/sizeof ordinary_names[0];i++)assert(resource_path(ordinary_names[i],path,sizeof path)&&!strcmp(path,ordinary_names[i]));
  assert(!resource_path("long",path,3));
  base=0x400000;size=1024;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);
  fault=0;import_count=api_calls=0;memset(r,0,sizeof r);
