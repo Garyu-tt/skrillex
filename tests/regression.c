@@ -345,7 +345,26 @@ static uint32_t kernel_fixture_call(const char*name,const uint32_t*args,unsigned
  for(unsigned i=0;i<n;i++)write32(sp+4*i,args[i]);
  uint32_t token=kernel_export(name);assert(token&&api_call(token,1)==1&&!fault&&r[4]==sp+4*n);return r[0];
 }
+static void file_seek_boundary_fixture(void){
+ FILE*f=tmpfile();assert(f);assert(fwrite("abcdef",1,6,f)==6);
+ GuestFile guest={f,1,6};
+ const int64_t offsets[]={INT64_MIN,-7,-6,-4,-3,-1,0,1,3,6,7,INT64_MAX};
+ for(unsigned method=0;method<4;method++)for(unsigned i=0;i<sizeof offsets/sizeof offsets[0];i++){
+  assert(!fseek(f,3,SEEK_SET));uint64_t result=UINT64_MAX;last_error=0;
+  int64_t origin=method==0?0:method==1?3:6,off=offsets[i];
+  /* Avoid dependence on host support for enormous sparse file offsets. */
+  if(off==INT64_MAX&&method<3&&origin==0&&(uint64_t)LONG_MAX==(uint64_t)INT64_MAX)continue;
+  int valid=method<3&&off>=-origin&&off<=LONG_MAX-origin;
+  assert(file_seek(&guest,off,method,&result)==valid);
+  if(valid){assert(result==(uint64_t)(origin+off));assert(ftell(f)==(long)result);}
+  else{assert(result==UINT64_MAX&&ftell(f)==3);assert(last_error==(method>2?87:131));}
+ }
+ assert(!fseek(f,3,SEEK_SET));uint64_t result;
+ assert(file_seek(&guest,-2,2,&result)&&result==4&&fgetc(f)=='e');
+ assert(!fclose(f));
+}
 static void file_fixture(void){
+ file_seek_boundary_fixture();
  char path[512];
  assert(resource_path("models\\gta3.img",path,sizeof path)&&!strcmp(path,"models/gta3.img"));
  assert(resource_path("C:\\games\\Grand Theft Auto San Andreas\\data\\gta.dat",path,sizeof path)&&!strcmp(path,"data/gta.dat"));
