@@ -345,6 +345,45 @@ static uint32_t kernel_fixture_call(const char*name,const uint32_t*args,unsigned
  for(unsigned i=0;i<n;i++)write32(sp+4*i,args[i]);
  uint32_t token=kernel_export(name);assert(token&&api_call(token,1)==1&&!fault&&r[4]==sp+4*n);return r[0];
 }
+/* LCMapString must read the full argument frame, including the ignored locale,
+ * before changing last_error or output. Cover every truncated upper edge and
+ * retry through direct and thunk calls, for both encodings and case modes. */
+static void lcmap_argument_fault_fixture(void){
+ base=0x400000;size=64;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);
+ fault=0;import_count=api_calls=0;memset(r,0,sizeof r);
+ for(unsigned wide=0;wide<2;wide++){
+  uint32_t token=kernel_export(wide?"LCMapStringW":"LCMapStringA");assert(token);
+  for(unsigned direct=0;direct<2;direct++)for(unsigned mode=0x100;mode<=0x200;mode+=0x100){
+   unsigned offset=direct?0:4,bytes=offset+24,w=wide?2:1;
+   uint32_t args[6]={0x409,mode,base,1,base+32,1},next=base+16;
+   uint8_t frame[28]={0};for(unsigned j=0;j<offset;j++)frame[j]=next>>(8*j);
+   for(unsigned j=0;j<24;j++)frame[offset+j]=args[j/4]>>(8*(j%4));
+   for(unsigned avail=0;avail<bytes;avail++){
+    memset(image,0,size);image[0]=mode==0x100?'A':'a';memset(image+32,0xa5,16);
+    memcpy(stack+STACKSIZE-avail,frame,avail);r[4]=BASESTACK+STACKSIZE-avail;ip=base+8;
+    uint32_t saved[8];memcpy(saved,r,sizeof r);unsigned calls=api_calls;
+    last_error=123;fault=0;
+    assert(!api_call(token,direct)&&fault&&last_error==123&&ip==base+8&&api_calls==calls&&!memcmp(saved,r,sizeof r));
+    for(unsigned j=0;j<16;j++)assert(image[32+j]==0xa5);
+    fault=0;r[4]=BASESTACK+STACKSIZE-bytes;memcpy(stack+STACKSIZE-bytes,frame,bytes);
+    assert(api_call(token,direct)==1&&!fault&&r[0]==1&&r[4]==BASESTACK+STACKSIZE&&api_calls==calls+1&&last_error==123);
+    assert(ip==(direct?base+8:next));
+    assert(image[32]==(mode==0x100?'a':'A'));if(wide)assert(image[33]==0);
+    for(unsigned j=w;j<16;j++)assert(image[32+j]==0xa5);
+   }
+  }
+  /* Only locale is unmapped below the stack; every other argument is valid. */
+  uint32_t args[6]={0x409,0x100,base,1,base+32,1};
+  memset(image,0,size);image[0]='A';memset(image+32,0xa5,16);
+  fault=0;for(unsigned j=1;j<6;j++)write32(BASESTACK+4*(j-1),args[j]);
+  r[4]=BASESTACK-4;ip=base+8;last_error=123;
+  uint32_t saved[8];memcpy(saved,r,sizeof r);unsigned calls=api_calls;
+  assert(!api_call(token,1)&&fault&&last_error==123&&ip==base+8&&api_calls==calls&&!memcmp(saved,r,sizeof r));
+  for(unsigned j=0;j<16;j++)assert(image[32+j]==0xa5);
+  fault=0;
+ }
+ free(image);free(stack);image=stack=NULL;size=0;
+}
 static void file_fixture(void){
  char path[512];
  assert(resource_path("models\\gta3.img",path,sizeof path)&&!strcmp(path,"models/gta3.img"));
@@ -819,4 +858,4 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();lcmap_argument_fault_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
