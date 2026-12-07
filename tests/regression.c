@@ -867,26 +867,35 @@ static void imul_immediate_value_fixture(void){
   {0x00010000u,0x00010000u,0x00000000u,1},
   {0xffffffffu,0x80000000u,0x80000000u,1},
   {0x00000001u,0x80000000u,0x80000000u,0},
-  {0x00000003u,0x12345678u,0x369d0368u,0}
+  {0x00000003u,0x12345678u,0x369d0368u,0},
+  {0x7fffffffu,0x00000001u,0x7fffffffu,0},
+  {0x7fffffffu,0xffffffffu,0x80000001u,0},
+  {0x40000000u,0x00000002u,0x80000000u,1},
+  {0xc0000000u,0x00000002u,0x80000000u,0},
+  {0xbfffffffu,0x00000002u,0x7ffffffeu,1},
+  {0x80000000u,0x80000000u,0x00000000u,1},
+  {0x7fffffffu,0x7fffffffu,0x00000001u,1}
  };
  uint8_t code[6];
  for(unsigned wide=0;wide<2;wide++)for(unsigned k=0;k<sizeof cases/sizeof cases[0];k++){
-  if(!wide&&k>=8)continue;
+  if(!wide&&cases[k].immediate>0x7fu&&cases[k].immediate<0xffffff80u)continue;
   for(unsigned dst=0;dst<8;dst++)for(unsigned src=0;src<8;src++)for(unsigned flags=0;flags<128;flags++){
    unsigned len=wide?6:3,op=wide?0x69:0x6b;
    code[0]=(uint8_t)op;code[1]=(uint8_t)(0xc0|(dst<<3)|src);
    for(unsigned j=0;j<4;j++)code[2+j]=(uint8_t)(cases[k].immediate>>(8*j));
+   uint8_t saved[sizeof code];memcpy(saved,code,sizeof saved);
    base=0x400000;image=code;size=len;ip=base;fault=0;
    for(unsigned j=0;j<8;j++)r[j]=0x12345670u+j;
    r[src]=cases[k].source;
    uint32_t expected[8];memcpy(expected,r,sizeof expected);expected[dst]=cases[k].result;
    cflag=flags&1;zflag=flags>>1&1;sflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
    unsigned old_steps=steps,old_trace=trace_count,overflow=cases[k].overflow;
+   TraceEntry prior[TRACE_LEN];memcpy(prior,trace_ring,sizeof prior);
    assert(step()&&!fault&&ip==base+len&&!memcmp(r,expected,sizeof expected));
    assert(cflag==overflow&&oflag==overflow&&zflag==(flags>>1&1)&&sflag==(flags>>2&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
    assert(steps==old_steps+1&&trace_count==old_trace+1);
-   TraceEntry *entry=&trace_ring[old_trace%TRACE_LEN];
-   assert(entry->from==base&&entry->to==base+len&&entry->op==op&&entry->flags==((flags&6)|overflow|(overflow<<3)));
+   prior[old_trace%TRACE_LEN]=(TraceEntry){base,base+len,op,(flags&6)|overflow|(overflow<<3)};
+   assert(!memcmp(prior,trace_ring,sizeof prior)&&!memcmp(code,saved,sizeof code));
   }
  }
  image=NULL;size=0;fault=0;
