@@ -1284,6 +1284,14 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  goto completed;
  }
  if(repeat==0xf3&&op==0x90&&!os16&&!fs)goto completed;
+ if(repeat==0xf3&&op==0x0f){ /* POPCNT r16/r32, r/m16/r/m32 */
+  unsigned ext=byte();if(fault){ip=start;goto completed;}if(ext!=0xb8)goto unsupported;
+  m=byte();if(fault){ip=start;goto completed;}o=decode(m,fs);if(fault){ip=start;goto completed;}
+  v=os16?get16(o):get(o);if(fault){ip=start;goto completed;}
+  unsigned count=0;for(uint32_t bits=v;bits;bits&=bits-1)count++;
+  g=m>>3&7;if(os16)put16((Operand){1,g,0},count);else r[g]=count;
+  zflag=v==0;cflag=sflag=oflag=pflag=aflag=0;goto completed;
+ }
  if(repeat)goto unsupported;
  if(op==0xd5){ /* AAD imm8 always operates on AX. */
   unsigned radix=byte();
