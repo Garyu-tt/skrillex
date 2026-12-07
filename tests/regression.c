@@ -971,4 +971,39 @@ static void pe_import_empty_name_fixture(void){
  imports[0]=old_import;import_count=old_count;fault=old_fault;
  image=old_image;base=old_base;size=old_size;imports_rva=old_rva;imports_size=old_bytes;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());pe_import_span_fixture();pe_import_ordinal_fixture();pe_import_slot_fixture();pe_import_capacity_fixture();pe_import_empty_name_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* A second descriptor is independent of the first. A missing directory
+ * terminator is a failure, but earlier accepted import slots stay committed. */
+static void pe_import_two_descriptors_fixture(void){
+ uint8_t data[256];uint8_t *old_image=image;
+ uint32_t old_base=base,old_size=size,old_rva=imports_rva,old_bytes=imports_size;
+ unsigned old_count=import_count;int old_fault=fault;Import saved[2]={imports[0],imports[1]};
+ const Import sentinel={"old.dll","OldName",99};
+ image=data;base=0x400000;size=sizeof data;imports_rva=8;
+ for(unsigned fallback=0;fallback<4;fallback++)for(unsigned named=0;named<4;named++)for(unsigned mode=0;mode<4;mode++){
+  memset(data,0,sizeof data);imports[0]=imports[1]=sentinel;import_count=0;fault=0;
+  imports_size=mode==3?40:60;
+  for(unsigned j=0;j<2;j++){
+   uint32_t d=8+20*j,lookup=80+8*j,iat=104+8*j,dll=128+16*j,hint=176+16*j;
+   uint32_t entry=(named&(1u<<j))?hint:0x80000000u|(7+j);
+   write32(base+d,(fallback&(1u<<j))?0:lookup);write32(base+d+12,dll);write32(base+d+16,iat);
+   write32(base+lookup,entry);write32(base+iat,entry);
+   memcpy(data+dll,j?"second.dll":"first.dll",j?11:10);
+   memcpy(data+hint+2,j?"Second":"First",j?7:6);
+  }
+  if(mode==1)write32(base+28+12,0); /* malformed second descriptor */
+  if(mode==2)write32(base+48+4,1); /* malformed final terminator */
+  unsigned accepted=mode==1?1:2;
+  uint8_t expected[sizeof data];memcpy(expected,data,sizeof data);
+  for(unsigned j=0;j<accepted;j++)for(unsigned b=0;b<4;b++)expected[104+8*j+b]=(uint8_t)((APITOKEN+4*j)>>(8*b));
+  assert(bind_imports()==(mode==0));assert(!fault&&import_count==accepted);
+  assert(!memcmp(data,expected,sizeof data));
+  for(unsigned j=0;j<2;j++){
+   Import x=imports[j];
+   if(j<accepted)assert(x.dll==(char*)data+128+16*j&&x.name==((named&(1u<<j))?(char*)data+178+16*j:NULL)&&x.ordinal==((named&(1u<<j))?0u:7+j));
+   else assert(x.dll==sentinel.dll&&x.name==sentinel.name&&x.ordinal==sentinel.ordinal);
+  }
+ }
+ imports[0]=saved[0];imports[1]=saved[1];import_count=old_count;fault=old_fault;
+ image=old_image;base=old_base;size=old_size;imports_rva=old_rva;imports_size=old_bytes;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());pe_import_span_fixture();pe_import_ordinal_fixture();pe_import_slot_fixture();pe_import_capacity_fixture();pe_import_empty_name_fixture();pe_import_two_descriptors_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
