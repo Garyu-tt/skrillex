@@ -821,11 +821,13 @@ static void rep_scas_restart_fixture(void){
 }
 /* A missing 0F extension byte must stop before dispatch and permit retry. */
 static void extension_fetch_restart_fixture(void){
+ const uint32_t leaves[]={0,1,2,UINT32_MAX};
  uint8_t code[3];base=0x400000;image=code;
- for(unsigned prefixed=0;prefixed<2;prefixed++)for(unsigned flags=0;flags<128;flags++){
-  unsigned len=0;if(prefixed)code[len++]=0x64;code[len++]=0x0f;code[len++]=0x31;
+ for(unsigned mode=0;mode<5;mode++)for(unsigned prefixed=0;prefixed<2;prefixed++)for(unsigned flags=0;flags<128;flags++){
+  unsigned len=0;if(prefixed)code[len++]=0x64;code[len++]=0x0f;code[len++]=mode?0xa2:0x31;
   uint8_t original[3];memcpy(original,code,len);
   for(unsigned j=0;j<8;j++)r[j]=0xa5a5a5a5u+j;
+  if(mode)r[0]=leaves[mode-1];
   uint32_t expected[8];memcpy(expected,r,sizeof expected);
   cflag=flags&1;zflag=flags>>1&1;sflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
   unsigned old_steps=steps,old_trace=trace_count;
@@ -835,7 +837,10 @@ static void extension_fetch_restart_fixture(void){
   assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_ring,trace_before,sizeof trace_before));
   assert(!memcmp(code,original,len));
   assert(cflag==(flags&1)&&zflag==(flags>>1&1)&&sflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
-  uint64_t ticks=guest_ticks();expected[0]=(uint32_t)ticks;expected[2]=(uint32_t)(ticks>>32);
+  if(!mode){uint64_t ticks=guest_ticks();expected[0]=(uint32_t)ticks;expected[2]=(uint32_t)(ticks>>32);}
+  else if(mode==1){expected[0]=1;expected[1]=0x6c65746e;expected[2]=0x49656e69;expected[3]=0x756e6547;}
+  else if(mode==2){expected[0]=0x600;expected[1]=0;expected[2]=0x111;expected[3]=0;}
+  else{for(unsigned j=0;j<4;j++)expected[j]=0;}
   size=len;fault=0;
   assert(step()&&!fault&&ip==base+len&&!memcmp(r,expected,sizeof expected));
   assert(steps==old_steps+1&&trace_count==old_trace+1);
