@@ -822,7 +822,8 @@ static void rep_scas_restart_fixture(void){
 /* Segment overrides are ignored for short register XCHG and accumulator NOP. */
 static void xchg_ax_short_fixture(void){
  uint8_t old_teb[sizeof teb];memcpy(old_teb,teb,sizeof teb);
- for(unsigned mode=0;mode<5;mode++)for(unsigned g=0;g<8;g++)for(unsigned seed=0;seed<128;seed++){
+ static const uint32_t patterns[][2]={{0x00000000u,0xffffffffu},{0xffff0000u,0x0000ffffu},{0x80007fffu,0x7fff8000u},{0xaaaaaaaau,0x55555555u},{0x12345678u,0x12345678u}};
+ for(unsigned mode=0;mode<5;mode++)for(unsigned g=0;g<8;g++)for(unsigned p=0;p<sizeof patterns/sizeof patterns[0];p++)for(unsigned seed=0;seed<128;seed++){
   uint8_t opcode=(uint8_t)(0x90+g),code[3]={opcode,0,0};unsigned len=1;
   if(mode==1){code[0]=0x64;code[1]=opcode;len=2;}
   if(mode==2){code[0]=0x66;code[1]=opcode;len=2;}
@@ -831,7 +832,8 @@ static void xchg_ax_short_fixture(void){
   uint8_t saved_code[sizeof code];memcpy(saved_code,code,sizeof code);
   image=code;base=0x400000;size=len;
   for(unsigned j=0;j<8;j++)r[j]=0x12340000u*(j+1)+0xab00u+j;
-  uint32_t expected[8];memcpy(expected,r,sizeof expected);
+  r[0]=patterns[p][0];if(g)r[g]=patterns[p][1];
+  uint32_t original[8],expected[8];memcpy(original,r,sizeof original);memcpy(expected,r,sizeof expected);
   uint32_t mask=mode>=2?65535u:UINT32_MAX;
   expected[0]=(r[0]&~mask)|(r[g]&mask);
   expected[g]=(r[g]&~mask)|(r[0]&mask);
@@ -844,6 +846,15 @@ static void xchg_ax_short_fixture(void){
   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
   assert(steps==old_steps+1&&trace_count==old_trace+1);
   unsigned slot=old_trace%TRACE_LEN;const TraceEntry *entry=&trace_ring[slot];
+  assert(entry->from==base&&entry->to==base+len&&entry->op==opcode&&entry->flags==(seed&15));
+  for(unsigned j=0;j<TRACE_LEN;j++)if(j!=slot)assert(!memcmp(&history[j],&trace_ring[j],sizeof history[j]));
+  // Applying the same exchange again restores the complete register file.
+  history[slot]=*entry;
+  ip=base;
+  assert(step()&&!fault&&ip==base+len&&!memcmp(original,r,sizeof original));
+  assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+  assert(steps==old_steps+2&&trace_count==old_trace+2);
+  slot=(old_trace+1)%TRACE_LEN;entry=&trace_ring[slot];
   assert(entry->from==base&&entry->to==base+len&&entry->op==opcode&&entry->flags==(seed&15));
   for(unsigned j=0;j<TRACE_LEN;j++)if(j!=slot)assert(!memcmp(&history[j],&trace_ring[j],sizeof history[j]));
   assert(!memcmp(saved_code,code,sizeof code));
