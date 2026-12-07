@@ -15,12 +15,14 @@ def main(fragment, original, control, source="fragment_read.S", assembler_opts=(
         pe, = struct.unpack_from("<I", image, 60)
         section = pe + 24 + 240
         size, offset = struct.unpack_from("<II", image, section+16)
-        assert size == offset == 512 and len(image) == 1024
+        if size != 512 or offset != 512 or len(image) != 1024:
+            raise ValueError("unexpected EFI control image geometry")
         if source == "subdir_read.S":
             size = 1024  # Two file sectors within the original single RX page.
             struct.pack_into("<I", image, section+16, size)
             struct.pack_into("<I", image, pe+24+4, size)
-        assert len(code) <= size
+        if not code or len(code) > size:
+            raise ValueError("EFI probe code must be nonempty and fit its section")
         struct.pack_into("<I", image, section+8, len(code))
         image[offset:] = code.ljust(size, bytes(1))
         probe = root/"fragment.efi"
