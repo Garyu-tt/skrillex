@@ -554,6 +554,27 @@ static void d3d_fixture(void){
  assert(dxt_texel(bc1,FMT_DXT1,0)==0&&dxt_texel(bc1,FMT_DXT1,1)==0xff7f7f7f);
  uint8_t bc3[16]={10,20,0x3e,0,0,0,0,0,0,0xf8,0,0,0,0,0,0};
  assert(dxt_texel(bc3,FMT_DXT5,0)==0x00ff0000&&dxt_texel(bc3,FMT_DXT5,1)==0xffff0000);
+ /* Constant red color block isolates alpha and checks RGB preservation. */
+ {
+  uint8_t block[16]={0,0,0,0,0,0,0,0,0,0xf8,0,0,0,0,0,0};
+  for(unsigned a=0;a<256;a++)for(unsigned b=0;b<256;b++){
+   unsigned palette[8]={a,b,0,0,0,0,0,255};
+   unsigned denominator=a>b?7:5;
+   for(unsigned j=1;j<denominator;j++)palette[j+1]=(a*(denominator-j)+b*j)/denominator;
+   block[0]=(uint8_t)a;block[1]=(uint8_t)b;
+   for(unsigned phase=0;phase<8;phase++){
+    uint64_t selectors=0;
+    for(unsigned i=0;i<16;i++)selectors|=(uint64_t)((i+phase)%8)<<(3*i);
+    for(unsigned j=0;j<6;j++)block[2+j]=(uint8_t)(selectors>>(8*j));
+    for(unsigned i=0;i<16;i++)assert(dxt_texel(block,FMT_DXT5,i)==((uint32_t)palette[(i+phase)%8]<<24|0x00ff0000u));
+   }
+  }
+  /* Every alpha nibble at every texel, including high/low nibble ordering. */
+  for(unsigned phase=0;phase<16;phase++){
+   for(unsigned j=0;j<8;j++)block[j]=(uint8_t)(((2*j+phase)%16)|(((2*j+1+phase)%16)<<4));
+   for(unsigned i=0;i<16;i++)assert(dxt_texel(block,FMT_DXT3,i)==((uint32_t)(((i+phase)%16)*17)<<24|0x00ff0000u));
+  }
+ }
  /* Full mip chain: each level has its own native block layout. */
  assert(mip_count(8,8)==4&&mip_offset(8,8,FMT_DXT1,4)==56);
  assert(mip_offset(8,8,21,4)==340);
