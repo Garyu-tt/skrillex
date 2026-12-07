@@ -845,10 +845,10 @@ static void extension_fetch_restart_fixture(void){
  }
  image=NULL;size=0;fault=0;
 }
-/* Missing LOCK opcode or 0F extension must stop before dispatch and permit retry. */
+/* Missing LOCK opcode, extension, addressing bytes or XADD operand must permit retry. */
 static void lock_fetch_restart_fixture(void){
  uint8_t code[32],original[32];base=0x400000;image=code;
- for(unsigned word=0;word<2;word++)for(unsigned cut=1;cut<=2;cut++)for(unsigned flags=0;flags<128;flags++){
+ for(unsigned word=0;word<2;word++)for(unsigned cut=1;cut<=8;cut++)for(unsigned flags=0;flags<128;flags++){
   memset(code,0,sizeof code);unsigned len=0;if(word)code[len++]=0x66;
   const uint8_t instruction[]={0xf0,0x0f,0xc1,0x0d,0x10,0x00,0x40,0x00};memcpy(code+len,instruction,sizeof instruction);len+=sizeof instruction;code[16]=10;
   memcpy(original,code,sizeof code);
