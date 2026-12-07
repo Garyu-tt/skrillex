@@ -819,4 +819,39 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+
+/* Unmapped argument/name bytes stop without changing LastError or retiring the API.
+ * Fully mapped but invalid names retain ordinary Win32 model errors. */
+static void file_name_fault_fixture(void){
+ const char*names[]={"CreateFileA","CreateFileW","GetFileAttributesA","GetFileAttributesW"};
+ const char valid[]="valid.dat";
+ base=0x400000;size=128;image=calloc(1,128);stack=calloc(1,STACKSIZE);assert(image&&stack);
+ GuestFile prior[FILE_MAX];memcpy(prior,files,sizeof prior);unsigned serial=file_serial;
+ for(unsigned which=0;which<4;which++)for(unsigned direct=0;direct<2;direct++){
+  unsigned wide=which&1,argc=which<2?7:1,width=wide?2:1,bytes=sizeof valid*width;
+  uint32_t token=kernel_export(names[which]);assert(token);
+  for(unsigned available=0;available<bytes;available++){
+   memset(image,0x5a,128);for(unsigned j=0;j<sizeof valid;j++){image[64+j*width]=(uint8_t)valid[j];if(wide)image[65+j*width]=0;}
+   size=64+available;fault=0;last_error=0x1234;ip=0x44556677;r[0]=0xaabbccdd;
+   uint32_t sp=BASESTACK+STACKSIZE-256;r[4]=sp;unsigned calls=api_calls;
+   if(!direct)write32(sp,0x11223344);
+   uint32_t args[]={base+64,0x80000000,1,0,3,0,0};
+   for(unsigned j=0;j<argc;j++)write32(sp+4*(!direct+j),args[j]);
+   uint8_t saved[128];memcpy(saved,image,sizeof saved);
+   assert(!api_call(token,direct)&&fault&&last_error==0x1234&&ip==0x44556677&&r[0]==0xaabbccdd&&r[4]==sp&&api_calls==calls);
+   assert(file_serial==serial&&!memcmp(files,prior,sizeof prior)&&!memcmp(image,saved,sizeof saved));
+   size=64+bytes;fault=0;
+   assert(api_call(token,direct)==1&&!fault&&last_error==2&&r[0]==UINT32_MAX&&r[4]==sp+4*(argc+!direct)&&api_calls==calls+1);
+   assert(ip==(direct?0x44556677u:0x11223344u)&&file_serial==serial&&!memcmp(files,prior,sizeof prior)&&!memcmp(image,saved,sizeof saved));
+  }
+  for(unsigned available=0;available<4;available++){
+   memset(stack,0,STACKSIZE);size=128;uint32_t sp=BASESTACK+STACKSIZE-available-4*(!direct);r[4]=sp;
+   fault=0;last_error=0x1234;ip=0x44556677;r[0]=0xaabbccdd;unsigned calls=api_calls;
+   if(!direct)write32(sp,0x11223344);
+   assert(!api_call(token,direct)&&fault&&last_error==0x1234&&r[4]==sp&&r[0]==0xaabbccdd&&ip==0x44556677&&api_calls==calls);
+   assert(file_serial==serial&&!memcmp(files,prior,sizeof prior));
+  }
+ }
+ free(image);free(stack);image=stack=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();file_name_fault_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
