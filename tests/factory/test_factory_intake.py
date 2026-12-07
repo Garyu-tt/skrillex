@@ -105,6 +105,37 @@ class HelperIndex(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     helper_index(invalid)
 
+    def test_evidence_container_and_entry_shape(self):
+        for value in (None, True, 1, 1.0, "", {}, "R1"):
+            with self.subTest(container=value):
+                invalid = copy.deepcopy(self.coverage)
+                invalid["evidence"] = value
+                with self.assertRaises(ValueError):
+                    helper_index(invalid)
+        for value in (None, True, 1, 1.0, "", [], "R1"):
+            with self.subTest(entry=value):
+                invalid = copy.deepcopy(self.coverage)
+                invalid["evidence"] = [value]
+                with self.assertRaises(ValueError):
+                    helper_index(invalid)
+        for key in self.coverage["evidence"][0]:
+            with self.subTest(missing=key):
+                invalid = copy.deepcopy(self.coverage)
+                del invalid["evidence"][0][key]
+                with self.assertRaises(ValueError):
+                    helper_index(invalid)
+        invalid = copy.deepcopy(self.coverage)
+        del invalid["evidence"]
+        with self.assertRaises(ValueError):
+            helper_index(invalid)
+        self.assertEqual(len(helper_index(self.coverage)), 3)
+        empty = copy.deepcopy(self.coverage)
+        empty["qualified"] = {}
+        empty["qualified_names"] = 0
+        empty["catalog_helpers"] = 1
+        empty["evidence"] = []
+        self.assertEqual(lookup_helper("csrr", helper_index(empty))["status"], "not_qualified")
+
     def test_invalid_evidence(self):
         for key, value in (("helpers", 1), ("cases_per_host", 0),
                            ("receipt_sha256", "not-a-digest")):
