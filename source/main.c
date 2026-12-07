@@ -1307,7 +1307,13 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  }
  if(op>=0xd8&&op<=0xdf&&!os16){if(!fp_step(op,fs))goto unsupported;goto completed;}
  if(op==0x9b&&!os16)goto completed;
- if(op==0xf5){cflag^=1u;goto completed;} /* CMC: operand size and segment do not affect CF. */
+ /* Flag-only instructions ignore operand-size and segment overrides. */
+ if(op==0xf5||op==0xf8||op==0xf9||op==0xfc||op==0xfd){
+  if(op==0xf5)cflag^=1u;
+  else if(op==0xf8||op==0xf9)cflag=op&1u;
+  else dflag=op&1u;
+  goto completed;
+ }
  if(os16){if(!step16(op,fs))goto unsupported;goto completed;}
  if(op>=0x50&&op<=0x57&&!fs){v=r[op-0x50];push(v);}
  else if(op>=0x58&&op<=0x5f&&!fs){v=pop();r[op-0x58]=v;}
@@ -1317,7 +1323,7 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  else if(op>=0x91&&op<=0x97&&!fs){g=op&7;v=r[0];r[0]=r[g];r[g]=v;}
  else if(op>=0xb0&&op<=0xb7){o=(Operand){1,op&7,0};put8(o,byte());}
  else switch(op){
- case 0x90:if(fs)goto unsupported;break;case 0xfc:dflag=0;break;case 0xfd:dflag=1;break;case 0xf8:cflag=0;break;case 0xf9:cflag=1;break;
+ case 0x90:if(fs)goto unsupported;break;
  case 0x60:v=r[4];for(unsigned j=0;j<8;j++)push(j==4?v:r[j]);break;
  case 0x61:for(int j=7;j>=0;j--){v=pop();if(j!=4)r[j]=v;}break;
  case 0xe0:case 0xe1:case 0xe2:case 0xe3:v=(uint32_t)(int32_t)(int8_t)byte();if(op!=0xe3)r[1]=gs(r[1],1);if(op==0xe3?!r[1]:r[1]&&(op==0xe2||(op==0xe1?zflag:!zflag)))ip=ga(ip,v);break;
