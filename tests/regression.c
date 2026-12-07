@@ -345,6 +345,38 @@ static uint32_t kernel_fixture_call(const char*name,const uint32_t*args,unsigned
  for(unsigned i=0;i<n;i++)write32(sp+4*i,args[i]);
  uint32_t token=kernel_export(name);assert(token&&api_call(token,1)==1&&!fault&&r[4]==sp+4*n);return r[0];
 }
+/* GetConsoleMode must not change output or LastError on an unreadable
+ * argument frame or thunk return slot. Existing handle/mode policy unchanged. */
+static void consolemode_fault_fixture(void){
+ base=0x400000;size=64;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);
+ fault=0;import_count=api_calls=0;memset(r,0,sizeof r);
+ uint8_t saved_live[sizeof std_live];memcpy(saved_live,std_live,sizeof std_live);
+ for(unsigned i=0;i<3;i++)std_live[i]=1;
+ uint32_t token=kernel_export("GetConsoleMode");assert(token);
+ for(unsigned direct=0;direct<2;direct++)for(unsigned h=0;h<4;h++){
+  unsigned off=direct?0:4,bytes=off+8;uint32_t handle=h?0x10000+h:0xdead,next=base+16;
+  uint8_t frame[12]={0};
+  for(unsigned i=0;i<off;i++)frame[i]=next>>(8*i);
+  for(unsigned i=0;i<4;i++){frame[off+i]=handle>>(8*i);frame[off+4+i]=(base+32)>>(8*i);}
+  for(unsigned avail=0;avail<bytes;avail++){
+   memset(image,0xa5,size);memcpy(stack+STACKSIZE-avail,frame,avail);r[4]=BASESTACK+STACKSIZE-avail;ip=base+8;last_error=123;fault=0;
+   uint32_t saved[8];memcpy(saved,r,sizeof r);unsigned calls=api_calls;
+   assert(!api_call(token,direct)&&fault&&last_error==123&&ip==base+8&&api_calls==calls&&!memcmp(saved,r,sizeof r));
+   for(unsigned j=0;j<size;j++)assert(image[j]==0xa5);
+   fault=0;r[4]=BASESTACK+STACKSIZE-bytes;memcpy(stack+STACKSIZE-bytes,frame,bytes);
+   assert(api_call(token,direct)&&!fault&&r[0]==(h!=0)&&r[4]==BASESTACK+STACKSIZE&&api_calls==calls+1&&last_error==(h?123u:6u));
+   assert(ip==(direct?base+8:next));assert(read32(base+32)==(h?(h==1?7u:3u):0xa5a5a5a5u));
+   for(unsigned j=0;j<size;j++)if(j<32||j>=36)assert(image[j]==0xa5);
+  }
+ }
+ for(unsigned h=0;h<4;h++){
+  memset(image,0xa5,size);fault=0;write32(BASESTACK,h?0x10000+h:0xdead);write32(BASESTACK+4,base+32);
+  r[4]=BASESTACK-4;ip=base+8;last_error=123;unsigned calls=api_calls;uint32_t saved[8];memcpy(saved,r,sizeof r);
+  assert(!api_call(token,0)&&fault&&last_error==123&&ip==base+8&&api_calls==calls&&!memcmp(saved,r,sizeof r));
+  for(unsigned j=0;j<size;j++)assert(image[j]==0xa5);
+ }
+ memcpy(std_live,saved_live,sizeof std_live);free(image);free(stack);image=stack=NULL;size=0;fault=0;
+}
 static void file_fixture(void){
  char path[512];
  assert(resource_path("models\\gta3.img",path,sizeof path)&&!strcmp(path,"models/gta3.img"));
@@ -819,4 +851,4 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();consolemode_fault_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
