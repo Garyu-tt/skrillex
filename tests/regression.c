@@ -833,4 +833,15 @@ static void pe_directory_count_fixture(void){
   else{assert(rva==0x12345678u&&bytes==0x87654321u);}
  }
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());pe_directory_count_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+static void pe_header_span_fixture(void){
+ for(unsigned off=64;off<=1024;off*=2)for(unsigned os=96;os<=512;os+=8)for(unsigned n=1;n<=96;n++){
+  uint32_t end=off+24+os+40*n;
+  assert(!pe_header_span(off,os,n,end-1,end));
+  assert(pe_header_span(off,os,n,end,end));
+  assert(pe_header_span(off,os,n,end+1,end+1));
+  assert(!pe_header_span(off,os,n,end+1,end));
+ }
+ assert(!pe_header_span(UINT32_MAX,512,96,UINT32_MAX,UINT32_MAX));
+ assert(!pe_header_span(64,96,1,0,4096));
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());pe_header_span_fixture();pe_directory_count_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
