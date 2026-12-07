@@ -1045,8 +1045,8 @@ static void mov_sib_destination_boundary_fixture(void){
  uint8_t code[12],saved_teb[sizeof teb];memcpy(saved_teb,teb,sizeof teb);
  stack=calloc(1,STACKSIZE);assert(stack);image=code;base=0x400000;
  for(unsigned width=1;width<=4;width*=2)for(unsigned prefix=0;prefix<(width==4?2u:3u);prefix++)
- for(unsigned form=0;form<3;form++)for(unsigned flags=0;flags<128;flags++){
-  unsigned len=0,op=width==1?0xc6:0xc7;
+ for(unsigned form=0;form<3;form++)for(unsigned shift=0;shift<4;shift++)for(unsigned flags=0;flags<128;flags++){
+  unsigned len=0,op=width==1?0xc6:0xc7,scale=1u<<shift;
   if(prefix==1)code[len++]=0x64;
   if(width!=4)code[len++]=0x66;
   if(prefix==2)code[len++]=0x64;
@@ -1054,13 +1054,13 @@ static void mov_sib_destination_boundary_fixture(void){
   uint32_t end=prefix?(uint32_t)sizeof teb:BASESTACK+STACKSIZE;
   uint32_t target=end-width+1;
   for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
-  r[1]=3;r[0]=target+13;
-  if(form==0){code[len++]=0x44;code[len++]=0x08;code[len++]=0xf0;}
-  else{code[len++]=form==1?0x84:0x04;code[len++]=form==1?0x08:0x0d;
-   uint32_t disp=form==1?UINT32_C(0xfffffff0):target-3;
+  r[1]=3;r[0]=target+16-3*scale;
+  if(form==0){code[len++]=0x44;code[len++]=(uint8_t)(0x08|(shift<<6));code[len++]=0xf0;}
+  else{code[len++]=form==1?0x84:0x04;code[len++]=(uint8_t)((form==1?0x08:0x0d)|(shift<<6));
+   uint32_t disp=form==1?UINT32_C(0xfffffff0):target-3*scale;
    for(unsigned j=0;j<4;j++)code[len++]=(uint8_t)(disp>>(8*j));}
   for(unsigned j=0;j<width;j++)code[len++]=(uint8_t)(0x89abcdefu>>(8*j));
-  uint8_t *dest=prefix?teb+sizeof teb-8:stack+STACKSIZE-8,saved[8],original[12];
+  uint8_t *dest=prefix?teb+sizeof teb-16:stack+STACKSIZE-16,saved[16],original[12];
   memset(dest,0xa5,sizeof saved);memcpy(saved,dest,sizeof saved);memcpy(original,code,len);
   uint32_t before[8];memcpy(before,r,sizeof before);
   cflag=flags&1;zflag=flags>>1&1;sflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
@@ -1071,7 +1071,7 @@ static void mov_sib_destination_boundary_fixture(void){
   assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_ring,trace_before,sizeof trace_before));
   assert(cflag==(flags&1)&&zflag==(flags>>1&1)&&sflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
   r[1]--;before[1]--;fault=0;
-  for(unsigned j=0;j<width;j++)saved[8-width+j]=(uint8_t)(0x89abcdefu>>(8*j));
+  for(unsigned j=0;j<width;j++)saved[17-width-scale+j]=(uint8_t)(0x89abcdefu>>(8*j));
   assert(step()&&!fault&&ip==base+len&&!memcmp(r,before,sizeof before)&&!memcmp(dest,saved,sizeof saved)&&!memcmp(code,original,len));
   trace_before[old_trace%TRACE_LEN]=(TraceEntry){base,base+len,op,flags&15};
   assert(steps==old_steps+1&&trace_count==old_trace+1&&!memcmp(trace_ring,trace_before,sizeof trace_before));
