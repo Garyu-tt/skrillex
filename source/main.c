@@ -1081,6 +1081,7 @@ static int d3d_call(const char*n,unsigned*argc,uint32_t*ret){
  }
  if(!strcmp(n,"SetRenderState")||!strcmp(n,"GetRenderState")){
   *argc=3;unsigned state=arg(1),v=arg(2);unsigned*slot=state==7?&depth_enable:state==14?&depth_write:state==23?&depth_func:state==15?&alpha_test:state==19?&blend_src:state==20?&blend_dst:state==24?&alpha_ref:state==25?&alpha_func:state==27?&alpha_blend:state==168?&color_mask:state==171?&blend_op:state==137?&lighting:state==139?&ambient_light:state==143?&normalize_normals:NULL;
+  if(fault)return 0;
   if(!slot)return 1;
   if(!strcmp(n,"GetRenderState")){write32(v,*slot);*ret=0;return !fault;}
   if(state==23||state==25){if(v<1||v>8)return 1;}
