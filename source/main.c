@@ -216,7 +216,8 @@ static int cmpxchg8b(unsigned fs){
  return !fault;
 }
 static int step16(unsigned op,unsigned fs){unsigned m,g;uint32_t a,b,v;Operand o;
- if(op>=0x90&&op<=0x97&&!fs){g=op&7;v=r[0];put16((Operand){1,0,0},r[g]);put16((Operand){1,g,0},v);return 1;}
+ /* Short AX exchanges have no memory operand: FS is ignored. */
+ if(op>=0x90&&op<=0x97){g=op&7;v=r[0];put16((Operand){1,0,0},r[g]);put16((Operand){1,g,0},v);return 1;}
  if(op>=0xb8&&op<=0xbf){put16((Operand){1,op&7,0},imm16());return !fault;}
  if(op>=0x50&&op<=0x57){v=r[op-0x50]&65535;r[4]=gs(r[4],2);put16((Operand){0,0,r[4]},v);return !fault;}
  if(op>=0x58&&op<=0x5f){v=get16((Operand){0,0,r[4]});r[4]=ga(r[4],2);put16((Operand){1,op-0x58,0},v);return !fault;}
