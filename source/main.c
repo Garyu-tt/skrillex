@@ -1305,7 +1305,9 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
   else put(dst,alu(group?5:0,get(dst),1));
   cflag=old;goto completed;
  }
- if(op>=0xd8&&op<=0xdf&&!os16){if(!fp_step(op,fs))goto unsupported;goto completed;}
+ /* All currently modeled x87 forms have fixed operand widths. Environment/save
+  * forms, whose layouts depend on operand size, remain unsupported in fp_step. */
+ if(op>=0xd8&&op<=0xdf){if(!fp_step(op,fs))goto unsupported;goto completed;}
  if(op==0x9b&&!os16)goto completed;
  if(os16){if(!step16(op,fs))goto unsupported;goto completed;}
  if(op>=0x50&&op<=0x57&&!fs){v=r[op-0x50];push(v);}
