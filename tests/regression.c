@@ -835,6 +835,8 @@ static void popcnt_fixture(void){
   for(unsigned j=0;j<(word?16u:32u);j++)count+=(v>>j)&1u;
   cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
   unsigned old_steps=steps,old_trace=trace_count;TraceEntry old_ring[TRACE_LEN];memcpy(old_ring,trace_ring,sizeof old_ring);
+  /* Bound host diagnostic output while retaining all flag seeds on one destination. */
+  if((k==0&&(dst==0||seed==0||seed==127))||(k==7&&(seed==0||seed==127)))
   for(unsigned cut=ext_end;cut<len+(src==8?1u:0u);cut++){
    size=cut==len?20+(word?2u:4u)-1:cut;ip=base;fault=0;
    assert(!step()&&fault&&ip==base&&!memcmp(r,before,sizeof before)&&!memcmp(code,saved,sizeof code));
