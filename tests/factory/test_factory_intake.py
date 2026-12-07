@@ -127,3 +127,38 @@ class BatchQueue(unittest.TestCase):
                 self.plan([request])
         with self.assertRaises(ValueError):
             self.plan([{}] * 10001)
+
+
+class BatchIdentity(unittest.TestCase):
+    def test_artifact_fanout_and_identity_binding(self):
+        paths = ["a/shared.h", "b/shared.h", "shared.h"]
+        selectors = ["shared.h", "a/shared.h", "a/shared.h", "missing.h"]
+        requests = [{"isa": "any", "kind": "artifact", "value": s} for s in selectors]
+        hashes = {"source/usir.c": "a" * 64, "source/aarch64_emit.c": "b" * 64}
+
+        def plan(registry=REGISTRY, backend=hashes, commit="runtime-a", reqs=requests, inventory=paths):
+            return build_queue(reqs, {}, inventory, registry, backend, commit)
+
+        baseline = plan()
+        self.assertEqual(baseline, plan(backend=dict(reversed(list(hashes.items()))),
+                                        reqs=list(reversed(requests)), inventory=list(reversed(paths))))
+        self.assertEqual(baseline["requests"], 4)
+        self.assertEqual(baseline["task_count"], 4)
+        tasks = {t["target"]: t for t in baseline["tasks"]}
+        self.assertEqual(set(tasks), set(paths) | {"missing.h"})
+        for path in paths:
+            self.assertEqual(tasks[path]["status"], "source_candidate_only")
+            self.assertEqual(tasks[path]["selectors"], sorted({"shared.h", path} if path == "a/shared.h" else {"shared.h"}))
+        self.assertEqual(tasks["missing.h"]["status"], "unknown")
+        self.assertEqual(baseline["runtime_admitted"], 0)
+        self.assertTrue(all(not t["runtime_admitted"] for t in tasks.values()))
+        ids = {t["id"] for t in tasks.values()}
+        for field in ("source_commit", "archive_commit"):
+            with self.subTest(field=field):
+                changed = plan(registry={**REGISTRY, field: "f" * 40})
+                self.assertTrue(ids.isdisjoint(t["id"] for t in changed["tasks"]))
+        for path in hashes:
+            with self.subTest(path=path):
+                changed = plan(backend={**hashes, path: "c" * 64})
+                self.assertTrue(ids.isdisjoint(t["id"] for t in changed["tasks"]))
+        self.assertTrue(ids.isdisjoint(t["id"] for t in plan(commit="runtime-b")["tasks"]))
