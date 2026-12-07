@@ -588,6 +588,50 @@ static void verify_word_register_and_imm8(SkrX64RunMode mode) {
     }
 }
 
+static void verify_word_and_imm8_register_bank(SkrX64RunMode mode) {
+    static const struct {
+        uint8_t imm;
+        uint16_t initial, expected;
+        uint64_t flags;
+    } cases[] = {
+        {0x00, 0xffff, 0x0000, 0x44},
+        {0x01, 0x5555, 0x0001, 0},
+        {0x7f, 0xa5ff, 0x007f, 0},
+        {0x80, 0xa581, 0xa580, 0x80},
+        {0xff, 0x8100, 0x8100, 0x84},
+        {0x81, 0x7f81, 0x7f81, 0x04},
+    };
+    const uint64_t upper = UINT64_C(0x0000123456780000);
+    const unsigned offset = AND_BYTE_MEMORY;
+    const uint64_t rip = CODE_VA + offset;
+    for (unsigned reg = 0; reg < 16; ++reg) {
+        for (size_t n = 0; n < sizeof cases / sizeof cases[0]; ++n) {
+            Fixture fixture;
+            init_fixture(&fixture);
+            uint8_t code[5];
+            unsigned length = 0;
+            code[length++] = 0x66;
+            if (reg >= 8) code[length++] = 0x41; /* REX.B */
+            code[length++] = 0x83;
+            code[length++] = (uint8_t)(0xe0 + (reg & 7));
+            code[length++] = cases[n].imm;
+            memcpy(fixture.control + offset, code, length);
+            SkrX64SystemState state = initial_state(n % 2 ? 3 : 0, rip);
+            state.rflags = ALU_INITIAL_RFLAGS;
+            state.registers[reg] = upper | cases[n].initial;
+            uint64_t registers[16];
+            memcpy(registers, state.registers, sizeof registers);
+            registers[reg] = upper | cases[n].expected;
+            SkrX64RunResult result;
+            assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+            assert(result.instructions == 1 && state.rip == rip + length);
+            assert(!memcmp(state.registers, registers, sizeof registers));
+            assert_byte_logic_flags(&state, cases[n].flags);
+            if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks > 0);
+        }
+    }
+}
+
 static void verify_byte_and_ram(SkrX64RunMode mode) {
     Fixture fixture;
     init_fixture(&fixture);
@@ -3297,6 +3341,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_cs_padded_register_xor(mode);
     verify_byte_and_registers(mode);
     verify_word_register_and_imm8(mode);
+    verify_word_and_imm8_register_bank(mode);
     verify_byte_and_ram(mode);
     verify_byte_and_mmio(mode);
     verify_register_xor_memory(mode);
