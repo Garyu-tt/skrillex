@@ -150,3 +150,28 @@ class BatchParsing(unittest.TestCase):
                     path.write_text(raw, encoding="utf-8")
                     with self.assertRaises(ValueError):
                         read_batch(path)
+
+
+class ExactHelperSymbol(unittest.TestCase):
+    def test_malformed(self):
+        for value in ('', 'fadd d', 'fadd_d\n', 'fadd_d\0', '../fadd_d', 'fadd-d', 'é', 'ｆadd_d', None, True, [], {}):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, 'helper name'):
+                    lookup_helper(value, {})
+
+    def test_valid(self):
+        known = {'fadd_d': {'status': 'factory_qualified', 'runtime_admitted': False},
+                 'csrr': {'status': 'not_qualified', 'runtime_admitted': False}}
+        for name, status in [('fadd_d', 'factory_qualified'), ('csrr', 'not_qualified'),
+                             ('FADD_D', 'unknown'), ('future_helper_42', 'unknown'), ('_', 'unknown')]:
+            with self.subTest(name=name):
+                result = lookup_helper(name, known)
+                self.assertEqual(result['status'], status)
+                self.assertFalse(result['runtime_admitted'])
+
+    def test_batch_rejects_non_symbol(self):
+        for value in ('fadd d', 'fadd_d\n', 'fadd_d\0', '../fadd_d', 'é'):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, 'helper name'):
+                    build_queue([{'isa': 'rv64', 'kind': 'helper', 'value': value}],
+                                {}, [], REGISTRY, {}, 'runtime-a')
