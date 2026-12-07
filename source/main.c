@@ -1285,6 +1285,14 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  }
  if(repeat==0xf3&&op==0x90&&!os16&&!fs)goto completed;
  if(repeat)goto unsupported;
+ if(op==0xd7){ /* XLATB: operand-size override does not change the byte operand. */
+  uint32_t addr=ga(r[3],r[0]&255u);
+  if(fs)addr=ga(addr,TEBBASE);
+  uint8_t *p=ptr(addr,1);
+  if(!p){ip=start;goto completed;}
+  r[0]=(r[0]&0xffffff00u)|*p;
+  goto completed;
+ }
  if(op==0xd5){ /* AAD imm8 always operates on AX. */
   unsigned radix=byte();
   if(fault)return 0;
