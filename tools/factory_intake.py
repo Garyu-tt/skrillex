@@ -90,7 +90,7 @@ def validate_manifest_counts(receipt, cov):
 
 
 def audit(root, archive, registry, helper=None, artifact=None):
-    require(registry["schema"] == 1, "unknown registry schema")
+    require(type(registry["schema"]) is int and registry["schema"] == 1, "unknown registry schema")
     receipt = read(archive / "manifest.json")
     for key in ("source_commit", "source_tree", "bundle_sha256", "source_license"):
         require(receipt[key] == registry[key], "archive " + key)
@@ -103,6 +103,8 @@ def audit(root, archive, registry, helper=None, artifact=None):
     require(cov["catalog_helpers"] == cov["qualified_names"] + cov["remaining_count"], "coverage count")
     index = helper_index(cov)
     validate_manifest_counts(receipt, cov)
+    require(type(receipt["source_history_commits"]) is int and
+            receipt["source_history_commits"] > 0, "source history count type")
     # Unbundle into a disposable bare repository. Do not check out or run any source.
     with tempfile.TemporaryDirectory(prefix="skr-factory-intake-") as tmp:
         subprocess.run(["git", "init", "--bare", "-q", tmp], check=True)
