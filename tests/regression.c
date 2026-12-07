@@ -345,7 +345,32 @@ static uint32_t kernel_fixture_call(const char*name,const uint32_t*args,unsigned
  for(unsigned i=0;i<n;i++)write32(sp+4*i,args[i]);
  uint32_t token=kernel_export(name);assert(token&&api_call(token,1)==1&&!fault&&r[4]==sp+4*n);return r[0];
 }
+static void resource_device_case_matrix(void){
+ const char*stems[]={"CON","PRN","AUX","NUL","CONIN$","CONOUT$","COM1","COM2","COM3","COM4","COM5","COM6","COM7","COM8","COM9","LPT1","LPT2","LPT3","LPT4","LPT5","LPT6","LPT7","LPT8","LPT9"};
+ const char*prefixes[]={"","dir\\","C:\\games\\Grand Theft Auto San Andreas\\"};
+ const char*expected_prefixes[]={"","dir/",""};
+ const char*suffixes[]={"",".txt"," .txt","  .log"};
+ unsigned denied=0,allowed=0;
+ for(unsigned i=0;i<sizeof stems/sizeof stems[0];i++){
+  unsigned letters=0;for(const char*p=stems[i];*p;p++)if(*p>='A'&&*p<='Z')letters++;
+  for(unsigned mask=0;mask<(1u<<letters);mask++){
+   char stem[8],raw[128],expected[128],out[512];unsigned bit=0,j=0;
+   for(const char*p=stems[i];*p;p++){char c=*p;if(c>='A'&&c<='Z'){if(mask&(1u<<bit))c=(char)(c+32);bit++;}stem[j++]=c;}stem[j]=0;
+   for(unsigned k=0;k<sizeof prefixes/sizeof prefixes[0];k++){
+    for(unsigned s=0;s<sizeof suffixes/sizeof suffixes[0];s++){
+     int n=snprintf(raw,sizeof raw,"%s%s%s",prefixes[k],stem,suffixes[s]);assert(n>0&&(unsigned)n<sizeof raw);
+     assert(!resource_path(raw,out,sizeof out));denied++;
+    }
+    int n=snprintf(raw,sizeof raw,"%s%sx.txt",prefixes[k],stem);assert(n>0&&(unsigned)n<sizeof raw);
+    n=snprintf(expected,sizeof expected,"%s%sx.txt",expected_prefixes[k],stem);assert(n>0&&(unsigned)n<sizeof expected);
+    assert(resource_path(raw,out,sizeof out)&&!strcmp(out,expected));allowed++;
+   }
+  }
+ }
+ assert(denied==3264&&allowed==816);
+}
 static void file_fixture(void){
+ resource_device_case_matrix();
  char path[512];
  assert(resource_path("models\\gta3.img",path,sizeof path)&&!strcmp(path,"models/gta3.img"));
  assert(resource_path("C:\\games\\Grand Theft Auto San Andreas\\data\\gta.dat",path,sizeof path)&&!strcmp(path,"data/gta.dat"));
