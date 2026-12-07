@@ -81,6 +81,26 @@ class HelperIndex(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     helper_index(invalid)
 
+    def test_revision_identity_requires_nonempty_strings(self):
+        for revision in (None, False, 1, 1.0, "", [], {}):
+            for target in ("evidence", "qualified", "both"):
+                with self.subTest(revision=revision, target=target):
+                    invalid = copy.deepcopy(self.coverage)
+                    if target in ("evidence", "both"):
+                        invalid["evidence"][0]["revision"] = revision
+                    if target in ("qualified", "both"):
+                        invalid["qualified"] = {k: revision for k in invalid["qualified"]}
+                    with self.assertRaises(ValueError):
+                        helper_index(invalid)
+        for evidence_revision, helper_revision in ((1, True), (1.0, 1)):
+            with self.subTest(evidence=evidence_revision, helper=helper_revision):
+                invalid = copy.deepcopy(self.coverage)
+                invalid["evidence"][0]["revision"] = evidence_revision
+                invalid["qualified"] = {k: helper_revision for k in invalid["qualified"]}
+                with self.assertRaises(ValueError):
+                    helper_index(invalid)
+        self.assertEqual(len(helper_index(self.coverage)), 3)
+
     def test_invalid_evidence(self):
         for key, value in (("helpers", 1), ("cases_per_host", 0),
                            ("receipt_sha256", "not-a-digest")):
