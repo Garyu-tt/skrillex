@@ -245,7 +245,7 @@ static int bind_imports(void){
   uint8_t*d=image+imports_rva+i;uint32_t orig=le32(d),nr=le32(d+12),iat=le32(d+16);
   if(!nr&&!iat&&!orig){report("Bound imports: %u\n",import_count);return 1;}
   const char*dll=namestr(nr);uint32_t lookup=orig?orig:iat;
-  if(!dll||!iat||lookup>=size||iat>=size)return 0;
+  if(!nr||!dll||!*dll||!iat||lookup>=size||iat>=size)return 0;
   for(uint32_t k=0;;k++){
    if(k>=(size-lookup)/4||k>=(size-iat)/4)return 0;
    uint32_t ent=le32(image+lookup+k*4);if(!ent)break;
