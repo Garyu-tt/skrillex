@@ -1117,7 +1117,7 @@ static int api_call(uint32_t target,unsigned iscall){
  if(n&&eqi(x->dll,"user32.dll")){if(!user_call(n,&argc,&ret))goto missing;goto finish;}
  if(!eqi(x->dll,"kernel32.dll")||!n)goto missing;
  if(eqi(n,"GetVersionExA")||eqi(n,"GetVersionExW")){
-  argc=1;p=arg(0);q=read32(p);unsigned wide=eqi(n,"GetVersionExW");
+  argc=1;p=arg(0);if(fault)return 0;q=read32(p);if(fault)return 0;unsigned wide=eqi(n,"GetVersionExW");
   unsigned basic=wide?276:148,extended=wide?284:156;
   if(q!=basic&&q!=extended){last_error=122;ret=0;}else{
    dst=ptr(p,q);if(!dst)return 0;memset(dst,0,q);write32(p,q);write32(p+4,5);write32(p+8,1);write32(p+12,2600);write32(p+16,2);if(q==extended)dst[basic+6]=1;ret=1;
