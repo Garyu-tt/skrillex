@@ -351,6 +351,10 @@ static void file_fixture(void){
  assert(resource_path("C:\\games\\Grand Theft Auto San Andreas\\data\\gta.dat",path,sizeof path)&&!strcmp(path,"data/gta.dat"));
  const char*bad[]={"../file","a/../file","/file","D:/file","C:foo","a//b","a/","a/CON.txt","NUL","COM1","LPT9.txt","a/.. ","a/b:stream","a/."};
  for(unsigned i=0;i<sizeof bad/sizeof bad[0];i++)assert(!resource_path(bad[i],path,sizeof path));
+ const char*device_aliases[]={"CON .txt","prn  .log","a/AuX .bin","NUL .x","COM1 .dat","a/lPt9  .txt","CONIN$","conout$.txt","a/ConIn$ .txt","C:\\games\\Grand Theft Auto San Andreas\\COM9 .bin"};
+ const char*ordinary_names[]={"CONSOLE.txt","COM10.txt","LPT0.txt","NULx .txt","CONIN$x.txt","a/normal name.txt"};
+ for(unsigned i=0;i<sizeof device_aliases/sizeof device_aliases[0];i++)assert(!resource_path(device_aliases[i],path,sizeof path));
+ for(unsigned i=0;i<sizeof ordinary_names/sizeof ordinary_names[0];i++)assert(resource_path(ordinary_names[i],path,sizeof path)&&!strcmp(path,ordinary_names[i]));
  assert(!resource_path("long",path,3));
  base=0x400000;size=1024;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);
  fault=0;import_count=api_calls=0;memset(r,0,sizeof r);
