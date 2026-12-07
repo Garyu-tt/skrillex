@@ -6,6 +6,7 @@ import hashlib
 import json
 import subprocess
 import tempfile
+from collections import defaultdict
 from pathlib import Path
 
 def sha(path):
@@ -63,13 +64,34 @@ def lookup_helper(name, index):
                             "runtime_admitted": False})
 
 
-def lookup_artifact(name, paths):
-    """Discover exact paths or basenames in the pinned tree; not a proof of support."""
+def validate_artifact_query(name):
     require(isinstance(name, str) and name and not name.startswith("/") and
             all(part not in ("", ".", "..") for part in name.split("/")),
             "invalid artifact query")
+
+
+def lookup_artifact(name, paths):
+    """Discover exact paths or basenames in the pinned tree; not a proof of support."""
+    validate_artifact_query(name)
     matches = [path for path in paths
                if path == name or ("/" not in name and path.rsplit("/", 1)[-1] == name)]
+    return [{"path": path, "status": "source_candidate_only",
+             "runtime_admitted": False} for path in sorted(matches)]
+
+
+def artifact_query_index(paths):
+    """Index a pinned tree once for repeated exact path and basename queries."""
+    exact, basenames = defaultdict(list), defaultdict(list)
+    for path in paths:
+        exact[path].append(path)
+        basenames[path.rsplit("/", 1)[-1]].append(path)
+    return exact, basenames
+
+
+def lookup_indexed_artifact(name, index):
+    validate_artifact_query(name)
+    exact, basenames = index
+    matches = (exact if "/" in name else basenames).get(name, ())
     return [{"path": path, "status": "source_candidate_only",
              "runtime_admitted": False} for path in sorted(matches)]
 
@@ -80,6 +102,7 @@ def build_queue(requests, index, paths, registry, runtime_hashes, runtime_commit
     families = {f["id"]: f for f in registry["families"]}
     require(len(families) == len(registry["families"]), "duplicate family ID")
     tasks = {}
+    artifact_index = None
     for req in requests:
         require(isinstance(req, dict) and set(req) == {"isa", "kind", "value"}, "request fields")
         isa, kind, value = req["isa"], req["kind"], req["value"]
@@ -104,7 +127,10 @@ def build_queue(requests, index, paths, registry, runtime_hashes, runtime_commit
             if not targets:
                 targets = [("opcode", value, "unmapped", ["discover_contract"])]
         elif (isa, kind) == ("any", "artifact"):
-            matches = lookup_artifact(value, paths)
+            validate_artifact_query(value)
+            if artifact_index is None:
+                artifact_index = artifact_query_index(paths)
+            matches = lookup_indexed_artifact(value, artifact_index)
             targets = [("artifact", a["path"], "source_candidate_only",
                         ["identify_contract", "license_review"]) for a in matches]
             if not targets:
