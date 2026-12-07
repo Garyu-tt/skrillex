@@ -105,6 +105,37 @@ class HelperIndex(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     helper_index(invalid)
 
+    def test_evidence_record_shapes(self):
+        valid = self.coverage
+        self.assertEqual(len(helper_index(valid)), 3)
+        for records in (None, True, 1, 1.0, "", {}, {"R1": valid["evidence"][0]}):
+            with self.subTest(records=records):
+                invalid = copy.deepcopy(valid)
+                invalid["evidence"] = records
+                with self.assertRaises(ValueError):
+                    helper_index(invalid)
+        for record in (None, True, 1, 1.0, "", [], {}):
+            with self.subTest(record=record):
+                invalid = copy.deepcopy(valid)
+                invalid["evidence"] = [record]
+                with self.assertRaises(ValueError):
+                    helper_index(invalid)
+        for key in valid["evidence"][0]:
+            with self.subTest(missing=key):
+                invalid = copy.deepcopy(valid)
+                del invalid["evidence"][0][key]
+                with self.assertRaises(ValueError):
+                    helper_index(invalid)
+        invalid = copy.deepcopy(valid)
+        del invalid["evidence"]
+        with self.assertRaises(ValueError):
+            helper_index(invalid)
+        empty = copy.deepcopy(valid)
+        empty.update(qualified={}, remaining=["fadd_d", "vadd_vv_b", "csrr"],
+                     qualified_names=0, remaining_count=3, evidence=[])
+        self.assertTrue(all(v["status"] == "not_qualified"
+                            for v in helper_index(empty).values()))
+
     def test_invalid_evidence(self):
         for key, value in (("helpers", 1), ("cases_per_host", 0),
                            ("receipt_sha256", "not-a-digest")):
