@@ -25,6 +25,10 @@ def git(path, *args):
 
 def helper_index(cov):
     """Validate and index every named RV64 helper without importing factory code."""
+    require(isinstance(cov, dict), "coverage document type")
+    require(all(key in cov for key in ("schema", "scope", "qualified_names",
+                "remaining_count", "catalog_helpers", "qualified", "remaining", "evidence")),
+            "coverage document fields")
     require(type(cov["schema"]) is int, "coverage schema type")
     for key in ("qualified_names", "remaining_count", "catalog_helpers"):
         require(type(cov[key]) is int and cov[key] >= 0, "coverage count type")
@@ -93,8 +97,6 @@ def audit(root, archive, registry, helper=None, artifact=None):
     require(sha(bundle) == registry["bundle_sha256"], "bundle hash")
     require(sha(archive / "coverage.json") == registry["coverage_sha256"], "coverage hash")
     cov = read(archive / "coverage.json")
-    require(cov["scope"] == "bounded_helper_evidence_not_guest_isa_or_runtime_coverage", "coverage scope")
-    require(cov["catalog_helpers"] == cov["qualified_names"] + cov["remaining_count"], "coverage count")
     index = helper_index(cov)
     require(receipt["coverage"]["qualified"] == cov["qualified_names"] and
             receipt["coverage"]["catalog"] == cov["catalog_helpers"] and
