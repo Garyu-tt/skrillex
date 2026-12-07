@@ -10,6 +10,8 @@ import tempfile
 from collections import defaultdict
 from pathlib import Path
 
+MAX_BATCH_REQUESTS = 10_000
+
 def sha(path):
     with path.open("rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
@@ -30,6 +32,7 @@ def read_batch(path):
         return result
     requests = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_fields)
     require(isinstance(requests, list), "batch requests must be an array")
+    require(len(requests) <= MAX_BATCH_REQUESTS, "batch size")
     return requests
 
 
@@ -117,7 +120,7 @@ def lookup_indexed_artifact(name, index):
 
 def build_queue(requests, index, paths, registry, runtime_hashes, runtime_commit):
     """Plan candidates only, using exact ISA-specific selectors and a stable identity."""
-    require(isinstance(requests, list) and len(requests) <= 10000, "batch size")
+    require(isinstance(requests, list) and len(requests) <= MAX_BATCH_REQUESTS, "batch size")
     families = {f["id"]: f for f in registry["families"]}
     require(len(families) == len(registry["families"]), "duplicate family ID")
     tasks = {}
@@ -176,6 +179,9 @@ def build_queue(requests, index, paths, registry, runtime_hashes, runtime_commit
             "tasks": ordered, "task_count": len(ordered), "runtime_admitted": 0}
 
 def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_helpers=False):
+    if batch is not None:
+        require(isinstance(batch, list), "batch requests")
+        require(len(batch) <= MAX_BATCH_REQUESTS, "batch size")
     require(registry["schema"] == 1, "unknown registry schema")
     receipt = read_pinned(archive / "manifest.json", registry["manifest_sha256"])
     for key in ("source_commit", "source_tree", "bundle_sha256", "source_license"):
@@ -190,6 +196,8 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
     require(receipt["coverage"]["qualified"] == cov["qualified_names"] and
             receipt["coverage"]["catalog"] == cov["catalog_helpers"] and
             receipt["coverage"]["remaining"] == cov["remaining_count"], "manifest coverage counts")
+    if all_helpers:
+        require((len(batch) if batch is not None else 0) + len(index) <= MAX_BATCH_REQUESTS, "batch size")
     # Unbundle into a disposable bare repository. Do not check out or run any source.
     with tempfile.TemporaryDirectory(prefix="skr-factory-intake-") as tmp:
         subprocess.run(["git", "init", "--bare", "-q", tmp], check=True)
