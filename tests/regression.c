@@ -368,6 +368,24 @@ static void stringtype_cap_fixture(void){
   image[0]=0;memset(image+0x20000,0xa5,0x20000);
   assert(kernel_fixture_call(name,args,n)==1&&le16(image+0x20000)==type1252(0));
   for(unsigned i=2;i<0x20000;i++)assert(image[0x20000+i]==0xa5);
+  /* Invalid explicit lengths are argument errors, not guest mapping faults.
+   * Use both valid and unmapped pointers; retry must classify exactly one unit. */
+  const int32_t invalid_lengths[]={INT32_MIN,-2,0,65537,INT32_MAX};
+  for(unsigned i=0;i<sizeof invalid_lengths/sizeof invalid_lengths[0];i++)
+  for(unsigned unmapped=0;unmapped<2;unmapped++){
+   args[shift+1]=unmapped?0:base;
+   args[shift+2]=(uint32_t)invalid_lengths[i];
+   args[shift+3]=unmapped?0:base+0x20000;
+   memset(image+0x20000,0xa5,0x20000);last_error=123;
+   assert(!kernel_fixture_call(name,args,n)&&last_error==87);
+   for(unsigned j=0;j<0x20000;j++)assert(image[0x20000+j]==0xa5);
+   image[0]='A';image[1]=0;
+   args[shift+1]=base;args[shift+2]=1;args[shift+3]=base+0x20000;
+   last_error=123;
+   assert(kernel_fixture_call(name,args,n)==1&&last_error==123);
+   assert(le16(image+0x20000)==type1252('A'));
+   for(unsigned j=2;j<0x20000;j++)assert(image[0x20000+j]==0xa5);
+  }
   uint32_t token=kernel_export(name);assert(token);
   uint32_t sp=BASESTACK+STACKSIZE-4*(n-1);r[4]=sp;
   args[shift+2]=UINT32_MAX-1;
