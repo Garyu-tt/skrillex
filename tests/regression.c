@@ -819,4 +819,129 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Reject a declared import directory outside the image, even if an early
+ * zero descriptor would otherwise make the walk succeed. */
+static void pe_import_span_fixture(void){
+ uint8_t data[128]={0};
+ uint8_t *old_image=image;
+ uint32_t old_base=base,old_size=size,old_rva=imports_rva,old_bytes=imports_size;
+ unsigned old_count=import_count;int old_fault=fault;Import old_import=imports[0];
+ const uint32_t rvas[]={0,1,4,20,44,45,63,64,65,UINT32_MAX};
+ const uint32_t spans[]={0,1,19,20,21,44,63,64,65,UINT32_MAX};
+ image=data;base=0x400000;size=64;import_count=0;fault=0;
+ for(unsigned i=0;i<sizeof rvas/sizeof rvas[0];i++)for(unsigned j=0;j<sizeof spans/sizeof spans[0];j++){
+  imports_rva=rvas[i];imports_size=spans[j];
+  int ok=(!imports_rva&&!imports_size)||(imports_rva&&imports_size>=20&&(uint64_t)imports_rva+imports_size<=size);
+  uint8_t before[sizeof data];memcpy(before,data,sizeof before);
+  assert(bind_imports()==ok);
+  assert(!fault&&!import_count&&!memcmp(data,before,sizeof data));
+ }
+ /* All five descriptor fields must be zero for a terminator. */
+ size=sizeof data;imports_rva=8;imports_size=40;
+ for(unsigned mask=0;mask<4;mask++){
+  memset(data,0,sizeof data);write32(base+12,mask&1?1:0);write32(base+16,mask&2?1:0);
+  uint8_t before[sizeof data];memcpy(before,data,sizeof before);
+  assert(bind_imports()==(mask==0));
+  assert(!fault&&!import_count&&!memcmp(data,before,sizeof data));
+ }
+ memset(data,0,sizeof data);
+ /* An actual import followed by a zero descriptor: an out-of-range declared
+  * span must fail before writing the IAT or incrementing the token count. */
+ size=sizeof data;imports_rva=8;imports_size=size-imports_rva+1;
+ write32(base+8,56);write32(base+12,1);write32(base+16,1);write32(base+20,80);write32(base+24,64);
+ write32(base+56,0x80000007u);write32(base+64,0x80000007u);
+ memcpy(data+80,"KERNEL32.DLL",13);
+ uint8_t before[sizeof data];memcpy(before,data,sizeof before);
+ assert(!bind_imports()&&!fault&&!import_count&&!memcmp(data,before,sizeof data));
+ imports_size=size-imports_rva;
+ assert(bind_imports()&&!fault&&import_count==1);
+ assert(read32(base+64)==APITOKEN&&imports[0].ordinal==7&&imports[0].dll==(char*)data+80);
+ imports[0]=old_import;import_count=old_count;fault=old_fault;
+ image=old_image;base=old_base;size=old_size;imports_rva=old_rva;imports_size=old_bytes;
+}
+static void pe_import_ordinal_fixture(void){
+ uint8_t data[128];uint8_t *old_image=image;
+ uint32_t old_base=base,old_size=size,old_rva=imports_rva,old_bytes=imports_size;
+ unsigned old_count=import_count;int old_fault=fault;Import old_import=imports[0];
+ const uint32_t ordinals[]={1,7,0x8000,0xffff};
+ image=data;base=0x400000;size=sizeof data;imports_rva=8;imports_size=40;
+ for(unsigned fallback=0;fallback<2;fallback++)for(unsigned o=0;o<sizeof ordinals/sizeof ordinals[0];o++)for(unsigned bit=0;bit<17;bit++){
+  uint32_t reserved=bit==0?0:bit==16?0x7fff0000u:1u<<(15+bit);
+  uint32_t entry=0x80000000u|ordinals[o]|reserved;
+  memset(data,0,sizeof data);imports[0]=(Import){0};import_count=0;fault=0;
+  write32(base+8,fallback?0:56);write32(base+20,80);write32(base+24,64);
+  write32(base+56,entry);write32(base+64,entry);memcpy(data+80,"KERNEL32.DLL",13);
+  uint8_t before[sizeof data];memcpy(before,data,sizeof before);
+  assert(bind_imports()==(reserved==0));assert(!fault);
+  if(reserved){assert(!import_count&&!imports[0].dll&&!imports[0].name&&!imports[0].ordinal&&!memcmp(data,before,sizeof data));}
+  else{assert(import_count==1&&imports[0].ordinal==ordinals[o]&&imports[0].dll==(char*)data+80);assert(read32(base+64)==APITOKEN);}
+ }
+ imports[0]=old_import;import_count=old_count;fault=old_fault;
+ image=old_image;base=old_base;size=old_size;imports_rva=old_rva;imports_size=old_bytes;
+}
+/* A failed name lookup must not modify the current slot; successful binding
+ * must replace all fields even when that slot contains a previous import. */
+static void pe_import_slot_fixture(void){
+ uint8_t data[128];uint8_t *old_image=image;
+ uint32_t old_base=base,old_size=size,old_rva=imports_rva,old_bytes=imports_size;
+ unsigned old_count=import_count;int old_fault=fault;Import old_import=imports[0];
+ const char *old_dll="old.dll",*old_name="OldName";
+ const uint32_t entries[]={126,127,128,0x7fffffffu,120,100,0x80000007u};
+ image=data;base=0x400000;size=sizeof data;imports_rva=8;imports_size=40;
+ for(unsigned fallback=0;fallback<2;fallback++)for(unsigned seed=0;seed<2;seed++)for(unsigned i=0;i<sizeof entries/sizeof entries[0];i++){
+  memset(data,0,sizeof data);memset(data+120,0xff,8);
+  imports[0]=seed?(Import){old_dll,old_name,99}:(Import){0};
+  Import saved=imports[0];import_count=0;fault=0;
+  write32(base+8,fallback?0:56);write32(base+20,80);write32(base+24,64);
+  write32(base+56,entries[i]);write32(base+64,entries[i]);
+  memcpy(data+80,"KERNEL32.DLL",13);memcpy(data+102,"NewName",8);
+  uint8_t before[sizeof data];memcpy(before,data,sizeof data);
+  assert(bind_imports()==(i>=5));assert(!fault);
+  if(i<5){assert(!import_count&&imports[0].dll==saved.dll&&imports[0].name==saved.name&&imports[0].ordinal==saved.ordinal&&!memcmp(data,before,sizeof data));}
+  else{
+   assert(import_count==1&&imports[0].dll==(char*)data+80&&read32(base+64)==APITOKEN);
+   assert(imports[0].name==(i==5?(char*)data+102:NULL)&&imports[0].ordinal==(i==5?0u:7u));
+  }
+ }
+ imports[0]=old_import;import_count=old_count;fault=old_fault;
+ image=old_image;base=old_base;size=old_size;imports_rva=old_rva;imports_size=old_bytes;
+}
+/* Capacity is per committed import, not per descriptor: a refused entry must
+ * leave its IAT word unchanged, including after a preceding entry fills the table. */
+static void pe_import_capacity_fixture(void){
+ uint8_t data[128];uint8_t *old_image=image;
+ uint32_t old_base=base,old_size=size,old_rva=imports_rva,old_bytes=imports_size;
+ unsigned old_count=import_count;int old_fault=fault;
+ Import saved[2]={imports[MAXIMPORT-2],imports[MAXIMPORT-1]};
+ const Import sentinel={"old.dll","OldName",99};
+ image=data;base=0x400000;size=sizeof data;imports_rva=8;imports_size=40;
+ for(unsigned fallback=0;fallback<2;fallback++)for(unsigned named=0;named<2;named++)
+ for(unsigned room=0;room<=2;room++)for(unsigned n=0;n<=2;n++){
+  memset(data,0,sizeof data);imports[MAXIMPORT-2]=imports[MAXIMPORT-1]=sentinel;
+  unsigned initial=MAXIMPORT-room,accepted=n<room?n:room;
+  import_count=initial;fault=0;
+  write32(base+8,fallback?0:56);write32(base+20,88);write32(base+24,72);
+  memcpy(data+88,"KERNEL32.DLL",13);memcpy(data+106,"NameA",6);memcpy(data+118,"NameB",6);
+  for(unsigned j=0;j<n;j++){
+   uint32_t entry=named?104+12*j:0x80000000u|(7+j);
+   write32(base+56+4*j,entry);write32(base+72+4*j,entry);
+  }
+  uint8_t expected[sizeof data];memcpy(expected,data,sizeof data);
+  for(unsigned j=0;j<accepted;j++){
+   uint32_t token=APITOKEN+4*(initial+j);
+   for(unsigned b=0;b<4;b++)expected[72+4*j+b]=(uint8_t)(token>>(8*b));
+  }
+  assert(bind_imports()==(n<=room));assert(!fault&&import_count==initial+accepted);
+  assert(!memcmp(data,expected,sizeof data));
+  for(unsigned k=MAXIMPORT-2;k<MAXIMPORT;k++){
+   Import x=imports[k];
+   if(k>=initial&&k<initial+accepted){
+    unsigned j=k-initial;
+    assert(x.dll==(char*)data+88&&x.name==(named?(char*)data+106+12*j:NULL)&&x.ordinal==(named?0u:7+j));
+   }else assert(x.dll==sentinel.dll&&x.name==sentinel.name&&x.ordinal==sentinel.ordinal);
+  }
+ }
+ imports[MAXIMPORT-2]=saved[0];imports[MAXIMPORT-1]=saved[1];import_count=old_count;fault=old_fault;
+ image=old_image;base=old_base;size=old_size;imports_rva=old_rva;imports_size=old_bytes;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());pe_import_span_fixture();pe_import_ordinal_fixture();pe_import_slot_fixture();pe_import_capacity_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
