@@ -819,4 +819,33 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Missing API arguments must not be interpreted as zero or write an output. */
+static void user_query_argument_fault_fixture(void){
+ uint8_t data[128],before[128];
+ GuestMessage queue_before[MSG_MAX];
+ const char* names[]={"GetClientRect","GetWindowRect","PeekMessageA"};
+ const uint32_t hwnd=0x20001u;
+ base=0x400000;image=data;
+ for(unsigned form=0;form<3;form++)for(unsigned offset=0;offset<=4;offset+=4){
+  unsigned n=form==2?5:2;
+  for(unsigned available=0;available<4*n;available++){
+   memset(data,0xa5,sizeof data);size=sizeof data;fault=0;
+   memset(windows,0,sizeof windows);windows[0]=(GuestWindow){hwnd,0,10,20,640,480,1};
+   memset(messages,0,sizeof messages);messages[0]=(GuestMessage){hwnd,0x401,7,9,13,2,3};message_count=1;
+   uint32_t values[5]={hwnd,base,0,0,1};if(form==2){values[0]=base;values[1]=hwnd;}
+   for(unsigned i=0;i<n;i++)write32(base+64+4*i,values[i]);
+   memcpy(before,data,sizeof data);memcpy(queue_before,messages,sizeof messages);
+   size=64+available;r[4]=base+64-offset;api_arg_offset=offset;last_error=0x1234;
+   unsigned argc=0;uint32_t ret=0;
+   assert(!user_call(names[form],&argc,&ret)&&fault&&argc==n&&!ret);
+   assert(last_error==0x1234&&message_count==1&&!memcmp(messages,queue_before,sizeof messages)&&!memcmp(data,before,sizeof data));
+   size=sizeof data;fault=0;argc=0;ret=0;
+   assert(user_call(names[form],&argc,&ret)&&!fault&&argc==n&&ret==1&&last_error==0x1234);
+   if(form==2){assert(message_count==0&&read32(base)==hwnd&&read32(base+4)==0x401&&read32(base+8)==7&&read32(base+12)==9&&read32(base+16)==13&&read32(base+20)==2&&read32(base+24)==3);}
+   else{assert(message_count==1&&!memcmp(messages,queue_before,sizeof messages)&&read32(base)==(form?10u:0u)&&read32(base+4)==(form?20u:0u)&&read32(base+8)==(form?650u:640u)&&read32(base+12)==(form?500u:480u));}
+   unsigned out_bytes=form==2?28:16;assert(!memcmp(data+out_bytes,before+out_bytes,sizeof data-out_bytes));
+  }
+ }
+ image=NULL;size=0;fault=0;api_arg_offset=0;message_count=0;memset(windows,0,sizeof windows);memset(messages,0,sizeof messages);
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();user_query_argument_fault_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
