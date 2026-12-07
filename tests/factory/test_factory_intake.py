@@ -2,8 +2,9 @@
 import copy
 import json
 import unittest
+import tempfile
 from pathlib import Path
-from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact
+from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, read
 
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
 
@@ -106,3 +107,27 @@ class ArtifactLookup(unittest.TestCase):
         for bad in ("", "../shift.c", "/source/shift.c", "source//shift.c"):
             with self.assertRaises(ValueError):
                 lookup_artifact(bad, paths)
+
+class StrictEvidenceJSON(unittest.TestCase):
+    def test_reject_ambiguous_evidence(self):
+        invalid = ('{"schema":1,"schema":1}', '{"outer":{"a":0,"a":1}}',
+                   r'{"a":0,"\u0061":1}', '[{"x":1,"x":2}]',
+                   '{"n":NaN}', '{"n":Infinity}', '{"n":-Infinity}')
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "fixture.json"
+            for raw in invalid:
+                with self.subTest(raw=raw):
+                    path.write_text(raw, encoding="utf-8")
+                    with self.assertRaises(ValueError):
+                        read(path)
+
+    def test_preserve_valid_evidence(self):
+        valid = (('{"schema":1,"outer":{"schema":2}}', {"schema":1,"outer":{"schema":2}}),
+                 ('[{"x":1},{"x":2}]', [{"x":1},{"x":2}]),
+                 ('{"n":-1.25,"text":"NaN"}', {"n":-1.25,"text":"NaN"}))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "fixture.json"
+            for raw, expected in valid:
+                with self.subTest(raw=raw):
+                    path.write_text(raw, encoding="utf-8")
+                    self.assertEqual(read(path), expected)
