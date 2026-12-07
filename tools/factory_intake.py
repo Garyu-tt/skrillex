@@ -73,6 +73,20 @@ def lookup_artifact(name, paths):
     return [{"path": path, "status": "source_candidate_only",
              "runtime_admitted": False} for path in sorted(matches)]
 
+def validate_manifest_counts(receipt, cov):
+    """Require exact JSON integer counts in the untrusted archive manifest."""
+    counts = receipt.get("coverage")
+    require(isinstance(counts, dict), "manifest coverage type")
+    for manifest_key, coverage_key in (("qualified", "qualified_names"),
+                                       ("catalog", "catalog_helpers"),
+                                       ("remaining", "remaining_count")):
+        value = counts.get(manifest_key)
+        require(type(value) is int and value >= 0, "manifest coverage count type")
+        require(value == cov[coverage_key], "manifest coverage counts")
+    history = receipt.get("source_history_commits")
+    require(type(history) is int and history > 0, "manifest source history count type")
+
+
 def audit(root, archive, registry, helper=None, artifact=None):
     require(registry["schema"] == 1, "unknown registry schema")
     receipt = read(archive / "manifest.json")
@@ -86,9 +100,7 @@ def audit(root, archive, registry, helper=None, artifact=None):
     require(cov["scope"] == "bounded_helper_evidence_not_guest_isa_or_runtime_coverage", "coverage scope")
     require(cov["catalog_helpers"] == cov["qualified_names"] + cov["remaining_count"], "coverage count")
     index = helper_index(cov)
-    require(receipt["coverage"]["qualified"] == cov["qualified_names"] and
-            receipt["coverage"]["catalog"] == cov["catalog_helpers"] and
-            receipt["coverage"]["remaining"] == cov["remaining_count"], "manifest coverage counts")
+    validate_manifest_counts(receipt, cov)
     # Unbundle into a disposable bare repository. Do not check out or run any source.
     with tempfile.TemporaryDirectory(prefix="skr-factory-intake-") as tmp:
         subprocess.run(["git", "init", "--bare", "-q", tmp], check=True)
