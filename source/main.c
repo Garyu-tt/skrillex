@@ -227,7 +227,7 @@ static int step16(unsigned op,unsigned fs){unsigned m,g;uint32_t a,b,v;Operand o
   else if(g==2)put16(o,~a);else if(g==3)put16(o,alu16(5,0,a));
   else return muldiv_narrow(16,g,a);
   return !fault;}
- if(op==0x69||op==0x6b){m=byte();g=m>>3&7;o=decode(m,fs);b=op==0x69?imm16():(uint32_t)(int32_t)(int8_t)byte();return imul16((Operand){1,g,0},(int16_t)get16(o),(int16_t)b);}
+ if(op==0x69||op==0x6b){m=byte();if(fault)return 0;g=m>>3&7;o=decode(m,fs);if(fault)return 0;b=op==0x69?imm16():(uint32_t)(int32_t)(int8_t)byte();if(fault)return 0;v=get16(o);if(fault)return 0;return imul16((Operand){1,g,0},(int16_t)v,(int16_t)b);}
  if(op==0x98){put16((Operand){1,0,0},(uint16_t)(int16_t)(int8_t)r[0]);return 1;}
  if(op==0x99){put16((Operand){1,2,0},r[0]&0x8000?65535:0);return 1;}
  if(op==0xc1||op==0xd1||op==0xd3){m=byte();g=m>>3&7;o=decode(m,fs);b=op==0xc1?byte():op==0xd1?1:r[1];v=shift_group(g,get16(o),b,16);put16(o,v);return !fault;}
@@ -1307,7 +1307,7 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  }
  if(op>=0xd8&&op<=0xdf&&!os16){if(!fp_step(op,fs))goto unsupported;goto completed;}
  if(op==0x9b&&!os16)goto completed;
- if(os16){if(!step16(op,fs))goto unsupported;goto completed;}
+ if(os16){if(!step16(op,fs)){if(fault&&(op==0x69||op==0x6b)){ip=start;goto completed;}goto unsupported;}goto completed;}
  if(op>=0x50&&op<=0x57&&!fs){v=r[op-0x50];push(v);}
  else if(op>=0x58&&op<=0x5f&&!fs){v=pop();r[op-0x58]=v;}
  else if(op>=0xb8&&op<=0xbf&&!fs)r[op-0xb8]=imm();
