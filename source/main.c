@@ -881,23 +881,24 @@ static int draw_indexed(uint32_t kind,int32_t basevert,uint32_t minidx,uint32_t 
  d3d_draws++;return 1;
 }
 static int texture_call(const char*n,unsigned*argc,uint32_t*ret){
- GuestTexture*t=texture_find(arg(0));if(!t)return 0;*ret=D3D_INVALID;
+ uint32_t self=arg(0);if(fault)return 0;
+ GuestTexture*t=texture_find(self);if(!t)return 0;*ret=D3D_INVALID;
  if(!strcmp(n,"TexAddRef")){*argc=1;if(t->com.refs==UINT32_MAX)return 0;*ret=++t->com.refs;return 1;}
  if(!strcmp(n,"TexRelease")){*argc=1;if(t->locked&&t->com.refs==1)return 0;texture_unref(t);*ret=t->com.refs;return 1;}
  if(!strcmp(n,"TexGetLevelCount")){*argc=1;*ret=t->levels;return 1;}
- if(!strcmp(n,"TexSetLOD")){*argc=2;if(t->pool==1){*ret=t->lod;unsigned v=arg(1);t->lod=v<t->levels?v:t->levels-1;}else *ret=0;return 1;}
+ if(!strcmp(n,"TexSetLOD")){*argc=2;unsigned v=arg(1);if(fault)return 0;if(t->pool==1){*ret=t->lod;t->lod=v<t->levels?v:t->levels-1;}else *ret=0;return 1;}
  if(!strcmp(n,"TexGetLOD")){*argc=1;*ret=t->lod;return 1;}
  if(!strcmp(n,"TexGetLevelDesc")){
-  *argc=3;unsigned level=arg(1);if(level>=t->levels)return 1;uint32_t out=arg(2);if(!ptr(out,32))return 0;
+  *argc=3;unsigned level=arg(1);uint32_t out=arg(2);if(fault)return 0;if(level>=t->levels)return 1;if(!ptr(out,32))return 0;
   uint32_t fields[]={t->format,1,0,t->pool,0,0,mip_dim(t->width,level),mip_dim(t->height,level)};for(unsigned i=0;i<8;i++)write32(out+i*4,fields[i]);*ret=0;return !fault;
  }
  if(!strcmp(n,"TexLockRect")){
-  *argc=5;uint32_t out=arg(2);unsigned level=arg(1);
-  if(level>=t->levels||arg(3)||arg(4)||t->locked)return 1;
+  *argc=5;unsigned level=arg(1);uint32_t out=arg(2),rect=arg(3),flags=arg(4);if(fault)return 0;
+  if(level>=t->levels||rect||flags||t->locked)return 1;
   if(!ptr(out,8))return 0;
   write32(out,texture_pitch(mip_dim(t->width,level),t->format));write32(out+4,t->data+mip_offset(t->width,t->height,t->format,level));t->locked=level+1;*ret=0;return !fault;
  }
- if(!strcmp(n,"TexUnlockRect")){*argc=2;if(arg(1)<t->levels&&t->locked==arg(1)+1){t->locked=0;*ret=0;}return 1;}
+ if(!strcmp(n,"TexUnlockRect")){*argc=2;unsigned level=arg(1);if(fault)return 0;if(level<t->levels&&t->locked==level+1){t->locked=0;*ret=0;}return 1;}
  return 0;
 }
 static int d3d_call(const char*n,unsigned*argc,uint32_t*ret){
