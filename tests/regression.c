@@ -420,6 +420,34 @@ static void d3d_fixture(void){
  write32(pp+36,1);write32(pp+40,80);
  assert(d3d_fixture_call(com_token(root,16),(uint32_t[]){root,0,1,0x20001,0x20,pp,out},7)==0);
  dev=read32(out);assert(depth_buffer&&depth_enable&&depth_write&&depth_func==4);
+ /* A truncated argument frame must not change any modeled render state. */
+ {
+  struct {unsigned state,*slot,initial,value;} cases[]={
+   {7,&depth_enable,1,0},{14,&depth_write,1,0},{23,&depth_func,4,5},
+   {15,&alpha_test,1,0},{19,&blend_src,2,3},{20,&blend_dst,1,2},
+   {24,&alpha_ref,123,42},{25,&alpha_func,8,4},{27,&alpha_blend,1,0},
+   {168,&color_mask,15,3},{171,&blend_op,1,2},{137,&lighting,1,0},
+   {139,&ambient_light,0x12345678,0xff123456},{143,&normalize_normals,1,0}
+  };
+  uint32_t token=com_token(dev,57),end=BASESTACK+STACKSIZE;
+  for(unsigned i=0;i<sizeof cases/sizeof cases[0];i++){
+   unsigned old=*cases[i].slot;
+   for(unsigned available=4;available<12;available++){
+    *cases[i].slot=cases[i].initial;
+    uint32_t sp=end-available,prior=api_calls,old_ip=ip;
+    fault=0;r[4]=sp;r[0]=0xabcdef12;
+    write32(sp,dev);if(available>=8)write32(sp+4,cases[i].state);
+    assert(!fault&&!api_call(token,1)&&fault);
+    assert(*cases[i].slot==cases[i].initial&&api_calls==prior&&r[4]==sp&&r[0]==0xabcdef12&&ip==old_ip);
+    fault=0;r[4]=end-12;
+    write32(r[4],dev);write32(r[4]+4,cases[i].state);write32(r[4]+8,cases[i].value);
+    assert(api_call(token,1)==1&&!fault&&r[4]==end&&r[0]==0&&api_calls==prior+1);
+    assert(*cases[i].slot==cases[i].value);
+   }
+   *cases[i].slot=old;
+  }
+ }
+
  assert(d3d_fixture_call(com_token(dev,43),(uint32_t[]){dev,0,0,3,0xff000000,0x3f800000,0},7)==0);
  assert(d3d_fixture_call(com_token(dev,89),(uint32_t[]){dev,0x44},2)==0);
  assert(d3d_fixture_call(com_token(dev,41),(uint32_t[]){dev},1)==0);
