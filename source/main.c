@@ -1296,7 +1296,8 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  }
  if(op==0xf0){
   unsigned locked=byte();
-  if(locked==0x0f){unsigned ext=byte();if((ext==0xc0||ext==0xc1)&&xadd(ext,fs,os16,1))goto completed;if((ext==0xb0||ext==0xb1)&&cmpxchg(ext,fs,os16,1))goto completed;if(ext==0xc7&&cmpxchg8b(fs))goto completed;if((ext==0xab||ext==0xb3||ext==0xbb||ext==0xba)&&bit_op(ext,fs,os16?16:32,1))goto completed;goto unsupported;}
+  if(fault){ip=start;goto completed;}
+  if(locked==0x0f){unsigned ext=byte();if(fault){ip=start;goto completed;}if((ext==0xc0||ext==0xc1)&&xadd(ext,fs,os16,1))goto completed;if((ext==0xb0||ext==0xb1)&&cmpxchg(ext,fs,os16,1))goto completed;if(ext==0xc7&&cmpxchg8b(fs))goto completed;if((ext==0xab||ext==0xb3||ext==0xbb||ext==0xba)&&bit_op(ext,fs,os16?16:32,1))goto completed;goto unsupported;}
   if(os16||fs)goto unsupported;
   unsigned mm=byte(),group=mm>>3&7;Operand dst=decode(mm,0);
   if(fault||dst.reg||(locked!=0xfe&&locked!=0xff)||group>1)goto unsupported;
