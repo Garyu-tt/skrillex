@@ -82,3 +82,25 @@ class ArtifactLookup(unittest.TestCase):
         for bad in ("", "../shift.c", "/source/shift.c", "source//shift.c"):
             with self.assertRaises(ValueError):
                 lookup_artifact(bad, paths)
+
+
+class NarrowRegisterMatrix(unittest.TestCase):
+    def test_narrow_register_scope(self):
+        family = ["amd64.group2.narrow-register-one-cl"]
+        checked = 0
+        for legacy in (b"", b"\x66"):
+            for rex in (b"", *(bytes([r]) for r in range(0x40, 0x50))):
+                # Byte forms have no 66; word forms require 66 and REX.W=0.
+                byte_ok = not legacy
+                word_ok = bool(legacy) and (not rex or rex[0] < 0x48)
+                for opcode, width_ok in ((0xd0, byte_ok), (0xd2, byte_ok),
+                                         (0xd1, word_ok), (0xd3, word_ok)):
+                    for modrm in range(256):
+                        raw = legacy + rex + bytes([opcode, modrm])
+                        allowed = width_ok and 0xc0 <= modrm and ((modrm // 8) % 8) in (4, 5, 7)
+                        self.assertEqual(lookup(raw.hex(), REGISTRY), family if allowed else [], raw.hex())
+                        self.assertEqual(lookup((raw + b"\x90").hex(), REGISTRY), [], raw.hex())
+                        checked += 2
+                    self.assertEqual(lookup((legacy + rex + bytes([opcode])).hex(), REGISTRY), [])
+                    checked += 1
+        self.assertEqual(checked, 69768)
