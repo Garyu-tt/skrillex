@@ -1247,7 +1247,7 @@ static int fp_step(unsigned op,unsigned fs){unsigned m=byte(),g=m>>3&7,k=m&7;dou
   if(op==0xd9&&m==0xe1){v=fp_get(0);fp_put(0,v<0?-v:v);return 1;}
   if(op==0xd9&&m==0xe4){fp_compare(fp_get(0),0);return 1;}
   if(op==0xd9&&g==1){if(!fp_has(k))return 0;v=fp_get(k);fp_put(k,fp_get(0));fp_put(0,v);return 1;}
-  if(op==0xdd&&(g==2||g==3)){fp_put(k,fp_get(0));return g==2||fp_pop();}
+  if(op==0xdd&&(g==2||g==3)){fp_put(k,fp_get(0));fp_status&=~0x200u;return g==2||fp_pop();}
   if(!fp_has(k))return 0;
   if(op==0xd8){if(g==2||g==3){fp_compare(fp_get(0),fp_get(k));return g==2||fp_pop();}if(!fp_arith(g,fp_get(0),fp_get(k),&z))return 0;fp_put(0,z);return 1;}
   if(op==0xdc||op==0xde){if(op==0xde&&m==0xd9){fp_compare(fp_get(0),fp_get(1));return fp_pop()&&fp_pop();}if(g==2||g==3)return 0;unsigned gg=g>=4?g^1:g;if(!fp_arith(gg,fp_get(k),fp_get(0),&z))return 0;fp_put(k,z);return op==0xdc||fp_pop();}
