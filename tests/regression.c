@@ -825,8 +825,8 @@ static void x87_fnstsw_address_fixture(void){
  unsigned old_flags[]={cflag,zflag,sflag,oflag,pflag,aflag,dflag};
  image=code;base=0x400000;
  for(unsigned form=0;form<6;form++)for(unsigned top=0;top<8;top++)
- for(unsigned flags=0;flags<128;flags++)for(unsigned phase=0;phase<3;phase++){
-  unsigned off=phase==1?31:24,len=1;uint32_t target=base+off,disp=0;
+ for(unsigned flags=0;flags<128;flags++)for(unsigned phase=0;phase<9;phase++){
+  unsigned off=phase==1?31:phase==2?30:24,len=1;uint32_t target=base+off,disp=0;
   memset(code,0xa5,sizeof code);for(unsigned i=0;i<8;i++)r[i]=0x12345678u+i;
   switch(form){
    case 0:code[0]=0x38;r[0]=target;break;
@@ -837,11 +837,12 @@ static void x87_fnstsw_address_fixture(void){
    case 5:code[0]=0x7c;code[len++]=0x8b;code[len++]=0xf8;r[1]=3;r[3]=target-4;break;
   }
   if(form>=2&&form<=4)for(unsigned i=0;i<4;i++)code[len++]=(uint8_t)(disp>>(8*i));
+  if(phase>=3&&phase-3>=len)continue; /* each incomplete instruction length */
   uint32_t before[8];memcpy(before,r,sizeof before);memcpy(want,code,sizeof code);
   cflag=flags&1;zflag=flags>>1&1;sflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
   fp_top=top;fp_mask=0xa5;fp_status=0x55aa;fp_control=0x37f;memcpy(fp,values,sizeof fp);
-  size=phase==2?len-1:sizeof code;ip=base;fault=0;
-  if(phase==0){unsigned sw=(0x55aau&~0x3800u)|(top<<11);want[off]=(uint8_t)sw;want[off+1]=(uint8_t)(sw>>8);
+  size=phase>=3?phase-3:sizeof code;ip=base;fault=0;
+  if(phase==0||phase==2){unsigned sw=(0x55aau&~0x3800u)|(top<<11);want[off]=(uint8_t)sw;want[off+1]=(uint8_t)(sw>>8);
    assert(fp_step(0xdd,0)&&!fault&&ip==base+len);
   }else assert(!fp_step(0xdd,0)&&fault);
   assert(!memcmp(code,want,sizeof code)&&!memcmp(r,before,sizeof before));
