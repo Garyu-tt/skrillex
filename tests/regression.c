@@ -355,6 +355,24 @@ static void file_fixture(void){
  base=0x400000;size=1024;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);
  fault=0;import_count=api_calls=0;memset(r,0,sizeof r);
  FILE*f=tmpfile();assert(f);assert(fwrite("abcdef",1,6,f)==6);uint32_t h=file_adopt(f);assert(h!=UINT32_MAX);
+ /* An incomplete 64-bit result span must not move the file cursor or
+  * partially write the low word. Retry at the exact mapped end. */
+ const uint32_t seek_token=kernel_export("SetFilePointerEx");assert(seek_token);
+ for(unsigned cut=0;cut<8;cut++)for(unsigned method=0;method<3;method++){
+  const uint32_t sp=BASESTACK+STACKSIZE-256,out=base+size-cut;
+  const uint32_t args[]={h,1,0,out,method};
+  memset(image+size-8,0xa5,8);assert(!fseek(f,2,SEEK_SET));
+  r[4]=sp;for(unsigned i=0;i<5;i++)write32(sp+4*i,args[i]);
+  unsigned calls_before=api_calls;
+  assert(api_call(seek_token,1)==0&&fault&&r[4]==sp&&api_calls==calls_before);
+  assert(ftell(f)==2);
+  for(unsigned i=0;i<8;i++)assert(image[size-8+i]==0xa5);
+  fault=0;
+  assert(kernel_fixture_call("SetFilePointerEx",(uint32_t[]){h,1,0,base+size-8,method},5)==1);
+  const unsigned expected=(unsigned[]){1,3,7}[method];
+  assert(ftell(f)==(long)expected&&read32(base+size-8)==expected&&read32(base+size-4)==0);
+ }
+ assert(!fseek(f,0,SEEK_SET));
  assert(kernel_fixture_call("GetFileType",(uint32_t[]){h},1)==1);
  assert(kernel_fixture_call("GetFileSizeEx",(uint32_t[]){h,base+0x100},2)==1&&read32(base+0x100)==6&&read32(base+0x104)==0);
  assert(kernel_fixture_call("ReadFile",(uint32_t[]){h,base+0x200,4,base+0x110,0},5)==1&&read32(base+0x110)==4&&!memcmp(image+0x200,"abcd",4));
