@@ -859,13 +859,18 @@ static void pe_directory_count_fixture(void){
   {124,3,0,1,0,0},{124,4,0,0,0,1},
   {125,3,0,1,0,0},{125,4,0,0,0,1},
   {126,3,0,1,0,0},{126,4,0,0,0,1},
-  {127,3,0,1,0,0},{127,4,0,0,0,1}
+  {127,3,0,1,0,0},{127,4,0,0,0,1},
+  /* Optional-header size limits and standard/extended directory capacities. */
+  {95,0,0,0,0,1},{128,4,0,1,0,0},{128,5,0,0,0,1},
+  {223,15,0,1,0,0},{223,16,0,0,0,1},{224,16,0,1,0,0},{224,17,0,0,0,1},
+  {225,16,0,1,0,0},{225,17,0,0,0,1},{511,51,0,1,0,0},{511,52,0,0,0,1},
+  {512,52,0,1,0,0},{512,53,0,0,0,1},{513,0,0,0,0,1}
  };
  uint32_t old_base=base,old_size=size,old_ip=ip,old_sp=r[4],old_rva=imports_rva,old_import_size=imports_size;
  int old_fault=fault;uint8_t old_teb[sizeof teb];memcpy(old_teb,teb,sizeof teb);Import old_import=imports[0];
  assert(!image&&!stack&&!heap&&!import_count);
  for(unsigned i=0;i<sizeof cases/sizeof cases[0];i++){
-  uint8_t pe[512]={0};
+  uint8_t pe[1024]={0};
   pe[0]='M';pe[1]='Z';pe[60]=64;pe[64]='P';pe[65]='E';pe[68]=0x4c;pe[69]=1;pe[70]=1;
   pe[84]=(uint8_t)cases[i].os;pe[85]=(uint8_t)(cases[i].os>>8);pe[88]=0x0b;pe[89]=1;
   const unsigned offsets[]={104,116,144,148,180};
