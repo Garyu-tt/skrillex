@@ -345,6 +345,48 @@ static uint32_t kernel_fixture_call(const char*name,const uint32_t*args,unsigned
  for(unsigned i=0;i<n;i++)write32(sp+4*i,args[i]);
  uint32_t token=kernel_export(name);assert(token&&api_call(token,1)==1&&!fault&&r[4]==sp+4*n);return r[0];
 }
+/* File I/O must not clear the byte count, change last_error, or consume a
+ * stream until the complete call frame (including a thunk return) is readable. */
+static void file_io_frame_fixture(void){
+ base=0x400000;size=64;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);
+ fault=0;import_count=api_calls=0;memset(r,0,sizeof r);
+ FILE*f=tmpfile();assert(f&&fwrite("abcd",1,4,f)==4);
+ uint32_t h=file_adopt(f);assert(h!=UINT32_MAX);
+ for(unsigned writing=0;writing<2;writing++){
+  uint32_t token=kernel_export(writing?"WriteFile":"ReadFile");assert(token);
+  for(unsigned direct=0;direct<2;direct++){
+   unsigned offset=direct?0:4,bytes=offset+20;
+   uint32_t next=base+16,args[5]={h,base+8,4,base+24,0};
+   uint8_t frame[24]={0};
+   for(unsigned j=0;j<offset;j++)frame[j]=next>>(8*j);
+   for(unsigned j=0;j<20;j++)frame[offset+j]=args[j/4]>>(8*(j%4));
+   for(unsigned avail=0;avail<bytes;avail++){
+    assert(fseek(f,0,SEEK_SET)==0);memset(image,0xa5,size);
+    memcpy(stack+STACKSIZE-avail,frame,avail);r[4]=BASESTACK+STACKSIZE-avail;ip=base+4;
+    uint32_t saved[8];memcpy(saved,r,sizeof r);unsigned calls=api_calls;
+    last_error=123;fault=0;
+    assert(!api_call(token,direct)&&fault&&last_error==123&&ip==base+4&&api_calls==calls&&!memcmp(saved,r,sizeof r)&&ftell(f)==0);
+    for(unsigned j=0;j<size;j++)assert(image[j]==0xa5);
+    fault=0;r[4]=BASESTACK+STACKSIZE-bytes;memcpy(stack+STACKSIZE-bytes,frame,bytes);
+    assert(api_call(token,direct)==1&&!fault&&r[0]==!writing&&r[4]==BASESTACK+STACKSIZE&&api_calls==calls+1);
+    assert(ip==(direct?base+4:next)&&last_error==(writing?5u:123u)&&ftell(f)==(writing?0:4));
+    assert(read32(base+24)==(writing?0u:4u));
+    for(unsigned j=0;j<size;j++)if(j<24||j>=28)
+     assert(image[j]==(!writing&&j>=8&&j<12?(uint8_t)"abcd"[j-8]:0xa5));
+   }
+  }
+  /* Arguments mapped at the lower edge, but the thunk return is not. */
+  assert(fseek(f,0,SEEK_SET)==0);memset(image,0xa5,size);fault=0;
+  uint32_t args[5]={h,base+8,4,base+24,0};
+  for(unsigned j=0;j<5;j++)write32(BASESTACK+4*j,args[j]);
+  r[4]=BASESTACK-4;ip=base+4;last_error=123;
+  uint32_t saved[8];memcpy(saved,r,sizeof r);unsigned calls=api_calls;
+  assert(!api_call(token,0)&&fault&&last_error==123&&ip==base+4&&api_calls==calls&&!memcmp(saved,r,sizeof r)&&ftell(f)==0);
+  for(unsigned j=0;j<size;j++)assert(image[j]==0xa5);
+  fault=0;
+ }
+ close_guest_files();free(image);free(stack);image=stack=NULL;size=0;
+}
 static void file_fixture(void){
  char path[512];
  assert(resource_path("models\\gta3.img",path,sizeof path)&&!strcmp(path,"models/gta3.img"));
@@ -819,4 +861,4 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_io_frame_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
