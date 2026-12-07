@@ -2,8 +2,10 @@
 import copy
 import json
 import unittest
+import subprocess
+import tempfile
 from pathlib import Path
-from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, validate_manifest_counts
+from tools.factory_intake import audit, sha, helper_index, lookup, lookup_helper, lookup_artifact, validate_manifest_counts
 
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
 
@@ -135,3 +137,48 @@ class ArtifactLookup(unittest.TestCase):
         for bad in ("", "../shift.c", "/source/shift.c", "source//shift.c"):
             with self.assertRaises(ValueError):
                 lookup_artifact(bad, paths)
+
+
+class AuditCountTypes(unittest.TestCase):
+    def test_registry_schema_and_source_history_require_integers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source, archive = root / "source", root / "archive"
+            source.mkdir()
+            archive.mkdir()
+            def git(*args):
+                return subprocess.check_output(["git", "-C", str(source), *args], text=True).strip()
+            git("init", "-q")
+            (source / "fixture.txt").write_text("synthetic only\n", encoding="utf-8")
+            git("add", "fixture.txt")
+            git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "fixture")
+            bundle = archive / "factory-r112.bundle"
+            git("bundle", "create", str(bundle), "HEAD")
+            coverage = {"schema": 1, "scope": "bounded_helper_evidence_not_guest_isa_or_runtime_coverage",
+                        "catalog_helpers": 1, "qualified_names": 0, "remaining_count": 1,
+                        "qualified": {}, "remaining": ["fixture"], "evidence": []}
+            coverage_path = archive / "coverage.json"
+            coverage_path.write_text(json.dumps(coverage), encoding="utf-8")
+            manifest = {"source_commit": git("rev-parse", "HEAD"), "source_tree": git("rev-parse", "HEAD^{tree}"),
+                        "bundle_sha256": sha(bundle), "source_license": "synthetic",
+                        "kind": "immutable_factory_archive_not_runtime", "source_history_commits": 1,
+                        "coverage": {"qualified": 0, "catalog": 1, "remaining": 1}}
+            registry = {**{key: manifest[key] for key in ("source_commit", "source_tree", "bundle_sha256", "source_license")},
+                        "schema": 1, "coverage_sha256": sha(coverage_path), "archive_commit": "fixture", "families": []}
+            manifest_path = archive / "manifest.json"
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            report = audit(root, archive, registry, helper="fixture", artifact="fixture.txt")
+            self.assertEqual(report["admitted"], 0)
+            self.assertEqual(report["helper_match"]["status"], "not_qualified")
+            self.assertEqual(report["source_inventory"], {"paths": 1, "runtime_admitted": 0})
+            for value in (True, 1.0, False, 0, -1, 2, "1", None):
+                with self.subTest(field="schema", value=value):
+                    with self.assertRaisesRegex(ValueError, "registry schema"):
+                        audit(root, archive, dict(registry, schema=value))
+                with self.subTest(field="source_history_commits", value=value):
+                    malformed = dict(manifest, source_history_commits=value)
+                    manifest_path.write_text(json.dumps(malformed), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "source history"):
+                        audit(root, archive, registry)
+                    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            self.assertEqual(audit(root, archive, registry)["admitted"], 0)
