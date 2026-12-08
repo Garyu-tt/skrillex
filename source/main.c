@@ -211,6 +211,23 @@ static int cmpxchg8b(unsigned fs){
  else{r[0]=lo;r[2]=hi;}
  return !fault;
 }
+/* POP r/m: ESP-based destination is evaluated after stack increment. */
+static int pop_rm(unsigned fs,unsigned width){
+ unsigned mm=byte();if(fault||(mm>>3&7)!=0)return 0;
+ uint32_t oldsp=r[4];uint8_t*p=ptr(oldsp,width);if(!p)return 0;
+ uint32_t v=width==2?le16(p):le32(p);
+ r[4]=ga(oldsp,width);Operand dst=decode(mm,fs);
+ if(fault||(!dst.reg&&!ptr(dst.addr,width))){r[4]=oldsp;return 0;}
+ if(width==2)put16(dst,v);else put(dst,v);
+ return !fault;
+}
+static int push_rm16(unsigned fs){
+ unsigned mm=byte();if(fault||(mm>>3&7)!=6)return 0;
+ Operand src=decode(mm,fs);if(fault)return 0;
+ uint32_t v=get16(src);if(fault)return 0;
+ uint32_t sp=gs(r[4],2);if(!ptr(sp,2))return 0;
+ put16((Operand){0,0,sp},v);r[4]=sp;return !fault;
+}
 static int step16(unsigned op,unsigned fs){unsigned m,g;uint32_t a,b,v;Operand o;
  if(op>=0xb8&&op<=0xbf){put16((Operand){1,op&7,0},imm16());return !fault;}
  if(op>=0x50&&op<=0x57){v=r[op-0x50]&65535;r[4]=gs(r[4],2);put16((Operand){0,0,r[4]},v);return !fault;}
@@ -1289,6 +1306,14 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  }
  if(op>=0xd8&&op<=0xdf&&!os16){if(!fp_step(op,fs))goto unsupported;goto completed;}
  if(op==0x9b&&!os16)goto completed;
+ /* These forms commit only after full decode and span validation. */
+ if(op==0x8f||(os16&&op==0xff)){
+  if(!(op==0x8f?pop_rm(fs,os16?2:4):push_rm16(fs))){
+   if(fault){ip=start;goto completed;}
+   goto unsupported;
+  }
+  goto completed;
+ }
  if(os16){if(!step16(op,fs))goto unsupported;goto completed;}
  if(op>=0x50&&op<=0x57&&!fs){v=r[op-0x50];push(v);}
  else if(op>=0x58&&op<=0x5f&&!fs){v=pop();r[op-0x58]=v;}
