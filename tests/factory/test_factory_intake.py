@@ -425,10 +425,10 @@ class CoherentRuntimeHashes(unittest.TestCase):
                               "usir_semantics_sha256": "usir-1", "native_emitter_sha256": "emit-1"}, "blocked": []}
         evidence = {"manifest.json": manifest, "coverage.json": coverage, "proof.json": proof}
         counts = {}
-        def changing_sha(path):
+        def stable_sha(path):
             name = path.name
             counts[name] = counts.get(name, 0) + 1
-            return ("usir" if name == "usir.c" else "emit") + "-" + str(counts[name])
+            return ("usir" if name == "usir.c" else "emit") + "-1"
         def fake_git(path, *args):
             if args[0] == "rev-list": return "1"
             if args[0] == "rev-parse": return "runtime" if args[1] == "HEAD" else "tree"
@@ -438,10 +438,10 @@ class CoherentRuntimeHashes(unittest.TestCase):
              patch.object(module, "git", side_effect=fake_git), \
              patch.object(module.subprocess, "run"), \
              patch.object(module.subprocess, "check_output", return_value=b"source/file.c\0"), \
-             patch.object(module, "sha", side_effect=changing_sha):
+             patch.object(module, "sha", side_effect=stable_sha):
             report = audit(Path("."), Path("archive"), registry,
                            batch=[{"isa": "rv64", "kind": "helper", "value": "unknown"}])
-        self.assertEqual(counts, {"usir.c": 1, "aarch64_emit.c": 1})
+        self.assertEqual(counts, {"usir.c": 2, "aarch64_emit.c": 2})
         hashes = report["queue"]["tasks"][0]["runtime_hashes"]
         for family in report["families"]:
             self.assertEqual(hashes, {path: record["runtime"] for path, record in family["backend_hashes"].items()})
@@ -489,7 +489,7 @@ class QueueHeadStability(unittest.TestCase):
                         else:
                             result = audit(Path("."), Path("archive"), registry, **options)
                             self.assertEqual("queue" in result, bool(options))
-                        self.assertEqual(observations, ["head", "hash", "hash", "head"] if options else [])
+                        self.assertEqual(observations, ["head", "hash", "hash", "hash", "hash", "head"] if options else [])
 
 
 class ManifestCounts(unittest.TestCase):
@@ -629,3 +629,26 @@ class RegistrySchemaTypes(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "evidence sentinel"):
                 audit(Path("."), Path("archive"), {"schema": 1, "manifest_sha256": "pin"})
             read.assert_called_once_with(Path("archive/manifest.json"), "pin")
+
+
+class HashStability(unittest.TestCase):
+    def test_stable_and_changed_backends(self):
+        from tools.factory_intake import sha, verify_runtime_hashes
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            paths = ("source/usir.c", "source/aarch64_emit.c")
+            (root / "source").mkdir()
+            for path in paths:
+                (root / path).write_bytes(b"original")
+            expected = {path: sha(root / path) for path in paths}
+            verify_runtime_hashes(root, expected)
+            for path in paths:
+                with self.subTest(path=path):
+                    (root / path).write_bytes(b"modified")
+                    with self.assertRaisesRegex(ValueError, "runtime backend changed"):
+                        verify_runtime_hashes(root, expected)
+                    (root / path).write_bytes(b"original")
+                    verify_runtime_hashes(root, expected)
+            (root / paths[0]).unlink()
+            with self.assertRaises(FileNotFoundError):
+                verify_runtime_hashes(root, expected)
