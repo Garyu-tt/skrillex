@@ -344,3 +344,33 @@ class BatchNesting(unittest.TestCase):
                     read_batch(path)
             with patch("tools.factory_intake.MAX_BATCH_BYTES", 17):
                 self.assertEqual(read_batch(path), [])
+
+
+class HelperSelectorGrammar(unittest.TestCase):
+    def test_invalid_names(self):
+        for name in ("", " ", "fadd d", "fadd/d", "fadd-d", "../x",
+                     "fadd\x00d", "fadd\nd", "фadd", "é", "\ud800", 1, None, [], {}):
+            with self.subTest(name=repr(name)):
+                with self.assertRaisesRegex(ValueError, "invalid helper name"):
+                    normalize_selector("rv64", "helper", name)
+                with self.assertRaisesRegex(ValueError, "invalid helper name"):
+                    lookup_helper(name, {})
+
+    def test_exact_names(self):
+        index = {"fadd_d": {"status": "factory_qualified", "runtime_admitted": False}}
+        self.assertEqual(lookup_helper("fadd_d", index), index["fadd_d"])
+        for name in ("fadd_d", "FADD_D", "SHR", "_", "a9", "123"):
+            self.assertEqual(normalize_selector("rv64", "helper", name), name)
+            self.assertFalse(lookup_helper(name, index)["runtime_admitted"])
+            if name != "fadd_d":
+                self.assertEqual(lookup_helper(name, index)["status"], "unknown")
+
+    def test_bad_names_refused_before_archive_reads(self):
+        for name in ("fadd/d", "fadd d", "é", "fadd\x00d"):
+            with self.subTest(name=name):
+                with patch("tools.factory_intake.read") as read:
+                    for kwargs in ({"helper": name},
+                                   {"batch": [{"isa": "rv64", "kind": "helper", "value": name}]}):
+                        with self.assertRaisesRegex(ValueError, "invalid helper name"):
+                            audit(Path("."), Path("unused"), REGISTRY, **kwargs)
+                    read.assert_not_called()
