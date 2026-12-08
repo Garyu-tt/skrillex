@@ -823,7 +823,7 @@ static void rep_scas_restart_fixture(void){
 /* LEA computes an address without reading guest data; FS is ignored. */
 static void lea_restart_fixture(void){
  uint8_t code[8];stack=calloc(1,STACKSIZE);assert(stack);image=code;base=0x400000;
- for(unsigned fs=0;fs<2;fs++)for(unsigned g=0;g<8;g++)for(unsigned form=0;form<42;form++)for(unsigned seed=0;seed<4;seed++){
+ for(unsigned fs=0;fs<2;fs++)for(unsigned g=0;g<8;g++)for(unsigned form=0;form<106;form++)for(unsigned seed=0;seed<4;seed++){
   unsigned flags=(unsigned[]){0,127,42,85}[seed],len=0;uint32_t address;
   for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j*0x101u;
   if(form>=4){r[4]=0xffffff80u;r[5]=0xfffffff0u;}
@@ -838,10 +838,16 @@ static void lea_restart_fixture(void){
   else if(form==8){code[len++]=(uint8_t)(0x40|(g<<3)|5);code[len++]=0x7f;address=r[5]+127u;}
   else if(form==9){code[len++]=(uint8_t)(0x80|(g<<3)|5);code[len++]=0x30;code[len++]=0;code[len++]=0;code[len++]=0;address=r[5]+48u;}
   /* mod=00, SIB base=5: disp32, no base, every index and scale. */
-  else{unsigned idx=(form-10)/4,scale=(form-10)%4;uint32_t disp=(uint32_t[]){0u,0x7fffffffu,0x80000000u,0xffffffffu}[seed];
+  else if(form<42){unsigned idx=(form-10)/4,scale=(form-10)%4;uint32_t disp=(uint32_t[]){0u,0x7fffffffu,0x80000000u,0xffffffffu}[seed];
    code[len++]=(uint8_t)((g<<3)|4);code[len++]=(uint8_t)((scale<<6)|(idx<<3)|5);
    for(unsigned j=0;j<4;j++)code[len++]=(uint8_t)(disp>>(8*j));
    address=disp+(idx==4?0u:r[idx]*(1u<<scale));}
+  /* SIB base 5 is EBP (not disp32-only) when mod=01 or mod=10. */
+  else{unsigned idx=((form-42)/4)%8,scale=(form-42)%4,wide=form>=74;
+   uint32_t disp=wide?(uint32_t[]){0,0x7fffffff,0x80000000,0xffffffff}[seed]:(uint32_t)(int32_t)(int8_t)(unsigned[]){0,0x7f,0x80,0xff}[seed];
+   code[len++]=(uint8_t)((wide?0x80:0x40)|(g<<3)|4);code[len++]=(uint8_t)((scale<<6)|(idx<<3)|5);
+   for(unsigned j=0;j<(wide?4u:1u);j++)code[len++]=(uint8_t)(disp>>(8*j));
+   address=r[5]+disp+(idx==4?0u:r[idx]*(1u<<scale));}
   uint32_t before[8],expected[8];memcpy(before,r,sizeof before);memcpy(expected,r,sizeof expected);expected[g]=address;
   uint8_t original[8];memcpy(original,code,len);stack[32]=0xa5;
   cflag=flags&1;zflag=flags>>1&1;sflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
