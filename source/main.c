@@ -1287,7 +1287,7 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  if(repeat)goto unsupported;
  if(op==0xd5){ /* AAD imm8 always operates on AX. */
   unsigned radix=byte();
-  if(fault)return 0;
+  if(fault){ip=start;goto completed;}
   uint8_t result=(uint8_t)ga(r[0]&255,((r[0]>>8)&255)*radix);
   put16((Operand){1,0,0},result);
   commonflags(result);
