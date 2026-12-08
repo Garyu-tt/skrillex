@@ -208,9 +208,12 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
     require(isinstance(registry, dict) and type(registry.get("schema")) is int
             and registry["schema"] == 1, "unknown registry schema")
     receipt = read(archive / "manifest.json")
+    require(isinstance(receipt, dict), "archive manifest type")
     for key in ("source_commit", "source_tree", "bundle_sha256", "source_license"):
-        require(receipt[key] == registry[key], "archive " + key)
-    require(receipt["kind"] == "immutable_factory_archive_not_runtime", "archive boundary")
+        expected, actual = registry.get(key), receipt.get(key)
+        require(isinstance(expected, str) and bool(expected) and
+                isinstance(actual, str) and actual == expected, "archive " + key)
+    require(receipt.get("kind") == "immutable_factory_archive_not_runtime", "archive boundary")
     bundle = archive / "factory-r112.bundle"
     require(sha(bundle) == registry["bundle_sha256"], "bundle hash")
     require(sha(archive / "coverage.json") == registry["coverage_sha256"], "coverage hash")
