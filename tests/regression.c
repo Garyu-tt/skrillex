@@ -1065,4 +1065,63 @@ static void x87_fimul_retry_fixture(void){
  free(stack);image=stack=NULL;size=0;fault=0;
  memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fimul_memory_fixture();x87_fimul_address_fixture();x87_fimul_fs_fixture();x87_fimul_fraction_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();x87_memory_restart_fixture();x87_fimul_retry_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* A truncated prefix sequence must restart at its first byte. */
+static void prefix_fetch_fault_fixture(void){
+ uint8_t programs[][4]={{0xf3,0xaa},{0xf2,0x66,0xab},{0x64,0xf3,0x66,0xab},{0x66,0x64,0xf2,0xab}};
+ const unsigned lengths[]={2,3,4,4};base=0x400000;
+ for(unsigned form=0;form<4;form++)for(unsigned seed=0;seed<128;seed++)for(unsigned cut=0;cut<lengths[form];cut++){
+  image=programs[form];size=cut;ip=base;fault=0;
+  for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
+  r[1]=0;cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
+  uint32_t before[8];memcpy(before,r,sizeof before);
+  TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+  unsigned old_steps=steps,old_trace=trace_count;
+  assert(!step()&&fault&&ip==base&&!memcmp(before,r,sizeof before));
+  assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+  size=lengths[form];fault=0;
+  assert(step()&&!fault&&ip==base+size&&!memcmp(before,r,sizeof before));
+  assert(steps==old_steps+1&&trace_count==old_trace+1);
+  trace_before[old_trace%TRACE_LEN]=(TraceEntry){base,base+size,image[size-1],seed&15};
+  assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+ }
+ image=NULL;size=0;fault=0;
+}
+/* FIMUL with FS: all instruction-byte truncations restart at the first prefix. */
+static void x87_fimul_fs_fetch_fixture(void){
+ uint8_t code[7],saved_code[7],saved_teb[sizeof teb],expected_teb[sizeof teb];
+ memcpy(saved_teb,teb,sizeof teb);image=code;base=0x400000;
+ for(unsigned width=2;width<=4;width*=2)for(unsigned top=0;top<8;top++)
+ for(unsigned seed=0;seed<128;seed++){
+  unsigned op=width==2?0xde:0xda;uint32_t offset=(uint32_t)sizeof teb-width;
+  code[0]=0x64;code[1]=(uint8_t)op;code[2]=0x0d;
+  for(unsigned j=0;j<4;j++)code[3+j]=(uint8_t)(offset>>(8*j));
+  memcpy(saved_code,code,sizeof code);memset(teb,0xa5,sizeof teb);
+  for(unsigned j=0;j<width;j++)teb[offset+j]=(uint8_t)(0xfffffffdu>>(8*j));
+  memcpy(expected_teb,teb,sizeof teb);
+  for(unsigned j=0;j<8;j++){r[j]=0x12345678u+j;fp[j]=j+0.25;}
+  fp_top=top;fp_mask=255;fp_status=0x4100;fp_control=0x37f;
+  cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
+  uint32_t before[8];double expected[8];memcpy(before,r,sizeof before);memcpy(expected,fp,sizeof expected);
+  TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+  unsigned old_steps=steps,old_trace=trace_count;
+  for(unsigned cut=0;cut<sizeof code;cut++){
+   size=cut;ip=base;fault=0;
+   assert(!step()&&fault&&ip==base&&steps==old_steps&&trace_count==old_trace);
+   assert(!memcmp(trace_before,trace_ring,sizeof trace_before)&&!memcmp(r,before,sizeof before)&&!memcmp(fp,expected,sizeof expected));
+   assert(fp_top==top&&fp_mask==255&&fp_status==0x4100&&fp_control==0x37f);
+   assert(!memcmp(teb,expected_teb,sizeof teb)&&!memcmp(code,saved_code,sizeof code));
+   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+  }
+  size=sizeof code;fault=0;expected[top]*=-3.0;
+  assert(step()&&!fault&&ip==base+sizeof code&&steps==old_steps+1&&trace_count==old_trace+1);
+  trace_before[old_trace%TRACE_LEN]=(TraceEntry){base,base+sizeof code,op,seed&15};
+  assert(!memcmp(trace_before,trace_ring,sizeof trace_before)&&!memcmp(r,before,sizeof before)&&!memcmp(fp,expected,sizeof expected));
+  assert(fp_top==top&&fp_mask==255&&fp_status==0x4100&&fp_control==0x37f);
+  assert(!memcmp(teb,expected_teb,sizeof teb)&&!memcmp(code,saved_code,sizeof code));
+  assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+ }
+ memcpy(teb,saved_teb,sizeof teb);memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;image=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fimul_memory_fixture();x87_fimul_address_fixture();x87_fimul_fs_fixture();x87_fimul_fraction_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();x87_memory_restart_fixture();x87_fimul_retry_fixture();prefix_fetch_fault_fixture();x87_fimul_fs_fetch_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
