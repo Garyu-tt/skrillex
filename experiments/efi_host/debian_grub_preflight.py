@@ -4,6 +4,7 @@ Pass grubx64.efi.signed from grub-efi-amd64-signed and debian-uefi-ca.der
 from Debian shim-unsigned 16.1-2~deb13u1. Obtain both from authenticated APT.
 """
 import argparse
+import errno
 import fcntl
 import hashlib
 import mmap
@@ -29,7 +30,18 @@ SECTIONS = (
 
 
 def sealed_file(name, data):
-    stream = os.fdopen(os.memfd_create(name, os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING), "w+b")
+    fd = os.memfd_create(name, os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
+    try:
+        stream = os.fdopen(fd, "w+b")
+    except BaseException as error:
+        # fdopen may fail before taking ownership, or may already have closed fd.
+        # This host-only preflight is single-threaded.
+        try:
+            os.close(fd)
+        except OSError as cleanup:
+            if cleanup.errno != errno.EBADF:
+                error.add_note(f"memfd cleanup failed: {cleanup}")
+        raise
     try:
         stream.write(data)
         stream.flush()
