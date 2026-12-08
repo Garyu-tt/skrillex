@@ -1134,13 +1134,13 @@ static int api_call(uint32_t target,unsigned iscall){
  else if(eqi(n,"GetCurrentThread")){ret=0xfffffffeu;}
  else if(eqi(n,"GetProcessHeap")){ret=HEAPBASE;}
  else if(eqi(n,"GetModuleHandleA")||eqi(n,"GetModuleHandleW")||eqi(n,"LoadLibraryA")||eqi(n,"LoadLibraryW")){
-  char name[128]={0};unsigned load=eqi(n,"LoadLibraryA")||eqi(n,"LoadLibraryW"),wide=eqi(n,"GetModuleHandleW")||eqi(n,"LoadLibraryW");argc=1;p=arg(0);
+  char name[128]={0};unsigned load=eqi(n,"LoadLibraryA")||eqi(n,"LoadLibraryW"),wide=eqi(n,"GetModuleHandleW")||eqi(n,"LoadLibraryW");argc=1;p=arg(0);if(fault||(!iscall&&!ptr(r[4],4)))return 0;
   if(!p&&!load)ret=base;
   else if(guest_ascii(p,name,sizeof name,wide)){
    if(eqi(name,"kernel32")||eqi(name,"kernel32.dll")){
    if(load&&kernel_refs==UINT32_MAX){last_error=8;}else{if(load)kernel_refs++;ret=KERNEL32_HANDLE;}
   }else if(eqi(name,"user32")||eqi(name,"user32.dll")){if(load&&user_refs==UINT32_MAX)last_error=8;else{if(load)user_refs++;ret=USER32_HANDLE;}}else if(eqi(name,"d3d9")||eqi(name,"d3d9.dll")){if(load&&d3d_refs==UINT32_MAX)last_error=8;else{if(load)d3d_refs++;ret=D3D9_HANDLE;}}else last_error=126;
-  }else last_error=126;
+  }else if(fault)return 0;else last_error=126;
  }else if(eqi(n,"GetProcAddress")){
   char name[128];argc=2;p=arg(0);q=arg(1);
   if(p!=KERNEL32_HANDLE&&p!=USER32_HANDLE&&p!=D3D9_HANDLE){last_error=6;}else if(q<=65535||!guest_ascii(q,name,sizeof name,0)){last_error=127;}else{ret=p==KERNEL32_HANDLE?kernel_export(name):p==USER32_HANDLE?user_export(name):!strcmp(name,"Direct3DCreate9")?d3d_token("Direct3DCreate9"):0;if(!ret)last_error=127;}
