@@ -84,6 +84,11 @@ def git_paths(path, commit):
     return [name for name in raw.decode("utf-8", errors="surrogateescape").split(chr(0)) if name]
 
 
+def valid_helper_name(name):
+    return (isinstance(name, str) and bool(name) and name.isascii() and
+            all(c.isalnum() or c == "_" for c in name))
+
+
 def helper_index(cov):
     """Validate and index every named RV64 helper without importing factory code."""
     require(isinstance(cov, dict), "coverage document type")
@@ -97,9 +102,7 @@ def helper_index(cov):
     require(cov["scope"] == "bounded_helper_evidence_not_guest_isa_or_runtime_coverage", "coverage scope")
     qualified, remaining = cov["qualified"], cov["remaining"]
     require(isinstance(qualified, dict) and isinstance(remaining, list), "helper index types")
-    require(all(isinstance(n, str) and n and n.isascii() and
-                all(c.isalnum() or c == "_" for c in n)
-                for n in list(qualified) + remaining), "helper name")
+    require(all(valid_helper_name(n) for n in list(qualified) + remaining), "helper name")
     require(all(isinstance(r, str) and r for r in qualified.values()), "helper revision identity")
     require(len(qualified) == cov["qualified_names"], "qualified count")
     require(len(set(remaining)) == len(remaining) == cov["remaining_count"], "remaining count")
@@ -134,6 +137,7 @@ def helper_index(cov):
 
 def lookup_helper(name, index):
     """Exact helper symbol only; never infer equivalence to another guest ISA."""
+    require(valid_helper_name(name), "invalid helper name")
     return index.get(name, {"isa": "rv64", "helper": name, "status": "unknown",
                             "runtime_admitted": False})
 
@@ -184,6 +188,8 @@ def validate_requests(requests):
             except ValueError as exc:
                 raise ValueError("invalid opcode hex") from exc
             require(0 < len(raw) <= 15, "opcode length")
+        elif (isa, kind) == ("rv64", "helper"):
+            require(valid_helper_name(value), "invalid helper name")
         elif (isa, kind) == ("any", "artifact"):
             validate_artifact_query(value)
 
@@ -269,6 +275,8 @@ def validate_manifest_counts(receipt, cov):
 
 
 def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_helpers=False):
+    if helper is not None:
+        require(valid_helper_name(helper), "invalid helper name")
     if batch is not None:
         validate_requests(batch)
     require(isinstance(registry, dict) and type(registry.get("schema")) is int and
