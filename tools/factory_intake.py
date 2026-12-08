@@ -217,6 +217,8 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
     # Validate the coverage shape before dereferencing any fields.
     index = helper_index(cov)
     validate_manifest_counts(receipt, cov)
+    history_count = receipt.get("source_history_commits")
+    require(type(history_count) is int and history_count > 0, "source history count")
     # Unbundle into a disposable bare repository. Do not check out or run any source.
     with tempfile.TemporaryDirectory(prefix="skr-factory-intake-") as tmp:
         subprocess.run(["git", "init", "--bare", "-q", tmp], check=True)
@@ -224,7 +226,7 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
         git(tmp, "bundle", "unbundle", str(bundle.resolve()))
         commit = registry["source_commit"]
         require(git(tmp, "rev-parse", commit + "^{tree}") == registry["source_tree"], "source tree")
-        require(int(git(tmp, "rev-list", "--count", commit)) == receipt["source_history_commits"], "source history")
+        require(int(git(tmp, "rev-list", "--count", commit)) == history_count, "source history")
         paths = subprocess.check_output(["git", "-C", tmp, "ls-tree", "-r", "--name-only", "-z", commit]).decode("utf-8", errors="surrogateescape").split(chr(0))
         paths = [path for path in paths if path]
         artifact_matches = lookup_artifact(artifact, paths) if artifact is not None else None
