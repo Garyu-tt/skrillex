@@ -163,6 +163,20 @@ class HelperIndex(unittest.TestCase):
                     audit(Path("."), Path("archive"), registry)
                 run.assert_not_called()
 
+    def test_registry_schema_before_archive(self):
+        malformed = [None, [], True, 1, {}, *({"schema": value} for value in
+                     (None, True, False, 1.0, "1", 0, 2, [], {}))]
+        for registry in malformed:
+            with self.subTest(registry=registry), patch("tools.factory_intake.read") as read_mock, patch("tools.factory_intake.subprocess.run") as run:
+                with self.assertRaisesRegex(ValueError, "unknown registry schema"):
+                    audit(Path("."), Path("archive"), registry)
+                read_mock.assert_not_called()
+                run.assert_not_called()
+        with patch("tools.factory_intake.read", side_effect=RuntimeError("read reached")) as read_mock:
+            with self.assertRaisesRegex(RuntimeError, "read reached"):
+                audit(Path("."), Path("archive"), {"schema": 1})
+            read_mock.assert_called_once_with(Path("archive/manifest.json"))
+
     def test_manifest_count_types_before_git(self):
         registry = {"schema": 1, "source_commit": "c", "source_tree": "t",
                     "bundle_sha256": "b", "source_license": "GPL-3.0-or-later",
