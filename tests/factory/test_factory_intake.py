@@ -177,6 +177,31 @@ class HelperIndex(unittest.TestCase):
                 audit(Path("."), Path("archive"), {"schema": 1})
             read_mock.assert_called_once_with(Path("archive/manifest.json"))
 
+    def test_manifest_header_before_hashing(self):
+        registry = {"schema": 1, "source_commit": "c", "source_tree": "t",
+                    "bundle_sha256": "b", "source_license": "GPL-3.0-or-later"}
+        receipt = {**registry, "kind": "immutable_factory_archive_not_runtime"}
+        cases = [(registry, value) for value in (None, [], True, 1, "manifest", {})]
+        for key in ("source_commit", "source_tree", "bundle_sha256", "source_license"):
+            cases.append((registry, {k: v for k, v in receipt.items() if k != key}))
+            cases.extend(({**registry, key: bad}, {**receipt, key: bad})
+                         for bad in (None, True, 1, 1.0, "", [], {}))
+            cases.append((registry, {**receipt, key: "different"}))
+        cases.extend((registry, {**receipt, "kind": bad})
+                     for bad in (None, True, 1, "", [], {}, "runtime"))
+        cases.append((registry, {k: v for k, v in receipt.items() if k != "kind"}))
+        for reg, manifest in cases:
+            with self.subTest(registry=reg, manifest=manifest), patch("tools.factory_intake.read", return_value=manifest) as read_mock, patch("tools.factory_intake.sha") as hash_mock, patch("tools.factory_intake.subprocess.run") as run:
+                with self.assertRaises(ValueError):
+                    audit(Path("."), Path("archive"), reg)
+                read_mock.assert_called_once_with(Path("archive/manifest.json"))
+                hash_mock.assert_not_called()
+                run.assert_not_called()
+        with patch("tools.factory_intake.read", return_value=receipt), patch("tools.factory_intake.sha", side_effect=RuntimeError("hash reached")) as hash_mock:
+            with self.assertRaisesRegex(RuntimeError, "hash reached"):
+                audit(Path("."), Path("archive"), registry)
+            hash_mock.assert_called_once_with(Path("archive/factory-r112.bundle"))
+
     def test_manifest_count_types_before_git(self):
         registry = {"schema": 1, "source_commit": "c", "source_tree": "t",
                     "bundle_sha256": "b", "source_license": "GPL-3.0-or-later",
