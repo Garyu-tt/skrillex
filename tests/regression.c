@@ -846,4 +846,27 @@ static void x87_fnstsw_memory_fixture(void){
  memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
  r[0]=0;image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fnstsw_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* A status store can overwrite its already fetched opcode or ModRM.
+ * Check the exact store and retirement record; no claim about native x87. */
+static void x87_fnstsw_overlap_fixture(void){
+ uint8_t code[5],want[5];const double values[8]={-0.0,1,-2,3,-4,5,6,7};
+ for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)for(unsigned seed=0;seed<4;seed++)for(unsigned off=0;off<3;off++){
+  uint16_t old=(uint16_t[]){0,0xffff,0xaaaa,0x5555}[seed];unsigned sw=(old&~0x3800u)|(top<<11);
+  memset(code,0xa5,sizeof code);code[0]=0xdd;code[1]=0x38;memcpy(want,code,sizeof code);want[off]=(uint8_t)sw;want[off+1]=(uint8_t)(sw>>8);
+  image=code;base=0x400000;size=sizeof code;ip=base;fault=0;
+  for(unsigned i=0;i<8;i++)r[i]=0x12345678u+i;
+  r[0]=base+off;uint32_t before[8];memcpy(before,r,sizeof before);
+  cflag=1;zflag=0;sflag=1;oflag=0;pflag=1;aflag=0;dflag=1;
+  fp_top=top;fp_mask=mask;fp_status=old;fp_control=0x37f;memcpy(fp,values,sizeof fp);
+  steps=200;trace_count=TRACE_LEN-1;memset(trace_ring,0,sizeof trace_ring);
+  assert(step()&&!fault&&ip==base+2&&steps==201&&trace_count==TRACE_LEN);
+  TraceEntry entry=trace_ring[TRACE_LEN-1];assert(entry.from==base&&entry.to==base+2&&entry.op==0xdd&&entry.flags==5);
+  for(unsigned i=0;i<TRACE_LEN-1;i++)assert(!trace_ring[i].from&&!trace_ring[i].to&&!trace_ring[i].op&&!trace_ring[i].flags);
+  assert(!memcmp(code,want,sizeof code)&&!memcmp(r,before,sizeof before));
+  assert(cflag==1&&zflag==0&&sflag==1&&oflag==0&&pflag==1&&aflag==0&&dflag==1);
+  assert(fp_top==top&&fp_mask==mask&&fp_status==old&&fp_control==0x37f&&!memcmp(fp,values,sizeof fp));
+ }
+ image=NULL;size=0;fault=0;memset(r,0,sizeof r);memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;steps=trace_count=0;memset(trace_ring,0,sizeof trace_ring);
+ cflag=zflag=sflag=oflag=pflag=aflag=dflag=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fnstsw_memory_fixture();x87_fnstsw_overlap_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
