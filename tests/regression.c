@@ -843,8 +843,31 @@ static void cmc_fixture(void){
  }
  image=NULL;size=0;fault=0;
 }
+#if defined(__x86_64__) && defined(__GNUC__)
+#include <cpuid.h>
+static int native_ah_supported(void){unsigned a,b,c,d;return __get_cpuid(0x80000001u,&a,&b,&c,&d)&&(c&1u);}
+/* Execute the actual instructions on the x86-64 host. Prefixes are
+ * irrelevant to the AH/flag contract; no guest architectural state is shared. */
+static unsigned native_ah_transfer(unsigned input,unsigned prefix,int lahf){
+ unsigned ax=(input&255u)<<8;
+#define AH_TRANSFER(P) do { if(lahf) __asm__ volatile("sahf\n\tmovb $0xa5, %%ah\n\t" P "lahf" : "+a"(ax) :: "cc"); else __asm__ volatile(P "sahf\n\tlahf" : "+a"(ax) :: "cc"); } while(0)
+ switch(prefix){
+ case 0:AH_TRANSFER("");break;
+ case 1:AH_TRANSFER(".byte 0x64\n\t");break;
+ case 2:AH_TRANSFER(".byte 0x66\n\t");break;
+ case 3:AH_TRANSFER(".byte 0x64,0x66\n\t");break;
+ case 4:AH_TRANSFER(".byte 0x66,0x64\n\t");break;
+ default:assert(0);
+ }
+#undef AH_TRANSFER
+ return (ax>>8)&255u;
+}
+#endif
 /* SAHF overwrites five flags; LAHF overwrites only AH and fixes reserved bits. */
 static void sahf_lahf_fixture(void){
+#if defined(__x86_64__) && defined(__GNUC__)
+ const int native=native_ah_supported();
+#endif
  uint8_t code[3];base=0x400000;image=code;
  for(unsigned k=0;k<2;k++)for(unsigned prefix=0;prefix<5;prefix++)
  for(unsigned f=0;f<(k?128u:4u);f++)for(unsigned h=0;h<(k?4u:256u);h++){
@@ -865,6 +888,12 @@ static void sahf_lahf_fixture(void){
   unsigned old_steps=steps,old_trace=trace_count;
   assert(step()&&!fault&&ip==base+len&&!memcmp(r,expected,sizeof expected)&&!memcmp(code,before,len));
   assert(cflag==cf&&zflag==zf&&sflag==sf&&pflag==(k?(flags>>4&1):(ah>>2&1))&&aflag==(k?(flags>>5&1):(ah>>4&1))&&oflag==(flags>>3&1)&&dflag==(flags>>6&1));
+#if defined(__x86_64__) && defined(__GNUC__)
+  if(native){
+   const unsigned actual=k?(r[0]>>8)&255u:2u|cflag|(pflag<<2)|(aflag<<4)|(zflag<<6)|(sflag<<7);
+   assert(actual==native_ah_transfer(k?want:ah,prefix,k));
+  }
+#endif
   assert(steps==old_steps+1&&trace_count==old_trace+1);
   TraceEntry tr=trace_ring[old_trace%TRACE_LEN];assert(tr.from==base&&tr.to==base+len&&tr.op==op&&tr.flags==(cf|(zf<<1)|(sf<<2)|(flags&8)));
  }
