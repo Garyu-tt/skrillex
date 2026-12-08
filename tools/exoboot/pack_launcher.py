@@ -65,7 +65,8 @@ def main():
         else:
             if not stat.S_ISREG(mode):
                 raise OSError("expected a regular output file")
-        a.output.write_bytes(payload)
+        if a.output.write_bytes(payload) != len(payload):
+            raise OSError("short output write")
     except OSError as e:
         p.error(f"cannot write packed launcher: {e}")
 
