@@ -118,7 +118,7 @@ def lookup_helper(name, index):
 
 
 def validate_artifact(name):
-    require(isinstance(name, str) and name and "\0" not in name and not name.startswith("/") and
+    require(isinstance(name, str) and 0 < len(name) <= 4096 and "\0" not in name and not name.startswith("/") and
             all(part not in ("", ".", "..") for part in name.split("/")),
             "invalid artifact query")
 
