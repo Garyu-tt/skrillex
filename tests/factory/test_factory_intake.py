@@ -803,3 +803,18 @@ class EvidenceJson(unittest.TestCase):
                         read(path)
             path.write_text('{"schema":1,"nested":[{"x":1},{"x":2}],"name":"é","ratio":0.5}', encoding="utf-8")
             self.assertEqual(read(path), {"schema":1,"nested":[{"x":1},{"x":2}],"name":"é","ratio":0.5})
+
+    def test_finite_numbers_and_nesting(self):
+        from tools.factory_intake import read
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "evidence.json"
+            for raw, message in (("1e9999", "nonfinite evidence JSON number"),
+                                 ('{"x":-1e9999}', "nonfinite evidence JSON number"),
+                                 ('{"x":[1e309]}', "nonfinite evidence JSON number"),
+                                 ('[' * 10000 + '0' + ']' * 10000, "evidence JSON nesting")):
+                with self.subTest(raw=raw[:50]):
+                    path.write_text(raw, encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, message):
+                        read(path)
+            path.write_text('{"finite":[1e308,-1e308,1e-300,0.5],"int":12345678901234567890}', encoding="utf-8")
+            self.assertEqual(read(path), {"finite":[1e308,-1e308,1e-300,0.5],"int":12345678901234567890})
