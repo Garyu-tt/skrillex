@@ -13,7 +13,16 @@ def sha(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 def read(path):
-    return json.loads(path.read_text(encoding="utf-8"))
+    def unique_fields(pairs):
+        result = {}
+        for key, value in pairs:
+            require(key not in result, "duplicate evidence field: " + key)
+            result[key] = value
+        return result
+    def reject_constant(token):
+        raise ValueError("nonfinite evidence JSON constant: " + token)
+    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_fields,
+                      parse_constant=reject_constant)
 
 def require(condition, message):
     if not condition:
