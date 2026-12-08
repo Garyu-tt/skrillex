@@ -381,4 +381,57 @@ with tempfile.TemporaryDirectory() as tmp:
     with patch.object(sys,'argv',[spec.origin,str(src),str(dst)]):
         m.main()
     assert dst.read_bytes()==expected
+# A write may modify the destination before reporting failure. Never report
+# success; preserve source and link identities, then retry on the same paths.
+# Partial output is deliberately NOT promised to be recoverable or atomic.
+if hasattr(os, "symlink") and os.name != "nt":
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        src, dst = root / "raw.bin", root / "packed.bin"
+        source_alias, dest_alias = root / "source-hardlink", root / "dest-hardlink"
+        input_link, output_link = root / "input-link", root / "output-link"
+        raw = b'R' * 19
+        src.write_bytes(raw)
+        dst.write_bytes(b'old output')
+        os.link(src, source_alias)
+        os.link(dst, dest_alias)
+        input_link.symlink_to(source_alias.name)
+        output_link.symlink_to(dest_alias.name)
+        expected = m.pack(raw)
+        original_write = Path.write_bytes
+        for count in (0, 1, len(expected) - 1):
+            for raises in (False, True):
+                dst.write_bytes(b'old output')
+                stdout, stderr = io.StringIO(), io.StringIO()
+                def partial_write(path, payload):
+                    assert path == output_link and payload == expected
+                    assert original_write(path, payload[:count]) == count
+                    if raises:
+                        raise OSError('injected write failure')
+                    return count
+                with patch.object(sys, 'argv', [spec.origin, str(input_link), str(output_link)]), \
+                     patch.object(Path, 'write_bytes', autospec=True, side_effect=partial_write) as write, \
+                     redirect_stdout(stdout), redirect_stderr(stderr):
+                    try:
+                        m.main()
+                    except SystemExit as exc:
+                        assert exc.code == 2, stderr.getvalue()
+                    else:
+                        raise AssertionError('partial write accepted')
+                    write.assert_called_once_with(output_link, expected)
+                diagnostic = 'injected write failure' if raises else 'short write of packed launcher'
+                assert stdout.getvalue() == ''
+                assert stderr.getvalue().splitlines()[-1].endswith(': error: cannot write packed launcher: ' + diagnostic)
+                assert dst.read_bytes() == dest_alias.read_bytes() == expected[:count]
+                assert src.read_bytes() == source_alias.read_bytes() == raw
+                assert src.samefile(source_alias) and dst.samefile(dest_alias)
+                assert not input_link.samefile(output_link)
+                assert input_link.is_symlink() and os.readlink(input_link) == source_alias.name
+                assert output_link.is_symlink() and os.readlink(output_link) == dest_alias.name
+                with patch.object(sys, 'argv', [spec.origin, str(input_link), str(output_link)]):
+                    m.main()
+                assert dst.read_bytes() == dest_alias.read_bytes() == expected
+                assert src.read_bytes() == source_alias.read_bytes() == raw
+                assert src.samefile(source_alias) and dst.samefile(dest_alias)
+                assert input_link.is_symlink() and output_link.is_symlink()
 print("Exoboot launcher packaging: PASS")
