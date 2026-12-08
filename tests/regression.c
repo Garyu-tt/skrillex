@@ -577,4 +577,23 @@ static void d3d_fixture(void){
  assert(d3d_fixture_call(com_token(dev,2),(uint32_t[]){dev},1)==0&&!color_buffer&&!depth_buffer&&!d3d_root.refs);
  d3d_cleanup();free(image);free(stack);free(heap);image=stack=heap=NULL;size=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());dynamic_import_fixture();instruction_fixture();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Both 64-bit time outputs must reject partial guest ranges without writing a low word. */
+static void performance_counter_atomic_fixture(void){
+ base=0x400000;size=128;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);
+ fault=0;import_count=api_calls=0;steps=UINT32_MAX;
+ for(unsigned frequency=0;frequency<2;frequency++)for(unsigned iscall=0;iscall<2;iscall++)for(unsigned cut=0;cut<8;cut++){
+  uint32_t token=kernel_export(frequency?"QueryPerformanceFrequency":"QueryPerformanceCounter");assert(token);
+  uint32_t end=BASESTACK+STACKSIZE,frame=iscall?4:8;uint8_t before[128];memset(image,0xa5,size);memcpy(before,image,size);
+  memset(r,0,sizeof r);r[0]=0x12345678;r[4]=end-frame;ip=base+8;last_error=123;fault=0;
+  if(!iscall)write32(r[4],base+4);
+  write32(r[4]+(iscall?0:4),base+size-cut);
+  uint32_t saved[8];memcpy(saved,r,sizeof r);unsigned calls=api_calls;
+  assert(!api_call(token,iscall)&&fault&&ip==base+8&&last_error==123&&api_calls==calls&&!memcmp(r,saved,sizeof r)&&!memcmp(image,before,size));
+  fault=0;write32(r[4]+(iscall?0:4),base+size-8);
+  uint64_t expected=frequency?UINT64_C(1000000):(uint64_t)steps*10;
+  for(unsigned i=0;i<8;i++)before[size-8+i]=(uint8_t)(expected>>(8*i));
+  assert(api_call(token,iscall)==1&&!fault&&ip==(iscall?base+8:base+4)&&r[4]==end&&r[0]==1&&last_error==123&&api_calls==calls+1&&!memcmp(image,before,size));
+ }
+ free(image);free(stack);image=stack=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());dynamic_import_fixture();instruction_fixture();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();performance_counter_atomic_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
