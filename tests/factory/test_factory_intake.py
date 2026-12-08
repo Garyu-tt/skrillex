@@ -721,3 +721,22 @@ class BatchPreflight(unittest.TestCase):
             [{"isa": "any", "kind": "artifact", "value": "source/x.h"}],
         ):
             validate_requests(items)
+
+
+class RegistrySchemaTypes(unittest.TestCase):
+    def test_schema_must_be_exact_integer_before_evidence_read(self):
+        import tools.factory_intake as module
+        from unittest.mock import patch
+        invalid = [None, [], 1, {}, *[
+            {"schema": v, "manifest_sha256": "pin"}
+            for v in (True, 1.0, False, 0, -1, 2, "1", None, [], {})
+        ]]
+        for registry in invalid:
+            with self.subTest(registry=registry), patch.object(module, "read_pinned") as read:
+                with self.assertRaisesRegex(ValueError, "unknown registry schema"):
+                    audit(Path("."), Path("archive"), registry)
+                read.assert_not_called()
+        with patch.object(module, "read_pinned", side_effect=ValueError("evidence sentinel")) as read:
+            with self.assertRaisesRegex(ValueError, "evidence sentinel"):
+                audit(Path("."), Path("archive"), {"schema": 1, "manifest_sha256": "pin"})
+            read.assert_called_once_with(Path("archive/manifest.json"), "pin")
