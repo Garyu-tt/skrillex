@@ -191,6 +191,15 @@ def build_queue(requests, index, paths, registry, runtime_hashes, runtime_commit
     return {"schema": 1, "scope": "planning_only", "requests": len(requests),
             "tasks": ordered, "task_count": len(ordered), "runtime_admitted": 0}
 
+def validate_manifest_counts(receipt, cov):
+    counts = receipt.get("coverage") if isinstance(receipt, dict) else None
+    require(isinstance(counts, dict), "manifest coverage counts")
+    for key, field in (("qualified", "qualified_names"), ("catalog", "catalog_helpers"),
+                       ("remaining", "remaining_count")):
+        value = counts.get(key)
+        require(type(value) is int and value == cov[field], "manifest coverage counts")
+
+
 def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_helpers=False):
     if batch is not None:
         validate_requests(batch)
@@ -207,9 +216,7 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
     cov = read(archive / "coverage.json")
     # Validate the coverage shape before dereferencing any fields.
     index = helper_index(cov)
-    require(receipt["coverage"]["qualified"] == cov["qualified_names"] and
-            receipt["coverage"]["catalog"] == cov["catalog_helpers"] and
-            receipt["coverage"]["remaining"] == cov["remaining_count"], "manifest coverage counts")
+    validate_manifest_counts(receipt, cov)
     # Unbundle into a disposable bare repository. Do not check out or run any source.
     with tempfile.TemporaryDirectory(prefix="skr-factory-intake-") as tmp:
         subprocess.run(["git", "init", "--bare", "-q", tmp], check=True)
