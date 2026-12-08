@@ -177,6 +177,31 @@ class HelperIndex(unittest.TestCase):
                 audit(Path("."), Path("archive"), {"schema": 1})
             read_mock.assert_called_once_with(Path("archive/manifest.json"))
 
+    def test_manifest_identity_before_hash_or_git(self):
+        registry = {"schema": 1, "source_commit": "c", "source_tree": "t",
+                    "bundle_sha256": "b", "source_license": "GPL-3.0-or-later"}
+        receipt = {**registry, "kind": "immutable_factory_archive_not_runtime"}
+        cases = [(registry, bad, "archive manifest type") for bad in (None, [], True, 1, "")]
+        for key in ("source_commit", "source_tree", "bundle_sha256", "source_license"):
+            cases.append((registry, {k: v for k, v in receipt.items() if k != key}, "archive " + key))
+            cases.append(({k: v for k, v in registry.items() if k != key}, receipt, "archive " + key))
+            cases.append((registry, {**receipt, key: "different"}, "archive " + key))
+            for bad in (None, True, 1, 1.0, "", [], {}):
+                cases.append(({**registry, key: bad}, {**receipt, key: bad}, "archive " + key))
+        for bad in (None, True, [], {}, "runtime"):
+            cases.append((registry, {**receipt, "kind": bad}, "archive boundary"))
+        cases.append((registry, {k: v for k, v in receipt.items() if k != "kind"}, "archive boundary"))
+        for reg, manifest, reason in cases:
+            with self.subTest(registry=reg, manifest=manifest), patch("tools.factory_intake.read", return_value=manifest), patch("tools.factory_intake.sha") as digest, patch("tools.factory_intake.subprocess.run") as run:
+                with self.assertRaisesRegex(ValueError, reason):
+                    audit(Path("."), Path("archive"), reg)
+                digest.assert_not_called()
+                run.assert_not_called()
+        with patch("tools.factory_intake.read", return_value=receipt), patch("tools.factory_intake.sha", side_effect=RuntimeError("hash reached")) as digest:
+            with self.assertRaisesRegex(RuntimeError, "hash reached"):
+                audit(Path("."), Path("archive"), registry)
+            digest.assert_called_once_with(Path("archive/factory-r112.bundle"))
+
     def test_manifest_count_types_before_git(self):
         registry = {"schema": 1, "source_commit": "c", "source_tree": "t",
                     "bundle_sha256": "b", "source_license": "GPL-3.0-or-later",
