@@ -58,6 +58,8 @@ def main():
         try:
             mode = a.output.stat().st_mode
         except FileNotFoundError:
+            if a.output.is_symlink():
+                raise OSError("dangling output symlink")
             pass  # A new output file is supported.
         else:
             if not stat.S_ISREG(mode):
