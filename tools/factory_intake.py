@@ -290,6 +290,7 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
     return report
 
 def lookup(raw, registry):
+    require(isinstance(raw, str) and len(raw) <= 4096, "opcode query length or type")
     code = bytes.fromhex(raw)
     if not code or len(code) > 15:
         return []
