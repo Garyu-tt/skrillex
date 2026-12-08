@@ -65,7 +65,7 @@ def lookup_helper(name, index):
 
 def lookup_artifact(name, paths):
     """Discover exact paths or basenames in the pinned tree; not a proof of support."""
-    require(isinstance(name, str) and name and not name.startswith("/") and
+    require(isinstance(name, str) and name and "\x00" not in name and not name.startswith("/") and
             all(part not in ("", ".", "..") for part in name.split("/")),
             "invalid artifact query")
     matches = [path for path in paths
