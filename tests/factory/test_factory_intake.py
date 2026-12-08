@@ -714,3 +714,23 @@ class DirectHelperPreflight(unittest.TestCase):
                 main()
                 reader.assert_called_once()
                 auditor.assert_called_once_with(Path("."), Path("unused"), {}, raw, None, None, False)
+
+class DirectArtifactPreflight(unittest.TestCase):
+    def test_invalid_artifact_precedes_all_reads(self):
+        from tools.factory_intake import main
+        for raw in ("", "/absolute", ".", "..", "a//b", "a/./b", "a/../b", "a/", "a\0b", "x"*4097):
+            with self.subTest(raw=raw[:30]), patch("sys.argv", ["factory_intake", "--archive", "unused", "--batch", "unused.json", "--artifact", raw]), patch("tools.factory_intake.read") as reader, patch("tools.factory_intake.read_batch") as batch_reader, patch("tools.factory_intake.audit") as auditor, patch("sys.stderr"):
+                with self.assertRaises(SystemExit) as exc:
+                    main()
+                self.assertEqual(exc.exception.code, 2)
+                reader.assert_not_called()
+                batch_reader.assert_not_called()
+                auditor.assert_not_called()
+
+    def test_valid_artifact_is_not_rewritten(self):
+        from tools.factory_intake import main
+        for raw in ("foo.c", "source/foo.c", "é", "x"*4096):
+            with self.subTest(raw=raw[:30]), patch("sys.argv", ["factory_intake", "--archive", "unused", "--artifact", raw]), patch("tools.factory_intake.read", return_value={}) as reader, patch("tools.factory_intake.audit", return_value={}) as auditor, patch("builtins.print"):
+                main()
+                reader.assert_called_once()
+                auditor.assert_called_once_with(Path("."), Path("unused"), {}, None, raw, None, False)
