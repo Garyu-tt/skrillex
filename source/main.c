@@ -1162,7 +1162,7 @@ static int api_call(uint32_t target,unsigned iscall){
   argc=1;p=arg(0);Critical*c=critical_find(p,0);if(!c){report("Invalid guest critical section %08x\n",p);return 0;}
   if(eqi(n,"DeleteCriticalSection")){if(c->depth){report("Deleting held guest critical section\n");return 0;}c->active=0;}
   else{if(eqi(n,"LeaveCriticalSection")){if(!c->depth){report("Guest critical section not held\n");return 0;}c->depth--;}else{if(c->depth==UINT32_MAX){report("Guest critical recursion overflow\n");return 0;}c->depth++;ret=eqi(n,"TryEnterCriticalSection");}if(!critical_write(c))return 0;}
- }else if(eqi(n,"TlsAlloc")){ret=UINT32_MAX;for(unsigned i=0;i<64;i++)if(!(tls_used&(UINT64_C(1)<<i))){tls_used|=UINT64_C(1)<<i;tls_values[i]=0;ret=i;break;}if(ret==UINT32_MAX)last_error=8;}
+ }else if(eqi(n,"TlsAlloc")){if(fault||(!iscall&&!ptr(r[4],4)))return 0;ret=UINT32_MAX;for(unsigned i=0;i<64;i++)if(!(tls_used&(UINT64_C(1)<<i))){tls_used|=UINT64_C(1)<<i;tls_values[i]=0;ret=i;break;}if(ret==UINT32_MAX)last_error=8;}
  else if(eqi(n,"TlsFree")||eqi(n,"TlsGetValue")||eqi(n,"TlsSetValue")){
   argc=eqi(n,"TlsSetValue")?2:1;p=arg(0);if(p>=64||!(tls_used&(UINT64_C(1)<<p))){last_error=87;ret=0;}
   else if(eqi(n,"TlsFree")){tls_used&=~(UINT64_C(1)<<p);tls_values[p]=0;ret=1;}
