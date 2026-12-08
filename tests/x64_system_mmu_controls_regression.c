@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "skrillex/x64_lift.h"
 #include "skrillex/x64_run.h"
+#include "../source/x64_lift_internal.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -579,6 +580,44 @@ static void verify_word_register_and_imm8(SkrX64RunMode mode) {
         assert_byte_logic_flags(&state, cases[n].flags);
         if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks > 0);
     }
+}
+
+/* System-only word AND must not consume an instruction without its imm8. */
+static void verify_word_and_imm8_truncation(void) {
+    const uint64_t pc = CODE_VA + 0x300;
+    UsirProgram program;
+    usir_program_init(&program);
+    for (unsigned reg = 0; reg < 16; ++reg) {
+        uint8_t bytes[6] = {0x90, 0x66};
+        size_t end = 2;
+        if (reg >= 8) bytes[end++] = 0x41;
+        bytes[end++] = 0x83;
+        bytes[end++] = (uint8_t)(0xe0 | (reg & 7));
+        bytes[end++] = 0x80;
+        SkrX64LiftResult lift;
+        /* Positive control: the same encoding with its immediate present. */
+        assert(skr_x64_lift_system_block(bytes + 1, end - 1, pc, 1, &program, &lift) ==
+               USIR_STATUS_OK);
+        assert(!lift.needs_more && lift.instruction_count == 1 &&
+               lift.bytes_consumed == end - 1 && lift.fallthrough_pc == pc + end - 1);
+        assert(program.instruction_count > 0);
+        /* Omitting only the immediate must leave an empty, retryable block. */
+        assert(skr_x64_lift_system_block(bytes + 1, end - 2, pc, 1, &program, &lift) ==
+               USIR_STATUS_UNSUPPORTED);
+        assert(lift.needs_more && lift.end == SKR_X64_LIFT_UNSUPPORTED);
+        assert(!lift.instruction_count && !lift.bytes_consumed && !program.instruction_count);
+        assert(lift.stop_offset == 0 && lift.stop_opcode == 0x66);
+        assert(lift.fallthrough_pc == pc && lift.branch_pc == pc);
+        /* A preceding NOP may retire, but never the truncated instruction. */
+        assert(skr_x64_lift_system_block(bytes, end - 1, pc, 2, &program, &lift) ==
+               USIR_STATUS_OK);
+        assert(lift.needs_more && lift.end == SKR_X64_LIFT_UNSUPPORTED);
+        assert(lift.instruction_count == 1 && lift.bytes_consumed == 1);
+        assert(lift.stop_offset == 1 && lift.stop_opcode == 0x66);
+        assert(lift.fallthrough_pc == pc + 1 && lift.branch_pc == pc + 1);
+        assert(program.instruction_count > 0);
+    }
+    usir_program_free(&program);
 }
 
 static void verify_byte_and_ram(SkrX64RunMode mode) {
@@ -3290,6 +3329,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_cs_padded_register_xor(mode);
     verify_byte_and_registers(mode);
     verify_word_register_and_imm8(mode);
+    verify_word_and_imm8_truncation();
     verify_byte_and_ram(mode);
     verify_byte_and_mmio(mode);
     verify_register_xor_memory(mode);
