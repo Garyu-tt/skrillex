@@ -304,3 +304,28 @@ class BatchByteLimit(unittest.TestCase):
                         read_batch(path)
             path.write_bytes(b'[{"isa":"rv64","kind":"helper","value":"fadd_d"}]')
             self.assertEqual(read_batch(path)[0]["value"], "fadd_d")
+
+
+class NormalizedSelectorDedup(unittest.TestCase):
+    def test_normalized_selector_expansion_once(self):
+        from tools.factory_intake import lookup, lookup_helper, lookup_artifact
+        requests = [{"isa":isa,"kind":kind,"value":value} for isa,kind,value in (
+            ("amd64","opcode","66 c1 eb 04"), ("amd64","opcode","66C1EB04"),
+            ("rv64","helper","shift"), ("any","artifact","shift.h"),
+            ("any","artifact","source/shift.h"))]
+        args = ({}, ["source/shift.h", "other/shift.h"], REGISTRY, {}, "runtime-a")
+        expected = build_queue(requests,*args)
+        with patch("tools.factory_intake.lookup", wraps=lookup) as op, patch("tools.factory_intake.lookup_helper", wraps=lookup_helper) as helper, patch("tools.factory_intake.lookup_artifact", wraps=lookup_artifact) as artifact:
+            actual = build_queue(requests*2000,*args)
+            self.assertEqual((op.call_count,helper.call_count,artifact.call_count),(1,1,2))
+        self.assertEqual(actual,{**expected,"requests":10000})
+        self.assertEqual(actual,build_queue(list(reversed(requests*2000)),*args))
+        self.assertEqual(actual["task_count"],4)
+        tasks = {t["target"]:t for t in actual["tasks"]}
+        self.assertEqual(tasks["source/shift.h"]["selectors"],["shift.h","source/shift.h"])
+        self.assertEqual(actual["runtime_admitted"],0)
+
+    def test_bad_duplicate_still_refused(self):
+        bad={"isa":"amd64","kind":"opcode","value":"zz"}
+        with self.assertRaises(ValueError):
+            build_queue([bad,bad],{},[],REGISTRY,{},"runtime-a")
