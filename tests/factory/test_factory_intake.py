@@ -365,3 +365,25 @@ class BatchNumericTokens(unittest.TestCase):
             self.assertEqual(read_batch(path), valid)
             path.write_bytes(b"[]")
             self.assertEqual(read_batch(path), [])
+
+
+class ArtifactPreflight(unittest.TestCase):
+    def test_nul_never_becomes_artifact_candidate(self):
+        for bad in ("\x00", "source/\x00shift.c", "shift.c\x00"):
+            with self.subTest(bad=bad):
+                with self.assertRaisesRegex(ValueError, "invalid artifact query"):
+                    lookup_artifact(bad, [])
+                with self.assertRaisesRegex(ValueError, "invalid artifact query"):
+                    normalize_selector("any", "artifact", bad)
+                with self.assertRaisesRegex(ValueError, "invalid artifact query"):
+                    audit(None, None, None, batch=[{"isa": "any", "kind": "artifact", "value": bad}])
+        for valid in ("source/shift.c", "source/with space.c", "source/line\nname.c"):
+            self.assertEqual(normalize_selector("any", "artifact", valid), valid)
+            self.assertEqual(lookup_artifact(valid, [valid])[0]["path"], valid)
+
+    def test_direct_artifact_refused_before_registry_or_archive(self):
+        for bad in ("", "../shift.c", "/source/shift.c", "source//shift.c", "x\x00y"):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "invalid artifact query"):
+                audit(None, None, None, artifact=bad)
+        with self.assertRaisesRegex(ValueError, "unknown registry schema"):
+            audit(None, None, {"schema": 0}, artifact="source/shift.c")
