@@ -51,18 +51,36 @@ def _finite_json_float(value: str) -> float:
     return result
 
 
+def _require_unicode_scalars(value: object, source: str) -> None:
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, str):
+            try:
+                item.encode("utf-8")
+            except UnicodeEncodeError as error:
+                raise SpirvFormatError(f"{source}: unpaired JSON Unicode surrogate") from error
+        elif isinstance(item, dict):
+            pending.extend(item.keys())
+            pending.extend(item.values())
+        elif isinstance(item, list):
+            pending.extend(item)
+
+
 def parse_json_bytes(data: bytes, source: str) -> object:
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError as error:
         raise SpirvFormatError(f"{source}: grammar is not UTF-8") from error
     try:
-        return json.loads(
+        value = json.loads(
             text,
             object_pairs_hook=_unique_object,
             parse_constant=_reject_json_constant,
             parse_float=_finite_json_float,
         )
+        _require_unicode_scalars(value, source)
+        return value
     except json.JSONDecodeError as error:
         raise SpirvFormatError(f"{source}: invalid JSON: {error}") from error
     except SpirvFormatError:

@@ -187,6 +187,30 @@ class SpirvGrammarTests(unittest.TestCase):
         self.assertEqual(parse_json_bytes(b"[[0]]", "valid.json"), [[0]])
 
 
+    def test_json_unpaired_surrogates_are_rejected(self) -> None:
+        for token in (br'"\ud800"', br'"\udfff"', br'"\ud800x"', br'"\ud800\ud800"'):
+            for data in (token, b'[' + token + b']', b'{"nested":[' + token + b']}',
+                         b'{' + token + b':0}'):
+                with self.subTest(data=data):
+                    with self.assertRaisesRegex(
+                        SpirvFormatError, "surrogate.json: unpaired JSON Unicode surrogate"
+                    ):
+                        parse_json_bytes(data, "surrogate.json")
+
+    def test_json_unicode_scalar_values_round_trip(self) -> None:
+        for data, expected in (
+            (br'"\ud83d\ude00"', "\U0001f600"),
+            ('"é"'.encode("utf-8"), "é"),
+            (br'{"\ud83d\ude00":["\u00e9",42]}', {"\U0001f600": ["é", 42]}),
+            (b"null", None),
+            (b"1.25", 1.25),
+        ):
+            with self.subTest(data=data):
+                value = parse_json_bytes(data, "valid.json")
+                self.assertEqual(value, expected)
+                self.assertEqual(parse_json_bytes(canonical_json_bytes(value), "roundtrip.json"), expected)
+
+
 class SpirvCatalogAndCoverageTests(unittest.TestCase):
     def setUp(self) -> None:
         self.data = FIXTURE.read_bytes()
