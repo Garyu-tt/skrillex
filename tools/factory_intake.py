@@ -192,6 +192,8 @@ def build_queue(requests, index, paths, registry, runtime_hashes, runtime_commit
             "tasks": ordered, "task_count": len(ordered), "runtime_admitted": 0}
 
 def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_helpers=False):
+    if artifact is not None:
+        validate_artifact(artifact)
     if batch is not None:
         validate_requests(batch)
         for req in batch:
