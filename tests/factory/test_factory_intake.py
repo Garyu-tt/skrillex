@@ -439,6 +439,24 @@ class CoherentRuntimeHashes(unittest.TestCase):
              patch.object(module.subprocess, "run"), \
              patch.object(module.subprocess, "check_output", return_value=b"source/file.c\0"), \
              patch.object(module, "sha", side_effect=changing_sha):
+            # A falsey value is not a valid empty blocked-list receipt.
+            invalid = [None, False, 0, 0.0, "", {}, ["blocked"], [None]]
+            for value in invalid:
+                with self.subTest(blocked=value):
+                    proof["blocked"] = value
+                    with self.assertRaisesRegex(ValueError, "shift receipt scope"):
+                        audit(Path("."), Path("archive"), registry)
+            proof.pop("blocked")
+            with self.assertRaisesRegex(ValueError, "shift receipt scope"):
+                audit(Path("."), Path("archive"), registry)
+            for value in (None, [], {}):
+                with self.subTest(receipt=value):
+                    evidence["proof.json"] = value
+                    with self.assertRaisesRegex(ValueError, "shift receipt scope"):
+                        audit(Path("."), Path("archive"), registry)
+            evidence["proof.json"] = proof
+            proof["blocked"] = []
+            self.assertEqual(counts, {})
             report = audit(Path("."), Path("archive"), registry,
                            batch=[{"isa": "rv64", "kind": "helper", "value": "unknown"}])
         self.assertEqual(counts, {"usir.c": 1, "aarch64_emit.c": 1})
