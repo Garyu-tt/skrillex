@@ -824,6 +824,9 @@ static void rep_scas_restart_fixture(void){
 static void x87_fnstsw_memory_fixture(void){
  uint8_t code[8];image=code;base=0x400000;size=sizeof code;
  const double values[8]={-0.0,1,-2,3,-4,5,6,7};
+ uint32_t saved_regs[8];memcpy(saved_regs,r,sizeof r);
+ unsigned *const flag_ptrs[]={&zflag,&sflag,&cflag,&oflag,&pflag,&aflag,&dflag};
+ unsigned saved_flags[7];for(unsigned j=0;j<7;j++)saved_flags[j]=*flag_ptrs[j];
  for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)
  for(unsigned seed=0;seed<4;seed++){
   const uint16_t old=(uint16_t[]){0,0xffff,0xaaaa,0x5555}[seed];
@@ -831,19 +834,31 @@ static void x87_fnstsw_memory_fixture(void){
   fp_top=top;fp_mask=mask;fp_status=old;fp_control=0x37f;
   memcpy(fp,values,sizeof fp);
   memset(code,0xa5,sizeof code);code[0]=0x38; /* /7, [EAX] */
-  r[0]=base+3;ip=base;fault=0;
+  uint32_t regs[8];for(unsigned j=0;j<8;j++)regs[j]=0x10203040u+j*0x01010101u;
+  for(unsigned j=0;j<7;j++)*flag_ptrs[j]=(mask>>j)&1u;
+  regs[0]=base+3;memcpy(r,regs,sizeof r);ip=base;fault=0;
   assert(fp_step(0xdd,0)&&!fault&&ip==base+1);
   uint8_t want[8]={0x38,0xa5,0xa5,(uint8_t)expected,(uint8_t)(expected>>8),0xa5,0xa5,0xa5};
-  assert(!memcmp(code,want,sizeof code)&&r[0]==base+3);
+  assert(!memcmp(code,want,sizeof code)&&!memcmp(r,regs,sizeof r));
+  for(unsigned j=0;j<7;j++)assert(*flag_ptrs[j]==((mask>>j)&1u));
   assert(fp_top==top&&fp_mask==mask&&fp_status==old&&fp_control==0x37f);
   assert(!memcmp(fp,values,sizeof fp));
-  r[0]=base+sizeof code-1;ip=base;fault=0;
+  r[0]=regs[0]=base+sizeof code-1;ip=base;fault=0;
   assert(!fp_step(0xdd,0)&&fault&&ip==base+1);
-  assert(!memcmp(code,want,sizeof code)&&r[0]==base+sizeof code-1);
+  assert(!memcmp(code,want,sizeof code)&&!memcmp(r,regs,sizeof r));
+  for(unsigned j=0;j<7;j++)assert(*flag_ptrs[j]==((mask>>j)&1u));
+  assert(fp_top==top&&fp_mask==mask&&fp_status==old&&fp_control==0x37f);
+  assert(!memcmp(fp,values,sizeof fp));
+  r[0]=regs[0]=base+sizeof code-2;ip=base;fault=0;
+  assert(fp_step(0xdd,0)&&!fault&&ip==base+1);
+  want[6]=(uint8_t)expected;want[7]=(uint8_t)(expected>>8);
+  assert(!memcmp(code,want,sizeof code)&&!memcmp(r,regs,sizeof r));
+  for(unsigned j=0;j<7;j++)assert(*flag_ptrs[j]==((mask>>j)&1u));
   assert(fp_top==top&&fp_mask==mask&&fp_status==old&&fp_control==0x37f);
   assert(!memcmp(fp,values,sizeof fp));
  }
  memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
- r[0]=0;image=NULL;size=0;fault=0;
+ memcpy(r,saved_regs,sizeof r);for(unsigned j=0;j<7;j++)*flag_ptrs[j]=saved_flags[j];
+ image=NULL;size=0;fault=0;
 }
 int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fnstsw_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
