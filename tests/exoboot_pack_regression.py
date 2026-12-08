@@ -120,6 +120,126 @@ if hasattr(os, "mkfifo"):
         ok = subprocess.run([sys.executable, spec.origin, str(src), str(dst)],
                             capture_output=True, text=True, timeout=3)
         assert ok.returncode == 0 and dst.read_bytes() == p, ok.stderr
+# A dangling output link is not an absent output pathname. Do not create its target.
+if hasattr(os, "symlink") and os.name != "nt":
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        src = root / "raw.bin"
+        target = root / "destination.bin"
+        alias = root / "output-link"
+        src.write_bytes(raw)
+        alias.symlink_to(target.name)
+        def run(output):
+            return subprocess.run([sys.executable, spec.origin, str(src), str(output)],
+                                  capture_output=True, text=True, timeout=15)
+        refused = run(alias)
+        assert refused.returncode == 2, refused.stderr
+        assert refused.stdout == "" and "cannot write packed launcher: dangling output symlink" in refused.stderr
+        assert alias.is_symlink() and os.readlink(alias) == target.name and not target.exists()
+        assert src.read_bytes() == raw
+        # A genuinely absent output and a link to an existing regular output remain supported.
+        created = run(target)
+        assert created.returncode == 0 and target.read_bytes() == p, created.stderr
+        target.write_bytes(b"old output")
+        replaced = run(alias)
+        assert replaced.returncode == 0 and target.read_bytes() == p, replaced.stderr
+        assert alias.is_symlink() and os.readlink(alias) == target.name and src.read_bytes() == raw
+# Broken input links and cycles on either side must remain untouched.
+if hasattr(os, "symlink") and os.name != "nt":
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        src, dst = root / "raw.bin", root / "packed.bin"
+        missing = root / "missing.bin"
+        dangling, first, second = (root / name for name in ("dangling", "first", "second"))
+        src.write_bytes(raw)
+        dst.write_bytes(b"existing output")
+        dangling.symlink_to(missing.name)
+        first.symlink_to(second.name)
+        second.symlink_to(first.name)
+        for source, output, diagnostics in (
+            (dangling, dst, ("cannot read raw launcher:",)),
+            (first, dst, ("cannot inspect launcher paths:", "cannot read raw launcher:")),
+            (src, first, ("cannot inspect launcher paths:", "cannot write packed launcher:")),
+        ):
+            refused = subprocess.run([sys.executable, spec.origin, str(source), str(output)],
+                                     capture_output=True, text=True, timeout=10)
+            assert refused.returncode == 2, refused.stderr
+            assert refused.stdout == "" and any(d in refused.stderr for d in diagnostics), refused.stderr
+            assert "Traceback" not in refused.stderr
+            assert src.read_bytes() == raw and dst.read_bytes() == b"existing output"
+            assert not missing.exists()
+            assert all(link.is_symlink() and os.readlink(link) == target.name
+                       for link, target in ((dangling, missing), (first, second), (second, first)))
+# Resolve() alone cannot detect two distinct hardlink names behind symlinks.
+if hasattr(os, "symlink") and os.name != "nt":
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        src, alias = root / "raw.bin", root / "hardlink.bin"
+        input_link, output_link = root / "input-link", root / "output-link"
+        dst = root / "packed.bin"
+        src.write_bytes(raw)
+        os.link(src, alias)
+        input_link.symlink_to(src.name)
+        output_link.symlink_to(alias.name)
+        for source, output in ((src, output_link), (input_link, alias), (input_link, output_link)):
+            assert source.resolve() != output.resolve() and source.samefile(output)
+            refused = subprocess.run([sys.executable, spec.origin, str(source), str(output)],
+                                     capture_output=True, text=True, timeout=10)
+            assert refused.returncode == 2, refused.stderr
+            assert refused.stdout == "" and refused.stderr.splitlines()[-1].endswith(": error: input and output must differ")
+            assert src.read_bytes() == alias.read_bytes() == raw
+            assert src.samefile(alias)
+            assert input_link.is_symlink() and os.readlink(input_link) == src.name
+            assert output_link.is_symlink() and os.readlink(output_link) == alias.name
+        ok = subprocess.run([sys.executable, spec.origin, str(input_link), str(dst)],
+                            capture_output=True, text=True, timeout=10)
+        assert ok.returncode == 0 and dst.read_bytes() == p, ok.stderr
+        assert src.read_bytes() == alias.read_bytes() == raw
+# Different input/output inodes remain valid even through chains of links.
+if hasattr(os, "symlink") and os.name != "nt":
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        src, source_alias = root / "raw.bin", root / "source-hardlink"
+        dst, dest_alias = root / "packed.bin", root / "dest-hardlink"
+        input_link, output_link = root / "input-link", root / "output-link"
+        outer_link = root / "outer-link"
+        src.write_bytes(raw)
+        os.link(src, source_alias)
+        dst.write_bytes(b"old output")
+        os.link(dst, dest_alias)
+        input_link.symlink_to(source_alias.name)
+        output_link.symlink_to(dest_alias.name)
+        outer_link.symlink_to(output_link.name)
+        assert not input_link.samefile(outer_link)
+        ok = subprocess.run([sys.executable, spec.origin, str(input_link), str(outer_link)],
+                            capture_output=True, text=True, timeout=10)
+        assert ok.returncode == 0, ok.stderr
+        assert dst.read_bytes() == dest_alias.read_bytes() == p
+        assert src.read_bytes() == source_alias.read_bytes() == raw
+        assert src.samefile(source_alias) and dst.samefile(dest_alias)
+        assert all(link.is_symlink() and os.readlink(link) == target.name
+                   for link, target in ((input_link, source_alias), (output_link, dest_alias),
+                                        (outer_link, output_link)))
+        # Invalid input must not modify distinct output aliases after validation fails.
+        for invalid, diagnostic in (
+            (b"", "expected an already linked raw BPMP first stage"),
+            (b"MZ", "expected an already linked raw BPMP first stage"),
+            (p, "input already contains a V1 trailer"),
+            (bytes(m.MAX_PAYLOAD - len(m.SLOT) + 1), "launcher exceeds Exoboot payload limit"),
+        ):
+            src.write_bytes(invalid)
+            dst.write_bytes(b"preserve linked output")
+            refused = subprocess.run([sys.executable, spec.origin, str(input_link), str(outer_link)],
+                                     capture_output=True, text=True, timeout=10)
+            assert refused.returncode == 2, refused.stderr
+            assert refused.stdout == "" and refused.stderr.splitlines()[-1].endswith(": error: " + diagnostic)
+            assert src.read_bytes() == source_alias.read_bytes() == invalid
+            assert dst.read_bytes() == dest_alias.read_bytes() == b"preserve linked output"
+            assert src.samefile(source_alias) and dst.samefile(dest_alias)
+            assert not input_link.samefile(outer_link)
+            assert all(link.is_symlink() and os.readlink(link) == target.name
+                       for link, target in ((input_link, source_alias), (output_link, dest_alias),
+                                            (outer_link, output_link)))
 # Terminal slot may already be populated or malformed; never add a second slot.
 with tempfile.TemporaryDirectory() as tmp:
     src=Path(tmp)/'raw.bin'; dst=Path(tmp)/'packed.bin'
