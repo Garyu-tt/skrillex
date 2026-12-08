@@ -120,4 +120,24 @@ if hasattr(os, "mkfifo"):
         ok = subprocess.run([sys.executable, spec.origin, str(src), str(dst)],
                             capture_output=True, text=True, timeout=3)
         assert ok.returncode == 0 and dst.read_bytes() == p, ok.stderr
+# Terminal slot may already be populated or malformed; never add a second slot.
+with tempfile.TemporaryDirectory() as tmp:
+    src=Path(tmp)/'raw.bin'; dst=Path(tmp)/'packed.bin'
+    for length in (1, 10, 127, 128, 129, 0xffffffff):
+        trailer=m.MAGIC+length.to_bytes(4,'little')+b'x'+bytes(127)
+        for prefix in (bytes(16), bytes(32)):
+            bad=prefix+trailer
+            try:
+                m.pack(bad)
+            except ValueError as exc:
+                assert 'already contains' in str(exc)
+            else:
+                raise AssertionError('existing V1 trailer accepted')
+            src.write_bytes(bad);dst.write_bytes(b'old output')
+            proc=subprocess.run([sys.executable,spec.origin,str(src),str(dst)],capture_output=True,text=True,timeout=5)
+            assert proc.returncode==2 and 'already contains' in proc.stderr
+            assert src.read_bytes()==bad and dst.read_bytes()==b'old output'
+    # Magic elsewhere is not an existing terminal slot.
+    internal=bytes(16)+m.MAGIC+bytes(160)
+    assert m.pack(internal).startswith(internal)
 print("Exoboot launcher packaging: PASS")
