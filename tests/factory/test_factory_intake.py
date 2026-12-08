@@ -784,3 +784,22 @@ class SelectorBounds(unittest.TestCase):
                     self.assertEqual(exc.exception.code, 2)
                 reader.assert_not_called()
                 batch.assert_not_called()
+
+
+class EvidenceJson(unittest.TestCase):
+    def test_strict_evidence(self):
+        from tools.factory_intake import read
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "evidence.json"
+            for raw, message in ((r'{"schema":0,"schema":1}', "duplicate evidence field"),
+                                 (r'{"nested":{"x":1,"\u0078":2}}', "duplicate evidence field"),
+                                 (r'{"nested":[{"x":1,"x":2}]}', "duplicate evidence field"),
+                                 ('{"x":NaN}', "nonfinite evidence JSON constant"),
+                                 ('{"x":Infinity}', "nonfinite evidence JSON constant"),
+                                 ('{"x":-Infinity}', "nonfinite evidence JSON constant")):
+                with self.subTest(raw=raw):
+                    path.write_text(raw, encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, message):
+                        read(path)
+            path.write_text('{"schema":1,"nested":[{"x":1},{"x":2}],"name":"é","ratio":0.5}', encoding="utf-8")
+            self.assertEqual(read(path), {"schema":1,"nested":[{"x":1},{"x":2}],"name":"é","ratio":0.5})
