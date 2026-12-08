@@ -1124,9 +1124,9 @@ static int api_call(uint32_t target,unsigned iscall){
   }
  }else if(eqi(n,"GetVersion")){ret=0x0a280105u;}
  else if(eqi(n,"SetUnhandledExceptionFilter")){argc=1;ret=exception_filter;exception_filter=arg(0);}
- else if(eqi(n,"GetSystemTimeAsFileTime")){argc=1;p=arg(0);uint64_t ft=UINT64_C(133801632000000000)+(uint64_t)steps*100;write32(p,(uint32_t)ft);write32(p+4,(uint32_t)(ft>>32));}
+ else if(eqi(n,"GetSystemTimeAsFileTime")){argc=1;p=arg(0);if(fault||(!iscall&&!ptr(r[4],4)))return 0;dst=ptr(p,8);if(!dst)return 0;uint64_t ft=UINT64_C(133801632000000000)+(uint64_t)steps*100;write32(p,(uint32_t)ft);write32(p+4,(uint32_t)(ft>>32));}
  else if(eqi(n,"GetTickCount")){ret=steps/100;}
- else if(eqi(n,"QueryPerformanceCounter")||eqi(n,"QueryPerformanceFrequency")){argc=1;p=arg(0);uint64_t v=eqi(n,"QueryPerformanceFrequency")?UINT64_C(1000000):guest_ticks();write32(p,(uint32_t)v);write32(p+4,(uint32_t)(v>>32));ret=1;}
+ else if(eqi(n,"QueryPerformanceCounter")||eqi(n,"QueryPerformanceFrequency")){argc=1;p=arg(0);if(fault||(!iscall&&!ptr(r[4],4)))return 0;dst=ptr(p,8);if(!dst)return 0;uint64_t v=eqi(n,"QueryPerformanceFrequency")?UINT64_C(1000000):guest_ticks();write32(p,(uint32_t)v);write32(p+4,(uint32_t)(v>>32));ret=1;}
  else if(eqi(n,"GetLastError")){ret=last_error;}
  else if(eqi(n,"SetLastError")){argc=1;last_error=arg(0);}
  else if(eqi(n,"GetCurrentProcessId")||eqi(n,"GetCurrentThreadId")){ret=1;}
