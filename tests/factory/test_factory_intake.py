@@ -803,3 +803,21 @@ class EvidenceJson(unittest.TestCase):
                         read(path)
             path.write_text('{"schema":1,"nested":[{"x":1},{"x":2}],"name":"é","ratio":0.5}', encoding="utf-8")
             self.assertEqual(read(path), {"schema":1,"nested":[{"x":1},{"x":2}],"name":"é","ratio":0.5})
+
+    def test_finite_numbers_and_decoder_depth(self):
+        from tools.factory_intake import read
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "evidence.json"
+            for raw, message in (("1e309", "nonfinite"), ("-1e309", "nonfinite"),
+                                 ('{"nested":[1e9999]}', "nonfinite"),
+                                 ("[" * 10000 + "0" + "]" * 10000, "nesting")):
+                with self.subTest(raw=raw[:40]):
+                    path.write_text(raw, encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, message):
+                        read(path)
+            for raw, expected in (("1e308", 1e308), ("-1e308", -1e308),
+                                  ("0.5", 0.5),
+                                  ("123456789012345678901234567890", 123456789012345678901234567890)):
+                with self.subTest(raw=raw):
+                    path.write_text(raw, encoding="utf-8")
+                    self.assertEqual(read(path), expected)
