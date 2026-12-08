@@ -828,15 +828,17 @@ static void x87_reset_fixture(void){
  for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)
  for(unsigned j=0;j<4;j++)for(unsigned init=0;init<2;init++){
   uint8_t code[]={0xdb,(uint8_t)(init?0xe3:0xe2)};
-  double before[8];for(unsigned k=0;k<8;k++)before[k]=(double)k+0.25;
-  memcpy(fp,before,sizeof fp);fp_top=top;fp_mask=mask;fp_status=seeds[j];fp_control=0x027f;
+  static const uint64_t bits[]={UINT64_C(0),UINT64_C(0x8000000000000000),UINT64_C(0x7ff8000000000042),UINT64_C(0xfff80000000000a5),UINT64_C(0x7ff0000000000000),UINT64_C(0xfff0000000000000),UINT64_C(1),UINT64_C(0x3ff0000000000000)};
+  _Static_assert(sizeof bits==sizeof fp,"binary64 storage");
+  memcpy(fp,bits,sizeof fp);fp_top=top;fp_mask=mask;fp_status=seeds[j];fp_control=0x027f;
   base=0x400000;image=code;size=sizeof code;ip=base;fault=0;
   assert(step()&&!fault&&ip==base+2);
   if(init){assert(fp_top==0&&fp_mask==0&&fp_status==0&&fp_control==0x037f);}
   else{
    assert(fp_top==top&&fp_mask==mask&&fp_status==(uint16_t)(seeds[j]&0x7f00u)&&fp_control==0x027f);
-   assert(!memcmp(fp,before,sizeof fp));
   }
+  /* FNINIT marks tags empty but does not overwrite physical register data. */
+  assert(!memcmp(fp,bits,sizeof fp));
  }
  memcpy(fp,saved_fp,sizeof fp);fp_top=saved_top;fp_mask=saved_mask;fp_control=saved_control;fp_status=saved_status;
  image=NULL;size=0;fault=0;
