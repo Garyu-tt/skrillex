@@ -253,3 +253,34 @@ class BatchSelectorPreflight(unittest.TestCase):
         self.assertEqual(normalize_selector("amd64","opcode","90"*15),"90"*15)
         self.assertEqual(normalize_selector("rv64","helper","UNKNOWN"),"UNKNOWN")
         self.assertEqual(normalize_selector("any","artifact","missing/file.h"),"missing/file.h")
+
+class BatchByteLimit(unittest.TestCase):
+    def test_exact_byte_boundary_and_retry(self):
+        requests = [{"isa": "any", "kind": "artifact", "value": "é/文件.h"}]
+        raw = json.dumps(requests, ensure_ascii=False).encode("utf-8")
+        self.assertGreater(len(raw), len(raw.decode("utf-8")))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            with patch("tools.factory_intake.MAX_BATCH_BYTES", len(raw)):
+                for payload in (raw + b" ", b"\xff" * (len(raw) + 1)):
+                    path.write_bytes(payload)
+                    with patch("tools.factory_intake.json.loads", side_effect=AssertionError("parsed oversized file")) as parser:
+                        with self.assertRaisesRegex(ValueError, "batch file exceeds byte limit"):
+                            read_batch(path)
+                        parser.assert_not_called()
+                path.write_bytes(raw)
+                self.assertEqual(read_batch(path), requests)
+                path.write_bytes(b"[]")
+                self.assertEqual(read_batch(path), [])
+
+    def test_read_is_bounded_and_stream_closed(self):
+        from unittest.mock import MagicMock
+        path = MagicMock()
+        stream = path.open.return_value.__enter__.return_value
+        stream.read.return_value = b" " * 129
+        with patch("tools.factory_intake.MAX_BATCH_BYTES", 128):
+            with self.assertRaisesRegex(ValueError, "batch file exceeds byte limit"):
+                read_batch(path)
+        path.open.assert_called_once_with("rb")
+        stream.read.assert_called_once_with(129)
+        path.open.return_value.__exit__.assert_called_once()
