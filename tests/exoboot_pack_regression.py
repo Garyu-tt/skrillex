@@ -358,4 +358,50 @@ except ValueError as exc:
     assert 'already contains' in str(exc)
 else:
     raise AssertionError('oversized input with existing trailer accepted')
+# Inject output failures only after successful input packing. These failures
+# happen before any bytes are written; partial-write recovery is not asserted.
+if hasattr(os, "symlink") and os.name != "nt":
+    raw = bytes(range(17))
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        src, dst = root / 'raw.bin', root / 'packed.bin'
+        alias, output = root / 'hardlink', root / 'output-link'
+        src.write_bytes(raw)
+        dst.write_bytes(b'old output')
+        os.link(dst, alias)
+        output.symlink_to(alias.name)
+        for phase in ('stat', 'write'):
+            error = PermissionError('injected output ' + phase + ' failure')
+            stdout, stderr = io.StringIO(), io.StringIO()
+            real_stat, real_pack = Path.stat, m.pack
+            packed = False
+            def pack_input(data):
+                global packed
+                result = real_pack(data)
+                packed = True
+                return result
+            def stat_path(path, *args, **kwargs):
+                if phase == 'stat' and packed and path == output:
+                    raise error
+                return real_stat(path, *args, **kwargs)
+            with patch.object(sys, 'argv', [spec.origin, str(src), str(output)]), \
+                 patch.object(m, 'pack', side_effect=pack_input) as pack_call, \
+                 patch.object(Path, 'stat', autospec=True, side_effect=stat_path), \
+                 patch.object(Path, 'write_bytes', autospec=True, side_effect=error) as write, \
+                 redirect_stdout(stdout), redirect_stderr(stderr):
+                try:
+                    m.main()
+                except SystemExit as exc:
+                    assert exc.code == 2, stderr.getvalue()
+                else:
+                    raise AssertionError('output failure accepted')
+                pack_call.assert_called_once_with(raw)
+                if phase == 'stat':
+                    write.assert_not_called()
+                else:
+                    write.assert_called_once_with(output, real_pack(raw))
+            assert stdout.getvalue() == ''
+            assert stderr.getvalue().splitlines()[-1].endswith(': error: cannot write packed launcher: ' + str(error))
+            assert src.read_bytes() == raw and dst.read_bytes() == alias.read_bytes() == b'old output'
+            assert dst.samefile(alias) and output.is_symlink() and os.readlink(output) == alias.name
 print("Exoboot launcher packaging: PASS")
