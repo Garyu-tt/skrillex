@@ -864,6 +864,24 @@ static void decimal_adjust_fixture(void){
   const TraceEntry entry=trace_ring[traced%TRACE_LEN];
   assert(entry.from==base&&entry.to==base+size&&entry.op==op);
  }
+ /* Independent decimal arithmetic oracle for ADC/DAA and SBB/DAS.
+  * All valid packed BCD pairs and both incoming carry/borrow values. */
+ for(unsigned sub=0;sub<2;sub++)for(unsigned x=0;x<100;x++)for(unsigned y=0;y<100;y++)for(unsigned carry=0;carry<2;carry++){
+  unsigned a=(x/10u)*16u+x%10u,b=(y/10u)*16u+y%10u;
+  int decimal=sub?(int)x-(int)y-(int)carry:(int)x+(int)y+(int)carry;
+  unsigned digits=(unsigned)(decimal+100)%100u,expected=(digits/10u)*16u+digits%10u;
+  code[0]=sub?0x1c:0x14;code[1]=(uint8_t)b;code[2]=sub?0x2f:0x27;
+  size=sizeof code;ip=base;fault=0;cflag=carry;
+  for(unsigned j=0;j<8;j++)r[j]=0x13570000u+j;
+  r[0]=0xabcd5a00u|a;dflag=carry;
+  uint32_t before[8];memcpy(before,r,sizeof before);
+  unsigned retired=steps,traced=trace_count;
+  assert(step()&&!fault&&ip==base+2&&steps==retired+1&&trace_count==traced+1);
+  assert(step()&&!fault&&ip==base+3&&steps==retired+2&&trace_count==traced+2);
+  assert(r[0]==(0xabcd5a00u|expected)&&cflag==(unsigned)(decimal<0||decimal>99));
+  assert(dflag==carry&&!memcmp(r+1,before+1,7*sizeof(uint32_t)));
+  assert(code[0]==(sub?0x1c:0x14)&&code[1]==b&&code[2]==(sub?0x2f:0x27));
+ }
  image=saved_image;base=saved_base;size=saved_size;ip=saved_ip;fault=saved_fault;steps=saved_steps;trace_count=saved_count;
  memcpy(r,saved_r,sizeof r);memcpy(trace_ring,saved_trace,sizeof saved_trace);
  zflag=saved_flags[0];sflag=saved_flags[1];cflag=saved_flags[2];oflag=saved_flags[3];pflag=saved_flags[4];aflag=saved_flags[5];dflag=saved_flags[6];
