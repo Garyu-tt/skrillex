@@ -376,6 +376,28 @@ static void stringtype_cap_fixture(void){
   last_error=123;fault=0;
   assert(!api_call(token,1)&&fault&&last_error==123&&api_calls==old_calls&&!memcmp(old_r,r,sizeof r));
   fault=0;
+  /* Invalid source/output spans must not produce partial writes or retire.
+   * Repair the same request and verify the exact output extent on retry. */
+  for(unsigned k=0;k<3;k++){
+   memset(image,0,size);image[0]='A';image[w]='A';image[size-w]='A';
+   memset(image+0x20000,0xa5,4);
+   args[shift+1]=k==0?base:base+size-w;
+   args[shift+2]=k==2?UINT32_MAX:2;
+   args[shift+3]=k==0?base+size-2:base+0x20000;
+   uint8_t tail[2];memcpy(tail,image+size-2,2);
+   sp=BASESTACK+STACKSIZE-4*n;r[4]=sp;
+   for(unsigned i=0;i<n;i++)write32(sp+4*i,args[i]);
+   memcpy(old_r,r,sizeof r);old_calls=api_calls;last_error=123;fault=0;
+   assert(!api_call(token,1)&&fault&&last_error==123&&api_calls==old_calls&&!memcmp(old_r,r,sizeof r));
+   assert(!memcmp(tail,image+size-2,2));
+   for(unsigned i=0;i<4;i++)assert(image[0x20000+i]==0xa5);
+   fault=0;args[shift+3]=base+0x20000;
+   if(k==1)args[shift+2]=1;
+   if(k==2)image[size-w]=0;
+   assert(kernel_fixture_call(name,args,n)==1&&last_error==123);
+   assert(le16(image+0x20000)==type1252(k==2?0:'A'));
+   assert(le16(image+0x20002)==(k==0?type1252('A'):0xa5a5));
+  }
  }
  free(image);free(stack);image=stack=NULL;size=0;
 }
