@@ -912,4 +912,25 @@ static void commandline_frame_fixture(void){
  }
  free(image);free(stack);free(heap);image=stack=heap=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();environment_strings_frame_fixture();environment_preexisting_fault_fixture();free_environment_argument_fault_fixture();free_environment_return_fixture();commandline_frame_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* A pre-existing interpreter fault must not write either command line buffer. */
+static void commandline_preexisting_fault_fixture(void){
+ const char cmd[]="\"C:\\games\\Grand Theft Auto San Andreas\\gta_sa.exe\"";
+ base=0x400000;size=128;image=calloc(1,size);stack=calloc(1,STACKSIZE);heap=calloc(1,HEAPSIZE);assert(image&&stack&&heap);
+ uint32_t saved_error=last_error;
+ fault=0;import_count=api_calls=0;
+ for(unsigned wide=0;wide<2;wide++)for(unsigned iscall=0;iscall<2;iscall++)for(unsigned pattern=0;pattern<16;pattern++){
+  uint32_t token=kernel_export(wide?"GetCommandLineW":"GetCommandLineA");assert(token);
+  uint8_t expected[1024];memset(heap,0xa0+pattern,sizeof expected);memcpy(expected,heap,sizeof expected);
+  for(unsigned j=0;j<8;j++)r[j]=0x12345670u+j+pattern;
+  r[4]=BASESTACK+STACKSIZE-4;write32(r[4],base+4);
+  uint32_t saved[8];memcpy(saved,r,sizeof saved);ip=base+8;last_error=123;unsigned calls=api_calls;fault=1;
+  assert(!api_call(token,iscall)&&fault&&ip==base+8&&last_error==123&&api_calls==calls&&!memcmp(r,saved,sizeof r)&&!memcmp(heap,expected,sizeof expected));
+  fault=0;assert(read32(saved[4])==base+4&&!fault);
+  unsigned off=wide?0x200:0x100;
+  for(unsigned j=0;j<sizeof cmd;j++){expected[off+j*(wide?2:1)]=(uint8_t)cmd[j];if(wide)expected[off+2*j+1]=0;}
+  saved[0]=HEAPBASE+off;saved[4]+=iscall?0:4;
+  assert(api_call(token,iscall)==1&&!fault&&ip==(iscall?base+8:base+4)&&last_error==123&&api_calls==calls+1&&!memcmp(r,saved,sizeof r)&&!memcmp(heap,expected,sizeof expected));
+ }
+ last_error=saved_error;free(image);free(stack);free(heap);image=stack=heap=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();environment_strings_frame_fixture();environment_preexisting_fault_fixture();free_environment_argument_fault_fixture();free_environment_return_fixture();commandline_frame_fixture();commandline_preexisting_fault_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
