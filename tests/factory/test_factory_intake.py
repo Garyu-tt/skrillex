@@ -79,7 +79,8 @@ class ArtifactLookup(unittest.TestCase):
         self.assertTrue(all(not r["runtime_admitted"] for r in result))
         self.assertEqual(len(lookup_artifact("source/x64_uied_shift.h", paths)), 1)
         self.assertEqual(lookup_artifact("shift", paths), [])
-        for bad in ("", "../shift.c", "/source/shift.c", "source//shift.c"):
+        for bad in ("", "../shift.c", "/source/shift.c", "source//shift.c",
+                    "\x00", "shift.h\x00", "dir/\x00x", "\x00/shift.h"):
             with self.assertRaises(ValueError):
                 lookup_artifact(bad, paths)
 
@@ -117,6 +118,11 @@ class BatchQueue(unittest.TestCase):
         self.assertTrue(all(not t["runtime_admitted"] for t in plan["tasks"]))
         self.assertTrue(set(t["id"] for t in plan["tasks"]).isdisjoint(
             t["id"] for t in self.plan(requests, "runtime-b")["tasks"]))
+
+    def test_nul_artifact_selectors_fail_closed(self):
+        for name in ("\x00", "shift.h\x00", "dir/\x00x", "\x00/shift.h"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                self.plan([{"isa": "any", "kind": "artifact", "value": name}])
 
     def test_fail_closed_requests(self):
         for request in ({"isa": "amd64", "kind": "helper", "value": "fadd_d"},
