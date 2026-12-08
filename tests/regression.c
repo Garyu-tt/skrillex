@@ -851,12 +851,18 @@ static void xchg_ax_composition_fixture(void){
   uint32_t expected[8];memcpy(expected,r,sizeof expected);
   expected[g]=(r[g]&0xffff0000u)|(r[h]&65535u);
   expected[h]=(r[h]&0xffff0000u)|(r[g]&65535u);
+  uint32_t intermediate[8];memcpy(intermediate,r,sizeof intermediate);
   cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
   TraceEntry history[TRACE_LEN];memcpy(history,trace_ring,sizeof history);
   unsigned old_steps=steps,old_trace=trace_count;
   ip=base;fault=0;
   for(unsigned i=0;i<3;i++){
+   unsigned reg=i==1?h:g;
+   uint32_t low=intermediate[0]&65535u;
+   intermediate[0]=(intermediate[0]&0xffff0000u)|(intermediate[reg]&65535u);
+   intermediate[reg]=(intermediate[reg]&0xffff0000u)|low;
    assert(step()&&!fault&&ip==base+2*(i+1));
+   assert(!memcmp(r,intermediate,sizeof intermediate));
    assert(steps==old_steps+i+1&&trace_count==old_trace+i+1);
    history[(old_trace+i)%TRACE_LEN]=(TraceEntry){base+2*i,base+2*(i+1),code[2*i+1],seed&15};
    assert(!memcmp(history,trace_ring,sizeof history));
