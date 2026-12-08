@@ -19,6 +19,18 @@ def require(condition, message):
     if not condition:
         raise ValueError(message)
 
+def read_batch(path):
+    def unique_fields(pairs):
+        result = {}
+        for key, value in pairs:
+            require(key not in result, "duplicate batch field: " + key)
+            result[key] = value
+        return result
+    requests = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_fields)
+    require(isinstance(requests, list), "batch requests must be an array")
+    return requests
+
+
 def git(path, *args):
     return subprocess.check_output(["git", "-C", str(path), *args], text=True).strip()
 
@@ -234,7 +246,7 @@ def main():
     a = p.parse_args()
     registry = read(a.root / "tools/factory-intake-r112.json")
     report = audit(a.root, a.archive, registry, a.helper, a.artifact,
-                   read(a.batch) if a.batch is not None else None, a.all_helpers)
+                   read_batch(a.batch) if a.batch is not None else None, a.all_helpers)
     if a.opcode is not None:
         report["matches"] = lookup(a.opcode, registry)
     print(json.dumps(report, sort_keys=True, indent=2))
