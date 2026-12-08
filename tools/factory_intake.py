@@ -4,6 +4,7 @@
 import argparse
 import hashlib
 import json
+import math
 import subprocess
 import tempfile
 from pathlib import Path
@@ -13,11 +14,28 @@ def sha(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 def read(path):
-    return json.loads(path.read_text(encoding="utf-8"))
+    return strict_json(path.read_text(encoding="utf-8"))
 
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+def strict_json(text):
+    def unique_fields(pairs):
+        result = {}
+        for key, value in pairs:
+            require(key not in result, "duplicate JSON field: " + repr(key))
+            result[key] = value
+        return result
+    def reject_constant(value):
+        raise ValueError("invalid JSON constant: " + value)
+    def finite_float(value):
+        number = float(value)
+        require(math.isfinite(number), "nonfinite JSON number")
+        return number
+    return json.loads(text, object_pairs_hook=unique_fields,
+                      parse_constant=reject_constant, parse_float=finite_float)
+
 
 def validate_requests(requests):
     require(isinstance(requests, list) and len(requests) <= 10000, "batch size")
