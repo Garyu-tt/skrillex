@@ -358,4 +358,39 @@ except ValueError as exc:
     assert 'already contains' in str(exc)
 else:
     raise AssertionError('oversized input with existing trailer accepted')
+# The CLI must not report success if the output stream fails or writes fewer
+# bytes than requested. This does not promise rollback after an actual write.
+with tempfile.TemporaryDirectory() as tmp:
+    src = Path(tmp) / 'raw.bin'
+    dst = Path(tmp) / 'packed.bin'
+    raw = bytes(range(17))
+    src.write_bytes(raw)
+    payload = m.pack(raw)
+    for count in (0, 1, len(payload) - 1, len(payload), None):
+        dst.write_bytes(b'previous output')
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with patch.object(sys, 'argv', [spec.origin, str(src), str(dst)]), \
+             patch.object(Path, 'write_bytes', autospec=True) as write_output, \
+             redirect_stdout(stdout), redirect_stderr(stderr):
+            if count is None:
+                write_output.side_effect = OSError('injected output failure')
+            else:
+                write_output.return_value = count
+            try:
+                m.main()
+            except SystemExit as exc:
+                assert count != len(payload) and exc.code == 2, stderr.getvalue()
+                diagnostic = 'injected output failure' if count is None else 'short output write'
+                assert stderr.getvalue().splitlines()[-1].endswith('cannot write packed launcher: ' + diagnostic)
+            else:
+                assert count == len(payload), 'short output write accepted'
+                assert not stderr.getvalue()
+            write_output.assert_called_once_with(dst, payload)
+        assert stdout.getvalue() == ''
+        assert src.read_bytes() == raw
+        # The mock did not touch the output; no real rollback is asserted.
+        assert dst.read_bytes() == b'previous output'
+    with patch.object(sys, 'argv', [spec.origin, str(src), str(dst)]):
+        m.main()
+    assert dst.read_bytes() == payload and src.read_bytes() == raw
 print("Exoboot launcher packaging: PASS")
