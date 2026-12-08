@@ -209,6 +209,28 @@ class HelperIndex(unittest.TestCase):
                     audit(Path("."), Path("archive"), registry)
                 run.assert_called_once()
 
+    def test_registry_and_direct_artifact_preflight(self):
+        valid = {"schema": 1}
+        for registry in (None, [], {}, {"schema": True}, {"schema": 1.0},
+                         {"schema": False}, {"schema": 0}, {"schema": 2},
+                         {"schema": "1"}, {"schema": None}):
+            with self.subTest(registry=registry), patch("tools.factory_intake.read") as read, patch("tools.factory_intake.subprocess.run") as run:
+                with self.assertRaisesRegex(ValueError, "unknown registry schema"):
+                    audit(Path("."), Path("archive"), registry)
+                read.assert_not_called()
+                run.assert_not_called()
+        for artifact in ("", "/", "/x", "a//b", "a/../b", "./x", "a/", 1, [], {}):
+            with self.subTest(artifact=artifact), patch("tools.factory_intake.read") as read, patch("tools.factory_intake.subprocess.run") as run:
+                with self.assertRaisesRegex(ValueError, "invalid artifact query"):
+                    audit(Path("."), Path("archive"), valid, artifact=artifact)
+                read.assert_not_called()
+                run.assert_not_called()
+        for artifact in (None, "x", "a/b", "literal [x]"):
+            with self.subTest(artifact=artifact), patch("tools.factory_intake.read", side_effect=RuntimeError("archive reached")) as read:
+                with self.assertRaisesRegex(RuntimeError, "archive reached"):
+                    audit(Path("."), Path("archive"), valid, artifact=artifact)
+                read.assert_called_once_with(Path("archive/manifest.json"))
+
     def test_invalid_evidence(self):
         for key, value in (("helpers", 1), ("cases_per_host", 0),
                            ("receipt_sha256", "not-a-digest")):
