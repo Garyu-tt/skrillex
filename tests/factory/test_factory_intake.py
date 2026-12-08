@@ -156,12 +156,44 @@ class HelperIndex(unittest.TestCase):
         registry = {"schema": 1, "source_commit": "c", "source_tree": "t",
                     "bundle_sha256": "b", "source_license": "GPL-3.0-or-later",
                     "coverage_sha256": "v"}
-        receipt = {**registry, "kind": "immutable_factory_archive_not_runtime"}
+        receipt = {**registry, "kind": "immutable_factory_archive_not_runtime",
+                   "coverage": {"qualified": 2, "remaining": 1, "catalog": 3},
+                   "source_history_commits": 1}
         for malformed in (None, [], {}, {"scope": self.coverage["scope"]}):
             with self.subTest(coverage=malformed), patch("tools.factory_intake.read", side_effect=[receipt, malformed]), patch("tools.factory_intake.sha", side_effect=["b", "v"]), patch("tools.factory_intake.subprocess.run") as run:
                 with self.assertRaisesRegex(ValueError, "coverage document"):
                     audit(Path("."), Path("archive"), registry)
                 run.assert_not_called()
+
+    def test_manifest_shape_and_exact_counts_before_git(self):
+        registry = {"schema": 1, "source_commit": "c", "source_tree": "t",
+                    "bundle_sha256": "b", "source_license": "GPL-3.0-or-later",
+                    "coverage_sha256": "v"}
+        receipt = {**registry, "kind": "immutable_factory_archive_not_runtime",
+                   "coverage": {"qualified": 2, "remaining": 1, "catalog": 3},
+                   "source_history_commits": 1}
+        cases = [None, [], True, 1, "manifest", {}]
+        for field in ("source_commit", "source_tree", "bundle_sha256", "source_license",
+                      "kind", "coverage", "source_history_commits"):
+            bad = copy.deepcopy(receipt)
+            del bad[field]
+            cases.append(bad)
+        for bad_value in (None, [], True, 1, "coverage", {}):
+            cases.append({**receipt, "coverage": bad_value})
+        for field, value in receipt["coverage"].items():
+            for bad_value in (bool(value), float(value), -1, value + 1, None, str(value), []):
+                cases.append({**receipt, "coverage": {**receipt["coverage"], field: bad_value}})
+        for bad_value in (True, 1.0, 0, -1, None, "1", []):
+            cases.append({**receipt, "source_history_commits": bad_value})
+        for bad in cases:
+            with self.subTest(manifest=bad), patch("tools.factory_intake.read", side_effect=[bad, self.coverage]), patch("tools.factory_intake.sha", side_effect=["b", "v"]), patch("tools.factory_intake.subprocess.run") as run:
+                with self.assertRaises(ValueError):
+                    audit(Path("."), Path("archive"), registry)
+                run.assert_not_called()
+        with patch("tools.factory_intake.read", side_effect=[receipt, self.coverage]), patch("tools.factory_intake.sha", side_effect=["b", "v"]), patch("tools.factory_intake.subprocess.run", side_effect=RuntimeError("git boundary")) as run:
+            with self.assertRaisesRegex(RuntimeError, "git boundary"):
+                audit(Path("."), Path("archive"), registry)
+            run.assert_called_once()
 
     def test_invalid_evidence(self):
         for key, value in (("helpers", 1), ("cases_per_host", 0),
