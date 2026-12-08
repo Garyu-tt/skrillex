@@ -45,16 +45,20 @@ static void carry_alu8_matrix(void){
 static void direct_branch_fetch_fixture(void){
  // Bits index ZF, SF, CF, OF, PF; AF and DF are independently varied.
  static const uint32_t cc_truth[16]={0xff00ff00u,0x00ff00ffu,0xf0f0f0f0u,0x0f0f0f0fu,0xaaaaaaaau,0x55555555u,0xfafafafau,0x05050505u,0xccccccccu,0x33333333u,0xffff0000u,0x0000ffffu,0x33cc33ccu,0xcc33cc33u,0xbbeebbeeu,0x44114411u};
+ static const uint32_t short_disp[8]={0,1,2,0x7f,0x80,0x81,0xfe,0xff};
+ static const uint32_t near_disp[8]={0,1,0x7f,0x80,0x7fffffff,0x80000000,0xfffffffe,0xffffffff};
  uint8_t code[6];
  image=code;base=0x400000;
  for(unsigned form=0;form<4;form++){
   unsigned head=form==1?2:1,width=form==1||form==3?4:1;
   unsigned conditions=form<2?16:1;
-  for(unsigned cc=0;cc<conditions;cc++)for(unsigned pattern=0;pattern<(form<2?128u:4u);pattern++){
+  for(unsigned cc=0;cc<conditions;cc++)for(unsigned pattern=0;pattern<(form<2?128u:4u);pattern++)for(unsigned d=0;d<8;d++){
    unsigned flags=form<2?pattern:(unsigned[]){0,127,2,8}[pattern];
    code[0]=form==0?0x70+cc:form==1?0x0f:form==2?0xeb:0xe9;
    if(form==1)code[1]=0x80+cc;
-   for(unsigned i=0;i<width;i++)code[head+i]=i?0xff:0xfe;
+   uint32_t raw=width==1?short_disp[d]:near_disp[d];
+   uint32_t displacement=width==1&&raw>=0x80?raw|0xffffff00u:raw;
+   for(unsigned i=0;i<width;i++)code[head+i]=(uint8_t)(raw>>(8*i));
    for(unsigned i=0;i<8;i++)r[i]=0x12345678u+i;
    zflag=flags&1;sflag=flags>>1&1;cflag=flags>>2&1;oflag=flags>>3&1;
    pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
@@ -70,7 +74,7 @@ static void direct_branch_fetch_fixture(void){
     assert(!memcmp(before,r,sizeof before));
     assert(zflag==(flags&1)&&sflag==(flags>>1&1)&&cflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
     size=head+width;fault=0;
-    assert(step()&&!fault&&ip==base+head+width-(taken?2u:0u));
+    assert(step()&&!fault&&ip==base+head+width+(taken?displacement:0u));
     assert(steps==prior_steps+1&&trace_count==prior_trace+1);
     const TraceEntry *entry=&trace_ring[prior_trace%TRACE_LEN];
     assert(entry->from==base&&entry->to==ip&&entry->op==code[0]);
