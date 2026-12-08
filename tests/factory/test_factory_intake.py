@@ -629,3 +629,44 @@ class RegistrySchemaTypes(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "evidence sentinel"):
                 audit(Path("."), Path("archive"), {"schema": 1, "manifest_sha256": "pin"})
             read.assert_called_once_with(Path("archive/manifest.json"), "pin")
+
+
+class HelperSelectorPreflight(unittest.TestCase):
+    def test_invalid_symbols_refuse_before_archive_or_git_access(self):
+        from unittest.mock import patch
+        from tools.factory_intake import validate_requests
+
+        bad = ("", " ", "fadd d", "fadd-d", "fadd.d", "../fadd_d",
+               "fadd_d/", "fadd_d\x00", "fadd_d\n", "fadd_d\t", "é",
+               "名", "a\ud800", "🙂", "a:b", "fadd_d\\x")
+        def request(value):
+            return {"isa": "rv64", "kind": "helper", "value": value}
+
+        for name in (*bad, None, True, 1, [], {}):
+            with self.subTest(name=repr(name)):
+                with self.assertRaises(ValueError):
+                    lookup_helper(name, {})
+                with self.assertRaises(ValueError):
+                    validate_requests([request(name)])
+        for name in bad:
+            for kwargs in ({"helper": name}, {"batch": [request(name)]}):
+                with self.subTest(kwargs=repr(kwargs)), \
+                     patch("tools.factory_intake.git") as git_mock, \
+                     patch("tools.factory_intake.read_pinned") as read_mock:
+                    with self.assertRaises(ValueError):
+                        audit(Path("."), Path("."), REGISTRY, **kwargs)
+                    git_mock.assert_not_called()
+                    read_mock.assert_not_called()
+
+    def test_valid_symbols_are_exact_and_unknown_stays_discovery(self):
+        from tools.factory_intake import validate_requests
+
+        index = {"fadd_d": {"status": "factory_qualified", "runtime_admitted": False},
+                 "csrr": {"status": "not_qualified", "runtime_admitted": False}}
+        for name, expected in (("fadd_d", "factory_qualified"),
+                               ("csrr", "not_qualified"), ("FADD_D", "unknown"),
+                               ("SHR", "unknown"), ("foo_123", "unknown"),
+                               ("0", "unknown"), ("_", "unknown")):
+            with self.subTest(name=name):
+                self.assertEqual(lookup_helper(name, index)["status"], expected)
+                validate_requests([{"isa": "rv64", "kind": "helper", "value": name}])
