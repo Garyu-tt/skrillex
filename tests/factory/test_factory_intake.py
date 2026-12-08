@@ -168,6 +168,7 @@ class HelperIndex(unittest.TestCase):
                     "bundle_sha256": "b", "source_license": "GPL-3.0-or-later",
                     "coverage_sha256": "v"}
         receipt = {**registry, "kind": "immutable_factory_archive_not_runtime"}
+        receipt["source_history_commits"] = 1
         valid = {"qualified": 2, "catalog": 3, "remaining": 1}
         invalid = [None, [], True, "123", {}]
         for key, count in valid.items():
@@ -188,6 +189,25 @@ class HelperIndex(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "git reached"):
                 audit(Path("."), Path("archive"), registry)
             run.assert_called_once()
+
+    def test_manifest_history_count_before_git(self):
+        registry = {"schema": 1, "source_commit": "c", "source_tree": "t",
+                    "bundle_sha256": "b", "source_license": "GPL-3.0-or-later",
+                    "coverage_sha256": "v"}
+        receipt = {**registry, "kind": "immutable_factory_archive_not_runtime",
+                   "coverage": {"qualified": 2, "catalog": 3, "remaining": 1}}
+        malformed = [receipt] + [{**receipt, "source_history_commits": value}
+                                 for value in (None, True, False, 1.0, 0, -1, "1", [], {})]
+        for bad in malformed:
+            with self.subTest(manifest=bad), patch("tools.factory_intake.read", side_effect=[bad, self.coverage]), patch("tools.factory_intake.sha", side_effect=["b", "v"]), patch("tools.factory_intake.subprocess.run") as run:
+                with self.assertRaisesRegex(ValueError, "manifest source history count"):
+                    audit(Path("."), Path("archive"), registry)
+                run.assert_not_called()
+        for count in (1, 123):
+            with self.subTest(count=count), patch("tools.factory_intake.read", side_effect=[{**receipt, "source_history_commits": count}, self.coverage]), patch("tools.factory_intake.sha", side_effect=["b", "v"]), patch("tools.factory_intake.subprocess.run", side_effect=RuntimeError("git reached")) as run:
+                with self.assertRaisesRegex(RuntimeError, "git reached"):
+                    audit(Path("."), Path("archive"), registry)
+                run.assert_called_once()
 
     def test_invalid_evidence(self):
         for key, value in (("helpers", 1), ("cases_per_host", 0),
