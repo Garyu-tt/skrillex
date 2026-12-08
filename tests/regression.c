@@ -960,7 +960,16 @@ static void x87_fimul_fraction_fixture(void){
  const struct {double input;int32_t factor;double expected;} cases[]={
   {0.0,-3,-0.0},{-0.0,-3,0.0},{-0.0,2,-0.0},
   {-1.5,0,-0.0},{1.5,0,0.0},{1.5,-3,-4.5},
-  {-0.25,-3,0.75},{0x1p-1074,2,0x1p-1073}
+  {-0.25,-3,0.75},{0x1p-1074,2,0x1p-1073},
+  /* Binary64 model only: finite boundaries, subnormal promotion and overflow. */
+  {0x1.fffffffffffffp1023,-1,-0x1.fffffffffffffp1023},
+  {0x1p-1022,-1,-0x1p-1022},
+  {0x1p-1074,-1,-0x1p-1074},
+  {0x0.fffffffffffffp-1022,2,0x1.ffffffffffffep-1022},
+  {0x1p-1074,32767,0x0.0000000007fffp-1022},
+  {0x1p-1074,-32768,-0x0.0000000008000p-1022},
+  {0x1.fffffffffffffp1023,2,INFINITY},
+  {0x1.fffffffffffffp1023,-2,-INFINITY}
  };
  uint8_t code[12];image=code;base=0x400000;size=sizeof code;
  for(unsigned width=2;width<=4;width*=2)for(unsigned top=0;top<8;top++)
