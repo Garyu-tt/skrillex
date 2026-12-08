@@ -1220,7 +1220,8 @@ static int api_call(uint32_t target,unsigned iscall){
  else goto missing;
  finish:
  if(fault)return 0;
- if(!iscall){uint32_t next=pop();if(fault)return 0;ip=next;}
+ /* Read the thunk return address before retiring the stack pop. */
+ if(!iscall){uint32_t next=read32(r[4]);if(fault)return 0;r[4]=ga(r[4],4);ip=next;}
  r[4]=ga(r[4],argc*4);r[0]=ret;api_calls++;
  report("API %s!%s -> %08x\n",x->dll,n,ret);return 1;
  missing:if(n)report("Unresolved import %s!%s\n",x->dll,n);else report("Unresolved import %s ordinal %u\n",x->dll,x->ordinal);return 0;
