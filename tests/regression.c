@@ -990,4 +990,26 @@ static void time_frame_preflight_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;steps=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();environment_strings_frame_fixture();environment_preexisting_fault_fixture();free_environment_argument_fault_fixture();free_environment_return_fixture();commandline_frame_fixture();commandline_free_preexisting_fault_fixture();time_output_preflight_fixture();time_frame_preflight_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+static void set_last_error_frame_fixture(void){
+ base=0x400000;size=256;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);
+ fault=0;import_count=api_calls=0;
+ uint32_t token=kernel_export("SetLastError");assert(token);
+ const uint32_t values[]={0,1,0xffffffffu,0x80000000u,0x12345678u};
+ for(unsigned v=0;v<sizeof values/sizeof *values;v++)for(unsigned direct=0;direct<2;direct++){
+  unsigned offset=direct?0:4,bytes=offset+4;uint32_t next=base+16;uint8_t frame[8]={0};
+  for(unsigned j=0;j<offset;j++)frame[j]=next>>(8*j);
+  for(unsigned j=0;j<4;j++)frame[offset+j]=values[v]>>(8*j);
+  for(unsigned avail=0;avail<=bytes;avail++){
+   if(avail==bytes&&direct)continue;
+   fault=0;memset(r,0x5a,sizeof r);
+   if(avail<bytes){memcpy(stack+STACKSIZE-avail,frame,avail);r[4]=BASESTACK+STACKSIZE-avail;}
+   else{memcpy(stack,frame+offset,4);r[4]=BASESTACK-4;}
+   ip=base+8;last_error=0xabcdef01u;uint32_t saved[8];memcpy(saved,r,sizeof r);unsigned calls=api_calls;
+   assert(!api_call(token,direct)&&fault&&last_error==0xabcdef01u&&ip==base+8&&api_calls==calls&&!memcmp(saved,r,sizeof r));
+   fault=0;r[4]=BASESTACK+STACKSIZE-bytes;memcpy(stack+STACKSIZE-bytes,frame,bytes);
+   assert(api_call(token,direct)==1&&!fault&&last_error==values[v]&&r[0]==0&&r[4]==BASESTACK+STACKSIZE&&ip==(direct?base+8:next)&&api_calls==calls+1);
+  }
+ }
+ free(image);free(stack);image=stack=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();set_last_error_frame_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();environment_strings_frame_fixture();environment_preexisting_fault_fixture();free_environment_argument_fault_fixture();free_environment_return_fixture();commandline_frame_fixture();commandline_free_preexisting_fault_fixture();time_output_preflight_fixture();time_frame_preflight_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
