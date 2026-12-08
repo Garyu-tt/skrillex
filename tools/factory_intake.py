@@ -227,6 +227,12 @@ def build_queue(requests, index, paths, registry, runtime_hashes, runtime_commit
     return {"schema": 1, "scope": "planning_only", "requests": len(requests),
             "tasks": ordered, "task_count": len(ordered), "runtime_admitted": 0}
 
+def validate_shift_counts(counts, templates):
+    require(type(templates) is int and templates > 0, "shift template count type")
+    require(isinstance(counts, dict) and set(counts) == {"model_proven"}, "shift receipt counts")
+    require(type(counts["model_proven"]) is int and counts["model_proven"] == templates, "shift receipt count")
+
+
 def validate_manifest_counts(receipt, cov):
     """Require exact JSON integer counts in the untrusted archive manifest."""
     counts = receipt.get("coverage")
@@ -278,7 +284,8 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
         if "receipt" in rule:
             proof = read_pinned(archive / rule["receipt"], rule["receipt_sha256"])
             meta = proof["metadata"]
-            require(meta["counts"] == {"model_proven": rule["templates"]} and not proof["blocked"], "shift receipt scope")
+            validate_shift_counts(meta["counts"], rule["templates"])
+            require(not proof["blocked"], "shift receipt scope")
             require(meta["logical_sha256"] == rule["logical_sha256"], "shift proof identity")
             for path, key in (("source/usir.c", "usir_semantics_sha256"),
                               ("source/aarch64_emit.c", "native_emitter_sha256")):
