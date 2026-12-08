@@ -703,3 +703,28 @@ class BatchPreflight(unittest.TestCase):
             [{"isa": "any", "kind": "artifact", "value": "source/x.h"}],
         ):
             validate_requests(items)
+
+class RegistrySchemaTypes(unittest.TestCase):
+    def test_schema_must_be_exact_integer_before_git_or_evidence_read(self):
+        from unittest.mock import patch
+        invalid = [None, [], 1, {}, *[
+            {"schema": v, "manifest_sha256": "pin"}
+            for v in (True, 1.0, False, 0, -1, 2, "1", None, [], {})
+        ]]
+        batches = (None, [], [{"isa": "amd64", "kind": "opcode", "value": "90"}])
+        for registry in invalid:
+            for batch in batches:
+                with self.subTest(registry=registry, batch=batch), \
+                     patch("tools.factory_intake.git") as git, \
+                     patch("tools.factory_intake.read_pinned") as read:
+                    with self.assertRaisesRegex(ValueError, "unknown registry schema"):
+                        audit(Path("."), Path("archive"), registry, batch=batch)
+                    git.assert_not_called()
+                    read.assert_not_called()
+        for batch in batches:
+            with patch("tools.factory_intake.git", return_value="head") as git, \
+                 patch("tools.factory_intake.read_pinned", side_effect=ValueError("evidence sentinel")) as read:
+                with self.assertRaisesRegex(ValueError, "evidence sentinel"):
+                    audit(Path("."), Path("archive"), {"schema": 1, "manifest_sha256": "pin"}, batch=batch)
+                self.assertEqual(git.call_count, int(batch is not None))
+                read.assert_called_once_with(Path("archive/manifest.json"), "pin")
