@@ -784,3 +784,22 @@ class SelectorBounds(unittest.TestCase):
                     self.assertEqual(exc.exception.code, 2)
                 reader.assert_not_called()
                 batch.assert_not_called()
+
+
+class DirectOpcodeBounds(unittest.TestCase):
+    def test_invalid_input(self):
+        for raw in (None, True, 1, [], {}, b"90", " " * 4097, " " * 4095 + "90", "é" * 4097):
+            with self.subTest(raw=repr(raw)[:32]):
+                with self.assertRaisesRegex(ValueError, "opcode query length or type"):
+                    lookup(raw, None)
+
+    def test_compatible_results(self):
+        expected = ["amd64.group2.immediate-register"]
+        raw = "66 c1 eb 04"
+        self.assertEqual(lookup(raw, REGISTRY), expected)
+        self.assertEqual(lookup(" " * (4096 - len(raw)) + raw, REGISTRY), expected)
+        for raw in ("", " " * 4096, "90", "90" * 16, "66 c1 eb"):
+            with self.subTest(raw=repr(raw)[:32]):
+                self.assertEqual(lookup(raw, REGISTRY), [])
+        with self.assertRaises(ValueError):
+            lookup("zz", REGISTRY)
