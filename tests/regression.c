@@ -825,7 +825,7 @@ static void pushad_popad_restart_fixture(void){
  uint8_t data[32],saved[32],expected[32];stack=calloc(1,STACKSIZE);assert(stack);
  const uint32_t start=BASESTACK+64,full=0x400010;
  for(unsigned width=2;width<=4;width*=2)for(unsigned op=0x60;op<=0x61;op++)
- for(unsigned available=0;available<8*width;available++)for(unsigned seed=0;seed<128;seed++){
+ for(unsigned edge=0;edge<2;edge++)for(unsigned available=0;available<8*width;available++)for(unsigned seed=0;seed<128;seed++){
   unsigned bytes=8*width,n=0;
   if(width==2)stack[64+n++]=0x66;
   stack[64+n++]=(uint8_t)op;
@@ -837,7 +837,8 @@ static void pushad_popad_restart_fixture(void){
   cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
   TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
   unsigned old_steps=steps,old_trace=trace_count;
-  unsigned offset=op==0x60?bytes-available:0;
+  /* Independently leave the low or high end of the frame unmapped. */
+  unsigned offset=edge?bytes-available:0;
   image=data+offset;base=full+offset;size=available;ip=start;fault=0;
   assert(!step()&&fault&&ip==start&&!memcmp(r,before,sizeof before)&&!memcmp(data,saved,sizeof data));
   assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
