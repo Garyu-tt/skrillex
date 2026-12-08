@@ -82,3 +82,33 @@ class ArtifactLookup(unittest.TestCase):
         for bad in ("", "../shift.c", "/source/shift.c", "source//shift.c"):
             with self.assertRaises(ValueError):
                 lookup_artifact(bad, paths)
+
+
+class SelectorMatrix(unittest.TestCase):
+    def test_group2_selector_matrix(self):
+        # Inventory of the documented intake subset, not an ISA legality oracle.
+        immediate = "amd64.group2.immediate-register"
+        narrow = "amd64.group2.narrow-register-one-cl"
+        prefixes = [(b"", False, False), (b"\x66", True, False)]
+        for rex in range(0x40, 0x50):
+            prefixes.extend(((bytes([rex]), False, bool(rex & 8)),
+                             (bytes([0x66, rex]), True, bool(rex & 8))))
+        for prefix, word, wide in prefixes:
+            for op in (0xc0, 0xc1, 0xd0, 0xd1, 0xd2, 0xd3):
+                suffix = b"\x04" if op in (0xc0, 0xc1) else b""
+                for modrm in range(256):
+                    group = (modrm // 8) % 8
+                    expected = []
+                    if modrm >= 192:
+                        if group in (0, 1, 2, 3, 4, 5, 7):
+                            if op == 0xc1 or (op == 0xc0 and not word):
+                                expected = [immediate]
+                        if group in (4, 5, 7):
+                            if (op in (0xd0, 0xd2) and not word or
+                                    op in (0xd1, 0xd3) and word and not wide):
+                                expected = [narrow]
+                    code = prefix + bytes([op, modrm]) + suffix
+                    self.assertEqual(lookup(code.hex(), REGISTRY), expected, code.hex())
+                    if expected:
+                        self.assertEqual(lookup((code + b"\x90").hex(), REGISTRY), [], code.hex())
+                        self.assertEqual(lookup(code[:-1].hex(), REGISTRY), [], code.hex())
