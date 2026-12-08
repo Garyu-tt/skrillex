@@ -50,11 +50,12 @@ static void direct_branch_fetch_fixture(void){
  for(unsigned form=0;form<4;form++){
   unsigned head=form==1?2:1,width=form==1||form==3?4:1;
   unsigned conditions=form<2?16:1;
-  for(unsigned cc=0;cc<conditions;cc++)for(unsigned pattern=0;pattern<(form<2?128u:4u);pattern++){
+  for(unsigned cc=0;cc<conditions;cc++)for(unsigned pattern=0;pattern<(form<2?128u:4u);pattern++)for(unsigned disp=0;disp<5;disp++){
    unsigned flags=form<2?pattern:(unsigned[]){0,127,2,8}[pattern];
    code[0]=form==0?0x70+cc:form==1?0x0f:form==2?0xeb:0xe9;
    if(form==1)code[1]=0x80+cc;
-   for(unsigned i=0;i<width;i++)code[head+i]=i?0xff:0xfe;
+   const int32_t delta=width==1?(int32_t[]){-128,-2,0,1,127}[disp]:(int32_t[]){INT32_MIN,-2,0,1,INT32_MAX}[disp];
+   for(unsigned i=0;i<width;i++)code[head+i]=(uint8_t)((uint32_t)delta>>(8*i));
    for(unsigned i=0;i<8;i++)r[i]=0x12345678u+i;
    zflag=flags&1;sflag=flags>>1&1;cflag=flags>>2&1;oflag=flags>>3&1;
    pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
@@ -70,7 +71,7 @@ static void direct_branch_fetch_fixture(void){
     assert(!memcmp(before,r,sizeof before));
     assert(zflag==(flags&1)&&sflag==(flags>>1&1)&&cflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
     size=head+width;fault=0;
-    assert(step()&&!fault&&ip==base+head+width-(taken?2u:0u));
+    assert(step()&&!fault&&ip==base+head+width+(taken?(uint32_t)delta:0u));
     assert(steps==prior_steps+1&&trace_count==prior_trace+1);
     const TraceEntry *entry=&trace_ring[prior_trace%TRACE_LEN];
     assert(entry->from==base&&entry->to==ip&&entry->op==code[0]);
