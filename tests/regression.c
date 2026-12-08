@@ -819,4 +819,41 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* lstrlenA/W must not retire an incomplete thunk frame or scan past its bound. */
+static void strlen_frame_fixture(void){
+ const char *names[]={"lstrlenA","lstrlenW"};
+ base=0x400000;size=2*65537;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);
+ fault=0;import_count=api_calls=0;
+ for(unsigned wide=0;wide<2;wide++){
+  unsigned w=wide?2:1;uint32_t token=kernel_export(names[wide]);assert(token);
+  for(unsigned direct=0;direct<2;direct++)for(unsigned cut=0;cut<4;cut++){
+   memset(r,0,sizeof r);r[4]=BASESTACK+STACKSIZE-(direct?0:4)-cut;
+   fault=0;if(!direct)write32(r[4],base+8);ip=base+4;last_error=123;
+   uint32_t before[8];memcpy(before,r,sizeof before);unsigned calls=api_calls;
+   assert(!api_call(token,direct)&&fault&&!memcmp(before,r,sizeof before)&&ip==base+4&&last_error==123&&api_calls==calls);
+  }
+  /* Argument is readable but the thunk return slot immediately below it is not. */
+  fault=0;r[4]=BASESTACK-4;write32(BASESTACK,base);ip=base+4;last_error=123;
+  uint32_t before[8];memcpy(before,r,sizeof before);unsigned calls=api_calls;
+  assert(!api_call(token,0)&&fault&&!memcmp(before,r,sizeof before)&&ip==base+4&&last_error==123&&api_calls==calls);
+  for(unsigned direct=0;direct<2;direct++){
+   const uint32_t sp=BASESTACK+32;unsigned offset=direct?0:4;
+   memset(image,0,2*65537);for(unsigned i=0;i<65536;i++)image[w*i+w-1]=1;
+   for(unsigned scenario=0;scenario<4;scenario++){
+    /* Missing final byte of the terminator, valid last terminator, cap, null. */
+    size=scenario==0?2*w-1:2*65537;
+    if(scenario==0){image[w+w-1]=0;}
+    else if(scenario==1){image[w+w-1]=1;image[65535*w+w-1]=0;}
+    else if(scenario==2){image[65535*w+w-1]=1;}
+    fault=0;r[4]=sp;if(!direct)write32(sp,base+8);write32(sp+offset,scenario==3?0:base);
+    ip=base+4;last_error=123;memcpy(before,r,sizeof before);calls=api_calls;
+    int outcome=api_call(token,direct);
+    if(scenario==0||scenario==2){assert(!outcome&&fault==(scenario==0)&&!memcmp(before,r,sizeof before)&&ip==base+4&&api_calls==calls);}
+    else{before[0]=scenario==1?65535:0;before[4]=sp+offset+4;assert(outcome==1&&!fault&&!memcmp(before,r,sizeof before)&&ip==(direct?base+4:base+8)&&api_calls==calls+1);}
+    assert(last_error==123);
+   }
+  }
+ }
+ free(image);free(stack);image=stack=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();strlen_frame_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
