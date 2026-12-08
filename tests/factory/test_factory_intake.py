@@ -5,9 +5,42 @@ import unittest
 import tempfile
 from unittest.mock import patch
 from pathlib import Path
-from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, build_queue, read_batch, audit, normalize_selector
+from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, build_queue, read_batch, audit, normalize_selector, read
 
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
+
+class EvidenceJson(unittest.TestCase):
+    def test_evidence_json_is_unambiguous(self):
+        invalid = [
+            ('{"schema":1,"schema":1}', 'duplicate JSON field'),
+            ('{"source_commit":"bad","source_commit":"good"}', 'duplicate JSON field'),
+            ('{"coverage":{"qualified":0,"qualified":1}}', 'duplicate JSON field'),
+            (r'{"evidence":[{"revision":"R1","revisio\u006e":"R2"}]}', 'duplicate JSON field'),
+            ('{"qualified":{"fadd_d":"R1","fadd_d":"R2"}}', 'duplicate JSON field'),
+            ('{"metadata":[NaN]}', 'invalid JSON constant'),
+            ('{"metadata":[Infinity]}', 'invalid JSON constant'),
+            ('{"metadata":[-Infinity]}', 'invalid JSON constant'),
+            ('{"metadata":[1e999]}', 'nonfinite JSON number'),
+            ('{"metadata":[-1e999]}', 'nonfinite JSON number'),
+        ]
+        valid = [
+            ('{"schema":1,"coverage":{"qualified":0}}', {"schema": 1, "coverage": {"qualified": 0}}),
+            ('{"a":1,"nested":{"a":2}}', {"a": 1, "nested": {"a": 2}}),
+            ('{"metadata":[1.25,1e3,true,null,"NaN"]}', {"metadata": [1.25, 1000.0, True, None, "NaN"]}),
+            (r'{"e\u0301":1,"\u00e9":2}', {"e\u0301": 1, "\u00e9": 2}),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "evidence.json"
+            for raw, message in invalid:
+                with self.subTest(raw=raw):
+                    path.write_text(raw, encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, message):
+                        read(path)
+            for raw, expected in valid:
+                with self.subTest(raw=raw):
+                    path.write_text(raw, encoding="utf-8")
+                    self.assertEqual(read(path), expected)
+
 
 class IntakeLookup(unittest.TestCase):
     def test_current_blocker(self):
