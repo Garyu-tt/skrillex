@@ -819,4 +819,41 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* LEA computes a 32-bit effective address, never reads that address and
+ * ignores the segment override. Operand size only controls the write width. */
+static void lea_width_restart_fixture(void){
+ uint8_t code[12];image=code;base=0x400000;
+ for(unsigned word=0;word<2;word++)for(unsigned fs=0;fs<2;fs++)
+ for(unsigned dest=0;dest<8;dest++)for(unsigned form=0;form<4;form++){
+  unsigned len=0;if(fs)code[len++]=0x64;if(word)code[len++]=0x66;
+  code[len++]=0x8d;unsigned operands=len;
+  uint32_t prior[8]={0x12345678,0x23456789,0x3456789a,0x456789ab,0x56789abc,0x6789abcd,0x789abcde,0x89abcdef};
+  uint32_t addr;
+  if(form==0){code[len++]=(uint8_t)(dest<<3);addr=0x12345678;}
+  else if(form==1){code[len++]=(uint8_t)(0x40|(dest<<3)|1);code[len++]=0x80;addr=0x23456709;}
+  else if(form==2){code[len++]=(uint8_t)((dest<<3)|5);code[len++]=0xef;code[len++]=0xcd;code[len++]=0xab;code[len++]=0x89;addr=0x89abcdef;}
+  else{code[len++]=(uint8_t)(0x84|(dest<<3));code[len++]=0x93;code[len++]=0xf0;code[len++]=0xff;code[len++]=0xff;code[len++]=0xff;addr=0x16c16c03;}
+  uint8_t saved[12];memcpy(saved,code,len);uint32_t expected[8];memcpy(expected,prior,sizeof prior);
+  expected[dest]=word?(prior[dest]&0xffff0000u)|(addr&0xffffu):addr;
+  memcpy(r,prior,sizeof prior);cflag=1;zflag=0;sflag=1;oflag=0;pflag=1;aflag=0;dflag=1;
+  unsigned old_steps=steps,old_trace=trace_count;TraceEntry before[TRACE_LEN];memcpy(before,trace_ring,sizeof before);
+  for(unsigned available=operands;available<len;available++){
+   size=available;ip=base;fault=0;
+   assert(!step()&&fault&&ip==base&&!memcmp(r,prior,sizeof prior));
+   assert(steps==old_steps&&trace_count==old_trace&&!memcmp(before,trace_ring,sizeof before));
+   assert(cflag&&!zflag&&sflag&&!oflag&&pflag&&!aflag&&dflag&&!memcmp(saved,code,len));
+  }
+  size=len;ip=base;fault=0;
+  assert(step()&&!fault&&ip==base+len&&!memcmp(r,expected,sizeof expected));
+  assert(steps==old_steps+1&&trace_count==old_trace+1);
+  before[old_trace%TRACE_LEN]=(TraceEntry){base,base+len,0x8d,5};
+  assert(!memcmp(before,trace_ring,sizeof before)&&!memcmp(saved,code,len));
+  assert(cflag&&!zflag&&sflag&&!oflag&&pflag&&!aflag&&dflag);
+  // ModRM register-direct is not LEA: no mutation or retirement.
+  code[operands]=(uint8_t)(0xc0|(dest<<3)|1);size=operands+1;ip=base;fault=0;
+  assert(!step()&&!fault&&!memcmp(r,expected,sizeof expected));
+  assert(steps==old_steps+1&&trace_count==old_trace+1&&!memcmp(before,trace_ring,sizeof before));
+ }
+ image=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());lea_width_restart_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
