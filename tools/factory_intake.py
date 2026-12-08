@@ -317,11 +317,13 @@ def main():
     p.add_argument("--batch", type=Path, help="JSON array of ISA-specific selectors (maximum 16 MiB UTF-8 file)")
     p.add_argument("--all-helpers", action="store_true", help="Plan the entire RV64 catalog")
     a = p.parse_args()
+    # Apply the same syntax and x86 length contract as batch opcode selectors.
+    opcode = normalize_selector("amd64", "opcode", a.opcode) if a.opcode is not None else None
     registry = read(a.root / "tools/factory-intake-r112.json")
     report = audit(a.root, a.archive, registry, a.helper, a.artifact,
                    read_batch(a.batch) if a.batch is not None else None, a.all_helpers)
-    if a.opcode is not None:
-        report["matches"] = lookup(a.opcode, registry)
+    if opcode is not None:
+        report["matches"] = lookup(opcode, registry)
     print(json.dumps(report, sort_keys=True, indent=2))
 
 if __name__ == "__main__":
