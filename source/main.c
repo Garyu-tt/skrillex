@@ -1117,18 +1117,18 @@ static int api_call(uint32_t target,unsigned iscall){
  if(n&&eqi(x->dll,"user32.dll")){if(!user_call(n,&argc,&ret))goto missing;goto finish;}
  if(!eqi(x->dll,"kernel32.dll")||!n)goto missing;
  if(eqi(n,"GetVersionExA")||eqi(n,"GetVersionExW")){
-  argc=1;p=arg(0);q=read32(p);unsigned wide=eqi(n,"GetVersionExW");
+  argc=1;p=arg(0);if(fault||(!iscall&&!ptr(r[4],4)))return 0;q=read32(p);if(fault)return 0;unsigned wide=eqi(n,"GetVersionExW");
   unsigned basic=wide?276:148,extended=wide?284:156;
   if(q!=basic&&q!=extended){last_error=122;ret=0;}else{
    dst=ptr(p,q);if(!dst)return 0;memset(dst,0,q);write32(p,q);write32(p+4,5);write32(p+8,1);write32(p+12,2600);write32(p+16,2);if(q==extended)dst[basic+6]=1;ret=1;
   }
  }else if(eqi(n,"GetVersion")){ret=0x0a280105u;}
  else if(eqi(n,"SetUnhandledExceptionFilter")){argc=1;ret=exception_filter;exception_filter=arg(0);}
- else if(eqi(n,"GetSystemTimeAsFileTime")){argc=1;p=arg(0);uint64_t ft=UINT64_C(133801632000000000)+(uint64_t)steps*100;write32(p,(uint32_t)ft);write32(p+4,(uint32_t)(ft>>32));}
+ else if(eqi(n,"GetSystemTimeAsFileTime")){argc=1;p=arg(0);if(fault||(!iscall&&!ptr(r[4],4)))return 0;dst=ptr(p,8);if(!dst)return 0;uint64_t ft=UINT64_C(133801632000000000)+(uint64_t)steps*100;write32(p,(uint32_t)ft);write32(p+4,(uint32_t)(ft>>32));}
  else if(eqi(n,"GetTickCount")){ret=steps/100;}
- else if(eqi(n,"QueryPerformanceCounter")||eqi(n,"QueryPerformanceFrequency")){argc=1;p=arg(0);uint64_t v=eqi(n,"QueryPerformanceFrequency")?UINT64_C(1000000):guest_ticks();write32(p,(uint32_t)v);write32(p+4,(uint32_t)(v>>32));ret=1;}
+ else if(eqi(n,"QueryPerformanceCounter")||eqi(n,"QueryPerformanceFrequency")){argc=1;p=arg(0);if(fault||(!iscall&&!ptr(r[4],4)))return 0;dst=ptr(p,8);if(!dst)return 0;uint64_t v=eqi(n,"QueryPerformanceFrequency")?UINT64_C(1000000):guest_ticks();write32(p,(uint32_t)v);write32(p+4,(uint32_t)(v>>32));ret=1;}
  else if(eqi(n,"GetLastError")){ret=last_error;}
- else if(eqi(n,"SetLastError")){argc=1;last_error=arg(0);}
+ else if(eqi(n,"SetLastError")){argc=1;p=arg(0);if(fault||(!iscall&&!ptr(r[4],4)))return 0;last_error=p;}
  else if(eqi(n,"GetCurrentProcessId")||eqi(n,"GetCurrentThreadId")){ret=1;}
  else if(eqi(n,"GetCurrentProcess")){ret=0xffffffffu;}
  else if(eqi(n,"GetCurrentThread")){ret=0xfffffffeu;}
@@ -1145,8 +1145,8 @@ static int api_call(uint32_t target,unsigned iscall){
   char name[128];argc=2;p=arg(0);q=arg(1);
   if(p!=KERNEL32_HANDLE&&p!=USER32_HANDLE&&p!=D3D9_HANDLE){last_error=6;}else if(q<=65535||!guest_ascii(q,name,sizeof name,0)){last_error=127;}else{ret=p==KERNEL32_HANDLE?kernel_export(name):p==USER32_HANDLE?user_export(name):!strcmp(name,"Direct3DCreate9")?d3d_token("Direct3DCreate9"):0;if(!ret)last_error=127;}
  }else if(eqi(n,"FreeLibrary")){argc=1;p=arg(0);if(p==KERNEL32_HANDLE&&kernel_refs>1){kernel_refs--;ret=1;}else if(p==USER32_HANDLE&&user_refs>1){user_refs--;ret=1;}else if(p==D3D9_HANDLE&&d3d_refs>1){d3d_refs--;ret=1;}else last_error=6;}
- else if(eqi(n,"GetCommandLineA")){static const char cmd[]="\"C:\\games\\Grand Theft Auto San Andreas\\gta_sa.exe\"";ret=HEAPBASE+0x100;copyguest(ret,cmd,sizeof cmd);}
- else if(eqi(n,"GetCommandLineW")){static const char cmd[]="\"C:\\games\\Grand Theft Auto San Andreas\\gta_sa.exe\"";ret=HEAPBASE+0x200;dst=ptr(ret,2*sizeof cmd);if(!dst)return 0;for(unsigned i=0;i<sizeof cmd;i++){dst[2*i]=cmd[i];dst[2*i+1]=0;}}
+ else if(eqi(n,"GetCommandLineA")){if(fault||(!iscall&&!ptr(r[4],4)))return 0;static const char cmd[]="\"C:\\games\\Grand Theft Auto San Andreas\\gta_sa.exe\"";ret=HEAPBASE+0x100;copyguest(ret,cmd,sizeof cmd);}
+ else if(eqi(n,"GetCommandLineW")){if(fault||(!iscall&&!ptr(r[4],4)))return 0;static const char cmd[]="\"C:\\games\\Grand Theft Auto San Andreas\\gta_sa.exe\"";ret=HEAPBASE+0x200;dst=ptr(ret,2*sizeof cmd);if(!dst)return 0;for(unsigned i=0;i<sizeof cmd;i++){dst[2*i]=cmd[i];dst[2*i+1]=0;}}
  else if(eqi(n,"GetSystemInfo")){argc=1;p=arg(0);dst=ptr(p,36);if(!dst)return 0;memset(dst,0,36);write32(p+4,4096);write32(p+8,0x10000);write32(p+12,0x7ffeffff);write32(p+16,1);write32(p+20,1);write32(p+24,586);write32(p+28,65536);dst[32]=6;}
  else if(eqi(n,"HeapCreate")){argc=3;p=arg(0);q=arg(1);t=arg(2);if((p&0x00040000u)||q>HEAPSIZE||(t&&t<q)){last_error=87;}else{for(unsigned i=1;i<MAXHEAPS;i++)if(!heap_live[i]){heap_live[i]=1;ret=HEAPBASE+4*i;break;}if(!ret)last_error=8;}}
  else if(eqi(n,"HeapDestroy")){argc=1;p=arg(0);int idx=heap_index(p);if(idx<=0){last_error=6;}else{for(unsigned i=0;i<block_count;i++)if(blocks[i].owner==p)blocks[i].live=0;heap_live[idx]=0;ret=1;}}
@@ -1154,8 +1154,8 @@ static int api_call(uint32_t target,unsigned iscall){
  else if(eqi(n,"HeapFree")||eqi(n,"HeapSize")||eqi(n,"HeapValidate")){argc=3;p=arg(0);q=arg(2);HeapBlock*b=find_block(p,q);if(eqi(n,"HeapValidate")){ret=heap_index(p)>=0&&(!q||b!=NULL);}else if(!b||heap_index(p)<0){last_error=6;ret=eqi(n,"HeapSize")?UINT32_MAX:0;}else if(eqi(n,"HeapSize"))ret=b->requested;else{b->live=0;ret=1;}}
  else if(eqi(n,"HeapReAlloc")){argc=4;ret=heap_realloc(arg(0),arg(1),arg(2),arg(3));}
  else if(eqi(n,"GetStartupInfoA")||eqi(n,"GetStartupInfoW")){argc=1;p=arg(0);dst=ptr(p,68);if(!dst)return 0;memset(dst,0,68);write32(p,68);write32(p+56,0xffffffffu);write32(p+60,0xffffffffu);write32(p+64,0xffffffffu);}
- else if(eqi(n,"GetEnvironmentStringsA")||eqi(n,"GetEnvironmentStringsW")){ret=HEAPBASE+0x400;dst=ptr(ret,4);if(!dst)return 0;memset(dst,0,4);}
- else if(eqi(n,"FreeEnvironmentStringsA")||eqi(n,"FreeEnvironmentStringsW")){argc=1;ret=arg(0)==HEAPBASE+0x400;if(!ret)last_error=87;}
+ else if(eqi(n,"GetEnvironmentStringsA")||eqi(n,"GetEnvironmentStringsW")){if(fault||(!iscall&&!ptr(r[4],4)))return 0;ret=HEAPBASE+0x400;dst=ptr(ret,4);if(!dst)return 0;memset(dst,0,4);}
+ else if(eqi(n,"FreeEnvironmentStringsA")||eqi(n,"FreeEnvironmentStringsW")){argc=1;p=arg(0);if(fault||(!iscall&&!ptr(r[4],4)))return 0;ret=p==HEAPBASE+0x400;if(!ret)last_error=87;}
  else if(eqi(n,"InitializeCriticalSection")||eqi(n,"InitializeCriticalSectionAndSpinCount")){
   argc=eqi(n,"InitializeCriticalSection")?1:2;p=arg(0);dst=ptr(p,24);if(!dst)return 0;Critical*c=critical_find(p,1);if(!c){report("Critical section capacity exceeded\n");return 0;}c->depth=0;memset(dst,0,24);if(argc==2)write32(p+20,arg(1));if(!critical_write(c))return 0;ret=argc==2;
  }else if(eqi(n,"EnterCriticalSection")||eqi(n,"TryEnterCriticalSection")||eqi(n,"LeaveCriticalSection")||eqi(n,"DeleteCriticalSection")){
