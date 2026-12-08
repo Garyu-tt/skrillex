@@ -370,6 +370,39 @@ class BatchParsing(unittest.TestCase):
 
 
 class IntakeEvidence(unittest.TestCase):
+    def test_pinned_malformed_manifest_is_refused_before_coverage(self):
+        from unittest.mock import patch
+        registry = {"schema": 1, "source_commit": "source", "source_tree": "tree",
+                    "bundle_sha256": "bundle", "source_license": "license", "coverage_sha256": "coverage"}
+        valid = dict(registry, kind="immutable_factory_archive_not_runtime")
+        malformed = [(v, "manifest document type") for v in (None, [], True, 1, 1.0, "manifest")]
+        for key in ("source_commit", "source_tree", "bundle_sha256", "source_license", "kind"):
+            diagnostic = "archive boundary" if key == "kind" else "archive " + key
+            missing = dict(valid)
+            del missing[key]
+            malformed.append((missing, diagnostic))
+            for bad in (None, True, 1, 1.0, "", [], {}, "different"):
+                malformed.append((dict(valid, **{key: bad}), diagnostic))
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp)
+            for receipt, diagnostic in malformed:
+                with self.subTest(receipt=receipt):
+                    raw = json.dumps(receipt).encode("utf-8")
+                    (archive / "manifest.json").write_bytes(raw)
+                    pinned = dict(registry, manifest_sha256=hashlib.sha256(raw).hexdigest())
+                    with patch("tools.factory_intake.read_pinned", wraps=read_pinned) as read, \
+                         patch("tools.factory_intake.snapshot_bundle") as snapshot:
+                        with self.assertRaisesRegex(ValueError, diagnostic):
+                            audit(archive, archive, pinned)
+                        read.assert_called_once_with(archive / "manifest.json", pinned["manifest_sha256"])
+                        snapshot.assert_not_called()
+            raw = json.dumps(valid).encode("utf-8")
+            (archive / "manifest.json").write_bytes(raw)
+            pinned = dict(registry, manifest_sha256=hashlib.sha256(raw).hexdigest())
+            with self.assertRaises(FileNotFoundError) as caught:
+                audit(archive, archive, pinned)
+            self.assertEqual(Path(caught.exception.filename).name, "coverage.json")
+
     def test_pinned_bytes(self):
         with tempfile.TemporaryDirectory() as tmp:
             for name in ("manifest.json", "coverage.json", "r61-shift-summary.json"):
