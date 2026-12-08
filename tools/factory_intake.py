@@ -13,20 +13,23 @@ def sha(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 def read(path):
-    return json.loads(path.read_text(encoding="utf-8"))
+    def unique_fields(pairs):
+        result = {}
+        for key, value in pairs:
+            require(key not in result, "duplicate JSON field: " + key)
+            result[key] = value
+        return result
+    def reject_constant(value):
+        raise ValueError("non-JSON constant: " + value)
+    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_fields,
+                      parse_constant=reject_constant)
 
 def require(condition, message):
     if not condition:
         raise ValueError(message)
 
 def read_batch(path):
-    def unique_fields(pairs):
-        result = {}
-        for key, value in pairs:
-            require(key not in result, "duplicate batch field: " + key)
-            result[key] = value
-        return result
-    requests = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_fields)
+    requests = read(path)
     require(isinstance(requests, list), "batch requests must be an array")
     return requests
 
