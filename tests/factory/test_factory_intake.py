@@ -722,3 +722,34 @@ class RegistrySchemaTypes(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "evidence sentinel"):
                 audit(Path("."), Path("archive"), {"schema": 1, "manifest_sha256": "pin"})
             read.assert_called_once_with(Path("archive/manifest.json"), "pin")
+
+
+class DuplicateSelectorExpansion(unittest.TestCase):
+    def test_repeated_exact_selectors_expand_once_without_losing_aliases(self):
+        import tools.factory_intake as module
+        from unittest.mock import patch
+
+        paths = ["source/a/x.h", "source/b/x.h"]
+        selectors = [
+            {"isa": "any", "kind": "artifact", "value": "x.h"},
+            {"isa": "any", "kind": "artifact", "value": paths[0]},
+            {"isa": "rv64", "kind": "helper", "value": "x.h"},
+            {"isa": "amd64", "kind": "opcode", "value": "90"},
+        ]
+        def plan(requests):
+            return module.build_queue(requests, {}, paths, REGISTRY,
+                                      {"source/usir.c": "abc"}, "runtime")
+        expected = plan(selectors)
+        with patch.object(module, "lookup_indexed_artifact",
+                          wraps=module.lookup_indexed_artifact) as lookup_artifact, \
+             patch.object(module, "lookup_helper", wraps=module.lookup_helper) as lookup_helper, \
+             patch.object(module, "lookup", wraps=module.lookup) as lookup_opcode:
+            actual = plan(selectors * 2500)
+        self.assertEqual(lookup_artifact.call_count, 2)
+        self.assertEqual(lookup_helper.call_count, 1)
+        self.assertEqual(lookup_opcode.call_count, 1)
+        self.assertEqual(actual, {**expected, "requests": 10000})
+        self.assertEqual(actual["task_count"], 4)
+        artifact = next(task for task in actual["tasks"] if task["target"] == paths[0])
+        self.assertEqual(artifact["selectors"], [paths[0], "x.h"])
+        self.assertEqual(actual["runtime_admitted"], 0)
