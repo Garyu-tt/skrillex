@@ -344,3 +344,24 @@ class BatchNesting(unittest.TestCase):
                     read_batch(path)
             with patch("tools.factory_intake.MAX_BATCH_BYTES", 17):
                 self.assertEqual(read_batch(path), [])
+
+
+class BatchNumericTokens(unittest.TestCase):
+    def test_numeric_tokens_refused_before_conversion(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            tokens = (b"0", b"-1", b"1.5", b"1e999999", b"NaN", b"Infinity", b"-Infinity", b"9" * 100000)
+            for token in tokens:
+                for field in (b"isa", b"kind", b"value"):
+                    fields = {b"isa": b'"rv64"', b"kind": b'"helper"', b"value": b'"fadd_d"'}
+                    fields[field] = token
+                    raw = b"[{" + b",".join(b'"' + k + b'":' + v for k, v in fields.items()) + b"}]"
+                    with self.subTest(token=token[:16], field=field):
+                        path.write_bytes(raw)
+                        with self.assertRaisesRegex(ValueError, "batch JSON numbers are not permitted"):
+                            read_batch(path)
+            valid = [{"isa": "any", "kind": "artifact", "value": "NaN/Infinity/123/1e999999"}]
+            path.write_text(json.dumps(valid), encoding="utf-8")
+            self.assertEqual(read_batch(path), valid)
+            path.write_bytes(b"[]")
+            self.assertEqual(read_batch(path), [])
