@@ -862,4 +862,49 @@ static void pushad_popad_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());pushad_popad_restart_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Segment overrides must not redirect implicit stack accesses. Test odd addresses
+ * and a carry across the low 16 bits of ESP in the flat stack model. */
+static void stack_all_prefix_boundary_fixture(void){
+ static const uint8_t prefixes[][2]={{0},{0x64},{0x66},{0x64,0x66},{0x66,0x64}};
+ static const unsigned plen[]={0,1,1,2,2};
+ static const uint32_t addresses[]={0x40fff1u,0x40fff8u,0x410001u};
+ uint8_t data[34],saved[34],expected[34];
+ stack=calloc(1,STACKSIZE);assert(stack);
+ const uint32_t start=BASESTACK+64;
+ for(unsigned p=0;p<5;p++)for(unsigned a=0;a<3;a++)for(unsigned op=0x60;op<=0x61;op++)for(unsigned seed=0;seed<128;seed++){
+  unsigned width=p>=2?2:4,bytes=8*width,n=plen[p]+1;
+  uint32_t full=addresses[a];
+  memcpy(stack+64,prefixes[p],plen[p]);stack[64+plen[p]]=(uint8_t)op;
+  for(unsigned j=0;j<sizeof data;j++)data[j]=(uint8_t)(j*7+9+seed);
+  memcpy(saved,data,sizeof data);memcpy(expected,data,sizeof data);
+  for(unsigned j=0;j<8;j++)r[j]=0x87654321u+j+seed*0x10001u;
+  r[4]=op==0x60?full+bytes:full;
+  uint32_t before[8];memcpy(before,r,sizeof before);
+  cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
+  TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+  unsigned old_steps=steps,old_trace=trace_count;
+  unsigned offset=op==0x60?1:0;
+  image=data+1+offset;base=full+offset;size=bytes-1;ip=start;fault=0;
+  assert(!step()&&fault&&ip==start&&!memcmp(r,before,sizeof before)&&!memcmp(data,saved,sizeof data));
+  assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+  image=data+1;base=full;size=bytes;fault=0;
+  if(op==0x60){
+   for(unsigned j=0;j<8;j++)for(unsigned k=0;k<width;k++)expected[1+width*(7-j)+k]=(uint8_t)(before[j]>>(8*k));
+   before[4]=full;
+  }else{
+   for(unsigned j=0;j<8;j++)if(j!=4){
+    uint32_t value=0;for(unsigned k=0;k<width;k++)value|=(uint32_t)saved[1+width*(7-j)+k]<<(8*k);
+    before[j]=width==2?(before[j]&0xffff0000u)|value:value;
+   }
+   before[4]=full+bytes;
+  }
+  assert(step()&&!fault&&ip==start+n&&!memcmp(r,before,sizeof before)&&!memcmp(data,expected,sizeof data));
+  assert(steps==old_steps+1&&trace_count==old_trace+1);
+  trace_before[old_trace%TRACE_LEN]=(TraceEntry){start,start+n,op,seed&15};
+  assert(!memcmp(trace_ring,trace_before,sizeof trace_before));
+  assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+ }
+ free(stack);image=stack=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());pushad_popad_restart_fixture();stack_all_prefix_boundary_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
