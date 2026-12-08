@@ -853,8 +853,11 @@ static void mov_extension_restart_fixture(void){
  }
  /* The code remains mapped in stack while the source mapping is extended
   * after the fault, so the exact same instruction can be retried. */
- for(unsigned extidx=0;extidx<4;extidx++)for(unsigned dst=0;dst<8;dst++)for(unsigned flags=0;flags<128;flags++){
+ for(unsigned extidx=0;extidx<4;extidx++)for(unsigned dst=0;dst<8;dst++)for(unsigned flags=0;flags<128;flags++)for(unsigned boundary=0;boundary<6;boundary++){
   unsigned ext=(unsigned[]){0xb6,0xb7,0xbe,0xbf}[extidx],width=1+(ext&1);
+  const uint32_t raw=(width==1?(const uint32_t[]){0,1,0x7f,0x80,0xfe,0xff}:(const uint32_t[]){0,1,0x7fff,0x8000,0xfffe,0xffff})[boundary];
+  const uint8_t lo=(uint8_t)raw,hi=(uint8_t)(raw>>8);
+  data[0]=lo;data[1]=hi;
   uint32_t start=BASESTACK+64;image=data;base=0x400000;size=width-1;
   uint8_t *ins=stack+64;ins[0]=0x0f;ins[1]=(uint8_t)ext;ins[2]=(uint8_t)((dst<<3)|5);
   for(unsigned j=0;j<4;j++)ins[3+j]=(uint8_t)(base>>(8*j));
@@ -867,15 +870,16 @@ static void mov_extension_restart_fixture(void){
   assert(!step()&&fault&&ip==start&&!memcmp(r,prior,sizeof prior));
   assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
   assert(cflag==(flags&1)&&zflag==(flags>>1&1)&&sflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
-  assert(!memcmp(ins,instruction_before,sizeof instruction_before)&&data[0]==0x81&&data[1]==0x80);
+  assert(!memcmp(ins,instruction_before,sizeof instruction_before)&&data[0]==lo&&data[1]==hi);
   size=width;fault=0;
-  prior[dst]=width==1?(ext&8?0xffffff81u:0x81u):(ext&8?0xffff8081u:0x8081u);
+  const uint32_t sign=width==1?0x80u:0x8000u,mask=width==1?0xffu:0xffffu;
+  prior[dst]=(ext&8)&&(raw&sign)?raw|~mask:raw;
   assert(step()&&!fault&&ip==start+7&&!memcmp(r,prior,sizeof prior));
   assert(steps==old_steps+1&&trace_count==old_trace+1);
   trace_before[old_trace%TRACE_LEN]=(TraceEntry){start,start+7,0x0f,flags&15};
   assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
   assert(cflag==(flags&1)&&zflag==(flags>>1&1)&&sflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
-  assert(!memcmp(ins,instruction_before,sizeof instruction_before)&&data[0]==0x81&&data[1]==0x80);
+  assert(!memcmp(ins,instruction_before,sizeof instruction_before)&&data[0]==lo&&data[1]==hi);
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
