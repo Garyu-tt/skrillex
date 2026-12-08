@@ -58,6 +58,54 @@ class HelperIndex(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     helper_index(invalid)
 
+    def test_count_types_cannot_alias_integers(self):
+        valid = copy.deepcopy(self.coverage)
+        valid["qualified"].pop("vadd_vv_b")
+        valid["qualified_names"] = 1
+        valid["catalog_helpers"] = 2
+        valid["evidence"][0]["helpers"] = 1
+        self.assertEqual(len(helper_index(valid)), 2)
+        for key in ("schema", "qualified_names", "remaining_count", "catalog_helpers"):
+            values = [float(valid[key])]
+            if valid[key] == 1:
+                values.append(True)
+            for value in values:
+                with self.subTest(key=key, value=value):
+                    invalid = copy.deepcopy(valid)
+                    invalid[key] = value
+                    with self.assertRaises(ValueError):
+                        helper_index(invalid)
+        for value in (True, 1.0):
+            with self.subTest(helpers=value):
+                invalid = copy.deepcopy(valid)
+                invalid["evidence"][0]["helpers"] = value
+                with self.assertRaises(ValueError):
+                    helper_index(invalid)
+
+    def test_revision_identity_types(self):
+        self.assertEqual(len(helper_index(self.coverage)), 3)
+        for revision in (None, True, 1, 1.0, "", [], {}):
+            with self.subTest(revision=revision):
+                invalid = copy.deepcopy(self.coverage)
+                invalid["evidence"][0]["revision"] = revision
+                invalid["qualified"] = {name: revision for name in invalid["qualified"]}
+                with self.assertRaises(ValueError):
+                    helper_index(invalid)
+        # Python's numeric equality must not bind a helper to a different revision.
+        for evidence, qualified in ((1, True), (True, 1.0)):
+            with self.subTest(evidence=evidence, qualified=qualified):
+                invalid = copy.deepcopy(self.coverage)
+                invalid["evidence"][0]["revision"] = evidence
+                invalid["qualified"] = {name: qualified for name in invalid["qualified"]}
+                with self.assertRaises(ValueError):
+                    helper_index(invalid)
+        for revision in (None, True, 1, 1.0, "", [], {}):
+            with self.subTest(qualified_only=revision):
+                invalid = copy.deepcopy(self.coverage)
+                invalid["qualified"]["fadd_d"] = revision
+                with self.assertRaises(ValueError):
+                    helper_index(invalid)
+
     def test_invalid_evidence(self):
         for key, value in (("helpers", 1), ("cases_per_host", 0),
                            ("receipt_sha256", "not-a-digest")):
