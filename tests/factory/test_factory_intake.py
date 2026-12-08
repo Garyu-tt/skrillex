@@ -163,6 +163,30 @@ class HelperIndex(unittest.TestCase):
                     audit(Path("."), Path("archive"), registry)
                 run.assert_not_called()
 
+    def test_manifest_identity_shape_before_hash(self):
+        registry = {"schema": 1, "source_commit": "c", "source_tree": "t",
+                    "bundle_sha256": "b", "source_license": "GPL-3.0-or-later"}
+        receipt = {**registry, "kind": "immutable_factory_archive_not_runtime"}
+        cases = [(registry, bad, "manifest document type") for bad in (None, [], True, 1, "manifest")]
+        for key in ("source_commit", "source_tree", "bundle_sha256", "source_license"):
+            cases.extend([(registry, {k: v for k, v in receipt.items() if k != key}, "archive " + key),
+                          ({k: v for k, v in registry.items() if k != key}, receipt, "archive " + key)])
+            for bad in (None, False, 1, 1.0, "", [], {}):
+                cases.append(({**registry, key: bad}, {**receipt, key: bad}, "archive " + key))
+            cases.append((registry, {**receipt, key: "wrong"}, "archive " + key))
+        cases.extend([(registry, {k: v for k, v in receipt.items() if k != "kind"}, "archive boundary"),
+                      (registry, {**receipt, "kind": "runtime"}, "archive boundary")])
+        for reg, manifest, error in cases:
+            with self.subTest(registry=reg, manifest=manifest), patch("tools.factory_intake.read", return_value=manifest), patch("tools.factory_intake.sha") as hash_mock, patch("tools.factory_intake.subprocess.run") as run:
+                with self.assertRaisesRegex(ValueError, error):
+                    audit(Path("."), Path("archive"), reg)
+                hash_mock.assert_not_called()
+                run.assert_not_called()
+        with patch("tools.factory_intake.read", return_value=receipt), patch("tools.factory_intake.sha", side_effect=RuntimeError("hash reached")) as hash_mock:
+            with self.assertRaisesRegex(RuntimeError, "hash reached"):
+                audit(Path("."), Path("archive"), registry)
+            hash_mock.assert_called_once_with(Path("archive/factory-r112.bundle"))
+
     def test_registry_schema_before_archive(self):
         malformed = [None, [], True, 1, {}, *({"schema": value} for value in
                      (None, True, False, 1.0, "1", 0, 2, [], {}))]
