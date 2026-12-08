@@ -4,7 +4,7 @@ import json
 import unittest
 import tempfile
 from pathlib import Path
-from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, build_queue, read_batch
+from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, build_queue, read_batch, MAX_BATCH_BYTES
 
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
 
@@ -218,3 +218,21 @@ class BatchParsing(unittest.TestCase):
                     else:
                         with self.assertRaises(ValueError):
                             read_batch(path)
+
+    def test_batch_file_byte_budget(self):
+        requests = [{"isa": "rv64", "kind": "helper", "value": "é"}]
+        raw = json.dumps(requests, ensure_ascii=False).encode("utf-8")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            for size in (len(raw), MAX_BATCH_BYTES - 1, MAX_BATCH_BYTES, MAX_BATCH_BYTES + 1):
+                with self.subTest(size=size):
+                    path.write_bytes(raw + b" " * (size - len(raw)))
+                    if size <= MAX_BATCH_BYTES:
+                        self.assertEqual(read_batch(path), requests)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "batch file exceeds byte limit"):
+                            read_batch(path)
+            for malformed in (b'\xff', b'\xef\xbb\xbf[]'):
+                path.write_bytes(malformed)
+                with self.assertRaises(ValueError):
+                    read_batch(path)
