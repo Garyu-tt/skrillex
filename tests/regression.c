@@ -345,6 +345,32 @@ static uint32_t kernel_fixture_call(const char*name,const uint32_t*args,unsigned
  for(unsigned i=0;i<n;i++)write32(sp+4*i,args[i]);
  uint32_t token=kernel_export(name);assert(token&&api_call(token,1)==1&&!fault&&r[4]==sp+4*n);return r[0];
 }
+/* Valid frames with short output mappings must not write partial file sizes. */
+static void file_size_output_fixture(void){
+ base=0x400000;size=256;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);
+ fault=0;import_count=api_calls=0;memset(r,0,sizeof r);
+ FILE*f=tmpfile();assert(f);assert(fwrite("abcdef",1,6,f)==6);uint32_t h=file_adopt(f);assert(h!=UINT32_MAX);
+ GuestFile*entry=file_find(h);assert(entry);entry->length=UINT64_C(0x123456789abcdef0);
+ for(unsigned ex=0;ex<2;ex++)for(unsigned direct=0;direct<2;direct++){
+  uint32_t token=kernel_export(ex?"GetFileSizeEx":"GetFileSize");assert(token);
+  unsigned width=ex?8:4,offset=direct?0:4,bytes=offset+8;
+  uint32_t sp=BASESTACK+STACKSIZE-bytes;
+  for(unsigned avail=0;avail<width;avail++){
+   memset(image,0xa5,size);fault=0;r[4]=sp;ip=base+8;last_error=123;
+   if(offset)write32(sp,base+16);
+   write32(sp+offset,h);write32(sp+offset+4,base+size-avail);
+   uint32_t saved[8];memcpy(saved,r,sizeof r);unsigned calls=api_calls;
+   assert(!api_call(token,direct)&&fault&&last_error==123&&ip==base+8&&api_calls==calls&&!memcmp(saved,r,sizeof r));
+   for(unsigned j=0;j<size;j++)assert(image[j]==0xa5);
+   fault=0;write32(sp+offset+4,base+size-width);
+   assert(api_call(token,direct)==1&&!fault&&r[0]==(ex?1u:0x9abcdef0u)&&r[4]==BASESTACK+STACKSIZE&&api_calls==calls+1&&last_error==(ex?123u:0u));
+   assert(ip==(direct?base+8:base+16));
+   uint64_t value=ex?entry->length:entry->length>>32;
+   for(unsigned j=0;j<size;j++)assert(image[j]==(j<size-width?0xa5u:(uint8_t)(value>>(8*(j-(size-width))))));
+  }
+ }
+ close_guest_files();free(image);free(stack);image=stack=NULL;size=0;fault=0;
+}
 static void file_fixture(void){
  char path[512];
  assert(resource_path("models\\gta3.img",path,sizeof path)&&!strcmp(path,"models/gta3.img"));
@@ -819,4 +845,4 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_size_output_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
