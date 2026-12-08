@@ -345,6 +345,37 @@ static uint32_t kernel_fixture_call(const char*name,const uint32_t*args,unsigned
  for(unsigned i=0;i<n;i++)write32(sp+4*i,args[i]);
  uint32_t token=kernel_export(name);assert(token&&api_call(token,1)==1&&!fault&&r[4]==sp+4*n);return r[0];
 }
+static void module_filename_frame_fixture(void){
+ base=0x400000;size=256;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);
+ fault=0;import_count=api_calls=0;memset(r,0,sizeof r);
+ static const char expected[]="C:\\games\\Grand Theft Auto San Andreas\\gta_sa.exe";
+ for(unsigned wide=0;wide<2;wide++){
+  uint32_t token=kernel_export(wide?"GetModuleFileNameW":"GetModuleFileNameA");assert(token);
+  for(unsigned kind=0;kind<4;kind++)for(unsigned direct=0;direct<2;direct++){
+   unsigned offset=direct?0:4,bytes=offset+12;
+   uint32_t args[3]={kind==2?base+1:0,base+64,kind==1?3:kind==3?0:64};
+   uint32_t next=base+16;uint8_t frame[16]={0};
+   for(unsigned j=0;j<offset;j++)frame[j]=next>>(8*j);
+   for(unsigned k=0;k<3;k++)for(unsigned j=0;j<4;j++)frame[offset+4*k+j]=args[k]>>(8*j);
+   for(unsigned avail=0;avail<=bytes;avail++){
+    if(avail==bytes&&direct)continue;
+    memset(image+64,0x5a,128);fault=0;
+    if(avail<bytes){memcpy(stack+STACKSIZE-avail,frame,avail);r[4]=BASESTACK+STACKSIZE-avail;}
+    else{memcpy(stack,frame+4,12);r[4]=BASESTACK-4;}
+    ip=base+8;last_error=123;uint32_t saved[8];memcpy(saved,r,sizeof r);unsigned calls=api_calls;
+    assert(!api_call(token,direct)&&fault&&last_error==123&&ip==base+8&&api_calls==calls&&!memcmp(saved,r,sizeof r));
+    for(unsigned j=0;j<128;j++)assert(image[64+j]==0x5a);
+    fault=0;r[4]=BASESTACK+STACKSIZE-bytes;memcpy(stack+STACKSIZE-bytes,frame,bytes);
+    unsigned len=sizeof expected-1,ret=kind==0?len:kind==1?3:0,ncopy=kind==0?len+1:kind==1?3:0;
+    assert(api_call(token,direct)==1&&!fault&&r[0]==ret&&r[4]==BASESTACK+STACKSIZE&&ip==(direct?base+8:next)&&api_calls==calls+1);
+    assert(last_error==(kind==0?123:kind==2?6:122));
+    for(unsigned j=0;j<ncopy;j++){assert(image[64+j*(wide?2:1)]==(uint8_t)expected[j]);if(wide)assert(image[65+2*j]==0);}
+    for(unsigned j=ncopy*(wide?2:1);j<128;j++)assert(image[64+j]==0x5a);
+   }
+  }
+ }
+ free(image);free(stack);image=stack=NULL;size=0;fault=0;
+}
 static void file_fixture(void){
  char path[512];
  assert(resource_path("models\\gta3.img",path,sizeof path)&&!strcmp(path,"models/gta3.img"));
@@ -819,4 +850,4 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();module_filename_frame_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
