@@ -1084,4 +1084,47 @@ static void pure_api_return_fixture(void){
  }
  free(image);free(stack);image=stack=NULL;size=0;fault=0;steps=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();set_last_error_frame_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();environment_strings_frame_fixture();environment_preexisting_fault_fixture();free_environment_argument_fault_fixture();free_environment_return_fixture();commandline_frame_fixture();commandline_free_preexisting_fault_fixture();time_output_preflight_fixture();time_frame_preflight_fixture();version_frame_fixture();version_mapped_fault_size_fixture();pure_api_return_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Validate arguments and thunk return before changing filter, handles or LastError. */
+static void standard_handle_filter_frame_fixture(void){
+ const char *names[]={"SetUnhandledExceptionFilter","SetStdHandle","GetStdHandle"};
+ const uint32_t values[]={0,1,0xdecafbad,UINT32_MAX};
+ const uint32_t selectors[]={0xfffffff6u,0xfffffff5u,0xfffffff4u,0};
+ uint32_t saved_handles[3];memcpy(saved_handles,std_handles,sizeof saved_handles);
+ uint32_t saved_error=last_error,saved_filter=exception_filter;
+ base=0x400000;size=64;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);
+ const uint32_t end=BASESTACK+STACKSIZE;
+ for(unsigned k=0;k<3;k++)for(unsigned direct=0;direct<2;direct++)for(unsigned sel=0;sel<(k?4u:1u);sel++)for(unsigned v=0;v<4;v++){
+  uint32_t token=kernel_export(names[k]);assert(token);
+  unsigned argc=k==1?2:1,offset=direct?0:4,bytes=4*argc;
+  for(unsigned mode=0;mode<bytes+2;mode++){
+   if(mode==bytes&&direct)continue;
+   uint32_t args[2]={k?selectors[sel]:values[v],values[v]},expected_handles[3]={0x11111111,0x22222222,0x33333333};
+   memcpy(std_handles,expected_handles,sizeof expected_handles);exception_filter=0x98765432;last_error=0x1234;
+   fault=0;for(unsigned j=0;j<8;j++)r[j]=0xabcde000u+j;ip=base+32;
+   memset(image,0x5a,size);memset(stack+STACKSIZE-16,0xa5,16);
+   uint32_t sp=mode<bytes?end-offset-mode:mode==bytes?base-4:end-offset-bytes;
+   r[4]=sp;
+   if(offset&&mode!=bytes)write32(sp,base+48);
+   unsigned available=mode<bytes?mode:bytes;
+   for(unsigned j=0;j<available;j++){uint8_t *p=ptr(sp+offset+j,1);assert(p);*p=(uint8_t)(args[j/4]>>(8*(j%4)));}
+   assert(!fault);uint32_t saved[8];memcpy(saved,r,sizeof saved);
+   uint8_t image_before[64],stack_before[16];memcpy(image_before,image,sizeof image_before);memcpy(stack_before,stack+STACKSIZE-16,sizeof stack_before);
+   unsigned calls=api_calls;if(mode==bytes+1)fault=1;
+   assert(!api_call(token,direct)&&fault&&ip==base+32&&api_calls==calls&&!memcmp(r,saved,sizeof r));
+   assert(last_error==0x1234&&exception_filter==0x98765432&&!memcmp(std_handles,expected_handles,sizeof expected_handles));
+   assert(!memcmp(image,image_before,sizeof image_before)&&!memcmp(stack+STACKSIZE-16,stack_before,sizeof stack_before));
+   fault=0;r[4]=end-offset-bytes;if(offset)write32(r[4],base+48);
+   for(unsigned j=0;j<argc;j++)write32(r[4]+offset+4*j,args[j]);
+   memcpy(stack_before,stack+STACKSIZE-16,sizeof stack_before);
+   uint32_t ret=k==0?0x98765432u:k==1?(sel<3):sel<3?expected_handles[sel]:UINT32_MAX;
+   if(k==1&&sel<3)expected_handles[sel]=values[v];
+   saved[0]=ret;saved[4]=end;
+   assert(api_call(token,direct)==1&&!fault&&ip==(direct?base+32:base+48)&&api_calls==calls+1&&!memcmp(r,saved,sizeof r));
+   assert(last_error==(k&&sel==3?87u:0x1234u)&&exception_filter==(k==0?values[v]:0x98765432u)&&!memcmp(std_handles,expected_handles,sizeof expected_handles));
+   assert(!memcmp(image,image_before,sizeof image_before)&&!memcmp(stack+STACKSIZE-16,stack_before,sizeof stack_before));
+  }
+ }
+ memcpy(std_handles,saved_handles,sizeof saved_handles);last_error=saved_error;exception_filter=saved_filter;
+ free(image);free(stack);image=stack=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();set_last_error_frame_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();environment_strings_frame_fixture();environment_preexisting_fault_fixture();free_environment_argument_fault_fixture();free_environment_return_fixture();commandline_frame_fixture();commandline_free_preexisting_fault_fixture();time_output_preflight_fixture();time_frame_preflight_fixture();version_frame_fixture();version_mapped_fault_size_fixture();pure_api_return_fixture();standard_handle_filter_frame_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
