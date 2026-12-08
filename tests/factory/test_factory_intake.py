@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 import copy
+import hashlib
 import json
 import unittest
 import tempfile
@@ -118,6 +119,37 @@ class BatchQueue(unittest.TestCase):
         self.assertTrue(all(not t["runtime_admitted"] for t in plan["tasks"]))
         self.assertTrue(set(t["id"] for t in plan["tasks"]).isdisjoint(
             t["id"] for t in self.plan(requests, "runtime-b")["tasks"]))
+
+    def test_queue_receipt_is_detached(self):
+        registry = copy.deepcopy(REGISTRY)
+        shared = {"revision": "R1", "digest": "original"}
+        index = {name: {"status": "factory_qualified", "evidence": shared}
+                 for name in ("a", "b")}
+        hashes = {"source/usir.c": "old"}
+        requests = [{"isa": "rv64", "kind": "helper", "value": name}
+                    for name in index]
+        requests.append({"isa": "amd64", "kind": "opcode", "value": "66 c1 eb 04"})
+        queue = build_queue(requests, index, [], registry, hashes, "runtime")
+        snapshot = copy.deepcopy(queue)
+        hashes["source/usir.c"] = "changed"
+        shared["digest"] = "changed"
+        family = next(f for f in registry["families"]
+                      if f["id"] == "amd64.group2.immediate-register")
+        family["candidate_prs"].append(999999)
+        self.assertEqual(queue, snapshot)
+        tasks = {t["target"]: t for t in queue["tasks"]}
+        for task in tasks.values():
+            identity = {k: task[k] for k in ("isa", "kind", "target",
+                        "source_commit", "archive_commit", "runtime_hashes", "runtime_commit")}
+            self.assertEqual(task["id"], hashlib.sha256(json.dumps(
+                identity, sort_keys=True, separators=(",", ":")).encode()).hexdigest())
+        tasks["a"]["runtime_hashes"]["source/usir.c"] = "caller edit"
+        tasks["a"]["evidence"]["evidence"]["digest"] = "caller edit"
+        for other in ("b", "amd64.group2.immediate-register"):
+            self.assertEqual(tasks[other], next(t for t in snapshot["tasks"]
+                                                if t["target"] == other))
+        self.assertEqual(shared["digest"], "changed")
+        self.assertEqual(hashes["source/usir.c"], "changed")
 
     def test_fail_closed_requests(self):
         for request in ({"isa": "amd64", "kind": "helper", "value": "fadd_d"},
