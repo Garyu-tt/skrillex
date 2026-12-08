@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 import importlib.util
+import io
 import os
 import subprocess
 import sys
 import tempfile
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 spec = importlib.util.spec_from_file_location("packer", Path(__file__).resolve().parents[1] / "tools/exoboot/pack_launcher.py")
@@ -234,6 +236,44 @@ if hasattr(os, "symlink") and os.name != "nt":
             assert refused.returncode == 2, refused.stderr
             assert refused.stdout == "" and refused.stderr.splitlines()[-1].endswith(": error: " + diagnostic)
             assert src.read_bytes() == source_alias.read_bytes() == invalid
+            assert dst.read_bytes() == dest_alias.read_bytes() == b"preserve linked output"
+            assert src.samefile(source_alias) and dst.samefile(dest_alias)
+            assert not input_link.samefile(outer_link)
+            assert all(link.is_symlink() and os.readlink(link) == target.name
+                       for link, target in ((input_link, source_alias), (output_link, dest_alias),
+                                            (outer_link, output_link)))
+        # A failure opening or reading a regular input must never attempt output writes.
+        src.write_bytes(raw)
+        dst.write_bytes(b"preserve linked output")
+        for phase in ("open", "read"):
+            stdout, stderr = io.StringIO(), io.StringIO()
+            error = OSError("injected input " + phase + " failure")
+            with patch.object(sys, "argv", [spec.origin, str(input_link), str(outer_link)]), \
+                 patch.object(Path, "open", autospec=True) as open_file, \
+                 patch.object(Path, "write_bytes", autospec=True) as write_output, \
+                 redirect_stdout(stdout), redirect_stderr(stderr):
+                stream = open_file.return_value.__enter__.return_value
+                if phase == "open":
+                    open_file.side_effect = error
+                else:
+                    stream.read.side_effect = error
+                try:
+                    m.main()
+                except SystemExit as exc:
+                    assert exc.code == 2, stderr.getvalue()
+                else:
+                    raise AssertionError("input I/O failure accepted")
+                open_file.assert_called_once_with(input_link, "rb")
+                write_output.assert_not_called()
+                if phase == "read":
+                    stream.read.assert_called_once_with(m.MAX_PAYLOAD - len(m.SLOT) + 1)
+                    open_file.return_value.__exit__.assert_called_once()
+                    assert open_file.return_value.__exit__.call_args.args[:2] == (OSError, error)
+                else:
+                    stream.read.assert_not_called()
+            assert stdout.getvalue() == ""
+            assert stderr.getvalue().splitlines()[-1].endswith(": error: cannot read raw launcher: " + str(error))
+            assert src.read_bytes() == source_alias.read_bytes() == raw
             assert dst.read_bytes() == dest_alias.read_bytes() == b"preserve linked output"
             assert src.samefile(source_alias) and dst.samefile(dest_alias)
             assert not input_link.samefile(outer_link)
