@@ -5,6 +5,7 @@ import argparse
 import copy
 import hashlib
 import json
+import math
 import os
 import subprocess
 import tempfile
@@ -16,20 +17,31 @@ def sha(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 def read(path):
-    return json.loads(path.read_text(encoding="utf-8"))
+    return strict_json(path.read_text(encoding="utf-8"))
 
 def require(condition, message):
     if not condition:
         raise ValueError(message)
 
-def read_batch(path):
+def strict_json(text):
     def unique_fields(pairs):
         result = {}
         for key, value in pairs:
-            require(key not in result, "duplicate batch field: " + key)
+            require(key not in result, "duplicate JSON field: " + repr(key))
             result[key] = value
         return result
-    requests = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_fields)
+    def reject_constant(value):
+        raise ValueError("invalid JSON constant: " + value)
+    def finite_float(value):
+        number = float(value)
+        require(math.isfinite(number), "nonfinite JSON number")
+        return number
+    return json.loads(text, object_pairs_hook=unique_fields,
+                      parse_constant=reject_constant, parse_float=finite_float)
+
+
+def read_batch(path):
+    requests = read(path)
     require(isinstance(requests, list), "batch requests must be an array")
     return requests
 
@@ -38,7 +50,7 @@ def read_pinned(path, expected):
     # Validate the very bytes that will be parsed, rather than a separate read.
     data = path.read_bytes()
     require(hashlib.sha256(data).hexdigest() == expected, path.name + " hash")
-    return json.loads(data.decode("utf-8"))
+    return strict_json(data.decode("utf-8"))
 
 def snapshot_bundle(source, destination, expected):
     """Hash the private copy that Git will actually read."""
