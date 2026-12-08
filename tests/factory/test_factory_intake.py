@@ -610,3 +610,30 @@ class ShiftCounts(unittest.TestCase):
             with self.subTest(counts=counts, templates=templates):
                 with self.assertRaises(ValueError):
                     validate_shift_counts(counts, templates)
+
+
+class Group2SelectorMatrix(unittest.TestCase):
+    def test_register_only_prefix_and_group_matrix(self):
+        immediate = "amd64.group2.immediate-register"
+        narrow = "amd64.group2.narrow-register-one-cl"
+        # Independent table of the current registry contract, not an ISA decoder.
+        for prefix, accepted in (
+            (b"", (0xc0, 0xc1, 0xd0, 0xd2)),
+            (b"\x66", (0xc1, 0xd1, 0xd3)),
+            (b"\x41", (0xc0, 0xc1, 0xd0, 0xd2)),
+            (b"\x66\x41", (0xc1, 0xd1, 0xd3)),
+            (b"\x48", (0xc0, 0xc1, 0xd0, 0xd2)),
+            (b"\x66\x48", (0xc1,)),
+            (b"\xf0", ()),
+        ):
+            for opcode in (0xc0, 0xc1, 0xd0, 0xd1, 0xd2, 0xd3):
+                for modrm in range(256):
+                    group = (modrm // 8) % 8
+                    imm = opcode in (0xc0, 0xc1)
+                    raw = prefix + bytes((opcode, modrm)) + (b"\x04" if imm else b"")
+                    allowed = (group in (0, 1, 2, 3, 4, 5, 7) if imm else group in (4, 5, 7))
+                    expected = [immediate if imm else narrow] if opcode in accepted and modrm >= 192 and allowed else []
+                    with self.subTest(raw=raw.hex()):
+                        self.assertEqual(lookup(raw.hex(), REGISTRY), expected)
+                        self.assertEqual(lookup((raw + b"\x90").hex(), REGISTRY), [])
+                        self.assertEqual(lookup(raw[:-1].hex(), REGISTRY), [])
