@@ -870,6 +870,8 @@ static void decimal_adjust_fixture(void){
   unsigned a=(x/10u)*16u+x%10u,b=(y/10u)*16u+y%10u;
   int decimal=sub?(int)x-(int)y-(int)carry:(int)x+(int)y+(int)carry;
   unsigned digits=(unsigned)(decimal+100)%100u,expected=(digits/10u)*16u+digits%10u;
+  int units=sub?(int)(x%10u)-(int)(y%10u)-(int)carry:(int)(x%10u)+(int)(y%10u)+(int)carry;
+  unsigned ones=0;for(unsigned bits=expected;bits;bits>>=1)ones+=bits&1u;
   code[0]=sub?0x1c:0x14;code[1]=(uint8_t)b;code[2]=sub?0x2f:0x27;
   size=sizeof code;ip=base;fault=0;cflag=carry;
   for(unsigned j=0;j<8;j++)r[j]=0x13570000u+j;
@@ -879,6 +881,8 @@ static void decimal_adjust_fixture(void){
   assert(step()&&!fault&&ip==base+2&&steps==retired+1&&trace_count==traced+1);
   assert(step()&&!fault&&ip==base+3&&steps==retired+2&&trace_count==traced+2);
   assert(r[0]==(0xabcd5a00u|expected)&&cflag==(unsigned)(decimal<0||decimal>99));
+  assert(aflag==(unsigned)(units<0||units>9));
+  assert(sflag==(expected>>7)&&zflag==(expected==0)&&pflag==(ones%2u==0));
   assert(dflag==carry&&!memcmp(r+1,before+1,7*sizeof(uint32_t)));
   assert(code[0]==(sub?0x1c:0x14)&&code[1]==b&&code[2]==(sub?0x2f:0x27));
  }
