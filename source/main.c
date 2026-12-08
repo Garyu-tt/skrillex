@@ -1311,7 +1311,7 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  if(os16){if(!step16(op,fs)){if((op==0xa9||(op>=0xb8&&op<=0xbf))&&fault){ip=start;goto completed;}goto unsupported;}goto completed;}
  if(op>=0x50&&op<=0x57&&!fs){v=r[op-0x50];push(v);}
  else if(op>=0x58&&op<=0x5f&&!fs){v=pop();r[op-0x58]=v;}
- else if(op>=0xb8&&op<=0xbf&&!fs)r[op-0xb8]=imm();
+ else if(op>=0xb8&&op<=0xbf&&!fs){v=imm();if(fault){ip=start;goto completed;}r[op-0xb8]=v;}
  else if(op>=0x70&&op<=0x7f){v=(uint32_t)(int32_t)(int8_t)byte();if(fault){ip=start;goto completed;}if(condition(op&15))ip=ga(ip,v);}
  else if(op>=0x40&&op<=0x4f){unsigned old=cflag;g=op&7;r[g]=alu(op<0x48?0:5,r[g],1);cflag=old;}
  else if(op>=0x91&&op<=0x97&&!fs){g=op&7;v=r[0];r[0]=r[g];r[g]=v;}
