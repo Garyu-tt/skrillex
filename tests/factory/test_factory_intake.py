@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 import copy
+import io
 import json
 import unittest
 import tempfile
 from pathlib import Path
-from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, build_queue, read_batch
+from unittest.mock import patch
+from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, build_queue, read_batch, main
 
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
 
@@ -218,3 +220,37 @@ class BatchParsing(unittest.TestCase):
                     else:
                         with self.assertRaises(ValueError):
                             read_batch(path)
+
+    def test_cli_rejects_invalid_batch_before_audit(self):
+        good = {"isa": "rv64", "kind": "helper", "value": "fadd_d"}
+        invalid = ['null', '[{}]', '[null]',
+                   '[{"isa":"rv64","isa":"amd64","kind":"helper","value":"fadd_d"}]',
+                   json.dumps([{**good, "extra": True}]),
+                   json.dumps([{**good, "value": "x"*4097}]),
+                   json.dumps([good]*10001)]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive = root / "unused-archive"
+            path = root / "batch.json"
+            argv = ["factory_intake", "--root", str(root), "--archive", str(archive),
+                    "--batch", str(path)]
+            with patch("sys.argv", argv), patch("tools.factory_intake.read", return_value={}) as registry, \
+                 patch("tools.factory_intake.audit", return_value={"admitted": 0}) as audit, \
+                 patch("sys.stdout", new_callable=io.StringIO) as out:
+                for raw in invalid:
+                    with self.subTest(raw_length=len(raw)):
+                        path.write_text(raw, encoding="utf-8")
+                        with self.assertRaises(ValueError):
+                            main()
+                        audit.assert_not_called()
+                        self.assertEqual(out.getvalue(), "")
+                for requests in ([], [good], [good]*10000):
+                    with self.subTest(valid_length=len(requests)):
+                        path.write_text(json.dumps(requests), encoding="utf-8")
+                        audit.reset_mock()
+                        out.seek(0)
+                        out.truncate(0)
+                        main()
+                        audit.assert_called_once_with(root, archive, registry.return_value,
+                                                     None, None, requests, False)
+                        self.assertEqual(json.loads(out.getvalue()), {"admitted": 0})
