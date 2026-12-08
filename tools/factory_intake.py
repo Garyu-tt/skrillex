@@ -337,6 +337,12 @@ def main():
             validate_helper(a.helper)
         except ValueError as exc:
             p.error(str(exc))
+    if a.artifact is not None:
+        try:
+            require(len(a.artifact) <= 4096, "artifact query length")
+            validate_artifact(a.artifact)
+        except ValueError as exc:
+            p.error(str(exc))
     registry = read(a.root / "tools/factory-intake-r112.json")
     report = audit(a.root, a.archive, registry, a.helper, a.artifact,
                    read_batch(a.batch) if a.batch is not None else None, a.all_helpers)
