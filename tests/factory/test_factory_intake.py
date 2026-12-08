@@ -177,6 +177,24 @@ class BatchQueue(unittest.TestCase):
 
 
 class BatchParsing(unittest.TestCase):
+    def test_shape_and_size_rejected_before_archive_intake(self):
+        valid = {"isa": "rv64", "kind": "helper", "value": "fadd_d"}
+        bad = [[None], [{}], [{**valid, "extra": True}], [{**valid, "value": None}],
+               [{**valid, "value": ""}], [{**valid, "value": "a" * 4097}],
+               [{**valid, "isa": "amd64"}], [valid] * 10001]
+        good = [[], [valid], [valid] * 10000, [{**valid, "value": "a" * 4096}]]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            for i, batch in enumerate(bad):
+                with self.subTest(invalid=i):
+                    path.write_text(json.dumps(batch), encoding="utf-8")
+                    with self.assertRaises(ValueError):
+                        read_batch(path)
+            for i, batch in enumerate(good):
+                with self.subTest(valid=i):
+                    path.write_text(json.dumps(batch), encoding="utf-8")
+                    self.assertEqual(read_batch(path), batch)
+
     def test_valid_arrays(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "batch.json"
