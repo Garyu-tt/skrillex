@@ -138,6 +138,22 @@ class SpirvGrammarTests(unittest.TestCase):
         with self.assertRaisesRegex(SpirvFormatError, "unexpected fields: semantics"):
             normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
 
+    def test_unexpected_grammar_field_diagnostics_escape_controls(self) -> None:
+        for key in ("x\nline", "\r", "\x1b", "\u202e", "\u2028", "\x00", "\t", "\x7f", "\u200b"):
+            for prefix in ("", "bad"):
+                name = prefix + key
+                for nested in (False, True):
+                    raw = copy.deepcopy(self.raw)
+                    target = raw["instructions"][0] if nested else raw
+                    target[name] = 0
+                    with self.subTest(key=repr(name), nested=nested):
+                        with self.assertRaises(SpirvFormatError) as raised:
+                            normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                        message = str(raised.exception)
+                        self.assertTrue(message.endswith("unexpected fields: " + repr(name)))
+                        self.assertNotIn(key, message)
+                        message.encode("utf-8")
+
     def test_duplicate_json_keys_and_nan_are_rejected(self) -> None:
         with self.assertRaisesRegex(SpirvFormatError, "duplicate JSON object key"):
             parse_json_bytes(b'{"x": 1, "x": 2}', "duplicate.json")
