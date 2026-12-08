@@ -8,6 +8,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+MAX_BATCH_BYTES = 16 * 1024 * 1024
+
 def sha(path):
     with path.open("rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
@@ -34,7 +36,10 @@ def read_batch(path):
             require(key not in result, "duplicate batch field: " + key)
             result[key] = value
         return result
-    requests = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_fields)
+    with path.open("rb") as stream:
+        raw = stream.read(MAX_BATCH_BYTES + 1)
+    require(len(raw) <= MAX_BATCH_BYTES, "batch file exceeds byte limit")
+    requests = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_fields)
     require(isinstance(requests, list), "batch requests must be an array")
     validate_requests(requests)
     return requests
@@ -248,7 +253,7 @@ def main():
     p.add_argument("--opcode")
     p.add_argument("--helper", help="Exact RV64 helper symbol, not an opcode")
     p.add_argument("--artifact", help="Exact factory path or basename (discovery only)")
-    p.add_argument("--batch", type=Path, help="JSON array of ISA-specific selectors")
+    p.add_argument("--batch", type=Path, help="JSON array of ISA-specific selectors (maximum 16 MiB UTF-8 file)")
     p.add_argument("--all-helpers", action="store_true", help="Plan the entire RV64 catalog")
     a = p.parse_args()
     registry = read(a.root / "tools/factory-intake-r112.json")
