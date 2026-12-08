@@ -170,7 +170,7 @@ class HelperIndex(unittest.TestCase):
             normalize_selector("any", "artifact", "a\0b")
 
     def test_audit_rejects_malformed_coverage_before_git(self):
-        registry = {"schema": 1, "archive_commit": "e" * 40, "source_commit": "c" * 40, "source_tree": "a" * 40,
+        registry = {"schema": 1, "families": [], "archive_commit": "e" * 40, "source_commit": "c" * 40, "source_tree": "a" * 40,
                     "bundle_sha256": "b" * 64, "source_license": "GPL-3.0-or-later",
                     "coverage_sha256": "d" * 64}
         receipt = {**registry, "kind": "immutable_factory_archive_not_runtime"}
@@ -195,7 +195,7 @@ class HelperIndex(unittest.TestCase):
             read_mock.assert_called_once_with(Path("archive/manifest.json"))
 
     def test_manifest_identity_shape_before_hash(self):
-        registry = {"schema": 1, "archive_commit": "e" * 40, "source_commit": "c" * 40, "source_tree": "a" * 40,
+        registry = {"schema": 1, "families": [], "archive_commit": "e" * 40, "source_commit": "c" * 40, "source_tree": "a" * 40,
                     "bundle_sha256": "b" * 64, "source_license": "GPL-3.0-or-later",
                     "coverage_sha256": "d" * 64}
         receipt = {**registry, "kind": "immutable_factory_archive_not_runtime"}
@@ -223,7 +223,7 @@ class HelperIndex(unittest.TestCase):
             hash_mock.assert_called_once_with(Path("archive/factory-r112.bundle"))
 
     def test_registry_pinned_digest_shape_before_hash(self):
-        registry = {"schema": 1, "archive_commit": "e" * 40, "source_commit": "c" * 40, "source_tree": "a" * 40,
+        registry = {"schema": 1, "families": [], "archive_commit": "e" * 40, "source_commit": "c" * 40, "source_tree": "a" * 40,
                     "bundle_sha256": "b" * 64, "coverage_sha256": "d" * 64,
                     "source_license": "GPL-3.0-or-later"}
         cases = []
@@ -251,7 +251,7 @@ class HelperIndex(unittest.TestCase):
             self.assertEqual(hash_mock.call_count, 2)
 
     def test_archive_commit_identity_before_hash(self):
-        registry = {"schema": 1, "archive_commit": "e" * 40,
+        registry = {"schema": 1, "families": [], "archive_commit": "e" * 40,
                     "source_commit": "c" * 40, "source_tree": "a" * 40,
                     "bundle_sha256": "b" * 64, "coverage_sha256": "d" * 64,
                     "source_license": "GPL-3.0-or-later"}
@@ -274,7 +274,7 @@ class HelperIndex(unittest.TestCase):
             hash_mock.assert_called_once_with(Path("archive/factory-r112.bundle"))
 
     def test_manifest_count_types_before_git(self):
-        registry = {"schema": 1, "archive_commit": "e" * 40, "source_commit": "c" * 40, "source_tree": "a" * 40,
+        registry = {"schema": 1, "families": [], "archive_commit": "e" * 40, "source_commit": "c" * 40, "source_tree": "a" * 40,
                     "bundle_sha256": "b" * 64, "source_license": "GPL-3.0-or-later",
                     "coverage_sha256": "d" * 64}
         receipt = {**registry, "kind": "immutable_factory_archive_not_runtime"}
@@ -301,7 +301,7 @@ class HelperIndex(unittest.TestCase):
             run.assert_called_once()
 
     def test_manifest_history_count_before_git(self):
-        registry = {"schema": 1, "archive_commit": "e" * 40, "source_commit": "c" * 40, "source_tree": "a" * 40,
+        registry = {"schema": 1, "families": [], "archive_commit": "e" * 40, "source_commit": "c" * 40, "source_tree": "a" * 40,
                     "bundle_sha256": "b" * 64, "source_license": "GPL-3.0-or-later",
                     "coverage_sha256": "d" * 64}
         receipt = {**registry, "kind": "immutable_factory_archive_not_runtime",
@@ -320,7 +320,7 @@ class HelperIndex(unittest.TestCase):
                 run.assert_called_once()
 
     def test_combined_queue_size_before_git(self):
-        registry = {"schema": 1, "archive_commit": "e" * 40, "source_commit": "c" * 40, "source_tree": "a" * 40,
+        registry = {"schema": 1, "families": [], "archive_commit": "e" * 40, "source_commit": "c" * 40, "source_tree": "a" * 40,
                     "bundle_sha256": "b" * 64, "source_license": "GPL-3.0-or-later",
                     "coverage_sha256": "d" * 64}
         request = {"isa": "rv64", "kind": "helper", "value": "a"}
@@ -875,3 +875,45 @@ class ShiftReceiptFilename(unittest.TestCase):
         with patch("tools.factory_intake.read", return_value={"ok": True}) as r:
             self.assertEqual(read_shift_proof(Path("archive"), {"receipt": "r61-shift-summary.json"}), {"ok": True})
             r.assert_called_once_with(Path("archive/r61-shift-summary.json"))
+
+
+class FamilyRegistryShape(unittest.TestCase):
+    def test_family_shapes_before_git(self):
+        from tools.factory_intake import validate_families
+        family = REGISTRY["families"][0]
+        cases = [None, {}, "families", [None], [family, dict(family)]]
+        for key, values in {
+            "id": [None, "", "bad\0id", []],
+            "opcode": [None, "c0", [], ["C0"], ["xyz"], ["c0", "c0"], [[]]],
+            "groups": [None, "4", [], [True], [4.0], [-1], [8], [4, 4], [[]]],
+            "candidate_prs": [None, "147", [False], [147.0], [0], [147, 147], [[]]],
+            "admission": [None, "", True],
+        }.items():
+            cases.extend([[{**family, key: value}] for value in values])
+            cases.append([{k: v for k, v in family.items() if k != key}])
+        invalid = [{**REGISTRY, "families": families} for families in cases]
+        invalid.append({k: v for k, v in REGISTRY.items() if k != "families"})
+        receipt = {**REGISTRY, "kind": "immutable_factory_archive_not_runtime",
+                   "source_history_commits": 1,
+                   "coverage": {"qualified": 0, "catalog": 0, "remaining": 0}}
+        cov = {"schema": 1, "scope": "bounded_helper_evidence_not_guest_isa_or_runtime_coverage",
+               "qualified_names": 0, "remaining_count": 0, "catalog_helpers": 0,
+               "qualified": {}, "remaining": [], "evidence": []}
+        def probe(registry, valid):
+            with patch("tools.factory_intake.read", side_effect=[receipt, cov]), \
+                 patch("tools.factory_intake.sha", side_effect=[REGISTRY["bundle_sha256"], REGISTRY["coverage_sha256"]]), \
+                 patch("tools.factory_intake.subprocess.run", side_effect=RuntimeError("git reached")) as run:
+                if valid:
+                    with self.assertRaisesRegex(RuntimeError, "git reached"):
+                        audit(Path("."), Path("archive"), registry)
+                    run.assert_called_once()
+                else:
+                    with self.assertRaisesRegex(ValueError, "registry famil"):
+                        audit(Path("."), Path("archive"), registry)
+                    run.assert_not_called()
+        for registry in invalid:
+            with self.subTest(registry=registry):
+                probe(registry, False)
+        validate_families(REGISTRY)
+        probe(REGISTRY, True)
+        probe({**REGISTRY, "families": []}, True)
