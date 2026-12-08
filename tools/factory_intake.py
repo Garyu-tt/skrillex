@@ -26,8 +26,11 @@ def read(path):
         value = float(token)
         require(math.isfinite(value), "nonfinite evidence JSON number")
         return value
-    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_fields,
-                      parse_constant=reject_constant, parse_float=finite_float)
+    try:
+        return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_fields,
+                          parse_constant=reject_constant, parse_float=finite_float)
+    except RecursionError as exc:
+        raise ValueError("evidence JSON nesting exceeds decoder limit") from exc
 
 def require(condition, message):
     if not condition:
