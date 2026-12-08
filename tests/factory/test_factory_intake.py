@@ -682,3 +682,35 @@ class DirectOpcodePreflight(unittest.TestCase):
             main()
             auditor.assert_called_once()
             matcher.assert_not_called()
+
+
+class DirectHelperPreflight(unittest.TestCase):
+    def test_invalid_direct_helper_api_never_reads(self):
+        for raw in ("", "x"*4097, 0, False, [], {}):
+            with self.subTest(raw=str(raw)[:30]), patch("tools.factory_intake.read") as reader, patch("tools.factory_intake.sha") as hasher, patch("tools.factory_intake.subprocess.run") as runner:
+                with self.assertRaisesRegex(ValueError, "helper query"):
+                    audit(Path("."), Path("unused"), {}, helper=raw)
+                reader.assert_not_called()
+                hasher.assert_not_called()
+                runner.assert_not_called()
+
+    def test_invalid_direct_helper_cli_never_reads(self):
+        from tools.factory_intake import main
+        for raw in ("", "x"*4097):
+            with self.subTest(raw=raw[:30]), patch("sys.argv", ["factory_intake", "--archive", "unused", "--helper", raw]), patch("tools.factory_intake.read") as reader, patch("tools.factory_intake.audit") as auditor, patch("sys.stderr"):
+                with self.assertRaises(SystemExit) as exc:
+                    main()
+                self.assertEqual(exc.exception.code, 2)
+                reader.assert_not_called()
+                auditor.assert_not_called()
+
+    def test_valid_or_omitted_helper_reaches_audit(self):
+        from tools.factory_intake import main
+        for raw in (None, "fadd_d", "unknown", "x"*4096):
+            args = ["factory_intake", "--archive", "unused"]
+            if raw is not None:
+                args += ["--helper", raw]
+            with self.subTest(raw=str(raw)[:30]), patch("sys.argv", args), patch("tools.factory_intake.read", return_value={}) as reader, patch("tools.factory_intake.audit", return_value={}) as auditor, patch("builtins.print"):
+                main()
+                reader.assert_called_once()
+                auditor.assert_called_once_with(Path("."), Path("unused"), {}, raw, None, None, False)
