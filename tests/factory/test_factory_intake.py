@@ -875,3 +875,29 @@ class ShiftReceiptFilename(unittest.TestCase):
         with patch("tools.factory_intake.read", return_value={"ok": True}) as r:
             self.assertEqual(read_shift_proof(Path("archive"), {"receipt": "r61-shift-summary.json"}), {"ok": True})
             r.assert_called_once_with(Path("archive/r61-shift-summary.json"))
+
+
+    def test_receipt_containment(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from tools.factory_intake import read_shift_proof
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive = root / "archive"
+            archive.mkdir()
+            outside = root / "outside.json"
+            outside.write_text('{"outside": true}', encoding="utf-8")
+            normal = archive / "normal.json"
+            normal.write_text('{"inside": true}', encoding="utf-8")
+            self.assertEqual(read_shift_proof(archive, {"receipt": "normal.json"}), {"inside": True})
+            for name, target in (("external.json", outside), ("internal.json", normal),
+                                 ("dangling.json", root / "missing.json")):
+                try:
+                    (archive / name).symlink_to(target)
+                except (OSError, NotImplementedError) as exc:
+                    self.skipTest("symlinks unavailable: " + str(exc))
+                with self.subTest(name=name), patch("tools.factory_intake.read") as read_mock:
+                    with self.assertRaisesRegex(ValueError, "shift receipt containment"):
+                        read_shift_proof(archive, {"receipt": name})
+                    read_mock.assert_not_called()
