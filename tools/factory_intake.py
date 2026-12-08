@@ -83,6 +83,10 @@ def git_paths(path, commit):
 
 def helper_index(cov):
     """Validate and index every named RV64 helper without importing factory code."""
+    require(isinstance(cov, dict), "coverage document type")
+    require(all(key in cov for key in ("schema", "scope", "qualified_names",
+                "remaining_count", "catalog_helpers", "qualified", "remaining", "evidence")),
+            "coverage document fields")
     require(type(cov["schema"]) is int, "coverage schema type")
     for key in ("qualified_names", "remaining_count", "catalog_helpers"):
         require(type(cov[key]) is int and cov[key] >= 0, "coverage count type")
@@ -93,13 +97,19 @@ def helper_index(cov):
     require(all(isinstance(n, str) and n and n.isascii() and
                 all(c.isalnum() or c == "_" for c in n)
                 for n in list(qualified) + remaining), "helper name")
+    require(all(isinstance(r, str) and r for r in qualified.values()), "helper revision identity")
     require(len(qualified) == cov["qualified_names"], "qualified count")
     require(len(set(remaining)) == len(remaining) == cov["remaining_count"], "remaining count")
     require(not set(qualified).intersection(remaining), "overlapping helpers")
     require(len(qualified) + len(remaining) == cov["catalog_helpers"], "catalog count")
     evidence = {}
+    require(isinstance(cov.get("evidence"), list), "evidence list")
     for entry in cov["evidence"]:
+        require(isinstance(entry, dict) and
+                all(key in entry for key in ("revision", "manifest_sha256", "receipt_sha256",
+                                             "cases_per_host", "helpers")), "evidence entry")
         revision = entry["revision"]
+        require(isinstance(revision, str) and revision, "evidence revision identity")
         require(revision not in evidence, "duplicate evidence revision")
         for key in ("manifest_sha256", "receipt_sha256"):
             digest = entry[key]
@@ -241,8 +251,7 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
     require(receipt["kind"] == "immutable_factory_archive_not_runtime", "archive boundary")
     bundle = archive / "factory-r112.bundle"
     cov = read_pinned(archive / "coverage.json", registry["coverage_sha256"])
-    require(cov["scope"] == "bounded_helper_evidence_not_guest_isa_or_runtime_coverage", "coverage scope")
-    require(cov["catalog_helpers"] == cov["qualified_names"] + cov["remaining_count"], "coverage count")
+    # Validate the document before accessing any of its fields.
     index = helper_index(cov)
     validate_manifest_counts(receipt, cov)
     # Unbundle into a disposable bare repository. Do not check out or run any source.
