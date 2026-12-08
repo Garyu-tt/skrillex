@@ -3,6 +3,7 @@ import copy
 import hashlib
 import json
 import unittest
+from unittest.mock import patch
 import tempfile
 from pathlib import Path
 from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, build_queue, read_batch, artifact_query_index, lookup_indexed_artifact, audit, read_pinned, snapshot_bundle, validate_manifest_counts, validate_shift_counts
@@ -722,3 +723,114 @@ class RegistrySchemaTypes(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "evidence sentinel"):
                 audit(Path("."), Path("archive"), {"schema": 1, "manifest_sha256": "pin"})
             read.assert_called_once_with(Path("archive/manifest.json"), "pin")
+
+class BatchByteLimit(unittest.TestCase):
+    def test_actual_limit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            limit = 16 * 1024 * 1024
+            for length in (limit - 1, limit, limit + 1):
+                with self.subTest(length=length):
+                    path.write_bytes(b"[]" + b" " * (length - 2))
+                    if length <= limit:
+                        self.assertEqual(read_batch(path), [])
+                    else:
+                        with patch("tools.factory_intake.json.loads", side_effect=AssertionError("parsed oversized batch")) as parser:
+                            with self.assertRaisesRegex(ValueError, "batch file exceeds byte limit"):
+                                read_batch(path)
+                            parser.assert_not_called()
+
+    def test_byte_count_not_character_count(self):
+        requests = [{"isa":"any", "kind":"artifact", "value":"é"}]
+        raw = json.dumps(requests, ensure_ascii=False).encode("utf-8")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            path.write_bytes(raw)
+            with patch("tools.factory_intake.MAX_BATCH_BYTES", len(raw)):
+                self.assertEqual(read_batch(path), requests)
+            with patch("tools.factory_intake.MAX_BATCH_BYTES", len(raw)-1):
+                with self.assertRaisesRegex(ValueError, "batch file exceeds byte limit"):
+                    read_batch(path)
+
+    def test_read_is_bounded(self):
+        from unittest.mock import MagicMock
+        path = MagicMock()
+        stream = path.open.return_value.__enter__.return_value
+        stream.read.return_value = b" " * 129
+        with patch("tools.factory_intake.MAX_BATCH_BYTES", 128):
+            with self.assertRaisesRegex(ValueError, "batch file exceeds byte limit"):
+                read_batch(path)
+        path.open.assert_called_once_with("rb")
+        stream.read.assert_called_once_with(129)
+
+    def test_existing_refusals_and_retry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            for raw in (b'null', b'[{"isa":"rv64","isa":"amd64"}]', b'\xff', b'[{"isa":"rv64","kind":"helper","value":42}]'):
+                with self.subTest(raw=raw):
+                    path.write_bytes(raw)
+                    with self.assertRaises(ValueError):
+                        read_batch(path)
+            path.write_bytes(b'[{"isa":"rv64","kind":"helper","value":"fadd_d"}]')
+            self.assertEqual(read_batch(path)[0]["value"], "fadd_d")
+
+
+class BatchNesting(unittest.TestCase):
+    def test_deep_invalid_batches_and_retry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            for raw in (b"[" * 20000 + b"0" + b"]" * 20000,
+                        b'{"a":' * 20000 + b"0" + b"}" * 20000):
+                with self.subTest(prefix=raw[:8]):
+                    path.write_bytes(raw)
+                    with self.assertRaisesRegex(ValueError, "batch JSON nesting"):
+                        read_batch(path)
+            valid = [{"isa": "any", "kind": "artifact", "value": '[{\\"}]'}]
+            path.write_text(json.dumps(valid), encoding="utf-8")
+            self.assertEqual(read_batch(path), valid)
+
+    def test_decoder_recursion_failure_is_normalized(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            path.write_bytes(b"[]")
+            with patch("tools.factory_intake.json.loads", side_effect=RecursionError("decoder depth")):
+                with self.assertRaisesRegex(ValueError, "batch JSON nesting") as failure:
+                    read_batch(path)
+            self.assertIsInstance(failure.exception.__cause__, RecursionError)
+            self.assertEqual(read_batch(path), [])
+
+    def test_existing_errors_and_limit_preserved(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            for raw in (b'null', b'[{"isa":"rv64","isa":"amd64"}]', b'\xff', b'[[[]]]'):
+                with self.subTest(raw=raw):
+                    path.write_bytes(raw)
+                    with self.assertRaises(ValueError):
+                        read_batch(path)
+            path.write_bytes(b"[]" + b" " * 15)
+            with patch("tools.factory_intake.MAX_BATCH_BYTES", 16):
+                with self.assertRaisesRegex(ValueError, "batch file exceeds byte limit"):
+                    read_batch(path)
+            with patch("tools.factory_intake.MAX_BATCH_BYTES", 17):
+                self.assertEqual(read_batch(path), [])
+
+
+class BatchNumericTokens(unittest.TestCase):
+    def test_numeric_tokens_refused_before_conversion(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            tokens = (b"0", b"-1", b"1.5", b"1e999999", b"NaN", b"Infinity", b"-Infinity", b"9" * 100000)
+            for token in tokens:
+                for field in (b"isa", b"kind", b"value"):
+                    fields = {b"isa": b'"rv64"', b"kind": b'"helper"', b"value": b'"fadd_d"'}
+                    fields[field] = token
+                    raw = b"[{" + b",".join(b'"' + k + b'":' + v for k, v in fields.items()) + b"}]"
+                    with self.subTest(token=token[:16], field=field):
+                        path.write_bytes(raw)
+                        with self.assertRaisesRegex(ValueError, "batch JSON numbers are not permitted"):
+                            read_batch(path)
+            valid = [{"isa": "any", "kind": "artifact", "value": "NaN/Infinity/123/1e999999"}]
+            path.write_text(json.dumps(valid), encoding="utf-8")
+            self.assertEqual(read_batch(path), valid)
+            path.write_bytes(b"[]")
+            self.assertEqual(read_batch(path), [])
