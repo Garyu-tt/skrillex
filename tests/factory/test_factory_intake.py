@@ -749,3 +749,38 @@ class DirectHelperPreflight(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "read reached"):
                     audit(Path("."), Path("archive"), {"schema": 1}, helper=good)
                 reader.assert_called_once_with(Path("archive/manifest.json"))
+
+
+class SelectorBounds(unittest.TestCase):
+    def test_artifact_limits(self):
+        from tools.factory_intake import normalize_selector, lookup_artifact
+        for bad in ("x" * 4097, "é" * 4097):
+            for invoke in (lambda: normalize_selector("any", "artifact", bad),
+                           lambda: lookup_artifact(bad, [])):
+                with self.assertRaisesRegex(ValueError, "invalid artifact query"):
+                    invoke()
+        for good in ("x" * 4096, "é" * 4096, "folder/имя с пробелом"):
+            self.assertEqual(normalize_selector("any", "artifact", good), good)
+            self.assertEqual(lookup_artifact(good, [good])[0]["path"], good)
+
+    def test_opcode_normalization_limits(self):
+        from tools.factory_intake import normalize_selector
+        for bad in (None, True, 1, [], {}, b"90", "", " " * 4095 + "90"):
+            with self.subTest(bad=repr(bad)[:40]):
+                with self.assertRaisesRegex(ValueError, "opcode query length or type"):
+                    normalize_selector("amd64", "opcode", bad)
+        for good, canonical in ((" " * 4094 + "90", "90"), ("66 C1 EB 04", "66c1eb04"), ("90" * 15, "90" * 15)):
+            self.assertEqual(normalize_selector("amd64", "opcode", good), canonical)
+
+    def test_oversized_artifact_before_io(self):
+        from tools.factory_intake import audit, main
+        for bad in ("x" * 4097, "é" * 4097):
+            with patch("tools.factory_intake.read") as reader, patch("tools.factory_intake.read_batch") as batch:
+                with self.assertRaisesRegex(ValueError, "invalid artifact query"):
+                    audit(Path("."), Path("unused"), {}, artifact=bad)
+                with patch("sys.argv", ["factory", "--archive", "unused", "--artifact", bad, "--batch", "unused"]), patch("sys.stderr"):
+                    with self.assertRaises(SystemExit) as exc:
+                        main()
+                    self.assertEqual(exc.exception.code, 2)
+                reader.assert_not_called()
+                batch.assert_not_called()
