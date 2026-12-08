@@ -822,12 +822,16 @@ static void rep_scas_restart_fixture(void){
 /* FFREE clears only the selected physical tag, even for an empty ST(0). */
 static void x87_ffree_matrix(void){
  uint8_t code[1];image=code;base=0x400000;size=sizeof code;
+ static const uint64_t bits[8]={UINT64_C(0),UINT64_C(0x8000000000000000),UINT64_C(1),UINT64_C(0x7ff0000000000000),UINT64_C(0xfff0000000000000),UINT64_C(0x7ff8000000001234),UINT64_C(0x7ff0000000004321),UINT64_C(0xbff0000000000000)};
+ _Static_assert(sizeof(double)==sizeof(uint64_t),"binary64 storage required");
  for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)for(unsigned k=0;k<8;k++){
-  double before[8];for(unsigned j=0;j<8;j++)before[j]=(double)(j+1)*-0.5;
-  memcpy(fp,before,sizeof fp);fp_top=top;fp_mask=mask;fp_status=0xa5a5;fp_control=0x37f;
+  uint64_t before[8];for(unsigned j=0;j<8;j++)before[j]=bits[(j+top+k)&7];
+  uint16_t status=(uint16_t)(0xa5a5u^(mask*257u)^(top<<11));
+  uint16_t control=(uint16_t)(0x37fu^((mask&15u)<<8));
+  memcpy(fp,before,sizeof fp);fp_top=top;fp_mask=mask;fp_status=status;fp_control=control;
   code[0]=(uint8_t)(0xc0+k);ip=base;fault=0;
   assert(fp_step(0xdd,0)&&!fault&&ip==base+1);
-  assert(fp_top==top&&fp_mask==(mask&~(1u<<((top+k)&7)))&&fp_status==0xa5a5&&fp_control==0x37f);
+  assert(fp_top==top&&fp_mask==(mask&~(1u<<((top+k)&7)))&&fp_status==status&&fp_control==control);
   assert(!memcmp(fp,before,sizeof fp));
  }
  memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
