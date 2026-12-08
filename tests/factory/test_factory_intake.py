@@ -408,3 +408,27 @@ class ManifestCounts(unittest.TestCase):
             changed["coverage"] = bad
             with self.assertRaises(ValueError):
                 validate_manifest_counts(changed, coverage)
+
+
+class StrictEvidenceJSON(unittest.TestCase):
+    def test_all_readers_reject_ambiguous_or_nonfinite_json(self):
+        from tools.factory_intake import read
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "input.json"
+            for raw in ('[{"x":1,"x":2}]', '[{"x":1,"\\u0078":2}]',
+                        '[{"n":NaN}]', '[{"n":Infinity}]', '[{"n":-Infinity}]',
+                        '[{"n":1e999}]', '[{"n":-1e999}]',
+                        '[{"nested":{"a":1,"a":2}}]'):
+                path.write_text(raw, encoding="utf-8")
+                digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                for reader in (read, read_batch, lambda p: read_pinned(p, digest)):
+                    with self.subTest(raw=raw, reader=reader):
+                        with self.assertRaises(ValueError):
+                            reader(path)
+            raw = '[{"n":1.25,"s":"NaN","m":-2e3}]'
+            path.write_text(raw, encoding="utf-8")
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            for reader in (read, read_batch, lambda p: read_pinned(p, digest)):
+                self.assertEqual(reader(path), json.loads(raw))
+            with self.assertRaisesRegex(ValueError, "hash"):
+                read_pinned(path, "0" * 64)
