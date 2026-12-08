@@ -1317,6 +1317,14 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
   if(fault)ip=start;
   goto completed;
  }
+ /* LEA uses the effective offset, not a segment-adjusted memory address. */
+ if(op==0x8d){
+  m=byte();if(fault){ip=start;goto completed;}
+  g=m>>3&7;o=decode(m,0);if(fault){ip=start;goto completed;}
+  if(o.reg)goto unsupported;
+  if(os16)put16((Operand){1,g,0},o.addr);else r[g]=o.addr;
+  goto completed;
+ }
  if(os16){if(!step16(op,fs))goto unsupported;goto completed;}
  if(op>=0x50&&op<=0x57&&!fs){v=r[op-0x50];push(v);}
  else if(op>=0x58&&op<=0x5f&&!fs){v=pop();r[op-0x58]=v;}
@@ -1340,9 +1348,9 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  case 0xa0:v=imm();put8((Operand){1,0,0},get8((Operand){0,0,fs?ga(v,TEBBASE):v}));break;
  case 0xa2:v=imm();put8((Operand){0,0,fs?ga(v,TEBBASE):v},r[0]);break;
  case 0xa1:v=imm();r[0]=read32(fs?ga(v,TEBBASE):v);break;case 0xa3:v=imm();write32(fs?ga(v,TEBBASE):v,r[0]);break;
- case 0x89:case 0x8b:case 0x8d:case 0x31:case 0x33:case 0x2b:case 0x29:case 0x85:case 0x01:case 0x03:case 0x39:case 0x3b:case 0x21:case 0x23:case 0x09:case 0x0b:case 0x11:case 0x13:case 0x19:case 0x1b:
- m=byte();g=m>>3&7;o=decode(m,op==0x8d?0:fs);if(fault)break;
- if(op==0x89)put(o,r[g]);else if(op==0x8b)r[g]=get(o);else if(op==0x8d){if(o.reg)goto unsupported;r[g]=o.addr;}
+ case 0x89:case 0x8b:case 0x31:case 0x33:case 0x2b:case 0x29:case 0x85:case 0x01:case 0x03:case 0x39:case 0x3b:case 0x21:case 0x23:case 0x09:case 0x0b:case 0x11:case 0x13:case 0x19:case 0x1b:
+ m=byte();g=m>>3&7;o=decode(m,fs);if(fault)break;
+ if(op==0x89)put(o,r[g]);else if(op==0x8b)r[g]=get(o);
  else if(op==0x85){(void)alu(4,get(o),r[g]);}
  else{unsigned group=(op>>3)&7;unsigned dest=op&2;if(dest){v=alu(group,r[g],get(o));if(group!=7)r[g]=v;}else{v=alu(group,get(o),r[g]);if(group!=7)put(o,v);}}
  break;
