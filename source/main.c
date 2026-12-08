@@ -1112,6 +1112,8 @@ static int d3d_call(const char*n,unsigned*argc,uint32_t*ret){
 }
 static int api_call(uint32_t target,unsigned iscall){
  if(target<APITOKEN||((target-APITOKEN)&3)||(target-APITOKEN)/4>=import_count)return -1;
+ /* A thunk must have a readable return slot before any API side effects. */
+ if(!iscall&&!ptr(r[4],4))return 0;
  api_arg_offset=iscall?0:4;Import*x=&imports[(target-APITOKEN)/4];const char*n=x->name;unsigned argc=0;uint32_t ret=0,p,q,t;uint8_t*dst;
  if(n&&eqi(x->dll,"d3d9.dll")){if(!d3d_call(n,&argc,&ret))goto missing;goto finish;}
  if(n&&eqi(x->dll,"user32.dll")){if(!user_call(n,&argc,&ret))goto missing;goto finish;}
