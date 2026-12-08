@@ -20,6 +20,28 @@ class IntakeLookup(unittest.TestCase):
                     "d1 e0","66 48 d1 e0","66 c1 eb 04 90","d0 c0"):
             self.assertEqual(lookup(raw, REGISTRY), [])
 
+    def test_narrow_register_prefix_and_modrm_matrix(self):
+        family = ["amd64.group2.narrow-register-one-cl"]
+        count = 0
+        for operand_prefix in (b"", b"\x66"):
+            for rex in (b"", *(bytes([r]) for r in range(0x40, 0x50))):
+                prefix = operand_prefix + rex
+                for opcode in (0xd0, 0xd1, 0xd2, 0xd3):
+                    byte_form = opcode in (0xd0, 0xd2)
+                    width_supported = (not operand_prefix if byte_form else
+                                       bool(operand_prefix) and (not rex or rex[0] < 0x48))
+                    for modrm in range(256):
+                        register_shift = modrm in (*range(0xe0, 0xf0), *range(0xf8, 0x100))
+                        raw = prefix + bytes([opcode, modrm])
+                        expected = family if width_supported and register_shift else []
+                        self.assertEqual(lookup(raw.hex(), REGISTRY), expected, raw.hex())
+                        count += 1
+                        if expected:
+                            self.assertEqual(lookup(raw[:-1].hex(), REGISTRY), [])
+                            self.assertEqual(lookup((raw + b"\x90").hex(), REGISTRY), [])
+                            count += 2
+        self.assertEqual(count, 37312)
+
 
 class HelperIndex(unittest.TestCase):
     def setUp(self):
