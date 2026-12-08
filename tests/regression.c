@@ -840,6 +840,21 @@ static void environment_strings_frame_fixture(void){
  }
  free(image);free(stack);free(heap);image=stack=heap=NULL;size=0;fault=0;
 }
+/* A pre-existing interpreter fault must not clear the guest environment buffer. */
+static void environment_preexisting_fault_fixture(void){
+ base=0x400000;size=128;image=calloc(1,size);stack=calloc(1,STACKSIZE);heap=calloc(1,HEAPSIZE);assert(image&&stack&&heap);
+ fault=0;import_count=api_calls=0;
+ for(unsigned wide=0;wide<2;wide++)for(unsigned iscall=0;iscall<2;iscall++)for(unsigned pattern=0;pattern<16;pattern++){
+  uint32_t token=kernel_export(wide?"GetEnvironmentStringsW":"GetEnvironmentStringsA");assert(token);
+  uint8_t expected[0x500];memset(heap,0xa0+pattern,sizeof expected);memcpy(expected,heap,sizeof expected);
+  memset(r,0,sizeof r);r[0]=0x12345678;r[4]=BASESTACK+STACKSIZE-4;write32(r[4],base+4);
+  uint32_t saved[8];memcpy(saved,r,sizeof saved);ip=base+8;last_error=123;unsigned calls=api_calls;fault=1;
+  assert(!api_call(token,iscall)&&fault&&ip==base+8&&last_error==123&&api_calls==calls&&!memcmp(r,saved,sizeof r)&&!memcmp(heap,expected,sizeof expected));
+  fault=0;memset(expected+0x400,0,4);
+  assert(api_call(token,iscall)==1&&!fault&&ip==(iscall?base+8:base+4)&&r[4]==BASESTACK+STACKSIZE-(iscall?4:0)&&r[0]==HEAPBASE+0x400&&last_error==123&&api_calls==calls+1&&!memcmp(heap,expected,sizeof expected));
+ }
+ free(image);free(stack);free(heap);image=stack=heap=NULL;size=0;fault=0;
+}
 static void free_environment_argument_fault_fixture(void){
  base=0x400000;size=64;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);
  const uint32_t end=BASESTACK+STACKSIZE,sentinel=0x13579bdf;
@@ -897,4 +912,4 @@ static void commandline_frame_fixture(void){
  }
  free(image);free(stack);free(heap);image=stack=heap=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();environment_strings_frame_fixture();free_environment_argument_fault_fixture();free_environment_return_fixture();commandline_frame_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();environment_strings_frame_fixture();environment_preexisting_fault_fixture();free_environment_argument_fault_fixture();free_environment_return_fixture();commandline_frame_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
