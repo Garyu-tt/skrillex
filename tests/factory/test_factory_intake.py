@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 import copy
 import json
+import os
+import tempfile
+from unittest.mock import patch
 import unittest
 from pathlib import Path
-from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact
+from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, audit, git, sha
 
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
 
@@ -82,3 +85,50 @@ class ArtifactLookup(unittest.TestCase):
         for bad in ("", "../shift.c", "/source/shift.c", "source//shift.c"):
             with self.assertRaises(ValueError):
                 lookup_artifact(bad, paths)
+
+
+class GitIsolation(unittest.TestCase):
+    def test_disposable_bundle_intake_ignores_ambient_git_environment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "source"
+            src.mkdir()
+            git(src, "init", "--template=", "-q")
+            (src / "helper.c").write_text("synthetic\n", encoding="utf-8")
+            git(src, "add", "helper.c")
+            git(src, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                "commit", "-qm", "fixture")
+            commit = git(src, "rev-parse", "HEAD")
+            tree = git(src, "rev-parse", "HEAD^{tree}")
+            bundle = root / "factory-r112.bundle"
+            git(src, "bundle", "create", str(bundle), "HEAD")
+            coverage = {"schema": 1,
+                        "scope": "bounded_helper_evidence_not_guest_isa_or_runtime_coverage",
+                        "catalog_helpers": 1, "qualified_names": 0, "remaining_count": 1,
+                        "qualified": {}, "remaining": ["helper"], "evidence": []}
+            coverage_file = root / "coverage.json"
+            coverage_file.write_text(json.dumps(coverage), encoding="utf-8")
+            registry = {"schema": 1, "source_commit": commit, "source_tree": tree,
+                        "source_license": "GPL-3.0-or-later", "bundle_sha256": sha(bundle),
+                        "coverage_sha256": sha(coverage_file), "archive_commit": "fixture",
+                        "families": []}
+            receipt = {**registry, "kind": "immutable_factory_archive_not_runtime",
+                       "source_history_commits": 1,
+                       "coverage": {"qualified": 0, "catalog": 1, "remaining": 1}}
+            (root / "manifest.json").write_text(json.dumps(receipt), encoding="utf-8")
+            before = sha(src / ".git" / "config")
+            expected = audit(root, root, registry, artifact="helper.c")
+            self.assertEqual(expected["artifact_matches"], [
+                {"path": "helper.c", "status": "source_candidate_only", "runtime_admitted": False}])
+            self.assertEqual(expected["admitted"], 0)
+            poison = {"GIT_DIR": str(src / ".git"), "GIT_WORK_TREE": str(src),
+                      "GIT_OBJECT_DIRECTORY": str(root / "missing-objects"),
+                      "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "init.defaultObjectFormat",
+                      "GIT_CONFIG_VALUE_0": "invalid",
+                      "GIT_TEMPLATE_DIR": str(root / "missing-template")}
+            for env in [{k: v} for k, v in poison.items() if not k.startswith("GIT_CONFIG_")] + [poison]:
+                with self.subTest(env=env), patch.dict(os.environ, env):
+                    self.assertEqual(audit(root, root, registry, artifact="helper.c"), expected)
+            self.assertEqual(sha(src / ".git" / "config"), before)
+            self.assertEqual(git(src, "rev-parse", "HEAD"), commit)
+            self.assertFalse((root / "missing-objects").exists())
