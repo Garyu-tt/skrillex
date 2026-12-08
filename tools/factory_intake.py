@@ -230,6 +230,10 @@ def read_shift_proof(archive, rule):
     require(isinstance(name, str) and name.isascii() and 5 < len(name) <= 255 and
             name[0].isalnum() and name.endswith(".json") and
             all(c.isalnum() or c in "._-" for c in name), "shift receipt filename")
+    stem = name.split(".", 1)[0].upper()
+    require(stem not in {"CON", "PRN", "AUX", "NUL"} and
+            not (len(stem) == 4 and stem[:3] in {"COM", "LPT"} and stem[3] in "123456789"),
+            "shift receipt filename")
     return read(archive / name)
 
 
