@@ -157,7 +157,11 @@ class HelperIndex(unittest.TestCase):
         registry = {"schema": 1, "source_commit": "c", "source_tree": "t",
                     "bundle_sha256": "b", "source_license": "GPL-3.0-or-later",
                     "manifest_sha256": "m", "coverage_sha256": "v"}
-        receipt = {**registry, "kind": "immutable_factory_archive_not_runtime"}
+        receipt = {**registry, "kind": "immutable_factory_archive_not_runtime",
+                   "coverage": {"qualified": self.coverage["qualified_names"],
+                                "catalog": self.coverage["catalog_helpers"],
+                                "remaining": self.coverage["remaining_count"]},
+                   "source_history_commits": 1}
         for malformed in (None, [], {}, {"scope": self.coverage["scope"]}):
             with self.subTest(coverage=malformed), \
                  patch("tools.factory_intake.read_pinned", side_effect=[receipt, malformed]), \
