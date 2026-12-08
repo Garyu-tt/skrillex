@@ -190,6 +190,22 @@ class ArtifactLookup(unittest.TestCase):
                 lookup_artifact(bad, paths)
 
 
+    def test_invalid_direct_artifact_stops_before_archive(self):
+        for bad in ("", "/", "../shift.c", "source//shift.c", "source/./shift.c",
+                    "source/../shift.c", "source/", ".", "..", True, 1, [], {}):
+            with self.subTest(bad=bad), patch("tools.factory_intake.read") as read_mock:
+                with self.assertRaisesRegex(ValueError, "invalid artifact query"):
+                    audit(Path("."), Path("archive"), {"schema": 1}, artifact=bad)
+                read_mock.assert_not_called()
+
+    def test_valid_direct_artifact_reaches_archive(self):
+        for valid in (None, "shift.c", "source/shift.c"):
+            with self.subTest(valid=valid), patch("tools.factory_intake.read", side_effect=RuntimeError("archive reached")) as read_mock:
+                with self.assertRaisesRegex(RuntimeError, "archive reached"):
+                    audit(Path("."), Path("archive"), {"schema": 1}, artifact=valid)
+                read_mock.assert_called_once_with(Path("archive/manifest.json"))
+
+
 class BatchQueue(unittest.TestCase):
     def plan(self, requests, commit="runtime-a"):
         index = {"fadd_d": {"status": "factory_qualified", "revision": "R112"},
