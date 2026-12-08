@@ -166,6 +166,27 @@ class SpirvGrammarTests(unittest.TestCase):
             sys.set_int_max_str_digits(old_limit)
 
 
+    def test_json_float_overflow_is_rejected(self) -> None:
+        for token in (b"1e9999", b"-1e9999", b"1.2E+9999"):
+            for data in (token, b'{"x":' + token + b"}", b"[" + token + b"]"):
+                with self.subTest(data=data):
+                    with self.assertRaisesRegex(SpirvFormatError, "non-finite JSON numeric value"):
+                        parse_json_bytes(data, "overflow.json")
+        self.assertEqual(parse_json_bytes(b'{"x":1.25}', "valid.json"), {"x": 1.25})
+        self.assertEqual(parse_json_bytes(b"[-1e100,0.0]", "valid.json"), [-1e100, 0.0])
+
+    def test_json_decoder_recursion_failure_is_a_format_error(self) -> None:
+        from unittest.mock import patch
+
+        # Decoder depth limits vary across Python versions and implementations.
+        with patch("tools.isa.spirv_model.json.loads", side_effect=RecursionError("depth")):
+            with self.assertRaisesRegex(
+                SpirvFormatError, "deep.json: JSON nesting exceeds decoder limit"
+            ):
+                parse_json_bytes(b"[[0]]", "deep.json")
+        self.assertEqual(parse_json_bytes(b"[[0]]", "valid.json"), [[0]])
+
+
 class SpirvCatalogAndCoverageTests(unittest.TestCase):
     def setUp(self) -> None:
         self.data = FIXTURE.read_bytes()
