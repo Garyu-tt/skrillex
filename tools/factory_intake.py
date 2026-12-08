@@ -5,6 +5,7 @@ import argparse
 import copy
 import hashlib
 import json
+import os
 import subprocess
 import tempfile
 from collections import defaultdict
@@ -50,8 +51,22 @@ def snapshot_bundle(source, destination, expected):
     return destination
 
 
+def git_env():
+    # Do not let caller repository/config variables redirect disposable Git operations.
+    env = {key: value for key, value in os.environ.items()
+           if not key.upper().startswith("GIT_")}
+    return {**env, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+
+
 def git(path, *args):
-    return subprocess.check_output(["git", "-C", str(path), *args], text=True).strip()
+    return subprocess.check_output(["git", "-C", str(path), *args], text=True,
+                                   env=git_env()).strip()
+
+
+def git_paths(path, commit):
+    raw = subprocess.check_output(["git", "-C", str(path), "ls-tree", "-r",
+                                   "--name-only", "-z", commit], env=git_env())
+    return [name for name in raw.decode("utf-8", errors="surrogateescape").split(chr(0)) if name]
 
 
 def helper_index(cov):
@@ -222,14 +237,13 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
     with tempfile.TemporaryDirectory(prefix="skr-factory-intake-") as tmp:
         pinned = snapshot_bundle(bundle, Path(tmp) / "verified.bundle", registry["bundle_sha256"])
         bare = Path(tmp) / "repo.git"
-        subprocess.run(["git", "init", "--bare", "-q", str(bare)], check=True)
+        subprocess.run(["git", "init", "--bare", "--template=", "-q", str(bare)], check=True, env=git_env())
         git(bare, "bundle", "verify", str(pinned.resolve()))
         git(bare, "bundle", "unbundle", str(pinned.resolve()))
         commit = registry["source_commit"]
         require(git(bare, "rev-parse", commit + "^{tree}") == registry["source_tree"], "source tree")
         require(int(git(bare, "rev-list", "--count", commit)) == receipt["source_history_commits"], "source history")
-        paths = subprocess.check_output(["git", "-C", str(bare), "ls-tree", "-r", "--name-only", "-z", commit]).decode("utf-8", errors="surrogateescape").split(chr(0))
-        paths = [path for path in paths if path]
+        paths = git_paths(bare, commit)
         artifact_matches = lookup_artifact(artifact, paths) if artifact is not None else None
     # Reuse the same observations for the family report and queue identity.
     runtime_hash_cache = {}
