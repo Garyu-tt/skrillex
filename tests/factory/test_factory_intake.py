@@ -664,3 +664,42 @@ class BatchBudget(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "bundle reached"):
                     audit(root, root, registry, batch=[request] * 9998, all_helpers=True)
                 copy_bundle.assert_called_once()
+
+
+class BatchPreflight(unittest.TestCase):
+    def test_malformed_selectors_refuse_before_git_or_archive(self):
+        from unittest.mock import patch
+        from tools.factory_intake import validate_requests
+        bad = [
+            None, {},
+            {"isa": "rv64", "kind": "helper", "value": "x", "admit": True},
+            {"isa": "rv64", "kind": "helper", "value": False},
+            {"isa": "rv64", "kind": "helper", "value": ""},
+            {"isa": "rv64", "kind": "helper", "value": "x" * 4097},
+            {"isa": "rv64", "kind": "opcode", "value": "90"},
+            {"isa": "amd64", "kind": "opcode", "value": "zz"},
+            {"isa": "amd64", "kind": "opcode", "value": "  "},
+            {"isa": "amd64", "kind": "opcode", "value": "90" * 16},
+            {"isa": "any", "kind": "artifact", "value": "../x"},
+            {"isa": "any", "kind": "artifact", "value": "a//x"},
+            {"isa": "any", "kind": "artifact", "value": "a\x00x"},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            absent = Path(tmp) / "absent"
+            with patch("tools.factory_intake.git") as git_call, patch("tools.factory_intake.read_pinned") as read_call:
+                for item in bad:
+                    with self.subTest(item=item):
+                        with self.assertRaises(ValueError):
+                            audit(absent, absent, {"schema": 1}, batch=[item])
+                        with self.assertRaises(ValueError):
+                            validate_requests([item])
+                git_call.assert_not_called()
+                read_call.assert_not_called()
+        for items in (
+            [],
+            [{"isa": "rv64", "kind": "helper", "value": "fadd_d"}],
+            [{"isa": "amd64", "kind": "opcode", "value": "66 C1 EB 04"}],
+            [{"isa": "amd64", "kind": "opcode", "value": "90" * 15}],
+            [{"isa": "any", "kind": "artifact", "value": "source/x.h"}],
+        ):
+            validate_requests(items)
