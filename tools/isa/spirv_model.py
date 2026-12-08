@@ -39,7 +39,8 @@ def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
     result: dict[str, object] = {}
     for key, value in pairs:
         if key in result:
-            raise SpirvFormatError(f"duplicate JSON object key: {key}")
+            safe_key = key.encode("utf-8", errors="backslashreplace").decode("utf-8")
+            raise SpirvFormatError(f"duplicate JSON object key: {safe_key}")
         result[key] = value
     return result
 
@@ -51,18 +52,34 @@ def _finite_json_float(value: str) -> float:
     return result
 
 
+def _validate_json_unicode(value: object, source: str) -> None:
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, str):
+            if any(0xD800 <= ord(char) <= 0xDFFF for char in item):
+                raise SpirvFormatError(f"{source}: JSON contains an unpaired Unicode surrogate")
+        elif isinstance(item, dict):
+            pending.extend(item.keys())
+            pending.extend(item.values())
+        elif isinstance(item, list):
+            pending.extend(item)
+
+
 def parse_json_bytes(data: bytes, source: str) -> object:
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError as error:
         raise SpirvFormatError(f"{source}: grammar is not UTF-8") from error
     try:
-        return json.loads(
+        value = json.loads(
             text,
             object_pairs_hook=_unique_object,
             parse_constant=_reject_json_constant,
             parse_float=_finite_json_float,
         )
+        _validate_json_unicode(value, source)
+        return value
     except json.JSONDecodeError as error:
         raise SpirvFormatError(f"{source}: invalid JSON: {error}") from error
     except SpirvFormatError:
