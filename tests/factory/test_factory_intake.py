@@ -152,6 +152,23 @@ class HelperIndex(unittest.TestCase):
         self.assertEqual(helper_index(self.coverage),
                          helper_index(dict(self.coverage, metadata="optional")))
 
+    def test_direct_artifact_preflight(self):
+        for bad in ("", "/root", "../bad", "dir/../bad", "dir/./bad", "dir//bad",
+                    "dir/", "a\0b", 1, True, [], {}):
+            with self.subTest(artifact=bad), patch("tools.factory_intake.read") as read_mock, patch("tools.factory_intake.sha") as hash_mock, patch("tools.factory_intake.subprocess.run") as run:
+                with self.assertRaisesRegex(ValueError, "invalid artifact query"):
+                    audit(Path("."), Path("archive"), REGISTRY, artifact=bad)
+                read_mock.assert_not_called()
+                hash_mock.assert_not_called()
+                run.assert_not_called()
+        for name in ("a", "dir/a", "dir with spaces/é"):
+            with self.subTest(artifact=name), patch("tools.factory_intake.read", side_effect=RuntimeError("read reached")) as read_mock:
+                with self.assertRaisesRegex(RuntimeError, "read reached"):
+                    audit(Path("."), Path("archive"), REGISTRY, artifact=name)
+                read_mock.assert_called_once()
+        with self.assertRaisesRegex(ValueError, "invalid artifact query"):
+            normalize_selector("any", "artifact", "a\0b")
+
     def test_audit_rejects_malformed_coverage_before_git(self):
         registry = {"schema": 1, "archive_commit": "e" * 40, "source_commit": "c" * 40, "source_tree": "a" * 40,
                     "bundle_sha256": "b" * 64, "source_license": "GPL-3.0-or-later",
