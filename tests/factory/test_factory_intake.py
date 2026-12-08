@@ -9,6 +9,32 @@ from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_art
 
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
 
+class MetadataRead(unittest.TestCase):
+    def test_reject_ambiguous_metadata(self):
+        from tools.factory_intake import read
+        invalid = [
+            '{"schema":1,"schema":1}', '{"schema":0,"schema":1}',
+            '{"coverage":{"qualified":1,"qualified":2}}',
+            '{"a":[{"x":1,"x":2}]}', r'{"a":1,"\u0061":2}',
+            '{"x":NaN}', '{"x":Infinity}', '{"x":-Infinity}',
+        ]
+        valid = [
+            '{"schema":1,"nested":{"schema":2},"arr":[{"x":1},{"x":2}]}',
+            '{"zero":0,"n":-1,"fraction":1.5,"bool":true,"none":null,"string":"NaN"}',
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "metadata.json"
+            for raw in invalid:
+                with self.subTest(raw=raw):
+                    path.write_text(raw, encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "duplicate metadata field|nonfinite metadata constant"):
+                        read(path)
+            for raw in valid:
+                with self.subTest(raw=raw):
+                    path.write_text(raw, encoding="utf-8")
+                    self.assertEqual(read(path), json.loads(raw))
+
+
 class IntakeLookup(unittest.TestCase):
     def test_current_blocker(self):
         self.assertEqual(lookup("66 c1 eb 04", REGISTRY), ["amd64.group2.immediate-register"])
