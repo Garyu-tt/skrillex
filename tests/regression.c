@@ -345,7 +345,23 @@ static uint32_t kernel_fixture_call(const char*name,const uint32_t*args,unsigned
  for(unsigned i=0;i<n;i++)write32(sp+4*i,args[i]);
  uint32_t token=kernel_export(name);assert(token&&api_call(token,1)==1&&!fault&&r[4]==sp+4*n);return r[0];
 }
+static void resource_path_capacity_fixture(void){
+ char raw[512],guard[514];
+ for(unsigned len=1;len<=511;len++){
+  memset(raw,'a',len);if(len>255)raw[255]='/';raw[len]=0;
+  if(len==256)continue; /* trailing slash is intentionally invalid */
+  memset(guard,0x5a,sizeof guard);
+  assert(resource_path(raw,guard+1,len+1));
+  assert(!strcmp(raw,guard+1)&&guard[0]==0x5a&&guard[len+2]==0x5a);
+  memset(guard,0x5a,sizeof guard);
+  assert(!resource_path(raw,guard+1,len));
+  assert(guard[0]==0x5a&&guard[len+1]==0x5a);
+ }
+ memset(guard,0x5a,sizeof guard);
+ assert(!resource_path("a",guard+1,0)&&guard[1]==0x5a);
+}
 static void file_fixture(void){
+ resource_path_capacity_fixture();
  char path[512];
  assert(resource_path("models\\gta3.img",path,sizeof path)&&!strcmp(path,"models/gta3.img"));
  assert(resource_path("C:\\games\\Grand Theft Auto San Andreas\\data\\gta.dat",path,sizeof path)&&!strcmp(path,"data/gta.dat"));
