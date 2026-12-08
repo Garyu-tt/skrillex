@@ -140,4 +140,38 @@ with tempfile.TemporaryDirectory() as tmp:
     # Magic elsewhere is not an existing terminal slot.
     internal=bytes(16)+m.MAGIC+bytes(160)
     assert m.pack(internal).startswith(internal)
+# Zero length with nonzero path bytes is not a blank slot; all alignments
+# must reject it without appending or changing either file.
+with tempfile.TemporaryDirectory() as tmp:
+    src = Path(tmp) / 'raw.bin'
+    dst = Path(tmp) / 'packed.bin'
+    for alignment in range(16):
+        dirty = bytes(16 + alignment) + m.MAGIC + bytes(4) + bytes(127) + b'x'
+        try:
+            m.pack(dirty)
+        except ValueError as exc:
+            assert 'already contains' in str(exc)
+        else:
+            raise AssertionError('zero-length dirty V1 slot accepted')
+        src.write_bytes(dirty)
+        dst.write_bytes(b'prior output')
+        refused = subprocess.run([sys.executable, spec.origin, str(src), str(dst)],
+                                  capture_output=True, text=True, timeout=5)
+        assert refused.returncode == 2 and 'already contains' in refused.stderr
+        assert src.read_bytes() == dirty and dst.read_bytes() == b'prior output'
+    # Every size in the final alignment block fits exactly; the next
+    # sixteen sizes must fail rather than exceed the loader's hard limit.
+    limit = m.MAX_PAYLOAD - len(m.SLOT)
+    for delta in range(16):
+        raw = b'R' * (limit - delta)
+        packed = m.pack(raw)
+        assert len(packed) == m.MAX_PAYLOAD
+        assert packed == raw + bytes(delta) + m.SLOT
+        too_large = b'R' * (limit + 1 + delta)
+        try:
+            m.pack(too_large)
+        except ValueError as exc:
+            assert 'payload limit' in str(exc)
+        else:
+            raise AssertionError('oversized aligned launcher accepted')
 print("Exoboot launcher packaging: PASS")
