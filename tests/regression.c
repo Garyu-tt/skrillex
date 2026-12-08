@@ -821,24 +821,47 @@ static void rep_scas_restart_fixture(void){
 }
 /* FNINIT resets modeled x87 metadata; FNCLEX clears only exception bits. */
 static void x87_reset_fixture(void){
- static const uint16_t seeds[]={0,0xffff,0x8080,0x7f00};
  double saved_fp[8];memcpy(saved_fp,fp,sizeof fp);
  unsigned saved_top=fp_top,saved_mask=fp_mask;
  uint16_t saved_control=fp_control,saved_status=fp_status;
+ uint32_t saved_r[8];memcpy(saved_r,r,sizeof r);
+ const unsigned saved_flags[]={zflag,sflag,cflag,oflag,pflag,aflag,dflag};
+ const unsigned saved_steps=steps,saved_trace=trace_count;
+ TraceEntry saved_ring[TRACE_LEN];memcpy(saved_ring,trace_ring,sizeof trace_ring);
  for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)
- for(unsigned j=0;j<4;j++)for(unsigned init=0;init<2;init++){
+ for(unsigned j=0;j<20;j++)for(unsigned init=0;init<2;init++){
+  const uint16_t seeds[]={0,0xffff,0x8080,0x7f00};
+  uint16_t status=j<4?seeds[j]:(uint16_t)(1u<<(j-4));
+  uint16_t control=(uint16_t)(0x027f|((j&3u)<<10));
   uint8_t code[]={0xdb,(uint8_t)(init?0xe3:0xe2)};
   double before[8];for(unsigned k=0;k<8;k++)before[k]=(double)k+0.25;
-  memcpy(fp,before,sizeof fp);fp_top=top;fp_mask=mask;fp_status=seeds[j];fp_control=0x027f;
+  memcpy(fp,before,sizeof fp);fp_top=top;fp_mask=mask;fp_status=status;fp_control=control;
+  uint32_t before_r[8];for(unsigned k=0;k<8;k++)before_r[k]=0x12340000u|(mask<<8)|k;
+  memcpy(r,before_r,sizeof r);
+  unsigned bits=(mask+j)&127u;
+  cflag=bits&1u;zflag=(bits>>1)&1u;sflag=(bits>>2)&1u;oflag=(bits>>3)&1u;pflag=(bits>>4)&1u;aflag=(bits>>5)&1u;dflag=(bits>>6)&1u;
+  const unsigned before_flags[]={zflag,sflag,cflag,oflag,pflag,aflag,dflag};
+  const unsigned old_steps=steps,old_trace=trace_count;
+  TraceEntry before_ring[TRACE_LEN];memcpy(before_ring,trace_ring,sizeof before_ring);
   base=0x400000;image=code;size=sizeof code;ip=base;fault=0;
   assert(step()&&!fault&&ip==base+2);
-  if(init){assert(fp_top==0&&fp_mask==0&&fp_status==0&&fp_control==0x037f);}
-  else{
-   assert(fp_top==top&&fp_mask==mask&&fp_status==(uint16_t)(seeds[j]&0x7f00u)&&fp_control==0x027f);
-   assert(!memcmp(fp,before,sizeof fp));
-  }
+  const unsigned after_flags[]={zflag,sflag,cflag,oflag,pflag,aflag,dflag};
+  assert(!memcmp(r,before_r,sizeof r)&&!memcmp(before_flags,after_flags,sizeof before_flags));
+  assert(steps==old_steps+1&&trace_count==old_trace+1);
+  const TraceEntry entry=trace_ring[old_trace%TRACE_LEN];
+  assert(entry.from==base&&entry.to==base+2&&entry.op==0xdb);
+  assert(entry.flags==(before_flags[2]|(before_flags[0]<<1)|(before_flags[1]<<2)|(before_flags[3]<<3)));
+  for(unsigned k=0;k<TRACE_LEN;k++)if(k!=old_trace%TRACE_LEN)assert(!memcmp(&before_ring[k],&trace_ring[k],sizeof before_ring[k]));
+  assert(code[0]==0xdb&&code[1]==(init?0xe3:0xe2));
+  uint16_t expected=init?0:(uint16_t)(status&0x7f00u);
+  assert(fp_top==(init?0:top)&&fp_mask==(init?0:mask)&&fp_status==expected&&fp_control==(init?0x037f:control));
+  assert(fp_sw()==((expected&0xc7ffu)|((init?0:top)<<11)));
+  assert(!memcmp(fp,before,sizeof fp));
  }
  memcpy(fp,saved_fp,sizeof fp);fp_top=saved_top;fp_mask=saved_mask;fp_control=saved_control;fp_status=saved_status;
+ memcpy(r,saved_r,sizeof r);zflag=saved_flags[0];sflag=saved_flags[1];cflag=saved_flags[2];
+ oflag=saved_flags[3];pflag=saved_flags[4];aflag=saved_flags[5];dflag=saved_flags[6];
+ steps=saved_steps;trace_count=saved_trace;memcpy(trace_ring,saved_ring,sizeof trace_ring);
  image=NULL;size=0;fault=0;
 }
 int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_reset_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
