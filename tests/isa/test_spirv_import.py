@@ -187,6 +187,35 @@ class SpirvGrammarTests(unittest.TestCase):
         self.assertEqual(parse_json_bytes(b"[[0]]", "valid.json"), [[0]])
 
 
+    def test_json_unpaired_surrogates_are_rejected(self) -> None:
+        for token in (b'"\\ud800"', b'"\\udfff"', b'"\\udc00\\ud800"', b'"\\ud800x"'):
+            for data in (token, b'{"x":' + token + b"}", b"[" + token + b"]",
+                         b"{" + token + b":0}", b'{"x":[{' + token + b":0}]}"):
+                with self.subTest(data=data):
+                    with self.assertRaisesRegex(
+                        SpirvFormatError, "unicode.json: JSON contains an unpaired Unicode surrogate"
+                    ):
+                        parse_json_bytes(data, "unicode.json")
+        for data, expected in (
+            (b'"\\ud83d\\ude00"', "\U0001f600"),
+            (b'{"\\ud83d\\ude00":"\\u00e9"}', {"\U0001f600": "\u00e9"}),
+            ('"\u6f22\u5b57"'.encode("utf-8"), "\u6f22\u5b57"),
+            (b'"\\uffff"', "\uffff"),
+            (b"[null,true,1,1.5]", [None, True, 1, 1.5]),
+        ):
+            with self.subTest(data=data):
+                value = parse_json_bytes(data, "valid.json")
+                self.assertEqual(value, expected)
+                self.assertEqual(parse_json_bytes(canonical_json_bytes(value), "roundtrip.json"), expected)
+
+    def test_duplicate_surrogate_key_diagnostic_is_utf8_encodable(self) -> None:
+        for data in (b'{"\\ud800":0,"\\ud800":1}', b'{"x":0,"x":1}'):
+            with self.subTest(data=data):
+                with self.assertRaisesRegex(SpirvFormatError, "duplicate JSON object key") as caught:
+                    parse_json_bytes(data, "duplicate.json")
+                str(caught.exception).encode("utf-8")
+
+
 class SpirvCatalogAndCoverageTests(unittest.TestCase):
     def setUp(self) -> None:
         self.data = FIXTURE.read_bytes()
