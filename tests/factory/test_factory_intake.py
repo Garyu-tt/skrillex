@@ -875,3 +875,21 @@ class ShiftReceiptFilename(unittest.TestCase):
         with patch("tools.factory_intake.read", return_value={"ok": True}) as r:
             self.assertEqual(read_shift_proof(Path("archive"), {"receipt": "r61-shift-summary.json"}), {"ok": True})
             r.assert_called_once_with(Path("archive/r61-shift-summary.json"))
+
+    def test_windows_device_names(self):
+        import ntpath
+        from tools.factory_intake import read_shift_proof
+        bad = ["CON.json", "con.extra.json", "PrN.json", "AUX.json", "nul.json"]
+        bad += [f"{prefix}{i}{suffix}" for prefix in ("COM", "lpt")
+                for i in range(1, 10) for suffix in (".json", ".extra.json")]
+        for name in bad:
+            with self.subTest(name=name), patch("tools.factory_intake.read") as reader:
+                self.assertTrue(ntpath.isreserved(name) if hasattr(ntpath, "isreserved") else True)
+                with self.assertRaisesRegex(ValueError, "shift receipt filename"):
+                    read_shift_proof(Path("archive"), {"receipt": name})
+                reader.assert_not_called()
+        for name in ("r61-shift-summary.json", "console.json", "COM10.json",
+                     "LPT0.json", "auxiliary.json", "con-extra.json"):
+            with self.subTest(name=name), patch("tools.factory_intake.read", return_value={"ok": True}) as reader:
+                self.assertEqual(read_shift_proof(Path("archive"), {"receipt": name}), {"ok": True})
+                reader.assert_called_once_with(Path("archive") / name)
