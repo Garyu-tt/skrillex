@@ -111,6 +111,10 @@ def lookup_helper(name, index):
                             "runtime_admitted": False})
 
 
+def validate_helper(name):
+    require(isinstance(name, str) and 0 < len(name) <= 4096, "helper query length or type")
+
+
 def validate_artifact(name):
     require(isinstance(name, str) and name and "\0" not in name and not name.startswith("/") and
             all(part not in ("", ".", "..") for part in name.split("/")),
@@ -201,6 +205,8 @@ def validate_manifest_counts(receipt, cov):
 
 
 def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_helpers=False):
+    if helper is not None:
+        validate_helper(helper)
     if artifact is not None:
         validate_artifact(artifact)
     if batch is not None:
@@ -324,6 +330,11 @@ def main():
         try:
             require(len(a.opcode) <= 4096, "opcode query length")
             a.opcode = normalize_selector("amd64", "opcode", a.opcode)
+        except ValueError as exc:
+            p.error(str(exc))
+    if a.helper is not None:
+        try:
+            validate_helper(a.helper)
         except ValueError as exc:
             p.error(str(exc))
     registry = read(a.root / "tools/factory-intake-r112.json")
