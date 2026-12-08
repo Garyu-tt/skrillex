@@ -3,8 +3,9 @@ import copy
 import json
 import unittest
 import tempfile
+from unittest.mock import patch
 from pathlib import Path
-from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, build_queue, read_batch
+from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, build_queue, read_batch, audit, normalize_selector
 
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
 
@@ -218,3 +219,37 @@ class BatchParsing(unittest.TestCase):
                     else:
                         with self.assertRaises(ValueError):
                             read_batch(path)
+
+
+class BatchSelectorPreflight(unittest.TestCase):
+    def test_bad_batch_stops_before_archive(self):
+        good = {"isa": "rv64", "kind": "helper", "value": "fadd_d"}
+        cases = [{}, [None], [{**good,"extra":1}], [good]*10001]
+        cases += [[{"isa":isa,"kind":kind,"value":value}] for isa,kind,value in (
+            ("amd64","helper","fadd_d"), ("rv64","opcode","90"), ("any","helper","fadd_d"),
+            ("amd64","opcode","zz"), ("amd64","opcode","0"), ("amd64","opcode","  "),
+            ("amd64","opcode","90"*16), ("any","artifact","/source/a"),
+            ("any","artifact","source//a"), ("any","artifact","../a"),
+            ("any","artifact","source/./a"), ("any","artifact","source/a/"))]
+        for batch in cases:
+            with self.subTest(batch=str(batch)[:100]):
+                with patch("tools.factory_intake.read", side_effect=AssertionError("archive accessed")) as reader:
+                    with self.assertRaises(ValueError):
+                        audit(Path("."), Path("unused"), {"schema":1}, batch=batch)
+                    reader.assert_not_called()
+
+    def test_valid_batch_reaches_archive(self):
+        for batch in (None, [], [{"isa":"rv64","kind":"helper","value":"UNKNOWN"}],
+                      [{"isa":"amd64","kind":"opcode","value":"66 C1 EB 04"}],
+                      [{"isa":"any","kind":"artifact","value":"missing/file.h"}]):
+            with self.subTest(batch=batch):
+                with patch("tools.factory_intake.read", side_effect=RuntimeError("archive boundary")) as reader:
+                    with self.assertRaisesRegex(RuntimeError,"archive boundary"):
+                        audit(Path("."), Path("unused"), {"schema":1}, batch=batch)
+                    reader.assert_called_once_with(Path("unused/manifest.json"))
+
+    def test_selector_normalization(self):
+        self.assertEqual(normalize_selector("amd64","opcode","66 C1 EB 04"),"66c1eb04")
+        self.assertEqual(normalize_selector("amd64","opcode","90"*15),"90"*15)
+        self.assertEqual(normalize_selector("rv64","helper","UNKNOWN"),"UNKNOWN")
+        self.assertEqual(normalize_selector("any","artifact","missing/file.h"),"missing/file.h")
