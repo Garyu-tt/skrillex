@@ -819,4 +819,39 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Reject incomplete Clear/Present frames before changing pixels or frame counters. */
+static void d3d_clear_present_frame_fixture(void){
+ uint8_t frame[32];uint32_t pixels[2];uint16_t depths[2];
+ const uint32_t device=0x1234u,return_ip=0x401234u,start=0x402000u;
+ base=0x400000;image=frame;stack=heap=NULL;
+ color_buffer=pixels;depth_buffer=depths;d3d_width=2;d3d_height=1;d3d_scene=0;
+ d3d_device=(D3DObject){device,0,1};import_count=2;
+ imports[0]=(Import){"d3d9.dll","Clear",0};imports[1]=(Import){"d3d9.dll","Present",0};
+ for(unsigned present=0;present<2;present++)for(unsigned thunk=0;thunk<2;thunk++){
+  unsigned words=present?5:7,total=4*(words+thunk);
+  uint32_t args[]={device,0,0,present?0:3,present?0:0xff123456u,0x3f000000u,0};
+  size=sizeof frame;fault=0;memset(frame,0,sizeof frame);if(thunk)write32(base,return_ip);
+  for(unsigned i=0;i<words;i++)write32(base+4*(i+thunk),args[i]);
+  uint8_t saved[sizeof frame];memcpy(saved,frame,sizeof frame);
+  for(unsigned cut=0;cut<total;cut++){
+   pixels[0]=pixels[1]=0xa5a5a5a5u;depths[0]=depths[1]=1234;d3d_frames=17;d3d_hash=42;
+   for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
+   r[4]=base;ip=start;api_calls=8;last_error=0x42;fault=0;size=cut;
+   uint32_t before[8];memcpy(before,r,sizeof before);
+   assert(api_call(APITOKEN+4*present,!thunk)==0&&fault);
+   assert(!memcmp(r,before,sizeof before)&&ip==start&&api_calls==8&&last_error==0x42);
+   assert(!memcmp(frame,saved,sizeof frame)&&d3d_frames==17&&d3d_hash==42);
+   assert(pixels[0]==0xa5a5a5a5u&&pixels[1]==0xa5a5a5a5u&&depths[0]==1234&&depths[1]==1234);
+   size=total;fault=0;assert(api_call(APITOKEN+4*present,!thunk)==1&&!fault);
+   before[0]=0;before[4]=base+total;
+   assert(!memcmp(r,before,sizeof before)&&ip==(thunk?return_ip:start)&&api_calls==9&&last_error==0x42);
+   assert(!memcmp(frame,saved,sizeof frame));
+   if(present){
+    assert(d3d_frames==18&&d3d_hash==0x6446692du);
+    assert(pixels[0]==0xa5a5a5a5u&&pixels[1]==0xa5a5a5a5u&&depths[0]==1234&&depths[1]==1234);
+   }else assert(pixels[0]==0xff123456u&&pixels[1]==0xff123456u&&depths[0]==32768&&depths[1]==32768&&d3d_frames==17&&d3d_hash==42);
+  }
+ }
+ image=NULL;size=0;color_buffer=NULL;depth_buffer=NULL;d3d_device=(D3DObject){0};fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();d3d_clear_present_frame_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
