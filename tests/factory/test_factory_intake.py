@@ -5,7 +5,7 @@ import unittest
 import tempfile
 from unittest.mock import patch
 from pathlib import Path
-from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, build_queue, read_batch, audit, normalize_selector
+from tools.factory_intake import validate_manifest_coverage, helper_index, lookup, lookup_helper, lookup_artifact, build_queue, read_batch, audit, normalize_selector
 
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
 
@@ -162,6 +162,40 @@ class HelperIndex(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "coverage document"):
                     audit(Path("."), Path("archive"), registry)
                 run.assert_not_called()
+
+    def test_manifest_coverage_types(self):
+        cov = {"qualified_names": 1, "catalog_helpers": 2, "remaining_count": 1}
+        valid = {"coverage": {"qualified": 1, "catalog": 2, "remaining": 1}}
+        validate_manifest_coverage(valid, cov)
+        for key, count in valid["coverage"].items():
+            for value in (float(count), True, False, None, str(count), [], {}, -1, count + 1):
+                with self.subTest(key=key, value=value):
+                    invalid = copy.deepcopy(valid)
+                    invalid["coverage"][key] = value
+                    with self.assertRaisesRegex(ValueError, "manifest coverage counts"):
+                        validate_manifest_coverage(invalid, cov)
+            invalid = copy.deepcopy(valid)
+            del invalid["coverage"][key]
+            with self.assertRaisesRegex(ValueError, "manifest coverage counts"):
+                validate_manifest_coverage(invalid, cov)
+        for invalid in ({}, {"coverage": None}, {"coverage": []}, {"coverage": True}, {"coverage": "counts"}):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "manifest coverage counts"):
+                validate_manifest_coverage(invalid, cov)
+        validate_manifest_coverage(valid, cov)
+        validate_manifest_coverage({"coverage": {"qualified": 0, "catalog": 0, "remaining": 0}},
+                                   {"qualified_names": 0, "catalog_helpers": 0, "remaining_count": 0})
+
+    def test_audit_refuses_manifest_count_alias_before_git(self):
+        cov = copy.deepcopy(self.coverage)
+        registry = {"schema": 1, "source_commit": "c", "source_tree": "t",
+                    "bundle_sha256": "b", "source_license": "GPL-3.0-or-later",
+                    "coverage_sha256": "v"}
+        receipt = {**registry, "kind": "immutable_factory_archive_not_runtime",
+                   "coverage": {"qualified": 2, "catalog": 3, "remaining": True}}
+        with patch("tools.factory_intake.read", side_effect=[receipt, cov]), patch("tools.factory_intake.sha", side_effect=["b", "v"]), patch("tools.factory_intake.subprocess.run") as run:
+            with self.assertRaisesRegex(ValueError, "manifest coverage counts"):
+                audit(Path("."), Path("archive"), registry)
+            run.assert_not_called()
 
     def test_invalid_evidence(self):
         for key, value in (("helpers", 1), ("cases_per_host", 0),
