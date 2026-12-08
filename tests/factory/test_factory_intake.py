@@ -542,3 +542,20 @@ class BatchNumericTokens(unittest.TestCase):
             self.assertEqual(read_batch(path), valid)
             path.write_bytes(b"[]")
             self.assertEqual(read_batch(path), [])
+
+class DirectArtifactPreflight(unittest.TestCase):
+    def test_invalid_artifact_before_archive_read(self):
+        for value in ("", "/", "/source/a", ".", "..", "a/../b", "a//b",
+                      "a/", "./a", 0, False, [], {}):
+            with self.subTest(value=value), patch("tools.factory_intake.read") as read:
+                with self.assertRaisesRegex(ValueError, "invalid artifact query"):
+                    audit(Path("."), Path("archive"), {"schema": 1}, artifact=value)
+                read.assert_not_called()
+
+    def test_valid_artifact_reaches_archive_read(self):
+        for value in (None, "x.h", "source/x.h", "source/unknown.h"):
+            with self.subTest(value=value), patch("tools.factory_intake.read",
+                    side_effect=RuntimeError("archive reached")) as read:
+                with self.assertRaisesRegex(RuntimeError, "archive reached"):
+                    audit(Path("."), Path("archive"), {"schema": 1}, artifact=value)
+                read.assert_called_once_with(Path("archive/manifest.json"))
