@@ -823,16 +823,18 @@ static void rep_scas_restart_fixture(void){
  * The binary64 reference model refuses zero divisors instead of delivering
  * architectural x87 exceptions. Seed success and read-fault cases separately. */
 static void x87_fidiv_memory_fixture(void){
- uint8_t code[12];image=code;base=0x400000;size=sizeof code;
+ /* Keep one unmapped guard byte in the host buffer for the boundary test. */
+ uint8_t code[13];image=code;base=0x400000;size=sizeof code-1;
  const int32_t divisors[]={-32768,-2,-1,0,1,2,32767,INT32_MIN,INT32_MAX};
  const double values[8]={0,-2,4,-8,16,-32,64,-128};
  for(unsigned width=2;width<=4;width*=2)for(unsigned group=6;group<=7;group++)
  for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)
- for(unsigned k=0;k<(width==2?7u:9u);k++)for(unsigned short_read=0;short_read<2;short_read++){
+ for(unsigned k=0;k<(width==2?7u:9u);k++)for(unsigned available=0;available<=width;available++){
+  unsigned short_read=available<width;
   unsigned op=width==2?0xde:0xda;
   uint32_t bits=(uint32_t)divisors[k];
   memset(code,0xa5,sizeof code);code[0]=(uint8_t)(group<<3);
-  for(unsigned j=0;j<width;j++)code[4+j]=(uint8_t)(bits>>(8*j));
+  for(unsigned j=0;j<width;j++)code[size-width+j]=(uint8_t)(bits>>(8*j));
   uint8_t saved[sizeof code];memcpy(saved,code,sizeof code);
   fp_top=top;fp_mask=mask;fp_status=0x4100;fp_control=0x37f;
   /* Complementary occupancy masks share each flag seed, covering both
@@ -841,7 +843,7 @@ static void x87_fidiv_memory_fixture(void){
   cflag=flags&1;zflag=flags>>1&1;sflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
   memcpy(fp,values,sizeof fp);
   for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
-  r[0]=short_read?base+sizeof code-width+1:base+4;ip=base;fault=0;
+  r[0]=base+size-available;ip=base;fault=0;
   uint32_t registers[8];memcpy(registers,r,sizeof r);
   double expected[8];memcpy(expected,values,sizeof expected);
   double numerator=group==6?values[top]:(double)divisors[k];
