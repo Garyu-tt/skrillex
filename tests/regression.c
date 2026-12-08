@@ -870,6 +870,24 @@ static void poprm_fixture(void){
   assert(!memcmp(before,r,sizeof before)&&poprm_flags()==seed);
   assert(!memcmp(saved,code,sizeof code)&&!memcmp(stack_before,stack+64,16)&&!memcmp(end_before,stack+STACKSIZE-16,16));
   assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+  // Repair only the truncated encoding, without reseeding guest state.
+  if(kind<6){
+   if(kind==0)code[len++]=0xc0; /* POP AX/EAX */
+   else if(kind==1)code[len++]=0x24; /* POP [ESP] */
+   else {uint32_t address=base+32;for(unsigned j=kind-2;j<4;j++)code[len++]=(uint8_t)(address>>(8*j));}
+   memcpy(saved,code,sizeof code);
+   before[4]+=width;
+   if(kind==0)before[0]=width==4?0xa5a5a5a5u:(before[0]&0xffff0000u)|0xa5a5u;
+   else if(kind==1)memcpy(stack_before+width,stack_before,width);
+   else memcpy(saved+32,stack_before,width);
+   size=sizeof code;fault=0;
+   assert(step()&&!fault&&ip==base+len);
+   assert(!memcmp(before,r,sizeof before)&&poprm_flags()==seed);
+   assert(!memcmp(saved,code,sizeof code)&&!memcmp(stack_before,stack+64,16)&&!memcmp(end_before,stack+STACKSIZE-16,16));
+   assert(steps==old_steps+1&&trace_count==old_trace+1);
+   trace_before[old_trace%TRACE_LEN]=(TraceEntry){base,base+len,0x8f,seed&15u};
+   assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
+  }
  }
  /* Unsupported /1 through /7 cannot modify ESP or retire. */
  for(unsigned ext=1;ext<8;ext++){
