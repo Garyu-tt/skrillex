@@ -83,6 +83,89 @@ class HelperIndex(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     helper_index(invalid)
 
+    def test_revision_identity_types(self):
+        self.assertEqual(len(helper_index(self.coverage)), 3)
+        for revision in (None, True, 1, 1.0, "", [], {}):
+            with self.subTest(revision=revision):
+                invalid = copy.deepcopy(self.coverage)
+                invalid["evidence"][0]["revision"] = revision
+                invalid["qualified"] = {name: revision for name in invalid["qualified"]}
+                with self.assertRaises(ValueError):
+                    helper_index(invalid)
+        # Python's numeric equality must not bind a helper to a different revision.
+        for evidence, qualified in ((1, True), (True, 1.0)):
+            with self.subTest(evidence=evidence, qualified=qualified):
+                invalid = copy.deepcopy(self.coverage)
+                invalid["evidence"][0]["revision"] = evidence
+                invalid["qualified"] = {name: qualified for name in invalid["qualified"]}
+                with self.assertRaises(ValueError):
+                    helper_index(invalid)
+        for revision in (None, True, 1, 1.0, "", [], {}):
+            with self.subTest(qualified_only=revision):
+                invalid = copy.deepcopy(self.coverage)
+                invalid["qualified"]["fadd_d"] = revision
+                with self.assertRaises(ValueError):
+                    helper_index(invalid)
+
+    def test_evidence_container_and_entry_shape(self):
+        for value in (None, True, 1, 1.0, "", {}, "R1"):
+            with self.subTest(container=value):
+                invalid = copy.deepcopy(self.coverage)
+                invalid["evidence"] = value
+                with self.assertRaises(ValueError):
+                    helper_index(invalid)
+        for value in (None, True, 1, 1.0, "", [], "R1"):
+            with self.subTest(entry=value):
+                invalid = copy.deepcopy(self.coverage)
+                invalid["evidence"] = [value]
+                with self.assertRaises(ValueError):
+                    helper_index(invalid)
+        for key in self.coverage["evidence"][0]:
+            with self.subTest(missing=key):
+                invalid = copy.deepcopy(self.coverage)
+                del invalid["evidence"][0][key]
+                with self.assertRaises(ValueError):
+                    helper_index(invalid)
+        invalid = copy.deepcopy(self.coverage)
+        del invalid["evidence"]
+        with self.assertRaises(ValueError):
+            helper_index(invalid)
+        self.assertEqual(len(helper_index(self.coverage)), 3)
+        empty = copy.deepcopy(self.coverage)
+        empty["qualified"] = {}
+        empty["qualified_names"] = 0
+        empty["catalog_helpers"] = 1
+        empty["evidence"] = []
+        self.assertEqual(lookup_helper("csrr", helper_index(empty))["status"], "not_qualified")
+
+    def test_coverage_document_shape(self):
+        for value in (None, True, 1, 1.0, "", [], ["schema"]):
+            with self.subTest(document=value):
+                with self.assertRaises(ValueError):
+                    helper_index(value)
+        for key in self.coverage:
+            with self.subTest(missing=key):
+                invalid = copy.deepcopy(self.coverage)
+                del invalid[key]
+                with self.assertRaises(ValueError):
+                    helper_index(invalid)
+        self.assertEqual(helper_index(self.coverage),
+                         helper_index(dict(self.coverage, metadata="optional")))
+
+    def test_audit_refuses_malformed_coverage_before_bundle(self):
+        from unittest.mock import patch
+        registry = {"schema": 1, "source_commit": "c", "source_tree": "t",
+                    "bundle_sha256": "b", "source_license": "GPL-3.0-or-later",
+                    "manifest_sha256": "m", "coverage_sha256": "v"}
+        receipt = {**registry, "kind": "immutable_factory_archive_not_runtime"}
+        for malformed in (None, [], {}, {"scope": self.coverage["scope"]}):
+            with self.subTest(coverage=malformed), \
+                 patch("tools.factory_intake.read_pinned", side_effect=[receipt, malformed]), \
+                 patch("tools.factory_intake.snapshot_bundle") as snapshot:
+                with self.assertRaisesRegex(ValueError, "coverage document"):
+                    audit(Path("."), Path("archive"), registry)
+                snapshot.assert_not_called()
+
     def test_invalid_evidence(self):
         for key, value in (("helpers", 1), ("cases_per_host", 0),
                            ("receipt_sha256", "not-a-digest")):
