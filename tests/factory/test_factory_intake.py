@@ -818,3 +818,18 @@ class EvidenceJson(unittest.TestCase):
                 with self.subTest(raw=raw):
                     path.write_text(raw, encoding="utf-8")
                     self.assertEqual(read(path), expected)
+
+    def test_evidence_nesting_failure(self):
+        from tools.factory_intake import read
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "evidence.json"
+            depth = 10000
+            for raw in ('[' * depth + '0' + ']' * depth,
+                        '{"a":' * depth + '0' + '}' * depth,
+                        '{"a":' + '[' * depth + '0' + ']' * depth + '}'):
+                path.write_text(raw, encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "evidence JSON nesting exceeds decoder limit") as exc:
+                    read(path)
+                self.assertIsInstance(exc.exception.__cause__, RecursionError)
+            path.write_text('{"a":[[1],{"b":2}]}', encoding="utf-8")
+            self.assertEqual(read(path), {"a":[[1],{"b":2}]})
