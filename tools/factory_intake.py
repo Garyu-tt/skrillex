@@ -56,6 +56,9 @@ def git(path, *args):
 
 def helper_index(cov):
     """Validate and index every named RV64 helper without importing factory code."""
+    require(type(cov["schema"]) is int, "coverage schema type")
+    for key in ("qualified_names", "remaining_count", "catalog_helpers"):
+        require(type(cov[key]) is int and cov[key] >= 0, "coverage count type")
     require(cov["schema"] == 1, "coverage schema")
     require(cov["scope"] == "bounded_helper_evidence_not_guest_isa_or_runtime_coverage", "coverage scope")
     qualified, remaining = cov["qualified"], cov["remaining"]
@@ -76,6 +79,7 @@ def helper_index(cov):
             require(isinstance(digest, str) and len(digest) == 64 and
                     all(c in "0123456789abcdef" for c in digest), "evidence digest")
         require(type(entry["cases_per_host"]) is int and entry["cases_per_host"] > 0, "case count")
+        require(type(entry["helpers"]) is int and entry["helpers"] > 0, "revision helper count type")
         evidence[revision] = entry
     counts = {}
     for revision in qualified.values():
