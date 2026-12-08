@@ -1168,12 +1168,16 @@ static int api_call(uint32_t target,unsigned iscall){
   else if(eqi(n,"TlsFree")){tls_used&=~(UINT64_C(1)<<p);tls_values[p]=0;ret=1;}
   else if(eqi(n,"TlsSetValue")){tls_values[p]=arg(1);ret=1;}else{last_error=0;ret=tls_values[p];}
  }else if(eqi(n,"WideCharToMultiByte")||eqi(n,"MultiByteToWideChar")){
-  unsigned wide=eqi(n,"WideCharToMultiByte"),used=0,fallback='?';argc=wide?8:6;p=arg(0);q=arg(1);
+  unsigned wide=eqi(n,"WideCharToMultiByte"),used=0,fallback='?';argc=wide?8:6;
+  uint32_t a[8];for(unsigned i=0;i<argc;i++)a[i]=arg(i);
+  if(fault||(!iscall&&!ptr(r[4],4)))return 0;
+  p=a[0];q=a[1];
   if(p!=0&&p!=1252){report("Unsupported guest code page %u\n",p);return 0;}
   if(q&&(wide||q!=1)){report("Unsupported conversion flags %08x\n",q);return 0;}
-  if(wide&&arg(6)){uint8_t*d=ptr(arg(6),1);if(!d)return 0;fallback=*d;}
-  ret=convert1252(wide,arg(2),(int32_t)arg(3),arg(4),(int32_t)arg(5),fallback,&used);
-  if(wide&&arg(7)&&!fault)write32(arg(7),used);
+  if(wide&&a[6]){uint8_t*d=ptr(a[6],1);if(!d)return 0;fallback=*d;}
+  if(wide&&a[7]&&!ptr(a[7],4))return 0;
+  ret=convert1252(wide,a[2],(int32_t)a[3],a[4],(int32_t)a[5],fallback,&used);
+  if(wide&&a[7]&&!fault)write32(a[7],used);
  }else if(eqi(n,"SetHandleCount")){argc=1;ret=arg(0);}
  else if(eqi(n,"GetModuleFileNameA")||eqi(n,"GetModuleFileNameW")){
   static const char path[]="C:\\games\\Grand Theft Auto San Andreas\\gta_sa.exe";
