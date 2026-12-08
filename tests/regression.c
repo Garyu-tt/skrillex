@@ -821,10 +821,10 @@ static void rep_scas_restart_fixture(void){
 }
 /* A missing 0F extension byte must stop before dispatch and permit retry. */
 static void extension_fetch_restart_fixture(void){
- uint8_t code[3];base=0x400000;image=code;
- for(unsigned prefixed=0;prefixed<2;prefixed++)for(unsigned flags=0;flags<128;flags++){
-  unsigned len=0;if(prefixed)code[len++]=0x64;code[len++]=0x0f;code[len++]=0x31;
-  uint8_t original[3];memcpy(original,code,len);
+ uint8_t code[6];base=0x400000;image=code;
+ for(unsigned prefixed=0;prefixed<=4;prefixed++)for(unsigned flags=0;flags<128;flags++){
+  unsigned len=0;for(unsigned p=0;p<prefixed;p++)code[len++]=0x64;code[len++]=0x0f;code[len++]=0x31;
+  uint8_t original[6];memcpy(original,code,len);
   for(unsigned j=0;j<8;j++)r[j]=0xa5a5a5a5u+j;
   uint32_t expected[8];memcpy(expected,r,sizeof expected);
   cflag=flags&1;zflag=flags>>1&1;sflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
@@ -1045,12 +1045,12 @@ static void prefix_short_fetch_fixture(void){
 }
 static void word_extension_fetch_restart_fixture(void){
  uint8_t code[7];base=0x400000;image=code;
- for(unsigned count=1;count<=4;count++)for(unsigned mask=1;mask<(1u<<count);mask++)for(unsigned reverse=0;reverse<2;reverse++)for(unsigned flags=0;flags<128;flags++){
+ for(unsigned count=1;count<=4;count++)for(unsigned mask=1;mask<(1u<<count);mask++)for(unsigned reverse=0;reverse<2;reverse++)for(unsigned zero=0;zero<2;zero++)for(unsigned flags=0;flags<128;flags++){
   unsigned len=0;for(unsigned j=0;j<count;j++)code[len++]=(mask&(1u<<j))?0x66:0x64;
   code[len++]=0x0f;code[len++]=reverse?0xbd:0xbc;code[len++]=0xc1;
   uint8_t original[7];memcpy(original,code,len);
   for(unsigned j=0;j<8;j++)r[j]=0xa5a50000u+j;
-  r[1]=0xa5a58108u;
+  r[0]=0xa5a51234u;r[1]=zero?0xa5a50000u:0xa5a58108u;
   uint32_t expected[8];memcpy(expected,r,sizeof expected);
   cflag=flags&1;zflag=flags>>1&1;sflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
   unsigned old_steps=steps,old_trace=trace_count;
@@ -1060,11 +1060,11 @@ static void word_extension_fetch_restart_fixture(void){
   assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_ring,trace_before,sizeof trace_before));
   assert(!memcmp(code,original,len));
   assert(cflag==(flags&1)&&zflag==(flags>>1&1)&&sflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
-  expected[0]=reverse?0xa5a5000fu:0xa5a50003u;size=len;fault=0;
+  if(!zero){expected[0]=reverse?0xa5a5000fu:0xa5a50003u;}size=len;fault=0;
   assert(step()&&!fault&&ip==base+len&&!memcmp(r,expected,sizeof expected));
-  assert(!zflag&&dflag==(flags>>6&1));
+  assert(zflag==zero&&cflag==(flags&1)&&sflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
   assert(steps==old_steps+1&&trace_count==old_trace+1);
-  trace_before[old_trace%TRACE_LEN]=(TraceEntry){base,base+len,0x0f,(cflag?1u:0u)|(sflag?4u:0u)|(oflag?8u:0u)};
+  trace_before[old_trace%TRACE_LEN]=(TraceEntry){base,base+len,0x0f,(flags&13)|(zero<<1)};
   assert(!memcmp(trace_ring,trace_before,sizeof trace_before)&&!memcmp(code,original,len));
  }
  image=NULL;size=0;fault=0;
