@@ -862,8 +862,8 @@ static void pushad_popad_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-/* Segment overrides must not redirect implicit stack accesses. Test odd addresses
- * and a carry across the low 16 bits of ESP in the flat stack model. */
+/* Segment overrides must not redirect implicit stack accesses. Test odd addresses,
+ * a low-16-bit carry and the full 32-bit ESP wrap in the flat stack model. */
 static void stack_all_prefix_boundary_fixture(void){
  static const uint8_t prefixes[][2]={{0},{0x64},{0x66},{0x64,0x66},{0x66,0x64}};
  static const unsigned plen[]={0,1,1,2,2};
@@ -871,9 +871,9 @@ static void stack_all_prefix_boundary_fixture(void){
  uint8_t data[34],saved[34],expected[34];
  stack=calloc(1,STACKSIZE);assert(stack);
  const uint32_t start=BASESTACK+64;
- for(unsigned p=0;p<5;p++)for(unsigned a=0;a<3;a++)for(unsigned op=0x60;op<=0x61;op++)for(unsigned seed=0;seed<128;seed++){
+ for(unsigned p=0;p<5;p++)for(unsigned a=0;a<4;a++)for(unsigned op=0x60;op<=0x61;op++)for(unsigned seed=0;seed<128;seed++){
   unsigned width=p>=2?2:4,bytes=8*width,n=plen[p]+1;
-  uint32_t full=addresses[a];
+  uint32_t full=a==3?0u-bytes:addresses[a];
   memcpy(stack+64,prefixes[p],plen[p]);stack[64+plen[p]]=(uint8_t)op;
   for(unsigned j=0;j<sizeof data;j++)data[j]=(uint8_t)(j*7+9+seed);
   memcpy(saved,data,sizeof data);memcpy(expected,data,sizeof data);
