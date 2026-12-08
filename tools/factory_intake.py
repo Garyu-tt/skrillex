@@ -230,7 +230,12 @@ def read_shift_proof(archive, rule):
     require(isinstance(name, str) and name.isascii() and 5 < len(name) <= 255 and
             name[0].isalnum() and name.endswith(".json") and
             all(c.isalnum() or c in "._-" for c in name), "shift receipt filename")
-    return read(archive / name)
+    path = archive / name
+    # The pinned archive holds regular evidence files, not redirecting links.
+    # This is a static containment check; the archive must not be mutated concurrently.
+    require(not path.is_symlink() and path.resolve().parent == archive.resolve(),
+            "shift receipt containment")
+    return read(path)
 
 
 def validate_shift_proof(proof, rule):
