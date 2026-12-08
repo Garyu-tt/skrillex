@@ -195,10 +195,15 @@ def build_queue(requests, index, paths, registry, runtime_hashes, runtime_commit
     require(len(families) == len(registry["families"]), "duplicate family ID")
     tasks = {}
     artifact_index = None
+    # All original requests have already been validated. Duplicate selectors
+    # cannot add evidence or change a task, so expand each exact selector once.
+    seen_selectors = set()
     for req in requests:
-        require(isinstance(req, dict) and set(req) == {"isa", "kind", "value"}, "request fields")
         isa, kind, value = req["isa"], req["kind"], req["value"]
-        require(all(isinstance(x, str) and x and len(x) <= 4096 for x in (isa, kind, value)), "request value")
+        selector = (isa, kind, value)
+        if selector in seen_selectors:
+            continue
+        seen_selectors.add(selector)
         targets = []
         if (isa, kind) == ("rv64", "helper"):
             result = lookup_helper(value, index)
