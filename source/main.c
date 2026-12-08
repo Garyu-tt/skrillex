@@ -1177,7 +1177,7 @@ static int api_call(uint32_t target,unsigned iscall){
  }else if(eqi(n,"SetHandleCount")){argc=1;ret=arg(0);}
  else if(eqi(n,"GetModuleFileNameA")||eqi(n,"GetModuleFileNameW")){
   static const char path[]="C:\\games\\Grand Theft Auto San Andreas\\gta_sa.exe";
-  argc=3;p=arg(0);q=arg(1);t=arg(2);unsigned wide=eqi(n,"GetModuleFileNameW"),len=sizeof path-1;
+  argc=3;p=arg(0);q=arg(1);t=arg(2);if(fault||(!iscall&&!ptr(r[4],4)))return 0;unsigned wide=eqi(n,"GetModuleFileNameW"),len=sizeof path-1;
   if(p&&p!=base){last_error=6;}else if(!t){last_error=122;}else{unsigned ncopy=t<=len?t:len+1;dst=ptr(q,ncopy*(wide?2:1));if(!dst)return 0;for(unsigned i=0;i<ncopy;i++){if(wide){dst[i*2]=(uint8_t)path[i];dst[i*2+1]=0;}else dst[i]=(uint8_t)path[i];}ret=t<=len?t:len;if(t<=len)last_error=122;}
  }else if(eqi(n,"lstrlenA")||eqi(n,"lstrlenW")){
   argc=1;p=arg(0);unsigned w=eqi(n,"lstrlenW")?2:1;if(p){for(uint32_t i=0;i<65536;i++){dst=ptr(p+i*w,w);if(!dst)return 0;if(!(w==1?dst[0]:le16(dst))){ret=i;break;}if(i==65535){report("Guest string limit\n");return 0;}}}
