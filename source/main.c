@@ -215,10 +215,11 @@ static int cmpxchg8b(unsigned fs){
  else{r[0]=lo;r[2]=hi;}
  return !fault;
 }
-/* Preflight all modeled stack slots before any writes. */
+/* Preflight every accessed stack slot before mutation. POPA skips saved SP. */
 static int stack_all(unsigned op,unsigned width){
  uint32_t sp=r[4];uint8_t *slots[8];
  for(unsigned j=0;j<8;j++){
+  if(op==0x61&&j==4)continue;
   uint32_t addr=op==0x60?gs(sp,width*(j+1)):ga(sp,width*(7-j));
   slots[j]=ptr(addr,width);if(!slots[j])return 0;
  }
