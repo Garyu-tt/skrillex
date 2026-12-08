@@ -381,4 +381,37 @@ with tempfile.TemporaryDirectory() as tmp:
     with patch.object(sys,'argv',[spec.origin,str(src),str(dst)]):
         m.main()
     assert dst.read_bytes()==expected
+# Output I/O failures can occur before writing, after a partial write, or
+# after all bytes were written (e.g. a failed close). Never report success.
+# A failed output is not guaranteed intact and must not be used.
+with tempfile.TemporaryDirectory() as tmp:
+    src, dst = Path(tmp)/'raw.bin', Path(tmp)/'packed.bin'
+    raw = b'R'*19
+    src.write_bytes(raw)
+    expected = m.pack(raw)
+    original_write = Path.write_bytes
+    for count in (None, 7, len(expected)):
+        dst.write_bytes(b'old output')
+        error = OSError('injected output I/O failure')
+        stdout, stderr = io.StringIO(), io.StringIO()
+        def fail_write(path, data):
+            assert path == dst and data == expected
+            if count is not None:
+                original_write(path, data[:count])
+            raise error
+        with patch.object(sys, 'argv', [spec.origin, str(src), str(dst)]), patch.object(Path, 'write_bytes', autospec=True, side_effect=fail_write) as write, redirect_stdout(stdout), redirect_stderr(stderr):
+            try:
+                m.main()
+            except SystemExit as exc:
+                assert exc.code == 2
+            else:
+                raise AssertionError('output I/O failure reported success')
+            write.assert_called_once_with(dst, expected)
+        assert stdout.getvalue() == '' and 'Traceback' not in stderr.getvalue()
+        assert stderr.getvalue().splitlines()[-1].endswith(': error: cannot write packed launcher: ' + str(error))
+        assert src.read_bytes() == raw
+        assert dst.read_bytes() == (b'old output' if count is None else expected[:count])
+        with patch.object(sys, 'argv', [spec.origin, str(src), str(dst)]):
+            m.main()
+        assert dst.read_bytes() == expected and src.read_bytes() == raw
 print("Exoboot launcher packaging: PASS")
