@@ -610,3 +610,36 @@ class ShiftCounts(unittest.TestCase):
             with self.subTest(counts=counts, templates=templates):
                 with self.assertRaises(ValueError):
                     validate_shift_counts(counts, templates)
+
+
+class RepeatedSelectors(unittest.TestCase):
+    def test_repeated_selectors_expand_once_and_preserve_receipt(self):
+        import tools.factory_intake as module
+        from unittest.mock import patch
+        requests = [
+            {"isa": "any", "kind": "artifact", "value": "shift_h"},
+            {"isa": "any", "kind": "artifact", "value": "source/shift_h"},
+            {"isa": "rv64", "kind": "helper", "value": "shift_h"},
+            {"isa": "amd64", "kind": "opcode", "value": "66 c1 eb 04"},
+            {"isa": "amd64", "kind": "opcode", "value": "66C1EB04"},
+        ]
+        paths = ["source/shift_h", "other/shift_h"]
+        def plan(items):
+            return build_queue(items, {}, paths, REGISTRY, {"source/usir.c": "abc"}, "runtime")
+        expected = plan(requests)
+        expected["requests"] = 10000
+        with patch.object(module, "lookup_indexed_artifact", wraps=lookup_indexed_artifact) as artifact, \
+             patch.object(module, "lookup_helper", wraps=lookup_helper) as helper, \
+             patch.object(module, "lookup", wraps=lookup) as opcode:
+            self.assertEqual(plan(requests * 2000), expected)
+            self.assertEqual((artifact.call_count, helper.call_count, opcode.call_count), (2, 1, 2))
+        self.assertEqual(plan(list(reversed(requests * 2000))), expected)
+        self.assertEqual(expected["task_count"], 4)
+        self.assertTrue(all(not task["runtime_admitted"] for task in expected["tasks"]))
+        for invalid in ({"isa": "any", "kind": "artifact", "value": "../shift_h"},
+                        {"isa": "any", "kind": "artifact", "value": "shift_h", "extra": 1},
+                        {"isa": "amd64", "kind": "opcode", "value": "zz"}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                plan(requests * 1999 + [invalid])
+        with self.assertRaisesRegex(ValueError, "batch size"):
+            plan(requests * 2000 + [requests[0]])
