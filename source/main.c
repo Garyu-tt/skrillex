@@ -1285,6 +1285,15 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  }
  if(repeat==0xf3&&op==0x90&&!os16&&!fs)goto completed;
  if(repeat)goto unsupported;
+ if(op==0xd4){ /* AAM imm8: AX is fixed, regardless of operand size. */
+  unsigned radix=byte();
+  if(fault){ip=start;goto completed;}
+  if(!radix){ip=start;goto unsupported;} /* #DE delivery is not implemented. */
+  unsigned al=r[0]&255u,quotient=al/radix,remainder=al%radix;
+  put16((Operand){1,0,0},(quotient<<8)|remainder);
+  commonflags(remainder);sflag=remainder>>7;
+  goto completed;
+ }
  if(op==0xd5){ /* AAD imm8 always operates on AX. */
   unsigned radix=byte();
   if(fault)return 0;
