@@ -127,9 +127,15 @@ def build_queue(requests, index, paths, registry, runtime_hashes, runtime_commit
     families = {f["id"]: f for f in registry["families"]}
     require(len(families) == len(registry["families"]), "duplicate family ID")
     tasks = {}
+    # Expand each normalized selector once, preserving distinct aliases and raw count.
+    seen_selectors = set()
     for req in requests:
         isa, kind, value = req["isa"], req["kind"], req["value"]
         value = normalize_selector(isa, kind, value)
+        selector = (isa, kind, value)
+        if selector in seen_selectors:
+            continue
+        seen_selectors.add(selector)
         targets = []
         if (isa, kind) == ("rv64", "helper"):
             result = lookup_helper(value, index)
