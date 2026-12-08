@@ -346,6 +346,53 @@ class BatchQueue(unittest.TestCase):
         for q in ("shift.h", "a/shift.h", "missing"):
             self.assertEqual(lookup_indexed_artifact(q, index), lookup_artifact(q, paths))
 
+    def test_artifact_aliases_keep_distinct_source_paths(self):
+        paths = ["source/shift.h", "other/shift.h", "other/shift.c"]
+        requests = [{"isa": "any", "kind": "artifact", "value": name}
+                    for name in ("shift.h", "source/shift.h", "other/shift.h", "shift.h", "missing/shift.h")]
+        def plan(reqs, inventory):
+            return build_queue(reqs, {}, inventory, REGISTRY, {}, "runtime-a")
+        queue = plan(requests, paths)
+        self.assertEqual(queue, plan(list(reversed(requests)), list(reversed(paths))))
+        self.assertEqual(queue["requests"], 5)
+        self.assertEqual(queue["task_count"], 3)
+        tasks = {t["target"]: t for t in queue["tasks"]}
+        self.assertEqual(set(tasks), {"source/shift.h", "other/shift.h", "missing/shift.h"})
+        for path in paths[:2]:
+            with self.subTest(path=path):
+                task = tasks[path]
+                self.assertEqual(task["selectors"], sorted([path, "shift.h"]))
+                self.assertEqual(task["status"], "source_candidate_only")
+                self.assertEqual(task["required_gates"], ["identify_contract", "license_review"])
+                self.assertIsNone(task["evidence"])
+        self.assertEqual(tasks["missing/shift.h"]["status"], "unknown")
+        self.assertEqual(tasks["missing/shift.h"]["required_gates"], ["discover_contract"])
+        self.assertEqual(len({t["id"] for t in tasks.values()}), 3)
+        self.assertEqual(queue["runtime_admitted"], 0)
+        self.assertTrue(all(not t["runtime_admitted"] for t in tasks.values()))
+
+    def test_task_identity_binds_every_source_and_backend_revision(self):
+        requests = [{"isa": "rv64", "kind": "helper", "value": "fadd_d"},
+                    {"isa": "any", "kind": "artifact", "value": "shift.h"}]
+        index = {"fadd_d": {"status": "factory_qualified", "revision": "R112"}}
+        hashes = {"source/usir.c": "abc", "source/aarch64_emit.c": "def"}
+        def plan(registry=REGISTRY, backend=hashes, commit="runtime-a"):
+            return build_queue(requests, index, ["source/shift.h"], registry, backend, commit)
+        baseline = plan()
+        ids = {t["id"] for t in baseline["tasks"]}
+        self.assertEqual(len(ids), 2)
+        self.assertEqual(baseline, plan(backend=dict(reversed(list(hashes.items())))))
+        for field in ("source_commit", "archive_commit"):
+            with self.subTest(field=field):
+                changed = plan(registry={**REGISTRY, field: "different"})
+                self.assertTrue(ids.isdisjoint(t["id"] for t in changed["tasks"]))
+        for path in hashes:
+            with self.subTest(path=path):
+                changed = plan(backend={**hashes, path: "different"})
+                self.assertTrue(ids.isdisjoint(t["id"] for t in changed["tasks"]))
+        self.assertTrue(ids.isdisjoint(t["id"] for t in plan(commit="runtime-b")["tasks"]))
+
+
 class BatchParsing(unittest.TestCase):
     def test_valid_arrays(self):
         with tempfile.TemporaryDirectory() as tmp:
