@@ -5,7 +5,7 @@ import json
 import unittest
 import tempfile
 from pathlib import Path
-from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, build_queue, read_batch, artifact_query_index, lookup_indexed_artifact, audit, read_pinned, snapshot_bundle
+from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, build_queue, read_batch, artifact_query_index, lookup_indexed_artifact, audit, read_pinned, snapshot_bundle, validate_manifest_counts
 
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
 
@@ -383,3 +383,28 @@ class QueueHeadStability(unittest.TestCase):
                             result = audit(Path("."), Path("archive"), registry, **options)
                             self.assertEqual("queue" in result, bool(options))
                         self.assertEqual(observations, ["head", "hash", "hash", "head"] if options else [])
+
+
+class ManifestCounts(unittest.TestCase):
+    def test_exact_integer_counts(self):
+        coverage = {"qualified_names": 1, "catalog_helpers": 2, "remaining_count": 1}
+        manifest = {"coverage": {"qualified": 1, "catalog": 2, "remaining": 1},
+                    "source_history_commits": 1}
+        validate_manifest_counts(manifest, coverage)
+        for key, expected in manifest["coverage"].items():
+            for bad in (float(expected), True, str(expected), None, -1, expected + 1):
+                with self.subTest(key=key, bad=bad):
+                    changed = copy.deepcopy(manifest)
+                    changed["coverage"][key] = bad
+                    with self.assertRaises(ValueError):
+                        validate_manifest_counts(changed, coverage)
+        for bad in (1.0, True, "1", None, -1, 0):
+            changed = copy.deepcopy(manifest)
+            changed["source_history_commits"] = bad
+            with self.assertRaises(ValueError):
+                validate_manifest_counts(changed, coverage)
+        for bad in (None, [], 1):
+            changed = copy.deepcopy(manifest)
+            changed["coverage"] = bad
+            with self.assertRaises(ValueError):
+                validate_manifest_counts(changed, coverage)
