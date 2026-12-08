@@ -842,4 +842,29 @@ static void xchg_ax_short_fixture(void){
  }
  image=NULL;size=0;fault=0;dflag=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();xchg_ax_short_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Three short word exchanges implement a swap of two non-AX low halves. */
+static void xchg_ax_composition_fixture(void){
+ for(unsigned g=1;g<8;g++)for(unsigned h=1;h<8;h++)if(g!=h)for(unsigned seed=0;seed<128;seed++){
+  uint8_t code[]={0x66,(uint8_t)(0x90+g),0x66,(uint8_t)(0x90+h),0x66,(uint8_t)(0x90+g)};
+  image=code;base=0x400000;size=sizeof code;
+  for(unsigned j=0;j<8;j++)r[j]=0x12340000u*(j+1)+((seed*509u+j*8191u)&65535u);
+  uint32_t expected[8];memcpy(expected,r,sizeof expected);
+  expected[g]=(r[g]&0xffff0000u)|(r[h]&65535u);
+  expected[h]=(r[h]&0xffff0000u)|(r[g]&65535u);
+  cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
+  TraceEntry history[TRACE_LEN];memcpy(history,trace_ring,sizeof history);
+  unsigned old_steps=steps,old_trace=trace_count;
+  ip=base;fault=0;
+  for(unsigned i=0;i<3;i++){
+   assert(step()&&!fault&&ip==base+2*(i+1));
+   assert(steps==old_steps+i+1&&trace_count==old_trace+i+1);
+   history[(old_trace+i)%TRACE_LEN]=(TraceEntry){base+2*i,base+2*(i+1),code[2*i+1],seed&15};
+   assert(!memcmp(history,trace_ring,sizeof history));
+   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+  }
+  assert(!memcmp(r,expected,sizeof expected));
+  assert(code[0]==0x66&&code[1]==0x90+g&&code[2]==0x66&&code[3]==0x90+h&&code[4]==0x66&&code[5]==0x90+g);
+ }
+ image=NULL;size=0;fault=0;dflag=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();xchg_ax_short_fixture();xchg_ax_composition_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
