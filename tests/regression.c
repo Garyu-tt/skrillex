@@ -822,7 +822,8 @@ static void rep_scas_restart_fixture(void){
 /* Segment overrides are ignored for short register XCHG and accumulator NOP. */
 static void xchg_ax_short_fixture(void){
  uint8_t old_teb[sizeof teb];memcpy(old_teb,teb,sizeof teb);
- for(unsigned mode=0;mode<5;mode++)for(unsigned g=0;g<8;g++)for(unsigned seed=0;seed<128;seed++){
+ static const uint32_t values[]={0u,UINT32_MAX,0x80000000u,0x00008000u,0x7fff7fffu,0xffff0000u,0x1234ffffu,0xabcdffffu};
+ for(unsigned mode=0;mode<5;mode++)for(unsigned g=0;g<8;g++)for(unsigned seed=0;seed<128;seed++)for(unsigned pattern=0;pattern<9;pattern++){
   uint8_t opcode=(uint8_t)(0x90+g),code[3]={opcode,0,0};unsigned len=1;
   if(mode==1){code[0]=0x64;code[1]=opcode;len=2;}
   if(mode==2){code[0]=0x66;code[1]=opcode;len=2;}
@@ -830,7 +831,7 @@ static void xchg_ax_short_fixture(void){
   if(mode==4){code[0]=0x66;code[1]=0x64;code[2]=opcode;len=3;}
   uint8_t saved_code[sizeof code];memcpy(saved_code,code,sizeof code);
   image=code;base=0x400000;size=len;
-  for(unsigned j=0;j<8;j++)r[j]=0x12340000u*(j+1)+0xab00u+j;
+  for(unsigned j=0;j<8;j++)r[j]=pattern?values[(j+pattern-1)%8]:0x12340000u*(j+1)+0xab00u+j;
   uint32_t expected[8];memcpy(expected,r,sizeof expected);
   uint32_t mask=mode>=2?65535u:UINT32_MAX;
   expected[0]=(r[0]&~mask)|(r[g]&mask);
