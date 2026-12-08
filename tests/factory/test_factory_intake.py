@@ -152,8 +152,25 @@ class HelperIndex(unittest.TestCase):
         self.assertEqual(helper_index(self.coverage),
                          helper_index(dict(self.coverage, metadata="optional")))
 
+    def test_direct_artifact_preflight(self):
+        for bad in ("", "/root", "../bad", "dir/../bad", "dir/./bad", "dir//bad",
+                    "dir/", "a\0b", 1, True, [], {}):
+            with self.subTest(artifact=bad), patch("tools.factory_intake.read") as read_mock, patch("tools.factory_intake.sha") as hash_mock, patch("tools.factory_intake.subprocess.run") as run:
+                with self.assertRaisesRegex(ValueError, "invalid artifact query"):
+                    audit(Path("."), Path("archive"), REGISTRY, artifact=bad)
+                read_mock.assert_not_called()
+                hash_mock.assert_not_called()
+                run.assert_not_called()
+        for name in ("a", "dir/a", "dir with spaces/é"):
+            with self.subTest(artifact=name), patch("tools.factory_intake.read", side_effect=RuntimeError("read reached")) as read_mock:
+                with self.assertRaisesRegex(RuntimeError, "read reached"):
+                    audit(Path("."), Path("archive"), REGISTRY, artifact=name)
+                read_mock.assert_called_once()
+        with self.assertRaisesRegex(ValueError, "invalid artifact query"):
+            normalize_selector("any", "artifact", "a\0b")
+
     def test_audit_rejects_malformed_coverage_before_git(self):
-        registry = {"schema": 1, "source_commit": "c" * 40, "source_tree": "a" * 40,
+        registry = {"schema": 1, "archive_commit": "e" * 40, "source_commit": "c" * 40, "source_tree": "a" * 40,
                     "bundle_sha256": "b" * 64, "source_license": "GPL-3.0-or-later",
                     "coverage_sha256": "d" * 64}
         receipt = {**registry, "kind": "immutable_factory_archive_not_runtime"}
@@ -178,7 +195,7 @@ class HelperIndex(unittest.TestCase):
             read_mock.assert_called_once_with(Path("archive/manifest.json"))
 
     def test_manifest_identity_shape_before_hash(self):
-        registry = {"schema": 1, "source_commit": "c" * 40, "source_tree": "a" * 40,
+        registry = {"schema": 1, "archive_commit": "e" * 40, "source_commit": "c" * 40, "source_tree": "a" * 40,
                     "bundle_sha256": "b" * 64, "source_license": "GPL-3.0-or-later",
                     "coverage_sha256": "d" * 64}
         receipt = {**registry, "kind": "immutable_factory_archive_not_runtime"}
@@ -206,7 +223,7 @@ class HelperIndex(unittest.TestCase):
             hash_mock.assert_called_once_with(Path("archive/factory-r112.bundle"))
 
     def test_registry_pinned_digest_shape_before_hash(self):
-        registry = {"schema": 1, "source_commit": "c" * 40, "source_tree": "a" * 40,
+        registry = {"schema": 1, "archive_commit": "e" * 40, "source_commit": "c" * 40, "source_tree": "a" * 40,
                     "bundle_sha256": "b" * 64, "coverage_sha256": "d" * 64,
                     "source_license": "GPL-3.0-or-later"}
         cases = []
@@ -233,8 +250,31 @@ class HelperIndex(unittest.TestCase):
                 audit(Path("."), Path("archive"), registry)
             self.assertEqual(hash_mock.call_count, 2)
 
+    def test_archive_commit_identity_before_hash(self):
+        registry = {"schema": 1, "archive_commit": "e" * 40,
+                    "source_commit": "c" * 40, "source_tree": "a" * 40,
+                    "bundle_sha256": "b" * 64, "coverage_sha256": "d" * 64,
+                    "source_license": "GPL-3.0-or-later"}
+        receipt = {k: v for k, v in registry.items() if k != "archive_commit"}
+        receipt["kind"] = "immutable_factory_archive_not_runtime"
+        values = (None, True, 1, [], {}, "", "a" * 39, "a" * 41,
+                  "A" * 40, "g" * 40, "HEAD", "--all",
+                  "a" * 39 + "\n", "a" * 39 + "\0")
+        cases = [dict(registry, archive_commit=value) for value in values]
+        cases.append({k: v for k, v in registry.items() if k != "archive_commit"})
+        for bad in cases:
+            with self.subTest(registry=bad), patch("tools.factory_intake.read", return_value=receipt), patch("tools.factory_intake.sha") as hash_mock, patch("tools.factory_intake.subprocess.run") as run:
+                with self.assertRaisesRegex(ValueError, "registry digest archive_commit"):
+                    audit(Path("."), Path("archive"), bad)
+                hash_mock.assert_not_called()
+                run.assert_not_called()
+        with patch("tools.factory_intake.read", return_value=receipt), patch("tools.factory_intake.sha", side_effect=RuntimeError("hash reached")) as hash_mock:
+            with self.assertRaisesRegex(RuntimeError, "hash reached"):
+                audit(Path("."), Path("archive"), registry)
+            hash_mock.assert_called_once_with(Path("archive/factory-r112.bundle"))
+
     def test_manifest_count_types_before_git(self):
-        registry = {"schema": 1, "source_commit": "c" * 40, "source_tree": "a" * 40,
+        registry = {"schema": 1, "archive_commit": "e" * 40, "source_commit": "c" * 40, "source_tree": "a" * 40,
                     "bundle_sha256": "b" * 64, "source_license": "GPL-3.0-or-later",
                     "coverage_sha256": "d" * 64}
         receipt = {**registry, "kind": "immutable_factory_archive_not_runtime"}
@@ -261,7 +301,7 @@ class HelperIndex(unittest.TestCase):
             run.assert_called_once()
 
     def test_manifest_history_count_before_git(self):
-        registry = {"schema": 1, "source_commit": "c" * 40, "source_tree": "a" * 40,
+        registry = {"schema": 1, "archive_commit": "e" * 40, "source_commit": "c" * 40, "source_tree": "a" * 40,
                     "bundle_sha256": "b" * 64, "source_license": "GPL-3.0-or-later",
                     "coverage_sha256": "d" * 64}
         receipt = {**registry, "kind": "immutable_factory_archive_not_runtime",
@@ -280,7 +320,7 @@ class HelperIndex(unittest.TestCase):
                 run.assert_called_once()
 
     def test_combined_queue_size_before_git(self):
-        registry = {"schema": 1, "source_commit": "c" * 40, "source_tree": "a" * 40,
+        registry = {"schema": 1, "archive_commit": "e" * 40, "source_commit": "c" * 40, "source_tree": "a" * 40,
                     "bundle_sha256": "b" * 64, "source_license": "GPL-3.0-or-later",
                     "coverage_sha256": "d" * 64}
         request = {"isa": "rv64", "kind": "helper", "value": "a"}

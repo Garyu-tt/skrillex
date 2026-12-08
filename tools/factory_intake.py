@@ -112,7 +112,7 @@ def lookup_helper(name, index):
 
 
 def validate_artifact(name):
-    require(isinstance(name, str) and name and not name.startswith("/") and
+    require(isinstance(name, str) and name and "\0" not in name and not name.startswith("/") and
             all(part not in ("", ".", "..") for part in name.split("/")),
             "invalid artifact query")
 
@@ -201,6 +201,8 @@ def validate_manifest_counts(receipt, cov):
 
 
 def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_helpers=False):
+    if artifact is not None:
+        validate_artifact(artifact)
     if batch is not None:
         validate_requests(batch)
         for req in batch:
@@ -214,7 +216,8 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
                 and isinstance(receipt.get(key), str) and receipt[key] == registry[key], "archive " + key)
     require(receipt.get("kind") == "immutable_factory_archive_not_runtime", "archive boundary")
     for key, length in (("source_commit", 40), ("source_tree", 40),
-                        ("bundle_sha256", 64), ("coverage_sha256", 64)):
+                        ("bundle_sha256", 64), ("coverage_sha256", 64),
+                        ("archive_commit", 40)):
         digest = registry.get(key)
         require(isinstance(digest, str) and len(digest) == length and
                 all(c in "0123456789abcdef" for c in digest), "registry digest " + key)
