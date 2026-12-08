@@ -803,3 +803,21 @@ class EvidenceJson(unittest.TestCase):
                         read(path)
             path.write_text('{"schema":1,"nested":[{"x":1},{"x":2}],"name":"é","ratio":0.5}', encoding="utf-8")
             self.assertEqual(read(path), {"schema":1,"nested":[{"x":1},{"x":2}],"name":"é","ratio":0.5})
+
+    def test_float_overflow_in_evidence(self):
+        from tools.factory_intake import read
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "evidence.json"
+            for raw in ('{"x":1e999}', '{"x":-1e999}', '{"x":[1E309]}',
+                        '{"x":{"y":-1E309}}', '{"x":1.8e308}'):
+                with self.subTest(raw=raw):
+                    path.write_text(raw, encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "nonfinite evidence JSON number"):
+                        read(path)
+            for raw, expected in (('{"x":1.7976931348623157e308}', 1.7976931348623157e308),
+                                  ('{"x":-1.7976931348623157e308}', -1.7976931348623157e308),
+                                  ('{"x":0.5}', 0.5), ('{"x":1e-300}', 1e-300),
+                                  ('{"x":42}', 42)):
+                with self.subTest(raw=raw):
+                    path.write_text(raw, encoding="utf-8")
+                    self.assertEqual(read(path), {"x": expected})
