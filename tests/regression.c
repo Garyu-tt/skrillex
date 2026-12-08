@@ -820,9 +820,9 @@ static void rep_scas_restart_fixture(void){
  free(stack);image=stack=NULL;size=0;fault=0;
 }
 static void aad_immediate_restart_fixture(void){
- uint8_t code[4];image=code;base=0x400000;
- for(unsigned prefix=0;prefix<4;prefix++)for(unsigned radix=0;radix<256;radix++){
-  unsigned len=0;if(prefix&1)code[len++]=0x66;if(prefix&2)code[len++]=0x64;
+ uint8_t code[6];image=code;base=0x400000;
+ for(unsigned prefix_len=0;prefix_len<=4;prefix_len++)for(unsigned prefix=0;prefix<(1u<<prefix_len);prefix++)for(unsigned radix=0;radix<256;radix++){
+  unsigned len=0;for(unsigned j=0;j<prefix_len;j++)code[len++]=(prefix>>j&1)?0x66:0x64;
   code[len++]=0xd5;code[len++]=(uint8_t)radix;
   unsigned seed=(radix+prefix)&127,ah=(radix*3+prefix)&255,al=(radix*5+17)&255;
   for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
@@ -831,10 +831,12 @@ static void aad_immediate_restart_fixture(void){
   uint32_t before[8];memcpy(before,r,sizeof before);
   TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
   unsigned old_steps=steps,old_trace=trace_count;
-  size=len-1;ip=base;fault=0;
-  assert(!step()&&fault&&ip==base);
-  assert(!memcmp(before,r,sizeof before)&&steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
-  assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+  for(unsigned cut=0;cut<len;cut++){
+   size=cut;ip=base;fault=0;
+   assert(!step()&&fault&&ip==base);
+   assert(!memcmp(before,r,sizeof before)&&steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+  }
   size=len;fault=0;
   unsigned expected=al,ones=0;
   for(unsigned j=0;j<ah;j++)expected=(expected+radix)&255;
