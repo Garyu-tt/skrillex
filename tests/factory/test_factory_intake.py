@@ -304,3 +304,26 @@ class BatchByteLimit(unittest.TestCase):
                         read_batch(path)
             path.write_bytes(b'[{"isa":"rv64","kind":"helper","value":"fadd_d"}]')
             self.assertEqual(read_batch(path)[0]["value"], "fadd_d")
+
+
+class BatchNesting(unittest.TestCase):
+    def test_deep_json_refusal_and_retry(self):
+        depth = 10000
+        good = [{"isa": "rv64", "kind": "helper", "value": "fadd_d"}]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            for nested in ("[" * depth + "0" + "]" * depth,
+                           '{"x":' * depth + "0" + "}" * depth):
+                with self.subTest(prefix=nested[:8]):
+                    path.write_text(nested, encoding="utf-8")
+                    with self.assertRaises(ValueError):
+                        read_batch(path)
+                    path.write_text(json.dumps(good), encoding="utf-8")
+                    self.assertEqual(read_batch(path), good)
+
+    def test_brackets_in_selector_are_not_nesting(self):
+        good = [{"isa": "rv64", "kind": "helper", "value": "[" * 1500 + "]" * 1500}]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            path.write_text(json.dumps(good), encoding="utf-8")
+            self.assertEqual(read_batch(path), good)
