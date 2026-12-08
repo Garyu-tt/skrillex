@@ -250,6 +250,32 @@ def validate_shift_proof(proof, rule):
     return meta
 
 
+def validate_families(registry):
+    families = registry.get("families")
+    require(isinstance(families, list), "registry families")
+    seen = set()
+    for family in families:
+        require(isinstance(family, dict), "registry family record")
+        identity = family.get("id")
+        require(isinstance(identity, str) and identity and "\0" not in identity and
+                identity not in seen, "registry family identity")
+        seen.add(identity)
+        opcodes, groups = family.get("opcode"), family.get("groups")
+        require(isinstance(opcodes, list) and opcodes and
+                all(isinstance(op, str) and len(op) == 2 and
+                    all(c in "0123456789abcdef" for c in op) for op in opcodes) and
+                len(set(opcodes)) == len(opcodes), "registry family opcode")
+        require(isinstance(groups, list) and groups and
+                all(type(g) is int and 0 <= g <= 7 for g in groups) and
+                len(set(groups)) == len(groups), "registry family groups")
+        candidates = family.get("candidate_prs")
+        require(isinstance(candidates, list) and
+                all(type(p) is int and p > 0 for p in candidates) and
+                len(set(candidates)) == len(candidates), "registry family candidates")
+        admission = family.get("admission")
+        require(isinstance(admission, str) and admission, "registry family admission")
+
+
 def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_helpers=False):
     if helper is not None:
         validate_helper(helper)
@@ -290,6 +316,7 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
             require(len(requests) + len(index) <= 10000, "batch size")
             requests = requests + [{"isa": "rv64", "kind": "helper", "value": n} for n in sorted(index)]
         validate_requests(requests)
+    validate_families(registry)
     # Unbundle into a disposable bare repository. Do not check out or run any source.
     with tempfile.TemporaryDirectory(prefix="skr-factory-intake-") as tmp:
         subprocess.run(["git", "init", "--bare", "-q", tmp], check=True)
