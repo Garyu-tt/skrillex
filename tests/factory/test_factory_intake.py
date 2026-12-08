@@ -4,7 +4,7 @@ import json
 import unittest
 import tempfile
 from pathlib import Path
-from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, build_queue, read_batch
+from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, build_queue, read_batch, read
 
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
 
@@ -150,3 +150,27 @@ class BatchParsing(unittest.TestCase):
                     path.write_text(raw, encoding="utf-8")
                     with self.assertRaises(ValueError):
                         read_batch(path)
+
+
+class EvidenceParsing(unittest.TestCase):
+    def test_duplicate_decoded_keys_and_non_json_constants_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "evidence.json"
+            for raw in ('{"schema":1,"schema":2}',
+                        '{"meta":{"count":1,"count":2}}',
+                        r'{"a":1,"\u0061":2}',
+                        '[{"a":1,"a":2}]',
+                        '{"count":NaN}', '{"count":Infinity}', '{"count":-Infinity}'):
+                with self.subTest(raw=raw):
+                    path.write_text(raw, encoding="utf-8")
+                    with self.assertRaises(ValueError):
+                        read(path)
+
+    def test_independent_objects_and_standard_json_accepted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "evidence.json"
+            for raw in ('{"left":{"count":1},"right":{"count":2}}',
+                        '[{"a":1},{"a":2}]', '{"text":"NaN","count":1}', '[]'):
+                with self.subTest(raw=raw):
+                    path.write_text(raw, encoding="utf-8")
+                    self.assertEqual(read(path), json.loads(raw))
