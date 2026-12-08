@@ -12,6 +12,8 @@ import tempfile
 from collections import defaultdict
 from pathlib import Path
 
+MAX_BATCH_REQUESTS = 10_000
+
 def sha(path):
     with path.open("rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
@@ -43,6 +45,7 @@ def strict_json(text):
 def read_batch(path):
     requests = read(path)
     require(isinstance(requests, list), "batch requests must be an array")
+    require(len(requests) <= MAX_BATCH_REQUESTS, "batch size")
     return requests
 
 
@@ -169,7 +172,7 @@ def lookup_indexed_artifact(name, index):
 
 def build_queue(requests, index, paths, registry, runtime_hashes, runtime_commit):
     """Plan candidates only, using exact ISA-specific selectors and a stable identity."""
-    require(isinstance(requests, list) and len(requests) <= 10000, "batch size")
+    require(isinstance(requests, list) and len(requests) <= MAX_BATCH_REQUESTS, "batch size")
     families = {f["id"]: f for f in registry["families"]}
     require(len(families) == len(registry["families"]), "duplicate family ID")
     tasks = {}
@@ -248,6 +251,9 @@ def validate_manifest_counts(receipt, cov):
 
 
 def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_helpers=False):
+    if batch is not None:
+        require(isinstance(batch, list), "batch requests")
+        require(len(batch) <= MAX_BATCH_REQUESTS, "batch size")
     require(registry["schema"] == 1, "unknown registry schema")
     queue_requested = batch is not None or all_helpers
     runtime_commit = git(root, "rev-parse", "HEAD") if queue_requested else None
@@ -260,6 +266,8 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
     # Validate the document before accessing any of its fields.
     index = helper_index(cov)
     validate_manifest_counts(receipt, cov)
+    if all_helpers:
+        require((len(batch) if batch is not None else 0) + len(index) <= MAX_BATCH_REQUESTS, "batch size")
     # Unbundle into a disposable bare repository. Do not check out or run any source.
     with tempfile.TemporaryDirectory(prefix="skr-factory-intake-") as tmp:
         pinned = snapshot_bundle(bundle, Path(tmp) / "verified.bundle", registry["bundle_sha256"])
