@@ -5,7 +5,7 @@ import unittest
 import tempfile
 from unittest.mock import patch
 from pathlib import Path
-from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, build_queue, read_batch, audit, normalize_selector
+from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, build_queue, read_batch, audit, normalize_selector, read
 
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
 
@@ -652,3 +652,25 @@ class BatchNumericTokens(unittest.TestCase):
             self.assertEqual(read_batch(path), valid)
             path.write_bytes(b"[]")
             self.assertEqual(read_batch(path), [])
+
+
+class EvidenceUniqueFields(unittest.TestCase):
+    def test_duplicate_fields_refused_at_every_depth(self):
+        invalid = (r'{"schema":1,"schema":1}', r'{"schema":0,"schema":1}',
+                   r'{"outer":{"revision":"R1","revision":"R2"}}',
+                   r'{"outer":[{"a":0,"\u0061":1}]}',
+                   r'{"families":[{"id":"x","id":"y"}]}')
+        valid = ('{"schema":1,"outer":{"schema":2}}',
+                 '{"outer":[{"a":1},{"a":2}]}', '{"é":1,"e":2}',
+                 '{"count":1344,"blocked":false,"empty":null}')
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "evidence.json"
+            for raw in invalid:
+                with self.subTest(raw=raw):
+                    path.write_text(raw, encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "duplicate evidence field:"):
+                        read(path)
+            for raw in valid:
+                with self.subTest(raw=raw):
+                    path.write_text(raw, encoding="utf-8")
+                    self.assertEqual(read(path), json.loads(raw))
