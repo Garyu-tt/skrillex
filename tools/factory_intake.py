@@ -118,7 +118,7 @@ def lookup_helper(name, index):
 
 
 def validate_artifact(name):
-    require(isinstance(name, str) and name and "\0" not in name and not name.startswith("/") and
+    require(isinstance(name, str) and 0 < len(name) <= 4096 and "\0" not in name and not name.startswith("/") and
             all(part not in ("", ".", "..") for part in name.split("/")),
             "invalid artifact query")
 
@@ -128,6 +128,7 @@ def normalize_selector(isa, kind, value):
         validate_helper(value)
         return value
     if (isa, kind) == ("amd64", "opcode"):
+        require(isinstance(value, str) and 0 < len(value) <= 4096, "opcode query length or type")
         try:
             raw = bytes.fromhex(value)
         except ValueError as exc:
