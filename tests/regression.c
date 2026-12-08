@@ -345,6 +345,59 @@ static uint32_t kernel_fixture_call(const char*name,const uint32_t*args,unsigned
  for(unsigned i=0;i<n;i++)write32(sp+4*i,args[i]);
  uint32_t token=kernel_export(name);assert(token&&api_call(token,1)==1&&!fault&&r[4]==sp+4*n);return r[0];
 }
+/* A truncated CloseHandle frame must not close a live file or standard handle. */
+static void close_handle_frame_fixture(void){
+ base=0x400000;size=256;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);
+ fault=0;import_count=api_calls=0;memset(r,0,sizeof r);
+ unsigned saved_live=std_live[1];uint32_t token=kernel_export("CloseHandle");assert(token);
+ for(unsigned kind=0;kind<3;kind++)for(unsigned direct=0;direct<2;direct++){
+  unsigned offset=direct?0:4,bytes=offset+4;
+  for(unsigned avail=0;avail<=bytes;avail++){
+   if(avail==bytes&&direct)continue;
+   uint32_t h=kind==1?0x10002u:0xdeadbeefu;
+   if(kind==0){FILE*f=tmpfile();assert(f);h=file_adopt(f);assert(h!=UINT32_MAX);}
+   std_live[1]=1;uint32_t next=base+16;uint8_t frame[8]={0};
+   for(unsigned j=0;j<offset;j++)frame[j]=next>>(8*j);
+   for(unsigned j=0;j<4;j++)frame[offset+j]=h>>(8*j);
+   fault=0;
+   if(avail<bytes){memcpy(stack+STACKSIZE-avail,frame,avail);r[4]=BASESTACK+STACKSIZE-avail;}
+   else{write32(BASESTACK,h);r[4]=BASESTACK-4;} /* mapped argument, unmapped return slot */
+   ip=base+8;last_error=123;uint32_t saved[8];memcpy(saved,r,sizeof r);unsigned calls=api_calls;
+   assert(!api_call(token,direct)&&fault&&last_error==123&&ip==base+8&&api_calls==calls&&!memcmp(saved,r,sizeof r));
+   assert(std_live[1]&&(kind!=0||file_find(h)));
+   fault=0;r[4]=BASESTACK+STACKSIZE-bytes;memcpy(stack+STACKSIZE-bytes,frame,bytes);
+   assert(api_call(token,direct)==1&&!fault&&r[0]==(kind!=2)&&r[4]==BASESTACK+STACKSIZE&&ip==(direct?base+8:next)&&api_calls==calls+1&&last_error==(kind==2?6:123));
+   assert(std_live[1]==(kind!=1)&&(kind!=0||!file_find(h)));
+  }
+ }
+ std_live[1]=saved_live;free(image);free(stack);image=stack=NULL;size=0;fault=0;
+}
+/* Incomplete GetFileType frames must not modify LastError or retire the API. */
+static void file_type_frame_fixture(void){
+ base=0x400000;size=256;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);
+ fault=0;import_count=api_calls=0;memset(r,0,sizeof r);
+ unsigned saved_live=std_live[1];uint32_t token=kernel_export("GetFileType");assert(token);
+ for(unsigned kind=0;kind<3;kind++)for(unsigned direct=0;direct<2;direct++){
+  unsigned offset=direct?0:4,bytes=offset+4;
+  for(unsigned avail=0;avail<=bytes;avail++){
+   if(avail==bytes&&direct)continue;
+   std_live[1]=kind==0;uint32_t h=kind==2?0xdeadbeefu:0x10002u;
+   uint32_t next=base+16;uint8_t frame[8]={0};
+   for(unsigned j=0;j<offset;j++)frame[j]=next>>(8*j);
+   for(unsigned j=0;j<4;j++)frame[offset+j]=h>>(8*j);
+   fault=0;
+   if(avail<bytes){memcpy(stack+STACKSIZE-avail,frame,avail);r[4]=BASESTACK+STACKSIZE-avail;}
+   else{write32(BASESTACK,h);r[4]=BASESTACK-4;}
+   ip=base+8;last_error=123;uint32_t saved[8];memcpy(saved,r,sizeof r);unsigned calls=api_calls;
+   assert(!api_call(token,direct)&&fault&&last_error==123&&ip==base+8&&api_calls==calls&&!memcmp(saved,r,sizeof r));
+   assert(std_live[1]==(kind==0));
+   fault=0;r[4]=BASESTACK+STACKSIZE-bytes;memcpy(stack+STACKSIZE-bytes,frame,bytes);
+   assert(api_call(token,direct)==1&&!fault&&r[0]==(kind==0?2u:0u)&&r[4]==BASESTACK+STACKSIZE&&ip==(direct?base+8:next)&&api_calls==calls+1&&last_error==(kind==0?123u:6u));
+   assert(std_live[1]==(kind==0));
+  }
+ }
+ std_live[1]=saved_live;free(image);free(stack);image=stack=NULL;size=0;fault=0;
+}
 static void file_fixture(void){
  char path[512];
  assert(resource_path("models\\gta3.img",path,sizeof path)&&!strcmp(path,"models/gta3.img"));
@@ -819,4 +872,4 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();close_handle_frame_fixture();file_type_frame_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
