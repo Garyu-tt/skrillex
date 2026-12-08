@@ -254,6 +254,14 @@ def validate_shift_counts(counts, templates):
     require(type(counts["model_proven"]) is int and counts["model_proven"] == templates, "shift receipt count")
 
 
+def validate_manifest_header(receipt, registry):
+    require(isinstance(receipt, dict), "manifest document type")
+    require(all(key in receipt for key in ("source_commit", "source_tree", "bundle_sha256", "source_license", "kind", "coverage", "source_history_commits")), "manifest document fields")
+    for key in ("source_commit", "source_tree", "bundle_sha256", "source_license"):
+        require(receipt[key] == registry[key], "archive " + key)
+    require(receipt["kind"] == "immutable_factory_archive_not_runtime", "archive boundary")
+
+
 def validate_manifest_counts(receipt, cov):
     """Require exact JSON integer counts in the untrusted archive manifest."""
     counts = receipt.get("coverage")
@@ -276,9 +284,7 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
     queue_requested = batch is not None or all_helpers
     runtime_commit = git(root, "rev-parse", "HEAD") if queue_requested else None
     receipt = read_pinned(archive / "manifest.json", registry["manifest_sha256"])
-    for key in ("source_commit", "source_tree", "bundle_sha256", "source_license"):
-        require(receipt[key] == registry[key], "archive " + key)
-    require(receipt["kind"] == "immutable_factory_archive_not_runtime", "archive boundary")
+    validate_manifest_header(receipt, registry)
     bundle = archive / "factory-r112.bundle"
     cov = read_pinned(archive / "coverage.json", registry["coverage_sha256"])
     # Validate the document before accessing any of its fields.
