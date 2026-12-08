@@ -215,6 +215,25 @@ static int cmpxchg8b(unsigned fs){
  else{r[0]=lo;r[2]=hi;}
  return !fault;
 }
+/* Legacy decimal/ASCII adjust instructions. Undefined flags retain the
+ * previous value; only architectural defined flags are part of the contract. */
+static void decimal_adjust(unsigned op){
+ unsigned al=r[0]&255u,old_cf=cflag,low=(al&15u)>9u||aflag;
+ if(op==0x37||op==0x3f){
+  uint32_t ax=r[0]&65535u;
+  if(low)ax=op==0x37?ga(ax,0x106u):gs(ax,0x106u);
+  put16((Operand){1,0,0},ax&0xff0fu);
+  aflag=cflag=low;
+  return;
+ }
+ unsigned high=al>0x99u||old_cf,borrow=op==0x2f&&low&&al<6u;
+ if(low)al=op==0x27?ga(al,6):gs(al,6);
+ if(high)al=op==0x27?ga(al,0x60):gs(al,0x60);
+ al&=255u;
+ put8((Operand){1,0,0},al);
+ aflag=low;cflag=high||borrow;
+ commonflags(al);sflag=al>>7;
+}
 static int step16(unsigned op,unsigned fs){unsigned m,g;uint32_t a,b,v;Operand o;
  if(op>=0xb8&&op<=0xbf){put16((Operand){1,op&7,0},imm16());return !fault;}
  if(op>=0x50&&op<=0x57){v=r[op-0x50]&65535;r[4]=gs(r[4],2);put16((Operand){0,0,r[4]},v);return !fault;}
@@ -1285,6 +1304,7 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  }
  if(repeat==0xf3&&op==0x90&&!os16&&!fs)goto completed;
  if(repeat)goto unsupported;
+ if(op==0x27||op==0x2f||op==0x37||op==0x3f){decimal_adjust(op);goto completed;}
  if(op==0xd5){ /* AAD imm8 always operates on AX. */
   unsigned radix=byte();
   if(fault)return 0;
