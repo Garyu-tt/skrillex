@@ -98,7 +98,7 @@ def lookup_helper(name, index):
 
 
 def validate_artifact(name):
-    require(isinstance(name, str) and name and not name.startswith("/") and
+    require(isinstance(name, str) and name and not name.startswith("/") and "\x00" not in name and
             all(part not in ("", ".", "..") for part in name.split("/")),
             "invalid artifact query")
 
@@ -178,6 +178,8 @@ def build_queue(requests, index, paths, registry, runtime_hashes, runtime_commit
             "tasks": ordered, "task_count": len(ordered), "runtime_admitted": 0}
 
 def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_helpers=False):
+    if artifact is not None:
+        validate_artifact(artifact)
     if batch is not None:
         validate_requests(batch)
         for req in batch:
