@@ -4,6 +4,7 @@
 import argparse
 import hashlib
 import json
+import math
 import subprocess
 import tempfile
 from pathlib import Path
@@ -21,8 +22,12 @@ def read(path):
         return result
     def reject_constant(token):
         raise ValueError("nonfinite evidence JSON constant: " + token)
+    def finite_float(token):
+        value = float(token)
+        require(math.isfinite(value), "nonfinite evidence JSON number")
+        return value
     return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_fields,
-                      parse_constant=reject_constant)
+                      parse_constant=reject_constant, parse_float=finite_float)
 
 def require(condition, message):
     if not condition:
