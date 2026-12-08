@@ -21,10 +21,11 @@ def pack(raw: bytes) -> bytes:
     # Do not silently append a second trailer and hide the existing descriptor.
     if len(raw) >= len(SLOT) and raw[-len(SLOT):].startswith(MAGIC):
         raise ValueError("input already contains a V1 trailer")
-    result = raw + bytes(-len(raw) % 16) + SLOT
-    if len(result) > MAX_PAYLOAD:
+    padding = -len(raw) % 16
+    # Reject before allocating a copy of an oversized direct API input.
+    if len(raw) + padding + len(SLOT) > MAX_PAYLOAD:
         raise ValueError("launcher exceeds Exoboot payload limit")
-    return result
+    return raw + bytes(padding) + SLOT
 
 def read_raw(path: Path) -> bytes:
     # Stable local paths only; this is not a concurrent path-replacement guard.
