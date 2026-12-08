@@ -153,12 +153,12 @@ class HelperIndex(unittest.TestCase):
                          helper_index(dict(self.coverage, metadata="optional")))
 
     def test_audit_rejects_malformed_coverage_before_git(self):
-        registry = {"schema": 1, "source_commit": "c", "source_tree": "t",
-                    "bundle_sha256": "b", "source_license": "GPL-3.0-or-later",
-                    "coverage_sha256": "v"}
+        registry = {"schema": 1, "source_commit": "c" * 40, "source_tree": "a" * 40,
+                    "bundle_sha256": "b" * 64, "source_license": "GPL-3.0-or-later",
+                    "coverage_sha256": "d" * 64}
         receipt = {**registry, "kind": "immutable_factory_archive_not_runtime"}
         for malformed in (None, [], {}, {"scope": self.coverage["scope"]}):
-            with self.subTest(coverage=malformed), patch("tools.factory_intake.read", side_effect=[receipt, malformed]), patch("tools.factory_intake.sha", side_effect=["b", "v"]), patch("tools.factory_intake.subprocess.run") as run:
+            with self.subTest(coverage=malformed), patch("tools.factory_intake.read", side_effect=[receipt, malformed]), patch("tools.factory_intake.sha", side_effect=["b" * 64, "d" * 64]), patch("tools.factory_intake.subprocess.run") as run:
                 with self.assertRaisesRegex(ValueError, "coverage document"):
                     audit(Path("."), Path("archive"), registry)
                 run.assert_not_called()
@@ -178,8 +178,9 @@ class HelperIndex(unittest.TestCase):
             read_mock.assert_called_once_with(Path("archive/manifest.json"))
 
     def test_manifest_identity_shape_before_hash(self):
-        registry = {"schema": 1, "source_commit": "c", "source_tree": "t",
-                    "bundle_sha256": "b", "source_license": "GPL-3.0-or-later"}
+        registry = {"schema": 1, "source_commit": "c" * 40, "source_tree": "a" * 40,
+                    "bundle_sha256": "b" * 64, "source_license": "GPL-3.0-or-later",
+                    "coverage_sha256": "d" * 64}
         receipt = {**registry, "kind": "immutable_factory_archive_not_runtime"}
         cases = [(registry, bad, "manifest document type")
                  for bad in (None, [], True, 1, "manifest")]
@@ -204,10 +205,38 @@ class HelperIndex(unittest.TestCase):
                 audit(Path("."), Path("archive"), registry)
             hash_mock.assert_called_once_with(Path("archive/factory-r112.bundle"))
 
+    def test_registry_pinned_digest_shape_before_hash(self):
+        registry = {"schema": 1, "source_commit": "c" * 40, "source_tree": "a" * 40,
+                    "bundle_sha256": "b" * 64, "coverage_sha256": "d" * 64,
+                    "source_license": "GPL-3.0-or-later"}
+        cases = []
+        for key, length in (("source_commit", 40), ("source_tree", 40),
+                            ("bundle_sha256", 64), ("coverage_sha256", 64)):
+            for bad in ("a" * (length - 1), "a" * (length + 1), "A" * length,
+                        "g" * length, " " + "a" * (length - 1),
+                        "a" * (length - 1) + "\n", "--all", "HEAD",
+                        "a" * (length - 1) + "é", "a" * (length - 1) + "\0"):
+                cases.append(({**registry, key: bad}, key))
+        for bad in (None, True, 1, [], {}, ""):
+            cases.append(({**registry, "coverage_sha256": bad}, "coverage_sha256"))
+        cases.append(({k: v for k, v in registry.items() if k != "coverage_sha256"}, "coverage_sha256"))
+        for reg, key in cases:
+            receipt = {**reg, "kind": "immutable_factory_archive_not_runtime"}
+            with self.subTest(key=key, registry=reg), patch("tools.factory_intake.read", return_value=receipt), patch("tools.factory_intake.sha") as hash_mock, patch("tools.factory_intake.subprocess.run") as run:
+                with self.assertRaisesRegex(ValueError, "registry digest " + key):
+                    audit(Path("."), Path("archive"), reg)
+                hash_mock.assert_not_called()
+                run.assert_not_called()
+        receipt = {**registry, "kind": "immutable_factory_archive_not_runtime"}
+        with patch("tools.factory_intake.read", return_value=receipt), patch("tools.factory_intake.sha", side_effect=[registry["bundle_sha256"], RuntimeError("coverage hash reached")]) as hash_mock:
+            with self.assertRaisesRegex(RuntimeError, "coverage hash reached"):
+                audit(Path("."), Path("archive"), registry)
+            self.assertEqual(hash_mock.call_count, 2)
+
     def test_manifest_count_types_before_git(self):
-        registry = {"schema": 1, "source_commit": "c", "source_tree": "t",
-                    "bundle_sha256": "b", "source_license": "GPL-3.0-or-later",
-                    "coverage_sha256": "v"}
+        registry = {"schema": 1, "source_commit": "c" * 40, "source_tree": "a" * 40,
+                    "bundle_sha256": "b" * 64, "source_license": "GPL-3.0-or-later",
+                    "coverage_sha256": "d" * 64}
         receipt = {**registry, "kind": "immutable_factory_archive_not_runtime"}
         receipt["source_history_commits"] = 1
         valid = {"qualified": 2, "catalog": 3, "remaining": 1}
@@ -217,43 +246,43 @@ class HelperIndex(unittest.TestCase):
                            (None, True, False, float(count), str(count), count + 1, [], {}))
             invalid.append({k: v for k, v in valid.items() if k != key})
         for counts in invalid:
-            with self.subTest(counts=counts), patch("tools.factory_intake.read", side_effect=[{**receipt, "coverage": counts}, self.coverage]), patch("tools.factory_intake.sha", side_effect=["b", "v"]), patch("tools.factory_intake.subprocess.run") as run:
+            with self.subTest(counts=counts), patch("tools.factory_intake.read", side_effect=[{**receipt, "coverage": counts}, self.coverage]), patch("tools.factory_intake.sha", side_effect=["b" * 64, "d" * 64]), patch("tools.factory_intake.subprocess.run") as run:
                 with self.assertRaisesRegex(ValueError, "manifest coverage counts"):
                     audit(Path("."), Path("archive"), registry)
                 run.assert_not_called()
-        with patch("tools.factory_intake.read", side_effect=[receipt, self.coverage]), patch("tools.factory_intake.sha", side_effect=["b", "v"]), patch("tools.factory_intake.subprocess.run") as run:
+        with patch("tools.factory_intake.read", side_effect=[receipt, self.coverage]), patch("tools.factory_intake.sha", side_effect=["b" * 64, "d" * 64]), patch("tools.factory_intake.subprocess.run") as run:
             with self.assertRaisesRegex(ValueError, "manifest coverage counts"):
                 audit(Path("."), Path("archive"), registry)
             run.assert_not_called()
         # Valid integer counts reach Git; the sentinel avoids executing any archive.
-        with patch("tools.factory_intake.read", side_effect=[{**receipt, "coverage": valid}, self.coverage]), patch("tools.factory_intake.sha", side_effect=["b", "v"]), patch("tools.factory_intake.subprocess.run", side_effect=RuntimeError("git reached")) as run:
+        with patch("tools.factory_intake.read", side_effect=[{**receipt, "coverage": valid}, self.coverage]), patch("tools.factory_intake.sha", side_effect=["b" * 64, "d" * 64]), patch("tools.factory_intake.subprocess.run", side_effect=RuntimeError("git reached")) as run:
             with self.assertRaisesRegex(RuntimeError, "git reached"):
                 audit(Path("."), Path("archive"), registry)
             run.assert_called_once()
 
     def test_manifest_history_count_before_git(self):
-        registry = {"schema": 1, "source_commit": "c", "source_tree": "t",
-                    "bundle_sha256": "b", "source_license": "GPL-3.0-or-later",
-                    "coverage_sha256": "v"}
+        registry = {"schema": 1, "source_commit": "c" * 40, "source_tree": "a" * 40,
+                    "bundle_sha256": "b" * 64, "source_license": "GPL-3.0-or-later",
+                    "coverage_sha256": "d" * 64}
         receipt = {**registry, "kind": "immutable_factory_archive_not_runtime",
                    "coverage": {"qualified": 2, "catalog": 3, "remaining": 1}}
         malformed = [receipt] + [{**receipt, "source_history_commits": value}
                                  for value in (None, True, False, 1.0, 0, -1, "1", [], {})]
         for bad in malformed:
-            with self.subTest(manifest=bad), patch("tools.factory_intake.read", side_effect=[bad, self.coverage]), patch("tools.factory_intake.sha", side_effect=["b", "v"]), patch("tools.factory_intake.subprocess.run") as run:
+            with self.subTest(manifest=bad), patch("tools.factory_intake.read", side_effect=[bad, self.coverage]), patch("tools.factory_intake.sha", side_effect=["b" * 64, "d" * 64]), patch("tools.factory_intake.subprocess.run") as run:
                 with self.assertRaisesRegex(ValueError, "manifest source history count"):
                     audit(Path("."), Path("archive"), registry)
                 run.assert_not_called()
         for count in (1, 123):
-            with self.subTest(count=count), patch("tools.factory_intake.read", side_effect=[{**receipt, "source_history_commits": count}, self.coverage]), patch("tools.factory_intake.sha", side_effect=["b", "v"]), patch("tools.factory_intake.subprocess.run", side_effect=RuntimeError("git reached")) as run:
+            with self.subTest(count=count), patch("tools.factory_intake.read", side_effect=[{**receipt, "source_history_commits": count}, self.coverage]), patch("tools.factory_intake.sha", side_effect=["b" * 64, "d" * 64]), patch("tools.factory_intake.subprocess.run", side_effect=RuntimeError("git reached")) as run:
                 with self.assertRaisesRegex(RuntimeError, "git reached"):
                     audit(Path("."), Path("archive"), registry)
                 run.assert_called_once()
 
     def test_combined_queue_size_before_git(self):
-        registry = {"schema": 1, "source_commit": "c", "source_tree": "t",
-                    "bundle_sha256": "b", "source_license": "GPL-3.0-or-later",
-                    "coverage_sha256": "v"}
+        registry = {"schema": 1, "source_commit": "c" * 40, "source_tree": "a" * 40,
+                    "bundle_sha256": "b" * 64, "source_license": "GPL-3.0-or-later",
+                    "coverage_sha256": "d" * 64}
         request = {"isa": "rv64", "kind": "helper", "value": "a"}
         cases = [(9999, 2, True, False), (10000, 1, True, False),
                  (0, 10001, True, False), (9999, 1, True, True),
@@ -267,7 +296,7 @@ class HelperIndex(unittest.TestCase):
             receipt = {**registry, "kind": "immutable_factory_archive_not_runtime",
                        "source_history_commits": 1,
                        "coverage": {"qualified": 0, "catalog": generated, "remaining": generated}}
-            with self.subTest(manual=manual, generated=generated, all_helpers=all_helpers), patch("tools.factory_intake.read", side_effect=[receipt, coverage]), patch("tools.factory_intake.sha", side_effect=["b", "v"]), patch("tools.factory_intake.subprocess.run", side_effect=RuntimeError("git reached")) as run:
+            with self.subTest(manual=manual, generated=generated, all_helpers=all_helpers), patch("tools.factory_intake.read", side_effect=[receipt, coverage]), patch("tools.factory_intake.sha", side_effect=["b" * 64, "d" * 64]), patch("tools.factory_intake.subprocess.run", side_effect=RuntimeError("git reached")) as run:
                 if valid:
                     with self.assertRaisesRegex(RuntimeError, "git reached"):
                         audit(Path("."), Path("archive"), registry, batch=[request] * manual, all_helpers=all_helpers)

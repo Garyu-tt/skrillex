@@ -213,6 +213,11 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
         require(isinstance(registry.get(key), str) and registry[key]
                 and isinstance(receipt.get(key), str) and receipt[key] == registry[key], "archive " + key)
     require(receipt.get("kind") == "immutable_factory_archive_not_runtime", "archive boundary")
+    for key, length in (("source_commit", 40), ("source_tree", 40),
+                        ("bundle_sha256", 64), ("coverage_sha256", 64)):
+        digest = registry.get(key)
+        require(isinstance(digest, str) and len(digest) == length and
+                all(c in "0123456789abcdef" for c in digest), "registry digest " + key)
     bundle = archive / "factory-r112.bundle"
     require(sha(bundle) == registry["bundle_sha256"], "bundle hash")
     require(sha(archive / "coverage.json") == registry["coverage_sha256"], "coverage hash")
