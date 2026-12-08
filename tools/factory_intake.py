@@ -42,10 +42,29 @@ def strict_json(text):
                       parse_constant=reject_constant, parse_float=finite_float)
 
 
+MAX_BATCH_BYTES = 16 * 1024 * 1024
+
+
 def read_batch(path):
-    requests = read(path)
+    def unique_fields(pairs):
+        result = {}
+        for key, value in pairs:
+            require(key not in result, "duplicate batch field: " + key)
+            result[key] = value
+        return result
+    def reject_number(token):
+        raise ValueError("batch JSON numbers are not permitted")
+    with path.open("rb") as stream:
+        raw = stream.read(MAX_BATCH_BYTES + 1)
+    require(len(raw) <= MAX_BATCH_BYTES, "batch file exceeds byte limit")
+    try:
+        requests = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_fields,
+                              parse_int=reject_number, parse_float=reject_number,
+                              parse_constant=reject_number)
+    except RecursionError as exc:
+        raise ValueError("batch JSON nesting exceeds decoder limit") from exc
     require(isinstance(requests, list), "batch requests must be an array")
-    require(len(requests) <= MAX_BATCH_REQUESTS, "batch size")
+    validate_requests(requests)
     return requests
 
 
