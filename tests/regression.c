@@ -936,10 +936,11 @@ static void mov_rm_immediate_restart_fixture(void){
 }
 /* Byte MOV through SIB: missing address bytes cannot change mapped destinations. */
 static void mov8_sib_restart_fixture(void){
- uint8_t code[8];stack=calloc(1,STACKSIZE);assert(stack);image=code;base=0x400000;
- for(unsigned fs=0;fs<2;fs++)for(unsigned dir=0;dir<2;dir++)for(unsigned form=0;form<3;form++)for(unsigned scale=0;scale<4;scale++)for(unsigned g=0;g<8;g++){
+ uint8_t code[9];stack=calloc(1,STACKSIZE);assert(stack);image=code;base=0x400000;
+ for(unsigned prefix=0;prefix<5;prefix++)for(unsigned dir=0;dir<2;dir++)for(unsigned form=0;form<3;form++)for(unsigned scale=0;scale<4;scale++)for(unsigned g=0;g<8;g++){
+  unsigned fs=prefix==1||prefix>=3;
   uint8_t *mem=fs?teb:stack;uint32_t origin=fs?0:BASESTACK;
-  unsigned len=0,op=dir?0x8a:0x88;if(fs)code[len++]=0x64;code[len++]=(uint8_t)op;
+  unsigned len=0,op=dir?0x8a:0x88;if(prefix>=2&&prefix!=4)code[len++]=0x66;if(fs)code[len++]=0x64;if(prefix==4)code[len++]=0x66;code[len++]=(uint8_t)op;
   unsigned after_op=len,mod=form==0?1:form==1?2:0;
   code[len++]=(uint8_t)((mod<<6)|(g<<3)|4);
   code[len++]=(uint8_t)((scale<<6)|(7<<3)|(form==2?5:6));
@@ -952,7 +953,7 @@ static void mov8_sib_restart_fixture(void){
    for(unsigned j=0;j<4;j++)code[len++]=(uint8_t)(disp>>(8*j));}
   uint32_t prior[8],expected[8];memcpy(prior,r,sizeof r);memcpy(expected,r,sizeof r);
   memset(mem,0xa5,128);mem[64]=0x6b;uint8_t saved[128];memcpy(saved,mem,sizeof saved);
-  uint8_t original[8];memcpy(original,code,len);
+  uint8_t original[9];memcpy(original,code,len);
   unsigned shift=(g&4)?8:0;
   unsigned v=(prior[g&3]>>shift)&255;
   cflag=1;zflag=0;sflag=1;oflag=0;pflag=1;aflag=0;dflag=1;
