@@ -170,9 +170,27 @@ def lookup_indexed_artifact(name, index):
              "runtime_admitted": False} for path in sorted(matches)]
 
 
+def validate_requests(requests):
+    require(isinstance(requests, list), "batch requests")
+    require(len(requests) <= MAX_BATCH_REQUESTS, "batch size")
+    for req in requests:
+        require(isinstance(req, dict) and set(req) == {"isa", "kind", "value"}, "request fields")
+        isa, kind, value = req["isa"], req["kind"], req["value"]
+        require(all(isinstance(x, str) and x and len(x) <= 4096 for x in (isa, kind, value)), "request value")
+        require((isa, kind) in {("rv64", "helper"), ("amd64", "opcode"), ("any", "artifact")}, "unsupported ISA/selector pair")
+        if (isa, kind) == ("amd64", "opcode"):
+            try:
+                raw = bytes.fromhex(value)
+            except ValueError as exc:
+                raise ValueError("invalid opcode hex") from exc
+            require(0 < len(raw) <= 15, "opcode length")
+        elif (isa, kind) == ("any", "artifact"):
+            validate_artifact_query(value)
+
+
 def build_queue(requests, index, paths, registry, runtime_hashes, runtime_commit):
     """Plan candidates only, using exact ISA-specific selectors and a stable identity."""
-    require(isinstance(requests, list) and len(requests) <= MAX_BATCH_REQUESTS, "batch size")
+    validate_requests(requests)
     families = {f["id"]: f for f in registry["families"]}
     require(len(families) == len(registry["families"]), "duplicate family ID")
     tasks = {}
@@ -252,8 +270,7 @@ def validate_manifest_counts(receipt, cov):
 
 def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_helpers=False):
     if batch is not None:
-        require(isinstance(batch, list), "batch requests")
-        require(len(batch) <= MAX_BATCH_REQUESTS, "batch size")
+        validate_requests(batch)
     require(registry["schema"] == 1, "unknown registry schema")
     queue_requested = batch is not None or all_helpers
     runtime_commit = git(root, "rev-parse", "HEAD") if queue_requested else None
