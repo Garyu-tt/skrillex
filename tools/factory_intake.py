@@ -25,6 +25,12 @@ def require(condition, message):
     if not condition:
         raise ValueError(message)
 
+def verify_runtime_hashes(root, expected):
+    """Refuse observed backend changes between planning and publication."""
+    for path, digest in expected.items():
+        require(sha(root / path) == digest, "runtime backend changed during queue planning: " + path)
+
+
 def strict_json(text):
     def unique_fields(pairs):
         result = {}
@@ -337,6 +343,7 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
         runtime_hashes = {p: runtime_hash(p) for p in ("source/usir.c", "source/aarch64_emit.c")}
         report["queue"] = build_queue(requests, index, paths, registry, runtime_hashes,
                                       runtime_commit)
+        verify_runtime_hashes(root, runtime_hashes)
         require(git(root, "rev-parse", "HEAD") == runtime_commit,
                 "runtime HEAD changed during queue planning")
     return report
