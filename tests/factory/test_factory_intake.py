@@ -722,3 +722,32 @@ class RegistrySchemaTypes(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "evidence sentinel"):
                 audit(Path("."), Path("archive"), {"schema": 1, "manifest_sha256": "pin"})
             read.assert_called_once_with(Path("archive/manifest.json"), "pin")
+
+
+class TreePathBytes(unittest.TestCase):
+    def test_nul_tree_paths_round_trip_without_quoting_or_normalization(self):
+        from unittest.mock import patch
+        from tools.factory_intake import git_paths
+        names = [b"root\nname.h", b"source/tab\tname.h", b"source/back\\slash.h",
+                 b"source/\xff.h", b"other/\xff.h",
+                 b"source/\xc3\xa9.h", b"source/e\xcc\x81.h"]
+        raw = b"\0".join(names) + b"\0"
+        with patch("tools.factory_intake.subprocess.check_output", return_value=raw) as run:
+            paths = git_paths(Path("fixture"), "tree")
+            self.assertEqual(run.call_args.args[0],
+                             ["git", "-C", "fixture", "ls-tree", "-r", "--name-only", "-z", "tree"])
+            self.assertFalse(run.call_args.kwargs.get("text", False))
+        self.assertEqual([p.encode("utf-8", "surrogateescape") for p in paths], names)
+        index = artifact_query_index(paths)
+        for name in names:
+            path = name.decode("utf-8", "surrogateescape")
+            with self.subTest(path=path):
+                expected = [{"path": path, "status": "source_candidate_only",
+                             "runtime_admitted": False}]
+                self.assertEqual(lookup_artifact(path, paths), expected)
+                self.assertEqual(lookup_indexed_artifact(path, index), expected)
+        query = b"\xff.h".decode("utf-8", "surrogateescape")
+        expected = ["other/" + query, "source/" + query]
+        self.assertEqual([r["path"] for r in lookup_artifact(query, paths)], expected)
+        self.assertEqual(lookup_indexed_artifact(query, index), lookup_artifact(query, paths))
+        self.assertEqual(lookup_indexed_artifact("name.h", index), [])
