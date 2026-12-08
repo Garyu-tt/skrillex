@@ -819,29 +819,30 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-/* FFREE through the dispatcher retires once, preserving every unrelated state. */
+/* FFREE through the dispatcher retires once, preserving binary64 payload bits and ignoring FS. */
 static void x87_ffree_matrix(void){
- uint8_t code[2]={0xdd,0};image=code;base=0x400000;size=sizeof code;
+ uint8_t code[3];image=code;base=0x400000;
+ const uint64_t bits[8]={UINT64_C(0),UINT64_C(0x8000000000000000),UINT64_C(0x7ff8000000001234),UINT64_C(0xfff8000000004321),UINT64_C(0x7ff0000000000000),UINT64_C(0xfff0000000000000),UINT64_C(1),UINT64_C(0x3ff0000000000000)};
  unsigned saved_steps=steps,saved_count=trace_count;
  TraceEntry saved_trace[TRACE_LEN];memcpy(saved_trace,trace_ring,sizeof saved_trace);
  unsigned saved_flags[]={cflag,zflag,sflag,oflag,pflag,aflag,dflag};
  uint32_t saved_regs[8];memcpy(saved_regs,r,sizeof saved_regs);
- for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)for(unsigned k=0;k<8;k++)for(unsigned seed=0;seed<4;seed++){
+ for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)for(unsigned k=0;k<8;k++)for(unsigned prefix=0;prefix<2;prefix++)for(unsigned seed=0;seed<4;seed++){
   unsigned flags=(unsigned[]){0,127,0x55,0x2a}[seed];
   cflag=flags&1;zflag=flags>>1&1;sflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
   uint32_t before_regs[8];for(unsigned j=0;j<8;j++)before_regs[j]=r[j]=0x12345678u+j;
-  double before[8];for(unsigned j=0;j<8;j++)before[j]=(double)(j+1)*-0.5;
-  memcpy(fp,before,sizeof fp);fp_top=top;fp_mask=mask;fp_status=0xa5a5;fp_control=0x37f;
-  code[1]=(uint8_t)(0xc0+k);ip=base;fault=0;
+  memcpy(fp,bits,sizeof fp);fp_top=top;fp_mask=mask;fp_status=0xa5a5;fp_control=0x37f;
+  if(prefix){code[0]=0x64;}code[prefix]=0xdd;code[prefix+1]=(uint8_t)(0xc0+k);size=prefix+2;
+  ip=base;fault=0;
   TraceEntry expected[TRACE_LEN];memcpy(expected,trace_ring,sizeof expected);
   unsigned old_steps=steps,old_count=trace_count;
-  expected[old_count%TRACE_LEN]=(TraceEntry){base,base+2,0xdd,flags&15u};
-  assert(step()&&!fault&&ip==base+2);
+  expected[old_count%TRACE_LEN]=(TraceEntry){base,base+size,0xdd,flags&15u};
+  assert(step()&&!fault&&ip==base+size);
   assert(fp_top==top&&fp_mask==(mask&~(1u<<((top+k)&7)))&&fp_status==0xa5a5&&fp_control==0x37f);
-  assert(!memcmp(fp,before,sizeof fp)&&!memcmp(r,before_regs,sizeof r));
+  assert(!memcmp(fp,bits,sizeof fp)&&!memcmp(r,before_regs,sizeof r));
   assert(cflag==(flags&1)&&zflag==(flags>>1&1)&&sflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
   assert(steps==old_steps+1&&trace_count==old_count+1&&!memcmp(expected,trace_ring,sizeof expected));
-  assert(code[0]==0xdd&&code[1]==0xc0+k);
+  assert(code[prefix]==0xdd&&code[prefix+1]==0xc0+k&&(!prefix||code[0]==0x64));
  }
  steps=saved_steps;trace_count=saved_count;memcpy(trace_ring,saved_trace,sizeof saved_trace);
  cflag=saved_flags[0];zflag=saved_flags[1];sflag=saved_flags[2];oflag=saved_flags[3];pflag=saved_flags[4];aflag=saved_flags[5];dflag=saved_flags[6];memcpy(r,saved_regs,sizeof r);
