@@ -156,7 +156,7 @@ class HelperIndex(unittest.TestCase):
         from unittest.mock import patch
         registry = {"schema": 1, "source_commit": "c", "source_tree": "t",
                     "bundle_sha256": "b", "source_license": "GPL-3.0-or-later",
-                    "manifest_sha256": "m", "coverage_sha256": "v"}
+                    "manifest_sha256": "m", "coverage_sha256": "v", "families": []}
         receipt = {**registry, "kind": "immutable_factory_archive_not_runtime"}
         for malformed in (None, [], {}, {"scope": self.coverage["scope"]}):
             with self.subTest(coverage=malformed), \
@@ -649,7 +649,7 @@ class BatchBudget(unittest.TestCase):
             bundle = b"synthetic bundle, never opened by git"
             (root / "factory-r112.bundle").write_bytes(bundle)
             registry = {"schema": 1, "source_commit": "c", "source_tree": "t",
-                        "source_license": "test", "bundle_sha256": hashlib.sha256(bundle).hexdigest()}
+                        "source_license": "test", "bundle_sha256": hashlib.sha256(bundle).hexdigest(), "families": []}
             registry["manifest_sha256"] = save("manifest.json", {**registry,
                 "kind": "immutable_factory_archive_not_runtime", "coverage": {"qualified": 0, "catalog": 2, "remaining": 2}, "source_history_commits": 1})
             registry["coverage_sha256"] = save("coverage.json", {"schema": 1,
@@ -720,5 +720,44 @@ class RegistrySchemaTypes(unittest.TestCase):
                 read.assert_not_called()
         with patch.object(module, "read_pinned", side_effect=ValueError("evidence sentinel")) as read:
             with self.assertRaisesRegex(ValueError, "evidence sentinel"):
-                audit(Path("."), Path("archive"), {"schema": 1, "manifest_sha256": "pin"})
+                audit(Path("."), Path("archive"), {"schema": 1, "manifest_sha256": "pin", "families": []})
             read.assert_called_once_with(Path("archive/manifest.json"), "pin")
+
+
+class FamilyIdentityPreflight(unittest.TestCase):
+    def test_malformed_families_fail_before_git_or_archive(self):
+        import tools.factory_intake as module
+        from unittest.mock import patch
+        malformed = (None, {}, "x", [None], [1], [{}], [{"id": None}],
+                     [{"id": False}], [{"id": []}], [{"id": ""}],
+                     [{"id": "a"}, {"id": "a"}])
+        for families in malformed:
+            registry = {"schema": 1, "manifest_sha256": "pin", "families": families}
+            for options in ({}, {"batch": []}, {"all_helpers": True}):
+                with self.subTest(families=families, options=options), \
+                     patch.object(module, "git") as git_call, \
+                     patch.object(module, "read_pinned") as read:
+                    with self.assertRaisesRegex(ValueError, "registry family|duplicate family ID"):
+                        audit(Path("."), Path("archive"), registry, **options)
+                    git_call.assert_not_called()
+                    read.assert_not_called()
+            with self.assertRaisesRegex(ValueError, "registry family|duplicate family ID"):
+                build_queue([], {}, [], registry, {}, "runtime")
+
+    def test_unique_family_ids_reach_archive_preflight(self):
+        import tools.factory_intake as module
+        from unittest.mock import patch
+        for families in ([], [{"id": "a"}, {"id": "b"}]):
+            registry = {"schema": 1, "manifest_sha256": "pin", "families": families}
+            for options in ({}, {"batch": []}, {"all_helpers": True}):
+                with self.subTest(families=families, options=options), \
+                     patch.object(module, "git", return_value="runtime") as git_call, \
+                     patch.object(module, "read_pinned", side_effect=RuntimeError("archive reached")) as read:
+                    with self.assertRaisesRegex(RuntimeError, "archive reached"):
+                        audit(Path("."), Path("archive"), registry, **options)
+                    read.assert_called_once_with(Path("archive/manifest.json"), "pin")
+                    self.assertEqual(git_call.call_count, int(bool(options)))
+
+    def test_family_ids_remain_exact(self):
+        from tools.factory_intake import family_index
+        self.assertEqual(list(family_index({"families": [{"id": "A"}, {"id": "a"}]})), ["A", "a"])
