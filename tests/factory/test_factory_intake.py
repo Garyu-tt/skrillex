@@ -209,6 +209,33 @@ class HelperIndex(unittest.TestCase):
                     audit(Path("."), Path("archive"), registry)
                 run.assert_called_once()
 
+    def test_combined_queue_size_before_git(self):
+        registry = {"schema": 1, "source_commit": "c", "source_tree": "t",
+                    "bundle_sha256": "b", "source_license": "GPL-3.0-or-later",
+                    "coverage_sha256": "v"}
+        request = {"isa": "rv64", "kind": "helper", "value": "a"}
+        cases = [(9999, 2, True, False), (10000, 1, True, False),
+                 (0, 10001, True, False), (9999, 1, True, True),
+                 (10000, 10, False, True), (0, 10000, True, True),
+                 (0, 0, True, True)]
+        for manual, generated, all_helpers, valid in cases:
+            coverage = {**self.coverage, "qualified": {}, "qualified_names": 0,
+                        "remaining": [f"h_{i}" for i in range(generated)],
+                        "remaining_count": generated, "catalog_helpers": generated,
+                        "evidence": []}
+            receipt = {**registry, "kind": "immutable_factory_archive_not_runtime",
+                       "source_history_commits": 1,
+                       "coverage": {"qualified": 0, "catalog": generated, "remaining": generated}}
+            with self.subTest(manual=manual, generated=generated, all_helpers=all_helpers), patch("tools.factory_intake.read", side_effect=[receipt, coverage]), patch("tools.factory_intake.sha", side_effect=["b", "v"]), patch("tools.factory_intake.subprocess.run", side_effect=RuntimeError("git reached")) as run:
+                if valid:
+                    with self.assertRaisesRegex(RuntimeError, "git reached"):
+                        audit(Path("."), Path("archive"), registry, batch=[request] * manual, all_helpers=all_helpers)
+                    run.assert_called_once()
+                else:
+                    with self.assertRaisesRegex(ValueError, "batch size"):
+                        audit(Path("."), Path("archive"), registry, batch=[request] * manual, all_helpers=all_helpers)
+                    run.assert_not_called()
+
     def test_invalid_evidence(self):
         for key, value in (("helpers", 1), ("cases_per_host", 0),
                            ("receipt_sha256", "not-a-digest")):
