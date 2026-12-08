@@ -847,8 +847,8 @@ static void cmc_fixture(void){
 static void sahf_lahf_fixture(void){
  uint8_t code[3];base=0x400000;image=code;
  for(unsigned k=0;k<2;k++)for(unsigned prefix=0;prefix<5;prefix++)
- for(unsigned f=0;f<(k?128u:4u);f++)for(unsigned h=0;h<(k?4u:256u);h++){
-  unsigned ah=k?h*85u:h,flags=k?f:((f&1)<<3)|((f&2)<<5)|(~ah&1)|((~ah>>5)&2)|((~ah>>5)&4)|((~ah<<2)&16)|((~ah<<1)&32);
+ for(unsigned f=0;f<128;f++)for(unsigned h=0;h<256;h++){
+  unsigned ah=h,flags=f;
   unsigned len=0,op=k?0x9f:0x9e;
   if(prefix==1||prefix==3)code[len++]=0x64;
   if(prefix==2||prefix==3||prefix==4)code[len++]=0x66;
@@ -863,10 +863,12 @@ static void sahf_lahf_fixture(void){
   if(k)expected[0]=(expected[0]&~0xff00u)|(want<<8);
   unsigned cf=k?(flags&1):(ah&1),zf=k?(flags>>1&1):(ah>>6&1),sf=k?(flags>>2&1):(ah>>7&1);
   unsigned old_steps=steps,old_trace=trace_count;
+  TraceEntry history[TRACE_LEN];memcpy(history,trace_ring,sizeof history);
   assert(step()&&!fault&&ip==base+len&&!memcmp(r,expected,sizeof expected)&&!memcmp(code,before,len));
   assert(cflag==cf&&zflag==zf&&sflag==sf&&pflag==(k?(flags>>4&1):(ah>>2&1))&&aflag==(k?(flags>>5&1):(ah>>4&1))&&oflag==(flags>>3&1)&&dflag==(flags>>6&1));
   assert(steps==old_steps+1&&trace_count==old_trace+1);
   TraceEntry tr=trace_ring[old_trace%TRACE_LEN];assert(tr.from==base&&tr.to==base+len&&tr.op==op&&tr.flags==(cf|(zf<<1)|(sf<<2)|(flags&8)));
+  for(unsigned j=0;j<TRACE_LEN;j++)if(j!=old_trace%TRACE_LEN)assert(!memcmp(&history[j],&trace_ring[j],sizeof history[j]));
  }
  image=NULL;size=0;fault=0;
 }
