@@ -308,9 +308,10 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
         backend = {}
         if "receipt" in rule:
             proof = read_pinned(archive / rule["receipt"], rule["receipt_sha256"])
+            require(isinstance(proof, dict) and isinstance(proof.get("blocked"), list)
+                    and not proof["blocked"], "shift receipt scope")
             meta = proof["metadata"]
             validate_shift_counts(meta["counts"], rule["templates"])
-            require(not proof["blocked"], "shift receipt scope")
             require(meta["logical_sha256"] == rule["logical_sha256"], "shift proof identity")
             for path, key in (("source/usir.c", "usir_semantics_sha256"),
                               ("source/aarch64_emit.c", "native_emitter_sha256")):
