@@ -821,19 +821,18 @@ static void rep_scas_restart_fixture(void){
 }
 /* WAIT is currently a modeled no-op, not hardware x87 exception delivery. */
 static void fwait_model_fixture(void){
- const unsigned masks[]={0,1,0x55,0xff};
  const uint64_t bits[]={0,UINT64_C(0x8000000000000000),UINT64_C(0x7ff8000000001234),UINT64_C(0xfff8000000004321),UINT64_C(0x7ff0000000000000),UINT64_C(0xfff0000000000000),1,UINT64_C(0x3ff0000000000000)};
- for(unsigned prefix=0;prefix<2;prefix++)for(unsigned top=0;top<8;top++)for(unsigned k=0;k<4;k++)for(unsigned seed=0;seed<128;seed++){
+ for(unsigned prefix=0;prefix<2;prefix++)for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)for(unsigned seed=0;seed<128;seed++){
   uint8_t code[]={0x64,0x9b};image=code+1-prefix;base=0x400000;size=1+prefix;ip=base;fault=0;
   for(unsigned j=0;j<8;j++)r[j]=0xa1234567u+j;
   uint32_t before[8];memcpy(before,r,sizeof before);
-  memcpy(fp,bits,sizeof bits);fp_top=top;fp_mask=masks[k];fp_status=(uint16_t)(0x4500u|seed);fp_control=(uint16_t)(0x037fu^(seed<<6));
+  memcpy(fp,bits,sizeof bits);fp_top=top;fp_mask=mask;fp_status=(uint16_t)((0x4500u&(mask<<8))|seed);fp_control=(uint16_t)(0x037fu^(seed<<6));
   const uint16_t status=fp_status,control=fp_control;
   cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
   unsigned old_steps=steps,old_trace=trace_count;TraceEntry history[TRACE_LEN];memcpy(history,trace_ring,sizeof history);
   assert(step()&&!fault&&ip==base+size);
   assert(!memcmp(before,r,sizeof before)&&!memcmp(fp,bits,sizeof bits));
-  assert(fp_top==top&&fp_mask==masks[k]&&fp_status==status&&fp_control==control);
+  assert(fp_top==top&&fp_mask==mask&&fp_status==status&&fp_control==control);
   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
   assert(steps==old_steps+1&&trace_count==old_trace+1);
   history[old_trace%TRACE_LEN]=(TraceEntry){base,base+size,0x9b,seed&15};
