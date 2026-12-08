@@ -827,9 +827,12 @@ static void x87_fidiv_memory_fixture(void){
  uint8_t code[13];image=code;base=0x400000;size=sizeof code-1;
  const int32_t divisors[]={-32768,-2,-1,0,1,2,32767,INT32_MIN,INT32_MAX};
  const double values[8]={0,-2,4,-8,16,-32,64,-128};
+ /* Exercise both zero signs and fractional ST(0) independently of TOP. */
+ const double st0_samples[]={0.0,-0.0,-0.5,0.5};
  for(unsigned width=2;width<=4;width*=2)for(unsigned group=6;group<=7;group++)
  for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)
- for(unsigned k=0;k<(width==2?7u:9u);k++)for(unsigned available=0;available<=width;available++){
+ for(unsigned k=0;k<(width==2?7u:9u);k++)for(unsigned available=0;available<=width;available++)
+ for(unsigned sample=0;sample<=sizeof st0_samples/sizeof *st0_samples;sample++){
   unsigned short_read=available<width;
   unsigned op=width==2?0xde:0xda;
   uint32_t bits=(uint32_t)divisors[k];
@@ -842,12 +845,14 @@ static void x87_fidiv_memory_fixture(void){
   unsigned flags=(mask&127u)^((mask&128u)?127u:0u);
   cflag=flags&1;zflag=flags>>1&1;sflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
   memcpy(fp,values,sizeof fp);
+  double st0=sample?st0_samples[sample-1]:values[top];
+  fp[top]=st0;
   for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
   r[0]=base+size-available;ip=base;fault=0;
   uint32_t registers[8];memcpy(registers,r,sizeof r);
-  double expected[8];memcpy(expected,values,sizeof expected);
-  double numerator=group==6?values[top]:(double)divisors[k];
-  double denominator=group==6?(double)divisors[k]:values[top];
+  double expected[8];memcpy(expected,values,sizeof expected);expected[top]=st0;
+  double numerator=group==6?st0:(double)divisors[k];
+  double denominator=group==6?(double)divisors[k]:st0;
   int ok=!short_read&&((mask>>top)&1u)&&denominator!=0;
   if(ok)expected[top]=numerator/denominator;
   assert(fp_step(op,0)==ok&&!!fault==short_read&&ip==base+1);
