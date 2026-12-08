@@ -823,15 +823,20 @@ static void rep_scas_restart_fixture(void){
 /* LEA computes an address without reading guest data; FS is ignored. */
 static void lea_restart_fixture(void){
  uint8_t code[8];stack=calloc(1,STACKSIZE);assert(stack);image=code;base=0x400000;
- for(unsigned fs=0;fs<2;fs++)for(unsigned g=0;g<8;g++)for(unsigned form=0;form<4;form++)for(unsigned seed=0;seed<4;seed++){
+ for(unsigned fs=0;fs<2;fs++)for(unsigned g=0;g<8;g++)for(unsigned form=0;form<10;form++)for(unsigned seed=0;seed<4;seed++){
   unsigned flags=(unsigned[]){0,127,42,85}[seed],len=0;uint32_t address;
   for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j*0x101u;
+  if(form>=4){r[4]=0xffffff80u;r[5]=0xfffffff0u;}
   if(fs)code[len++]=0x64;
   code[len++]=0x8d;
   if(form==0){code[len++]=(uint8_t)((g<<3)|5);address=0xfedcba98u;for(unsigned j=0;j<4;j++)code[len++]=(uint8_t)(address>>(8*j));}
   else if(form==1){code[len++]=(uint8_t)(0x40|(g<<3));code[len++]=0x80;address=r[0]-128u;}
   else if(form==2){code[len++]=(uint8_t)(0x84|(g<<3));code[len++]=0x8b;uint32_t disp=0xfedcba98u;for(unsigned j=0;j<4;j++)code[len++]=(uint8_t)(disp>>(8*j));address=r[3]+(r[1]<<2)+disp;}
-  else{code[len++]=(uint8_t)((g<<3)|4);code[len++]=0xcd;uint32_t disp=0x80000000u;for(unsigned j=0;j<4;j++)code[len++]=(uint8_t)(disp>>(8*j));address=(r[1]<<3)+disp;}
+  else if(form==3){code[len++]=(uint8_t)((g<<3)|4);code[len++]=0xcd;uint32_t disp=0x80000000u;for(unsigned j=0;j<4;j++)code[len++]=(uint8_t)(disp>>(8*j));address=(r[1]<<3)+disp;}
+  /* SIB index 4 means no index at every scale, not ESP as an index. */
+  else if(form<8){code[len++]=(uint8_t)((g<<3)|4);code[len++]=(uint8_t)(((form-4)<<6)|0x24);address=r[4];}
+  else if(form==8){code[len++]=(uint8_t)(0x40|(g<<3)|5);code[len++]=0x7f;address=r[5]+127u;}
+  else{code[len++]=(uint8_t)(0x80|(g<<3)|5);code[len++]=0x30;code[len++]=0;code[len++]=0;code[len++]=0;address=r[5]+48u;}
   uint32_t before[8],expected[8];memcpy(before,r,sizeof before);memcpy(expected,r,sizeof expected);expected[g]=address;
   uint8_t original[8];memcpy(original,code,len);stack[32]=0xa5;
   cflag=flags&1;zflag=flags>>1&1;sflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
