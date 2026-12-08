@@ -861,6 +861,25 @@ class ShiftProofShape(unittest.TestCase):
 
 
 class ShiftReceiptFilename(unittest.TestCase):
+    def test_reserved_windows_names(self):
+        from pathlib import Path
+        from unittest.mock import patch
+        from tools.factory_intake import read_shift_proof
+        reserved = ["CON", "PRN", "AUX", "NUL"] + [
+            f"{prefix}{i}" for prefix in ("COM", "LPT") for i in range(1, 10)]
+        for name in reserved:
+            for stem in (name, name.lower(), name.title()):
+                for suffix in (".json", ".proof.json"):
+                    with self.subTest(name=stem + suffix), patch("tools.factory_intake.read") as reader:
+                        with self.assertRaisesRegex(ValueError, "shift receipt filename"):
+                            read_shift_proof(Path("archive"), {"receipt": stem + suffix})
+                        reader.assert_not_called()
+        for name in ("r61-shift-summary.json", "COM10.json", "LPT0.json",
+                     "console.json", "nul-safe.json", "x.CON.json"):
+            with self.subTest(name=name), patch("tools.factory_intake.read", return_value={"ok": True}) as reader:
+                self.assertEqual(read_shift_proof(Path("archive"), {"receipt": name}), {"ok": True})
+                reader.assert_called_once_with(Path("archive") / name)
+
     def test_filename(self):
         from pathlib import Path
         from unittest.mock import patch
