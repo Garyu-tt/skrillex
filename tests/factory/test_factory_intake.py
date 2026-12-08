@@ -2,8 +2,9 @@
 import copy
 import json
 import unittest
+import tempfile
 from pathlib import Path
-from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, build_queue
+from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, build_queue, read_batch
 
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
 
@@ -173,3 +174,27 @@ class BatchQueue(unittest.TestCase):
                 changed = plan(backend={**hashes, path: "different"})
                 self.assertTrue(ids.isdisjoint(t["id"] for t in changed["tasks"]))
         self.assertTrue(ids.isdisjoint(t["id"] for t in plan(commit="runtime-b")["tasks"]))
+
+
+class BatchParsing(unittest.TestCase):
+    def test_valid_arrays(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            for requests in ([], [{"isa": "rv64", "kind": "helper", "value": "fadd_d"}]):
+                with self.subTest(requests=requests):
+                    path.write_text(json.dumps(requests), encoding="utf-8")
+                    self.assertEqual(read_batch(path), requests)
+
+    def test_invalid_array_or_duplicate_fields(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            for raw in ('null', '{}', 'true', '42', '"batch"',
+                        '[{"isa":"rv64","isa":"amd64","kind":"opcode","value":"90"}]',
+                        '[{"isa":"rv64","kind":"helper","kind":"helper","value":"fadd_d"}]',
+                        '[{"isa":"rv64","kind":"helper","value":"a","value":"b"}]',
+                        r'[{"isa":"rv64","\u0069sa":"amd64","kind":"opcode","value":"90"}]',
+                        r'[{"isa":"rv64","kind":"helper","value":"a","valu\u0065":"b"}]'):
+                with self.subTest(raw=raw):
+                    path.write_text(raw, encoding="utf-8")
+                    with self.assertRaises(ValueError):
+                        read_batch(path)
