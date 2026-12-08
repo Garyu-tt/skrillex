@@ -345,6 +345,33 @@ static uint32_t kernel_fixture_call(const char*name,const uint32_t*args,unsigned
  for(unsigned i=0;i<n;i++)write32(sp+4*i,args[i]);
  uint32_t token=kernel_export(name);assert(token&&api_call(token,1)==1&&!fault&&r[4]==sp+4*n);return r[0];
 }
+/* Fixed-size system-info outputs must not change before a complete call frame. */
+static void system_info_frame_fixture(void){
+ const char *names[]={"GetSystemInfo","GetStartupInfoA","GetStartupInfoW"};
+ const uint32_t system_words[]={0,4096,0x10000,0x7ffeffff,1,1,586,65536,6};
+ const uint32_t startup_words[]={68,0,0,0,0,0,0,0,0,0,0,0,0,0,UINT32_MAX,UINT32_MAX,UINT32_MAX};
+ base=0x400000;size=128;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);
+ fault=0;import_count=api_calls=0;memset(r,0,sizeof r);
+ for(unsigned kind=0;kind<3;kind++)for(unsigned direct=0;direct<2;direct++){
+  unsigned len=kind?68:36,offset=direct?0:4,bytes=offset+4;
+  uint32_t token=kernel_export(names[kind]);assert(token);
+  for(unsigned cut=0;cut<len+5;cut++){
+   if(cut==4&&direct)continue;
+   memset(image,0xa5,size);uint8_t expected[128];memcpy(expected,image,size);
+   uint32_t output=base+16,next=base+4;fault=0;
+   if(cut<4){r[4]=BASESTACK+STACKSIZE-offset-cut;if(!direct)write32(r[4],next);}
+   else if(cut==4){r[4]=BASESTACK-4;write32(BASESTACK,output);}
+   else{r[4]=BASESTACK+STACKSIZE-bytes;if(!direct)write32(r[4],next);write32(r[4]+offset,base+size-(cut-5));}
+   ip=base+8;last_error=123;uint32_t saved[8];memcpy(saved,r,sizeof r);unsigned calls=api_calls;
+   assert(!api_call(token,direct)&&fault&&last_error==123&&ip==base+8&&api_calls==calls&&!memcmp(saved,r,sizeof r)&&!memcmp(image,expected,size));
+   fault=0;r[4]=BASESTACK+STACKSIZE-bytes;if(!direct)write32(r[4],next);write32(r[4]+offset,output);
+   const uint32_t *words=kind?startup_words:system_words;
+   for(unsigned j=0;j<len;j++)expected[16+j]=(uint8_t)(words[j/4]>>(8*(j%4)));
+   assert(api_call(token,direct)==1&&!fault&&r[0]==0&&r[4]==BASESTACK+STACKSIZE&&ip==(direct?base+8:next)&&api_calls==calls+1&&last_error==123&&!memcmp(image,expected,size));
+  }
+ }
+ free(image);free(stack);image=stack=NULL;size=0;fault=0;
+}
 static void file_fixture(void){
  char path[512];
  assert(resource_path("models\\gta3.img",path,sizeof path)&&!strcmp(path,"models/gta3.img"));
@@ -819,4 +846,4 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();system_info_frame_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
