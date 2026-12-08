@@ -819,4 +819,269 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+static void environment_strings_frame_fixture(void){
+ const char*names[]={"GetEnvironmentStringsA","GetEnvironmentStringsW"};
+ base=0x400000;size=128;image=calloc(1,size);stack=calloc(1,STACKSIZE);heap=calloc(1,HEAPSIZE);assert(image&&stack&&heap);
+ fault=0;import_count=api_calls=0;memset(r,0,sizeof r);
+ for(unsigned k=0;k<2;k++){
+  uint32_t token=kernel_export(names[k]);assert(token);
+  for(unsigned cut=0;cut<4;cut++){
+   uint32_t end=BASESTACK+STACKSIZE;memset(heap+0x3fc,0xa5,12);fault=0;
+   r[4]=end-cut;r[0]=0x12345678;ip=base+8;last_error=123;
+   uint32_t saved[8];memcpy(saved,r,sizeof r);unsigned calls=api_calls;
+   uint8_t expected[12];memcpy(expected,heap+0x3fc,12);
+   assert(!api_call(token,0)&&fault&&ip==base+8&&last_error==123&&api_calls==calls&&!memcmp(saved,r,sizeof r)&&!memcmp(expected,heap+0x3fc,12));
+   fault=0;r[4]=end-4;write32(r[4],base+4);memset(expected+4,0,4);
+   assert(api_call(token,0)==1&&!fault&&ip==base+4&&r[4]==end&&r[0]==HEAPBASE+0x400&&last_error==123&&api_calls==calls+1&&!memcmp(expected,heap+0x3fc,12));
+  }
+  memset(heap+0x3fc,0xa5,12);fault=0;r[4]=BASESTACK+STACKSIZE;ip=base+8;unsigned calls=api_calls;
+  uint8_t expected[12];memset(expected,0xa5,sizeof expected);memset(expected+4,0,4);
+  assert(api_call(token,1)==1&&!fault&&r[4]==BASESTACK+STACKSIZE&&ip==base+8&&r[0]==HEAPBASE+0x400&&last_error==123&&api_calls==calls+1&&!memcmp(expected,heap+0x3fc,12));
+ }
+ free(image);free(stack);free(heap);image=stack=heap=NULL;size=0;fault=0;
+}
+/* A pre-existing interpreter fault must not clear the guest environment buffer. */
+static void environment_preexisting_fault_fixture(void){
+ base=0x400000;size=128;image=calloc(1,size);stack=calloc(1,STACKSIZE);heap=calloc(1,HEAPSIZE);assert(image&&stack&&heap);
+ fault=0;import_count=api_calls=0;
+ for(unsigned wide=0;wide<2;wide++)for(unsigned iscall=0;iscall<2;iscall++)for(unsigned pattern=0;pattern<16;pattern++){
+  uint32_t token=kernel_export(wide?"GetEnvironmentStringsW":"GetEnvironmentStringsA");assert(token);
+  uint8_t expected[0x500];memset(heap,0xa0+pattern,sizeof expected);memcpy(expected,heap,sizeof expected);
+  memset(r,0,sizeof r);r[0]=0x12345678;r[4]=BASESTACK+STACKSIZE-4;write32(r[4],base+4);
+  uint32_t saved[8];memcpy(saved,r,sizeof saved);ip=base+8;last_error=123;unsigned calls=api_calls;fault=1;
+  assert(!api_call(token,iscall)&&fault&&ip==base+8&&last_error==123&&api_calls==calls&&!memcmp(r,saved,sizeof r)&&!memcmp(heap,expected,sizeof expected));
+  fault=0;memset(expected+0x400,0,4);
+  assert(api_call(token,iscall)==1&&!fault&&ip==(iscall?base+8:base+4)&&r[4]==BASESTACK+STACKSIZE-(iscall?4:0)&&r[0]==HEAPBASE+0x400&&last_error==123&&api_calls==calls+1&&!memcmp(heap,expected,sizeof expected));
+ }
+ free(image);free(stack);free(heap);image=stack=heap=NULL;size=0;fault=0;
+}
+static void free_environment_argument_fault_fixture(void){
+ base=0x400000;size=64;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);
+ const uint32_t end=BASESTACK+STACKSIZE,sentinel=0x13579bdf;
+ uint32_t saved_error=last_error;
+ for(unsigned wide=0;wide<2;wide++)for(unsigned iscall=0;iscall<2;iscall++){
+  uint32_t token=kernel_export(wide?"FreeEnvironmentStringsW":"FreeEnvironmentStringsA");assert(token);
+  unsigned offset=iscall?0:4;
+  for(unsigned available=0;available<4;available++)for(unsigned good=0;good<2;good++){
+   fault=0;memset(r,0,sizeof r);r[4]=end-offset-available;r[0]=0xabcdef12;ip=base+4;last_error=sentinel;
+   uint32_t sp=r[4],prior=api_calls;
+   if(offset)write32(sp,base+8);
+   assert(!fault&&!api_call(token,iscall)&&fault);
+   assert(last_error==sentinel&&r[4]==sp&&r[0]==0xabcdef12&&ip==base+4&&api_calls==prior);
+   fault=0;sp=end-offset-4;r[4]=sp;if(offset)write32(sp,base+8);
+   write32(sp+offset,good?HEAPBASE+0x400:HEAPBASE+0x404);
+   assert(!fault&&api_call(token,iscall)==1&&!fault);
+   assert(r[0]==good&&last_error==(good?sentinel:87u)&&r[4]==end&&ip==(iscall?base+4:base+8)&&api_calls==prior+1);
+  }
+ }
+ last_error=saved_error;free(image);free(stack);image=stack=NULL;size=0;fault=0;
+}
+static void free_environment_return_fixture(void){
+ base=0x400000;size=64;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);
+ for(unsigned wide=0;wide<2;wide++)for(unsigned good=0;good<2;good++){
+  uint32_t token=kernel_export(wide?"FreeEnvironmentStringsW":"FreeEnvironmentStringsA");assert(token);
+  fault=0;memset(r,0,sizeof r);r[4]=base-4;r[0]=0xabcdef12;ip=base+8;last_error=123;
+  uint32_t value=good?HEAPBASE+0x400:HEAPBASE+0x404;write32(base,value);unsigned calls=api_calls;
+  uint32_t saved[8];memcpy(saved,r,sizeof r);
+  assert(!api_call(token,0)&&fault&&last_error==123&&ip==base+8&&api_calls==calls&&!memcmp(saved,r,sizeof r)&&read32(base)==value);
+  fault=0;r[4]=BASESTACK+STACKSIZE-8;write32(r[4],base+12);write32(r[4]+4,value);
+  assert(api_call(token,0)==1&&!fault&&r[4]==BASESTACK+STACKSIZE&&ip==base+12&&r[0]==good&&last_error==(good?123u:87u)&&api_calls==calls+1);
+ }
+ free(image);free(stack);image=stack=NULL;size=0;fault=0;
+}
+static void commandline_frame_fixture(void){
+ const char *names[]={"GetCommandLineA","GetCommandLineW"};
+ const char cmd[]="\"C:\\games\\Grand Theft Auto San Andreas\\gta_sa.exe\"";
+ base=0x400000;size=256;image=calloc(1,size);stack=calloc(1,STACKSIZE);heap=calloc(1,HEAPSIZE);assert(image&&stack&&heap);
+ fault=0;import_count=api_calls=0;
+ for(unsigned wide=0;wide<2;wide++)for(unsigned pattern=0;pattern<4;pattern++)for(unsigned cut=0;cut<8;cut++){
+  uint8_t expected[1024];memset(heap,0xa5+pattern,sizeof expected);memcpy(expected,heap,sizeof expected);
+  for(unsigned j=0;j<8;j++)r[j]=j+100;
+  uint32_t token=kernel_export(names[wide]),next=base+4;assert(token);
+  r[4]=cut<4?BASESTACK+STACKSIZE-cut:BASESTACK-(cut-3);
+  uint32_t saved[8];memcpy(saved,r,sizeof r);ip=base+8;last_error=123;fault=0;unsigned calls=api_calls;
+  assert(!api_call(token,0)&&fault&&ip==base+8&&last_error==123&&api_calls==calls&&!memcmp(r,saved,sizeof r)&&!memcmp(heap,expected,sizeof expected));
+  fault=0;r[4]=BASESTACK+STACKSIZE-4;write32(r[4],next);
+  unsigned off=wide?0x200:0x100;
+  for(unsigned j=0;j<sizeof cmd;j++){expected[off+j*(wide?2:1)]=(uint8_t)cmd[j];if(wide)expected[off+2*j+1]=0;}
+  assert(api_call(token,0)==1&&!fault&&ip==next&&r[4]==BASESTACK+STACKSIZE&&r[0]==HEAPBASE+off&&api_calls==calls+1&&last_error==123&&!memcmp(heap,expected,sizeof expected));
+  memset(heap,0x33,sizeof expected);memset(expected,0x33,sizeof expected);
+  for(unsigned j=0;j<sizeof cmd;j++){expected[off+j*(wide?2:1)]=(uint8_t)cmd[j];if(wide)expected[off+2*j+1]=0;}
+  r[4]=BASESTACK+STACKSIZE;ip=base+8;
+  assert(api_call(token,1)==1&&!fault&&ip==base+8&&r[4]==BASESTACK+STACKSIZE&&r[0]==HEAPBASE+off&&api_calls==calls+2&&last_error==123&&!memcmp(heap,expected,sizeof expected));
+ }
+ free(image);free(stack);free(heap);image=stack=heap=NULL;size=0;fault=0;
+}
+static void commandline_free_preexisting_fault_fixture(void){
+ const char*names[]={"GetCommandLineA","GetCommandLineW","FreeEnvironmentStringsA","FreeEnvironmentStringsW"};
+ const char cmd[]="\"C:\\games\\Grand Theft Auto San Andreas\\gta_sa.exe\"";
+ base=0x400000;size=128;image=calloc(1,size);stack=calloc(1,STACKSIZE);heap=calloc(1,HEAPSIZE);assert(image&&stack&&heap);
+ fault=0;import_count=api_calls=0;
+ for(unsigned k=0;k<4;k++)for(unsigned iscall=0;iscall<2;iscall++)for(unsigned good=0;good<2;good++)for(unsigned pattern=0;pattern<8;pattern++){
+  uint32_t token=kernel_export(names[k]);assert(token);
+  unsigned argc=k>=2,frame=4*(argc+!iscall),off=k==0?0x100:0x200;
+  uint32_t end=BASESTACK+STACKSIZE,sp=end-frame;
+  uint8_t expected[0x500],stack_before[16];memset(heap,0xa0+pattern,sizeof expected);memcpy(expected,heap,sizeof expected);
+  memset(stack+STACKSIZE-16,0x79,16);
+  fault=0;if(!iscall)write32(sp,base+4);if(argc)write32(sp+4*!iscall,good?HEAPBASE+0x400:HEAPBASE+0x404);
+  memcpy(stack_before,stack+STACKSIZE-16,sizeof stack_before);
+  for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
+  r[4]=sp;ip=base+8;last_error=123;uint32_t saved[8];memcpy(saved,r,sizeof saved);unsigned calls=api_calls;fault=1;
+  assert(!api_call(token,iscall)&&fault&&ip==base+8&&last_error==123&&api_calls==calls&&!memcmp(saved,r,sizeof r)&&!memcmp(expected,heap,sizeof expected)&&!memcmp(stack_before,stack+STACKSIZE-16,sizeof stack_before));
+  fault=0;
+  if(!argc)for(unsigned j=0;j<sizeof cmd;j++){expected[off+j*(k?2:1)]=(uint8_t)cmd[j];if(k)expected[off+2*j+1]=0;}
+  assert(api_call(token,iscall)==1&&!fault&&ip==(iscall?base+8:base+4)&&r[4]==end&&r[0]==(argc?good:HEAPBASE+off)&&last_error==(argc&&!good?87u:123u)&&api_calls==calls+1&&!memcmp(expected,heap,sizeof expected)&&!memcmp(stack_before,stack+STACKSIZE-16,sizeof stack_before));
+  for(unsigned j=1;j<8;j++)if(j!=4)assert(r[j]==saved[j]);
+ }
+ free(image);free(stack);free(heap);image=stack=heap=NULL;size=0;fault=0;
+}
+/* All three synthetic time APIs must refuse a partially mapped 64-bit output. */
+static void time_output_preflight_fixture(void){
+ const char*names[]={"GetSystemTimeAsFileTime","QueryPerformanceCounter","QueryPerformanceFrequency"};
+ uint8_t data[32],expected[32];
+ base=0x400000;image=data;stack=calloc(1,STACKSIZE);assert(stack);
+ import_count=api_calls=0;
+ for(unsigned k=0;k<3;k++){
+  uint32_t token=kernel_export(names[k]);assert(token);
+  for(unsigned direct=0;direct<2;direct++)for(unsigned j=0;j<4;j++)for(unsigned available=0;available<8;available++){
+   steps=(unsigned[]){0,1,429496730u,UINT32_MAX}[j];
+   memset(data,0xa5,sizeof data);size=8+available;
+   uint32_t sp=BASESTACK+STACKSIZE-32;
+   if(!direct)write32(sp,0x400123);
+   write32(sp+(direct?0:4),base+8);
+   r[0]=0x12345678;r[4]=sp;ip=0x400045;last_error=0xabcdef;
+   unsigned calls=api_calls;fault=0;
+   assert(api_call(token,direct)==0&&fault);
+   assert(r[0]==0x12345678&&r[4]==sp&&ip==0x400045&&api_calls==calls&&last_error==0xabcdef);
+   memset(expected,0xa5,sizeof expected);assert(!memcmp(data,expected,sizeof data));
+   size=16;fault=0;
+   assert(api_call(token,direct)==1&&!fault);
+   uint64_t value=k==0?UINT64_C(133801632000000000)+(uint64_t)steps*100:k==1?(uint64_t)steps*10:UINT64_C(1000000);
+   for(unsigned b=0;b<8;b++)expected[8+b]=(uint8_t)(value>>(8*b));
+   assert(!memcmp(data,expected,sizeof data));
+   assert(r[0]==(k?1u:0u)&&r[4]==sp+(direct?4:8)&&ip==(direct?0x400045u:0x400123u)&&api_calls==calls+1&&last_error==0xabcdef);
+  }
+ }
+ free(stack);image=stack=NULL;size=0;fault=0;steps=0;
+}
+/* Validate the complete timer API frame before touching its output. */
+static void time_frame_preflight_fixture(void){
+ const char*names[]={"GetSystemTimeAsFileTime","QueryPerformanceCounter","QueryPerformanceFrequency"};
+ uint8_t data[32],expected[32];
+ base=0x400000;image=data;size=sizeof data;stack=calloc(1,STACKSIZE);assert(stack);
+ import_count=api_calls=0;steps=429496730u;
+ for(unsigned k=0;k<3;k++)for(unsigned direct=0;direct<2;direct++){
+  uint32_t token=kernel_export(names[k]);assert(token);
+  for(unsigned cut=0;cut<5;cut++){
+   if(cut==4&&direct)continue;
+   memset(data,0xa5,sizeof data);memset(expected,0xa5,sizeof expected);
+   unsigned offset=direct?0:4;uint32_t next=base+4,output=base+8;
+   fault=0;
+   if(cut<4){r[4]=BASESTACK+STACKSIZE-offset-cut;if(!direct)write32(r[4],next);}
+   else{r[4]=BASESTACK-4;write32(BASESTACK,output);}
+   r[0]=0x12345678;ip=base+16;last_error=0xabcdef;
+   uint32_t saved[8];memcpy(saved,r,sizeof saved);unsigned calls=api_calls;
+   assert(!api_call(token,direct)&&fault&&ip==base+16&&last_error==0xabcdef&&api_calls==calls&&!memcmp(saved,r,sizeof r)&&!memcmp(data,expected,sizeof data));
+   fault=0;r[4]=BASESTACK+STACKSIZE-offset-4;if(!direct)write32(r[4],next);write32(r[4]+offset,output);
+   uint64_t value=k==0?UINT64_C(133801632000000000)+(uint64_t)steps*100:k==1?(uint64_t)steps*10:UINT64_C(1000000);
+   for(unsigned j=0;j<8;j++)expected[8+j]=(uint8_t)(value>>(8*j));
+   assert(api_call(token,direct)==1&&!fault&&r[0]==(k?1u:0u)&&r[4]==BASESTACK+STACKSIZE&&ip==(direct?base+16:next)&&api_calls==calls+1&&last_error==0xabcdef&&!memcmp(data,expected,sizeof data));
+  }
+ }
+ free(stack);image=stack=NULL;size=0;fault=0;steps=0;
+}
+static void set_last_error_frame_fixture(void){
+ base=0x400000;size=256;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);
+ fault=0;import_count=api_calls=0;
+ uint32_t token=kernel_export("SetLastError");assert(token);
+ const uint32_t values[]={0,1,0xffffffffu,0x80000000u,0x12345678u};
+ for(unsigned v=0;v<sizeof values/sizeof *values;v++)for(unsigned direct=0;direct<2;direct++){
+  unsigned offset=direct?0:4,bytes=offset+4;uint32_t next=base+16;uint8_t frame[8]={0};
+  for(unsigned j=0;j<offset;j++)frame[j]=next>>(8*j);
+  for(unsigned j=0;j<4;j++)frame[offset+j]=values[v]>>(8*j);
+  for(unsigned avail=0;avail<=bytes;avail++){
+   if(avail==bytes&&direct)continue;
+   fault=0;memset(r,0x5a,sizeof r);
+   if(avail<bytes){memcpy(stack+STACKSIZE-avail,frame,avail);r[4]=BASESTACK+STACKSIZE-avail;}
+   else{memcpy(stack,frame+offset,4);r[4]=BASESTACK-4;}
+   ip=base+8;last_error=0xabcdef01u;uint32_t saved[8];memcpy(saved,r,sizeof r);unsigned calls=api_calls;
+   assert(!api_call(token,direct)&&fault&&last_error==0xabcdef01u&&ip==base+8&&api_calls==calls&&!memcmp(saved,r,sizeof r));
+   fault=0;r[4]=BASESTACK+STACKSIZE-bytes;memcpy(stack+STACKSIZE-bytes,frame,bytes);
+   assert(api_call(token,direct)==1&&!fault&&last_error==values[v]&&r[0]==0&&r[4]==BASESTACK+STACKSIZE&&ip==(direct?base+8:next)&&api_calls==calls+1);
+  }
+ }
+ free(image);free(stack);image=stack=NULL;size=0;fault=0;
+}
+static void version_frame_fixture(void){
+ uint8_t data[320],saved[320];base=0x400000;image=data;stack=calloc(1,STACKSIZE);assert(stack);
+ const uint32_t end=BASESTACK+STACKSIZE;
+ for(unsigned wide=0;wide<2;wide++)for(unsigned direct=0;direct<2;direct++)for(unsigned ext=0;ext<2;ext++)for(unsigned mode=0;mode<4;mode++){
+  if(direct&&mode==2)continue;
+  uint32_t token=kernel_export(wide?"GetVersionExW":"GetVersionExA");assert(token);
+  unsigned basic=wide?276:148,q=basic+(ext?8:0),offset=direct?0:4;
+  memset(data,0xa5,sizeof data);size=sizeof data;fault=0;memset(r,0,sizeof r);
+  uint32_t sp=end-offset-4,p=base+8;
+  if(mode==0){sp=end-offset-3;if(offset)write32(sp,base+4);}
+  else if(mode==2){sp=base-4;p=base+8;write32(base,p);write32(p,q);}
+  else {if(offset)write32(sp,base+4);write32(sp+offset,p);write32(p,q);size=mode==1?11:8+q-1;}
+  assert(!fault);memcpy(saved,data,sizeof data);r[4]=sp;r[0]=0x12345678;ip=base+4;last_error=123;unsigned calls=api_calls;
+  assert(!api_call(token,direct)&&fault&&r[4]==sp&&r[0]==0x12345678&&ip==base+4&&last_error==123&&api_calls==calls&&!memcmp(data,saved,sizeof data));
+  fault=0;size=sizeof data;sp=end-offset-4;r[4]=sp;if(offset)write32(sp,base+4);write32(sp+offset,p);write32(p,q);
+  memcpy(saved,data,sizeof data);memset(saved+8,0,q);saved[8]=(uint8_t)q;saved[9]=(uint8_t)(q>>8);saved[12]=5;saved[16]=1;saved[20]=0x28;saved[21]=0x0a;saved[24]=2;if(ext)saved[8+basic+6]=1;
+  assert(api_call(token,direct)==1&&!fault&&r[4]==end&&r[0]==1&&ip==base+4&&last_error==123&&api_calls==calls+1&&!memcmp(data,saved,sizeof data));
+ }
+ free(stack);image=stack=NULL;size=0;fault=0;
+}
+static void version_mapped_fault_size_fixture(void){
+ uint8_t data[320],expected[320],saved_stack[8];uint32_t saved[8];
+ base=0x400000;image=data;stack=calloc(1,STACKSIZE);assert(stack);
+ const uint32_t end=BASESTACK+STACKSIZE,p=base+8,next=base+16;
+ for(unsigned wide=0;wide<2;wide++)for(unsigned direct=0;direct<2;direct++){
+  unsigned basic=wide?276:148,extended=basic+8;
+  const uint32_t sizes[]={0,1,basic-1,basic,basic+1,extended-1,extended,extended+1,UINT32_MAX};
+  uint32_t token=kernel_export(wide?"GetVersionExW":"GetVersionExA");assert(token);
+  for(unsigned k=0;k<sizeof sizes/sizeof sizes[0];k++){
+   uint32_t q=sizes[k];unsigned valid=q==basic||q==extended;
+   memset(data,0xa5,sizeof data);size=valid?sizeof data:12;fault=0;
+   memset(stack+STACKSIZE-8,0x5a,8);for(unsigned j=0;j<8;j++)r[j]=0x11223300u+j;
+   r[4]=end-(direct?4:8);if(!direct)write32(r[4],next);write32(end-4,p);write32(p,q);
+   assert(!fault);memcpy(saved,r,sizeof saved);memcpy(saved_stack,stack+STACKSIZE-8,8);memcpy(expected,data,sizeof expected);
+   ip=base+4;last_error=123;unsigned calls=api_calls;fault=1;
+   assert(!api_call(token,direct)&&fault&&ip==base+4&&last_error==123&&api_calls==calls&&!memcmp(saved,r,sizeof saved)&&!memcmp(expected,data,sizeof data)&&!memcmp(saved_stack,stack+STACKSIZE-8,8));
+   fault=0;
+   if(valid){memset(expected+8,0,q);expected[8]=(uint8_t)q;expected[9]=(uint8_t)(q>>8);expected[12]=5;expected[16]=1;expected[20]=0x28;expected[21]=0x0a;expected[24]=2;if(q==extended)expected[8+basic+6]=1;}
+   saved[0]=valid;saved[4]=end;
+   assert(api_call(token,direct)==1&&!fault&&ip==(direct?base+4:next)&&last_error==(valid?123u:122u)&&api_calls==calls+1&&!memcmp(saved,r,sizeof saved)&&!memcmp(expected,data,sizeof data)&&!memcmp(saved_stack,stack+STACKSIZE-8,8));
+  }
+ }
+ free(stack);image=stack=NULL;size=0;fault=0;
+}
+static void pure_api_return_fixture(void){
+ const char*names[]={"GetVersion","GetTickCount","GetLastError","GetCurrentProcessId","GetCurrentThreadId","GetCurrentProcess","GetCurrentThread","GetProcessHeap","GetThreadLocale","GetUserDefaultLCID","GetSystemDefaultLCID","GetUserDefaultLangID","GetSystemDefaultLangID","GetACP","GetOEMCP","IsDebuggerPresent"};
+ base=0x400000;size=64;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);
+ import_count=api_calls=0;const uint32_t end=BASESTACK+STACKSIZE,next=base+16;
+ for(unsigned pattern=0;pattern<4;pattern++){
+  steps=(unsigned[]){0,99,100,UINT32_MAX}[pattern];
+  uint32_t error=(uint32_t[]){0,1,0x80000000u,UINT32_MAX}[pattern];
+  const uint32_t values[]={0x0a280105u,steps/100,error,1,1,0xffffffffu,0xfffffffeu,HEAPBASE,0x409,0x409,0x409,0x409,0x409,1252,437,0};
+  for(unsigned k=0;k<sizeof names/sizeof *names;k++){
+   uint32_t token=kernel_export(names[k]);assert(token);
+   for(unsigned cut=0;cut<8;cut++){
+    fault=0;memset(stack,0x5a,8);memset(stack+STACKSIZE-8,0xa5,8);
+    for(unsigned j=0;j<8;j++)r[j]=0x12345600u+j;
+    r[4]=cut<4?end-cut:BASESTACK-(cut-3);ip=base+8;last_error=error;
+    uint32_t saved[8];memcpy(saved,r,sizeof saved);unsigned calls=api_calls;
+    uint8_t low[8],high[8];memcpy(low,stack,8);memcpy(high,stack+STACKSIZE-8,8);
+    assert(!api_call(token,0)&&fault&&ip==base+8&&last_error==error&&api_calls==calls&&!memcmp(saved,r,sizeof r)&&!memcmp(low,stack,8)&&!memcmp(high,stack+STACKSIZE-8,8));
+    fault=0;r[4]=end-4;write32(r[4],next);memcpy(high,stack+STACKSIZE-8,8);
+    saved[0]=values[k];saved[4]=end;
+    assert(api_call(token,0)==1&&!fault&&ip==next&&last_error==error&&api_calls==calls+1&&!memcmp(saved,r,sizeof r)&&!memcmp(low,stack,8)&&!memcmp(high,stack+STACKSIZE-8,8));
+    /* No stack return slot is required for the direct zero-argument form. */
+    r[4]=cut<4?end-cut:BASESTACK-(cut-3);saved[4]=r[4];ip=base+8;
+    assert(api_call(token,1)==1&&!fault&&ip==base+8&&last_error==error&&api_calls==calls+2&&!memcmp(saved,r,sizeof r)&&!memcmp(low,stack,8)&&!memcmp(high,stack+STACKSIZE-8,8));
+   }
+  }
+ }
+ free(image);free(stack);image=stack=NULL;size=0;fault=0;steps=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();set_last_error_frame_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();environment_strings_frame_fixture();environment_preexisting_fault_fixture();free_environment_argument_fault_fixture();free_environment_return_fixture();commandline_frame_fixture();commandline_free_preexisting_fault_fixture();time_output_preflight_fixture();time_frame_preflight_fixture();version_frame_fixture();version_mapped_fault_size_fixture();pure_api_return_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
