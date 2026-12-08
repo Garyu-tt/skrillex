@@ -5,7 +5,7 @@ import unittest
 import tempfile
 from unittest.mock import patch
 from pathlib import Path
-from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, build_queue, read_batch, audit, normalize_selector
+from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, build_queue, read_batch, audit, normalize_selector, main
 
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
 
@@ -19,6 +19,24 @@ class IntakeLookup(unittest.TestCase):
         for raw in ("","66 c1 eb","66 c1 2b 04","f0 66 c1 eb 04","c1 f0 04","66 c0 e8 04",
                     "d1 e0","66 48 d1 e0","66 c1 eb 04 90","d0 c0"):
             self.assertEqual(lookup(raw, REGISTRY), [])
+
+
+class DirectOpcodePreflight(unittest.TestCase):
+    def test_invalid_before_io(self):
+        for value in ("", " ", "0", "gg", "90" * 16, "90\u00a090", "90\n0", "é", "0x90"):
+            with self.subTest(value=value), patch("sys.argv", ["tool", "--archive", "archive", "--opcode", value]), patch("tools.factory_intake.read") as read_mock, patch("tools.factory_intake.audit") as audit_mock:
+                with self.assertRaises(ValueError):
+                    main()
+                read_mock.assert_not_called()
+                audit_mock.assert_not_called()
+
+    def test_valid_and_absent(self):
+        for value, expected in (("66 C1 EB 04", ["amd64.group2.immediate-register"]), ("90", []), ("90" * 15, []), (None, None)):
+            args = ["tool", "--archive", "archive"] + (["--opcode", value] if value is not None else [])
+            with self.subTest(value=value), patch("sys.argv", args), patch("tools.factory_intake.read", return_value=REGISTRY), patch("tools.factory_intake.audit", return_value={}) as audit_mock, patch("builtins.print") as out:
+                main()
+                audit_mock.assert_called_once()
+                self.assertEqual(json.loads(out.call_args.args[0]), {} if expected is None else {"matches": expected})
 
 
 class HelperIndex(unittest.TestCase):
