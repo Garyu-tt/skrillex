@@ -8,7 +8,7 @@ import sys
 import tempfile
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
 spec = importlib.util.spec_from_file_location("packer", Path(__file__).resolve().parents[1] / "tools/exoboot/pack_launcher.py")
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
@@ -381,4 +381,53 @@ with tempfile.TemporaryDirectory() as tmp:
     with patch.object(sys,'argv',[spec.origin,str(src),str(dst)]):
         m.main()
     assert dst.read_bytes()==expected
+# An output stream can fail opening, writing, or closing. No success is
+# reported; input bytes and link topology remain unchanged. Output bytes
+# after a write/close failure are deliberately not guaranteed.
+if hasattr(os, 'symlink') and os.name != 'nt':
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        src, dst, alias = root/'raw.bin', root/'packed.bin', root/'output-link'
+        raw = b'R'*19
+        src.write_bytes(raw)
+        dst.write_bytes(b'old')
+        alias.symlink_to(dst.name)
+        expected = m.pack(raw)
+        real_open = Path.open
+        for phase in ('open', 'write', 'close'):
+            dst.write_bytes(b'old')
+            error = OSError('injected output '+phase+' failure')
+            stream = MagicMock()
+            stream.__enter__.return_value = stream
+            stream.write.return_value = len(expected)
+            if phase == 'write':
+                stream.write.side_effect = error
+            if phase == 'close':
+                stream.__exit__.side_effect = error
+            def open_path(path, mode='r', *args, **kwargs):
+                if path == alias and mode == 'wb':
+                    if phase == 'open':
+                        raise error
+                    return stream
+                return real_open(path, mode, *args, **kwargs)
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with patch.object(sys, 'argv', [m.__file__, str(src), str(alias)]), patch.object(Path, 'open', autospec=True, side_effect=open_path) as opened, redirect_stdout(stdout), redirect_stderr(stderr):
+                try:
+                    m.main()
+                except SystemExit as exc:
+                    assert exc.code == 2, stderr.getvalue()
+                else:
+                    raise AssertionError('output I/O failure reported success')
+                opened.assert_any_call(alias, mode='wb')
+            assert stdout.getvalue() == '' and stderr.getvalue().splitlines()[-1].endswith(': error: cannot write packed launcher: '+str(error))
+            if phase == 'open':
+                stream.write.assert_not_called()
+                assert dst.read_bytes() == b'old'
+            else:
+                stream.write.assert_called_once_with(expected)
+                stream.__exit__.assert_called_once()
+            assert src.read_bytes() == raw and alias.is_symlink() and os.readlink(alias) == dst.name
+        with patch.object(sys, 'argv', [m.__file__, str(src), str(alias)]):
+            m.main()
+        assert dst.read_bytes() == expected and src.read_bytes() == raw and alias.is_symlink()
 print("Exoboot launcher packaging: PASS")
