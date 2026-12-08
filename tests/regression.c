@@ -819,4 +819,23 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+static void procaddress_frame_fixture(void){
+ uint8_t data[64],saved[64];base=0x400000;image=data;stack=calloc(1,STACKSIZE);assert(stack);
+ const uint32_t end=BASESTACK+STACKSIZE;
+ for(unsigned direct=0;direct<2;direct++)for(unsigned mode=0;mode<10;mode++){
+  if(direct&&mode==8)continue;
+  memset(data,0xa5,sizeof data);memcpy(data+16,"GetTickCount",13);memcpy(data+61,"Get",3);size=sizeof data;fault=0;import_count=0;
+  uint32_t token=kernel_export("GetProcAddress");assert(token);unsigned offset=direct?0:4;
+  uint32_t sp=end-offset-8;
+  if(mode<8){sp=end-offset-mode;if(offset)write32(sp,base+12);if(mode>=4)write32(sp+offset,KERNEL32_HANDLE);}
+  else if(mode==8){sp=base-4;write32(base,KERNEL32_HANDLE);write32(base+4,base+16);}
+  else{if(offset)write32(sp,base+12);write32(sp+offset,KERNEL32_HANDLE);write32(sp+offset+4,base+61);}
+  assert(!fault);memcpy(saved,data,sizeof data);memset(r,0,sizeof r);r[4]=sp;r[0]=0x12345678;ip=base+12;last_error=123;
+  unsigned calls=api_calls,count=import_count;
+  assert(!api_call(token,direct)&&fault&&r[4]==sp&&r[0]==0x12345678&&ip==base+12&&last_error==123&&api_calls==calls&&import_count==count&&!memcmp(data,saved,sizeof data));
+  fault=0;sp=end-offset-8;r[4]=sp;if(offset)write32(sp,base+12);write32(sp+offset,KERNEL32_HANDLE);write32(sp+offset+4,base+16);
+  assert(api_call(token,direct)==1&&!fault&&r[4]==end&&r[0]==APITOKEN+4*count&&ip==base+12&&last_error==123&&api_calls==calls+1&&import_count==count+1&&!strcmp(imports[count].name,"GetTickCount")&&!memcmp(data,saved,sizeof data));
+ }
+ free(stack);image=stack=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();procaddress_frame_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
