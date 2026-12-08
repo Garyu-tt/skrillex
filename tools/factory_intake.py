@@ -188,11 +188,24 @@ def validate_requests(requests):
             validate_artifact_query(value)
 
 
+def family_index(registry):
+    """Require unambiguous family identity for reports and queues alike."""
+    families = registry.get("families")
+    require(isinstance(families, list), "registry family list")
+    indexed = {}
+    for family in families:
+        require(isinstance(family, dict), "registry family entry")
+        identity = family.get("id")
+        require(isinstance(identity, str) and identity, "registry family ID")
+        require(identity not in indexed, "duplicate family ID")
+        indexed[identity] = family
+    return indexed
+
+
 def build_queue(requests, index, paths, registry, runtime_hashes, runtime_commit):
     """Plan candidates only, using exact ISA-specific selectors and a stable identity."""
     validate_requests(requests)
-    families = {f["id"]: f for f in registry["families"]}
-    require(len(families) == len(registry["families"]), "duplicate family ID")
+    families = family_index(registry)
     tasks = {}
     artifact_index = None
     for req in requests:
@@ -273,6 +286,7 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
         validate_requests(batch)
     require(isinstance(registry, dict) and type(registry.get("schema")) is int and
             registry["schema"] == 1, "unknown registry schema")
+    family_index(registry)
     queue_requested = batch is not None or all_helpers
     runtime_commit = git(root, "rev-parse", "HEAD") if queue_requested else None
     receipt = read_pinned(archive / "manifest.json", registry["manifest_sha256"])
