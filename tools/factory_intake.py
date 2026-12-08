@@ -191,6 +191,28 @@ def build_queue(requests, index, paths, registry, runtime_hashes, runtime_commit
     return {"schema": 1, "scope": "planning_only", "requests": len(requests),
             "tasks": ordered, "task_count": len(ordered), "runtime_admitted": 0}
 
+def validate_manifest_header(receipt, registry):
+    require(isinstance(receipt, dict), "manifest document type")
+    require(all(key in receipt for key in ("source_commit", "source_tree", "bundle_sha256", "source_license", "kind", "coverage", "source_history_commits")), "manifest document fields")
+    for key in ("source_commit", "source_tree", "bundle_sha256", "source_license"):
+        require(receipt[key] == registry[key], "archive " + key)
+    require(receipt["kind"] == "immutable_factory_archive_not_runtime", "archive boundary")
+
+
+def validate_manifest_counts(receipt, cov):
+    """Require exact JSON integer counts in the untrusted archive manifest."""
+    counts = receipt.get("coverage")
+    require(isinstance(counts, dict), "manifest coverage type")
+    for manifest_key, coverage_key in (("qualified", "qualified_names"),
+                                       ("catalog", "catalog_helpers"),
+                                       ("remaining", "remaining_count")):
+        value = counts.get(manifest_key)
+        require(type(value) is int and value >= 0, "manifest coverage count type")
+        require(value == cov[coverage_key], "manifest coverage counts")
+    history = receipt.get("source_history_commits")
+    require(type(history) is int and history > 0, "manifest source history count type")
+
+
 def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_helpers=False):
     if batch is not None:
         validate_requests(batch)
@@ -198,18 +220,14 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
             normalize_selector(req["isa"], req["kind"], req["value"])
     require(registry["schema"] == 1, "unknown registry schema")
     receipt = read(archive / "manifest.json")
-    for key in ("source_commit", "source_tree", "bundle_sha256", "source_license"):
-        require(receipt[key] == registry[key], "archive " + key)
-    require(receipt["kind"] == "immutable_factory_archive_not_runtime", "archive boundary")
+    validate_manifest_header(receipt, registry)
     bundle = archive / "factory-r112.bundle"
     require(sha(bundle) == registry["bundle_sha256"], "bundle hash")
     require(sha(archive / "coverage.json") == registry["coverage_sha256"], "coverage hash")
     cov = read(archive / "coverage.json")
     # Validate the coverage shape before dereferencing any fields.
     index = helper_index(cov)
-    require(receipt["coverage"]["qualified"] == cov["qualified_names"] and
-            receipt["coverage"]["catalog"] == cov["catalog_helpers"] and
-            receipt["coverage"]["remaining"] == cov["remaining_count"], "manifest coverage counts")
+    validate_manifest_counts(receipt, cov)
     # Unbundle into a disposable bare repository. Do not check out or run any source.
     with tempfile.TemporaryDirectory(prefix="skr-factory-intake-") as tmp:
         subprocess.run(["git", "init", "--bare", "-q", tmp], check=True)
