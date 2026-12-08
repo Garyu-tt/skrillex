@@ -5,9 +5,34 @@ import unittest
 import tempfile
 from unittest.mock import patch
 from pathlib import Path
-from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, build_queue, read_batch, audit, normalize_selector
+from tools.factory_intake import read, helper_index, lookup, lookup_helper, lookup_artifact, build_queue, read_batch, audit, normalize_selector
 
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
+
+
+class EvidenceJSON(unittest.TestCase):
+    def test_duplicate_evidence_fields(self):
+        malformed = (
+            '{"schema": 2, "schema": 1}',
+            '{"coverage": {"qualified": 1, "qualified": 0}}',
+            '{"qualified": {"helper": "R1", "helper": "R2"}}',
+            '{"evidence": [{"revision": "R1", "revision": "R1"}]}',
+            r'{"schema": 2, "\u0073chema": 1}',
+            '{"metadata": {"counts": {"model_proven": 1, "model_proven": 2}}}',
+            '{"families": [{"id": "a", "id": "b"}]}',
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "evidence.json"
+            for raw in malformed:
+                with self.subTest(raw=raw):
+                    path.write_text(raw, encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "duplicate evidence field"):
+                        read(path)
+            valid = {"schema": 1, "coverage": {"qualified": 1},
+                     "evidence": [{"revision": "R1"}, {"revision": "R2"}],
+                     "qualified": {"helper": "R1"}}
+            path.write_text(json.dumps(valid), encoding="utf-8")
+            self.assertEqual(read(path), valid)
 
 class IntakeLookup(unittest.TestCase):
     def test_current_blocker(self):
