@@ -84,11 +84,31 @@ def lookup_helper(name, index):
                             "runtime_admitted": False})
 
 
-def lookup_artifact(name, paths):
-    """Discover exact paths or basenames in the pinned tree; not a proof of support."""
+def validate_artifact(name):
     require(isinstance(name, str) and name and not name.startswith("/") and
             all(part not in ("", ".", "..") for part in name.split("/")),
             "invalid artifact query")
+
+
+def normalize_selector(isa, kind, value):
+    if (isa, kind) == ("rv64", "helper"):
+        return value
+    if (isa, kind) == ("amd64", "opcode"):
+        try:
+            raw = bytes.fromhex(value)
+        except ValueError as exc:
+            raise ValueError("invalid opcode hex") from exc
+        require(0 < len(raw) <= 15, "opcode length")
+        return raw.hex()
+    if (isa, kind) == ("any", "artifact"):
+        validate_artifact(value)
+        return value
+    raise ValueError("unsupported ISA/selector pair")
+
+
+def lookup_artifact(name, paths):
+    """Discover exact paths or basenames in the pinned tree; not a proof of support."""
+    validate_artifact(name)
     matches = [path for path in paths
                if path == name or ("/" not in name and path.rsplit("/", 1)[-1] == name)]
     return [{"path": path, "status": "source_candidate_only",
@@ -103,6 +123,7 @@ def build_queue(requests, index, paths, registry, runtime_hashes, runtime_commit
     tasks = {}
     for req in requests:
         isa, kind, value = req["isa"], req["kind"], req["value"]
+        value = normalize_selector(isa, kind, value)
         targets = []
         if (isa, kind) == ("rv64", "helper"):
             result = lookup_helper(value, index)
@@ -111,12 +132,6 @@ def build_queue(requests, index, paths, registry, runtime_hashes, runtime_commit
                         ["license_review", "runtime_abi_mapping", "runtime_requalification"] if status == "factory_qualified"
                         else ["factory_qualification"] if status == "not_qualified" else ["discover_contract"])]
         elif (isa, kind) == ("amd64", "opcode"):
-            try:
-                raw = bytes.fromhex(value)
-            except ValueError as exc:
-                raise ValueError("invalid opcode hex") from exc
-            require(0 < len(raw) <= 15, "opcode length")
-            value = raw.hex()
             matches = lookup(value, registry)
             targets = [("family", f, "candidate", ["license_review", "runtime_abi_mapping",
                        "runtime_requalification"]) for f in matches]
@@ -150,6 +165,10 @@ def build_queue(requests, index, paths, registry, runtime_hashes, runtime_commit
             "tasks": ordered, "task_count": len(ordered), "runtime_admitted": 0}
 
 def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_helpers=False):
+    if batch is not None:
+        validate_requests(batch)
+        for req in batch:
+            normalize_selector(req["isa"], req["kind"], req["value"])
     require(registry["schema"] == 1, "unknown registry schema")
     receipt = read(archive / "manifest.json")
     for key in ("source_commit", "source_tree", "bundle_sha256", "source_license"):
