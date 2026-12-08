@@ -253,3 +253,54 @@ class BatchSelectorPreflight(unittest.TestCase):
         self.assertEqual(normalize_selector("amd64","opcode","90"*15),"90"*15)
         self.assertEqual(normalize_selector("rv64","helper","UNKNOWN"),"UNKNOWN")
         self.assertEqual(normalize_selector("any","artifact","missing/file.h"),"missing/file.h")
+
+
+class BatchByteLimit(unittest.TestCase):
+    def test_actual_limit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            limit = 16 * 1024 * 1024
+            for length in (limit - 1, limit, limit + 1):
+                with self.subTest(length=length):
+                    path.write_bytes(b"[]" + b" " * (length - 2))
+                    if length <= limit:
+                        self.assertEqual(read_batch(path), [])
+                    else:
+                        with patch("tools.factory_intake.json.loads", side_effect=AssertionError("parsed oversized batch")) as parser:
+                            with self.assertRaisesRegex(ValueError, "batch file exceeds byte limit"):
+                                read_batch(path)
+                            parser.assert_not_called()
+
+    def test_byte_count_not_character_count(self):
+        requests = [{"isa":"any", "kind":"artifact", "value":"é"}]
+        raw = json.dumps(requests, ensure_ascii=False).encode("utf-8")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            path.write_bytes(raw)
+            with patch("tools.factory_intake.MAX_BATCH_BYTES", len(raw)):
+                self.assertEqual(read_batch(path), requests)
+            with patch("tools.factory_intake.MAX_BATCH_BYTES", len(raw)-1):
+                with self.assertRaisesRegex(ValueError, "batch file exceeds byte limit"):
+                    read_batch(path)
+
+    def test_read_is_bounded(self):
+        from unittest.mock import MagicMock
+        path = MagicMock()
+        stream = path.open.return_value.__enter__.return_value
+        stream.read.return_value = b" " * 129
+        with patch("tools.factory_intake.MAX_BATCH_BYTES", 128):
+            with self.assertRaisesRegex(ValueError, "batch file exceeds byte limit"):
+                read_batch(path)
+        path.open.assert_called_once_with("rb")
+        stream.read.assert_called_once_with(129)
+
+    def test_existing_refusals_and_retry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            for raw in (b'null', b'[{"isa":"rv64","isa":"amd64"}]', b'\xff', b'[{"isa":"rv64","kind":"helper","value":42}]'):
+                with self.subTest(raw=raw):
+                    path.write_bytes(raw)
+                    with self.assertRaises(ValueError):
+                        read_batch(path)
+            path.write_bytes(b'[{"isa":"rv64","kind":"helper","value":"fadd_d"}]')
+            self.assertEqual(read_batch(path)[0]["value"], "fadd_d")
