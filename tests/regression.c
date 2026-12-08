@@ -822,22 +822,30 @@ static void rep_scas_restart_fixture(void){
 /* FCOMPP compares ST(0)/ST(1) and pops twice only when both are occupied.
  * This is the binary64 reference model, not native x87 exception delivery. */
 static void x87_fcompp_matrix(void){
- static const double pairs[][2]={{-2,3},{3,-2},{7,7},{-0.0,0.0},{NAN,1},{1,NAN},{INFINITY,-INFINITY}};
- uint8_t code[1]={0xd9};image=code;base=0x400000;size=sizeof code;
+ static const struct {uint64_t a,b;unsigned cc;} vectors[]={
+  {0x3ff0000000000000ULL,0x4000000000000000ULL,0x0100},
+  {0x4000000000000000ULL,0x3ff0000000000000ULL,0},
+  {0x8000000000000000ULL,0,0x4000},
+  {0x7ff8000000000042ULL,0x3ff0000000000000ULL,0x4500},
+  {0x3ff0000000000000ULL,0x7ff8000000000042ULL,0x4500},
+  {0xfff0000000000000ULL,0x7ff0000000000000ULL,0x0100},
+  {0x401c000000000000ULL,0x401c000000000000ULL,0x4000},
+  {0x7ff0000000000000ULL,0xfff0000000000000ULL,0},
+  {0xc000000000000000ULL,0x4008000000000000ULL,0x0100},
+  {0x4008000000000000ULL,0xc000000000000000ULL,0}
+ };
+ uint8_t code[]={0xd9};image=code;base=0x400000;size=sizeof code;
  for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)
- for(unsigned c=0;c<sizeof pairs/sizeof pairs[0];c++){
-  unsigned next=(top+1)&7,bits=(1u<<top)|(1u<<next);
-  double before[8];for(unsigned j=0;j<8;j++)before[j]=(double)j+10;
-  before[top]=pairs[c][0];before[next]=pairs[c][1];memcpy(fp,before,sizeof fp);
-  fp_top=top;fp_mask=mask;fp_control=0x37f;
-  uint16_t old=(mask&1)?0xaaaa:0x5555;fp_status=old;ip=base;fault=0;
-  int ready=(mask&bits)==bits;
-  assert(fp_step(0xde,0)==ready&&!fault&&ip==base+1);
-  double a=before[top],b=before[next];
-  unsigned cmp=(isnan(a)||isnan(b))?0x4500u:a<b?0x100u:a==b?0x4000u:0;
-  assert(fp_status==(ready?((old&~0x4500u)|cmp):old)&&fp_control==0x37f);
-  assert(fp_top==((top+(ready?2:0))&7)&&fp_mask==(ready?(mask&~bits):mask));
-  assert(!memcmp(fp,before,sizeof fp));
+ for(unsigned i=0;i<sizeof vectors/sizeof vectors[0];i++)for(unsigned seed=0;seed<2;seed++){
+  unsigned next=(top+1)&7,pair=(1u<<top)|(1u<<next),present=(mask&pair)==pair;
+  uint64_t before[8];for(unsigned j=0;j<8;j++)before[j]=0x3ff0000000000000ULL+j;
+  before[top]=vectors[i].a;before[next]=vectors[i].b;memcpy(fp,before,sizeof fp);
+  fp_top=top;fp_mask=mask;fp_status=seed?0xffff:0x002a;fp_control=0x37f;
+  unsigned sw=fp_status;ip=base;fault=0;
+  assert(fp_step(0xde,0)==(present!=0)&&!fault&&ip==base+1);
+  assert(fp_top==(present?(top+2)&7:top)&&fp_mask==(present?mask&~pair:mask));
+  assert(fp_status==(present?(sw&~0x4500u)|vectors[i].cc:sw)&&fp_control==0x37f);
+  assert(!memcmp(fp,before,sizeof fp)&&code[0]==0xd9);
  }
  memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
  image=NULL;size=0;fault=0;
