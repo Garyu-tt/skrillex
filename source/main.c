@@ -1262,6 +1262,25 @@ static int fp_step(unsigned op,unsigned fs){unsigned m=byte(),g=m>>3&7,k=m&7;dou
  if(op==0xd8||op==0xdc||op==0xda||op==0xde){unsigned w=op==0xdc?8:op==0xde?2:4;p=ptr(o.addr,w);if(!p||!fp_has(0))return 0;if(op==0xd8){float x;memcpy(&x,p,4);v=x;}else if(op==0xdc)memcpy(&v,p,8);else v=w==2?(int16_t)le16(p):(int32_t)le32(p);if(g==2||g==3){fp_compare(fp_get(0),v);return g==2||fp_pop();}if(!fp_arith(g,fp_get(0),v,&z))return 0;fp_put(0,z);return 1;}
  return 0;
 }
+/* Probe every mapping first; then perform ordered copies (stack aliasing is legal). */
+static int enter32(unsigned v,unsigned m){
+  unsigned level=m&31;
+  uint32_t frame=gs(r[4],4),sp=frame,bp=r[5];
+  if(!ptr(frame,4))return 0;
+  for(unsigned j=1;j<level;j++){
+   bp=gs(bp,4);sp=gs(sp,4);
+   if(!ptr(bp,4)||!ptr(sp,4))return 0;
+  }
+  if(level){sp=gs(sp,4);if(!ptr(sp,4))return 0;}
+  uint32_t final_sp=gs(sp,v);
+  if(!ptr(final_sp,4))return 0;
+  write32(frame,r[5]);sp=frame;bp=r[5];
+  for(unsigned j=1;j<level;j++){
+   bp=gs(bp,4);sp=gs(sp,4);write32(sp,read32(bp));
+  }
+  if(level){sp=gs(sp,4);write32(sp,frame);}
+  r[5]=frame;r[4]=final_sp;return 1;
+}
 static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0,repeat=0;Operand o;if(fault)return 0;for(unsigned p=0;p<4&&(op==0x64||op==0x66||op==0xf2||op==0xf3);p++){if(op==0x64)fs=1;else if(op==0x66)os16=1;else repeat=op;op=byte();if(fault)return 0;}if(op>=0xa4&&op<=0xaf&&(op<0xa8||op>0xa9)){
  unsigned width=(op&1)?(os16?2:4):1;uint32_t count=repeat?r[1]:1;
  if(count>1048576u){report("String operation limit at %08x count=%u\n",start,count);return 0;}
@@ -1327,13 +1346,10 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  case 0x9e:v=r[0]>>8;cflag=v&1;pflag=v>>2&1;aflag=v>>4&1;zflag=v>>6&1;sflag=v>>7&1;break;
  case 0x9f:v=2|cflag|(pflag<<2)|(aflag<<4)|(zflag<<6)|(sflag<<7);put8((Operand){1,4,0},v);break;
  case 0xc2:v=imm16();ip=pop();r[4]=ga(r[4],v);break;case 0xc3:ip=pop();break;case 0xc9:r[4]=r[5];r[5]=pop();break;
- case 0xc8: /* ENTER imm16, imm8: 32-bit frame, nesting level zero only. */
+ case 0xc8: /* ENTER imm16, imm8: 32-bit frame, all nesting levels. */
   v=imm16();m=byte();if(fault){ip=start;goto completed;}
-  if(fs||(m&31)){ip=start;goto unsupported;}
-  a=gs(r[4],4);b=gs(a,v);
-  /* Probe both the saved frame and the final stack position before writing. */
-  if(!ptr(a,4)||!ptr(b,4)){ip=start;goto completed;}
-  write32(a,r[5]);r[5]=a;r[4]=b;break;
+  if(fs){ip=start;goto unsupported;}
+  if(!enter32(v,m)){ip=start;goto completed;}break;
  case 0xa0:v=imm();put8((Operand){1,0,0},get8((Operand){0,0,fs?ga(v,TEBBASE):v}));break;
  case 0xa2:v=imm();put8((Operand){0,0,fs?ga(v,TEBBASE):v},r[0]);break;
  case 0xa1:v=imm();r[0]=read32(fs?ga(v,TEBBASE):v);break;case 0xa3:v=imm();write32(fs?ga(v,TEBBASE):v,r[0]);break;
