@@ -824,6 +824,8 @@ static void logical_alu_fixture(void){
  unsigned old[]={zflag,sflag,cflag,oflag,pflag,aflag,dflag};
  const uint32_t samples[]={0,1,0x7f,0x80,0xff,0x100,0x7fff,0x8000,0xffff,0x10000,0x7fffffff,0x80000000u,0xffffffffu,0xaaaaaaaau,0x55555555u};
  const unsigned groups[]={1,4,6};
+ /* Independent condition truth table: index Z | S<<1 | P<<2, CF=OF=0. */
+ const unsigned cc_truth[]={0xaaaa,0x6a5a,0x59aa,0x595a,0xa6aa,0x665a,0x55aa,0x555a};
  for(unsigned width=8;width<=32;width*=2){
   uint32_t mask=width==32?UINT32_MAX:(UINT32_C(1)<<width)-1;
   unsigned n=width==8?256:sizeof samples/sizeof samples[0];
@@ -836,6 +838,8 @@ static void logical_alu_fixture(void){
     cflag=oflag=1;zflag=expected!=0;sflag=!sign;pflag=!parity;aflag=df;dflag=df;
     uint32_t actual=width==8?alu8(g,a,b):width==16?alu16(g,a,b):alu(g,a,b);
     assert(actual==expected&&!cflag&&!oflag&&zflag==(expected==0)&&sflag==sign&&pflag==parity&&dflag==df);
+    unsigned truth=cc_truth[(expected==0)|(sign<<1)|(parity<<2)];
+    for(unsigned cc=0;cc<16;cc++)assert(condition(cc)==((truth>>cc)&1u));
    }
   }
  }
