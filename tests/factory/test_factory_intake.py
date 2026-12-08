@@ -875,3 +875,17 @@ class ShiftReceiptFilename(unittest.TestCase):
         with patch("tools.factory_intake.read", return_value={"ok": True}) as r:
             self.assertEqual(read_shift_proof(Path("archive"), {"receipt": "r61-shift-summary.json"}), {"ok": True})
             r.assert_called_once_with(Path("archive/r61-shift-summary.json"))
+
+    def test_reserved_device_names(self):
+        from tools.factory_intake import read_shift_proof
+        bad = ["CON.json", "prn.json", "Aux.extra.json", "nul.json"] + [
+            f"{prefix}{i}.json" for prefix in ("com", "LPT") for i in range(10)]
+        for name in bad:
+            with self.subTest(name=name), patch("tools.factory_intake.read") as r:
+                with self.assertRaisesRegex(ValueError, "shift receipt filename"):
+                    read_shift_proof(Path("archive"), {"receipt": name})
+                r.assert_not_called()
+        for name in ("r61-shift-summary.json", "COM10.json", "LPT-report.json", "console.json"):
+            with self.subTest(name=name), patch("tools.factory_intake.read", return_value={"ok": True}) as r:
+                self.assertEqual(read_shift_proof(Path("archive"), {"receipt": name}), {"ok": True})
+                r.assert_called_once_with(Path("archive") / name)
