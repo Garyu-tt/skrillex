@@ -821,10 +821,11 @@ static void rep_scas_restart_fixture(void){
 }
 static void aad_immediate_restart_fixture(void){
  uint8_t code[4];image=code;base=0x400000;
- for(unsigned prefix=0;prefix<4;prefix++)for(unsigned radix=0;radix<256;radix++){
-  unsigned len=0;if(prefix&1)code[len++]=0x66;if(prefix&2)code[len++]=0x64;
+ for(unsigned prefix=0;prefix<5;prefix++)for(unsigned radix=0;radix<256;radix++)for(unsigned seed=0;seed<128;seed++){
+  unsigned len=0;if(prefix==4){code[len++]=0x64;code[len++]=0x66;}else{if(prefix&1)code[len++]=0x66;if(prefix&2)code[len++]=0x64;}
   code[len++]=0xd5;code[len++]=(uint8_t)radix;
-  unsigned seed=(radix+prefix)&127,ah=(radix*3+prefix)&255,al=(radix*5+17)&255;
+  uint8_t original[4];memcpy(original,code,len);
+  unsigned ah=(radix*3+prefix)&255,al=(radix*5+17)&255;
   for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
   r[0]=0xabcd0000u|(ah<<8)|al;
   cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
@@ -834,6 +835,7 @@ static void aad_immediate_restart_fixture(void){
   size=len-1;ip=base;fault=0;
   assert(!step()&&fault&&ip==base);
   assert(!memcmp(before,r,sizeof before)&&steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(!memcmp(original,code,len));
   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
   size=len;fault=0;
   unsigned expected=al,ones=0;
@@ -842,6 +844,10 @@ static void aad_immediate_restart_fixture(void){
   before[0]=0xabcd0000u|expected;
   assert(step()&&!fault&&ip==base+len&&steps==old_steps+1&&trace_count==old_trace+1);
   assert(!memcmp(before,r,sizeof before)&&zflag==(expected==0)&&sflag==(expected>>7)&&pflag==(1u-(ones&1u))&&dflag==(seed>>6&1));
+  /* CF and OF are architecturally undefined after AAD; only test the
+     trace's consistency with the actual modeled flags for these bits. */
+  trace_before[old_trace%TRACE_LEN]=(TraceEntry){base,base+len,0xd5,(cflag?1u:0u)|(expected==0?2u:0u)|(expected&128?4u:0u)|(oflag?8u:0u)};
+  assert(!memcmp(trace_before,trace_ring,sizeof trace_before)&&!memcmp(original,code,len));
  }
  image=NULL;size=0;fault=0;
 }
