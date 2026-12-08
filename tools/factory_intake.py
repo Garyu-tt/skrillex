@@ -271,7 +271,8 @@ def validate_manifest_counts(receipt, cov):
 def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_helpers=False):
     if batch is not None:
         validate_requests(batch)
-    require(registry["schema"] == 1, "unknown registry schema")
+    require(isinstance(registry, dict) and type(registry.get("schema")) is int and
+            registry["schema"] == 1, "unknown registry schema")
     queue_requested = batch is not None or all_helpers
     runtime_commit = git(root, "rev-parse", "HEAD") if queue_requested else None
     receipt = read_pinned(archive / "manifest.json", registry["manifest_sha256"])
