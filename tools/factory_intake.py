@@ -53,15 +53,18 @@ def git(path, *args):
     return subprocess.check_output(["git", "-C", str(path), *args], text=True).strip()
 
 
+def valid_helper_name(name):
+    return (isinstance(name, str) and bool(name) and name.isascii() and
+            all(c.isalnum() or c == "_" for c in name))
+
+
 def helper_index(cov):
     """Validate and index every named RV64 helper without importing factory code."""
     require(cov["schema"] == 1, "coverage schema")
     require(cov["scope"] == "bounded_helper_evidence_not_guest_isa_or_runtime_coverage", "coverage scope")
     qualified, remaining = cov["qualified"], cov["remaining"]
     require(isinstance(qualified, dict) and isinstance(remaining, list), "helper index types")
-    require(all(isinstance(n, str) and n and n.isascii() and
-                all(c.isalnum() or c == "_" for c in n)
-                for n in list(qualified) + remaining), "helper name")
+    require(all(valid_helper_name(n) for n in list(qualified) + remaining), "helper name")
     require(len(qualified) == cov["qualified_names"], "qualified count")
     require(len(set(remaining)) == len(remaining) == cov["remaining_count"], "remaining count")
     require(not set(qualified).intersection(remaining), "overlapping helpers")
@@ -89,6 +92,7 @@ def helper_index(cov):
 
 def lookup_helper(name, index):
     """Exact helper symbol only; never infer equivalence to another guest ISA."""
+    require(valid_helper_name(name), "invalid helper name")
     return index.get(name, {"isa": "rv64", "helper": name, "status": "unknown",
                             "runtime_admitted": False})
 
@@ -101,6 +105,7 @@ def validate_artifact(name):
 
 def normalize_selector(isa, kind, value):
     if (isa, kind) == ("rv64", "helper"):
+        require(valid_helper_name(value), "invalid helper name")
         return value
     if (isa, kind) == ("amd64", "opcode"):
         try:
@@ -174,6 +179,8 @@ def build_queue(requests, index, paths, registry, runtime_hashes, runtime_commit
             "tasks": ordered, "task_count": len(ordered), "runtime_admitted": 0}
 
 def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_helpers=False):
+    if helper is not None:
+        require(valid_helper_name(helper), "invalid helper name")
     if batch is not None:
         validate_requests(batch)
         for req in batch:
