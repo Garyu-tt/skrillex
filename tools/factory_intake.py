@@ -320,6 +320,12 @@ def main():
     p.add_argument("--batch", type=Path, help="JSON array of ISA-specific selectors (maximum 16 MiB UTF-8 file)")
     p.add_argument("--all-helpers", action="store_true", help="Plan the entire RV64 catalog")
     a = p.parse_args()
+    if a.opcode is not None:
+        try:
+            require(len(a.opcode) <= 4096, "opcode query length")
+            a.opcode = normalize_selector("amd64", "opcode", a.opcode)
+        except ValueError as exc:
+            p.error(str(exc))
     registry = read(a.root / "tools/factory-intake-r112.json")
     report = audit(a.root, a.archive, registry, a.helper, a.artifact,
                    read_batch(a.batch) if a.batch is not None else None, a.all_helpers)
