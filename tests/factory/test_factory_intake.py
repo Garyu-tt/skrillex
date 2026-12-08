@@ -184,7 +184,25 @@ class HelperIndex(unittest.TestCase):
                 audit(Path("."), Path("archive"), registry)
             run.assert_not_called()
         # Valid integer counts reach Git; the sentinel avoids executing any archive.
-        with patch("tools.factory_intake.read", side_effect=[{**receipt, "coverage": valid}, self.coverage]), patch("tools.factory_intake.sha", side_effect=["b", "v"]), patch("tools.factory_intake.subprocess.run", side_effect=RuntimeError("git reached")) as run:
+        with patch("tools.factory_intake.read", side_effect=[{**receipt, "coverage": valid, "source_history_commits": 1}, self.coverage]), patch("tools.factory_intake.sha", side_effect=["b", "v"]), patch("tools.factory_intake.subprocess.run", side_effect=RuntimeError("git reached")) as run:
+            with self.assertRaisesRegex(RuntimeError, "git reached"):
+                audit(Path("."), Path("archive"), registry)
+            run.assert_called_once()
+
+    def test_history_count_before_git(self):
+        registry = {"schema": 1, "source_commit": "c", "source_tree": "t",
+                    "bundle_sha256": "b", "source_license": "GPL-3.0-or-later",
+                    "coverage_sha256": "v"}
+        receipt = {**registry, "kind": "immutable_factory_archive_not_runtime",
+                   "coverage": {"qualified": 2, "catalog": 3, "remaining": 1}}
+        invalid = [receipt] + [{**receipt, "source_history_commits": value} for value in
+                              (None, True, False, 1.0, "1", 0, -1, [], {}, 2.5)]
+        for bad in invalid:
+            with self.subTest(bad=bad), patch("tools.factory_intake.read", side_effect=[bad, self.coverage]), patch("tools.factory_intake.sha", side_effect=["b", "v"]), patch("tools.factory_intake.subprocess.run") as run:
+                with self.assertRaisesRegex(ValueError, "source history count"):
+                    audit(Path("."), Path("archive"), registry)
+                run.assert_not_called()
+        with patch("tools.factory_intake.read", side_effect=[{**receipt, "source_history_commits": 1}, self.coverage]), patch("tools.factory_intake.sha", side_effect=["b", "v"]), patch("tools.factory_intake.subprocess.run", side_effect=RuntimeError("git reached")) as run:
             with self.assertRaisesRegex(RuntimeError, "git reached"):
                 audit(Path("."), Path("archive"), registry)
             run.assert_called_once()
