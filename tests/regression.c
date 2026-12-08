@@ -1056,4 +1056,34 @@ static void version_mapped_fault_size_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();set_last_error_frame_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();environment_strings_frame_fixture();environment_preexisting_fault_fixture();free_environment_argument_fault_fixture();free_environment_return_fixture();commandline_frame_fixture();commandline_free_preexisting_fault_fixture();time_output_preflight_fixture();time_frame_preflight_fixture();version_frame_fixture();version_mapped_fault_size_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+
+/* A seek must not move the host stream until the guest frame and output are readable. */
+static void file_seek_frame_output_fixture(void){
+ uint8_t data[64];base=0x400000;image=data;size=sizeof data;stack=calloc(1,STACKSIZE);assert(stack);
+ fault=0;import_count=api_calls=0;
+ FILE*f=tmpfile();assert(f);assert(fwrite("abcdef",1,6,f)==6);uint32_t h=file_adopt(f);assert(h!=UINT32_MAX);
+ for(unsigned ex=0;ex<2;ex++)for(unsigned direct=0;direct<2;direct++){
+  uint32_t token=kernel_export(ex?"SetFilePointerEx":"SetFilePointer");assert(token);
+  unsigned offset=direct?0:4,bytes=offset+(ex?20:16);uint32_t end=BASESTACK+STACKSIZE,out=base+56,next=base+4;
+  for(unsigned mode=0;mode<bytes+3;mode++){
+   if(mode==bytes&&direct)continue;
+   fault=0;size=sizeof data;memset(data,0xa5,sizeof data);memset(stack+STACKSIZE-24,0x5a,24);write32(out,0);assert(!fseek(f,2,SEEK_SET));
+   uint32_t args[5]={h,1,ex?0:out,ex?out:1,1};uint8_t frame[24]={0};
+   for(unsigned j=0;j<offset;j++)frame[j]=next>>(8*j);
+   for(unsigned k=0;k<(ex?5u:4u);k++)for(unsigned j=0;j<4;j++)frame[offset+4*k+j]=args[k]>>(8*j);
+   uint32_t sp=end-bytes;
+   if(mode<bytes){sp=end-mode;memcpy(stack+STACKSIZE-mode,frame,mode);}
+   else if(mode==bytes){sp=BASESTACK-4;memcpy(stack,frame+offset,bytes-offset);}
+   else{memcpy(stack+STACKSIZE-bytes,frame,bytes);if(mode==bytes+1)size=ex?63:59;}
+   for(unsigned j=0;j<8;j++)r[j]=0x11223300u+j;
+   r[4]=sp;ip=base+16;last_error=123;unsigned calls=api_calls;uint32_t saved[8];uint8_t before[64];memcpy(saved,r,sizeof saved);memcpy(before,data,sizeof before);
+   if(mode==bytes+2)fault=1;
+   assert(!api_call(token,direct)&&fault&&ftell(f)==2&&last_error==123&&ip==base+16&&api_calls==calls&&!memcmp(saved,r,sizeof saved)&&!memcmp(before,data,sizeof before));
+   fault=0;size=sizeof data;r[4]=end-bytes;memcpy(stack+STACKSIZE-bytes,frame,bytes);
+   assert(api_call(token,direct)==1&&!fault&&ftell(f)==3&&last_error==0&&r[4]==end&&r[0]==(ex?1u:3u)&&ip==(direct?base+16:next)&&api_calls==calls+1);
+   assert(read32(out)==(ex?3u:0u));if(ex)assert(read32(out+4)==0);
+  }
+ }
+ close_guest_files();free(stack);image=stack=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();set_last_error_frame_fixture();file_fixture();file_seek_frame_output_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();environment_strings_frame_fixture();environment_preexisting_fault_fixture();free_environment_argument_fault_fixture();free_environment_return_fixture();commandline_frame_fixture();commandline_free_preexisting_fault_fixture();time_output_preflight_fixture();time_frame_preflight_fixture();version_frame_fixture();version_mapped_fault_size_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
