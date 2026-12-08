@@ -822,9 +822,11 @@ static void rep_scas_restart_fixture(void){
 /* Register FST/FSTP: every logical destination, physical TOP and occupancy. */
 static void x87_fst_register_matrix(void){
  uint8_t code[1];image=code;base=0x400000;size=sizeof code;
+ /* The reference model stores binary64, not architectural 80-bit values. */
+ static const uint64_t payloads[]={UINT64_C(0),UINT64_C(0x8000000000000000),UINT64_C(0x7ff0000000000000),UINT64_C(0xfff0000000000000),UINT64_C(0x7ff8000000001234),UINT64_C(0xfff8000000004321),UINT64_C(1),UINT64_C(0xbfe0000000000000)};
  for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)
- for(unsigned k=0;k<8;k++)for(unsigned pop_word=0;pop_word<2;pop_word++){
-  double before[8];for(unsigned j=0;j<8;j++)before[j]=(double)(j+1)*-0.5;
+ for(unsigned k=0;k<8;k++)for(unsigned pop_word=0;pop_word<2;pop_word++)for(unsigned pattern=0;pattern<8;pattern++){
+  uint64_t before[8];for(unsigned j=0;j<8;j++)before[j]=payloads[(j+pattern)&7];
   memcpy(fp,before,sizeof fp);fp_top=top;fp_mask=mask;fp_status=0xa5a5;fp_control=0x37f;
   unsigned present=(mask>>top)&1,dest=(top+k)&7,expected_mask=mask,expected_top=top;
   if(present){before[dest]=before[top];expected_mask|=1u<<dest;if(pop_word){expected_mask&=~(1u<<top);expected_top=(top+1)&7;}}
