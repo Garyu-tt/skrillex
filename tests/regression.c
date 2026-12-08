@@ -345,6 +345,31 @@ static uint32_t kernel_fixture_call(const char*name,const uint32_t*args,unsigned
  for(unsigned i=0;i<n;i++)write32(sp+4*i,args[i]);
  uint32_t token=kernel_export(name);assert(token&&api_call(token,1)==1&&!fault&&r[4]==sp+4*n);return r[0];
 }
+/* Conversion must not write either output on an unreadable call frame or BOOL output. */
+static void conversion_frame_fixture(void){
+ base=0x400000;size=256;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);
+ fault=0;import_count=api_calls=0;memset(r,0,sizeof r);
+ for(unsigned wide=0;wide<2;wide++)for(unsigned direct=0;direct<2;direct++){
+  unsigned argc=wide?8:6,offset=direct?0:4,bytes=argc*4;
+  uint32_t token=kernel_export(wide?"WideCharToMultiByte":"MultiByteToWideChar");assert(token);
+  uint32_t args[]={1252,0,base+16,2,base+32,2,0,base+48};
+  for(unsigned cut=0;cut<bytes+1+(wide?4:0);cut++){
+   if(cut==bytes&&direct)continue;
+   memset(image,0xa5,size);image[16]=wide?0x00:0x80;image[17]=wide?0x26:'A';if(wide){image[18]='A';image[19]=0;}
+   uint8_t expected[256];memcpy(expected,image,size);fault=0;ip=base+8;last_error=123;
+   uint32_t bad[8];memcpy(bad,args,sizeof bad);
+   if(cut<bytes){r[4]=BASESTACK+STACKSIZE-offset-cut;if(!direct)write32(r[4],base+4);for(unsigned j=0;j<cut;j++)*ptr(r[4]+offset+j,1)=(uint8_t)(bad[j/4]>>(8*(j%4)));}
+   else if(cut==bytes){r[4]=BASESTACK-4;for(unsigned j=0;j<argc;j++)write32(r[4]+4+j*4,bad[j]);}
+   else{bad[7]=base+size-(cut-bytes-1);r[4]=BASESTACK+STACKSIZE-offset-bytes;if(!direct)write32(r[4],base+4);for(unsigned j=0;j<argc;j++)write32(r[4]+offset+j*4,bad[j]);}
+   assert(!fault);uint32_t saved[8];memcpy(saved,r,sizeof r);unsigned calls=api_calls;
+   assert(!api_call(token,direct)&&fault&&ip==base+8&&last_error==123&&api_calls==calls&&!memcmp(saved,r,sizeof r)&&!memcmp(expected,image,size));
+   fault=0;r[4]=BASESTACK+STACKSIZE-offset-bytes;if(!direct)write32(r[4],base+4);for(unsigned j=0;j<argc;j++)write32(r[4]+offset+j*4,args[j]);
+   if(wide){expected[32]='?';expected[33]='A';expected[48]=1;expected[49]=expected[50]=expected[51]=0;}else{expected[32]=0xac;expected[33]=0x20;expected[34]='A';expected[35]=0;}
+   assert(api_call(token,direct)&&!fault&&ip==(direct?base+8:base+4)&&last_error==123&&r[0]==2&&r[4]==BASESTACK+STACKSIZE&&api_calls==calls+1&&!memcmp(expected,image,size));
+  }
+ }
+ free(image);free(stack);image=stack=NULL;size=0;fault=0;
+}
 static void file_fixture(void){
  char path[512];
  assert(resource_path("models\\gta3.img",path,sizeof path)&&!strcmp(path,"models/gta3.img"));
@@ -819,4 +844,4 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();conversion_frame_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
