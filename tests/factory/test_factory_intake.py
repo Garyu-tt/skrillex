@@ -198,3 +198,23 @@ class BatchParsing(unittest.TestCase):
                     path.write_text(raw, encoding="utf-8")
                     with self.assertRaises(ValueError):
                         read_batch(path)
+
+    def test_shape_and_size_before_archive_audit(self):
+        good = {"isa": "rv64", "kind": "helper", "value": "fadd_d"}
+        cases = [([], True), ([good], True), ([good]*10000, True), ([good]*10001, False),
+                 ([None], False), ([[]], False), ([{}], False), ([{**good, "extra": 1}], False)]
+        for key in good:
+            cases.append(([dict((k,v) for k,v in good.items() if k != key)], False))
+            for val in (None, True, 1, [], {}, "", "x"*4097):
+                cases.append(([{**good,key:val}], False))
+            cases.append(([{**good,key:"x"*4096}], True))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"batch.json"
+            for requests, valid in cases:
+                with self.subTest(valid=valid, length=len(requests)):
+                    path.write_text(json.dumps(requests), encoding="utf-8")
+                    if valid:
+                        self.assertEqual(read_batch(path), requests)
+                    else:
+                        with self.assertRaises(ValueError):
+                            read_batch(path)
