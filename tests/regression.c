@@ -819,4 +819,119 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+
+/* Byte MOV faults must not mutate either operand or retire the instruction. */
+static void mov8_modrm_restart_fixture(void){
+ uint8_t code[6],data[1];stack=calloc(1,STACKSIZE);assert(stack);
+ for(unsigned dir=0;dir<2;dir++)for(unsigned g=0;g<8;g++)for(unsigned rm=0;rm<9;rm++){
+  unsigned len=2;code[0]=dir?0x8a:0x88;code[1]=(uint8_t)((g<<3)|(rm<8?(0xc0|rm):5));
+  if(rm==8)for(unsigned j=0;j<4;j++)code[len++]=(uint8_t)((BASESTACK+32)>>(8*j));
+  image=code;base=0x400000;stack[32]=0xa5;
+  for(unsigned j=0;j<8;j++)r[j]=0x11223344u+j*0x101u;
+  uint32_t before[8],expected[8];memcpy(before,r,sizeof before);memcpy(expected,r,sizeof expected);
+  cflag=1;zflag=0;sflag=1;oflag=0;pflag=1;aflag=0;dflag=1;
+  unsigned old_steps=steps,old_trace=trace_count;TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+  for(unsigned k=1;k<len;k++){
+   size=k;ip=base;fault=0;
+   assert(!step()&&fault&&ip==base&&!memcmp(r,before,sizeof before)&&stack[32]==0xa5);
+   assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+   assert(cflag&&!zflag&&sflag&&!oflag&&pflag&&!aflag&&dflag);
+  }
+  unsigned src=dir?rm:g,dst=dir?g:rm;
+  unsigned v=src==8?0xa5:(before[src&3]>>((src&4)?8:0))&255;
+  if(dst<8){unsigned shift=(dst&4)?8:0;expected[dst&3]=(expected[dst&3]&~(255u<<shift))|(v<<shift);}
+  size=len;ip=base;fault=0;
+  assert(step()&&!fault&&ip==base+len&&!memcmp(r,expected,sizeof expected));
+  assert(stack[32]==(dst==8?v:0xa5)&&steps==old_steps+1&&trace_count==old_trace+1);
+  assert(cflag&&!zflag&&sflag&&!oflag&&pflag&&!aflag&&dflag);
+  trace_before[old_trace%TRACE_LEN]=(TraceEntry){base,base+len,code[0],5};
+  assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
+ }
+ /* The exact same bytes are retried once the missing mapping is restored. */
+ for(unsigned dir=0;dir<2;dir++)for(unsigned g=0;g<8;g++){
+  base=0x400000;image=data;size=0;data[0]=0xa5;
+  uint8_t *ins=stack+64;ins[0]=dir?0x8a:0x88;ins[1]=(uint8_t)((g<<3)|5);
+  for(unsigned j=0;j<4;j++)ins[j+2]=(uint8_t)(base>>(8*j));
+  uint8_t saved[6];memcpy(saved,ins,sizeof saved);
+  for(unsigned j=0;j<8;j++)r[j]=0x11223344u+j*0x101u;
+  uint32_t before[8],expected[8];memcpy(before,r,sizeof before);memcpy(expected,r,sizeof expected);
+  unsigned shift=(g&4)?8:0,v=(before[g&3]>>shift)&255;
+  if(dir)expected[g&3]=(expected[g&3]&~(255u<<shift))|(0xa5u<<shift);
+  cflag=1;zflag=0;sflag=1;oflag=0;pflag=1;aflag=0;dflag=1;
+  unsigned old_steps=steps,old_trace=trace_count;TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+  ip=BASESTACK+64;fault=0;
+  assert(!step()&&fault&&ip==BASESTACK+64&&!memcmp(r,before,sizeof before));
+  assert(data[0]==0xa5&&!memcmp(saved,ins,sizeof saved)&&steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(cflag&&!zflag&&sflag&&!oflag&&pflag&&!aflag&&dflag);
+  size=1;fault=0;
+  assert(step()&&!fault&&ip==BASESTACK+70&&!memcmp(r,expected,sizeof expected));
+  assert(data[0]==(dir?0xa5:v)&&!memcmp(saved,ins,sizeof saved)&&steps==old_steps+1&&trace_count==old_trace+1);
+  assert(cflag&&!zflag&&sflag&&!oflag&&pflag&&!aflag&&dflag);
+  trace_before[old_trace%TRACE_LEN]=(TraceEntry){BASESTACK+64,BASESTACK+70,ins[0],5};
+  assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
+ }
+ free(stack);image=stack=NULL;size=0;fault=0;
+}
+/* C6/C7 writes only after the entire operand is available. Retry the same
+ * instruction after every missing ModRM, displacement or immediate byte. */
+static void mov_rm_immediate_restart_fixture(void){
+ uint8_t code[12];stack=calloc(1,STACKSIZE);assert(stack);
+ image=code;base=0x400000;
+ for(unsigned width=1;width<=4;width*=2)for(unsigned form=0;form<10;form++)for(unsigned seed=0;seed<4;seed++){
+  unsigned flags=(unsigned[]){0,127,42,85}[seed];
+  unsigned prefix=width==2,op=width==1?0xc6:0xc7,len=0;
+  uint32_t value=0x89abcdefu,target=BASESTACK+32;
+  if(prefix)code[len++]=0x66;
+  code[len++]=(uint8_t)op;
+  if(form<8)code[len++]=(uint8_t)(0xc0|form);
+  else if(form==8){code[len++]=0x40;code[len++]=0x10;}
+  else{code[len++]=0x05;for(unsigned j=0;j<4;j++)code[len++]=(uint8_t)(target>>(8*j));}
+  for(unsigned j=0;j<width;j++)code[len++]=(uint8_t)(value>>(8*j));
+  for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
+  if(form==8)r[0]=target-16;
+  uint32_t prior[8],expected[8];memcpy(prior,r,sizeof r);memcpy(expected,r,sizeof r);
+  if(form<8){
+   unsigned idx=width==1?form&3:form,shift=width==1&&form>=4?8:0;
+   uint32_t mask=width==1?0xffu:width==2?0xffffu:UINT32_MAX;
+   expected[idx]=(expected[idx]&~(mask<<shift))|((value&mask)<<shift);
+  }
+  memset(stack+24,0xa5,16);uint8_t saved[16];memcpy(saved,stack+24,sizeof saved);
+  uint8_t original[12];memcpy(original,code,len);
+  cflag=flags&1;zflag=flags>>1&1;sflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
+  TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+  unsigned old_steps=steps,old_trace=trace_count;
+  for(unsigned available=prefix+1;available<len;available++){
+   size=available;ip=base;fault=0;
+   assert(!step()&&fault&&ip==base);
+   assert(!memcmp(r,prior,sizeof prior)&&!memcmp(stack+24,saved,sizeof saved)&&!memcmp(code,original,len));
+   assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+   assert(cflag==(flags&1)&&zflag==(flags>>1&1)&&sflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+  }
+  size=len;ip=base;fault=0;
+  assert(step()&&!fault&&ip==base+len&&!memcmp(r,expected,sizeof expected)&&!memcmp(code,original,len));
+  if(form>=8)for(unsigned j=0;j<width;j++)saved[8+j]=(uint8_t)(value>>(8*j));
+  assert(!memcmp(stack+24,saved,sizeof saved));
+  assert(steps==old_steps+1&&trace_count==old_trace+1);
+  trace_before[old_trace%TRACE_LEN]=(TraceEntry){base,base+len,op,flags&15};
+  assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(cflag==(flags&1)&&zflag==(flags>>1&1)&&sflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+ }
+ /* Valid instruction with an unmapped or partially mapped destination. */
+ for(unsigned width=1;width<=4;width*=2){
+  unsigned len=0;if(width==2)code[len++]=0x66;
+  code[len++]=width==1?0xc6:0xc7;code[len++]=0x00;
+  for(unsigned j=0;j<width;j++)code[len++]=0x5a;
+  size=len;r[0]=BASESTACK+STACKSIZE-width+1;
+  memset(stack+STACKSIZE-4,0xa5,4);uint32_t prior[8];memcpy(prior,r,sizeof r);
+  unsigned old_steps=steps,old_trace=trace_count;TraceEntry before[TRACE_LEN];memcpy(before,trace_ring,sizeof before);
+  ip=base;fault=0;
+  assert(!step()&&fault&&ip==base&&!memcmp(r,prior,sizeof prior));
+  assert(steps==old_steps&&trace_count==old_trace&&!memcmp(before,trace_ring,sizeof before));
+  for(unsigned j=0;j<4;j++)assert(stack[STACKSIZE-4+j]==0xa5);
+  r[0]=BASESTACK+STACKSIZE-width;fault=0;
+  assert(step()&&!fault&&ip==base+len);
+  for(unsigned j=0;j<width;j++)assert(stack[STACKSIZE-width+j]==0x5a);
+ }
+ free(stack);image=stack=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());mov8_modrm_restart_fixture();mov_rm_immediate_restart_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
