@@ -1084,4 +1084,88 @@ static void pure_api_return_fixture(void){
  }
  free(image);free(stack);image=stack=NULL;size=0;fault=0;steps=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();set_last_error_frame_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();environment_strings_frame_fixture();environment_preexisting_fault_fixture();free_environment_argument_fault_fixture();free_environment_return_fixture();commandline_frame_fixture();commandline_free_preexisting_fault_fixture();time_output_preflight_fixture();time_frame_preflight_fixture();version_frame_fixture();version_mapped_fault_size_fixture();pure_api_return_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+static void tls_argument_fault_fixture(void){
+ base=0x400000;size=64;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);
+ uint32_t end=BASESTACK+STACKSIZE;
+ const char*names[]={"TlsFree","TlsGetValue","TlsSetValue"};
+ for(unsigned iscall=0;iscall<2;iscall++)for(unsigned op=0;op<3;op++){
+  uint32_t token=kernel_export(names[op]);assert(token);
+  unsigned argc=op==2?2:1,offset=iscall?0:4;
+  for(unsigned slot=0;slot<64;slot++)for(unsigned available=0;available<argc*4;available++){
+   tls_used=UINT64_MAX;for(unsigned i=0;i<64;i++)tls_values[i]=0xa5a50000u+i;
+   uint32_t saved[64];memcpy(saved,tls_values,sizeof saved);
+   memset(r,0,sizeof r);r[0]=0xabcdef12;r[4]=end-offset-available;ip=base+4;
+   uint32_t sp=r[4],prior=api_calls;last_error=0x1234;fault=0;
+   if(offset)write32(sp,base+8);
+   if(available>=4)write32(sp+offset,slot);
+   assert(!fault&&!api_call(token,iscall)&&fault);
+   assert(tls_used==UINT64_MAX&&!memcmp(saved,tls_values,sizeof saved));
+   assert(last_error==0x1234&&api_calls==prior&&r[0]==0xabcdef12&&r[4]==sp&&ip==base+4);
+   /* Retry from a fully mapped argument frame. */
+   fault=0;sp=end-offset-argc*4;r[4]=sp;
+   if(offset)write32(sp,base+8);
+   write32(sp+offset,slot);if(argc==2)write32(sp+offset+4,0xdecafbad);
+   assert(!fault&&api_call(token,iscall)==1&&!fault&&r[4]==end&&api_calls==prior+1);
+   if(op==0){assert(r[0]==1&&tls_used==(UINT64_MAX&~(UINT64_C(1)<<slot)));saved[slot]=0;}
+   else if(op==1){assert(r[0]==saved[slot]&&last_error==0&&tls_used==UINT64_MAX);}
+   else{assert(r[0]==1&&tls_used==UINT64_MAX);saved[slot]=0xdecafbad;}
+   assert(!memcmp(saved,tls_values,sizeof saved));
+   assert(ip==(iscall?base+4:base+8));
+  }
+ }
+ memset(tls_values,0,sizeof tls_values);tls_used=0;free(image);free(stack);image=stack=NULL;size=0;fault=0;
+}
+static void tls_alloc_return_fixture(void){
+ base=0x400000;size=256;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);
+ fault=0;import_count=api_calls=0;memset(r,0,sizeof r);
+ uint32_t token=kernel_export("TlsAlloc"),next=base+4,end=BASESTACK+STACKSIZE;assert(token);
+ for(unsigned slot=0;slot<=64;slot++)for(unsigned cut=0;cut<4;cut++){
+  uint64_t initial=slot==64?UINT64_MAX:UINT64_MAX^(UINT64_C(1)<<slot);
+  uint32_t saved_values[64],expected[64],saved_r[8];
+  for(unsigned j=0;j<64;j++)saved_values[j]=0x12340000u+j;
+  memcpy(expected,saved_values,sizeof expected);if(slot<64)expected[slot]=0;
+  uint32_t result=slot<64?slot:UINT32_MAX,error=slot<64?123:8;
+  tls_used=initial;memcpy(tls_values,saved_values,sizeof saved_values);fault=0;last_error=123;ip=base+8;r[0]=0xabcdef01u;r[4]=end-cut;
+  for(unsigned j=0;j<cut;j++)*ptr(r[4]+j,1)=(uint8_t)(next>>(8*j));
+  memcpy(saved_r,r,sizeof r);unsigned calls=api_calls;
+  assert(!api_call(token,0)&&fault&&last_error==123&&ip==base+8&&api_calls==calls&&tls_used==initial&&!memcmp(saved_r,r,sizeof r)&&!memcmp(saved_values,tls_values,sizeof saved_values));
+  fault=0;r[4]=end-4;write32(r[4],next);
+  assert(api_call(token,0)==1&&!fault&&r[0]==result&&r[4]==end&&ip==next&&api_calls==calls+1&&last_error==error&&tls_used==UINT64_MAX&&!memcmp(expected,tls_values,sizeof expected));
+  tls_used=initial;memcpy(tls_values,saved_values,sizeof saved_values);last_error=123;ip=base+8;
+  assert(api_call(token,1)==1&&!fault&&r[0]==result&&r[4]==end&&ip==base+8&&api_calls==calls+2&&last_error==error&&tls_used==UINT64_MAX&&!memcmp(expected,tls_values,sizeof expected));
+ }
+ tls_used=0;memset(tls_values,0,sizeof tls_values);last_error=0;
+ free(image);free(stack);image=stack=NULL;size=0;fault=0;
+}
+/* A missing lower return slot or pre-existing fault must not alter TLS or LastError. */
+static void tls_full_frame_fixture(void){
+ uint8_t data[32],snapshot[32];base=0x400000;image=data;size=sizeof data;
+ stack=calloc(1,STACKSIZE);assert(stack);
+ const char*names[]={"TlsFree","TlsGetValue","TlsSetValue"};
+ const uint32_t next=base+24,value=0xdecafbad;
+ for(unsigned op=0;op<3;op++)for(unsigned slot=0;slot<=64;slot++)for(unsigned live=0;live<2;live++)for(unsigned mode=0;mode<3;mode++){
+  unsigned direct=mode==1,argc=op==2?2:1,offset=direct?0:4;
+  uint32_t token=kernel_export(names[op]);assert(token);
+  uint64_t initial=slot<64&&!live?UINT64_MAX^(UINT64_C(1)<<slot):UINT64_MAX;
+  unsigned valid=slot<64&&live;
+  uint32_t saved[64],expected[64],saved_r[8];
+  for(unsigned j=0;j<64;j++)saved[j]=0xa5a50000u+j;
+  memcpy(expected,saved,sizeof expected);tls_used=initial;memcpy(tls_values,saved,sizeof saved);
+  memset(data,0x5a,sizeof data);fault=0;
+  for(unsigned j=0;j<8;j++)r[j]=0x12345600u+j;
+  r[4]=mode==0?base-4:base;ip=base+16;last_error=123;
+  if(!direct&&mode!=0)write32(r[4],next);
+  write32(r[4]+offset,slot);if(argc==2)write32(r[4]+offset+4,value);
+  assert(!fault);memcpy(saved_r,r,sizeof r);memcpy(snapshot,data,sizeof data);unsigned calls=api_calls;
+  fault=mode!=0;
+  assert(!api_call(token,direct)&&fault&&last_error==123&&ip==base+16&&api_calls==calls&&tls_used==initial&&!memcmp(saved_r,r,sizeof r)&&!memcmp(saved,tls_values,sizeof saved)&&!memcmp(snapshot,data,sizeof data));
+  fault=0;r[4]=base;if(!direct)write32(base,next);write32(base+offset,slot);if(argc==2)write32(base+offset+4,value);
+  memcpy(snapshot,data,sizeof data);uint32_t result=0,error=87;uint64_t mask=initial;
+  if(valid){error=123;result=1;if(op==0){mask&=~(UINT64_C(1)<<slot);expected[slot]=0;}else if(op==1){error=0;result=saved[slot];}else expected[slot]=value;}
+  saved_r[0]=result;saved_r[4]=base+offset+argc*4;
+  assert(api_call(token,direct)==1&&!fault&&last_error==error&&ip==(direct?base+16:next)&&api_calls==calls+1&&tls_used==mask&&!memcmp(saved_r,r,sizeof r)&&!memcmp(expected,tls_values,sizeof expected)&&!memcmp(snapshot,data,sizeof data));
+ }
+ tls_used=0;memset(tls_values,0,sizeof tls_values);last_error=0;
+ free(stack);image=stack=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();set_last_error_frame_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();environment_strings_frame_fixture();environment_preexisting_fault_fixture();free_environment_argument_fault_fixture();free_environment_return_fixture();commandline_frame_fixture();commandline_free_preexisting_fault_fixture();time_output_preflight_fixture();time_frame_preflight_fixture();version_frame_fixture();version_mapped_fault_size_fixture();pure_api_return_fixture();tls_alloc_return_fixture();tls_argument_fault_fixture();tls_full_frame_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
