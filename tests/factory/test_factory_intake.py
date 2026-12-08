@@ -722,3 +722,26 @@ class RegistrySchemaTypes(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "evidence sentinel"):
                 audit(Path("."), Path("archive"), {"schema": 1, "manifest_sha256": "pin"})
             read.assert_called_once_with(Path("archive/manifest.json"), "pin")
+
+
+class ManifestHeader(unittest.TestCase):
+    def test_document_shape_and_identity(self):
+        from tools.factory_intake import validate_manifest_header
+        registry = dict(source_commit='commit', source_tree='tree', bundle_sha256='digest', source_license='license')
+        valid = dict(registry, kind='immutable_factory_archive_not_runtime', coverage={}, source_history_commits=1)
+        for receipt in (None, [], True, 1, 'manifest', {},
+                        *[{k: v for k, v in valid.items() if k != missing} for missing in valid],
+                        *[dict(valid, **{key: 'wrong'}) for key in (*registry, 'kind')]):
+            with self.subTest(receipt=receipt), self.assertRaises(ValueError):
+                validate_manifest_header(receipt, registry)
+        validate_manifest_header(valid, registry)
+        validate_manifest_header(dict(valid, extra='future'), registry)
+
+    def test_bad_manifest_refused_before_coverage_read(self):
+        from unittest.mock import patch
+        registry = {"schema": 1, "manifest_sha256": "pin"}
+        for receipt in (None, [], {}, {"kind": "immutable_factory_archive_not_runtime"}):
+            with self.subTest(receipt=receipt), patch("tools.factory_intake.read_pinned", return_value=receipt) as read:
+                with self.assertRaisesRegex(ValueError, "manifest document"):
+                    audit(Path("."), Path("archive"), registry)
+                read.assert_called_once_with(Path("archive/manifest.json"), "pin")
