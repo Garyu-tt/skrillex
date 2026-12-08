@@ -828,7 +828,7 @@ static void x87_fidiv_memory_fixture(void){
  const double values[8]={0,-2,4,-8,16,-32,64,-128};
  for(unsigned width=2;width<=4;width*=2)for(unsigned group=6;group<=7;group++)
  for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)
- for(unsigned k=0;k<(width==2?7u:9u);k++)for(unsigned short_read=0;short_read<2;short_read++){
+ for(unsigned k=0;k<(width==2?7u:9u);k++)for(unsigned missing=0;missing<=width;missing++){
   unsigned op=width==2?0xde:0xda;
   uint32_t bits=(uint32_t)divisors[k];
   memset(code,0xa5,sizeof code);code[0]=(uint8_t)(group<<3);
@@ -837,14 +837,14 @@ static void x87_fidiv_memory_fixture(void){
   fp_top=top;fp_mask=mask;fp_status=0x4100;fp_control=0x37f;
   memcpy(fp,values,sizeof fp);
   for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
-  r[0]=short_read?base+sizeof code-width+1:base+4;ip=base;fault=0;
+  r[0]=missing?base+sizeof code-width+missing:base+4;ip=base;fault=0;
   uint32_t registers[8];memcpy(registers,r,sizeof r);
   double expected[8];memcpy(expected,values,sizeof expected);
   double numerator=group==6?values[top]:(double)divisors[k];
   double denominator=group==6?(double)divisors[k]:values[top];
-  int ok=!short_read&&((mask>>top)&1u)&&denominator!=0;
+  int ok=!missing&&((mask>>top)&1u)&&denominator!=0;
   if(ok)expected[top]=numerator/denominator;
-  assert(fp_step(op,0)==ok&&!!fault==short_read&&ip==base+1);
+  assert(fp_step(op,0)==ok&&!!fault==(missing!=0)&&ip==base+1);
   assert(!memcmp(fp,expected,sizeof fp)&&!memcmp(code,saved,sizeof code));
   assert(!memcmp(r,registers,sizeof r)&&fp_top==top&&fp_mask==mask&&fp_status==0x4100&&fp_control==0x37f);
  }
