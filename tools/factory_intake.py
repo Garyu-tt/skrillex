@@ -19,6 +19,14 @@ def require(condition, message):
     if not condition:
         raise ValueError(message)
 
+def validate_requests(requests):
+    require(isinstance(requests, list) and len(requests) <= 10000, "batch size")
+    for req in requests:
+        require(isinstance(req, dict) and set(req) == {"isa", "kind", "value"}, "request fields")
+        require(all(isinstance(req[k], str) and req[k] and len(req[k]) <= 4096
+                    for k in ("isa", "kind", "value")), "request value")
+
+
 def read_batch(path):
     def unique_fields(pairs):
         result = {}
@@ -28,6 +36,7 @@ def read_batch(path):
         return result
     requests = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_fields)
     require(isinstance(requests, list), "batch requests must be an array")
+    validate_requests(requests)
     return requests
 
 
@@ -88,14 +97,12 @@ def lookup_artifact(name, paths):
 
 def build_queue(requests, index, paths, registry, runtime_hashes, runtime_commit):
     """Plan candidates only, using exact ISA-specific selectors and a stable identity."""
-    require(isinstance(requests, list) and len(requests) <= 10000, "batch size")
+    validate_requests(requests)
     families = {f["id"]: f for f in registry["families"]}
     require(len(families) == len(registry["families"]), "duplicate family ID")
     tasks = {}
     for req in requests:
-        require(isinstance(req, dict) and set(req) == {"isa", "kind", "value"}, "request fields")
         isa, kind, value = req["isa"], req["kind"], req["value"]
-        require(all(isinstance(x, str) and x and len(x) <= 4096 for x in (isa, kind, value)), "request value")
         targets = []
         if (isa, kind) == ("rv64", "helper"):
             result = lookup_helper(value, index)
