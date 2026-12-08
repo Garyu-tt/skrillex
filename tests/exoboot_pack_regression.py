@@ -174,4 +174,28 @@ with tempfile.TemporaryDirectory() as tmp:
             assert 'payload limit' in str(exc)
         else:
             raise AssertionError('oversized aligned launcher accepted')
+
+# A direct caller may already hold an oversized bytes object. The packer
+# must reject it without allocating another payload-sized temporary.
+import tracemalloc
+oversized = b'R' * (m.MAX_PAYLOAD * 16 + 1)
+tracemalloc.start()
+try:
+    try:
+        m.pack(oversized)
+    except ValueError as exc:
+        assert str(exc) == 'launcher exceeds Exoboot payload limit'
+    else:
+        raise AssertionError('oversized direct input accepted')
+    _, peak = tracemalloc.get_traced_memory()
+finally:
+    tracemalloc.stop()
+assert peak < m.MAX_PAYLOAD, peak
+# Preserve the terminal-trailer diagnostic even for oversized inputs.
+try:
+    m.pack(oversized + m.SLOT)
+except ValueError as exc:
+    assert 'already contains' in str(exc)
+else:
+    raise AssertionError('oversized input with existing trailer accepted')
 print("Exoboot launcher packaging: PASS")
