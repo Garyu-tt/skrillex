@@ -803,3 +803,18 @@ class EvidenceJson(unittest.TestCase):
                         read(path)
             path.write_text('{"schema":1,"nested":[{"x":1},{"x":2}],"name":"é","ratio":0.5}', encoding="utf-8")
             self.assertEqual(read(path), {"schema":1,"nested":[{"x":1},{"x":2}],"name":"é","ratio":0.5})
+
+    def test_finite_exponents(self):
+        from tools.factory_intake import read
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "evidence.json"
+            for raw in ('{"x":1e999}', '{"x":-1E999}', '{"nested":[{"x":1.8e308}]}', '[-1.8e308]'):
+                with self.subTest(raw=raw):
+                    path.write_text(raw, encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "nonfinite evidence JSON number"):
+                        read(path)
+            for raw, expected in (('{"x":1e308}', {"x":1e308}),
+                                  ('[-1e308,0.5,1e-999,7]', [-1e308,0.5,0.0,7])):
+                with self.subTest(raw=raw):
+                    path.write_text(raw, encoding="utf-8")
+                    self.assertEqual(read(path), expected)
