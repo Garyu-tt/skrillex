@@ -135,7 +135,8 @@ def _check_keys(
     if missing:
         raise SpirvFormatError(f"{where} is missing fields: {', '.join(missing)}")
     if unexpected:
-        raise SpirvFormatError(f"{where} has unexpected fields: {', '.join(unexpected)}")
+        rendered = [key if key.isprintable() else repr(key) for key in unexpected]
+        raise SpirvFormatError(f"{where} has unexpected fields: {', '.join(rendered)}")
 
 
 def _string_list(value: object, where: str) -> list[str]:
