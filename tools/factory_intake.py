@@ -333,6 +333,8 @@ def main():
         if batch is not None:
             for req in batch:
                 normalize_selector(req["isa"], req["kind"], req["value"])
+    except OSError as exc:
+        p.error("cannot read batch: " + str(exc))
     except ValueError as exc:
         p.error(str(exc))
     registry = read(a.root / "tools/factory-intake-r112.json")
