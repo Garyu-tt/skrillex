@@ -1096,7 +1096,9 @@ static int d3d_call(const char*n,unsigned*argc,uint32_t*ret){
  if(!strcmp(n,"GetFVF")){*argc=2;write32(arg(1),d3d_fvf);*ret=0;return !fault;}
  if(!strcmp(n,"DrawPrimitiveUP")){*argc=5;if(draw_up(arg(1),arg(2),arg(3),arg(4)))*ret=0;return !fault;}
  if(!strcmp(n,"Clear")){
-  *argc=7;uint32_t count=arg(1),rect=arg(2),flags=arg(3),color=arg(4);
+  *argc=7;
+  if(fault||!ptr(r[4],api_arg_offset+4*(*argc)))return 0;
+  uint32_t count=arg(1),rect=arg(2),flags=arg(3),color=arg(4);
   if(count||rect||!flags||(flags&~3u)||((flags&2)&&!depth_buffer))return 1;
   uint16_t z=0;
   if(flags&2){uint32_t bits=arg(5);float value;memcpy(&value,&bits,4);if(!(value>=0&&value<=1))return 1;z=(uint16_t)((double)value*65535.0+0.5);}
@@ -1104,7 +1106,9 @@ static int d3d_call(const char*n,unsigned*argc,uint32_t*ret){
   *ret=0;return 1;
  }
  if(!strcmp(n,"Present")){
-  *argc=5;if(d3d_scene||arg(1)||arg(2)||arg(3)||arg(4))return 1;
+  *argc=5;
+  if(fault||!ptr(r[4],api_arg_offset+4*(*argc)))return 0;
+  if(d3d_scene||arg(1)||arg(2)||arg(3)||arg(4))return 1;
   uint32_t hash=2166136261u;for(size_t i=0;i<(size_t)d3d_width*d3d_height;i++){uint32_t v=color_buffer[i];for(unsigned k=0;k<4;k++){hash^=(v>>(k*8))&255;hash*=16777619u;}}
   d3d_hash=hash;d3d_frames++;*ret=0;report("D3D9 reference frame %u hash=%08x (not displayed)\n",d3d_frames,hash);return 1;
  }
