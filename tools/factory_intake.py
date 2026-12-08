@@ -40,7 +40,10 @@ def read_batch(path):
     with path.open("rb") as stream:
         raw = stream.read(MAX_BATCH_BYTES + 1)
     require(len(raw) <= MAX_BATCH_BYTES, "batch file exceeds byte limit")
-    requests = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_fields)
+    try:
+        requests = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_fields)
+    except RecursionError as exc:
+        raise ValueError("batch JSON nesting exceeds decoder limit") from exc
     require(isinstance(requests, list), "batch requests must be an array")
     validate_requests(requests)
     return requests

@@ -304,3 +304,43 @@ class BatchByteLimit(unittest.TestCase):
                         read_batch(path)
             path.write_bytes(b'[{"isa":"rv64","kind":"helper","value":"fadd_d"}]')
             self.assertEqual(read_batch(path)[0]["value"], "fadd_d")
+
+
+class BatchNesting(unittest.TestCase):
+    def test_deep_invalid_batches_and_retry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            for raw in (b"[" * 20000 + b"0" + b"]" * 20000,
+                        b'{"a":' * 20000 + b"0" + b"}" * 20000):
+                with self.subTest(prefix=raw[:8]):
+                    path.write_bytes(raw)
+                    with self.assertRaisesRegex(ValueError, "batch JSON nesting"):
+                        read_batch(path)
+            valid = [{"isa": "any", "kind": "artifact", "value": '[{\\"}]'}]
+            path.write_text(json.dumps(valid), encoding="utf-8")
+            self.assertEqual(read_batch(path), valid)
+
+    def test_decoder_recursion_failure_is_normalized(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            path.write_bytes(b"[]")
+            with patch("tools.factory_intake.json.loads", side_effect=RecursionError("decoder depth")):
+                with self.assertRaisesRegex(ValueError, "batch JSON nesting") as failure:
+                    read_batch(path)
+            self.assertIsInstance(failure.exception.__cause__, RecursionError)
+            self.assertEqual(read_batch(path), [])
+
+    def test_existing_errors_and_limit_preserved(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            for raw in (b'null', b'[{"isa":"rv64","isa":"amd64"}]', b'\xff', b'[[[]]]'):
+                with self.subTest(raw=raw):
+                    path.write_bytes(raw)
+                    with self.assertRaises(ValueError):
+                        read_batch(path)
+            path.write_bytes(b"[]" + b" " * 15)
+            with patch("tools.factory_intake.MAX_BATCH_BYTES", 16):
+                with self.assertRaisesRegex(ValueError, "batch file exceeds byte limit"):
+                    read_batch(path)
+            with patch("tools.factory_intake.MAX_BATCH_BYTES", 17):
+                self.assertEqual(read_batch(path), [])
