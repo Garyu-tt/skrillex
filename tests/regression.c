@@ -848,4 +848,71 @@ static void xlat_fixture(void){
  memcpy(r,saved_r,sizeof r);memcpy(trace_ring,saved_trace,sizeof saved_trace);
  cflag=saved_flags[0];zflag=saved_flags[1];sflag=saved_flags[2];oflag=saved_flags[3];pflag=saved_flags[4];aflag=saved_flags[5];dflag=saved_flags[6];
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();xlat_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Independent index/value cross-product: keep EBX fixed and every wrong
+ * table entry different from the selected byte, including zero and 0xff. */
+static void xlat_independent_value_fixture(void){
+ uint8_t buf[272],saved[sizeof buf];uint8_t *saved_image=image;
+ uint32_t saved_base=base,saved_size=size,saved_ip=ip,saved_r[8];
+ unsigned saved_flags[]={cflag,zflag,sflag,oflag,pflag,aflag,dflag},saved_steps=steps,saved_count=trace_count;
+ int saved_fault=fault;TraceEntry saved_trace[TRACE_LEN];
+ memcpy(saved_r,r,sizeof saved_r);memcpy(saved_trace,trace_ring,sizeof saved_trace);
+ image=buf;base=0x400000;size=sizeof buf;steps=128;trace_count=0;
+ for(unsigned fs=0;fs<2;fs++)for(unsigned index=0;index<256;index++)for(unsigned value=0;value<256;value++){
+  memset(buf,(uint8_t)(value^0xffu),sizeof buf);
+  unsigned len=1;if(fs){buf[0]=0x64;buf[1]=0x66;len=3;}buf[len-1]=0xd7;buf[16+index]=(uint8_t)value;
+  memcpy(saved,buf,sizeof buf);
+  for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
+  r[0]=0xabcd1200u|index;r[3]=base+16-(fs?TEBBASE:0u);
+  unsigned f=(index+value)&127u;
+  cflag=f&1;zflag=f>>1&1;sflag=f>>2&1;oflag=f>>3&1;pflag=f>>4&1;aflag=f>>5&1;dflag=f>>6&1;
+  uint32_t before[8];memcpy(before,r,sizeof before);before[0]=(before[0]&~255u)|value;
+  unsigned old_steps=steps,old_trace=trace_count;TraceEntry expected[TRACE_LEN];memcpy(expected,trace_ring,sizeof expected);
+  ip=base;fault=0;assert(step()&&!fault&&ip==base+len);
+  expected[old_trace%TRACE_LEN]=(TraceEntry){base,base+len,0xd7,f&15u};
+  assert(steps==old_steps+1&&trace_count==old_trace+1&&!memcmp(expected,trace_ring,sizeof expected));
+  assert(!memcmp(before,r,sizeof before)&&!memcmp(buf,saved,sizeof buf));
+  assert((cflag|(zflag<<1)|(sflag<<2)|(oflag<<3)|(pflag<<4)|(aflag<<5)|(dflag<<6))==f);
+ }
+ image=saved_image;base=saved_base;size=saved_size;ip=saved_ip;fault=saved_fault;steps=saved_steps;trace_count=saved_count;
+ memcpy(r,saved_r,sizeof r);memcpy(trace_ring,saved_trace,sizeof saved_trace);
+ cflag=saved_flags[0];zflag=saved_flags[1];sflag=saved_flags[2];oflag=saved_flags[3];pflag=saved_flags[4];aflag=saved_flags[5];dflag=saved_flags[6];
+}
+/* XLAT effective offset wraps at 32 bits; FS can reach exactly the end of TEB.
+ * Fault retry maps only the previously absent byte; registers and flags stay intact. */
+static void xlat_boundary_fixture(void){
+ static const uint8_t codes[][3]={{0xd7},{0x66,0xd7},{0x64,0xd7},{0x64,0x66,0xd7},{0x66,0x64,0xd7}};
+ static const unsigned lens[]={1,2,2,3,3};
+ uint8_t data=0x7b,saved_teb[sizeof teb];memcpy(saved_teb,teb,sizeof teb);
+ stack=calloc(1,STACKSIZE);assert(stack);
+ const uint32_t start=BASESTACK+64;image=&data;steps=128;
+ for(unsigned form=0;form<5;form++)for(unsigned index=1;index<256;index++){
+  unsigned fs=form>=2;uint8_t *code=stack+64;memcpy(code,codes[form],lens[form]);
+  base=fs?TEBBASE+(uint32_t)sizeof teb:0u;
+  size=0;ip=start;fault=0;
+  for(unsigned j=0;j<8;j++)r[j]=0x12345600u+j;
+  r[0]|=index;r[3]=(fs?(uint32_t)sizeof teb:0u)-index;
+  cflag=index&1;zflag=index>>1&1;sflag=index>>2&1;oflag=index>>3&1;pflag=index>>4&1;aflag=index>>5&1;dflag=index>>6&1;
+  uint32_t before[8];memcpy(before,r,sizeof before);
+  unsigned old_steps=steps,old_trace=trace_count;
+  TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+  assert(!step()&&fault&&ip==start&&!memcmp(before,r,sizeof before));
+  assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(cflag==(index&1)&&zflag==(index>>1&1)&&sflag==(index>>2&1)&&oflag==(index>>3&1)&&pflag==(index>>4&1)&&aflag==(index>>5&1)&&dflag==(index>>6&1));
+  assert(data==0x7b&&!memcmp(teb,saved_teb,sizeof teb)&&!memcmp(code,codes[form],lens[form]));
+  size=1;fault=0;before[0]=(before[0]&~255u)|data;
+  assert(step()&&!fault&&ip==start+lens[form]&&!memcmp(before,r,sizeof before));
+  assert(steps==old_steps+1&&trace_count==old_trace+1);
+  trace_before[old_trace%TRACE_LEN]=(TraceEntry){start,start+lens[form],0xd7,index&15};
+  assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(cflag==(index&1)&&zflag==(index>>1&1)&&sflag==(index>>2&1)&&oflag==(index>>3&1)&&pflag==(index>>4&1)&&aflag==(index>>5&1)&&dflag==(index>>6&1));
+  assert(data==0x7b&&!memcmp(teb,saved_teb,sizeof teb)&&!memcmp(code,codes[form],lens[form]));
+  if(fs){
+   size=0;fault=0;ip=start;r[0]=(r[0]&~255u)|index;r[3]=(uint32_t)sizeof teb-1u-index;
+   memcpy(before,r,sizeof before);before[0]=(before[0]&~255u)|saved_teb[sizeof teb-1];
+   assert(step()&&!fault&&ip==start+lens[form]&&!memcmp(before,r,sizeof before));
+   assert(!memcmp(teb,saved_teb,sizeof teb)&&data==0x7b);
+  }
+ }
+ free(stack);image=stack=NULL;size=0;fault=steps=trace_count=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();xlat_fixture();xlat_independent_value_fixture();xlat_boundary_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
