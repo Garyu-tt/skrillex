@@ -872,6 +872,13 @@ static void decimal_adjust_fixture(void){
   unsigned digits=(unsigned)(decimal+100)%100u,expected=(digits/10u)*16u+digits%10u;
   int units=sub?(int)(x%10u)-(int)(y%10u)-(int)carry:(int)(x%10u)+(int)(y%10u)+(int)carry;
   unsigned ones=0;for(unsigned bits=expected;bits;bits>>=1)ones+=bits&1u;
+  int binary=sub?(int)a-(int)b-(int)carry:(int)a+(int)b+(int)carry;
+  unsigned raw=(unsigned)binary&255u;
+  int sa=a<128u?(int)a:(int)a-256,sb=b<128u?(int)b:(int)b-256;
+  int signed_binary=sub?sa-sb-(int)carry:sa+sb+(int)carry;
+  unsigned first_flags=(binary<0||binary>255?1u:0u)|(raw==0?2u:0u)|(raw>=128u?4u:0u)|(signed_binary< -128||signed_binary>127?8u:0u);
+  /* DAA/DAS OF is undefined; compare only defined trace flags. */
+  unsigned last_flags=(decimal<0||decimal>99?1u:0u)|(expected==0?2u:0u)|(expected>=128u?4u:0u);
   code[0]=sub?0x1c:0x14;code[1]=(uint8_t)b;code[2]=sub?0x2f:0x27;
   size=sizeof code;ip=base;fault=0;cflag=carry;
   for(unsigned j=0;j<8;j++)r[j]=0x13570000u+j;
@@ -879,7 +886,12 @@ static void decimal_adjust_fixture(void){
   uint32_t before[8];memcpy(before,r,sizeof before);
   unsigned retired=steps,traced=trace_count;
   assert(step()&&!fault&&ip==base+2&&steps==retired+1&&trace_count==traced+1);
+  assert(r[0]==(0xabcd5a00u|raw));
+  const TraceEntry first=trace_ring[traced%TRACE_LEN];
+  assert(first.from==base&&first.to==base+2&&first.op==code[0]&&first.flags==first_flags);
   assert(step()&&!fault&&ip==base+3&&steps==retired+2&&trace_count==traced+2);
+  const TraceEntry last=trace_ring[(traced+1)%TRACE_LEN];
+  assert(last.from==base+2&&last.to==base+3&&last.op==code[2]&&(last.flags&7u)==last_flags);
   assert(r[0]==(0xabcd5a00u|expected)&&cflag==(unsigned)(decimal<0||decimal>99));
   assert(aflag==(unsigned)(units<0||units>9));
   assert(sflag==(expected>>7)&&zflag==(expected==0)&&pflag==(ones%2u==0));
