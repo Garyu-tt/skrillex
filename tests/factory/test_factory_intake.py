@@ -652,3 +652,33 @@ class BatchNumericTokens(unittest.TestCase):
             self.assertEqual(read_batch(path), valid)
             path.write_bytes(b"[]")
             self.assertEqual(read_batch(path), [])
+
+
+class DirectOpcodePreflight(unittest.TestCase):
+    def test_invalid_direct_opcode_never_reads(self):
+        from tools.factory_intake import main
+        for raw in ("", " ", "zz", "0", "90"*16, " "*4097, "90\nzz", "０１", "0x90"):
+            with self.subTest(raw=raw[:30]), patch("sys.argv", ["factory_intake", "--archive", "unused", "--opcode", raw]), patch("tools.factory_intake.read") as reader, patch("tools.factory_intake.audit") as auditor, patch("tools.factory_intake.lookup") as matcher, patch("sys.stderr"):
+                with self.assertRaises(SystemExit) as exc:
+                    main()
+                self.assertEqual(exc.exception.code, 2)
+                reader.assert_not_called()
+                auditor.assert_not_called()
+                matcher.assert_not_called()
+
+    def test_valid_direct_opcode_is_canonicalized(self):
+        from tools.factory_intake import main
+        for raw, expected in (("66 C1 EB 04", "66c1eb04"), ("90", "90"), ("90"*15, "90"*15), (" "*4094+"90", "90")):
+            with self.subTest(raw=raw[:30]), patch("sys.argv", ["factory_intake", "--archive", "unused", "--opcode", raw]), patch("tools.factory_intake.read", return_value={}) as reader, patch("tools.factory_intake.audit", return_value={}) as auditor, patch("tools.factory_intake.lookup", return_value=[]) as matcher, patch("builtins.print") as output:
+                main()
+                reader.assert_called_once()
+                auditor.assert_called_once()
+                matcher.assert_called_once_with(expected, {})
+                self.assertEqual(json.loads(output.call_args.args[0]), {"matches": []})
+
+    def test_omitted_opcode_keeps_audit_only(self):
+        from tools.factory_intake import main
+        with patch("sys.argv", ["factory_intake", "--archive", "unused"]), patch("tools.factory_intake.read", return_value={}), patch("tools.factory_intake.audit", return_value={}) as auditor, patch("tools.factory_intake.lookup") as matcher, patch("builtins.print"):
+            main()
+            auditor.assert_called_once()
+            matcher.assert_not_called()
