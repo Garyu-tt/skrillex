@@ -714,3 +714,28 @@ class DirectArtifactBatchPreflight(unittest.TestCase):
             main()
             batch.assert_called_once_with(Path("unused"))
             auditor.assert_called_once_with(Path("."), Path("unused"), {}, None, "folder/имя с пробелом", requests, False)
+
+
+class BatchFilePreflight(unittest.TestCase):
+    def test_unreadable_batch_and_retry(self):
+        from tools.factory_intake import main
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            for bad in (path, Path(tmp)):
+                with self.subTest(path=bad), patch("sys.argv", ["factory_intake", "--archive", "unused", "--batch", str(bad)]), patch("tools.factory_intake.read") as reader, patch("tools.factory_intake.audit") as auditor, patch("sys.stderr") as stderr:
+                    with self.assertRaises(SystemExit) as exc:
+                        main()
+                    self.assertEqual(exc.exception.code, 2)
+                    self.assertIn("cannot read batch:", "".join(call.args[0] for call in stderr.write.call_args_list))
+                    reader.assert_not_called()
+                    auditor.assert_not_called()
+            path.write_text("[]", encoding="utf-8")
+            with patch("sys.argv", ["factory_intake", "--archive", "unused", "--batch", str(path)]), patch("tools.factory_intake.read", return_value={}) as reader, patch("tools.factory_intake.audit", return_value={}) as auditor, patch("builtins.print"):
+                main()
+                reader.assert_called_once()
+                auditor.assert_called_once_with(Path("."), Path("unused"), {}, None, None, [], False)
+
+    def test_library_keeps_oserror(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(OSError):
+                read_batch(Path(tmp) / "missing.json")
