@@ -820,7 +820,7 @@ static void rep_scas_restart_fixture(void){
  free(stack);image=stack=NULL;size=0;fault=0;
 }
 /* Word/dword PUSHA/POPA: full stack preflight and precise retry.
- * The flat reference model checks even the discarded SP/ESP slot. */
+ * Contiguous mapping cuts always leave at least one required slot absent. */
 static void pushad_popad_restart_fixture(void){
  uint8_t data[32],saved[32],expected[32];stack=calloc(1,STACKSIZE);assert(stack);
  const uint32_t start=BASESTACK+64,full=0x400010;
@@ -861,4 +861,49 @@ static void pushad_popad_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());pushad_popad_restart_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* POPA/POPAD skips the saved SP/ESP slot, without a memory access.
+ * Split the synthetic image and stack around precisely that unmapped slot. */
+static void popa_discarded_slot_fixture(void){
+ uint8_t lower[12],saved[12],upper[16];stack=calloc(1,STACKSIZE);assert(stack);
+ const uint32_t start=BASESTACK+64;
+ for(unsigned width=2;width<=4;width*=2)for(unsigned fs=0;fs<2;fs++)for(unsigned seed=0;seed<128;seed++){
+  uint32_t full=BASESTACK-4*width;unsigned n=0;
+  if(fs)stack[64+n++]=0x64;
+  if(width==2)stack[64+n++]=0x66;
+  stack[64+n]=0x61;
+  for(unsigned j=0;j<sizeof lower;j++)lower[j]=(uint8_t)(j*7+seed);
+  for(unsigned j=0;j<sizeof upper;j++)upper[j]=(uint8_t)(j*13+seed+31);
+  memcpy(saved,lower,sizeof lower);memcpy(stack,upper,sizeof upper);
+  for(unsigned j=0;j<8;j++)r[j]=0x87654321u+j+seed*0x10001u;
+  r[4]=full;uint32_t before[8],expected[8];memcpy(before,r,sizeof before);memcpy(expected,r,sizeof expected);
+  cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
+  TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+  unsigned old_steps=steps,old_trace=trace_count;
+  image=lower;base=full;size=3*width-1;ip=start;fault=0;
+  assert(!step()&&fault&&ip==start&&!memcmp(r,before,sizeof before));
+  assert(!memcmp(lower,saved,sizeof lower)&&!memcmp(stack,upper,sizeof upper));
+  assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+  size=3*width;fault=0;
+  for(unsigned j=0;j<8;j++)if(j!=4){
+   const uint8_t *p=j>4?lower+width*(7-j):upper+width*(3-j);
+   uint32_t value=0;for(unsigned k=0;k<width;k++)value|=(uint32_t)p[k]<<(8*k);
+   expected[j]=width==2?(before[j]&0xffff0000u)|value:value;
+  }
+  expected[4]=full+8*width;
+  assert(step()&&!fault&&ip==start+n+1&&!memcmp(r,expected,sizeof expected));
+  assert(!memcmp(lower,saved,sizeof lower)&&!memcmp(stack,upper,sizeof upper));
+  assert(steps==old_steps+1&&trace_count==old_trace+1);
+  trace_before[old_trace%TRACE_LEN]=(TraceEntry){start,start+n+1,0x61,seed&15};
+  assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+  /* PUSHA still writes the saved pointer and must reject the same hole. */
+  stack[64+n]=0x60;ip=start;fault=0;
+  assert(!step()&&fault&&ip==start&&!memcmp(r,expected,sizeof expected));
+  assert(!memcmp(lower,saved,sizeof lower)&&!memcmp(stack,upper,sizeof upper));
+  assert(steps==old_steps+1&&trace_count==old_trace+1&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+ }
+ free(stack);image=stack=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());pushad_popad_restart_fixture();popa_discarded_slot_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
