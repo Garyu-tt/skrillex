@@ -749,3 +749,34 @@ class DirectHelperPreflight(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "read reached"):
                     audit(Path("."), Path("archive"), {"schema": 1}, helper=good)
                 reader.assert_called_once_with(Path("archive/manifest.json"))
+
+
+class ArtifactLengthPreflight(unittest.TestCase):
+    def test_oversized_direct_artifact_before_io(self):
+        from tools.factory_intake import audit, lookup_artifact, main, normalize_selector
+        for bad in ("x" * 4097, "é" * 4097, "dir/" + "x" * 4093):
+            with self.subTest(length=len(bad)), patch("tools.factory_intake.read") as reader, patch("tools.factory_intake.read_batch") as batch, patch("tools.factory_intake.sha") as hash_file, patch("tools.factory_intake.subprocess.run") as run:
+                for invoke in (
+                    lambda: audit(Path("."), Path("unused"), {}, artifact=bad),
+                    lambda: lookup_artifact(bad, []),
+                    lambda: normalize_selector("any", "artifact", bad),
+                ):
+                    with self.assertRaisesRegex(ValueError, "invalid artifact query"):
+                        invoke()
+                with patch("sys.argv", ["factory", "--archive", "unused", "--artifact", bad, "--batch", "unused"]), patch("sys.stderr"):
+                    with self.assertRaises(SystemExit) as exc:
+                        main()
+                    self.assertEqual(exc.exception.code, 2)
+                reader.assert_not_called()
+                batch.assert_not_called()
+                hash_file.assert_not_called()
+                run.assert_not_called()
+
+    def test_exact_artifact_character_limit(self):
+        from tools.factory_intake import lookup_artifact, normalize_selector
+        for good in ("x" * 4096, "é" * 4096, "dir/" + "x" * 4092, "folder/имя с пробелом"):
+            with self.subTest(length=len(good)):
+                self.assertEqual(normalize_selector("any", "artifact", good), good)
+                self.assertEqual(lookup_artifact(good, [good]),
+                                 [{"path": good, "status": "source_candidate_only",
+                                   "runtime_admitted": False}])
