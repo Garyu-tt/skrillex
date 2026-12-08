@@ -858,3 +858,20 @@ class ShiftProofShape(unittest.TestCase):
         for v in (None, True, 1344.0, 0, -1, "1344"):
             with self.subTest(templates=v), self.assertRaises(ValueError):
                 validate_shift_proof(proof, {**rule, "templates": v})
+
+
+class ShiftReceiptFilename(unittest.TestCase):
+    def test_filename(self):
+        from pathlib import Path
+        from unittest.mock import patch
+        from tools.factory_intake import read_shift_proof
+        for v in (None, False, [], {}, "", ".json", "../proof.json", "/proof.json",
+                  "a/b.json", "a\\b.json", "C:proof.json", "a\0.json", "a.json\n",
+                  "é.json", "a"*251+".json", "proof.txt"):
+            with self.subTest(v=v), patch("tools.factory_intake.read") as r:
+                with self.assertRaisesRegex(ValueError, "shift receipt filename"):
+                    read_shift_proof(Path("archive"), {"receipt": v})
+                r.assert_not_called()
+        with patch("tools.factory_intake.read", return_value={"ok": True}) as r:
+            self.assertEqual(read_shift_proof(Path("archive"), {"receipt": "r61-shift-summary.json"}), {"ok": True})
+            r.assert_called_once_with(Path("archive/r61-shift-summary.json"))
