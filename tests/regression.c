@@ -921,11 +921,13 @@ static void x87_ffree_restart_fixture(void){
   memcpy(fp,before,sizeof fp);memcpy(prior,r,sizeof prior);fp_top=top;fp_mask=mask;fp_status=0xa5a5;fp_control=0x37f;
   cflag=flags&1;zflag=flags>>1&1;sflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
   unsigned old_steps=steps,old_trace=trace_count;TraceEntry saved[TRACE_LEN];memcpy(saved,trace_ring,sizeof saved);
-  size=prefix+1;ip=base;fault=0;
-  assert(!step()&&fault&&ip==base&&steps==old_steps&&trace_count==old_trace);
-  assert(fp_top==top&&fp_mask==mask&&fp_status==0xa5a5&&fp_control==0x37f);
-  assert(!memcmp(fp,before,sizeof fp)&&!memcmp(r,prior,sizeof prior)&&!memcmp(saved,trace_ring,sizeof saved));
-  assert(cflag==(flags&1)&&zflag==(flags>>1&1)&&sflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+  for(unsigned available=0;available<prefix+2;available++){
+   size=available;ip=base;fault=0;
+   assert(!step()&&fault&&ip==base&&steps==old_steps&&trace_count==old_trace);
+   assert(fp_top==top&&fp_mask==mask&&fp_status==0xa5a5&&fp_control==0x37f);
+   assert(!memcmp(fp,before,sizeof fp)&&!memcmp(r,prior,sizeof prior)&&!memcmp(saved,trace_ring,sizeof saved));
+   assert(cflag==(flags&1)&&zflag==(flags>>1&1)&&sflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+  }
   size=prefix+2;fault=0;
   assert(step()&&!fault&&ip==base+size&&steps==old_steps+1&&trace_count==old_trace+1);
   assert(fp_top==top&&fp_mask==(mask&~(1u<<((top+k)&7)))&&fp_status==0xa5a5&&fp_control==0x37f);
