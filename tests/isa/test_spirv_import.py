@@ -68,6 +68,77 @@ class SpirvGrammarTests(unittest.TestCase):
             str(self.source["grammar_sha256"]),
         )
 
+    def test_build_catalog_rejects_invalid_source_before_file_inspection(self) -> None:
+        from unittest.mock import patch
+
+        invalid = [
+            {**self.source, "grammar_path": path}
+            for path in ("../outside.json", "/tmp/outside.json", "other.json", None, 1, "")
+        ]
+        invalid += [
+            {**self.source, key: value}
+            for key, value in (
+                ("revision", "x"), ("grammar_sha256", "x"), ("name", "other"),
+                ("license", "other"), ("url", ""), ("unexpected", 1),
+            )
+        ]
+        invalid += [
+            {key: value for key, value in self.source.items() if key != missing}
+            for missing in self.source
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            for source in invalid:
+                with self.subTest(source=source):
+                    with patch.object(Path, "is_file", side_effect=AssertionError("unexpected file inspection")), patch.object(Path, "read_bytes", side_effect=AssertionError("unexpected read")):
+                        with self.assertRaises(SpirvFormatError):
+                            build_catalog(Path(directory), source)
+
+    def test_enumerant_alias_collision_escapes_kind_and_previous_id(self) -> None:
+        for control in ("\n", "\r", "\x1b", "\t", "\x85", "\u2028"):
+            raw = copy.deepcopy(self.raw)
+            memory = next(item for item in raw["operand_kinds"] if item["kind"] == "MemoryAccess")
+            memory["kind"] = "Memory" + control + "Access"
+            memory["enumerants"][1]["aliases"] = ["None"]
+            with self.subTest(control=repr(control)):
+                with self.assertRaisesRegex(SpirvFormatError, "collides") as failure:
+                    normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                diagnostic = str(failure.exception)
+                self.assertNotIn(control, diagnostic)
+                self.assertIn(repr(memory["kind"]), diagnostic)
+
+    def test_unknown_capability_diagnostics_escape_names_and_location(self) -> None:
+        for target in ("instruction", "enumerant"):
+            for bad_location in (False, True):
+                for name in ("x\nline", "\r", "\x1b", "\u202e", "\u2028", "\x00", "\t", "\x7f", "\u200b", "Ordinary", "日本語"):
+                    raw = copy.deepcopy(self.raw)
+                    if target == "instruction":
+                        item = raw["instructions"][1]
+                        if bad_location:
+                            item["opname"] = "Op\nBad"
+                        where = item["opname"] + ".capabilities"
+                    else:
+                        kind = next(item for item in raw["operand_kinds"] if item["kind"] == "MemoryAccess")
+                        item = kind["enumerants"][1]
+                        if bad_location:
+                            item["enumerant"] = "Volatile\u202e"
+                        where = kind["kind"] + "." + item["enumerant"] + ".capabilities"
+                    item["capabilities"] = ["Shader", name]
+                    with self.subTest(target=target, bad_location=bad_location, name=repr(name)):
+                        with self.assertRaises(SpirvFormatError) as raised:
+                            normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                        location = where if where.isprintable() else repr(where)
+                        rendered = name if name.isprintable() else repr(name)
+                        message = str(raised.exception)
+                        self.assertEqual(message, f"{location}: unknown capabilities: {rendered}")
+                        self.assertTrue(message.isprintable())
+                        message.encode("utf-8")
+                        item["capabilities"] = ["Shader"]
+                        normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+        raw = copy.deepcopy(self.raw)
+        raw["instructions"][1]["capabilities"] = ["z", "a", "Shader"]
+        with self.assertRaisesRegex(SpirvFormatError, "unknown capabilities: a, z$"):
+            normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+
     def test_printing_class_diagnostics_escape_controls(self) -> None:
         values = ("x\nline", "\r", "\x1b", "\u202e", "\u2028", "\x00",
                   "\t", "\x7f", "\u200b", "Ordinary", "日本語")
