@@ -355,6 +355,60 @@ static void file_fixture(void){
  base=0x400000;size=1024;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);
  fault=0;import_count=api_calls=0;memset(r,0,sizeof r);
  FILE*f=tmpfile();assert(f);assert(fwrite("abcdef",1,6,f)==6);uint32_t h=file_adopt(f);assert(h!=UINT32_MAX);
+
+ /* GetFileSizeEx must validate both output dwords before writing either. */
+ {
+  GuestFile*gf=file_find(h);assert(gf&&gf->length==6);
+  uint64_t saved=gf->length;gf->length=UINT64_C(0x1234567887654321);
+  uint32_t token=kernel_export("GetFileSizeEx");assert(token);
+  for(unsigned tail=0;tail<=8;tail++){
+   uint32_t out=base+size-tail,sp=BASESTACK+STACKSIZE-256;
+   memset(image+size-8,0xa5,8);
+   r[4]=sp;write32(sp,h);write32(sp+4,out);
+   r[0]=0x12345678u;last_error=0x87654321u;
+   unsigned calls=api_calls;
+   int result=api_call(token,1);
+   if(tail<8){
+    assert(result==0&&fault&&r[4]==sp&&r[0]==0x12345678u&&api_calls==calls);
+    assert(last_error==0x87654321u);
+    for(unsigned i=0;i<8;i++)assert(image[size-8+i]==0xa5);
+    fault=0;
+   }else{
+    assert(result==1&&!fault&&r[4]==sp+8&&r[0]==1&&api_calls==calls+1);
+    assert(read32(out)==0x87654321u&&read32(out+4)==0x12345678u);
+   }
+  }
+  assert(!kernel_fixture_call("GetFileSizeEx",(uint32_t[]){0,0},2)&&last_error==6);
+  gf->length=saved;
+ }
+
+ /* SetFilePointerEx must validate its entire optional output before seeking. */
+ {
+  GuestFile*gf=file_find(h);assert(gf&&gf->length==6);
+  uint32_t token=kernel_export("SetFilePointerEx");assert(token);
+  for(unsigned method=0;method<3;method++)for(unsigned tail=0;tail<=8;tail++){
+   assert(fseek(gf->f,2,SEEK_SET)==0);
+   uint32_t out=base+size-tail,sp=BASESTACK+STACKSIZE-256;
+   memset(image+size-8,0xa5,8);
+   const uint32_t args[]={h,1,0,out,method};
+   r[4]=sp;for(unsigned i=0;i<5;i++)write32(sp+4*i,args[i]);
+   r[0]=0x12345678u;last_error=0x87654321u;
+   unsigned calls=api_calls;
+   int result=api_call(token,1);
+   if(tail<8){
+    assert(result==0&&fault&&r[4]==sp&&r[0]==0x12345678u&&api_calls==calls);
+    assert(last_error==0x87654321u&&ftell(gf->f)==2);
+    for(unsigned i=0;i<8;i++)assert(image[size-8+i]==0xa5);
+    fault=0;
+   }else{
+    const uint32_t expected[]={1,3,7};
+    assert(result==1&&!fault&&r[4]==sp+20&&r[0]==1&&api_calls==calls+1);
+    assert(last_error==0&&ftell(gf->f)==(long)expected[method]);
+    assert(read32(out)==expected[method]&&read32(out+4)==0);
+   }
+  }
+  assert(kernel_fixture_call("SetFilePointerEx",(uint32_t[]){h,0,0,0,0},5)==1&&ftell(gf->f)==0);
+ }
  assert(kernel_fixture_call("GetFileType",(uint32_t[]){h},1)==1);
  assert(kernel_fixture_call("GetFileSizeEx",(uint32_t[]){h,base+0x100},2)==1&&read32(base+0x100)==6&&read32(base+0x104)==0);
  assert(kernel_fixture_call("ReadFile",(uint32_t[]){h,base+0x200,4,base+0x110,0},5)==1&&read32(base+0x110)==4&&!memcmp(image+0x200,"abcd",4));
