@@ -657,3 +657,24 @@ class FamilyIdentity(unittest.TestCase):
             registry = {**REGISTRY, "families": families}
             with self.assertRaisesRegex(ValueError, "family (list|ID)"):
                 lookup("90", registry)
+
+
+class RegistrySchemaAndFamily(unittest.TestCase):
+    def test_combined_preflight(self):
+        malformed = [None, [], True, 1, {}, *({"schema": value, "families": []} for value in
+                     (None, True, False, 1.0, "1", 0, 2, [], {}))]
+        for registry in malformed:
+            with self.subTest(registry=registry), patch("tools.factory_intake.read") as read_mock, patch("tools.factory_intake.subprocess.run") as run:
+                with self.assertRaisesRegex(ValueError, "unknown registry schema"):
+                    audit(Path("."), Path("archive"), registry)
+                read_mock.assert_not_called()
+                run.assert_not_called()
+        for registry in ({"schema": 1}, {"schema": 1, "families": [{}]}):
+            with self.subTest(registry=registry), patch("tools.factory_intake.read") as read_mock:
+                with self.assertRaisesRegex(ValueError, "family (list|ID)"):
+                    audit(Path("."), Path("archive"), registry)
+                read_mock.assert_not_called()
+        with patch("tools.factory_intake.read", side_effect=RuntimeError("read reached")) as read_mock:
+            with self.assertRaisesRegex(RuntimeError, "read reached"):
+                audit(Path("."), Path("archive"), {"schema": 1, "families": []})
+            read_mock.assert_called_once_with(Path("archive/manifest.json"))
