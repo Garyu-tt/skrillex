@@ -682,6 +682,7 @@ def require_source_lock(value: object, path: Path) -> dict[str, object]:
             f"{path}.grammar_path must select the unified core grammar, not an extended set"
         )
     _require_string(lock["url"], f"{path}.url")
+    _require_unicode_scalars(lock, str(path))
     return dict(lock)
 
 
