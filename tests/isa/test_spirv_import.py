@@ -68,6 +68,22 @@ class SpirvGrammarTests(unittest.TestCase):
             str(self.source["grammar_sha256"]),
         )
 
+    def test_core_magic_number_must_match_spirv(self) -> None:
+        for value in (0, 0x03022307, 0x07230202, 0x07230204, 0xffffffff,
+                      "0x03022307", "0x07230204", "0"):
+            raw = copy.deepcopy(self.raw)
+            raw["magic_number"] = value
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(SpirvFormatError, "grammar.magic_number must equal 0x07230203"):
+                    normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+        for value in (0x07230203, "0x07230203", str(0x07230203)):
+            raw = copy.deepcopy(self.raw)
+            raw["magic_number"] = value
+            with self.subTest(value=value):
+                result = normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                self.assertEqual(result["grammar"]["magic_number"], value)
+                self.assertEqual(result["grammar"]["magic_number_numeric"], 0x07230203)
+
     def test_inventory_preserves_descriptors_versions_and_provenance(self) -> None:
         statistics = self.catalog["statistics"]
         self.assertEqual(statistics["instructions"], 2)
