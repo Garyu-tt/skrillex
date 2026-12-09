@@ -819,4 +819,22 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* A valid handle is exactly an aligned, live registry slot. */
+static void heap_handle_fixture(void){
+ unsigned saved[MAXHEAPS],expected[MAXHEAPS];
+ memcpy(saved,heap_live,sizeof saved);
+ for(unsigned pattern=0;pattern<4;pattern++){
+  for(unsigned i=0;i<MAXHEAPS;i++)heap_live[i]=pattern==1||(pattern==2&&i%2==0)||(pattern==3&&i%2==1);
+  memcpy(expected,heap_live,sizeof expected);
+  for(int offset=-4;offset<4*(int)MAXHEAPS+4;offset++){
+   uint32_t h=(uint32_t)((int64_t)HEAPBASE+offset);
+   int want=-1;
+   for(unsigned i=0;i<MAXHEAPS;i++)if(expected[i]&&h==HEAPBASE+4*i)want=(int)i;
+   assert(heap_index(h)==want);
+  }
+  assert(heap_index(0)==-1&&heap_index(UINT32_MAX)==-1);
+  assert(!memcmp(expected,heap_live,sizeof expected));
+ }
+ memcpy(heap_live,saved,sizeof saved);
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());heap_handle_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
