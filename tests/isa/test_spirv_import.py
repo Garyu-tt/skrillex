@@ -92,6 +92,27 @@ class SpirvGrammarTests(unittest.TestCase):
         self.assertIsNot(result["source"], source)
         self.assertIn("\U0001f600".encode("utf-8"), canonical_json_bytes(result))
 
+    def test_direct_normalizer_refuses_digest_subclasses(self) -> None:
+        class ForgedDigest(str):
+            comparisons = 0
+
+            def __ne__(self, other: object) -> bool:
+                type(self).comparisons += 1
+                return False
+
+        class PlainSubclass(str):
+            pass
+
+        digest = str(self.source["grammar_sha256"])
+        wrong = ("0" if digest[0] != "0" else "1") + digest[1:]
+        for actual in (ForgedDigest(wrong), PlainSubclass(digest)):
+            with self.subTest(actual=repr(actual)):
+                with self.assertRaisesRegex(SpirvFormatError, "grammar SHA-256"):
+                    normalize_grammar(self.raw, self.source, actual)
+        self.assertEqual(ForgedDigest.comparisons, 0)
+        result = normalize_grammar(self.raw, self.source, digest)
+        self.assertEqual(result["source"]["grammar_sha256"], digest)
+
     def test_direct_source_lock_rejects_invalid_unicode_before_io(self) -> None:
         from unittest.mock import patch
 
