@@ -377,6 +377,25 @@ class BatchParsing(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         read_batch(path)
 
+    def test_duplicate_field_diagnostic_is_printable(self):
+        keys = ("isa", "é", "\n", "\r", "\t", "\x00", "\x1b", "\u202e",
+                "\ud800", "\udfff", "\u2028", "a'b", 'a"b', "\\")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            for key in keys:
+                quoted = json.dumps(key)
+                duplicate = "{" + quoted + ':"a",' + quoted + ':"b"}'
+                for raw in ("[" + duplicate + "]",
+                            '[{"isa":"rv64","kind":"helper","value":' + duplicate + "}]"):
+                    with self.subTest(key=repr(key), raw=raw):
+                        path.write_text(raw, encoding="utf-8")
+                        with self.assertRaises(ValueError) as raised:
+                            read_batch(path)
+                        message = str(raised.exception)
+                        self.assertEqual(message, "duplicate batch field: " + repr(key))
+                        self.assertTrue(message.isprintable())
+                        message.encode("utf-8")
+
     def test_shape_and_size_before_archive_audit(self):
         good = {"isa": "rv64", "kind": "helper", "value": "fadd_d"}
         cases = [([], True), ([good], True), ([good]*10000, True), ([good]*10001, False),
