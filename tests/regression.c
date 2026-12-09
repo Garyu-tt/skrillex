@@ -391,6 +391,14 @@ static void file_seek_beyond_eof_fixture(void){
   assert(file_seek(&guest,off,method,&out)&&out==6+gap);
   assert(!feof(f)&&ftell(f)==(long)(6+gap));
   assert(fgetc(f)==EOF&&feof(f)&&!ferror(f));
+  out=UINT64_MAX;last_error=0;
+  assert(!file_seek(&guest,-(int64_t)(7+gap),1,&out));
+  assert(last_error==131&&out==UINT64_MAX&&ftell(f)==(long)(6+gap)&&feof(f)&&!ferror(f));
+  assert(file_seek(&guest,-(int64_t)(gap+1),1,&out)&&out==5);
+  assert(!feof(f)&&fgetc(f)=='f'&&ftell(f)==6);
+  assert(file_seek(&guest,gap,1,&out)&&out==6+gap);
+  assert(file_seek(&guest,-2,2,&out)&&out==4);
+  assert(fgetc(f)=='e'&&fgetc(f)=='f'&&fgetc(f)==EOF&&feof(f)&&!ferror(f));
   assert(guest.length==6&&fseek(f,0,SEEK_END)==0&&ftell(f)==6);
   assert(file_seek(&guest,-1,2,&out)&&out==5&&fgetc(f)=='f');
   assert(fclose(f)==0);
