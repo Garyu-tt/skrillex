@@ -821,7 +821,7 @@ static void rep_scas_restart_fixture(void){
 }
 /* FFREE clears only the selected physical tag, even for an empty ST(0). */
 static void x87_ffree_matrix(void){
- uint8_t code[1];image=code;base=0x400000;size=sizeof code;
+ uint8_t code[2];image=code;base=0x400000;size=sizeof code;
  for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)for(unsigned k=0;k<8;k++){
   double before[8];for(unsigned j=0;j<8;j++)before[j]=(double)(j+1)*-0.5;
   memcpy(fp,before,sizeof fp);fp_top=top;fp_mask=mask;fp_status=0xa5a5;fp_control=0x37f;
@@ -829,6 +829,13 @@ static void x87_ffree_matrix(void){
   assert(fp_step(0xdd,0)&&!fault&&ip==base+1);
   assert(fp_top==top&&fp_mask==(mask&~(1u<<((top+k)&7)))&&fp_status==0xa5a5&&fp_control==0x37f);
   assert(!memcmp(fp,before,sizeof fp));
+  const unsigned after_first=fp_mask;
+  for(unsigned next=0;next<8;next++){
+   fp_mask=after_first;code[1]=(uint8_t)(0xc0+next);ip=base+1;
+   assert(fp_step(0xdd,0)&&!fault&&ip==base+2);
+   assert(fp_top==top&&fp_mask==(after_first&~(1u<<((top+next)&7)))&&fp_status==0xa5a5&&fp_control==0x37f);
+   assert(!memcmp(fp,before,sizeof fp));
+  }
  }
  memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
  image=NULL;size=0;fault=0;
