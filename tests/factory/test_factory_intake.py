@@ -629,3 +629,31 @@ class ArtifactQueueIndex(unittest.TestCase):
                         {}, paths, REGISTRY, {}, "runtime-a")
         self.assertEqual(paths.scans, 0)
         self.assertEqual(q["task_count"], 1)
+
+
+class FamilyIdentity(unittest.TestCase):
+    def test_bad_family_ids_fail_before_io_in_all_modes(self):
+        invalid = (None, False, 7, [], {}, "", " ", " padded", "trailing ")
+        for ident in invalid + (REGISTRY["families"][1]["id"],):
+            with self.subTest(ident=ident):
+                registry = copy.deepcopy(REGISTRY)
+                registry["families"][0]["id"] = ident
+                with patch("tools.factory_intake.read") as read_file:
+                    with self.assertRaisesRegex(ValueError, "family ID"):
+                        audit(Path("."), Path("missing-archive"), registry)
+                    read_file.assert_not_called()
+                with self.assertRaisesRegex(ValueError, "family ID"):
+                    lookup("66 c1 eb 04", registry)
+                with self.assertRaisesRegex(ValueError, "family ID"):
+                    build_queue([], {}, [], registry, {}, "runtime-a")
+        self.assertEqual(lookup("66 c1 eb 04", REGISTRY), ["amd64.group2.immediate-register"])
+        plan = build_queue([{"isa": "amd64", "kind": "opcode", "value": "66 c1 eb 04"}],
+                           {}, [], REGISTRY, {}, "runtime-a")
+        self.assertEqual(plan["task_count"], 1)
+        self.assertEqual(plan["runtime_admitted"], 0)
+
+    def test_missing_family_id_and_wrong_container(self):
+        for families in (None, {}, [None], [{}]):
+            registry = {**REGISTRY, "families": families}
+            with self.assertRaisesRegex(ValueError, "family (list|ID)"):
+                lookup("90", registry)
