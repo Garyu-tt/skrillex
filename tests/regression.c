@@ -365,6 +365,7 @@ static void file_seek_eof_refusal_fixture(void){
  const struct{int64_t off;unsigned method,error;} cases[]={
   {-1,0,131},{-7,1,131},{-7,2,131},
   {INT64_MIN,0,131},{INT64_MIN,1,131},{INT64_MIN,2,131},
+  {INT64_MAX,1,131},{INT64_MAX,2,131},
   {0,3,87},{0,UINT_MAX,87}
  };
  for(unsigned i=0;i<sizeof cases/sizeof cases[0];i++){
