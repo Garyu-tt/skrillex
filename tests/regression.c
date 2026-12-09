@@ -819,4 +819,20 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Independent Boolean predicates for the eight even condition codes. */
+static void condition_truth_matrix(void){
+ unsigned old[]={zflag,sflag,cflag,oflag,pflag,aflag,dflag};
+ for(unsigned flags=0;flags<128;flags++){
+  zflag=flags&1;sflag=flags>>1&1;cflag=flags>>2&1;oflag=flags>>3&1;
+  pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
+  unsigned even[]={oflag,cflag,zflag,cflag+zflag!=0,sflag,pflag,(sflag^oflag)!=0,(zflag+(sflag^oflag))!=0};
+  for(unsigned encoded=0;encoded<256;encoded++){
+   unsigned want=even[(encoded&15)/2]^(encoded&1);
+   assert(condition(encoded)==want);
+   assert(zflag==(flags&1)&&sflag==(flags>>1&1)&&cflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+  }
+ }
+ zflag=old[0];sflag=old[1];cflag=old[2];oflag=old[3];
+ pflag=old[4];aflag=old[5];dflag=old[6];
+}
+int main(void){condition_truth_matrix();setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
