@@ -112,6 +112,26 @@ def main(runner, control):
         # Leading zeroes are decimal digits, not octal syntax.
         check(2, "budget 1 exhausted after 1 instructions at 0x11000",
               kib="040", extra=("01", "01"))
+        # Invalid resource arguments must fail before even attempting to open
+        # the fixture. Use an absent path so an early fopen changes the error.
+        missing = Path(directory) / "absent-budget-probe.efi"
+        for kib, extra, diagnostic in (
+            *((value, ("1", "1"), "EFI RAM limit must be")
+              for value in ("39", "+40", " 40", "184467440737095516160")),
+            *(("40", (value, "1"), "arena must fit")
+              for value in ("0", "9", "+1", "184467440737095516160")),
+            *(("40", ("1", value), "EFI step budget must be")
+              for value in ("0", "65537", "+1", "184467440737095516160")),
+        ):
+            result = subprocess.run([runner, kib, missing, *extra], capture_output=True, text=True)
+            assert result.returncode == 2 and not result.stdout, result
+            assert result.stderr.startswith(diagnostic) and str(missing) not in result.stderr, result
+        # A valid decimal budget must get as far as the missing-file error.
+        result = subprocess.run([runner, "040", missing, "01", "00065536"],
+                                capture_output=True, text=True)
+        assert result.returncode == 2 and not result.stdout, result
+        assert result.stderr.startswith(str(missing) + ":"), result
+        assert not missing.exists()
         enlarged = bytearray(image)
         struct.pack_into("<I", enlarged, pe + 24 + 56, 12288)
         probe.write_bytes(enlarged)
