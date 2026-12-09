@@ -214,6 +214,35 @@ static void check_efi_relocations(void) {
         skr_pe64_free(&image);
     }
 
+    /* The first valid block must not leak changes when a later header fails. */
+    const uint32_t bad_headers[][3] = {
+        {0x4001, 12, 24}, {MULTI_IMAGE_SIZE, 12, 24},
+        {0x4000, 0, 24}, {0x4000, 7, 24}, {0x4000, 9, 24},
+        {0x4000, 14, 24}, {0x4000, 12, 19}, {0x4000, 12, 23}
+    };
+    for (size_t i = 0; i < sizeof bad_headers / sizeof bad_headers[0]; ++i) {
+        put_le(block + 12, bad_headers[i][0], 4);
+        put_le(block + 16, bad_headers[i][1], 4);
+        put_le(directory + 4, bad_headers[i][2], 4);
+        memcpy(original, file, sizeof file);
+        memcpy(output_before, &image, sizeof image);
+        assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_INVALID_FORMAT);
+        assert(!memcmp(file, original, sizeof file));
+        assert(!memcmp(&image, output_before, sizeof image));
+
+        put_le(block + 12, 0x4000, 4);
+        put_le(block + 16, 12, 4);
+        put_le(directory + 4, 24, 4);
+        memcpy(original, file, sizeof file);
+        assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_OK);
+        assert(!memcmp(file, original, sizeof file));
+        put_le(expected, image.base + 0x4001, 8);
+        assert(!memcmp(image.bytes + CODE_RVA + 1, expected, 8));
+        put_le(expected, image.base + CODE_RVA, 8);
+        assert(!memcmp(image.bytes + 0x4001, expected, 8));
+        skr_pe64_free(&image);
+    }
+
     put_le(block + 8, 0xa005, 2); /* crosses the end of .text */
     assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_INVALID_FORMAT);
     put_le(block + 8, 0x3001, 2);
