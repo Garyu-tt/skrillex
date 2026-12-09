@@ -396,6 +396,32 @@ static void file_fixture(void){
   }
   memcpy(std_live,saved_live,sizeof saved_live);ip=saved_ip;
  }
+ /* A stale disk handle must not classify a new file occupying its former slot. */
+ {
+  uint32_t entry=kernel_export("GetFileType"),saved_ip=ip;assert(entry);
+  for(unsigned direct=0;direct<2;direct++){
+   FILE*old=tmpfile();assert(old);assert(fwrite("old",1,3,old)==3);
+   uint32_t stale=file_adopt(old);assert(stale!=UINT32_MAX);
+   GuestFile*slot=file_find(stale);assert(slot);
+   assert(kernel_fixture_call("CloseHandle",(uint32_t[]){stale},1)==1&&!file_find(stale));
+   FILE*next=tmpfile();assert(next);assert(fwrite("new!",1,4,next)==4);
+   uint32_t fresh=file_adopt(next);assert(fresh!=UINT32_MAX&&fresh!=stale&&file_find(fresh)==slot);
+   assert(fseek(next,2,SEEK_SET)==0);
+   for(unsigned valid=0;valid<2;valid++){
+    uint32_t sp=BASESTACK+STACKSIZE-(direct?4:8);r[4]=sp;
+    if(!direct)write32(sp,base+0x10);
+    write32(sp+(direct?0:4),valid?fresh:stale);
+    ip=base+0x20;last_error=0x87654321u;
+    unsigned calls=api_calls;uint8_t before[8];memcpy(before,stack+STACKSIZE-8,8);
+    assert(api_call(entry,direct)==1&&!fault&&r[4]==BASESTACK+STACKSIZE&&r[0]==valid);
+    assert(last_error==(valid?0x87654321u:6u)&&api_calls==calls+1&&ip==base+(direct?0x20:0x10));
+    assert(!memcmp(before,stack+STACKSIZE-8,8)&&!file_find(stale)&&file_find(fresh)==slot&&file_find(h));
+    assert(slot->f==next&&slot->length==4&&ftell(next)==2);
+   }
+   assert(kernel_fixture_call("CloseHandle",(uint32_t[]){fresh},1)==1&&!file_find(fresh));
+  }
+  ip=saved_ip;
+ }
  assert(kernel_fixture_call("GetFileSizeEx",(uint32_t[]){h,base+0x100},2)==1&&read32(base+0x100)==6&&read32(base+0x104)==0);
  assert(kernel_fixture_call("ReadFile",(uint32_t[]){h,base+0x200,4,base+0x110,0},5)==1&&read32(base+0x110)==4&&!memcmp(image+0x200,"abcd",4));
  assert(kernel_fixture_call("SetFilePointerEx",(uint32_t[]){h,0xfffffffe,UINT32_MAX,base+0x120,2},5)==1&&read32(base+0x120)==4);
