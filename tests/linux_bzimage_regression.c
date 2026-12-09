@@ -376,6 +376,40 @@ static void verify_adjacent_initrd_ram(void) {
     assert(get_le32(page + INITRD_SIZE) == options.initrd_size);
 }
 
+static void verify_initrd_rounded_padding(void) {
+    uint8_t file[IMAGE_BYTES];
+    make_image(file, EXPLICIT_SETUP_SECTORS);
+    const SkrLinuxBzImageOptions options = {
+        .initrd_address = 0x200000, .initrd_size = 0x1001
+    };
+    const uint64_t raw_end = (uint64_t)options.initrd_address + options.initrd_size;
+    const uint64_t rounded_end = (uint64_t)options.initrd_address + 0x2000;
+    put_le(file + INITRD_ADDRESS_MAX, raw_end - 1, 4);
+    uint8_t page[SKR_LINUX_BOOT_PARAMS_BYTES];
+    /* Split inside the padding: the exact byte extent is already backed by RAM.
+       A one-byte gap or a reserved range must still reject the rounded span. */
+    for (uint64_t split = raw_end; split < rounded_end - 1; ++split) {
+        SkrLinuxE820Entry entries[] = {
+            {.address = options.initrd_address, .size = split - options.initrd_address,
+             .type = SKR_LINUX_E820_RAM},
+            {.address = split, .size = rounded_end - split, .type = SKR_LINUX_E820_RAM}
+        };
+        assert(skr_linux_bzimage_build_zero_page_options(
+                   file, HEADER_END, sizeof file, entries, 2, &options, page) ==
+               SKR_LINUX_BZIMAGE_OK);
+        assert(get_le32(page + INITRD_ADDRESS) == options.initrd_address);
+        assert(get_le32(page + INITRD_SIZE) == options.initrd_size);
+
+        ++entries[1].address;
+        --entries[1].size;
+        expect_options_failure(file, entries, 2, &options);
+        entries[1].address = split;
+        entries[1].size = rounded_end - split;
+        entries[1].type = SKR_LINUX_E820_RESERVED;
+        expect_options_failure(file, entries, 2, &options);
+    }
+}
+
 static void verify_invalid_initrd_options(void) {
     uint8_t file[IMAGE_BYTES];
     make_image(file, EXPLICIT_SETUP_SECTORS);
@@ -477,6 +511,7 @@ int main(void) {
     verify_full_zero_page_map();
     verify_initrd_options();
     verify_adjacent_initrd_ram();
+    verify_initrd_rounded_padding();
     verify_invalid_initrd_options();
     verify_invalid_zero_page_map();
     puts("Linux x86-64 bzImage inspection, E820 and low initrd: PASS");
