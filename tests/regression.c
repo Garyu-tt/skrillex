@@ -819,4 +819,23 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Overlap refusal is an explicit limitation of the bounded CP1252 model. */
+static void cp1252_overlap_fixture(void){
+ uint8_t data[40],expected[sizeof data];
+ uint8_t *saved_image=image;uint32_t saved_base=base,saved_size=size,saved_error=last_error;int saved_fault=fault;
+ base=0x400000;size=sizeof data;image=data;
+ for(int wide=0;wide<2;wide++)for(int terminated=0;terminated<2;terminated++)for(unsigned dst=0;dst<=32;dst++){
+  unsigned sw=wide?2:1,dw=wide?1:2,src=12;int32_t len=terminated?-1:3;
+  memset(data,0xa5,sizeof data);
+  for(unsigned i=0;i<3;i++){data[src+i*sw]=i==2?0:(uint8_t)('A'+i);if(sw==2)data[src+i*sw+1]=0;}
+  memcpy(expected,data,sizeof data);
+  unsigned used=0;fault=0;last_error=0;
+  assert(convert1252(wide,base+src,len,base+dst,0,'?',&used)==3&&!fault&&!used&&!memcmp(data,expected,sizeof data));
+  int overlap=src+3*sw>dst&&dst+3*dw>src;
+  if(overlap){assert(!convert1252(wide,base+src,len,base+dst,3,'?',&used)&&last_error==87&&!fault&&!used);}
+  else{assert(convert1252(wide,base+src,len,base+dst,3,'?',&used)==3&&!fault&&!used);for(unsigned i=0;i<3;i++){expected[dst+i*dw]=i==2?0:(uint8_t)('A'+i);if(dw==2)expected[dst+i*dw+1]=0;}}
+  assert(!memcmp(data,expected,sizeof data));
+ }
+ image=saved_image;base=saved_base;size=saved_size;last_error=saved_error;fault=saved_fault;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());cp1252_overlap_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
