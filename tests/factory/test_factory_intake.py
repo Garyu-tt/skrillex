@@ -20,6 +20,29 @@ class IntakeLookup(unittest.TestCase):
                     "d1 e0","66 48 d1 e0","66 c1 eb 04 90","d0 c0"):
             self.assertEqual(lookup(raw, REGISTRY), [])
 
+    def test_group2_selector_prefix_and_modrm_matrix(self):
+        immediate = "amd64.group2.immediate-register"
+        narrow = "amd64.group2.narrow-register-one-cl"
+        # This tests the documented discovery subset, not full AMD64 decoding.
+        for word in (False, True):
+            for rex in (None, *range(0x40, 0x50)):
+                prefix = ([0x66] if word else []) + ([] if rex is None else [rex])
+                rules = {
+                    0xc0: (not word, {0, 1, 2, 3, 4, 5, 7}, immediate, [0x81]),
+                    0xc1: (True, {0, 1, 2, 3, 4, 5, 7}, immediate, [0x81]),
+                    0xd0: (not word, {4, 5, 7}, narrow, []),
+                    0xd1: (word and (rex is None or rex < 0x48), {4, 5, 7}, narrow, []),
+                    0xd2: (not word, {4, 5, 7}, narrow, []),
+                    0xd3: (word and (rex is None or rex < 0x48), {4, 5, 7}, narrow, []),
+                }
+                for op, (enabled, groups, family, suffix) in rules.items():
+                    for modrm in range(256):
+                        raw = bytes(prefix + [op, modrm] + suffix)
+                        expected = [family] if enabled and modrm >= 192 and (modrm // 8) % 8 in groups else []
+                        self.assertEqual(lookup(raw.hex(), REGISTRY), expected, raw.hex())
+                        self.assertEqual(lookup((raw + b"\x90").hex(), REGISTRY), [], raw.hex())
+                        self.assertEqual(lookup(raw[:-1].hex(), REGISTRY), [], raw.hex())
+
 
 class HelperIndex(unittest.TestCase):
     def setUp(self):
