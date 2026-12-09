@@ -84,6 +84,27 @@ class SpirvGrammarTests(unittest.TestCase):
                 self.assertEqual(result["grammar"]["magic_number"], value)
                 self.assertEqual(result["grammar"]["magic_number_numeric"], 0x07230203)
 
+    def test_printing_class_diagnostics_escape_nonprintable_names(self) -> None:
+        for name in ("Arithmetic", "class\ninjected", "class\r\x1b", "class\u2028"):
+            rendered = name if name.isprintable() else repr(name)
+            raw = copy.deepcopy(self.raw)
+            raw["instruction_printing_class"].extend([{"tag": name}, {"tag": name}])
+            with self.subTest(kind="duplicate", name=name):
+                with self.assertRaises(SpirvFormatError) as caught:
+                    normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                self.assertIn("duplicate printing-class tag " + rendered, str(caught.exception))
+                self.assertTrue(str(caught.exception).isprintable())
+        for name in ("Unknown", "class\ninjected", "class\r\x1b", "class\u2028"):
+            rendered = name if name.isprintable() else repr(name)
+            raw = copy.deepcopy(self.raw)
+            raw["instructions"][0]["class"] = name
+            raw["instructions"][0]["opname"] = "Op\nNop"
+            with self.subTest(kind="unknown", name=name):
+                with self.assertRaises(SpirvFormatError) as caught:
+                    normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                self.assertEqual(str(caught.exception), repr("Op\nNop") + ": unknown printing class " + rendered)
+                self.assertTrue(str(caught.exception).isprintable())
+
     def test_inventory_preserves_descriptors_versions_and_provenance(self) -> None:
         statistics = self.catalog["statistics"]
         self.assertEqual(statistics["instructions"], 2)
