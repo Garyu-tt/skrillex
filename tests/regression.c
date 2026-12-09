@@ -345,6 +345,92 @@ static uint32_t kernel_fixture_call(const char*name,const uint32_t*args,unsigned
  for(unsigned i=0;i<n;i++)write32(sp+4*i,args[i]);
  uint32_t token=kernel_export(name);assert(token&&api_call(token,1)==1&&!fault&&r[4]==sp+4*n);return r[0];
 }
+static void file_seek_eof_fixture(void){
+ for(unsigned method=0;method<3;method++){
+  FILE*f=tmpfile();assert(f);
+  assert(fwrite("abcdef",1,6,f)==6&&fseek(f,0,SEEK_SET)==0);
+  GuestFile guest={f,1,6};
+  for(unsigned pos=0;pos<6;pos++){
+   assert(fseek(f,0,SEEK_END)==0&&fgetc(f)==EOF&&feof(f));
+   uint64_t out=UINT64_MAX;
+   int64_t off=method==0?(int64_t)pos:(int64_t)pos-6;
+   assert(file_seek(&guest,off,method,&out)&&out==pos);
+   assert(!feof(f)&&ftell(f)==(long)pos);
+   assert(fgetc(f)=='a'+(int)pos);
+  }
+  assert(fclose(f)==0);
+ }
+}
+static void file_seek_eof_refusal_fixture(void){
+ const struct{int64_t off;unsigned method,error;} cases[]={
+  {-1,0,131},{-7,1,131},{-7,2,131},
+  {INT64_MIN,0,131},{INT64_MIN,1,131},{INT64_MIN,2,131},
+  {0,3,87},{0,UINT_MAX,87}
+ };
+ for(unsigned i=0;i<sizeof cases/sizeof cases[0];i++){
+  FILE*f=tmpfile();assert(f);
+  assert(fwrite("abcdef",1,6,f)==6&&fseek(f,0,SEEK_END)==0);
+  assert(fgetc(f)==EOF&&feof(f)&&!ferror(f));
+  GuestFile guest={f,1,6};uint64_t out=UINT64_MAX;
+  last_error=0;
+  assert(!file_seek(&guest,cases[i].off,cases[i].method,&out));
+  assert(last_error==cases[i].error&&out==UINT64_MAX);
+  assert(feof(f)&&!ferror(f)&&ftell(f)==6);
+  assert(file_seek(&guest,-1,2,&out)&&out==5);
+  assert(!feof(f)&&fgetc(f)=='f');
+  assert(fclose(f)==0);
+ }
+}
+static void file_seek_beyond_eof_fixture(void){
+ for(unsigned method=0;method<3;method++)for(unsigned gap=1;gap<=3;gap++){
+  FILE*f=tmpfile();assert(f);
+  assert(fwrite("abcdef",1,6,f)==6&&fseek(f,0,SEEK_END)==0);
+  assert(fgetc(f)==EOF&&feof(f));
+  GuestFile guest={f,1,6};uint64_t out=UINT64_MAX;
+  const int64_t off=method==0?6+gap:gap;
+  assert(file_seek(&guest,off,method,&out)&&out==6+gap);
+  assert(!feof(f)&&ftell(f)==(long)(6+gap));
+  assert(fgetc(f)==EOF&&feof(f)&&!ferror(f));
+  assert(guest.length==6&&fseek(f,0,SEEK_END)==0&&ftell(f)==6);
+  assert(file_seek(&guest,-1,2,&out)&&out==5&&fgetc(f)=='f');
+  assert(fclose(f)==0);
+ }
+}
+static void file_seek_relative_from_beyond_eof_fixture(void){
+ for(unsigned gap=1;gap<=3;gap++)for(unsigned pos=0;pos<=6;pos++){
+  FILE*f=tmpfile();assert(f);
+  assert(fwrite("abcdef",1,6,f)==6&&fseek(f,0,SEEK_END)==0);
+  GuestFile guest={f,1,6};uint64_t out=UINT64_MAX;
+  assert(file_seek(&guest,(int64_t)gap,2,&out)&&out==6+gap);
+  assert(fgetc(f)==EOF&&feof(f)&&!ferror(f));
+  out=UINT64_MAX;
+  const int64_t delta=(int64_t)pos-(int64_t)(6+gap);
+  assert(file_seek(&guest,delta,1,&out)&&out==pos);
+  assert(!feof(f)&&!ferror(f)&&ftell(f)==(long)pos);
+  if(pos<6)assert(fgetc(f)=='a'+(int)pos);
+  else assert(fgetc(f)==EOF&&feof(f)&&!ferror(f));
+  assert(guest.length==6&&fseek(f,0,SEEK_END)==0&&ftell(f)==6);
+  assert(fclose(f)==0);
+ }
+}
+static void file_seek_refusal_beyond_eof_fixture(void){
+ for(unsigned gap=1;gap<=3;gap++)for(unsigned i=0;i<6;i++){
+  FILE*f=tmpfile();assert(f);
+  assert(fwrite("abcdef",1,6,f)==6&&fseek(f,0,SEEK_END)==0);
+  GuestFile guest={f,1,6};uint64_t out=UINT64_MAX;
+  assert(file_seek(&guest,gap,2,&out)&&out==6+gap);
+  assert(fgetc(f)==EOF&&feof(f)&&!ferror(f));
+  const int64_t offsets[]={-1,-(int64_t)(7+gap),-7,INT64_MIN,INT64_MAX,0};
+  const unsigned methods[]={0,1,2,1,1,3};
+  out=UINT64_MAX;last_error=0;
+  assert(!file_seek(&guest,offsets[i],methods[i],&out));
+  assert(last_error==(i==5?87u:131u)&&out==UINT64_MAX);
+  assert(feof(f)&&!ferror(f)&&ftell(f)==(long)(6+gap)&&guest.length==6);
+  assert(file_seek(&guest,-(int64_t)(1+gap),1,&out)&&out==5);
+  assert(!feof(f)&&!ferror(f)&&fgetc(f)=='f');
+  assert(fseek(f,0,SEEK_END)==0&&ftell(f)==6&&fclose(f)==0);
+ }
+}
 static void file_fixture(void){
  char path[512];
  assert(resource_path("models\\gta3.img",path,sizeof path)&&!strcmp(path,"models/gta3.img"));
@@ -819,4 +905,4 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();file_seek_eof_fixture();file_seek_eof_refusal_fixture();file_seek_beyond_eof_fixture();file_seek_relative_from_beyond_eof_fixture();file_seek_refusal_beyond_eof_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
