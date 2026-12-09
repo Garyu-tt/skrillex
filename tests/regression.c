@@ -381,6 +381,26 @@ static void file_seek_eof_refusal_fixture(void){
   assert(fclose(f)==0);
  }
 }
+/* A read-only guest may seek beyond EOF without extending the file. */
+static void file_seek_beyond_eof_fixture(void){
+ for(unsigned method=0;method<3;method++)for(unsigned delta=1;delta<=8;delta++){
+  FILE*f=tmpfile();assert(f);
+  assert(fwrite("abcdef",1,6,f)==6&&fseek(f,0,SEEK_END)==0);
+  assert(fgetc(f)==EOF&&feof(f));
+  GuestFile guest={f,1,6};uint64_t out=UINT64_MAX;
+  int64_t off=method==0?6+(int64_t)delta:(int64_t)delta;
+  assert(file_seek(&guest,off,method,&out)&&out==6+delta);
+  assert(!feof(f)&&!ferror(f)&&ftell(f)==(long)(6+delta));
+  assert(fgetc(f)==EOF&&feof(f)&&!ferror(f));
+  assert(guest.length==6&&guest.handle==1&&guest.f==f);
+  assert(file_seek(&guest,-1,2,&out)&&out==5);
+  assert(!feof(f)&&fgetc(f)=='f'&&fgetc(f)==EOF&&!ferror(f));
+  assert(fseek(f,0,SEEK_END)==0&&ftell(f)==6);
+  assert(fseek(f,0,SEEK_SET)==0);
+  for(int c='a';c<='f';c++)assert(fgetc(f)==c);
+  assert(fgetc(f)==EOF&&!ferror(f)&&fclose(f)==0);
+ }
+}
 static void file_fixture(void){
  char path[512];
  assert(resource_path("models\\gta3.img",path,sizeof path)&&!strcmp(path,"models/gta3.img"));
@@ -855,4 +875,4 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();file_seek_eof_fixture();file_seek_eof_refusal_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();file_seek_eof_fixture();file_seek_eof_refusal_fixture();file_seek_beyond_eof_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
