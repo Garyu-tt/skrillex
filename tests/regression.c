@@ -293,6 +293,47 @@ static void double_shift_matrix(void){
  cflag=old_flags[0];zflag=old_flags[1];pflag=old_flags[2];oflag=old_flags[3];
  sflag=old_flags[4];aflag=old_flags[5];dflag=old_flags[6];
 }
+/* Independent bitwise reference for memory destinations, including adjacent bytes. */
+static void double_shift_memory_matrix(void){
+ uint8_t *old_image=image;uint32_t old_base=base,old_ip=ip,old_size=size,old_r[8];
+ int old_fault=fault;unsigned old_flags[]={cflag,zflag,pflag,oflag,sflag,aflag,dflag};
+ memcpy(old_r,r,sizeof r);
+ uint8_t code[32],expected[32];image=code;base=0x400000;size=sizeof code;
+ const uint32_t pairs[][2]={{0,0},{UINT32_MAX,0},{0,UINT32_MAX},{0x80018001,0x12345678},{0x76543210,0xfedcba98}};
+ for(unsigned width=16;width<=32;width*=2)for(unsigned right=0;right<2;right++)
+ for(unsigned cl=0;cl<2;cl++)for(unsigned raw=0;raw<64;raw++){
+  unsigned count=raw&31;if(count>width)continue;
+  uint32_t mask=width==16?0xffffu:UINT32_MAX,high=1u<<(width-1);
+  for(unsigned p=0;p<sizeof pairs/sizeof pairs[0];p++)for(unsigned seed=0;seed<4;seed++){
+   for(unsigned i=0;i<8;i++)r[i]=0xabcd1234u+i;
+   r[3]=pairs[p][1];r[1]=(r[1]&~255u)|raw;
+   uint32_t before[8];memcpy(before,r,sizeof r);
+   memset(code,0xa5,sizeof code);code[0]=0x1d;
+   for(unsigned i=0;i<4;i++){code[1+i]=(base+16)>>(8*i);code[16+i]=pairs[p][0]>>(8*i);}
+   code[5]=(uint8_t)raw;memcpy(expected,code,sizeof code);
+   uint32_t a=pairs[p][0]&mask,b=pairs[p][1]&mask,v=a;
+   unsigned carry=seed&1,overflow=seed>>1;
+   cflag=zflag=pflag=carry;oflag=sflag=aflag=overflow;dflag=1;
+   for(unsigned i=0;i<count;i++){
+    if(right){carry=v&1;v=(v>>1)|((b&1)?high:0);b>>=1;}
+    else{carry=!!(v&high);v=((v<<1)&mask)|!!(b&high);b=(b<<1)&mask;}
+   }
+   for(unsigned i=0;i<width/8;i++)expected[16+i]=v>>(8*i);
+   ip=base;fault=0;
+   assert(double_shift((right?0xac:0xa4)|cl,0,width)&&!fault&&ip==base+(cl?5:6));
+   assert(!memcmp(r,before,sizeof r)&&!memcmp(code,expected,sizeof code)&&dflag==1&&cflag==carry);
+   if(!count)assert(zflag==(seed&1)&&pflag==(seed&1)&&sflag==overflow&&oflag==overflow&&aflag==overflow);
+   else{
+    unsigned even=1;for(unsigned i=0;i<8;i++)even^=(v>>i)&1;
+    assert(zflag==!v&&sflag==!!(v&high)&&pflag==even);
+    if(count==1)assert(oflag==!!((a^v)&high));
+   }
+  }
+ }
+ image=old_image;base=old_base;ip=old_ip;size=old_size;fault=old_fault;memcpy(r,old_r,sizeof r);
+ cflag=old_flags[0];zflag=old_flags[1];pflag=old_flags[2];oflag=old_flags[3];
+ sflag=old_flags[4];aflag=old_flags[5];dflag=old_flags[6];
+}
 static void cmpxchg8b_fixture(void){
  static const uint8_t code[]={
   0x0f,0xc7,0x0d,0x00,0x01,0x40,0x00,
@@ -860,4 +901,4 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();double_shift_matrix();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();double_shift_matrix();double_shift_memory_matrix();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
