@@ -68,6 +68,28 @@ class SpirvGrammarTests(unittest.TestCase):
             str(self.source["grammar_sha256"]),
         )
 
+    def test_direct_grammar_rejects_surrogates_in_text_values(self) -> None:
+        for value in ("\ud800", "\udfff", "x\ud800y", "\ud83d\ude00"):
+            for field in ("copyright", "heading"):
+                raw = copy.deepcopy(self.raw)
+                if field == "copyright":
+                    raw["copyright"] = ["", value]
+                else:
+                    raw["instruction_printing_class"][0]["heading"] = value
+                with self.subTest(field=field, value=repr(value)):
+                    with self.assertRaisesRegex(SpirvFormatError, "unpaired JSON Unicode surrogate"):
+                        normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+
+    def test_direct_grammar_preserves_valid_unicode_and_blank_notice(self) -> None:
+        raw = copy.deepcopy(self.raw)
+        text = "accent \u00e9 and rocket \U0001f680"
+        raw["copyright"] = ["", text]
+        raw["instruction_printing_class"][0]["heading"] = text
+        catalog = normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+        self.assertEqual(catalog["grammar"]["copyright"], ["", text])
+        self.assertEqual(catalog["grammar"]["instruction_printing_class"][0]["heading"], text)
+        self.assertIn(text.encode("utf-8"), canonical_json_bytes(catalog))
+
     def test_direct_source_lock_rejects_invalid_unicode_before_io(self) -> None:
         from unittest.mock import patch
 
