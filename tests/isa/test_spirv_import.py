@@ -68,6 +68,33 @@ class SpirvGrammarTests(unittest.TestCase):
             str(self.source["grammar_sha256"]),
         )
 
+    def test_direct_normalization_checks_source_lock_and_digest(self) -> None:
+        invalid = [
+            ({**self.source, key: value}, self.source["grammar_sha256"])
+            for key, value in (
+                ("name", "other"), ("license", "other"), ("revision", "x"),
+                ("grammar_path", "../outside.json"), ("url", "\ud800"),
+                ("grammar_sha256", "x"), ("unexpected", 1),
+            )
+        ]
+        invalid += [
+            ({key: value for key, value in self.source.items() if key != missing},
+             self.source["grammar_sha256"])
+            for missing in self.source
+        ]
+        for source, digest in invalid:
+            with self.subTest(source=source, digest=digest):
+                with self.assertRaisesRegex(SpirvFormatError, "source lock"):
+                    normalize_grammar(self.raw, source, digest)
+        actual = str(self.source["grammar_sha256"])
+        for digest in ("0" * 64, actual.upper(), actual[:-1], None, 12, []):
+            with self.subTest(digest=digest):
+                with self.assertRaisesRegex(SpirvFormatError, "SHA-256 mismatch"):
+                    normalize_grammar(self.raw, self.source, digest)
+        self.assertEqual(normalize_grammar(self.raw, self.source, actual), self.catalog)
+        source = {**self.source, "url": "https://example.org/日本語"}
+        self.assertEqual(normalize_grammar(self.raw, source, actual)["source"], source)
+
     def test_direct_source_lock_rejects_invalid_unicode_before_io(self) -> None:
         from unittest.mock import patch
 
