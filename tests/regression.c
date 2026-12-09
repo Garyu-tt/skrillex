@@ -422,6 +422,56 @@ static void file_fixture(void){
   }
   memcpy(std_live,saved_live,sizeof saved_live);ip=saved_ip;
  }
+ /* GetConsoleMode must not write output or change LastError before frame validation. */
+ {
+  unsigned saved_live[3];memcpy(saved_live,std_live,sizeof saved_live);
+  uint32_t entry=kernel_export("GetConsoleMode"),saved_ip=ip;assert(entry);
+  for(unsigned mask=0;mask<8;mask++)for(unsigned k=0;k<5;k++){
+   for(unsigned j=0;j<3;j++)std_live[j]=(mask>>j)&1;
+   unsigned before_live[3];memcpy(before_live,std_live,sizeof before_live);
+   uint32_t handle=0x10000u+k,out=base+0x100;
+   unsigned live=k>=1&&k<=3&&before_live[k-1];
+   for(unsigned direct=0;direct<2;direct++){
+    for(unsigned tail=0;tail<8;tail++){
+     uint32_t sp=BASESTACK+STACKSIZE-tail-(direct?0:4);
+     r[4]=sp;if(!direct)write32(sp,base+0x10);
+     if(tail>=4)write32(sp+(direct?0:4),handle);
+     write32(out,0xdeadbeefu);r[0]=0x12345678u;ip=base+0x20;last_error=0x87654321u;
+     uint32_t saved[8];memcpy(saved,r,sizeof saved);unsigned calls=api_calls;
+     uint8_t before[12];memcpy(before,stack+STACKSIZE-12,sizeof before);
+     assert(!fault&&api_call(entry,direct)==0&&fault);
+     assert(!memcmp(saved,r,sizeof saved)&&last_error==0x87654321u&&ip==base+0x20&&api_calls==calls);
+     fault=0;assert(read32(out)==0xdeadbeefu&&!memcmp(before,stack+STACKSIZE-12,sizeof before));
+     assert(!memcmp(before_live,std_live,sizeof before_live));
+    }
+    for(unsigned tail=0;tail<4;tail++){
+     uint32_t sp=BASESTACK+STACKSIZE-(direct?8:12),bad=base+size-tail;
+     r[4]=sp;if(!direct)write32(sp,base+0x10);
+     write32(sp+(direct?0:4),handle);write32(sp+(direct?4:8),bad);
+     memset(image+size-4,0xa5,4);r[0]=0x12345678u;ip=base+0x20;last_error=0x87654321u;
+     uint32_t saved[8];memcpy(saved,r,sizeof saved);unsigned calls=api_calls;
+     if(live){assert(api_call(entry,direct)==0&&fault&&!memcmp(saved,r,sizeof saved)&&last_error==0x87654321u&&ip==base+0x20&&api_calls==calls);fault=0;}
+     else assert(api_call(entry,direct)==1&&!fault&&!r[0]&&last_error==6&&api_calls==calls+1&&r[4]==BASESTACK+STACKSIZE&&ip==base+(direct?0x20:0x10));
+     assert(read32(base+size-4)==0xa5a5a5a5u&&!memcmp(before_live,std_live,sizeof before_live));
+    }
+    uint32_t sp=BASESTACK+STACKSIZE-(direct?8:12);r[4]=sp;if(!direct)write32(sp,base+0x10);
+    write32(sp+(direct?0:4),handle);write32(sp+(direct?4:8),out);write32(out,0xdeadbeefu);
+    ip=base+0x20;last_error=0x87654321u;unsigned calls=api_calls;
+    assert(api_call(entry,direct)==1&&!fault&&r[0]==live&&r[4]==BASESTACK+STACKSIZE&&api_calls==calls+1);
+    assert(read32(out)==(live?(k==1?7u:3u):0xdeadbeefu)&&last_error==(live?0x87654321u:6u)&&ip==base+(direct?0x20:0x10));
+   }
+   for(unsigned location=0;location<2;location++){
+    uint32_t addr=location?BASESTACK:base,a=read32(addr),b=read32(addr+4);
+    write32(addr,handle);write32(addr+4,out);write32(out,0xdeadbeefu);
+    r[4]=addr-4;r[0]=0x12345678u;ip=base+0x20;last_error=0x87654321u;
+    uint32_t saved[8];memcpy(saved,r,sizeof saved);unsigned calls=api_calls;
+    assert(api_call(entry,0)==0&&fault&&!memcmp(saved,r,sizeof saved)&&last_error==0x87654321u&&ip==base+0x20&&api_calls==calls);
+    fault=0;assert(read32(out)==0xdeadbeefu&&read32(addr)==handle&&read32(addr+4)==out);
+    write32(addr,a);write32(addr+4,b);assert(!memcmp(before_live,std_live,sizeof before_live));
+   }
+  }
+  memcpy(std_live,saved_live,sizeof saved_live);ip=saved_ip;
+ }
  assert(kernel_fixture_call("GetFileSizeEx",(uint32_t[]){h,base+0x100},2)==1&&read32(base+0x100)==6&&read32(base+0x104)==0);
  assert(kernel_fixture_call("ReadFile",(uint32_t[]){h,base+0x200,4,base+0x110,0},5)==1&&read32(base+0x110)==4&&!memcmp(image+0x200,"abcd",4));
  assert(kernel_fixture_call("SetFilePointerEx",(uint32_t[]){h,0xfffffffe,UINT32_MAX,base+0x120,2},5)==1&&read32(base+0x120)==4);
