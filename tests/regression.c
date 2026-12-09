@@ -819,4 +819,25 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Independent classification oracle for the documented ASCII subset. */
+static void type1252_ascii_fixture(void){
+ for(unsigned u=0;u<128;u++){
+  unsigned expected;
+  if(u<32||u==127)expected=0x20u|(u==9?0x48u:u>=10&&u<=13?8u:0u);
+  else if(u==32)expected=0x48;
+  else if(u>='0'&&u<='9')expected=0x84;
+  else if(u>='A'&&u<='Z')expected=u<='F'?0x181:0x101;
+  else if(u>='a'&&u<='z')expected=u<='f'?0x182:0x102;
+  else expected=0x10;
+  assert(type1252(u)==expected);
+ }
+ static const struct {unsigned code,flags;} cases[]={
+  {0xa0,0x48},{0x81,0x20},{0x8d,0x20},{0x90,0x20},{0x9d,0x20},
+  {0xdf,0x102},{0xb5,0x102},{0xaa,0x100},{0xba,0x100},
+  {0x178,0x101},{0xff,0x102},{0x152,0x101},{0x153,0x102},
+  {0x160,0x101},{0x161,0x102},{0x17d,0x101},{0x17e,0x102},
+  {0x2014,0x10},{0x2022,0x10}
+ };
+ for(unsigned i=0;i<sizeof cases/sizeof cases[0];i++)assert(type1252(cases[i].code)==cases[i].flags);
+}
+int main(void){type1252_ascii_fixture();setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
