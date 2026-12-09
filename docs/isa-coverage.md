@@ -12,6 +12,7 @@ Goal: implement user-mode IA-32 semantics on ARM64 first, then Intel64. Proton/W
 | Atomic RMW | XADD partial in R48; CMPXCHG candidate R49 | CMPXCHG8B candidate R51; other valid LOCK forms, memory model, thread scheduler |
 | Branch/call/stack | Partial Jcc/JMP/CALL/RET/LOOP/CMOV/SETcc/PUSH/POP | Operand/address sizes, ENTER, far transfers, exceptions |
 | Strings | Partial MOVS/CMPS/STOS/LODS/SCAS and REP | Address size, restart semantics, segment handling |
+| Flag control | Partial: CLC/STC/CLD/STD; CMC F5 candidate | Complete prefix legality, exception and target lowering audit |
 | Legacy adjust | Not audited | AAA/AAS/DAA/DAS/AAM/AAD |
 | x87 | Partial host double reference | 80-bit precision, control/status, exceptions, instruction set |
 | MMX | Not implemented | Register aliasing with x87, packed arithmetic, EMMS |
