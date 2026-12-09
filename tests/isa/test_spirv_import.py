@@ -171,6 +171,30 @@ class SpirvGrammarTests(unittest.TestCase):
         with self.assertRaisesRegex(SpirvFormatError, "aliases contains duplicates: a, z$"):
             normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
 
+    def test_category_and_canonical_alias_diagnostics_escape_controls(self) -> None:
+        for value in ("x\nline", "\r", "\x1b", "\u202e", "\u2028", "\x00", "\t", "\x7f", "\u200b", "Ordinary", "日本語"):
+            for target in ("category", "instruction", "enumerant"):
+                raw = copy.deepcopy(self.raw)
+                if target == "category":
+                    raw["operand_kinds"][0]["category"] = value
+                    prefix = "operand_kinds[0].category is unknown: "
+                elif target == "instruction":
+                    raw["instructions"][1]["opname"] = value
+                    raw["instructions"][1]["aliases"] = [value]
+                    prefix = "instructions[1].aliases repeats canonical name "
+                else:
+                    raw["operand_kinds"][4]["enumerants"][1]["enumerant"] = value
+                    raw["operand_kinds"][4]["enumerants"][1]["aliases"] = [value]
+                    prefix = "operand_kinds[4].enumerants[1].aliases repeats canonical name "
+                with self.subTest(target=target, value=repr(value)):
+                    with self.assertRaises(SpirvFormatError) as raised:
+                        normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                    message = str(raised.exception)
+                    expected = value if value.isprintable() else repr(value)
+                    self.assertEqual(message, prefix + expected)
+                    self.assertTrue(message.isprintable())
+                    message.encode("utf-8")
+
     def test_duplicate_json_keys_and_nan_are_rejected(self) -> None:
         with self.assertRaisesRegex(SpirvFormatError, "duplicate JSON object key"):
             parse_json_bytes(b'{"x": 1, "x": 2}', "duplicate.json")
