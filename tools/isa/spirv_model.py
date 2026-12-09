@@ -534,13 +534,18 @@ def normalize_grammar(
     def validate_descriptor(descriptor: dict[str, object], where: str) -> None:
         kind = str(descriptor["kind"])
         if kind not in kind_by_name:
-            raise SpirvFormatError(f"{where}: unknown operand kind {kind}")
+            location = where if where.isprintable() else repr(where)
+            rendered = kind if kind.isprintable() else repr(kind)
+            raise SpirvFormatError(f"{location}: unknown operand kind {rendered}")
 
     for operand_kind in operand_kinds:
         kind = str(operand_kind["kind"])
         for index, base in enumerate(operand_kind["bases"]):  # type: ignore[union-attr]
             if base not in kind_by_name:
-                raise SpirvFormatError(f"operand kind {kind}.bases[{index}]: unknown kind {base}")
+                location = f"operand kind {kind}.bases[{index}]"
+                location = location if location.isprintable() else repr(location)
+                rendered = base if base.isprintable() else repr(base)
+                raise SpirvFormatError(f"{location}: unknown kind {rendered}")
         for enumerant in operand_kind["enumerants"]:  # type: ignore[union-attr]
             for index, parameter in enumerate(enumerant["parameters"]):
                 validate_descriptor(
