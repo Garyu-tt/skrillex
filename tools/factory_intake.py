@@ -143,11 +143,23 @@ def lookup_artifact(name, paths):
              "runtime_admitted": False} for path in sorted(matches)]
 
 
+def family_index(registry):
+    """Validate stable family identity before any matching or archive access."""
+    families = registry.get("families") if isinstance(registry, dict) else None
+    require(isinstance(families, list), "family list")
+    result = {}
+    for family in families:
+        ident = family.get("id") if isinstance(family, dict) else None
+        require(isinstance(ident, str) and ident and ident == ident.strip(), "family ID")
+        require(ident not in result, "duplicate family ID")
+        result[ident] = family
+    return result
+
+
 def build_queue(requests, index, paths, registry, runtime_hashes, runtime_commit):
     """Plan candidates only, using exact ISA-specific selectors and a stable identity."""
     validate_requests(requests)
-    families = {f["id"]: f for f in registry["families"]}
-    require(len(families) == len(registry["families"]), "duplicate family ID")
+    families = family_index(registry)
     tasks = {}
     seen_selectors = set()
     artifact_paths = None
@@ -221,6 +233,7 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
         for req in batch:
             normalize_selector(req["isa"], req["kind"], req["value"])
     require(registry["schema"] == 1, "unknown registry schema")
+    family_index(registry)
     receipt = read(archive / "manifest.json")
     for key in ("source_commit", "source_tree", "bundle_sha256", "source_license"):
         require(receipt[key] == registry[key], "archive " + key)
@@ -284,6 +297,7 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
     return report
 
 def lookup(raw, registry):
+    families = family_index(registry)
     code = bytes.fromhex(raw)
     if not code or len(code) > 15:
         return []
@@ -311,7 +325,7 @@ def lookup(raw, registry):
             return []
     else:
         return []
-    return [f["id"] for f in registry["families"]
+    return [f["id"] for f in families.values()
             if f"{op:02x}" in f["opcode"] and group in f["groups"]]
 
 def main():
