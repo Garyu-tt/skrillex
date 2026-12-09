@@ -247,6 +247,16 @@ static int bind_imports(void){
   if(!nr)return 0;
   const char*dll=namestr(nr);uint32_t lookup=orig?orig:iat;
   if(!dll||!*dll||!iat||lookup>=size||iat>=size)return 0;
+  /* A distinct IAT must not overwrite any part of the lookup table.
+   * Include its terminator and validate both spans before the first write.
+   * Exact alias (including OriginalFirstThunk==0) binds in place. */
+  if(lookup!=iat){
+   uint32_t count=0,limit=(size-lookup)/4;
+   while(count<limit&&le32(image+lookup+4*count))count++;
+   if(count==limit||count>=(size-iat)/4)return 0;
+   uint32_t span=(count+1)*4;
+   if(lookup<iat+span&&iat<lookup+span)return 0;
+  }
   for(uint32_t k=0;;k++){
    if(k>=(size-lookup)/4||k>=(size-iat)/4)return 0;
    uint32_t ent=le32(image+lookup+k*4);if(!ent)break;
