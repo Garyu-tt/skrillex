@@ -864,22 +864,25 @@ static void group2_teb_boundary_fixture(void){
   unsigned prefix=width==16,n=width/8;
   if(prefix)code[0]=0x66;
   code[prefix]=width==8?0xd0:0xd1;code[prefix+1]=0x20;size=prefix+2;
-  for(unsigned tail=0;tail<=n;tail++){
+  for(unsigned odd=0;odd<2;odd++)for(unsigned tail=0;tail<=n;tail++){
    ip=base;fault=0;steps=17;
-   memset(teb,0x5a,sizeof teb);memcpy(expected,teb,sizeof teb);
+   memset(teb,0x5a+odd,sizeof teb);memcpy(expected,teb,sizeof teb);
    for(unsigned i=0;i<8;i++)r[i]=0x12345678u+i;
    r[0]=TEBBASE+(unsigned)sizeof teb-tail;
    uint32_t before[8];memcpy(before,r,sizeof r);
-   zflag=0;sflag=1;cflag=1;oflag=1;pflag=0;aflag=1;dflag=1;
+   zflag=0;sflag=1;cflag=1;oflag=1;pflag=odd;aflag=1;dflag=1;
    unsigned old_trace=trace_count;TraceEntry old_ring[TRACE_LEN];memcpy(old_ring,trace_ring,sizeof old_ring);
    if(tail==n){
-    for(unsigned i=0;i<n;i++)expected[sizeof teb-n+i]=0xb4;
+    for(unsigned i=0;i<n;i++)expected[sizeof teb-n+i]=0xb4+2*odd;
     assert(step()&&!fault&&steps==18&&ip==base+size);
-    assert(!cflag&&!zflag&&sflag&&oflag&&dflag);
+    assert(!cflag&&!zflag&&sflag&&oflag&&pflag==!odd&&dflag);
+    assert(trace_count==old_trace+1);
+    old_ring[old_trace%TRACE_LEN]=(TraceEntry){base,base+size,code[prefix],12u};
+    assert(!memcmp(old_ring,trace_ring,sizeof old_ring));
    }else{
     assert(!step()&&fault&&steps==17&&ip==base&&trace_count==old_trace);
     assert(!memcmp(old_ring,trace_ring,sizeof old_ring));
-    assert(!zflag&&sflag&&cflag&&oflag&&!pflag&&aflag&&dflag);
+    assert(!zflag&&sflag&&cflag&&oflag&&pflag==odd&&aflag&&dflag);
    }
    assert(!memcmp(before,r,sizeof r));assert(!memcmp(expected,teb,sizeof teb));
   }
