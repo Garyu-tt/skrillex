@@ -397,11 +397,11 @@ static void dxt1_adjacent_palette_fixture(void){
   assert(!memcmp(before,block,sizeof block));
  }
 }
-/* BC2/BC3 must keep four-color interpolation for adjacent and equal RGB565 endpoints. */
-static void dxt35_adjacent_color_fixture(void){
- for(unsigned lo=0;lo<65536;lo++)for(unsigned order=0;order<3;order++){
+/* BC2/BC3 must keep four-color interpolation for adjacent, equal and complementary RGB565 endpoints. */
+static void dxt35_color_endpoint_fixture(void){
+ for(unsigned lo=0;lo<65536;lo++)for(unsigned order=0;order<4;order++){
   if(order<2&&lo==65535)continue;
-  unsigned a=lo+(order==1),b=lo+(order==0);
+  unsigned a=lo+(order==1),b=order==3?65535-lo:lo+(order==0);
   unsigned ac[3]={a%32,a/32%64,a/2048},bc[3]={b%32,b/32%64,b/2048};
   uint32_t rgb[4]={0,0,0,0};
   for(unsigned k=0;k<3;k++){
@@ -427,7 +427,7 @@ static void dxt35_adjacent_color_fixture(void){
 }
 static void d3d_fixture(void){
  dxt1_adjacent_palette_fixture();
- dxt35_adjacent_color_fixture();
+ dxt35_color_endpoint_fixture();
  base=0x400000;size=1024;image=calloc(1,size);stack=calloc(1,STACKSIZE);heap=calloc(1,HEAPSIZE);assert(image&&stack&&heap);
  fault=0;import_count=api_calls=0;heapnext=4096;memset(r,0,sizeof r);memset(windows,0,sizeof windows);
  windows[0]=(GuestWindow){0x20001,base,0,0,4,3,1};
