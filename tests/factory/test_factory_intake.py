@@ -701,3 +701,19 @@ class FamilySelectors(unittest.TestCase):
                         build_queue([], {}, [], registry, {}, "runtime-a")
         self.assertEqual(lookup("66 c1 eb 04", REGISTRY), ["amd64.group2.immediate-register"])
         self.assertEqual(lookup("90", {**REGISTRY, "families": []}), [])
+
+
+class SharedRegistrySchema(unittest.TestCase):
+    def test_schema_refusal_in_direct_lookup_and_queue(self):
+        malformed = [{"families": []}, *({"schema": value, "families": []}
+                     for value in (None, True, False, 1.0, "1", 0, 2, [], {}))]
+        for registry in malformed:
+            with self.subTest(registry=registry):
+                with self.assertRaisesRegex(ValueError, "unknown registry schema"):
+                    lookup("90", registry)
+                with self.assertRaisesRegex(ValueError, "unknown registry schema"):
+                    build_queue([], {}, [], registry, {}, "runtime-a")
+        self.assertEqual(lookup("90", {"schema": 1, "families": []}), [])
+        self.assertEqual(lookup("66 c1 eb 04", REGISTRY),
+                         ["amd64.group2.immediate-register"])
+        self.assertEqual(build_queue([], {}, [], REGISTRY, {}, "runtime-a")["task_count"], 0)
