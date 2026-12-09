@@ -132,8 +132,14 @@ def helper_index(cov):
             n: {"isa": "rv64", "helper": n, "status": "not_qualified",
                 "runtime_admitted": False} for n in remaining}
 
+def validate_helper(name):
+    require(isinstance(name, str) and 0 < len(name) <= 4096 and "\0" not in name,
+            "invalid helper query")
+
+
 def lookup_helper(name, index):
     """Exact helper symbol only; never infer equivalence to another guest ISA."""
+    validate_helper(name)
     return index.get(name, {"isa": "rv64", "helper": name, "status": "unknown",
                             "runtime_admitted": False})
 
@@ -178,7 +184,9 @@ def validate_requests(requests):
         isa, kind, value = req["isa"], req["kind"], req["value"]
         require(all(isinstance(x, str) and x and len(x) <= 4096 for x in (isa, kind, value)), "request value")
         require((isa, kind) in {("rv64", "helper"), ("amd64", "opcode"), ("any", "artifact")}, "unsupported ISA/selector pair")
-        if (isa, kind) == ("amd64", "opcode"):
+        if (isa, kind) == ("rv64", "helper"):
+            validate_helper(value)
+        elif (isa, kind) == ("amd64", "opcode"):
             try:
                 raw = bytes.fromhex(value)
             except ValueError as exc:
@@ -269,6 +277,8 @@ def validate_manifest_counts(receipt, cov):
 
 
 def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_helpers=False):
+    if helper is not None:
+        validate_helper(helper)
     if batch is not None:
         validate_requests(batch)
     require(isinstance(registry, dict) and type(registry.get("schema")) is int and
@@ -382,6 +392,11 @@ def main():
     p.add_argument("--batch", type=Path, help="JSON array of ISA-specific selectors")
     p.add_argument("--all-helpers", action="store_true", help="Plan the entire RV64 catalog")
     a = p.parse_args()
+    try:
+        if a.helper is not None:
+            validate_helper(a.helper)
+    except ValueError as exc:
+        p.error(str(exc))
     registry = read(a.root / "tools/factory-intake-r112.json")
     report = audit(a.root, a.archive, registry, a.helper, a.artifact,
                    read_batch(a.batch) if a.batch is not None else None, a.all_helpers)
