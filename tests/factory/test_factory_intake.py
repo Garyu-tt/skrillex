@@ -657,3 +657,25 @@ class FamilyIdentity(unittest.TestCase):
             registry = {**REGISTRY, "families": families}
             with self.assertRaisesRegex(ValueError, "family (list|ID)"):
                 lookup("90", registry)
+
+    def test_malformed_family_selectors_fail_before_io(self):
+        cases = [("opcode", x) for x in
+                 (None, "c1", {}, [], [1], ["C1"], ["c"], ["c1c"], ["zz"], [" c"], ["c1", None])]
+        cases += [("groups", x) for x in
+                  (None, "7", {}, [], [True], [7.0], [-1], [8], ["7"], [7, None])]
+        for key, value in cases + [("opcode", ...), ("groups", ...)]:
+            with self.subTest(key=key, value=value):
+                registry = copy.deepcopy(REGISTRY)
+                if value is ...:
+                    registry["families"][0].pop(key)
+                else:
+                    registry["families"][0][key] = value
+                with patch("tools.factory_intake.read") as read_file:
+                    with self.assertRaisesRegex(ValueError, "family (opcode|group) list"):
+                        audit(Path("."), Path("missing-archive"), registry)
+                    read_file.assert_not_called()
+                with self.assertRaisesRegex(ValueError, "family (opcode|group) list"):
+                    lookup("66 c1 eb 04", registry)
+                with self.assertRaisesRegex(ValueError, "family (opcode|group) list"):
+                    build_queue([], {}, [], registry, {}, "runtime-a")
+        self.assertEqual(lookup("66 c1 eb 04", REGISTRY), ["amd64.group2.immediate-register"])
