@@ -819,4 +819,21 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Helper-level binary64 comparison: exhaust raw status seeds, including stale
+ * C0/C2/C3 bits. This is not a native x87 exception-conformance test. */
+static void fp_compare_status_fixture(void){
+ const uint16_t saved=fp_status;
+ const double values[]={-INFINITY,-2.0,-0.0,0.0,2.0,INFINITY,NAN};
+ const unsigned rank[]={0,1,2,2,3,4,5};
+ const unsigned bits[]={0x100,0x4000,0,0x4500};
+ for(unsigned a=0;a<7;a++)for(unsigned b=0;b<7;b++){
+  unsigned relation=(a==6||b==6)?3:rank[a]<rank[b]?0:rank[a]==rank[b]?1:2;
+  for(unsigned seed=0;seed<=UINT16_MAX;seed++){
+   fp_status=(uint16_t)seed;
+   fp_compare(values[a],values[b]);
+   assert(fp_status==(uint16_t)((seed&~0x4500u)|bits[relation]));
+  }
+ }
+ fp_status=saved;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());fp_compare_status_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
