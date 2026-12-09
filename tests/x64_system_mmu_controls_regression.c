@@ -559,6 +559,16 @@ static void verify_word_register_and_imm8(SkrX64RunMode mode) {
          UINT64_C(0x1122334455660000), 0x44},
         {{0x66, 0x41, 0x83, 0xe0, 0x80}, 5, 8, UINT64_C(0xfedcba9876548081),
          UINT64_C(0xfedcba9876548080), 0x80},
+        {{0x66, 0x83, 0xe0, 0xff}, 4, 0, UINT64_C(0x1122334455660100),
+         UINT64_C(0x1122334455660100), 0x04},
+        {{0x66, 0x83, 0xe0, 0x80}, 4, 0, UINT64_C(0x1122334455668000),
+         UINT64_C(0x1122334455668000), 0x84},
+        {{0x66, 0x41, 0x83, 0xe7, 0x80}, 5, 15, UINT64_C(0xabcdef0123450080),
+         UINT64_C(0xabcdef0123450080), 0},
+        {{0x66, 0x83, 0xe3, 0x03}, 4, 3, UINT64_C(0xfedcba987654ff03),
+         UINT64_C(0xfedcba9876540003), 0x04},
+        {{0x66, 0x83, 0xe2, 0x7f}, 4, 2, UINT64_C(0x0123456789abff80),
+         UINT64_C(0x0123456789ab0000), 0x44},
     };
     const unsigned offset = AND_BYTE_MEMORY;
     const uint64_t rip = CODE_VA + offset;
