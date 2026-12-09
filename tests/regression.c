@@ -819,4 +819,34 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Register byte/word operands must not touch unrelated register lanes. */
+static void register_lane_matrix(void){
+ uint32_t saved[8];memcpy(saved,r,sizeof saved);
+ unsigned old[]={zflag,sflag,cflag,oflag,pflag,aflag,dflag};
+ for(unsigned width=8;width<=16;width*=2)for(unsigned idx=0;idx<8;idx++){
+  unsigned target=width==8?idx%4:idx,shift=width==8&&idx>=4?8:0;
+  unsigned limit=width==8?256:65536;
+  for(unsigned val=0;val<limit;val++){
+   uint32_t before[8],want[8];
+   for(unsigned j=0;j<8;j++)before[j]=0xa5c37e19u^(0x01010101u*j)^((uint32_t)val<<8);
+   memcpy(r,before,sizeof before);memcpy(want,before,sizeof want);
+   unsigned flags=(val^idx)&127;
+   zflag=flags&1;sflag=flags>>1&1;cflag=flags>>2&1;oflag=flags>>3&1;
+   pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
+   Operand op={1,idx,0};
+   uint32_t mask=(limit-1u)<<shift;
+   unsigned expected=(before[target]>>shift)&(limit-1u);
+   assert((width==8?get8(op):get16(op))==expected);
+   assert(!memcmp(r,before,sizeof before));
+   uint32_t input=0xbeef0000u|val;
+   if(width==8)put8(op,input);else put16(op,input);
+   want[target]=(before[target]&~mask)|((uint32_t)val<<shift);
+   assert(!memcmp(r,want,sizeof want));
+   assert((width==8?get8(op):get16(op))==val);
+   assert(zflag==(flags&1)&&sflag==(flags>>1&1)&&cflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+  }
+ }
+ memcpy(r,saved,sizeof saved);
+ zflag=old[0];sflag=old[1];cflag=old[2];oflag=old[3];pflag=old[4];aflag=old[5];dflag=old[6];
+}
+int main(void){register_lane_matrix();setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
