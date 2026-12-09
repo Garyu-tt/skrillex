@@ -279,6 +279,35 @@ class SpirvGrammarTests(unittest.TestCase):
         self.assertEqual(alias["id"], "spirv:opcode:5")
         self.assertEqual(len(self.catalog["instructions"]), 2)
 
+    def test_direct_numeric_fields_reject_subclasses(self) -> None:
+        class IntTrap(int):
+            def __lt__(self, other):
+                raise AssertionError("unexpected comparison")
+
+            def __gt__(self, other):
+                raise AssertionError("unexpected comparison")
+
+        class StringSubclass(str):
+            pass
+
+        digest = str(self.source["grammar_sha256"])
+        for value in (IntTrap(1), IntTrap(-1), IntTrap(2**32)):
+            for field in ("opcode", "enumerant"):
+                with self.subTest(field=field, value=int(value)):
+                    raw = copy.deepcopy(self.raw)
+                    if field == "opcode":
+                        raw["instructions"][1]["opcode"] = value
+                    else:
+                        raw["operand_kinds"][4]["enumerants"][1]["value"] = value
+                    with self.assertRaisesRegex(SpirvFormatError, "must be an integer"):
+                        normalize_grammar(raw, self.source, digest)
+        for value in (StringSubclass("1"), StringSubclass("0x1")):
+            raw = copy.deepcopy(self.raw)
+            raw["operand_kinds"][4]["enumerants"][1]["value"] = value
+            with self.assertRaisesRegex(SpirvFormatError, "must be an integer or integer string"):
+                normalize_grammar(raw, self.source, digest)
+        self.assertEqual(normalize_grammar(self.raw, self.source, digest), self.catalog)
+
     def test_enumerant_word_range_and_numeric_identity(self) -> None:
         digest = str(self.source["grammar_sha256"])
         for index, value, numeric in (
