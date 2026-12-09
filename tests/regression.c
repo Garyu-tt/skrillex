@@ -945,4 +945,38 @@ static void aam_matrix_fixture(void){
  }
  image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());extension_fetch_restart_fixture();lock_fetch_restart_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();aad_immediate_restart_fixture();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();aam_matrix_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+static void aam_retry_fixture(void){
+ uint8_t code[6];image=code;base=0x400000;
+ const unsigned al_values[]={0,1,127,128,255},radices[]={1,2,10,127,255};
+ for(unsigned n=0;n<=4;n++)for(unsigned prefix=0;prefix<(1u<<n);prefix++){
+  for(unsigned j=0;j<n;j++)code[j]=(prefix>>j&1)?0x66:0x64;
+  code[n]=0xd4;
+  for(unsigned ai=0;ai<sizeof al_values/sizeof al_values[0];ai++)for(unsigned ri=0;ri<sizeof radices/sizeof radices[0];ri++){
+   unsigned al=al_values[ai],radix=radices[ri],len=n+2;code[n+1]=(uint8_t)radix;
+   uint8_t original[6];memcpy(original,code,len);
+   for(unsigned cut=0;cut<len;cut++){
+    for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
+    r[0]=0xabcd5a00u|al;
+    cflag=1;zflag=1;sflag=1;oflag=1;pflag=0;aflag=1;dflag=1;
+    uint32_t expected[8];memcpy(expected,r,sizeof expected);
+    TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+    unsigned old_steps=steps,old_trace=trace_count;
+    size=cut;ip=base;fault=0;
+    assert(!step()&&fault&&ip==base&&steps==old_steps&&trace_count==old_trace);
+    assert(!memcmp(expected,r,sizeof expected)&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+    assert(cflag==1&&zflag==1&&sflag==1&&oflag==1&&pflag==0&&aflag==1&&dflag==1);
+    assert(!memcmp(code,original,len));
+    unsigned q=0,rem=al,ones=0;while(rem>=radix){rem-=radix;q++;}
+    for(unsigned bit=0;bit<8;bit++)ones+=(rem>>bit)&1u;
+    expected[0]=0xabcd0000u|(q<<8)|rem;
+    size=len;fault=0; /* Retry without resetting IP, registers or flags. */
+    assert(step()&&!fault&&ip==base+len&&steps==old_steps+1&&trace_count==old_trace+1);
+    assert(!memcmp(expected,r,sizeof expected)&&zflag==(rem==0)&&sflag==(rem>>7)&&pflag==(1u-(ones&1u))&&dflag==1);
+    trace_before[old_trace%TRACE_LEN]=(TraceEntry){base,base+len,0xd4,9u|((rem==0)?2u:0u)|((rem>>7)<<2)};
+    assert(!memcmp(trace_before,trace_ring,sizeof trace_before)&&!memcmp(code,original,len));
+   }
+  }
+ }
+ image=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());extension_fetch_restart_fixture();lock_fetch_restart_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();aad_immediate_restart_fixture();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();aam_matrix_fixture();aam_retry_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
