@@ -386,7 +386,28 @@ static void resource_prefixed_capacity_fixture(void){
  assert(!resource_path(raw,guard+1,512));
  for(unsigned j=0;j<sizeof guard;j++)assert(guard[j]==0x5a);
 }
+static void resource_failure_atomic_fixture(void){
+ const char*bad[]={"a/CON.txt","a/b/..","a/b/","a/b//c","a/b/c:stream","a/b/ bad","a/b/late.","a/b/late ","a/b/CONIN$","C:\\games\\Grand Theft Auto San Andreas\\a\\NUL.txt"};
+ char guard[64];
+ for(unsigned i=0;i<sizeof bad/sizeof bad[0];i++)for(unsigned cap=0;cap<sizeof guard;cap++){
+  memset(guard,0x5a,sizeof guard);
+  assert(!resource_path(bad[i],guard+1,cap));
+  for(unsigned j=0;j<sizeof guard;j++)assert(guard[j]==0x5a);
+ }
+ const char*paths[]={"a/b/c","a\\b\\c","c:/GAMES/Grand Theft Auto San Andreas/a/b/c"};
+ for(unsigned i=0;i<sizeof paths/sizeof paths[0];i++)for(unsigned cap=0;cap<sizeof guard;cap++){
+  memset(guard,0x5a,sizeof guard);
+  assert(resource_path(paths[i],guard+1,cap)==(cap>=6));
+  if(cap>=6)assert(!strcmp(guard+1,"a/b/c"));
+  assert(guard[0]==0x5a);
+  for(unsigned j=cap>=6?7:1;j<sizeof guard;j++)assert(guard[j]==0x5a);
+ }
+ char alias[64]="a\\b\\c";
+ assert(resource_path(alias,alias,sizeof alias)&&!strcmp(alias,"a/b/c"));
+ strcpy(alias,"a/b/NUL");assert(!resource_path(alias,alias,sizeof alias)&&!strcmp(alias,"a/b/NUL"));
+}
 static void file_fixture(void){
+ resource_failure_atomic_fixture();
  resource_capacity_fixture();
  resource_prefixed_capacity_fixture();
  char path[512];
