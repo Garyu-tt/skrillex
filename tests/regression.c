@@ -356,6 +356,32 @@ static void file_fixture(void){
  fault=0;import_count=api_calls=0;memset(r,0,sizeof r);
  FILE*f=tmpfile();assert(f);assert(fwrite("abcdef",1,6,f)==6);uint32_t h=file_adopt(f);assert(h!=UINT32_MAX);
 
+ /* GetFileSize's optional high dword must not change last_error on a guest fault. */
+ {
+  GuestFile*gf=file_find(h);assert(gf&&gf->length==6);
+  uint64_t saved=gf->length;gf->length=UINT64_C(0x1234567887654321);
+  uint32_t token=kernel_export("GetFileSize");assert(token);
+  for(unsigned k=0;k<7;k++){
+   uint32_t out=k<5?base+size-k:k==5?0:base+size-1;
+   uint32_t handle=k==6?0:h,sp=BASESTACK+STACKSIZE-256;
+   memset(image+size-4,0xa5,4);
+   r[4]=sp;write32(sp,handle);write32(sp+4,out);
+   r[0]=0x12345678u;last_error=0x87654321u;unsigned calls=api_calls;
+   int result=api_call(token,1);
+   if(k<4){
+    assert(result==0&&fault&&r[4]==sp&&r[0]==0x12345678u&&api_calls==calls);
+    assert(last_error==0x87654321u);
+    fault=0;
+   }else{
+    assert(result==1&&!fault&&r[4]==sp+8&&api_calls==calls+1);
+    assert(r[0]==(k==6?UINT32_MAX:0x87654321u)&&last_error==(k==6?6u:0u));
+   }
+   if(k==4)assert(read32(out)==0x12345678u);
+   else for(unsigned i=0;i<4;i++)assert(image[size-4+i]==0xa5);
+  }
+  gf->length=saved;
+ }
+
  /* GetFileSizeEx must validate both output dwords before writing either. */
  {
   GuestFile*gf=file_find(h);assert(gf&&gf->length==6);
