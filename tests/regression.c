@@ -80,8 +80,9 @@ static void direct_branch_fetch_fixture(void){
 /* Direct rel32 CALL: fault before committing either return address or ESP. */
 static void call_rel32_fixture(void){
  uint8_t code[5];image=code;base=0x400000;stack=malloc(STACKSIZE);uint8_t *expected=malloc(STACKSIZE);assert(stack&&expected);
- for(unsigned sign=0;sign<2;sign++)for(unsigned flags=0;flags<128;flags+=127){
-  code[0]=0xe8;code[1]=sign?0xfe:2;for(unsigned i=2;i<5;i++)code[i]=sign?0xff:0;
+ const uint32_t displacements[]={0,2,0xfffffffeu,0x7fffffffu,0x80000000u,0xffbffffbu,0xffbffffau};
+ for(unsigned disp=0;disp<sizeof displacements/sizeof displacements[0];disp++)for(unsigned flags=0;flags<128;flags+=127){
+  code[0]=0xe8;for(unsigned i=0;i<4;i++)code[i+1]=(uint8_t)(displacements[disp]>>(8*i));
   for(unsigned scenario=0;scenario<6;scenario++){
    memset(stack,0xa5,STACKSIZE);memset(expected,0xa5,STACKSIZE);
    for(unsigned i=0;i<8;i++)r[i]=0x12345678u+i;
@@ -93,9 +94,9 @@ static void call_rel32_fixture(void){
    assert(!step()&&fault&&ip==base&&!memcmp(before,r,sizeof before)&&!memcmp(stack,expected,STACKSIZE));
    assert(steps==prior_steps&&trace_count==prior_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
    assert(zflag==(flags&1)&&sflag==(flags>>1&1)&&cflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
-   size=5;fault=0;r[4]=BASESTACK+64;before[4]=BASESTACK+60;
-   for(unsigned i=0;i<4;i++)expected[60+i]=(uint8_t)((base+5)>>(8*i));
-   assert(step()&&!fault&&ip==base+(sign?3:7)&&!memcmp(before,r,sizeof before)&&!memcmp(stack,expected,STACKSIZE));
+   size=5;fault=0;unsigned offset=scenario==4?0:scenario==5?STACKSIZE-4:60;r[4]=BASESTACK+offset+4;before[4]=BASESTACK+offset;
+   for(unsigned i=0;i<4;i++)expected[offset+i]=(uint8_t)((base+5)>>(8*i));
+   assert(step()&&!fault&&ip==base+5u+displacements[disp]&&!memcmp(before,r,sizeof before)&&!memcmp(stack,expected,STACKSIZE));
    assert(steps==prior_steps+1&&trace_count==prior_trace+1);
    assert(zflag==(flags&1)&&sflag==(flags>>1&1)&&cflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
   }
