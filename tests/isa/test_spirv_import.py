@@ -126,6 +126,49 @@ class SpirvGrammarTests(unittest.TestCase):
         with self.assertRaisesRegex(SpirvFormatError, "collides"):
             normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
 
+    def test_qualified_enumerant_index_cannot_silently_overwrite(self) -> None:
+        for first_alias in (False, True):
+            for second_alias in (False, True):
+                for reverse in (False, True):
+                    raw = copy.deepcopy(self.raw)
+                    first = {"category": "ValueEnum", "kind": "A",
+                             "enumerants": [{"enumerant": "OtherA" if first_alias else "B.C",
+                                             "value": 1, "aliases": ["B.C"] if first_alias else []}]}
+                    second = {"category": "ValueEnum", "kind": "A.B",
+                              "enumerants": [{"enumerant": "OtherB" if second_alias else "C",
+                                              "value": 1, "aliases": ["C"] if second_alias else []}]}
+                    raw["operand_kinds"].extend([second, first] if reverse else [first, second])
+                    with self.subTest(first_alias=first_alias, second_alias=second_alias, reverse=reverse):
+                        with self.assertRaisesRegex(SpirvFormatError, "duplicate qualified enumerant name"):
+                            normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+
+    def test_capabilities_come_only_from_exact_capability_kind(self) -> None:
+        for is_alias in (False, True):
+            for prepend in (False, True):
+                raw = copy.deepcopy(self.raw)
+                fake = {"category": "ValueEnum", "kind": "Capability.Fake",
+                        "enumerants": [{"enumerant": "Other" if is_alias else "X",
+                                        "value": 1, "aliases": ["X"] if is_alias else []}]}
+                raw["operand_kinds"].insert(0 if prepend else len(raw["operand_kinds"]), fake)
+                with self.subTest(is_alias=is_alias, prepend=prepend):
+                    catalog = normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                    self.assertEqual(catalog["enumerant_name_index"]["Capability.Fake.X"]["kind"],
+                                     "Capability.Fake")
+                    raw["instructions"][1]["capabilities"] = ["Fake.X"]
+                    with self.assertRaisesRegex(SpirvFormatError, "unknown capabilities: Fake.X"):
+                        normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+        for is_alias in (False, True):
+            raw = copy.deepcopy(self.raw)
+            capability = next(item for item in raw["operand_kinds"] if item["kind"] == "Capability")
+            capability["enumerants"].append(
+                {"enumerant": "NewCapability" if is_alias else "Fake.X",
+                 "value": 123456, "aliases": ["Fake.X"] if is_alias else []})
+            raw["instructions"][1]["capabilities"] = ["Fake.X"]
+            with self.subTest(genuine_alias=is_alias):
+                catalog = normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                self.assertEqual(catalog["enumerant_name_index"]["Capability.Fake.X"]["kind"],
+                                 "Capability")
+
     def test_unknown_operand_kind_is_rejected(self) -> None:
         raw = copy.deepcopy(self.raw)
         raw["instructions"][1]["operands"][0]["kind"] = "NotARealKind"
