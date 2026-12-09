@@ -202,6 +202,35 @@ class SpirvGrammarTests(unittest.TestCase):
         with self.assertRaisesRegex(SpirvFormatError, "unknown capabilities: a, z$"):
             normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
 
+    def test_unknown_kind_diagnostics_escape_names_and_locations(self) -> None:
+        for context in ("operand", "base"):
+            for bad_location in (False, True):
+                for name in ("x\nline", "\r", "\x1b", "\u202e", "\u2028", "\x00", "\t", "\x7f", "\u200b", "Ordinary", "日本語"):
+                    raw = copy.deepcopy(self.raw)
+                    if context == "operand":
+                        item = raw["instructions"][1]
+                        if bad_location:
+                            item["opname"] = "Op\nBad"
+                        where = item["opname"] + ".operands[0]"
+                        target = item["operands"][0]
+                        target["kind"] = name
+                        prefix = "unknown operand kind"
+                    else:
+                        item = next(k for k in raw["operand_kinds"] if k["kind"] == "PairIdRefIdRef")
+                        if bad_location:
+                            item["kind"] += "\u202e"
+                        where = "operand kind " + item["kind"] + ".bases[0]"
+                        item["bases"][0] = name
+                        prefix = "unknown kind"
+                    with self.subTest(context=context, bad_location=bad_location, name=repr(name)):
+                        with self.assertRaises(SpirvFormatError) as raised:
+                            normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                        location = where if where.isprintable() else repr(where)
+                        rendered = name if name.isprintable() else repr(name)
+                        self.assertEqual(str(raised.exception), f"{location}: {prefix} {rendered}")
+                        self.assertTrue(str(raised.exception).isprintable())
+                        str(raised.exception).encode("utf-8")
+
     def test_unknown_operand_kind_is_rejected(self) -> None:
         raw = copy.deepcopy(self.raw)
         raw["instructions"][1]["operands"][0]["kind"] = "NotARealKind"
