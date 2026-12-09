@@ -819,4 +819,34 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Quarter-texel grid: independent small-integer bilinear weights. */
+static unsigned sample_index(int x,unsigned mode){
+ if(mode==3)return x<0?0:x>1?1:(unsigned)x;
+ return (unsigned)x&1u;
+}
+static void texture_quarter_grid_fixture(void){
+ uint8_t bytes[16];const uint32_t colors[]={0x10203040u,0xfedcba98u,0x01030507u,0x80ff007fu};
+ for(unsigned i=0;i<4;i++)for(unsigned k=0;k<4;k++)bytes[i*4+k]=(uint8_t)(colors[i]>>(8*k));
+ uint8_t*oldheap=heap;GuestTexture*oldtex=texture0;
+ unsigned old[]={tex_address_u,tex_address_v,tex_min,tex_mag};
+ GuestTexture t={.data=HEAPBASE,.width=2,.height=2,.format=21,.lod=0};heap=bytes;texture0=&t;tex_min=tex_mag=2;
+ for(unsigned fmt=21;fmt<=22;fmt++){t.format=fmt;
+  for(unsigned au=1;au<=3;au+=2)for(unsigned av=1;av<=3;av+=2){tex_address_u=au;tex_address_v=av;
+   for(int u=-8;u<=16;u++)for(int v=-8;v<=16;v++){
+    int ix=0,iy=0,fx=u-2,fy=v-2;
+    while(fx<0){fx+=4;ix--;}while(fx>=4){fx-=4;ix++;}
+    while(fy<0){fy+=4;iy--;}while(fy>=4){fy-=4;iy++;}
+    unsigned sums[4]={0};
+    for(int j=0;j<2;j++)for(int i=0;i<2;i++){
+     uint32_t c=colors[sample_index(iy+j,av)*2+sample_index(ix+i,au)];if(fmt==22)c|=0xff000000u;
+     unsigned weight=(unsigned)(i?fx:4-fx)*(unsigned)(j?fy:4-fy);
+     for(unsigned k=0;k<4;k++)sums[k]+=((c>>(8*k))&255u)*weight;
+    }
+    uint32_t expected=0;for(unsigned k=0;k<4;k++)expected|=((sums[k]+8)/16)<<(8*k);
+    assert(texture_sample((int64_t)u*8192,(int64_t)v*8192)==expected);
+   }
+  }
+ }
+ heap=oldheap;texture0=oldtex;tex_address_u=old[0];tex_address_v=old[1];tex_min=old[2];tex_mag=old[3];
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();texture_quarter_grid_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
