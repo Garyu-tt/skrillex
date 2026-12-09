@@ -378,6 +378,24 @@ static void file_fixture(void){
   }
   ip=saved_ip;
  }
+ /* Classify standard handles without changing the modeled liveness state. */
+ {
+  unsigned saved_live[3];memcpy(saved_live,std_live,sizeof saved_live);
+  uint32_t entry=kernel_export("GetFileType"),saved_ip=ip;assert(entry);
+  for(unsigned mask=0;mask<8;mask++)for(unsigned direct=0;direct<2;direct++)for(unsigned k=0;k<5;k++){
+   for(unsigned j=0;j<3;j++)std_live[j]=(mask>>j)&1;
+   unsigned before_live[3];memcpy(before_live,std_live,sizeof before_live);
+   uint32_t handle=0x10000u+k,sp=BASESTACK+STACKSIZE-(direct?4:8);
+   unsigned live=k>=1&&k<=3&&before_live[k-1];
+   r[4]=sp;if(!direct)write32(sp,base+0x10);
+   write32(sp+(direct?0:4),handle);ip=base+0x20;last_error=0x87654321u;
+   unsigned calls=api_calls;uint8_t before[8];memcpy(before,stack+STACKSIZE-8,8);
+   assert(api_call(entry,direct)==1&&!fault&&r[4]==BASESTACK+STACKSIZE&&r[0]==(live?2u:0u));
+   assert(last_error==(live?0x87654321u:6u)&&api_calls==calls+1&&ip==base+(direct?0x20:0x10));
+   assert(!memcmp(before,stack+STACKSIZE-8,8)&&!memcmp(before_live,std_live,sizeof before_live)&&file_find(h));
+  }
+  memcpy(std_live,saved_live,sizeof saved_live);ip=saved_ip;
+ }
  assert(kernel_fixture_call("GetFileSizeEx",(uint32_t[]){h,base+0x100},2)==1&&read32(base+0x100)==6&&read32(base+0x104)==0);
  assert(kernel_fixture_call("ReadFile",(uint32_t[]){h,base+0x200,4,base+0x110,0},5)==1&&read32(base+0x110)==4&&!memcmp(image+0x200,"abcd",4));
  assert(kernel_fixture_call("SetFilePointerEx",(uint32_t[]){h,0xfffffffe,UINT32_MAX,base+0x120,2},5)==1&&read32(base+0x120)==4);
