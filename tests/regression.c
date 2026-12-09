@@ -819,4 +819,21 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Construct signed coordinates from known Euclidean quotient/remainder pairs. */
+static void texture_coordinate_matrix(void){
+ static const unsigned widths[]={1,2,3,4,7,16,31,255,256,1023,1024};
+ static const int quotients[]={-257,-2,-1,0,1,2,257};
+ for(unsigned i=0;i<sizeof widths/sizeof widths[0];i++){
+  unsigned n=widths[i];
+  for(unsigned j=0;j<sizeof quotients/sizeof quotients[0];j++){
+   int q=quotients[j];
+   for(unsigned r=0;r<n;r++){
+    int64_t x=(int64_t)q*n+r;
+    assert(floor_div(x,n)==q);
+    assert(tex_coord(x,n,1)==r);
+    assert(tex_coord(x,n,3)==(q<0?0u:q>0?n-1:r));
+   }
+  }
+ }
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());texture_coordinate_matrix();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
