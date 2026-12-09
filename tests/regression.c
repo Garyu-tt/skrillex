@@ -379,6 +379,29 @@ static void file_fixture(void){
    }
   }
   assert(!kernel_fixture_call("GetFileSizeEx",(uint32_t[]){0,0},2)&&last_error==6);
+  /* A truncated argument frame is a guest fault, not a Win32 handle error. */
+  const char*names[]={"GetFileSize","GetFileSizeEx"};
+  for(unsigned ex=0;ex<2;ex++)for(unsigned valid=0;valid<2;valid++)for(unsigned words=0;words<2;words++){
+   uint32_t sp=BASESTACK+STACKSIZE-4*words;
+   r[4]=sp;if(words)write32(sp,valid?h:0);
+   r[0]=0x12345678u;last_error=0x87654321u;unsigned calls=api_calls;
+   uint8_t before[8];memcpy(before,stack+STACKSIZE-8,8);
+   memset(image+0x100,0xa5,8);
+   uint32_t entry=kernel_export(names[ex]);assert(entry);
+   assert(api_call(entry,1)==0&&fault&&r[4]==sp&&r[0]==0x12345678u&&api_calls==calls);
+   assert(last_error==0x87654321u&&!memcmp(before,stack+STACKSIZE-8,8));
+   for(unsigned i=0;i<8;i++)assert(image[0x100+i]==0xa5);
+   fault=0;
+   assert(kernel_fixture_call(names[ex],(uint32_t[]){valid?h:0,base+0x100},2)==(valid?(ex?1:0x87654321u):(ex?0:UINT32_MAX)));
+   assert(api_calls==calls+1);
+   if(valid){
+    assert(read32(base+0x100)==(ex?0x87654321u:0x12345678u));
+    assert(read32(base+0x104)==(ex?0x12345678u:0xa5a5a5a5u));
+   }else{
+    assert(last_error==6);
+    for(unsigned i=0;i<8;i++)assert(image[0x100+i]==0xa5);
+   }
+  }
   gf->length=saved;
  }
  assert(kernel_fixture_call("GetFileType",(uint32_t[]){h},1)==1);
