@@ -911,4 +911,27 @@ static void unbacked_access_fixture(void){
  image=old_image;stack=old_stack;heap=old_heap;base=old_base;size=old_size;ip=old_ip;fault=old_fault;
  free(s);free(h);
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();unbacked_memory_fixture();byte_incdec_restart_fixture();unbacked_access_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* A word immediate is a single contiguous fetch; failed fetches leave EIP intact. */
+static void word_immediate_fetch_fixture(void){
+ uint8_t data[16],*s=malloc(STACKSIZE),*h=malloc(HEAPSIZE);assert(s&&h);
+ uint8_t *old_image=image,*old_stack=stack,*old_heap=heap;
+ uint32_t old_base=base,old_size=size,old_ip=ip,old_regs[8];int old_fault=fault;
+ memcpy(old_regs,r,sizeof old_regs);base=0x400000;size=sizeof data;image=data;stack=s;heap=h;
+ const uint32_t ends[]={base+size,BASESTACK+STACKSIZE,HEAPBASE+HEAPSIZE,TEBBASE+sizeof teb};
+ uint8_t *tails[]={data+sizeof data-2,s+STACKSIZE-2,h+HEAPSIZE-2,teb+sizeof teb-2};
+ uint8_t old_teb[2];memcpy(old_teb,tails[3],2);
+ for(unsigned k=0;k<4;k++){
+  tails[k][0]=0x34;tails[k][1]=0x92;
+  for(unsigned missing=1;missing<=2;missing++){
+   uint32_t start=ends[k]-2+missing;ip=start;fault=0;
+   assert(imm16()==0&&fault&&ip==start);
+   assert(tails[k][0]==0x34&&tails[k][1]==0x92&&!memcmp(r,old_regs,sizeof old_regs));
+   ip=ends[k]-2;fault=0;assert(imm16()==0x9234&&!fault&&ip==ends[k]);
+  }
+  ip=ends[k]-2;fault=1;assert(imm16()==0&&fault&&ip==ends[k]-2);
+  fault=0;assert(imm16()==0x9234&&!fault&&ip==ends[k]);
+ }
+ memcpy(tails[3],old_teb,2);image=old_image;stack=old_stack;heap=old_heap;base=old_base;size=old_size;ip=old_ip;fault=old_fault;
+ free(s);free(h);
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();unbacked_memory_fixture();byte_incdec_restart_fixture();unbacked_access_fixture();word_immediate_fetch_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
