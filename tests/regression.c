@@ -819,4 +819,21 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Signed texture coordinate addressing, including the minimum int64_t. */
+static void texture_coordinate_fixture(void){
+ static const int64_t edges[]={INT64_MIN,INT64_MIN+1,-65537,-65536,-65535,-1025,-1024,-1023,-1,0,1,1023,1024,1025,65535,65536,65537,INT64_MAX-1,INT64_MAX};
+ for(unsigned n=1;n<=1024;n++){
+  for(unsigned k=0;k<sizeof edges/sizeof edges[0]+9;k++){
+   int64_t x=k<sizeof edges/sizeof edges[0]?edges[k]:((int64_t)k-(int64_t)(sizeof edges/sizeof edges[0])-4)*(int64_t)n;
+   uint64_t mag=x<0?UINT64_C(0)-(uint64_t)x:(uint64_t)x;
+   unsigned rem=(unsigned)(mag%n),wrap=x<0&&rem?n-rem:rem;
+   unsigned clamp=x<0?0:mag>=n?n-1:(unsigned)mag;
+   assert(tex_coord(x,n,1)==wrap);
+   assert(tex_coord(x,n,3)==clamp);
+   int64_t q=(int64_t)(mag/65536u);
+   int64_t expected=x<0?-q-(mag%65536u!=0):q;
+   assert(floor_div(x,65536)==expected);
+  }
+ }
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();texture_coordinate_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
