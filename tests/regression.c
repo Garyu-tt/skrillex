@@ -819,4 +819,20 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* BC2 uses explicit four-bit alpha and four-color interpolation regardless of endpoint order. */
+static void dxt3_alpha_matrix(void){
+ static const uint32_t rgb[2][4]={{0xff0000,0x00ff00,0xaa5500,0x55aa00},{0x00ff00,0xff0000,0x55aa00,0xaa5500}};
+ for(unsigned order=0;order<2;order++)for(unsigned i=0;i<16;i++)
+ for(unsigned alpha=0;alpha<16;alpha++)for(unsigned sel=0;sel<4;sel++){
+  uint8_t block[16],before[16];memset(block,0x5a,8);memset(block+8,0,8);
+  block[8]=order?0xe0:0;block[9]=order?7:0xf8;
+  block[10]=order?0:0xe0;block[11]=order?0xf8:7;
+  unsigned shift=4*(i%2);
+  block[i/2]=(uint8_t)((block[i/2]&~(15u<<shift))|(alpha<<shift));
+  block[12+i/4]=(uint8_t)(sel<<(2*(i%4)));
+  memcpy(before,block,sizeof before);
+  assert(dxt_texel(block,FMT_DXT3,i)==((uint32_t)(alpha*17)<<24|rgb[order][sel]));
+  assert(memcmp(block,before,sizeof block)==0);
+ }
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();dxt3_alpha_matrix();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
