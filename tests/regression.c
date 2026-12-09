@@ -838,4 +838,25 @@ static void cp1252_overlap_fixture(void){
  }
  image=saved_image;base=saved_base;size=saved_size;last_error=saved_error;fault=saved_fault;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());cp1252_overlap_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* A synthetic mapping extends past UINT32_MAX to ensure the conversion itself checks spans. */
+static void cp1252_address_ceiling_fixture(void){
+ uint8_t data[64],before[sizeof data],expected[sizeof data];
+ uint8_t *saved_image=image;uint32_t saved_base=base,saved_size=size,saved_error=last_error;int saved_fault=fault;
+ base=UINT32_MAX-31u;size=sizeof data;image=data;
+ for(int wide=0;wide<2;wide++)for(unsigned n=2;n<=8;n++)for(int delta=-1;delta<=1;delta++){
+  unsigned sw=wide?2:1,dw=wide?1:2,src=32-n*sw+delta,dst=32-n*dw+delta,used=0;
+  memset(data,0,sizeof data);memcpy(before,data,sizeof data);fault=0;last_error=0;
+  int valid=delta<=0;
+  assert(convert1252(wide,base+src,(int32_t)n,0,0,'?',&used)==(valid?(int)n:0)&&fault==!valid&&!used&&!memcmp(data,before,sizeof data));
+  memset(data,0xa5,sizeof data);memset(data,0,n*sw);memcpy(expected,data,sizeof data);fault=0;used=0;
+  if(valid)memset(expected+dst,0,n*dw);
+  assert(convert1252(wide,base,(int32_t)n,base+dst,(int32_t)n,'?',&used)==(valid?(int)n:0)&&fault==!valid&&!used&&!memcmp(data,expected,sizeof data));
+ }
+ /* A single UTF-16 terminator starts at the last byte, versus exactly fitting. */
+ for(unsigned src=30;src<=31;src++){
+  memset(data,0,sizeof data);memcpy(before,data,sizeof data);unsigned used=0;fault=0;
+  assert(convert1252(1,base+src,-1,0,0,'?',&used)==(src==30?1:0)&&fault==(src==31)&&!used&&!memcmp(data,before,sizeof data));
+ }
+ image=saved_image;base=saved_base;size=saved_size;last_error=saved_error;fault=saved_fault;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());cp1252_overlap_fixture();cp1252_address_ceiling_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
