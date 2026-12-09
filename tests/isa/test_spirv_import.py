@@ -68,6 +68,28 @@ class SpirvGrammarTests(unittest.TestCase):
             str(self.source["grammar_sha256"]),
         )
 
+    def test_direct_source_lock_requires_plain_string_values_before_io(self) -> None:
+        from unittest.mock import patch
+        from tools.isa.spirv_model import require_source_lock
+
+        class Impostor:
+            def __eq__(self, other: object) -> bool:
+                return True
+
+            def __ne__(self, other: object) -> bool:
+                return False
+
+        class StringSubclass(str):
+            pass
+
+        for key, value in self.source.items():
+            for bad in (None, False, 0, [], {}, Impostor(), StringSubclass(value)):
+                with self.subTest(key=key, value_type=type(bad).__name__):
+                    with patch.object(Path, "is_file", side_effect=AssertionError("unexpected file inspection")), patch.object(Path, "read_bytes", side_effect=AssertionError("unexpected read")):
+                        with self.assertRaisesRegex(SpirvFormatError, "must be a plain string"):
+                            build_catalog(Path("unused"), {**self.source, key: bad})
+        self.assertEqual(require_source_lock(self.source, Path("lock")), self.source)
+
     def test_direct_source_lock_rejects_invalid_unicode_before_io(self) -> None:
         from unittest.mock import patch
 
