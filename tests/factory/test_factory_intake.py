@@ -722,3 +722,42 @@ class RegistrySchemaTypes(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "evidence sentinel"):
                 audit(Path("."), Path("archive"), {"schema": 1, "manifest_sha256": "pin"})
             read.assert_called_once_with(Path("archive/manifest.json"), "pin")
+
+
+class DirectHelperPreflight(unittest.TestCase):
+    def test_invalid_helper(self):
+        from unittest.mock import patch
+        from tools.factory_intake import validate_requests
+        for bad in ("", "x" * 4097, "a\0b", True, 1, [], {}):
+            request = {"isa": "rv64", "kind": "helper", "value": bad}
+            with self.subTest(bad=repr(bad)[:30]), patch("tools.factory_intake.read_pinned") as reader, patch("tools.factory_intake.git") as git_call:
+                for invoke in (lambda: audit(Path("."), Path("archive"), {}, helper=bad), lambda: lookup_helper(bad, {})):
+                    with self.assertRaisesRegex(ValueError, "invalid helper query"):
+                        invoke()
+                for invoke in (lambda: validate_requests([request]), lambda: audit(Path("."), Path("archive"), {}, batch=[request])):
+                    with self.assertRaises(ValueError):
+                        invoke()
+                reader.assert_not_called()
+                git_call.assert_not_called()
+
+    def test_cli_invalid_helper(self):
+        from unittest.mock import patch
+        from tools.factory_intake import main
+        for bad in ("", "x" * 4097, "a\0b"):
+            with patch("sys.argv", ["factory", "--archive", "unused", "--helper", bad, "--batch", "unused"]), patch("tools.factory_intake.read") as reader, patch("tools.factory_intake.read_batch") as batch, patch("sys.stderr"):
+                with self.assertRaises(SystemExit) as exc:
+                    main()
+                self.assertEqual(exc.exception.code, 2)
+                reader.assert_not_called()
+                batch.assert_not_called()
+
+    def test_valid_helper(self):
+        from unittest.mock import patch
+        from tools.factory_intake import validate_requests
+        for good in ("foo", "unknown name", "é", "x" * 4096):
+            validate_requests([{"isa": "rv64", "kind": "helper", "value": good}])
+            self.assertEqual(lookup_helper(good, {})["helper"], good)
+            with patch("tools.factory_intake.read_pinned", side_effect=RuntimeError("read reached")) as reader:
+                with self.assertRaisesRegex(RuntimeError, "read reached"):
+                    audit(Path("."), Path("archive"), {"schema": 1, "manifest_sha256": "pin"}, helper=good)
+                reader.assert_called_once_with(Path("archive/manifest.json"), "pin")
