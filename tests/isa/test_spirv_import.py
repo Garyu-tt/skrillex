@@ -140,6 +140,21 @@ class SpirvGrammarTests(unittest.TestCase):
                         with self.assertRaisesRegex(SpirvFormatError, "only string keys"):
                             build_catalog(Path("unused"), source)
 
+    def test_build_catalog_wraps_inspection_and_read_os_errors(self) -> None:
+        from unittest.mock import patch
+
+        for method in ("is_file", "read_bytes"):
+            for error in (PermissionError("blocked"), FileNotFoundError("vanished"),
+                          OSError("device error")):
+                with self.subTest(method=method, error=type(error).__name__):
+                    with patch.object(Path, "is_file", return_value=True):
+                        with patch.object(Path, method, side_effect=error):
+                            with self.assertRaisesRegex(
+                                SpirvFormatError, "cannot read SPIR-V core grammar"
+                            ) as caught:
+                                build_catalog(Path("unused"), self.source)
+                    self.assertIs(caught.exception.__cause__, error)
+
     def test_build_catalog_rejects_invalid_source_before_file_inspection(self) -> None:
         from unittest.mock import patch
 
