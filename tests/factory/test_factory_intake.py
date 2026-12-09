@@ -300,6 +300,31 @@ class BatchQueue(unittest.TestCase):
             self.plan([{}] * 10001)
 
 
+    def test_repeated_exact_selectors_do_not_repeat_artifact_fanout(self):
+        from unittest.mock import patch
+        from tools import factory_intake as module
+        paths = ["a/shift.h", "b/shift.h", "shift.h"]
+        unique = [
+            {"isa": "any", "kind": "artifact", "value": "shift.h"},
+            {"isa": "any", "kind": "artifact", "value": "a/shift.h"},
+            {"isa": "rv64", "kind": "helper", "value": "missing"},
+            {"isa": "amd64", "kind": "opcode", "value": "90"},
+        ]
+        requests = unique * 100
+        expected = build_queue(unique, {}, paths, REGISTRY, {}, "head")
+        expected["requests"] = len(requests)
+        with patch.object(module, "lookup_indexed_artifact",
+                          wraps=module.lookup_indexed_artifact) as lookup_mock:
+            plan = build_queue(requests, {}, paths, REGISTRY, {}, "head")
+            self.assertEqual(lookup_mock.call_count, 2)
+        self.assertEqual(plan, expected)
+        self.assertEqual(build_queue(list(reversed(requests)), {}, paths,
+                                     REGISTRY, {}, "head"), expected)
+        with self.assertRaises(ValueError):
+            build_queue(requests + [{"isa": "any", "kind": "artifact",
+                                      "value": "../bad"}],
+                        {}, paths, REGISTRY, {}, "head")
+
     def test_artifact_batch_indexes_tree_once(self):
         class CountedPaths(list):
             scans = 0
