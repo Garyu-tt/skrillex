@@ -77,6 +77,34 @@ static void direct_branch_fetch_fixture(void){
  }
  image=NULL;size=0;fault=0;
 }
+/* Reconcile #109 and boundary regressions on current main: CALL rel32, full stack, retry and trace. */
+static void call_rel32_fixture(void){
+ uint8_t code[5],saved[5];image=code;base=0x400000;stack=malloc(STACKSIZE);uint8_t *expected=malloc(STACKSIZE);assert(stack&&expected);
+ const uint32_t displacements[]={0,2,0xfffffffeu,0x7fffffffu,0x80000000u,0xffbffffbu,0xffbffffau};
+ const unsigned patterns[]={0,127,0x29,0x56};
+ for(unsigned disp=0;disp<7;disp++)for(unsigned f=0;f<4;f++)for(unsigned scenario=0;scenario<8;scenario++){
+  unsigned flags=patterns[f];code[0]=0xe8;for(unsigned i=0;i<4;i++)code[i+1]=(uint8_t)(displacements[disp]>>(8*i));memcpy(saved,code,5);
+  memset(stack,0xa5,STACKSIZE);memset(expected,0xa5,STACKSIZE);for(unsigned i=0;i<8;i++)r[i]=0x12345678u+i;
+  r[4]=scenario==4?BASESTACK+2:scenario==5?BASESTACK+STACKSIZE+2:scenario==6?BASESTACK+4:scenario==7?BASESTACK+STACKSIZE:BASESTACK+64;
+  zflag=flags&1;sflag=flags>>1&1;cflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
+  uint32_t before[8];memcpy(before,r,sizeof before);TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);unsigned prior_steps=steps,prior_trace=trace_count;
+  size=scenario<4?1+scenario:5;ip=base;fault=0;
+  if(scenario<6){
+   assert(!step()&&fault&&ip==base&&!memcmp(before,r,sizeof before)&&!memcmp(stack,expected,STACKSIZE)&&!memcmp(saved,code,5));
+   assert(steps==prior_steps&&trace_count==prior_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+   assert(zflag==(flags&1)&&sflag==(flags>>1&1)&&cflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+  }
+  size=5;fault=0;unsigned offset=scenario==4||scenario==6?0:scenario==5||scenario==7?STACKSIZE-4:60;r[4]=BASESTACK+offset+4;before[4]=BASESTACK+offset;
+  for(unsigned i=0;i<4;i++)expected[offset+i]=(uint8_t)((base+5)>>(8*i));
+  assert(step()&&!fault&&ip==base+5u+displacements[disp]&&!memcmp(before,r,sizeof before)&&!memcmp(stack,expected,STACKSIZE)&&!memcmp(saved,code,5));
+  assert(steps==prior_steps+1&&trace_count==prior_trace+1);
+  unsigned slot=prior_trace%TRACE_LEN;TraceEntry e=trace_ring[slot];
+  assert(e.from==base&&e.to==ip&&e.op==0xe8&&e.flags==(((flags>>2)&1u)|((flags&1u)<<1)|((flags&2u)<<1)|(flags&8u)));
+  for(unsigned j=0;j<TRACE_LEN;j++)if(j!=slot)assert(!memcmp(&trace_before[j],&trace_ring[j],sizeof e));
+  assert(zflag==(flags&1)&&sflag==(flags>>1&1)&&cflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+ }
+ free(stack);free(expected);image=stack=NULL;size=0;fault=0;
+}
 static void instruction_fixture(void) {
  static const uint8_t program[]={
   0xb8,0x81,0x80,0x34,0x12, /* mov eax,12348081h */
@@ -819,4 +847,4 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();call_rel32_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
