@@ -849,4 +849,34 @@ static void texture_quarter_grid_fixture(void){
  }
  heap=oldheap;texture0=oldtex;tex_address_u=old[0];tex_address_v=old[1];tex_min=old[2];tex_mag=old[3];
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();texture_quarter_grid_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Sample each distinct packed mip at texel centers, including translated UVs. */
+static void texture_mip_centers_fixture(void){
+ uint8_t bytes[64],saved[sizeof bytes];memset(bytes,0xa5,sizeof bytes);
+ const unsigned widths[]={4,2,1},heights[]={2,1,1},starts[]={0,8,10};
+ uint32_t colors[11];
+ for(unsigned i=0;i<11;i++){
+  colors[i]=0x10203040u+i*0x07110305u;
+  for(unsigned k=0;k<4;k++)bytes[16+4*i+k]=(uint8_t)(colors[i]>>(8*k));
+ }
+ memcpy(saved,bytes,sizeof bytes);
+ uint8_t*oldheap=heap;GuestTexture*oldtex=texture0;
+ unsigned old[]={tex_address_u,tex_address_v,tex_min,tex_mag};
+ GuestTexture t={.data=HEAPBASE+16,.width=4,.height=2,.format=21,.levels=3};heap=bytes;texture0=&t;
+ for(unsigned fmt=21;fmt<=22;fmt++)for(unsigned filter=1;filter<=2;filter++){
+  t.format=fmt;tex_min=tex_mag=filter;
+  for(unsigned au=1;au<=3;au+=2)for(unsigned av=1;av<=3;av+=2){tex_address_u=au;tex_address_v=av;
+   for(unsigned level=0;level<3;level++){
+    t.lod=level;unsigned w=widths[level],h=heights[level];
+    for(unsigned y=0;y<h;y++)for(unsigned x=0;x<w;x++)for(int du=-1;du<=1;du++)for(int dv=-1;dv<=1;dv++){
+     unsigned sx=au==3&&du?(du<0?0:w-1):x,sy=av==3&&dv?(dv<0?0:h-1):y;
+     uint32_t expected=colors[starts[level]+sy*w+sx];if(fmt==22)expected|=0xff000000u;
+     int64_t u=(int64_t)(2*x+1)*32768/w+(int64_t)du*65536,v=(int64_t)(2*y+1)*32768/h+(int64_t)dv*65536;
+     assert(texture_sample(u,v)==expected);
+    }
+   }
+  }
+ }
+ assert(!memcmp(bytes,saved,sizeof bytes));
+ heap=oldheap;texture0=oldtex;tex_address_u=old[0];tex_address_v=old[1];tex_min=old[2];tex_mag=old[3];
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();texture_quarter_grid_fixture();texture_mip_centers_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
