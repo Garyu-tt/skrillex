@@ -436,6 +436,8 @@ def normalize_grammar(
     magic_number, magic_number_numeric = _numeric_enumerant(
         grammar["magic_number"], "grammar.magic_number"
     )
+    if magic_number_numeric != 0x07230203:
+        raise SpirvFormatError("grammar.magic_number must equal 0x07230203")
     major_version = _require_integer(grammar["major_version"], "grammar.major_version", 255)
     minor_version = _require_integer(grammar["minor_version"], "grammar.minor_version", 255)
     revision = _require_integer(grammar["revision"], "grammar.revision", 0xFFFFFFFF)
