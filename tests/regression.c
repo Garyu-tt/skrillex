@@ -396,6 +396,32 @@ static void file_fixture(void){
   }
   memcpy(std_live,saved_live,sizeof saved_live);ip=saved_ip;
  }
+ /* A readable argument does not imply that the preceding thunk return word is mapped. */
+ {
+  unsigned saved_live[3];memcpy(saved_live,std_live,sizeof saved_live);
+  uint32_t entry=kernel_export("GetFileType"),saved_ip=ip;assert(entry);
+  for(unsigned mask=0;mask<8;mask++)for(unsigned location=0;location<2;location++)for(unsigned k=0;k<6;k++){
+   for(unsigned j=0;j<3;j++)std_live[j]=(mask>>j)&1;
+   unsigned before_live[3];memcpy(before_live,std_live,sizeof before_live);
+   uint32_t handle=k==5?h:0x10000u+k,addr=location?BASESTACK:base;
+   uint32_t original=read32(addr);write32(addr,handle);
+   r[4]=addr-4;r[0]=0x12345678u;ip=base+0x20;last_error=0x87654321u;
+   uint32_t saved[8];memcpy(saved,r,sizeof saved);unsigned calls=api_calls;
+   assert(!fault&&api_call(entry,0)==0&&fault);
+   assert(!memcmp(saved,r,sizeof saved)&&last_error==0x87654321u&&ip==base+0x20&&api_calls==calls);
+   assert(!memcmp(before_live,std_live,sizeof before_live)&&file_find(h));
+   fault=0;assert(read32(addr)==handle);write32(addr,original);
+   unsigned live=k>=1&&k<=3&&before_live[k-1],expected=k==5?1u:live?2u:0u;
+   for(unsigned direct=0;direct<2;direct++){
+    r[4]=BASESTACK+STACKSIZE-(direct?4:8);if(!direct)write32(r[4],base+0x10);
+    write32(r[4]+(direct?0:4),handle);ip=base+0x20;last_error=0x87654321u;
+    assert(api_call(entry,direct)==1&&!fault&&r[0]==expected&&r[4]==BASESTACK+STACKSIZE);
+    assert(ip==base+(direct?0x20:0x10)&&last_error==(expected?0x87654321u:6u)&&api_calls==calls+direct+1);
+    assert(!memcmp(before_live,std_live,sizeof before_live)&&file_find(h));
+   }
+  }
+  memcpy(std_live,saved_live,sizeof saved_live);ip=saved_ip;
+ }
  assert(kernel_fixture_call("GetFileSizeEx",(uint32_t[]){h,base+0x100},2)==1&&read32(base+0x100)==6&&read32(base+0x104)==0);
  assert(kernel_fixture_call("ReadFile",(uint32_t[]){h,base+0x200,4,base+0x110,0},5)==1&&read32(base+0x110)==4&&!memcmp(image+0x200,"abcd",4));
  assert(kernel_fixture_call("SetFilePointerEx",(uint32_t[]){h,0xfffffffe,UINT32_MAX,base+0x120,2},5)==1&&read32(base+0x120)==4);
