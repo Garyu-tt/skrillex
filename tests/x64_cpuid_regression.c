@@ -96,12 +96,48 @@ static void check_leaf_isolation(void) {
     }
 }
 
+/* Supported leaves must depend only on their documented profile fields. */
+static void check_supported_profile_matrix(void) {
+    const uint32_t leaves[] = {0, 1, UINT32_C(0x80000000),
+                               UINT32_C(0x80000001), UINT32_C(0x80000008)};
+    const uint32_t subleaves[] = {0, 1, UINT32_C(0x80000000), UINT32_MAX};
+    for (unsigned bits = 32; bits <= 52; ++bits) {
+        for (unsigned features = 0; features < 4; ++features) {
+            const SkrX64CpuidResult expected[] = {
+                {.eax = 7, .ebx = UINT32_C(0x69726b53),
+                 .ecx = UINT32_C(0x21555043), .edx = UINT32_C(0x78656c6c)},
+                {.eax = UINT32_C(0x600), .edx = UINT32_C(0xa060)},
+                {.eax = UINT32_C(0x80000008)},
+                {.edx = UINT32_C(0x20000800) |
+                        (features & 1u ? UINT32_C(0x00100000) : 0) |
+                        (features & 2u ? UINT32_C(0x04000000) : 0)},
+                {.eax = UINT32_C(0x3000) + bits}
+            };
+            for (unsigned variant = 0; variant < 4; ++variant) {
+                SkrX64MmuConfig paging = {.physical_address_bits = bits,
+                    .nx_enabled = features & 1u, .allow_1g_pages = features >> 1,
+                    .write_protect = variant & 1u,
+                    .cr3 = variant & 2u ? UINT64_C(0x12345018) : 0,
+                    .cr4 = variant & 2u ? UINT64_C(0xb0) : 0,
+                    .cr0_extra_flags = variant & 1u ? UINT64_C(0x40002) : 0};
+                unsigned char before[sizeof paging];
+                memcpy(before, &paging, sizeof paging);
+                for (size_t i = 0; i < sizeof leaves / sizeof leaves[0]; ++i)
+                    for (size_t j = 0; j < sizeof subleaves / sizeof subleaves[0]; ++j)
+                        check_result(skr_x64_cpuid(&paging, leaves[i], subleaves[j]), expected[i]);
+                assert(memcmp(before, &paging, sizeof paging) == 0);
+            }
+        }
+    }
+}
+
 int main(void) {
     const SkrX64MmuConfig paging = {.physical_address_bits = 48, .nx_enabled = 1};
     const SkrX64CpuidResult zero = {0};
     check_basic(&paging);
     check_extended();
     check_leaf_isolation();
+    check_supported_profile_matrix();
     check_result(skr_x64_cpuid(NULL, 0, 0), zero);
     check_result(skr_x64_cpuid(NULL, UINT32_C(0x80000008), 0), zero);
     puts("AMD64 deterministic guest CPUID profile: PASS");
