@@ -840,4 +840,23 @@ static void type1252_ascii_fixture(void){
  };
  for(unsigned i=0;i<sizeof cases/sizeof cases[0];i++)assert(type1252(cases[i].code)==cases[i].flags);
 }
-int main(void){type1252_ascii_fixture();setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Independent explicit pairs for the limited one-to-one case model. */
+static void case1252_fixture(void){
+ static const unsigned upper[]={
+  0x41,0x42,0x43,0x44,0x45,0x46,0x47,0x48,0x49,0x4a,0x4b,0x4c,0x4d,0x4e,0x4f,0x50,0x51,0x52,0x53,0x54,0x55,0x56,0x57,0x58,0x59,0x5a,
+  0xc0,0xc1,0xc2,0xc3,0xc4,0xc5,0xc6,0xc7,0xc8,0xc9,0xca,0xcb,0xcc,0xcd,0xce,0xcf,0xd0,0xd1,0xd2,0xd3,0xd4,0xd5,0xd6,0xd8,0xd9,0xda,0xdb,0xdc,0xdd,0xde,0x178,0x152,0x160,0x17d};
+ static const unsigned lower[]={
+  0x61,0x62,0x63,0x64,0x65,0x66,0x67,0x68,0x69,0x6a,0x6b,0x6c,0x6d,0x6e,0x6f,0x70,0x71,0x72,0x73,0x74,0x75,0x76,0x77,0x78,0x79,0x7a,
+  0xe0,0xe1,0xe2,0xe3,0xe4,0xe5,0xe6,0xe7,0xe8,0xe9,0xea,0xeb,0xec,0xed,0xee,0xef,0xf0,0xf1,0xf2,0xf3,0xf4,0xf5,0xf6,0xf8,0xf9,0xfa,0xfb,0xfc,0xfd,0xfe,0xff,0x153,0x161,0x17e};
+ _Static_assert(sizeof upper==sizeof lower,"case pair table mismatch");
+ for(unsigned b=0;b<256;b++){
+  unsigned u=cp1252_decode(b),up=u,lo=u;
+  for(unsigned i=0;i<sizeof upper/sizeof upper[0];i++){
+   if(u==lower[i])up=upper[i];
+   if(u==upper[i])lo=lower[i];
+  }
+  assert(upper1252(u)==up&&lower1252(u)==lo);
+  assert(upper1252(up)==up&&lower1252(lo)==lo);
+ }
+}
+int main(void){type1252_ascii_fixture();case1252_fixture();setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
