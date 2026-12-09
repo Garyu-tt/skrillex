@@ -96,12 +96,49 @@ static void check_leaf_isolation(void) {
     }
 }
 
+/* Independent MMU control bits must not masquerade as CPUID capabilities. */
+static void check_supported_leaf_cross_product(void) {
+    const uint32_t subleaves[] = {0, 1, UINT32_C(0x80000000), UINT32_MAX};
+    const SkrX64CpuidResult vendor = {.eax = 7, .ebx = UINT32_C(0x69726b53),
+        .ecx = UINT32_C(0x21555043), .edx = UINT32_C(0x78656c6c)};
+    const SkrX64CpuidResult version = {.eax = UINT32_C(0x600), .edx = UINT32_C(0xa060)};
+    const SkrX64CpuidResult maximum = {.eax = UINT32_C(0x80000008)};
+    for (unsigned mask = 0; mask < 8; ++mask) {
+        for (unsigned bits = 32; bits <= 52; ++bits) {
+            for (unsigned controls = 0; controls < 2; ++controls) {
+                SkrX64MmuConfig paging = {
+                    .cr3 = controls ? UINT64_C(0x12345000) : 0,
+                    .physical_address_bits = bits, .write_protect = mask & 1u,
+                    .nx_enabled = (mask >> 1) & 1u, .allow_1g_pages = (mask >> 2) & 1u,
+                    .cr4 = controls ? UINT64_C(0xb0) : UINT64_C(0x20),
+                    .cr0_extra_flags = controls ? UINT64_C(0x40002) : 0};
+                const SkrX64CpuidResult features = {.edx = UINT32_C(0x20000800) |
+                    ((mask & 2u) ? UINT32_C(0x00100000) : 0) |
+                    ((mask & 4u) ? UINT32_C(0x04000000) : 0)};
+                const SkrX64CpuidResult widths = {.eax = UINT32_C(0x3000) + bits};
+                unsigned char before[sizeof paging];
+                memcpy(before, &paging, sizeof paging);
+                for (size_t i = 0; i < sizeof subleaves / sizeof subleaves[0]; ++i) {
+                    uint32_t subleaf = subleaves[i];
+                    check_result(skr_x64_cpuid(&paging, 0, subleaf), vendor);
+                    check_result(skr_x64_cpuid(&paging, 1, subleaf), version);
+                    check_result(skr_x64_cpuid(&paging, UINT32_C(0x80000000), subleaf), maximum);
+                    check_result(skr_x64_cpuid(&paging, UINT32_C(0x80000001), subleaf), features);
+                    check_result(skr_x64_cpuid(&paging, UINT32_C(0x80000008), subleaf), widths);
+                }
+                assert(memcmp(before, &paging, sizeof paging) == 0);
+            }
+        }
+    }
+}
+
 int main(void) {
     const SkrX64MmuConfig paging = {.physical_address_bits = 48, .nx_enabled = 1};
     const SkrX64CpuidResult zero = {0};
     check_basic(&paging);
     check_extended();
     check_leaf_isolation();
+    check_supported_leaf_cross_product();
     check_result(skr_x64_cpuid(NULL, 0, 0), zero);
     check_result(skr_x64_cpuid(NULL, UINT32_C(0x80000008), 0), zero);
     puts("AMD64 deterministic guest CPUID profile: PASS");
