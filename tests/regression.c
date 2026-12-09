@@ -1016,4 +1016,37 @@ static void guest_address_narrow_operand_fixture(void){
  }
  image=saved_image;base=saved_base;size=saved_size;fault=saved_fault;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();unbacked_memory_fixture();byte_incdec_restart_fixture();unbacked_access_fixture();word_immediate_fetch_fixture();sticky_fetch_fixture();fetch_ceiling_fixture();guest_address_io_fixture();guest_address_narrow_operand_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Adjacent guest mappings must not be silently stitched into one operand. */
+static void adjacent_mapping_fixture(void){
+ uint8_t data[8],prior[8],neighbor[4]={0x11,0x22,0x33,0x44};
+ uint8_t *saved_image=image,*saved_stack=stack,*saved_heap=heap;
+ uint32_t saved_base=base,saved_size=size,saved_ip=ip,saved_regs[8];int saved_fault=fault;
+ memcpy(saved_regs,r,sizeof saved_regs);
+ for(unsigned mapping=0;mapping<2;mapping++){
+  uint32_t boundary=mapping?HEAPBASE:BASESTACK;
+  image=data;base=boundary-4;stack=mapping?NULL:neighbor;heap=mapping?neighbor:NULL;
+  for(unsigned width=2;width<=4;width*=2)for(unsigned tail=1;tail<width;tail++){
+   uint32_t start=boundary-tail,offset=start-base;
+   for(unsigned j=0;j<sizeof data;j++)data[j]=(uint8_t)(0x81+j);
+   memcpy(prior,data,sizeof data);size=4;fault=0;
+   Operand o={0,0,start};
+   assert((width==2?get16(o):read32(start))==0&&fault);
+   fault=0;if(width==2)put16(o,0x12345678);else write32(start,0x12345678);
+   assert(fault&&!memcmp(data,prior,sizeof data)&&!memcmp(neighbor,(uint8_t[]){0x11,0x22,0x33,0x44},4));
+   ip=start;fault=0;assert((width==2?imm16():imm())==0&&fault&&ip==start);
+   /* Independent one-byte fetches still work at both ends of the boundary. */
+   ip=boundary-1;fault=0;assert(byte()==prior[3]&&!fault&&ip==boundary);
+   assert(byte()==neighbor[0]&&!fault&&ip==boundary+1);
+   /* Extend only the image mapping; the previously refused access is now contiguous. */
+   size=sizeof data;uint32_t expected=0;for(unsigned j=0;j<width;j++)expected|=(uint32_t)prior[offset+j]<<(8*j);
+   ip=start;fault=0;assert((width==2?imm16():imm())==expected&&!fault&&ip==start+width);
+   fault=0;assert((width==2?get16(o):read32(start))==expected&&!fault);
+   if(width==2)put16(o,0x12345678);else write32(start,0x12345678);
+   for(unsigned j=0;j<width;j++)prior[offset+j]=(uint8_t)(UINT32_C(0x12345678)>>(8*j));
+   assert(!fault&&!memcmp(data,prior,sizeof data)&&!memcmp(neighbor,(uint8_t[]){0x11,0x22,0x33,0x44},4));
+   assert(!memcmp(saved_regs,r,sizeof saved_regs));
+  }
+ }
+ image=saved_image;stack=saved_stack;heap=saved_heap;base=saved_base;size=saved_size;ip=saved_ip;fault=saved_fault;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());adjacent_mapping_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();unbacked_memory_fixture();byte_incdec_restart_fixture();unbacked_access_fixture();word_immediate_fetch_fixture();sticky_fetch_fixture();fetch_ceiling_fixture();guest_address_io_fixture();guest_address_narrow_operand_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
