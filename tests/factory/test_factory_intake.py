@@ -571,3 +571,27 @@ class ExpandedTaskLimit(unittest.TestCase):
         self.assertEqual(q["requests"], 10000)
         self.assertEqual(q["task_count"], 2)
         self.assertTrue(all(t["selectors"] == ["shift.h"] for t in q["tasks"]))
+
+class ArtifactInventoryIndex(unittest.TestCase):
+    def test_single_inventory_pass_and_exact_aliases(self):
+        class CountingPaths(list):
+            passes = 0
+            def __iter__(self):
+                self.passes += 1
+                return super().__iter__()
+        paths = CountingPaths(["b/shift.h", "shift.h", "a/shift.h", "a/other.h"])
+        requests = [{"isa": "any", "kind": "artifact", "value": v}
+                    for v in ("shift.h", "a/shift.h", "other.h", "missing.h", "shift.h")]
+        q = build_queue(requests, {}, paths, REGISTRY, {}, "runtime-a")
+        self.assertEqual(paths.passes, 1)
+        self.assertEqual(q["requests"], 5)
+        self.assertEqual(q["task_count"], 5)
+        by_path = {t["target"]: t for t in q["tasks"]}
+        self.assertEqual(by_path["a/shift.h"]["selectors"], ["a/shift.h", "shift.h"])
+        self.assertEqual(by_path["shift.h"]["selectors"], ["shift.h"])
+        self.assertEqual(by_path["b/shift.h"]["status"], "source_candidate_only")
+        self.assertEqual(by_path["missing.h"]["status"], "unknown")
+        self.assertEqual(q, build_queue(list(reversed(requests)), {}, list(reversed(paths)), REGISTRY, {}, "runtime-a"))
+        self.assertEqual(paths.passes, 1)
+        build_queue([{"isa": "rv64", "kind": "helper", "value": "fadd_d"}], {}, paths, REGISTRY, {}, "runtime-a")
+        self.assertEqual(paths.passes, 1)
