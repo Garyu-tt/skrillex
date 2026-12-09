@@ -61,6 +61,35 @@ static void header_matrix(void)
         slot[pos]=saved;
     }
 }
+/* At both name-length limits, every fixed path byte and every zero padding
+ * byte must be checked, with no output mutation when a slot is refused. */
+static void fixed_path_matrix(void)
+{
+    static const char root[]="skrillex/machines/";
+    const size_t prefix=sizeof root-1;
+    for(size_t len=1;len<=60;len+=59){
+        uint8_t slot[SKR_EXOBOOT_SLOT_SIZE]="SKRHAND1";
+        char guarded[SKR_EXOBOOT_PATH_CAP+2], expected[sizeof guarded];
+        const size_t n=prefix+len+4;
+        slot[8]=1;slot[12]=(uint8_t)n;
+        memcpy(slot+16,root,prefix);
+        memset(slot+16+prefix,'A',len);
+        memcpy(slot+16+prefix+len,".ini",4);
+        for(size_t pos=0;pos<SKR_EXOBOOT_PATH_CAP;++pos){
+            if(pos>=prefix&&pos<prefix+len)continue;
+            uint8_t saved=slot[16+pos];
+            for(unsigned c=0;c<256;++c){
+                slot[16+pos]=(uint8_t)c;
+                memset(guarded,0xa5,sizeof guarded);memcpy(expected,guarded,sizeof guarded);
+                int ok=c==saved;
+                if(ok)memcpy(expected+1,slot+16,n+1);
+                assert(skr_exoboot_machine_path(slot,sizeof slot,guarded+1)==ok);
+                assert(!memcmp(guarded,expected,sizeof guarded));
+            }
+            slot[16+pos]=saved;
+        }
+    }
+}
 int main(void)
 {
     uint8_t slot[SKR_EXOBOOT_SLOT_SIZE] = "SKRHAND1";
@@ -106,6 +135,7 @@ int main(void)
     }
     path_matrix();
     header_matrix();
+    fixed_path_matrix();
     puts("Exoboot V1 receiver: PASS");
     return 0;
 }
