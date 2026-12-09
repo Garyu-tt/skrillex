@@ -88,7 +88,33 @@ static void check_rejected_shapes(void) {
     assert(value == sentinel && device.address == address);
 }
 
+static void check_latch_isolation(void) {
+    SkrX64EmptyPciConfig a = {0}, b = {0};
+    for (unsigned bit = 0; bit < 32; ++bit) {
+        const uint32_t one = UINT32_C(1) << bit;
+        const uint32_t expected = (bit == 31 || (bit >= 2 && bit <= 23)) ? one : 0;
+        uint32_t value = UINT32_C(0x80001234);
+        assert(skr_x64_empty_pci_config_access(&b, 0xcf8, 4, 1, &value) == SKR_MACHINE_OK);
+        value = one;
+        assert(skr_x64_empty_pci_config_access(&a, 0xcf8, 4, 1, &value) == SKR_MACHINE_OK);
+        assert(value == one && a.address == expected);
+        value = UINT32_MAX;
+        assert(skr_x64_empty_pci_config_access(&a, 0xcf8, 4, 0, &value) == SKR_MACHINE_OK);
+        assert(value == expected);
+        assert(skr_x64_empty_pci_config_access(&b, 0xcf8, 4, 0, &value) == SKR_MACHINE_OK);
+        assert(value == UINT32_C(0x80001234));
+        value = UINT32_C(0x12345678);
+        assert(skr_x64_empty_pci_config_access(&a, 0xcfc, 4, 0, &value) ==
+               (bit == 31 ? SKR_MACHINE_OK : SKR_MACHINE_UNMAPPED));
+        assert(value == (bit == 31 ? UINT32_MAX : UINT32_C(0x12345678)));
+        assert(skr_x64_empty_pci_config_access(&b, 0xcfc, 4, 0, &value) == SKR_MACHINE_OK);
+        assert(value == UINT32_MAX);
+        assert(a.address == expected && b.address == UINT32_C(0x80001234));
+    }
+}
+
 int main(void) {
+    check_latch_isolation();
     check_empty_bus();
     check_rejected_shapes();
     puts("Empty legacy PCI mechanism 1 config: PASS");
