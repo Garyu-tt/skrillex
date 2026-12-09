@@ -557,7 +557,9 @@ def normalize_grammar(
     def validate_capabilities(values: list[str], where: str) -> None:
         unknown = sorted(set(values) - capability_names)
         if unknown:
-            raise SpirvFormatError(f"{where}: unknown capabilities: {', '.join(unknown)}")
+            location = where if where.isprintable() else repr(where)
+            rendered = [name if name.isprintable() else repr(name) for name in unknown]
+            raise SpirvFormatError(f"{location}: unknown capabilities: {', '.join(rendered)}")
 
     for instruction in instructions:
         validate_capabilities(
