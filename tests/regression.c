@@ -41,19 +41,21 @@ static void carry_alu8_matrix(void){
  zflag=old[0];sflag=old[1];cflag=old[2];oflag=old[3];
  pflag=old[4];aflag=old[5];dflag=old[6];
 }
-/* Cross-check wider ADC/SBB carry, signed overflow and auxiliary carry at
+/* Cross-check wider ADD/ADC/SBB/SUB/CMP carry, signed overflow and auxiliary carry at
  * nibble, byte, word and signed/unsigned boundaries using native int64_t. */
 static void carry_alu_wide_matrix(void){
  unsigned old[]={zflag,sflag,cflag,oflag,pflag,aflag,dflag};
  for(unsigned width=16;width<=32;width*=2){
   uint32_t mask=width==16?UINT32_C(0xffff):UINT32_MAX,sign=UINT32_C(1)<<(width-1);
   uint32_t values[]={0,1,0xe,0xf,0x10,0x7f,0x80,0xff,0x100,0x7fff,0x8000,sign-1,sign,sign+1,mask-1,mask};
-  for(unsigned g=2;g<=3;g++)for(unsigned i=0;i<sizeof values/sizeof values[0];i++)for(unsigned j=0;j<sizeof values/sizeof values[0];j++)for(unsigned carry=0;carry<2;carry++){
+  const unsigned groups[]={0,2,3,5,7};
+  for(unsigned op=0;op<sizeof groups/sizeof groups[0];op++)for(unsigned i=0;i<sizeof values/sizeof values[0];i++)for(unsigned j=0;j<sizeof values/sizeof values[0];j++)for(unsigned carry=0;carry<2;carry++){
+   unsigned g=groups[op],cin=(g==2||g==3)?carry:0,add=(g==0||g==2);
    uint32_t a=values[i],b=values[j];
    int64_t sa=(int64_t)a-(a&sign?((int64_t)mask+1):0),sb=(int64_t)b-(b&sign?((int64_t)mask+1):0);
-   int64_t raw=g==2?(int64_t)a+b+carry:(int64_t)a-b-carry;
-   int64_t signed_raw=g==2?sa+sb+carry:sa-sb-carry;
-   int nibble=g==2?(int)(a&15)+(int)(b&15)+(int)carry:(int)(a&15)-(int)(b&15)-(int)carry;
+   int64_t raw=add?(int64_t)a+b+cin:(int64_t)a-b-cin;
+   int64_t signed_raw=add?sa+sb+cin:sa-sb-cin;
+   int nibble=add?(int)(a&15)+(int)(b&15)+(int)cin:(int)(a&15)-(int)(b&15)-(int)cin;
    uint32_t v=(uint32_t)raw&mask;
    unsigned parity=1;for(unsigned bit=0;bit<8;bit++)parity^=(v>>bit)&1;
    unsigned cf=raw<0||raw>(int64_t)mask,of=signed_raw<-(int64_t)sign||signed_raw>=(int64_t)sign,af=nibble<0||nibble>15;
