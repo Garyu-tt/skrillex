@@ -57,6 +57,17 @@ def main():
             assert b"Unsupported or invalid relocatable bzImage/initrd" in rejected.stderr, rejected
         assert not missing.exists() and empty.stat().st_size == 0
         assert oversized.stat().st_size == 32 * 1024 * 1024 + 1
+        # The kernel uses a distinct 128 MiB file input cap, not the RAM cap.
+        oversized_kernel = pathlib.Path(temp) / "oversized-kernel"
+        with oversized_kernel.open("wb") as stream:
+            stream.truncate(128 * 1024 * 1024 + 1)
+        for invalid in (missing, empty, oversized_kernel):
+            rejected = subprocess.run(command + [str(invalid), str(initrd), "32", "100", "reference"],
+                                      capture_output=True, timeout=30)
+            assert rejected.returncode == 2 and not rejected.stdout, (invalid, rejected)
+            assert b"Unsupported or invalid relocatable bzImage/initrd" in rejected.stderr, rejected
+        assert not missing.exists() and empty.stat().st_size == 0
+        assert oversized_kernel.stat().st_size == 128 * 1024 * 1024 + 1
         run = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
                              capture_output=True, timeout=30)
         assert run.returncode == 3, run.stderr
