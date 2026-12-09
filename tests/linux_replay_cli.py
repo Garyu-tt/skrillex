@@ -80,6 +80,34 @@ def main():
             assert b"Unsupported or invalid relocatable bzImage/initrd" in rejected.stderr, rejected
         assert not missing.exists() and empty.stat().st_size == 0
         assert oversized_kernel.stat().st_size == 128 * 1024 * 1024 + 1
+        # Valid-sized input files can still describe an impossible guest layout.
+        invalid_header = pathlib.Path(temp) / "invalid-header"
+        bad_layouts = (
+            (0x234, "B", 0, b"Unsupported or invalid relocatable bzImage/initrd"),
+            (0x230, "I", 0, b"Unsupported or invalid relocatable bzImage/initrd"),
+            (0x230, "I", 0x300000, b"Unsupported or invalid relocatable bzImage/initrd"),
+            (0x260, "I", 1535, b"Unsupported or invalid relocatable bzImage/initrd"),
+            (0x260, "I", 0x1000001, b"Kernel initialization extent exceeds guest RAM"),
+            (0x230, "I", 0x2000000, b"Kernel initialization extent exceeds guest RAM"),
+            (0x22c, "I", 0x11fffff, b"Initrd overlaps kernel extent or low reserved memory"),
+        )
+        for offset, fmt, value, diagnostic in bad_layouts:
+            invalid = image()
+            struct.pack_into("<" + fmt, invalid, offset, value)
+            invalid_header.write_bytes(invalid)
+            rejected = subprocess.run(command + [str(invalid_header), str(initrd), "32", "100", "reference"],
+                                      capture_output=True, timeout=30)
+            assert rejected.returncode == 2 and not rejected.stdout, (offset, value, rejected)
+            assert diagnostic in rejected.stderr, (offset, value, rejected)
+            assert invalid_header.read_bytes() == invalid and initrd.read_bytes() == b"I"
+        # An inclusive maximum exactly at the kernel extent permits a one-byte initrd.
+        adjacent = image()
+        struct.pack_into("<I", adjacent, 0x22c, 0x1200000)
+        invalid_header.write_bytes(adjacent)
+        boundary = subprocess.run(command + [str(invalid_header), str(initrd), "32", "100", "reference"],
+                                  capture_output=True, timeout=30)
+        assert boundary.returncode == 3 and boundary.stdout == b"cI", boundary
+        assert b"stop=guest halted until an eligible interrupt" in boundary.stderr, boundary
         run = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
                              capture_output=True, timeout=30)
         assert run.returncode == 3, run.stderr
