@@ -129,7 +129,10 @@ int main(int argc, char **argv) {
     if (initrd_size) {
         const uint64_t max_end = (uint64_t)get32(kernel + 0x22c) + 1;
         const uint64_t limit = max_end < ram_size ? max_end : ram_size;
-        if (initrd_size > limit) goto done;
+        if (initrd_size > limit) {
+            fprintf(stderr, "Initrd exceeds addressable guest memory\n");
+            goto done;
+        }
         initrd_at = (limit - initrd_size) & ~(uint64_t)(PAGE - 1);
         if (!initrd_at || initrd_at < load + info.init_size) {
             fprintf(stderr, "Initrd overlaps kernel extent or low reserved memory\n");
