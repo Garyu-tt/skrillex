@@ -678,3 +678,26 @@ class RegistrySchemaAndFamily(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "read reached"):
                 audit(Path("."), Path("archive"), {"schema": 1, "families": []})
             read_mock.assert_called_once_with(Path("archive/manifest.json"))
+
+
+class FamilySelectors(unittest.TestCase):
+    def test_malformed_selectors_refused_before_archive(self):
+        cases = {
+            "opcode": [None, {}, "c0", [], ["C0"], ["c"], ["gg"], [192], ["c0", "c0"], [[]]],
+            "groups": [None, {}, "1", [], [True], [1.0], [-1], [8], [1, 1], [[]]],
+        }
+        for field, values in cases.items():
+            for value in values:
+                with self.subTest(field=field, value=value):
+                    registry = copy.deepcopy(REGISTRY)
+                    registry["families"][0][field] = value
+                    with patch("tools.factory_intake.read") as reader:
+                        with self.assertRaisesRegex(ValueError, "family (opcode|group) list"):
+                            audit(Path("."), Path("unused"), registry)
+                        reader.assert_not_called()
+                    with self.assertRaisesRegex(ValueError, "family (opcode|group) list"):
+                        lookup("66 c1 eb 04", registry)
+                    with self.assertRaisesRegex(ValueError, "family (opcode|group) list"):
+                        build_queue([], {}, [], registry, {}, "runtime-a")
+        self.assertEqual(lookup("66 c1 eb 04", REGISTRY), ["amd64.group2.immediate-register"])
+        self.assertEqual(lookup("90", {**REGISTRY, "families": []}), [])
