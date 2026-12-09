@@ -112,6 +112,23 @@ def main(runner, control):
         # Leading zeroes are decimal digits, not octal syntax.
         check(2, "budget 1 exhausted after 1 instructions at 0x11000",
               kib="040", extra=("01", "01"))
+        # The argument range depends on the fixed seven pages plus the arena.
+        # A truncated file distinguishes parser acceptance from guest execution.
+        probe.write_bytes(b"")
+        for arena in range(1, 9):
+            overhead_kib = (7 + arena) * 4
+            low, high = max(40, overhead_kib), 65536 + overhead_kib
+            diagnostic = f"EFI RAM limit must be {low}..{high} KiB"
+            for limit in (low - 1, high + 1):
+                result = subprocess.run([runner, str(limit), probe, str(arena)],
+                                        capture_output=True, text=True)
+                assert result.returncode == 2, result
+                assert result.stderr.strip() == diagnostic and not result.stdout, result
+            for limit in (low, low + 1, high - 1, high):
+                result = subprocess.run([runner, str(limit), probe, str(arena)],
+                                        capture_output=True, text=True)
+                assert result.returncode == 2, result
+                assert result.stderr.strip() == "truncated DOS header" and not result.stdout, result
         enlarged = bytearray(image)
         struct.pack_into("<I", enlarged, pe + 24 + 56, 12288)
         probe.write_bytes(enlarged)
