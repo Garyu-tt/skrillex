@@ -819,4 +819,28 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+static void raster_alpha_depth_matrix(void){
+ uint32_t color=0, *saved_color=color_buffer;
+ uint16_t depth=0, *saved_depth=depth_buffer;
+ unsigned saved[]={d3d_width,d3d_height,d3d_fvf,depth_enable,depth_write,depth_func,alpha_test,alpha_ref,alpha_func,alpha_blend,color_mask};
+ GuestTexture *saved_tex=texture0;
+ color_buffer=&color;depth_buffer=&depth;d3d_width=d3d_height=1;d3d_fvf=0x44;texture0=NULL;
+ depth_enable=1;depth_func=4;alpha_blend=0;alpha_ref=128;
+ const unsigned masks[]={0,5,15};
+ for(unsigned enable=0;enable<2;enable++)for(unsigned f=1;f<=8;f++)for(unsigned av=127;av<=129;av++)
+ for(unsigned zpass=0;zpass<2;zpass++)for(unsigned write=0;write<2;write++)for(unsigned k=0;k<3;k++){
+  const uint32_t old=0x22334455u, src=(av<<24)|0xabcdefu;
+  const uint16_t initial=zpass?200:50;
+  const unsigned truth[]={0,0,1,2,3,4,5,6,7};
+  unsigned relation=av<128?1u:av==128?2u:4u;
+  int accept=zpass&&(!enable||(truth[f]&relation));
+  alpha_test=enable;alpha_func=f;depth_write=write;color_mask=masks[k];color=old;depth=initial;
+  RasterVertex a={.x=-256,.y=-256,.color=src,.depth=100},b=a,c=a;b.x=512;c.y=512;
+  raster_triangle(a,b,c);
+  uint32_t expected=k==0?old:k==1?((src&0x00ff00ffu)|(old&0xff00ff00u)):src;
+  assert(color==(accept?expected:old));assert(depth==(accept&&write?100:initial));
+ }
+ color_buffer=saved_color;depth_buffer=saved_depth;texture0=saved_tex;
+ d3d_width=saved[0];d3d_height=saved[1];d3d_fvf=saved[2];depth_enable=saved[3];depth_write=saved[4];depth_func=saved[5];alpha_test=saved[6];alpha_ref=saved[7];alpha_func=saved[8];alpha_blend=saved[9];color_mask=saved[10];
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());raster_alpha_depth_matrix();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
