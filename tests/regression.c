@@ -865,6 +865,27 @@ static void fcmov_matrix(void){
   assert(!memcmp(fp,bits,sizeof bits)&&fp_top==top&&fp_mask==old_mask&&fp_status==0xa55a&&fp_control==0x037f);
   unsigned flags[]={cflag,zflag,pflag,sflag,oflag,aflag,dflag};assert(!memcmp(flags,old_flags,sizeof flags));
  }
+ /* Full decode/retirement matrix for both taken and untaken moves, including ST(0). */
+ for(unsigned form=0;form<8;form++)for(unsigned top=0;top<8;top++)
+ for(unsigned k=0;k<8;k++)for(unsigned seed=0;seed<8;seed++){
+  unsigned src=(top+k)&7;
+  code[0]=(uint8_t)(form<4?0xda:0xdb);code[1]=(uint8_t)(0xc0+(form%4)*8+k);
+  fp_top=top;fp_mask=(1u<<top)|(1u<<src);unsigned old_mask=fp_mask;
+  fp_status=0xa55a;fp_control=0x037f;memcpy(fp,bits,sizeof bits);
+  uint64_t expected[8];memcpy(expected,bits,sizeof bits);
+  if((truth[form]>>seed)&1)expected[top]=expected[src];
+  cflag=seed&1;zflag=seed>>1&1;pflag=seed>>2&1;sflag=k&1;oflag=top&1;aflag=1;dflag=1;
+  unsigned old_flags[]={cflag,zflag,pflag,sflag,oflag,aflag,dflag};
+  uint32_t old_regs[8];memcpy(old_regs,r,sizeof r);
+  unsigned old_steps=steps,old_trace=trace_count;
+  TraceEntry expected_ring[TRACE_LEN];memcpy(expected_ring,trace_ring,sizeof expected_ring);
+  expected_ring[old_trace%TRACE_LEN]=(TraceEntry){base,base+2,code[0],(seed&1)|((seed&2))|((k&1)<<2)|((top&1)<<3)};
+  ip=base;fault=0;
+  assert(step()&&!fault&&ip==base+2&&steps==old_steps+1&&trace_count==old_trace+1);
+  assert(!memcmp(expected_ring,trace_ring,sizeof trace_ring)&&!memcmp(old_regs,r,sizeof r));
+  assert(!memcmp(fp,expected,sizeof expected)&&fp_top==top&&fp_mask==old_mask&&fp_status==0xa55a&&fp_control==0x037f);
+  unsigned flags[]={cflag,zflag,pflag,sflag,oflag,aflag,dflag};assert(!memcmp(flags,old_flags,sizeof flags));
+ }
  image=NULL;size=0;fault=0;fp_top=fp_mask=fp_status=0;fp_control=0x37f;memset(fp,0,sizeof fp);
 }
 int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());fcmov_matrix();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
