@@ -397,8 +397,37 @@ static void dxt1_adjacent_palette_fixture(void){
   assert(!memcmp(before,block,sizeof block));
  }
 }
+/* BC2/BC3 must keep four-color interpolation for adjacent and equal RGB565 endpoints. */
+static void dxt35_adjacent_color_fixture(void){
+ for(unsigned lo=0;lo<65536;lo++)for(unsigned order=0;order<3;order++){
+  if(order<2&&lo==65535)continue;
+  unsigned a=lo+(order==1),b=lo+(order==0);
+  unsigned ac[3]={a%32,a/32%64,a/2048},bc[3]={b%32,b/32%64,b/2048};
+  uint32_t rgb[4]={0,0,0,0};
+  for(unsigned k=0;k<3;k++){
+   unsigned x=k==1?4*ac[k]+ac[k]/16:8*ac[k]+ac[k]/4;
+   unsigned y=k==1?4*bc[k]+bc[k]/16:8*bc[k]+bc[k]/4;
+   rgb[0]|=(uint32_t)x<<(8*k);rgb[1]|=(uint32_t)y<<(8*k);
+   rgb[2]|=(uint32_t)((2*x+y)/3)<<(8*k);rgb[3]|=(uint32_t)((x+2*y)/3)<<(8*k);
+  }
+  for(unsigned format=0;format<2;format++){
+   uint8_t block[16]={0},before[16];
+   if(format){block[0]=37;block[1]=211;for(unsigned i=1;i<16;i+=2){unsigned bit=3*i;block[2+bit/8]|=(uint8_t)(1u<<(bit%8));}}
+   else memset(block,0xe3,8);
+   block[8]=(uint8_t)a;block[9]=(uint8_t)(a/256);block[10]=(uint8_t)b;block[11]=(uint8_t)(b/256);
+   for(unsigned i=0;i<16;i++)block[12+i/4]|=(uint8_t)(((i+i/4)%4)<<(2*(i%4)));
+   memcpy(before,block,sizeof block);
+   for(unsigned i=0;i<16;i++){
+    unsigned alpha=format?(i%2?211:37):(i%2?238:51);
+    assert(dxt_texel(block,format?FMT_DXT5:FMT_DXT3,i)==((uint32_t)alpha<<24|rgb[(i+i/4)%4]));
+   }
+   assert(!memcmp(before,block,sizeof block));
+  }
+ }
+}
 static void d3d_fixture(void){
  dxt1_adjacent_palette_fixture();
+ dxt35_adjacent_color_fixture();
  base=0x400000;size=1024;image=calloc(1,size);stack=calloc(1,STACKSIZE);heap=calloc(1,HEAPSIZE);assert(image&&stack&&heap);
  fault=0;import_count=api_calls=0;heapnext=4096;memset(r,0,sizeof r);memset(windows,0,sizeof windows);
  windows[0]=(GuestWindow){0x20001,base,0,0,4,3,1};
