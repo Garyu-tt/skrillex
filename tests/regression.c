@@ -823,19 +823,22 @@ static void rep_scas_restart_fixture(void){
 static void raster_shared_edge_fixture(void){
  const unsigned perm[6][3]={{0,1,2},{0,2,1},{1,0,2},{1,2,0},{2,0,1},{2,1,0}};
  const unsigned triangles[2][2][3]={{{0,1,2},{0,2,3}},{{0,1,3},{1,2,3}}};
- uint32_t pixels[64],*old_buffer=color_buffer;
+ const int64_t origins[]={-1280,-512,256,1536,2048};
+ uint32_t storage[64+128],*pixels=storage+64,*old_buffer=color_buffer;
  GuestTexture*old_texture=texture0;
  unsigned old_w=d3d_width,old_h=d3d_height,old_depth=depth_enable,old_alpha=alpha_test,
   old_blend=alpha_blend,old_src=blend_src,old_dst=blend_dst,old_op=blend_op,old_mask=color_mask;
  uint32_t old_fvf=d3d_fvf;
  color_buffer=pixels;texture0=NULL;d3d_width=d3d_height=8;d3d_fvf=0x44;
  depth_enable=alpha_test=0;alpha_blend=1;blend_src=blend_dst=2;blend_op=1;color_mask=15;
+ for(unsigned bx=0;bx<5;bx++)for(unsigned by=0;by<5;by++)
  for(unsigned ox=0;ox<2;ox++)for(unsigned oy=0;oy<2;oy++){
-  int64_t x0=256+128*ox,y0=256+128*oy,x1=x0+1024,y1=y0+1024;
+  int64_t x0=origins[bx]+128*ox,y0=origins[by]+128*oy,x1=x0+1024,y1=y0+1024;
   RasterVertex v[4]={{.x=x0,.y=y0,.color=0x01010101u},{.x=x1,.y=y0,.color=0x01010101u},
    {.x=x1,.y=y1,.color=0x01010101u},{.x=x0,.y=y1,.color=0x01010101u}};
   for(unsigned diag=0;diag<2;diag++)for(unsigned p=0;p<6;p++)for(unsigned q=0;q<6;q++)for(unsigned order=0;order<2;order++){
-   memset(pixels,0,sizeof pixels);
+   for(unsigned g=0;g<64;g++)storage[g]=storage[128+g]=0xdeadbeefu;
+   memset(pixels,0,64*sizeof *pixels);
    for(unsigned j=0;j<2;j++){
     unsigned t=j^order,k=t?q:p;
     const unsigned *tri=triangles[diag][t];
@@ -845,6 +848,7 @@ static void raster_shared_edge_fixture(void){
     unsigned inside=(int64_t)x*256>=x0&&(int64_t)x*256<x1&&(int64_t)y*256>=y0&&(int64_t)y*256<y1;
     assert(pixels[y*8+x]==(inside?0x01010101u:0));
    }
+   for(unsigned g=0;g<64;g++)assert(storage[g]==0xdeadbeefu&&storage[128+g]==0xdeadbeefu);
   }
  }
  color_buffer=old_buffer;texture0=old_texture;d3d_width=old_w;d3d_height=old_h;d3d_fvf=old_fvf;
