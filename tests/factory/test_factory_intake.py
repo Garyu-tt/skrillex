@@ -155,7 +155,7 @@ class HelperIndex(unittest.TestCase):
     def test_audit_rejects_malformed_coverage_before_git(self):
         registry = {"schema": 1, "source_commit": "c", "source_tree": "t",
                     "bundle_sha256": "b", "source_license": "GPL-3.0-or-later",
-                    "coverage_sha256": "v"}
+                    "coverage_sha256": "v", "families": []}
         receipt = {**registry, "kind": "immutable_factory_archive_not_runtime"}
         for malformed in (None, [], {}, {"scope": self.coverage["scope"]}):
             with self.subTest(coverage=malformed), patch("tools.factory_intake.read", side_effect=[receipt, malformed]), patch("tools.factory_intake.sha", side_effect=["b", "v"]), patch("tools.factory_intake.subprocess.run") as run:
@@ -166,7 +166,7 @@ class HelperIndex(unittest.TestCase):
     def test_manifest_count_types_before_git(self):
         registry = {"schema": 1, "source_commit": "c", "source_tree": "t",
                     "bundle_sha256": "b", "source_license": "GPL-3.0-or-later",
-                    "coverage_sha256": "v"}
+                    "coverage_sha256": "v", "families": []}
         receipt = {**registry, "kind": "immutable_factory_archive_not_runtime"}
         receipt["source_history_commits"] = 1
         valid = {"qualified": 2, "catalog": 3, "remaining": 1}
@@ -193,7 +193,7 @@ class HelperIndex(unittest.TestCase):
     def test_manifest_history_count_before_git(self):
         registry = {"schema": 1, "source_commit": "c", "source_tree": "t",
                     "bundle_sha256": "b", "source_license": "GPL-3.0-or-later",
-                    "coverage_sha256": "v"}
+                    "coverage_sha256": "v", "families": []}
         receipt = {**registry, "kind": "immutable_factory_archive_not_runtime",
                    "coverage": {"qualified": 2, "catalog": 3, "remaining": 1}}
         malformed = [receipt] + [{**receipt, "source_history_commits": value}
@@ -212,7 +212,7 @@ class HelperIndex(unittest.TestCase):
     def test_combined_queue_size_before_git(self):
         registry = {"schema": 1, "source_commit": "c", "source_tree": "t",
                     "bundle_sha256": "b", "source_license": "GPL-3.0-or-later",
-                    "coverage_sha256": "v"}
+                    "coverage_sha256": "v", "families": []}
         request = {"isa": "rv64", "kind": "helper", "value": "a"}
         cases = [(9999, 2, True, False), (10000, 1, True, False),
                  (0, 10001, True, False), (9999, 1, True, True),
@@ -431,7 +431,7 @@ class BatchSelectorPreflight(unittest.TestCase):
             with self.subTest(batch=str(batch)[:100]):
                 with patch("tools.factory_intake.read", side_effect=AssertionError("archive accessed")) as reader:
                     with self.assertRaises(ValueError):
-                        audit(Path("."), Path("unused"), {"schema":1}, batch=batch)
+                        audit(Path("."), Path("unused"), {"schema":1, "families":[]}, batch=batch)
                     reader.assert_not_called()
 
     def test_valid_batch_reaches_archive(self):
@@ -441,7 +441,7 @@ class BatchSelectorPreflight(unittest.TestCase):
             with self.subTest(batch=batch):
                 with patch("tools.factory_intake.read", side_effect=RuntimeError("archive boundary")) as reader:
                     with self.assertRaisesRegex(RuntimeError,"archive boundary"):
-                        audit(Path("."), Path("unused"), {"schema":1}, batch=batch)
+                        audit(Path("."), Path("unused"), {"schema":1, "families":[]}, batch=batch)
                     reader.assert_called_once_with(Path("unused/manifest.json"))
 
     def test_selector_normalization(self):
