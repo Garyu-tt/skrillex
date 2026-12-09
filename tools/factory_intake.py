@@ -195,10 +195,17 @@ def build_queue(requests, index, paths, registry, runtime_hashes, runtime_commit
     require(len(families) == len(registry["families"]), "duplicate family ID")
     tasks = {}
     artifact_index = None
+    seen_requests = set()
     for req in requests:
         require(isinstance(req, dict) and set(req) == {"isa", "kind", "value"}, "request fields")
         isa, kind, value = req["isa"], req["kind"], req["value"]
         require(all(isinstance(x, str) and x and len(x) <= 4096 for x in (isa, kind, value)), "request value")
+        # All raw requests were validated above. Repeated exact selectors
+        # cannot add new targets or selector provenance; keep the raw count.
+        selector = (isa, kind, value)
+        if selector in seen_requests:
+            continue
+        seen_requests.add(selector)
         targets = []
         if (isa, kind) == ("rv64", "helper"):
             result = lookup_helper(value, index)
