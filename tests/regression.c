@@ -825,10 +825,12 @@ static void bit_scan_memory_fixture(void){
  unsigned old[]={zflag,sflag,cflag,oflag,pflag,aflag,dflag};
  for(unsigned width=16;width<=32;width*=2)for(unsigned ext=0xbc;ext<=0xbd;ext++)
  for(unsigned dst=0;dst<8;dst++)for(unsigned seed=0;seed<128;seed++)
- for(unsigned k=0;k<6;k++)for(unsigned missing=0;missing<=width/8;missing++){
+ for(unsigned k=0;k<6;k++)for(unsigned placement=0;placement<=width/8+1;placement++){
+  unsigned missing=placement?placement-1:0;
   uint32_t values[]={0,1,UINT32_C(1)<<(width-1),0x8181,0x80008000u,UINT32_MAX};
   uint32_t v=width==16?values[k]&65535u:values[k];
-  unsigned offset=missing?sizeof code-width/8+missing:7;
+  // Test both an interior operand and one ending at the mapping boundary.
+  unsigned offset=placement?sizeof code-width/8+missing:7;
   uint32_t addr=base+offset;
   memset(code,0xa5,sizeof code);code[0]=(uint8_t)(5u|(dst<<3));
   for(unsigned j=0;j<4;j++)code[1+j]=(uint8_t)(addr>>(8*j));
