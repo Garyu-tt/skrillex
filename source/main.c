@@ -1307,6 +1307,15 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  }
  if(op>=0xd8&&op<=0xdf&&!os16){if(!fp_step(op,fs))goto unsupported;goto completed;}
  if(op==0x9b&&!os16)goto completed;
+ if(os16&&op>=0xa0&&op<=0xa3){
+  v=imm();if(fault){ip=start;goto completed;}
+  o=(Operand){0,0,fs?ga(v,TEBBASE):v};
+  if(op==0xa0){v=get8(o);if(!fault)put8((Operand){1,0,0},v);}
+  else if(op==0xa1){v=get16(o);if(!fault)put16((Operand){1,0,0},v);}
+  else if(op==0xa2)put8(o,r[0]);else put16(o,r[0]);
+  if(fault)ip=start;
+  goto completed;
+ }
  if(os16){if(!step16(op,fs))goto unsupported;goto completed;}
  if(op>=0x50&&op<=0x57&&!fs){v=r[op-0x50];push(v);}
  else if(op>=0x58&&op<=0x5f&&!fs){v=pop();r[op-0x58]=v;}
