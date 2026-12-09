@@ -319,12 +319,16 @@ static unsigned cp1252_encode(uint32_t u,unsigned fallback,unsigned*used){if(u<1
 static int convert1252(int wide_to_mb,uint32_t src,int32_t len,uint32_t dest,int32_t cap,unsigned fallback,unsigned*used){
  unsigned sw=wide_to_mb?2:1,dw=wide_to_mb?1:2;
  if(!src||len==0||len< -1||cap<0||(cap>0&&src==dest)){last_error=87;return 0;}
- if(len==-1){unsigned i;for(i=0;i<65536;i++){uint8_t*p=ptr(src+i*sw,sw);if(!p)return 0;if(!(sw==2?le16(p):p[0]))break;}if(i==65536){last_error=87;return 0;}len=(int32_t)(i+1);}
+ if(len==-1){unsigned i;for(i=0;i<65536;i++){
+ if((uint64_t)src+(i+1)*sw>UINT64_C(0x100000000)){fault=1;return 0;}
+ uint8_t*p=ptr(src+i*sw,sw);if(!p)return 0;if(!(sw==2?le16(p):p[0]))break;}if(i==65536){last_error=87;return 0;}len=(int32_t)(i+1);}
  if(len>65536){last_error=87;return 0;}
+ if((uint64_t)src+(unsigned)len*sw>UINT64_C(0x100000000)){fault=1;return 0;}
  uint8_t*in=ptr(src,(unsigned)len*sw);if(!in)return 0;
  if(cap&&(!dest||cap<len)){last_error=cap<len?122:87;return 0;}
  /* This bounded model does not support overlapping input/output ranges. */
  if(cap&&(uint64_t)src+(unsigned)len*sw>dest&&(uint64_t)dest+(unsigned)len*dw>src){last_error=87;return 0;}
+ if(cap&&(uint64_t)dest+(unsigned)len*dw>UINT64_C(0x100000000)){fault=1;return 0;}
  uint8_t*out=cap?ptr(dest,(unsigned)len*dw):NULL;if(cap&&!out)return 0;
  for(int32_t i=0;i<len;i++){unsigned v=wide_to_mb?cp1252_encode(le16(in+2*i),fallback,used):cp1252_decode(in[i]);if(out){out[i*dw]=(uint8_t)v;if(dw==2)out[i*dw+1]=v>>8;}}
  return len;
