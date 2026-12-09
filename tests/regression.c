@@ -284,6 +284,32 @@ static void tsc_fixture(void){
  assert(api_call(kernel_export("QueryPerformanceFrequency"),1)==1&&read32(base+64)==1000000&&read32(base+68)==0);
  free(image);free(stack);image=stack=NULL;size=0;steps=0;
 }
+/* Capacity is shared across modules; existing names must still resolve at capacity. */
+static void export_capacity_fixture(void){
+ static const struct {uint32_t (*lookup)(const char*);const char*dll,*existing,*fresh,*other;} cases[]={
+  {kernel_export,"kErNeL32.DlL","GetTickCount","GetLastError","GetCurrentProcess"},
+  {user_export,"uSeR32.DlL","IsWindow","GetClientRect","GetWindowRect"},
+  {d3d_token,"d3D9.DlL","Direct3DCreate9","CreateDevice","Present"}
+ };
+ Import *saved=malloc(sizeof imports),*full=malloc(sizeof imports);assert(saved&&full);
+ memcpy(saved,imports,sizeof imports);unsigned saved_count=import_count;
+ for(unsigned k=0;k<sizeof cases/sizeof cases[0];k++){
+  for(unsigned i=0;i<MAXIMPORT;i++)imports[i]=(Import){"other.dll",NULL,i+1};
+  imports[0]=(Import){"other.dll",cases[k].existing,0};
+  imports[1]=(Import){cases[k].dll,NULL,7};
+  imports[2]=(Import){cases[k].dll,cases[k].existing,0};
+  import_count=MAXIMPORT-1;
+  assert(cases[k].lookup(cases[k].existing)==APITOKEN+8&&import_count==MAXIMPORT-1);
+  assert(cases[k].lookup(cases[k].fresh)==APITOKEN+4*(MAXIMPORT-1u)&&import_count==MAXIMPORT);
+  assert(eqi(imports[MAXIMPORT-1].dll,cases[k].dll)&&!strcmp(imports[MAXIMPORT-1].name,cases[k].fresh)&&!imports[MAXIMPORT-1].ordinal);
+  memcpy(full,imports,sizeof imports);
+  assert(cases[k].lookup(cases[k].existing)==APITOKEN+8);
+  assert(cases[k].lookup(cases[k].fresh)==APITOKEN+4*(MAXIMPORT-1u));
+  assert(!cases[k].lookup(cases[k].other));
+  assert(import_count==MAXIMPORT&&!memcmp(full,imports,sizeof imports));
+ }
+ memcpy(imports,saved,sizeof imports);import_count=saved_count;free(full);free(saved);
+}
 static void dynamic_import_fixture(void){
  base=0x400000;size=512;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);
  fault=0;import_count=api_calls=last_error=0;kernel_refs=1;
@@ -819,4 +845,4 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();export_capacity_fixture();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
