@@ -404,7 +404,7 @@ def _register_aliases(
         previous = registry.get(name)
         if previous is not None:
             raise SpirvFormatError(
-                f"{where}: name or alias {name!r} collides with {previous['id']}"
+                f"{where}: name or alias {name!r} collides with {previous['id']!r}"
             )
         registry[name] = target
 
@@ -494,7 +494,7 @@ def normalize_grammar(
                 str(enumerant["enumerant"]),
                 list(enumerant["aliases"]),  # type: ignore[arg-type]
                 target,
-                f"operand kind {kind}",
+                f"operand kind {kind!r}",
             )
         # Capabilities come only from the exact Capability kind, not a dotted
         # prefix in the serialized name index.
@@ -574,7 +574,9 @@ def normalize_grammar(
     def validate_capabilities(values: list[str], where: str) -> None:
         unknown = sorted(set(values) - capability_names)
         if unknown:
-            raise SpirvFormatError(f"{where}: unknown capabilities: {', '.join(unknown)}")
+            rendered = [name if name.isprintable() else repr(name) for name in unknown]
+            location = where if where.isprintable() else repr(where)
+            raise SpirvFormatError(f"{location}: unknown capabilities: {', '.join(rendered)}")
 
     for instruction in instructions:
         validate_capabilities(
@@ -682,6 +684,7 @@ def require_source_lock(value: object, path: Path) -> dict[str, object]:
 
 
 def build_catalog(headers_root: Path, source: dict[str, object]) -> dict[str, object]:
+    source = require_source_lock(source, Path("source lock"))
     grammar_path = headers_root.joinpath(*PurePosixPath(str(source["grammar_path"])).parts)
     if not grammar_path.is_file():
         raise SpirvFormatError(f"SPIR-V core grammar not found: {grammar_path}")
