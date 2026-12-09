@@ -381,4 +381,51 @@ with tempfile.TemporaryDirectory() as tmp:
     with patch.object(sys,'argv',[spec.origin,str(src),str(dst)]):
         m.main()
     assert dst.read_bytes()==expected
+
+# A buffered stream can fail at close even when write reports every byte.
+# A failed output must be discarded; no atomic-output guarantee is made.
+import errno
+with tempfile.TemporaryDirectory() as tmp:
+    src, dst = Path(tmp)/'raw.bin', Path(tmp)/'packed.bin'
+    raw = b'R'*19
+    src.write_bytes(raw)
+    expected = m.pack(raw)
+    original_open = Path.open
+    for existing in (False, True):
+        if existing:
+            dst.write_bytes(b'old')
+        else:
+            dst.unlink(missing_ok=True)
+        writes = []
+        class CloseFault:
+            def __init__(self, stream):
+                self.stream = stream
+            def __enter__(self):
+                self.stream.__enter__()
+                return self
+            def write(self, data):
+                writes.append(self.stream.write(data))
+                return writes[-1]
+            def __exit__(self, *exc):
+                self.stream.__exit__(*exc)
+                raise OSError(errno.EIO, 'synthetic output close failure')
+        def open_with_fault(path, *args, **kwargs):
+            stream = original_open(path, *args, **kwargs)
+            mode = args[0] if args else kwargs.get('mode', 'r')
+            return CloseFault(stream) if path == dst and mode == 'wb' else stream
+        stderr, stdout = io.StringIO(), io.StringIO()
+        with patch.object(sys,'argv',[m.__file__,str(src),str(dst)]), patch.object(Path,'open',open_with_fault), redirect_stderr(stderr), redirect_stdout(stdout):
+            try:
+                m.main()
+            except SystemExit as exc:
+                assert exc.code == 2
+            else:
+                raise AssertionError('close failure reported success')
+        assert writes == [len(expected)]
+        assert 'cannot write packed launcher' in stderr.getvalue()
+        assert 'synthetic output close failure' in stderr.getvalue()
+        assert stdout.getvalue() == '' and src.read_bytes() == raw
+        with patch.object(sys,'argv',[m.__file__,str(src),str(dst)]):
+            m.main()
+        assert dst.read_bytes() == expected and src.read_bytes() == raw
 print("Exoboot launcher packaging: PASS")
