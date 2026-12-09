@@ -69,6 +69,34 @@ static void aad_radix_matrix(void){
  }
  dflag=old_df;image=NULL;size=0;
 }
+/* The general radix matrix pairs AH and AL by a permutation. Exercise their
+ * full cross product at four representative radices, both prefix forms. */
+static void aad_cross_product(void){
+ static const unsigned radices[]={0,1,10,255};
+ uint8_t program[]={0x66,0xd5,0};
+ uint32_t saved[7];memcpy(saved,r+1,sizeof saved);
+ unsigned old_df=dflag;
+ image=program;base=0x400000;size=sizeof program;
+ for(unsigned k=0;k<sizeof radices/sizeof radices[0];k++){
+  unsigned radix=radices[k];program[2]=(uint8_t)radix;
+  for(unsigned ah=0;ah<256;ah++)for(unsigned al=0;al<256;al++)for(unsigned prefix=0;prefix<2;prefix++){
+   unsigned expected=(ah*radix+al)&255u,ones=0;
+   for(unsigned bit=0;bit<8;bit++)ones+=(expected>>bit)&1u;
+   unsigned parity=1u-(ones&1u),before=steps,trace_before=trace_count;
+   ip=base+!prefix;fault=0;r[0]=0xabcd0000u|(ah<<8)|al;
+   zflag=expected!=0;sflag=1u-(expected>>7);pflag=1u-parity;
+   dflag=(ah^al^prefix)&1u;unsigned expected_df=dflag;
+   assert(step()&&!fault&&ip==base+size&&steps==before+1);
+   assert(r[0]==(0xabcd0000u|expected)&&memcmp(saved,r+1,sizeof saved)==0);
+   assert(zflag==(expected==0)&&sflag==(expected>>7)&&pflag==parity&&dflag==expected_df);
+   assert(trace_count==trace_before+1);
+   TraceEntry entry=trace_ring[trace_before%TRACE_LEN];
+   assert(entry.from==base+!prefix&&entry.to==base+size&&entry.op==0xd5);
+   assert(program[0]==0x66&&program[1]==0xd5&&program[2]==radix);
+  }
+ }
+ dflag=old_df;image=NULL;size=0;
+}
 static void xadd_fixture(void){
  static const uint8_t code[]={
   0x0f,0xc1,0xd8, /* xadd eax, ebx */
@@ -617,4 +645,4 @@ static void d3d_fixture(void){
  assert(d3d_fixture_call(com_token(dev,2),(uint32_t[]){dev},1)==0&&!color_buffer&&!depth_buffer&&!d3d_root.refs);
  d3d_cleanup();free(image);free(stack);free(heap);image=stack=heap=NULL;size=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();aad_cross_product();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
