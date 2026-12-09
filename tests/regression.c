@@ -825,22 +825,25 @@ static void x87_real_compare_memory_matrix(void){
  static const unsigned expected[]={0x100,0,0x4000,0x4000,0x4500,0x4500,0};
  uint8_t code[16];base=0x400000;image=code;
  for(unsigned w=4;w<=8;w+=4)for(unsigned pop=0;pop<2;pop++)for(unsigned top=0;top<8;top++)
- for(unsigned occupied=0;occupied<2;occupied++)for(unsigned truncated=0;truncated<2;truncated++)
+ for(unsigned occupied=0;occupied<2;occupied++)for(unsigned truncated=0;truncated<=w;truncated++)
  for(unsigned c=0;c<sizeof expected/sizeof expected[0];c++)for(unsigned seed=0;seed<2;seed++){
   memset(code,0xa5,sizeof code);code[0]=(uint8_t)(0x15+8*pop);
   code[1]=8;code[2]=0;code[3]=0x40;code[4]=0;
   if(w==4){float value=(float)pairs[c][1];memcpy(code+8,&value,4);}else memcpy(code+8,&pairs[c][1],8);
   uint8_t before[sizeof code];memcpy(before,code,sizeof before);
   size=8+w-truncated;ip=base;fault=0;
-  for(unsigned j=0;j<8;j++)fp[j]=(double)j+0.25;
+  for(unsigned j=0;j<8;j++){fp[j]=(double)j+0.25;r[j]=0x12345678u+j;}
+  uint32_t saved_r[8];memcpy(saved_r,r,sizeof saved_r);
+  cflag=zflag=sflag=oflag=pflag=aflag=dflag=seed;
   fp[top]=pairs[c][0];double saved[8];memcpy(saved,fp,sizeof saved);
   unsigned mask=(1u<<((top+1)&7))|(occupied<<top);fp_top=top;fp_mask=mask;
-  uint16_t status=seed?0xaaaa:0x5555;fp_status=status;fp_control=0x37f;
+  uint16_t status=seed?0xaaaa:0x5555,control=seed?0x37f:0x77f;fp_status=status;fp_control=control;
   unsigned ready=occupied&&!truncated,popped=ready&&pop;
-  assert(fp_step(w==4?0xd8:0xdc,0)==(int)ready&&fault==(int)truncated&&ip==base+5);
-  assert(fp_status==(ready?((status&~0x4500u)|expected[c]):status)&&fp_control==0x37f);
+  assert(fp_step(w==4?0xd8:0xdc,0)==(int)ready&&fault==!!truncated&&ip==base+5);
+  assert(fp_status==(ready?((status&~0x4500u)|expected[c]):status)&&fp_control==control);
   assert(fp_top==((top+popped)&7)&&fp_mask==(popped?mask&~(1u<<top):mask));
   assert(!memcmp(saved,fp,sizeof saved)&&!memcmp(before,code,sizeof code));
+  assert(!memcmp(saved_r,r,sizeof saved_r)&&cflag==seed&&zflag==seed&&sflag==seed&&oflag==seed&&pflag==seed&&aflag==seed&&dflag==seed);
  }
  image=NULL;size=0;fault=0;fp_top=fp_mask=fp_status=0;fp_control=0x37f;
 }
