@@ -47,6 +47,18 @@ def main():
         missing = pathlib.Path(temp) / "missing"
         empty = pathlib.Path(temp) / "empty"
         oversized = pathlib.Path(temp) / "oversized"
+        # Invalid CLI arguments must be rejected before opening either input.
+        invalid_numbers = ("", "-1", "+32", " 32", "32 ", "32\n", "0x20", "3.2",
+                           "18446744073709551616", "18446744073709551648")
+        invalid_args = [(value, "100", "reference") for value in (*invalid_numbers, "31", "1025")]
+        invalid_args += [("32", value, "reference") for value in (*invalid_numbers, "0", "2000000001")]
+        invalid_args += [("32", "100", mode) for mode in ("", "Reference", "native ", "unknown")]
+        for mib, budget, mode in invalid_args:
+            rejected = subprocess.run(command + [str(missing), str(missing), mib, budget, mode],
+                                      capture_output=True, timeout=30)
+            assert rejected.returncode == 2 and not rejected.stdout, (mib, budget, mode, rejected)
+            assert b"Usage:" in rejected.stderr, rejected
+        assert not missing.exists()
         empty.write_bytes(b"")
         with oversized.open("wb") as stream:
             stream.truncate(32 * 1024 * 1024 + 1)
