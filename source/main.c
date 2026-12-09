@@ -450,6 +450,7 @@ static int resource_path(const char*raw,char*out,unsigned cap){
  const char prefix[]="C:/games/Grand Theft Auto San Andreas/";unsigned plen=sizeof prefix-1;
  if(len>=plen){char front[sizeof prefix];memcpy(front,p,plen);front[plen]=0;if(eqi(front,prefix))p+=plen;}
  if(*p=='/'||!*p)return 0;
+ const char*start=p;
  while(*p){const char*q=p;while(*q&&*q!='/')q++;unsigned k=(unsigned)(q-p);
   if(!k||p[k-1]=='.'||p[k-1]==' '||p[0]==' '||k>255)return 0;
   if((k==1&&p[0]=='.')||(k==2&&p[0]=='.'&&p[1]=='.'))return 0;
@@ -457,9 +458,10 @@ static int resource_path(const char*raw,char*out,unsigned cap){
   if(eqi(stem,"CON")||eqi(stem,"PRN")||eqi(stem,"AUX")||eqi(stem,"NUL")||eqi(stem,"CONIN$")||eqi(stem,"CONOUT$")||((j==4)&&(stem[3]>='1'&&stem[3]<='9')&&(((stem[0]=='C'||stem[0]=='c')&&(stem[1]=='O'||stem[1]=='o')&&(stem[2]=='M'||stem[2]=='m'))||((stem[0]=='L'||stem[0]=='l')&&(stem[1]=='P'||stem[1]=='p')&&(stem[2]=='T'||stem[2]=='t')))))return 0;
   for(j=0;j<k;j++){unsigned char c=p[j];if(c==':'||c=='*'||c=='?'||c=='"'||c=='<'||c=='>'||c=='|')return 0;}
   if(n+k+1+(*q!=0)>cap)return 0;
-  memcpy(out+n,p,k);n+=k;if(!*q)break;out[n++]='/';p=q+1;if(!*p)return 0;
+  n+=k;if(!*q)break;n++;p=q+1;if(!*p)return 0;
  }
- out[n]=0;return n!=0;
+ /* Commit the normalized output only after the complete path is valid. */
+ memcpy(out,start,n);out[n]=0;return n!=0;
 }
 static GuestFile* file_find(uint32_t h){for(unsigned i=0;i<FILE_MAX;i++)if(files[i].f&&files[i].handle==h)return &files[i];return NULL;}
 static uint32_t file_adopt(FILE*f){if(!f)return UINT32_MAX;unsigned i;for(i=0;i<FILE_MAX&&files[i].f;i++){}
