@@ -819,4 +819,52 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Exact memory helper range, including the last 32-bit guest address. */
+static void memory_helper_boundary_fixture(void){
+ uint8_t *old_image=image;uint32_t old_base=base,old_size=size;int old_fault=fault;
+ uint32_t registers[8];memcpy(registers,r,sizeof registers);
+ for(unsigned mapping=0;mapping<2;mapping++)for(unsigned width=1;width<=4;width*=2)
+ for(int offset=-1;offset<=4;offset++)for(unsigned seed=0;seed<256;seed++){
+  uint8_t data[8],expected[8];
+  for(unsigned i=0;i<sizeof data;i++)data[i]=(uint8_t)(seed+37u*i);
+  memcpy(expected,data,sizeof data);
+  base=mapping?UINT32_MAX-3u:0x400000u;size=4;image=data+2;
+  Operand o={0,0,base+(uint32_t)offset};
+  int valid=offset>=0&&offset+(int)width<=4;
+  uint32_t value=0;
+  if(valid)for(unsigned i=0;i<width;i++)value|=(uint32_t)expected[2+offset+i]<<(8*i);
+  fault=0;
+  assert((width==1?get8(o):width==2?get16(o):get(o))==value);
+  assert(fault==!valid&&!memcmp(data,expected,sizeof data));
+  uint32_t input=0xa581c300u|seed;
+  if(valid)for(unsigned i=0;i<width;i++)expected[2+offset+i]=(uint8_t)(input>>(8*i));
+  fault=0;
+  if(width==1)put8(o,input);else if(width==2)put16(o,input);else put(o,input);
+  assert(fault==!valid&&!memcmp(data,expected,sizeof data));
+  assert(!memcmp(r,registers,sizeof registers));
+ }
+ image=old_image;base=old_base;size=old_size;fault=old_fault;
+}
+/* Exact mapped stack, heap and TEB pointer boundaries. */
+static void mapped_region_boundary_fixture(void){
+ uint8_t *old_image=image,*old_stack=stack,*old_heap=heap;
+ uint32_t old_base=base,old_size=size;int old_fault=fault;
+ uint8_t dummy=0;
+ image=&dummy;base=0x400000u;size=1;
+ stack=malloc(STACKSIZE);heap=malloc(HEAPSIZE);assert(stack&&heap);
+ const struct {uint32_t start,length;uint8_t *data;} regions[]={
+  {BASESTACK,STACKSIZE,stack},{HEAPBASE,HEAPSIZE,heap},{TEBBASE,sizeof teb,teb}
+ };
+ for(unsigned region=0;region<3;region++)for(unsigned width=1;width<=4;width*=2)
+ for(unsigned edge=0;edge<2;edge++)for(int delta=-5;delta<=5;delta++){
+  int64_t off=(edge?(int64_t)regions[region].length:0)+delta;
+  uint32_t address=(uint32_t)((int64_t)regions[region].start+off);
+  int valid=off>=0&&off+width<=regions[region].length;
+  fault=0;uint8_t *actual=ptr(address,width);
+  assert(actual==(valid?regions[region].data+off:NULL));
+  assert(fault==!valid);
+ }
+ free(stack);free(heap);image=old_image;stack=old_stack;heap=old_heap;
+ base=old_base;size=old_size;fault=old_fault;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();memory_helper_boundary_fixture();mapped_region_boundary_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
