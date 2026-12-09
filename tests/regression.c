@@ -409,6 +409,36 @@ static void file_fixture(void){
   }
   assert(kernel_fixture_call("SetFilePointerEx",(uint32_t[]){h,0,0,0,0},5)==1&&ftell(gf->f)==0);
  }
+ /* Incomplete seek arguments must not be mistaken for invalid Win32 handles. */
+ {
+  GuestFile*gf=file_find(h);assert(gf&&gf->length==6);
+  const char*names[]={"SetFilePointer","SetFilePointerEx"};
+  for(unsigned ex=0;ex<2;ex++)for(unsigned valid=0;valid<2;valid++){
+   unsigned argc=ex?5:4;
+   uint32_t out=base+0x100;
+   const uint32_t args[]={valid?h:0,1,ex?0:out,ex?out:1,1};
+   uint32_t token=kernel_export(names[ex]);assert(token);
+   for(unsigned bytes=0;bytes<4*argc;bytes++){
+    assert(fseek(gf->f,2,SEEK_SET)==0);
+    uint32_t sp=BASESTACK+STACKSIZE-bytes;
+    memset(stack+STACKSIZE-20,0xa5,20);
+    for(unsigned i=0;i<bytes;i++)stack[STACKSIZE-bytes+i]=(uint8_t)(args[i/4]>>(8*(i%4)));
+    memset(image+0x100,0xa5,8);write32(out,0);
+    uint8_t before[20],outBefore[8];memcpy(before,stack+STACKSIZE-20,20);memcpy(outBefore,image+0x100,8);
+    r[4]=sp;r[0]=0x12345678u;last_error=0x87654321u;unsigned calls=api_calls;
+    assert(api_call(token,1)==0&&fault&&r[4]==sp&&r[0]==0x12345678u&&api_calls==calls);
+    assert(last_error==0x87654321u&&ftell(gf->f)==2);
+    assert(!memcmp(before,stack+STACKSIZE-20,20)&&!memcmp(outBefore,image+0x100,8));
+    fault=0;
+    assert(kernel_fixture_call(names[ex],args,argc)==(valid?(ex?1:3):(ex?0:UINT32_MAX)));
+    assert(api_calls==calls+1&&ftell(gf->f)==(valid?3:2));
+    assert(last_error==(valid?0:6));
+    if(valid){assert(read32(out)==(ex?3:0)&&read32(out+4)==(ex?0:0xa5a5a5a5u));}
+    else assert(!memcmp(outBefore,image+0x100,8));
+   }
+  }
+  assert(fseek(gf->f,0,SEEK_SET)==0);
+ }
  assert(kernel_fixture_call("GetFileType",(uint32_t[]){h},1)==1);
  assert(kernel_fixture_call("GetFileSizeEx",(uint32_t[]){h,base+0x100},2)==1&&read32(base+0x100)==6&&read32(base+0x104)==0);
  assert(kernel_fixture_call("ReadFile",(uint32_t[]){h,base+0x200,4,base+0x110,0},5)==1&&read32(base+0x110)==4&&!memcmp(image+0x200,"abcd",4));
