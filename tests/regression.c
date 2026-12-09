@@ -399,8 +399,37 @@ static void dxt1_color_matrix(void){
   }
  }
 }
+/* BC2 always interpolates four colors, even for ascending or equal endpoints. */
+static void dxt3_alpha_color_matrix(void){
+ const struct{unsigned a,b;uint32_t rgb[4];} cases[]={
+  {0x0000,0xffff,{0x000000,0xffffff,0x555555,0xaaaaaa}},
+  {0xffff,0x0000,{0xffffff,0x000000,0xaaaaaa,0x555555}},
+  {0xf800,0x001f,{0xff0000,0x0000ff,0xaa0055,0x5500aa}},
+  {0x001f,0xf800,{0x0000ff,0xff0000,0x5500aa,0xaa0055}},
+  {0x07e0,0xf81f,{0x00ff00,0xff00ff,0x55aa55,0xaa55aa}},
+  {0xf81f,0x07e0,{0xff00ff,0x00ff00,0xaa55aa,0x55aa55}},
+  {0xffff,0xffff,{0xffffff,0xffffff,0xffffff,0xffffff}},
+  {0x8410,0x8410,{0x848284,0x848284,0x848284,0x848284}}
+ };
+ for(unsigned k=0;k<sizeof cases/sizeof cases[0];k++)
+ for(unsigned phase=0;phase<16;phase++)for(unsigned cp=0;cp<4;cp++){
+  uint8_t block[16]={0};
+  for(unsigned j=0;j<8;j++)block[j]=(uint8_t)(((2*j+phase)%16)+16*((2*j+1+phase)%16));
+  block[8]=(uint8_t)cases[k].a;block[9]=(uint8_t)(cases[k].a/256);
+  block[10]=(uint8_t)cases[k].b;block[11]=(uint8_t)(cases[k].b/256);
+  for(unsigned j=0;j<4;j++)block[12+j]=(uint8_t)(cp+4*((cp+1)%4)+16*((cp+2)%4)+64*((cp+3)%4));
+  uint8_t before[16];memcpy(before,block,sizeof block);
+  for(unsigned i=0;i<16;i++){
+   unsigned a=(i+phase)%16;
+   uint32_t expected=((uint32_t)(a*16+a)<<24)|cases[k].rgb[(i+cp)%4];
+   assert(dxt_texel(block,FMT_DXT3,i)==expected);
+  }
+  assert(!memcmp(before,block,sizeof block));
+ }
+}
 static void d3d_fixture(void){
  dxt1_color_matrix();
+ dxt3_alpha_color_matrix();
  base=0x400000;size=1024;image=calloc(1,size);stack=calloc(1,STACKSIZE);heap=calloc(1,HEAPSIZE);assert(image&&stack&&heap);
  fault=0;import_count=api_calls=0;heapnext=4096;memset(r,0,sizeof r);memset(windows,0,sizeof windows);
  windows[0]=(GuestWindow){0x20001,base,0,0,4,3,1};
