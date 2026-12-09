@@ -400,8 +400,26 @@ static void dxt5_alpha_matrix(void){
   }
  }
 }
+/* BC2/DXT3: every alpha byte at every position, independent of color mode.
+ * Endpoint order must never select BC1 transparency in BC2. */
+static void dxt3_alpha_matrix(void){
+ const uint8_t endpoints[3][4]={{0,0,255,255},{255,255,0,0},{0,248,0,248}};
+ const uint32_t rgb[3][4]={{0,0xffffff,0x555555,0xaaaaaa},{0xffffff,0,0xaaaaaa,0x555555},{0xff0000,0xff0000,0xff0000,0xff0000}};
+ const uint8_t selectors[4]={0xe4,0x39,0x4e,0x93};
+ for(unsigned mode=0;mode<3;mode++)for(unsigned pos=0;pos<8;pos++)for(unsigned value=0;value<256;value++)for(unsigned phase=0;phase<4;phase++){
+  uint8_t block[16];memset(block,0xa5,8);block[pos]=(uint8_t)value;
+  memcpy(block+8,endpoints[mode],4);memset(block+12,selectors[phase],4);
+  uint8_t before[16];memcpy(before,block,sizeof block);
+  for(unsigned i=0;i<16;i++){
+   unsigned a=i/2==pos?(i%2?value/16:value%16):(i%2?10:5);
+   assert(dxt_texel(block,FMT_DXT3,i)==((uint32_t)(a*17)<<24|rgb[mode][(i+phase)%4]));
+  }
+  assert(!memcmp(before,block,sizeof block));
+ }
+}
 static void d3d_fixture(void){
  dxt5_alpha_matrix();
+ dxt3_alpha_matrix();
  base=0x400000;size=1024;image=calloc(1,size);stack=calloc(1,STACKSIZE);heap=calloc(1,HEAPSIZE);assert(image&&stack&&heap);
  fault=0;import_count=api_calls=0;heapnext=4096;memset(r,0,sizeof r);memset(windows,0,sizeof windows);
  windows[0]=(GuestWindow){0x20001,base,0,0,4,3,1};
