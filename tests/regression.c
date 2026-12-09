@@ -356,6 +356,28 @@ static void file_fixture(void){
  fault=0;import_count=api_calls=0;memset(r,0,sizeof r);
  FILE*f=tmpfile();assert(f);assert(fwrite("abcdef",1,6,f)==6);uint32_t h=file_adopt(f);assert(h!=UINT32_MAX);
  assert(kernel_fixture_call("GetFileType",(uint32_t[]){h},1)==1);
+ /* A truncated GetFileType frame is a guest fault, not an invalid handle. */
+ {
+  uint32_t entry=kernel_export("GetFileType"),saved_ip=ip;assert(entry);
+  for(unsigned direct=0;direct<2;direct++)for(unsigned tail=0;tail<4;tail++){
+   uint32_t sp=BASESTACK+STACKSIZE-tail-(direct?0:4);
+   r[4]=sp;if(!direct)write32(sp,base+0x10);
+   ip=base+0x20;r[0]=0x12345678u;last_error=0x87654321u;
+   unsigned calls=api_calls;uint8_t before[8];memcpy(before,stack+STACKSIZE-8,8);
+   assert(api_call(entry,direct)==0&&fault&&r[4]==sp&&r[0]==0x12345678u&&api_calls==calls);
+   assert(last_error==0x87654321u&&ip==base+0x20&&!memcmp(before,stack+STACKSIZE-8,8)&&file_find(h));
+   fault=0;
+   for(unsigned valid=0;valid<2;valid++){
+    uint32_t retry=BASESTACK+STACKSIZE-16;r[4]=retry;
+    if(!direct)write32(retry,base+0x10);
+    write32(retry+(direct?0:4),valid?h:0);
+    ip=base+0x20;last_error=0x87654321u;
+    assert(api_call(entry,direct)==1&&!fault&&r[4]==retry+(direct?4:8)&&r[0]==valid);
+    assert(last_error==(valid?0x87654321u:6)&&api_calls==calls+valid+1&&ip==base+(direct?0x20:0x10));
+   }
+  }
+  ip=saved_ip;
+ }
  assert(kernel_fixture_call("GetFileSizeEx",(uint32_t[]){h,base+0x100},2)==1&&read32(base+0x100)==6&&read32(base+0x104)==0);
  assert(kernel_fixture_call("ReadFile",(uint32_t[]){h,base+0x200,4,base+0x110,0},5)==1&&read32(base+0x110)==4&&!memcmp(image+0x200,"abcd",4));
  assert(kernel_fixture_call("SetFilePointerEx",(uint32_t[]){h,0xfffffffe,UINT32_MAX,base+0x120,2},5)==1&&read32(base+0x120)==4);
