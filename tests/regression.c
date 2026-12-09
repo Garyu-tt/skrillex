@@ -835,4 +835,22 @@ static void dxt3_alpha_matrix(void){
   assert(memcmp(block,before,sizeof block)==0);
  }
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();dxt3_alpha_matrix();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Mixed BC2 block: every texel has its own alpha and adjacent color selectors. */
+static void dxt3_mixed_block_matrix(void){
+ static const uint32_t rgb[2][4]={{0xff0000,0x00ff00,0xaa5500,0x55aa00},{0x00ff00,0xff0000,0x55aa00,0xaa5500}};
+ static const uint8_t selectors[4]={0xe4,0x39,0x4e,0x93};
+ for(unsigned order=0;order<2;order++)for(unsigned phase=0;phase<16;phase++)for(unsigned color_phase=0;color_phase<4;color_phase++){
+  uint8_t block[16]={0},before[16];
+  for(unsigned j=0;j<8;j++)block[j]=(uint8_t)(((2*j+phase)%16)+16*((2*j+1+phase)%16));
+  block[8]=order?0xe0:0;block[9]=order?7:0xf8;
+  block[10]=order?0:0xe0;block[11]=order?0xf8:7;
+  for(unsigned row=0;row<4;row++)block[12+row]=selectors[(color_phase+row)%4];
+  memcpy(before,block,sizeof before);
+  for(unsigned i=0;i<16;i++){
+   unsigned alpha=(i+phase)%16,sel=(i%4+i/4+color_phase)%4;
+   assert(dxt_texel(block,FMT_DXT3,i)==((uint32_t)(alpha*17)<<24|rgb[order][sel]));
+   assert(memcmp(block,before,sizeof block)==0);
+  }
+ }
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();dxt3_alpha_matrix();dxt3_mixed_block_matrix();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
