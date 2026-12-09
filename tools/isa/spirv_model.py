@@ -513,8 +513,12 @@ def normalize_grammar(
     for instruction in instructions:
         opcode = int(instruction["opcode"])
         if opcode in opcode_index:
+            previous = opcode_index[opcode]
+            current = str(instruction["opname"])
+            rendered_previous = previous if previous.isprintable() else repr(previous)
+            rendered_current = current if current.isprintable() else repr(current)
             raise SpirvFormatError(
-                f"duplicate opcode {opcode}: {opcode_index[opcode]} and {instruction['opname']}"
+                f"duplicate opcode {opcode}: {rendered_previous} and {rendered_current}"
             )
         opcode_index[opcode] = str(instruction["opname"])
         target = {
