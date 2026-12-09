@@ -8,7 +8,7 @@ import sys
 import tempfile
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
 spec = importlib.util.spec_from_file_location("packer", Path(__file__).resolve().parents[1] / "tools/exoboot/pack_launcher.py")
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
@@ -381,4 +381,132 @@ with tempfile.TemporaryDirectory() as tmp:
     with patch.object(sys,'argv',[spec.origin,str(src),str(dst)]):
         m.main()
     assert dst.read_bytes()==expected
+# Output I/O failures can occur before writing, after a partial write, or
+# after all bytes were written (e.g. a failed close). Never report success.
+# A failed output is not guaranteed intact and must not be used.
+with tempfile.TemporaryDirectory() as tmp:
+    src, dst = Path(tmp)/'raw.bin', Path(tmp)/'packed.bin'
+    raw = b'R'*19
+    src.write_bytes(raw)
+    expected = m.pack(raw)
+    original_write = Path.write_bytes
+    for count in (None, 7, len(expected)):
+        dst.write_bytes(b'old output')
+        error = OSError('injected output I/O failure')
+        stdout, stderr = io.StringIO(), io.StringIO()
+        def fail_write(path, data):
+            assert path == dst and data == expected
+            if count is not None:
+                original_write(path, data[:count])
+            raise error
+        with patch.object(sys, 'argv', [spec.origin, str(src), str(dst)]), patch.object(Path, 'write_bytes', autospec=True, side_effect=fail_write) as write, redirect_stdout(stdout), redirect_stderr(stderr):
+            try:
+                m.main()
+            except SystemExit as exc:
+                assert exc.code == 2
+            else:
+                raise AssertionError('output I/O failure reported success')
+            write.assert_called_once_with(dst, expected)
+        assert stdout.getvalue() == '' and 'Traceback' not in stderr.getvalue()
+        assert stderr.getvalue().splitlines()[-1].endswith(': error: cannot write packed launcher: ' + str(error))
+        assert src.read_bytes() == raw
+        assert dst.read_bytes() == (b'old output' if count is None else expected[:count])
+        with patch.object(sys, 'argv', [spec.origin, str(src), str(dst)]):
+            m.main()
+        assert dst.read_bytes() == expected and src.read_bytes() == raw
+# An output stream can fail opening, writing, or closing. No success is
+# reported; input bytes and link topology remain unchanged. Output bytes
+# after a write/close failure are deliberately not guaranteed.
+if hasattr(os, 'symlink') and os.name != 'nt':
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        src, dst, alias = root/'raw.bin', root/'packed.bin', root/'output-link'
+        raw = b'R'*19
+        src.write_bytes(raw)
+        dst.write_bytes(b'old')
+        alias.symlink_to(dst.name)
+        expected = m.pack(raw)
+        real_open = Path.open
+        for phase in ('open', 'write', 'close'):
+            dst.write_bytes(b'old')
+            error = OSError('injected output '+phase+' failure')
+            stream = MagicMock()
+            stream.__enter__.return_value = stream
+            stream.write.return_value = len(expected)
+            if phase == 'write':
+                stream.write.side_effect = error
+            if phase == 'close':
+                stream.__exit__.side_effect = error
+            def open_path(path, mode='r', *args, **kwargs):
+                if path == alias and mode == 'wb':
+                    if phase == 'open':
+                        raise error
+                    return stream
+                return real_open(path, mode, *args, **kwargs)
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with patch.object(sys, 'argv', [m.__file__, str(src), str(alias)]), patch.object(Path, 'open', autospec=True, side_effect=open_path) as opened, redirect_stdout(stdout), redirect_stderr(stderr):
+                try:
+                    m.main()
+                except SystemExit as exc:
+                    assert exc.code == 2, stderr.getvalue()
+                else:
+                    raise AssertionError('output I/O failure reported success')
+                opened.assert_any_call(alias, mode='wb')
+            assert stdout.getvalue() == '' and stderr.getvalue().splitlines()[-1].endswith(': error: cannot write packed launcher: '+str(error))
+            if phase == 'open':
+                stream.write.assert_not_called()
+                assert dst.read_bytes() == b'old'
+            else:
+                stream.write.assert_called_once_with(expected)
+                stream.__exit__.assert_called_once()
+            assert src.read_bytes() == raw and alias.is_symlink() and os.readlink(alias) == dst.name
+        with patch.object(sys, 'argv', [m.__file__, str(src), str(alias)]):
+            m.main()
+        assert dst.read_bytes() == expected and src.read_bytes() == raw and alias.is_symlink()
+# Inject output failures only after successful input packing. These failures
+# happen before any bytes are written; partial-write recovery is not asserted.
+if hasattr(os, "symlink") and os.name != "nt":
+    raw = bytes(range(17))
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        src, dst = root / 'raw.bin', root / 'packed.bin'
+        alias, output = root / 'hardlink', root / 'output-link'
+        src.write_bytes(raw)
+        dst.write_bytes(b'old output')
+        os.link(dst, alias)
+        output.symlink_to(alias.name)
+        for phase in ('stat', 'write'):
+            error = PermissionError('injected output ' + phase + ' failure')
+            stdout, stderr = io.StringIO(), io.StringIO()
+            real_stat, real_pack = Path.stat, m.pack
+            packed = False
+            def pack_input(data):
+                global packed
+                result = real_pack(data)
+                packed = True
+                return result
+            def stat_path(path, *args, **kwargs):
+                if phase == 'stat' and packed and path == output:
+                    raise error
+                return real_stat(path, *args, **kwargs)
+            with patch.object(sys, 'argv', [spec.origin, str(src), str(output)]), \
+                 patch.object(m, 'pack', side_effect=pack_input) as pack_call, \
+                 patch.object(Path, 'stat', autospec=True, side_effect=stat_path), \
+                 patch.object(Path, 'write_bytes', autospec=True, side_effect=error) as write, \
+                 redirect_stdout(stdout), redirect_stderr(stderr):
+                try:
+                    m.main()
+                except SystemExit as exc:
+                    assert exc.code == 2, stderr.getvalue()
+                else:
+                    raise AssertionError('output failure accepted')
+                pack_call.assert_called_once_with(raw)
+                if phase == 'stat':
+                    write.assert_not_called()
+                else:
+                    write.assert_called_once_with(output, real_pack(raw))
+            assert stdout.getvalue() == ''
+            assert stderr.getvalue().splitlines()[-1].endswith(': error: cannot write packed launcher: ' + str(error))
+            assert src.read_bytes() == raw and dst.read_bytes() == alias.read_bytes() == b'old output'
+            assert dst.samefile(alias) and output.is_symlink() and os.readlink(output) == alias.name
 print("Exoboot launcher packaging: PASS")
