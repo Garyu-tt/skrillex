@@ -834,5 +834,17 @@ static void cp1252_bmp_fixture(void){
   assert(actual==(expected[u]<0?fallback[f]:(unsigned)expected[u]));
   assert(used==(expected[u]<0?1u:prior));
  }
+ /* Every possible fallback byte must remain opaque, including zero and high-bit bytes. */
+ for(unsigned f=0;f<256;f++)for(unsigned prior=0;prior<2;prior++){
+  static const uint16_t unmapped[]={0x0080,0x0100,0x20ad,0xd800,0xdfff,0xffff};
+  for(unsigned i=0;i<sizeof unmapped/sizeof unmapped[0];i++){
+   unsigned used=prior;
+   assert(expected[unmapped[i]]<0&&cp1252_encode(unmapped[i],f,&used)==f&&used==1);
+  }
+  for(unsigned b=0;b<256;b++){
+   unsigned u=b>=128&&b<160?special[b-128]:b,used=prior;
+   assert(cp1252_encode(u,f,&used)==b&&used==prior);
+  }
+ }
 }
 int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());cp1252_bmp_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
