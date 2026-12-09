@@ -538,16 +538,20 @@ def normalize_grammar(
                 f"{rendered_opname}: unknown printing class {rendered_class}"
             )
 
+    def diagnostic_text(value: str) -> str:
+        return value if value.isprintable() else repr(value)
+
     def validate_descriptor(descriptor: dict[str, object], where: str) -> None:
         kind = str(descriptor["kind"])
         if kind not in kind_by_name:
-            raise SpirvFormatError(f"{where}: unknown operand kind {kind}")
+            raise SpirvFormatError(f"{diagnostic_text(where)}: unknown operand kind {diagnostic_text(kind)}")
 
     for operand_kind in operand_kinds:
         kind = str(operand_kind["kind"])
         for index, base in enumerate(operand_kind["bases"]):  # type: ignore[union-attr]
             if base not in kind_by_name:
-                raise SpirvFormatError(f"operand kind {kind}.bases[{index}]: unknown kind {base}")
+                where = f"operand kind {kind}.bases[{index}]"
+                raise SpirvFormatError(f"{diagnostic_text(where)}: unknown kind {diagnostic_text(base)}")
         for enumerant in operand_kind["enumerants"]:  # type: ignore[union-attr]
             for index, parameter in enumerate(enumerant["parameters"]):
                 validate_descriptor(
