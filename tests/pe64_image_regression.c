@@ -214,6 +214,37 @@ static void check_efi_relocations(void) {
         skr_pe64_free(&image);
     }
 
+    /* DIR64 spans initialized and zero-filled bytes within .data. */
+    put_le(block + 20, 0xa1fc, 2);
+    memcpy(original, file, sizeof file);
+    assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_OK);
+    put_le(expected, UINT64_C(0x69696969) + image.base, 8);
+    assert(!memcmp(image.bytes + 0x41fc, expected, 8));
+    assert(image.bytes[0x41fb] == 0x69 && image.bytes[0x4204] == 0);
+    assert(!memcmp(file, original, sizeof file));
+    skr_pe64_free(&image);
+
+    /* Last eight bytes of .bss cross a page, but stay inside the section. */
+    put_le(block + 12, 0x5000, 4);
+    put_le(block + 20, 0xaff9, 2);
+    memcpy(original, file, sizeof file);
+    assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_OK);
+    put_le(expected, image.base, 8);
+    assert(!memcmp(image.bytes + 0x5ff9, expected, 8));
+    assert(image.bytes[0x5ff8] == 0 && image.bytes[0x6001] == 0);
+    assert(!memcmp(file, original, sizeof file));
+    skr_pe64_free(&image);
+
+    /* One byte farther is outside the section, even though inside the image. */
+    put_le(block + 20, 0xaffa, 2);
+    memcpy(original, file, sizeof file);
+    memcpy(output_before, &image, sizeof image);
+    assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_INVALID_FORMAT);
+    assert(!memcmp(file, original, sizeof file));
+    assert(!memcmp(&image, output_before, sizeof image));
+    put_le(block + 12, 0x4000, 4);
+    put_le(block + 20, 0xa001, 2);
+
     put_le(block + 8, 0xa005, 2); /* crosses the end of .text */
     assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_INVALID_FORMAT);
     put_le(block + 8, 0x3001, 2);
