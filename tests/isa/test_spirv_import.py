@@ -169,6 +169,39 @@ class SpirvGrammarTests(unittest.TestCase):
                 self.assertEqual(catalog["enumerant_name_index"]["Capability.Fake.X"]["kind"],
                                  "Capability")
 
+    def test_unknown_capability_diagnostics_escape_names_and_location(self) -> None:
+        for target in ("instruction", "enumerant"):
+            for bad_location in (False, True):
+                for name in ("x\nline", "\r", "\x1b", "\u202e", "\u2028", "\x00", "\t", "\x7f", "\u200b", "Ordinary", "日本語"):
+                    raw = copy.deepcopy(self.raw)
+                    if target == "instruction":
+                        item = raw["instructions"][1]
+                        if bad_location:
+                            item["opname"] = "Op\nBad"
+                        where = item["opname"] + ".capabilities"
+                    else:
+                        kind = next(item for item in raw["operand_kinds"] if item["kind"] == "MemoryAccess")
+                        item = kind["enumerants"][1]
+                        if bad_location:
+                            item["enumerant"] = "Volatile\u202e"
+                        where = kind["kind"] + "." + item["enumerant"] + ".capabilities"
+                    item["capabilities"] = ["Shader", name]
+                    with self.subTest(target=target, bad_location=bad_location, name=repr(name)):
+                        with self.assertRaises(SpirvFormatError) as raised:
+                            normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                        location = where if where.isprintable() else repr(where)
+                        rendered = name if name.isprintable() else repr(name)
+                        message = str(raised.exception)
+                        self.assertEqual(message, f"{location}: unknown capabilities: {rendered}")
+                        self.assertTrue(message.isprintable())
+                        message.encode("utf-8")
+                        item["capabilities"] = ["Shader"]
+                        normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+        raw = copy.deepcopy(self.raw)
+        raw["instructions"][1]["capabilities"] = ["z", "a", "Shader"]
+        with self.assertRaisesRegex(SpirvFormatError, "unknown capabilities: a, z$"):
+            normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+
     def test_unknown_operand_kind_is_rejected(self) -> None:
         raw = copy.deepcopy(self.raw)
         raw["instructions"][1]["operands"][0]["kind"] = "NotARealKind"
