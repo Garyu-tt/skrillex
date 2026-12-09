@@ -52,19 +52,32 @@ def _finite_json_float(value: str) -> float:
 
 
 def _require_unicode_scalars(value: object, source: str) -> None:
-    pending = [value]
+    pending = [(value, False)]
+    active: set[int] = set()
+    validated: set[int] = set()
     while pending:
-        item = pending.pop()
-        if isinstance(item, str):
+        item, leaving = pending.pop()
+        if leaving:
+            active.remove(id(item))
+            validated.add(id(item))
+        elif isinstance(item, str):
             try:
                 item.encode("utf-8")
             except UnicodeEncodeError as error:
                 raise SpirvFormatError(f"{source}: unpaired JSON Unicode surrogate") from error
-        elif isinstance(item, dict):
-            pending.extend(item.keys())
-            pending.extend(item.values())
-        elif isinstance(item, list):
-            pending.extend(item)
+        elif isinstance(item, (dict, list)):
+            identity = id(item)
+            if identity in active:
+                raise SpirvFormatError(f"{source}: cyclic JSON container")
+            if identity in validated:
+                continue
+            active.add(identity)
+            pending.append((item, True))
+            if isinstance(item, dict):
+                pending.extend((key, False) for key in item.keys())
+                pending.extend((child, False) for child in item.values())
+            else:
+                pending.extend((child, False) for child in item)
 
 
 def parse_json_bytes(data: bytes, source: str) -> object:
