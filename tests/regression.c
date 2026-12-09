@@ -829,6 +829,7 @@ static void raster_shared_edge_fixture(void){
  unsigned old_w=d3d_width,old_h=d3d_height,old_depth=depth_enable,old_alpha=alpha_test,
   old_blend=alpha_blend,old_src=blend_src,old_dst=blend_dst,old_op=blend_op,old_mask=color_mask;
  uint32_t old_fvf=d3d_fvf;
+ GuestViewport old_viewport=viewport;
  color_buffer=pixels;texture0=NULL;d3d_fvf=0x44;
  depth_enable=alpha_test=0;alpha_blend=1;blend_src=blend_dst=2;blend_op=1;color_mask=15;
  for(unsigned d=0;d<3;d++){
@@ -836,6 +837,10 @@ static void raster_shared_edge_fixture(void){
   const int64_t xorigins[]={-1280,-512,256,(int64_t)(w-2)*256,(int64_t)w*256};
   const int64_t yorigins[]={-1280,-512,256,(int64_t)(h-2)*256,(int64_t)h*256};
   d3d_width=w;d3d_height=h;
+  for(unsigned mode=0;mode<3;mode++){
+   const unsigned vx=mode==2?w-1:1,vy=mode==2?h-1:1,vw=mode==2?1:w-2,vh=mode==2?1:h-2;
+   viewport=(GuestViewport){vx,vy,vw,vh,0,1};
+   d3d_fvf=mode?0x42:0x44;
   for(unsigned bx=0;bx<5;bx++)for(unsigned by=0;by<5;by++)
   for(unsigned ox=0;ox<2;ox++)for(unsigned oy=0;oy<2;oy++){
    int64_t x0=xorigins[bx]+128*ox,y0=yorigins[by]+128*oy,x1=x0+1024,y1=y0+1024;
@@ -852,13 +857,16 @@ static void raster_shared_edge_fixture(void){
     }
     for(unsigned y=0;y<h;y++)for(unsigned x=0;x<w;x++){
      unsigned inside=(int64_t)x*256>=x0&&(int64_t)x*256<x1&&(int64_t)y*256>=y0&&(int64_t)y*256<y1;
+     if(mode)inside=inside&&x>=vx&&x<vx+vw&&y>=vy&&y<vy+vh;
      assert(pixels[y*w+x]==(inside?0x01010101u:0));
     }
     for(unsigned g=0;g<64;g++)assert(storage[g]==0xdeadbeefu);
     for(unsigned g=area;g<128;g++)assert(pixels[g]==0xdeadbeefu);
    }
   }
+  }
  }
+ viewport=old_viewport;
  color_buffer=old_buffer;texture0=old_texture;d3d_width=old_w;d3d_height=old_h;d3d_fvf=old_fvf;
  depth_enable=old_depth;alpha_test=old_alpha;alpha_blend=old_blend;blend_src=old_src;blend_dst=old_dst;blend_op=old_op;color_mask=old_mask;
 }
