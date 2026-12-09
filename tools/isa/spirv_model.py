@@ -118,7 +118,7 @@ def _require_string(value: object, where: str) -> str:
 
 
 def _require_integer(value: object, where: str, maximum: int = 0xFFFFFFFF) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         raise SpirvFormatError(f"{where} must be an integer")
     if value < 0 or value > maximum:
         raise SpirvFormatError(f"{where} is outside 0..{maximum}")
@@ -198,12 +198,10 @@ def _optional_bool(value: dict[str, object], key: str, where: str) -> bool:
 
 
 def _numeric_enumerant(value: object, where: str) -> tuple[object, int]:
-    if isinstance(value, bool):
-        raise SpirvFormatError(f"{where} must be an integer or integer string")
-    if isinstance(value, int):
+    if type(value) is int:
         numeric = value
         raw: object = value
-    elif isinstance(value, str):
+    elif type(value) is str:
         try:
             numeric = int(value, 0)
         except ValueError as error:
