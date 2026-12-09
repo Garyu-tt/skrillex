@@ -474,6 +474,22 @@ static void file_fixture(void){
      assert(ip==base+(direct?0x20:0x10)&&last_error==(live?0x87654321u:6u)&&api_calls==call_count+1);
      assert(!memcmp(before_live,std_live,sizeof before_live));
     }
+    /* Unaligned DWORD output straddles both argument slots. */
+    for(unsigned offset=1;offset<4;offset++){
+     uint32_t frame=BASESTACK+STACKSIZE-(direct?8:12),args=frame+(direct?0:4);
+     uint32_t output=args+offset,mode=k==1?7u:3u;
+     r[4]=frame;if(!direct)write32(frame,base+0x10);
+     write32(args,handle);write32(args+4,output);
+     uint8_t expected[12];memcpy(expected,stack+STACKSIZE-12,sizeof expected);
+     if(live)for(unsigned i=0;i<4;i++)expected[4+offset+i]=(uint8_t)(mode>>(8*i));
+     r[0]=0x12345678u;ip=base+0x20;last_error=0x87654321u;
+     uint32_t saved[8];memcpy(saved,r,sizeof saved);unsigned call_count=api_calls;
+     saved[0]=live;saved[4]=BASESTACK+STACKSIZE;
+     assert(!fault&&api_call(entry,direct)==1&&!fault&&!memcmp(saved,r,sizeof saved));
+     assert(!memcmp(expected,stack+STACKSIZE-12,sizeof expected));
+     assert(ip==base+(direct?0x20:0x10)&&last_error==(live?0x87654321u:6u)&&api_calls==call_count+1);
+     assert(!memcmp(before_live,std_live,sizeof before_live));
+    }
    }
    for(unsigned location=0;location<2;location++){
     uint32_t addr=location?BASESTACK:base,a=read32(addr),b=read32(addr+4);
