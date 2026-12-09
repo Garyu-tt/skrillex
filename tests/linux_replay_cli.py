@@ -43,6 +43,20 @@ def main():
         initrd = pathlib.Path(temp) / "initrd"
         kernel.write_bytes(image())
         initrd.write_bytes(b"I")
+        # Invalid initrd files must fail before executing the valid synthetic guest.
+        missing = pathlib.Path(temp) / "missing"
+        empty = pathlib.Path(temp) / "empty"
+        oversized = pathlib.Path(temp) / "oversized"
+        empty.write_bytes(b"")
+        with oversized.open("wb") as stream:
+            stream.truncate(32 * 1024 * 1024 + 1)
+        for invalid in (missing, empty, oversized):
+            rejected = subprocess.run(command + [str(kernel), str(invalid), "32", "100", "reference"],
+                                      capture_output=True, timeout=30)
+            assert rejected.returncode == 2 and not rejected.stdout, (invalid, rejected)
+            assert b"Unsupported or invalid relocatable bzImage/initrd" in rejected.stderr, rejected
+        assert not missing.exists() and empty.stat().st_size == 0
+        assert oversized.stat().st_size == 32 * 1024 * 1024 + 1
         run = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
                              capture_output=True, timeout=30)
         assert run.returncode == 3, run.stderr
