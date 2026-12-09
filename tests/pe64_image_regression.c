@@ -208,6 +208,21 @@ static void check_efi_relocations(void) {
     assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_UNSUPPORTED);
     assert(!image.bytes && !image.section_count);
     put_le(reloc_section + 16, 0x200, 4);
+    /* Every single-bit variation must fail except ordinary read-only data. */
+    for (unsigned bit = 0; bit < 32; ++bit) {
+        put_le(reloc_section + 36, UINT32_C(0x42000040) ^ (UINT32_C(1) << bit), 4);
+        SkrPe64Status status = skr_pe64_load_efi_application(file, sizeof file, &image);
+        if (bit == 25) {
+            assert(status == SKR_PE64_OK);
+            assert(image.sections[1].permissions == SKR_PE64_SECTION_READ);
+            assert(!memcmp(image.bytes + 0x3000, block, 24));
+            skr_pe64_free(&image);
+        } else {
+            assert(status == SKR_PE64_UNSUPPORTED);
+            assert(!image.bytes && !image.section_count);
+        }
+    }
+    put_le(reloc_section + 36, 0x42000040, 4);
     /* Fixed-base EFI must also retain the read-only directory unchanged. */
     assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_OK);
     assert(image.base == image_base);
