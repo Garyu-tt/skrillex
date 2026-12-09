@@ -463,6 +463,7 @@ def normalize_grammar(
     ]
     kind_by_name: dict[str, dict[str, object]] = {}
     enumerant_name_index: dict[str, dict[str, object]] = {}
+    capability_names: set[str] = set()
     for operand_kind in operand_kinds:
         kind = str(operand_kind["kind"])
         if kind in kind_by_name:
@@ -490,8 +491,15 @@ def normalize_grammar(
                 target,
                 f"operand kind {kind}",
             )
+        # Capabilities come only from the exact Capability kind, not a dotted
+        # prefix in the serialized name index.
+        if kind == "Capability":
+            capability_names.update(local_names)
         for name, target in local_names.items():
-            enumerant_name_index[f"{kind}.{name}"] = target
+            key = f"{kind}.{name}"
+            if key in enumerant_name_index:
+                raise SpirvFormatError(f"duplicate qualified enumerant name: {key!r}")
+            enumerant_name_index[key] = target
 
     instructions = [
         _normalize_instruction(item, index, source)
@@ -543,11 +551,6 @@ def normalize_grammar(
         for index, operand in enumerate(instruction["operands"]):  # type: ignore[union-attr]
             validate_descriptor(operand, f"{instruction['opname']}.operands[{index}]")
 
-    capability_names = {
-        key.split(".", 1)[1]
-        for key in enumerant_name_index
-        if key.startswith("Capability.")
-    }
     if "Capability" not in kind_by_name:
         raise SpirvFormatError("operand kind Capability is required")
 
