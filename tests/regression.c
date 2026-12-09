@@ -819,4 +819,26 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Register access must isolate the selected byte/word, including AH..BH. */
+static void narrow_register_access_fixture(void){
+ uint32_t saved[8];memcpy(saved,r,sizeof saved);int old_fault=fault;
+ const uint32_t patterns[]={0u,0xffffffffu,0xa55a39c6u};
+ for(unsigned p=0;p<3;p++)for(unsigned width=8;width<=16;width*=2)
+ for(unsigned idx=0;idx<8;idx++)for(unsigned value=0;value<(1u<<width);value++){
+  uint32_t expected[8];for(unsigned j=0;j<8;j++)expected[j]=patterns[p]^(0x01020304u*j);
+  memcpy(r,expected,sizeof expected);fault=0;
+  unsigned slot=width==8?idx%4:idx,shift=width==8&&idx>=4?8:0;
+  uint32_t mask=((1u<<width)-1u)<<shift;
+  Operand op={1,idx,0};
+  unsigned before=width==8?get8(op):get16(op);
+  assert(before==((expected[slot]&mask)>>shift)&&!memcmp(r,expected,sizeof expected)&&!fault);
+  unsigned input=value|0xface0000u; /* high bits of input must not leak */
+  if(width==8)input|=0x00005a00u;
+  expected[slot]=(expected[slot]&~mask)|((uint32_t)value<<shift);
+  if(width==8)put8(op,input);else put16(op,input);
+  assert(!memcmp(r,expected,sizeof expected)&&!fault);
+  assert((width==8?get8(op):get16(op))==value&&!memcmp(r,expected,sizeof expected)&&!fault);
+ }
+ memcpy(r,saved,sizeof saved);fault=old_fault;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());narrow_register_access_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
