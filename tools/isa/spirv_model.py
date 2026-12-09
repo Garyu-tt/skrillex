@@ -667,6 +667,7 @@ def require_source_lock(value: object, path: Path) -> dict[str, object]:
 
 
 def build_catalog(headers_root: Path, source: dict[str, object]) -> dict[str, object]:
+    source = require_source_lock(source, Path("source lock"))
     grammar_path = headers_root.joinpath(*PurePosixPath(str(source["grammar_path"])).parts)
     if not grammar_path.is_file():
         raise SpirvFormatError(f"SPIR-V core grammar not found: {grammar_path}")

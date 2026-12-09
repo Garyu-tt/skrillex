@@ -68,6 +68,31 @@ class SpirvGrammarTests(unittest.TestCase):
             str(self.source["grammar_sha256"]),
         )
 
+    def test_build_catalog_rejects_invalid_source_before_file_inspection(self) -> None:
+        from unittest.mock import patch
+
+        invalid = [
+            {**self.source, "grammar_path": path}
+            for path in ("../outside.json", "/tmp/outside.json", "other.json", None, 1, "")
+        ]
+        invalid += [
+            {**self.source, key: value}
+            for key, value in (
+                ("revision", "x"), ("grammar_sha256", "x"), ("name", "other"),
+                ("license", "other"), ("url", ""), ("unexpected", 1),
+            )
+        ]
+        invalid += [
+            {key: value for key, value in self.source.items() if key != missing}
+            for missing in self.source
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            for source in invalid:
+                with self.subTest(source=source):
+                    with patch.object(Path, "is_file", side_effect=AssertionError("unexpected file inspection")), patch.object(Path, "read_bytes", side_effect=AssertionError("unexpected read")):
+                        with self.assertRaises(SpirvFormatError):
+                            build_catalog(Path(directory), source)
+
     def test_core_magic_number_must_match_spirv(self) -> None:
         for value in (0, 0x03022307, 0x07230202, 0x07230204, 0xffffffff,
                       "0x03022307", "0x07230204", "0"):
