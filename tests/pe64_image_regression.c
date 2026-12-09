@@ -214,6 +214,34 @@ static void check_efi_relocations(void) {
         skr_pe64_free(&image);
     }
 
+    /* Reject malformed second-block headers after a valid first fixup.
+     * Retry with the repaired directory and verify both relocated operands. */
+    const struct { unsigned offset; uint32_t value, size; } bad_headers[] = {
+        {12, 0x4001, 24}, {12, 0x7000, 24}, {16, 0, 24},
+        {16, 7, 24}, {16, 11, 24}, {16, 14, 24}, {16, 12, 19}
+    };
+    for (size_t i = 0; i < sizeof bad_headers / sizeof bad_headers[0]; ++i) {
+        put_le(block + bad_headers[i].offset, bad_headers[i].value, 4);
+        put_le(directory + 4, bad_headers[i].size, 4);
+        memcpy(original, file, sizeof file);
+        memcpy(output_before, &image, sizeof image);
+        assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_INVALID_FORMAT);
+        assert(!memcmp(file, original, sizeof file));
+        assert(!memcmp(&image, output_before, sizeof image));
+
+        put_le(block + 12, 0x4000, 4);
+        put_le(block + 16, 12, 4);
+        put_le(directory + 4, 24, 4);
+        memcpy(original, file, sizeof file);
+        assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_OK);
+        assert(!memcmp(file, original, sizeof file));
+        put_le(expected, image.base + 0x4001, 8);
+        assert(!memcmp(image.bytes + CODE_RVA + 1, expected, 8));
+        put_le(expected, image.base + CODE_RVA, 8);
+        assert(!memcmp(image.bytes + 0x4001, expected, 8));
+        skr_pe64_free(&image);
+    }
+
     put_le(block + 8, 0xa005, 2); /* crosses the end of .text */
     assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_INVALID_FORMAT);
     put_le(block + 8, 0x3001, 2);
