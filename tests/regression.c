@@ -974,4 +974,46 @@ static void fetch_ceiling_fixture(void){
  }
  image=saved_image;base=saved_base;size=saved_size;ip=saved_ip;fault=saved_fault;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();unbacked_memory_fixture();byte_incdec_restart_fixture();unbacked_access_fixture();word_immediate_fetch_fixture();sticky_fetch_fixture();fetch_ceiling_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Verify the public memory helpers do not partially modify guest backing on overflow. */
+static void guest_address_io_fixture(void){
+ uint8_t data[16],expected[16];
+ uint8_t *saved_image=image;uint32_t saved_base=base,saved_size=size;int saved_fault=fault;
+ image=data;base=UINT32_MAX-7u;size=sizeof data;
+ for(unsigned distance=0;distance<8;distance++){
+  uint32_t address=UINT32_MAX-distance;unsigned offset=address-base;
+  memset(data,0xa5,sizeof data);memcpy(expected,data,sizeof data);
+  fault=0;
+  if(distance>=3)assert(read32(address)==UINT32_C(0xa5a5a5a5)&&!fault);
+  else assert(read32(address)==0&&fault);
+  fault=0;write32(address,UINT32_C(0x12345678));
+  if(distance>=3){assert(!fault);expected[offset]=0x78;expected[offset+1]=0x56;expected[offset+2]=0x34;expected[offset+3]=0x12;}
+  else assert(fault);
+  assert(memcmp(data,expected,sizeof data)==0);
+ }
+ image=saved_image;base=saved_base;size=saved_size;fault=saved_fault;
+}
+/* Byte and word memory operands at the ceiling must retain precise widths. */
+static void guest_address_narrow_operand_fixture(void){
+ uint8_t data[16],expected[16];
+ uint8_t *saved_image=image;uint32_t saved_base=base,saved_size=size;int saved_fault=fault;
+ uint32_t saved_regs[8];memcpy(saved_regs,r,sizeof saved_regs);
+ image=data;base=UINT32_MAX-7u;size=sizeof data;
+ for(unsigned width=1;width<=2;width++)for(unsigned distance=0;distance<8;distance++){
+  Operand o={0,0,UINT32_MAX-distance};unsigned offset=o.addr-base;
+  for(unsigned j=0;j<sizeof data;j++)data[j]=(uint8_t)(0x31+7*j);
+  memcpy(expected,data,sizeof data);
+  unsigned valid=width<=distance+1u;
+  unsigned value=valid?(unsigned)data[offset]:0;
+  if(valid&&width==2)value|=(unsigned)data[offset+1]<<8;
+  fault=0;unsigned actual=width==1?get8(o):get16(o);
+  assert(actual==value&&fault==!valid);
+  assert(memcmp(data,expected,sizeof data)==0);
+  fault=0;if(width==1)put8(o,0x1234);else put16(o,0x1234);
+  assert(fault==!valid);
+  if(valid){expected[offset]=0x34;if(width==2)expected[offset+1]=0x12;}
+  assert(memcmp(data,expected,sizeof data)==0);
+  assert(memcmp(saved_regs,r,sizeof saved_regs)==0);
+ }
+ image=saved_image;base=saved_base;size=saved_size;fault=saved_fault;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();unbacked_memory_fixture();byte_incdec_restart_fixture();unbacked_access_fixture();word_immediate_fetch_fixture();sticky_fetch_fixture();fetch_ceiling_fixture();guest_address_io_fixture();guest_address_narrow_operand_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
