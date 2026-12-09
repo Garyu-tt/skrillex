@@ -235,6 +235,31 @@ def validate_manifest_counts(receipt, cov):
         require(type(value) is int and value == cov[field], "manifest coverage counts")
 
 
+def read_shift_proof(archive, rule):
+    name = rule.get("receipt")
+    require(isinstance(name, str) and name.isascii() and 5 < len(name) <= 255 and
+            name[0].isalnum() and name.endswith(".json") and
+            all(c.isalnum() or c in "._-" for c in name), "shift receipt filename")
+    return read(archive / name)
+
+
+def validate_shift_proof(proof, rule):
+    require(isinstance(proof, dict) and isinstance(proof.get("metadata"), dict), "shift receipt shape")
+    meta = proof["metadata"]
+    counts = meta.get("counts")
+    templates = rule.get("templates")
+    require(type(templates) is int and templates > 0 and isinstance(counts, dict) and
+            set(counts) == {"model_proven"} and type(counts["model_proven"]) is int and
+            counts["model_proven"] == templates and isinstance(proof.get("blocked"), list) and
+            not proof["blocked"], "shift receipt scope")
+    for key in ("logical_sha256", "usir_semantics_sha256", "native_emitter_sha256"):
+        digest = meta.get(key)
+        require(isinstance(digest, str) and len(digest) == 64 and
+                all(c in "0123456789abcdef" for c in digest), "shift receipt digest " + key)
+    require(meta["logical_sha256"] == rule.get("logical_sha256"), "shift proof identity")
+    return meta
+
+
 def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_helpers=False):
     if batch is not None:
         validate_requests(batch)
@@ -279,10 +304,8 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
     for rule in registry["families"]:
         backend = {}
         if "receipt" in rule:
-            proof = read(archive / rule["receipt"])
-            meta = proof["metadata"]
-            require(meta["counts"] == {"model_proven": rule["templates"]} and not proof["blocked"], "shift receipt scope")
-            require(meta["logical_sha256"] == rule["logical_sha256"], "shift proof identity")
+            proof = read_shift_proof(archive, rule)
+            meta = validate_shift_proof(proof, rule)
             for path, key in (("source/usir.c", "usir_semantics_sha256"),
                               ("source/aarch64_emit.c", "native_emitter_sha256")):
                 backend[path] = {"factory": meta[key], "runtime": sha(root / path)}
