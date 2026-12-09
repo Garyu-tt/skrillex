@@ -858,4 +858,23 @@ static void guest_address_limit_fixture(void){
  for(unsigned j=0;j<sizeof data;j++)assert(data[j]==0xa5);
  image=saved_image;base=saved_base;size=saved_size;fault=saved_fault;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();unbacked_memory_fixture();guest_address_limit_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Verify actual dword reads and stores do not touch host bytes beyond guest ceiling. */
+static void guest_address_limit_dword_fixture(void){
+ uint8_t data[16],expected[16];
+ uint8_t *saved_image=image;uint32_t saved_base=base,saved_size=size;int saved_fault=fault;
+ image=data;base=UINT32_MAX-7u;size=sizeof data;
+ for(unsigned distance=0;distance<8;distance++){
+  uint32_t address=UINT32_MAX-distance;unsigned off=address-base;
+  memset(data,0xa5,sizeof data);memcpy(expected,data,sizeof data);
+  fault=0;uint32_t value=read32(address);
+  if(distance>=3){assert(value==UINT32_C(0xa5a5a5a5)&&!fault);}
+  else assert(value==0&&fault);
+  assert(!memcmp(data,expected,sizeof data));
+  fault=0;write32(address,UINT32_C(0x12345678));
+  if(distance>=3){assert(!fault);expected[off]=0x78;expected[off+1]=0x56;expected[off+2]=0x34;expected[off+3]=0x12;}
+  else assert(fault);
+  assert(!memcmp(data,expected,sizeof data));
+ }
+ image=saved_image;base=saved_base;size=saved_size;fault=saved_fault;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();unbacked_memory_fixture();guest_address_limit_fixture();guest_address_limit_dword_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
