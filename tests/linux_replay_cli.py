@@ -85,6 +85,31 @@ def main():
         assert run.returncode == 3, run.stderr
         assert run.stdout == b"cI", (run.stdout, run.stderr)
         assert b"stop=guest halted until an eligible interrupt" in run.stderr, run.stderr
+        # A tiny initrd can exceed the inclusive header address limit even
+        # when the file is well below the RAM input cap. Diagnose that case
+        # separately from an addressable image that overlaps the kernel.
+        initrd.write_bytes(b"II")
+        for max_addr, diagnostic in (
+            (0, b"Initrd exceeds addressable guest memory"),
+            (1, b"Initrd overlaps kernel extent or low reserved memory"),
+            (18 * 1024 * 1024, b"Initrd overlaps kernel extent or low reserved memory"),
+        ):
+            bounded = image()
+            struct.pack_into("<I", bounded, 0x22c, max_addr)
+            kernel.write_bytes(bounded)
+            refused = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
+                                     capture_output=True, timeout=30)
+            assert refused.returncode == 2 and not refused.stdout, refused
+            assert diagnostic in refused.stderr, refused
+        # Exactly two bytes at the first page after the kernel are permitted.
+        bounded = image()
+        struct.pack_into("<I", bounded, 0x22c, 18 * 1024 * 1024 + 1)
+        kernel.write_bytes(bounded)
+        boundary = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
+                                  capture_output=True, timeout=30)
+        assert boundary.returncode == 3 and boundary.stdout == b"cI", boundary
+        assert b"stop=guest halted until an eligible interrupt" in boundary.stderr, boundary
+        initrd.write_bytes(b"I")
         kernel.write_bytes(image(long_rep=True))
         repeated = subprocess.run(command + [str(kernel), str(initrd), "32", "20000", "reference"],
                                   capture_output=True, timeout=30)
