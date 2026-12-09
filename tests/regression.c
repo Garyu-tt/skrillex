@@ -900,4 +900,32 @@ static void lock_fetch_restart_fixture(void){
  }
  image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());extension_fetch_restart_fixture();lock_fetch_restart_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();aad_immediate_restart_fixture();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Missing 66 0F extension must stop before dispatch and permit word BSF/BSR retry. */
+static void word_extension_fetch_restart_fixture(void){
+ uint8_t code[5],original[5];base=0x400000;image=code;
+ for(unsigned prefix=0;prefix<3;prefix++)for(unsigned ext=0xbc;ext<=0xbd;ext++)
+ for(unsigned dst=0;dst<8;dst++)for(unsigned src=0;src<8;src++)for(unsigned flags=0;flags<128;flags++){
+  unsigned len=0;if(prefix==1)code[len++]=0x64;code[len++]=0x66;if(prefix==2)code[len++]=0x64;
+  code[len++]=0x0f;unsigned cut=len;code[len++]=(uint8_t)ext;code[len++]=(uint8_t)(0xc0|(dst<<3)|src);
+  memcpy(original,code,len);
+  for(unsigned j=0;j<8;j++)r[j]=((0xa5a5u+j)<<16)|0x8010u;
+  uint32_t expected[8];memcpy(expected,r,sizeof expected);
+  cflag=flags&1;zflag=flags>>1&1;sflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
+  unsigned old_steps=steps,old_trace=trace_count;
+  TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+  size=cut;ip=base;fault=0;
+  assert(!step()&&fault&&ip==base&&!memcmp(r,expected,sizeof expected));
+  assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_ring,trace_before,sizeof trace_before));
+  assert(!memcmp(code,original,len));
+  assert(cflag==(flags&1)&&zflag==(flags>>1&1)&&sflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+  size=len;fault=0;expected[dst]=(expected[dst]&0xffff0000u)|(ext==0xbc?4u:15u);
+  assert(step()&&!fault&&ip==base+len&&!memcmp(r,expected,sizeof expected));
+  assert(steps==old_steps+1&&trace_count==old_trace+1);
+  trace_before[old_trace%TRACE_LEN]=(TraceEntry){base,base+len,0x0f,flags&13u};
+  assert(!memcmp(trace_ring,trace_before,sizeof trace_before)&&!memcmp(code,original,len));
+  /* The current reference model preserves flags other than defined ZF. */
+  assert(cflag==(flags&1)&&!zflag&&sflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+ }
+ image=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());word_extension_fetch_restart_fixture();extension_fetch_restart_fixture();lock_fetch_restart_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();aad_immediate_restart_fixture();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
