@@ -268,7 +268,8 @@ def _normalize_enumerant(
     name = _require_string(enumerant["enumerant"], f"{where}.enumerant")
     aliases = _optional_string_list(enumerant, "aliases", where)
     if name in aliases:
-        raise SpirvFormatError(f"{where}.aliases repeats canonical name {name}")
+        rendered = name if name.isprintable() else repr(name)
+        raise SpirvFormatError(f"{where}.aliases repeats canonical name {rendered}")
     raw_value, numeric_value = _numeric_enumerant(enumerant["value"], f"{where}.value")
     parameters = (
         _normalize_descriptors(enumerant["parameters"], f"{where}.parameters")
@@ -309,7 +310,8 @@ def _normalize_operand_kind(
     )
     category = _require_string(operand_kind["category"], f"{where}.category")
     if category not in _OPERAND_CATEGORIES:
-        raise SpirvFormatError(f"{where}.category is unknown: {category}")
+        rendered = category if category.isprintable() else repr(category)
+        raise SpirvFormatError(f"{where}.category is unknown: {rendered}")
     kind = _require_string(operand_kind["kind"], f"{where}.kind")
     bases = (
         _ordered_string_list(operand_kind["bases"], f"{where}.bases")
@@ -366,7 +368,8 @@ def _normalize_instruction(
     opname = _require_string(instruction["opname"], f"{where}.opname")
     aliases = _optional_string_list(instruction, "aliases", where)
     if opname in aliases:
-        raise SpirvFormatError(f"{where}.aliases repeats canonical name {opname}")
+        rendered = opname if opname.isprintable() else repr(opname)
+        raise SpirvFormatError(f"{where}.aliases repeats canonical name {rendered}")
     opcode = _require_integer(instruction["opcode"], f"{where}.opcode", 0xFFFF)
     operands = (
         _normalize_descriptors(instruction["operands"], f"{where}.operands")
