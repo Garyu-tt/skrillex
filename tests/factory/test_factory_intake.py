@@ -571,3 +571,38 @@ class ExpandedTaskLimit(unittest.TestCase):
         self.assertEqual(q["requests"], 10000)
         self.assertEqual(q["task_count"], 2)
         self.assertTrue(all(t["selectors"] == ["shift.h"] for t in q["tasks"]))
+
+
+class DirectHelperPreflight(unittest.TestCase):
+    def test_invalid_helper(self):
+        from tools.factory_intake import audit, lookup_helper, normalize_selector
+        for bad in ("", "x" * 4097, "a\0b", True, 1, [], {}):
+            with self.subTest(bad=repr(bad)[:30]), patch("tools.factory_intake.read") as reader:
+                for invoke in (
+                    lambda: audit(Path("."), Path("archive"), {}, helper=bad),
+                    lambda: normalize_selector("rv64", "helper", bad),
+                    lambda: lookup_helper(bad, {}),
+                ):
+                    with self.assertRaisesRegex(ValueError, "invalid helper query"):
+                        invoke()
+                reader.assert_not_called()
+
+    def test_cli_invalid_helper(self):
+        from tools.factory_intake import main
+        for bad in ("", "x" * 4097, "a\0b"):
+            with patch("sys.argv", ["factory", "--archive", "unused", "--helper", bad, "--batch", "unused"]), patch("tools.factory_intake.read") as reader, patch("tools.factory_intake.read_batch") as batch, patch("sys.stderr"):
+                with self.assertRaises(SystemExit) as exc:
+                    main()
+                self.assertEqual(exc.exception.code, 2)
+                reader.assert_not_called()
+                batch.assert_not_called()
+
+    def test_valid_helper(self):
+        from tools.factory_intake import audit, lookup_helper, normalize_selector
+        for good in ("foo", "unknown name", "é", "x" * 4096):
+            self.assertEqual(normalize_selector("rv64", "helper", good), good)
+            self.assertEqual(lookup_helper(good, {})["helper"], good)
+            with patch("tools.factory_intake.read", side_effect=RuntimeError("read reached")) as reader:
+                with self.assertRaisesRegex(RuntimeError, "read reached"):
+                    audit(Path("."), Path("archive"), {"schema": 1}, helper=good)
+                reader.assert_called_once_with(Path("archive/manifest.json"))
