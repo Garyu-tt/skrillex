@@ -150,6 +150,7 @@ def build_queue(requests, index, paths, registry, runtime_hashes, runtime_commit
     require(len(families) == len(registry["families"]), "duplicate family ID")
     tasks = {}
     seen_selectors = set()
+    artifact_index = None
     for req in requests:
         isa, kind, value = req["isa"], req["kind"], req["value"]
         value = normalize_selector(isa, kind, value)
@@ -171,7 +172,14 @@ def build_queue(requests, index, paths, registry, runtime_hashes, runtime_commit
             if not targets:
                 targets = [("opcode", value, "unmapped", ["discover_contract"])]
         elif (isa, kind) == ("any", "artifact"):
-            matches = lookup_artifact(value, paths)
+            if artifact_index is None:
+                artifact_index = {}
+                for path in paths:
+                    artifact_index.setdefault(path, []).append(path)
+                    basename = path.rsplit("/", 1)[-1]
+                    if basename != path:
+                        artifact_index.setdefault(basename, []).append(path)
+            matches = lookup_artifact(value, artifact_index.get(value, ()))
             targets = [("artifact", a["path"], "source_candidate_only",
                         ["identify_contract", "license_review"]) for a in matches]
             if not targets:
