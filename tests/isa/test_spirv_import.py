@@ -68,6 +68,33 @@ class SpirvGrammarTests(unittest.TestCase):
             str(self.source["grammar_sha256"]),
         )
 
+    def test_direct_grammar_refuses_string_subclasses_before_encoding(self) -> None:
+        calls = []
+
+        class Spoof(str):
+            def encode(self, *args, **kwargs):
+                calls.append("encode")
+                return b"fake"
+
+        digest = str(self.source["grammar_sha256"])
+        for value in (Spoof("normal"), Spoof("\ud800")):
+            for target in ("copyright", "heading"):
+                with self.subTest(target=target, value=repr(value)):
+                    raw = copy.deepcopy(self.raw)
+                    if target == "copyright":
+                        raw["copyright"] = [value]
+                    else:
+                        raw["instruction_printing_class"][1]["heading"] = value
+                    with self.assertRaises(SpirvFormatError):
+                        normalize_grammar(raw, self.source, digest)
+                    self.assertEqual(calls, [])
+        raw = copy.deepcopy(self.raw)
+        raw["copyright"] = ["", "é\U0001f600"]
+        raw["instruction_printing_class"][1]["heading"] = "é\U0001f600"
+        result = normalize_grammar(raw, self.source, digest)
+        self.assertEqual(result["grammar"]["copyright"], raw["copyright"])
+        self.assertIn("é\U0001f600".encode("utf-8"), canonical_json_bytes(result))
+
     def test_direct_grammar_rejects_unpaired_unicode_scalars(self) -> None:
         digest = str(self.source["grammar_sha256"])
         paths = [
