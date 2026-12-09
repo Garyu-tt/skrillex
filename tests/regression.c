@@ -893,4 +893,36 @@ static void accumulator_alu_fetch_fixture(void){
  }
  image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());test_acc_fetch_fixture();accumulator_alu_fetch_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Group 1: complete instruction/operand reads before ALU side effects. */
+static unsigned group1_flag_state(void){return cflag|(zflag<<1)|(sflag<<2)|(oflag<<3)|(pflag<<4)|(aflag<<5)|(dflag<<6);}
+static void group1_seed_flags(unsigned seed){cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;}
+static void group1_fault_fixture(void){
+ uint8_t code[16],saved[16],before_mem[4];image=code;base=0x400000;stack=calloc(1,STACKSIZE);assert(stack);
+ const unsigned ops[]={0x80,0x81,0x83,0x81,0x83};const unsigned widths[]={1,4,4,2,2};
+ for(unsigned form=0;form<5;form++)for(unsigned group=0;group<8;group++)for(unsigned mem=0;mem<2;mem++){
+  unsigned width=widths[form],op=ops[form],prefix=form>=3,len=0;
+  memset(code,0,sizeof code);if(prefix)code[len++]=0x66;code[len++]=(uint8_t)op;code[len++]=(uint8_t)((group<<3)|(mem?5:0xc0));
+  unsigned address_offset=len;if(mem){for(unsigned j=0;j<4;j++)code[len++]=(uint8_t)(BASESTACK>>(8*j));}
+  unsigned bytes=op==0x81?width:1;for(unsigned j=0;j<bytes;j++)code[len++]=0xff;
+  memcpy(saved,code,sizeof code);
+  for(unsigned seed=0;seed<128;seed++)for(unsigned avail=prefix+1;avail<len+(mem?1:0);avail++){
+   for(unsigned j=0;j<8;j++)r[j]=0xa5c3b701u+j;
+   memset(stack,0x81,4);memcpy(before_mem,stack,4);uint32_t before[8];memcpy(before,r,sizeof before);
+   group1_seed_flags(seed);unsigned old_steps=steps,old_trace=trace_count;TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+   if(avail==len)memset(code+address_offset,0,4); /* invalid data span with complete instruction */
+   size=avail;ip=base;fault=0;
+   assert(!step()&&fault&&ip==base&&!memcmp(r,before,sizeof before)&&!memcmp(stack,before_mem,4)&&group1_flag_state()==seed&&steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+   if(avail<len)assert(!memcmp(code,saved,sizeof code));
+   memcpy(code,saved,sizeof code);size=len;ip=base;fault=0;memcpy(r,before,sizeof before);memcpy(stack,before_mem,4);group1_seed_flags(seed);
+   /* Successful retry agrees with direct ALU invocation, not an ISA oracle. */
+   uint32_t mask=width==1?255:width==2?65535:UINT32_MAX;
+   uint32_t a=(mem?le32(before_mem):before[0])&mask,b=mask;
+   uint32_t v=width==1?alu8(group,a,b):width==2?alu16(group,a,b):alu(group,a,b);
+   unsigned expected_flags=group1_flag_state();group1_seed_flags(seed);
+   if(group!=7){if(mem){for(unsigned j=0;j<width;j++)before_mem[j]=(uint8_t)(v>>(8*j));}else before[0]=(before[0]&~mask)|(v&mask);}
+   assert(step()&&!fault&&ip==base+len&&group1_flag_state()==expected_flags&&!memcmp(r,before,sizeof before)&&!memcmp(stack,before_mem,4)&&!memcmp(code,saved,sizeof code)&&steps==old_steps+1&&trace_count==old_trace+1);
+  }
+ }
+ free(stack);image=stack=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());test_acc_fetch_fixture();accumulator_alu_fetch_fixture();group1_fault_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
