@@ -409,6 +409,32 @@ static void file_fixture(void){
   }
   assert(kernel_fixture_call("SetFilePointerEx",(uint32_t[]){h,0,0,0,0},5)==1&&ftell(gf->f)==0);
  }
+
+ /* Neither seek API may mutate last_error on a truncated argument frame. */
+ {
+  GuestFile*gf=file_find(h);assert(gf&&gf->length==6);
+  for(unsigned ex=0;ex<2;ex++)for(unsigned valid=0;valid<2;valid++){
+   const char*name=ex?"SetFilePointerEx":"SetFilePointer";
+   uint32_t token=kernel_export(name);assert(token);
+   unsigned argc=ex?5:4;uint32_t out=base+0x100;
+   const uint32_t args[]={valid?h:0,1,ex?0:out,ex?out:0,0};
+   for(unsigned tail=0;tail<argc*4;tail++){
+    uint32_t sp=BASESTACK+STACKSIZE-tail;
+    assert(fseek(gf->f,2,SEEK_SET)==0);memset(image+0x100,0,8);
+    memset(stack+STACKSIZE-20,0xa5,20);r[4]=sp;
+    for(unsigned i=0;i<tail/4;i++)write32(sp+4*i,args[i]);
+    uint8_t before[20];memcpy(before,stack+STACKSIZE-20,20);
+    r[0]=0x12345678u;last_error=0x87654321u;unsigned calls=api_calls;
+    assert(api_call(token,1)==0&&fault&&r[4]==sp&&r[0]==0x12345678u&&api_calls==calls);
+    assert(last_error==0x87654321u&&ftell(gf->f)==2);
+    assert(!memcmp(before,stack+STACKSIZE-20,20));fault=0;
+    assert(read32(out)==0&&read32(out+4)==0);
+    assert(kernel_fixture_call(name,args,argc)==(valid?1u:ex?0u:UINT32_MAX));
+    assert(last_error==(valid?0u:6u)&&ftell(gf->f)==(valid?1:2));
+   }
+  }
+  assert(fseek(gf->f,0,SEEK_SET)==0);
+ }
  assert(kernel_fixture_call("GetFileType",(uint32_t[]){h},1)==1);
  assert(kernel_fixture_call("GetFileSizeEx",(uint32_t[]){h,base+0x100},2)==1&&read32(base+0x100)==6&&read32(base+0x104)==0);
  assert(kernel_fixture_call("ReadFile",(uint32_t[]){h,base+0x200,4,base+0x110,0},5)==1&&read32(base+0x110)==4&&!memcmp(image+0x200,"abcd",4));
