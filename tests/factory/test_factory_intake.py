@@ -542,3 +542,32 @@ class BatchNumericTokens(unittest.TestCase):
             self.assertEqual(read_batch(path), valid)
             path.write_bytes(b"[]")
             self.assertEqual(read_batch(path), [])
+
+class ExpandedTaskLimit(unittest.TestCase):
+    def test_fanout_boundary(self):
+        request = {"isa": "any", "kind": "artifact", "value": "shift.h"}
+        paths = [f"dir{i}/shift.h" for i in range(10001)]
+        def plan(reqs, inventory):
+            return build_queue(reqs, {}, inventory, REGISTRY, {}, "runtime-a")
+        for count in (9999, 10000):
+            q = plan([request], paths[:count])
+            self.assertEqual(q["task_count"], count)
+            self.assertEqual(q["runtime_admitted"], 0)
+        with self.assertRaisesRegex(ValueError, "expanded task limit"):
+            plan([request], paths)
+        alias = {**request, "value": paths[0]}
+        q = plan([request, alias], paths[:10000])
+        self.assertEqual(q["task_count"], 10000)
+        self.assertEqual(q, plan([alias, request], list(reversed(paths[:10000]))))
+        with self.assertRaisesRegex(ValueError, "expanded task limit"):
+            plan([request, {**request, "value": "unmatched.h"}], paths[:10000])
+
+    def test_duplicate_selectors_expand_once(self):
+        request = {"isa": "any", "kind": "artifact", "value": "shift.h"}
+        paths = ["a/shift.h", "b/shift.h"]
+        with patch("tools.factory_intake.lookup_artifact", wraps=lookup_artifact) as lookup_calls:
+            q = build_queue([request] * 10000, {}, paths, REGISTRY, {}, "runtime-a")
+            lookup_calls.assert_called_once_with("shift.h", paths)
+        self.assertEqual(q["requests"], 10000)
+        self.assertEqual(q["task_count"], 2)
+        self.assertTrue(all(t["selectors"] == ["shift.h"] for t in q["tasks"]))
