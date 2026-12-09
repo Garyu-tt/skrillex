@@ -386,7 +386,24 @@ static void resource_prefixed_capacity_fixture(void){
  assert(!resource_path(raw,guard+1,512));
  for(unsigned j=0;j<sizeof guard;j++)assert(guard[j]==0x5a);
 }
+static void resource_byte_fixture(void){
+ const char*prefixes[]={"","c:\\GAMES\\Grand Theft Auto San Andreas\\"};
+ const unsigned positions[]={1,5,9};
+ for(unsigned p=0;p<2;p++)for(unsigned pos=0;pos<3;pos++)for(unsigned byte=1;byte<256;byte++){
+  if(byte=='/'||byte=='\\')continue;
+  char expected[]="abc/def/ghi",raw[64],guard[sizeof expected+2];
+  expected[positions[pos]]=(char)byte;
+  unsigned plen=(unsigned)strlen(prefixes[p]);
+  memcpy(raw,prefixes[p],plen);memcpy(raw+plen,expected,sizeof expected);
+  memset(guard,0x5a,sizeof guard);
+  int allowed=byte>=32&&byte<127&&!strchr(":*?\"<>|",(int)byte);
+  assert(resource_path(raw,guard+1,sizeof expected)==allowed);
+  if(allowed)assert(!memcmp(guard+1,expected,sizeof expected));
+  assert(guard[0]==0x5a&&guard[sizeof guard-1]==0x5a);
+ }
+}
 static void file_fixture(void){
+ resource_byte_fixture();
  resource_capacity_fixture();
  resource_prefixed_capacity_fixture();
  char path[512];
