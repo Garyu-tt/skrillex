@@ -111,7 +111,7 @@ def _require_list(value: object, where: str) -> list[object]:
 
 
 def _require_string(value: object, where: str) -> str:
-    if not isinstance(value, str) or not value:
+    if type(value) is not str or not value:
         raise SpirvFormatError(f"{where} must be a non-empty string")
     _require_unicode_scalars(value, where)
     return value
@@ -156,7 +156,7 @@ def _text_lines(value: object, where: str) -> list[str]:
     """Preserve notice text exactly, including intentional blank lines."""
 
     items = _require_list(value, where)
-    if not all(isinstance(item, str) for item in items):
+    if not all(type(item) is str for item in items):
         raise SpirvFormatError(f"{where} must contain only strings")
     _require_unicode_scalars(items, where)
     return [str(item) for item in items]
