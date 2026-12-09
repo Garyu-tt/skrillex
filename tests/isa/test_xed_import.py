@@ -26,6 +26,7 @@ from tools.isa.xed_model import (
     discover_instruction_files,
     normalize_record,
     parse_records,
+    require_source_lock,
 )
 
 
@@ -52,6 +53,20 @@ def empty_support() -> dict[str, object]:
 
 def missing_stage() -> dict[str, object]:
     return {"state": "missing", "evidence": []}
+
+
+class XedSourceLockTests(unittest.TestCase):
+    def test_only_official_source_url_is_accepted(self) -> None:
+        invalid = (None, 1, True, [], {}, "", "http://github.com/intelxed/xed",
+                   "https://github.com/intelxed/xed.git", "https://github.com/other/xed",
+                   "https://github.com/intelxed/xed\n", "https://github.com/intelxed/xed?x=1")
+        for url in invalid:
+            with self.subTest(url=url):
+                with self.assertRaisesRegex(XedFormatError, "official Intel XED source URL"):
+                    require_source_lock(dict(SOURCE, url=url), Path("lock.json"))
+        for scope in ("base", "all"):
+            expected = dict(SOURCE, default_scope=scope)
+            self.assertEqual(require_source_lock(expected, Path("lock.json")), expected)
 
 
 class XedParserTests(unittest.TestCase):
