@@ -934,4 +934,30 @@ static void word_immediate_fetch_fixture(void){
  memcpy(tails[3],old_teb,2);image=old_image;stack=old_stack;heap=old_heap;base=old_base;size=old_size;ip=old_ip;fault=old_fault;
  free(s);free(h);
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();unbacked_memory_fixture();byte_incdec_restart_fixture();unbacked_access_fixture();word_immediate_fetch_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Every AX immediate ALU group must refuse before register or flag changes. */
+static unsigned word_accumulator_expected(unsigned g,unsigned a,unsigned b,unsigned carry){
+ switch(g){case 0:return a+b;case 1:return a|b;case 2:return a+b+carry;case 3:return a-b-carry;case 4:return a&b;case 5:return a-b;case 6:return a^b;default:return a;}
+}
+static void word_accumulator_alu_restart_fixture(void){
+ uint8_t code[]={0x66,0x05,0x34,0x92};
+ image=code;base=0x400000;
+ for(unsigned g=0;g<8;g++)for(unsigned seed=0;seed<128;seed++)for(unsigned available=0;available<2;available++){
+  code[1]=(uint8_t)(5+8*g);
+  for(unsigned j=0;j<8;j++)r[j]=0x1234abcdu+j;
+  uint32_t before[8];memcpy(before,r,sizeof before);
+  cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
+  TraceEntry history[TRACE_LEN];memcpy(history,trace_ring,sizeof history);
+  unsigned old_steps=steps,old_trace=trace_count;
+  size=2+available;ip=base;fault=0;
+  assert(!step()&&fault&&ip==base&&!memcmp(r,before,sizeof before));
+  assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+  assert(steps==old_steps&&trace_count==old_trace&&!memcmp(history,trace_ring,sizeof history));
+  size=sizeof code;fault=0;
+  before[0]=(before[0]&0xffff0000u)|(word_accumulator_expected(g,before[0]&65535,0x9234,seed&1)&65535);
+  assert(step()&&!fault&&ip==base+sizeof code&&!memcmp(r,before,sizeof before));
+  assert(dflag==(seed>>6&1)&&steps==old_steps+1&&trace_count==old_trace+1);
+  assert(code[0]==0x66&&code[1]==5+8*g&&code[2]==0x34&&code[3]==0x92);
+ }
+ image=NULL;size=0;fault=0;dflag=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();unbacked_memory_fixture();byte_incdec_restart_fixture();unbacked_access_fixture();word_immediate_fetch_fixture();word_accumulator_alu_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
