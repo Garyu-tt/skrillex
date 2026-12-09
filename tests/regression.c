@@ -821,10 +821,12 @@ static void rep_scas_restart_fixture(void){
 }
 /* Operand-size-prefixed accumulator XCHG, including the AX/AX NOP. */
 static void xchg_ax_short_fixture(void){
- for(unsigned g=0;g<8;g++)for(unsigned seed=0;seed<128;seed++){
+ const uint16_t values[]={0,1,0x7fff,0x8000,0xffff,0x5555,0xaaaa};
+ for(unsigned g=0;g<8;g++)for(unsigned a=0;a<7;a++)for(unsigned b=0;b<7;b++)for(unsigned seed=0;seed<128;seed++){
   uint8_t code[]={0x66,(uint8_t)(0x90+g)};
   image=code;base=0x400000;size=sizeof code;
   for(unsigned j=0;j<8;j++)r[j]=0x12340000u*(j+1)+0xab00u+j;
+  r[0]=0x12340000u|values[a];if(g)r[g]=0xfedc0000u|values[b];
   uint32_t expected[8];memcpy(expected,r,sizeof expected);
   expected[0]=(r[0]&0xffff0000u)|(r[g]&65535);
   expected[g]=(r[g]&0xffff0000u)|(r[0]&65535);
