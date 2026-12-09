@@ -377,10 +377,39 @@ static void file_seek_host_failure_fixture(void){
  }
  last_error=saved_error;
 }
+/* Arithmetic refusals must not reach the host absolute seek callback. */
+static void file_seek_no_host_seek_fixture(void){
+ const struct{unsigned method;int64_t off;uint64_t length;unsigned error,tells;} cases[]={
+  {3,0,7,87,0},{UINT_MAX,INT64_MIN,7,87,0},
+  {0,-1,7,131,1},{0,INT64_MIN,7,131,1},
+  {1,-4,7,131,1},{1,INT64_MIN,7,131,1},
+  {2,-8,7,131,1},{2,INT64_MIN,7,131,1},
+  {2,1,UINT64_MAX,87,1},{2,INT64_MAX,UINT64_MAX-1,87,1},
+  {2,1,(uint64_t)LONG_MAX,131,1},{2,0,UINT64_MAX,131,1}
+ };
+ uint32_t saved_error=last_error;
+ for(unsigned i=0;i<sizeof cases/sizeof cases[0];i++){
+  SeekFailureCookie c={.pos=3};
+  FILE*f=fopencookie(&c,"r",(cookie_io_functions_t){.seek=seek_failure_cookie});
+  assert(f&&setvbuf(f,NULL,_IONBF,0)==0);
+  GuestFile g={f,0x30001u,cases[i].length};uint64_t out=UINT64_MAX;
+  last_error=0;
+  assert(!file_seek(&g,cases[i].off,cases[i].method,&out));
+  assert(last_error==cases[i].error&&out==UINT64_MAX);
+  assert(c.pos==3&&c.tells==cases[i].tells&&c.seeks==0);
+  assert(g.f==f&&g.handle==0x30001u&&g.length==cases[i].length);
+  c.tells=c.seeks=0;last_error=0;
+  assert(file_seek(&g,2,0,&out)&&out==2&&last_error==0);
+  assert(c.pos==2&&c.tells==1&&c.seeks==1);
+  assert(fclose(f)==0);
+ }
+ last_error=saved_error;
+}
 #endif
 static void file_fixture(void){
 #if defined(__GLIBC__) && !defined(__SWITCH__)
  file_seek_host_failure_fixture();
+ file_seek_no_host_seek_fixture();
 #endif
  char path[512];
  assert(resource_path("models\\gta3.img",path,sizeof path)&&!strcmp(path,"models/gta3.img"));
