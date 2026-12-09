@@ -839,13 +839,22 @@ static void fcmov_matrix(void){
   assert(!memcmp(fp,expected,sizeof expected)&&fp_top==top&&fp_mask==mask&&fp_status==0xa55a&&fp_control==0x037f);
   unsigned flags[]={cflag,zflag,pflag,sflag,oflag,aflag,dflag};assert(!memcmp(flags,old_flags,sizeof flags));
  }
- /* Successful end-to-end decode and retirement for each opcode family. */
- for(unsigned form=0;form<8;form++){
-  code[0]=(uint8_t)(form<4?0xda:0xdb);code[1]=(uint8_t)(0xc1+(form%4)*8);
-  fp_top=0;fp_mask=3;memcpy(fp,bits,sizeof bits);cflag=zflag=pflag=form<4;
+ /* Successful decode and retirement even when the condition is false or k==0. */
+ for(unsigned form=0;form<8;form++)for(unsigned top=0;top<8;top++)
+ for(unsigned k=0;k<8;k++)for(unsigned seed=0;seed<8;seed++){
+  unsigned src=(top+k)&7;
+  code[0]=(uint8_t)(form<4?0xda:0xdb);code[1]=(uint8_t)(0xc0+(form%4)*8+k);
+  fp_top=top;fp_mask=(1u<<top)|(1u<<src);fp_status=0xa55a;fp_control=0x037f;memcpy(fp,bits,sizeof bits);
+  cflag=seed&1;zflag=seed>>1&1;pflag=seed>>2&1;sflag=top&1;oflag=k&1;aflag=1;dflag=1;
+  unsigned old_flags[]={cflag,zflag,pflag,sflag,oflag,aflag,dflag};
+  unsigned old_mask=fp_mask;uint64_t expected[8];memcpy(expected,bits,sizeof expected);
+  if((truth[form]>>seed)&1)expected[top]=expected[src];
+  uint32_t old_regs[8];memcpy(old_regs,r,sizeof r);
   unsigned old_steps=steps,old_trace=trace_count;ip=base;fault=0;
   assert(step()&&!fault&&ip==base+2&&steps==old_steps+1&&trace_count==old_trace+1);
-  assert(!memcmp(&fp[0],&bits[1],sizeof fp[0])&&fp_top==0&&fp_mask==3);
+  assert(!memcmp(fp,expected,sizeof expected)&&fp_top==top&&fp_mask==old_mask&&fp_status==0xa55a&&fp_control==0x037f);
+  assert(!memcmp(old_regs,r,sizeof r));
+  unsigned flags[]={cflag,zflag,pflag,sflag,oflag,aflag,dflag};assert(!memcmp(flags,old_flags,sizeof flags));
  }
  /* Empty operands stop through step() without retiring or changing guest state. */
  for(unsigned form=0;form<8;form++)for(unsigned top=0;top<8;top++)
