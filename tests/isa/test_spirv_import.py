@@ -68,6 +68,17 @@ class SpirvGrammarTests(unittest.TestCase):
             str(self.source["grammar_sha256"]),
         )
 
+    def test_direct_source_lock_rejects_non_string_keys(self) -> None:
+        from unittest.mock import patch
+
+        for key in (None, 0, True, b"bad", ("bad",), 1.5):
+            for extra in ({}, {"unexpected": 1}):
+                source = {**self.source, **extra, key: 1}
+                with self.subTest(key=key, extra=extra):
+                    with patch.object(Path, "is_file", side_effect=AssertionError("unexpected file inspection")), patch.object(Path, "read_bytes", side_effect=AssertionError("unexpected read")):
+                        with self.assertRaisesRegex(SpirvFormatError, "only string keys"):
+                            build_catalog(Path("unused"), source)
+
     def test_build_catalog_rejects_invalid_source_before_file_inspection(self) -> None:
         from unittest.mock import patch
 
