@@ -228,6 +228,29 @@ static void check_efi_relocations(void) {
     assert(!memcmp(image.bytes + 0x4001, expected, 8));
     skr_pe64_free(&image);
 
+    /* The first fixup changes the private copy of the next block header.
+       Parsing must still use the original file, not that modified copy. */
+    put_le(block, 0x3000, 4);
+    put_le(block + 8, 0xa00c, 2);
+    for (unsigned relocated = 0; relocated <= 1; ++relocated) {
+        uint64_t preferred = relocated ? 0 : image_base;
+        uint64_t delta = relocated ? SKR_PE64_EFI_RELOCATION_BASE : 0;
+        put_le(file + OPTIONAL + 24, preferred, 8);
+        uint8_t original[sizeof file];
+        memcpy(original, file, sizeof file);
+        assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_OK);
+        assert(image.base == preferred + delta);
+        assert(image.sections[1].permissions == SKR_PE64_SECTION_READ);
+        put_le(expected, (UINT64_C(12) << 32) + 0x4000 + delta, 8);
+        assert(!memcmp(image.bytes + 0x300c, expected, 8));
+        put_le(expected, CODE_RVA + delta, 8);
+        assert(!memcmp(image.bytes + 0x4001, expected, 8));
+        assert(!memcmp(file, original, sizeof file));
+        skr_pe64_free(&image);
+    }
+    put_le(block, CODE_RVA, 4);
+    put_le(block + 8, 0xa001, 2);
+
     put_le(block + 8, 0xa005, 2); /* crosses the end of .text */
     assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_INVALID_FORMAT);
     put_le(block + 8, 0x3001, 2);
