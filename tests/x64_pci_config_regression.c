@@ -88,9 +88,43 @@ static void check_rejected_shapes(void) {
     assert(value == sentinel && device.address == address);
 }
 
+static void check_port_matrix(void) {
+    const uint32_t sentinel = UINT32_C(0x12345678);
+    for (unsigned enabled = 0; enabled <= 1; ++enabled) {
+        const uint32_t address = enabled ? UINT32_C(0x80000018) : UINT32_C(0x18);
+        for (uint32_t port = 0; port <= UINT16_MAX; ++port) {
+            for (unsigned width = 0; width <= 5; ++width) {
+                for (unsigned write = 0; write <= 2; ++write) {
+                    SkrX64EmptyPciConfig device = {.address = address};
+                    uint32_t value = sentinel;
+                    SkrMachineStatus expected = SKR_MACHINE_UNMAPPED;
+                    uint32_t expected_value = sentinel, expected_address = address;
+                    if (write == 2 || (width != 1 && width != 2 && width != 4)) {
+                        expected = SKR_MACHINE_INVALID_ARGUMENT;
+                    } else if (port == 0xcf8 && width == 4) {
+                        expected = SKR_MACHINE_OK;
+                        if (write) expected_address = UINT32_C(0x00345678);
+                        else expected_value = address;
+                    } else if (enabled && ((width == 1 && port >= 0xcfc && port <= 0xcff) ||
+                               (width == 2 && (port == 0xcfc || port == 0xcfe)) ||
+                               (width == 4 && port == 0xcfc))) {
+                        expected = SKR_MACHINE_OK;
+                        if (!write) expected_value = width == 1 ? 0xffu : width == 2 ? 0xffffu : UINT32_MAX;
+                    }
+                    assert(skr_x64_empty_pci_config_access(&device, (uint16_t)port,
+                                                          width, write, &value) == expected);
+                    assert(value == expected_value && device.address == expected_address);
+                }
+            }
+        }
+    }
+}
+
+
 int main(void) {
     check_empty_bus();
     check_rejected_shapes();
+    check_port_matrix();
     puts("Empty legacy PCI mechanism 1 config: PASS");
     return 0;
 }
