@@ -215,6 +215,16 @@ static int cmpxchg8b(unsigned fs){
  else{r[0]=lo;r[2]=hi;}
  return !fault;
 }
+/* ARPL in the modeled protected-mode IA-32 interpreter; always word-sized. */
+static int arpl(unsigned fs){
+ unsigned m=byte();if(fault)return 0;
+ Operand dst=decode(m,fs);if(fault)return 0;
+ unsigned old=get16(dst);if(fault)return 0;
+ unsigned requested=r[m>>3&7]&3u;
+ if((old&3u)<requested){put16(dst,(old&~3u)|requested);if(fault)return 0;zflag=1;}
+ else zflag=0;
+ return 1;
+}
 static int step16(unsigned op,unsigned fs){unsigned m,g;uint32_t a,b,v;Operand o;
  if(op>=0xb8&&op<=0xbf){put16((Operand){1,op&7,0},imm16());return !fault;}
  if(op>=0x50&&op<=0x57){v=r[op-0x50]&65535;r[4]=gs(r[4],2);put16((Operand){0,0,r[4]},v);return !fault;}
@@ -1307,6 +1317,7 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  }
  if(op>=0xd8&&op<=0xdf&&!os16){if(!fp_step(op,fs))goto unsupported;goto completed;}
  if(op==0x9b&&!os16)goto completed;
+ if(op==0x63){if(!arpl(fs))ip=start;goto completed;}
  if(os16){if(!step16(op,fs))goto unsupported;goto completed;}
  if(op>=0x50&&op<=0x57&&!fs){v=r[op-0x50];push(v);}
  else if(op>=0x58&&op<=0x5f&&!fs){v=pop();r[op-0x58]=v;}
