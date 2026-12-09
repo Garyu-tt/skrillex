@@ -169,6 +169,36 @@ class SpirvGrammarTests(unittest.TestCase):
                 self.assertEqual(catalog["enumerant_name_index"]["Capability.Fake.X"]["kind"],
                                  "Capability")
 
+    def test_unknown_capability_diagnostics_escape_values_and_locations(self) -> None:
+        for name in ("x\nline", "\r", "\x1b", "\u202e", "\u2028", "\x00", "\t", "\x7f",
+                     "\u200b", "Ordinary", "日本語"):
+            for target_kind in ("instruction", "enumerant"):
+                for change_location in (False, True):
+                    raw = copy.deepcopy(self.raw)
+                    if target_kind == "instruction":
+                        target = raw["instructions"][1]
+                        if change_location:
+                            target["opname"] = name
+                        where = target["opname"] + ".capabilities"
+                    else:
+                        memory = next(item for item in raw["operand_kinds"] if item["kind"] == "MemoryAccess")
+                        target = memory["enumerants"][1]
+                        if change_location:
+                            target["enumerant"] = name
+                        where = "MemoryAccess." + target["enumerant"] + ".capabilities"
+                    with self.subTest(name=repr(name), target=target_kind, change_location=change_location):
+                        target["capabilities"] = [name, "zz"]
+                        with self.assertRaises(SpirvFormatError) as raised:
+                            normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                        location = where if where.isprintable() else repr(where)
+                        rendered = [v if v.isprintable() else repr(v) for v in sorted((name, "zz"))]
+                        message = str(raised.exception)
+                        self.assertEqual(message, location + ": unknown capabilities: " + ", ".join(rendered))
+                        self.assertTrue(message.isprintable())
+                        message.encode("utf-8")
+                        target["capabilities"] = ["Shader"]
+                        normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+
     def test_unknown_operand_kind_is_rejected(self) -> None:
         raw = copy.deepcopy(self.raw)
         raw["instructions"][1]["operands"][0]["kind"] = "NotARealKind"
