@@ -132,6 +132,26 @@ def main(runner, control):
         assert result.returncode == 2 and not result.stdout, result
         assert result.stderr.startswith(str(missing) + ":"), result
         assert not missing.exists()
+        # RAM and arena are jointly bounded: seven fixed pages plus arena.
+        # Missing-file control distinguishes a valid budget from refusal.
+        for pages in range(1, 9):
+            overhead = (7 + pages) * 4
+            minimum = max(40, overhead)
+            maximum = 65536 + overhead
+            for kib, valid in ((minimum - 1, False), (minimum, True),
+                               (maximum, True), (maximum + 1, False)):
+                result = subprocess.run([runner, str(kib), missing, str(pages)],
+                                        capture_output=True, text=True)
+                assert result.returncode == 2 and not result.stdout, result
+                expected = str(missing) + ":" if valid else "EFI RAM limit must be"
+                assert result.stderr.startswith(expected), result
+        # Both optional arguments omitted must use the same one-page floor.
+        for kib, valid in ((39, False), (40, True), (65568, True), (65569, False)):
+            result = subprocess.run([runner, str(kib), missing], capture_output=True, text=True)
+            assert result.returncode == 2 and not result.stdout, result
+            expected = str(missing) + ":" if valid else "EFI RAM limit must be"
+            assert result.stderr.startswith(expected), result
+        assert not missing.exists()
         enlarged = bytearray(image)
         struct.pack_into("<I", enlarged, pe + 24 + 56, 12288)
         probe.write_bytes(enlarged)
