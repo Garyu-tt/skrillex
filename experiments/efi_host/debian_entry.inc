@@ -206,8 +206,9 @@ static int reference_release(const SkrMachine *map, const SkrX64MmuConfig *pagin
         return 0;
     }
     memcpy(before,pages->allocated,sizeof before);
-    for (unsigned i=first;i<first+count;++i) if (!before[i]) {
-        puts("Entry release rejected: missing allocation");
+    const unsigned owner=pool?SKR_EFI_OWNER_POOL:SKR_EFI_OWNER_PAGE;
+    for (unsigned i=first;i<first+count;++i) if (before[i]!=owner) {
+        puts("Entry release rejected: unexpected allocation owner");
         return 0;
     }
     const uint64_t key=pages->key;
