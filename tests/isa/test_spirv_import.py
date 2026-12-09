@@ -664,6 +664,30 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         again = build_catalog(self.root, self.source)
         self.assertEqual(canonical_json_bytes(self.catalog), canonical_json_bytes(again))
 
+    def test_catalog_io_failures_preserve_cause_and_allow_retry(self) -> None:
+        from unittest.mock import patch
+
+        grammar_path = self.root / str(self.source["grammar_path"])
+        expected = canonical_json_bytes(self.catalog)
+        for method, error in (
+            ("is_file", PermissionError("inspection denied")),
+            ("read_bytes", PermissionError("read denied")),
+            ("read_bytes", FileNotFoundError("removed after inspection")),
+            ("read_bytes", OSError("input/output error")),
+        ):
+            with self.subTest(method=method, error=error):
+                with patch.object(Path, method, side_effect=error):
+                    with self.assertRaisesRegex(SpirvFormatError, "cannot read") as raised:
+                        build_catalog(self.root, self.source)
+                    self.assertIs(raised.exception.__cause__, error)
+                    self.assertIn(str(grammar_path), str(raised.exception))
+                self.assertEqual(canonical_json_bytes(build_catalog(self.root, self.source)), expected)
+
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(SpirvFormatError, "core grammar not found") as raised:
+                build_catalog(Path(directory), self.source)
+            self.assertIsNone(raised.exception.__cause__)
+
     def test_pinned_grammar_digest_is_enforced(self) -> None:
         source = dict(self.source)
         source["grammar_sha256"] = "0" * 64
