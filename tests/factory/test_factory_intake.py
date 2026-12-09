@@ -396,6 +396,30 @@ class BatchParsing(unittest.TestCase):
                         self.assertTrue(message.isprintable())
                         message.encode("utf-8")
 
+    def test_duplicate_field_diagnostic_is_bounded(self):
+        keys = ("x" * 255, "x" * 256, "x" * 257, "\u202e" * 257,
+                "\ud800" * 256 + "tail", "\U0001f600" * 257, "x" * 1000000)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            for key in keys:
+                quoted = json.dumps(key)
+                duplicate = "{" + quoted + ':"a",' + quoted + ':"b"}'
+                for raw in ("[" + duplicate + "]",
+                            '[{"isa":"rv64","kind":"helper","value":' + duplicate + "}]"):
+                    with self.subTest(length=len(key), first=repr(key[:1])):
+                        path.write_text(raw, encoding="utf-8")
+                        with self.assertRaises(ValueError) as raised:
+                            read_batch(path)
+                        message = str(raised.exception)
+                        expected = "duplicate batch field: " + repr(key[:256])
+                        if len(key) > 256:
+                            expected += "... (truncated)"
+                        self.assertEqual(message, expected)
+                        self.assertTrue(message.isprintable())
+                        self.assertLess(len(message.encode("utf-8")), 2700)
+            path.write_text('[{"isa":"rv64","kind":"helper","value":"fadd_d"}]', encoding="utf-8")
+            self.assertEqual(read_batch(path), [{"isa":"rv64","kind":"helper","value":"fadd_d"}])
+
     def test_shape_and_size_before_archive_audit(self):
         good = {"isa": "rv64", "kind": "helper", "value": "fadd_d"}
         cases = [([], True), ([good], True), ([good]*10000, True), ([good]*10001, False),
