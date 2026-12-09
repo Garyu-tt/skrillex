@@ -377,7 +377,28 @@ static uint32_t d3d_fixture_call(uint32_t token,const uint32_t*args,unsigned n){
  assert(token&&api_call(token,1)==1&&!fault&&r[4]==sp+4*n);return r[0];
 }
 static uint32_t com_token(uint32_t obj,unsigned slot){return read32(read32(obj)+4*slot);}
+/* Adjacent BC1 endpoint words in both orders exercise palette mode boundaries. */
+static void dxt1_adjacent_palette_fixture(void){
+ for(unsigned lo=0;lo<65535;lo++)for(unsigned reverse=0;reverse<2;reverse++){
+  unsigned a=lo+reverse,b=lo+1-reverse;
+  uint32_t palette[4]={0xff000000u,0xff000000u,0xff000000u,reverse?0xff000000u:0};
+  unsigned ac[3]={a%32,a/32%64,a/2048},bc[3]={b%32,b/32%64,b/2048};
+  for(unsigned lane=0;lane<3;lane++){
+   unsigned x=lane==1?4*ac[lane]+ac[lane]/16:8*ac[lane]+ac[lane]/4;
+   unsigned y=lane==1?4*bc[lane]+bc[lane]/16:8*bc[lane]+bc[lane]/4;
+   palette[0]|=(uint32_t)x<<(8*lane);palette[1]|=(uint32_t)y<<(8*lane);
+   palette[2]|=(uint32_t)(reverse?(2*x+y)/3:(x+y)/2)<<(8*lane);
+   if(reverse)palette[3]|=(uint32_t)((x+2*y)/3)<<(8*lane);
+  }
+  uint8_t block[8]={(uint8_t)a,(uint8_t)(a/256),(uint8_t)b,(uint8_t)(b/256),0xe4,0x39,0x4e,0x93};
+  const unsigned selectors[16]={0,1,2,3,1,2,3,0,2,3,0,1,3,0,1,2};
+  uint8_t before[8];memcpy(before,block,sizeof block);
+  for(unsigned i=0;i<16;i++)assert(dxt_texel(block,FMT_DXT1,i)==palette[selectors[i]]);
+  assert(!memcmp(before,block,sizeof block));
+ }
+}
 static void d3d_fixture(void){
+ dxt1_adjacent_palette_fixture();
  base=0x400000;size=1024;image=calloc(1,size);stack=calloc(1,STACKSIZE);heap=calloc(1,HEAPSIZE);assert(image&&stack&&heap);
  fault=0;import_count=api_calls=0;heapnext=4096;memset(r,0,sizeof r);memset(windows,0,sizeof windows);
  windows[0]=(GuestWindow){0x20001,base,0,0,4,3,1};
