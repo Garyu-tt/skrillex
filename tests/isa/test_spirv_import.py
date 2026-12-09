@@ -68,6 +68,34 @@ class SpirvGrammarTests(unittest.TestCase):
             str(self.source["grammar_sha256"]),
         )
 
+    def test_printing_class_diagnostics_escape_controls(self) -> None:
+        values = ("x\nline", "\r", "\x1b", "\u202e", "\u2028", "\x00",
+                  "\t", "\x7f", "\u200b", "Ordinary", "日本語")
+        for value in values:
+            rendered = value if value.isprintable() else repr(value)
+            for target in ("duplicate", "unknown-class", "unknown-opname"):
+                raw = copy.deepcopy(self.raw)
+                if target == "duplicate":
+                    index = len(raw["instruction_printing_class"])
+                    raw["instruction_printing_class"].extend([{"tag": value}, {"tag": value}])
+                    expected = f"instruction_printing_class[{index + 1}]: duplicate printing-class tag {rendered}"
+                else:
+                    instruction = raw["instructions"][1]
+                    if target == "unknown-class":
+                        instruction["class"] = value
+                        expected = f"{instruction['opname']}: unknown printing class {rendered}"
+                    else:
+                        instruction["opname"] = value
+                        instruction["class"] = "Missing"
+                        expected = f"{rendered}: unknown printing class Missing"
+                with self.subTest(value=value, target=target):
+                    with self.assertRaises(SpirvFormatError) as caught:
+                        normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                    message = str(caught.exception)
+                    self.assertEqual(message, expected)
+                    self.assertTrue(message.isprintable())
+                    message.encode("utf-8")
+
     def test_core_magic_number_must_match_spirv(self) -> None:
         for value in (0, 0x03022307, 0x07230202, 0x07230204, 0xffffffff,
                       "0x03022307", "0x07230204", "0"):
