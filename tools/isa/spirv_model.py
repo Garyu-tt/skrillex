@@ -470,15 +470,17 @@ def normalize_grammar(
     for operand_kind in operand_kinds:
         kind = str(operand_kind["kind"])
         if kind in kind_by_name:
-            raise SpirvFormatError(f"duplicate operand kind: {kind}")
+            rendered = kind if kind.isprintable() else repr(kind)
+            raise SpirvFormatError(f"duplicate operand kind: {rendered}")
         kind_by_name[kind] = operand_kind
         seen_values: set[int] = set()
         local_names: dict[str, dict[str, object]] = {}
         for enumerant in operand_kind["enumerants"]:  # type: ignore[union-attr]
             numeric_value = int(enumerant["numeric_value"])
             if numeric_value in seen_values:
+                rendered = kind if kind.isprintable() else repr(kind)
                 raise SpirvFormatError(
-                    f"operand kind {kind} has duplicate numeric value {numeric_value}; use aliases"
+                    f"operand kind {rendered} has duplicate numeric value {numeric_value}; use aliases"
                 )
             seen_values.add(numeric_value)
             target = {
