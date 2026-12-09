@@ -345,7 +345,30 @@ static uint32_t kernel_fixture_call(const char*name,const uint32_t*args,unsigned
  for(unsigned i=0;i<n;i++)write32(sp+4*i,args[i]);
  uint32_t token=kernel_export(name);assert(token&&api_call(token,1)==1&&!fault&&r[4]==sp+4*n);return r[0];
 }
+static void file_adopt_position_fixture(void){
+ unsigned saved_serial=file_serial;uint32_t saved_error=last_error;
+ for(unsigned i=0;i<FILE_MAX;i++)assert(!files[i].f);
+ file_serial=0;
+ const unsigned lengths[]={0,1,2,17,256};
+ for(unsigned k=0;k<sizeof lengths/sizeof lengths[0];k++){
+  unsigned length=lengths[k];
+  for(unsigned pos=0;pos<=length;pos++){
+   FILE*f=tmpfile();assert(f);
+   for(unsigned j=0;j<length;j++)assert(fputc((int)(j&255u),f)==(int)(j&255u));
+   assert(fseek(f,(long)pos,SEEK_SET)==0);
+   unsigned serial=file_serial;uint32_t h=file_adopt(f);
+   assert(h==FILE_BASE+serial+1&&file_serial==serial+1);
+   GuestFile*g=file_find(h);assert(g==&files[0]&&g->f==f&&g->length==length&&ftell(f)==0);
+   assert(file_adopt(NULL)==UINT32_MAX&&file_serial==serial+1&&file_find(h)==g&&ftell(f)==0);
+   for(unsigned j=0;j<length;j++)assert(fgetc(f)==(int)(j&255u));
+   assert(fgetc(f)==EOF&&feof(f)&&!ferror(f));
+   assert(fclose(f)==0);files[0]=(GuestFile){0};assert(!file_find(h));
+  }
+ }
+ file_serial=saved_serial;last_error=saved_error;
+}
 static void file_fixture(void){
+ file_adopt_position_fixture();
  char path[512];
  assert(resource_path("models\\gta3.img",path,sizeof path)&&!strcmp(path,"models/gta3.img"));
  assert(resource_path("C:\\games\\Grand Theft Auto San Andreas\\data\\gta.dat",path,sizeof path)&&!strcmp(path,"data/gta.dat"));
