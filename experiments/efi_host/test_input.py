@@ -99,6 +99,16 @@ def main(runner, control):
         for invalid in ("+40", " 40", "40 ", "-4294967256",
                         "-18446744073709551576", "184467440737095516160", ""):
             check(2, "RAM limit must be", kib=invalid)
+        # Reject embedded whitespace, non-decimal notation and non-ASCII
+        # digits consistently for all three numeric arguments.
+        for invalid in ("1 0", "1\t0", "1\n0", "\t1", "1\n", "0x10", "1.0",
+                        "1e0", "\uff11", "\u0661", "4294967295",
+                        "18446744073709551615"):
+            check(2, "budget must be 1..65536", extra=("1", invalid))
+            check(2, "arena must fit", extra=(invalid,))
+            check(2, "RAM limit must be", kib=invalid)
+        check(2, "budget 65536 exhausted after 65536 instructions at 0x11000",
+              extra=("1", "00065536"))
         # Leading zeroes are decimal digits, not octal syntax.
         check(2, "budget 1 exhausted after 1 instructions at 0x11000",
               kib="040", extra=("01", "01"))
