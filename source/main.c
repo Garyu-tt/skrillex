@@ -61,8 +61,8 @@ static unsigned condition(unsigned c){switch(c&15){case 0:return oflag;case 1:re
 static uint8_t* ptr(uint32_t a,unsigned n){if(image&&a>=base&&(uint64_t)a-base+n<=size)return image+(a-base);if(stack&&a>=BASESTACK&&(uint64_t)a-BASESTACK+n<=STACKSIZE)return stack+(a-BASESTACK);if(heap&&a>=HEAPBASE&&(uint64_t)a-HEAPBASE+n<=HEAPSIZE)return heap+(a-HEAPBASE);if(a>=TEBBASE&&(uint64_t)a-TEBBASE+n<=sizeof teb)return teb+(a-TEBBASE);fault=1;return NULL;}
 static uint32_t read32(uint32_t a){uint8_t*p=ptr(a,4);return p?le32(p):0;}
 static void write32(uint32_t a,uint32_t v){uint8_t*p=ptr(a,4);if(p)for(unsigned i=0;i<4;i++)p[i]=v>>(i*8);}
-static unsigned byte(void){uint8_t*p=ptr(ip,1);if(!p)return 0;ip++;return *p;}
-static uint32_t imm(void){uint32_t v=read32(ip);if(!fault)ip+=4;return v;}
+static unsigned byte(void){if(fault)return 0;uint8_t*p=ptr(ip,1);if(!p)return 0;ip++;return *p;}
+static uint32_t imm(void){if(fault)return 0;uint32_t v=read32(ip);if(!fault)ip+=4;return v;}
 static void push(uint32_t v){r[4]=gs(r[4],4);write32(r[4],v);}
 static uint32_t pop(void){uint32_t v=read32(r[4]);r[4]=ga(r[4],4);return v;}
 typedef struct{unsigned reg,idx;uint32_t addr;} Operand;
