@@ -663,6 +663,11 @@ def require_source_lock(value: object, path: Path) -> dict[str, object]:
         set(),
         str(path),
     )
+    # A direct caller must supply the same plain string values as decoded JSON.
+    # Do not compare or encode user-defined objects masquerading as strings.
+    for key in ("name", "url", "revision", "license", "grammar_path", "grammar_sha256"):
+        if type(lock[key]) is not str:
+            raise SpirvFormatError(f"{path}.{key} must be a plain string")
     if lock.get("name") != "khronos-spirv-headers":
         raise SpirvFormatError(f"{path}: unsupported source name {lock.get('name')!r}")
     if lock.get("license") != "MIT":
