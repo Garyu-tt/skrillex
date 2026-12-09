@@ -121,10 +121,37 @@ static void check_port_matrix(void) {
 }
 
 
+static void check_address_bit_transitions(void) {
+    SkrX64EmptyPciConfig device = {0};
+    const uint32_t sentinel = UINT32_C(0x12345678);
+    for (unsigned bit = 0; bit < 32; ++bit) {
+        uint32_t one = UINT32_C(1) << bit;
+        for (unsigned inverted = 0; inverted <= 1; ++inverted) {
+            uint32_t input = inverted ? ~one : one;
+            uint32_t expected = input & UINT32_C(0x80fffffc);
+            uint32_t value = input;
+            assert(skr_x64_empty_pci_config_access(&device, 0xcf8, 4, 1, &value) == SKR_MACHINE_OK);
+            assert(value == input && device.address == expected);
+            value = sentinel;
+            assert(skr_x64_empty_pci_config_access(&device, 0xcf8, 4, 0, &value) == SKR_MACHINE_OK);
+            assert(value == expected && device.address == expected);
+            for (unsigned write = 0; write <= 1; ++write) {
+                value = sentinel;
+                int enabled = (input >> 31) != 0;
+                assert(skr_x64_empty_pci_config_access(&device, 0xcfc, 4, write, &value) ==
+                       (enabled ? SKR_MACHINE_OK : SKR_MACHINE_UNMAPPED));
+                assert(value == (enabled && !write ? UINT32_MAX : sentinel));
+                assert(device.address == expected);
+            }
+        }
+    }
+}
+
 int main(void) {
     check_empty_bus();
     check_rejected_shapes();
     check_port_matrix();
+    check_address_bit_transitions();
     puts("Empty legacy PCI mechanism 1 config: PASS");
     return 0;
 }
