@@ -378,20 +378,21 @@ static void file_fixture(void){
   }
   ip=saved_ip;
  }
- /* Classify standard handles without changing the modeled liveness state. */
+ /* Classify standard and file handles independently of modeled liveness. */
  {
   unsigned saved_live[3];memcpy(saved_live,std_live,sizeof saved_live);
   uint32_t entry=kernel_export("GetFileType"),saved_ip=ip;assert(entry);
-  for(unsigned mask=0;mask<8;mask++)for(unsigned direct=0;direct<2;direct++)for(unsigned k=0;k<5;k++){
+  for(unsigned mask=0;mask<8;mask++)for(unsigned direct=0;direct<2;direct++)for(unsigned k=0;k<8;k++){
    for(unsigned j=0;j<3;j++)std_live[j]=(mask>>j)&1;
    unsigned before_live[3];memcpy(before_live,std_live,sizeof before_live);
-   uint32_t handle=0x10000u+k,sp=BASESTACK+STACKSIZE-(direct?4:8);
+   uint32_t handle=k<5?0x10000u+k:k==5?h:k==6?0:UINT32_MAX,sp=BASESTACK+STACKSIZE-(direct?4:8);
    unsigned live=k>=1&&k<=3&&before_live[k-1];
+   unsigned expected=k==5?1u:live?2u:0u;
    r[4]=sp;if(!direct)write32(sp,base+0x10);
    write32(sp+(direct?0:4),handle);ip=base+0x20;last_error=0x87654321u;
    unsigned calls=api_calls;uint8_t before[8];memcpy(before,stack+STACKSIZE-8,8);
-   assert(api_call(entry,direct)==1&&!fault&&r[4]==BASESTACK+STACKSIZE&&r[0]==(live?2u:0u));
-   assert(last_error==(live?0x87654321u:6u)&&api_calls==calls+1&&ip==base+(direct?0x20:0x10));
+   assert(api_call(entry,direct)==1&&!fault&&r[4]==BASESTACK+STACKSIZE&&r[0]==expected);
+   assert(last_error==(expected?0x87654321u:6u)&&api_calls==calls+1&&ip==base+(direct?0x20:0x10));
    assert(!memcmp(before,stack+STACKSIZE-8,8)&&!memcmp(before_live,std_live,sizeof before_live)&&file_find(h));
   }
   memcpy(std_live,saved_live,sizeof saved_live);ip=saved_ip;
