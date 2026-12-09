@@ -41,6 +41,26 @@ static void path_matrix(void)
     assert(!skr_exoboot_machine_path(slot,SIZE_MAX,guarded+1));
     assert(!memcmp(guarded,expected,sizeof guarded));
 }
+static void header_matrix(void)
+{
+    static const char name[]="skrillex/machines/arch-01.ini";
+    uint8_t slot[SKR_EXOBOOT_SLOT_SIZE]="SKRHAND1";
+    char guarded[SKR_EXOBOOT_PATH_CAP+2], expected[sizeof guarded];
+    slot[8]=1;slot[12]=(uint8_t)(sizeof name-1);
+    memcpy(slot+16,name,sizeof name);
+    for(size_t pos=0;pos<16;++pos){
+        uint8_t saved=slot[pos];
+        for(unsigned c=0;c<256;++c){
+            slot[pos]=(uint8_t)c;
+            memset(guarded,0xa5,sizeof guarded);memcpy(expected,guarded,sizeof guarded);
+            int ok=c==saved;
+            if(ok)memcpy(expected+1,name,sizeof name);
+            assert(skr_exoboot_machine_path(slot,sizeof slot,guarded+1)==ok);
+            assert(!memcmp(guarded,expected,sizeof guarded));
+        }
+        slot[pos]=saved;
+    }
+}
 int main(void)
 {
     uint8_t slot[SKR_EXOBOOT_SLOT_SIZE] = "SKRHAND1";
@@ -85,6 +105,7 @@ int main(void)
         assert(!memcmp(out,original,sizeof out));
     }
     path_matrix();
+    header_matrix();
     puts("Exoboot V1 receiver: PASS");
     return 0;
 }
