@@ -363,8 +363,35 @@ static void file_seek_boundary_fixture(void){
  assert(file_seek(&guest,-2,2,&result)&&result==4&&fgetc(f)=='e');
  assert(!fclose(f));
 }
+/* Synthetic lengths beyond host long: exercise defensive arithmetic without huge files. */
+static void file_seek_unsigned_origin_fixture(void){
+ FILE*f=tmpfile();assert(f);assert(fwrite("abcdef",1,6,f)==6);
+ uint32_t saved_error=last_error;
+ const struct{uint64_t length;int64_t offset;uint32_t error;uint64_t target;} cases[]={
+  {UINT64_MAX,1,87,0},
+  {UINT64_MAX-1,2,87,0},
+  {UINT64_MAX,INT64_MAX,87,0},
+  {UINT64_MAX,0,131,0},
+  {0,INT64_MIN,131,0},
+  {UINT64_C(1)<<63,INT64_MIN,0,0},
+  {(UINT64_C(1)<<63)+3,INT64_MIN,0,3},
+  {(UINT64_C(1)<<63)+6,INT64_MIN,0,6}
+ };
+ for(unsigned i=0;i<sizeof cases/sizeof cases[0];i++){
+  GuestFile g={f,0x30001u,cases[i].length};
+  assert(!fseek(f,2,SEEK_SET));uint64_t result=UINT64_MAX;last_error=0;
+  assert(file_seek(&g,cases[i].offset,2,&result)==!cases[i].error);
+  assert(last_error==cases[i].error);
+  if(cases[i].error){assert(result==UINT64_MAX&&ftell(f)==2);}
+  else{assert(result==cases[i].target&&ftell(f)==(long)result);}
+  assert(g.f==f&&g.handle==0x30001u&&g.length==cases[i].length);
+  last_error=0;assert(file_seek(&g,4,0,&result)&&result==4&&fgetc(f)=='e'&&last_error==0);
+ }
+ assert(!fclose(f));last_error=saved_error;
+}
 static void file_fixture(void){
  file_seek_boundary_fixture();
+ file_seek_unsigned_origin_fixture();
  char path[512];
  assert(resource_path("models\\gta3.img",path,sizeof path)&&!strcmp(path,"models/gta3.img"));
  assert(resource_path("C:\\games\\Grand Theft Auto San Andreas\\data\\gta.dat",path,sizeof path)&&!strcmp(path,"data/gta.dat"));
