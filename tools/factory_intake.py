@@ -143,6 +143,17 @@ def lookup_artifact(name, paths):
              "runtime_admitted": False} for path in sorted(matches)]
 
 
+def validate_shift_receipt_name(name):
+    require(isinstance(name, str) and name.isascii() and 5 < len(name) <= 255 and
+            name[0].isalnum() and name.endswith(".json") and
+            all(c.isalnum() or c in "._-" for c in name), "shift receipt filename")
+    stem = name.split(".", 1)[0].upper()
+    reserved = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)),
+                *(f"LPT{i}" for i in range(1, 10))}
+    require(stem not in reserved, "shift receipt filename")
+    return name
+
+
 def family_index(registry):
     """Validate stable family identity before any matching or archive access."""
     families = registry.get("families") if isinstance(registry, dict) else None
@@ -160,6 +171,8 @@ def family_index(registry):
         require(isinstance(groups, list) and bool(groups) and
                 all(type(g) is int and 0 <= g <= 7 for g in groups) and
                 len(set(groups)) == len(groups), "family group list")
+        if "receipt" in family:
+            validate_shift_receipt_name(family["receipt"])
         result[ident] = family
     return result
 
@@ -279,7 +292,7 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
     for rule in registry["families"]:
         backend = {}
         if "receipt" in rule:
-            proof = read(archive / rule["receipt"])
+            proof = read(archive / validate_shift_receipt_name(rule["receipt"]))
             meta = proof["metadata"]
             require(meta["counts"] == {"model_proven": rule["templates"]} and not proof["blocked"], "shift receipt scope")
             require(meta["logical_sha256"] == rule["logical_sha256"], "shift proof identity")
