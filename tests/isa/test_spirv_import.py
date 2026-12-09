@@ -154,6 +154,30 @@ class SpirvGrammarTests(unittest.TestCase):
                         self.assertNotIn(key, message)
                         message.encode("utf-8")
 
+    def test_duplicate_string_list_diagnostics_escape_controls(self) -> None:
+        for control in ("\n", "\r", "\x1b", "\u202e", "\u2028", "\x00", "\t", "\x7f", "\u200b"):
+            name = "bad" + control + "name"
+            for field in ("aliases", "capabilities", "extensions"):
+                for values, expected in (
+                    ([name, name], repr(name)),
+                    ([name, "Alpha", "Alpha", name], "Alpha, " + repr(name)),
+                ):
+                    raw = copy.deepcopy(self.raw)
+                    raw["instructions"][0][field] = values
+                    with self.subTest(control=repr(control), field=field, mixed=len(values) > 2):
+                        with self.assertRaises(SpirvFormatError) as raised:
+                            normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                        message = str(raised.exception)
+                        self.assertEqual(
+                            message, f"instructions[0].{field} contains duplicates: {expected}"
+                        )
+                        self.assertNotIn(control, message)
+                        message.encode("utf-8")
+        raw = copy.deepcopy(self.raw)
+        raw["instructions"][0]["aliases"] = ["Alpha", "Alpha"]
+        with self.assertRaisesRegex(SpirvFormatError, "contains duplicates: Alpha$"):
+            normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+
     def test_duplicate_json_keys_and_nan_are_rejected(self) -> None:
         with self.assertRaisesRegex(SpirvFormatError, "duplicate JSON object key"):
             parse_json_bytes(b'{"x": 1, "x": 2}', "duplicate.json")
