@@ -377,7 +377,30 @@ static uint32_t d3d_fixture_call(uint32_t token,const uint32_t*args,unsigned n){
  assert(token&&api_call(token,1)==1&&!fault&&r[4]==sp+4*n);return r[0];
 }
 static uint32_t com_token(uint32_t obj,unsigned slot){return read32(read32(obj)+4*slot);}
+/* BC1: every RGB565 endpoint, complementary and equal pairs, all selector slots. */
+static void dxt1_color_matrix(void){
+ for(unsigned a=0;a<65536;a++)for(unsigned equal=0;equal<2;equal++){
+  unsigned b=equal?a:65535-a;
+  unsigned ac[3]={a%32,(a/32)%64,a/2048},bc[3]={b%32,(b/32)%64,b/2048};
+  uint32_t expected[4]={0xff000000u,0xff000000u,0xff000000u,a>b?0xff000000u:0};
+  for(unsigned k=0;k<3;k++){
+   unsigned x=k==1?4*ac[k]+ac[k]/16:8*ac[k]+ac[k]/4;
+   unsigned y=k==1?4*bc[k]+bc[k]/16:8*bc[k]+bc[k]/4;
+   expected[0]|=(uint32_t)x<<(8*k);expected[1]|=(uint32_t)y<<(8*k);
+   expected[2]|=(uint32_t)(a>b?(2*x+y)/3:(x+y)/2)<<(8*k);
+   if(a>b)expected[3]|=(uint32_t)((x+2*y)/3)<<(8*k);
+  }
+  for(unsigned phase=0;phase<4;phase++){
+   uint8_t block[8]={(uint8_t)a,(uint8_t)(a/256),(uint8_t)b,(uint8_t)(b/256),0,0,0,0};
+   for(unsigned i=0;i<16;i++)block[4+i/4]|=(uint8_t)(((i+phase)%4)<<(2*(i%4)));
+   uint8_t before[8];memcpy(before,block,sizeof block);
+   for(unsigned i=0;i<16;i++)assert(dxt_texel(block,FMT_DXT1,i)==expected[(i+phase)%4]);
+   assert(!memcmp(before,block,sizeof block));
+  }
+ }
+}
 static void d3d_fixture(void){
+ dxt1_color_matrix();
  base=0x400000;size=1024;image=calloc(1,size);stack=calloc(1,STACKSIZE);heap=calloc(1,HEAPSIZE);assert(image&&stack&&heap);
  fault=0;import_count=api_calls=0;heapnext=4096;memset(r,0,sizeof r);memset(windows,0,sizeof windows);
  windows[0]=(GuestWindow){0x20001,base,0,0,4,3,1};
