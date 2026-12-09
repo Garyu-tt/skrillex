@@ -847,4 +847,25 @@ static void critical_registry_fixture(void){
  assert(!critical_find(0x600000u,1));
  memcpy(criticals,saved,sizeof saved);
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());critical_registry_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* An earlier hole must not shadow a later active critical section. */
+static void critical_registry_holes_fixture(void){
+ Critical saved[256],before[256];memcpy(saved,criticals,sizeof saved);
+ for(unsigned hole=0;hole<256;hole++){
+  memset(criticals,0,sizeof criticals);
+  for(unsigned i=0;i<256;i++)if(i!=hole)criticals[i]=(Critical){0x400000u+32*i,i+1,1};
+  memcpy(before,criticals,sizeof before);
+  for(unsigned i=0;i<256;i++)if(i!=hole){
+   uint32_t p=before[i].address;
+   assert(critical_find(p,0)==&criticals[i]);
+   assert(critical_find(p,1)==&criticals[i]);
+  }
+  assert(!memcmp(before,criticals,sizeof before));
+  assert(!critical_find(0x500000u,0));
+  assert(!memcmp(before,criticals,sizeof before));
+  assert(critical_find(0x500000u,1)==&criticals[hole]);
+  before[hole]=(Critical){0x500000u,0,1};
+  assert(!memcmp(before,criticals,sizeof before));
+ }
+ memcpy(criticals,saved,sizeof saved);
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());critical_registry_fixture();critical_registry_holes_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
