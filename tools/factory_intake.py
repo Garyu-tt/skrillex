@@ -152,6 +152,14 @@ def family_index(registry):
         ident = family.get("id") if isinstance(family, dict) else None
         require(isinstance(ident, str) and ident and ident == ident.strip(), "family ID")
         require(ident not in result, "duplicate family ID")
+        opcodes, groups = family.get("opcode"), family.get("groups")
+        require(isinstance(opcodes, list) and bool(opcodes) and
+                all(isinstance(op, str) and len(op) == 2 and
+                    all(c in "0123456789abcdef" for c in op) for op in opcodes) and
+                len(set(opcodes)) == len(opcodes), "family opcode list")
+        require(isinstance(groups, list) and bool(groups) and
+                all(type(g) is int and 0 <= g <= 7 for g in groups) and
+                len(set(groups)) == len(groups), "family group list")
         result[ident] = family
     return result
 
