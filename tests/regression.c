@@ -825,6 +825,8 @@ static void x87_reset_fixture(void){
  double saved_fp[8];memcpy(saved_fp,fp,sizeof fp);
  unsigned saved_top=fp_top,saved_mask=fp_mask;
  uint16_t saved_control=fp_control,saved_status=fp_status;
+ uint32_t saved_regs[8];memcpy(saved_regs,r,sizeof r);
+ unsigned saved_flags[]={cflag,zflag,sflag,oflag,pflag,aflag,dflag};
  for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)
  for(unsigned j=0;j<4;j++)for(unsigned init=0;init<2;init++){
   uint8_t code[]={0xdb,(uint8_t)(init?0xe3:0xe2)};
@@ -832,7 +834,17 @@ static void x87_reset_fixture(void){
   _Static_assert(sizeof bits==sizeof fp,"binary64 storage");
   memcpy(fp,bits,sizeof fp);fp_top=top;fp_mask=mask;fp_status=seeds[j];fp_control=0x027f;
   base=0x400000;image=code;size=sizeof code;ip=base;fault=0;
+  uint32_t expected_regs[8];for(unsigned k=0;k<8;k++)r[k]=expected_regs[k]=0xabcdef00u+k;
+  cflag=mask&1;zflag=mask>>1&1;sflag=mask>>2&1;oflag=mask>>3&1;
+  pflag=mask>>4&1;aflag=mask>>5&1;dflag=mask>>6&1;
+  unsigned old_steps=steps,old_trace=trace_count;
+  TraceEntry expected_trace[TRACE_LEN];memcpy(expected_trace,trace_ring,sizeof expected_trace);
+  expected_trace[old_trace%TRACE_LEN]=(TraceEntry){base,base+2,0xdb,mask&15};
   assert(step()&&!fault&&ip==base+2);
+  assert(!memcmp(r,expected_regs,sizeof r));
+  assert(cflag==(mask&1)&&zflag==(mask>>1&1)&&sflag==(mask>>2&1)&&oflag==(mask>>3&1)&&pflag==(mask>>4&1)&&aflag==(mask>>5&1)&&dflag==(mask>>6&1));
+  assert(steps==old_steps+1&&trace_count==old_trace+1&&!memcmp(trace_ring,expected_trace,sizeof expected_trace));
+  assert(code[0]==0xdb&&code[1]==(init?0xe3:0xe2));
   if(init){assert(fp_top==0&&fp_mask==0&&fp_status==0&&fp_control==0x037f);}
   else{
    assert(fp_top==top&&fp_mask==mask&&fp_status==(uint16_t)(seeds[j]&0x7f00u)&&fp_control==0x027f);
@@ -840,6 +852,7 @@ static void x87_reset_fixture(void){
   /* FNINIT marks tags empty but does not overwrite physical register data. */
   assert(!memcmp(fp,bits,sizeof fp));
  }
+ memcpy(r,saved_regs,sizeof r);cflag=saved_flags[0];zflag=saved_flags[1];sflag=saved_flags[2];oflag=saved_flags[3];pflag=saved_flags[4];aflag=saved_flags[5];dflag=saved_flags[6];
  memcpy(fp,saved_fp,sizeof fp);fp_top=saved_top;fp_mask=saved_mask;fp_control=saved_control;fp_status=saved_status;
  image=NULL;size=0;fault=0;
 }
