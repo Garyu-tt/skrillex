@@ -68,6 +68,36 @@ class SpirvGrammarTests(unittest.TestCase):
             str(self.source["grammar_sha256"]),
         )
 
+    def test_duplicate_operand_kind_diagnostics_escape_controls(self) -> None:
+        values = ("x\nline", "\r", "\x1b", "\u202e", "\u2028", "\x00",
+                  "\t", "\x7f", "\u200b", "Ordinary", "日本語")
+        for kind in values:
+            rendered = kind if kind.isprintable() else repr(kind)
+            for target in ("kind", "numeric"):
+                raw = copy.deepcopy(self.raw)
+                if target == "kind":
+                    raw["operand_kinds"].extend([
+                        {"kind": kind, "category": "Id"},
+                        {"kind": kind, "category": "Id"},
+                    ])
+                    expected = f"duplicate operand kind: {rendered}"
+                else:
+                    raw["operand_kinds"].append({
+                        "kind": kind, "category": "ValueEnum",
+                        "enumerants": [
+                            {"enumerant": "First", "value": 1},
+                            {"enumerant": "Second", "value": 1},
+                        ],
+                    })
+                    expected = f"operand kind {rendered} has duplicate numeric value 1; use aliases"
+                with self.subTest(kind=kind, target=target):
+                    with self.assertRaises(SpirvFormatError) as caught:
+                        normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                    message = str(caught.exception)
+                    self.assertEqual(message, expected)
+                    self.assertTrue(message.isprintable())
+                    message.encode("utf-8")
+
     def test_printing_class_diagnostics_escape_controls(self) -> None:
         values = ("x\nline", "\r", "\x1b", "\u202e", "\u2028", "\x00",
                   "\t", "\x7f", "\u200b", "Ordinary", "日本語")
