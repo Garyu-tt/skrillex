@@ -68,6 +68,49 @@ class SpirvGrammarTests(unittest.TestCase):
             str(self.source["grammar_sha256"]),
         )
 
+    def test_operand_reference_diagnostics_escape_controls(self) -> None:
+        values = ("x\nline", "\r", "\x1b", "\u202e", "\u2028", "\x00",
+                  "\t", "\x7f", "\u200b", "Ordinary", "日本語")
+
+        def render(value: str) -> str:
+            return value if value.isprintable() else repr(value)
+
+        for value in values:
+            for target in ("operand", "instruction", "parameter", "enumerant", "base", "composite"):
+                raw = copy.deepcopy(self.raw)
+                instruction = raw["instructions"][1]
+                enumerant = raw["operand_kinds"][4]["enumerants"][1]
+                composite = raw["operand_kinds"][6]
+                if target == "operand":
+                    instruction["operands"][0]["kind"] = value
+                    where, missing = "OpSyntheticAdd.operands[0]", value
+                elif target == "instruction":
+                    instruction["opname"] = value
+                    instruction["operands"][0]["kind"] = "Missing"
+                    where, missing = f"{value}.operands[0]", "Missing"
+                elif target == "parameter":
+                    enumerant["parameters"][0]["kind"] = value
+                    where, missing = "MemoryAccess.Volatile.parameters[0]", value
+                elif target == "enumerant":
+                    enumerant["enumerant"] = value
+                    enumerant["parameters"][0]["kind"] = "Missing"
+                    where, missing = f"MemoryAccess.{value}.parameters[0]", "Missing"
+                elif target == "base":
+                    composite["bases"][0] = value
+                    where, missing = "operand kind PairIdRefIdRef.bases[0]", value
+                else:
+                    composite["kind"] = value
+                    composite["bases"][0] = "Missing"
+                    where, missing = f"operand kind {value}.bases[0]", "Missing"
+                label = "unknown kind" if target in ("base", "composite") else "unknown operand kind"
+                with self.subTest(value=value, target=target):
+                    with self.assertRaises(SpirvFormatError) as caught:
+                        normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                    message = str(caught.exception)
+                    self.assertEqual(message, f"{render(where)}: {label} {render(missing)}")
+                    self.assertTrue(message.isprintable())
+                    message.encode("utf-8")
+
     def test_printing_class_diagnostics_escape_controls(self) -> None:
         values = ("x\nline", "\r", "\x1b", "\u202e", "\u2028", "\x00",
                   "\t", "\x7f", "\u200b", "Ordinary", "日本語")
