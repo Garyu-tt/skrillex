@@ -84,6 +84,19 @@ class SpirvGrammarTests(unittest.TestCase):
                 self.assertEqual(result["grammar"]["magic_number"], value)
                 self.assertEqual(result["grammar"]["magic_number_numeric"], 0x07230203)
 
+    def test_enumerant_alias_collision_escapes_kind_and_previous_id(self) -> None:
+        for control in ("\n", "\r", "\x1b", "\t", "\x85", "\u2028"):
+            raw = copy.deepcopy(self.raw)
+            memory = next(item for item in raw["operand_kinds"] if item["kind"] == "MemoryAccess")
+            memory["kind"] = "Memory" + control + "Access"
+            memory["enumerants"][1]["aliases"] = ["None"]
+            with self.subTest(control=repr(control)):
+                with self.assertRaisesRegex(SpirvFormatError, "collides") as failure:
+                    normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                diagnostic = str(failure.exception)
+                self.assertNotIn(control, diagnostic)
+                self.assertIn(repr(memory["kind"]), diagnostic)
+
     def test_inventory_preserves_descriptors_versions_and_provenance(self) -> None:
         statistics = self.catalog["statistics"]
         self.assertEqual(statistics["instructions"], 2)
