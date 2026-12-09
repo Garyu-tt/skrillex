@@ -757,12 +757,13 @@ static void pushfd_fault_fixture(void){
 static void rep_stos_restart_fixture(void){
  uint8_t data[12];stack=calloc(1,STACKSIZE);assert(stack);
  const uint32_t start=BASESTACK+64, data_base=0x400000;
- for(unsigned width=1;width<=4;width*=2)for(unsigned direction=0;direction<2;direction++)for(unsigned seed=0;seed<64;seed++)for(unsigned progress=0;progress<2;progress++){
+ for(unsigned width=1;width<=4;width*=2)for(unsigned direction=0;direction<2;direction++)for(unsigned seed=0;seed<64;seed++)for(unsigned progress=0;progress<3;progress++)for(unsigned partial=0;partial<width;partial++){
   uint8_t *code=stack+64;unsigned len=0;code[len++]=0xf3;if(width==2)code[len++]=0x66;code[len++]=width==1?0xaa:0xab;
   unsigned first=direction?2*width:0;
-  memset(data,0xa5,sizeof data);image=data+first;base=data_base+first;size=progress?width:width-1;
+  unsigned mapped=progress*width+partial,offset=direction?first+width-mapped:first;
+  memset(data,0xa5,sizeof data);image=data+offset;base=data_base+offset;size=mapped;
   for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
-  r[1]=3;r[7]=base;
+  r[1]=3;r[7]=data_base+first;
   cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=direction;
   uint32_t before[8];memcpy(before,r,sizeof before);
   TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
@@ -770,7 +771,8 @@ static void rep_stos_restart_fixture(void){
   ip=start;fault=0;
   assert(!step()&&fault&&ip==start);
   before[1]=3-progress;before[7]=direction?before[7]-progress*width:before[7]+progress*width;assert(!memcmp(r,before,sizeof before));
-  for(unsigned j=0;j<sizeof data;j++)assert(data[j]==(progress&&j>=first&&j<first+width?(uint8_t)(before[0]>>(8*(j-first))):0xa5));
+  unsigned lo=direction?first+width-progress*width:first,hi=lo+progress*width;
+  for(unsigned j=0;j<sizeof data;j++)assert(data[j]==(j>=lo&&j<hi?(uint8_t)(before[0]>>(8*(j%width))):0xa5));
   assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==direction);
   image=data;base=data_base;size=3*width;fault=0;
