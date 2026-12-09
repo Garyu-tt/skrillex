@@ -761,3 +761,42 @@ class DirectHelperPreflight(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "read reached"):
                     audit(Path("."), Path("archive"), {"schema": 1, "manifest_sha256": "pin"}, helper=good)
                 reader.assert_called_once_with(Path("archive/manifest.json"), "pin")
+
+
+class DirectArtifactBatchPreflight(unittest.TestCase):
+    def test_bad_artifact(self):
+        from unittest.mock import patch
+        from tools.factory_intake import main
+        for raw in ("", "/a", "a//b", "a/../b", "a/./b", "a/", "a\0b"):
+            with self.subTest(raw=raw), patch("sys.argv", ["factory", "--archive", "unused", "--artifact", raw, "--batch", "unused"]), patch("tools.factory_intake.read") as reader, patch("tools.factory_intake.read_batch") as batch, patch("tools.factory_intake.read_pinned") as evidence, patch("tools.factory_intake.git") as git, patch("sys.stderr"):
+                with self.assertRaises(SystemExit) as exc:
+                    main()
+                self.assertEqual(exc.exception.code, 2)
+                with self.assertRaisesRegex(ValueError, "invalid artifact query"):
+                    audit(Path("."), Path("unused"), {"schema": 1}, artifact=raw, batch=[])
+                for mock in (reader, batch, evidence, git):
+                    mock.assert_not_called()
+
+    def test_bad_batch(self):
+        from unittest.mock import patch
+        from tools.factory_intake import main
+        for requests in ([{"isa": "rv64", "kind": "opcode", "value": "90"}],
+                         [{"isa": "amd64", "kind": "opcode", "value": "zz"}],
+                         [{"isa": "any", "kind": "artifact", "value": "../bad"}],
+                         [None], {}, [{"isa": "rv64", "kind": "helper", "value": "a\0b"}]):
+            with self.subTest(requests=requests), patch("sys.argv", ["factory", "--archive", "unused", "--batch", "unused"]), patch("tools.factory_intake.read") as reader, patch("tools.factory_intake.read_batch", return_value=requests) as batch, patch("tools.factory_intake.audit") as auditor, patch("sys.stderr"):
+                with self.assertRaises(SystemExit) as exc:
+                    main()
+                self.assertEqual(exc.exception.code, 2)
+                reader.assert_not_called()
+                batch.assert_called_once_with(Path("unused"))
+                auditor.assert_not_called()
+
+    def test_valid(self):
+        from unittest.mock import patch
+        from tools.factory_intake import main
+        for requests in ([], [{"isa": "amd64", "kind": "opcode", "value": "66 C1 EB 04"}]):
+            with patch("sys.argv", ["factory", "--archive", "unused", "--artifact", "folder/имя с пробелом", "--batch", "unused"]), patch("tools.factory_intake.read", return_value={}), patch("tools.factory_intake.read_batch", return_value=requests) as batch, patch("tools.factory_intake.audit", return_value={}) as auditor, patch("builtins.print"):
+                main()
+                batch.assert_called_once_with(Path("unused"))
+                auditor.assert_called_once_with(Path("."), Path("unused"), {}, None, "folder/имя с пробелом", requests, False)
