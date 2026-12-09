@@ -377,7 +377,31 @@ static uint32_t d3d_fixture_call(uint32_t token,const uint32_t*args,unsigned n){
  assert(token&&api_call(token,1)==1&&!fault&&r[4]==sp+4*n);return r[0];
 }
 static uint32_t com_token(uint32_t obj,unsigned slot){return read32(read32(obj)+4*slot);}
+/* BC3/DXT5: exercise both endpoint orderings, including equality, and every
+ * selector at every texel position. The alpha oracle uses explicit weights. */
+static void dxt5_alpha_matrix(void){
+ const unsigned w7[6][2]={{6,1},{5,2},{4,3},{3,4},{2,5},{1,6}};
+ const unsigned w5[4][2]={{4,1},{3,2},{2,3},{1,4}};
+ const uint32_t rgb[4]={0xffffff,0,0xaaaaaa,0x555555};
+ for(unsigned a=0;a<256;a++)for(unsigned b=0;b<256;b++){
+  unsigned alpha[8]={a,b,0,0,0,0,0,255};
+  if(a>b){for(unsigned j=0;j<6;j++)alpha[j+2]=(w7[j][0]*a+w7[j][1]*b)/7;}
+  else{for(unsigned j=0;j<4;j++)alpha[j+2]=(w5[j][0]*a+w5[j][1]*b)/5;}
+  for(unsigned phase=0;phase<8;phase++){
+   uint8_t block[16]={(uint8_t)a,(uint8_t)b,0,0,0,0,0,0,255,255,0,0,0xe4,0xe4,0xe4,0xe4};
+   /* Set individual bits independently of the decoder's 48-bit assembly. */
+   for(unsigned i=0;i<16;i++)for(unsigned bit=0;bit<3;bit++){
+    unsigned pos=3*i+bit;
+    if(((i+phase)&7u)&(1u<<bit))block[2+pos/8]|=(uint8_t)(1u<<(pos%8));
+   }
+   uint8_t before[16];memcpy(before,block,sizeof block);
+   for(unsigned i=0;i<16;i++)assert(dxt_texel(block,FMT_DXT5,i)==((uint32_t)alpha[(i+phase)&7u]<<24|rgb[i%4]));
+   assert(!memcmp(before,block,sizeof block));
+  }
+ }
+}
 static void d3d_fixture(void){
+ dxt5_alpha_matrix();
  base=0x400000;size=1024;image=calloc(1,size);stack=calloc(1,STACKSIZE);heap=calloc(1,HEAPSIZE);assert(image&&stack&&heap);
  fault=0;import_count=api_calls=0;heapnext=4096;memset(r,0,sizeof r);memset(windows,0,sizeof windows);
  windows[0]=(GuestWindow){0x20001,base,0,0,4,3,1};
