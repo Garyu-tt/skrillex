@@ -419,7 +419,10 @@ def normalize_grammar(
     """Validate and normalize the complete core grammar inventory."""
 
     source = require_source_lock(source, Path("source lock"))
-    if _require_string(grammar_sha256, "grammar SHA-256") != source["grammar_sha256"]:
+    if (
+        type(grammar_sha256) is not str
+        or _require_string(grammar_sha256, "grammar SHA-256") != source["grammar_sha256"]
+    ):
         raise SpirvFormatError("grammar SHA-256 does not match source lock")
     grammar = _require_object(raw, "grammar")
     _check_keys(
