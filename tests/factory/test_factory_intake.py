@@ -701,3 +701,36 @@ class FamilySelectors(unittest.TestCase):
                         build_queue([], {}, [], registry, {}, "runtime-a")
         self.assertEqual(lookup("66 c1 eb 04", REGISTRY), ["amd64.group2.immediate-register"])
         self.assertEqual(lookup("90", {**REGISTRY, "families": []}), [])
+
+
+class PortableShiftReceiptName(unittest.TestCase):
+    def test_refuse_before_archive(self):
+        from tools.factory_intake import validate_shift_receipt_name
+        bad = (None, False, [], {}, "", ".json", "../proof.json", "/proof.json",
+               "a/b.json", "a\\b.json", "C:proof.json", "a\0.json", "a.json\n",
+               "é.json", "a"*251+".json", "proof.txt", "CON.json", "prn.extra.json",
+               "Aux.json", "nul.json",
+               *(f"{p}{i}.json" for p in ("COM", "lpt") for i in range(1, 10)))
+        for name in bad:
+            with self.subTest(name=name):
+                registry = copy.deepcopy(REGISTRY)
+                registry["families"][0]["receipt"] = name
+                with self.assertRaisesRegex(ValueError, "shift receipt filename"):
+                    validate_shift_receipt_name(name)
+                with patch("tools.factory_intake.read") as reader:
+                    with self.assertRaisesRegex(ValueError, "shift receipt filename"):
+                        audit(Path("."), Path("unused"), registry)
+                    reader.assert_not_called()
+                with self.assertRaisesRegex(ValueError, "shift receipt filename"):
+                    lookup("66 c1 eb 04", registry)
+                with self.assertRaisesRegex(ValueError, "shift receipt filename"):
+                    build_queue([], {}, [], registry, {}, "runtime-a")
+
+    def test_valid_names(self):
+        from tools.factory_intake import validate_shift_receipt_name
+        for name in ("r61-shift-summary.json", "COM10.json", "AUXiliary.json", "a"*250+".json"):
+            with self.subTest(name=name):
+                self.assertEqual(validate_shift_receipt_name(name), name)
+                registry = copy.deepcopy(REGISTRY)
+                registry["families"][0]["receipt"] = name
+                self.assertEqual(lookup("66 c1 eb 04", registry), ["amd64.group2.immediate-register"])
