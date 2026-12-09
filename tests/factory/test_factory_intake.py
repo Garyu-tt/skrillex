@@ -717,3 +717,32 @@ class SharedRegistrySchema(unittest.TestCase):
         self.assertEqual(lookup("66 c1 eb 04", REGISTRY),
                          ["amd64.group2.immediate-register"])
         self.assertEqual(build_queue([], {}, [], REGISTRY, {}, "runtime-a")["task_count"], 0)
+
+
+
+class FamilyOpcodeMatrix(unittest.TestCase):
+    def test_group2_register_candidate_scope(self):
+        # Classify the documented planning subset independently by operand class,
+        # then enumerate every ModRM value and every allowed REX byte.
+        # This does not certify instruction execution or runtime admission.
+        immediate = "amd64.group2.immediate-register"
+        narrow = "amd64.group2.narrow-register-one-cl"
+        for word in (False, True):
+            for rex in (None, *range(0x40, 0x50)):
+                prefix = ([0x66] if word else []) + ([] if rex is None else [rex])
+                rex_w = rex is not None and bool(rex & 8)
+                allowed = {0xc1: (immediate, (0, 1, 2, 3, 4, 5, 7))}
+                if not word:
+                    allowed[0xc0] = (immediate, (0, 1, 2, 3, 4, 5, 7))
+                    for opcode in (0xd0, 0xd2):
+                        allowed[opcode] = (narrow, (4, 5, 7))
+                elif not rex_w:
+                    for opcode in (0xd1, 0xd3):
+                        allowed[opcode] = (narrow, (4, 5, 7))
+                for opcode in (0xc0, 0xc1, 0xd0, 0xd1, 0xd2, 0xd3):
+                    family, groups = allowed.get(opcode, (None, ()))
+                    for modrm in range(256):
+                        raw = bytes(prefix + [opcode, modrm] +
+                                    ([0xa5] if opcode in (0xc0, 0xc1) else [])).hex()
+                        expected = [family] if modrm >= 0xc0 and (modrm // 8) % 8 in groups else []
+                        self.assertEqual(lookup(raw, REGISTRY), expected, raw)
