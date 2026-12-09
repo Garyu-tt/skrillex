@@ -425,7 +425,27 @@ static void dxt35_adjacent_color_fixture(void){
   }
  }
 }
+/* Cross alpha/color selectors independently at every BC3 texel position. */
+static void dxt5_selector_cross_fixture(void){
+ const unsigned alphas[3][8]={{210,70,190,170,150,130,110,90},{40,140,60,80,100,120,0,255},{90,90,90,90,90,90,0,255}};
+ const unsigned endpoints[3][2]={{0xf800,0x001f},{0x001f,0xf800},{0x07e0,0x07e0}};
+ const uint32_t rgb[3][4]={{0xff0000,0x0000ff,0xaa0055,0x5500aa},{0x0000ff,0xff0000,0x5500aa,0xaa0055},{0x00ff00,0x00ff00,0x00ff00,0x00ff00}};
+ for(unsigned am=0;am<3;am++)for(unsigned cm=0;cm<3;cm++)for(unsigned ap=0;ap<8;ap++)for(unsigned cp=0;cp<4;cp++){
+  uint8_t block[16]={0},before[16];
+  block[0]=(uint8_t)alphas[am][0];block[1]=(uint8_t)alphas[am][1];
+  for(unsigned j=0;j<2;j++){block[8+2*j]=(uint8_t)endpoints[cm][j];block[9+2*j]=(uint8_t)(endpoints[cm][j]/256);}
+  for(unsigned i=0;i<16;i++){
+   unsigned as=(i+ap)%8,cs=(i/4+i+cp)%4;
+   for(unsigned bit=0;bit<3;bit++)if(as&(1u<<bit)){unsigned pos=3*i+bit;block[2+pos/8]|=(uint8_t)(1u<<(pos%8));}
+   block[12+i/4]|=(uint8_t)(cs<<(2*(i%4)));
+  }
+  memcpy(before,block,sizeof block);
+  for(unsigned i=0;i<16;i++)assert(dxt_texel(block,FMT_DXT5,i)==((uint32_t)alphas[am][(i+ap)%8]<<24|rgb[cm][(i/4+i+cp)%4]));
+  assert(!memcmp(before,block,sizeof block));
+ }
+}
 static void d3d_fixture(void){
+ dxt5_selector_cross_fixture();
  dxt1_adjacent_palette_fixture();
  dxt35_adjacent_color_fixture();
  base=0x400000;size=1024;image=calloc(1,size);stack=calloc(1,STACKSIZE);heap=calloc(1,HEAPSIZE);assert(image&&stack&&heap);
