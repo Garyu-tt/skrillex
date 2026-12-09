@@ -162,6 +162,36 @@ static void xadd_fixture(void){
  uint32_t prev=r[0];assert(!step()&&r[0]==prev&&!fault&&steps==5);
  free(image);free(stack);image=stack=NULL;size=0;steps=0;
 }
+/* Direct XADD register matrix: all encodings, including AH/AL overlap and self-alias. */
+static void xadd_register_matrix(void){
+ const uint32_t values[]={0,1,0x7f,0x80,0xff,0x7fff,0x8000,0xffff,0x7fffffff,0x80000000,0xffffffff,0x12345678,0xaaaa5555,0x5555aaaa,0xf0f0f0f0,0x0f0f0f0f};
+ for(unsigned w=8;w<=32;w*=2)for(unsigned dst=0;dst<8;dst++)for(unsigned src=0;src<8;src++)for(unsigned seed=0;seed<16;seed++){
+  uint8_t code=(uint8_t)(0xc0|(src<<3)|dst);
+  image=&code;base=0x400000;size=1;ip=base;fault=0;
+  for(unsigned i=0;i<8;i++)r[i]=values[(seed+3*i)%16] ^ (0x01010101u*i);
+  unsigned di=w==8?dst&3:dst,si=w==8?src&3:src;
+  unsigned ds=w==8&&dst>=4?8:0,ss=w==8&&src>=4?8:0;
+  uint32_t mask=w==32?UINT32_MAX:(UINT32_C(1)<<w)-1;
+  uint32_t a=(r[di]>>ds)&mask,b=(r[si]>>ss)&mask;
+  uint64_t wide=(uint64_t)a+b;uint32_t sum=(uint32_t)wide&mask;
+  uint32_t expected[8];memcpy(expected,r,sizeof expected);
+  expected[si]=(expected[si]&~(mask<<ss))|(a<<ss);
+  expected[di]=(expected[di]&~(mask<<ds))|(sum<<ds);
+  cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;
+  aflag=pflag=dflag=seed&1;
+  uint32_t before[8];memcpy(before,r,sizeof before);
+  assert(!xadd(w==8?0xc0:0xc1,0,w==16,1)&&!fault&&ip==base+1);
+  assert(!memcmp(before,r,sizeof before)&&code==(0xc0|(src<<3)|dst));
+  assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&aflag==(seed&1)&&pflag==(seed&1)&&dflag==(seed&1));
+  ip=base;
+  assert(xadd(w==8?0xc0:0xc1,0,w==16,0)&&!fault&&ip==base+1);
+  assert(!memcmp(expected,r,sizeof expected)&&code==(0xc0|(src<<3)|dst));
+  unsigned parity=1;for(unsigned bit=0;bit<8;bit++)parity^=(sum>>bit)&1;
+  assert(cflag==(wide>mask)&&zflag==(sum==0)&&sflag==(sum>>(w-1)));
+  assert(oflag==((~(a^b)&(a^sum))>>(w-1)&1)&&aflag==((a^b^sum)>>4&1)&&pflag==parity&&dflag==(seed&1));
+ }
+ image=NULL;size=0;fault=0;dflag=0;
+}
 static void cmpxchg_fixture(void){
  static const uint8_t code[]={
   0x0f,0xb1,0xd9, /* cmpxchg ecx, ebx: match */
@@ -819,4 +849,4 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();xadd_register_matrix();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
