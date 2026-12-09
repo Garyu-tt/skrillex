@@ -234,6 +234,32 @@ class SpirvGrammarTests(unittest.TestCase):
                 self.assertEqual(catalog["enumerant_name_index"]["Capability.Fake.X"]["kind"],
                                  "Capability")
 
+    def test_duplicate_operand_kind_diagnostics_escape_controls(self) -> None:
+        values = ("x\nline", "\r", "\x1b", "\u202e", "\u2028", "\x00",
+                  "\t", "\x7f", "\u200b", "Ordinary", "日本語")
+        for value in values:
+            rendered = value if value.isprintable() else repr(value)
+            for duplicate_kind in (True, False):
+                raw = copy.deepcopy(self.raw)
+                if duplicate_kind:
+                    item = {"category": "Id", "kind": value}
+                    raw["operand_kinds"].extend([item, copy.deepcopy(item)])
+                    expected = f"duplicate operand kind: {rendered}"
+                else:
+                    raw["operand_kinds"].append({
+                        "category": "ValueEnum", "kind": value,
+                        "enumerants": [{"enumerant": "First", "value": 1},
+                                       {"enumerant": "Second", "value": 1}],
+                    })
+                    expected = f"operand kind {rendered} has duplicate numeric value 1; use aliases"
+                with self.subTest(value=value, duplicate_kind=duplicate_kind):
+                    with self.assertRaises(SpirvFormatError) as caught:
+                        normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                    message = str(caught.exception)
+                    self.assertEqual(message, expected)
+                    self.assertTrue(message.isprintable())
+                    message.encode("utf-8")
+
     def test_unknown_operand_kind_is_rejected(self) -> None:
         raw = copy.deepcopy(self.raw)
         raw["instructions"][1]["operands"][0]["kind"] = "NotARealKind"
