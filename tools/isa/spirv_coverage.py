@@ -44,6 +44,8 @@ def _evidence(value: object, where: str, repo_root: Path) -> list[str]:
             raise SpirvFormatError(
                 f"{where}: evidence must start with test:, code:, command:, hardware:, or external:"
             )
+        if not detail.strip():
+            raise SpirvFormatError(f"{where}: evidence detail must not be empty")
         if kind in {"test", "code"}:
             relative = detail.split("::", 1)[0]
             if not relative or Path(relative).is_absolute():
