@@ -87,8 +87,21 @@ def main(runner, control):
         probe.write_bytes(fixture)
         check(2, "budget 4096 exhausted after 4096 instructions at 0x11000")
         check(2, "budget 4100 exhausted after 4100 instructions at 0x11000", extra=("1", "4100"))
-        for invalid in ("0", "65537", "12x"):
+        for invalid in ("0", "65537", "12x", "+1", " 1", "1 ", "-1",
+                        "-4294967295", "-18446744073709551615",
+                        "184467440737095516160", ""):
             check(2, "budget must be 1..65536", extra=("1", invalid))
+        # A signed unsigned-width magnitude used to wrap to a valid small
+        # allocation/budget. Exercise both common host unsigned long widths.
+        for invalid in ("+1", " 1", "1 ", "-4294967295",
+                        "-18446744073709551615", "184467440737095516160", ""):
+            check(2, "arena must fit", extra=(invalid,))
+        for invalid in ("+40", " 40", "40 ", "-4294967256",
+                        "-18446744073709551576", "184467440737095516160", ""):
+            check(2, "RAM limit must be", kib=invalid)
+        # Leading zeroes are decimal digits, not octal syntax.
+        check(2, "budget 1 exhausted after 1 instructions at 0x11000",
+              kib="040", extra=("01", "01"))
         enlarged = bytearray(image)
         struct.pack_into("<I", enlarged, pe + 24 + 56, 12288)
         probe.write_bytes(enlarged)
