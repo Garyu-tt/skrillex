@@ -819,4 +819,24 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* A failed short JMP must not consume a history slot, even after the ring wraps. */
+static void trace_wrap_retry_fixture(void){
+ enum {COUNT=2*TRACE_LEN+3};uint8_t code[2*COUNT];
+ TraceEntry expected[TRACE_LEN]={0};
+ memset(trace_ring,0,sizeof trace_ring);steps=trace_count=0;
+ image=code;base=0x400000;
+ for(unsigned i=0;i<COUNT;i++){
+  code[2*i]=0xeb;code[2*i+1]=0;
+  cflag=i&1;zflag=i>>1&1;sflag=i>>2&1;oflag=i>>3&1;
+  pflag=i>>4&1;aflag=i>>5&1;dflag=i>>6&1;
+  uint32_t start=base+2*i;ip=start;size=2*i+1;fault=0;
+  assert(!step()&&fault&&ip==start&&steps==i&&trace_count==i);
+  assert(!memcmp(trace_ring,expected,sizeof expected));
+  size=2*i+2;fault=0;
+  assert(step()&&!fault&&ip==start+2&&steps==i+1&&trace_count==i+1);
+  expected[i%TRACE_LEN]=(TraceEntry){start,start+2,0xeb,i&15};
+  assert(!memcmp(trace_ring,expected,sizeof expected));
+ }
+ image=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();trace_wrap_retry_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
