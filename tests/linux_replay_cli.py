@@ -59,6 +59,23 @@ def main():
             assert rejected.returncode == 2 and not rejected.stdout, (mib, budget, mode, rejected)
             assert b"Usage:" in rejected.stderr, rejected
         assert not missing.exists()
+        # Wrong arity must fail before accessing missing argv slots or inputs.
+        args = [str(missing), str(missing), "32", "100", "reference"]
+        for invalid in [args[:n] for n in range(5)] + [args + ["extra"], args + ["extra", "extra"]]:
+            rejected = subprocess.run(command + invalid, capture_output=True, timeout=30)
+            assert rejected.returncode == 2 and not rejected.stdout, rejected
+            assert b"Usage:" in rejected.stderr, rejected
+        # Inclusive numeric limits, leading zeros and both modes must reach
+        # input validation (no guest RAM allocation with an absent kernel).
+        for mib in ("32", "1024", "00032"):
+            for budget in ("1", "2000000000", "00001"):
+                for mode in ("reference", "native"):
+                    rejected = subprocess.run(command + [str(missing), "-", mib, budget, mode],
+                                              capture_output=True, timeout=30)
+                    assert rejected.returncode == 2 and not rejected.stdout, rejected
+                    assert b"Unsupported or invalid relocatable bzImage/initrd" in rejected.stderr, rejected
+                    assert b"Usage:" not in rejected.stderr, rejected
+        assert not missing.exists()
         empty.write_bytes(b"")
         with oversized.open("wb") as stream:
             stream.truncate(32 * 1024 * 1024 + 1)
