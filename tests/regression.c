@@ -819,4 +819,17 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Per-channel rounded multiplication must not leak into adjacent ARGB lanes. */
+static void texture_modulation_matrix(void){
+ for(unsigned lane=0;lane<4;lane++)for(unsigned a=0;a<256;a++)for(unsigned b=0;b<256;b++){
+  unsigned shift=lane*8;
+  uint32_t mask=UINT32_C(255)<<shift;
+  uint32_t left=(UINT32_C(0x7f40c020)&~mask)|((uint32_t)a<<shift);
+  uint32_t right=(UINT32_C(0xff0000ff)&~mask)|((uint32_t)b<<shift);
+  unsigned product=a*b,expected=product/255+(product%255>=128);
+  uint32_t want=(UINT32_C(0x7f000020)&~mask)|((uint32_t)expected<<shift);
+  assert(texture_modulate(left,right)==want);
+  assert(texture_modulate(right,left)==want);
+ }
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());texture_modulation_matrix();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
