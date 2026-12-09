@@ -571,3 +571,42 @@ class ExpandedTaskLimit(unittest.TestCase):
         self.assertEqual(q["requests"], 10000)
         self.assertEqual(q["task_count"], 2)
         self.assertTrue(all(t["selectors"] == ["shift.h"] for t in q["tasks"]))
+
+class ArtifactQueueIndex(unittest.TestCase):
+    class CountedPaths(list):
+        scans = 0
+
+        def __iter__(self):
+            self.scans += 1
+            return super().__iter__()
+
+    def test_one_inventory_scan_preserves_exact_paths_and_basenames(self):
+        paths = self.CountedPaths(["shift.h", "a/shift.h", "b/shift.h",
+                                   "b/other.h", "dir/é.h", "a/shift.h"])
+        requests = [{"isa": "any", "kind": "artifact", "value": v}
+                    for v in ("shift.h", "a/shift.h", "b/other.h", "é.h",
+                              "missing.h", "shift.h")]
+        q = build_queue(requests, {}, paths, REGISTRY, {}, "runtime-a")
+        self.assertEqual(paths.scans, 1)
+        self.assertEqual(q["requests"], 6)
+        self.assertEqual(q["task_count"], 6)
+        self.assertEqual(q["runtime_admitted"], 0)
+        self.assertEqual({item["target"]: item["selectors"] for item in q["tasks"]}, {
+            "shift.h": ["shift.h"],
+            "a/shift.h": ["a/shift.h", "shift.h"],
+            "b/shift.h": ["shift.h"],
+            "b/other.h": ["b/other.h"],
+            "dir/é.h": ["é.h"],
+            "missing.h": ["missing.h"],
+        })
+        self.assertEqual({item["target"]: item["status"] for item in q["tasks"]}["missing.h"],
+                         "unknown")
+        self.assertEqual(q, build_queue(list(reversed(requests)), {},
+                                        list(reversed(paths)), REGISTRY, {}, "runtime-a"))
+
+    def test_helper_only_does_not_index_artifacts(self):
+        paths = self.CountedPaths(["a/shift.h"])
+        q = build_queue([{"isa": "rv64", "kind": "helper", "value": "unknown"}],
+                        {}, paths, REGISTRY, {}, "runtime-a")
+        self.assertEqual(paths.scans, 0)
+        self.assertEqual(q["task_count"], 1)
