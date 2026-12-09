@@ -260,6 +260,83 @@ class SpirvGrammarTests(unittest.TestCase):
                     self.assertTrue(message.isprintable())
                     message.encode("utf-8")
 
+    def test_unknown_capability_diagnostics_escape_names_and_location(self) -> None:
+        for target in ("instruction", "enumerant"):
+            for bad_location in (False, True):
+                for name in ("x\nline", "\r", "\x1b", "\u202e", "\u2028", "\x00", "\t", "\x7f", "\u200b", "Ordinary", "日本語"):
+                    raw = copy.deepcopy(self.raw)
+                    if target == "instruction":
+                        item = raw["instructions"][1]
+                        if bad_location:
+                            item["opname"] = "Op\nBad"
+                        where = item["opname"] + ".capabilities"
+                    else:
+                        kind = next(item for item in raw["operand_kinds"] if item["kind"] == "MemoryAccess")
+                        item = kind["enumerants"][1]
+                        if bad_location:
+                            item["enumerant"] = "Volatile\u202e"
+                        where = kind["kind"] + "." + item["enumerant"] + ".capabilities"
+                    item["capabilities"] = ["Shader", name]
+                    with self.subTest(target=target, bad_location=bad_location, name=repr(name)):
+                        with self.assertRaises(SpirvFormatError) as raised:
+                            normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                        location = where if where.isprintable() else repr(where)
+                        rendered = name if name.isprintable() else repr(name)
+                        message = str(raised.exception)
+                        self.assertEqual(message, f"{location}: unknown capabilities: {rendered}")
+                        self.assertTrue(message.isprintable())
+                        message.encode("utf-8")
+                        item["capabilities"] = ["Shader"]
+                        normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+        raw = copy.deepcopy(self.raw)
+        raw["instructions"][1]["capabilities"] = ["z", "a", "Shader"]
+        with self.assertRaisesRegex(SpirvFormatError, "unknown capabilities: a, z$"):
+            normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+
+    def test_unknown_operand_kind_and_base_diagnostics_escape_controls(self) -> None:
+        values = ("x\nline", "\r", "\x1b", "\u202e", "\u2028", "\x00",
+                  "\t", "\x7f", "\u200b", "Ordinary", "日本語")
+        for name in values:
+            rendered = name if name.isprintable() else repr(name)
+            for bad_location in (False, True):
+                for target in ("operand", "parameter", "base"):
+                    raw = copy.deepcopy(self.raw)
+                    if target == "operand":
+                        item = raw["instructions"][1]
+                        if bad_location:
+                            item["opname"] = "Op\nBad"
+                        item["operands"][0]["kind"] = name
+                        where = item["opname"] + ".operands[0]"
+                        error = "unknown operand kind"
+                        repair = lambda: item["operands"][0].update(kind="IdResultType")
+                    elif target == "parameter":
+                        kind = next(item for item in raw["operand_kinds"] if item["kind"] == "MemoryAccess")
+                        item = kind["enumerants"][1]
+                        if bad_location:
+                            item["enumerant"] = "Volatile\u202e"
+                        item["parameters"][0]["kind"] = name
+                        where = kind["kind"] + "." + item["enumerant"] + ".parameters[0]"
+                        error = "unknown operand kind"
+                        repair = lambda: item["parameters"][0].update(kind="IdRef")
+                    else:
+                        item = next(item for item in raw["operand_kinds"] if item["kind"] == "PairIdRefIdRef")
+                        if bad_location:
+                            item["kind"] = "Pair\nBad"
+                        item["bases"][0] = name
+                        where = f"operand kind {item['kind']}.bases[0]"
+                        error = "unknown kind"
+                        repair = lambda: item["bases"].__setitem__(0, "IdRef")
+                    with self.subTest(name=repr(name), target=target, bad_location=bad_location):
+                        with self.assertRaises(SpirvFormatError) as caught:
+                            normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                        location = where if where.isprintable() else repr(where)
+                        message = str(caught.exception)
+                        self.assertEqual(message, f"{location}: {error} {rendered}")
+                        self.assertTrue(message.isprintable())
+                        message.encode("utf-8")
+                        repair()
+                        normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+
     def test_unknown_operand_kind_is_rejected(self) -> None:
         raw = copy.deepcopy(self.raw)
         raw["instructions"][1]["operands"][0]["kind"] = "NotARealKind"
