@@ -452,7 +452,8 @@ def normalize_grammar(
         _check_keys(item, {"tag"}, {"heading"}, where)
         tag = _require_string(item["tag"], f"{where}.tag")
         if tag in printing_tags:
-            raise SpirvFormatError(f"{where}: duplicate printing-class tag {tag}")
+            rendered = tag if tag.isprintable() else repr(tag)
+            raise SpirvFormatError(f"{where}: duplicate printing-class tag {rendered}")
         printing_tags.add(tag)
         heading = None
         if "heading" in item:
@@ -529,8 +530,12 @@ def normalize_grammar(
             f"opcode {opcode}",
         )
         if instruction["class"] not in printing_tags:
+            name = str(instruction["opname"])
+            tag = str(instruction["class"])
+            name = name if name.isprintable() else repr(name)
+            tag = tag if tag.isprintable() else repr(tag)
             raise SpirvFormatError(
-                f"{instruction['opname']}: unknown printing class {instruction['class']}"
+                f"{name}: unknown printing class {tag}"
             )
 
     def validate_descriptor(descriptor: dict[str, object], where: str) -> None:
