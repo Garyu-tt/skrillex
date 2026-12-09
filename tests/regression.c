@@ -874,4 +874,41 @@ static void byte_incdec_restart_fixture(void){
  }
  image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();unbacked_memory_fixture();byte_incdec_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Unbacked operand and instruction-fetch helpers must fault and permit retry. */
+static void unbacked_access_fixture(void){
+ uint8_t data[16],saved[16],*s=malloc(STACKSIZE),*h=malloc(HEAPSIZE);
+ assert(s&&h);
+ uint8_t *old_image=image,*old_stack=stack,*old_heap=heap;
+ uint32_t old_base=base,old_size=size,old_ip=ip,old_regs[8];int old_fault=fault;
+ memcpy(old_regs,r,sizeof old_regs);
+ base=0x400000;size=sizeof data;image=data;stack=s;heap=h;
+ uint8_t **slots[]={&image,&stack,&heap};
+ const uint32_t addresses[]={base+4,BASESTACK+4,HEAPBASE+4};
+ for(unsigned k=0;k<3;k++){
+  uint8_t *backing=*slots[k];uint32_t addr=addresses[k];Operand o={0,0,addr};
+  for(unsigned j=0;j<16;j++)saved[j]=(uint8_t)(0x10+j);
+  memcpy(backing,saved,sizeof saved);*slots[k]=NULL;
+  fault=0;assert(get8(o)==0&&fault);
+  fault=0;assert(get16(o)==0&&fault);
+  fault=0;assert(read32(addr)==0&&fault);
+  fault=0;put8(o,0xff);assert(fault);
+  fault=0;put16(o,0xffff);assert(fault);
+  fault=0;write32(addr,UINT32_MAX);assert(fault);
+  fault=0;ip=addr;assert(byte()==0&&fault&&ip==addr);
+  fault=0;ip=addr;assert(imm()==0&&fault&&ip==addr);
+  assert(!memcmp(backing,saved,sizeof saved)&&!memcmp(r,old_regs,sizeof old_regs));
+  *slots[k]=backing;
+  fault=0;assert(get8(o)==0x14&&!fault);
+  fault=0;assert(get16(o)==0x1514&&!fault);
+  fault=0;assert(read32(addr)==0x17161514u&&!fault);
+  fault=0;ip=addr;assert(byte()==0x14&&!fault&&ip==addr+1);
+  fault=0;ip=addr;assert(imm()==0x17161514u&&!fault&&ip==addr+4);
+  fault=0;put8(o,0x81);saved[4]=0x81;assert(!fault&&!memcmp(backing,saved,sizeof saved));
+  fault=0;put16(o,0x9234);saved[4]=0x34;saved[5]=0x92;assert(!fault&&!memcmp(backing,saved,sizeof saved));
+  fault=0;write32(addr,0xabcdef01u);saved[4]=1;saved[5]=0xef;saved[6]=0xcd;saved[7]=0xab;
+  assert(!fault&&!memcmp(backing,saved,sizeof saved)&&!memcmp(r,old_regs,sizeof old_regs));
+ }
+ image=old_image;stack=old_stack;heap=old_heap;base=old_base;size=old_size;ip=old_ip;fault=old_fault;
+ free(s);free(h);
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();unbacked_memory_fixture();byte_incdec_restart_fixture();unbacked_access_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
