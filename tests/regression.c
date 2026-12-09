@@ -900,4 +900,33 @@ static void guest_address_narrow_operand_fixture(void){
  }
  image=saved_image;base=saved_base;size=saved_size;fault=saved_fault;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();unbacked_memory_fixture();guest_address_limit_fixture();guest_address_io_fixture();guest_address_narrow_operand_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* A failed access must not consume instruction bytes; remapping permits retry. */
+static void unbacked_access_retry_fixture(void){
+ uint8_t data[16],expected[16];
+ uint8_t *saved_image=image,*saved_stack=stack,*saved_heap=heap;
+ uint32_t saved_base=base,saved_size=size,saved_ip=ip;int saved_fault=fault;
+ image=stack=heap=NULL;base=0x400000;size=sizeof data;
+ uint8_t **regions[]={&image,&stack,&heap};
+ const uint32_t starts[]={base,BASESTACK,HEAPBASE};
+ for(unsigned region=0;region<3;region++)for(unsigned offset=0;offset<=sizeof data-4;offset++){
+  uint32_t address=starts[region]+offset;
+  for(unsigned j=0;j<sizeof data;j++)data[j]=(uint8_t)(0x41+3*j);
+  memcpy(expected,data,sizeof data);
+  uint32_t value=(uint32_t)data[offset]|(uint32_t)data[offset+1]<<8|(uint32_t)data[offset+2]<<16|(uint32_t)data[offset+3]<<24;
+  fault=0;assert(read32(address)==0&&fault);
+  fault=0;write32(address,0x78563412u);assert(fault);
+  fault=0;ip=address;assert(byte()==0&&fault&&ip==address);
+  fault=0;ip=address;assert(imm()==0&&fault&&ip==address);
+  assert(memcmp(data,expected,sizeof data)==0);
+  *regions[region]=data;
+  fault=0;assert(read32(address)==value&&!fault);
+  fault=0;ip=address;assert(byte()==expected[offset]&&!fault&&ip==address+1);
+  fault=0;ip=address;assert(imm()==value&&!fault&&ip==address+4);
+  fault=0;write32(address,0x78563412u);assert(!fault);
+  expected[offset]=0x12;expected[offset+1]=0x34;expected[offset+2]=0x56;expected[offset+3]=0x78;
+  assert(memcmp(data,expected,sizeof data)==0);
+  *regions[region]=NULL;
+ }
+ image=saved_image;stack=saved_stack;heap=saved_heap;base=saved_base;size=saved_size;ip=saved_ip;fault=saved_fault;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();unbacked_memory_fixture();guest_address_limit_fixture();guest_address_io_fixture();guest_address_narrow_operand_fixture();unbacked_access_retry_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
