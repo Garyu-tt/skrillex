@@ -408,6 +408,34 @@ static void verify_initrd_rounded_padding(void) {
         entries[1].type = SKR_LINUX_E820_RESERVED;
         expect_options_failure(file, entries, 2, &options);
     }
+    /* Extend the last range beyond the rounded end so a final-byte hole
+       leaves a valid nonempty E820 entry, not an invalid zero-sized one. */
+    SkrLinuxE820Entry tail[] = {
+        {.address = options.initrd_address, .size = rounded_end - options.initrd_address - 1,
+         .type = SKR_LINUX_E820_RAM},
+        {.address = rounded_end - 1, .size = 2, .type = SKR_LINUX_E820_RAM}
+    };
+    assert(skr_linux_bzimage_build_zero_page_options(
+               file, HEADER_END, sizeof file, tail, 2, &options, page) ==
+           SKR_LINUX_BZIMAGE_OK);
+    assert(get_le32(page + INITRD_ADDRESS) == options.initrd_address);
+    assert(get_le32(page + INITRD_SIZE) == options.initrd_size);
+    ++tail[1].address;
+    --tail[1].size;
+    expect_options_failure(file, tail, 2, &options);
+    --tail[1].address;
+    ++tail[1].size;
+    tail[1].type = SKR_LINUX_E820_RESERVED;
+    expect_options_failure(file, tail, 2, &options);
+    /* Reserved memory strictly beyond the span is harmless. */
+    ++tail[0].size;
+    ++tail[1].address;
+    --tail[1].size;
+    assert(skr_linux_bzimage_build_zero_page_options(
+               file, HEADER_END, sizeof file, tail, 2, &options, page) ==
+           SKR_LINUX_BZIMAGE_OK);
+    assert(get_le32(page + INITRD_ADDRESS) == options.initrd_address);
+    assert(get_le32(page + INITRD_SIZE) == options.initrd_size);
 }
 
 static void verify_invalid_initrd_options(void) {
