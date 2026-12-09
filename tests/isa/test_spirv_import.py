@@ -279,6 +279,54 @@ class SpirvGrammarTests(unittest.TestCase):
         self.assertEqual(alias["id"], "spirv:opcode:5")
         self.assertEqual(len(self.catalog["instructions"]), 2)
 
+    def test_enumerant_word_range_and_numeric_identity(self) -> None:
+        digest = str(self.source["grammar_sha256"])
+        for index, value, numeric in (
+            (0, 0, 0), (0, "0x0", 0),
+            (1, 1, 1), (1, "1", 1), (1, "0x0001", 1),
+            (1, 0xFFFFFFFF, 0xFFFFFFFF),
+            (1, "4294967295", 0xFFFFFFFF), (1, "0xffffffff", 0xFFFFFFFF),
+        ):
+            with self.subTest(value=value):
+                raw = copy.deepcopy(self.raw)
+                item = raw["operand_kinds"][4]["enumerants"][index]
+                item["value"] = value
+                catalog = normalize_grammar(raw, self.source, digest)
+                target = next(kind for kind in catalog["operand_kinds"]
+                              if kind["kind"] == "MemoryAccess")
+                normalized = next(entry for entry in target["enumerants"]
+                                  if entry["enumerant"] == item["enumerant"])
+                self.assertEqual(normalized["value"], value)
+                self.assertIs(type(normalized["value"]), type(value))
+                self.assertEqual(normalized["numeric_value"], numeric)
+                self.assertEqual(normalized["id"], f"spirv:enumerant:MemoryAccess:{numeric}")
+                if index == 1:
+                    alias = catalog["enumerant_name_index"]["MemoryAccess.VolatileKHR"]
+                    self.assertEqual(alias["id"], normalized["id"])
+                    self.assertEqual(alias["numeric_value"], numeric)
+                # Identical numeric values in distinct kinds are not collisions.
+                self.assertEqual(catalog["enumerant_name_index"]["Capability.Shader"]["numeric_value"], 1)
+
+        for value in (True, False, None, 1.0, -1, "-1", 0x100000000,
+                      "0x100000000", "4294967296", "not-an-int", ""):
+            with self.subTest(invalid=value):
+                raw = copy.deepcopy(self.raw)
+                raw["operand_kinds"][4]["enumerants"][1]["value"] = value
+                with self.assertRaisesRegex(
+                    SpirvFormatError,
+                    r"operand_kinds\[4\]\.enumerants\[1\]\.value",
+                ):
+                    normalize_grammar(raw, self.source, digest)
+
+        for first in (1, "1", "0x0001"):
+            for second in (1, "1", "0x0001"):
+                with self.subTest(first=first, second=second):
+                    raw = copy.deepcopy(self.raw)
+                    entries = raw["operand_kinds"][4]["enumerants"]
+                    entries[0]["value"], entries[1]["value"] = first, second
+                    with self.assertRaisesRegex(SpirvFormatError, "duplicate numeric value 1"):
+                        normalize_grammar(raw, self.source, digest)
+
     def test_enumerant_alias_resolves_to_one_numeric_record(self) -> None:
         canonical = self.catalog["enumerant_name_index"]["MemoryAccess.Volatile"]
         alias = self.catalog["enumerant_name_index"]["MemoryAccess.VolatileKHR"]
