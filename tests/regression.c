@@ -45,6 +45,8 @@ static void carry_alu8_matrix(void){
  * nibble, byte, word and signed/unsigned boundaries using native int64_t. */
 static void carry_alu_wide_matrix(void){
  unsigned old[]={zflag,sflag,cflag,oflag,pflag,aflag,dflag};
+ /* The word helper must ignore both operands' upper halves, including carry/borrow. */
+ const uint32_t upper[]={0,UINT32_C(0x00010000),UINT32_C(0x80000000),UINT32_C(0xffff0000)};
  for(unsigned width=16;width<=32;width*=2){
   uint32_t mask=width==16?UINT32_C(0xffff):UINT32_MAX,sign=UINT32_C(1)<<(width-1);
   uint32_t values[]={0,1,0xe,0xf,0x10,0x7f,0x80,0xff,0x100,0x7fff,0x8000,sign-1,sign,sign+1,mask-1,mask};
@@ -57,9 +59,9 @@ static void carry_alu_wide_matrix(void){
    uint32_t v=(uint32_t)raw&mask;
    unsigned parity=1;for(unsigned bit=0;bit<8;bit++)parity^=(v>>bit)&1;
    unsigned cf=raw<0||raw>(int64_t)mask,of=signed_raw<-(int64_t)sign||signed_raw>=(int64_t)sign,af=nibble<0||nibble>15;
-   for(unsigned df=0;df<2;df++){
+   for(unsigned df=0;df<2;df++)for(unsigned hi=0;hi<(width==16?4u:1u);hi++)for(unsigned hj=0;hj<(width==16?4u:1u);hj++){
     cflag=carry;oflag=!of;aflag=!af;zflag=v!=0;sflag=!(v&sign);pflag=!parity;dflag=df;
-    assert((width==16?alu16(g,a,b):alu(g,a,b))==v);
+    assert((width==16?alu16(g,a|upper[hi],b|upper[hj]):alu(g,a,b))==v);
     assert(cflag==cf&&oflag==of&&aflag==af&&zflag==(v==0)&&sflag==!!(v&sign)&&pflag==parity&&dflag==df);
    }
   }
