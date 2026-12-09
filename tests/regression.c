@@ -3,6 +3,7 @@
 #include "../source/main.c"
 #undef main
 #include <assert.h>
+#include <math.h>
 /* Nonzero masked full-width ROL/ROR update CF even when data is unchanged.
  * Full-ring RCL/RCR and a masked zero count leave CF unchanged. */
 static void rotate_full_width_fixture(void){
@@ -819,4 +820,17 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Test the binary64 helper contract, not extended-precision x87 semantics. */
+static void fp_arith_contract_fixture(void){
+ const double values[]={-8,-2,-0.0,0.0,0.5,2,8};
+ for(unsigned g=0;g<9;g++)for(unsigned i=0;i<7;i++)for(unsigned j=0;j<7;j++){
+  double a=values[i],b=values[j],out=123.25,expected=0;
+  int valid=g==0||g==1||g==4||g==5||(g==6&&b!=0)||(g==7&&a!=0);
+  if(valid){
+   switch(g){case 0:expected=a+b;break;case 1:expected=a*b;break;case 4:expected=a-b;break;case 5:expected=b-a;break;case 6:expected=a/b;break;case 7:expected=b/a;break;}
+   assert(fp_arith(g,a,b,&out)==1&&out==expected);
+   if(expected==0)assert(!!signbit(out)==!!signbit(expected));
+  }else assert(fp_arith(g,a,b,&out)==0&&out==123.25);
+ }
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());fp_arith_contract_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
