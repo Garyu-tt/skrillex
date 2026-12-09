@@ -826,18 +826,23 @@ static void x87_fidiv_memory_fixture(void){
  uint8_t code[12];image=code;base=0x400000;size=sizeof code;
  const int32_t divisors[]={-32768,-2,-1,0,1,2,32767,INT32_MIN,INT32_MAX};
  const double values[8]={0,-2,4,-8,16,-32,64,-128};
+ unsigned *flags[]={&zflag,&sflag,&cflag,&oflag,&pflag,&aflag,&dflag},old[7];
+ for(unsigned j=0;j<7;j++)old[j]=*flags[j];
  for(unsigned width=2;width<=4;width*=2)for(unsigned group=6;group<=7;group++)
  for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)
- for(unsigned k=0;k<(width==2?7u:9u);k++)for(unsigned short_read=0;short_read<2;short_read++){
-  unsigned op=width==2?0xde:0xda;
+ for(unsigned k=0;k<(width==2?7u:9u);k++)for(unsigned location=0;location<3;location++){
+  unsigned op=width==2?0xde:0xda,short_read=location==2;
+  unsigned offset=location==0?4:sizeof code-width+short_read;
   uint32_t bits=(uint32_t)divisors[k];
   memset(code,0xa5,sizeof code);code[0]=(uint8_t)(group<<3);
-  for(unsigned j=0;j<width;j++)code[4+j]=(uint8_t)(bits>>(8*j));
+  for(unsigned j=0;j<width&&offset+j<sizeof code;j++)code[offset+j]=(uint8_t)(bits>>(8*j));
   uint8_t saved[sizeof code];memcpy(saved,code,sizeof code);
   fp_top=top;fp_mask=mask;fp_status=0x4100;fp_control=0x37f;
   memcpy(fp,values,sizeof fp);
   for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
-  r[0]=short_read?base+sizeof code-width+1:base+4;ip=base;fault=0;
+  r[0]=base+offset;ip=base;fault=0;
+  unsigned flag_bits=(mask^k^top^group^location)&127u;
+  for(unsigned j=0;j<7;j++)*flags[j]=(flag_bits>>j)&1u;
   uint32_t registers[8];memcpy(registers,r,sizeof r);
   double expected[8];memcpy(expected,values,sizeof expected);
   double numerator=group==6?values[top]:(double)divisors[k];
@@ -847,7 +852,9 @@ static void x87_fidiv_memory_fixture(void){
   assert(fp_step(op,0)==ok&&!!fault==short_read&&ip==base+1);
   assert(!memcmp(fp,expected,sizeof fp)&&!memcmp(code,saved,sizeof code));
   assert(!memcmp(r,registers,sizeof r)&&fp_top==top&&fp_mask==mask&&fp_status==0x4100&&fp_control==0x37f);
+  for(unsigned j=0;j<7;j++)assert(*flags[j]==((flag_bits>>j)&1u));
  }
+ for(unsigned j=0;j<7;j++)*flags[j]=old[j];
  memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
  memset(r,0,sizeof r);image=NULL;size=0;fault=0;
 }
