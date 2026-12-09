@@ -402,7 +402,28 @@ static void resource_byte_fixture(void){
   assert(guard[0]==0x5a&&guard[sizeof guard-1]==0x5a);
  }
 }
+static void resource_atomic_output_fixture(void){
+ const char*prefixes[]={"","c:\\GAMES\\Grand Theft Auto San Andreas\\"};
+ const char*bad[]={"ok/../x","ok/CON.txt","ok/x:stream","ok//x","ok/x.","ok/x ","ok/ x","ok/x/","ok/CONIN$"};
+ const char*good="ok/sub/file.bin";char raw[128],guard[64];
+ for(unsigned p=0;p<2;p++){
+  for(unsigned j=0;j<sizeof bad/sizeof bad[0];j++){
+   snprintf(raw,sizeof raw,"%s%s",prefixes[p],bad[j]);memset(guard,0x5a,sizeof guard);
+   assert(!resource_path(raw,guard+1,sizeof guard-2));
+   for(unsigned k=0;k<sizeof guard;k++)assert(guard[k]==0x5a);
+  }
+  snprintf(raw,sizeof raw,"%s%s",prefixes[p],good);
+  for(unsigned cap=0;cap<=strlen(good)+2;cap++){
+   memset(guard,0x5a,sizeof guard);int ok=cap>strlen(good);
+   assert(resource_path(raw,guard+1,cap)==ok);
+   if(ok)assert(!strcmp(guard+1,good));
+   for(unsigned k=ok?(unsigned)strlen(good)+2:0;k<sizeof guard;k++)assert(guard[k]==0x5a);
+   assert(guard[0]==0x5a);
+  }
+ }
+}
 static void file_fixture(void){
+ resource_atomic_output_fixture();
  resource_byte_fixture();
  resource_capacity_fixture();
  resource_prefixed_capacity_fixture();
