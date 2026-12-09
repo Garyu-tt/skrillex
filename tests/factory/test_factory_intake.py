@@ -701,3 +701,45 @@ class FamilySelectors(unittest.TestCase):
                         build_queue([], {}, [], registry, {}, "runtime-a")
         self.assertEqual(lookup("66 c1 eb 04", REGISTRY), ["amd64.group2.immediate-register"])
         self.assertEqual(lookup("90", {**REGISTRY, "families": []}), [])
+
+
+class ShiftProofShape(unittest.TestCase):
+    def test_receipt_shape(self):
+        from tools.factory_intake import validate_shift_proof
+        rule = {"templates": 1344, "logical_sha256": "a" * 64}
+        meta = {"counts": {"model_proven": 1344}, "logical_sha256": "a" * 64,
+                "usir_semantics_sha256": "b" * 64, "native_emitter_sha256": "c" * 64}
+        proof = {"metadata": meta, "blocked": []}
+        self.assertEqual(validate_shift_proof(proof, rule), meta)
+        bad = [None, [], {}, {"metadata": []}, {"metadata": meta}]
+        bad += [{**proof, "blocked": v} for v in (None, False, 0, "", {}, ["blocked"])]
+        bad += [{**proof, "metadata": {**meta, "counts": v}} for v in
+                (None, [], {}, {"model_proven": 1344.0}, {"model_proven": True},
+                 {"model_proven": 1343}, {"model_proven": 1344, "other": 0})]
+        for key in ("logical_sha256", "usir_semantics_sha256", "native_emitter_sha256"):
+            bad += [{**proof, "metadata": {**meta, key: v}} for v in
+                    (None, 1, "A" * 64, "a" * 63, "g" * 64)]
+        bad += [{**proof, "metadata": {**meta, "logical_sha256": "d" * 64}}]
+        for value in bad:
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                validate_shift_proof(value, rule)
+        for v in (None, True, 1344.0, 0, -1, "1344"):
+            with self.subTest(templates=v), self.assertRaises(ValueError):
+                validate_shift_proof(proof, {**rule, "templates": v})
+
+
+class ShiftReceiptFilename(unittest.TestCase):
+    def test_filename(self):
+        from pathlib import Path
+        from unittest.mock import patch
+        from tools.factory_intake import read_shift_proof
+        for v in (None, False, [], {}, "", ".json", "../proof.json", "/proof.json",
+                  "a/b.json", "a\\b.json", "C:proof.json", "a\0.json", "a.json\n",
+                  "é.json", "a"*251+".json", "proof.txt"):
+            with self.subTest(v=v), patch("tools.factory_intake.read") as r:
+                with self.assertRaisesRegex(ValueError, "shift receipt filename"):
+                    read_shift_proof(Path("archive"), {"receipt": v})
+                r.assert_not_called()
+        with patch("tools.factory_intake.read", return_value={"ok": True}) as r:
+            self.assertEqual(read_shift_proof(Path("archive"), {"receipt": "r61-shift-summary.json"}), {"ok": True})
+            r.assert_called_once_with(Path("archive/r61-shift-summary.json"))
