@@ -701,22 +701,32 @@ static void verify_word_register_and_imm8(SkrX64RunMode mode) {
     };
     const unsigned offset = AND_BYTE_MEMORY;
     const uint64_t rip = CODE_VA + offset;
+    /* Every encoding at both privilege levels, with arithmetic flags and DF
+       independently cleared or set. AF after AND is architecturally undefined. */
     for (size_t n = 0; n < sizeof cases / sizeof cases[0]; ++n) {
-        Fixture fixture;
-        init_fixture(&fixture);
-        memcpy(fixture.control + offset, cases[n].code, cases[n].length);
-        SkrX64SystemState state = initial_state(n % 2 ? 3 : 0, rip);
-        state.rflags = ALU_INITIAL_RFLAGS;
-        state.registers[cases[n].reg] = cases[n].initial;
-        uint64_t registers[16];
-        memcpy(registers, state.registers, sizeof registers);
-        registers[cases[n].reg] = cases[n].expected;
-        SkrX64RunResult result;
-        assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
-        assert(result.instructions == 1 && state.rip == rip + cases[n].length);
-        assert(!memcmp(state.registers, registers, sizeof registers));
-        assert_byte_logic_flags(&state, cases[n].flags);
-        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks > 0);
+        for (unsigned cpl = 0; cpl <= 3; cpl += 3) {
+            for (unsigned seed = 0; seed < 4; ++seed) {
+                Fixture fixture;
+                init_fixture(&fixture);
+                memcpy(fixture.control + offset, cases[n].code, cases[n].length);
+                SkrX64SystemState state = initial_state(cpl, rip);
+                const uint64_t preserved = SKR_X64_INTERRUPT_RFLAGS_FIXED |
+                    SKR_X64_INTERRUPT_RFLAGS_IF | ((seed & 2) ? RFLAGS_DF : 0);
+                state.rflags = preserved | ((seed & 1) ? UINT64_C(0x8d5) : 0);
+                state.registers[cases[n].reg] = cases[n].initial;
+                uint64_t registers[16];
+                memcpy(registers, state.registers, sizeof registers);
+                registers[cases[n].reg] = cases[n].expected;
+                SkrX64RunResult result;
+                assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+                assert(result.instructions == 1 && state.rip == rip + cases[n].length);
+                assert(!memcmp(state.registers, registers, sizeof registers));
+                assert((state.rflags & ~UINT64_C(0x10)) == (preserved | cases[n].flags));
+                assert(state.defined_flags == (SKR_X64_SYSTEM_DEFINED_FLAGS &
+                    ~(UINT64_C(1) << USIR_FLAG_AUXILIARY)));
+                if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks > 0);
+            }
+        }
     }
 }
 
