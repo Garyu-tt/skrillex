@@ -190,6 +190,30 @@ static void check_efi_relocations(void) {
     assert(!memcmp(image.bytes + 0x4001, expected, 8));
     skr_pe64_free(&image);
 
+    /* Fail after the first block already relocated .text in the private
+     * allocation. Neither the source file nor the caller's output may change. */
+    const uint16_t bad_second[] = {0x3001, 0xa259};
+    const SkrPe64Status late_status[] = {SKR_PE64_UNSUPPORTED, SKR_PE64_INVALID_FORMAT};
+    uint8_t original[sizeof file], output_before[sizeof image];
+    for (size_t i = 0; i < sizeof bad_second / sizeof bad_second[0]; ++i) {
+        put_le(block + 20, bad_second[i], 2);
+        memcpy(original, file, sizeof file);
+        memcpy(output_before, &image, sizeof image);
+        assert(skr_pe64_load_efi_application(file, sizeof file, &image) == late_status[i]);
+        assert(!memcmp(file, original, sizeof file));
+        assert(!memcmp(&image, output_before, sizeof image));
+
+        put_le(block + 20, 0xa001, 2);
+        memcpy(original, file, sizeof file);
+        assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_OK);
+        assert(!memcmp(file, original, sizeof file));
+        put_le(expected, image.base + 0x4001, 8);
+        assert(!memcmp(image.bytes + CODE_RVA + 1, expected, 8));
+        put_le(expected, image.base + CODE_RVA, 8);
+        assert(!memcmp(image.bytes + 0x4001, expected, 8));
+        skr_pe64_free(&image);
+    }
+
     put_le(block + 8, 0xa005, 2); /* crosses the end of .text */
     assert(skr_pe64_load_efi_application(file, sizeof file, &image) == SKR_PE64_INVALID_FORMAT);
     put_le(block + 8, 0x3001, 2);
