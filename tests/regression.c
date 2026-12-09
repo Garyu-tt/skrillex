@@ -459,6 +459,21 @@ static void file_fixture(void){
     ip=base+0x20;last_error=0x87654321u;unsigned calls=api_calls;
     assert(api_call(entry,direct)==1&&!fault&&r[0]==live&&r[4]==BASESTACK+STACKSIZE&&api_calls==calls+1);
     assert(read32(out)==(live?(k==1?7u:3u):0xdeadbeefu)&&last_error==(live?0x87654321u:6u)&&ip==base+(direct?0x20:0x10));
+    /* The output may alias either argument slot, but not the return address. */
+    for(unsigned alias=0;alias<2;alias++){
+     uint32_t frame=BASESTACK+STACKSIZE-(direct?8:12),args=frame+(direct?0:4);
+     uint32_t output=args+4*alias,expected=live?(k==1?7u:3u):(alias?output:handle);
+     r[4]=frame;if(!direct)write32(frame,base+0x10);
+     write32(args,handle);write32(args+4,output);
+     r[0]=0x12345678u;ip=base+0x20;last_error=0x87654321u;
+     uint32_t saved[8];memcpy(saved,r,sizeof saved);unsigned call_count=api_calls;
+     saved[0]=live;saved[4]=BASESTACK+STACKSIZE;
+     assert(!fault&&api_call(entry,direct)==1&&!fault&&!memcmp(saved,r,sizeof saved));
+     assert(read32(output)==expected&&read32(args+4*(1-alias))==(alias?handle:output));
+     assert(direct||read32(frame)==base+0x10);
+     assert(ip==base+(direct?0x20:0x10)&&last_error==(live?0x87654321u:6u)&&api_calls==call_count+1);
+     assert(!memcmp(before_live,std_live,sizeof before_live));
+    }
    }
    for(unsigned location=0;location<2;location++){
     uint32_t addr=location?BASESTACK:base,a=read32(addr),b=read32(addr+4);
