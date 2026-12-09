@@ -887,4 +887,43 @@ static void moffs_fault_fixture(void){
  }
  image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();moffs16_fixture();moffs_fault_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Exercise the actual TEB backing array, including the final legal start
+ * and the first crossing access. Distinct bytes detect endian/width errors. */
+static void moffs_teb_boundary_fixture(void){
+ uint8_t code[8],saved_code[8],saved_teb[sizeof teb],expected[sizeof teb];
+ memcpy(saved_teb,teb,sizeof teb);image=code;base=0x400000;size=sizeof code;stack=NULL;heap=NULL;
+ for(unsigned prefix=0;prefix<3;prefix++)for(unsigned op=0xa0;op<=0xa3;op++){
+  unsigned width=(op&1)?(prefix?2:4):1,offset=prefix?3:2;
+  for(unsigned crossing=0;crossing<2;crossing++)for(unsigned seed=0;seed<128;seed++){
+   memset(code,0x90,sizeof code);code[0]=prefix==2?0x66:0x64;
+   if(prefix)code[1]=prefix==2?0x64:0x66;
+   code[offset-1]=(uint8_t)op;
+   uint32_t disp=(uint32_t)sizeof teb-width+crossing;
+   for(unsigned i=0;i<4;i++)code[offset+i]=(uint8_t)(disp>>(8*i));
+   memcpy(saved_code,code,sizeof code);
+   for(unsigned i=0;i<sizeof teb;i++)teb[i]=(uint8_t)(i*37u+seed);
+   memcpy(expected,teb,sizeof teb);
+   for(unsigned i=0;i<8;i++)r[i]=0x76543210u+i;
+   uint32_t before[8];memcpy(before,r,sizeof before);
+   zflag=seed&1;sflag=seed>>1&1;cflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
+   unsigned old_steps=steps,old_count=trace_count;
+   TraceEntry old_ring[TRACE_LEN];memcpy(old_ring,trace_ring,sizeof old_ring);
+   ip=base;fault=0;
+   if(crossing){
+    assert(!step()&&fault&&ip==base);
+    assert(steps==old_steps&&trace_count==old_count&&!memcmp(old_ring,trace_ring,sizeof old_ring));
+   }else{
+    uint32_t value=0;for(unsigned i=0;i<width;i++)value|=(uint32_t)expected[disp+i]<<(8*i);
+    uint32_t mask=width==4?UINT32_MAX:(UINT32_C(1)<<(8*width))-1;
+    if(op<0xa2)before[0]=(before[0]&~mask)|value;
+    else for(unsigned i=0;i<width;i++)expected[disp+i]=(uint8_t)(before[0]>>(8*i));
+    assert(step()&&!fault&&ip==base+offset+4);
+    assert(steps==old_steps+1&&trace_count==old_count+1);
+   }
+   assert(!memcmp(r,before,sizeof before)&&!memcmp(code,saved_code,sizeof code)&&!memcmp(teb,expected,sizeof teb));
+   assert(zflag==(seed&1)&&sflag==(seed>>1&1)&&cflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+  }
+ }
+ memcpy(teb,saved_teb,sizeof teb);image=NULL;size=0;fault=0;dflag=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();moffs16_fixture();moffs_fault_fixture();moffs_teb_boundary_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
