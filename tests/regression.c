@@ -821,9 +821,11 @@ static void rep_scas_restart_fixture(void){
 }
 /* Lock down the existing synthetic IA-32 CPUID profile, not host capabilities. */
 static void ia32_cpuid_profile_fixture(void){
- uint8_t code[]={0x0f,0xa2,0x5a};image=code;base=0x400000;size=sizeof code;
+ uint8_t code[]={0x64,0x0f,0xa2,0x5a};base=0x400000;
  const uint32_t leaves[]={0,1,2,7,0x10000u,0x10001u,0x80000000u,UINT32_MAX};
  const uint32_t subleaves[]={0,1,0x80000000u,UINT32_MAX};
+ for(unsigned prefixed=0;prefixed<2;prefixed++){
+ image=code+!prefixed;size=sizeof code-!prefixed;
  for(unsigned l=0;l<sizeof leaves/sizeof leaves[0];l++)for(unsigned sub=0;sub<sizeof subleaves/sizeof subleaves[0];sub++)for(unsigned seed=0;seed<128;seed++){
   for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
   r[0]=leaves[l];r[1]=subleaves[sub];
@@ -833,11 +835,12 @@ static void ia32_cpuid_profile_fixture(void){
   memcpy(expected,l==0?leaf0:l==1?leaf1:unknown,sizeof leaf0);
   unsigned old_steps=steps,old_trace=trace_count;
   ip=base;fault=0;
-  assert(step()&&!fault&&ip==base+2&&!memcmp(r,expected,sizeof expected));
+  assert(step()&&!fault&&ip==base+2+prefixed&&!memcmp(r,expected,sizeof expected));
   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
-  assert(!memcmp(code,(uint8_t[]){0x0f,0xa2,0x5a},sizeof code));
+  assert(!memcmp(code,(uint8_t[]){0x64,0x0f,0xa2,0x5a},sizeof code));
   assert(steps==old_steps+1&&trace_count==old_trace+1);
-  TraceEntry entry=trace_ring[old_trace%TRACE_LEN];assert(entry.from==base&&entry.to==base+2&&entry.op==0x0f&&entry.flags==(seed&15));
+  TraceEntry entry=trace_ring[old_trace%TRACE_LEN];assert(entry.from==base&&entry.to==base+2+prefixed&&entry.op==0x0f&&entry.flags==(seed&15));
+ }
  }
  image=NULL;size=0;fault=0;
 }
