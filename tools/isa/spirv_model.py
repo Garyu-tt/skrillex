@@ -130,6 +130,8 @@ def _check_keys(
     optional: set[str],
     where: str,
 ) -> None:
+    if any(not isinstance(key, str) for key in value):
+        raise SpirvFormatError(f"{where} must contain only string keys")
     missing = sorted(required - value.keys())
     unexpected = sorted(value.keys() - required - optional)
     if missing:
