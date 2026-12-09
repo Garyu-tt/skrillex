@@ -571,3 +571,18 @@ class ExpandedTaskLimit(unittest.TestCase):
         self.assertEqual(q["requests"], 10000)
         self.assertEqual(q["task_count"], 2)
         self.assertTrue(all(t["selectors"] == ["shift.h"] for t in q["tasks"]))
+
+class BatchDuplicateDiagnostic(unittest.TestCase):
+    def test_duplicate_key_diagnostic_is_constant(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            for key in ("isa", "line\n\x1b[2J", "\ud800", "x" * 65536):
+                with self.subTest(key_length=len(key)):
+                    token = json.dumps(key)
+                    path.write_text('[{' + token + ':"a",' + token + ':"b"}]', encoding="utf-8")
+                    with self.assertRaises(ValueError) as error:
+                        read_batch(path)
+                    self.assertEqual(str(error.exception), "duplicate batch field")
+            valid = [{"isa": "rv64", "kind": "helper", "value": "fadd_d"}]
+            path.write_text(json.dumps(valid), encoding="utf-8")
+            self.assertEqual(read_batch(path), valid)
