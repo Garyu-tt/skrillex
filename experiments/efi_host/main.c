@@ -3,6 +3,7 @@
 #include "skrillex/pe64_image.h"
 #include "skrillex/x64_run.h"
 
+#include <errno.h>
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -239,13 +240,23 @@ done:
     return ok;
 }
 
+static int decimal_arg(const char *text, unsigned long *value) {
+    if (!*text) return 0;
+    for (const char *p = text; *p; ++p)
+        if (*p < '0' || *p > '9') return 0;
+    char *end;
+    errno = 0;
+    unsigned long parsed = strtoul(text,&end,10);
+    if (errno == ERANGE || *end) return 0;
+    *value = parsed;
+    return 1;
+}
+
 int main(int argc, char **argv) {
     if (argc < 3 || argc > 5) { fprintf(stderr,"usage: %s RAM-limit-KiB fixture.efi [arena-pages [step-budget]]\n",argv[0]); return 2; }
-    char *end;
     unsigned long arena_pages = 1;
     if (argc >= 4) {
-        arena_pages = strtoul(argv[3],&end,10);
-        if (!*argv[3] || *end || !arena_pages ||
+        if (!decimal_arg(argv[3],&arena_pages) || !arena_pages ||
             arena_pages > (SKR_PE64_EFI_RELOCATION_BASE - ARENA) / PAGE) {
             fprintf(stderr,"arena must fit between the stack and the image window\n");
             return 2;
@@ -253,16 +264,15 @@ int main(int argc, char **argv) {
     }
     unsigned long budget = DEFAULT_STEPS;
     if (argc == 5) {
-        budget = strtoul(argv[4],&end,10);
-        if (!*argv[4] || *end || !budget || budget > MAX_STEPS) {
+        if (!decimal_arg(argv[4],&budget) || !budget || budget > MAX_STEPS) {
             fprintf(stderr,"EFI step budget must be 1..%u\n",MAX_STEPS);
             return 2;
         }
     }
-    unsigned long limit = strtoul(argv[1],&end,10);
+    unsigned long limit;
     const unsigned overhead = (7u + (unsigned)arena_pages) * PAGE;
     const unsigned max_kib = (SKR_PE64_MAX_IMAGE_BYTES + overhead) / 1024;
-    if (!*argv[1] || *end || limit < 40 || limit > max_kib || limit * 1024 < overhead) {
+    if (!decimal_arg(argv[1],&limit) || limit < 40 || limit > max_kib || limit * 1024 < overhead) {
         fprintf(stderr,"EFI RAM limit must be 40..%u KiB\n",max_kib); return 2;
     }
     FILE *f = fopen(argv[2],"rb");
