@@ -701,3 +701,25 @@ class FamilySelectors(unittest.TestCase):
                         build_queue([], {}, [], registry, {}, "runtime-a")
         self.assertEqual(lookup("66 c1 eb 04", REGISTRY), ["amd64.group2.immediate-register"])
         self.assertEqual(lookup("90", {**REGISTRY, "families": []}), [])
+
+
+class RegistrySchemaAllEntrypoints(unittest.TestCase):
+    def test_invalid_schema_refused_in_lookup_queue_and_audit(self):
+        invalid = [{**REGISTRY, "schema": v} for v in
+                   (None, True, False, 1.0, 0, 2, "1", [], {})]
+        missing = copy.deepcopy(REGISTRY)
+        del missing["schema"]
+        invalid.append(missing)
+        for registry in invalid:
+            with self.subTest(registry=registry):
+                with self.assertRaisesRegex(ValueError, "unknown registry schema"):
+                    lookup("66 c1 eb 04", registry)
+                with self.assertRaisesRegex(ValueError, "unknown registry schema"):
+                    build_queue([], {}, [], registry, {}, "runtime-a")
+                with patch("tools.factory_intake.read") as reader:
+                    with self.assertRaisesRegex(ValueError, "unknown registry schema"):
+                        audit(Path("."), Path("unused"), registry)
+                    reader.assert_not_called()
+        self.assertEqual(lookup("66 c1 eb 04", REGISTRY),
+                         ["amd64.group2.immediate-register"])
+        self.assertEqual(build_queue([], {}, [], REGISTRY, {}, "runtime-a")["task_count"], 0)
