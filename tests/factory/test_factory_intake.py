@@ -396,6 +396,33 @@ class BatchParsing(unittest.TestCase):
                         self.assertTrue(message.isprintable())
                         message.encode("utf-8")
 
+    def test_duplicate_field_decoded_identity(self):
+        cases = ((r'"\u0069sa"', '"isa"', 'isa'),
+                 (r'"\u00E9"', '"é"', 'é'),
+                 (r'"\ud83d\ude00"', '"😀"', '😀'),
+                 (r'"\/"', '"/"', '/'),
+                 (r'"\n"', r'"\u000a"', '\n'),
+                 (r'"\u202E"', r'"\u202e"', '\u202e'))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            for a, b, decoded in cases:
+                for first, second in ((a, b), (b, a)):
+                    duplicate = "{" + first + ':"a",' + second + ':"b"}'
+                    for raw in ("[" + duplicate + "]",
+                                '[{"isa":"rv64","kind":"helper","value":' + duplicate + "}]"):
+                        with self.subTest(raw=raw):
+                            path.write_text(raw, encoding="utf-8")
+                            with self.assertRaises(ValueError) as raised:
+                                read_batch(path)
+                            self.assertEqual(str(raised.exception), "duplicate batch field: " + repr(decoded))
+                            self.assertTrue(str(raised.exception).isprintable())
+            # Distinct Unicode spellings are not normalized into one key.
+            path.write_text('[{"é":"a","e\\u0301":"b"}]', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "^request fields$"):
+                read_batch(path)
+            path.write_text(r'[{"\u0069sa":"rv64","k\u0069nd":"helper","valu\u0065":"e\u0301"}]', encoding="utf-8")
+            self.assertEqual(read_batch(path), [{"isa": "rv64", "kind": "helper", "value": "e\u0301"}])
+
     def test_shape_and_size_before_archive_audit(self):
         good = {"isa": "rv64", "kind": "helper", "value": "fadd_d"}
         cases = [([], True), ([good], True), ([good]*10000, True), ([good]*10001, False),
