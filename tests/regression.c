@@ -843,4 +843,21 @@ static void blend_operation_matrix(void){
  }
  blend_src=old_src;blend_dst=old_dst;blend_op=old_op;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());blend_operation_matrix();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Validate CPU color writes independently for every D3DCOLORWRITEENABLE mask. */
+static void color_write_mask_matrix(void){
+ const unsigned old=color_mask;
+ const unsigned bit_for_lane[]={4,2,1,8}; /* B, G, R, A */
+ for(unsigned mask=0;mask<16;mask++)for(unsigned value=0;value<256;value++){
+  uint32_t src=(uint32_t)value*0x01010101u ^ 0x11223344u;
+  uint32_t dst=~src,expected=0;
+  for(unsigned lane=0;lane<4;lane++){
+   unsigned shift=8*lane;
+   uint32_t selected=(mask&bit_for_lane[lane])?src:dst;
+   expected|=((selected>>shift)&255u)<<shift;
+  }
+  color_mask=mask;
+  assert(masked_color(src,dst)==expected);
+ }
+ color_mask=old;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());blend_operation_matrix();color_write_mask_matrix();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
