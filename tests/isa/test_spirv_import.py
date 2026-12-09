@@ -157,6 +157,27 @@ class SpirvGrammarTests(unittest.TestCase):
         with self.assertRaisesRegex(SpirvFormatError, "duplicate opcode 5"):
             normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
 
+    def test_duplicate_opcode_diagnostics_escape_controls(self) -> None:
+        values = ("x\nline", "\r", "\x1b", "\u202e", "\u2028", "\x00",
+                  "\t", "\x7f", "\u200b", "Ordinary", "日本語")
+        for value in values:
+            for first, second in ((value, "Other"), ("Other", value), (value, value)):
+                raw = copy.deepcopy(self.raw)
+                raw["instructions"][1]["opname"] = first
+                duplicate = copy.deepcopy(raw["instructions"][1])
+                duplicate["opname"] = second
+                duplicate["aliases"] = []
+                raw["instructions"].append(duplicate)
+                a = first if first.isprintable() else repr(first)
+                b = second if second.isprintable() else repr(second)
+                with self.subTest(first=first, second=second):
+                    with self.assertRaises(SpirvFormatError) as caught:
+                        normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                    message = str(caught.exception)
+                    self.assertEqual(message, f"duplicate opcode 5: {a} and {b}")
+                    self.assertTrue(message.isprintable())
+                    message.encode("utf-8")
+
     def test_instruction_alias_cannot_shadow_canonical_name(self) -> None:
         raw = copy.deepcopy(self.raw)
         raw["instructions"][1]["aliases"] = ["OpNop"]
