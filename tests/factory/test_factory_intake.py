@@ -150,3 +150,30 @@ class BatchParsing(unittest.TestCase):
                     path.write_text(raw, encoding="utf-8")
                     with self.assertRaises(ValueError):
                         read_batch(path)
+
+class QueueProvenance(unittest.TestCase):
+    def test_each_provenance_component_invalidates_identity(self):
+        requests = [{"isa": "rv64", "kind": "helper", "value": "fadd_d"},
+                    {"isa": "any", "kind": "artifact", "value": "shift.h"}]
+        index = {"fadd_d": {"status": "factory_qualified", "revision": "R112"}}
+        paths = ["a/shift.h", "b/shift.h"]
+        hashes = {"source/usir.c": "a" * 64, "source/aarch64_emit.c": "b" * 64}
+        def plan(registry=REGISTRY, runtime_hashes=hashes, commit="c" * 40):
+            return build_queue(requests, index, paths, registry, runtime_hashes, commit)
+        original = plan()
+        self.assertEqual(original["task_count"], 3)
+        self.assertEqual(original, plan(runtime_hashes=dict(reversed(list(hashes.items())))))
+        ids = {task["id"] for task in original["tasks"]}
+        variants = [("source", plan(registry={**REGISTRY, "source_commit": "d" * 40})),
+                    ("archive", plan(registry={**REGISTRY, "archive_commit": "e" * 40})),
+                    ("usir", plan(runtime_hashes={**hashes, "source/usir.c": "f" * 64})),
+                    ("emitter", plan(runtime_hashes={**hashes, "source/aarch64_emit.c": "f" * 64})),
+                    ("runtime", plan(commit="d" * 40))]
+        for name, changed in variants:
+            with self.subTest(component=name):
+                self.assertEqual(changed["task_count"], 3)
+                self.assertTrue(ids.isdisjoint(task["id"] for task in changed["tasks"]))
+                self.assertEqual(changed["runtime_admitted"], 0)
+                self.assertTrue(all(not task["runtime_admitted"] for task in changed["tasks"]))
+                self.assertEqual(sorted((t["target"], t["status"], t["selectors"]) for t in original["tasks"]),
+                                 sorted((t["target"], t["status"], t["selectors"]) for t in changed["tasks"]))
