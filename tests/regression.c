@@ -819,4 +819,19 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* The raw status may contain stale TOP bits; only the live stack index wins. */
+static void fp_status_word_fixture(void){
+ const unsigned saved_top=fp_top;
+ const uint16_t saved_status=fp_status;
+ for(unsigned top=0;top<8;top++)for(unsigned seed=0;seed<=UINT16_MAX;seed++){
+  fp_top=top;fp_status=(uint16_t)seed;
+  const uint16_t actual=fp_sw();
+  for(unsigned bit=0;bit<16;bit++){
+   unsigned expected=bit>=11&&bit<=13?(top>>(bit-11))&1u:(seed>>bit)&1u;
+   assert(((actual>>bit)&1u)==expected);
+  }
+  assert(fp_top==top&&fp_status==seed);
+ }
+ fp_top=saved_top;fp_status=saved_status;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());fp_status_word_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
