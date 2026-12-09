@@ -260,6 +260,39 @@ class SpirvGrammarTests(unittest.TestCase):
                     self.assertTrue(message.isprintable())
                     message.encode("utf-8")
 
+    def test_unknown_kind_diagnostics_escape_controls(self) -> None:
+        values = ("x\nline", "\r", "\x1b", "\u202e", "\u2028", "\x00",
+                  "\t", "\x7f", "\u200b", "Ordinary", "日本語")
+        for value in values:
+            rendered = value if value.isprintable() else repr(value)
+            for target in ("operand", "opname", "base", "composite"):
+                raw = copy.deepcopy(self.raw)
+                instruction = raw["instructions"][1]
+                if target == "operand":
+                    instruction["operands"][0]["kind"] = value
+                    expected = f"{instruction['opname']}.operands[0]: unknown operand kind {rendered}"
+                elif target == "opname":
+                    instruction["opname"] = value
+                    instruction["operands"][0]["kind"] = "Missing"
+                    where = f"{value}.operands[0]"
+                    location = where if where.isprintable() else repr(where)
+                    expected = f"{location}: unknown operand kind Missing"
+                else:
+                    kind = value if target == "composite" else "ExtraComposite"
+                    base = value if target == "base" else "Missing"
+                    raw["operand_kinds"].append(
+                        {"category": "Composite", "kind": kind, "bases": [base]})
+                    expected = (f"operand kind {rendered}.bases[0]: unknown kind Missing"
+                                if target == "composite" else
+                                f"operand kind ExtraComposite.bases[0]: unknown kind {rendered}")
+                with self.subTest(value=value, target=target):
+                    with self.assertRaises(SpirvFormatError) as caught:
+                        normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                    message = str(caught.exception)
+                    self.assertEqual(message, expected)
+                    self.assertTrue(message.isprintable())
+                    message.encode("utf-8")
+
     def test_unknown_operand_kind_is_rejected(self) -> None:
         raw = copy.deepcopy(self.raw)
         raw["instructions"][1]["operands"][0]["kind"] = "NotARealKind"
