@@ -880,7 +880,14 @@ static void fcmov_matrix(void){
   unsigned old_steps=steps,old_trace=trace_count;
   TraceEntry expected_ring[TRACE_LEN];memcpy(expected_ring,trace_ring,sizeof expected_ring);
   expected_ring[old_trace%TRACE_LEN]=(TraceEntry){base,base+2,code[0],(seed&1)|((seed&2))|((k&1)<<2)|((top&1)<<3)};
-  ip=base;fault=0;
+  /* Missing ModRM must stop at the original instruction; retry with the full image. */
+  size=1;ip=base;fault=0;
+  TraceEntry old_ring[TRACE_LEN];memcpy(old_ring,trace_ring,sizeof trace_ring);
+  assert(!step()&&fault&&ip==base&&steps==old_steps&&trace_count==old_trace);
+  assert(!memcmp(old_ring,trace_ring,sizeof trace_ring)&&!memcmp(old_regs,r,sizeof r));
+  assert(!memcmp(fp,bits,sizeof bits)&&fp_top==top&&fp_mask==old_mask&&fp_status==0xa55a&&fp_control==0x037f);
+  unsigned stopped_flags[]={cflag,zflag,pflag,sflag,oflag,aflag,dflag};assert(!memcmp(stopped_flags,old_flags,sizeof stopped_flags));
+  size=sizeof code;fault=0;
   assert(step()&&!fault&&ip==base+2&&steps==old_steps+1&&trace_count==old_trace+1);
   assert(!memcmp(expected_ring,trace_ring,sizeof trace_ring)&&!memcmp(old_regs,r,sizeof r));
   assert(!memcmp(fp,expected,sizeof expected)&&fp_top==top&&fp_mask==old_mask&&fp_status==0xa55a&&fp_control==0x037f);
