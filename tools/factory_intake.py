@@ -279,6 +279,8 @@ def validate_manifest_counts(receipt, cov):
 def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_helpers=False):
     if helper is not None:
         validate_helper(helper)
+    if artifact is not None:
+        validate_artifact_query(artifact)
     if batch is not None:
         validate_requests(batch)
     require(isinstance(registry, dict) and type(registry.get("schema")) is int and
@@ -395,11 +397,16 @@ def main():
     try:
         if a.helper is not None:
             validate_helper(a.helper)
+        if a.artifact is not None:
+            validate_artifact_query(a.artifact)
+        batch = read_batch(a.batch) if a.batch is not None else None
+        if batch is not None:
+            validate_requests(batch)
     except ValueError as exc:
         p.error(str(exc))
     registry = read(a.root / "tools/factory-intake-r112.json")
     report = audit(a.root, a.archive, registry, a.helper, a.artifact,
-                   read_batch(a.batch) if a.batch is not None else None, a.all_helpers)
+                   batch, a.all_helpers)
     if a.opcode is not None:
         report["matches"] = lookup(a.opcode, registry)
     print(json.dumps(report, sort_keys=True, indent=2))
