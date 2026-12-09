@@ -68,6 +68,16 @@ class SpirvGrammarTests(unittest.TestCase):
             str(self.source["grammar_sha256"]),
         )
 
+    def test_direct_source_lock_rejects_invalid_unicode_before_io(self) -> None:
+        from unittest.mock import patch
+
+        for value in ("\ud800", "\udfff", "x\ud800y", "\ud83d\ude00"):
+            with self.subTest(value=repr(value)):
+                source = {**self.source, "url": value}
+                with patch.object(Path, "is_file", side_effect=AssertionError("unexpected file inspection")), patch.object(Path, "read_bytes", side_effect=AssertionError("unexpected read")):
+                    with self.assertRaisesRegex(SpirvFormatError, "unpaired JSON Unicode surrogate"):
+                        build_catalog(Path("unused"), source)
+
     def test_direct_source_lock_rejects_non_string_keys(self) -> None:
         from unittest.mock import patch
 
