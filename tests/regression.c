@@ -67,6 +67,32 @@ static void carry_alu_wide_matrix(void){
  zflag=old[0];sflag=old[1];cflag=old[2];oflag=old[3];
  pflag=old[4];aflag=old[5];dflag=old[6];
 }
+/* Cross-check non-carry arithmetic against a native oracle; incoming CF
+ * must be ignored by ADD, SUB and CMP, while DF is preserved. */
+static void plain_alu_wide_matrix(void){
+ unsigned old[]={zflag,sflag,cflag,oflag,pflag,aflag,dflag};
+ for(unsigned width=16;width<=32;width*=2){
+  uint32_t mask=width==16?UINT32_C(0xffff):UINT32_MAX,sign=UINT32_C(1)<<(width-1);
+  uint32_t values[]={0,1,0xf,0x10,0xff,0x100,0x7fff,0x8000,0xffff,0x10000,0x12345678,0xaaaaaaaa,0x55555555,sign-1,sign,sign+1,mask-1,mask};
+  unsigned groups[]={0,5,7};
+  for(unsigned k=0;k<sizeof groups/sizeof groups[0];k++)for(unsigned i=0;i<sizeof values/sizeof values[0];i++)for(unsigned j=0;j<sizeof values/sizeof values[0];j++){
+   unsigned g=groups[k];uint32_t a=values[i]&mask,b=values[j]&mask;
+   int64_t sa=(int64_t)a-(a&sign?((int64_t)mask+1):0),sb=(int64_t)b-(b&sign?((int64_t)mask+1):0);
+   int64_t raw=g==0?(int64_t)a+b:(int64_t)a-b,signed_raw=g==0?sa+sb:sa-sb;
+   int nibble=g==0?(int)(a&15)+(int)(b&15):(int)(a&15)-(int)(b&15);
+   uint32_t v=(uint32_t)raw&mask;
+   unsigned parity=1;for(unsigned bit=0;bit<8;bit++)parity^=(v>>bit)&1;
+   unsigned cf=raw<0||raw>(int64_t)mask,of=signed_raw<-(int64_t)sign||signed_raw>=(int64_t)sign,af=nibble<0||nibble>15;
+   for(unsigned carry=0;carry<2;carry++)for(unsigned df=0;df<2;df++){
+    cflag=carry;oflag=!of;aflag=!af;zflag=v!=0;sflag=!(v&sign);pflag=!parity;dflag=df;
+    assert((width==16?alu16(g,a,b):alu(g,a,b))==v);
+    assert(cflag==cf&&oflag==of&&aflag==af&&zflag==(v==0)&&sflag==!!(v&sign)&&pflag==parity&&dflag==df);
+   }
+  }
+ }
+ zflag=old[0];sflag=old[1];cflag=old[2];oflag=old[3];
+ pflag=old[4];aflag=old[5];dflag=old[6];
+}
 /* Truncated relative Jcc/JMP operands must leave the instruction restartable. */
 static void direct_branch_fetch_fixture(void){
  uint8_t code[6];
@@ -845,4 +871,4 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();carry_alu_wide_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();carry_alu_wide_matrix();plain_alu_wide_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
