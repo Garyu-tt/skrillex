@@ -582,6 +582,36 @@ static void d3d_fixture(void){
  assert(d3d_fixture_call(com_token(mtex,19),(uint32_t[]){mtex,4,base+0x1b0,0,0},5)==D3D_INVALID);
  assert(d3d_fixture_call(com_token(mtex,2),(uint32_t[]){mtex},1)==1);
  assert(d3d_fixture_call(com_token(dev,65),(uint32_t[]){dev,0,0},3)==0&&!texture_find(mtex));
+ /* Rectangular 7x5 chain: literal layout for each supported format. */
+ {
+  static const struct {uint32_t fmt;unsigned pitches[3],offsets[3],total;} cases[]={
+   {21,{28,12,4},{0,140,164},168},{22,{28,12,4},{0,140,164},168},
+   {FMT_DXT1,{16,8,8},{0,32,40},48},
+   {FMT_DXT3,{32,16,16},{0,64,80},96},{FMT_DXT5,{32,16,16},{0,64,80},96}
+  };
+  const unsigned widths[]={7,3,1},heights[]={5,2,1};
+  for(unsigned f=0;f<sizeof cases/sizeof cases[0];f++){
+   assert(d3d_fixture_call(com_token(dev,23),(uint32_t[]){dev,7,5,0,0,cases[f].fmt,1,texout,0},9)==0);
+   uint32_t obj=read32(texout);GuestTexture*t=texture_find(obj);assert(t&&t->levels==3);
+   assert(find_block(HEAPBASE,t->data)->requested==cases[f].total);
+   for(unsigned lv=0;lv<3;lv++){
+    uint32_t out=base+0x1b0;
+    assert(d3d_fixture_call(com_token(obj,17),(uint32_t[]){obj,lv,out},3)==0);
+    assert(read32(out)==cases[f].fmt&&read32(out+24)==widths[lv]&&read32(out+28)==heights[lv]);
+    write32(out-4,0x12345678);write32(out+8,0x87654321);
+    assert(d3d_fixture_call(com_token(obj,19),(uint32_t[]){obj,lv,out,0,0},5)==0);
+    assert(read32(out)==cases[f].pitches[lv]&&read32(out+4)==t->data+cases[f].offsets[lv]);
+    assert(read32(out-4)==0x12345678&&read32(out+8)==0x87654321);
+    write32(out,0xaaaaaaaa);write32(out+4,0xbbbbbbbb);
+    assert(d3d_fixture_call(com_token(obj,19),(uint32_t[]){obj,(lv+1)%3,out,0,0},5)==D3D_INVALID);
+    assert(t->locked==lv+1&&read32(out)==0xaaaaaaaa&&read32(out+4)==0xbbbbbbbb);
+    assert(d3d_fixture_call(com_token(obj,20),(uint32_t[]){obj,lv},2)==0&&t->locked==0);
+    assert(d3d_fixture_call(com_token(obj,19),(uint32_t[]){obj,3,out,0,0},5)==D3D_INVALID);
+    assert(!t->locked&&read32(out)==0xaaaaaaaa&&read32(out+4)==0xbbbbbbbb);
+   }
+   assert(d3d_fixture_call(com_token(obj,2),(uint32_t[]){obj},1)==0&&!texture_find(obj));
+  }
+ }
  /* XYZ vertices: row-vector transform, viewport, rejection and perspective UV. */
  uint32_t mat=base+0x300,vp=base+0x340;
  float world[16]={1,0,0,0,0,1,0,0,0,0,1,0,0.25f,0,0,1};
