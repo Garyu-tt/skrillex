@@ -701,3 +701,31 @@ class FamilySelectors(unittest.TestCase):
                         build_queue([], {}, [], registry, {}, "runtime-a")
         self.assertEqual(lookup("66 c1 eb 04", REGISTRY), ["amd64.group2.immediate-register"])
         self.assertEqual(lookup("90", {**REGISTRY, "families": []}), [])
+
+
+class FamilyCandidatePRs(unittest.TestCase):
+    def test_candidate_pr_identities_are_exact_before_archive_access(self):
+        for bad in (None, {}, "147", 147, [True], [147.0], [0], [-1], ["147"], [[]], [147, 147]):
+            with self.subTest(bad=bad):
+                registry = copy.deepcopy(REGISTRY)
+                registry["families"][0]["candidate_prs"] = bad
+                with patch("tools.factory_intake.read") as reader:
+                    with self.assertRaisesRegex(ValueError, "family candidate PR list"):
+                        audit(Path("."), Path("unused"), registry)
+                    reader.assert_not_called()
+                with self.assertRaisesRegex(ValueError, "family candidate PR list"):
+                    lookup("66 c1 eb 04", registry)
+                with self.assertRaisesRegex(ValueError, "family candidate PR list"):
+                    build_queue([], {}, [], registry, {}, "runtime-a")
+        registry = copy.deepcopy(REGISTRY)
+        del registry["families"][0]["candidate_prs"]
+        with self.assertRaisesRegex(ValueError, "family candidate PR list"):
+            build_queue([], {}, [], registry, {}, "runtime-a")
+        for valid in ([], [147], [147, 266]):
+            registry = copy.deepcopy(REGISTRY)
+            registry["families"][0]["candidate_prs"] = valid
+            queue = build_queue([{"isa": "amd64", "kind": "opcode", "value": "66 c1 eb 04"}],
+                                {}, [], registry, {}, "runtime-a")
+            self.assertEqual(queue["task_count"], 1)
+            self.assertEqual(queue["tasks"][0]["candidate_prs"], valid)
+            self.assertFalse(queue["tasks"][0]["runtime_admitted"])
