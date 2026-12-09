@@ -694,9 +694,12 @@ def require_source_lock(value: object, path: Path) -> dict[str, object]:
 def build_catalog(headers_root: Path, source: dict[str, object]) -> dict[str, object]:
     source = require_source_lock(source, Path("source lock"))
     grammar_path = headers_root.joinpath(*PurePosixPath(str(source["grammar_path"])).parts)
-    if not grammar_path.is_file():
-        raise SpirvFormatError(f"SPIR-V core grammar not found: {grammar_path}")
-    data = grammar_path.read_bytes()
+    try:
+        if not grammar_path.is_file():
+            raise SpirvFormatError(f"SPIR-V core grammar not found: {grammar_path}")
+        data = grammar_path.read_bytes()
+    except OSError as error:
+        raise SpirvFormatError(f"cannot read {grammar_path}: {error}") from error
     actual_digest = hashlib.sha256(data).hexdigest()
     expected_digest = str(source["grammar_sha256"])
     if actual_digest != expected_digest:
