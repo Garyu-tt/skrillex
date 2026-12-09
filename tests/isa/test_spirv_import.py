@@ -68,6 +68,31 @@ class SpirvGrammarTests(unittest.TestCase):
             str(self.source["grammar_sha256"]),
         )
 
+    def test_unicode_walk_rejects_cycles_but_accepts_shared_containers(self) -> None:
+        from tools.isa.spirv_model import _require_unicode_scalars
+
+        self_list = []
+        self_list.append(self_list)
+        self_dict = {}
+        self_dict["self"] = self_dict
+        mixed = []
+        mixed.append({"back": mixed})
+        for value in (self_list, self_dict, mixed):
+            with self.subTest(kind=type(value).__name__):
+                with self.assertRaisesRegex(SpirvFormatError, "fixture: cyclic JSON container"):
+                    _require_unicode_scalars(value, "fixture")
+
+        shared = {"notice": ["é", "\U0001f600"]}
+        _require_unicode_scalars([shared, {"alias": shared}], "fixture")
+        shared["notice"].append("\ud800")
+        with self.assertRaisesRegex(SpirvFormatError, "unpaired JSON Unicode surrogate"):
+            _require_unicode_scalars([shared, {"alias": shared}], "fixture")
+
+        deep = "valid"
+        for _ in range(2000):
+            deep = [deep]
+        _require_unicode_scalars(deep, "fixture")
+
     def test_direct_grammar_rejects_unpaired_unicode_scalars(self) -> None:
         digest = str(self.source["grammar_sha256"])
         paths = [
