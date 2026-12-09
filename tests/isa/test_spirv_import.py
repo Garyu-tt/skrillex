@@ -436,6 +436,34 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         self.assertEqual(counts["decode"]["verified"], 1)
         self.assertEqual(counts["semantics"]["missing"], 2)
 
+    def test_evidence_requires_nonempty_detail(self) -> None:
+        for kind in ("hardware", "command", "external", "test", "code"):
+            for detail in ("", " ", "\t", "\u2003"):
+                support = empty_support(str(self.source["grammar_sha256"]))
+                support["forms"] = {"spirv:opcode:5": {
+                    **{stage: missing_stage() for stage in
+                       ("validation", "semantics", "translation", "verification")},
+                    "decode": {"state": "verified" if kind == "hardware" else "partial",
+                               "evidence": [kind + ":" + detail]},
+                }}
+                with self.subTest(kind=kind, detail=repr(detail)):
+                    with self.assertRaisesRegex(SpirvFormatError, "evidence detail must not be empty"):
+                        validate_support(self.catalog, support, REPO_ROOT)
+        for kind, detail in (("hardware", "board log"), ("command", "python test.py"),
+                             ("external", "https://example.org"),
+                             ("test", "tests/isa/test_spirv_import.py::fixture"),
+                             ("code", "tools/isa/spirv_model.py")):
+            support = empty_support(str(self.source["grammar_sha256"]))
+            state = "verified" if kind == "hardware" else "partial"
+            support["forms"] = {"spirv:opcode:5": {
+                **{stage: missing_stage() for stage in
+                   ("validation", "semantics", "translation", "verification")},
+                "decode": {"state": state, "evidence": [kind + ":" + detail]},
+            }}
+            with self.subTest(kind=kind):
+                counts = validate_support(self.catalog, support, REPO_ROOT)
+                self.assertEqual(counts["decode"][state], 1)
+
     def test_evidence_path_cannot_escape_repository(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
         support["forms"] = {
