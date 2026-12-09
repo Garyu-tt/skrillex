@@ -19,6 +19,26 @@ def main(runner, control):
 
         probe.write_bytes(image)
         check(0, "EFI return 0x0")
+        # Reject lexical errors before opening or executing the supplied image.
+        # Negative magnitudes can wrap strtoul to a small positive value.
+        for field, value, diagnostic in [
+            (0, "40", "EFI RAM limit"),
+            (2, "1", "arena must fit"),
+            (3, "4096", "EFI step budget"),
+        ]:
+            wrapped = [str(-(2**bits - int(value))) for bits in (32, 64)]
+            invalid = ("", "+" + value, "-" + value, " " + value,
+                       value + " ", "\t" + value, value + "\n",
+                       "0x" + value, value + "x", "\u00a0" + value,
+                       "184467440737095516160000", *wrapped)
+            for malformed in invalid:
+                args = ["40", probe, "1", "4096"]
+                args[field] = malformed
+                result = subprocess.run([runner, *args], capture_output=True, text=True)
+                assert result.returncode == 2 and not result.stdout, result
+                assert diagnostic in result.stderr, result
+        check(0, "EFI return 0x0", "00040", ("01", "04096"))
+
         probe.write_bytes(image + bytes(512))
         check(0, "EFI return 0x0")
         # Enter on the second RX page, read R data, and store/read a RW word.
