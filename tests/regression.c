@@ -102,6 +102,34 @@ static void call_rel32_fixture(void){
  }
  free(expected);free(stack);image=stack=NULL;size=0;fault=0;
 }
+/* Direct CALL at the two inclusive valid stack boundaries and signed rel32 extrema. */
+static void call_rel32_boundary_fixture(void){
+ static const uint32_t displacements[]={0,1,UINT32_MAX,0x80000000u,0x7fffffffu};
+ static const unsigned flag_patterns[]={0,127,0x29,0x56};
+ uint8_t code[5],saved_code[5];image=code;base=0x400000;size=sizeof code;
+ stack=malloc(STACKSIZE);uint8_t *expected=malloc(STACKSIZE);assert(stack&&expected);
+ for(unsigned d=0;d<sizeof displacements/sizeof *displacements;d++)for(unsigned edge=0;edge<2;edge++)for(unsigned f=0;f<sizeof flag_patterns/sizeof *flag_patterns;f++){
+  uint32_t delta=displacements[d],ret=base+5,destination=ret+delta;
+  unsigned flags=flag_patterns[f],offset=edge?STACKSIZE-4:0;
+  code[0]=0xe8;for(unsigned i=0;i<4;i++)code[i+1]=(uint8_t)(delta>>(8*i));memcpy(saved_code,code,sizeof code);
+  memset(stack,0x5a,STACKSIZE);memset(expected,0x5a,STACKSIZE);
+  for(unsigned i=0;i<4;i++)expected[offset+i]=(uint8_t)(ret>>(8*i));
+  for(unsigned i=0;i<8;i++)r[i]=0x12345678u+i;
+  r[4]=BASESTACK+offset+4;uint32_t before[8];memcpy(before,r,sizeof before);before[4]-=4;
+  zflag=flags&1;sflag=flags>>1&1;cflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
+  unsigned prior_steps=steps,prior_trace=trace_count,slot=prior_trace%TRACE_LEN;
+  TraceEntry old[TRACE_LEN];memcpy(old,trace_ring,sizeof old);
+  ip=base;fault=0;assert(step()&&!fault&&ip==destination&&!memcmp(before,r,sizeof before));
+  assert(!memcmp(stack,expected,STACKSIZE)&&!memcmp(code,saved_code,sizeof code));
+  assert(zflag==(flags&1)&&sflag==(flags>>1&1)&&cflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+  assert(steps==prior_steps+1&&trace_count==prior_trace+1);
+  const TraceEntry *entry=&trace_ring[slot];
+  unsigned trace_flags=((flags>>2)&1u)|((flags&1u)<<1)|((flags&2u)<<1)|(flags&8u);
+  assert(entry->from==base&&entry->to==destination&&entry->op==0xe8&&entry->flags==trace_flags);
+  for(unsigned j=0;j<TRACE_LEN;j++)if(j!=slot)assert(!memcmp(&old[j],&trace_ring[j],sizeof old[j]));
+ }
+ free(expected);free(stack);image=stack=NULL;size=0;fault=0;
+}
 static void instruction_fixture(void) {
  static const uint8_t program[]={
   0xb8,0x81,0x80,0x34,0x12, /* mov eax,12348081h */
@@ -716,4 +744,4 @@ static void d3d_fixture(void){
  assert(d3d_fixture_call(com_token(dev,2),(uint32_t[]){dev},1)==0&&!color_buffer&&!depth_buffer&&!d3d_root.refs);
  d3d_cleanup();free(image);free(stack);free(heap);image=stack=heap=NULL;size=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();call_rel32_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();call_rel32_fixture();call_rel32_boundary_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
