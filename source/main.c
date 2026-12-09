@@ -1307,6 +1307,16 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  }
  if(op>=0xd8&&op<=0xdf&&!os16){if(!fp_step(op,fs))goto unsupported;goto completed;}
  if(op==0x9b&&!os16)goto completed;
+ /* Flag-only instructions ignore operand-size and segment overrides. */
+ if(op==0xf5||op==0xf8||op==0xf9||op==0xfc||op==0xfd){
+  if(op==0xf5)cflag^=1u;
+  else if(op==0xf8||op==0xf9)cflag=op&1u;
+  else dflag=op&1u;
+  goto completed;
+ }
+ /* SAHF and LAHF transfer AH regardless of operand size or segment. */
+ if(op==0x9e){v=r[0]>>8;cflag=v&1;pflag=v>>2&1;aflag=v>>4&1;zflag=v>>6&1;sflag=v>>7&1;goto completed;}
+ if(op==0x9f){v=2|cflag|(pflag<<2)|(aflag<<4)|(zflag<<6)|(sflag<<7);put8((Operand){1,4,0},v);goto completed;}
  if(os16){if(!step16(op,fs))goto unsupported;goto completed;}
  if(op>=0x50&&op<=0x57&&!fs){v=r[op-0x50];push(v);}
  else if(op>=0x58&&op<=0x5f&&!fs){v=pop();r[op-0x58]=v;}
@@ -1316,7 +1326,7 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  else if(op>=0x91&&op<=0x97&&!fs){g=op&7;v=r[0];r[0]=r[g];r[g]=v;}
  else if(op>=0xb0&&op<=0xb7){o=(Operand){1,op&7,0};put8(o,byte());}
  else switch(op){
- case 0x90:if(fs)goto unsupported;break;case 0xfc:dflag=0;break;case 0xfd:dflag=1;break;case 0xf8:cflag=0;break;case 0xf9:cflag=1;break;
+ case 0x90:if(fs)goto unsupported;break;
  case 0x60:v=r[4];for(unsigned j=0;j<8;j++)push(j==4?v:r[j]);break;
  case 0x61:for(int j=7;j>=0;j--){v=pop();if(j!=4)r[j]=v;}break;
  case 0xe0:case 0xe1:case 0xe2:case 0xe3:v=(uint32_t)(int32_t)(int8_t)byte();if(op!=0xe3)r[1]=gs(r[1],1);if(op==0xe3?!r[1]:r[1]&&(op==0xe2||(op==0xe1?zflag:!zflag)))ip=ga(ip,v);break;
@@ -1324,8 +1334,6 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  case 0xe8:v=imm();push(ip);ip=ga(ip,v);break;case 0xe9:v=imm();if(fault){ip=start;goto completed;}ip=ga(ip,v);break;case 0xeb:v=(uint32_t)(int32_t)(int8_t)byte();if(fault){ip=start;goto completed;}ip=ga(ip,v);break;
  case 0x9c:v=2|cflag|(pflag<<2)|(aflag<<4)|(zflag<<6)|(sflag<<7)|(dflag<<10)|(oflag<<11)|0x200;a=gs(r[4],4);write32(a,v);if(fault){ip=start;break;}r[4]=a;break;
  case 0x9d:v=read32(r[4]);if(fault){ip=start;break;}r[4]=ga(r[4],4);cflag=v&1;pflag=v>>2&1;aflag=v>>4&1;zflag=v>>6&1;sflag=v>>7&1;dflag=v>>10&1;oflag=v>>11&1;break;
- case 0x9e:v=r[0]>>8;cflag=v&1;pflag=v>>2&1;aflag=v>>4&1;zflag=v>>6&1;sflag=v>>7&1;break;
- case 0x9f:v=2|cflag|(pflag<<2)|(aflag<<4)|(zflag<<6)|(sflag<<7);put8((Operand){1,4,0},v);break;
  case 0xc2:v=imm16();ip=pop();r[4]=ga(r[4],v);break;case 0xc3:ip=pop();break;case 0xc9:r[4]=r[5];r[5]=pop();break;
  case 0xa0:v=imm();put8((Operand){1,0,0},get8((Operand){0,0,fs?ga(v,TEBBASE):v}));break;
  case 0xa2:v=imm();put8((Operand){0,0,fs?ga(v,TEBBASE):v},r[0]);break;
