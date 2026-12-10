@@ -1307,6 +1307,49 @@ static void stateful_memory_constant_store_fixture(void) {
     }
 }
 
+/* Independently assembled A64 words; run on non-AArch64 hosts too. */
+static void stateful_raise_encoding_fixture(void) {
+    static const struct { uint32_t exception, lo, hi; } cases[] = {
+        {0, 0x52800009, 0},
+        {0xffff, 0x529fffe9, 0},
+        {0x10000, 0x52800009, 0x72a00029},
+        {0x80000000, 0x52800009, 0x72b00009},
+        {UINT32_MAX, 0x529fffe9, 0x72bfffe9}
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        UsirProgram program;
+        usir_program_init(&program);
+        assert(usir_emit_effect(&program, USIR_OP_RAISE, NULL, 0, 0,
+                                cases[i].exception) == USIR_STATUS_OK);
+        uint32_t expected[10] = {
+            0xaa0003f1, 0xb9012e3f, 0xb9012a3f, cases[i].lo
+        };
+        size_t n = 4;
+        if (cases[i].hi) expected[n++] = cases[i].hi;
+        expected[n++] = 0xb9012a29;
+        expected[n++] = 0x5280002a;
+        expected[n++] = 0xb9012e2a;
+        expected[n++] = 0x52800000;
+        expected[n++] = 0xd65f03c0;
+        const size_t bytes = n * 4;
+        SkrAarch64EmitResult result;
+        assert(skr_aarch64_emit_machine(&program, NULL, 0, &result) ==
+               SKR_AARCH64_EMIT_OK);
+        assert(result.code_size == bytes);
+        assert(result.instruction_count == n);
+        uint8_t buffer[41];
+        memset(buffer, 0xa5, sizeof buffer);
+        assert(skr_aarch64_emit_machine(&program, buffer, bytes - 1, &result) ==
+               SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
+        for (size_t j = 0; j < sizeof buffer; ++j) assert(buffer[j] == 0xa5);
+        assert(skr_aarch64_emit_machine(&program, buffer, bytes, &result) ==
+               SKR_AARCH64_EMIT_OK);
+        expect_words(buffer, result.code_size, expected, n);
+        for (size_t j = bytes; j < sizeof buffer; ++j) assert(buffer[j] == 0xa5);
+        usir_program_free(&program);
+    }
+}
+
 static void stateful_raise_fixture(void) {
     static const uint32_t codes[] = {0, 6, 13, 14, 255, 0x10000, 0xdeadbeef, UINT32_MAX};
     for (size_t i = 0; i < sizeof codes / sizeof codes[0]; ++i) {
@@ -1683,6 +1726,7 @@ int main(void) {
     stateful_memory_constant_store_fixture();
     stateful_memory_fault_fixture();
     stateful_raise_fixture();
+    stateful_raise_encoding_fixture();
     stateful_spill_fixture();
 #if defined(__aarch64__) && defined(__linux__)
     randomized_alu_fixture();
