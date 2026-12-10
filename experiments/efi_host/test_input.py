@@ -153,6 +153,27 @@ def main(runner, control):
             prefix = str(missing) + ":" if valid else "EFI RAM limit must be 40..65568 KiB"
             assert result.stderr.startswith(prefix), result
         assert not missing.exists()
+        # Invalid resource arguments remain deterministic even when several
+        # are invalid: arena (needed for RAM bounds), then steps, then RAM.
+        for bad_ram, bad_arena, bad_step in (("59", "9", "65537"), ("+60", "-8", "1e0")):
+            for mask in range(8):
+                kib = bad_ram if mask & 1 else "60"
+                arena = bad_arena if mask & 2 else "8"
+                steps = bad_step if mask & 4 else "65536"
+                result = subprocess.run([runner, kib, missing, arena, steps],
+                                        capture_output=True, text=True)
+                assert result.returncode == 2 and not result.stdout, result
+                if mask & 2:
+                    expected = "arena must fit between the stack and the image window\n"
+                elif mask & 4:
+                    expected = "EFI step budget must be 1..65536\n"
+                elif mask & 1:
+                    expected = "EFI RAM limit must be 60..65596 KiB\n"
+                else:
+                    assert result.stderr.startswith(str(missing) + ":"), result
+                    continue
+                assert result.stderr == expected, result
+        assert not missing.exists()
         enlarged = bytearray(image)
         struct.pack_into("<I", enlarged, pe + 24 + 56, 12288)
         probe.write_bytes(enlarged)
