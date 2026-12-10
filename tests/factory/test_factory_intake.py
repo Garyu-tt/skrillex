@@ -1264,3 +1264,28 @@ class EvidenceJson(unittest.TestCase):
             with self.assertRaises(ValueError) as exc:
                 read(path)
             self.assertEqual(str(exc.exception), "duplicate evidence field")
+
+
+class ShiftProofShape(unittest.TestCase):
+    def test_receipt_shape(self):
+        from tools.factory_intake import validate_shift_proof
+        rule = {"templates": 1344, "logical_sha256": "a" * 64}
+        meta = {"counts": {"model_proven": 1344}, "logical_sha256": "a" * 64,
+                "usir_semantics_sha256": "b" * 64, "native_emitter_sha256": "c" * 64}
+        proof = {"metadata": meta, "blocked": []}
+        self.assertEqual(validate_shift_proof(proof, rule), meta)
+        bad = [None, [], {}, {"metadata": []}, {"metadata": meta}]
+        bad += [{**proof, "blocked": v} for v in (None, False, 0, "", {}, ["blocked"])]
+        bad += [{**proof, "metadata": {**meta, "counts": v}} for v in
+                (None, [], {}, {"model_proven": 1344.0}, {"model_proven": True},
+                 {"model_proven": 1343}, {"model_proven": 1344, "other": 0})]
+        for key in ("logical_sha256", "usir_semantics_sha256", "native_emitter_sha256"):
+            bad += [{**proof, "metadata": {**meta, key: v}} for v in
+                    (None, 1, "A" * 64, "a" * 63, "g" * 64)]
+        bad += [{**proof, "metadata": {**meta, "logical_sha256": "d" * 64}}]
+        for value in bad:
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                validate_shift_proof(value, rule)
+        for v in (None, True, 1344.0, 0, -1, "1344"):
+            with self.subTest(templates=v), self.assertRaises(ValueError):
+                validate_shift_proof(proof, {**rule, "templates": v})
