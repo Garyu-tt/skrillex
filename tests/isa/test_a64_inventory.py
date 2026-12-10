@@ -1420,3 +1420,80 @@ class AluCatalogTests(unittest.TestCase):
                 verify({'forms': forms}, code, code)
             self.assertEqual(output.getvalue(), '')
             self.assertEqual(run(rows + extras), expected)
+
+    def test_oracle_unicode_traversal_visits_wide_and_nested_metadata(self):
+        from check_a64_alu_catalog import require_unicode_scalars
+        wide_list = ['ok'] * 4096
+        wide_dict = {str(i): 'ok' for i in range(4096)}
+        require_unicode_scalars({'list': wide_list, 'dict': wide_dict, 'valid': '\U0001f600'})
+        for value in (
+                ['\ud800'] + wide_list, wide_list + ['\udfff'],
+                dict(wide_dict, bad=['\ud800']),
+                dict(wide_dict, **{'\udfff': 'ok'}),
+                {'nested': [{'inner': {'\ud800': None}}]}):
+            with self.assertRaisesRegex(ValueError, 'invalid catalog Unicode string'):
+                require_unicode_scalars(value)
+        require_unicode_scalars({'list': wide_list, 'dict': wide_dict})
+
+    def test_oracle_unicode_walk_is_bounded_by_depth(self):
+        import tracemalloc
+        from check_a64_alu_catalog import require_unicode_scalars
+
+        require_unicode_scalars({'é': ['😀', {}, None, 1]})
+        for value in ('\ud800', '\udfff', {'\ud800': 1},
+                      {'ok': ['\udfff']}, [{'ok': '\ud800'}]):
+            with self.assertRaisesRegex(ValueError, 'invalid catalog Unicode string'):
+                require_unicode_scalars(value)
+        for leaf in ('valid', '\ud800'):
+            nested = leaf
+            for _ in range(5000):
+                nested = [nested]
+            if leaf == 'valid':
+                require_unicode_scalars(nested)
+            else:
+                with self.assertRaisesRegex(ValueError, 'invalid catalog Unicode string'):
+                    require_unicode_scalars(nested)
+
+        # Allocate input before tracing; the walker must not duplicate siblings.
+        wide = [None] * 100_000
+        if not tracemalloc.is_tracing():
+            tracemalloc.start()
+            try:
+                require_unicode_scalars(wide)
+                _, peak = tracemalloc.get_traced_memory()
+            finally:
+                tracemalloc.stop()
+            self.assertLess(peak, 128 * 1024)
+        else:
+            require_unicode_scalars(wide)
+
+
+    def test_oracle_unicode_walk_wide_mapping_and_mixed_nesting(self):
+        import tracemalloc
+        from check_a64_alu_catalog import require_unicode_scalars
+        wide = {str(i): None for i in range(100_000)}
+        if not tracemalloc.is_tracing():
+            tracemalloc.start()
+            try:
+                require_unicode_scalars(wide)
+                _, peak = tracemalloc.get_traced_memory()
+            finally:
+                tracemalloc.stop()
+            self.assertLess(peak, 512 * 1024)
+        else:
+            require_unicode_scalars(wide)
+        for key, value in (('\ud800', None), ('tail', '\udfff')):
+            wide[key] = value
+            with self.assertRaisesRegex(ValueError, 'invalid catalog Unicode string'):
+                require_unicode_scalars(wide)
+            del wide[key]
+            require_unicode_scalars(wide)
+        for leaf in ('valid', '\ud800', {'\udfff': None}):
+            nested = leaf
+            for _ in range(2500):
+                nested = {'next': [nested]}
+            if leaf == 'valid':
+                require_unicode_scalars(nested)
+            else:
+                with self.assertRaisesRegex(ValueError, 'invalid catalog Unicode string'):
+                    require_unicode_scalars(nested)
