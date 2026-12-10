@@ -27,12 +27,19 @@ class SealedSnapshotTests(unittest.TestCase):
                 self.assertEqual(os.pread(fd, len(data), 0), data)
 
     def test_wrapper_creation_failure_closes_raw_descriptor(self):
+        for wrapper_closes in (False, True):
+            with self.subTest(wrapper_closes=wrapper_closes):
+                self.check_wrapper_failure(wrapper_closes)
+
+    def check_wrapper_failure(self, wrapper_closes):
         seen = []
         error = RuntimeError("injected fdopen failure")
 
         def refuse(fd, mode):
             seen.append(fd)
             self.assertEqual(mode, "w+b")
+            if wrapper_closes:
+                os.close(fd)
             raise error
 
         with patch("debian_grub_preflight.os.fdopen", side_effect=refuse):
