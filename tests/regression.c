@@ -3,6 +3,7 @@
 #include "../source/main.c"
 #undef main
 #include <assert.h>
+#include <math.h>
 /* Nonzero masked full-width ROL/ROR update CF even when data is unchanged.
  * Full-ring RCL/RCR and a masked zero count leave CF unchanged. */
 static void rotate_full_width_fixture(void){
@@ -819,4 +820,22 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+static void normal_unit_fixture(void){
+ const double scales[]={1e-11,1e-6,1.0,1e6,1e11};
+ for(unsigned k=0;k<sizeof scales/sizeof scales[0];k++)for(unsigned mask=0;mask<8;mask++)for(unsigned axis=0;axis<3;axis++){
+  double v[3],expected[3];
+  for(unsigned j=0;j<3;j++){
+   unsigned weight=j==axis?0:j==(axis+1)%3?3:4;
+   double sign=(mask&(1u<<j))?-1.0:1.0;
+   v[j]=sign*weight*scales[k];expected[j]=sign*weight/5.0;
+  }
+  assert(unit3(v));
+  for(unsigned j=0;j<3;j++)assert(v[j]-expected[j]<1e-12&&expected[j]-v[j]<1e-12);
+ }
+ const double rejected[][3]={{0,0,0},{1e-13,0,0},{1e12,1e12,0},{NAN,1,0},{INFINITY,0,0},{0,-INFINITY,0}};
+ for(unsigned k=0;k<sizeof rejected/sizeof rejected[0];k++){
+  double v[3];memcpy(v,rejected[k],sizeof v);
+  assert(!unit3(v));assert(!memcmp(v,rejected[k],sizeof v));
+ }
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());normal_unit_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
