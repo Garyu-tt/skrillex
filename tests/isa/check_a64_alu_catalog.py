@@ -123,6 +123,8 @@ def verify(catalog, emitted, assembled):
         raise ValueError("emitter bytes differ from the Cortex-A57 assembler oracle")
     if not isinstance(catalog, dict) or not isinstance(catalog.get("forms"), list):
         raise ValueError("invalid forms catalog")
+    # Only the ten fixture names need a lookup entry. Keep validating all IDs.
+    selected_names = {name for name, _ in cases()}
     by_name = {}
     seen_ids = set()
     for index, row in enumerate(catalog["forms"]):
@@ -136,15 +138,16 @@ def verify(catalog, emitted, assembled):
             label = path[-1] if len(path[-1]) <= 64 and path[-1].isprintable() else f"form {index}"
             raise ValueError(f"{label}: missing, invalid or duplicate form ID")
         seen_ids.add(form_id)
-        by_name.setdefault(path[-1], []).append(row)
+        name = path[-1]
+        if name in selected_names:
+            by_name[name] = None if name in by_name else row
     # Preserve contextual form diagnostics above; refuse malformed metadata before evidence.
     require_unicode_scalars(catalog)
     evidence = []
     for index, (name, _) in enumerate(cases()):
-        matches = by_name.get(name, [])
-        if len(matches) != 1:
+        row = by_name.get(name)
+        if row is None:
             raise ValueError(f"{name}: expected exactly one catalog form")
-        row = matches[0]
         fixed = row.get("fixed_bits")
         if not isinstance(fixed, dict):
             raise ValueError(f"{name}: incompatible profile or fixed bits")
