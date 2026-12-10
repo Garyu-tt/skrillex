@@ -728,3 +728,47 @@ class AluCatalogTests(unittest.TestCase):
             self.assertEqual(verified.stderr, '')
             self.assertEqual(verified.stdout, ''.join(f"{row['id']} {row['path'][-1]} {word:08x}\n"
                                                       for row, word in zip(rows, words)))
+
+    def test_oracle_cli_reserves_assembly_flag_in_every_position(self):
+        import json
+        import subprocess
+        import sys
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from check_a64_alu_catalog import cases
+        script = Path(__file__).with_name('check_a64_alu_catalog.py').resolve()
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        expected = ''.join(f"{row['id']} {row['path'][-1]} {word:08x}\n"
+                           for row, word in zip(rows, words))
+        usage = 'Usage: check_a64_alu_catalog.py --assembly | CATALOG EMITTED ASSEMBLED\n'
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'catalog.json').write_text(json.dumps({'forms': rows}), encoding='utf-8')
+            data = b''.join(word.to_bytes(4, 'little') for word in words)
+            for filename in ('code.bin', '--assembly'):
+                (root / filename).write_bytes(data)
+            def run(*args):
+                return subprocess.run([sys.executable, str(script), *args],
+                                      cwd=root, capture_output=True, text=True, check=False)
+            for args in (('catalog.json', '--assembly', 'code.bin'),
+                         ('catalog.json', 'code.bin', '--assembly'),
+                         ('catalog.json', '--assembly', '--assembly')):
+                with self.subTest(args=args):
+                    result = run(*args)
+                    self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                     (2, '', usage))
+            for args in (('catalog.json', './--assembly', 'code.bin'),
+                         ('catalog.json', 'code.bin', './--assembly'),
+                         ('catalog.json', 'code.bin', 'code.bin')):
+                with self.subTest(args=args):
+                    result = run(*args)
+                    self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                     (0, expected, ''))
+            result = run('--assembly')
+            self.assertEqual((result.returncode, result.stdout, result.stderr),
+                             (0, '.text\n' + ''.join(line + '\n' for _, line in cases()), ''))
