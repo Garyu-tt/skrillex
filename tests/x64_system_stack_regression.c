@@ -543,6 +543,60 @@ static void verify_efi_page_errors(void) {
     assert(read_le(&machine, out+64, 4) == 7 && read_le(&machine, out+88, 8) == 2);
 }
 
+static void verify_efi_descriptor_bytes(void) {
+    enum { PAGES = 8, STRIDE = 40, MAP_OFFSET = 64 };
+    const uint64_t base = UINT64_C(0x123456789abc0000), out = 0x80000;
+    for (unsigned mask = 0; mask < (1u << PAGES); ++mask) {
+        SkrMachine machine = {0};
+        SkrEfiPages pages = {0};
+        uint8_t ram[PAGES * SKR_EFI_PAGE_BYTES], outputs[MAP_OFFSET + PAGES * STRIDE + 8];
+        uint8_t expected[sizeof outputs];
+        memset(ram, 0x5a, sizeof ram);
+        memset(outputs, 0xa5, sizeof outputs);
+        assert(skr_machine_map_ram(&machine, out, outputs, sizeof outputs,
+                                   SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+        assert(skr_efi_pages_map(&pages, &machine, base, ram, PAGES) == SKR_MACHINE_OK);
+        assert(skr_efi_allocate_pages(&pages, 0, 2, PAGES, out) == 0);
+        uint64_t expected_key = 2;
+        for (unsigned page = 0; page < PAGES; ++page) {
+            if (!(mask & (1u << page))) {
+                assert(skr_efi_free_pages(&pages, base + page * SKR_EFI_PAGE_BYTES, 1) == 0);
+                ++expected_key;
+            }
+        }
+        memset(outputs, 0xa5, sizeof outputs);
+        memset(expected, 0xa5, sizeof expected);
+        unsigned used = 0;
+        for (unsigned page = 0; page < PAGES; ++page) {
+            const unsigned owned = (mask >> page) & 1u;
+            if (page && owned == ((mask >> (page - 1)) & 1u)) continue;
+            unsigned length = 1;
+            while (page + length < PAGES && ((mask >> (page + length)) & 1u) == owned) ++length;
+            uint8_t *d = expected + MAP_OFFSET + used;
+            memset(d, 0, STRIDE);
+            d[0] = owned ? 2 : 7;
+            const uint64_t address = base + page * SKR_EFI_PAGE_BYTES;
+            for (unsigned b = 0; b < 8; ++b) d[8 + b] = (uint8_t)(address >> (8 * b));
+            d[24] = (uint8_t)length;
+            used += STRIDE;
+        }
+        assert(skr_machine_write_le(&machine, out, 8, used) == SKR_MACHINE_OK);
+        memset(expected, 0, 28);
+        expected[0] = (uint8_t)used;
+        expected[1] = (uint8_t)(used >> 8);
+        expected[8] = (uint8_t)expected_key;
+        expected[16] = STRIDE;
+        expected[24] = 1;
+        assert(skr_efi_get_memory_map(&pages, out, out + MAP_OFFSET, out + 8,
+                                      out + 16, out + 24) == 0);
+        assert(memcmp(outputs, expected, sizeof outputs) == 0);
+        assert(pages.key == expected_key);
+        for (unsigned page = 0; page < PAGES; ++page)
+            assert(pages.allocated[page] == ((mask >> page) & 1u));
+        for (size_t i = 0; i < sizeof ram; ++i) assert(ram[i] == 0x5a);
+    }
+}
+
 static void verify_registered_efi_pages(const char *export_path) {
     static const uint8_t application[] = {
         0x53, /* push   rbx */
@@ -2397,6 +2451,8 @@ int main(int argc, char **argv) {
     }
     if (argc != 1) return 2;
     verify_efi_page_errors();
+    verify_efi_descriptor_bytes();
+    puts("EFI memory map: 256 ownership masks, exact descriptor bytes: PASS");
     verify_registered_efi_pages(NULL);
     puts("EFI page registry: guest allocation, RAM access, maps and release: PASS");
     verify_efi_pe_map_roundtrip();
