@@ -1258,6 +1258,17 @@ static int fp_step(unsigned op,unsigned fs){unsigned m=byte(),g=m>>3&7,k=m&7;dou
  if(op==0xd9&&(g==5||g==7)){p=ptr(o.addr,2);if(!p)return 0;if(g==5)fp_control=le16(p);else{p[0]=fp_control;p[1]=fp_control>>8;}return 1;}
  if(op==0xdd&&g==7){p=ptr(o.addr,2);if(!p)return 0;uint16_t sw=fp_sw();p[0]=sw;p[1]=sw>>8;return 1;}
  if(op==0xd9||op==0xdd){unsigned w=op==0xd9?4:8;if(g!=0&&g!=2&&g!=3)return 0;p=ptr(o.addr,w);if(!p)return 0;if(g==0){if(w==4){float x;memcpy(&x,p,4);v=x;}else memcpy(&v,p,8);return fp_push(v);}if(!fp_has(0))return 0;v=fp_get(0);if(w==4){float x=(float)v;memcpy(p,&x,4);}else memcpy(p,&v,8);return g==2||fp_pop();}
+ /* FBLD m80bcd: exact binary64 subset. Invalid digits, precision loss and
+  * occupied push targets refuse without modifying the reference stack. */
+ if(op==0xdf&&g==4){
+  p=ptr(o.addr,10);if(!p)return 0;
+  uint64_t magnitude=0;
+  for(int i=8;i>=0;i--){unsigned hi=p[i]>>4,lo=p[i]&15;if(hi>9||lo>9)return 0;magnitude=magnitude*100+hi*10+lo;}
+  v=(double)magnitude;
+  if((uint64_t)v!=magnitude)return 0;
+  if(!fp_push(p[9]&0x80?-v:v))return 0;
+  fp_status&=~0x0200u;return 1;
+ }
  if(op==0xdb||op==0xdf){unsigned w=op==0xdb?4:(g==5||g==7?8:2);if(g!=0&&!(op==0xdf&&g==5))return 0;p=ptr(o.addr,w);if(!p)return 0;if(w==2)v=(int16_t)le16(p);else if(w==4)v=(int32_t)le32(p);else{int64_t x;memcpy(&x,p,8);v=(double)x;}return fp_push(v);}
  if(op==0xd8||op==0xdc||op==0xda||op==0xde){unsigned w=op==0xdc?8:op==0xde?2:4;p=ptr(o.addr,w);if(!p||!fp_has(0))return 0;if(op==0xd8){float x;memcpy(&x,p,4);v=x;}else if(op==0xdc)memcpy(&v,p,8);else v=w==2?(int16_t)le16(p):(int32_t)le32(p);if(g==2||g==3){fp_compare(fp_get(0),v);return g==2||fp_pop();}if(!fp_arith(g,fp_get(0),v,&z))return 0;fp_put(0,z);return 1;}
  return 0;
