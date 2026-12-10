@@ -8,6 +8,9 @@ import re
 from pathlib import Path
 import sys
 
+# Bound the variable-length catalog before JSON parsing; allow substantial inventory growth.
+MAX_CATALOG_BYTES = 64 * 1024 * 1024
+
 FAMILIES = {"ADD": "addsub_shift", "SUB": "addsub_shift", "AND": "log_shift",
             "ORR": "log_shift", "EOR": "log_shift"}
 
@@ -61,10 +64,16 @@ def read_catalog_text(path):
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
     fd = os.open(path, flags)
     try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
+        opened = os.fstat(fd)
+        if not stat.S_ISREG(opened.st_mode):
             raise ValueError("expected a regular ALU catalog file")
-        with os.fdopen(fd, "r", encoding="utf-8", closefd=False) as stream:
-            return stream.read()
+        if opened.st_size > MAX_CATALOG_BYTES:
+            raise ValueError("ALU catalog exceeds byte limit")
+        with os.fdopen(fd, "rb", closefd=False) as stream:
+            data = stream.read(MAX_CATALOG_BYTES + 1)
+        if len(data) > MAX_CATALOG_BYTES:
+            raise ValueError("ALU catalog exceeds byte limit")
+        return data.decode("utf-8")
     finally:
         os.close(fd)
 
