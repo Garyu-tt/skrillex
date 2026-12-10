@@ -29,6 +29,7 @@ def verify(catalog, emitted, assembled):
             raise ValueError(f"form {index}: invalid path")
         by_name.setdefault(path[-1], []).append(row)
     seen_ids = set()
+    evidence = []
     for index, (name, _) in enumerate(cases()):
         matches = by_name.get(name, [])
         if len(matches) != 1:
@@ -48,7 +49,9 @@ def verify(catalog, emitted, assembled):
         if not isinstance(form_id, str) or not re.fullmatch(r"a64:[0-9a-f]{24}", form_id) or form_id in seen_ids:
             raise ValueError(f"{name}: missing, invalid or duplicate form ID")
         seen_ids.add(form_id)
-        print(f"{form_id} {name} {word:08x}")
+        evidence.append(f"{form_id} {name} {word:08x}")
+    for line in evidence:
+        print(line)
 
 
 if __name__ == "__main__":
