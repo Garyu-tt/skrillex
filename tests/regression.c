@@ -938,7 +938,7 @@ static void mov_rm_immediate_restart_fixture(void){
 static void mov_rm_immediate_image_retry_fixture(void){
  uint8_t code[48],saved[48];stack=calloc(1,STACKSIZE);assert(stack);
  image=code;base=0x400000;
- for(unsigned width=1;width<=4;width*=2)for(unsigned form=0;form<20;form++)for(unsigned flags=0;flags<128;flags++){
+ for(unsigned width=1;width<=4;width*=2)for(unsigned form=0;form<28;form++)for(unsigned flags=0;flags<128;flags++){
   memset(code,0xa5,sizeof code);unsigned len=0;
   if(width==2)code[len++]=0x66;
   unsigned op=width==1?0xc6:0xc7;code[len++]=(uint8_t)op;
@@ -953,7 +953,10 @@ static void mov_rm_immediate_image_retry_fixture(void){
   else if(form<12){code[len++]=0x04;code[len++]=(uint8_t)(((form-8)<<6)|0x25);for(unsigned j=0;j<4;j++)code[len++]=(uint8_t)(addr>>(8*j));}
   /* SIB base=5 is EBP in mod=01/10, not the mod=00 no-base sentinel. */
   else if(form<16){unsigned scale=form-12;code[len++]=0x44;code[len++]=(uint8_t)((scale<<6)|0x0d);code[len++]=0xf3;r[5]=addr+13-(3u<<scale);}
-  else{unsigned scale=form-16;code[len++]=0x84;code[len++]=(uint8_t)((scale<<6)|0x0d);for(unsigned j=0;j<4;j++)code[len++]=(uint8_t)(0xfffffefcu>>(8*j));r[5]=addr+0x104u-(3u<<scale);}
+  else if(form<20){unsigned scale=form-16;code[len++]=0x84;code[len++]=(uint8_t)((scale<<6)|0x0d);for(unsigned j=0;j<4;j++)code[len++]=(uint8_t)(0xfffffefcu>>(8*j));r[5]=addr+0x104u-(3u<<scale);}
+  /* EBP with no index: all scale encodings must ignore ESP. */
+  else if(form<24){code[len++]=0x44;code[len++]=(uint8_t)(((form-20)<<6)|0x25);code[len++]=0xf3;r[5]=addr+13;}
+  else{code[len++]=0x84;code[len++]=(uint8_t)(((form-24)<<6)|0x25);for(unsigned j=0;j<4;j++)code[len++]=(uint8_t)(0xfffffefcu>>(8*j));r[5]=addr+0x104u;}
   for(unsigned j=0;j<width;j++)code[len++]=(uint8_t)(value>>(8*j));
   memcpy(saved,code,sizeof saved);
   uint32_t before[8];memcpy(before,r,sizeof before);
