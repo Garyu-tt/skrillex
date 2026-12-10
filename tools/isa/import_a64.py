@@ -51,7 +51,15 @@ def inventory(document, profile):
     if len(roots) != 1 or roots[0].get("read_width") != 32:
         raise ValueError("expected exactly one 32-bit A64 root")
     rows, seen = [], set()
-    excluded = {"FEAT_" + name for name in profile.get("capability_policy", {}).get("excluded", [])}
+    if not isinstance(profile, dict):
+        raise ValueError("invalid A64 profile object")
+    policy = profile.get("capability_policy", {})
+    if not isinstance(policy, dict):
+        raise ValueError("invalid A64 profile capability policy")
+    names = policy.get("excluded", [])
+    if not isinstance(names, list) or any(not isinstance(name, str) or not name for name in names):
+        raise ValueError("invalid A64 profile exclusion list")
+    excluded = {"FEAT_" + name for name in names}
     allowed = {"Instruction.InstructionSet", "Instruction.InstructionGroup",
                "Instruction.Instruction", "Instruction.InstructionAlias",
                "Instruction.InstructionInstance"}
