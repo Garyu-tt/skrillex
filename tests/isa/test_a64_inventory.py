@@ -772,3 +772,51 @@ class AluCatalogTests(unittest.TestCase):
             result = run('--assembly')
             self.assertEqual((result.returncode, result.stdout, result.stderr),
                              (0, '.text\n' + ''.join(line + '\n' for _, line in cases()), ''))
+
+    def test_oracle_cli_expected_errors_are_single_line(self):
+        import json
+        import subprocess
+        import sys
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from check_a64_alu_catalog import cases
+        script = Path(__file__).with_name('check_a64_alu_catalog.py').resolve()
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        expected = ''.join(f"{row['id']} {row['path'][-1]} {word:08x}\n"
+                           for row, word in zip(rows, words))
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog = root / 'catalog.json'
+            good = json.dumps({'forms': rows}).encode()
+            (root / 'code.bin').write_bytes(b''.join(word.to_bytes(4, 'little') for word in words))
+            def run(*args):
+                return subprocess.run([sys.executable, str(script), *args], cwd=root,
+                                      capture_output=True, text=True, check=False)
+            valid = ('catalog.json', 'code.bin', 'code.bin')
+            checks = [
+                (good, ('missing.json', 'code.bin', 'code.bin'), 'FileNotFoundError'),
+                (good, ('catalog.json', 'missing.bin', 'code.bin'), 'FileNotFoundError'),
+                (good, ('catalog.json', 'code.bin', 'missing.bin'), 'FileNotFoundError'),
+                (b'{', valid, 'JSONDecodeError'),
+                (b'\xff', valid, 'UnicodeDecodeError'),
+                (b'{"forms":[],"forms":[]}', valid, 'ValueError'),
+                (b'{"forms":[],"x":NaN}', valid, 'ValueError'),
+                (b'[]', valid, 'ValueError'),
+                (b'[' * 20000 + b']' * 20000, valid, 'RecursionError'),
+            ]
+            for raw, args, kind in checks:
+                with self.subTest(args=args, kind=kind):
+                    catalog.write_bytes(raw)
+                    result = run(*args)
+                    self.assertEqual((result.returncode, result.stdout), (1, ''))
+                    self.assertTrue(result.stderr.startswith(kind + ': '), result.stderr)
+                    self.assertEqual(len(result.stderr.splitlines()), 1)
+                    catalog.write_bytes(good)
+                    result = run(*valid)
+                    self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                     (0, expected, ''))
