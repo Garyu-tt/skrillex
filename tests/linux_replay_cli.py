@@ -36,6 +36,9 @@ def image(long_rep=False):
     return data
 
 def main():
+    # The acceptance checks below use assert; optimized Python removes them.
+    if not __debug__:
+        raise SystemExit("Linux replay acceptance requires Python assertions (no -O)")
     command = sys.argv[1:]
     assert command
     with tempfile.TemporaryDirectory() as temp:
