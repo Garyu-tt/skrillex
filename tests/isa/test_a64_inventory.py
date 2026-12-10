@@ -1445,3 +1445,26 @@ class AluCatalogTests(unittest.TestCase):
         for _ in range(2000):
             deep = [deep]
         require_unicode_scalars(deep)
+
+    def test_oracle_unicode_walk_wide_dictionary(self):
+        import tracemalloc
+        from check_a64_alu_catalog import require_unicode_scalars
+        # A list-only width test cannot detect copying dictionary keys/values.
+        wide = {f'key-{i}': ['é', '😀'] for i in range(50_000)}
+        if tracemalloc.is_tracing():
+            require_unicode_scalars(wide)
+        else:
+            tracemalloc.start()
+            try:
+                require_unicode_scalars(wide)
+                peak = tracemalloc.get_traced_memory()[1]
+            finally:
+                tracemalloc.stop()
+            self.assertLess(peak, 256 * 1024)
+        for bad in ({'\ud800': 'ok', **wide},
+                    {**wide, '\udfff': 'ok'},
+                    {'first': ['\ud800'], **wide},
+                    {**wide, 'last': ['\udfff']}):
+            with self.assertRaisesRegex(ValueError, 'invalid catalog Unicode string'):
+                require_unicode_scalars(bad)
+            require_unicode_scalars({'valid': ['é', '😀']})
