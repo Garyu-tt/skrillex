@@ -17,6 +17,7 @@ if str(REPO_ROOT) not in sys.path:
 from tools.isa.coverage import render_summary, validate_support
 from tools.isa.xed_model import (
     XedFormatError,
+    _parse_pattern,
     build_catalog,
     canonical_json_bytes,
     normalize_record,
@@ -85,6 +86,22 @@ class XedParserTests(unittest.TestCase):
             ["mode32", "eamode32", "not_eosz16"],
             ["mode64", "eamode64", "EOSZ!=3"],
         ])
+
+    def test_all_mode_size_aliases_preserve_order_and_exclude_near_matches(self):
+        aliases = (
+            'mode16 mode32 mode64 not16 not64 eamode16 eamode32 eamode64 '
+            'eanot16 smode16 smode32 smode64 eosz8 eosz16 eosz32 eosz64 '
+            'not_eosz16 eosznot64'
+        ).split()
+        for alias in aliases:
+            with self.subTest(alias=alias):
+                raw = f'0xE3 {alias} {alias}_other MODE!=3 MOD[mm] {alias}'
+                pattern = _parse_pattern(raw)
+                self.assertEqual(pattern['constraints'], [alias, 'MODE!=3', 'MOD[mm]', alias])
+                self.assertEqual(pattern['tokens'], raw.split())
+                self.assertEqual(pattern['raw'], raw)
+                self.assertEqual(pattern['literal_bytes'], ['0XE3'])
+                self.assertEqual(pattern['prefix_rules'], [])
 
     def test_missing_iform_is_explicit(self) -> None:
         form = normalize_record(self.records[2], REVISION)
