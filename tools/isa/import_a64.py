@@ -12,6 +12,22 @@ import subprocess
 def canonical(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
 
+def ruled_out(condition, excluded):
+    """Prove a predicate false using only explicit profile exclusions."""
+    kind = condition.get("_type")
+    if kind == "AST.Bool":
+        return condition.get("value") is False
+    if kind == "AST.Function" and condition.get("name") == "IsFeatureImplemented":
+        args = condition.get("arguments", [])
+        return (len(args) == 1 and args[0].get("_type") == "AST.Identifier"
+                and args[0].get("value") in excluded)
+    if kind == "AST.BinaryOp" and condition["op"] in ("&&", "||"):
+        left = ruled_out(condition["left"], excluded)
+        right = ruled_out(condition["right"], excluded)
+        return (left or right) if condition["op"] == "&&" else (left and right)
+    return False
+
+
 def inventory(document, profile):
     if document.get("_type") != "Instruction.Instructions":
         raise ValueError("unexpected AARCHMRS schema")
@@ -19,6 +35,7 @@ def inventory(document, profile):
     if len(roots) != 1 or roots[0].get("read_width") != 32:
         raise ValueError("expected exactly one 32-bit A64 root")
     rows, seen = [], set()
+    excluded = {"FEAT_" + name for name in profile.get("capability_policy", {}).get("excluded", [])}
     allowed = {"Instruction.InstructionSet", "Instruction.InstructionGroup",
                "Instruction.Instruction", "Instruction.InstructionAlias",
                "Instruction.InstructionInstance"}
@@ -46,7 +63,8 @@ def inventory(document, profile):
                          "assertions":node.get("assertions"),
                          "metadata":{k:v for k,v in node.items() if k not in
                             {"children","encoding","condition","assembly","assertions"}},
-                         "target_state":"unclassified"})
+                         "target_state":("excluded" if any(ruled_out(c, excluded) for c in constraints)
+                                         else "unclassified")})
         for child in node.get("children", []):
             walk(child,path,constraints,encodings,operation)
     walk(roots[0],[],[],[],None)
@@ -73,6 +91,7 @@ def main():
     result=inventory(document,profile)
     args.output.parent.mkdir(parents=True,exist_ok=True)
     args.output.write_bytes(canonical(result)+b"\n")
-    print("A64 inventory:",result["entry_count"],"instruction/alias/instance records; target availability unclassified")
+    print("A64 inventory:",result["entry_count"],"instruction/alias/instance records;",
+          sum(row["target_state"] == "excluded" for row in result["forms"]), "excluded by profile")
 if __name__=="__main__":
     main()
