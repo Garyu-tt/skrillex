@@ -291,7 +291,13 @@ def discover_instruction_files(xed_root: Path, scope: str) -> list[Path]:
             match = directive.match(line)
             if not match:
                 continue
-            value = match.group(1).strip("\"'")
+            token = match.group(1)
+            if token.startswith(("\"", "'")) or token.endswith(("\"", "'")):
+                if len(token) < 2 or token[0] not in ("\"", "'") or token[-1] != token[0]:
+                    raise XedFormatError(f"{config}:{line_number}: mismatched dec-instructions path quotes")
+                value = token[1:-1]
+            else:
+                value = token
             if not value:
                 raise XedFormatError(f"{config}:{line_number}: empty dec-instructions path")
             if "\x00" in value:
