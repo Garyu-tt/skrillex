@@ -51,6 +51,9 @@ def verify(forms):
         if word[0] != prefix:
             raise ValueError(f"{asm}: expected prefix {prefix:02x}, got {word[0]:02x}")
         if marker == "EVV" and word[0] == 0x62:
+            # These fixtures have no masking, zeroing, broadcast or rounding.
+            if word[3] & 0x97:  # z, b and aaa
+                raise ValueError(f"{asm}: unexpected EVEX modifiers")
             opcode_map = word[1] & 7
             w = word[2] >> 7
             pp, vl, opcode_index = word[2] & 3, (word[3] >> 5) & 3, 4
