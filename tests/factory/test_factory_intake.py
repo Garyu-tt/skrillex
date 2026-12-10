@@ -993,3 +993,36 @@ class BatchPreflightIntegration(unittest.TestCase):
                 batch.assert_called_once_with(Path("unused"))
                 reader.assert_called_once()
                 auditor.assert_called_once_with(Path("."), Path("unused"), {}, None, None, selectors, True)
+
+
+class BatchReadFailure(unittest.TestCase):
+    def test_unreadable_batch_refused_before_registry_and_recovery(self):
+        import io
+        from tools.factory_intake import main
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "PRIVATE-SYNTHETIC-BATCH.json"
+            for bad in (path, root):
+                with self.subTest(path=bad), \
+                     patch("sys.argv", ["factory", "--archive", "unused", "--batch", str(bad)]), \
+                     patch("tools.factory_intake.read") as reader, \
+                     patch("tools.factory_intake.audit") as auditor, \
+                     patch("sys.stdout", new_callable=io.StringIO) as stdout, \
+                     patch("sys.stderr", new_callable=io.StringIO) as stderr:
+                    with self.assertRaises(SystemExit) as exc:
+                        main()
+                    self.assertEqual(exc.exception.code, 2)
+                    self.assertEqual(stdout.getvalue(), "")
+                    self.assertIn("error: unreadable batch file\n", stderr.getvalue())
+                    self.assertNotIn(str(bad), stderr.getvalue())
+                    reader.assert_not_called()
+                    auditor.assert_not_called()
+            requests = [{"isa": "rv64", "kind": "helper", "value": "known"}]
+            path.write_text(json.dumps(requests), encoding="utf-8")
+            with patch("sys.argv", ["factory", "--archive", "unused", "--batch", str(path)]), \
+                 patch("tools.factory_intake.read", return_value={}) as reader, \
+                 patch("tools.factory_intake.audit", return_value={}) as auditor, \
+                 patch("builtins.print"):
+                main()
+                reader.assert_called_once()
+                auditor.assert_called_once_with(Path("."), Path("unused"), {}, None, None, requests, False)
