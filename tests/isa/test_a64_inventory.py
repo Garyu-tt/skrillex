@@ -510,3 +510,36 @@ class AluCatalogTests(unittest.TestCase):
                         retry = run(valid)
                         self.assertEqual(retry.returncode, 0, retry.stderr)
                         self.assertEqual(retry.stdout, first.stdout)
+
+    def test_catalog_path_root_and_leaf_must_be_unicode_scalar_strings(self):
+        import contextlib
+        import io
+        import json
+        from check_a64_alu_catalog import cases, verify
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        rows.append({'path': ['A64', 'unused'], 'id': 'a64:' + 'f' * 24})
+        code = b''.join(word.to_bytes(4, 'little') for word in words)
+        def run(forms):
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                verify(json.loads(json.dumps({'forms': forms})), code, code)
+            return output.getvalue()
+        expected = run(rows)
+        self.assertEqual(len(expected.splitlines()), len(words))
+        for part in ('\ud800', '\udfff', 'prefix\ud800suffix', '\udfff\ud800'):
+            for index in (0, 9, 10):
+                for component in (0, 1):
+                    with self.subTest(part=repr(part), index=index, component=component):
+                        changed = [dict(row, path=list(row['path'])) for row in rows]
+                        changed[index]['path'][component] = part
+                        output = io.StringIO()
+                        with contextlib.redirect_stdout(output):
+                            with self.assertRaisesRegex(ValueError, f'form {index}: invalid path'):
+                                verify(json.loads(json.dumps({'forms': changed})), code, code)
+                        self.assertEqual(output.getvalue(), '')
+                        self.assertEqual(run(rows), expected)
