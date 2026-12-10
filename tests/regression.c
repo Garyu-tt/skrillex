@@ -899,8 +899,29 @@ static void rep_stos_restart_fixture(void){
   }
   assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==direction);
+  /* Retrying without a mapping change must not commit anything. */
+  uint8_t stopped[sizeof data];memcpy(stopped,data,sizeof data);
+  fault=0;
+  assert(!step()&&fault&&ip==start&&!memcmp(r,before,sizeof before));
+  assert(!memcmp(stopped,data,sizeof data));
+  assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==direction);
+  if(progress<2){
+   /* Repair only one element: the next fault must retain the extra store. */
+   if(direction)mapped_start-=width;
+   image=data+mapped_start;base=data_base+mapped_start;size+=width;fault=0;
+   assert(!step()&&fault&&ip==start);
+   before[1]--;before[7]=direction?before[7]-width:before[7]+width;
+   assert(!memcmp(r,before,sizeof before));
+   for(unsigned j=0;j<sizeof data;j++){
+    unsigned committed=direction?(j>=3*width-(progress+1)*width&&j<3*width):j<(progress+1)*width;
+    assert(data[j]==(committed?(uint8_t)(before[0]>>(8*(j%width))):0xa5));
+   }
+   assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==direction);
+  }
   image=data;base=data_base;size=3*width;fault=0;
-  before[1]=0;before[7]=direction?before[7]-(3-progress)*width:before[7]+(3-progress)*width;
+  unsigned remaining=before[1];before[1]=0;before[7]=direction?before[7]-remaining*width:before[7]+remaining*width;
   assert(step()&&!fault&&ip==start+len&&!memcmp(r,before,sizeof before));
   for(unsigned j=0;j<sizeof data;j++)assert(data[j]==(j<3*width?(uint8_t)(before[0]>>(8*(j%width))):0xa5));
 #if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
