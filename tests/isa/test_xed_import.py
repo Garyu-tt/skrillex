@@ -73,6 +73,19 @@ class XedParserTests(unittest.TestCase):
         self.assertEqual(len(form["operands"]), 2)
         self.assertEqual(form["patterns"][1]["literal_bytes"], ["0X0F", "0X09"])
 
+    def test_mode_and_size_constraints_stay_with_their_encoding_alternative(self):
+        records = parse_records(
+            "{\nICLASS: BRANCH\nPATTERN: 0xE3 mode16 eamode16 eosz16\n"
+            "PATTERN: 0xE3 mode32 eamode32 not_eosz16\n"
+            "PATTERN: 0xE3 mode64 eamode64 EOSZ!=3\n}\n", "modes.txt"
+        )
+        form = normalize_record(records[0], REVISION)
+        self.assertEqual([p["constraints"] for p in form["patterns"]], [
+            ["mode16", "eamode16", "eosz16"],
+            ["mode32", "eamode32", "not_eosz16"],
+            ["mode64", "eamode64", "EOSZ!=3"],
+        ])
+
     def test_missing_iform_is_explicit(self) -> None:
         form = normalize_record(self.records[2], REVISION)
         assert form is not None
