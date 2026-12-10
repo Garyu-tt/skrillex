@@ -37,6 +37,21 @@ def parse_finite_float(token):
     return value
 
 
+def require_unicode_scalars(value):
+    # Strict byte decoding does not reject escaped lone UTF-16 surrogates.
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, str):
+            if any(0xd800 <= ord(char) <= 0xdfff for char in item):
+                raise ValueError("invalid catalog Unicode string")
+        elif isinstance(item, dict):
+            pending.extend(item)
+            pending.extend(item.values())
+        elif isinstance(item, list):
+            pending.extend(item)
+
+
 def verify(catalog, emitted, assembled):
     if emitted != assembled or len(emitted) != 4 * len(list(cases())):
         raise ValueError("emitter bytes differ from the Cortex-A57 assembler oracle")
@@ -82,4 +97,6 @@ if __name__ == "__main__":
         print(".text", *(line for _, line in cases()), sep="\n")
     else:
         catalog, emitted, assembled = map(Path, sys.argv[1:])
-        verify(json.loads(catalog.read_text(encoding="utf-8"), object_pairs_hook=unique_json_object, parse_constant=reject_json_constant, parse_float=parse_finite_float), emitted.read_bytes(), assembled.read_bytes())
+        data = json.loads(catalog.read_text(encoding="utf-8"), object_pairs_hook=unique_json_object, parse_constant=reject_json_constant, parse_float=parse_finite_float)
+        require_unicode_scalars(data)
+        verify(data, emitted.read_bytes(), assembled.read_bytes())
