@@ -67,6 +67,11 @@ def verify(forms):
             raise ValueError(f"{asm}: expected opcode map {expected_map}, got {opcode_map}")
         if expected_w is not None and w != expected_w:
             raise ValueError(f"{asm}: expected W={expected_w}, got {w}")
+        # Pin mandatory-prefix bits from the mnemonic, not from the catalog.
+        expected_pp = {"VADDPS": 0, "VADDPD": 1, "VADDSS": 2, "VADDSD": 3,
+                       "VPEXTRD": 1, "VPEXTRQ": 1, "VPINSRD": 1, "VPINSRQ": 1}[name]
+        if pp != expected_pp:
+            raise ValueError(f"{asm}: expected pp={expected_pp}, got {pp}")
         modrm = word[opcode_index + 1]
         if word[opcode_index] != opcode or (modrm >> 6 != 3) != memory:
             raise ValueError(f"{asm}: unexpected opcode or operand")
