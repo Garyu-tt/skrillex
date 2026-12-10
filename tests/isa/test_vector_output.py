@@ -73,5 +73,31 @@ class VectorOutputTest(unittest.TestCase):
         self.assertEqual(retry.getvalue(), good.getvalue())
 
 
+    def test_wrong_binary_length_withholds_all_evidence(self):
+        from pathlib import Path
+        from unittest.mock import patch
+
+        forms = synthetic_forms()
+        good = StringIO()
+        with redirect_stdout(good):
+            verify(forms)
+        read_bytes = Path.read_bytes
+        for delta in (-16, -1, 1, 16):
+            with self.subTest(delta=delta):
+                def resize(path):
+                    data = read_bytes(path)
+                    return data[:delta] if delta < 0 else data + bytes(delta)
+
+                bad = StringIO()
+                with patch.object(Path, "read_bytes", resize), redirect_stdout(bad):
+                    with self.assertRaisesRegex(ValueError, "unexpected assembler case alignment"):
+                        verify(forms)
+                self.assertEqual(bad.getvalue(), "")
+        retry = StringIO()
+        with redirect_stdout(retry):
+            verify(forms)
+        self.assertEqual(retry.getvalue(), good.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
