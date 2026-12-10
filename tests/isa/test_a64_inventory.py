@@ -1331,3 +1331,40 @@ class AluCatalogTests(unittest.TestCase):
             self.assertNotEqual(short.returncode, 0)
             self.assertEqual(short.stdout, b'')
             self.assertIn(b"duplicate catalog JSON member: 'id'", short.stderr)
+
+
+    def test_bounds_invalid_form_id_diagnostic(self):
+        import contextlib
+        import io
+        from check_a64_alu_catalog import cases, verify
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        data = b''.join(word.to_bytes(4, 'little') for word in words)
+
+        def run(extra=None):
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                if extra is None:
+                    verify({'forms': rows}, data, data)
+                    return output.getvalue()
+                with self.assertRaises(ValueError) as caught:
+                    verify({'forms': rows + [extra]}, data, data)
+            self.assertEqual(output.getvalue(), '')
+            return str(caught.exception)
+
+        expected = run()
+        self.assertEqual(len(expected.splitlines()), 10)
+        for name in ('x' * 100_000, 'é' * 100_000, '🚀' * 100_000,
+                     'x' * 65, 'x' + '\n' * 65):
+            for ident in (None, 'not-id', rows[0]['id']):
+                with self.subTest(length=len(name), ident=ident):
+                    message = run({'path': ['A64', name], 'id': ident})
+                    self.assertEqual(message, 'form 10: missing, invalid or duplicate form ID')
+                    self.assertEqual(run(), expected)
+        for name in ('x' * 64, 'short'):
+            self.assertEqual(run({'path': ['A64', name], 'id': None}),
+                             f'{name}: missing, invalid or duplicate form ID')
