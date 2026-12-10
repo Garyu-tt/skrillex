@@ -37,6 +37,22 @@ def parse_finite_float(token):
     return value
 
 
+def require_unicode_scalars(value):
+    """Reject unpaired escaped surrogates in keys and values throughout JSON."""
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, str):
+            if re.search(r"[\ud800-\udfff]", item):
+                raise ValueError("catalog JSON contains an unpaired surrogate")
+        elif isinstance(item, dict):
+            pending.extend(item.keys())
+            pending.extend(item.values())
+        elif isinstance(item, list):
+            pending.extend(item)
+    return value
+
+
 def verify(catalog, emitted, assembled):
     if emitted != assembled or len(emitted) != 4 * len(list(cases())):
         raise ValueError("emitter bytes differ from the Cortex-A57 assembler oracle")
@@ -79,5 +95,5 @@ if __name__ == "__main__":
         print(".text", *(line for _, line in cases()), sep="\n")
     else:
         catalog, emitted, assembled = map(Path, sys.argv[1:])
-        verify(json.loads(catalog.read_bytes().decode("utf-8"), object_pairs_hook=unique_json_object,
-                           parse_constant=reject_json_constant, parse_float=parse_finite_float), emitted.read_bytes(), assembled.read_bytes())
+        verify(require_unicode_scalars(json.loads(catalog.read_bytes().decode("utf-8"), object_pairs_hook=unique_json_object,
+                           parse_constant=reject_json_constant, parse_float=parse_finite_float)), emitted.read_bytes(), assembled.read_bytes())
