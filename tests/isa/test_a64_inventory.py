@@ -54,3 +54,21 @@ class A64Tests(unittest.TestCase):
         children.append(children[0])
         with self.assertRaises(ValueError):
             inventory(data,{})
+
+    def test_malformed_exclusion_policy_is_rejected(self):
+        doc = fixture()
+        doc["instructions"][0]["children"][0]["condition"] = {
+            "_type": "AST.Function", "name": "IsFeatureImplemented",
+            "arguments": [{"_type": "AST.Identifier", "value": "FEAT_SVE"}]}
+        for profile in [None, [], {"capability_policy": None}, {"capability_policy": []},
+                        *({"capability_policy": {"excluded": bad}} for bad in
+                          ["SVE", {"SVE": False}, None, True, 42, [None], [""], [1]])]:
+            with self.subTest(profile=profile), self.assertRaisesRegex(ValueError, "profile|capability_policy|excluded"):
+                inventory(doc, profile)
+        for profile, expected in [({}, "unclassified"), ({"capability_policy": {}}, "unclassified"),
+                                  ({"capability_policy": {"excluded": []}}, "unclassified"),
+                                  ({"capability_policy": {"excluded": ["SVE"]}}, "excluded")]:
+            with self.subTest(profile=profile):
+                row = inventory(doc, profile)["forms"][0]
+                self.assertEqual(row["target_state"], expected)
+                self.assertEqual(row["id"], inventory(doc, {})["forms"][0]["id"])
