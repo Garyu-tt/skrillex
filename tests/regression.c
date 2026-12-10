@@ -103,24 +103,24 @@ static void call_rel32_fixture(void){
  free(expected);free(stack);image=stack=NULL;size=0;fault=0;
 }
 /* Both inclusive stack boundaries accept exactly four bytes; every one- to
- * three-byte crossing must leave the entire stack and retirement state intact. */
+ * three-byte crossing and extreme ESP value must leave retirement state intact. */
 static void call_rel32_stack_edges_fixture(void){
  uint8_t code[5]={0xe8,0,0,0,0};image=code;base=0x400000;size=sizeof code;
  stack=malloc(STACKSIZE);uint8_t *expected=malloc(STACKSIZE);assert(stack&&expected);
- for(unsigned edge=0;edge<2;edge++)for(unsigned crossing=0;crossing<4;crossing++)
+ for(unsigned edge=0;edge<4;edge++)for(unsigned crossing=0;crossing<4;crossing++)
  for(unsigned direction=0;direction<2;direction++)for(unsigned flags=0;flags<128;flags+=127){
   uint32_t displacement=direction?UINT32_C(0xfffffffe):2u;
   for(unsigned i=0;i<4;i++)code[i+1]=(uint8_t)(displacement>>(8*i));
-  uint32_t valid_sp=edge?BASESTACK+STACKSIZE:BASESTACK+4;
-  unsigned offset=edge?STACKSIZE-4:0;
+  uint32_t valid_sp=(edge&1)?BASESTACK+STACKSIZE:BASESTACK+4;
+  unsigned offset=(edge&1)?STACKSIZE-4:0;
   memset(stack,0xa5,STACKSIZE);memset(expected,0xa5,STACKSIZE);
   for(unsigned i=0;i<8;i++)r[i]=0x12345678u+i;
-  r[4]=edge?valid_sp+crossing:valid_sp-crossing;
+  r[4]=edge==2?crossing:edge==3?UINT32_MAX-crossing:edge?valid_sp+crossing:valid_sp-crossing;
   zflag=flags&1;sflag=flags>>1&1;cflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
   uint32_t before[8];memcpy(before,r,sizeof before);
   TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
   unsigned prior_steps=steps,prior_trace=trace_count;ip=base;fault=0;
-  if(crossing){
+  if(crossing||edge>=2){
    assert(!step()&&fault&&ip==base&&!memcmp(before,r,sizeof before)&&!memcmp(stack,expected,STACKSIZE));
    assert(steps==prior_steps&&trace_count==prior_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
    assert(zflag==(flags&1)&&sflag==(flags>>1&1)&&cflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
