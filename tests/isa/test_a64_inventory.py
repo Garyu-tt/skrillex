@@ -1388,3 +1388,36 @@ class AluCatalogTests(unittest.TestCase):
                     stream.read.assert_called_once_with(len(data) + 1)
                     fdopen.return_value.__exit__.assert_called_once()
                     close.assert_called_once_with(123)
+
+
+    def test_oracle_unicode_walk_is_bounded_by_depth(self):
+        import tracemalloc
+        from check_a64_alu_catalog import require_unicode_scalars
+
+        require_unicode_scalars({'é': ['😀', {}, None, 1]})
+        for value in ('\ud800', '\udfff', {'\ud800': 1},
+                      {'ok': ['\udfff']}, [{'ok': '\ud800'}]):
+            with self.assertRaisesRegex(ValueError, 'invalid catalog Unicode string'):
+                require_unicode_scalars(value)
+        for leaf in ('valid', '\ud800'):
+            nested = leaf
+            for _ in range(5000):
+                nested = [nested]
+            if leaf == 'valid':
+                require_unicode_scalars(nested)
+            else:
+                with self.assertRaisesRegex(ValueError, 'invalid catalog Unicode string'):
+                    require_unicode_scalars(nested)
+
+        # Allocate input before tracing; the walker must not duplicate siblings.
+        wide = [None] * 100_000
+        if not tracemalloc.is_tracing():
+            tracemalloc.start()
+            try:
+                require_unicode_scalars(wide)
+                _, peak = tracemalloc.get_traced_memory()
+            finally:
+                tracemalloc.stop()
+            self.assertLess(peak, 128 * 1024)
+        else:
+            require_unicode_scalars(wide)
