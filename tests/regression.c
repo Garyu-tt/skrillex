@@ -851,4 +851,154 @@ static void x87_fidiv_memory_fixture(void){
  memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
  memset(r,0,sizeof r);image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* DA/DE /1 multiply ST(0) by a signed 32/16-bit integer without popping.
+ * Check the supported binary64 model, including empty stack and short reads. */
+static void x87_fimul_memory_fixture(void){
+ uint32_t saved_regs[8];memcpy(saved_regs,r,sizeof saved_regs);
+ unsigned saved_flags[]={cflag,zflag,sflag,oflag,pflag,aflag,dflag};
+ uint8_t code[12];image=code;base=0x400000;size=sizeof code;
+ const int32_t factors[]={-32768,-1,0,1,32767,INT32_MIN,INT32_MAX};
+ const double values[8]={2,-3,4,-5,6,-7,8,-9};
+ for(unsigned width=2;width<=4;width*=2)
+ for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)
+ for(unsigned k=0;k<(width==2?5u:7u);k++){
+  unsigned op=width==2?0xde:0xda;
+  uint32_t bits=(uint32_t)factors[k];
+  memset(code,0xa5,sizeof code);code[0]=0x08; /* /1, [EAX] */
+  for(unsigned j=0;j<width;j++)code[4+j]=(uint8_t)(bits>>(8*j));
+  uint8_t saved[sizeof code];memcpy(saved,code,sizeof code);
+  fp_top=top;fp_mask=mask;fp_status=0x4100;fp_control=0x37f;
+  memcpy(fp,values,sizeof fp);
+  for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j*0x10101u;
+  unsigned seed=(mask+k+top)&127u;
+  cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
+  r[0]=base+sizeof code-width+1;ip=base;fault=0;
+  uint32_t before[8];memcpy(before,r,sizeof before);
+  assert(!fp_step(op,0)&&fault&&ip==base+1);
+  assert(!memcmp(fp,values,sizeof fp)&&!memcmp(code,saved,sizeof code)&&!memcmp(r,before,sizeof before));
+  assert(fp_top==top&&fp_mask==mask&&fp_status==0x4100&&fp_control==0x37f);
+  assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+  r[0]=before[0]=base+4;ip=base;fault=0;
+  double expected[8];memcpy(expected,values,sizeof expected);
+  unsigned occupied=(mask>>top)&1u;
+  if(occupied)expected[top]=values[top]*(double)factors[k];
+  assert(fp_step(op,0)==(int)occupied&&!fault&&ip==base+1);
+  assert(!memcmp(fp,expected,sizeof fp)&&!memcmp(code,saved,sizeof code));
+  assert(fp_top==top&&fp_mask==mask&&fp_status==0x4100&&fp_control==0x37f&&r[0]==base+4);
+  assert(!memcmp(r,before,sizeof before));
+  assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+  r[0]=before[0]=base+sizeof code-width+1;ip=base;fault=0;
+  assert(!fp_step(op,0)&&fault&&ip==base+1);
+  assert(!memcmp(fp,expected,sizeof fp)&&!memcmp(code,saved,sizeof code));
+  assert(fp_top==top&&fp_mask==mask&&fp_status==0x4100&&fp_control==0x37f);
+  assert(!memcmp(r,before,sizeof before));
+  assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+ }
+ memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
+ memcpy(r,saved_regs,sizeof saved_regs);
+ cflag=saved_flags[0];zflag=saved_flags[1];sflag=saved_flags[2];oflag=saved_flags[3];pflag=saved_flags[4];aflag=saved_flags[5];dflag=saved_flags[6];
+ image=NULL;size=0;fault=0;
+}
+/* Signed FIMUL: address decoding is separate from arithmetic; no retirement claim. */
+static void x87_fimul_address_fixture(void){
+ uint32_t saved_regs[8];memcpy(saved_regs,r,sizeof saved_regs);
+ unsigned saved_flags[]={cflag,zflag,sflag,oflag,pflag,aflag,dflag};
+ uint8_t code[40],original[40];image=code;base=0x400000;
+ const double values[8]={2,-3,4,-5,6,-7,8,-9};
+ for(unsigned width=2;width<=4;width*=2)for(unsigned mode=0;mode<5;mode++)
+ for(unsigned top=0;top<8;top++)for(unsigned occupied=0;occupied<2;occupied++)for(unsigned k=0;k<3;k++){
+  const int32_t factors[3]={width==2?INT16_MIN:INT32_MIN,-1,width==2?INT16_MAX:INT32_MAX};
+  memset(code,0xa5,sizeof code);for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
+  unsigned len=0;uint32_t disp=0;
+  switch(mode){
+   case 0:code[len++]=0x0d;disp=base+32;break; /* absolute */
+   case 1:code[len++]=0x4d;code[len++]=0xfc;r[5]=base+36;break; /* EBP-4 */
+   case 2:code[len++]=0x89;disp=16;r[1]=base+16;break; /* ECX+disp32 */
+   case 3:code[len++]=0x4c;code[len++]=0x93;code[len++]=0xfc;r[3]=base+28;r[2]=2;break;
+   case 4:code[len++]=0x0c;code[len++]=0x95;disp=base+24;r[2]=2;break; /* scaled index, no base */
+  }
+  if(mode==0||mode==2||mode==4)for(unsigned j=0;j<4;j++)code[len++]=(uint8_t)(disp>>(8*j));
+  for(unsigned j=0;j<width;j++)code[32+j]=(uint8_t)((uint32_t)factors[k]>>(8*j));
+  memcpy(original,code,sizeof code);uint32_t before[8];memcpy(before,r,sizeof before);
+  fp_top=top;fp_mask=occupied?255u:255u^(1u<<top);unsigned tags=fp_mask;
+  fp_status=0x4100;fp_control=0x37f;memcpy(fp,values,sizeof fp);
+  unsigned op=width==2?0xde:0xda;
+  unsigned seed=(mode*29+top*7+k*13+occupied*31)&127u;
+  cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
+  for(unsigned cut=0;cut<len;cut++){
+   size=cut;ip=base;fault=0;
+   assert(!fp_step(op,0)&&fault);
+   assert(!memcmp(fp,values,sizeof fp)&&!memcmp(code,original,sizeof code)&&!memcmp(r,before,sizeof before));
+   assert(fp_top==top&&fp_mask==tags&&fp_status==0x4100&&fp_control==0x37f);
+   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+  }
+  for(unsigned available=0;available<width;available++){
+   size=32+available;ip=base;fault=0;
+   assert(!fp_step(op,0)&&fault&&ip==base+len);
+   assert(!memcmp(fp,values,sizeof fp)&&!memcmp(code,original,sizeof code)&&!memcmp(r,before,sizeof before));
+   assert(fp_top==top&&fp_mask==tags&&fp_status==0x4100&&fp_control==0x37f);
+   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+  }
+  double expected[8];memcpy(expected,values,sizeof expected);
+  if(occupied)expected[top]=values[top]*(double)factors[k];
+  size=32+width;ip=base;fault=0;
+  assert(fp_step(op,0)==(int)occupied&&!fault&&ip==base+len);
+  assert(!memcmp(fp,expected,sizeof fp)&&!memcmp(code,original,sizeof code)&&!memcmp(r,before,sizeof before));
+  assert(fp_top==top&&fp_mask==tags&&fp_status==0x4100&&fp_control==0x37f);
+   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+ }
+ cflag=saved_flags[0];zflag=saved_flags[1];sflag=saved_flags[2];oflag=saved_flags[3];pflag=saved_flags[4];aflag=saved_flags[5];dflag=saved_flags[6];
+ memcpy(r,saved_regs,sizeof saved_regs);memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
+ image=NULL;size=0;fault=0;
+}
+/* Exact binary64 products keep the portable oracle independent of x87 precision control. */
+static void x87_fimul_retire_fixture(void) {
+    const double inputs[] = {-0.0, 0.0, -0.5, 1.5, -1024.25};
+    const int32_t factors[] = {INT32_MIN, INT16_MIN, -1, 0, 1, INT16_MAX, INT32_MAX};
+    uint8_t bytes[8] = {0};
+    image = bytes;
+    base = 0x400000;
+    for (unsigned width = 2; width <= 4; width += 2) {
+        bytes[0] = width == 2 ? 0xde : 0xda;
+        bytes[1] = 0x08; /* FIMUL [EAX] */
+        size = 4 + width;
+        for (unsigned f = 0; f < sizeof factors / sizeof factors[0]; ++f) {
+            int32_t factor = factors[f];
+            if (width == 2 && (factor < INT16_MIN || factor > INT16_MAX)) continue;
+            for (unsigned j = 0; j < width; ++j) bytes[4+j] = (uint32_t)factor >> (8*j);
+            for (unsigned i = 0; i < sizeof inputs / sizeof inputs[0]; ++i) {
+                double expected = inputs[i] * (double)factor;
+#if defined(__x86_64__) && defined(__GNUC__)
+                double hardware;
+                if (width == 2) {
+                    int16_t word = (int16_t)factor;
+                    __asm__ volatile("fldl %1; fimuls %2; fstpl %0"
+                                     : "=m"(hardware) : "m"(inputs[i]), "m"(word) : "st");
+                } else {
+                    __asm__ volatile("fldl %1; fimull %2; fstpl %0"
+                                     : "=m"(hardware) : "m"(inputs[i]), "m"(factor) : "st");
+                }
+                assert(memcmp(&expected, &hardware, sizeof expected) == 0);
+#endif
+                for (unsigned top = 0; top < 8; ++top) {
+                    fp_top = top;
+                    fp_mask = 1u << top;
+                    fp[top] = inputs[i];
+                    r[0] = base + 4;
+                    ip = base;
+                    fault = 0;
+                    unsigned prior_steps = steps, prior_trace = trace_count;
+                    assert(step() && !fault && ip == base + 2);
+                    assert(steps == prior_steps + 1 && trace_count == prior_trace + 1);
+                    assert(fp_top == top && fp_mask == (1u << top));
+                    assert(memcmp(&fp[top], &expected, sizeof expected) == 0);
+                }
+            }
+        }
+    }
+    fp_mask = fp_top = 0;
+    image = NULL;
+    size = 0;
+}
+
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fimul_memory_fixture();x87_fimul_address_fixture();x87_fimul_retire_fixture();x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
