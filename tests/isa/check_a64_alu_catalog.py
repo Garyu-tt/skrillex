@@ -16,6 +16,15 @@ def cases():
                    f"{mnemonic.lower()} {register}3, {register}1, {register}2")
 
 
+def unique_json_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate catalog JSON member: {key!r}")
+        result[key] = value
+    return result
+
+
 def verify(catalog, emitted, assembled):
     if emitted != assembled or len(emitted) != 4 * len(list(cases())):
         raise ValueError("emitter bytes differ from the Cortex-A57 assembler oracle")
@@ -58,4 +67,4 @@ if __name__ == "__main__":
         print(".text", *(line for _, line in cases()), sep="\n")
     else:
         catalog, emitted, assembled = map(Path, sys.argv[1:])
-        verify(json.loads(catalog.read_bytes()), emitted.read_bytes(), assembled.read_bytes())
+        verify(json.loads(catalog.read_bytes(), object_pairs_hook=unique_json_object), emitted.read_bytes(), assembled.read_bytes())
