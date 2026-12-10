@@ -54,3 +54,36 @@ class A64Tests(unittest.TestCase):
         children.append(children[0])
         with self.assertRaises(ValueError):
             inventory(data,{})
+
+    def test_malformed_evaluated_predicates_have_explicit_schema_errors(self):
+        def feature(args):
+            return {"_type": "AST.Function", "name": "IsFeatureImplemented", "arguments": args}
+
+        sve = {"_type": "AST.Identifier", "value": "FEAT_SVE"}
+        valid = feature([sve])
+        cases = [False, 1, "FEAT_SVE", [],
+                 feature(None), feature("FEAT_SVE"), feature({}), feature([None]),
+                 feature(["FEAT_SVE"]), feature([{"_type": "AST.Identifier", "value": []}]),
+                 {"_type": "AST.BinaryOp", "left": valid, "right": valid},
+                 {"_type": "AST.BinaryOp", "op": None, "left": valid, "right": valid},
+                 {"_type": "AST.BinaryOp", "op": "&&", "left": valid},
+                 {"_type": "AST.BinaryOp", "op": "||", "left": None, "right": valid}]
+        profile = {"capability_policy": {"excluded": ["SVE"]}}
+        for condition in cases:
+            with self.subTest(condition=condition):
+                doc = fixture()
+                doc["instructions"][0]["children"][0]["condition"] = condition
+                with self.assertRaisesRegex(ValueError, "invalid AARCHMRS predicate"):
+                    inventory(doc, profile)
+        for condition, state in [(valid, "excluded"),
+                                 (feature([{"_type": "AST.Other"}]), "unclassified"),
+                                 (feature([]), "unclassified"),
+                                 ({"_type": "AST.Bool", "value": False}, "excluded"),
+                                 ({"_type": "AST.Bool", "value": True}, "unclassified"),
+                                 ({"_type": "AST.Unknown"}, "unclassified"),
+                                 ({"_type": "AST.BinaryOp", "op": "==", "left": valid,
+                                   "right": valid}, "unclassified")]:
+            with self.subTest(condition=condition):
+                doc = fixture()
+                doc["instructions"][0]["children"][0]["condition"] = condition
+                self.assertEqual(inventory(doc, profile)["forms"][0]["target_state"], state)
