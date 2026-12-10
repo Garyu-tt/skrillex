@@ -469,3 +469,34 @@ class AluCatalogTests(unittest.TestCase):
             verify({'forms': rows + [{'path': extra['path']}]}, code, code)
         self.assertEqual(output.getvalue(), '')
         self.assertEqual(run(valid), expected)
+
+    def test_invalid_unselected_catalog_paths_refuse_all_evidence(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from check_a64_alu_catalog import cases, verify
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        code = b''.join(word.to_bytes(4, 'little') for word in words)
+        rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        extra = {'path': ['A64', 'unselected'], 'id': 'a64:' + 'f' * 24}
+        def run(forms):
+            output = StringIO()
+            with redirect_stdout(output):
+                verify({'forms': forms}, code, code)
+            return output.getvalue()
+        expected = run(rows)
+        self.assertEqual(run(rows + [extra]), expected)
+        for path in (None, 'unselected', {}, [], [''], ['A64', ' '],
+                     [None, 'unselected'], [1, 'unselected'], ['A64', '\t'],
+                     ['A64', False, 'unselected']):
+            for position in (0, len(rows)):
+                with self.subTest(path=path, position=position):
+                    corrupted = rows[:position] + [dict(extra, path=path)] + rows[position:]
+                    output = StringIO()
+                    with redirect_stdout(output), self.assertRaisesRegex(ValueError, 'invalid path'):
+                        verify({'forms': corrupted}, code, code)
+                    self.assertEqual(output.getvalue(), '')
+                    self.assertEqual(run(rows + [extra]), expected)
