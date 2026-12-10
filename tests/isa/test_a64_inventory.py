@@ -469,3 +469,42 @@ class AluCatalogTests(unittest.TestCase):
             verify({'forms': rows + [{'path': extra['path']}]}, code, code)
         self.assertEqual(output.getvalue(), '')
         self.assertEqual(run(valid), expected)
+
+    def test_cli_rejects_malformed_utf8_without_partial_evidence(self):
+        import json
+        import subprocess
+        import sys
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from check_a64_alu_catalog import cases
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        valid = json.dumps({'forms': rows, 'metadata': 'MARKER'}).encode('utf-8')
+        expected = ''.join(f"{row['id']} {row['path'][-1]} {word:08x}\n"
+                           for row, word in zip(rows, words)).encode('ascii')
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog, binary = root / 'catalog.json', root / 'code.bin'
+            binary.write_bytes(b''.join(word.to_bytes(4, 'little') for word in words))
+            script = Path(__file__).with_name('check_a64_alu_catalog.py')
+            def run(content):
+                catalog.write_bytes(content)
+                return subprocess.run([sys.executable, str(script), str(catalog), str(binary), str(binary)],
+                                      capture_output=True, check=False)
+            first = run(valid.replace(b'MARKER', 'é😀'.encode('utf-8')))
+            self.assertEqual(first.returncode, 0, first.stderr)
+            self.assertEqual(first.stdout.splitlines(), expected.splitlines())
+            for invalid in (b'\x80', b'\xc0\xaf', b'\xe0\x80\x80', b'\xed\xa0\x80',
+                            b'\xf4\x90\x80\x80', b'\xff', b'\xe2\x82'):
+                with self.subTest(invalid=invalid):
+                    result = run(valid.replace(b'MARKER', invalid))
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout, b'')
+                    self.assertIn(b'UnicodeDecodeError', result.stderr)
+                    retry = run(valid)
+                    self.assertEqual(retry.returncode, 0, retry.stderr)
+                    self.assertEqual(retry.stdout, first.stdout)
