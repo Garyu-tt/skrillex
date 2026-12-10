@@ -54,6 +54,11 @@ def verify(forms):
             # Legacy EVEX ADD requires P0 bit 3 = 0 and P1 bit 2 = 1.
             if word[1] & 0x08 or not (word[2] & 0x04):
                 raise ValueError(f"{asm}: invalid fixed EVEX prefix bits")
+            # Fixed operands: destination 0, source 1, r/m 2 or [rax].
+            if (word[1] & 0xf0) != 0xf0 or (word[2] & 0x78) != 0x70 or not (word[3] & 0x08):
+                raise ValueError(f"{asm}: unexpected EVEX register selectors")
+            if word[5] != (0x00 if memory else 0xc2):
+                raise ValueError(f"{asm}: unexpected EVEX ModRM")
             # These fixtures have no masking, zeroing, broadcast or rounding.
             if word[3] & 0x97:  # z, b and aaa
                 raise ValueError(f"{asm}: unexpected EVEX modifiers")
