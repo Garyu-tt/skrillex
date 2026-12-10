@@ -1621,7 +1621,7 @@ static void undefined_flag_fixture(void) {
 
 /* Decode the emitted move-wide instructions on any host, not just AArch64. */
 static uint64_t decode_move_wide(const uint8_t *code, unsigned moves,
-                                 unsigned bits) {
+                                 unsigned bits, unsigned destination) {
     uint64_t value = 0;
     uint64_t width_mask = bits == 32 ? UINT32_MAX : UINT64_MAX;
     for (unsigned i = 0; i < moves; ++i) {
@@ -1629,7 +1629,7 @@ static uint64_t decode_move_wide(const uint8_t *code, unsigned moves,
         uint32_t word = (uint32_t)p[0] | (uint32_t)p[1] << 8 |
                         (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
         assert((word >> 31) == (bits == 64));
-        assert((word & 31u) == 1u);
+        assert((word & 31u) == destination);
         unsigned shift = ((word >> 21) & 3u) * 16;
         assert(shift < bits);
         uint64_t part = (uint64_t)((word >> 5) & 0xffffu) << shift;
@@ -1680,7 +1680,7 @@ static void move_wide_constants(void) {
             for (size_t i = 0; i < sizeof code; ++i) assert(code[i] == 0xa5);
             assert(skr_aarch64_emit(&p, code, required, &result) == SKR_AARCH64_EMIT_OK);
             assert(result.code_size == required);
-            assert(decode_move_wide(code, moves, bits) == reference);
+            assert(decode_move_wide(code, moves, bits, 1) == reference);
             for (size_t i = required; i < sizeof code; ++i) assert(code[i] == 0xa5);
 #if defined(__aarch64__) && defined(__linux__)
             assert(execute_generated(code, result.code_size) == reference);
@@ -1690,8 +1690,86 @@ static void move_wide_constants(void) {
     }
 }
 
+/* The machine path must use W/X9, apply the guest width before emitting,
+ * and spill exactly one value. Exercise upper bits that USIR truncates. */
+static void stateful_move_wide_constants(void) {
+    for (unsigned bits = 8; bits <= 64; bits *= 2) {
+        unsigned reg_bits = bits == 64 ? 64 : 32;
+        uint64_t mask = UINT64_MAX >> (64 - bits);
+        unsigned lanes = (bits + 15) / 16;
+        const uint16_t samples[] = {0, bits == 8 ? 0xff : 0xffff, 1,
+                                    bits == 8 ? 0x81 : 0x8001};
+        size_t baseline = 0;
+        for (unsigned pattern = 0; pattern < (1u << (2 * lanes)); ++pattern) {
+            uint64_t value = 0;
+            for (unsigned lane = 0; lane < lanes; ++lane)
+                value |= (uint64_t)samples[(pattern >> (2 * lane)) & 3] << (16 * lane);
+            unsigned nonzero = 0, nonones = 0;
+            for (unsigned shift = 0; shift < reg_bits; shift += 16) {
+                uint16_t part = (uint16_t)(value >> shift);
+                nonzero += part != 0;
+                nonones += part != UINT16_MAX;
+            }
+            unsigned moves = nonzero < nonones ? nonzero : nonones;
+            if (!moves) moves = 1;
+            for (unsigned dirty = 0; dirty < (bits == 64 ? 1u : 2u); ++dirty) {
+                uint64_t raw = value | (dirty ? ~mask : 0);
+                UsirProgram program;
+                usir_program_init(&program);
+                UsirValue v = constant(&program, usir_type_integer(bits), raw);
+                assert(v == 1);
+                if (bits < 32)
+                    v = usir_emit_value(&program, USIR_OP_ZERO_EXTEND,
+                        usir_type_integer(64), &v, 1, 0, 0);
+                assert(v);
+                assert(usir_emit_effect(&program, USIR_OP_SET_REGISTER,
+                                        &v, 1, 0, 2) == USIR_STATUS_OK);
+                dispatch_to(&program, UINT32_C(0x2000));
+                UsirMachine reference = {.flags = 0x65, .defined_flags = 0x6f};
+                reference.registers[2] = UINT64_MAX;
+#if defined(__aarch64__) && defined(__linux__)
+                UsirMachine generated = reference;
+#endif
+                assert(usir_execute(&program, &reference, NULL) == USIR_STATUS_OK);
+                assert(reference.registers[2] == value);
+                assert(reference.flags == 0x65 && reference.defined_flags == 0x6f);
+                assert(reference.next_pc == 0x2000 && reference.exited && !reference.exception);
+
+                SkrAarch64EmitResult result;
+                assert(skr_aarch64_emit_machine(&program, NULL, 0, &result) ==
+                       SKR_AARCH64_EMIT_OK);
+                size_t required = result.code_size;
+                if (pattern == 0 && dirty == 0) baseline = required;
+                assert(required == baseline + 4 * (moves - 1));
+                assert(required >= 16 + 4 * (moves + 1));
+                uint8_t *code = malloc(required + 8);
+                assert(code);
+                memset(code, 0xa5, required + 8);
+                assert(skr_aarch64_emit_machine(&program, code, required - 1,
+                                                &result) == SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
+                assert(result.code_size == required);
+                for (size_t i = 0; i < required + 8; ++i) assert(code[i] == 0xa5);
+                assert(skr_aarch64_emit_machine(&program, code, required,
+                                                &result) == SKR_AARCH64_EMIT_OK);
+                assert(result.code_size == required);
+                /* This small frame has three prologue words and one stack adjustment. */
+                assert(decode_move_wide(code + 16, moves, reg_bits, 9) == value);
+                assert(read_le32(code + 16 + 4 * moves) == UINT32_C(0xf90003e9));
+                for (size_t i = required; i < required + 8; ++i) assert(code[i] == 0xa5);
+#if defined(__aarch64__) && defined(__linux__)
+                assert(execute_generated_machine(code, required, &generated) == USIR_STATUS_OK);
+                assert_machine_equal(&generated, &reference);
+#endif
+                free(code);
+                usir_program_free(&program);
+            }
+        }
+    }
+}
+
 int main(void) {
     move_wide_constants();
+    stateful_move_wide_constants();
     scalar_i32_fixture();
     scalar_i64_fixture();
     integer_extension_fixture(USIR_OP_ZERO_EXTEND);
