@@ -107,13 +107,13 @@ def main():
     parser.add_argument("--profile",type=Path,required=True)
     parser.add_argument("--output",type=Path,required=True)
     args=parser.parse_args()
-    profile=json.loads(args.profile.read_text())
-    revision=subprocess.check_output(["git","-C",str(args.source_root),"rev-parse","HEAD"],text=True).strip()
+    profile=json.loads(args.profile.read_text(encoding="utf-8"))
+    revision=subprocess.check_output(["git","-C",str(args.source_root),"rev-parse","HEAD"],encoding="utf-8").strip()
     if revision != profile["source"]["revision"]:
         raise ValueError("AARCHMRS revision mismatch")
-    if subprocess.check_output(["git","-C",str(args.source_root),"status","--porcelain"],text=True).strip():
+    if subprocess.check_output(["git","-C",str(args.source_root),"status","--porcelain"],encoding="utf-8").strip():
         raise ValueError("AARCHMRS checkout is not clean")
-    document=json.loads((args.source_root/"Instructions.json").read_text())
+    document=json.loads((args.source_root/"Instructions.json").read_text(encoding="utf-8"))
     result=inventory(document,profile)
     args.output.parent.mkdir(parents=True,exist_ok=True)
     args.output.write_bytes(canonical(result)+b"\n")
