@@ -469,3 +469,50 @@ class AluCatalogTests(unittest.TestCase):
             verify({'forms': rows + [{'path': extra['path']}]}, code, code)
         self.assertEqual(output.getvalue(), '')
         self.assertEqual(run(valid), expected)
+
+    def test_cli_rejects_overflowing_catalog_floats(self):
+        import json
+        import subprocess
+        import sys
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from check_a64_alu_catalog import cases
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        extra = {'path': ['A64', 'unselected'], 'id': 'a64:' + 'f' * 24,
+                 'metadata': ['PLACEHOLDER']}
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog, binary = root / 'catalog.json', root / 'code.bin'
+            binary.write_bytes(b''.join(word.to_bytes(4, 'little') for word in words))
+            script = Path(__file__).with_name('check_a64_alu_catalog.py')
+            def run(text):
+                catalog.write_text(text, encoding='utf-8')
+                return subprocess.run([sys.executable, str(script), str(catalog), str(binary), str(binary)],
+                                      capture_output=True, check=False)
+            valid = json.dumps({'forms': rows + [extra], 'metadata': 'PLACEHOLDER'})
+            expected = run(valid)
+            self.assertEqual(expected.returncode, 0, expected.stderr)
+            self.assertEqual(len(expected.stdout.splitlines()), len(words))
+            for token in ('1e309', '-1e309', '1.8e308', '-1.8e308'):
+                for position in (0, 1):
+                    with self.subTest(token=token, position=position):
+                        parts = valid.split('"PLACEHOLDER"')
+                        parts[position] += token
+                        parts[1-position] += '"PLACEHOLDER"'
+                        result = run(''.join(parts))
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertEqual(result.stdout, b'')
+                        self.assertIn(b'catalog JSON float outside finite range', result.stderr)
+                        retry = run(valid)
+                        self.assertEqual(retry.returncode, 0, retry.stderr)
+                        self.assertEqual(retry.stdout, expected.stdout)
+            for token in ('1.7976931348623157e308', '-1.7976931348623157e308', '0.125', '1e-300', '"1e309"'):
+                with self.subTest(finite=token):
+                    result = run(valid.replace('"PLACEHOLDER"', token))
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout, expected.stdout)
