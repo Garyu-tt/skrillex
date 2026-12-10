@@ -271,8 +271,9 @@ int main(int argc, char **argv) {
     unsigned long limit;
     const unsigned overhead = (7u + (unsigned)arena_pages) * PAGE;
     const unsigned max_kib = (SKR_PE64_MAX_IMAGE_BYTES + overhead) / 1024;
-    if (!parse_unsigned_decimal(argv[1],&limit) || limit < 40 || limit > max_kib || limit * 1024 < overhead) {
-        fprintf(stderr,"EFI RAM limit must be 40..%u KiB\n",max_kib); return 2;
+    const unsigned min_kib = overhead / 1024 > 40 ? overhead / 1024 : 40;
+    if (!parse_unsigned_decimal(argv[1],&limit) || limit < min_kib || limit > max_kib) {
+        fprintf(stderr,"EFI RAM limit must be %u..%u KiB\n",min_kib,max_kib); return 2;
     }
     FILE *f = fopen(argv[2],"rb");
     if (!f) { perror(argv[2]); return 2; }
