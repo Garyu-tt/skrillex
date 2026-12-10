@@ -51,6 +51,9 @@ def verify(forms):
         if word[0] != prefix:
             raise ValueError(f"{asm}: expected prefix {prefix:02x}, got {word[0]:02x}")
         if marker == "EVV" and word[0] == 0x62:
+            # Legacy EVEX ADD requires P0 bit 3 = 0 and P1 bit 2 = 1.
+            if word[1] & 0x08 or not (word[2] & 0x04):
+                raise ValueError(f"{asm}: invalid fixed EVEX prefix bits")
             # These fixtures have no masking, zeroing, broadcast or rounding.
             if word[3] & 0x97:  # z, b and aaa
                 raise ValueError(f"{asm}: unexpected EVEX modifiers")
