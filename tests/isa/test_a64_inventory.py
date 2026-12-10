@@ -103,3 +103,38 @@ class AluCatalogTests(unittest.TestCase):
                         finally:
                             row.update(saved)
             verify(catalog, code, code)
+
+    def test_reject_missing_or_malformed_fixed_bit_metadata(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from check_a64_alu_catalog import cases, verify
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        code = b''.join(word.to_bytes(4, 'little') for word in words)
+        rows = [{'path': [name], 'id': 'synthetic-' + name,
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        catalog = {'forms': rows}
+        with redirect_stdout(StringIO()):
+            verify(catalog, code, code)
+            for row, word in zip(rows, words):
+                for replacement in (None, [], 0, 'bad', {}, {'mask': 0xffffffff},
+                                    {'value': word}):
+                    with self.subTest(row=row['id'], replacement=replacement):
+                        saved = row['fixed_bits']
+                        try:
+                            row['fixed_bits'] = replacement
+                            with self.assertRaisesRegex(ValueError, row['path'][-1]):
+                                verify(catalog, code, code)
+                        finally:
+                            row['fixed_bits'] = saved
+                for key in ('fixed_bits', 'target_state'):
+                    with self.subTest(row=row['id'], missing=key):
+                        saved = row.pop(key)
+                        try:
+                            with self.assertRaisesRegex(ValueError, row['path'][-1]):
+                                verify(catalog, code, code)
+                        finally:
+                            row[key] = saved
+            verify(catalog, code, code)
