@@ -70,6 +70,9 @@ def verify(forms):
         modrm = word[opcode_index + 1]
         if word[opcode_index] != opcode or (modrm >> 6 != 3) != memory:
             raise ValueError(f"{asm}: unexpected opcode or operand")
+        # Lane fixtures use register-direct or [r8] without SIB/displacement.
+        if expected_w is not None and word[opcode_index + 2] != 1:
+            raise ValueError(f"{asm}: unexpected lane immediate")
         # Select the expected source form independently of imported pp / VL.
         if vl != expected_vl:
             raise ValueError(f"{asm}: unexpected encoded vector length {vl}")
