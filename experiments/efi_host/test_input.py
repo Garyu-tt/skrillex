@@ -6,6 +6,13 @@ import tempfile
 from pathlib import Path
 
 
+HOST_TIMEOUT_SECONDS = 30
+
+
+def run_host(args, **kwargs):
+    return subprocess.run(args, timeout=HOST_TIMEOUT_SECONDS, **kwargs)
+
+
 def main(runner, control):
     image = control.read_bytes()
     pe = struct.unpack_from("<I", image, 60)[0]
@@ -13,7 +20,7 @@ def main(runner, control):
         probe = Path(directory) / "input.efi"
 
         def check(status, message, kib=40, extra=()):
-            result = subprocess.run([runner, str(kib), probe, *extra], capture_output=True, text=True)
+            result = run_host([runner, str(kib), probe, *extra], capture_output=True, text=True)
             assert result.returncode == status, result
             assert message in result.stdout + result.stderr, result
 
@@ -123,11 +130,11 @@ def main(runner, control):
             *(("40", ("1", value), "EFI step budget must be")
               for value in ("0", "65537", "+1", "184467440737095516160")),
         ):
-            result = subprocess.run([runner, kib, missing, *extra], capture_output=True, text=True)
+            result = run_host([runner, kib, missing, *extra], capture_output=True, text=True)
             assert result.returncode == 2 and not result.stdout, result
             assert result.stderr.startswith(diagnostic) and str(missing) not in result.stderr, result
         # A valid decimal budget must get as far as the missing-file error.
-        result = subprocess.run([runner, "040", missing, "01", "00065536"],
+        result = run_host([runner, "040", missing, "01", "00065536"],
                                 capture_output=True, text=True)
         assert result.returncode == 2 and not result.stdout, result
         assert result.stderr.startswith(str(missing) + ":"), result
@@ -142,13 +149,13 @@ def main(runner, control):
             for kib, valid in ((minimum_kib - 1, False), (minimum_kib, True),
                                (maximum_kib, True), (maximum_kib + 1, False)):
                 for extra in ((str(arena),), (str(arena), "1")):
-                    result = subprocess.run([runner, str(kib), missing, *extra],
+                    result = run_host([runner, str(kib), missing, *extra],
                                             capture_output=True, text=True)
                     assert result.returncode == 2 and not result.stdout, result
                     prefix = str(missing) + ":" if valid else f"EFI RAM limit must be {minimum_kib}..{maximum_kib} KiB"
                     assert result.stderr.startswith(prefix), result
         for kib, valid in ((39, False), (40, True), (65568, True), (65569, False)):
-            result = subprocess.run([runner, str(kib), missing], capture_output=True, text=True)
+            result = run_host([runner, str(kib), missing], capture_output=True, text=True)
             assert result.returncode == 2 and not result.stdout, result
             prefix = str(missing) + ":" if valid else "EFI RAM limit must be 40..65568 KiB"
             assert result.stderr.startswith(prefix), result
@@ -166,7 +173,7 @@ def main(runner, control):
             for kib in (exact_kib, exact_kib + 1):
                 check(0, "EFI return 0x0", kib, (str(arena),))
             if exact_kib - 1 >= max(40, overhead_kib):
-                result = subprocess.run([runner, str(exact_kib - 1), probe, str(arena)],
+                result = run_host([runner, str(exact_kib - 1), probe, str(arena)],
                                         capture_output=True, text=True)
                 assert result.returncode == 2 and not result.stdout, result
                 assert result.stderr.strip() == "EFI SizeOfImage=8192 exceeds image budget=7168 bytes", result
@@ -177,7 +184,7 @@ def main(runner, control):
         probe.write_bytes(too_large)
         for arena in range(1, 9):
             kib = (7 + arena) * 4 + required // 1024
-            result = subprocess.run([runner, str(kib), probe, str(arena)],
+            result = run_host([runner, str(kib), probe, str(arena)],
                                     capture_output=True, text=True)
             assert result.returncode == 2 and not result.stdout, result
             assert result.stderr.strip() == "EFI SizeOfImage=12288 exceeds image budget=8192 bytes", result
@@ -205,7 +212,7 @@ def main(runner, control):
         cases.append((enlarged, "EFI SizeOfImage=12288 exceeds image budget=8192 bytes"))
         for data, message in cases:
             probe.write_bytes(data)
-            result = subprocess.run([runner, "40", probe], capture_output=True, text=True)
+            result = run_host([runner, "40", probe], capture_output=True, text=True)
             assert result.returncode == 2 and not result.stdout, result
             assert result.stderr.strip() == message, result
         probe.write_bytes(image[:pe + 24 + 58])
@@ -222,7 +229,7 @@ def main(runner, control):
         ):
             with probe.open("wb") as out:
                 out.truncate(length)
-            result = subprocess.run([runner, "40", probe], capture_output=True, text=True)
+            result = run_host([runner, "40", probe], capture_output=True, text=True)
             assert result.returncode == 2 and not result.stdout, result
             assert result.stderr.strip() == message, result
 
