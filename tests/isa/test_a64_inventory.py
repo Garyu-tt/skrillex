@@ -995,3 +995,42 @@ class AluCatalogTests(unittest.TestCase):
                     self.assertIn('expected a regular ALU catalog file', result.stderr)
                     retry = run(catalog)
                     self.assertEqual((retry.returncode, retry.stdout, retry.stderr), (0, expected, ''))
+
+    def test_oracle_catalog_read_has_byte_limit(self):
+        import os
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from check_a64_alu_catalog import read_catalog_text, MAX_CATALOG_BYTES
+        with TemporaryDirectory() as directory:
+            catalog = Path(directory) / 'catalog.json'
+            # Use a small bound to test exact bytes, including multibyte UTF-8.
+            with patch('check_a64_alu_catalog.MAX_CATALOG_BYTES', 16):
+                for data in (b'', b'x' * 15, b'x' * 16, ('é' * 8).encode()):
+                    catalog.write_bytes(data)
+                    self.assertEqual(read_catalog_text(catalog), data.decode())
+                for data in (b'x' * 17, ('é' * 9).encode()):
+                    catalog.write_bytes(data)
+                    with self.assertRaisesRegex(ValueError, 'ALU catalog exceeds byte limit'):
+                        read_catalog_text(catalog)
+                catalog.write_bytes(b'x' * 16)
+                real_fstat = os.fstat
+
+                def grow(fd):
+                    snapshot = real_fstat(fd)
+                    with catalog.open('ab') as stream:
+                        stream.write(b'x')
+                    return snapshot
+
+                with patch('os.fstat', side_effect=grow):
+                    with self.assertRaisesRegex(ValueError, 'ALU catalog exceeds byte limit'):
+                        read_catalog_text(catalog)
+                catalog.write_bytes(b'\xff')
+                with self.assertRaises(UnicodeDecodeError):
+                    read_catalog_text(catalog)
+            with catalog.open('wb') as stream:
+                stream.truncate(MAX_CATALOG_BYTES + 1)
+            with self.assertRaisesRegex(ValueError, 'ALU catalog exceeds byte limit'):
+                read_catalog_text(catalog)
+            catalog.write_bytes(b'{}')
+            self.assertEqual(read_catalog_text(catalog), '{}')
