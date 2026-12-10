@@ -877,3 +877,31 @@ class FamilyReportMetadata(unittest.TestCase):
         self.assertEqual(lookup(req["value"], REGISTRY), [REGISTRY["families"][0]["id"]])
         self.assertEqual(build_queue([req], {}, [], REGISTRY, {}, "runtime-a")["task_count"], 1)
         self.assertEqual(build_queue([], {}, [], REGISTRY, {}, "runtime-a")["task_count"], 0)
+
+
+class ManifestIdentity(unittest.TestCase):
+    def test_manifest_identity_shape_before_hash(self):
+        registry = {"schema": 1, "families": [], "source_commit": "c", "source_tree": "t",
+                    "bundle_sha256": "b", "source_license": "GPL-3.0-or-later"}
+        receipt = {**registry, "kind": "immutable_factory_archive_not_runtime"}
+        cases = [(registry, bad, "manifest document type")
+                 for bad in (None, [], True, 1, "manifest")]
+        for key in ("source_commit", "source_tree", "bundle_sha256", "source_license"):
+            cases.append((registry, {k: v for k, v in receipt.items() if k != key}, "archive " + key))
+            cases.append(({k: v for k, v in registry.items() if k != key}, receipt, "archive " + key))
+            for bad in (None, True, 1, 1.0, "", [], {}, "different"):
+                cases.append((registry, {**receipt, key: bad}, "archive " + key))
+                if bad != "different":
+                    cases.append(({**registry, key: bad}, {**receipt, key: bad}, "archive " + key))
+        for bad in (None, True, 1, [], {}, "wrong"):
+            cases.append((registry, {**receipt, "kind": bad}, "archive boundary"))
+        cases.append((registry, {k: v for k, v in receipt.items() if k != "kind"}, "archive boundary"))
+        for reg, rec, reason in cases:
+            with self.subTest(registry=reg, receipt=rec), patch("tools.factory_intake.read", return_value=rec), patch("tools.factory_intake.sha") as hash_mock:
+                with self.assertRaisesRegex(ValueError, reason):
+                    audit(Path("."), Path("archive"), reg)
+                hash_mock.assert_not_called()
+        with patch("tools.factory_intake.read", return_value=receipt), patch("tools.factory_intake.sha", side_effect=RuntimeError("hash reached")) as hash_mock:
+            with self.assertRaisesRegex(RuntimeError, "hash reached"):
+                audit(Path("."), Path("archive"), registry)
+            hash_mock.assert_called_once_with(Path("archive/factory-r112.bundle"))
