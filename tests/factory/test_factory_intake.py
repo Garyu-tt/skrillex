@@ -1314,3 +1314,28 @@ class EvidenceFileEncoding(unittest.TestCase):
                     path.write_bytes(valid)
                     self.assertEqual(read(path), expected)
                     self.assertEqual(path.read_bytes(), valid)
+
+
+class EvidenceUnicodeKeys(unittest.TestCase):
+    def test_decoded_key_identity_without_unicode_normalization(self):
+        from tools.factory_intake import read
+        pairs = [("é", r'"\u00e9"'), ("界", r'"\u754c"'), ("🚀", r'"\ud83d\ude80"')]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "evidence.json"
+            for key, escaped in pairs:
+                literal = json.dumps(key, ensure_ascii=False)
+                for first, second in ((literal, escaped), (escaped, literal)):
+                    for prefix, suffix in (("", ""), ('{"nested":[', ']}')):
+                        with self.subTest(key=key, first=first, prefix=prefix):
+                            raw = (prefix + "{" + first + ":1," + second + ":2}" + suffix).encode("utf-8")
+                            path.write_bytes(raw)
+                            with self.assertRaisesRegex(ValueError, "^duplicate evidence field$"):
+                                read(path)
+                            self.assertEqual(path.read_bytes(), raw)
+                            valid = (prefix + "{" + first + ":1}" + suffix).encode("utf-8")
+                            path.write_bytes(valid)
+                            expected = {key: 1}
+                            self.assertEqual(read(path), {"nested": [expected]} if prefix else expected)
+            distinct = {"é": 1, "e\u0301": 2, "É": 3, "🚀": 4}
+            path.write_text(json.dumps(distinct, ensure_ascii=False), encoding="utf-8")
+            self.assertEqual(read(path), distinct)
