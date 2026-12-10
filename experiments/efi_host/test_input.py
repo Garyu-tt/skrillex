@@ -153,6 +153,35 @@ def main(runner, control):
             prefix = str(missing) + ":" if valid else "EFI RAM limit must be 40..65568 KiB"
             assert result.stderr.startswith(prefix), result
         assert not missing.exists()
+        # Validate all numeric inputs before accessing the fixture, even when
+        # several are invalid at once. Long zero prefixes are still decimal.
+        for ram in ("39", "40"):
+            for arena in ("0", "1"):
+                for steps in ("0", "1"):
+                    result = subprocess.run([runner, ram, missing, arena, steps],
+                                            capture_output=True, text=True)
+                    assert result.returncode == 2 and not result.stdout, result
+                    if (ram, arena, steps) == ("40", "1", "1"):
+                        assert result.stderr.startswith(str(missing) + ":"), result
+                    else:
+                        assert str(missing) not in result.stderr, result
+                        assert result.stderr.startswith(("arena must fit", "EFI step budget must be",
+                                                         "EFI RAM limit must be")), result
+        for zeros in (32, 128, 512):
+            prefix = "0" * zeros
+            for arena in (1, 8):
+                ram = max(40, (7 + arena) * 4)
+                for steps in (1, 65536):
+                    result = subprocess.run([runner, prefix + str(ram), missing,
+                                             prefix + str(arena), prefix + str(steps)],
+                                            capture_output=True, text=True)
+                    assert result.returncode == 2 and not result.stdout, result
+                    assert result.stderr.startswith(str(missing) + ":"), result
+        for args in ([], ["40"], ["40", missing, "1", "1", "extra"]):
+            result = subprocess.run([runner, *args], capture_output=True, text=True)
+            assert result.returncode == 2 and not result.stdout, result
+            assert result.stderr.startswith("usage:"), result
+        assert not missing.exists()
         enlarged = bytearray(image)
         struct.pack_into("<I", enlarged, pe + 24 + 56, 12288)
         probe.write_bytes(enlarged)
