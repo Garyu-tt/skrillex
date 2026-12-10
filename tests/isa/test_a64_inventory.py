@@ -1388,3 +1388,63 @@ class AluCatalogTests(unittest.TestCase):
                     stream.read.assert_called_once_with(len(data) + 1)
                     fdopen.return_value.__exit__.assert_called_once()
                     close.assert_called_once_with(123)
+
+    def test_oracle_metadata_failures_close_descriptor_and_allow_retry(self):
+        import errno
+        import os
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from check_a64_alu_catalog import read_catalog_text, read_fixture_bytes
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'input'
+            for reader, data, expected in (
+                (read_catalog_text, b'{"a":1}', '{"a":1}'),
+                (read_fixture_bytes, b'x' * 40, b'x' * 40),
+            ):
+                path.write_bytes(data)
+                for phase in ('initial-fstat', 'final-fstat', 'final-path-stat'):
+                    with self.subTest(reader=reader.__name__, phase=phase):
+                        real_open, real_close = os.open, os.close
+                        real_fstat, real_stat = os.fstat, Path.stat
+                        injected = OSError(errno.EIO, 'injected metadata failure')
+                        watched = None
+                        fstats = path_stats = faults = 0
+                        def open_input(name, flags):
+                            nonlocal watched
+                            watched = real_open(name, flags)
+                            return watched
+                        def fail():
+                            nonlocal faults
+                            faults += 1
+                            raise injected
+                        def fstat_input(fd):
+                            nonlocal fstats
+                            if fd == watched:
+                                fstats += 1
+                                if ((phase == 'initial-fstat' and fstats == 1)
+                                        or (phase == 'final-fstat' and fstats == 2)):
+                                    fail()
+                            return real_fstat(fd)
+                        def stat_input(candidate, *args, **kwargs):
+                            nonlocal path_stats
+                            if candidate == path:
+                                path_stats += 1
+                                if phase == 'final-path-stat' and path_stats == 2:
+                                    fail()
+                            return real_stat(candidate, *args, **kwargs)
+                        with patch('os.open', side_effect=open_input), \
+                             patch('os.close', wraps=real_close) as closed, \
+                             patch('os.fstat', side_effect=fstat_input), \
+                             patch.object(Path, 'stat', stat_input):
+                            with self.assertRaises(OSError) as caught:
+                                reader(path)
+                            self.assertIs(caught.exception, injected)
+                            self.assertEqual(faults, 1)
+                            self.assertIsNotNone(watched)
+                            closed.assert_called_once_with(watched)
+                        with self.assertRaises(OSError) as caught:
+                            real_fstat(watched)
+                        self.assertEqual(caught.exception.errno, errno.EBADF)
+                        self.assertEqual(path.read_bytes(), data)
+                        self.assertEqual(reader(path), expected)
