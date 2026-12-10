@@ -1445,3 +1445,36 @@ class AluCatalogTests(unittest.TestCase):
         for _ in range(2000):
             deep = [deep]
         require_unicode_scalars(deep)
+
+    def test_oracle_snapshot_checks_each_metadata_field_at_each_boundary(self):
+        import stat
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock, patch
+        from check_a64_alu_catalog import read_catalog_text, read_fixture_bytes
+        data = b'{}'
+        fields = dict(st_mode=stat.S_IFREG, st_dev=1, st_ino=2,
+                      st_size=len(data), st_mtime_ns=3, st_ctime_ns=4)
+        stable = SimpleNamespace(**fields)
+        for reader, expected in ((read_catalog_text, '{}'), (read_fixture_bytes, data)):
+            for field in ('st_dev', 'st_ino', 'st_size', 'st_mtime_ns', 'st_ctime_ns'):
+                changed = SimpleNamespace(**{**fields, field: fields[field] + 1})
+                for boundary in ('opened', 'after_read', 'final_path'):
+                    with self.subTest(reader=reader.__name__, field=field, boundary=boundary):
+                        path = MagicMock()
+                        path.stat.side_effect = [stable, changed if boundary == 'final_path' else stable]
+                        with patch('os.open', return_value=123), \
+                             patch('os.fstat', side_effect=[changed if boundary == 'opened' else stable,
+                                                           changed if boundary == 'after_read' else stable]), \
+                             patch('os.fdopen') as fdopen, patch('os.close') as close:
+                            fdopen.return_value.__enter__.return_value.read.return_value = data
+                            with self.assertRaisesRegex(ValueError, 'changed during read'):
+                                reader(path)
+                            if boundary == 'opened':
+                                fdopen.assert_not_called()
+                            close.assert_called_once_with(123)
+                        path.stat.side_effect = [stable, stable]
+                        with patch('os.open', return_value=123), patch('os.fstat', return_value=stable), \
+                             patch('os.fdopen') as fdopen, patch('os.close') as close:
+                            fdopen.return_value.__enter__.return_value.read.return_value = data
+                            self.assertEqual(reader(path), expected)
+                            close.assert_called_once_with(123)
