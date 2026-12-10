@@ -25,6 +25,10 @@ def unique_json_object(pairs):
     return result
 
 
+def reject_json_constant(token):
+    raise ValueError(f"non-standard catalog JSON constant: {token}")
+
+
 def verify(catalog, emitted, assembled):
     if emitted != assembled or len(emitted) != 4 * len(list(cases())):
         raise ValueError("emitter bytes differ from the Cortex-A57 assembler oracle")
@@ -67,4 +71,5 @@ if __name__ == "__main__":
         print(".text", *(line for _, line in cases()), sep="\n")
     else:
         catalog, emitted, assembled = map(Path, sys.argv[1:])
-        verify(json.loads(catalog.read_bytes(), object_pairs_hook=unique_json_object), emitted.read_bytes(), assembled.read_bytes())
+        verify(json.loads(catalog.read_bytes(), object_pairs_hook=unique_json_object,
+                           parse_constant=reject_json_constant), emitted.read_bytes(), assembled.read_bytes())
