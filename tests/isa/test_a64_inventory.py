@@ -772,3 +772,22 @@ class AluCatalogTests(unittest.TestCase):
             result = run('--assembly')
             self.assertEqual((result.returncode, result.stdout, result.stderr),
                              (0, '.text\n' + ''.join(line + '\n' for _, line in cases()), ''))
+
+    def test_fixed_bit_ranges_require_exact_integer_types(self):
+        def encoding(start, width, pattern, advisory):
+            return {'values': [{'range': {'start': start, 'width': width},
+                                'value': {'value': pattern},
+                                'should_be_mask': {'value': advisory}}]}
+        for start in range(32):
+            for width in range(1, 33-start):
+                with self.subTest(start=start, width=width):
+                    mask = ((1 << width)-1) << start
+                    self.assertEqual(fixed_bits([encoding(start, width, "'"+"1"*width+"'", "'"+"0"*width+"'")]),
+                                     {'mask': mask, 'value': mask})
+        for start, width in ((False, 1), (True, 1), (0, True), (0, False), (1.0, 1), (0, 1.0), ('0', 1), (0, '1'), (None, 1), (0, None)):
+            with self.subTest(start=start, width=width), self.assertRaisesRegex(ValueError, 'invalid A64 encoding range'):
+                fixed_bits([encoding(start, width, "'1'", "'0'")])
+        for pattern, advisory in ((1, "'0'"), ("'1'", None), (None, "'0'"), ("'1'", 0)):
+            with self.subTest(pattern=pattern, advisory=advisory), self.assertRaisesRegex(ValueError, 'invalid A64 encoding range'):
+                fixed_bits([encoding(0, 1, pattern, advisory)])
+        self.assertEqual(fixed_bits([encoding(31, 1, "'1'", "'0'")]), {'mask': 1 << 31, 'value': 1 << 31})
