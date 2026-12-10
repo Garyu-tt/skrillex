@@ -713,6 +713,35 @@ static void stateful_narrow_multiply_fixture(void) {
     }
 }
 
+/* The signed narrow path emits two extra words. Preflight must reject
+   every short capacity before writing, and emission must stay in bounds. */
+static void signed_less_buffer_fixture(const UsirProgram *p, const uint8_t *code, size_t size) {
+    const size_t guard = 16;
+    uint8_t *buffer = malloc(size + 2 * guard);
+    assert(buffer);
+    for (size_t capacity = 0; capacity < size; ++capacity) {
+        memset(buffer, 0xa5, size + 2 * guard);
+        SkrAarch64EmitResult result;
+        assert(skr_aarch64_emit_machine(p, buffer + guard, capacity, &result) ==
+               SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
+        for (size_t i = 0; i < size + 2 * guard; ++i)
+            assert(buffer[i] == 0xa5);
+    }
+    for (size_t extra = 0; extra <= guard; ++extra) {
+        memset(buffer, 0xa5, size + 2 * guard);
+        SkrAarch64EmitResult result;
+        assert(skr_aarch64_emit_machine(p, buffer + guard, size + extra, &result) ==
+               SKR_AARCH64_EMIT_OK);
+        assert(result.code_size == size);
+        assert(memcmp(buffer + guard, code, size) == 0);
+        for (size_t i = 0; i < guard; ++i) {
+            assert(buffer[i] == 0xa5);
+            assert(buffer[guard + size + i] == 0xa5);
+        }
+    }
+    free(buffer);
+}
+
 static void stateful_signed_less_fixture(void) {
     for (unsigned width = 8; width <= 64; width *= 2) {
         UsirProgram p;
@@ -726,6 +755,7 @@ static void stateful_signed_less_fixture(void) {
         dispatch_to(&p, 0x2000);
         size_t size;
         uint8_t *code = emit_machine_code(&p, &size);
+        signed_less_buffer_fixture(&p, code, size);
 #if defined(__aarch64__) && defined(__linux__)
         ExecutableMachine executable = prepare_generated_machine(code, size);
 #endif
