@@ -1100,3 +1100,40 @@ class BatchUnicodeScalars(unittest.TestCase):
             for ensure_ascii in (False, True):
                 path.write_text(json.dumps([request], ensure_ascii=ensure_ascii), encoding="utf-8")
                 self.assertEqual(read_batch(path), [request])
+
+
+class DirectUnicodeScalars(unittest.TestCase):
+    def test_direct_selectors_refuse_surrogates_before_io(self):
+        import io
+        from tools.factory_intake import main, normalize_selector
+        for isa, kind in (("rv64", "helper"), ("any", "artifact")):
+            for invalid in ("\ud800", "\udbff", "\udc00", "\udfff", "\udc80", "\udcff", "\udc00\ud800"):
+                value = "prefix" + invalid
+                with self.subTest(kind=kind, value=repr(value)), \
+                     patch("sys.argv", ["factory", "--archive", "unused", "--batch", "unused", "--" + kind, value]), \
+                     patch("tools.factory_intake.read") as reader, \
+                     patch("tools.factory_intake.read_batch") as batch, \
+                     patch("tools.factory_intake.audit") as auditor, \
+                     patch("sys.stdout", new_callable=io.StringIO) as stdout, \
+                     patch("sys.stderr", new_callable=io.StringIO) as stderr:
+                    with self.assertRaises(ValueError):
+                        normalize_selector(isa, kind, value)
+                    with self.assertRaises(SystemExit) as exc:
+                        main()
+                    self.assertEqual(exc.exception.code, 2)
+                    self.assertTrue(stderr.getvalue().endswith("error: invalid " + kind + " query\n"))
+                    self.assertEqual(stdout.getvalue(), "")
+                    for boundary in (reader, batch, auditor):
+                        boundary.assert_not_called()
+            for value in ("é", "name-\U0001f680"):
+                with self.subTest(kind=kind, value=value), \
+                     patch("sys.argv", ["factory", "--archive", "unused", "--" + kind, value]), \
+                     patch("tools.factory_intake.read", return_value={}) as reader, \
+                     patch("tools.factory_intake.audit", return_value={}) as auditor, \
+                     patch("builtins.print") as output:
+                    self.assertEqual(normalize_selector(isa, kind, value), value)
+                    main()
+                    reader.assert_called_once()
+                    helper, artifact = (value, None) if kind == "helper" else (None, value)
+                    auditor.assert_called_once_with(Path("."), Path("unused"), {}, helper, artifact, None, False)
+                    self.assertEqual(json.loads(output.call_args.args[0]), {})
