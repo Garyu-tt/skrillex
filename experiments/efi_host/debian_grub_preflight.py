@@ -28,7 +28,12 @@ SECTIONS = (
 
 
 def sealed_file(name, data):
-    stream = os.fdopen(os.memfd_create(name, os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING), "w+b")
+    fd = os.memfd_create(name, os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
+    try:
+        stream = os.fdopen(fd, "w+b")
+    except BaseException:
+        os.close(fd)
+        raise
     try:
         stream.write(data)
         stream.flush()
