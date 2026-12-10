@@ -762,3 +762,35 @@ class FamilyReportMetadata(unittest.TestCase):
                         lookup(req["value"], registry)
                     with self.assertRaisesRegex(ValueError, diagnostic):
                         build_queue([req], {}, [], registry, {}, "runtime-a")
+
+    def test_reporting_metadata_stays_bound_to_family_across_orderings(self):
+        registry = copy.deepcopy(REGISTRY)
+        first, second = registry["families"]
+        first["candidate_prs"], second["candidate_prs"] = [147, 266], []
+        first["admission"], second["admission"] = "blocked_first", "blocked_second"
+        requests = [{"isa": "amd64", "kind": "opcode", "value": raw}
+                    for raw in ("66 c1 eb 04", "d0 e8", "66 c1 eb 05", "d2 f8")]
+        expected = {first["id"]: (first, ["66c1eb04", "66c1eb05"]),
+                    second["id"]: (second, ["d0e8", "d2f8"])}
+        baseline = None
+        for reverse_families in (False, True):
+            for reverse_requests in (False, True):
+                with self.subTest(reverse_families=reverse_families, reverse_requests=reverse_requests):
+                    candidate = copy.deepcopy(registry)
+                    if reverse_families:
+                        candidate["families"].reverse()
+                    order = requests[::-1] if reverse_requests else requests
+                    plan = build_queue(order, {}, [], candidate, {}, "runtime-a")
+                    self.assertEqual(plan["task_count"], 2)
+                    self.assertEqual(plan["runtime_admitted"], 0)
+                    self.assertEqual({task["target"] for task in plan["tasks"]}, set(expected))
+                    for task in plan["tasks"]:
+                        family, selectors = expected[task["target"]]
+                        self.assertEqual(task["candidate_prs"], family["candidate_prs"])
+                        self.assertEqual(task["evidence"], family)
+                        self.assertEqual(task["selectors"], selectors)
+                        self.assertFalse(task["runtime_admitted"])
+                    if baseline is None:
+                        baseline = plan
+                    else:
+                        self.assertEqual(plan, baseline)
