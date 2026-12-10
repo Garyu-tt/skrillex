@@ -735,3 +735,30 @@ class FamilyReportMetadata(unittest.TestCase):
             self.assertEqual(plan["tasks"][0]["candidate_prs"], prs)
             self.assertFalse(plan["tasks"][0]["runtime_admitted"])
             self.assertEqual(plan["runtime_admitted"], 0)
+
+
+    def test_nonmatching_family_metadata_refused_before_selection(self):
+        req = {"isa": "amd64", "kind": "opcode", "value": "66 c1 eb 04"}
+        self.assertEqual(lookup(req["value"], REGISTRY), [REGISTRY["families"][0]["id"]])
+        self.assertEqual(build_queue([req], {}, [], REGISTRY, {}, "runtime-a")["task_count"], 1)
+        cases = (
+            ("candidate_prs", [None, [True], [1.0], [0], [1, 1], [[]]], "family candidate PR list"),
+            ("admission", [None, False, "", " ", " padded", "trailing "], "family admission reason"),
+        )
+        for key, values, diagnostic in cases:
+            for missing, value in [(False, v) for v in values] + [(True, None)]:
+                with self.subTest(key=key, missing=missing, value=value):
+                    registry = copy.deepcopy(REGISTRY)
+                    if missing:
+                        del registry["families"][1][key]
+                    else:
+                        registry["families"][1][key] = value
+                    with patch("tools.factory_intake.read") as reader, patch("tools.factory_intake.subprocess.run") as run:
+                        with self.assertRaisesRegex(ValueError, diagnostic):
+                            audit(Path("."), Path("unused"), registry, batch=[req])
+                        reader.assert_not_called()
+                        run.assert_not_called()
+                    with self.assertRaisesRegex(ValueError, diagnostic):
+                        lookup(req["value"], registry)
+                    with self.assertRaisesRegex(ValueError, diagnostic):
+                        build_queue([req], {}, [], registry, {}, "runtime-a")
