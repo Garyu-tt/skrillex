@@ -86,6 +86,22 @@ class XedParserTests(unittest.TestCase):
             ["mode64", "eamode64", "EOSZ!=3"],
         ])
 
+    def test_modrm_domains_against_all_bytes_per_alternative(self):
+        patterns = [
+            ("MOD[mm] MOD!=3 REG[1-7] RM[nnn]", lambda m, g, r: m < 3 and g != 0),
+            ("MOD[0b11] MOD=3 REG[0b101] RM[0b100]", lambda m, g, r: (m,g,r) == (3,5,4)),
+            ("MOD[mm] MOD=0 REG[rrr] RM[nnn] RM!=5", lambda m, g, r: m == 0 and r != 5),
+        ]
+        source = "{\nICLASS: MATRIX\n" + "".join("PATTERN: 0x00 " + p + "\n" for p, _ in patterns) + "}\n"
+        form = normalize_record(parse_records(source, "matrix.txt")[0], REVISION)
+        for alternative, (_, expected) in zip(form["patterns"], patterns, strict=True):
+            domains = alternative["modrm_domains"]
+            for byte in range(256):
+                mod, reg, rm = byte >> 6, (byte >> 3) & 7, byte & 7
+                self.assertEqual(mod in domains["MOD"] and reg in domains["REG"] and
+                                 rm in domains["RM"], expected(mod, reg, rm))
+        self.assertIsNone(normalize_record(self.records[1], REVISION)["patterns"][0]["modrm_domains"])
+
     def test_missing_iform_is_explicit(self) -> None:
         form = normalize_record(self.records[2], REVISION)
         assert form is not None
