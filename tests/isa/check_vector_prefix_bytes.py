@@ -51,17 +51,22 @@ def verify(forms):
         if word[0] != prefix:
             raise ValueError(f"{asm}: expected prefix {prefix:02x}, got {word[0]:02x}")
         if marker == "EVV" and word[0] == 0x62:
+            opcode_map = word[1] & 7
             w = word[2] >> 7
             pp, vl, opcode_index = word[2] & 3, (word[3] >> 5) & 3, 4
         elif marker == "VV1" and word[0] in (0xc4, 0xc5):
             opcode_index = 3 if word[0] == 0xc4 else 2
+            opcode_map = word[1] & 31 if word[0] == 0xc4 else 1
             payload = word[opcode_index - 1]
             w = payload >> 7 if word[0] == 0xc4 else 0
             pp, vl = payload & 3, (payload >> 2) & 1
         else:
             raise ValueError(f"{asm}: unexpected prefix")
-        if expected_w is not None and (word[1] & 31 != 3 or w != expected_w):
-            raise ValueError(f"{asm}: expected 0F3A map and W={expected_w}")
+        expected_map = 1 if expected_w is None else 3
+        if opcode_map != expected_map:
+            raise ValueError(f"{asm}: expected opcode map {expected_map}, got {opcode_map}")
+        if expected_w is not None and w != expected_w:
+            raise ValueError(f"{asm}: expected W={expected_w}, got {w}")
         modrm = word[opcode_index + 1]
         if word[opcode_index] != opcode or (modrm >> 6 != 3) != memory:
             raise ValueError(f"{asm}: unexpected opcode or operand")
