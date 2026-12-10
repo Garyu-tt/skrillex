@@ -225,6 +225,25 @@ def main(runner, control):
             result = subprocess.run([runner, "40", probe], capture_output=True, text=True)
             assert result.returncode == 2 and not result.stdout, result
             assert result.stderr.strip() == message, result
+        # Preflight must accept the exact 60-byte optional-header boundary,
+        # even at an unaligned PE offset, and reject a one-byte truncation
+        # before consulting SizeOfImage. Oversized allocation avoids the loader.
+        for header_offset in (64, 65, 4095):
+            opt_offset = header_offset + 24
+            for declared, available in ((59, 60), (60, 59), (60, 60), (60, 61), (61, 60), (61, 61)):
+                minimal = bytearray(opt_offset + 61)
+                minimal[:2] = b"MZ"
+                struct.pack_into("<I", minimal, 60, header_offset)
+                minimal[header_offset:header_offset+4] = b"PE\0\0"
+                struct.pack_into("<H", minimal, header_offset + 20, declared)
+                struct.pack_into("<H", minimal, opt_offset, 0x20b)
+                struct.pack_into("<I", minimal, opt_offset + 56, 8193)
+                probe.write_bytes(minimal[:opt_offset + available])
+                result = subprocess.run([runner, "40", probe], capture_output=True, text=True, timeout=30)
+                assert result.returncode == 2 and not result.stdout, result
+                expected = ("EFI SizeOfImage=8193 exceeds image budget=8192 bytes"
+                            if 60 <= declared <= available else "invalid EFI PE32+ header")
+                assert result.stderr.strip() == expected, (header_offset, declared, available, result)
 
 
 if __name__ == "__main__":
