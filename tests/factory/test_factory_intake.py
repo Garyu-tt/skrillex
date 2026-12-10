@@ -762,3 +762,19 @@ class FamilyReportMetadata(unittest.TestCase):
                         lookup(req["value"], registry)
                     with self.assertRaisesRegex(ValueError, diagnostic):
                         build_queue([req], {}, [], registry, {}, "runtime-a")
+
+
+    def test_direct_lookup_and_queue_reject_unknown_registry_schema(self):
+        req = {"isa": "amd64", "kind": "opcode", "value": "66 c1 eb 04"}
+        invalid = [None, [], True, 1, {k: v for k, v in REGISTRY.items() if k != "schema"}]
+        invalid += [{**REGISTRY, "schema": v} for v in (None, True, False, 1.0, "1", 0, 2, [], {})]
+        for registry in invalid:
+            with self.subTest(registry=registry):
+                with self.assertRaisesRegex(ValueError, "^unknown registry schema$"):
+                    lookup(req["value"], registry)
+                for requests in ([req], []):
+                    with self.assertRaisesRegex(ValueError, "^unknown registry schema$"):
+                        build_queue(requests, {}, [], registry, {}, "runtime-a")
+        self.assertEqual(lookup(req["value"], REGISTRY), [REGISTRY["families"][0]["id"]])
+        self.assertEqual(build_queue([req], {}, [], REGISTRY, {}, "runtime-a")["task_count"], 1)
+        self.assertEqual(build_queue([], {}, [], REGISTRY, {}, "runtime-a")["task_count"], 0)
