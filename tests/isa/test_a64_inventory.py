@@ -69,3 +69,37 @@ class A64Tests(unittest.TestCase):
         children.append(children[0])
         with self.assertRaises(ValueError):
             inventory(data,{})
+
+class AluCatalogTests(unittest.TestCase):
+    def test_reject_invalid_fixed_bits_and_profile_states(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from check_a64_alu_catalog import cases, verify
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        code = b''.join(word.to_bytes(4, 'little') for word in words)
+        rows = [{'path': [name], 'id': 'synthetic-' + name,
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        catalog = {'forms': rows}
+        with redirect_stdout(StringIO()):
+            verify(catalog, code, code)
+            for row, word in zip(rows, words):
+                for mask, value, state in ((-1, word, 'unclassified'),
+                        (0x1ffffffff, word, 'unclassified'),
+                        (True, bool(word & 1), 'unclassified'),
+                        (1, float(word & 1), 'unclassified'),
+                        (1.0, 1, 'unclassified'), (None, 0, 'unclassified'),
+                        (0xffffffff, word, 'unknown'),
+                        (0xffffffff, word, 'excluded'),
+                        (0, 0, 'unclassified'), (1, 2, 'unclassified')):
+                    with self.subTest(row=row['id'], mask=mask, value=value, state=state):
+                        saved = row.copy()
+                        try:
+                            row.update(fixed_bits={'mask': mask, 'value': value}, target_state=state)
+                            with self.assertRaises(ValueError):
+                                verify(catalog, code, code)
+                        finally:
+                            row.update(saved)
+            verify(catalog, code, code)
