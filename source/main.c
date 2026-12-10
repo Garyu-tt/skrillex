@@ -1233,6 +1233,22 @@ static int fp_pop(void){if(!fp_has(0))return 0;fp_mask&=~(1u<<fp_top);fp_top=(fp
 static void fp_compare(double a,double b){fp_status&=~0x4500u;if(a!=a||b!=b)fp_status|=0x4500;else if(a<b)fp_status|=0x100;else if(a==b)fp_status|=0x4000;}
 static uint16_t fp_sw(void){return (fp_status&~0x3800u)|(fp_top<<11);}
 static int fp_arith(unsigned g,double a,double b,double*out){switch(g){case 0:*out=a+b;break;case 1:*out=a*b;break;case 4:*out=a-b;break;case 5:*out=b-a;break;case 6:if(b==0)return 0;*out=a/b;break;case 7:if(a==0)return 0;*out=b/a;break;default:return 0;}return 1;}
+/* FRNDINT in the binary64 reference model. Honor guest RC without changing
+ * host rounding mode. Nonfinite inputs stop; x87 precision exceptions and
+ * C1 rounding indication are not modeled here. */
+static int fp_round_integer(double v,double*out){
+ if(v!=v||v>0x1.fffffffffffffp1023||v< -0x1.fffffffffffffp1023)return 0;
+ if(v==0||v>=0x1p52||v<= -0x1p52){*out=v;return 1;}
+ int64_t n=(int64_t)v;
+ double f=v-(double)n;
+ switch((fp_control>>10)&3){
+ case 0:if(f>0.5||(f==0.5&&n%2))n++;else if(f< -0.5||(f== -0.5&&n%2))n--;break;
+ case 1:if(f<0)n--;break;
+ case 2:if(f>0)n++;break;
+ default:break;
+ }
+ *out=n?(double)n:v<0?-0.0:0.0;return 1;
+}
 static int fp_step(unsigned op,unsigned fs){unsigned m=byte(),g=m>>3&7,k=m&7;double v=0,z=0;Operand o;uint8_t*p;
  if(fault)return 0;
  if(m>=192){
@@ -1243,6 +1259,7 @@ static int fp_step(unsigned op,unsigned fs){unsigned m=byte(),g=m>>3&7,k=m&7;dou
   if(op==0xd9&&g==0){return fp_has(k)&&fp_push(fp_get(k));}
   if(op==0xdd&&g==0){fp_mask&=~(1u<<((fp_top+k)&7));return 1;}
   if(!fp_has(0))return 0;
+  if(op==0xd9&&m==0xfc){if(!fp_round_integer(fp_get(0),&z))return 0;fp_put(0,z);return 1;}
   if(op==0xd9&&m==0xe0){fp_put(0,-fp_get(0));return 1;}
   if(op==0xd9&&m==0xe1){v=fp_get(0);fp_put(0,v<0?-v:v);return 1;}
   if(op==0xd9&&m==0xe4){fp_compare(fp_get(0),0);return 1;}
