@@ -1368,3 +1368,23 @@ class AluCatalogTests(unittest.TestCase):
                 run({'path': ['A64', name]})
             self.assertEqual(str(caught.exception), label + ': missing, invalid or duplicate form ID')
         self.assertEqual(run({'path': ['A64', 'x' * 100_000], 'id': 'a64:' + 'f' * 24}), expected)
+
+    def test_oracle_catalog_read_request_tracks_observed_size(self):
+        import stat
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock, patch
+        from check_a64_alu_catalog import read_catalog_text
+        for data in (b'', b'{}', 'é😀'.encode('utf-8'), b'x' * 4096):
+            with self.subTest(size=len(data)):
+                path = MagicMock()
+                snapshot = SimpleNamespace(st_mode=stat.S_IFREG, st_dev=1, st_ino=2,
+                                           st_size=len(data), st_mtime_ns=3, st_ctime_ns=4)
+                path.stat.return_value = snapshot
+                with patch('os.open', return_value=123), patch('os.fstat', return_value=snapshot), \
+                        patch('os.fdopen') as fdopen, patch('os.close') as close:
+                    stream = fdopen.return_value.__enter__.return_value
+                    stream.read.return_value = data
+                    self.assertEqual(read_catalog_text(path), data.decode('utf-8'))
+                    stream.read.assert_called_once_with(len(data) + 1)
+                    fdopen.return_value.__exit__.assert_called_once()
+                    close.assert_called_once_with(123)
