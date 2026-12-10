@@ -104,3 +104,27 @@ class A64Tests(unittest.TestCase):
             with self.subTest(value=value):
                 row = inventory(document({"_type": "AST.Bool", "value": value}), {})["forms"][0]
                 self.assertEqual(row["target_state"], state)
+
+    def test_profile_exclusion_list_has_explicit_shape(self):
+        doc = fixture()
+        doc["instructions"][0]["children"][0]["condition"] = {
+            "_type": "AST.Function", "name": "IsFeatureImplemented",
+            "arguments": [{"_type": "AST.Identifier", "value": "FEAT_SVE"}]}
+        malformed = [None, [], "profile", {"capability_policy": None},
+                     {"capability_policy": []}, {"capability_policy": "SVE"}]
+        malformed += [{"capability_policy": {"excluded": value}} for value in
+                      (None, "SVE", {"SVE": True}, 1, [None], [True], [""], ["SVE", 2])]
+        for profile in malformed:
+            with self.subTest(profile=profile):
+                with self.assertRaisesRegex(ValueError, "invalid A64 profile"):
+                    inventory(doc, profile)
+        neutral = inventory(doc, {})["forms"][0]
+        for profile, state in [({}, "unclassified"), ({"capability_policy": {}}, "unclassified"),
+                               ({"capability_policy": {"excluded": []}}, "unclassified"),
+                               ({"capability_policy": {"excluded": ["AES"]}}, "unclassified"),
+                               ({"capability_policy": {"excluded": ["SVE"]}}, "excluded"),
+                               ({"capability_policy": {"excluded": ["SVE", "SVE"]}}, "excluded")]:
+            with self.subTest(profile=profile):
+                row = inventory(doc, profile)["forms"][0]
+                self.assertEqual(row["target_state"], state)
+                self.assertEqual(row["id"], neutral["id"])
