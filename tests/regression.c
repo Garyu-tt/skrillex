@@ -954,6 +954,7 @@ static void x87_fimul_address_fixture(void){
 /* Exact binary64 products keep the portable oracle independent of x87 precision control. */
 static void x87_fimul_retire_fixture(void) {
     uint32_t saved_regs[8]; memcpy(saved_regs,r,sizeof r);
+    uint16_t saved_control=fp_control, saved_status=fp_status;
     unsigned saved_flags[]={cflag,zflag,sflag,oflag,pflag,aflag,dflag};
     const double inputs[] = {-0.0, 0.0, -0.5, 1.5, -1024.25};
     const int32_t factors[] = {INT32_MIN, INT16_MIN, -1, 0, 1, INT16_MAX, INT32_MAX};
@@ -998,6 +999,11 @@ static void x87_fimul_retire_fixture(void) {
                         r[0] = base + 4;
                         memcpy(prior_regs, r, sizeof r);
                         unsigned seed = (f*17+i*11+top*7+p*29)&127u;
+                        /* Exact products: check the modeled control and sticky exception bits,
+                         * not undefined architectural condition codes or FP80 exception delivery. */
+                        uint16_t prior_control=(uint16_t)(0x037fu|((seed&3u)<<10));
+                        uint16_t prior_status=(uint16_t)(seed&0x003fu);
+                        fp_control=prior_control; fp_status=prior_status;
                         cflag=seed&1; zflag=seed>>1&1; sflag=seed>>2&1; oflag=seed>>3&1;
                         pflag=seed>>4&1; aflag=seed>>5&1; dflag=seed>>6&1;
                         ip = base;
@@ -1008,6 +1014,7 @@ static void x87_fimul_retire_fixture(void) {
                         assert(step() && !fault && ip == base + 2);
                         assert(steps == prior_steps + 1 && trace_count == prior_trace + 1);
                         assert(fp_top == top && fp_mask == mask);
+                        assert(fp_control==prior_control && (fp_status&0x003fu)==prior_status);
                         assert(memcmp(fp, expected_stack, sizeof fp) == 0);
                         assert(memcmp(r, prior_regs, sizeof r) == 0);
                         assert(memcmp(bytes, prior_bytes, sizeof bytes) == 0);
@@ -1019,6 +1026,7 @@ static void x87_fimul_retire_fixture(void) {
         }
     }
     fp_mask = fp_top = 0;
+    fp_control=saved_control; fp_status=saved_status;
     memset(fp,0,sizeof fp);
     memcpy(r,saved_regs,sizeof r);
     cflag=saved_flags[0];zflag=saved_flags[1];sflag=saved_flags[2];oflag=saved_flags[3];
