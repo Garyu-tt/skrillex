@@ -185,6 +185,29 @@ def main(runner, control):
         struct.pack_into("<I", enlarged, pe + 24 + 56, 12288)
         probe.write_bytes(enlarged)
         check(2, "SizeOfImage=12288 exceeds image budget=8192")
+        # Malformed preflight headers must not be diagnosed as image budget
+        # failures, even when the underlying SizeOfImage exceeds the budget.
+        cases = []
+        for offset, fmt, value in (
+            (0, "<H", 0), (60, "<I", 63), (60, "<I", len(image)),
+            (60, "<I", 0xffffffff), (pe, "<I", 0),
+            (pe + 20, "<H", 59), (pe + 20, "<H", 0xffff),
+            (pe + 24, "<H", 0x10b),
+        ):
+            malformed = bytearray(enlarged)
+            struct.pack_into(fmt, malformed, offset, value)
+            cases.append((malformed, "invalid EFI PE32+ header"))
+        cases.extend((enlarged[:length], message) for length, message in (
+            (63, "truncated DOS header"),
+            (pe + 23, "invalid EFI PE32+ header"),
+            (pe + 24 + 59, "invalid EFI PE32+ header"),
+        ))
+        cases.append((enlarged, "EFI SizeOfImage=12288 exceeds image budget=8192 bytes"))
+        for data, message in cases:
+            probe.write_bytes(data)
+            result = subprocess.run([runner, "40", probe], capture_output=True, text=True)
+            assert result.returncode == 2 and not result.stdout, result
+            assert result.stderr.strip() == message, result
         probe.write_bytes(image[:pe + 24 + 58])
         check(2, "invalid EFI PE32+ header")
         with probe.open("wb") as out:
