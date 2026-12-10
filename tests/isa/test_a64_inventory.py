@@ -20,6 +20,29 @@ class A64Tests(unittest.TestCase):
         self.assertEqual(len(row["encodings"]),3)
         self.assertEqual(row["conditions"],[{"feature":"example"}])
         self.assertEqual(row["target_state"],"unclassified")
+    def test_profile_exclusions_respect_boolean_structure_and_identity(self):
+        def feature(name):
+            return {"_type": "AST.Function", "name": "IsFeatureImplemented",
+                    "arguments": [{"_type": "AST.Identifier", "value": "FEAT_" + name}]}
+
+        def binary(op, left, right):
+            return {"_type": "AST.BinaryOp", "op": op, "left": left, "right": right}
+
+        sve, sme, aes = map(feature, ("SVE", "SME", "AES"))
+        cases = [(sve, "excluded"), (aes, "unclassified"),
+                 (binary("&&", sve, aes), "excluded"),
+                 (binary("||", sve, aes), "unclassified"),
+                 (binary("||", sve, sme), "excluded"),
+                 ({"_type": "AST.UnaryOp", "op": "!", "operand": sve}, "unclassified")]
+        profile = {"capability_policy": {"excluded": ["SVE", "SME"]}}
+        for condition, expected in cases:
+            with self.subTest(condition=condition):
+                doc = fixture()
+                doc["instructions"][0]["children"][0]["condition"] = condition
+                row = inventory(doc, profile)["forms"][0]
+                self.assertEqual(row["target_state"], expected)
+                self.assertEqual(row["id"], inventory(doc, {})["forms"][0]["id"])
+
     def test_bad_root(self):
         data=fixture()
         data["instructions"][0]["name"]="A32"
