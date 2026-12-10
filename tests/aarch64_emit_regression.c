@@ -736,17 +736,28 @@ static void stateful_signed_less_fixture(void) {
         for (unsigned i = 0; i < count; ++i) for (unsigned j = 0; j < count; ++j) {
             uint64_t lhs = width == 8 ? i : edges[i];
             uint64_t rhs = width == 8 ? j : edges[j];
-            UsirMachine reference = {.registers = {lhs | ~mask, rhs}, .flags = 0x55, .defined_flags = 0x7f};
+            const uint64_t flag_bit = UINT64_C(1) << USIR_FLAG_SIGN;
+            const int expected = ((lhs ^ rhs) & sign) ? (lhs & sign) != 0 : lhs < rhs;
+            /* Pollute either register independently and exercise both stale flag values. */
+            for (unsigned variant = 0; variant < 8; ++variant) {
+                const uint64_t left = lhs | ((variant & 1u) ? ~mask : 0);
+                const uint64_t right = rhs | ((variant & 2u) ? ~mask : 0);
+                const uint64_t flags = (UINT64_C(0x55) & ~flag_bit) |
+                                       ((variant & 4u) ? flag_bit : 0);
+                UsirMachine reference = {.registers = {left, right}, .flags = flags,
+                                         .defined_flags = UINT64_C(0x7f) & ~flag_bit};
 #if defined(__aarch64__) && defined(__linux__)
-            UsirMachine generated = reference;
+                UsirMachine generated = reference;
 #endif
-            int expected = ((lhs ^ rhs) & sign) ? (lhs & sign) != 0 : lhs < rhs;
-            assert(usir_execute(&p, &reference, NULL) == USIR_STATUS_OK);
-            assert(((reference.flags >> USIR_FLAG_SIGN) & 1u) == (unsigned)expected);
+                assert(usir_execute(&p, &reference, NULL) == USIR_STATUS_OK);
+                assert(reference.flags == ((flags & ~flag_bit) | (expected ? flag_bit : 0)));
+                assert(reference.defined_flags == UINT64_C(0x7f));
+                assert(reference.registers[0] == left && reference.registers[1] == right);
 #if defined(__aarch64__) && defined(__linux__)
-            assert(executable.function(&generated) == USIR_STATUS_OK);
-            assert_machine_equal(&generated, &reference);
+                assert(executable.function(&generated) == USIR_STATUS_OK);
+                assert_machine_equal(&generated, &reference);
 #endif
+            }
         }
 #if defined(__aarch64__) && defined(__linux__)
         release_generated_machine(&executable);
