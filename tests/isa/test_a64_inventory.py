@@ -1420,3 +1420,17 @@ class AluCatalogTests(unittest.TestCase):
                 verify({'forms': forms}, code, code)
             self.assertEqual(output.getvalue(), '')
             self.assertEqual(run(rows + extras), expected)
+
+    def test_oracle_unicode_traversal_visits_wide_and_nested_metadata(self):
+        from check_a64_alu_catalog import require_unicode_scalars
+        wide_list = ['ok'] * 4096
+        wide_dict = {str(i): 'ok' for i in range(4096)}
+        require_unicode_scalars({'list': wide_list, 'dict': wide_dict, 'valid': '\U0001f600'})
+        for value in (
+                ['\ud800'] + wide_list, wide_list + ['\udfff'],
+                dict(wide_dict, bad=['\ud800']),
+                dict(wide_dict, **{'\udfff': 'ok'}),
+                {'nested': [{'inner': {'\ud800': None}}]}):
+            with self.assertRaisesRegex(ValueError, 'invalid catalog Unicode string'):
+                require_unicode_scalars(value)
+        require_unicode_scalars({'list': wide_list, 'dict': wide_dict})
