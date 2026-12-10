@@ -832,15 +832,27 @@ static void x87_compare_condition_fixture(void) {
  base=0x400000; image=code; size=sizeof code;
  for(unsigned i=0;i<sizeof forms/sizeof forms[0];i++){
   code[0]=forms[i].opcode; code[1]=forms[i].modrm;
+  const int memory=forms[i].modrm<192;
+  memset(code+8,0,8);
+  if(memory){
+   /* Distinguish the actual memory operand (+2) from ST(1) (zero). */
+   if(forms[i].opcode==0xd8){float operand=2.0f;memcpy(code+8,&operand,4);}
+   else if(forms[i].opcode==0xdc){double operand=2.0;memcpy(code+8,&operand,8);}
+   else code[8]=2;
+  }
   for(unsigned top=0;top<8;top++)for(int sign=-1;sign<=1;sign++){
    r[0]=base+8; ip=base; fault=0; fp_top=top; fp_mask=255;
    fp_status=0x4720; /* all condition bits set, plus precision sticky bit */
-   fp_put(0,(double)sign); fp_put(1,0.0);
+   fp_put(0,(double)sign+(memory?2.0:0.0)); fp_put(1,0.0);
    assert(step()&&!fault);
    assert(step()&&!fault&&ip==base+4);
    unsigned expected_top=(top+forms[i].pops)&7;
    unsigned relation=sign<0?0x100u:sign==0?0x4000u:0u;
    assert((r[0]&0xffffu)==((expected_top<<11)|relation|0x20u));
+   assert((r[0]&0xffff0000u)==((base+8)&0xffff0000u));
+   unsigned expected_mask=255;
+   for(unsigned pop=0;pop<forms[i].pops;pop++)expected_mask&=~(1u<<((top+pop)&7));
+   assert(fp_mask==expected_mask&&fp_top==expected_top);
   }
  }
  image=NULL; size=0; fp_mask=fp_top=fp_status=0;
