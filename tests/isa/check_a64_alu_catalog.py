@@ -89,7 +89,9 @@ def read_catalog_text(path):
         if opened.st_size > MAX_CATALOG_BYTES:
             raise ValueError("ALU catalog exceeds byte limit")
         with os.fdopen(fd, "rb", closefd=False) as stream:
-            data = stream.read(MAX_CATALOG_BYTES + 1)
+            # Read one byte past the observed size to detect growth without
+            # allocating the full catalog budget for every small input.
+            data = stream.read(opened.st_size + 1)
         if len(data) > MAX_CATALOG_BYTES:
             raise ValueError("ALU catalog exceeds byte limit")
         after = os.fstat(fd)
