@@ -65,12 +65,15 @@ def main(argv: list[str] | None = None) -> int:
         data = canonical_json_bytes(catalog)
         target = args.check or args.output
         assert target is not None
-        if args.check:
-            if not target.is_file() or target.read_bytes() != data:
-                raise SpirvFormatError(f"SPIR-V catalog is stale: regenerate {target}")
-        else:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(data)
+        try:
+            if args.check:
+                if not target.is_file() or target.read_bytes() != data:
+                    raise SpirvFormatError(f"SPIR-V catalog is stale: regenerate {target}")
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(data)
+        except OSError as error:
+            raise SpirvFormatError(f"catalog I/O failed: {error}") from error
     except SpirvFormatError as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
