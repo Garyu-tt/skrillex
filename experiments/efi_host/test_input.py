@@ -210,9 +210,21 @@ def main(runner, control):
             assert result.stderr.strip() == message, result
         probe.write_bytes(image[:pe + 24 + 58])
         check(2, "invalid EFI PE32+ header")
-        with probe.open("wb") as out:
-            out.truncate(64 * 1024 * 1024 + 1)
-        check(2, "EFI file exceeds")
+        # File-length preflight is inclusive at the cap; use malformed zero-filled
+        # sparse fixtures so no guest or loader execution is required.
+        for length, message in (
+            (0, "truncated DOS header"),
+            (63, "truncated DOS header"),
+            (64, "invalid EFI PE32+ header"),
+            (64 * 1024 * 1024 - 1, "invalid EFI PE32+ header"),
+            (64 * 1024 * 1024, "invalid EFI PE32+ header"),
+            (64 * 1024 * 1024 + 1, "EFI file exceeds 67108864 bytes"),
+        ):
+            with probe.open("wb") as out:
+                out.truncate(length)
+            result = subprocess.run([runner, "40", probe], capture_output=True, text=True)
+            assert result.returncode == 2 and not result.stdout, result
+            assert result.stderr.strip() == message, result
 
 
 if __name__ == "__main__":
