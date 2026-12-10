@@ -108,6 +108,10 @@ def verify(forms):
         # Lane fixtures use register-direct or [r8] without SIB/displacement.
         if expected_w is not None and word[opcode_index + 2] != 1:
             raise ValueError(f"{asm}: unexpected lane immediate")
+        # Each fixture is a single instruction followed by explicit zero padding.
+        end = opcode_index + 2 + int(expected_w is not None)
+        if any(word[end:]):
+            raise ValueError(f"{asm}: unexpected nonzero bytes after instruction")
         # Select the expected source form independently of imported pp / VL.
         if vl != expected_vl:
             raise ValueError(f"{asm}: unexpected encoded vector length {vl}")
