@@ -1456,3 +1456,23 @@ class AluCatalogTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'invalid catalog Unicode string'):
                     require_unicode_scalars(bad)
                 require_unicode_scalars(good)
+
+    def test_oracle_unicode_walk_wide_mapping(self):
+        import tracemalloc
+        from check_a64_alu_catalog import require_unicode_scalars
+        wide = {f'key_{i}': 'ok' for i in range(100_000)}
+        # The mapping is built before tracing; both key and value walks must be lazy.
+        if tracemalloc.is_tracing():
+            require_unicode_scalars(wide)
+        else:
+            tracemalloc.start()
+            try:
+                require_unicode_scalars(wide)
+                peak = tracemalloc.get_traced_memory()[1]
+            finally:
+                tracemalloc.stop()
+            self.assertLess(peak, 256 * 1024)
+        for bad in ({'\ud800': 1, **wide}, {'first': '\udfff', **wide}):
+            with self.assertRaisesRegex(ValueError, 'invalid catalog Unicode string'):
+                require_unicode_scalars(bad)
+            require_unicode_scalars(wide)
