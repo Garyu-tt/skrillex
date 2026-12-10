@@ -2,6 +2,8 @@
 """Compare the scalar emitter to separately assembled words and pinned A64 forms."""
 import json
 import math
+import os
+import stat
 import re
 from pathlib import Path
 import sys
@@ -38,10 +40,18 @@ def parse_finite_float(token):
 
 
 def read_fixture_bytes(path):
-    # One extra byte distinguishes exact length from oversized input without
-    # allocating memory proportional to an unexpected binary file.
-    with path.open("rb") as stream:
-        return stream.read(4 * len(list(cases())) + 1)
+    # Reject special files before opening and recheck the opened descriptor.
+    if not stat.S_ISREG(path.stat().st_mode):
+        raise ValueError("expected a regular ALU fixture file")
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(path, flags)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("expected a regular ALU fixture file")
+        with os.fdopen(fd, "rb", closefd=False) as stream:
+            return stream.read(4 * len(list(cases())) + 1)
+    finally:
+        os.close(fd)
 
 
 def verify(catalog, emitted, assembled):
