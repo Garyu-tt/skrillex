@@ -37,7 +37,7 @@ def verify(catalog, emitted, assembled):
     by_name = {}
     for index, row in enumerate(catalog["forms"]):
         path = row.get("path") if isinstance(row, dict) else None
-        if (not isinstance(path, list) or not path
+        if (not isinstance(path, list) or len(path) < 2 or path[0] != "A64"
                 or any(not isinstance(part, str) or not part.strip() for part in path)):
             raise ValueError(f"form {index}: invalid path")
         by_name.setdefault(path[-1], []).append(row)
