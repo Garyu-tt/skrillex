@@ -85,6 +85,34 @@ class XedParserTests(unittest.TestCase):
             with self.subTest(pattern=pattern), self.assertRaisesRegex(XedFormatError, "conflicting"):
                 form([pattern])
 
+    def test_explicit_w_aliases_do_not_interfere_with_pp_vl_or_modrm(self):
+        from tools.isa.xed_model import _parse_pattern
+        w_cases = [((), None), (("W0",), 0), (("norexw_prefix",), 0),
+                   (("W0", "norexw_prefix"), 0), (("W1",), 1),
+                   (("rexw_prefix",), 1), (("W1", "rexw_prefix"), 1)]
+        pp_cases = [((), None), (("VNP",), 0), (("V66",), 1),
+                    (("VF3",), 2), (("VF2",), 3)]
+        vl_cases = [((), None), (("VL128",), 0), (("VL256",), 1), (("VL512",), 2)]
+        for w_tokens, w in w_cases:
+            for pp_tokens, pp in pp_cases:
+                for vl_tokens, vl in vl_cases:
+                    selectors = w_tokens + pp_tokens + vl_tokens
+                    for order in (selectors, selectors[::-1]):
+                        raw = " ".join(("EVV", "0x58", "MOD[mm]", "MOD!=3", "REG[rrr]", "RM[nnn]",
+                                        "W0suffix", "W1suffix", "NOVF2", *order))
+                        with self.subTest(raw=raw):
+                            pattern = _parse_pattern(raw)
+                            self.assertEqual((pattern["explicit_xed_w"], pattern["encoded_pp"],
+                                              pattern["explicit_xed_vl"]), (w, pp, vl))
+                            self.assertEqual(pattern["modrm_domains"],
+                                             {"MOD": [0, 1, 2], "REG": list(range(8)), "RM": list(range(8))})
+        for zero in ("W0", "norexw_prefix"):
+            for one in ("W1", "rexw_prefix"):
+                for order in ((zero, one), (one, zero)):
+                    raw = " ".join(("EVV", "V66", "VL256", *order))
+                    with self.subTest(raw=raw), self.assertRaisesRegex(XedFormatError, "conflicting"):
+                        _parse_pattern(raw)
+
     def test_repeated_fields_are_preserved(self) -> None:
         form = normalize_record(self.records[1], REVISION)
         assert form is not None
