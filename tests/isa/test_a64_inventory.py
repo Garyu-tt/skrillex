@@ -469,3 +469,39 @@ class AluCatalogTests(unittest.TestCase):
             verify({'forms': rows + [{'path': extra['path']}]}, code, code)
         self.assertEqual(output.getvalue(), '')
         self.assertEqual(run(valid), expected)
+
+    def test_oracle_rejects_unpaired_unicode_surrogates_in_catalog_json(self):
+        import json
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from check_a64_alu_catalog import cases, verify, unique_json_object, reject_json_constant
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        code = b''.join(word.to_bytes(4, 'little') for word in words)
+        rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        def run(metadata, output, ascii=True):
+            catalog = json.loads(json.dumps({'forms': rows, 'metadata': metadata}, ensure_ascii=ascii),
+                                 object_pairs_hook=unique_json_object, parse_constant=reject_json_constant)
+            with redirect_stdout(output):
+                verify(catalog, code, code)
+        valid = {'😀': ['é', '😀', '\\ud800']}
+        first = StringIO()
+        run(valid, first)
+        expected = first.getvalue()
+        self.assertEqual(len(expected.splitlines()), 10)
+        raw = StringIO()
+        run(valid, raw, ascii=False)
+        self.assertEqual(raw.getvalue(), expected)
+        for bad in ('\ud800', '\udfff', 'x\ud800y', '\udfff\ud800'):
+            for metadata in (bad, {'nested': [bad]}, {bad: 'value'}):
+                with self.subTest(metadata=repr(metadata)):
+                    output = StringIO()
+                    with self.assertRaisesRegex(ValueError, 'invalid Unicode scalar'):
+                        run(metadata, output)
+                    self.assertEqual(output.getvalue(), '')
+                    retry = StringIO()
+                    run(valid, retry)
+                    self.assertEqual(retry.getvalue(), expected)
