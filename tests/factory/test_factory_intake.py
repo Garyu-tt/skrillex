@@ -856,3 +856,39 @@ class FamilyReportMetadata(unittest.TestCase):
                     build_queue(reqs, {}, [], invalid, {}, "runtime-a")
                 with self.assertRaisesRegex(ValueError, "family group list"):
                     lookup("90", invalid)
+
+    def test_multi_family_expansion_shares_limit_across_selector_kinds(self):
+        from itertools import permutations
+        families = [{"id": f"synthetic.{i}", "opcode": ["c1"], "groups": [5],
+                     "candidate_prs": [], "admission": "synthetic reason"} for i in range(3)]
+        registry = {"schema": 1, "source_commit": "synthetic-source",
+                    "archive_commit": "synthetic-archive", "families": families}
+        opcode = {"isa": "amd64", "kind": "opcode", "value": "66 c1 eb 04"}
+        helper = {"isa": "rv64", "kind": "helper", "value": "unknown_helper"}
+        artifact = {"isa": "any", "kind": "artifact", "value": "shift.h"}
+        aliases = [{**opcode, "value": "66C1EB04"}, {**opcode, "value": "66 c1 eb 05"},
+                   {**artifact, "value": "dir/shift.h"}]
+        extra = {**opcode, "value": "90"}
+        expected = None
+        with patch("tools.factory_intake.MAX_QUEUE_TASKS", 5):
+            for order in permutations([opcode, helper, artifact]):
+                for family_order in (families, list(reversed(families))):
+                    registry["families"] = family_order
+                    with self.subTest(order=[r["kind"] for r in order], first=family_order[0]["id"]):
+                        reqs = [*order, *aliases]
+                        plan = build_queue(reqs, {}, ["dir/shift.h"], registry, {}, "runtime-a")
+                        self.assertEqual(plan["requests"], 6)
+                        self.assertEqual(plan["task_count"], 5)
+                        self.assertEqual(plan["runtime_admitted"], 0)
+                        self.assertTrue(all(t["runtime_admitted"] is False for t in plan["tasks"]))
+                        self.assertEqual({t["target"]: t["selectors"] for t in plan["tasks"]}, {
+                            **{f["id"]: ["66c1eb04", "66c1eb05"] for f in families},
+                            "unknown_helper": ["unknown_helper"], "dir/shift.h": ["dir/shift.h", "shift.h"]})
+                        if expected is None:
+                            expected = plan
+                        else:
+                            self.assertEqual(plan, expected)
+                        for overflow in ([extra, *reqs], [*reqs, extra]):
+                            with self.assertRaisesRegex(ValueError, "expanded task limit"):
+                                build_queue(overflow, {}, ["dir/shift.h"], registry, {}, "runtime-a")
+                        self.assertEqual(build_queue(reqs, {}, ["dir/shift.h"], registry, {}, "runtime-a"), expected)
