@@ -851,4 +851,19 @@ static void x87_fidiv_memory_fixture(void){
  memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
  memset(r,0,sizeof r);image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Exercise unaligned little-endian loads at every byte-lane value, independently of host endianness. */
+static void endian_load_fixture(void){
+ uint8_t buf[8];
+ static const unsigned weights[]={1u,256u,65536u,16777216u};
+ for(unsigned offset=0;offset<4;offset++)for(unsigned lane=0;lane<4;lane++)for(unsigned value=0;value<256;value++){
+  memset(buf,0xa5,sizeof buf);
+  uint8_t *p=buf+offset;
+  for(unsigned j=0;j<4;j++)p[j]=(uint8_t)(j==lane?value:0x91u+17u*j);
+  uint8_t before[sizeof buf];memcpy(before,buf,sizeof buf);
+  uint32_t expected=0;unsigned word=0;
+  for(unsigned j=0;j<4;j++){expected+=(uint32_t)p[j]*weights[j];if(j<2)word+=(unsigned)p[j]*weights[j];}
+  assert(le32(p)==expected&&le16(p)==word);
+  assert(!memcmp(before,buf,sizeof buf));
+ }
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());endian_load_fixture();x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
