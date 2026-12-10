@@ -161,6 +161,49 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         again = build_catalog(self.root, self.source)
         self.assertEqual(canonical_json_bytes(self.catalog), canonical_json_bytes(again))
 
+
+    def test_catalog_target_io_errors_are_reported_without_success(self) -> None:
+        import contextlib
+        import io
+        import json
+        from unittest.mock import patch
+
+        from tools.isa import import_spirv
+
+        root = Path(self.temp.name)
+        lock = root / "lock.json"
+        lock.write_text(json.dumps(self.source), encoding="utf-8")
+        target = root / "catalog.json"
+        args = ["--spirv-headers-root", str(self.root), "--source-lock", str(lock)]
+
+        def run(flag: str, path: Path, expected: int) -> None:
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                self.assertEqual(import_spirv.main(args + [flag, str(path)]), expected)
+            if expected:
+                self.assertEqual(stdout.getvalue(), "")
+                self.assertIn("error: catalog I/O failed:", stderr.getvalue())
+            else:
+                self.assertTrue(stdout.getvalue().startswith("Imported "))
+                self.assertEqual(stderr.getvalue(), "")
+
+        run("--output", target, 0)
+        run("--check", target, 0)
+        original = target.read_bytes()
+        run("--output", root, 2)
+        run("--output", target / "child.json", 2)
+
+        read_bytes = Path.read_bytes
+
+        def denied_read(path: Path) -> bytes:
+            if path == target:
+                raise PermissionError("synthetic denied catalog read")
+            return read_bytes(path)
+
+        with patch.object(Path, "read_bytes", denied_read):
+            run("--check", target, 2)
+        self.assertEqual(target.read_bytes(), original)
+
     def test_pinned_grammar_digest_is_enforced(self) -> None:
         source = dict(self.source)
         source["grammar_sha256"] = "0" * 64
