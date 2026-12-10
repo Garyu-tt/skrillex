@@ -24,6 +24,14 @@ jobs:
           python3 tools/isa/import_a64.py --source-root "$RUNNER_TEMP/aarchmrs" --profile isa/a64/switch-a57.json --output "$RUNNER_TEMP/second.json"
           cmp build/a64/target.json "$RUNNER_TEMP/second.json"
           (cd build/a64 && sha256sum target.json > SHA256SUMS)
+      - name: Compare scalar ALU emitter with A57 assembler and pinned forms
+        run: |
+          cc -std=c11 -Iinclude tests/isa/a64_alu_words.c source/usir.c source/aarch64_emit.c -o build/alu-words
+          build/alu-words > build/emitted.bin
+          python3 tests/isa/check_a64_alu_catalog.py --assembly > build/oracle.s
+          clang --target=aarch64-linux-gnu -mcpu=cortex-a57 -c build/oracle.s -o build/oracle.o
+          objcopy -I elf64-little -O binary -j .text build/oracle.o build/oracle.bin
+          python3 tests/isa/check_a64_alu_catalog.py build/a64/target.json build/emitted.bin build/oracle.bin
       - uses: actions/upload-artifact@v4
         with:
           name: a64-target-inventory
