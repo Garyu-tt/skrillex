@@ -41,8 +41,11 @@ def read_batch(path):
         return result
     def reject_number(token):
         raise ValueError("batch JSON numbers are not permitted")
-    with path.open("rb") as stream:
-        raw = stream.read(MAX_BATCH_BYTES + 1)
+    try:
+        with path.open("rb") as stream:
+            raw = stream.read(MAX_BATCH_BYTES + 1)
+    except OSError as exc:
+        raise ValueError("unreadable batch file") from exc
     require(len(raw) <= MAX_BATCH_BYTES, "batch file exceeds byte limit")
     try:
         requests = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_fields,
