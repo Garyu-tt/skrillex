@@ -899,8 +899,23 @@ static void rep_stos_restart_fixture(void){
   }
   assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==direction);
+  /* A retry without any mapping change must remain a fault with no progress.
+   * Then expose one additional element at a time, still faulting before the next. */
+  for(unsigned next=progress;next<3;next++){
+   unsigned offset=direction?3*width-next*width-partial:0;
+   image=data+offset;base=data_base+offset;size=next*width+partial;
+   fault=0;
+   before[1]=3-next;before[7]=data_base+(direction?2*width-next*width:next*width);
+   assert(!step()&&fault&&ip==start&&!memcmp(r,before,sizeof before));
+   for(unsigned j=0;j<sizeof data;j++){
+    unsigned committed=direction?(j>=3*width-next*width&&j<3*width):j<next*width;
+    assert(data[j]==(committed?(uint8_t)(before[0]>>(8*(j%width))):0xa5));
+   }
+   assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==direction);
+  }
   image=data;base=data_base;size=3*width;fault=0;
-  before[1]=0;before[7]=direction?before[7]-(3-progress)*width:before[7]+(3-progress)*width;
+  before[1]=0;before[7]=direction?before[7]-width:before[7]+width;
   assert(step()&&!fault&&ip==start+len&&!memcmp(r,before,sizeof before));
   for(unsigned j=0;j<sizeof data;j++)assert(data[j]==(j<3*width?(uint8_t)(before[0]>>(8*(j%width))):0xa5));
 #if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
