@@ -1420,3 +1420,51 @@ class AluCatalogTests(unittest.TestCase):
                 verify({'forms': forms}, code, code)
             self.assertEqual(output.getvalue(), '')
             self.assertEqual(run(rows + extras), expected)
+
+
+    def test_oracle_final_path_identity_is_checked_after_descriptor_validation(self):
+        import os
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from check_a64_alu_catalog import read_catalog_text, read_fixture_bytes
+        if os.name == 'nt':
+            self.skipTest('requires replacement of an open POSIX pathname')
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            for reader, good, bad, expected in (
+                    (read_catalog_text, b'{"a":1}', b'{"a":2}', '{"a":1}'),
+                    (read_fixture_bytes, b'a' * 40, b'b' * 40, b'a' * 40)):
+                with self.subTest(reader=reader.__name__):
+                    target, replacement = root / 'input', root / 'replacement'
+                    target.write_bytes(good)
+                    replacement.write_bytes(bad)
+                    self.assertEqual(reader(target), expected)
+                    original = target.stat()
+                    real_stat = Path.stat
+                    calls = 0
+
+                    def final_swap(path, *args, **kwargs):
+                        nonlocal calls
+                        if path == target:
+                            calls += 1
+                            if calls == 2:
+                                os.replace(replacement, target)
+                                current = real_stat(path, *args, **kwargs)
+                                self.assertEqual(current.st_size, original.st_size)
+                                self.assertNotEqual((current.st_dev, current.st_ino),
+                                                    (original.st_dev, original.st_ino))
+                                return SimpleNamespace(st_mode=current.st_mode,
+                                    st_dev=current.st_dev, st_ino=current.st_ino,
+                                    st_size=current.st_size, st_mtime_ns=original.st_mtime_ns,
+                                    st_ctime_ns=original.st_ctime_ns)
+                        return real_stat(path, *args, **kwargs)
+
+                    with patch.object(Path, 'stat', final_swap), \
+                            self.assertRaisesRegex(ValueError, 'changed during read'):
+                        reader(target)
+                    self.assertEqual(calls, 2)
+                    self.assertEqual(target.read_bytes(), bad)
+                    target.write_bytes(good)
+                    self.assertEqual(reader(target), expected)
