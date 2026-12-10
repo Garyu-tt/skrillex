@@ -877,17 +877,21 @@ static void compare_native_reset(unsigned init, unsigned top, unsigned tags,
 #endif
 /* FNINIT resets modeled x87 metadata; FNCLEX clears only exception bits. */
 static void x87_reset_fixture(void){
- static const uint16_t seeds[]={0,0xffff,0x8080,0x7f00};
+ /* Also isolate each non-TOP status bit, with exceptions masked. */
+ static const uint16_t seeds[]={0,0xffff,0x8080,0x7f00,
+  1,2,4,8,16,32,64,128,256,512,1024,16384,32768};
  /* Valid precision and rounding modes; vary exception masks only on clean status. */
  static const unsigned precision[]={0,2,3};
  double saved_fp[8];memcpy(saved_fp,fp,sizeof fp);
  unsigned saved_top=fp_top,saved_mask=fp_mask;
  uint16_t saved_control=fp_control,saved_status=fp_status;
  for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)
- for(unsigned j=0;j<4;j++)for(unsigned init=0;init<2;init++)
+ for(unsigned j=0;j<sizeof seeds/sizeof seeds[0];j++)for(unsigned init=0;init<2;init++)
  for(unsigned pc=0;pc<3;pc++)for(unsigned rc=0;rc<4;rc++)
  /* All 64 masks on clean status at representative empty/full and TOP boundaries. */
  for(unsigned em=(j==0&&(mask==0||mask==255)&&(top==0||top==7))?0:63;em<64;em++){
+  /* Single-bit probes use the default control and representative TOP/tag boundaries. */
+  if(j>=4&&((top!=0&&top!=7)||(mask!=0&&mask!=255)||pc!=2||rc!=0))continue;
   uint16_t control=(uint16_t)(0x0040u|em|(precision[pc]<<8)|(rc<<10));
   uint8_t code[]={0xdb,(uint8_t)(init?0xe3:0xe2)};
   static const uint64_t bits[]={UINT64_C(0),UINT64_C(0x8000000000000000),UINT64_C(0x7ff8000000000042),UINT64_C(0xfff80000000000a5),UINT64_C(0x7ff0000000000000),UINT64_C(0xfff0000000000000),UINT64_C(1),UINT64_C(0x3ff0000000000000)};
