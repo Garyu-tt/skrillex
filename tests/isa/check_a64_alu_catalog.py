@@ -59,7 +59,8 @@ def read_fixture_bytes(path):
 
 def read_catalog_text(path):
     # The catalog is variable length, but must be a regular file like the binaries.
-    if not stat.S_ISREG(path.stat().st_mode):
+    before = path.stat()
+    if not stat.S_ISREG(before.st_mode):
         raise ValueError("expected a regular ALU catalog file")
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
     fd = os.open(path, flags)
@@ -67,12 +68,20 @@ def read_catalog_text(path):
         opened = os.fstat(fd)
         if not stat.S_ISREG(opened.st_mode):
             raise ValueError("expected a regular ALU catalog file")
+        def metadata(info):
+            return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+        if metadata(before) != metadata(opened):
+            raise ValueError("ALU catalog changed during read")
         if opened.st_size > MAX_CATALOG_BYTES:
             raise ValueError("ALU catalog exceeds byte limit")
         with os.fdopen(fd, "rb", closefd=False) as stream:
             data = stream.read(MAX_CATALOG_BYTES + 1)
         if len(data) > MAX_CATALOG_BYTES:
             raise ValueError("ALU catalog exceeds byte limit")
+        after = os.fstat(fd)
+        if (len(data) != opened.st_size or metadata(opened) != metadata(after)
+                or metadata(opened) != metadata(path.stat())):
+            raise ValueError("ALU catalog changed during read")
         return data.decode("utf-8")
     finally:
         os.close(fd)

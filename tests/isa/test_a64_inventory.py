@@ -1093,3 +1093,58 @@ class AluCatalogTests(unittest.TestCase):
             self.assertEqual(assembly.returncode, 0, assembly.stderr)
             self.assertTrue(assembly.stdout.startswith('.text\n'))
             self.assertEqual(run(args).stdout, good.stdout)
+
+
+    def test_oracle_catalog_refuses_changed_file(self):
+        import os
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from check_a64_alu_catalog import read_catalog_text
+        good, bad = '{"a":1}', '{"a":2}'
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog, replacement = root / 'catalog.json', root / 'replacement.json'
+            operations = ['swap', 'mutate', 'append', 'truncate']
+            if os.name != 'nt':
+                operations.append('replace_after_open')
+            for operation in operations:
+                with self.subTest(operation=operation):
+                    catalog.write_text(good, encoding='utf-8')
+                    replacement.write_text(bad, encoding='utf-8')
+                    real_open, real_fstat = os.open, os.fstat
+                    calls = 0
+
+                    def open_replacement(path, flags):
+                        return real_open(replacement, flags)
+
+                    def change(fd):
+                        nonlocal calls
+                        snapshot = real_fstat(fd)
+                        calls += 1
+                        if calls == 1:
+                            if operation == 'mutate':
+                                catalog.write_text(bad, encoding='utf-8')
+                                os.utime(catalog, ns=(1000000000, 1000000000))
+                            elif operation == 'append':
+                                with catalog.open('a', encoding='utf-8') as stream:
+                                    stream.write(' ')
+                            elif operation == 'truncate':
+                                catalog.write_text('{}', encoding='utf-8')
+                            elif operation == 'replace_after_open':
+                                os.replace(replacement, catalog)
+                        return snapshot
+
+                    hook = (patch('os.open', side_effect=open_replacement) if operation == 'swap'
+                            else patch('os.fstat', side_effect=change))
+                    with hook, self.assertRaisesRegex(ValueError, 'ALU catalog changed during read'):
+                        read_catalog_text(catalog)
+                    catalog.write_text(good, encoding='utf-8')
+                    self.assertEqual(read_catalog_text(catalog), good)
+            if os.name != 'nt':
+                link = root / 'link'
+                link.symlink_to(catalog)
+                self.assertEqual(read_catalog_text(link), good)
+            for value in ('', 'é😀'):
+                catalog.write_bytes(value.encode('utf-8'))
+                self.assertEqual(read_catalog_text(catalog), value)
