@@ -67,6 +67,14 @@ def verify(catalog, emitted, assembled):
             raise ValueError(f"{name}: incompatible profile or fixed bits")
         mask, value = fixed.get("mask"), fixed.get("value")
         word = int.from_bytes(emitted[index * 4:index * 4 + 4], "little")
+        # These ten fixtures are specifically Rd=3, Rn=1, Rm=2, LSL #0.
+        # Check the fixed word independently of the imported form and assembler bytes.
+        mnemonic, width, _ = name.split("_", 2)
+        opcode = {"ADD": 0x0b000000, "SUB": 0x4b000000, "AND": 0x0a000000,
+                  "ORR": 0x2a000000, "EOR": 0x4a000000}[mnemonic]
+        expected_word = opcode | (int(width == "64") << 31) | (2 << 16) | (1 << 5) | 3
+        if word != expected_word:
+            raise ValueError(f"{name}: unexpected fixed ALU fixture word")
         if (type(mask) is not int or type(value) is not int
                 or not 0 < mask <= 0xffffffff or not 0 <= value <= 0xffffffff
                 or value & ~mask or word & mask != value

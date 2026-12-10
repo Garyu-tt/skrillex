@@ -772,3 +772,33 @@ class AluCatalogTests(unittest.TestCase):
             result = run('--assembly')
             self.assertEqual((result.returncode, result.stdout, result.stderr),
                              (0, '.text\n' + ''.join(line + '\n' for _, line in cases()), ''))
+
+    def test_oracle_rejects_correlated_word_and_catalog_mutations(self):
+        import contextlib
+        import io
+        from check_a64_alu_catalog import cases, verify
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        def encode(values):
+            return b''.join(word.to_bytes(4, 'little') for word in values)
+        expected = ''.join(f"{row['id']} {row['path'][-1]} {word:08x}\n"
+                           for row, word in zip(rows, words))
+        code = encode(words)
+        for index, word in enumerate(words):
+            for bit in range(32):
+                with self.subTest(index=index, bit=bit):
+                    bad = word ^ (1 << bit)
+                    changed = encode(words[:index] + (bad,) + words[index+1:])
+                    forms = rows[:index] + [dict(rows[index], fixed_bits={'mask': 0xffffffff, 'value': bad})] + rows[index+1:]
+                    output = io.StringIO()
+                    with contextlib.redirect_stdout(output):
+                        with self.assertRaisesRegex(ValueError, 'unexpected fixed ALU fixture word'):
+                            verify({'forms': forms}, changed, changed)
+                    self.assertEqual(output.getvalue(), '')
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            verify({'forms': rows}, code, code)
+        self.assertEqual(output.getvalue(), expected)
