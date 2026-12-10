@@ -762,3 +762,35 @@ class FamilyReportMetadata(unittest.TestCase):
                         lookup(req["value"], registry)
                     with self.assertRaisesRegex(ValueError, diagnostic):
                         build_queue([req], {}, [], registry, {}, "runtime-a")
+
+
+    def test_distinct_matching_families_keep_separate_metadata(self):
+        first = {"id": "synthetic.first", "opcode": ["c1"], "groups": [5],
+                 "candidate_prs": [9, 2], "admission": "first reason"}
+        second = {**first, "id": "synthetic.second", "candidate_prs": [],
+                  "admission": "second reason"}
+        registry = {"schema": 1, "source_commit": "synthetic-source",
+                    "archive_commit": "synthetic-archive", "families": [first, second]}
+        reqs = [{"isa": "amd64", "kind": "opcode", "value": value}
+                for value in ("66 c1 eb 04", "66C1EB04", "66 c1 eb 05")]
+        expected = None
+        for order in ([first, second], [second, first]):
+            with self.subTest(order=[family["id"] for family in order]):
+                registry["families"] = order
+                self.assertCountEqual(lookup(reqs[0]["value"], registry), [first["id"], second["id"]])
+                plan = build_queue(reqs, {}, [], registry, {}, "runtime-a")
+                self.assertEqual(plan["task_count"], 2)
+                self.assertEqual(plan["runtime_admitted"], 0)
+                self.assertEqual(len({task["id"] for task in plan["tasks"]}), 2)
+                by_target = {task["target"]: task for task in plan["tasks"]}
+                for family in (first, second):
+                    task = by_target[family["id"]]
+                    self.assertEqual(task["candidate_prs"], family["candidate_prs"])
+                    self.assertEqual(task["evidence"], family)
+                    self.assertEqual(task["selectors"], ["66c1eb04", "66c1eb05"])
+                    self.assertEqual(task["status"], "candidate")
+                    self.assertIs(task["runtime_admitted"], False)
+                if expected is None:
+                    expected = copy.deepcopy(plan)
+                else:
+                    self.assertEqual(plan, expected)
