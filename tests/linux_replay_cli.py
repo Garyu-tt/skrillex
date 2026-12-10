@@ -84,6 +84,29 @@ def main():
                                    capture_output=True, timeout=30)
         assert empty_bus.returncode == 3 and empty_bus.stdout == bytes.fromhex("00 ff ff ff ff"), empty_bus
         assert b"stop=guest halted until an eligible interrupt" in empty_bus.stderr, empty_bus
+        # Reject every unsupported width/alignment around the configuration window.
+        # A following COM1 write would expose an incorrectly retired I/O instruction.
+        for port in range(0xcf8, 0xd01):
+            for width in (1, 2, 4):
+                valid = ((port == 0xcf8 and width == 4) or
+                         (0xcfc <= port <= 0xcff and port % width == 0 and port + width <= 0xd00))
+                if valid:
+                    continue
+                for write in (False, True):
+                    guest = image()
+                    opcode = {1: b'\xee' if write else b'\xec',
+                              2: b'\x66\xef' if write else b'\x66\xed',
+                              4: b'\xef' if write else b'\xed'}[width]
+                    code = (b'\xba' + struct.pack('<I', port) + b'\xb8\x78\x56\x34\x12' + opcode +
+                            bytes.fromhex('ba f8 03 00 00 b0 21 ee f4'))
+                    guest[3072:3072 + len(code)] = code
+                    kernel.write_bytes(guest)
+                    refused = subprocess.run(command + [str(kernel), str(initrd), '32', '100', 'reference'],
+                                             capture_output=True, timeout=30)
+                    case = (hex(port), width, write, refused)
+                    assert refused.returncode == 3 and not refused.stdout, case
+                    assert b'stop=guest port I/O fault' in refused.stderr, case
+                    assert f'port={port:04x} '.encode() in refused.stderr, case
         # Unrelated ports remain fail-closed.
         unknown_port = image()
         unknown_port[3072:3078] = bytes.fromhex("ba 34 12 00 00 ec")
