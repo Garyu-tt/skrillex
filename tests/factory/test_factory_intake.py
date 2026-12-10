@@ -856,3 +856,50 @@ class FamilyReportMetadata(unittest.TestCase):
                     build_queue(reqs, {}, [], invalid, {}, "runtime-a")
                 with self.assertRaisesRegex(ValueError, "family group list"):
                     lookup("90", invalid)
+
+
+class SelectorPreflightIntegration(unittest.TestCase):
+    def test_direct_selectors_refused_before_archive_access(self):
+        root = Path("unused")
+        for kind, values in [
+            ("helper", ["", "\0", "x\0y", "x" * 4097, 5]),
+            ("artifact", ["", "\0", "a/\0b", "/a", "a//b", "a/../b", "a/.", "a/", 5]),
+        ]:
+            for value in values:
+                with self.subTest(kind=kind, value=repr(value)[:100]):
+                    with patch("tools.factory_intake.read") as read_archive, \
+                         patch("tools.factory_intake.subprocess.run") as git_run:
+                        with self.assertRaisesRegex(ValueError, "invalid " + kind + " query"):
+                            audit(root, root, REGISTRY, **{kind: value})
+                        read_archive.assert_not_called()
+                        git_run.assert_not_called()
+
+    def test_batch_selectors_refused_before_archive_access(self):
+        root = Path("unused")
+        for isa, kind, value in [
+            ("rv64", "helper", "x\0y"), ("any", "artifact", "a/\0b"),
+            ("any", "artifact", "/a"), ("any", "artifact", "a//b"),
+        ]:
+            with self.subTest(kind=kind, value=value):
+                req = {"isa": isa, "kind": kind, "value": value}
+                with patch("tools.factory_intake.read") as read_archive, \
+                     patch("tools.factory_intake.subprocess.run") as git_run:
+                    with self.assertRaisesRegex(ValueError, "invalid " + kind + " query"):
+                        audit(root, root, REGISTRY, batch=[req])
+                    read_archive.assert_not_called()
+                    git_run.assert_not_called()
+                with self.assertRaisesRegex(ValueError, "invalid " + kind + " query"):
+                    build_queue([req], {}, [], REGISTRY, {}, "runtime-a")
+
+    def test_valid_discovery_preserved(self):
+        self.assertEqual(lookup_helper("future_helper", {})["status"], "unknown")
+        self.assertEqual(lookup_artifact("é.h", ["source/é.h"])[0]["path"], "source/é.h")
+        self.assertEqual(normalize_selector("rv64", "helper", "x" * 4096), "x" * 4096)
+        self.assertEqual(normalize_selector("any", "artifact", "a/é.h"), "a/é.h")
+        root = Path("unused")
+        for kwargs in [{"helper": "future_helper"}, {"artifact": "source/é.h"},
+                       {"batch": [{"isa": "rv64", "kind": "helper", "value": "future_helper"}]}]:
+            with patch("tools.factory_intake.read", side_effect=RuntimeError("archive boundary")) as read_archive:
+                with self.assertRaisesRegex(RuntimeError, "archive boundary"):
+                    audit(root, root, REGISTRY, **kwargs)
+                read_archive.assert_called_once()

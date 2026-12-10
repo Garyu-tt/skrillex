@@ -107,20 +107,27 @@ def helper_index(cov):
             n: {"isa": "rv64", "helper": n, "status": "not_qualified",
                 "runtime_admitted": False} for n in remaining}
 
+def validate_helper(name):
+    require(isinstance(name, str) and 0 < len(name) <= 4096 and "\0" not in name,
+            "invalid helper query")
+
+
 def lookup_helper(name, index):
     """Exact helper symbol only; never infer equivalence to another guest ISA."""
+    validate_helper(name)
     return index.get(name, {"isa": "rv64", "helper": name, "status": "unknown",
                             "runtime_admitted": False})
 
 
 def validate_artifact(name):
-    require(isinstance(name, str) and name and not name.startswith("/") and
+    require(isinstance(name, str) and name and "\0" not in name and not name.startswith("/") and
             all(part not in ("", ".", "..") for part in name.split("/")),
             "invalid artifact query")
 
 
 def normalize_selector(isa, kind, value):
     if (isa, kind) == ("rv64", "helper"):
+        validate_helper(value)
         return value
     if (isa, kind) == ("amd64", "opcode"):
         try:
@@ -247,6 +254,10 @@ def validate_manifest_counts(receipt, cov):
 
 
 def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_helpers=False):
+    if helper is not None:
+        validate_helper(helper)
+    if artifact is not None:
+        validate_artifact(artifact)
     if batch is not None:
         validate_requests(batch)
         for req in batch:
