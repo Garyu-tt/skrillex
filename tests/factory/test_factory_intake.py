@@ -379,22 +379,26 @@ class BatchParsing(unittest.TestCase):
 
     def test_duplicate_field_diagnostic_is_printable(self):
         keys = ("isa", "é", "\n", "\r", "\t", "\x00", "\x1b", "\u202e",
-                "\ud800", "\udfff", "\u2028", "a'b", 'a"b', "\\")
+                "\ud800", "\udfff", "\u2028", "a'b", 'a"b', "\\",
+                "PRIVATE-SYNTHETIC-" + "x" * 10000)
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "batch.json"
-            for key in keys:
+            for index, key in enumerate(keys):
                 quoted = json.dumps(key)
                 duplicate = "{" + quoted + ':"a",' + quoted + ':"b"}'
                 for raw in ("[" + duplicate + "]",
                             '[{"isa":"rv64","kind":"helper","value":' + duplicate + "}]"):
-                    with self.subTest(key=repr(key), raw=raw):
+                    with self.subTest(key_index=index):
                         path.write_text(raw, encoding="utf-8")
                         with self.assertRaises(ValueError) as raised:
                             read_batch(path)
                         message = str(raised.exception)
-                        self.assertEqual(message, "duplicate batch field: " + repr(key))
+                        self.assertEqual(message, "duplicate batch field")
                         self.assertTrue(message.isprintable())
                         message.encode("utf-8")
+                requests = [{"isa": "rv64", "kind": "helper", "value": "fadd_d"}]
+                path.write_text(json.dumps(requests), encoding="utf-8")
+                self.assertEqual(read_batch(path), requests)
 
     def test_shape_and_size_before_archive_audit(self):
         good = {"isa": "rv64", "kind": "helper", "value": "fadd_d"}
@@ -1176,3 +1180,87 @@ class BatchEncodingContract(unittest.TestCase):
                         read_batch(path)
                     path.write_bytes(document.encode("utf-8"))
                     self.assertEqual(read_batch(path), requests)
+
+
+class SelectorScalarLength(unittest.TestCase):
+    def test_unicode_scalar_limit_matches_direct_and_batch_selectors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            for isa, kind in (("rv64", "helper"), ("any", "artifact")):
+                for char in ("é", "界", "🚀"):
+                    for length in (4095, 4096, 4097):
+                        value = char * length
+                        request = {"isa": isa, "kind": kind, "value": value}
+                        with self.subTest(isa=isa, char=char, length=length, mode="direct"):
+                            if length <= 4096:
+                                self.assertEqual(normalize_selector(isa, kind, value), value)
+                            else:
+                                with self.assertRaises(ValueError):
+                                    normalize_selector(isa, kind, value)
+                        for escaped in (False, True):
+                            with self.subTest(isa=isa, char=char, length=length, escaped=escaped):
+                                path.write_text(json.dumps([request], ensure_ascii=escaped), encoding="utf-8")
+                                if length <= 4096:
+                                    self.assertEqual(read_batch(path), [request])
+                                else:
+                                    with self.assertRaisesRegex(ValueError, "^request value$"):
+                                        read_batch(path)
+
+
+class EvidenceJson(unittest.TestCase):
+    def test_strict_evidence(self):
+        from tools.factory_intake import read
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "evidence.json"
+            for raw, message in ((r'{"schema":0,"schema":1}', "duplicate evidence field"),
+                                 (r'{"nested":{"x":1,"\u0078":2}}', "duplicate evidence field"),
+                                 (r'{"nested":[{"x":1,"x":2}]}', "duplicate evidence field"),
+                                 ('{"x":NaN}', "nonfinite evidence JSON constant"),
+                                 ('{"x":Infinity}', "nonfinite evidence JSON constant"),
+                                 ('{"x":-Infinity}', "nonfinite evidence JSON constant")):
+                with self.subTest(raw=raw):
+                    path.write_text(raw, encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, message):
+                        read(path)
+            path.write_text('{"schema":1,"nested":[{"x":1},{"x":2}],"name":"é","ratio":0.5}', encoding="utf-8")
+            self.assertEqual(read(path), {"schema":1,"nested":[{"x":1},{"x":2}],"name":"é","ratio":0.5})
+
+    def test_finite_exponents(self):
+        from tools.factory_intake import read
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "evidence.json"
+            for raw in ('{"x":1e999}', '{"x":-1E999}', '{"nested":[{"x":1.8e308}]}', '[-1.8e308]'):
+                with self.subTest(raw=raw):
+                    path.write_text(raw, encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "nonfinite evidence JSON number"):
+                        read(path)
+            for raw, expected in (('{"x":1e308}', {"x":1e308}),
+                                  ('[-1e308,0.5,1e-999,7]', [-1e308,0.5,0.0,7])):
+                with self.subTest(raw=raw):
+                    path.write_text(raw, encoding="utf-8")
+                    self.assertEqual(read(path), expected)
+
+    def test_evidence_nesting_failure(self):
+        from tools.factory_intake import read
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "evidence.json"
+            depth = 10000
+            for raw in ('[' * depth + '0' + ']' * depth,
+                        '{"a":' * depth + '0' + '}' * depth,
+                        '{"a":' + '[' * depth + '0' + ']' * depth + '}'):
+                path.write_text(raw, encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "evidence JSON nesting exceeds decoder limit") as exc:
+                    read(path)
+                self.assertIsInstance(exc.exception.__cause__, RecursionError)
+            path.write_text('{"a":[[1],{"b":2}]}', encoding="utf-8")
+            self.assertEqual(read(path), {"a":[[1],{"b":2}]})
+
+    def test_duplicate_evidence_field_diagnostic_is_bounded(self):
+        from tools.factory_intake import read
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "evidence.json"
+            key = "PRIVATE-SYNTHETIC-" + "x" * 10000
+            path.write_text("{" + json.dumps(key) + ":1," + json.dumps(key) + ":2}", encoding="utf-8")
+            with self.assertRaises(ValueError) as exc:
+                read(path)
+            self.assertEqual(str(exc.exception), "duplicate evidence field")
