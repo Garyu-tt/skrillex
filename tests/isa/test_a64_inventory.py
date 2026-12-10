@@ -138,3 +138,45 @@ class AluCatalogTests(unittest.TestCase):
                         finally:
                             row[key] = saved
             verify(catalog, code, code)
+
+    def test_selected_form_ids_are_nonempty_and_unique(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from check_a64_alu_catalog import cases, verify
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        code = b''.join(word.to_bytes(4, 'little') for word in words)
+        rows = [{'path': [name], 'id': 'synthetic-' + name,
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        catalog = {'forms': rows}
+        with redirect_stdout(StringIO()):
+            verify(catalog, code, code)
+            for row in rows:
+                saved = row['id']
+                for bad in (None, '', ' ', False, 42, [], {}):
+                    with self.subTest(name=row['path'][-1], bad=bad):
+                        try:
+                            row['id'] = bad
+                            with self.assertRaisesRegex(ValueError, row['path'][-1]):
+                                verify(catalog, code, code)
+                        finally:
+                            row['id'] = saved
+                with self.subTest(name=row['path'][-1], missing=True):
+                    try:
+                        del row['id']
+                        with self.assertRaisesRegex(ValueError, row['path'][-1]):
+                            verify(catalog, code, code)
+                    finally:
+                        row['id'] = saved
+            for row in rows[1:]:
+                saved = row['id']
+                with self.subTest(name=row['path'][-1], duplicate=True):
+                    try:
+                        row['id'] = rows[0]['id']
+                        with self.assertRaisesRegex(ValueError, row['path'][-1]):
+                            verify(catalog, code, code)
+                    finally:
+                        row['id'] = saved
+            verify(catalog, code, code)
