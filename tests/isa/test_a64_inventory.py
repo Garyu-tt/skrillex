@@ -236,3 +236,40 @@ class AluCatalogTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, 'form ID'):
                             verify({'forms': mutated}, code, code)
             verify({'forms': rows}, code, code)
+
+    def test_oracle_requires_equal_and_exact_length_bytes(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from check_a64_alu_catalog import cases, verify
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        code = b''.join(word.to_bytes(4, 'little') for word in words)
+        rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        catalog = {'forms': rows}
+        output = StringIO()
+        with redirect_stdout(output):
+            verify(catalog, code, code)
+        expected = output.getvalue()
+        self.assertEqual(len(expected.splitlines()), len(words))
+        def refuse(emitted, assembled):
+            with redirect_stdout(StringIO()) as refused:
+                with self.assertRaisesRegex(ValueError, 'emitter bytes differ'):
+                    verify(catalog, emitted, assembled)
+            self.assertEqual(refused.getvalue(), '')
+        for i in range(len(code)):
+            changed = code[:i] + bytes([code[i] ^ 1]) + code[i+1:]
+            with self.subTest(offset=i, side='emitter'):
+                refuse(changed, code)
+            with self.subTest(offset=i, side='assembler'):
+                refuse(code, changed)
+        for bad in (b'', code[:-1], code[:-4], code + b'\0', code + b'\0' * 4):
+            with self.subTest(length=len(bad)):
+                refuse(bad, bad)
+                refuse(bad, code)
+                refuse(code, bad)
+        with redirect_stdout(StringIO()) as retry:
+            verify(catalog, code, code)
+        self.assertEqual(retry.getvalue(), expected)
