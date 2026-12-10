@@ -1176,3 +1176,21 @@ class BatchEncodingContract(unittest.TestCase):
                         read_batch(path)
                     path.write_bytes(document.encode("utf-8"))
                     self.assertEqual(read_batch(path), requests)
+
+
+class DuplicateKeyDiagnosticBounds(unittest.TestCase):
+    def test_duplicate_key_diagnostic_is_bounded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            for key in ("x" * 64, "x" * 65, "x" * 100000, "\n" * 65, "\U0001f680" * 65):
+                with self.subTest(length=len(key), first=repr(key[:1])):
+                    quoted = json.dumps(key)
+                    raw = "[{" + quoted + ':"a",' + quoted + ':"b"}]'
+                    path.write_text(raw, encoding="utf-8")
+                    with self.assertRaises(ValueError) as exc:
+                        read_batch(path)
+                    expected = repr(key) if len(key) <= 64 else "<oversized key>"
+                    self.assertEqual(str(exc.exception), "duplicate batch field: " + expected)
+            requests = [{"isa": "any", "kind": "artifact", "value": "x" * 65}]
+            path.write_text(json.dumps(requests), encoding="utf-8")
+            self.assertEqual(read_batch(path), requests)
