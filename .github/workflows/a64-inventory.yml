@@ -2,6 +2,8 @@ name: A64 target inventory
 on:
   push:
     branches: ['isa/catalog-a64-*']
+  pull_request:
+    branches: ['isa/catalog-a64-*']
   workflow_dispatch:
 permissions:
   contents: read
