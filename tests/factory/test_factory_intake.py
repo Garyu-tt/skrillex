@@ -823,3 +823,37 @@ class FamilyReportMetadata(unittest.TestCase):
         self.assertEqual(second["candidate_prs"], [7])
         fresh = build_queue([req], {}, [], registry, hashes, "runtime-a")
         self.assertTrue({t["id"] for t in fresh["tasks"]}.isdisjoint(t["id"] for t in baseline["tasks"]))
+
+    def test_queue_detaches_shared_helper_revision_evidence(self):
+        proof = {"revision": "r1", "manifest_sha256": "a" * 64,
+                 "receipt_sha256": "b" * 64, "cases_per_host": 8, "helpers": 2}
+        index = {name: {"isa": "rv64", "helper": name, "status": "factory_qualified",
+                        "revision": "r1", "evidence": proof, "runtime_admitted": False}
+                 for name in ("first", "second")}
+        index["pending"] = {"isa": "rv64", "helper": "pending", "status": "not_qualified",
+                            "runtime_admitted": False}
+        registry = {"schema": 1, "source_commit": "source", "archive_commit": "archive", "families": []}
+        reqs = [{"isa": "rv64", "kind": "helper", "value": name}
+                for name in ("first", "second", "pending", "unknown", "first")]
+        hashes = {"source/usir.c": "c" * 64}
+        plan = build_queue(reqs, index, [], registry, hashes, "runtime")
+        self.assertEqual(plan["requests"], 5)
+        self.assertEqual(plan["task_count"], 4)
+        self.assertEqual(plan["runtime_admitted"], 0)
+        baseline = copy.deepcopy(plan)
+        proof["cases_per_host"] = 16
+        index["pending"]["status"] = "changed"
+        hashes["source/usir.c"] = "d" * 64
+        self.assertEqual(plan, baseline)
+        by_name = {task["target"]: task for task in plan["tasks"]}
+        first, second = by_name["first"], by_name["second"]
+        saved = copy.deepcopy(second)
+        first["evidence"]["evidence"]["cases_per_host"] = 32
+        first["runtime_hashes"]["source/usir.c"] = "e" * 64
+        first["required_gates"].clear()
+        self.assertEqual(second, saved)
+        self.assertEqual(proof["cases_per_host"], 16)
+        self.assertEqual(hashes["source/usir.c"], "d" * 64)
+        self.assertEqual(by_name["pending"]["evidence"]["status"], "not_qualified")
+        self.assertIsNone(by_name["unknown"]["evidence"])
+        self.assertTrue(all(task["runtime_admitted"] is False for task in plan["tasks"]))
