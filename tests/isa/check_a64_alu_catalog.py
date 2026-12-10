@@ -20,12 +20,15 @@ def verify(catalog, emitted, assembled):
         raise ValueError("emitter bytes differ from the Cortex-A57 assembler oracle")
     for index, (name, _) in enumerate(cases()):
         row, = (r for r in catalog["forms"] if r["path"][-1] == name)
-        mask, value = row["fixed_bits"]["mask"], row["fixed_bits"]["value"]
+        fixed = row.get("fixed_bits")
+        if not isinstance(fixed, dict):
+            raise ValueError(f"{name}: incompatible profile or fixed bits")
+        mask, value = fixed.get("mask"), fixed.get("value")
         word = int.from_bytes(emitted[index * 4:index * 4 + 4], "little")
         if (type(mask) is not int or type(value) is not int
                 or not 0 < mask <= 0xffffffff or not 0 <= value <= 0xffffffff
                 or value & ~mask or word & mask != value
-                or row["target_state"] != "unclassified"):
+                or row.get("target_state") != "unclassified"):
             raise ValueError(f"{name}: incompatible profile or fixed bits")
         print(f"{row['id']} {name} {word:08x}")
 
