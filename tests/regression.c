@@ -953,6 +953,8 @@ static void x87_fimul_address_fixture(void){
 }
 /* Exact binary64 products keep the portable oracle independent of x87 precision control. */
 static void x87_fimul_retire_fixture(void) {
+    uint32_t saved_regs[8]; memcpy(saved_regs,r,sizeof r);
+    unsigned saved_flags[]={cflag,zflag,sflag,oflag,pflag,aflag,dflag};
     const double inputs[] = {-0.0, 0.0, -0.5, 1.5, -1024.25};
     const int32_t factors[] = {INT32_MIN, INT16_MIN, -1, 0, 1, INT16_MAX, INT32_MAX};
     uint8_t bytes[8] = {0};
@@ -981,22 +983,46 @@ static void x87_fimul_retire_fixture(void) {
                 assert(memcmp(&expected, &hardware, sizeof expected) == 0);
 #endif
                 for (unsigned top = 0; top < 8; ++top) {
-                    fp_top = top;
-                    fp_mask = 1u << top;
-                    fp[top] = inputs[i];
-                    r[0] = base + 4;
-                    ip = base;
-                    fault = 0;
-                    unsigned prior_steps = steps, prior_trace = trace_count;
-                    assert(step() && !fault && ip == base + 2);
-                    assert(steps == prior_steps + 1 && trace_count == prior_trace + 1);
-                    assert(fp_top == top && fp_mask == (1u << top));
-                    assert(memcmp(&fp[top], &expected, sizeof expected) == 0);
+                    const unsigned patterns[] = {0x01, 0x83, 0x55, 0xff};
+                    for (unsigned p = 0; p < sizeof patterns / sizeof patterns[0]; ++p) {
+                        unsigned mask = ((patterns[p] << top) | (patterns[p] >> (8-top))) & 255u;
+                        fp_top = top;
+                        fp_mask = mask;
+                        for (unsigned j = 0; j < 8; ++j) fp[j] = (double)(j+1)*-0.25;
+                        fp[top] = inputs[i];
+                        double expected_stack[8];
+                        memcpy(expected_stack, fp, sizeof fp);
+                        expected_stack[top] = expected;
+                        uint32_t prior_regs[8];
+                        for (unsigned j = 0; j < 8; ++j) r[j] = 0x12345678u+j;
+                        r[0] = base + 4;
+                        memcpy(prior_regs, r, sizeof r);
+                        unsigned seed = (f*17+i*11+top*7+p*29)&127u;
+                        cflag=seed&1; zflag=seed>>1&1; sflag=seed>>2&1; oflag=seed>>3&1;
+                        pflag=seed>>4&1; aflag=seed>>5&1; dflag=seed>>6&1;
+                        ip = base;
+                        fault = 0;
+                        unsigned prior_steps = steps, prior_trace = trace_count;
+                        uint8_t prior_bytes[sizeof bytes];
+                        memcpy(prior_bytes, bytes, sizeof bytes);
+                        assert(step() && !fault && ip == base + 2);
+                        assert(steps == prior_steps + 1 && trace_count == prior_trace + 1);
+                        assert(fp_top == top && fp_mask == mask);
+                        assert(memcmp(fp, expected_stack, sizeof fp) == 0);
+                        assert(memcmp(r, prior_regs, sizeof r) == 0);
+                        assert(memcmp(bytes, prior_bytes, sizeof bytes) == 0);
+                        assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1));
+                        assert(pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+                    }
                 }
             }
         }
     }
     fp_mask = fp_top = 0;
+    memset(fp,0,sizeof fp);
+    memcpy(r,saved_regs,sizeof r);
+    cflag=saved_flags[0];zflag=saved_flags[1];sflag=saved_flags[2];oflag=saved_flags[3];
+    pflag=saved_flags[4];aflag=saved_flags[5];dflag=saved_flags[6];
     image = NULL;
     size = 0;
 }
