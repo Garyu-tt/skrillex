@@ -433,3 +433,39 @@ class AluCatalogTests(unittest.TestCase):
                     retry = run(valid.encode('utf-8'))
                     self.assertEqual(retry.returncode, 0, retry.stderr)
                     self.assertEqual(retry.stdout, first.stdout)
+
+    def test_catalog_ids_are_canonical_and_unique_even_for_unselected_forms(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from check_a64_alu_catalog import cases, verify
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        code = b''.join(word.to_bytes(4, 'little') for word in words)
+        rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        extra = {'path': ['A64', 'unselected'], 'id': 'a64:' + 'f' * 24}
+        other = {'path': ['A64', 'other'], 'id': 'a64:' + 'e' * 24}
+        def run(forms):
+            output = StringIO()
+            with redirect_stdout(output):
+                verify({'forms': forms}, code, code)
+            return output.getvalue()
+        valid = rows + [extra, other]
+        expected = run(rows)
+        self.assertEqual(run(valid), expected)
+        for bad in [None, True, 1, '', 'a64:' + 'F' * 24, extra['id'] + '\n', rows[0]['id'], other['id']]:
+            for position in (0, len(rows)):
+                with self.subTest(bad=bad, position=position):
+                    corrupted = rows[:position] + [dict(extra, id=bad)] + rows[position:] + [other]
+                    output = StringIO()
+                    with redirect_stdout(output), self.assertRaisesRegex(ValueError, 'form ID'):
+                        verify({'forms': corrupted}, code, code)
+                    self.assertEqual(output.getvalue(), '')
+                    self.assertEqual(run(valid), expected)
+        output = StringIO()
+        with redirect_stdout(output), self.assertRaisesRegex(ValueError, 'form ID'):
+            verify({'forms': rows + [{'path': extra['path']}]}, code, code)
+        self.assertEqual(output.getvalue(), '')
+        self.assertEqual(run(valid), expected)
