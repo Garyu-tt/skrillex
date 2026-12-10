@@ -879,13 +879,14 @@ static void compare_native_stos(const uint8_t guest[12], unsigned width,
 static void rep_stos_restart_fixture(void){
  uint8_t data[12];stack=calloc(1,STACKSIZE);assert(stack);
  const uint32_t start=BASESTACK+64, data_base=0x400000;
- for(unsigned width=1;width<=4;width*=2)for(unsigned direction=0;direction<2;direction++)for(unsigned seed=0;seed<64;seed++)for(unsigned progress=0;progress<3;progress++)for(unsigned partial=0;partial<width;partial++){
-  uint8_t *code=stack+64;unsigned len=0;code[len++]=0xf3;if(width==2)code[len++]=0x66;code[len++]=width==1?0xaa:0xab;
+ const uint32_t accumulators[]={0x12345678u,0u,UINT32_MAX,0x800100ffu};
+ for(unsigned width=1;width<=4;width*=2)for(unsigned order=0;order<(width==2?2u:1u);order++)for(unsigned pattern=0;pattern<sizeof accumulators/sizeof accumulators[0];pattern++)for(unsigned direction=0;direction<2;direction++)for(unsigned seed=0;seed<64;seed++)for(unsigned progress=0;progress<3;progress++)for(unsigned partial=0;partial<width;partial++){
+  uint8_t *code=stack+64;unsigned len=0;if(order)code[len++]=0x66;code[len++]=0xf3;if(width==2&&!order)code[len++]=0x66;code[len++]=width==1?0xaa:0xab;
   unsigned first=direction?2*width:0;
   unsigned mapped_start=direction?3*width-progress*width-partial:0;
   memset(data,0xa5,sizeof data);image=data+mapped_start;base=data_base+mapped_start;size=progress*width+partial;
   for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
-  r[1]=3;r[7]=data_base+first;
+  r[0]=accumulators[pattern];r[1]=3;r[7]=data_base+first;
   cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=direction;
   uint32_t before[8];memcpy(before,r,sizeof before);
   TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
