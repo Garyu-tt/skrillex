@@ -469,3 +469,41 @@ class AluCatalogTests(unittest.TestCase):
             verify({'forms': rows + [{'path': extra['path']}]}, code, code)
         self.assertEqual(output.getvalue(), '')
         self.assertEqual(run(valid), expected)
+
+    def test_unique_ids_do_not_hide_ambiguous_selected_leaf_names(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from check_a64_alu_catalog import cases, verify
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        code = b''.join(word.to_bytes(4, 'little') for word in words)
+        rows = [{'path': ['A64', 'scalar', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        self.assertEqual(len(rows), len(list(cases())))
+        def run(forms):
+            output = StringIO()
+            with redirect_stdout(output):
+                verify({'forms': forms}, code, code)
+            return output.getvalue()
+        expected = ''.join(f"{row['id']} {row['path'][-1]} {word:08x}\n"
+                           for row, word in zip(rows, words))
+        # Unselected leaves may share a name in different groups.
+        extras = [{'path': ['A64', group, 'unselected'], 'id': f'a64:{i:024x}'}
+                  for i, group in enumerate(('one', 'two'), 1)]
+        valid = rows + extras
+        self.assertEqual(run(valid), expected)
+        for row in rows:
+            name = row['path'][-1]
+            duplicate = dict(row, id='a64:' + 'f' * 24,
+                             path=['A64', 'other', name])
+            for position in (0, len(valid)):
+                with self.subTest(name=name, position=position):
+                    corrupted = valid[:position] + [duplicate] + valid[position:]
+                    output = StringIO()
+                    with redirect_stdout(output), self.assertRaisesRegex(
+                            ValueError, f'{name}: expected exactly one catalog form'):
+                        verify({'forms': corrupted}, code, code)
+                    self.assertEqual(output.getvalue(), '')
+                    self.assertEqual(run(valid), expected)
