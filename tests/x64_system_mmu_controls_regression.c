@@ -701,18 +701,22 @@ static void verify_word_register_and_imm8(SkrX64RunMode mode) {
     };
     const unsigned offset = AND_BYTE_MEMORY;
     const uint64_t rip = CODE_VA + offset;
-    /* Every encoding at both privilege levels, with arithmetic flags and DF
-       independently cleared or set. AF after AND is architecturally undefined. */
+    /* All-clear/all-set, each individual arithmetic flag and its complement;
+       DF is independent. AF after AND is architecturally undefined. */
+    static const uint64_t flag_seeds[] = {
+        0, 1, 4, 0x10, 0x40, 0x80, 0x800, 0x8d5,
+        0x8d4, 0x8d1, 0x8c5, 0x895, 0x855, 0xd5,
+    };
     for (size_t n = 0; n < sizeof cases / sizeof cases[0]; ++n) {
         for (unsigned cpl = 0; cpl <= 3; cpl += 3) {
-            for (unsigned seed = 0; seed < 4; ++seed) {
+            for (size_t seed = 0; seed < 2 * sizeof flag_seeds / sizeof flag_seeds[0]; ++seed) {
                 Fixture fixture;
                 init_fixture(&fixture);
                 memcpy(fixture.control + offset, cases[n].code, cases[n].length);
                 SkrX64SystemState state = initial_state(cpl, rip);
                 const uint64_t preserved = SKR_X64_INTERRUPT_RFLAGS_FIXED |
-                    SKR_X64_INTERRUPT_RFLAGS_IF | ((seed & 2) ? RFLAGS_DF : 0);
-                state.rflags = preserved | ((seed & 1) ? UINT64_C(0x8d5) : 0);
+                    SKR_X64_INTERRUPT_RFLAGS_IF | ((seed & 1) ? RFLAGS_DF : 0);
+                state.rflags = preserved | flag_seeds[seed / 2];
                 state.registers[cases[n].reg] = cases[n].initial;
                 uint64_t registers[16];
                 memcpy(registers, state.registers, sizeof registers);
