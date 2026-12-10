@@ -76,7 +76,7 @@ def inventory(document, profile):
                          "assertions":node.get("assertions"),
                          "metadata":{k:v for k,v in node.items() if k not in
                             {"children","encoding","condition","assembly","assertions"}},
-                         "target_state":("excluded" if any(ruled_out(c, excluded) for c in constraints)
+                         "target_state":("excluded" if any([ruled_out(c, excluded) for c in constraints])
                                          else "unclassified")})
         for child in node.get("children", []):
             walk(child,path,constraints,encodings,operation)
