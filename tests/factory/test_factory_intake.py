@@ -1023,3 +1023,41 @@ class BatchReadFailure(unittest.TestCase):
             self.assertNotIn("private-io-error", stderr.getvalue())
             reader.assert_not_called()
             auditor.assert_not_called()
+
+
+class RealBatchPreflight(unittest.TestCase):
+    def test_real_file_refusal_and_retry_before_registry(self):
+        import contextlib
+        import io
+        from tools.factory_intake import main
+        good = [{"isa": "rv64", "kind": "helper", "value": "known"}]
+        cases = (
+            (b'\xff', 'utf-8'),
+            (b'[', 'Expecting value'),
+            (b'{}', 'batch requests must be an array'),
+            (b'[{"isa":"rv64","isa":"any","kind":"helper","value":"x"}]', 'duplicate batch field'),
+            (b'[1]', 'batch JSON numbers are not permitted'),
+            (b'[NaN]', 'batch JSON numbers are not permitted'),
+            (json.dumps(good + [{"isa":"amd64","kind":"opcode","value":"zz"}]).encode(), 'invalid opcode hex'),
+            (json.dumps(good + [{"isa":"any","kind":"artifact","value":"../x"}]).encode(), 'invalid artifact query'),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            for raw, diagnostic in cases:
+                with self.subTest(diagnostic=diagnostic):
+                    path.write_bytes(raw)
+                    args = ["factory", "--archive", "unused", "--batch", str(path)]
+                    with patch("sys.argv", args), patch("tools.factory_intake.read") as reader, patch("tools.factory_intake.audit") as auditor, contextlib.redirect_stderr(io.StringIO()) as stderr, contextlib.redirect_stdout(io.StringIO()) as stdout:
+                        with self.assertRaises(SystemExit) as exc:
+                            main()
+                        self.assertEqual(exc.exception.code, 2)
+                        self.assertIn(diagnostic, stderr.getvalue())
+                        self.assertEqual(stdout.getvalue(), "")
+                        reader.assert_not_called()
+                        auditor.assert_not_called()
+                    path.write_text(json.dumps(good), encoding="utf-8")
+                    with patch("sys.argv", args), patch("tools.factory_intake.read", return_value={}) as reader, patch("tools.factory_intake.audit", return_value={}) as auditor, contextlib.redirect_stdout(io.StringIO()) as stdout:
+                        main()
+                        reader.assert_called_once()
+                        auditor.assert_called_once_with(Path("."), Path("unused"), {}, None, None, good, False)
+                        self.assertEqual(json.loads(stdout.getvalue()), {})
