@@ -1264,3 +1264,27 @@ class EvidenceJson(unittest.TestCase):
             with self.assertRaises(ValueError) as exc:
                 read(path)
             self.assertEqual(str(exc.exception), "duplicate evidence field")
+
+
+class EvidenceEncodingContract(unittest.TestCase):
+    def test_evidence_requires_utf8_without_bom(self):
+        from tools.factory_intake import read
+        expected = {"schema": 1, "name": "é/🚀", "nested": [{"count": 2}]}
+        document = json.dumps(expected, ensure_ascii=False)
+        valid = document.encode("utf-8")
+        malformed = [document.encode(encoding) for encoding in (
+            "utf-8-sig", "utf-16", "utf-16-le", "utf-16-be",
+            "utf-32", "utf-32-le", "utf-32-be")]
+        malformed.extend(valid[:offset] + b"\xff" + valid[offset + 1:]
+                         for offset in (0, len(valid) // 2, len(valid) - 1))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "evidence.json"
+            for index, raw in enumerate(malformed):
+                with self.subTest(case=index):
+                    path.write_bytes(raw)
+                    with self.assertRaises(ValueError):
+                        read(path)
+                    path.write_bytes(valid)
+                    self.assertEqual(read(path), expected)
+            path.write_bytes(json.dumps(expected, ensure_ascii=True).encode("utf-8"))
+            self.assertEqual(read(path), expected)
