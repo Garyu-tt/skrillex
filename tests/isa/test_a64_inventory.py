@@ -54,3 +54,35 @@ class A64Tests(unittest.TestCase):
         children.append(children[0])
         with self.assertRaises(ValueError):
             inventory(data,{})
+
+    def test_profile_exclusions_at_each_level_and_sibling_isolation(self):
+        import itertools
+        from copy import deepcopy
+
+        excluded = {"_type": "AST.Function", "name": "IsFeatureImplemented",
+                    "arguments": [{"_type": "AST.Identifier", "value": "FEAT_SVE"}]}
+        unknown = {"_type": "AST.Function", "name": "IsFeatureImplemented",
+                   "arguments": [{"_type": "AST.Identifier", "value": "FEAT_AES"}]}
+        alternatives = [(None, False), (unknown, False), (excluded, True)]
+        profile = {"capability_policy": {"excluded": ["SVE"]}}
+        for (rc, rf), (gc, gf), (lc, lf) in itertools.product(alternatives, repeat=3):
+            with self.subTest(root=rc, group=gc, leaf=lc):
+                doc = fixture()
+                root = doc["instructions"][0]
+                group = root["children"][0]
+                leaf = group["children"][0]
+                root["condition"], group["condition"], leaf["condition"] = rc, gc, lc
+                sibling = deepcopy(group)
+                sibling["name"] = "sibling"
+                sibling["condition"] = None
+                sibling["children"][0]["condition"] = None
+                root["children"].append(sibling)
+                before = {tuple(row["path"]): row for row in inventory(doc, {})["forms"]}
+                after = {tuple(row["path"]): row for row in inventory(doc, profile)["forms"]}
+                self.assertEqual(set(before), set(after))
+                for path, ruled_out in [(('A64', 'integer', 'ADD'), rf or gf or lf),
+                                        (('A64', 'sibling', 'ADD'), rf)]:
+                    self.assertEqual(after[path]["target_state"],
+                                     "excluded" if ruled_out else "unclassified")
+                    self.assertEqual(after[path]["id"], before[path]["id"])
+                    self.assertEqual(after[path]["conditions"], before[path]["conditions"])
