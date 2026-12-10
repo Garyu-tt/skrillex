@@ -34,6 +34,22 @@ def vectors():
                        False, memory, 0xc4, 0, opcode, expected_w)
 
 
+def matches_modrm(pattern, modrm):
+    """Check all three raw ModR/M fields against typed catalog domains."""
+    domains = pattern.get("modrm_domains")
+    if not isinstance(domains, dict):
+        raise ValueError("missing ModR/M domains")
+    matches = True
+    for field, limit, value in (("MOD", 4, modrm >> 6),
+                                ("REG", 8, (modrm >> 3) & 7),
+                                ("RM", 8, modrm & 7)):
+        allowed = domains.get(field)
+        if not isinstance(allowed, list) or any(type(n) is not int or not 0 <= n < limit for n in allowed):
+            raise ValueError(f"invalid ModR/M domain {field}")
+        matches = matches and value in allowed
+    return matches
+
+
 def verify(forms):
     cases = list(vectors())
     with tempfile.TemporaryDirectory() as directory:
@@ -119,9 +135,9 @@ def verify(forms):
         suffix = ("VL128", "VL256", "VL512")[expected_vl]
         rows = [(form["id"], p) for form in forms if form["iclass"] == name
                 for p in form["patterns"] if marker in p["tokens"]
-                and (modrm >> 6) in p["modrm_domains"]["MOD"]
                 and (not packed or suffix in p["tokens"])
-                and "not64" not in p["tokens"] and "BCRC=1" not in p["tokens"]]
+                and "not64" not in p["tokens"] and "BCRC=1" not in p["tokens"]
+                and matches_modrm(p, modrm)]
         # JSON booleans and floats must not qualify as integer selectors merely
         # because Python compares True == 1 and 1.0 == 1.
         if not rows or any((p["explicit_xed_w"] is not None and type(p["explicit_xed_w"]) is not int) or
