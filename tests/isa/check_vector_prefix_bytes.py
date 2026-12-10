@@ -70,6 +70,18 @@ def verify(forms):
         modrm = word[opcode_index + 1]
         if word[opcode_index] != opcode or (modrm >> 6 != 3) != memory:
             raise ValueError(f"{asm}: unexpected opcode or operand")
+        # These fixtures use no SIB/displacement: check exact register/base roles,
+        # not just the ModRM memory/register class. C4 cases require inverted B=0.
+        lane = expected_w is not None
+        expected_reg = 1 if name.startswith("VPEXTR") else 0
+        expected_rm = 0 if memory else (1 if lane else 2)
+        expected_modrm = (0 if memory else 0xc0) | (expected_reg << 3) | expected_rm
+        if modrm != expected_modrm:
+            raise ValueError(f"{asm}: unexpected ModRM register/base {modrm:02x}")
+        if prefix in (0xc4, 0x62) and bool(word[1] & 0x20) != (prefix != 0xc4):
+            raise ValueError(f"{asm}: unexpected inverted B extension")
+        if lane and word[opcode_index + 2] != 1:
+            raise ValueError(f"{asm}: unexpected lane immediate")
         # Select the expected source form independently of imported pp / VL.
         if vl != expected_vl:
             raise ValueError(f"{asm}: unexpected encoded vector length {vl}")
