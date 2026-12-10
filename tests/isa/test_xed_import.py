@@ -67,9 +67,9 @@ class XedParserTests(unittest.TestCase):
         self.assertEqual(add["flags"][0]["actions"][0], {"name": "OF", "action": "mod"})
 
     def test_vector_selectors_are_local_to_each_pattern(self):
-        patterns = ["VV1 0x58 VNP VL128", "EVV 0x58 V66 VL256",
-                    "EVV 0x58 VF3 VL512", "VV1 0x58 VF2 VF2",
-                    "0x58 NOVF2 VL128suffix FIX_ROUND_LEN128()"]
+        patterns = ["VV1 0x58 VNP VL128 W0", "EVV 0x58 V66 VL256 W1",
+                    "EVV 0x58 VF3 VL512", "VV1 0x58 VF2 VF2 W0 W0",
+                    "0x58 W1suffix NOVF2 VL128suffix FIX_ROUND_LEN128()"]
         def form(lines):
             source = "{\nICLASS: EXAMPLE\n" + "".join("PATTERN: " + line + "\n" for line in lines) + "}\n"
             return normalize_record(parse_records(source, "selectors.txt")[0], REVISION)
@@ -77,7 +77,10 @@ class XedParserTests(unittest.TestCase):
         rows = form(patterns)["patterns"]
         self.assertEqual([(p["encoded_pp"], p["explicit_xed_vl"]) for p in rows],
                          [(0, 0), (1, 1), (2, 2), (3, None), (None, None)])
-        for pattern in ("VF2 VF3", "VL128 VL512"):
+        self.assertEqual([p["explicit_xed_w"] for p in rows], [0, 1, None, 0, None])
+        legacy = form(["0x98 rexw_prefix", "0x98 norexw_prefix"])["patterns"]
+        self.assertEqual([p["explicit_xed_w"] for p in legacy], [1, 0])
+        for pattern in ("VF2 VF3", "VL128 VL512", "W0 W1", "W1 norexw_prefix"):
             with self.subTest(pattern=pattern), self.assertRaisesRegex(XedFormatError, "conflicting"):
                 form([pattern])
 

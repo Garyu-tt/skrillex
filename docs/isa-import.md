@@ -10,6 +10,8 @@ The full generated catalog is intentionally a build artifact rather than a commi
 
 Intel XED describes instruction encodings, operands, attributes, and flag effects. It does **not** provide executable operational semantics. An imported entry therefore has only the state `catalogued`.
 
+Each encoding alternative records an `explicit_xed_w` predicate. The pinned XED state aliases `W0` and `norexw_prefix` require zero, while `W1` and `rexw_prefix` require one. A null value means the pattern has no explicit W alias. Other decoding constraints still apply.
+
 ## Generate and verify
 
 From the repository root, with the pinned XED checkout in the workspace `work/xed` directory:
