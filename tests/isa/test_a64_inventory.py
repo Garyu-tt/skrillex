@@ -809,15 +809,21 @@ class AluCatalogTests(unittest.TestCase):
         import sys
         from pathlib import Path
         from tempfile import TemporaryDirectory
-        from unittest.mock import MagicMock
+        import stat
+        from unittest.mock import MagicMock, patch
         from check_a64_alu_catalog import cases, read_fixture_bytes
         path = MagicMock()
-        stream = path.open.return_value.__enter__.return_value
-        stream.read.return_value = b'x' * 41
-        self.assertEqual(read_fixture_bytes(path), b'x' * 41)
-        path.open.assert_called_once_with('rb')
-        stream.read.assert_called_once_with(41)
-        path.open.return_value.__exit__.assert_called_once()
+        path.stat.return_value.st_mode = stat.S_IFREG
+        with patch('os.open', return_value=123), patch('os.fstat') as fstat, \
+                patch('os.fdopen') as fdopen, patch('os.close') as close:
+            fstat.return_value.st_mode = stat.S_IFREG
+            stream = fdopen.return_value.__enter__.return_value
+            stream.read.return_value = b'x' * 41
+            self.assertEqual(read_fixture_bytes(path), b'x' * 41)
+            fdopen.assert_called_once_with(123, 'rb', closefd=False)
+            stream.read.assert_called_once_with(41)
+            fdopen.return_value.__exit__.assert_called_once()
+            close.assert_called_once_with(123)
         words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
                  0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
         rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
@@ -846,5 +852,50 @@ class AluCatalogTests(unittest.TestCase):
                         self.assertNotEqual(result.returncode, 0)
                         self.assertEqual(result.stdout, '')
                         self.assertIn('emitter bytes differ', result.stderr)
+                retry = run(good, good)
+                self.assertEqual((retry.returncode, retry.stdout, retry.stderr), (0, expected, ''))
+
+    def test_oracle_rejects_nonregular_binary_inputs(self):
+        import json
+        import os
+        import subprocess
+        import sys
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from check_a64_alu_catalog import cases, read_fixture_bytes
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        code = b''.join(word.to_bytes(4, 'little') for word in words)
+        expected = ''.join(f"{row['id']} {row['path'][-1]} {word:08x}\n"
+                           for row, word in zip(rows, words))
+        script = Path(__file__).with_name('check_a64_alu_catalog.py')
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog, good, fifo = root / 'catalog.json', root / 'good.bin', root / 'fifo'
+            catalog.write_text(json.dumps({'forms': rows}), encoding='utf-8')
+            good.write_bytes(code)
+            invalid = [root]
+            if hasattr(os, 'mkfifo') and hasattr(os, 'O_NONBLOCK'):
+                os.mkfifo(fifo)
+                invalid.append(fifo)
+                real_open = os.open
+                with patch('os.open', side_effect=lambda path, flags: real_open(fifo, flags)):
+                    with self.assertRaisesRegex(ValueError, 'expected a regular ALU fixture file'):
+                        read_fixture_bytes(good)
+            def run(emitted, assembled):
+                return subprocess.run([sys.executable, str(script), str(catalog), str(emitted), str(assembled)],
+                                      capture_output=True, text=True, check=False, timeout=10)
+            for bad in invalid:
+                for emitted, assembled in ((bad, good), (good, bad), (bad, bad)):
+                    with self.subTest(emitted=emitted, assembled=assembled):
+                        result = run(emitted, assembled)
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertEqual(result.stdout, '')
+                        self.assertIn('expected a regular ALU fixture file', result.stderr)
                 retry = run(good, good)
                 self.assertEqual((retry.returncode, retry.stdout, retry.stderr), (0, expected, ''))
