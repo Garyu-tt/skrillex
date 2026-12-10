@@ -153,6 +153,8 @@ def family_metadata(family):
 
 def family_index(registry):
     """Validate stable family identity before any matching or archive access."""
+    require(isinstance(registry, dict) and type(registry.get("schema")) is int
+            and registry["schema"] == 1, "unknown registry schema")
     families = registry.get("families") if isinstance(registry, dict) else None
     require(isinstance(families, list), "family list")
     result = {}
@@ -249,8 +251,6 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
         validate_requests(batch)
         for req in batch:
             normalize_selector(req["isa"], req["kind"], req["value"])
-    require(isinstance(registry, dict) and type(registry.get("schema")) is int
-            and registry["schema"] == 1, "unknown registry schema")
     family_index(registry)
     receipt = read(archive / "manifest.json")
     for key in ("source_commit", "source_tree", "bundle_sha256", "source_license"):
