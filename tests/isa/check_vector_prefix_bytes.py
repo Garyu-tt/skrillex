@@ -74,6 +74,11 @@ def verify(forms):
         if expected_w is not None and word[opcode_index + 2] != 1:
             raise ValueError(f"{asm}: unexpected lane immediate")
         # Select the expected source form independently of imported pp / VL.
+        # Mandatory prefix is determined by the requested mnemonic, not the catalog.
+        expected_pp = {"VADDPS": 0, "VADDPD": 1, "VADDSS": 2, "VADDSD": 3,
+                       "VPEXTRD": 1, "VPEXTRQ": 1, "VPINSRD": 1, "VPINSRQ": 1}[name]
+        if pp != expected_pp:
+            raise ValueError(f"{asm}: expected mandatory prefix pp={expected_pp}, got {pp}")
         if vl != expected_vl:
             raise ValueError(f"{asm}: unexpected encoded vector length {vl}")
         suffix = ("VL128", "VL256", "VL512")[expected_vl]
