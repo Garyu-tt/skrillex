@@ -11,6 +11,7 @@ import sys
 
 # Bound the variable-length catalog before JSON parsing; allow substantial inventory growth.
 MAX_CATALOG_BYTES = 64 * 1024 * 1024
+SURROGATE_RE = re.compile(r"[\ud800-\udfff]")
 
 FAMILIES = {"ADD": "addsub_shift", "SUB": "addsub_shift", "AND": "log_shift",
             "ORR": "log_shift", "EOR": "log_shift"}
@@ -115,7 +116,7 @@ def require_unicode_scalars(value):
             pending.pop()
             continue
         if isinstance(item, str):
-            if any(0xd800 <= ord(char) <= 0xdfff for char in item):
+            if SURROGATE_RE.search(item):
                 raise ValueError("invalid catalog Unicode string")
         elif isinstance(item, dict):
             pending.append(chain(reversed(item.values()), reversed(item)))
@@ -136,7 +137,7 @@ def verify(catalog, emitted, assembled):
         path = row.get("path") if isinstance(row, dict) else None
         if (not isinstance(path, list) or len(path) < 2 or path[0] != "A64"
                 or any(not isinstance(part, str) or not part.strip()
-                       or re.search(r"[\ud800-\udfff]", part) for part in path)):
+                       or SURROGATE_RE.search(part) for part in path)):
             raise ValueError(f"form {index}: invalid path")
         form_id = row.get("id")
         if not isinstance(form_id, str) or not re.fullmatch(r"a64:[0-9a-f]{24}", form_id) or form_id in seen_ids:
