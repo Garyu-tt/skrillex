@@ -138,3 +138,35 @@ class AluCatalogTests(unittest.TestCase):
                         finally:
                             row[key] = saved
             verify(catalog, code, code)
+
+    def test_oracle_byte_mismatch_and_wrong_length_fail_before_catalog_access(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from check_a64_alu_catalog import cases, verify
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        code = b''.join(word.to_bytes(4, 'little') for word in words)
+        self.assertEqual(len(code), 4 * len(list(cases())))
+        # No metadata is needed until both independent byte streams agree.
+        for offset in range(len(code)):
+            altered = code[:offset] + bytes([code[offset] ^ 1]) + code[offset + 1:]
+            for emitted, assembled in ((code, altered), (altered, code)):
+                with self.subTest(offset=offset, emitted_changed=emitted != code):
+                    output = StringIO()
+                    with redirect_stdout(output), self.assertRaisesRegex(ValueError, 'assembler oracle'):
+                        verify(None, emitted, assembled)
+                    self.assertEqual(output.getvalue(), '')
+        for wrong in (b'', code[:-1], code[:-4], code + b'\0', code + b'\0' * 4):
+            with self.subTest(length=len(wrong)):
+                output = StringIO()
+                with redirect_stdout(output), self.assertRaisesRegex(ValueError, 'assembler oracle'):
+                    verify(None, wrong, wrong)
+                self.assertEqual(output.getvalue(), '')
+        rows = [{'path': [name], 'id': 'synthetic-' + name,
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        output = StringIO()
+        with redirect_stdout(output):
+            verify({'forms': rows}, code, code)
+        self.assertEqual(len(output.getvalue().splitlines()), len(words))
