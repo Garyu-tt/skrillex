@@ -2,9 +2,14 @@
 """Compare the scalar emitter to separately assembled words and pinned A64 forms."""
 import json
 import math
+import os
+import stat
 import re
 from pathlib import Path
 import sys
+
+# Bound the variable-length catalog before JSON parsing; allow substantial inventory growth.
+MAX_CATALOG_BYTES = 64 * 1024 * 1024
 
 FAMILIES = {"ADD": "addsub_shift", "SUB": "addsub_shift", "AND": "log_shift",
             "ORR": "log_shift", "EOR": "log_shift"}
@@ -37,6 +42,57 @@ def parse_finite_float(token):
     return value
 
 
+def read_fixture_bytes(path):
+    # Reject special files before opening and recheck the opened descriptor.
+    if not stat.S_ISREG(path.stat().st_mode):
+        raise ValueError("expected a regular ALU fixture file")
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(path, flags)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("expected a regular ALU fixture file")
+        with os.fdopen(fd, "rb", closefd=False) as stream:
+            return stream.read(4 * len(list(cases())) + 1)
+    finally:
+        os.close(fd)
+
+
+def read_catalog_text(path):
+    # The catalog is variable length, but must be a regular file like the binaries.
+    if not stat.S_ISREG(path.stat().st_mode):
+        raise ValueError("expected a regular ALU catalog file")
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(path, flags)
+    try:
+        opened = os.fstat(fd)
+        if not stat.S_ISREG(opened.st_mode):
+            raise ValueError("expected a regular ALU catalog file")
+        if opened.st_size > MAX_CATALOG_BYTES:
+            raise ValueError("ALU catalog exceeds byte limit")
+        with os.fdopen(fd, "rb", closefd=False) as stream:
+            data = stream.read(MAX_CATALOG_BYTES + 1)
+        if len(data) > MAX_CATALOG_BYTES:
+            raise ValueError("ALU catalog exceeds byte limit")
+        return data.decode("utf-8")
+    finally:
+        os.close(fd)
+
+
+def require_unicode_scalars(value):
+    # Strict byte decoding does not reject escaped lone UTF-16 surrogates.
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, str):
+            if any(0xd800 <= ord(char) <= 0xdfff for char in item):
+                raise ValueError("invalid catalog Unicode string")
+        elif isinstance(item, dict):
+            pending.extend(item)
+            pending.extend(item.values())
+        elif isinstance(item, list):
+            pending.extend(item)
+
+
 def verify(catalog, emitted, assembled):
     if emitted != assembled or len(emitted) != 4 * len(list(cases())):
         raise ValueError("emitter bytes differ from the Cortex-A57 assembler oracle")
@@ -56,6 +112,8 @@ def verify(catalog, emitted, assembled):
             raise ValueError(f"{label}: missing, invalid or duplicate form ID")
         seen_ids.add(form_id)
         by_name.setdefault(path[-1], []).append(row)
+    # Preserve contextual form diagnostics above; refuse malformed metadata before evidence.
+    require_unicode_scalars(catalog)
     evidence = []
     for index, (name, _) in enumerate(cases()):
         matches = by_name.get(name, [])
@@ -90,7 +148,7 @@ if __name__ == "__main__":
         print(".text", *(line for _, line in cases()), sep="\n")
     elif len(sys.argv) == 4 and "--assembly" not in sys.argv[1:]:
         catalog, emitted, assembled = map(Path, sys.argv[1:])
-        verify(json.loads(catalog.read_text(encoding="utf-8"), object_pairs_hook=unique_json_object, parse_constant=reject_json_constant, parse_float=parse_finite_float), emitted.read_bytes(), assembled.read_bytes())
+        verify(json.loads(read_catalog_text(catalog), object_pairs_hook=unique_json_object, parse_constant=reject_json_constant, parse_float=parse_finite_float), read_fixture_bytes(emitted), read_fixture_bytes(assembled))
     else:
         print("Usage: check_a64_alu_catalog.py --assembly | CATALOG EMITTED ASSEMBLED", file=sys.stderr)
         sys.exit(2)

@@ -802,3 +802,235 @@ class AluCatalogTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as output:
             verify({'forms': rows}, code, code)
         self.assertEqual(output.getvalue(), expected)
+
+    def test_oracle_bounds_binary_reads(self):
+        import json
+        import subprocess
+        import sys
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        import stat
+        from unittest.mock import MagicMock, patch
+        from check_a64_alu_catalog import cases, read_fixture_bytes
+        path = MagicMock()
+        path.stat.return_value.st_mode = stat.S_IFREG
+        with patch('os.open', return_value=123), patch('os.fstat') as fstat, \
+                patch('os.fdopen') as fdopen, patch('os.close') as close:
+            fstat.return_value.st_mode = stat.S_IFREG
+            stream = fdopen.return_value.__enter__.return_value
+            stream.read.return_value = b'x' * 41
+            self.assertEqual(read_fixture_bytes(path), b'x' * 41)
+            fdopen.assert_called_once_with(123, 'rb', closefd=False)
+            stream.read.assert_called_once_with(41)
+            fdopen.return_value.__exit__.assert_called_once()
+            close.assert_called_once_with(123)
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        code = b''.join(word.to_bytes(4, 'little') for word in words)
+        expected = ''.join(f"{row['id']} {row['path'][-1]} {word:08x}\n"
+                           for row, word in zip(rows, words))
+        script = Path(__file__).with_name('check_a64_alu_catalog.py')
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog, good, bad = root / 'catalog.json', root / 'good.bin', root / 'bad.bin'
+            catalog.write_text(json.dumps({'forms': rows}), encoding='utf-8')
+            good.write_bytes(code)
+            def run(emitted, assembled):
+                return subprocess.run([sys.executable, str(script), str(catalog), str(emitted), str(assembled)],
+                                      capture_output=True, text=True, check=False, timeout=10)
+            for size in (0, 39, 41, 1024 * 1024):
+                with bad.open('wb') as stream:
+                    stream.write(code[:size])
+                    stream.truncate(size)
+                for emitted, assembled in ((bad, good), (good, bad), (bad, bad)):
+                    with self.subTest(size=size, emitted=emitted.name, assembled=assembled.name):
+                        result = run(emitted, assembled)
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertEqual(result.stdout, '')
+                        self.assertIn('emitter bytes differ', result.stderr)
+                retry = run(good, good)
+                self.assertEqual((retry.returncode, retry.stdout, retry.stderr), (0, expected, ''))
+
+    def test_oracle_rejects_nonregular_binary_inputs(self):
+        import json
+        import os
+        import subprocess
+        import sys
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from check_a64_alu_catalog import cases, read_fixture_bytes
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        code = b''.join(word.to_bytes(4, 'little') for word in words)
+        expected = ''.join(f"{row['id']} {row['path'][-1]} {word:08x}\n"
+                           for row, word in zip(rows, words))
+        script = Path(__file__).with_name('check_a64_alu_catalog.py')
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog, good, fifo = root / 'catalog.json', root / 'good.bin', root / 'fifo'
+            catalog.write_text(json.dumps({'forms': rows}), encoding='utf-8')
+            good.write_bytes(code)
+            invalid = [root]
+            if hasattr(os, 'mkfifo') and hasattr(os, 'O_NONBLOCK'):
+                os.mkfifo(fifo)
+                invalid.append(fifo)
+                real_open = os.open
+                with patch('os.open', side_effect=lambda path, flags: real_open(fifo, flags)):
+                    with self.assertRaisesRegex(ValueError, 'expected a regular ALU fixture file'):
+                        read_fixture_bytes(good)
+            def run(emitted, assembled):
+                return subprocess.run([sys.executable, str(script), str(catalog), str(emitted), str(assembled)],
+                                      capture_output=True, text=True, check=False, timeout=10)
+            for bad in invalid:
+                for emitted, assembled in ((bad, good), (good, bad), (bad, bad)):
+                    with self.subTest(emitted=emitted, assembled=assembled):
+                        result = run(emitted, assembled)
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertEqual(result.stdout, '')
+                        self.assertIn('expected a regular ALU fixture file', result.stderr)
+                retry = run(good, good)
+                self.assertEqual((retry.returncode, retry.stdout, retry.stderr), (0, expected, ''))
+
+    def test_cli_rejects_escaped_lone_surrogates_before_evidence(self):
+        import json
+        import subprocess
+        import sys
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from check_a64_alu_catalog import cases
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        code = b''.join(word.to_bytes(4, 'little') for word in words)
+        rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        valid = {'forms': rows, 'metadata': {'text': ['é', '😀']}}
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog, binary = root / 'catalog.json', root / 'code.bin'
+            binary.write_bytes(code)
+            script = Path(__file__).with_name('check_a64_alu_catalog.py')
+            def run(value):
+                catalog.write_text(json.dumps(value), encoding='utf-8')
+                return subprocess.run([sys.executable, str(script), str(catalog), str(binary), str(binary)],
+                                      capture_output=True, check=False)
+            first = run(valid)
+            self.assertEqual(first.returncode, 0, first.stderr)
+            self.assertEqual(len(first.stdout.splitlines()), len(words))
+            for bad in ('\ud800', '\udfff'):
+                for index, value in enumerate((
+                        {'forms': rows, bad: 'value'},
+                        {'forms': rows, 'metadata': [bad]},
+                        {'forms': rows, 'metadata': {bad: 1}},
+                        {'forms': rows + [{'path': [bad, 'unselected'], 'id': 'a64:' + 'f'*24}]})):
+                    with self.subTest(bad=repr(bad), position=index):
+                        result = run(value)
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertEqual(result.stdout, b'')
+                        self.assertIn(b'invalid path' if index == 3 else b'invalid catalog Unicode string', result.stderr)
+                        retry = run(valid)
+                        self.assertEqual(retry.returncode, 0, retry.stderr)
+                        self.assertEqual(retry.stdout, first.stdout)
+
+    def test_oracle_rejects_nonregular_catalog_inputs(self):
+        import json
+        import os
+        import subprocess
+        import sys
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from check_a64_alu_catalog import cases, read_catalog_text
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        expected = ''.join(f"{row['id']} {row['path'][-1]} {word:08x}\n"
+                           for row, word in zip(rows, words))
+        script = Path(__file__).with_name('check_a64_alu_catalog.py')
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog, binary = root / 'catalog.json', root / 'code.bin'
+            catalog.write_text(json.dumps({'forms': rows, 'metadata': 'é😀'}, ensure_ascii=False),
+                               encoding='utf-8')
+            binary.write_bytes(b''.join(word.to_bytes(4, 'little') for word in words))
+            invalid = [root]
+            if hasattr(os, 'mkfifo') and hasattr(os, 'O_NONBLOCK'):
+                fifo = root / 'fifo'
+                os.mkfifo(fifo)
+                link = root / 'link'
+                link.symlink_to(fifo)
+                invalid.extend([fifo, link])
+                real_open = os.open
+                with patch('os.open', side_effect=lambda path, flags: real_open(fifo, flags)), \
+                        patch('os.close', wraps=os.close) as close:
+                    with self.assertRaisesRegex(ValueError, 'expected a regular ALU catalog file'):
+                        read_catalog_text(catalog)
+                    close.assert_called_once()
+                link.unlink()
+                link.symlink_to(catalog)
+                self.assertEqual(read_catalog_text(link), read_catalog_text(catalog))
+                link.unlink()
+                link.symlink_to(fifo)
+            def run(path):
+                return subprocess.run([sys.executable, str(script), str(path), str(binary), str(binary)],
+                                      capture_output=True, text=True, check=False, timeout=5)
+            for bad in invalid:
+                with self.subTest(path=bad.name):
+                    result = run(bad)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout, '')
+                    self.assertIn('expected a regular ALU catalog file', result.stderr)
+                    retry = run(catalog)
+                    self.assertEqual((retry.returncode, retry.stdout, retry.stderr), (0, expected, ''))
+
+    def test_oracle_catalog_read_has_byte_limit(self):
+        import os
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from check_a64_alu_catalog import read_catalog_text, MAX_CATALOG_BYTES
+        with TemporaryDirectory() as directory:
+            catalog = Path(directory) / 'catalog.json'
+            # Use a small bound to test exact bytes, including multibyte UTF-8.
+            with patch('check_a64_alu_catalog.MAX_CATALOG_BYTES', 16):
+                for data in (b'', b'x' * 15, b'x' * 16, ('é' * 8).encode()):
+                    catalog.write_bytes(data)
+                    self.assertEqual(read_catalog_text(catalog), data.decode())
+                for data in (b'x' * 17, ('é' * 9).encode()):
+                    catalog.write_bytes(data)
+                    with self.assertRaisesRegex(ValueError, 'ALU catalog exceeds byte limit'):
+                        read_catalog_text(catalog)
+                catalog.write_bytes(b'x' * 16)
+                real_fstat = os.fstat
+
+                def grow(fd):
+                    snapshot = real_fstat(fd)
+                    with catalog.open('ab') as stream:
+                        stream.write(b'x')
+                    return snapshot
+
+                with patch('os.fstat', side_effect=grow):
+                    with self.assertRaisesRegex(ValueError, 'ALU catalog exceeds byte limit'):
+                        read_catalog_text(catalog)
+                catalog.write_bytes(b'\xff')
+                with self.assertRaises(UnicodeDecodeError):
+                    read_catalog_text(catalog)
+            with catalog.open('wb') as stream:
+                stream.truncate(MAX_CATALOG_BYTES + 1)
+            with self.assertRaisesRegex(ValueError, 'ALU catalog exceeds byte limit'):
+                read_catalog_text(catalog)
+            catalog.write_bytes(b'{}')
+            self.assertEqual(read_catalog_text(catalog), '{}')
