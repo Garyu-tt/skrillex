@@ -823,3 +823,36 @@ class FamilyReportMetadata(unittest.TestCase):
         self.assertEqual(second["candidate_prs"], [7])
         fresh = build_queue([req], {}, [], registry, hashes, "runtime-a")
         self.assertTrue({t["id"] for t in fresh["tasks"]}.isdisjoint(t["id"] for t in baseline["tasks"]))
+
+    def test_queue_validates_family_registry_once_per_batch(self):
+        from tools.factory_intake import family_index
+        first = {"id": "synthetic.first", "opcode": ["c1"], "groups": [5],
+                 "candidate_prs": [9, 2], "admission": "first reason"}
+        second = {**first, "id": "synthetic.second", "candidate_prs": []}
+        registry = {"schema": 1, "source_commit": "synthetic-source",
+                    "archive_commit": "synthetic-archive"}
+        reqs = [{"isa": "amd64", "kind": "opcode", "value": value}
+                for value in ("66 c1 eb 04", "66C1EB04", "66 c1 eb 05", "90")]
+        for order in ([first, second], [second, first]):
+            with self.subTest(order=[f["id"] for f in order]):
+                registry["families"] = order
+                with patch("tools.factory_intake.family_index", wraps=family_index) as validate:
+                    plan = build_queue(reqs, {}, [], registry, {}, "runtime-a")
+                    self.assertEqual(validate.call_count, 1)
+                self.assertEqual(plan["task_count"], 3)
+                self.assertEqual(plan["runtime_admitted"], 0)
+                by_target = {task["target"]: task for task in plan["tasks"]}
+                for family in order:
+                    task = by_target[family["id"]]
+                    self.assertEqual(task["selectors"], ["66c1eb04", "66c1eb05"])
+                    self.assertEqual(task["evidence"], family)
+                    self.assertEqual(task["status"], "candidate")
+                self.assertEqual(by_target["90"]["selectors"], ["90"])
+                self.assertEqual(by_target["90"]["status"], "unmapped")
+                self.assertCountEqual(lookup(reqs[0]["value"], registry), [f["id"] for f in order])
+                invalid = copy.deepcopy(registry)
+                invalid["families"][1]["groups"] = [8]
+                with self.assertRaisesRegex(ValueError, "family group list"):
+                    build_queue(reqs, {}, [], invalid, {}, "runtime-a")
+                with self.assertRaisesRegex(ValueError, "family group list"):
+                    lookup("90", invalid)

@@ -196,7 +196,7 @@ def build_queue(requests, index, paths, registry, runtime_hashes, runtime_commit
                         ["license_review", "runtime_abi_mapping", "runtime_requalification"] if status == "factory_qualified"
                         else ["factory_qualification"] if status == "not_qualified" else ["discover_contract"])]
         elif (isa, kind) == ("amd64", "opcode"):
-            matches = lookup(value, registry)
+            matches = _lookup_indexed(value, families)
             targets = [("family", f, "candidate", ["license_review", "runtime_abi_mapping",
                        "runtime_requalification"]) for f in matches]
             if not targets:
@@ -317,7 +317,11 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
     return report
 
 def lookup(raw, registry):
-    families = family_index(registry)
+    return _lookup_indexed(raw, family_index(registry))
+
+
+def _lookup_indexed(raw, families):
+    """Match against the already validated family index."""
     code = bytes.fromhex(raw)
     if not code or len(code) > 15:
         return []
