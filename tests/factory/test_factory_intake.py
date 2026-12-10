@@ -903,3 +903,55 @@ class SelectorPreflightIntegration(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "archive boundary"):
                     audit(root, root, REGISTRY, **kwargs)
                 read_archive.assert_called_once()
+
+
+class DirectSelectorBoundsIntegration(unittest.TestCase):
+    def test_invalid_direct_selectors_never_read(self):
+        from tools.factory_intake import main
+        cases = {
+            "opcode": ["", " ", "zz", "0", "90" * 16, " " * 4095 + "90", "０１", "0x90"],
+            "helper": ["", "x" * 4097, "x\0y"],
+            "artifact": ["", "x" * 4097, "é" * 4097, "/a", "a/../b", "a/\0b"],
+        }
+        for kind, values in cases.items():
+            for value in values:
+                with self.subTest(kind=kind, value=repr(value)[:40]), \
+                     patch("sys.argv", ["factory", "--archive", "unused", "--batch", "unused", "--" + kind, value]), \
+                     patch("tools.factory_intake.read") as reader, patch("tools.factory_intake.read_batch") as batch, \
+                     patch("tools.factory_intake.audit") as auditor, patch("tools.factory_intake.lookup") as matcher, \
+                     patch("sys.stderr"):
+                    with self.assertRaises(SystemExit) as exc:
+                        main()
+                    self.assertEqual(exc.exception.code, 2)
+                    for boundary in (reader, batch, auditor, matcher):
+                        boundary.assert_not_called()
+
+    def test_valid_direct_selectors_keep_discovery(self):
+        from tools.factory_intake import main
+        for raw, canonical in [("66 C1 EB 04", "66c1eb04"), (" " * 4094 + "90", "90"), ("90" * 15, "90" * 15)]:
+            helper, artifact = "h" * 4096, "é" * 4096
+            with self.subTest(raw=raw[:40]), \
+                 patch("sys.argv", ["factory", "--archive", "unused", "--opcode", raw, "--helper", helper, "--artifact", artifact]), \
+                 patch("tools.factory_intake.read", return_value={}) as reader, \
+                 patch("tools.factory_intake.audit", return_value={}) as auditor, \
+                 patch("tools.factory_intake.lookup", return_value=[]) as matcher, patch("builtins.print") as output:
+                main()
+                reader.assert_called_once()
+                auditor.assert_called_once()
+                self.assertEqual(auditor.call_args.args[3:5], (helper, artifact))
+                matcher.assert_called_once_with(canonical, {})
+                self.assertEqual(json.loads(output.call_args.args[0]), {"matches": []})
+
+    def test_normalization_limits_without_cli(self):
+        for bad in (None, True, 1, [], {}, b"90", "", " " * 4095 + "90"):
+            with self.subTest(bad=repr(bad)[:40]):
+                with self.assertRaisesRegex(ValueError, "opcode query length or type"):
+                    normalize_selector("amd64", "opcode", bad)
+        for bad in ("x" * 4097, "é" * 4097):
+            with self.assertRaisesRegex(ValueError, "invalid artifact query"):
+                normalize_selector("any", "artifact", bad)
+            with self.assertRaisesRegex(ValueError, "invalid artifact query"):
+                lookup_artifact(bad, [])
+        for good in ("x" * 4096, "é" * 4096, "folder/имя с пробелом"):
+            self.assertEqual(normalize_selector("any", "artifact", good), good)
+            self.assertEqual(lookup_artifact(good, [good])[0]["path"], good)

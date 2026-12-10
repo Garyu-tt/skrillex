@@ -120,7 +120,7 @@ def lookup_helper(name, index):
 
 
 def validate_artifact(name):
-    require(isinstance(name, str) and name and "\0" not in name and not name.startswith("/") and
+    require(isinstance(name, str) and 0 < len(name) <= 4096 and "\0" not in name and not name.startswith("/") and
             all(part not in ("", ".", "..") for part in name.split("/")),
             "invalid artifact query")
 
@@ -130,6 +130,7 @@ def normalize_selector(isa, kind, value):
         validate_helper(value)
         return value
     if (isa, kind) == ("amd64", "opcode"):
+        require(isinstance(value, str) and 0 < len(value) <= 4096, "opcode query length or type")
         try:
             raw = bytes.fromhex(value)
         except ValueError as exc:
@@ -373,6 +374,15 @@ def main():
     p.add_argument("--batch", type=Path, help="JSON array of ISA-specific selectors (maximum 16 MiB UTF-8 file)")
     p.add_argument("--all-helpers", action="store_true", help="Plan the entire RV64 catalog")
     a = p.parse_args()
+    try:
+        if a.opcode is not None:
+            a.opcode = normalize_selector("amd64", "opcode", a.opcode)
+        if a.helper is not None:
+            validate_helper(a.helper)
+        if a.artifact is not None:
+            validate_artifact(a.artifact)
+    except ValueError as exc:
+        p.error(str(exc))
     registry = read(a.root / "tools/factory-intake-r112.json")
     report = audit(a.root, a.archive, registry, a.helper, a.artifact,
                    read_batch(a.batch) if a.batch is not None else None, a.all_helpers)
