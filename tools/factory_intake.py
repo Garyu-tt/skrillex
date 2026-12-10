@@ -48,6 +48,8 @@ def read_batch(path):
         requests = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_fields,
                               parse_int=reject_number, parse_float=reject_number,
                               parse_constant=reject_number)
+    except UnicodeDecodeError as exc:
+        raise ValueError("batch file must be valid UTF-8") from exc
     except RecursionError as exc:
         raise ValueError("batch JSON nesting exceeds decoder limit") from exc
     require(isinstance(requests, list), "batch requests must be an array")
