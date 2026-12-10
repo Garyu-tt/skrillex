@@ -131,7 +131,7 @@ def verify(catalog, emitted, assembled):
             raise ValueError(f"form {index}: invalid path")
         form_id = row.get("id")
         if not isinstance(form_id, str) or not re.fullmatch(r"a64:[0-9a-f]{24}", form_id) or form_id in seen_ids:
-            label = path[-1] if path[-1].isprintable() else f"form {index}"
+            label = path[-1] if len(path[-1]) <= 64 and path[-1].isprintable() else f"form {index}"
             raise ValueError(f"{label}: missing, invalid or duplicate form ID")
         seen_ids.add(form_id)
         by_name.setdefault(path[-1], []).append(row)
