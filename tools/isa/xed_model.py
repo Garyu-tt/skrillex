@@ -198,12 +198,28 @@ def _modrm_domains(tokens: list[str]) -> dict[str, list[int]] | None:
     return {name: sorted(values) for name, values in domains.items()}
 
 
+# The two pp bits in the instruction stream differ from XED's internal
+# VEX_PREFIX numbering for F2/F3. VL here is the normalized XED field:
+# EVEX embedded rounding can repurpose the physical L'L bits.
+_VECTOR_PP = {"VNP": 0, "V66": 1, "VF3": 2, "VF2": 3}
+_VECTOR_VL = {"VL128": 0, "VL256": 1, "VL512": 2}
+
+
+def _explicit_selector(tokens: list[str], aliases: dict[str, int]) -> int | None:
+    values = {aliases[token] for token in tokens if token in aliases}
+    if len(values) > 1:
+        raise XedFormatError("conflicting XED selectors: " + " ".join(tokens))
+    return next(iter(values), None)
+
+
 def _parse_pattern(raw: str) -> dict[str, object]:
     tokens = raw.split()
     return {
         "raw": raw,
         "tokens": tokens,
         "modrm_domains": _modrm_domains(tokens),
+        "encoded_pp": _explicit_selector(tokens, _VECTOR_PP),
+        "explicit_xed_vl": _explicit_selector(tokens, _VECTOR_VL),
         "literal_bytes": [token.upper() for token in tokens if _HEX_BYTE_RE.match(token)],
         "constraints": [
             token
