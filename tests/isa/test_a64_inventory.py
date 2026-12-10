@@ -54,3 +54,40 @@ class A64Tests(unittest.TestCase):
         children.append(children[0])
         with self.assertRaises(ValueError):
             inventory(data,{})
+
+    def test_nested_exclusions_do_not_leak_between_siblings(self):
+        def feature(name):
+            return {"_type": "AST.Function", "name": "IsFeatureImplemented",
+                    "arguments": [{"_type": "AST.Identifier", "value": "FEAT_" + name}]}
+
+        def binary(op, left, right):
+            return {"_type": "AST.BinaryOp", "op": op, "left": left, "right": right}
+
+        sve, sme, aes = map(feature, ("SVE", "SME", "AES"))
+        profile = {"capability_policy": {"excluded": ["SVE", "SME"]}}
+        cases = [(binary("||", binary("&&", sve, aes), sme), "excluded"),
+                 (binary("&&", binary("||", sve, aes), sme), "excluded"),
+                 (binary("||", binary("&&", sve, sme), aes), "unclassified"),
+                 (binary("&&", binary("||", sve, aes), aes), "unclassified"),
+                 ({"_type": "AST.Bool", "value": False}, "excluded"),
+                 ({"_type": "AST.Bool", "value": True}, "unclassified")]
+        for condition, expected in cases:
+            with self.subTest(condition=condition):
+                doc = fixture()
+                root = doc["instructions"][0]
+                root["condition"] = aes
+                group = root["children"][0]
+                group["condition"] = condition
+                leaf = group["children"][0]
+                leaf["children"] = [{"_type": "Instruction.InstructionAlias", "name": "alias"}]
+                root["children"].append({"_type": "Instruction.Instruction", "name": "sibling"})
+                baseline = inventory(doc, {})
+                result = inventory(doc, profile)
+                rows = {row["path"][-1]: row for row in result["forms"]}
+                self.assertEqual(set(rows), {"ADD", "alias", "sibling"})
+                for name in ("ADD", "alias"):
+                    self.assertEqual(rows[name]["target_state"], expected)
+                    self.assertEqual(rows[name]["conditions"], [aes, condition])
+                self.assertEqual(rows["sibling"]["target_state"], "unclassified")
+                self.assertEqual(rows["sibling"]["conditions"], [aes])
+                self.assertEqual([r["id"] for r in baseline["forms"]], [r["id"] for r in result["forms"]])
