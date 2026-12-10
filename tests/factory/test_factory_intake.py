@@ -993,3 +993,40 @@ class BatchPreflightIntegration(unittest.TestCase):
                 batch.assert_called_once_with(Path("unused"))
                 reader.assert_called_once()
                 auditor.assert_called_once_with(Path("."), Path("unused"), {}, None, None, selectors, True)
+
+
+class BatchReadFailure(unittest.TestCase):
+    def test_batch_io_failure_before_registry_and_valid_retry(self):
+        import io
+        from tools.factory_intake import main
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            missing = root / "private-missing.json"
+            directory = root / "private-directory"
+            directory.mkdir()
+            valid = root / "valid.json"
+            requests = [{"isa": "amd64", "kind": "opcode", "value": "66 C1 EB 04"}]
+            valid.write_text(json.dumps(requests), encoding="utf-8")
+            for path in (missing, directory):
+                with self.subTest(path=path.name), \
+                     patch("sys.argv", ["factory", "--archive", "unused", "--batch", str(path)]), \
+                     patch("tools.factory_intake.read") as reader, \
+                     patch("tools.factory_intake.audit") as auditor, \
+                     patch("sys.stdout", new_callable=io.StringIO) as stdout, \
+                     patch("sys.stderr", new_callable=io.StringIO) as stderr:
+                    with self.assertRaises(SystemExit) as exc:
+                        main()
+                    self.assertEqual(exc.exception.code, 2)
+                    self.assertEqual(stdout.getvalue(), "")
+                    self.assertTrue(stderr.getvalue().endswith("error: unreadable batch file\n"))
+                    self.assertNotIn(str(path), stderr.getvalue())
+                    reader.assert_not_called()
+                    auditor.assert_not_called()
+                with patch("sys.argv", ["factory", "--archive", "unused", "--batch", str(valid)]), \
+                     patch("tools.factory_intake.read", return_value={}) as reader, \
+                     patch("tools.factory_intake.audit", return_value={}) as auditor, \
+                     patch("sys.stdout", new_callable=io.StringIO) as stdout:
+                    main()
+                    reader.assert_called_once()
+                    auditor.assert_called_once_with(Path("."), Path("unused"), {}, None, None, requests, False)
+                    self.assertEqual(json.loads(stdout.getvalue()), {})
