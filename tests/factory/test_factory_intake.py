@@ -1067,3 +1067,36 @@ class BatchEncodingFailure(unittest.TestCase):
                 reader.assert_called_once()
                 auditor.assert_called_once_with(Path("."), Path("unused"), {}, None, None, requests, False)
                 self.assertEqual(json.loads(stdout.getvalue()), {})
+
+
+
+class BatchUnicodeScalars(unittest.TestCase):
+    def test_escaped_unpaired_surrogates_refused_before_registry(self):
+        import io
+        from tools.factory_intake import main
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            argv = ["factory", "--archive", "unused", "--batch", str(path)]
+            for key in ("isa", "kind", "value"):
+                for invalid in ("\ud800", "\udbff", "\udc00", "\udfff", "\udc00\ud800"):
+                    req = {"isa": "any", "kind": "artifact", "value": "src/ok.txt"}
+                    req[key] += invalid
+                    path.write_text(json.dumps([req]), encoding="utf-8")
+                    with self.subTest(key=key, invalid=repr(invalid)), \
+                         patch("sys.argv", argv), \
+                         patch("tools.factory_intake.read") as reader, \
+                         patch("tools.factory_intake.audit") as auditor, \
+                         patch("sys.stdout", new_callable=io.StringIO) as stdout, \
+                         patch("sys.stderr", new_callable=io.StringIO) as stderr:
+                        with self.assertRaises(SystemExit) as exc:
+                            main()
+                        self.assertEqual(exc.exception.code, 2)
+                        self.assertEqual(stdout.getvalue(), "")
+                        self.assertTrue(stderr.getvalue().endswith(
+                            "error: batch request strings must contain valid Unicode scalar values\n"))
+                        reader.assert_not_called()
+                        auditor.assert_not_called()
+            request = {"isa": "any", "kind": "artifact", "value": "src/\U0001f680.txt"}
+            for ensure_ascii in (False, True):
+                path.write_text(json.dumps([request], ensure_ascii=ensure_ascii), encoding="utf-8")
+                self.assertEqual(read_batch(path), [request])

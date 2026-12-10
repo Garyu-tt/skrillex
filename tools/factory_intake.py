@@ -26,6 +26,8 @@ def validate_requests(requests):
         require(isinstance(req, dict) and set(req) == {"isa", "kind", "value"}, "request fields")
         require(all(isinstance(req[k], str) and req[k] and len(req[k]) <= 4096
                     for k in ("isa", "kind", "value")), "request value")
+        require(not any(0xD800 <= ord(c) <= 0xDFFF for value in req.values() for c in value),
+                "batch request strings must contain valid Unicode scalar values")
 
 
 MAX_BATCH_BYTES = 16 * 1024 * 1024
