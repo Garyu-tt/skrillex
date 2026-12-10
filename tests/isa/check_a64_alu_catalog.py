@@ -156,6 +156,8 @@ def verify(catalog, emitted, assembled):
             raise ValueError(f"{name}: unexpected fixed ALU fixture word")
         if (type(mask) is not int or type(value) is not int
                 or not 0 < mask <= 0xffffffff or not 0 <= value <= 0xffffffff
+                # Both shifted-register families fix sf/opcode (31:24) and bit 21.
+                or mask & 0xff200000 != 0xff200000
                 or value & ~mask or word & mask != value
                 or row.get("target_state") != "unclassified"):
             raise ValueError(f"{name}: incompatible profile or fixed bits")
