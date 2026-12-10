@@ -90,6 +90,21 @@ def verify(forms):
                           else (0x00 if memory else 0xc2))
         if modrm != expected_modrm:
             raise ValueError(f"{asm}: expected ModRM={expected_modrm:02x}, got {modrm:02x}")
+        # Fixed operands use low destination and vvvv registers; C4 fixtures
+        # always use an extended r/m operand, and no fixture uses an index.
+        if prefix == 0x62:
+            extensions_ok = (word[1] & 0xf0) == 0xf0 and bool(word[3] & 0x08)
+            payload = word[2]
+        elif prefix == 0xc4:
+            extensions_ok = (word[1] & 0xe0) == 0xc0
+            payload = word[2]
+        else:
+            extensions_ok = bool(word[1] & 0x80)
+            payload = word[1]
+        # VPEXTR reserves vvvv=1111; ADD and VPINSR encode inverted register 1.
+        expected_vvvv = 0xf if name.startswith("VPEXTR") else 0xe
+        if not extensions_ok or ((payload >> 3) & 0xf) != expected_vvvv:
+            raise ValueError(f"{asm}: unexpected register extension or vvvv field")
         # Lane fixtures use register-direct or [r8] without SIB/displacement.
         if expected_w is not None and word[opcode_index + 2] != 1:
             raise ValueError(f"{asm}: unexpected lane immediate")
