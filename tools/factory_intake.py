@@ -335,6 +335,8 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
     return report
 
 def lookup(raw, registry):
+    """Bound public raw input before indexing or hex decoding; empty input is a miss."""
+    require(isinstance(raw, str) and len(raw) <= 4096, "opcode query length or type")
     return _lookup_indexed(raw, family_index(registry))
 
 
