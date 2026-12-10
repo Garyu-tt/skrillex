@@ -802,3 +802,31 @@ class AluCatalogTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as output:
             verify({'forms': rows}, code, code)
         self.assertEqual(output.getvalue(), expected)
+
+class A64EncodingRangeTests(unittest.TestCase):
+    def test_encoding_ranges_require_integer_offsets_and_string_patterns(self):
+        def enc(start, width, pattern="'1'", advisory="'0'"):
+            return {"values": [{"range": {"start": start, "width": width},
+                                "value": {"value": pattern},
+                                "should_be_mask": {"value": advisory}}]}
+
+        invalid = [
+            enc(False, 1), enc(True, 1), enc(0, True), enc(0, False),
+            enc(0.0, 1), enc(0, 1.0), enc(None, 1), enc(0, None),
+            enc('0', 1), enc(0, '1'), enc([], 1), enc(0, {}),
+            enc(0, 1, None), enc(0, 1, True), enc(0, 1, 1), enc(0, 1, []),
+            enc(0, 1, "'1'", None), enc(0, 1, "'1'", False),
+            enc(0, 1, "'1'", 1), enc(0, 1, "'1'", {}),
+            enc(-1, 1), enc(32, 1), enc(0, 0), enc(31, 2, "'11'", "'00'"),
+        ]
+        for item in invalid:
+            with self.subTest(item=item), self.assertRaisesRegex(ValueError, 'invalid A64 encoding'):
+                fixed_bits([item])
+        for start in range(32):
+            for width in range(1, 33 - start):
+                bits = (1 << width) - 1
+                with self.subTest(start=start, width=width):
+                    self.assertEqual(
+                        fixed_bits([enc(start, width, "'" + '1' * width + "'",
+                                        "'" + '0' * width + "'")]),
+                        {'mask': bits << start, 'value': bits << start})
