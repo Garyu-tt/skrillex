@@ -20,6 +20,14 @@ from typing import Iterable, Iterator
 SCHEMA_VERSION = 1
 _FIELD_RE = re.compile(r"^([A-Za-z0-9_-]+)\s*:\s*(.*)$")
 _HEX_BYTE_RE = re.compile(r"^0x[0-9A-Fa-f]{2}$")
+# Execution, addressing, stack and operand-size predicates in the pinned
+# datafiles/xed-state-bits.txt. Preserve their spelling and source order.
+_MODE_SIZE_PREDICATES = frozenset({
+    "mode16", "mode32", "mode64", "not16", "not64",
+    "eamode16", "eamode32", "eamode64", "eanot16",
+    "smode16", "smode32", "smode64",
+    "eosz8", "eosz16", "eosz32", "eosz64", "not_eosz16", "eosznot64",
+})
 _ACCESS_QUALIFIERS = {
     "r",
     "w",
@@ -156,7 +164,7 @@ def _parse_pattern(raw: str) -> dict[str, object]:
         "constraints": [
             token
             for token in tokens
-            if "=" in token or "[" in token or token in {"mode64", "not64"}
+            if "=" in token or "[" in token or token in _MODE_SIZE_PREDICATES
         ],
         "prefix_rules": [token for token in tokens if "prefix" in token.lower()],
     }
