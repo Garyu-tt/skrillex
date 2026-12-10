@@ -13,6 +13,25 @@ class IntakeLookup(unittest.TestCase):
     def test_register_shift(self):
         for raw in ("d0 e8","d2 f8","66 d1 e0","66 41 d3 eb"):
             self.assertEqual(lookup(raw, REGISTRY), ["amd64.group2.narrow-register-one-cl"])
+    def test_narrow_group2_modrm_and_width_matrix(self):
+        # Planning recognition only: no instruction execution or admission.
+        cases = (
+            (0xd0, b"", True), (0xd2, b"", True),
+            (0xd1, b"\x66", True), (0xd3, b"\x66", True),
+            (0xd0, b"\x66", False), (0xd2, b"\x66", False),
+            (0xd1, b"", False), (0xd3, b"", False),
+            (0xd1, b"\x66\x48", False), (0xd3, b"\x66\x48", False),
+        )
+        for op, prefix, legal_width in cases:
+            for modrm in range(256):
+                expected = (["amd64.group2.narrow-register-one-cl"]
+                            if legal_width and modrm >= 192 and (modrm // 8) % 8 in (4, 5, 7)
+                            else [])
+                raw = prefix + bytes([op, modrm])
+                with self.subTest(raw=raw.hex()):
+                    self.assertEqual(lookup(raw.hex(), REGISTRY), expected)
+                    self.assertEqual(lookup((raw + b"\x00").hex(), REGISTRY), [])
+
     def test_rejected(self):
         for raw in ("","66 c1 eb","66 c1 2b 04","f0 66 c1 eb 04","c1 f0 04","66 c0 e8 04",
                     "d1 e0","66 48 d1 e0","66 c1 eb 04 90","d0 c0"):
