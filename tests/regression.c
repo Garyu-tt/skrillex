@@ -77,6 +77,95 @@ static void direct_branch_fetch_fixture(void){
  }
  image=NULL;size=0;fault=0;
 }
+/* A faulted 16-bit immediate ALU instruction must not commit data or flags. */
+static void alu16_immediate_fault_fixture(void){
+ uint8_t code[3],saved_teb[2];uint32_t saved[8];
+ unsigned saved_flags[]={zflag,sflag,cflag,oflag,pflag,aflag,dflag};
+ memcpy(saved,r,sizeof saved);memcpy(saved_teb,teb,sizeof saved_teb);
+ image=code;base=0x400000;
+ for(unsigned g=0;g<8;g++)for(unsigned scenario=0;scenario<5;scenario++){
+  code[0]=(uint8_t)(0xc0|(g<<3));code[1]=0x37;code[2]=0x12;
+  unsigned op=scenario==0?5+(g<<3):scenario==2?0x83:0x81;
+  size=scenario==0||scenario==2?1:scenario==4?3:2;
+  r[0]=0xabcd9876u;teb[0]=0x9a;teb[1]=0xbc;
+  if(scenario>=3){code[0]=(uint8_t)(g<<3);r[0]=scenario==3?TEBBASE:0x12340000u;}
+  uint32_t before[8];memcpy(before,r,sizeof before);
+  ip=base;fault=0;zflag=1;sflag=0;cflag=1;oflag=1;pflag=0;aflag=1;dflag=1;
+  assert(!step16(op,0)&&fault);
+  assert(memcmp(before,r,sizeof before)==0&&teb[0]==0x9a&&teb[1]==0xbc);
+  assert(zflag==1&&sflag==0&&cflag==1&&oflag==1&&pflag==0&&aflag==1&&dflag==1);
+ }
+ /* Each operation observes both carry-in states and a carry transition. */
+ code[0]=0xd0;code[1]=1;code[2]=0;size=3;ip=base;fault=0;r[0]=0x1234ffffu;cflag=0;
+ assert(step16(0x81,0)&&!fault&&r[0]==0x12340000u&&cflag==1);
+ ip=base;fault=0;r[0]=0x12347fffu;cflag=1;
+ assert(step16(0x81,0)&&!fault&&r[0]==0x12348001u&&cflag==0);
+ code[0]=0xd8;code[1]=0xff;size=2;ip=base;fault=0;r[0]=0x12340000u;cflag=0;
+ assert(step16(0x83,0)&&!fault&&r[0]==0x12340001u&&cflag==1);
+ code[1]=1;ip=base;fault=0;r[0]=0x12340005u;cflag=1;
+ assert(step16(0x83,0)&&!fault&&r[0]==0x12340003u&&cflag==0);
+ memcpy(r,saved,sizeof saved);memcpy(teb,saved_teb,sizeof saved_teb);
+ zflag=saved_flags[0];sflag=saved_flags[1];cflag=saved_flags[2];oflag=saved_flags[3];pflag=saved_flags[4];aflag=saved_flags[5];dflag=saved_flags[6];
+ fault=0;image=NULL;size=0;
+}
+/* Public IA-32 dispatch: 66 81, 66 83, and the eight AX immediate opcodes. */
+static void alu16_immediate_matrix(void) {
+ const uint16_t lefts[] = {0, 1, 0x000f, 0x7fff, 0x8000, 0xffff};
+ const uint16_t immediates[] = {0, 1, 0x7f, 0x80, 0xff, 0x8000, 0xffff};
+ uint8_t code[18] = {0};
+ base = 0x400000;
+ image = code;
+ size = sizeof code;
+ for (unsigned group = 0; group < 8; ++group)
+ for (unsigned form = 0; form < 5; ++form)
+ for (unsigned i = 0; i < sizeof lefts / sizeof lefts[0]; ++i)
+ for (unsigned j = 0; j < sizeof immediates / sizeof immediates[0]; ++j)
+ for (unsigned carry = 0; carry < 2; ++carry) {
+  const int accumulator = form == 4, memory = form == 1 || form == 3;
+  const int short_imm = form == 2 || form == 3;
+  const uint16_t a = lefts[i], raw = immediates[j];
+  const uint16_t b = short_imm ? (uint16_t)(int8_t)raw : raw;
+  const unsigned cin = group == 2 || group == 3 ? carry : 0;
+  const int sub = group == 3 || group == 5 || group == 7;
+  const int arithmetic = sub || group == 0 || group == 2;
+  uint16_t result;
+  if (arithmetic) result = sub ? a - b - cin : a + b + cin;
+  else result = group == 1 ? a | b : group == 4 ? a & b : a ^ b;
+  const int signed_result = sub ? (int)(int16_t)a - (int16_t)b - (int)cin
+                                : (int)(int16_t)a + (int16_t)b + (int)cin;
+  const unsigned cf = arithmetic && (sub ? a < b + cin : a + b + cin > UINT16_MAX);
+  const unsigned of = arithmetic && (signed_result < INT16_MIN || signed_result > INT16_MAX);
+  const unsigned af = sub ? (a & 15u) < (b & 15u) + cin : (a & 15u) + (b & 15u) + cin > 15;
+  unsigned parity = 1;
+  for (unsigned bit = 0; bit < 8; ++bit) parity ^= (result >> bit) & 1;
+  unsigned len = 0;
+  code[len++] = 0x66;
+  code[len++] = accumulator ? 5 + 8 * group : short_imm ? 0x83 : 0x81;
+  if (!accumulator) code[len++] = (memory ? 1 : 0xc0) | (group << 3);
+  code[len++] = (uint8_t)raw;
+  if (!short_imm) code[len++] = raw >> 8;
+  code[16] = a;
+  code[17] = a >> 8;
+  r[0] = 0xa5a50000u | a;
+  r[1] = base + 16;
+  const uint32_t before = r[0];
+  ip = base;
+  fault = 0;
+  cflag = carry;
+  const unsigned old_steps = steps, old_trace = trace_count;
+  assert(step() && !fault && ip == base + len);
+  assert(steps == old_steps + 1 && trace_count == old_trace + 1);
+  const uint16_t destination = group == 7 ? a : result;
+  assert(r[0] == (memory ? before : (0xa5a50000u | destination)));
+  assert(le16(code + 16) == (memory ? destination : a));
+  assert(cflag == cf && oflag == of && zflag == (result == 0));
+  assert(sflag == (result >> 15) && pflag == parity);
+  if (arithmetic) assert(aflag == af);
+ }
+ image = NULL;
+ size = 0;
+}
+
 static void instruction_fixture(void) {
  static const uint8_t program[]={
   0xb8,0x81,0x80,0x34,0x12, /* mov eax,12348081h */
@@ -851,4 +940,4 @@ static void x87_fidiv_memory_fixture(void){
  memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
  memset(r,0,sizeof r);image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();alu16_immediate_fault_fixture();alu16_immediate_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
