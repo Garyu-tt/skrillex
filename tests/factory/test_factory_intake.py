@@ -1067,3 +1067,45 @@ class BatchEncodingFailure(unittest.TestCase):
                 reader.assert_called_once()
                 auditor.assert_called_once_with(Path("."), Path("unused"), {}, None, None, requests, False)
                 self.assertEqual(json.loads(stdout.getvalue()), {})
+
+
+class BatchEncodingLimitPrecedence(unittest.TestCase):
+    def test_byte_limit_precedes_utf8_validation_and_valid_retry(self):
+        import io
+        from tools.factory_intake import main
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            argv = ["factory", "--archive", "unused", "--batch", str(path)]
+            requests = [{"isa": "any", "kind": "artifact", "value": "src/é.txt"}]
+            valid = json.dumps(requests, ensure_ascii=False).encode("utf-8")
+            invalid = valid.replace(b"\xc3\xa9", b"\xc3\xff")
+            limit = len(valid)
+            for raw, diagnostic in ((invalid[:-1], "batch file must be valid UTF-8"),
+                                    (invalid, "batch file must be valid UTF-8"),
+                                    (invalid + b" ", "batch file exceeds byte limit"),
+                                    (valid + b" ", "batch file exceeds byte limit")):
+                path.write_bytes(raw)
+                with self.subTest(length=len(raw), diagnostic=diagnostic), \
+                     patch("tools.factory_intake.MAX_BATCH_BYTES", limit), \
+                     patch("sys.argv", argv), \
+                     patch("tools.factory_intake.read") as reader, \
+                     patch("tools.factory_intake.audit") as auditor, \
+                     patch("sys.stdout", new_callable=io.StringIO) as stdout, \
+                     patch("sys.stderr", new_callable=io.StringIO) as stderr:
+                    with self.assertRaises(SystemExit) as exc:
+                        main()
+                    self.assertEqual(exc.exception.code, 2)
+                    self.assertEqual(stdout.getvalue(), "")
+                    self.assertTrue(stderr.getvalue().endswith("error: " + diagnostic + "\n"))
+                    reader.assert_not_called()
+                    auditor.assert_not_called()
+            path.write_bytes(valid)
+            with patch("tools.factory_intake.MAX_BATCH_BYTES", limit), \
+                 patch("sys.argv", argv), \
+                 patch("tools.factory_intake.read", return_value={}) as reader, \
+                 patch("tools.factory_intake.audit", return_value={}) as auditor, \
+                 patch("sys.stdout", new_callable=io.StringIO) as stdout:
+                main()
+                reader.assert_called_once()
+                auditor.assert_called_once_with(Path("."), Path("unused"), {}, None, None, requests, False)
+                self.assertEqual(json.loads(stdout.getvalue()), {})
