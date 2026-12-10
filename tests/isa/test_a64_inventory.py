@@ -69,3 +69,24 @@ class A64Tests(unittest.TestCase):
         children.append(children[0])
         with self.assertRaises(ValueError):
             inventory(data,{})
+
+    def test_fixed_bits_reject_noninteger_ranges_and_nonstring_patterns(self):
+        def encoding(start, width, pattern="'1'", advisory="'0'"):
+            return {"values": [{"range": {"start": start, "width": width},
+                                "value": {"value": pattern}, "should_be_mask": {"value": advisory}}]}
+
+        bad = [encoding(v, 1) for v in (True, False, 0.0, 0.5, "0", None, [], {})]
+        bad += [encoding(0, v) for v in (True, False, 1.0, 1.5, "1", None, [], {})]
+        bad += [encoding(0, 1, v) for v in (None, 1, True, [], {})]
+        bad += [encoding(0, 1, "'1'", v) for v in (None, 1, True, [], {})]
+        for case in bad:
+            with self.subTest(case=case), self.assertRaisesRegex(ValueError, "invalid A64 encoding range or bit pattern"):
+                fixed_bits([case])
+        for start in range(32):
+            for width in range(1, 33 - start):
+                mask = ((1 << width) - 1) << start
+                for digits, soft, expected in (("1", "0", mask), ("x", "0", 0), ("1", "1", 0)):
+                    with self.subTest(start=start, width=width, digits=digits, soft=soft):
+                        self.assertEqual(
+                            fixed_bits([encoding(start, width, "'" + digits * width + "'", "'" + soft * width + "'")]),
+                            {"mask": expected, "value": expected})
