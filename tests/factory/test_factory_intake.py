@@ -1161,3 +1161,18 @@ class BatchByteEncodingPrecedence(unittest.TestCase):
                 path.write_bytes(valid)
                 with patch("tools.factory_intake.MAX_BATCH_BYTES", limit):
                     self.assertEqual(read_batch(path), requests)
+
+
+class BatchEncodingContract(unittest.TestCase):
+    def test_batch_requires_utf8_without_bom(self):
+        requests = [{"isa": "any", "kind": "artifact", "value": "é/🚀"}]
+        document = json.dumps(requests, ensure_ascii=False)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            for encoding in ("utf-8-sig", "utf-16", "utf-16-le", "utf-16-be", "utf-32", "utf-32-le", "utf-32-be"):
+                with self.subTest(encoding=encoding):
+                    path.write_bytes(document.encode(encoding))
+                    with self.assertRaises(ValueError):
+                        read_batch(path)
+                    path.write_bytes(document.encode("utf-8"))
+                    self.assertEqual(read_batch(path), requests)
