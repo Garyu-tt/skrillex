@@ -83,6 +83,21 @@ def verify(forms):
         modrm = word[opcode_index + 1]
         if word[opcode_index] != opcode or (modrm >> 6 != 3) != memory:
             raise ValueError(f"{asm}: unexpected opcode or operand")
+        # ADD fixtures use destination 0, source1 1 and source2 2/10
+        # or a displacement-free [rax]/[r8]. Check the exact operands,
+        # including inverted extension and vvvv bits, not merely MOD.
+        if expected_w is None:
+            if modrm != (0x00 if memory else 0xc2):
+                raise ValueError(f"{asm}: unexpected ADD ModRM")
+            if prefix == 0x62:
+                valid = (word[1] & 0xf0 == 0xf0 and word[2] & 0x78 == 0x70
+                         and word[3] & 0x08 == 0x08)
+            elif prefix == 0xc4:
+                valid = word[1] & 0xe0 == 0xc0 and word[2] & 0x78 == 0x70
+            else:
+                valid = word[1] & 0xf8 == 0xf0
+            if not valid:
+                raise ValueError(f"{asm}: unexpected ADD register extensions or vvvv")
         # Lane fixtures use register-direct or [r8] without SIB/displacement.
         if expected_w is not None and word[opcode_index + 2] != 1:
             raise ValueError(f"{asm}: unexpected lane immediate")
