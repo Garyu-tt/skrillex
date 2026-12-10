@@ -701,3 +701,37 @@ class FamilySelectors(unittest.TestCase):
                         build_queue([], {}, [], registry, {}, "runtime-a")
         self.assertEqual(lookup("66 c1 eb 04", REGISTRY), ["amd64.group2.immediate-register"])
         self.assertEqual(lookup("90", {**REGISTRY, "families": []}), [])
+
+
+class FamilyReportMetadata(unittest.TestCase):
+    def test_refuse_invalid_reporting_metadata_before_archive(self):
+        cases = {
+            "candidate_prs": [None, {}, "1", 1, [True], [1.0], [0], [-1], [1, 1], [[]]],
+            "admission": [None, 1, True, [], {}, "", " ", " padded", "trailing "],
+        }
+        for key, values in cases.items():
+            for missing, value in [(False, v) for v in values] + [(True, None)]:
+                with self.subTest(key=key, missing=missing, value=value):
+                    registry = copy.deepcopy(REGISTRY)
+                    if missing:
+                        del registry["families"][0][key]
+                    else:
+                        registry["families"][0][key] = value
+                    with patch("tools.factory_intake.read") as reader:
+                        with self.assertRaisesRegex(ValueError, "family (candidate PR list|admission reason)"):
+                            audit(Path("."), Path("unused"), registry)
+                        reader.assert_not_called()
+                    with self.assertRaisesRegex(ValueError, "family (candidate PR list|admission reason)"):
+                        lookup("66 c1 eb 04", registry)
+                    with self.assertRaisesRegex(ValueError, "family (candidate PR list|admission reason)"):
+                        build_queue([], {}, [], registry, {}, "runtime-a")
+
+    def test_valid_candidate_list_is_preserved_without_admission(self):
+        req = {"isa": "amd64", "kind": "opcode", "value": "66 c1 eb 04"}
+        for prs in ([], [147], [147, 266]):
+            registry = copy.deepcopy(REGISTRY)
+            registry["families"][0]["candidate_prs"] = prs
+            plan = build_queue([req], {}, [], registry, {}, "runtime-a")
+            self.assertEqual(plan["tasks"][0]["candidate_prs"], prs)
+            self.assertFalse(plan["tasks"][0]["runtime_admitted"])
+            self.assertEqual(plan["runtime_admitted"], 0)
