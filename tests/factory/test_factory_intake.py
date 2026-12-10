@@ -127,3 +127,20 @@ class BatchQueue(unittest.TestCase):
                 self.plan([request])
         with self.assertRaises(ValueError):
             self.plan([{}] * 10001)
+
+
+class NarrowShiftSelectorMatrix(unittest.TestCase):
+    def test_narrow_group2_prefix_and_modrm_matrix(self):
+        family = "amd64.group2.narrow-register-one-cl"
+        for op in (0xd0, 0xd1, 0xd2, 0xd3):
+            for prefix in ([], [0x66]):
+                for rex in (None, *range(0x40, 0x50)):
+                    for mod in range(4):
+                        for group in range(8):
+                            code = bytes(prefix + ([] if rex is None else [rex]) +
+                                         [op, (mod << 6) | (group << 3)])
+                            byte_form = op in (0xd0, 0xd2) and not prefix
+                            word_form = op in (0xd1, 0xd3) and bool(prefix) and (rex is None or rex < 0x48)
+                            expected = [family] if mod == 3 and group in (4, 5, 7) and (byte_form or word_form) else []
+                            with self.subTest(code=code.hex()):
+                                self.assertEqual(lookup(code.hex(), REGISTRY), expected)
