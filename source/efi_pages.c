@@ -105,6 +105,12 @@ uint64_t skr_efi_free_pages(SkrEfiPages *pages, uint64_t address, uint64_t count
     return 0;
 }
 
+/* The spans are individually valid, but overlapping outputs cannot hold
+ * independent results. Compare offsets without forming an overflowing end. */
+static int overlap(uint64_t a, size_t an, uint64_t b, size_t bn) {
+    return a <= b ? b-a < an : a-b < bn;
+}
+
 uint64_t skr_efi_get_memory_map(const SkrEfiPages *pages,
                                 uint64_t size, uint64_t map, uint64_t key,
                                 uint64_t stride, uint64_t version) {
@@ -124,6 +130,12 @@ uint64_t skr_efi_get_memory_map(const SkrEfiPages *pages,
     uint8_t *dst = writable(machine, map, used), *key_out = writable(machine, key, 8);
     uint8_t *stride_out = writable(machine, stride, 8), *version_out = writable(machine, version, 4);
     if (!dst || !key_out || !stride_out || !version_out) return EFI_ERROR(INVALID);
+    const uint64_t addresses[] = {size, map, key, stride, version};
+    const size_t lengths[] = {8, used, 8, 8, 4};
+    for (unsigned i = 0; i < 5; ++i)
+        for (unsigned j = i+1; j < 5; ++j)
+            if (overlap(addresses[i], lengths[i], addresses[j], lengths[j]))
+                return EFI_ERROR(INVALID);
     memset(dst,0,used);
     used = 0;
     for (unsigned first = 0; first < pages->count;) {
