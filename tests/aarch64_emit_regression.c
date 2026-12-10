@@ -726,27 +726,49 @@ static void stateful_signed_less_fixture(void) {
         dispatch_to(&p, 0x2000);
         size_t size;
         uint8_t *code = emit_machine_code(&p, &size);
+        /* Fixed words independently assembled for Cortex-A57; check on host too. */
+        const uint32_t narrow8[] = {0x13001d29, 0x13001d4a, 0x6b0a013f, 0x1a9fa7eb};
+        const uint32_t narrow16[] = {0x13003d29, 0x13003d4a, 0x6b0a013f, 0x1a9fa7eb};
+        const uint32_t wide32[] = {0x6b0a013f, 0x1a9fa7eb};
+        const uint32_t wide64[] = {0xeb0a013f, 0x1a9fa7eb};
+        const uint32_t *words = width == 8 ? narrow8 : width == 16 ? narrow16 :
+                                width == 32 ? wide32 : wide64;
+        expect_word_sequence(code, size, words, width < 32 ? 4 : 2);
 #if defined(__aarch64__) && defined(__linux__)
         ExecutableMachine executable = prepare_generated_machine(code, size);
 #endif
         const uint64_t sign = UINT64_C(1) << (width - 1);
         const uint64_t mask = UINT64_MAX >> (64 - width);
         const uint64_t edges[] = {0, 1, sign - 1, sign, sign + 1, mask - 1, mask};
-        unsigned count = width == 8 ? 256 : sizeof edges / sizeof edges[0];
-        for (unsigned i = 0; i < count; ++i) for (unsigned j = 0; j < count; ++j) {
-            uint64_t lhs = width == 8 ? i : edges[i];
-            uint64_t rhs = width == 8 ? j : edges[j];
-            UsirMachine reference = {.registers = {lhs | ~mask, rhs}, .flags = 0x55, .defined_flags = 0x7f};
+        /* Preserve the original exhaustive i8 matrix; exercise all upper-bit
+         * contamination combinations and both incoming sign states at edges. */
+        const uint64_t flag = UINT64_C(1) << USIR_FLAG_SIGN;
+        for (unsigned variant = 0; variant < 8; ++variant) {
+            const unsigned pollution = (variant ^ 1u) & 3u;
+            const uint64_t initial_flags = (UINT64_C(0x55) & ~flag) | ((variant & 4u) ? 0 : flag);
+            const int exhaustive = width == 8 && variant == 0;
+            const unsigned count = exhaustive ? 256 : sizeof edges / sizeof edges[0];
+            for (unsigned i = 0; i < count; ++i) for (unsigned j = 0; j < count; ++j) {
+                uint64_t lhs = exhaustive ? i : edges[i];
+                uint64_t rhs = exhaustive ? j : edges[j];
+                uint64_t lhs_register = lhs | ((pollution & 1u) ? ~mask : 0);
+                uint64_t rhs_register = rhs | ((pollution & 2u) ? ~mask : 0);
+                UsirMachine reference = {.registers = {lhs_register, rhs_register},
+                                         .flags = initial_flags, .defined_flags = 0x7f};
 #if defined(__aarch64__) && defined(__linux__)
-            UsirMachine generated = reference;
+                UsirMachine generated = reference;
 #endif
-            int expected = ((lhs ^ rhs) & sign) ? (lhs & sign) != 0 : lhs < rhs;
-            assert(usir_execute(&p, &reference, NULL) == USIR_STATUS_OK);
-            assert(((reference.flags >> USIR_FLAG_SIGN) & 1u) == (unsigned)expected);
+                int expected = ((lhs ^ rhs) & sign) ? (lhs & sign) != 0 : lhs < rhs;
+                assert(usir_execute(&p, &reference, NULL) == USIR_STATUS_OK);
+                assert(reference.flags == ((initial_flags & ~flag) | (expected ? flag : 0)));
+                assert(reference.defined_flags == 0x7f);
+                assert(reference.registers[0] == lhs_register);
+                assert(reference.registers[1] == rhs_register);
 #if defined(__aarch64__) && defined(__linux__)
-            assert(executable.function(&generated) == USIR_STATUS_OK);
-            assert_machine_equal(&generated, &reference);
+                assert(executable.function(&generated) == USIR_STATUS_OK);
+                assert_machine_equal(&generated, &reference);
 #endif
+            }
         }
 #if defined(__aarch64__) && defined(__linux__)
         release_generated_machine(&executable);
