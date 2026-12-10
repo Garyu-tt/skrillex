@@ -1034,3 +1034,49 @@ class AluCatalogTests(unittest.TestCase):
                 read_catalog_text(catalog)
             catalog.write_bytes(b'{}')
             self.assertEqual(read_catalog_text(catalog), '{}')
+
+    def test_oracle_catalog_refuses_detectable_changes(self):
+        import os
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from check_a64_alu_catalog import read_catalog_text
+        with TemporaryDirectory() as directory:
+            catalog = Path(directory) / 'catalog.json'
+            replacement = Path(directory) / 'replacement.json'
+            original, other = b'{"a":1}', b'{"a":2}'
+            real_open, real_fstat = os.open, os.fstat
+            for mode in ('replace-before-open', 'grow', 'shrink', 'rewrite', 'replace-after-open'):
+                with self.subTest(mode=mode):
+                    catalog.write_bytes(original)
+                    replacement.write_bytes(other)
+                    def open_file(path, flags):
+                        if mode == 'replace-before-open':
+                            os.replace(replacement, catalog)
+                        return real_open(path, flags)
+                    first = True
+                    def stat_file(fd):
+                        nonlocal first
+                        snapshot = real_fstat(fd)
+                        if first:
+                            first = False
+                            if mode == 'grow':
+                                catalog.write_bytes(original + b' ')
+                            elif mode == 'shrink':
+                                catalog.write_bytes(b'{}')
+                            elif mode == 'rewrite':
+                                catalog.write_bytes(other)
+                                os.utime(catalog, ns=(snapshot.st_atime_ns, snapshot.st_mtime_ns + 2_000_000_000))
+                            elif mode == 'replace-after-open':
+                                os.replace(replacement, catalog)
+                        return snapshot
+                    # Windows may prohibit replacing an open file. Test descriptor/path
+                    # replacement after opening only on POSIX.
+                    if mode == 'replace-after-open' and os.name == 'nt':
+                        continue
+                    with patch('os.open', side_effect=open_file), patch('os.fstat', side_effect=stat_file), patch('os.close', wraps=os.close) as close:
+                        with self.assertRaisesRegex(ValueError, 'ALU catalog changed during read'):
+                            read_catalog_text(catalog)
+                        close.assert_called_once()
+                    catalog.write_bytes(original)
+                    self.assertEqual(read_catalog_text(catalog), original.decode())
