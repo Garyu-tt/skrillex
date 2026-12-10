@@ -1161,3 +1161,28 @@ class BatchByteEncodingPrecedence(unittest.TestCase):
                 path.write_bytes(valid)
                 with patch("tools.factory_intake.MAX_BATCH_BYTES", limit):
                     self.assertEqual(read_batch(path), requests)
+
+
+class SelectorScalarLength(unittest.TestCase):
+    def test_unicode_scalar_limit_matches_direct_and_batch_selectors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            for isa, kind in (("rv64", "helper"), ("any", "artifact")):
+                for char in ("é", "界", "🚀"):
+                    for length in (4095, 4096, 4097):
+                        value = char * length
+                        request = {"isa": isa, "kind": kind, "value": value}
+                        with self.subTest(isa=isa, char=char, length=length, mode="direct"):
+                            if length <= 4096:
+                                self.assertEqual(normalize_selector(isa, kind, value), value)
+                            else:
+                                with self.assertRaises(ValueError):
+                                    normalize_selector(isa, kind, value)
+                        for escaped in (False, True):
+                            with self.subTest(isa=isa, char=char, length=length, escaped=escaped):
+                                path.write_text(json.dumps([request], ensure_ascii=escaped), encoding="utf-8")
+                                if length <= 4096:
+                                    self.assertEqual(read_batch(path), [request])
+                                else:
+                                    with self.assertRaisesRegex(ValueError, "^request value$"):
+                                        read_batch(path)
