@@ -20,13 +20,17 @@ def require(condition, message):
     if not condition:
         raise ValueError(message)
 
+def unicode_scalars(value):
+    return not any(0xD800 <= ord(c) <= 0xDFFF for c in value)
+
+
 def validate_requests(requests):
     require(isinstance(requests, list) and len(requests) <= 10000, "batch size")
     for req in requests:
         require(isinstance(req, dict) and set(req) == {"isa", "kind", "value"}, "request fields")
         require(all(isinstance(req[k], str) and req[k] and len(req[k]) <= 4096
                     for k in ("isa", "kind", "value")), "request value")
-        require(not any(0xD800 <= ord(c) <= 0xDFFF for value in req.values() for c in value),
+        require(all(unicode_scalars(value) for value in req.values()),
                 "batch request strings must contain valid Unicode scalar values")
 
 
@@ -114,6 +118,7 @@ def helper_index(cov):
 def validate_helper(name):
     require(isinstance(name, str) and 0 < len(name) <= 4096 and "\0" not in name,
             "invalid helper query")
+    require(unicode_scalars(name), "invalid helper query")
 
 
 def lookup_helper(name, index):
@@ -127,6 +132,7 @@ def validate_artifact(name):
     require(isinstance(name, str) and 0 < len(name) <= 4096 and "\0" not in name and not name.startswith("/") and
             all(part not in ("", ".", "..") for part in name.split("/")),
             "invalid artifact query")
+    require(unicode_scalars(name), "invalid artifact query")
 
 
 def normalize_selector(isa, kind, value):
