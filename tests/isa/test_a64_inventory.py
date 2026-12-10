@@ -1420,3 +1420,28 @@ class AluCatalogTests(unittest.TestCase):
                 verify({'forms': forms}, code, code)
             self.assertEqual(output.getvalue(), '')
             self.assertEqual(run(rows + extras), expected)
+
+    def test_oracle_unicode_walk_uses_depth_not_width(self):
+        import tracemalloc
+        from check_a64_alu_catalog import require_unicode_scalars
+        good = [{'meta': ['é', '😀', 1, None, True]}] * 100_000
+        # Measure only traversal allocations, not the catalog itself.
+        if tracemalloc.is_tracing():
+            require_unicode_scalars(good)
+        else:
+            tracemalloc.start()
+            try:
+                require_unicode_scalars(good)
+                peak = tracemalloc.get_traced_memory()[1]
+            finally:
+                tracemalloc.stop()
+            self.assertLess(peak, 256 * 1024)
+        for bad in ('\ud800', {'\udfff': 1}, {'key': ['\ud800']}, {'key': {'\udfff': 'ok'}}):
+            with self.subTest(bad=repr(bad)):
+                with self.assertRaisesRegex(ValueError, 'invalid catalog Unicode string'):
+                    require_unicode_scalars({'forms': good[:1], 'metadata': bad})
+                require_unicode_scalars(good[:1])
+        deep = 'ok'
+        for _ in range(2000):
+            deep = [deep]
+        require_unicode_scalars(deep)
