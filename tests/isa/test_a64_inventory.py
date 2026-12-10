@@ -78,7 +78,7 @@ class AluCatalogTests(unittest.TestCase):
         words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
                  0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
         code = b''.join(word.to_bytes(4, 'little') for word in words)
-        rows = [{'path': [name], 'id': 'synthetic-' + name,
+        rows = [{'path': [name], 'id': f'a64:{word:024x}',
                  'fixed_bits': {'mask': 0xffffffff, 'value': word},
                  'target_state': 'unclassified'}
                 for (name, _), word in zip(cases(), words)]
@@ -111,7 +111,7 @@ class AluCatalogTests(unittest.TestCase):
         words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
                  0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
         code = b''.join(word.to_bytes(4, 'little') for word in words)
-        rows = [{'path': [name], 'id': 'synthetic-' + name,
+        rows = [{'path': [name], 'id': f'a64:{word:024x}',
                  'fixed_bits': {'mask': 0xffffffff, 'value': word},
                  'target_state': 'unclassified'}
                 for (name, _), word in zip(cases(), words)]
@@ -146,7 +146,7 @@ class AluCatalogTests(unittest.TestCase):
         words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
                  0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
         code = b''.join(word.to_bytes(4, 'little') for word in words)
-        rows = [{'path': [name], 'id': 'synthetic-' + name,
+        rows = [{'path': [name], 'id': f'a64:{word:024x}',
                  'fixed_bits': {'mask': 0xffffffff, 'value': word},
                  'target_state': 'unclassified'}
                 for (name, _), word in zip(cases(), words)]
@@ -188,7 +188,7 @@ class AluCatalogTests(unittest.TestCase):
         words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
                  0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
         code = b''.join(word.to_bytes(4, 'little') for word in words)
-        rows = [{'path': ['A64', name], 'id': 'synthetic-' + name,
+        rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
                  'fixed_bits': {'mask': 0xffffffff, 'value': word},
                  'target_state': 'unclassified'}
                 for (name, _), word in zip(cases(), words)]
@@ -211,3 +211,28 @@ class AluCatalogTests(unittest.TestCase):
                 with self.subTest(duplicate=name), self.assertRaisesRegex(ValueError, name):
                     verify({'forms': [*rows, dict(row)]}, code, code)
             verify(catalog, code, code)
+
+    def test_selected_form_ids_have_canonical_importer_format(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from check_a64_alu_catalog import cases, verify
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        code = b''.join(word.to_bytes(4, 'little') for word in words)
+        rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        bad_ids = ('a64:' + '0' * 23, 'a64:' + '0' * 25, 'a64:' + 'g' * 24,
+                   'a64:' + 'A' * 24, 'x64:' + '0' * 24, 'a64:' + '0' * 24 + '\n',
+                   ' a64:' + '0' * 24, 'a64:' + '0' * 12 + ' ' + '0' * 11,
+                   'a64:' + '0' * 12 + '\0' + '0' * 11, 'a64:' + '0' * 23 + 'é')
+        with redirect_stdout(StringIO()):
+            verify({'forms': rows}, code, code)
+            for i, row in enumerate(rows):
+                for bad in bad_ids:
+                    with self.subTest(name=row['path'][-1], bad=bad):
+                        mutated = [dict(r, id=bad) if j == i else r for j, r in enumerate(rows)]
+                        with self.assertRaisesRegex(ValueError, 'form ID'):
+                            verify({'forms': mutated}, code, code)
+            verify({'forms': rows}, code, code)
