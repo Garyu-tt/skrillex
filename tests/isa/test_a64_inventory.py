@@ -1368,3 +1368,49 @@ class AluCatalogTests(unittest.TestCase):
                 run({'path': ['A64', name]})
             self.assertEqual(str(caught.exception), label + ': missing, invalid or duplicate form ID')
         self.assertEqual(run({'path': ['A64', 'x' * 100_000], 'id': 'a64:' + 'f' * 24}), expected)
+
+    def test_cli_bounds_invalid_form_id_diagnostics(self):
+        import json
+        import os
+        import subprocess
+        import sys
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from check_a64_alu_catalog import cases
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog, binary = root / 'catalog.json', root / 'code.bin'
+            binary.write_bytes(b''.join(word.to_bytes(4, 'little') for word in words))
+            script = Path(__file__).with_name('check_a64_alu_catalog.py')
+            for encoding in ('utf-8', 'ascii:strict'):
+                env = dict(os.environ, PYTHONIOENCODING=encoding)
+                def run(extra=None):
+                    catalog.write_text(json.dumps({'forms': rows + ([] if extra is None else [extra])}), encoding='utf-8')
+                    return subprocess.run([sys.executable, str(script), str(catalog), str(binary), str(binary)],
+                                          capture_output=True, check=False, timeout=10, env=env)
+                first = run()
+                self.assertEqual(first.returncode, 0, first.stderr)
+                self.assertEqual(first.stderr, b'')
+                for char, kind in (('x', 'missing'), ('é', 'invalid'), ('🚀', 'duplicate')):
+                    with self.subTest(encoding=encoding, character=char, kind=kind):
+                        row = {'path': ['A64', char * 1024]}
+                        if kind != 'missing':
+                            row['id'] = 'invalid' if kind == 'invalid' else rows[0]['id']
+                        result = run(row)
+                        self.assertEqual(result.returncode, 1)
+                        self.assertEqual(result.stdout, b'')
+                        self.assertEqual(result.stderr.strip(), b'ValueError: form 10: missing, invalid or duplicate form ID')
+                valid = run({'path': ['A64', '🚀' * 1024], 'id': 'a64:' + 'f' * 24})
+                self.assertEqual(valid.returncode, 0, valid.stderr)
+                self.assertEqual(valid.stdout, first.stdout)
+                self.assertEqual(valid.stderr, b'')
+                retry = run()
+                self.assertEqual(retry.returncode, 0, retry.stderr)
+                self.assertEqual(retry.stdout, first.stdout)
+                self.assertEqual(retry.stderr, b'')
