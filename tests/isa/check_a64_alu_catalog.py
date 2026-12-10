@@ -71,4 +71,4 @@ if __name__ == "__main__":
         print(".text", *(line for _, line in cases()), sep="\n")
     else:
         catalog, emitted, assembled = map(Path, sys.argv[1:])
-        verify(json.loads(catalog.read_bytes(), object_pairs_hook=unique_json_object, parse_constant=reject_json_constant), emitted.read_bytes(), assembled.read_bytes())
+        verify(json.loads(catalog.read_text(encoding="utf-8"), object_pairs_hook=unique_json_object, parse_constant=reject_json_constant), emitted.read_bytes(), assembled.read_bytes())
