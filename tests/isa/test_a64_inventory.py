@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+import itertools
 import unittest
 from tools.isa.import_a64 import fixed_bits, inventory
 
@@ -57,6 +58,29 @@ class A64Tests(unittest.TestCase):
                         encoding(0, "1?", "00"), encoding(0, "11", "0")):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 fixed_bits([parent, invalid])
+
+    def test_fixed_bits_overlap_matrix(self):
+        def encoding(bit, digit, soft):
+            return {"values": [{"range": {"start": bit, "width": 1},
+                                "value": {"value": f"'{digit}'"},
+                                "should_be_mask": {"value": f"'{soft}'"}}]}
+
+        # A bit is required only by non-advisory concrete declarations.
+        # Check both parent/child orders and each position, including bit 31.
+        for bit in range(32):
+            for a, b in itertools.product(itertools.product("01x", "01"), repeat=2):
+                hard = {int(d) for d, s in (a, b) if d != "x" and s == "0"}
+                for fields in ([encoding(bit, *a), encoding(bit, *b)],
+                               [encoding(bit, *b), encoding(bit, *a)]):
+                    with self.subTest(bit=bit, fields=fields):
+                        if len(hard) > 1:
+                            with self.assertRaisesRegex(ValueError, "contradictory inherited"):
+                                fixed_bits(fields)
+                        else:
+                            self.assertEqual(fixed_bits(fields), {
+                                "mask": (1 << bit) if hard else 0,
+                                "value": (1 << bit) if hard == {1} else 0,
+                            })
 
     def test_bad_root(self):
         data=fixture()
