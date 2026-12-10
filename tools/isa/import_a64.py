@@ -6,6 +6,7 @@ Inventory is not a decoder or an assertion of Cortex-A57 availability.
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 import subprocess
 
@@ -26,6 +27,30 @@ def ruled_out(condition, excluded):
         right = ruled_out(condition["right"], excluded)
         return (left or right) if condition["op"] == "&&" else (left and right)
     return False
+
+
+def fixed_bits(encodings):
+    """Return necessary fixed opcode bits. Feature and operand predicates still apply."""
+    mask = value = 0
+    for encoding in encodings:
+        for field in encoding["values"]:
+            start, width = field["range"]["start"], field["range"]["width"]
+            pattern = field["value"]["value"]
+            advisory = field["should_be_mask"]["value"]
+            if not (0 <= start < start + width <= 32
+                    and re.fullmatch(f"'[01x]{{{width}}}'", pattern)
+                    and re.fullmatch(f"'[01]{{{width}}}'", advisory)):
+                raise ValueError(f"invalid A64 encoding range or bit pattern: {field}")
+            for offset, (digit, soft) in enumerate(zip(pattern[1:-1], advisory[1:-1])):
+                if digit == "x" or soft == "1":
+                    continue
+                bit = 1 << (start + width - 1 - offset)
+                if mask & bit and bool(value & bit) != (digit == "1"):
+                    raise ValueError("contradictory inherited A64 encoding")
+                mask |= bit
+                if digit == "1":
+                    value |= bit
+    return {"mask": mask, "value": value}
 
 
 def inventory(document, profile):
@@ -59,6 +84,7 @@ def inventory(document, profile):
                 raise ValueError("duplicate A64 identity " + uid)
             seen.add(uid)
             rows.append({"id":uid, **identity,
+                         "fixed_bits":fixed_bits(encodings),
                          "assembly":node.get("assembly"),
                          "assertions":node.get("assertions"),
                          "metadata":{k:v for k,v in node.items() if k not in
