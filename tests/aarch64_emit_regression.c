@@ -574,7 +574,7 @@ static void stateful_rejection_fixture(void) {
                        opcode == USIR_OP_LOAD ||
                        opcode == USIR_OP_STORE ||
                        opcode == USIR_OP_DISPATCH ||
-                       opcode == USIR_OP_DISPATCH_IF;
+                       opcode == USIR_OP_DISPATCH_IF || opcode == USIR_OP_RAISE;
         assert(skr_aarch64_machine_opcode_is_supported(
                    (UsirOpcode)opcode) == expected);
     }
@@ -1307,6 +1307,45 @@ static void stateful_memory_constant_store_fixture(void) {
     }
 }
 
+static void stateful_raise_fixture(void) {
+    static const uint32_t codes[] = {0, 6, 13, 14, 255, 0x10000, 0xdeadbeef, UINT32_MAX};
+    for (size_t i = 0; i < sizeof codes / sizeof codes[0]; ++i) {
+        for (unsigned load = 0; load <= 1; ++load) {
+            UsirProgram program;
+            usir_program_init(&program);
+            if (load) {
+                UsirValue addr = constant(&program, usir_type_integer(64), 0);
+                UsirValue byte = usir_emit_value(&program, USIR_OP_LOAD, usir_type_integer(8),
+                                                 &addr, 1, 0, 0);
+                assert(byte);
+            }
+            assert(usir_emit_effect(&program, USIR_OP_RAISE, NULL, 0, 0, codes[i]) == USIR_STATUS_OK);
+            size_t size;
+            uint8_t *code = emit_machine_code(&program, &size);
+            uint8_t backing = 42;
+            for (unsigned mapped = 0; mapped <= 1; ++mapped) {
+                UsirMachine reference = {.exception = 123, .next_pc = UINT64_MAX,
+                    .flags = 13, .defined_flags = 15, .registers = {0xaa},
+                    .memory = mapped ? &backing : NULL, .memory_size = 1};
+#if defined(__aarch64__) && defined(__linux__)
+                UsirMachine generated = reference;
+#endif
+                int fault = load && !mapped;
+                UsirStatus status = fault ? USIR_STATUS_MEMORY_FAULT : USIR_STATUS_OK;
+                assert(usir_execute(&program, &reference, NULL) == status);
+                assert(reference.exception == (fault ? 0 : codes[i]));
+                assert(reference.exited == !fault && reference.next_pc == UINT64_MAX);
+#if defined(__aarch64__) && defined(__linux__)
+                assert(execute_generated_machine(code, size, &generated) == status);
+                assert_machine_equal(&generated, &reference);
+#endif
+            }
+            free(code);
+            usir_program_free(&program);
+        }
+    }
+}
+
 static void stateful_memory_fault_fixture(void) {
     typedef struct MemoryFaultCase {
         uint32_t address;
@@ -1643,6 +1682,7 @@ int main(void) {
     stateful_memory_success_fixture();
     stateful_memory_constant_store_fixture();
     stateful_memory_fault_fixture();
+    stateful_raise_fixture();
     stateful_spill_fixture();
 #if defined(__aarch64__) && defined(__linux__)
     randomized_alu_fixture();

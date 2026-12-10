@@ -143,6 +143,7 @@ int skr_aarch64_machine_opcode_is_supported(UsirOpcode opcode) {
     case USIR_OP_STORE:
     case USIR_OP_DISPATCH:
     case USIR_OP_DISPATCH_IF:
+    case USIR_OP_RAISE:
         return 1;
     default:
         return 0;
@@ -575,6 +576,9 @@ static SkrAarch64EmitStatus preflight_machine(
             plan->has_memory_fault_exit = 1;
             break;
         }
+        case USIR_OP_RAISE:
+            emitted = constant_word_count(instruction->auxiliary, 32) + 5 + plan->adjust_words;
+            break;
         case USIR_OP_DISPATCH:
             if (!scalar_width(
                     value_type(program, instruction->inputs[0])))
@@ -1300,6 +1304,18 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
         case USIR_OP_STORE:
             emit_machine_store(output, &offset, program, instruction, &plan);
             break;
+        case USIR_OP_RAISE: {
+            UsirInstruction code = {.type = usir_type_integer(32), .result = 9,
+                                    .immediate = instruction->auxiliary};
+            emit_constant(output, &offset, &code);
+            emit_word(output, &offset, memory_unsigned_word(UINT32_C(0xb9000000),
+                      9, 17, AARCH64_MACHINE_EXCEPTION_OFFSET, 2));
+            emit_word(output, &offset, UINT32_C(0x5280002a)); /* movz w10,#1 */
+            emit_word(output, &offset, memory_unsigned_word(UINT32_C(0xb9000000),
+                      10, 17, AARCH64_MACHINE_EXITED_OFFSET, 2));
+            emit_machine_success_epilogue(output, &offset, &plan);
+            break;
+        }
         case USIR_OP_DISPATCH:
             emit_machine_dispatch(output, &offset, instruction, &plan);
             break;
