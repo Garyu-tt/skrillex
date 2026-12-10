@@ -59,12 +59,17 @@ def verify(catalog, emitted, assembled):
     if not isinstance(catalog, dict) or not isinstance(catalog.get("forms"), list):
         raise ValueError("invalid forms catalog")
     by_name = {}
+    selected_names = {name for name, _ in cases()}
+    unselected_ids = set()
     for index, row in enumerate(catalog["forms"]):
         path = row.get("path") if isinstance(row, dict) else None
         if (not isinstance(path, list) or not path
                 or any(not isinstance(part, str) or not part.strip() for part in path)):
             raise ValueError(f"form {index}: invalid path")
         by_name.setdefault(path[-1], []).append(row)
+        form_id = row.get("id")
+        if path[-1] not in selected_names and isinstance(form_id, str):
+            unselected_ids.add(form_id)
     seen_ids = set()
     evidence = []
     for index, (name, _) in enumerate(cases()):
@@ -83,7 +88,7 @@ def verify(catalog, emitted, assembled):
                 or row.get("target_state") != "unclassified"):
             raise ValueError(f"{name}: incompatible profile or fixed bits")
         form_id = row.get("id")
-        if not isinstance(form_id, str) or not re.fullmatch(r"a64:[0-9a-f]{24}", form_id) or form_id in seen_ids:
+        if not isinstance(form_id, str) or not re.fullmatch(r"a64:[0-9a-f]{24}", form_id) or form_id in seen_ids or form_id in unselected_ids:
             raise ValueError(f"{name}: missing, invalid or duplicate form ID")
         seen_ids.add(form_id)
         evidence.append(f"{form_id} {name} {word:08x}")
