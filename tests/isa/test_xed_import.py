@@ -21,6 +21,7 @@ from tools.isa.xed_model import (
     canonical_json_bytes,
     normalize_record,
     parse_records,
+    require_source_lock,
 )
 
 
@@ -47,6 +48,21 @@ def empty_support() -> dict[str, object]:
 
 def missing_stage() -> dict[str, object]:
     return {"state": "missing", "evidence": []}
+
+
+class XedSourceLockTests(unittest.TestCase):
+    def test_source_lock_url_and_scope(self):
+        for key, values in (
+            ("url", [None, 1, [], {}, "", "https://github.com/intelxed/xed/",
+                     "https://github.com/example/xed", "http://github.com/intelxed/xed"]),
+            ("default_scope", [None, True, 1, [], {}, "", "BASE"]),
+        ):
+            for value in values:
+                with self.subTest(key=key, value=value), self.assertRaises(XedFormatError):
+                    require_source_lock(dict(SOURCE, **{key: value}), Path("lock.json"))
+        for scope in ("base", "all"):
+            expected = dict(SOURCE, default_scope=scope)
+            self.assertEqual(require_source_lock(expected, Path("lock.json")), expected)
 
 
 class XedParserTests(unittest.TestCase):
