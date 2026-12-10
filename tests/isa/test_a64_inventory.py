@@ -87,3 +87,28 @@ class A64Tests(unittest.TestCase):
                 doc = fixture()
                 doc["instructions"][0]["children"][0]["condition"] = condition
                 self.assertEqual(inventory(doc, profile)["forms"][0]["target_state"], state)
+
+    def test_inherited_exclusion_does_not_hide_malformed_predicates(self):
+        excluded = {"_type": "AST.Function", "name": "IsFeatureImplemented",
+                    "arguments": [{"_type": "AST.Identifier", "value": "FEAT_SVE"}]}
+        profile = {"capability_policy": {"excluded": ["SVE"]}}
+        for malformed in (False, [], {"_type": "AST.BinaryOp", "op": "&&", "left": excluded}):
+            for first, second in ((0, 1), (0, 2), (1, 2)):
+                for reverse in (False, True):
+                    with self.subTest(malformed=malformed, first=first, second=second, reverse=reverse):
+                        doc = fixture()
+                        root = doc["instructions"][0]
+                        group = root["children"][0]
+                        nodes = [root, group, group["children"][0]]
+                        values = (malformed, excluded) if reverse else (excluded, malformed)
+                        nodes[first]["condition"], nodes[second]["condition"] = values
+                        with self.assertRaisesRegex(ValueError, "invalid AARCHMRS predicate"):
+                            inventory(doc, profile)
+        for other in ({"_type": "AST.Unknown"}, {"_type": "AST.Bool", "value": True}):
+            doc = fixture()
+            root = doc["instructions"][0]
+            root["condition"] = excluded
+            root["children"][0]["condition"] = other
+            row = inventory(doc, profile)["forms"][0]
+            self.assertEqual(row["target_state"], "excluded")
+            self.assertEqual(row["id"], inventory(doc, {})["forms"][0]["id"])
