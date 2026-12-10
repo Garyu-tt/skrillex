@@ -1100,3 +1100,31 @@ class BatchUnicodeScalars(unittest.TestCase):
             for ensure_ascii in (False, True):
                 path.write_text(json.dumps([request], ensure_ascii=ensure_ascii), encoding="utf-8")
                 self.assertEqual(read_batch(path), [request])
+
+
+class BatchDuplicateDiagnosticBounds(unittest.TestCase):
+    def test_long_duplicate_keys_have_bounded_printable_diagnostics(self):
+        keys = ("x" * 64, "x" * 65, "\x00" * 65, "\U0001f680" * 65,
+                "\U000e0001" * 65, "z" * 100000 + "PRIVATE-END")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            for key in keys:
+                quoted = json.dumps(key)
+                duplicate = "{" + quoted + ':"a",' + quoted + ':"b"}'
+                for raw in ("[" + duplicate + "]",
+                            '[{"isa":"rv64","kind":"helper","value":' + duplicate + "}]"):
+                    with self.subTest(length=len(key), prefix=repr(key[:4])):
+                        path.write_text(raw, encoding="utf-8")
+                        with self.assertRaises(ValueError) as raised:
+                            read_batch(path)
+                        expected = "duplicate batch field: " + repr(key[:64])
+                        if len(key) > 64:
+                            expected += " (truncated)"
+                        message = str(raised.exception)
+                        self.assertEqual(message, expected)
+                        self.assertTrue(message.isprintable())
+                        self.assertLessEqual(len(message.encode("utf-8")), 700)
+                        self.assertNotIn("PRIVATE-END", message)
+            request = {"isa": "any", "kind": "artifact", "value": "src/\U0001f680.txt"}
+            path.write_text(json.dumps([request]), encoding="utf-8")
+            self.assertEqual(read_batch(path), [request])
