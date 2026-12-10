@@ -273,3 +273,31 @@ class AluCatalogTests(unittest.TestCase):
         with redirect_stdout(StringIO()) as retry:
             verify(catalog, code, code)
         self.assertEqual(retry.getvalue(), expected)
+
+    def test_oracle_withholds_evidence_on_catalog_refusal(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from check_a64_alu_catalog import cases, verify
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        code = b''.join(word.to_bytes(4, 'little') for word in words)
+        rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        expected = ''.join(f"{row['id']} {row['path'][-1]} {word:08x}\n"
+                           for row, word in zip(rows, words))
+        for i, row in enumerate(rows):
+            others = rows[:i] + rows[i+1:]
+            for kind, mutated in (
+                    ('missing', others), ('duplicate', rows + [dict(row)]),
+                    ('profile', rows[:i] + [dict(row, target_state='excluded')] + rows[i+1:]),
+                    ('bits', rows[:i] + [dict(row, fixed_bits={'mask': 0xffffffff, 'value': words[i] ^ 1})] + rows[i+1:]),
+                    ('id', rows[:i] + [dict(row, id='invalid')] + rows[i+1:])):
+                with self.subTest(index=i, kind=kind), redirect_stdout(StringIO()) as out:
+                    with self.assertRaisesRegex(ValueError, row['path'][-1]):
+                        verify({'forms': mutated}, code, code)
+                    self.assertEqual(out.getvalue(), '')
+            with redirect_stdout(StringIO()) as retry:
+                verify({'forms': rows}, code, code)
+            self.assertEqual(retry.getvalue(), expected)
