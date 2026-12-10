@@ -38,7 +38,9 @@ def read_batch(path):
     def unique_fields(pairs):
         result = {}
         for key, value in pairs:
-            require(key not in result, "duplicate batch field: " + repr(key))
+            if key in result:
+                detail = repr(key) if len(key) <= 64 else "<oversized key>"
+                raise ValueError("duplicate batch field: " + detail)
             result[key] = value
         return result
     def reject_number(token):
