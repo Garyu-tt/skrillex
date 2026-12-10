@@ -687,3 +687,27 @@ class AluCatalogTests(unittest.TestCase):
                         retry = run(good)
                         self.assertEqual(retry.returncode, 0, retry.stderr)
                         self.assertEqual(retry.stdout, expected.stdout)
+
+    def test_fixed_bits_reject_noninteger_ranges_and_nonstring_patterns(self):
+        def encoding(start=0, width=1, pattern="'1'", advisory="'0'"):
+            return {"values": [{"range": {"start": start, "width": width},
+                                "value": {"value": pattern},
+                                "should_be_mask": {"value": advisory}}]}
+        for key in ('start', 'width'):
+            for invalid in (False, True, 0.0, 1.0, '1', None, [], {}):
+                with self.subTest(key=key, invalid=invalid):
+                    with self.assertRaisesRegex(ValueError, 'invalid A64 encoding range or bit pattern'):
+                        fixed_bits([encoding(**{key: invalid})])
+        for key in ('pattern', 'advisory'):
+            for invalid in (False, 1, None, [], {}, b"'1'"):
+                with self.subTest(key=key, invalid=invalid):
+                    with self.assertRaisesRegex(ValueError, 'invalid A64 encoding range or bit pattern'):
+                        fixed_bits([encoding(**{key: invalid})])
+        for start in range(32):
+            self.assertEqual(fixed_bits([encoding(start=start)]),
+                             {'mask': 1 << start, 'value': 1 << start})
+        self.assertEqual(fixed_bits([encoding(width=32, pattern="'" + '1' * 32 + "'",
+                                             advisory="'" + '0' * 32 + "'")]),
+                         {'mask': 0xffffffff, 'value': 0xffffffff})
+        self.assertEqual(fixed_bits([encoding(start=31, advisory="'1'")]),
+                         {'mask': 0, 'value': 0})
