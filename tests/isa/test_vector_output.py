@@ -44,5 +44,34 @@ class VectorOutputTest(unittest.TestCase):
         self.assertEqual(retry.getvalue(), good.getvalue())
 
 
+    def test_late_byte_failure_withholds_all_evidence(self):
+        from pathlib import Path
+        from unittest.mock import patch
+
+        forms = synthetic_forms()
+        good = StringIO()
+        with redirect_stdout(good):
+            verify(forms)
+        read_bytes = Path.read_bytes
+        # Last fixture is C4 VPINSRQ with a lane immediate at offset 5.
+        for offset, diagnostic in ((-11, "unexpected lane immediate"),
+                                   (-1, "unexpected nonzero bytes after instruction")):
+            with self.subTest(offset=offset):
+                def corrupt(path):
+                    data = bytearray(read_bytes(path))
+                    data[offset] ^= 1
+                    return bytes(data)
+
+                bad = StringIO()
+                with patch.object(Path, "read_bytes", corrupt), redirect_stdout(bad):
+                    with self.assertRaisesRegex(ValueError, diagnostic):
+                        verify(forms)
+                self.assertEqual(bad.getvalue(), "")
+        retry = StringIO()
+        with redirect_stdout(retry):
+            verify(forms)
+        self.assertEqual(retry.getvalue(), good.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
