@@ -348,3 +348,44 @@ class AluCatalogTests(unittest.TestCase):
                 retry = run(valid)
                 self.assertEqual(retry.returncode, 0, retry.stderr)
                 self.assertEqual(retry.stdout, expected)
+
+    def test_cli_rejects_nonstandard_json_constants_before_evidence(self):
+        import json
+        import subprocess
+        import sys
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from check_a64_alu_catalog import cases
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        code = b''.join(word.to_bytes(4, 'little') for word in words)
+        rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        valid = json.dumps({'forms': rows, 'metadata': 'TOKEN'})
+        expected = ''.join(f"{row['id']} {row['path'][-1]} {word:08x}\n"
+                           for row, word in zip(rows, words))
+        nested = json.dumps({'forms': rows[:-1] + [dict(rows[-1], metadata=['TOKEN'])]})
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog, binary = root / 'catalog.json', root / 'code.bin'
+            binary.write_bytes(code)
+            script = Path(__file__).with_name('check_a64_alu_catalog.py')
+            def run(content):
+                catalog.write_text(content, encoding='utf-8')
+                return subprocess.run([sys.executable, str(script), str(catalog), str(binary), str(binary)],
+                                      capture_output=True, text=True, check=False)
+            for template in (valid, nested):
+                for token in ('NaN', 'Infinity', '-Infinity'):
+                    with self.subTest(token=token, nested=template == nested):
+                        good = run(template.replace('"TOKEN"', json.dumps(token)))
+                        self.assertEqual(good.returncode, 0, good.stderr)
+                        self.assertEqual(good.stdout, expected)
+                        bad = run(template.replace('"TOKEN"', token))
+                        self.assertNotEqual(bad.returncode, 0)
+                        self.assertEqual(bad.stdout, '')
+                        self.assertIn('invalid catalog JSON constant: ' + token, bad.stderr)
+            retry = run(valid)
+            self.assertEqual(retry.returncode, 0, retry.stderr)
+            self.assertEqual(retry.stdout, expected)
