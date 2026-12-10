@@ -1289,6 +1289,59 @@ class AluCatalogTests(unittest.TestCase):
                         self.assertEqual(path.read_bytes(), data)
                         self.assertEqual(reader(path), expected)
 
+    def test_oracle_stream_context_failures_close_descriptor(self):
+        import errno
+        import os
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from check_a64_alu_catalog import read_catalog_text, read_fixture_bytes
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'input'
+            for reader, data, expected in (
+                (read_catalog_text, b'{"a":1}', '{"a":1}'),
+                (read_fixture_bytes, b'x' * 40, b'x' * 40),
+            ):
+                path.write_bytes(data)
+                for phase in ('enter', 'exit'):
+                    with self.subTest(reader=reader.__name__, phase=phase):
+                        injected = OSError(errno.EIO, 'injected context failure')
+                        real_fdopen, real_close = os.fdopen, os.close
+                        opened = []
+                        class FailingContext:
+                            def __init__(self, stream):
+                                self.stream = stream
+                            def __enter__(self):
+                                if phase == 'enter':
+                                    self.stream.close()
+                                    raise injected
+                                return self.stream.__enter__()
+                            def __exit__(self, *exc):
+                                self.stream.__exit__(*exc)
+                                raise injected
+                        def failing_fdopen(fd, *args, **kwargs):
+                            opened.append(fd)
+                            return FailingContext(real_fdopen(fd, *args, **kwargs))
+                        with patch('os.fdopen', side_effect=failing_fdopen), \
+                             patch('os.close', wraps=real_close) as closed:
+                            with self.assertRaises(OSError) as caught:
+                                reader(path)
+                            self.assertIs(caught.exception, injected)
+                            self.assertEqual(len(opened), 1)
+                            try:
+                                closed.assert_called_once_with(opened[0])
+                            finally:
+                                # Do not leak the descriptor even if the regression fails.
+                                try:
+                                    os.fstat(opened[0])
+                                except OSError as exc:
+                                    self.assertEqual(exc.errno, errno.EBADF)
+                                else:
+                                    real_close(opened[0])
+                                    self.fail('reader left its descriptor open')
+                        self.assertEqual(path.read_bytes(), data)
+                        self.assertEqual(reader(path), expected)
+
     def test_cli_bounds_duplicate_member_diagnostic(self):
         import json
         import subprocess
