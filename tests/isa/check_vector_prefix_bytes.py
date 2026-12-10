@@ -68,6 +68,24 @@ def verify(forms):
             pp, vl = payload & 3, (payload >> 2) & 1
         else:
             raise ValueError(f"{asm}: unexpected prefix")
+        # All fixtures use low ModRM.reg; C4 fixtures alone use extended r/m.
+        # Check inverted extension bits and the encoded first source independently.
+        if word[0] == 0xc5:
+            if word[1] & 0x80 != 0x80:
+                raise ValueError(f"{asm}: unexpected VEX.R")
+            source_payload = word[1]
+        elif word[0] == 0xc4:
+            if word[1] & 0xe0 != 0xc0:
+                raise ValueError(f"{asm}: unexpected VEX.RXB")
+            source_payload = word[2]
+        else:  # EVEX fixed low registers, no extended index or base
+            if word[1] & 0xf0 != 0xf0 or not (word[3] & 0x08):
+                raise ValueError(f"{asm}: unexpected EVEX register extension")
+            source_payload = word[2]
+        # VPEXTR reserves vvvv (all encoded ones); other fixtures use source 1.
+        expected_vvvv = 15 if name.startswith("VPEXTR") else 14
+        if (source_payload >> 3) & 15 != expected_vvvv:
+            raise ValueError(f"{asm}: unexpected encoded vvvv")
         expected_pp = {"VADDPS": 0, "VADDPD": 1, "VADDSS": 2, "VADDSD": 3,
                        "VPEXTRD": 1, "VPEXTRQ": 1, "VPINSRD": 1, "VPINSRQ": 1}[name]
         if pp != expected_pp:
