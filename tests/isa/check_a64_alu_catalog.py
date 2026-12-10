@@ -105,17 +105,23 @@ def read_catalog_text(path):
 
 def require_unicode_scalars(value):
     # Strict byte decoding does not reject escaped lone UTF-16 surrogates.
-    pending = [value]
+    # Iterate one child at a time: auxiliary storage scales with nesting depth,
+    # not the number of entries in a broad catalog array or object.
+    pending = [iter((value,))]
     while pending:
-        item = pending.pop()
+        try:
+            item = next(pending[-1])
+        except StopIteration:
+            pending.pop()
+            continue
         if isinstance(item, str):
             if any(0xd800 <= ord(char) <= 0xdfff for char in item):
                 raise ValueError("invalid catalog Unicode string")
         elif isinstance(item, dict):
-            pending.extend(item)
-            pending.extend(item.values())
+            pending.append(iter(item))
+            pending.append(iter(item.values()))
         elif isinstance(item, list):
-            pending.extend(item)
+            pending.append(iter(item))
 
 
 def verify(catalog, emitted, assembled):
