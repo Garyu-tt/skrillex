@@ -26,5 +26,22 @@ int main(void) {
             usir_program_free(&program);
         }
     }
+    const uint64_t values[] = {UINT64_C(0x11234), ~UINT64_C(0x12340000)};
+    for (unsigned bits = 32; bits <= 64; bits *= 2) {
+        for (unsigned i = 0; i < 2; ++i) {
+            UsirProgram program;
+            usir_program_init(&program);
+            UsirValue value = usir_emit_value(&program, USIR_OP_CONSTANT,
+                usir_type_integer(bits), NULL, 0, values[i], 0);
+            assert(usir_emit_effect(&program, USIR_OP_RETURN, &value, 1, 0, 0) == USIR_STATUS_OK);
+            uint8_t code[16];
+            SkrAarch64EmitResult result;
+            assert(skr_aarch64_emit(&program, code, sizeof code, &result) == SKR_AARCH64_EMIT_OK);
+            size_t moves = result.code_size - 8; /* Exclude return move and RET. */
+            assert(moves == (i ? 4u : 8u));
+            assert(fwrite(code, 1, moves, stdout) == moves);
+            usir_program_free(&program);
+        }
+    }
     return fflush(stdout) != 0;
 }

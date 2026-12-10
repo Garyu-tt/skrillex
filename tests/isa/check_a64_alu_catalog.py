@@ -14,6 +14,11 @@ def cases():
             yield (f"{mnemonic}_{width}_{group}",
                    f"{mnemonic.lower()} {register}3, {register}1, {register}2")
 
+    for width, reg in ((32, "w1"), (64, "x1")):
+        for op, immediate in (("MOVZ", "#0x1234"), ("MOVK", "#1, lsl #16"),
+                              ("MOVN", "#0x1234, lsl #16")):
+            yield f"{op}_{width}_movewide", f"{op.lower()} {reg}, {immediate}"
+
 
 def verify(catalog, emitted, assembled):
     if emitted != assembled or len(emitted) != 4 * len(list(cases())):
