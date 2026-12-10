@@ -148,7 +148,11 @@ if __name__ == "__main__":
         print(".text", *(line for _, line in cases()), sep="\n")
     elif len(sys.argv) == 4 and "--assembly" not in sys.argv[1:]:
         catalog, emitted, assembled = map(Path, sys.argv[1:])
-        verify(json.loads(read_catalog_text(catalog), object_pairs_hook=unique_json_object, parse_constant=reject_json_constant, parse_float=parse_finite_float), read_fixture_bytes(emitted), read_fixture_bytes(assembled))
+        try:
+            verify(json.loads(read_catalog_text(catalog), object_pairs_hook=unique_json_object, parse_constant=reject_json_constant, parse_float=parse_finite_float), read_fixture_bytes(emitted), read_fixture_bytes(assembled))
+        except (OSError, ValueError, RecursionError) as exc:
+            print(f"{type(exc).__name__}: {exc}", file=sys.stderr)
+            sys.exit(1)
     else:
         print("Usage: check_a64_alu_catalog.py --assembly | CATALOG EMITTED ASSEMBLED", file=sys.stderr)
         sys.exit(2)
