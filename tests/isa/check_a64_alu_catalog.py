@@ -29,11 +29,27 @@ def reject_json_constant(token):
     raise ValueError(f"invalid catalog JSON constant: {token}")
 
 
+def validate_unicode_scalars(catalog):
+    # JSON escape decoding may yield unpaired UTF-16 surrogates even after strict UTF-8 decoding.
+    pending = [catalog]
+    while pending:
+        value = pending.pop()
+        if isinstance(value, str):
+            if re.search(r"[\ud800-\udfff]", value):
+                raise ValueError("invalid Unicode scalar in catalog JSON")
+        elif isinstance(value, dict):
+            pending.extend(value.keys())
+            pending.extend(value.values())
+        elif isinstance(value, list):
+            pending.extend(value)
+
+
 def verify(catalog, emitted, assembled):
     if emitted != assembled or len(emitted) != 4 * len(list(cases())):
         raise ValueError("emitter bytes differ from the Cortex-A57 assembler oracle")
     if not isinstance(catalog, dict) or not isinstance(catalog.get("forms"), list):
         raise ValueError("invalid forms catalog")
+    validate_unicode_scalars(catalog)
     by_name = {}
     seen_ids = set()
     for index, row in enumerate(catalog["forms"]):
