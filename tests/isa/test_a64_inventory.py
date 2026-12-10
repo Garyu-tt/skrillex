@@ -1420,3 +1420,35 @@ class AluCatalogTests(unittest.TestCase):
                 verify({'forms': forms}, code, code)
             self.assertEqual(output.getvalue(), '')
             self.assertEqual(run(rows + extras), expected)
+
+    def test_oracle_unicode_walk_has_depth_bounded_storage(self):
+        import tracemalloc
+        from check_a64_alu_catalog import require_unicode_scalars
+        wide = [None] * 32768
+        mapping = {str(i): None for i in range(32768)}
+        for value in (wide, mapping):
+            with self.subTest(container=type(value).__name__):
+                # Allocate the input before tracing; measure only the walk.
+                tracing = tracemalloc.is_tracing()
+                if not tracing:
+                    tracemalloc.start()
+                try:
+                    before, _ = tracemalloc.get_traced_memory()
+                    tracemalloc.reset_peak()
+                    require_unicode_scalars(value)
+                    _, peak = tracemalloc.get_traced_memory()
+                    self.assertLess(peak - before, 128 * 1024)
+                finally:
+                    if not tracing:
+                        tracemalloc.stop()
+        nested = {'valid': ['é', '😀', 1, False, None]}
+        for _ in range(2048):
+            nested = [nested]
+        require_unicode_scalars(nested)
+        for value in ({'\ud800': None}, {'valid': '\udfff'},
+                      [None, {'valid': ['\ud800']}],
+                      [*wide, '\udfff'], dict(mapping, bad='\ud800')):
+            with self.subTest(container=type(value).__name__), self.assertRaisesRegex(
+                    ValueError, 'invalid catalog Unicode string'):
+                require_unicode_scalars(value)
+        require_unicode_scalars({'é': ['😀', '\ufffd']})
