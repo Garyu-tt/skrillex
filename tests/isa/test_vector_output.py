@@ -44,5 +44,39 @@ class VectorOutputTest(unittest.TestCase):
         self.assertEqual(retry.getvalue(), good.getvalue())
 
 
+    def test_corrupt_assembled_case_never_publishes_partial_evidence(self):
+        from pathlib import Path
+        import subprocess
+        from unittest.mock import patch
+
+        forms = synthetic_forms()
+        cases = list(vectors())
+        good = StringIO()
+        with redirect_stdout(good):
+            verify(forms)
+        self.assertEqual(len(good.getvalue().splitlines()), len(cases))
+        real_run = subprocess.run
+        for index in (0, len(cases) // 2, len(cases) - 1):
+            with self.subTest(case=index):
+                def corrupt_after_assembly(args, **kwargs):
+                    result = real_run(args, **kwargs)
+                    if args[0] == "objcopy":
+                        path = Path(args[-1])
+                        blob = bytearray(path.read_bytes())
+                        blob[index * 16] ^= 1
+                        path.write_bytes(blob)
+                    return result
+
+                bad = StringIO()
+                with patch("check_vector_prefix_bytes.subprocess.run", side_effect=corrupt_after_assembly), \
+                        redirect_stdout(bad), self.assertRaisesRegex(ValueError, "expected prefix"):
+                    verify(forms)
+                self.assertEqual(bad.getvalue(), "")
+        retry = StringIO()
+        with redirect_stdout(retry):
+            verify(forms)
+        self.assertEqual(retry.getvalue(), good.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
