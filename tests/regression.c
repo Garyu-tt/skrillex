@@ -21,6 +21,27 @@ static void rotate_full_width_fixture(void){
  zflag=old[0];sflag=old[1];cflag=old[2];oflag=old[3];
  pflag=old[4];aflag=old[5];dflag=old[6];
 }
+/* Independent packed width+1 ring oracle for RCL/RCR, including nonzero turns. */
+static void rotate_carry_ring_fixture(void){
+ unsigned old[]={zflag,sflag,cflag,oflag,pflag,aflag,dflag};
+ static const uint32_t values[]={0,1,2,0xffffffffu,0x80000000u,0x80008080u,0x7f7f7f7fu,0xaaaaaaaau,0x55555555u,0x12345678u};
+ for(unsigned w=8;w<=32;w*=2)for(unsigned g=2;g<=3;g++)
+ for(unsigned i=0;i<sizeof values/sizeof values[0];i++)for(unsigned count=0;count<256;count++)
+ for(unsigned seed=0;seed<4;seed++){
+  uint64_t mask=(UINT64_C(1)<<w)-1,ringmask=(UINT64_C(1)<<(w+1))-1;
+  uint32_t a=(uint32_t)(values[i]&mask);
+  unsigned carry=seed&1,overflow=seed>>1,masked=count&31,n=masked%(w+1);
+  uint64_t ring=((uint64_t)carry<<w)|a;
+  if(n)ring=g==2?((ring<<n)|(ring>>(w+1-n)))&ringmask:((ring>>n)|(ring<<(w+1-n)))&ringmask;
+  uint32_t expected=(uint32_t)(ring&mask);unsigned cf=(unsigned)(ring>>w);
+  cflag=carry;oflag=overflow;zflag=1;sflag=0;pflag=1;aflag=0;dflag=1;
+  assert(shift_group(g,a,count,w)==expected&&cflag==cf);
+  assert(zflag==1&&sflag==0&&pflag==1&&aflag==0&&dflag==1);
+  if(!masked)assert(oflag==overflow);
+  if(masked==1)assert(oflag==(g==2?((expected>>(w-1))^cf):((expected>>(w-1))^((expected>>(w-2))&1))));
+ }
+ zflag=old[0];sflag=old[1];cflag=old[2];oflag=old[3];pflag=old[4];aflag=old[5];dflag=old[6];
+}
 /* Exhaust byte ADC/SBB, independently varying CF and the preserved DF. */
 static void carry_alu8_matrix(void){
  unsigned old[]={zflag,sflag,cflag,oflag,pflag,aflag,dflag};
@@ -920,4 +941,4 @@ static void group2_teb_boundary_fixture(void){
  }
  memcpy(teb,saved_teb,sizeof teb);image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());group2_fault_fixture();group2_sib_fetch_fixture();group2_teb_boundary_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());group2_fault_fixture();group2_sib_fetch_fixture();group2_teb_boundary_fixture();rotate_full_width_fixture();rotate_carry_ring_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
