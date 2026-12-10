@@ -1137,3 +1137,27 @@ class DirectUnicodeScalars(unittest.TestCase):
                     helper, artifact = (value, None) if kind == "helper" else (None, value)
                     auditor.assert_called_once_with(Path("."), Path("unused"), {}, helper, artifact, None, False)
                     self.assertEqual(json.loads(output.call_args.args[0]), {})
+
+
+class BatchByteEncodingPrecedence(unittest.TestCase):
+    def test_byte_limit_precedes_utf8_decoding_and_allows_retry(self):
+        requests = [{"isa": "any", "kind": "artifact", "value": "é/🚀"}]
+        valid = json.dumps(requests, ensure_ascii=False).encode("utf-8")
+        limit = len(valid)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            for offset in (0, limit // 2, limit - 1):
+                malformed = valid[:offset] + b"\xff" + valid[offset + 1:]
+                for suffix, diagnostic in ((b"", "batch file must be valid UTF-8"),
+                                           (b" ", "batch file exceeds byte limit")):
+                    with self.subTest(offset=offset, suffix=suffix), \
+                         patch("tools.factory_intake.MAX_BATCH_BYTES", limit), \
+                         patch("tools.factory_intake.json.loads", side_effect=AssertionError("parser reached")) as parser:
+                        path.write_bytes(malformed + suffix)
+                        with self.assertRaises(ValueError) as error:
+                            read_batch(path)
+                        self.assertEqual(str(error.exception), diagnostic)
+                        parser.assert_not_called()
+                path.write_bytes(valid)
+                with patch("tools.factory_intake.MAX_BATCH_BYTES", limit):
+                    self.assertEqual(read_batch(path), requests)
