@@ -39,7 +39,8 @@ def verify(catalog, emitted, assembled):
     for index, row in enumerate(catalog["forms"]):
         path = row.get("path") if isinstance(row, dict) else None
         if (not isinstance(path, list) or not path
-                or any(not isinstance(part, str) or not part.strip() for part in path)):
+                or any(not isinstance(part, str) or not part.strip()
+                       or re.search(r"[\ud800-\udfff]", part) for part in path)):
             raise ValueError(f"form {index}: invalid path")
         form_id = row.get("id")
         if not isinstance(form_id, str) or not re.fullmatch(r"a64:[0-9a-f]{24}", form_id) or form_id in seen_ids:
