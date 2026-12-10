@@ -1523,3 +1523,29 @@ class AluCatalogTests(unittest.TestCase):
                     self.assertIn(names[-1].encode('ascii'), result.stderr)
                     self.assertIn(diagnostic, result.stderr)
                     accepted(catalog)
+
+    def test_imported_catalog_canonical_json_refuses_nonfinite_numbers(self):
+        import json
+        from tools.isa.import_a64 import canonical
+        for bad in (float('nan'), float('inf'), float('-inf'), json.loads('1e999')):
+            for where in ('condition', 'metadata', 'profile'):
+                with self.subTest(value=bad, where=where):
+                    doc = fixture()
+                    group = doc['instructions'][0]['children'][0]
+                    profile = {}
+                    if where == 'condition':
+                        group['condition']['bad'] = bad
+                    elif where == 'metadata':
+                        group['children'][0]['extra'] = [bad]
+                    else:
+                        profile['extra'] = [bad]
+                    with self.assertRaises(ValueError):
+                        canonical(inventory(doc, profile))
+        doc = fixture()
+        doc['instructions'][0]['children'][0]['children'][0]['extra'] = [
+            1.25, -0.0, 'é', 'Infinity', 'NaN']
+        result = inventory(doc, {'extra': 0.5})
+        expected = json.dumps(result, sort_keys=True, separators=(',', ':'),
+                              ensure_ascii=False).encode()
+        self.assertEqual(canonical(result), expected)
+        self.assertEqual(json.loads(expected), result)
