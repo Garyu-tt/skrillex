@@ -1445,3 +1445,81 @@ class AluCatalogTests(unittest.TestCase):
         for _ in range(2000):
             deep = [deep]
         require_unicode_scalars(deep)
+
+    def test_imported_alu_catalog_round_trip_preserves_evidence(self):
+        import copy
+        import subprocess
+        import sys
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from tools.isa.import_a64 import canonical
+        from check_a64_alu_catalog import cases
+
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        names = [name for name, _ in cases()]
+        self.assertEqual(len(names), len(words))
+        def encoding(start, bits):
+            return {'width': 32, 'values': [
+                {'range': {'start': start, 'width': len(bits)},
+                 'value': {'value': "'" + bits + "'"},
+                 'should_be_mask': {'value': "'" + '0' * len(bits) + "'"}}]}
+        groups = []
+        for name, word in zip(names, words):
+            leaf = {'_type': 'Instruction.Instruction', 'name': name,
+                    'encoding': encoding(21, '0'), 'operation_id': name}
+            groups.append({'_type': 'Instruction.InstructionGroup', 'name': 'groupe-é-' + name,
+                           'encoding': encoding(24, f'{word >> 24:08b}'), 'children': [leaf]})
+        # An inherited condition affects profile eligibility, not the stable form ID.
+        groups[-1]['condition'] = {'_type': 'AST.Function', 'name': 'IsFeatureImplemented',
+                                   'arguments': [{'_type': 'AST.Identifier', 'value': 'FEAT_EXAMPLE'}]}
+        doc = {'_type': 'Instruction.Instructions', 'instructions': [
+            {'_type': 'Instruction.InstructionSet', 'name': 'A64', 'read_width': 32,
+             'children': groups}]}
+        catalog = inventory(doc, {})
+        self.assertEqual(catalog['entry_count'], len(words))
+        by_name = {row['path'][-1]: row for row in catalog['forms']}
+        for name, word in zip(names, words):
+            self.assertEqual(by_name[name]['fixed_bits'],
+                             {'mask': 0xff200000, 'value': word & 0xff200000})
+        expected = ''.join(f"{by_name[name]['id']} {name} {word:08x}\n"
+                           for name, word in zip(names, words)).encode('ascii')
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            path, emitted, assembled = root / 'catalog.json', root / 'emitted.bin', root / 'assembled.bin'
+            for binary in (emitted, assembled):
+                binary.write_bytes(b''.join(word.to_bytes(4, 'little') for word in words))
+            script = Path(__file__).with_name('check_a64_alu_catalog.py')
+            def run(value):
+                path.write_bytes(canonical(value) + b'\n')
+                return subprocess.run([sys.executable, str(script), str(path), str(emitted), str(assembled)],
+                                      capture_output=True, timeout=10, check=False)
+            def accepted(value):
+                result = run(value)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, expected)
+                self.assertEqual(result.stderr, b'')
+            accepted(catalog)
+            accepted(dict(catalog, forms=list(reversed(catalog['forms']))))
+            excluded = inventory(doc, {'capability_policy': {'excluded': ['EXAMPLE']}})
+            excluded_row = next(row for row in excluded['forms'] if row['path'][-1] == names[-1])
+            self.assertEqual(excluded_row['id'], by_name[names[-1]]['id'])
+            self.assertEqual(excluded_row['target_state'], 'excluded')
+            ambiguous_doc = copy.deepcopy(doc)
+            duplicate = copy.deepcopy(groups[-1])
+            duplicate['name'] += '-alternative'
+            ambiguous_doc['instructions'][0]['children'].append(duplicate)
+            ambiguous = inventory(ambiguous_doc, {})
+            self.assertEqual(ambiguous['entry_count'], len(words) + 1)
+            incomplete_doc = copy.deepcopy(doc)
+            incomplete_doc['instructions'][0]['children'][-1]['children'][0]['encoding']['values'] = []
+            for value, diagnostic in ((excluded, b'incompatible profile or fixed bits'),
+                                      (ambiguous, b'expected exactly one catalog form'),
+                                      (inventory(incomplete_doc, {}), b'incompatible profile or fixed bits')):
+                with self.subTest(diagnostic=diagnostic):
+                    result = run(value)
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertEqual(result.stdout, b'')
+                    self.assertIn(names[-1].encode('ascii'), result.stderr)
+                    self.assertIn(diagnostic, result.stderr)
+                    accepted(catalog)
