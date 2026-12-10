@@ -1642,12 +1642,23 @@ static void move_wide_constants(void) {
             assert(usir_execute(&p, &machine, &reference) == USIR_STATUS_OK);
             assert(reference == value);
             SkrAarch64EmitResult result;
-            uint8_t code[24];
+            uint8_t code[32];
             assert(skr_aarch64_emit(&p, NULL, 0, &result) == SKR_AARCH64_EMIT_OK);
             size_t required = (moves + 2) * 4;
             assert(result.code_size == required);
+            assert(result.instruction_count == required / 4);
+            for (size_t capacity = 0; capacity < required; ++capacity) {
+                memset(code, 0xa5, sizeof code);
+                assert(skr_aarch64_emit(&p, code, capacity, &result) == SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
+                assert(result.code_size == required);
+                assert(result.instruction_count == required / 4);
+                for (size_t i = 0; i < sizeof code; ++i) assert(code[i] == 0xa5);
+            }
+            memset(code, 0xa5, sizeof code);
             assert(skr_aarch64_emit(&p, code, required, &result) == SKR_AARCH64_EMIT_OK);
             assert(result.code_size == required);
+            assert(result.instruction_count == required / 4);
+            for (size_t i = required; i < sizeof code; ++i) assert(code[i] == 0xa5);
 #if defined(__aarch64__) && defined(__linux__)
             assert(execute_generated(code, result.code_size) == reference);
 #endif
