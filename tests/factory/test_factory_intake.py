@@ -1100,3 +1100,23 @@ class BatchUnicodeScalars(unittest.TestCase):
             for ensure_ascii in (False, True):
                 path.write_text(json.dumps([request], ensure_ascii=ensure_ascii), encoding="utf-8")
                 self.assertEqual(read_batch(path), [request])
+
+
+class DirectUnicodeScalars(unittest.TestCase):
+    def test_direct_selector_unicode(self):
+        for isa, kind in (("rv64", "helper"), ("any", "artifact")):
+            for cp in range(0xD800, 0xE000):
+                with self.assertRaisesRegex(ValueError, f"invalid {kind} query"):
+                    normalize_selector(isa, kind, "name" + chr(cp))
+            for value in ("name", "é", "\ud7ff", "\ue000", "\U0001f680", "\U0010ffff", "é" * 4096):
+                self.assertEqual(normalize_selector(isa, kind, value), value)
+
+    def test_batch_scalar_contract(self):
+        from tools.factory_intake import validate_requests
+        for key in ("isa", "kind", "value"):
+            for cp in range(0xD800, 0xE000):
+                request = {"isa": "any", "kind": "artifact", "value": "name"}
+                request[key] += chr(cp)
+                with self.assertRaisesRegex(ValueError, "valid Unicode scalar values"):
+                    validate_requests([request])
+        validate_requests([{"isa": "any", "kind": "artifact", "value": "🚀"}])
