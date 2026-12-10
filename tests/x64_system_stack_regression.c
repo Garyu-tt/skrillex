@@ -521,6 +521,25 @@ static void verify_efi_page_errors(void) {
     assert(skr_efi_get_memory_map(&pages, out+8, out+64, out+16, out+24, out+32) == 0);
     assert(read_le(&machine, out+64, 4) == 2 && read_le(&machine, out+104, 4) == 7);
     assert(read_le(&machine, out+112, 8) == base+PAGE);
+    /* Each output pair must be disjoint when there is enough capacity.
+       A rejected call must not modify even the size field or map key. */
+    const uint64_t destinations[] = {out+8, out+64, out+16, out+24, out+32};
+    const size_t widths[] = {8, 80, 8, 8, 4};
+    uint8_t map_before[sizeof outputs];
+    memcpy(map_before, outputs, sizeof map_before);
+    for (unsigned i = 0; i < 5; ++i) {
+        for (unsigned j = i+1; j < 5; ++j) {
+            for (unsigned partial = 0; partial < 2; ++partial) {
+                uint64_t p[5];
+                memcpy(p, destinations, sizeof p);
+                p[j] = p[i] + (partial ? widths[i]-1 : 0);
+                assert(skr_efi_get_memory_map(&pages,p[0],p[1],p[2],p[3],p[4]) ==
+                       UINT64_C(0x8000000000000002));
+                assert(!memcmp(map_before,outputs,sizeof map_before) && pages.key == 2);
+                assert(pages.allocated[0] && !pages.allocated[1]);
+            }
+        }
+    }
     uint64_t args[16] = {[1] = out+8, [2] = out+64, [8] = out+16, [9] = out+24};
     args[4] = UINT64_MAX - 39;
     assert(skr_efi_call_page_service(&pages, SKR_EFI_GET_MEMORY_MAP_SLOT, args) ==
