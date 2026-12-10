@@ -155,11 +155,55 @@ def _values(record: XedRecord, key: str) -> list[str]:
     return [_normalize_space(item.value) for item in record.fields.get(key, ())]
 
 
+_MODRM_FIELDS = {"MOD": (4, "mm"), "REG": (8, "rrr"), "RM": (8, "nnn")}
+_MODRM_TOKEN = re.compile(r"(MOD|REG|RM)(?:\[([^]]+)\]|(!?=)([0-9]+))")
+
+
+def _modrm_domains(tokens: list[str]) -> dict[str, list[int]] | None:
+    """Allowed raw field values from explicit ModR/M tokens in this alternative.
+
+    These are necessary conditions. Nonterminals, prefixes and ISA mode may
+    restrict a byte further. A literal opcode byte is never inferred as ModR/M.
+    """
+    if not any(token.startswith("MOD[") for token in tokens):
+        return None
+    domains = {name: set(range(limit)) for name, (limit, _) in _MODRM_FIELDS.items()}
+    for token in tokens:
+        if not re.match(r"^(?:MOD|REG|RM)(?:\[|!?=)", token):
+            continue
+        match = _MODRM_TOKEN.fullmatch(token)
+        if match is None:
+            raise XedFormatError(f"unrecognized ModR/M predicate: {token}")
+        name, capture, operator, number = match.groups()
+        limit, wildcard = _MODRM_FIELDS[name]
+        if capture == wildcard:
+            continue
+        if operator:
+            values = {int(number)}
+        elif re.fullmatch(r"0b[01]+", capture):
+            values = {int(capture, 2)}
+        elif re.fullmatch(r"[0-9]+-[0-9]+", capture):
+            low, high = map(int, capture.split("-"))
+            if not 0 <= low <= high < limit:
+                raise XedFormatError(f"invalid ModR/M range: {token}")
+            values = set(range(low, high + 1))
+        else:
+            raise XedFormatError(f"unrecognized ModR/M capture: {token}")
+        if any(value >= limit for value in values):
+            raise XedFormatError(f"out-of-range ModR/M predicate: {token}")
+        if operator == "!=":
+            domains[name].difference_update(values)
+        else:
+            domains[name].intersection_update(values)
+    return {name: sorted(values) for name, values in domains.items()}
+
+
 def _parse_pattern(raw: str) -> dict[str, object]:
     tokens = raw.split()
     return {
         "raw": raw,
         "tokens": tokens,
+        "modrm_domains": _modrm_domains(tokens),
         "literal_bytes": [token.upper() for token in tokens if _HEX_BYTE_RE.match(token)],
         "constraints": [
             token
