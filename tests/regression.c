@@ -851,4 +851,90 @@ static void x87_fidiv_memory_fixture(void){
  memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
  memset(r,0,sizeof r);image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+/* Compare the final state after guest restart with an uninterrupted native REP.
+ * Padding keeps both terminal pointers inside the native buffer even with DF=1. */
+static void compare_native_stos(const uint8_t guest[12], unsigned width,
+                                unsigned reverse, uint32_t guest_base){
+ uint8_t storage[20], *payload=storage+4;
+ memset(storage,0xa5,sizeof storage);
+ uint8_t *dest=payload+(reverse?2*width:0);
+ size_t count=3;
+ /* Set DF only inside the asm and restore the host ABI before returning to C. */
+#define NATIVE_STOS(op) __asm__ volatile( \
+   "test %[direction], %[direction]\n\tjz 1f\n\tstd\n1:\trep " op "\n\tcld" \
+   : "+D"(dest), "+c"(count) : "a"(r[0]), [direction] "r"(reverse) : "cc", "memory")
+ switch(width){
+ case 1: NATIVE_STOS("stosb");break;
+ case 2: NATIVE_STOS("stosw");break;
+ case 4: NATIVE_STOS("stosl");break;
+ default: assert(0);
+ }
+#undef NATIVE_STOS
+ assert(count==r[1]&&guest_base+(uint32_t)(dest-payload)==r[7]);
+ assert(memcmp(payload,guest,12)==0);
+}
+#endif
+/* REP STOS retains completed stores and resumes at its prefix on a write fault. */
+static void rep_stos_restart_fixture(void){
+ uint8_t data[12];stack=calloc(1,STACKSIZE);assert(stack);
+ const uint32_t start=BASESTACK+64, data_base=0x400000;
+ for(unsigned width=1;width<=4;width*=2)for(unsigned direction=0;direction<2;direction++)for(unsigned seed=0;seed<64;seed++)for(unsigned progress=0;progress<3;progress++)for(unsigned partial=0;partial<width;partial++){
+  uint8_t *code=stack+64;unsigned len=0;code[len++]=0xf3;if(width==2)code[len++]=0x66;code[len++]=width==1?0xaa:0xab;
+  unsigned first=direction?2*width:0;
+  unsigned mapped_start=direction?3*width-progress*width-partial:0;
+  memset(data,0xa5,sizeof data);image=data+mapped_start;base=data_base+mapped_start;size=progress*width+partial;
+  for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
+  r[1]=3;r[7]=data_base+first;
+  cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=direction;
+  uint32_t before[8];memcpy(before,r,sizeof before);
+  TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+  unsigned old_steps=steps,old_trace=trace_count;
+  ip=start;fault=0;
+  assert(!step()&&fault&&ip==start);
+  before[1]=3-progress;before[7]=direction?before[7]-progress*width:before[7]+progress*width;assert(!memcmp(r,before,sizeof before));
+  for(unsigned j=0;j<sizeof data;j++){
+   unsigned committed=direction?(j>=3*width-progress*width&&j<3*width):j<progress*width;
+   assert(data[j]==(committed?(uint8_t)(before[0]>>(8*(j%width))):0xa5));
+  }
+  assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==direction);
+  image=data;base=data_base;size=3*width;fault=0;
+  before[1]=0;before[7]=direction?before[7]-(3-progress)*width:before[7]+(3-progress)*width;
+  assert(step()&&!fault&&ip==start+len&&!memcmp(r,before,sizeof before));
+  for(unsigned j=0;j<sizeof data;j++)assert(data[j]==(j<3*width?(uint8_t)(before[0]>>(8*(j%width))):0xa5));
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+  compare_native_stos(data,width,direction,data_base);
+#endif
+  assert(steps==old_steps+1&&trace_count==old_trace+1);
+  trace_before[old_trace%TRACE_LEN]=(TraceEntry){start,start+len,code[len-1],seed&15};
+  assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==direction);
+ }
+ free(stack);image=stack=NULL;size=0;fault=0;
+}
+/* A zero repeat count must not access even an unmapped destination. */
+static void rep_stos_zero_count_fixture(void){
+ uint8_t data[12],expected[12];stack=calloc(1,STACKSIZE);assert(stack);
+ const uint32_t start=BASESTACK+64,data_base=0x400000;
+ memset(expected,0xa5,sizeof expected);
+ for(unsigned width=1;width<=4;width*=2)for(unsigned direction=0;direction<2;direction++)for(unsigned seed=0;seed<64;seed++)for(unsigned mapped=0;mapped<2;mapped++){
+  uint8_t *code=stack+64;unsigned len=0;code[len++]=0xf3;if(width==2)code[len++]=0x66;code[len++]=width==1?0xaa:0xab;
+  memset(data,0xa5,sizeof data);image=data;base=data_base;size=sizeof data;
+  for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
+  r[1]=0;r[7]=mapped?data_base+4:0x500000;
+  cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=direction;
+  uint32_t before[8];memcpy(before,r,sizeof before);
+  TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+  unsigned old_steps=steps,old_trace=trace_count;
+  ip=start;fault=0;
+  assert(step()&&!fault&&ip==start+len&&!memcmp(r,before,sizeof before));
+  assert(!memcmp(data,expected,sizeof data));
+  assert(steps==old_steps+1&&trace_count==old_trace+1);
+  trace_before[old_trace%TRACE_LEN]=(TraceEntry){start,start+len,code[len-1],seed&15};
+  assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==direction);
+ }
+ free(stack);image=stack=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();rep_stos_restart_fixture();rep_stos_zero_count_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
