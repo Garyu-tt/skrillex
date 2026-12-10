@@ -28,10 +28,27 @@ def read(path):
         require(math.isfinite(value), "nonfinite evidence JSON number")
         return value
     try:
-        return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_fields,
-                          parse_constant=reject_constant, parse_float=finite_float)
+        document = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_fields,
+                              parse_constant=reject_constant, parse_float=finite_float)
     except RecursionError as exc:
         raise ValueError("evidence JSON nesting exceeds decoder limit") from exc
+    # JSON escape sequences can introduce lone surrogates despite strict UTF-8 input.
+    exhausted = object()
+    pending = [iter((document,))]
+    while pending:
+        node = next(pending[-1], exhausted)
+        if node is exhausted:
+            pending.pop()
+            continue
+        if isinstance(node, str):
+            require(not any(0xD800 <= ord(c) <= 0xDFFF for c in node),
+                    "evidence JSON strings must contain valid Unicode scalar values")
+        elif isinstance(node, dict):
+            pending.append(iter(node))
+            pending.append(iter(node.values()))
+        elif isinstance(node, list):
+            pending.append(iter(node))
+    return document
 
 def require(condition, message):
     if not condition:
