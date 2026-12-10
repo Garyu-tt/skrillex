@@ -823,3 +823,39 @@ class FamilyReportMetadata(unittest.TestCase):
         self.assertEqual(second["candidate_prs"], [7])
         fresh = build_queue([req], {}, [], registry, hashes, "runtime-a")
         self.assertTrue({t["id"] for t in fresh["tasks"]}.isdisjoint(t["id"] for t in baseline["tasks"]))
+
+    def test_qualified_helpers_detach_shared_revision_evidence(self):
+        evidence = {"revision": "R112", "manifest_sha256": "a" * 64,
+                    "receipt_sha256": "b" * 64, "cases_per_host": 5, "helpers": 2}
+        coverage = {"schema": 1, "scope": "bounded_helper_evidence_not_guest_isa_or_runtime_coverage",
+                    "qualified_names": 2, "remaining_count": 0, "catalog_helpers": 2,
+                    "qualified": {"fadd_d": "R112", "fsub_d": "R112"},
+                    "remaining": [], "evidence": [evidence]}
+        index = helper_index(coverage)
+        registry = {"schema": 1, "source_commit": "synthetic-source",
+                    "archive_commit": "synthetic-archive", "families": []}
+        requests = [{"isa": "rv64", "kind": "helper", "value": name}
+                    for name in ("fadd_d", "fsub_d", "fadd_d")]
+        hashes = {"source/usir.c": "c" * 64}
+        plan = build_queue(requests, index, [], registry, hashes, "runtime-a")
+        baseline = copy.deepcopy(plan)
+        self.assertEqual(plan["task_count"], 2)
+        self.assertEqual(plan["requests"], 3)
+        self.assertEqual(plan["runtime_admitted"], 0)
+        by_target = {task["target"]: task for task in plan["tasks"]}
+        a, b = by_target["fadd_d"], by_target["fsub_d"]
+        for task in (a, b):
+            self.assertEqual(task["status"], "factory_qualified")
+            self.assertEqual(task["evidence"]["evidence"], evidence)
+            self.assertEqual(task["selectors"], [task["target"]])
+            self.assertIs(task["runtime_admitted"], False)
+        evidence["cases_per_host"] = 9
+        self.assertEqual(plan, baseline)
+        a["evidence"]["evidence"]["cases_per_host"] = 17
+        a["required_gates"].clear()
+        self.assertEqual(b, next(t for t in baseline["tasks"] if t["target"] == "fsub_d"))
+        self.assertEqual(index["fadd_d"]["evidence"]["cases_per_host"], 9)
+        self.assertEqual(index["fsub_d"]["evidence"]["cases_per_host"], 9)
+        fresh = build_queue(requests, index, [], registry, hashes, "runtime-a")
+        self.assertEqual({t["id"] for t in fresh["tasks"]}, {t["id"] for t in baseline["tasks"]})
+        self.assertTrue(all(t["evidence"]["evidence"]["cases_per_host"] == 9 for t in fresh["tasks"]))
