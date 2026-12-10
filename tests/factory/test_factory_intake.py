@@ -1289,3 +1289,25 @@ class ShiftProofShape(unittest.TestCase):
         for v in (None, True, 1344.0, 0, -1, "1344"):
             with self.subTest(templates=v), self.assertRaises(ValueError):
                 validate_shift_proof(proof, {**rule, "templates": v})
+
+
+class ArchiveManifestIdentity(unittest.TestCase):
+    def test_manifest_shape_before_hash_or_git(self):
+        from tools.factory_intake import validate_archive_manifest_identity
+        registry = {"schema": 1, "source_commit": "c", "source_tree": "t",
+                    "bundle_sha256": "b", "source_license": "GPL-3.0-or-later",
+                    "families": []}
+        keys = ("source_commit", "source_tree", "bundle_sha256", "source_license", "kind")
+        valid = {**registry, "kind": "immutable_factory_archive_not_runtime", "extra": 1}
+        cases = [None, [], True, 1, "manifest", {}]
+        for key in keys:
+            cases.append({k: v for k, v in valid.items() if k != key})
+            cases.extend({**valid, key: value} for value in
+                         (None, False, 0, 1.0, [], {}, "", "other"))
+        for value in cases:
+            with self.subTest(value=value), patch("tools.factory_intake.read", return_value=value), patch("tools.factory_intake.sha") as digest, patch("tools.factory_intake.subprocess.run") as run:
+                with self.assertRaisesRegex(ValueError, "archive"):
+                    audit(Path("."), Path("archive"), registry)
+                digest.assert_not_called()
+                run.assert_not_called()
+        validate_archive_manifest_identity(valid, registry)
