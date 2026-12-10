@@ -37,7 +37,9 @@ def fixed_bits(encodings):
             start, width = field["range"]["start"], field["range"]["width"]
             pattern = field["value"]["value"]
             advisory = field["should_be_mask"]["value"]
-            if not (0 <= start < start + width <= 32
+            if not (type(start) is int and type(width) is int
+                    and 0 <= start < start + width <= 32
+                    and isinstance(pattern, str) and isinstance(advisory, str)
                     and re.fullmatch(f"'[01x]{{{width}}}'", pattern)
                     and re.fullmatch(f"'[01]{{{width}}}'", advisory)):
                 raise ValueError(f"invalid A64 encoding range or bit pattern: {field}")
@@ -57,7 +59,8 @@ def inventory(document, profile):
     if document.get("_type") != "Instruction.Instructions":
         raise ValueError("unexpected AARCHMRS schema")
     roots = [node for node in document["instructions"] if node.get("name") == "A64"]
-    if len(roots) != 1 or roots[0].get("read_width") != 32:
+    if (len(roots) != 1 or type(roots[0].get("read_width")) is not int
+            or roots[0]["read_width"] != 32):
         raise ValueError("expected exactly one 32-bit A64 root")
     rows, seen = [], set()
     excluded = {"FEAT_" + name for name in profile.get("capability_policy", {}).get("excluded", [])}
