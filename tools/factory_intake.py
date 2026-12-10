@@ -268,6 +268,14 @@ def build_queue(requests, index, paths, registry, runtime_hashes, runtime_commit
     return {"schema": 1, "scope": "planning_only", "requests": len(requests),
             "tasks": ordered, "task_count": len(ordered), "runtime_admitted": 0}
 
+def validate_archive_manifest_identity(receipt, registry):
+    require(isinstance(receipt, dict), "archive manifest shape")
+    for key in ("source_commit", "source_tree", "bundle_sha256", "source_license"):
+        value = receipt.get(key)
+        require(isinstance(value, str) and value and value == registry.get(key), "archive " + key)
+    require(receipt.get("kind") == "immutable_factory_archive_not_runtime", "archive boundary")
+
+
 def validate_manifest_counts(receipt, cov):
     counts = receipt.get("coverage") if isinstance(receipt, dict) else None
     require(isinstance(counts, dict), "manifest coverage counts")
@@ -307,9 +315,7 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
             and registry["schema"] == 1, "unknown registry schema")
     family_index(registry)
     receipt = read(archive / "manifest.json")
-    for key in ("source_commit", "source_tree", "bundle_sha256", "source_license"):
-        require(receipt[key] == registry[key], "archive " + key)
-    require(receipt["kind"] == "immutable_factory_archive_not_runtime", "archive boundary")
+    validate_archive_manifest_identity(receipt, registry)
     bundle = archive / "factory-r112.bundle"
     require(sha(bundle) == registry["bundle_sha256"], "bundle hash")
     require(sha(archive / "coverage.json") == registry["coverage_sha256"], "coverage hash")
