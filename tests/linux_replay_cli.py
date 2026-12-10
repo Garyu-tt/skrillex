@@ -84,6 +84,27 @@ def main():
                                    capture_output=True, timeout=30)
         assert empty_bus.returncode == 3 and empty_bus.stdout == bytes.fromhex("00 ff ff ff ff"), empty_bus
         assert b"stop=guest halted until an eligible interrupt" in empty_bus.stderr, empty_bus
+
+        # The modeled delay port accepts byte I/O only; writes do not emit UART data.
+        delay = image()
+        code = bytes.fromhex("ba 80 00 00 00 b0 a5 ee ec ba f8 03 00 00 ee f4")
+        delay[3072:3072 + len(code)] = code
+        kernel.write_bytes(delay)
+        delayed = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
+                                 capture_output=True, timeout=30)
+        assert delayed.returncode == 3 and delayed.stdout == bytes(1), delayed
+        assert b"stop=guest halted until an eligible interrupt" in delayed.stderr, delayed
+        for opcode in ("66 ed", "ed", "66 ef", "ef"):
+            wide = image()
+            code = bytes.fromhex("ba 80 00 00 00 " + opcode + " f4")
+            wide[3072:3072 + len(code)] = code
+            kernel.write_bytes(wide)
+            rejected_delay = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
+                                            capture_output=True, timeout=30)
+            assert rejected_delay.returncode == 3 and not rejected_delay.stdout, rejected_delay
+            assert b"stop=guest port I/O fault" in rejected_delay.stderr, rejected_delay
+            assert b"port=0080" in rejected_delay.stderr, rejected_delay
+
         # Unrelated ports remain fail-closed.
         unknown_port = image()
         unknown_port[3072:3078] = bytes.fromhex("ba 34 12 00 00 ec")
