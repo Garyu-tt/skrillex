@@ -1420,3 +1420,31 @@ class AluCatalogTests(unittest.TestCase):
                 verify({'forms': forms}, code, code)
             self.assertEqual(output.getvalue(), '')
             self.assertEqual(run(rows + extras), expected)
+
+    def test_oracle_unicode_walk_uses_depth_not_width_for_pending_work(self):
+        import tracemalloc
+        from check_a64_alu_catalog import require_unicode_scalars
+        if tracemalloc.is_tracing():
+            self.skipTest("requires isolated allocation measurement")
+        for data in ([None] * 100_000, {str(i): None for i in range(50_000)}):
+            with self.subTest(container=type(data).__name__):
+                tracemalloc.start()
+                try:
+                    require_unicode_scalars(data)
+                    peak = tracemalloc.get_traced_memory()[1]
+                finally:
+                    tracemalloc.stop()
+                self.assertLess(peak, 256 * 1024)
+
+    def test_oracle_unicode_walk_keeps_deep_and_mixed_metadata_validation(self):
+        from check_a64_alu_catalog import require_unicode_scalars
+        deep = '😀'
+        for _ in range(4096):
+            deep = [deep]
+        for value in (deep, {'é': ['😀', 1, None, True]}, [], {}):
+            require_unicode_scalars(value)
+        for value in ('\ud800', {'\udfff': None}, {'ok': ['\ud800']},
+                      [None, {'ok': {'\udfff': 0}}]):
+            with self.assertRaisesRegex(ValueError, 'invalid catalog Unicode string'):
+                require_unicode_scalars(value)
+            require_unicode_scalars({'ok': '😀'})
