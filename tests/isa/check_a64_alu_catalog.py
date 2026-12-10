@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Compare the scalar emitter to separately assembled words and pinned A64 forms."""
+from itertools import chain
 import json
 import math
 import os
@@ -105,17 +106,21 @@ def read_catalog_text(path):
 
 def require_unicode_scalars(value):
     # Strict byte decoding does not reject escaped lone UTF-16 surrogates.
-    pending = [value]
+    # Keep only one iterator per nesting level, not a copy of every sibling.
+    pending = [iter((value,))]
     while pending:
-        item = pending.pop()
+        try:
+            item = next(pending[-1])
+        except StopIteration:
+            pending.pop()
+            continue
         if isinstance(item, str):
-            if any(0xd800 <= ord(char) <= 0xdfff for char in item):
+            if re.search(r"[\ud800-\udfff]", item):
                 raise ValueError("invalid catalog Unicode string")
         elif isinstance(item, dict):
-            pending.extend(item)
-            pending.extend(item.values())
+            pending.append(chain(item, item.values()))
         elif isinstance(item, list):
-            pending.extend(item)
+            pending.append(iter(item))
 
 
 def verify(catalog, emitted, assembled):
