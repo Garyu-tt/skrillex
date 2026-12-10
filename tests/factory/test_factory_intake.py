@@ -1100,3 +1100,23 @@ class BatchUnicodeScalars(unittest.TestCase):
             for ensure_ascii in (False, True):
                 path.write_text(json.dumps([request], ensure_ascii=ensure_ascii), encoding="utf-8")
                 self.assertEqual(read_batch(path), [request])
+
+
+class BatchDuplicateDiagnosticBounds(unittest.TestCase):
+    def test_duplicate_field_diagnostic_is_bounded_and_escaped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            for key in ("x" * 127, "x" * 128, "x" * 129, "\n\ud800\x1b" * 10000, "🚀" * 10000):
+                with self.subTest(length=len(key)):
+                    encoded = json.dumps(key)
+                    path.write_text("[{" + encoded + ":true," + encoded + ":false}]", encoding="utf-8")
+                    with self.assertRaises(ValueError) as exc:
+                        read_batch(path)
+                    expected = "duplicate batch field: " + repr(key[:128]) + ("..." if len(key) > 128 else "")
+                    self.assertEqual(str(exc.exception), expected)
+                    self.assertNotIn("\n", str(exc.exception))
+                    self.assertNotIn("\x1b", str(exc.exception))
+                    self.assertLessEqual(len(str(exc.exception)), 1310)
+            valid = [{"isa": "any", "kind": "artifact", "value": "src/🚀.txt"}]
+            path.write_text(json.dumps(valid), encoding="utf-8")
+            self.assertEqual(read_batch(path), valid)
