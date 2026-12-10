@@ -810,14 +810,15 @@ static void rep_stos_zero_count_fixture(void){
 }
 /* Zero-count LODS and SCAS must not access either operand or change accumulator/flags. */
 static void rep_read_zero_count_fixture(void){
- uint8_t data[12],expected[12];stack=calloc(1,STACKSIZE);assert(stack);
+ uint8_t data[12],expected[12],teb_before[sizeof teb];stack=calloc(1,STACKSIZE);assert(stack);
+ memcpy(teb_before,teb,sizeof teb);
  const uint32_t start=BASESTACK+64,data_base=0x400000;
  memset(expected,0xa5,sizeof expected);
- for(unsigned kind=0;kind<2;kind++)for(unsigned prefix=0;prefix<(kind?2u:1u);prefix++)for(unsigned width=1;width<=4;width*=2)for(unsigned direction=0;direction<2;direction++)for(unsigned seed=0;seed<64;seed++)for(unsigned mapped=0;mapped<2;mapped++){
-  uint8_t *code=stack+64;unsigned len=0;code[len++]=prefix?0xf2:0xf3;if(width==2)code[len++]=0x66;code[len++]=(uint8_t)((kind?0xae:0xac)+(width!=1));
+ for(unsigned kind=0;kind<2;kind++)for(unsigned prefix=0;prefix<(kind?2u:1u);prefix++)for(unsigned width=1;width<=4;width*=2)for(unsigned direction=0;direction<2;direction++)for(unsigned seed=0;seed<64;seed++)for(unsigned mapped=0;mapped<2;mapped++)for(unsigned fs=0;fs<(kind?1u:2u);fs++){
+  uint8_t *code=stack+64;unsigned len=0;code[len++]=prefix?0xf2:0xf3;if(fs)code[len++]=0x64;if(width==2)code[len++]=0x66;code[len++]=(uint8_t)((kind?0xae:0xac)+(width!=1));
   memset(data,0xa5,sizeof data);image=data;base=data_base;size=sizeof data;
   for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
-  r[1]=0;r[6]=!kind&&mapped?data_base+4:0x500000;r[7]=kind&&mapped?data_base+4:0x510000;
+  r[1]=0;r[6]=fs?(mapped?4u:0x500000u):(!kind&&mapped?data_base+4:0x500000);r[7]=kind&&mapped?data_base+4:0x510000;
   cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=direction;
   uint32_t before[8];memcpy(before,r,sizeof before);
   TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
@@ -825,6 +826,7 @@ static void rep_read_zero_count_fixture(void){
   ip=start;fault=0;
   assert(step()&&!fault&&ip==start+len&&!memcmp(r,before,sizeof before));
   assert(!memcmp(data,expected,sizeof data));
+  assert(!memcmp(teb,teb_before,sizeof teb));
   assert(steps==old_steps+1&&trace_count==old_trace+1);
   trace_before[old_trace%TRACE_LEN]=(TraceEntry){start,start+len,code[len-1],seed&15};
   assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
