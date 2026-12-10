@@ -1331,3 +1331,40 @@ class AluCatalogTests(unittest.TestCase):
             self.assertNotEqual(short.returncode, 0)
             self.assertEqual(short.stdout, b'')
             self.assertIn(b"duplicate catalog JSON member: 'id'", short.stderr)
+
+    def test_oracle_bounds_invalid_form_id_diagnostics(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from check_a64_alu_catalog import cases, verify
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        code = b''.join(word.to_bytes(4, 'little') for word in words)
+        rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        def run(extra=None):
+            output = StringIO()
+            with redirect_stdout(output):
+                verify({'forms': rows + ([] if extra is None else [extra])}, code, code)
+            return output.getvalue()
+        expected = run()
+        for char in ('x', 'é', '界', '🚀'):
+            for kind in ('missing', 'invalid', 'duplicate'):
+                with self.subTest(character=char, kind=kind):
+                    row = {'path': ['A64', char * 100_000]}
+                    if kind != 'missing':
+                        row['id'] = 'invalid' if kind == 'invalid' else rows[0]['id']
+                    output = StringIO()
+                    with redirect_stdout(output), self.assertRaises(ValueError) as caught:
+                        verify({'forms': rows + [row]}, code, code)
+                    self.assertEqual(output.getvalue(), '')
+                    self.assertEqual(str(caught.exception), 'form 10: missing, invalid or duplicate form ID')
+                    self.assertLess(len(str(caught.exception).encode('utf-8')), 4096)
+                    self.assertEqual(run(), expected)
+        for name, label in (('x' * 64, 'x' * 64), ('x' * 65, 'form 10'),
+                            ('a\n', 'form 10'), ('unknown_form', 'unknown_form')):
+            with self.subTest(length=len(name)), self.assertRaises(ValueError) as caught:
+                run({'path': ['A64', name]})
+            self.assertEqual(str(caught.exception), label + ': missing, invalid or duplicate form ID')
+        self.assertEqual(run({'path': ['A64', 'x' * 100_000], 'id': 'a64:' + 'f' * 24}), expected)
