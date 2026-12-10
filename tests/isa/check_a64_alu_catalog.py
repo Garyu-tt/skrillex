@@ -56,6 +56,21 @@ def verify(catalog, emitted, assembled):
             raise ValueError(f"{label}: missing, invalid or duplicate form ID")
         seen_ids.add(form_id)
         by_name.setdefault(path[-1], []).append(row)
+    # Escaped JSON surrogates can survive strict UTF-8 decoding. Check all
+    # keys and values, including unselected forms, before emitting evidence.
+    pending = [catalog]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, str):
+            try:
+                item.encode("utf-8")
+            except UnicodeEncodeError as error:
+                raise ValueError("catalog JSON contains an unpaired Unicode surrogate") from error
+        elif isinstance(item, dict):
+            pending.extend(item.keys())
+            pending.extend(item.values())
+        elif isinstance(item, list):
+            pending.extend(item)
     evidence = []
     for index, (name, _) in enumerate(cases()):
         matches = by_name.get(name, [])
