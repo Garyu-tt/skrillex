@@ -1388,3 +1388,35 @@ class AluCatalogTests(unittest.TestCase):
                     stream.read.assert_called_once_with(len(data) + 1)
                     fdopen.return_value.__exit__.assert_called_once()
                     close.assert_called_once_with(123)
+
+    def test_oracle_wide_catalog_preserves_global_validation_and_fixture_uniqueness(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from check_a64_alu_catalog import cases, verify
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        code = b''.join(word.to_bytes(4, 'little') for word in words)
+        rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        def run(forms):
+            output = StringIO()
+            with redirect_stdout(output):
+                verify({'forms': forms}, code, code)
+            return output.getvalue()
+        expected = run(rows)
+        extras = [{'path': ['A64', f'extra_{i // 2}'], 'id': f'a64:{i:024x}'}
+                  for i in range(2048)]
+        self.assertEqual(run(rows + extras), expected)
+        selected = dict(rows[0], id='a64:' + 'f' * 24)
+        for forms, diagnostic in (
+                (rows + extras + [selected], 'expected exactly one catalog form'),
+                (rows + extras + [extras[0]], 'duplicate form ID'),
+                (rows + extras + [dict(selected, path=['A64', 'extra'], id='bad')], 'invalid or duplicate form ID'),
+                (rows[1:] + extras, 'expected exactly one catalog form')):
+            output = StringIO()
+            with redirect_stdout(output), self.assertRaisesRegex(ValueError, diagnostic):
+                verify({'forms': forms}, code, code)
+            self.assertEqual(output.getvalue(), '')
+            self.assertEqual(run(rows + extras), expected)
