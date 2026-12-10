@@ -802,3 +802,49 @@ class AluCatalogTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as output:
             verify({'forms': rows}, code, code)
         self.assertEqual(output.getvalue(), expected)
+
+    def test_oracle_bounds_binary_reads(self):
+        import json
+        import subprocess
+        import sys
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import MagicMock
+        from check_a64_alu_catalog import cases, read_fixture_bytes
+        path = MagicMock()
+        stream = path.open.return_value.__enter__.return_value
+        stream.read.return_value = b'x' * 41
+        self.assertEqual(read_fixture_bytes(path), b'x' * 41)
+        path.open.assert_called_once_with('rb')
+        stream.read.assert_called_once_with(41)
+        path.open.return_value.__exit__.assert_called_once()
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        code = b''.join(word.to_bytes(4, 'little') for word in words)
+        expected = ''.join(f"{row['id']} {row['path'][-1]} {word:08x}\n"
+                           for row, word in zip(rows, words))
+        script = Path(__file__).with_name('check_a64_alu_catalog.py')
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog, good, bad = root / 'catalog.json', root / 'good.bin', root / 'bad.bin'
+            catalog.write_text(json.dumps({'forms': rows}), encoding='utf-8')
+            good.write_bytes(code)
+            def run(emitted, assembled):
+                return subprocess.run([sys.executable, str(script), str(catalog), str(emitted), str(assembled)],
+                                      capture_output=True, text=True, check=False, timeout=10)
+            for size in (0, 39, 41, 1024 * 1024):
+                with bad.open('wb') as stream:
+                    stream.write(code[:size])
+                    stream.truncate(size)
+                for emitted, assembled in ((bad, good), (good, bad), (bad, bad)):
+                    with self.subTest(size=size, emitted=emitted.name, assembled=assembled.name):
+                        result = run(emitted, assembled)
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertEqual(result.stdout, '')
+                        self.assertIn('emitter bytes differ', result.stderr)
+                retry = run(good, good)
+                self.assertEqual((retry.returncode, retry.stdout, retry.stderr), (0, expected, ''))
