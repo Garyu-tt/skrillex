@@ -1523,3 +1523,38 @@ class AluCatalogTests(unittest.TestCase):
                     self.assertIn(names[-1].encode('ascii'), result.stderr)
                     self.assertIn(diagnostic, result.stderr)
                     accepted(catalog)
+
+    def test_import_cli_uses_utf8_independent_of_locale(self):
+        import os
+        import subprocess
+        import sys
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from tools.isa.import_a64 import canonical
+
+        doc = fixture()
+        doc['instructions'][0]['children'][0]['name'] = 'groupe-é-漢-😀'
+        script = Path(__file__).resolve().parents[2] / 'tools' / 'isa' / 'import_a64.py'
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'source'
+            source.mkdir()
+            def git(*args):
+                return subprocess.check_output(['git', '-C', str(source), *args], stderr=subprocess.STDOUT)
+            git('init', '-q')
+            (source / 'Instructions.json').write_bytes(canonical(doc) + b'\n')
+            git('add', 'Instructions.json')
+            git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=' + str(root / 'no-hooks'),
+                'commit', '-qm', 'synthetic A64 source')
+            profile = {'source': {'revision': git('rev-parse', 'HEAD').decode('ascii').strip()},
+                       'label': 'profil-é-漢-😀'}
+            profile_path, output = root / 'profile.json', root / 'inventory.json'
+            profile_path.write_bytes(canonical(profile) + b'\n')
+            env = dict(os.environ, LC_ALL='C', PYTHONUTF8='0', PYTHONCOERCECLOCALE='0')
+            cmd = [sys.executable, '-X', 'warn_default_encoding', '-W', 'error::EncodingWarning',
+                   str(script), '--source-root', str(source), '--profile', str(profile_path),
+                   '--output', str(output)]
+            result = subprocess.run(cmd, env=env, capture_output=True, timeout=30, check=False)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(output.read_bytes(), canonical(inventory(doc, profile)) + b'\n')
