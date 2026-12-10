@@ -762,3 +762,30 @@ class FamilyReportMetadata(unittest.TestCase):
                         lookup(req["value"], registry)
                     with self.assertRaisesRegex(ValueError, diagnostic):
                         build_queue([req], {}, [], registry, {}, "runtime-a")
+
+
+    def test_nonmatching_family_selectors_refused_before_selection(self):
+        req = {"isa": "amd64", "kind": "opcode", "value": "66 c1 eb 04"}
+        self.assertEqual(lookup(req["value"], REGISTRY), [REGISTRY["families"][0]["id"]])
+        cases = (
+            ("opcode", [None, [], ["D1"], ["d"], ["zz"], [209], ["d1", "d1"], [[]]], "family opcode list"),
+            ("groups", [None, [], [True], [1.0], [-1], [8], [1, 1], [[]]], "family group list"),
+        )
+        for key, values, diagnostic in cases:
+            for missing, value in [(False, v) for v in values] + [(True, None)]:
+                with self.subTest(key=key, missing=missing, value=value):
+                    registry = copy.deepcopy(REGISTRY)
+                    if missing:
+                        del registry["families"][1][key]
+                    else:
+                        registry["families"][1][key] = value
+                    with patch("tools.factory_intake.read") as reader, patch("tools.factory_intake.subprocess.run") as run:
+                        with self.assertRaisesRegex(ValueError, diagnostic):
+                            audit(Path("."), Path("unused"), registry, batch=[req])
+                        reader.assert_not_called()
+                        run.assert_not_called()
+                    with self.assertRaisesRegex(ValueError, diagnostic):
+                        lookup(req["value"], registry)
+                    with self.assertRaisesRegex(ValueError, diagnostic):
+                        build_queue([req], {}, [], registry, {}, "runtime-a")
+        self.assertEqual(lookup(req["value"], REGISTRY), [REGISTRY["families"][0]["id"]])
