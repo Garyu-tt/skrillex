@@ -381,7 +381,10 @@ def main():
             validate_helper(a.helper)
         if a.artifact is not None:
             validate_artifact(a.artifact)
-        batch = read_batch(a.batch) if a.batch is not None else None
+        try:
+            batch = read_batch(a.batch) if a.batch is not None else None
+        except OSError:
+            p.error("unreadable batch file")
         if batch is not None:
             for req in batch:
                 normalize_selector(req["isa"], req["kind"], req["value"])
