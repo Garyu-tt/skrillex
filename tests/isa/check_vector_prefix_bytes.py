@@ -68,7 +68,11 @@ def verify(forms):
         if expected_w is not None and w != expected_w:
             raise ValueError(f"{asm}: expected W={expected_w}, got {w}")
         modrm = word[opcode_index + 1]
-        if word[opcode_index] != opcode or (modrm >> 6 != 3) != memory:
+        # The fixed fixtures use no SIB or displacement; verify all low ModRM fields.
+        expected_rm = 0 if memory else (2 if expected_w is None else 1)
+        expected_reg = 1 if opcode == 0x16 else 0  # VPEXTR reads xmm1; others write xmm0.
+        expected_modrm = (0 if memory else 0xc0) | (expected_reg << 3) | expected_rm
+        if word[opcode_index] != opcode or modrm != expected_modrm:
             raise ValueError(f"{asm}: unexpected opcode or operand")
         # Lane fixtures use register-direct or [r8] without SIB/displacement.
         if expected_w is not None and word[opcode_index + 2] != 1:
