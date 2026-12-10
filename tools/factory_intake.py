@@ -112,7 +112,8 @@ def helper_index(cov):
                 "runtime_admitted": False} for n in remaining}
 
 def validate_helper(name):
-    require(isinstance(name, str) and 0 < len(name) <= 4096 and "\0" not in name,
+    require(isinstance(name, str) and 0 < len(name) <= 4096 and "\0" not in name and
+            not any(0xD800 <= ord(c) <= 0xDFFF for c in name),
             "invalid helper query")
 
 
@@ -125,6 +126,7 @@ def lookup_helper(name, index):
 
 def validate_artifact(name):
     require(isinstance(name, str) and 0 < len(name) <= 4096 and "\0" not in name and not name.startswith("/") and
+            not any(0xD800 <= ord(c) <= 0xDFFF for c in name) and
             all(part not in ("", ".", "..") for part in name.split("/")),
             "invalid artifact query")
 
