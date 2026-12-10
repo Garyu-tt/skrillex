@@ -385,7 +385,7 @@ def main():
         if batch is not None:
             for req in batch:
                 normalize_selector(req["isa"], req["kind"], req["value"])
-    except ValueError as exc:
+    except (ValueError, OSError) as exc:
         p.error(str(exc))
     registry = read(a.root / "tools/factory-intake-r112.json")
     report = audit(a.root, a.archive, registry, a.helper, a.artifact, batch, a.all_helpers)
