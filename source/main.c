@@ -1276,8 +1276,8 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
   if(dest)r[7]=dflag?gs(r[7],width):ga(r[7],width);
   if(repeat){r[1]=gs(r[1],1);if((op==0xa6||op==0xa7||op==0xae||op==0xaf)&&((repeat==0xf3&&!zflag)||(repeat==0xf2&&zflag)))break;}
  }
- // Completed REP STOS elements remain committed; restart the faulting element.
- if(fault&&repeat&&(op==0xaa||op==0xab))ip=start;
+ // Completed REP STOS elements remain committed; single STOS also restarts on fault.
+ if(fault&&(op==0xaa||op==0xab))ip=start;
  goto completed;
  }
  if(repeat==0xf3&&op==0x90&&!os16&&!fs)goto completed;
