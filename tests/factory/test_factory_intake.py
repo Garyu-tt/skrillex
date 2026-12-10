@@ -1289,3 +1289,28 @@ class ShiftProofShape(unittest.TestCase):
         for v in (None, True, 1344.0, 0, -1, "1344"):
             with self.subTest(templates=v), self.assertRaises(ValueError):
                 validate_shift_proof(proof, {**rule, "templates": v})
+
+
+class EvidenceFileEncoding(unittest.TestCase):
+    def test_strict_utf8_evidence_and_recovery(self):
+        from tools.factory_intake import read
+        expected = {"name": "é界🚀", "schema": 1}
+        document = json.dumps(expected, ensure_ascii=False)
+        valid = document.encode("utf-8")
+        invalid = [(encoding, document.encode(encoding)) for encoding in
+                   ("utf-8-sig", "utf-16", "utf-16-le", "utf-16-be",
+                    "utf-32", "utf-32-le", "utf-32-be")]
+        invalid += [("malformed UTF-8 " + str(i), b'{"name":"' + raw + b'","schema":1}')
+                    for i, raw in enumerate((b'\x80', b'\xc0\xaf', b'\xed\xa0\x80',
+                                             b'\xf4\x90\x80\x80', b'\xe2\x82'))]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "evidence.json"
+            for name, raw in invalid:
+                with self.subTest(encoding=name):
+                    path.write_bytes(raw)
+                    with self.assertRaises(ValueError):
+                        read(path)
+                    self.assertEqual(path.read_bytes(), raw)
+                    path.write_bytes(valid)
+                    self.assertEqual(read(path), expected)
+                    self.assertEqual(path.read_bytes(), valid)
