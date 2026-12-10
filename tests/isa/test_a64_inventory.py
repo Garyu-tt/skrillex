@@ -433,3 +433,32 @@ class AluCatalogTests(unittest.TestCase):
                     retry = run(valid.encode('utf-8'))
                     self.assertEqual(retry.returncode, 0, retry.stderr)
                     self.assertEqual(retry.stdout, first.stdout)
+
+    def test_selected_ids_cannot_collide_with_unselected_forms(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from check_a64_alu_catalog import cases, verify
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        code = b''.join(word.to_bytes(4, 'little') for word in words)
+        rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        expected = ''.join(f"{row['id']} {row['path'][-1]} {word:08x}\n"
+                           for row, word in zip(rows, words))
+        other = {'path': ['A64', 'UNSELECTED'], 'id': 'a64:' + 'f' * 24,
+                 'fixed_bits': {'mask': 0xffffffff, 'value': 0},
+                 'target_state': 'excluded'}
+        for row in rows:
+            for index in (0, len(rows)):
+                with self.subTest(name=row['path'][-1], position=index):
+                    collision = dict(other, id=row['id'])
+                    malformed = rows[:index] + [collision] + rows[index:]
+                    with redirect_stdout(StringIO()) as out:
+                        with self.assertRaisesRegex(ValueError, row['path'][-1] + '.*duplicate form ID'):
+                            verify({'forms': malformed}, code, code)
+                    self.assertEqual(out.getvalue(), '')
+                    with redirect_stdout(StringIO()) as retry:
+                        verify({'forms': rows[:index] + [other] + rows[index:]}, code, code)
+                    self.assertEqual(retry.getvalue(), expected)
