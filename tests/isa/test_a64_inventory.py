@@ -1204,3 +1204,48 @@ class AluCatalogTests(unittest.TestCase):
                 link = root / 'link'
                 link.symlink_to(fixture)
                 self.assertEqual(read_fixture_bytes(link), b'x' * 41)
+
+
+    def test_oracle_read_failures_close_descriptor_and_allow_retry(self):
+        import errno
+        import os
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch, MagicMock
+        from check_a64_alu_catalog import read_catalog_text, read_fixture_bytes
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'input'
+            for reader, data, expected in (
+                (read_catalog_text, b'{"a":1}', '{"a":1}'),
+                (read_fixture_bytes, b'x' * 40, b'x' * 40),
+            ):
+                path.write_bytes(data)
+                for failure in ('fdopen', 'read', 'short'):
+                    with self.subTest(reader=reader.__name__, failure=failure):
+                        stream = MagicMock()
+                        stream.__enter__.return_value = stream
+                        injected = OSError(errno.EIO, 'injected read failure')
+                        if failure == 'read':
+                            stream.read.side_effect = injected
+                        else:
+                            stream.read.return_value = data[:-1]
+                        real_open, real_close = os.open, os.close
+                        with patch('os.open', wraps=real_open) as opened, \
+                             patch('os.close', wraps=real_close) as closed, \
+                             patch('os.fdopen', return_value=stream,
+                                   side_effect=injected if failure == 'fdopen' else None):
+                            if failure == 'short':
+                                with self.assertRaisesRegex(ValueError, 'changed during read'):
+                                    reader(path)
+                            else:
+                                with self.assertRaises(OSError) as caught:
+                                    reader(path)
+                                self.assertEqual(caught.exception.errno, errno.EIO)
+                            opened.assert_called_once()
+                            closed.assert_called_once()
+                            fd = closed.call_args.args[0]
+                            with self.assertRaises(OSError) as caught:
+                                os.fstat(fd)
+                            self.assertEqual(caught.exception.errno, errno.EBADF)
+                        self.assertEqual(path.read_bytes(), data)
+                        self.assertEqual(reader(path), expected)
