@@ -1619,6 +1619,33 @@ static void undefined_flag_fixture(void) {
 }
 #endif
 
+/* Decode the move-wide instruction fields independently of the emitter so
+ * the complete value is checked even on a non-AArch64 test host. */
+static uint64_t decode_move_wide(const uint8_t *code, unsigned moves,
+                                 unsigned bits, unsigned destination) {
+    uint64_t value = 0;
+    for (unsigned i = 0; i < moves; ++i) {
+        const uint8_t *p = code + 4 * i;
+        uint32_t word = (uint32_t)p[0] | (uint32_t)p[1] << 8 |
+                        (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+        assert((word >> 31) == (bits == 64));
+        assert(((word >> 23) & 63u) == 0x25u);
+        assert((word & 31u) == destination);
+        unsigned opc = (word >> 29) & 3u;
+        unsigned shift = ((word >> 21) & 3u) * 16;
+        assert(shift < bits);
+        uint64_t imm = (uint64_t)((word >> 5) & 0xffffu) << shift;
+        if (i == 0) {
+            assert(opc == 0 || opc == 2); /* MOVN or MOVZ */
+            value = opc == 0 ? ~imm : imm;
+        } else {
+            assert(opc == 3); /* MOVK */
+            value = (value & ~(UINT64_C(0xffff) << shift)) | imm;
+        }
+    }
+    return bits == 32 ? value & UINT32_MAX : value;
+}
+
 static void move_wide_constants(void) {
     const uint16_t samples[] = {0, UINT16_MAX, 1, 0x8001};
     for (unsigned bits = 32; bits <= 64; bits += 32) {
@@ -1648,6 +1675,7 @@ static void move_wide_constants(void) {
             assert(result.code_size == required);
             assert(skr_aarch64_emit(&p, code, required, &result) == SKR_AARCH64_EMIT_OK);
             assert(result.code_size == required);
+            assert(decode_move_wide(code, moves, bits, 1) == reference);
 #if defined(__aarch64__) && defined(__linux__)
             assert(execute_generated(code, result.code_size) == reference);
 #endif
