@@ -1204,3 +1204,42 @@ class AluCatalogTests(unittest.TestCase):
                 link = root / 'link'
                 link.symlink_to(fixture)
                 self.assertEqual(read_fixture_bytes(link), b'x' * 41)
+
+
+    def test_oracle_requires_fixed_opcode_and_width_mask_bits(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from check_a64_alu_catalog import cases, verify
+
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        code = b''.join(word.to_bytes(4, 'little') for word in words)
+        minimum = 0xff200000
+        rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': minimum, 'value': word & minimum},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        def accepted(forms):
+            output = StringIO()
+            with redirect_stdout(output):
+                verify({'forms': forms}, code, code)
+            return output.getvalue()
+
+        expected = accepted(rows)
+        self.assertEqual(len(expected.splitlines()), 10)
+        for index, word in enumerate(words):
+            masks = [minimum & ~(1 << bit) for bit in range(32)
+                     if minimum & (1 << bit)] + [1]
+            for mask in masks:
+                with self.subTest(index=index, mask=mask):
+                    changed = rows[:index] + [
+                        dict(rows[index], fixed_bits={'mask': mask, 'value': word & mask})
+                    ] + rows[index + 1:]
+                    output = StringIO()
+                    with redirect_stdout(output), self.assertRaisesRegex(ValueError, 'fixed bits'):
+                        verify({'forms': changed}, code, code)
+                    self.assertEqual(output.getvalue(), '')
+            self.assertEqual(accepted(rows), expected)
+        full = [dict(row, fixed_bits={'mask': 0xffffffff, 'value': word})
+                for row, word in zip(rows, words)]
+        self.assertEqual(accepted(full), expected)
