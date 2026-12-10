@@ -955,3 +955,41 @@ class DirectSelectorBoundsIntegration(unittest.TestCase):
         for good in ("x" * 4096, "é" * 4096, "folder/имя с пробелом"):
             self.assertEqual(normalize_selector("any", "artifact", good), good)
             self.assertEqual(lookup_artifact(good, [good])[0]["path"], good)
+
+
+class BatchPreflightIntegration(unittest.TestCase):
+    def test_bad_batch_before_registry(self):
+        from tools.factory_intake import main
+        for isa, kind, value in (("rv64", "opcode", "90"), ("amd64", "opcode", "zz"),
+                                 ("amd64", "opcode", "90" * 16), ("any", "artifact", "../bad"),
+                                 ("rv64", "helper", "x\0y")):
+            requests = [{"isa": "rv64", "kind": "helper", "value": "known"},
+                        {"isa": isa, "kind": kind, "value": value}]
+            with self.subTest(isa=isa, kind=kind, value=value), \
+                 patch("sys.argv", ["factory", "--archive", "unused", "--batch", "unused"]), \
+                 patch("tools.factory_intake.read_batch", return_value=requests) as batch, \
+                 patch("tools.factory_intake.read") as reader, patch("tools.factory_intake.audit") as auditor, \
+                 patch("sys.stderr"):
+                with self.assertRaises(SystemExit) as exc:
+                    main()
+                self.assertEqual(exc.exception.code, 2)
+                batch.assert_called_once_with(Path("unused"))
+                reader.assert_not_called()
+                auditor.assert_not_called()
+
+    def test_valid_batch_retains_original_selectors_and_order(self):
+        from tools.factory_intake import main
+        requests = [{"isa": "amd64", "kind": "opcode", "value": "66 C1 EB 04"},
+                    {"isa": "any", "kind": "artifact", "value": "folder/имя с пробелом"}]
+        for selectors in ([], requests):
+            order = []
+            with self.subTest(selectors=selectors), \
+                 patch("sys.argv", ["factory", "--archive", "unused", "--batch", "unused", "--all-helpers"]), \
+                 patch("tools.factory_intake.read_batch", side_effect=lambda p: order.append("batch") or selectors) as batch, \
+                 patch("tools.factory_intake.read", side_effect=lambda p: order.append("registry") or {}) as reader, \
+                 patch("tools.factory_intake.audit", return_value={}) as auditor, patch("builtins.print"):
+                main()
+                self.assertEqual(order, ["batch", "registry"])
+                batch.assert_called_once_with(Path("unused"))
+                reader.assert_called_once()
+                auditor.assert_called_once_with(Path("."), Path("unused"), {}, None, None, selectors, True)
