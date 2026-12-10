@@ -1619,6 +1619,34 @@ static void undefined_flag_fixture(void) {
 }
 #endif
 
+static void check_move_wide_words(const uint8_t *code, unsigned moves,
+                                  unsigned bits, uint64_t expected) {
+    uint64_t decoded = 0;
+    const uint64_t mask = bits == 32 ? UINT32_MAX : UINT64_MAX;
+    unsigned reg = code[0] & 31u;
+    for (unsigned i = 0; i < moves; ++i) {
+        const uint8_t *p = code + 4 * i;
+        uint32_t word = (uint32_t)p[0] | (uint32_t)p[1] << 8 |
+                        (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+        unsigned shift = ((word >> 21) & 3u) * 16;
+        uint64_t part = (uint64_t)((word >> 5) & 0xffffu) << shift;
+        assert((word >> 31) == (bits == 64));
+        assert(shift < bits && (word & 31u) == reg);
+        switch (word & UINT32_C(0x7f800000)) {
+        case UINT32_C(0x52800000):
+            assert(i == 0); decoded = part; break;
+        case UINT32_C(0x12800000):
+            assert(i == 0); decoded = ~part & mask; break;
+        case UINT32_C(0x72800000):
+            assert(i != 0);
+            decoded = (decoded & ~(UINT64_C(0xffff) << shift)) | part;
+            break;
+        default: assert(0 && "unexpected move-wide encoding");
+        }
+    }
+    assert(decoded == (expected & mask));
+}
+
 static void move_wide_constants(void) {
     const uint16_t samples[] = {0, UINT16_MAX, 1, 0x8001};
     for (unsigned bits = 32; bits <= 64; bits += 32) {
@@ -1646,8 +1674,14 @@ static void move_wide_constants(void) {
             assert(skr_aarch64_emit(&p, NULL, 0, &result) == SKR_AARCH64_EMIT_OK);
             size_t required = (moves + 2) * 4;
             assert(result.code_size == required);
+            memset(code, 0xa5, sizeof code);
+            assert(skr_aarch64_emit(&p, code, required - 1, &result) ==
+                   SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
+            for (size_t i = 0; i < sizeof code; ++i) assert(code[i] == 0xa5);
             assert(skr_aarch64_emit(&p, code, required, &result) == SKR_AARCH64_EMIT_OK);
             assert(result.code_size == required);
+            check_move_wide_words(code, moves, bits, reference);
+            for (size_t i = required; i < sizeof code; ++i) assert(code[i] == 0xa5);
 #if defined(__aarch64__) && defined(__linux__)
             assert(execute_generated(code, result.code_size) == reference);
 #endif
