@@ -726,6 +726,15 @@ static void stateful_signed_less_fixture(void) {
         dispatch_to(&p, 0x2000);
         size_t size;
         uint8_t *code = emit_machine_code(&p, &size);
+        /* Independently assembled with clang --target=aarch64-linux-gnu
+         * -mcpu=cortex-a57. Check the signed compare sequence on every host. */
+        const uint32_t narrow8[] = {0x13001d29, 0x13001d4a, 0x6b0a013f, 0x1a9fa7eb};
+        const uint32_t narrow16[] = {0x13003d29, 0x13003d4a, 0x6b0a013f, 0x1a9fa7eb};
+        const uint32_t wide32[] = {0x6b0a013f, 0x1a9fa7eb};
+        const uint32_t wide64[] = {0xeb0a013f, 0x1a9fa7eb};
+        const uint32_t *words = width == 8 ? narrow8 : width == 16 ? narrow16 :
+                                width == 32 ? wide32 : wide64;
+        expect_word_sequence(code, size, words, width < 32 ? 4 : 2);
 #if defined(__aarch64__) && defined(__linux__)
         ExecutableMachine executable = prepare_generated_machine(code, size);
 #endif
