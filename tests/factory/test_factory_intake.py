@@ -1137,3 +1137,29 @@ class DirectUnicodeScalars(unittest.TestCase):
                     helper, artifact = (value, None) if kind == "helper" else (None, value)
                     auditor.assert_called_once_with(Path("."), Path("unused"), {}, helper, artifact, None, False)
                     self.assertEqual(json.loads(output.call_args.args[0]), {})
+
+
+class PublicOpcodeLookupBounds(unittest.TestCase):
+    def test_invalid_raw_input_stops_before_family_index_and_decode(self):
+        instruction = "66 C1 EB 04"
+        for raw in (None, True, 1, [], {}, b"90", bytearray(b"90"),
+                    " " * (4097 - len(instruction)) + instruction,
+                    " " * 4097, "90" * 2049):
+            with self.subTest(raw=repr(raw)[:40]), \
+                 patch("tools.factory_intake.family_index") as index, \
+                 patch("tools.factory_intake._lookup_indexed") as decode:
+                with self.assertRaisesRegex(ValueError, "opcode query length or type"):
+                    lookup(raw, REGISTRY)
+                index.assert_not_called()
+                decode.assert_not_called()
+
+    def test_inclusive_raw_bound_and_existing_lookup_semantics(self):
+        instruction = "66 C1 EB 04"
+        for raw in (instruction, " " * (4096 - len(instruction)) + instruction):
+            with self.subTest(raw_length=len(raw)):
+                self.assertEqual(lookup(raw, REGISTRY), ["amd64.group2.immediate-register"])
+        for raw in ("", " " * 4096, "90", "90" * 15, "90" * 16, "66 c1 2b 04"):
+            with self.subTest(raw_length=len(raw), prefix=raw[:12]):
+                self.assertEqual(lookup(raw, REGISTRY), [])
+        with self.assertRaises(ValueError):
+            lookup("not hex", REGISTRY)
