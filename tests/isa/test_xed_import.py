@@ -266,5 +266,25 @@ class CatalogAndCoverageTests(unittest.TestCase):
             validate_support(self.catalog, support, REPO_ROOT)
 
 
+
+class XedPatternAliasTests(unittest.TestCase):
+    def test_every_mode_size_alias_preserves_order_and_token_boundaries(self):
+        from tools.isa.xed_model import _parse_pattern
+
+        aliases = (
+            "mode16", "mode32", "mode64", "not16", "not64",
+            "eamode16", "eamode32", "eamode64", "eanot16",
+            "smode16", "smode32", "smode64",
+            "eosz8", "eosz16", "eosz32", "eosz64", "not_eosz16", "eosznot64",
+        )
+        for alias in aliases:
+            with self.subTest(alias=alias):
+                raw = f"0xE3 {alias}_extra MOD[0b11] {alias} EOSZ!=3 {alias}"
+                pattern = _parse_pattern(raw)
+                self.assertEqual(pattern["raw"], raw)
+                self.assertEqual(pattern["tokens"], raw.split())
+                self.assertEqual(pattern["literal_bytes"], ["0XE3"])
+                self.assertEqual(pattern["constraints"], ["MOD[0b11]", alias, "EOSZ!=3", alias])
+
 if __name__ == "__main__":
     unittest.main()
