@@ -71,8 +71,16 @@ def verify(forms):
         if word[opcode_index] != opcode or (modrm >> 6 != 3) != memory:
             raise ValueError(f"{asm}: unexpected opcode or operand")
         # Lane fixtures use register-direct or [r8] without SIB/displacement.
-        if expected_w is not None and word[opcode_index + 2] != 1:
-            raise ValueError(f"{asm}: unexpected lane immediate")
+        # Verify that exact ModRM before treating the next byte as imm8.
+        if expected_w is not None:
+            expected_modrm = (0x08 if opcode == 0x16 else 0x00) | (0 if memory else 0xc1)
+            if modrm != expected_modrm:
+                raise ValueError(f"{asm}: unexpected lane ModRM {modrm:02x}")
+            # R/X are inverted and set; B is inverted and clear for r8/r9.
+            if word[1] & 0xe0 != 0xc0:
+                raise ValueError(f"{asm}: unexpected lane register extensions")
+            if word[opcode_index + 2] != 1:
+                raise ValueError(f"{asm}: unexpected lane immediate")
         # Select the expected source form independently of imported pp / VL.
         if vl != expected_vl:
             raise ValueError(f"{asm}: unexpected encoded vector length {vl}")
