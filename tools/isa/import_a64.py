@@ -14,17 +14,30 @@ def canonical(value):
 
 def ruled_out(condition, excluded):
     """Prove a predicate false using only explicit profile exclusions."""
+    if not isinstance(condition, dict):
+        raise ValueError("invalid AARCHMRS predicate object")
     kind = condition.get("_type")
     if kind == "AST.Bool":
         return condition.get("value") is False
     if kind == "AST.Function" and condition.get("name") == "IsFeatureImplemented":
         args = condition.get("arguments", [])
-        return (len(args) == 1 and args[0].get("_type") == "AST.Identifier"
-                and args[0].get("value") in excluded)
-    if kind == "AST.BinaryOp" and condition["op"] in ("&&", "||"):
-        left = ruled_out(condition["left"], excluded)
-        right = ruled_out(condition["right"], excluded)
-        return (left or right) if condition["op"] == "&&" else (left and right)
+        if not isinstance(args, list) or any(not isinstance(arg, dict) for arg in args):
+            raise ValueError("invalid AARCHMRS predicate arguments")
+        if len(args) != 1 or args[0].get("_type") != "AST.Identifier":
+            return False
+        name = args[0].get("value")
+        if not isinstance(name, str):
+            raise ValueError("invalid AARCHMRS predicate identifier")
+        return name in excluded
+    if kind == "AST.BinaryOp":
+        op = condition.get("op")
+        if not isinstance(op, str):
+            raise ValueError("invalid AARCHMRS predicate operator")
+        if op not in ("&&", "||"):
+            return False
+        left = ruled_out(condition.get("left"), excluded)
+        right = ruled_out(condition.get("right"), excluded)
+        return (left or right) if op == "&&" else (left and right)
     return False
 
 
