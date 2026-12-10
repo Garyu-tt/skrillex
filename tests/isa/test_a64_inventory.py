@@ -469,3 +469,44 @@ class AluCatalogTests(unittest.TestCase):
             verify({'forms': rows + [{'path': extra['path']}]}, code, code)
         self.assertEqual(output.getvalue(), '')
         self.assertEqual(run(valid), expected)
+
+    def test_catalog_path_components_must_be_unicode_scalar_strings(self):
+        import json
+        import subprocess
+        import sys
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from check_a64_alu_catalog import cases, __file__ as checker
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        rows = [{'path': ['A64', 'group\U0001f680', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        extra = {'path': ['A64', 'other'], 'id': 'a64:' + 'f' * 24}
+        code = b''.join(word.to_bytes(4, 'little') for word in words)
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog, emitted, assembled = (root / name for name in ('catalog.json', 'emitted.bin', 'assembled.bin'))
+            emitted.write_bytes(code)
+            assembled.write_bytes(code)
+            def run(forms, ascii_only=True):
+                catalog.write_text(json.dumps({'forms': forms}, ensure_ascii=ascii_only), encoding='utf-8')
+                return subprocess.run([sys.executable, checker, str(catalog), str(emitted), str(assembled)],
+                                      capture_output=True, timeout=10)
+            valid = rows + [extra]
+            first = run(valid)
+            self.assertEqual(first.returncode, 0, first.stderr)
+            self.assertEqual(run(valid, False).stdout, first.stdout)
+            for part in ('\ud800', '\udfff', 'prefix\ud800suffix', '\udfff\ud800'):
+                for index, component in ((0, 1), (9, 1), (10, 1)):
+                    with self.subTest(part=repr(part), index=index):
+                        changed = [dict(row, path=list(row['path'])) for row in valid]
+                        changed[index]['path'][component] = part
+                        rejected = run(changed)
+                        self.assertNotEqual(rejected.returncode, 0)
+                        self.assertEqual(rejected.stdout, b'')
+                        self.assertIn(b'invalid path', rejected.stderr)
+                        retry = run(valid)
+                        self.assertEqual(retry.returncode, 0, retry.stderr)
+                        self.assertEqual(retry.stdout, first.stdout)
