@@ -892,6 +892,15 @@ static void movbe_sib_alias_fixture(void){
    assert(steps==prior_steps&&trace_count==prior_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
    assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
   }
+  /* Keep the complete instruction mapped, but truncate the image operand at
+   * each possible byte. Retry without editing code, registers or data. */
+  if(!fs)for(unsigned avail=0;avail<width;avail++){
+   size=48+avail;ip=base;fault=0;
+   assert(!step()&&fault&&ip==base&&!memcmp(before,r,sizeof before));
+   assert(!memcmp(code,saved,sizeof saved)&&!memcmp(teb,saved_data,sizeof saved_data));
+   assert(steps==prior_steps&&trace_count==prior_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+  }
   size=sizeof code;fault=0; /* Retry at the restored instruction pointer. */
   assert(step()&&!fault&&ip==base+n&&steps==prior_steps+1&&trace_count==prior_trace+1);
   if(store){for(unsigned j=0;j<width;j++)assert(p[j]==(uint8_t)(before[g]>>(8*(width-1-j))));
