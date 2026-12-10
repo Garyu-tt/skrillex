@@ -10,6 +10,20 @@ from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_art
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
 
 class IntakeLookup(unittest.TestCase):
+    def test_artifact_nul_refusal_and_exact_git_names(self):
+        for name in ("\x00", "x\x00", "\x00x", "dir/x\x00y", "dir\x00/x"):
+            with self.subTest(name=name):
+                with self.assertRaisesRegex(ValueError, "invalid artifact query"):
+                    normalize_selector("any", "artifact", name)
+                with self.assertRaisesRegex(ValueError, "invalid artifact query"):
+                    lookup_artifact(name, [name])
+        for name in ("a", "dir/a", "a\nb", "dir/a\tb", "file\udcff"):
+            with self.subTest(name=name):
+                self.assertEqual(normalize_selector("any", "artifact", name), name)
+                self.assertEqual(lookup_artifact(name, [name]), [{
+                    "path": name, "status": "source_candidate_only", "runtime_admitted": False
+                }])
+
     def test_current_blocker(self):
         self.assertEqual(lookup("66 c1 eb 04", REGISTRY), ["amd64.group2.immediate-register"])
     def test_register_shift(self):
