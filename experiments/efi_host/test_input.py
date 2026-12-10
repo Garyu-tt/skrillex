@@ -132,6 +132,26 @@ def main(runner, control):
         assert result.returncode == 2 and not result.stdout, result
         assert result.stderr.startswith(str(missing) + ":"), result
         assert not missing.exists()
+        # The fixed seven pages plus arena must fit even when RAM >= 40 KiB.
+        # A zero remaining image budget is valid at the argument gate; file
+        # validation is a separate stage. Exercise both inclusive RAM bounds.
+        for arena in range(4, 9):
+            overhead_kib = (7 + arena) * 4
+            maximum_kib = 65536 + overhead_kib
+            for kib, valid in ((overhead_kib - 1, False), (overhead_kib, True),
+                               (maximum_kib, True), (maximum_kib + 1, False)):
+                for extra in ((str(arena),), (str(arena), "1")):
+                    result = subprocess.run([runner, str(kib), missing, *extra],
+                                            capture_output=True, text=True)
+                    assert result.returncode == 2 and not result.stdout, result
+                    prefix = str(missing) + ":" if valid else f"EFI RAM limit must be 40..{maximum_kib} KiB"
+                    assert result.stderr.startswith(prefix), result
+        for kib, valid in ((39, False), (40, True), (65568, True), (65569, False)):
+            result = subprocess.run([runner, str(kib), missing], capture_output=True, text=True)
+            assert result.returncode == 2 and not result.stdout, result
+            prefix = str(missing) + ":" if valid else "EFI RAM limit must be 40..65568 KiB"
+            assert result.stderr.startswith(prefix), result
+        assert not missing.exists()
         enlarged = bytearray(image)
         struct.pack_into("<I", enlarged, pe + 24 + 56, 12288)
         probe.write_bytes(enlarged)
