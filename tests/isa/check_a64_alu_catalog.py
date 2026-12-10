@@ -18,6 +18,7 @@ def cases():
 def verify(catalog, emitted, assembled):
     if emitted != assembled or len(emitted) != 4 * len(list(cases())):
         raise ValueError("emitter bytes differ from the Cortex-A57 assembler oracle")
+    seen_ids = set()
     for index, (name, _) in enumerate(cases()):
         row, = (r for r in catalog["forms"] if r["path"][-1] == name)
         fixed = row.get("fixed_bits")
@@ -30,7 +31,11 @@ def verify(catalog, emitted, assembled):
                 or value & ~mask or word & mask != value
                 or row.get("target_state") != "unclassified"):
             raise ValueError(f"{name}: incompatible profile or fixed bits")
-        print(f"{row['id']} {name} {word:08x}")
+        form_id = row.get("id")
+        if not isinstance(form_id, str) or not form_id.strip() or form_id in seen_ids:
+            raise ValueError(f"{name}: missing, invalid or duplicate form ID")
+        seen_ids.add(form_id)
+        print(f"{form_id} {name} {word:08x}")
 
 
 if __name__ == "__main__":
