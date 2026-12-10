@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Compare the scalar emitter to separately assembled words and pinned A64 forms."""
 import json
+import math
 import re
 from pathlib import Path
 import sys
@@ -27,6 +28,13 @@ def unique_json_object(pairs):
 
 def reject_json_constant(token):
     raise ValueError(f"invalid catalog JSON constant: {token}")
+
+
+def finite_json_float(token):
+    value = float(token)
+    if not math.isfinite(value):
+        raise ValueError("nonfinite catalog JSON number")
+    return value
 
 
 def verify(catalog, emitted, assembled):
@@ -71,4 +79,4 @@ if __name__ == "__main__":
         print(".text", *(line for _, line in cases()), sep="\n")
     else:
         catalog, emitted, assembled = map(Path, sys.argv[1:])
-        verify(json.loads(catalog.read_bytes(), object_pairs_hook=unique_json_object, parse_constant=reject_json_constant), emitted.read_bytes(), assembled.read_bytes())
+        verify(json.loads(catalog.read_bytes(), object_pairs_hook=unique_json_object, parse_constant=reject_json_constant, parse_float=finite_json_float), emitted.read_bytes(), assembled.read_bytes())
