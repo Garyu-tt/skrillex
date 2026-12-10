@@ -938,15 +938,19 @@ static void mov_rm_immediate_restart_fixture(void){
 static void mov_rm_immediate_image_retry_fixture(void){
  uint8_t code[48],saved[48];stack=calloc(1,STACKSIZE);assert(stack);
  image=code;base=0x400000;
- for(unsigned width=1;width<=4;width*=2)for(unsigned flags=0;flags<128;flags++){
+ for(unsigned width=1;width<=4;width*=2)for(unsigned form=0;form<4;form++)for(unsigned flags=0;flags<128;flags++){
   memset(code,0xa5,sizeof code);unsigned len=0;
   if(width==2)code[len++]=0x66;
-  unsigned op=width==1?0xc6:0xc7;code[len++]=(uint8_t)op;code[len++]=0x05;
+  unsigned op=width==1?0xc6:0xc7;code[len++]=(uint8_t)op;
   uint32_t addr=base+32,value=0x89abcdefu;
-  for(unsigned j=0;j<4;j++)code[len++]=(uint8_t)(addr>>(8*j));
+  for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
+  r[1]=3;
+  if(form==0){code[len++]=0x05;for(unsigned j=0;j<4;j++)code[len++]=(uint8_t)(addr>>(8*j));}
+  else if(form==1){code[len++]=0x04;code[len++]=0x4d;for(unsigned j=0;j<4;j++)code[len++]=(uint8_t)((addr-6)>>(8*j));}
+  else if(form==2){code[len++]=0x44;code[len++]=0x4b;code[len++]=0xf3;r[3]=addr+7;}
+  else{code[len++]=0x84;code[len++]=0x8b;for(unsigned j=0;j<4;j++)code[len++]=(uint8_t)(0xf8u>>(8*j));r[3]=addr-0x104u;}
   for(unsigned j=0;j<width;j++)code[len++]=(uint8_t)(value>>(8*j));
   memcpy(saved,code,sizeof saved);
-  for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
   uint32_t before[8];memcpy(before,r,sizeof before);
   cflag=flags&1;zflag=flags>>1&1;sflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
   TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
