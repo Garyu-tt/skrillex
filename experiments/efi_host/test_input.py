@@ -153,6 +153,40 @@ def main(runner, control):
             prefix = str(missing) + ":" if valid else "EFI RAM limit must be 40..65568 KiB"
             assert result.stderr.startswith(prefix), result
         assert not missing.exists()
+        # Malformed offsets must be refused by preflight, not reach the PE
+        # loader or read SizeOfImage outside the declared optional header.
+        malformed = []
+        for offset in (0, 63, len(image) - 23, len(image), len(image) + 1, 0xffffffff):
+            fixture = bytearray(image)
+            struct.pack_into("<I", fixture, 60, offset)
+            malformed.append(fixture)
+        for size in (0, 59, len(image) - pe - 24 + 1, 0xffff):
+            fixture = bytearray(image)
+            struct.pack_into("<H", fixture, pe + 20, size)
+            malformed.append(fixture)
+        for offset in (0, pe, pe + 24, pe + 25):
+            fixture = bytearray(image)
+            fixture[offset] ^= 0xff
+            malformed.append(fixture)
+        for fixture in malformed:
+            probe.write_bytes(fixture)
+            result = subprocess.run([runner, "40", probe], capture_output=True, text=True)
+            assert result.returncode == 2 and not result.stdout, result
+            assert result.stderr == "invalid EFI PE32+ header\n", result
+        for length in (0, 1, 63):
+            probe.write_bytes(image[:length])
+            result = subprocess.run([runner, "40", probe], capture_output=True, text=True)
+            assert result.returncode == 2 and not result.stdout, result
+            assert result.stderr == "truncated DOS header\n", result
+        # Exactly 60 optional-header bytes are enough for the size field;
+        # the declared image exceeds the budget before full loader validation.
+        fixture = bytearray(image[:pe + 24 + 60])
+        struct.pack_into("<H", fixture, pe + 20, 60)
+        struct.pack_into("<I", fixture, pe + 24 + 56, 8193)
+        probe.write_bytes(fixture)
+        result = subprocess.run([runner, "40", probe], capture_output=True, text=True)
+        assert result.returncode == 2 and not result.stdout, result
+        assert result.stderr == "EFI SizeOfImage=8193 exceeds image budget=8192 bytes\n", result
         enlarged = bytearray(image)
         struct.pack_into("<I", enlarged, pe + 24 + 56, 12288)
         probe.write_bytes(enlarged)
