@@ -940,4 +940,50 @@ static void x87_fidiv_memory_fixture(void){
  memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
  memset(r,0,sizeof r);image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();alu16_immediate_fault_fixture();alu16_immediate_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* The 16-bit immediate ALU must restart at the first prefix on a fault. */
+static void alu16_immediate_restart_fixture(void){
+ uint8_t code[12],saved_teb[sizeof teb],before_teb[sizeof teb];
+ uint32_t saved_regs[8];memcpy(saved_regs,r,sizeof r);memcpy(saved_teb,teb,sizeof teb);
+ unsigned saved_flags[]={zflag,sflag,cflag,oflag,pflag,aflag,dflag};
+ image=code;base=0x400000;
+ for(unsigned g=0;g<8;g++)for(unsigned form=0;form<3;form++)for(unsigned seed=0;seed<128;seed++){
+  memset(code,0,sizeof code);unsigned len=0;
+  if(form)code[len++]=0x64;
+  code[len++]=0x66;
+  code[len++]=form==0?5+8*g:form==1?0x81:0x83;
+  if(form)code[len++]=(uint8_t)(g<<3); /* FS:[EAX] */
+  code[len++]=1;if(form!=2)code[len++]=0;
+  for(unsigned j=0;j<8;j++)r[j]=0xa5a50000u+j;
+  r[0]=form?(uint32_t)sizeof teb-1:0xa5a57fffu;
+  memset(teb,0x5a,sizeof teb);memcpy(before_teb,teb,sizeof teb);
+  zflag=seed&1;sflag=seed>>1&1;cflag=seed>>2&1;oflag=seed>>3&1;
+  pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
+  uint32_t before[8];memcpy(before,r,sizeof before);
+  TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+  unsigned old_steps=steps,old_trace=trace_count;
+  size=form?len:len-1;ip=base;fault=0;
+  assert(!step()&&fault&&ip==base);
+  assert(!memcmp(r,before,sizeof before)&&!memcmp(teb,before_teb,sizeof teb));
+  assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(zflag==(seed&1)&&sflag==(seed>>1&1)&&cflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+  /* Retry with the complete immediate or a complete two-byte TEB span. */
+  if(form)r[0]--;
+  const uint16_t a=form?0x5a5a:0x7fff;
+  uint16_t expected=(uint16_t)alu16(g,a,1);
+  unsigned flags[]={zflag,sflag,cflag,oflag,pflag,aflag,dflag};
+  zflag=seed&1;sflag=seed>>1&1;cflag=seed>>2&1;oflag=seed>>3&1;
+  pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
+  size=len;fault=0;
+  assert(step()&&!fault&&ip==base+len&&steps==old_steps+1&&trace_count==old_trace+1);
+  if(g==7)expected=a;
+  if(form){assert(r[0]==sizeof teb-2);before_teb[sizeof teb-2]=(uint8_t)expected;before_teb[sizeof teb-1]=(uint8_t)(expected>>8);}
+  else before[0]=0xa5a50000u|expected;
+  if(form)before[0]=(uint32_t)sizeof teb-2;
+  assert(!memcmp(r,before,sizeof before)&&!memcmp(teb,before_teb,sizeof teb));
+  assert(zflag==flags[0]&&sflag==flags[1]&&cflag==flags[2]&&oflag==flags[3]&&pflag==flags[4]&&aflag==flags[5]&&dflag==flags[6]);
+ }
+ memcpy(r,saved_regs,sizeof r);memcpy(teb,saved_teb,sizeof teb);
+ zflag=saved_flags[0];sflag=saved_flags[1];cflag=saved_flags[2];oflag=saved_flags[3];pflag=saved_flags[4];aflag=saved_flags[5];dflag=saved_flags[6];
+ image=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();alu16_immediate_fault_fixture();alu16_immediate_matrix();alu16_immediate_restart_fixture();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
