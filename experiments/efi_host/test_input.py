@@ -153,6 +153,34 @@ def main(runner, control):
             prefix = str(missing) + ":" if valid else "EFI RAM limit must be 40..65568 KiB"
             assert result.stderr.startswith(prefix), result
         assert not missing.exists()
+        # Test the separate image budget after the argument gate with a
+        # minimal returning guest (no dependence on the arena allocation map).
+        short_guest = bytearray(image)
+        short_guest[raw:raw+3] = bytes.fromhex("31 c0 c3")
+        required = struct.unpack_from("<I", short_guest, pe + 24 + 56)[0]
+        assert required == 8192
+        probe.write_bytes(short_guest)
+        for arena in range(1, 9):
+            overhead_kib = (7 + arena) * 4
+            exact_kib = overhead_kib + required // 1024
+            for kib in (exact_kib, exact_kib + 1):
+                check(0, "EFI return 0x0", kib, (str(arena),))
+            if exact_kib - 1 >= max(40, overhead_kib):
+                result = subprocess.run([runner, str(exact_kib - 1), probe, str(arena)],
+                                        capture_output=True, text=True)
+                assert result.returncode == 2 and not result.stdout, result
+                assert result.stderr.strip() == "EFI SizeOfImage=8192 exceeds image budget=7168 bytes", result
+        # A larger declared image must also be rejected before loader/guest
+        # execution at the exact budget of the original image.
+        too_large = bytearray(short_guest)
+        struct.pack_into("<I", too_large, pe + 24 + 56, 12288)
+        probe.write_bytes(too_large)
+        for arena in range(1, 9):
+            kib = (7 + arena) * 4 + required // 1024
+            result = subprocess.run([runner, str(kib), probe, str(arena)],
+                                    capture_output=True, text=True)
+            assert result.returncode == 2 and not result.stdout, result
+            assert result.stderr.strip() == "EFI SizeOfImage=12288 exceeds image budget=8192 bytes", result
         enlarged = bytearray(image)
         struct.pack_into("<I", enlarged, pe + 24 + 56, 12288)
         probe.write_bytes(enlarged)
