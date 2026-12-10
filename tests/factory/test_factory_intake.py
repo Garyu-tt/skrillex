@@ -993,3 +993,33 @@ class BatchPreflightIntegration(unittest.TestCase):
                 batch.assert_called_once_with(Path("unused"))
                 reader.assert_called_once()
                 auditor.assert_called_once_with(Path("."), Path("unused"), {}, None, None, selectors, True)
+
+
+class BatchReadFailure(unittest.TestCase):
+    def test_unreadable_batch_before_registry(self):
+        import contextlib
+        import io
+        from tools.factory_intake import main
+        with tempfile.TemporaryDirectory() as tmp:
+            for path in (Path(tmp) / "private-missing.json", Path(tmp)):
+                with self.subTest(path=path), patch("sys.argv", ["factory", "--archive", "unused", "--batch", str(path)]), patch("tools.factory_intake.read") as reader, patch("tools.factory_intake.audit") as auditor, contextlib.redirect_stderr(io.StringIO()) as stderr:
+                    with self.assertRaises(SystemExit) as exc:
+                        main()
+                    self.assertEqual(exc.exception.code, 2)
+                    self.assertIn("error: unable to read batch file\n", stderr.getvalue())
+                    self.assertNotIn(str(path), stderr.getvalue())
+                    reader.assert_not_called()
+                    auditor.assert_not_called()
+
+    def test_io_error_during_read(self):
+        import contextlib
+        import io
+        from tools.factory_intake import main
+        with patch("sys.argv", ["factory", "--archive", "unused", "--batch", "unused"]), patch("tools.factory_intake.read_batch", side_effect=OSError("private-io-error")), patch("tools.factory_intake.read") as reader, patch("tools.factory_intake.audit") as auditor, contextlib.redirect_stderr(io.StringIO()) as stderr:
+            with self.assertRaises(SystemExit) as exc:
+                main()
+            self.assertEqual(exc.exception.code, 2)
+            self.assertIn("error: unable to read batch file\n", stderr.getvalue())
+            self.assertNotIn("private-io-error", stderr.getvalue())
+            reader.assert_not_called()
+            auditor.assert_not_called()
