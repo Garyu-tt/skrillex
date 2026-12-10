@@ -903,6 +903,14 @@ static void movbe_sib_alias_fixture(void){
   }
   size=sizeof code;fault=0; /* Retry at the restored instruction pointer. */
   assert(step()&&!fault&&ip==base+n&&steps==prior_steps+1&&trace_count==prior_trace+1);
+  /* A successful retry may modify only the destination bytes and one trace slot. */
+  if(store){uint8_t *expected=(fs?saved_data:saved)+48;
+   for(unsigned j=0;j<width;j++)expected[j]=(uint8_t)(before[g]>>(8*(width-1-j)));
+  }
+  assert(!memcmp(code,saved,sizeof saved)&&!memcmp(teb,saved_data,sizeof saved_data));
+  unsigned slot=prior_trace%TRACE_LEN;
+  for(unsigned j=0;j<TRACE_LEN;j++)if(j!=slot)assert(!memcmp(&trace_ring[j],&trace_before[j],sizeof trace_ring[j]));
+  assert(trace_ring[slot].from==base&&trace_ring[slot].to==base+n&&trace_ring[slot].op==0x0f&&trace_ring[slot].flags==(seed&15));
   if(store){for(unsigned j=0;j<width;j++)assert(p[j]==(uint8_t)(before[g]>>(8*(width-1-j))));
    assert(!memcmp(r,before,sizeof before));if(width==2)assert(p[2]==0x56&&p[3]==0x78);
   }else{before[g]=width==2?((before[g]&0xffff0000u)|0x1234u):0x12345678u;
