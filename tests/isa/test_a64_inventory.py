@@ -58,6 +58,27 @@ class A64Tests(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 fixed_bits([parent, invalid])
 
+
+    def test_fixed_bits_require_integer_ranges_and_string_patterns(self):
+        def encoding(start, width, pattern, advisory):
+            return {"values": [{"range": {"start": start, "width": width},
+                                "value": {"value": pattern},
+                                "should_be_mask": {"value": advisory}}]}
+        valid = encoding(31, 1, "'1'", "'0'")
+        expected = {"mask": 0x80000000, "value": 0x80000000}
+        for start, width, pattern, advisory in (
+            (True, 1, "'1'", "'0'"), (False, 1, "'x'", "'0'"),
+            (0.0, 1, "'x'", "'0'"), (0.5, 1, "'1'", "'1'"),
+            ('0', 1, "'1'", "'0'"), (0, True, "'1'", "'0'"),
+            (0, 1.0, "'1'", "'0'"), (0, '1', "'1'", "'0'"),
+            (0, 1, None, "'0'"), (0, 1, "'1'", False),
+            (0, 0, "''", "''"), (31, 2, "'11'", "'00'"),
+        ):
+            with self.subTest(start=start, width=width, pattern=pattern, advisory=advisory):
+                with self.assertRaises(ValueError):
+                    fixed_bits([valid, encoding(start, width, pattern, advisory)])
+                self.assertEqual(fixed_bits([valid]), expected)
+
     def test_bad_root(self):
         data=fixture()
         data["instructions"][0]["name"]="A32"
