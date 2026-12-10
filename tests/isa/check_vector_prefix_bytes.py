@@ -66,6 +66,9 @@ def verify(forms):
                        "VPEXTRD": 1, "VPEXTRQ": 1, "VPINSRD": 1, "VPINSRQ": 1}[name]
         if pp != expected_pp:
             raise ValueError(f"{asm}: expected pp={expected_pp}, got {pp}")
+        # EVEX ADD uses a mnemonic-specific W bit; VEX ADD is WIG.
+        if marker == "EVV" and w != int(name in ("VADDPD", "VADDSD")):
+            raise ValueError(f"{asm}: unexpected EVEX ADD W={w}")
         expected_map = 1 if expected_w is None else 3
         if opcode_map != expected_map:
             raise ValueError(f"{asm}: expected opcode map {expected_map}, got {opcode_map}")
