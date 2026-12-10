@@ -875,17 +875,17 @@ static void dword_incdec_register_fixture(void){
 /* FS-relative FF /0 and /1: whole-operand access and exact destination footprint. */
 static void dword_incdec_fs_fixture(void){
  static const uint32_t inputs[]={0,1,0xf,0x10,0x7fffffffu,0x80000000u,0xfffffffeu,UINT32_MAX};
- static const unsigned offsets[]={1,4092,4093,4094,4095};
+ static const uint32_t offsets[]={0,1,4092,4093,4094,4095,4096,4097,UINT32_MAX-2,UINT32_MAX};
  uint8_t code[7],code_before[7],saved_teb[sizeof teb],expected[sizeof teb];
  memcpy(saved_teb,teb,sizeof teb);base=0x400000;image=code;size=sizeof code;
  for(unsigned group=0;group<2;group++)for(unsigned k=0;k<sizeof offsets/sizeof *offsets;k++)
  for(unsigned i=0;i<sizeof inputs/sizeof *inputs;i++)for(unsigned seed=0;seed<128;seed++){
-  unsigned off=offsets[k],valid=off<=sizeof teb-4;uint32_t operand=inputs[i],result=group?operand-1u:operand+1u;
+  uint32_t off=offsets[k];unsigned valid=off<=sizeof teb-4;uint32_t operand=inputs[i],result=group?operand-1u:operand+1u;
   code[0]=0x64;code[1]=0xff;code[2]=(uint8_t)(5|(group<<3));
   for(unsigned j=0;j<4;j++)code[3+j]=(uint8_t)(off>>(8*j));
   memcpy(code_before,code,sizeof code);
   memset(teb,0xa5,sizeof teb);
-  for(unsigned j=0;j<4&&off+j<sizeof teb;j++)teb[off+j]=(uint8_t)(operand>>(8*j));
+  for(unsigned j=0;off<sizeof teb&&j<4&&j<sizeof teb-off;j++)teb[off+j]=(uint8_t)(operand>>(8*j));
   memcpy(expected,teb,sizeof teb);
   for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
   uint32_t before[8];memcpy(before,r,sizeof before);
