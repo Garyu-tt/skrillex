@@ -1100,3 +1100,45 @@ class BatchUnicodeScalars(unittest.TestCase):
             for ensure_ascii in (False, True):
                 path.write_text(json.dumps([request], ensure_ascii=ensure_ascii), encoding="utf-8")
                 self.assertEqual(read_batch(path), [request])
+
+
+
+class BatchDuplicateDiagnosticBounds(unittest.TestCase):
+    def test_duplicate_key_diagnostics_are_bounded_before_registry(self):
+        import io
+        from tools.factory_intake import main
+        keys = ("x" * 64, "x" * 65, "private-marker" * 4096,
+                "\ud800" * 65, "\U0001f680" * 65, "\u202e" * 65,
+                "\x00" * 64)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            argv = ["factory", "--archive", "unused", "--batch", str(path)]
+            for key in keys:
+                expected = "duplicate batch field: " + (repr(key) if len(key) <= 64 else "key too long")
+                quoted = json.dumps(key)
+                duplicate = "{" + quoted + ':"a",' + quoted + ':"b"}'
+                for raw in ("[" + duplicate + "]",
+                            '[{"isa":"rv64","kind":"helper","value":' + duplicate + "}]"):
+                    with self.subTest(length=len(key), prefix=repr(key[:4])):
+                        path.write_text(raw, encoding="utf-8")
+                        with self.assertRaises(ValueError) as raised:
+                            read_batch(path)
+                        self.assertEqual(str(raised.exception), expected)
+                        self.assertTrue(expected.isprintable())
+                        self.assertLess(len(expected.encode("utf-8")), 700)
+                        with patch("sys.argv", argv), \
+                             patch("tools.factory_intake.read") as reader, \
+                             patch("tools.factory_intake.audit") as auditor, \
+                             patch("sys.stdout", new_callable=io.StringIO) as stdout, \
+                             patch("sys.stderr", new_callable=io.StringIO) as stderr:
+                            with self.assertRaises(SystemExit) as exc:
+                                main()
+                            self.assertEqual(exc.exception.code, 2)
+                            self.assertEqual(stdout.getvalue(), "")
+                            self.assertTrue(stderr.getvalue().endswith("error: " + expected + "\n"))
+                            self.assertLess(len(stderr.getvalue().encode("utf-8")), 1200)
+                            reader.assert_not_called()
+                            auditor.assert_not_called()
+            valid = [{"isa": "rv64", "kind": "helper", "value": "fadd_d"}]
+            path.write_text(json.dumps(valid), encoding="utf-8")
+            self.assertEqual(read_batch(path), valid)
