@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Check ADD-family prefix metadata against GNU as VEX and EVEX bytes."""
+"""Check ADD and lane insert/extract prefix metadata against GNU as VEX and EVEX bytes."""
 import json
 from pathlib import Path
 import subprocess
@@ -21,7 +21,17 @@ def vectors():
                         source = ("(%r8)" if extended else "(%rax)") if memory else f"%{register}{10 if extended else 2}"
                         asm = f"{{{family}}} {name} {source}, %{register}1, %{register}0"
                         prefix = 0x62 if family == "evex" else (0xc4 if extended else 0xc5)
-                        yield asm, marker, name.upper(), packed, memory, prefix
+                        yield asm, marker, name.upper(), packed, memory, prefix, widths.index(register), 0x58, None
+
+    # VEX.0F3A opcodes 16 and 22 distinguish dword/qword using only W.
+    for op, opcode in (("vpextr", 0x16), ("vpinsr", 0x22)):
+        for size, reg, expected_w in (("d", "%r9d", 0), ("q", "%r9", 1)):
+            for memory in (False, True):
+                operand = "(%r8)" if memory else reg
+                args = f"%xmm1, {operand}" if op == "vpextr" else f"{operand}, %xmm1, %xmm0"
+                name = op + size
+                yield (f"{{vex}} {name} $1, {args}", "VV1", name.upper(),
+                       False, memory, 0xc4, 0, opcode, expected_w)
 
 
 def verify(forms):
@@ -36,29 +46,36 @@ def verify(forms):
         blob = (root / "oracle.bin").read_bytes()
     if len(blob) != 16 * len(cases):
         raise ValueError("unexpected assembler case alignment")
-    for index, (asm, marker, name, packed, memory, prefix) in enumerate(cases):
+    for index, (asm, marker, name, packed, memory, prefix, expected_vl, opcode, expected_w) in enumerate(cases):
         word = blob[16 * index:16 * (index + 1)]
         if word[0] != prefix:
             raise ValueError(f"{asm}: expected prefix {prefix:02x}, got {word[0]:02x}")
         if marker == "EVV" and word[0] == 0x62:
+            w = word[2] >> 7
             pp, vl, opcode_index = word[2] & 3, (word[3] >> 5) & 3, 4
         elif marker == "VV1" and word[0] in (0xc4, 0xc5):
             opcode_index = 3 if word[0] == 0xc4 else 2
             payload = word[opcode_index - 1]
+            w = payload >> 7 if word[0] == 0xc4 else 0
             pp, vl = payload & 3, (payload >> 2) & 1
         else:
             raise ValueError(f"{asm}: unexpected prefix")
+        if expected_w is not None and (word[1] & 31 != 3 or w != expected_w):
+            raise ValueError(f"{asm}: expected 0F3A map and W={expected_w}")
         modrm = word[opcode_index + 1]
-        if word[opcode_index] != 0x58 or (modrm >> 6 != 3) != memory:
+        if word[opcode_index] != opcode or (modrm >> 6 != 3) != memory:
             raise ValueError(f"{asm}: unexpected opcode or operand")
         # Select the expected source form independently of imported pp / VL.
-        suffix = ("VL128", "VL256", "VL512")[vl]
+        if vl != expected_vl:
+            raise ValueError(f"{asm}: unexpected encoded vector length {vl}")
+        suffix = ("VL128", "VL256", "VL512")[expected_vl]
         rows = [(form["id"], p) for form in forms if form["iclass"] == name
                 for p in form["patterns"] if marker in p["tokens"]
                 and (modrm >> 6) in p["modrm_domains"]["MOD"]
                 and (not packed or suffix in p["tokens"])
-                and "BCRC=1" not in p["tokens"]]
-        if not rows or any(p["encoded_pp"] != pp or
+                and "not64" not in p["tokens"] and "BCRC=1" not in p["tokens"]]
+        if not rows or any(p["explicit_xed_w"] not in (None, w) or p["encoded_pp"] != pp or
+                           (expected_w is not None and p["explicit_xed_w"] != expected_w) or
                            (packed and p["explicit_xed_vl"] != vl) for _, p in rows):
             raise ValueError(f"{asm}: catalog selectors disagree with {word.hex()}")
         print(asm, *(identity for identity, _ in rows))
