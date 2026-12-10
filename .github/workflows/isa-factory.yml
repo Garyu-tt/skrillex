@@ -33,6 +33,10 @@ jobs:
           build/factory/host
           aarch64-linux-gnu-gcc -std=gnu11 -O2 -Wall -Wextra -Werror -Iinclude build/factory/generated.c source/usir.c source/aarch64_emit.c source/native_code.c -o build/factory/arm64
           qemu-aarch64 -L /usr/aarch64-linux-gnu build/factory/arm64
+      - name: Execute stateful emitter differential tests on the A57 CPU model
+        run: |
+          make build/aarch64/emitter
+          qemu-aarch64 -cpu cortex-a57 build/aarch64/emitter
       - uses: actions/upload-artifact@v4
         with:
           name: generated-usir-corpus
