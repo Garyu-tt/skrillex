@@ -44,5 +44,42 @@ class VectorOutputTest(unittest.TestCase):
         self.assertEqual(retry.getvalue(), good.getvalue())
 
 
+    def test_late_machine_byte_corruption_withholds_all_evidence(self):
+        from pathlib import Path
+        import subprocess
+        from unittest.mock import patch
+
+        forms = synthetic_forms()
+        good = StringIO()
+        with redirect_stdout(good):
+            verify(forms)
+        real_run = subprocess.run
+        # Mutate the actual objcopy output, not the expected catalog or decoder.
+        # The final case is a 3-byte VEX lane instruction with a one-byte immediate.
+        for offset, mask, message in ((0, 1, "expected prefix"),
+                                      (5, 1, "unexpected lane immediate"),
+                                      (15, 1, "unexpected nonzero bytes")):
+            with self.subTest(offset=offset):
+                def corrupt(args, *pos, **kw):
+                    result = real_run(args, *pos, **kw)
+                    if args[0] == "objcopy":
+                        path = Path(args[-1])
+                        data = bytearray(path.read_bytes())
+                        self.assertEqual(len(data), 16 * len(list(vectors())))
+                        data[len(data) - 16 + offset] ^= mask
+                        path.write_bytes(data)
+                    return result
+
+                bad = StringIO()
+                with patch("check_vector_prefix_bytes.subprocess.run", side_effect=corrupt), \
+                        redirect_stdout(bad), self.assertRaisesRegex(ValueError, message):
+                    verify(forms)
+                self.assertEqual(bad.getvalue(), "")
+        retry = StringIO()
+        with redirect_stdout(retry):
+            verify(forms)
+        self.assertEqual(retry.getvalue(), good.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
