@@ -104,3 +104,28 @@ class A64Tests(unittest.TestCase):
             with self.subTest(value=value):
                 row = inventory(document({"_type": "AST.Bool", "value": value}), {})["forms"][0]
                 self.assertEqual(row["target_state"], state)
+
+    def test_malformed_nested_boolean_is_never_masked(self):
+        def literal(value):
+            return {"_type": "AST.Bool", "value": value}
+
+        def document(parent, leaf, kind):
+            return {"_type": "Instruction.Instructions", "instructions": [
+                {"_type": "Instruction.InstructionSet", "name": "A64", "read_width": 32,
+                 "condition": parent, "children": [{"_type": kind, "name": "ADD", "condition": leaf}]}]}
+
+        for kind in ("Instruction.Instruction", "Instruction.InstructionAlias", "Instruction.InstructionInstance"):
+            for op in ("&&", "||"):
+                for value in (False, True):
+                    for side in ("left", "right"):
+                        malformed = literal(1)
+                        predicate = {"_type": "AST.BinaryOp", "op": op,
+                                     "left": malformed if side == "left" else literal(value),
+                                     "right": malformed if side == "right" else literal(value)}
+                        with self.subTest(kind=kind, op=op, value=value, side=side):
+                            with self.assertRaisesRegex(ValueError, "invalid AARCHMRS predicate boolean"):
+                                inventory(document(literal(False), predicate, kind), {})
+                            with self.assertRaisesRegex(ValueError, "invalid AARCHMRS predicate boolean"):
+                                inventory(document(predicate, literal(False), kind), {})
+                        predicate[side] = literal(True)
+                        self.assertEqual(inventory(document(literal(False), predicate, kind), {})["forms"][0]["target_state"], "excluded")
