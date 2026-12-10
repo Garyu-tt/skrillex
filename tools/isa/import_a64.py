@@ -37,7 +37,9 @@ def fixed_bits(encodings):
             start, width = field["range"]["start"], field["range"]["width"]
             pattern = field["value"]["value"]
             advisory = field["should_be_mask"]["value"]
-            if not (0 <= start < start + width <= 32
+            if not (type(start) is int and type(width) is int
+                    and isinstance(pattern, str) and isinstance(advisory, str)
+                    and 0 <= start < start + width <= 32
                     and re.fullmatch(f"'[01x]{{{width}}}'", pattern)
                     and re.fullmatch(f"'[01]{{{width}}}'", advisory)):
                 raise ValueError(f"invalid A64 encoding range or bit pattern: {field}")
