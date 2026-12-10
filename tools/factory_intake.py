@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Read-only intake of immutable factory evidence; never imports or runs factory code."""
 import argparse
+import copy
 import hashlib
 import json
 import subprocess
@@ -231,7 +232,8 @@ def build_queue(requests, index, paths, registry, runtime_hashes, runtime_commit
     for key in sorted(tasks):
         item = tasks[key]
         item["selectors"] = sorted(item["selectors"])
-        ordered.append(item)
+        # Detach each published task from mutable input metadata and sibling tasks.
+        ordered.append(copy.deepcopy(item))
     return {"schema": 1, "scope": "planning_only", "requests": len(requests),
             "tasks": ordered, "task_count": len(ordered), "runtime_admitted": 0}
 

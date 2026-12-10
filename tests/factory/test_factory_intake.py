@@ -794,3 +794,32 @@ class FamilyReportMetadata(unittest.TestCase):
                     expected = copy.deepcopy(plan)
                 else:
                     self.assertEqual(plan, expected)
+
+    def test_queue_detaches_input_metadata_and_task_identities(self):
+        first = {"id": "synthetic.first", "opcode": ["c1"], "groups": [5],
+                 "candidate_prs": [9, 2], "admission": "first reason"}
+        second = {**first, "id": "synthetic.second", "candidate_prs": [7]}
+        registry = {"schema": 1, "source_commit": "synthetic-source",
+                    "archive_commit": "synthetic-archive", "families": [first, second]}
+        req = {"isa": "amd64", "kind": "opcode", "value": "66 c1 eb 04"}
+        hashes = {"source/usir.c": "a" * 64}
+        plan = build_queue([req], {}, [], registry, hashes, "runtime-a")
+        baseline = copy.deepcopy(plan)
+        self.assertEqual(plan["task_count"], 2)
+        self.assertEqual(plan["runtime_admitted"], 0)
+        first["candidate_prs"].append(11)
+        first["groups"].append(6)
+        hashes["source/usir.c"] = "b" * 64
+        self.assertEqual(plan, baseline)
+        task, sibling = plan["tasks"]
+        sibling_before = copy.deepcopy(sibling)
+        task["runtime_hashes"]["source/usir.c"] = "c" * 64
+        task["evidence"]["groups"].append(7)
+        task["candidate_prs"].append(12)
+        self.assertEqual(sibling, sibling_before)
+        self.assertEqual(hashes, {"source/usir.c": "b" * 64})
+        self.assertEqual(first["groups"], [5, 6])
+        self.assertEqual(first["candidate_prs"], [9, 2, 11])
+        self.assertEqual(second["candidate_prs"], [7])
+        fresh = build_queue([req], {}, [], registry, hashes, "runtime-a")
+        self.assertTrue({t["id"] for t in fresh["tasks"]}.isdisjoint(t["id"] for t in baseline["tasks"]))
