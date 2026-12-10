@@ -945,4 +945,58 @@ static void aam_matrix_fixture(void){
  }
  image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());extension_fetch_restart_fixture();lock_fetch_restart_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();aad_immediate_restart_fixture();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();aam_matrix_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* AAM followed by AAD with the same nonzero radix reconstructs AL, clears AH,
+ * and preserves upper EAX. A fetch fault in the second instruction must not
+ * undo the first retirement or commit any part of the second. */
+static void aam_aad_sequence_fixture(void){
+ const unsigned radices[]={1,2,3,10,127,128,254,255};
+ const unsigned inputs[]={0,1,2,9,127,128,254,255};
+ unsigned pairs=0,cuts=0;
+ for(unsigned a=0;a<4;a++)for(unsigned b=0;b<4;b++)
+ for(unsigned ri=0;ri<sizeof radices/sizeof radices[0];ri++)
+ for(unsigned ai=0;ai<sizeof inputs/sizeof inputs[0];ai++){
+  unsigned radix=radices[ri],al=inputs[ai],n=0;
+  uint8_t code[8];
+  if(a&1)code[n++]=0x66;
+  if(a&2)code[n++]=0x64;
+  code[n++]=0xd4;code[n++]=(uint8_t)radix;
+  unsigned split=n;
+  if(b&1)code[n++]=0x66;
+  if(b&2)code[n++]=0x64;
+  code[n++]=0xd5;code[n++]=(uint8_t)radix;
+  uint8_t original[8];memcpy(original,code,n);
+  image=code;base=0x400000;size=split;ip=base;fault=0;
+  for(unsigned j=0;j<8;j++)r[j]=0x31415900u+j;
+  r[0]=0xabcdef00u|al;
+  unsigned seed=(al^radix^a^b)&127u;
+  cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;
+  pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
+  unsigned start_steps=steps,start_trace=trace_count;
+  assert(step()&&!fault&&ip==base+split&&steps==start_steps+1&&trace_count==start_trace+1);
+  assert(r[0]==(0xabcd0000u|((al/radix)<<8)|(al%radix)));
+  for(unsigned j=1;j<8;j++)assert(r[j]==0x31415900u+j);
+  uint32_t saved[8];memcpy(saved,r,sizeof saved);
+  unsigned flags[]={cflag,zflag,sflag,oflag,pflag,aflag,dflag};
+  TraceEntry trace[TRACE_LEN];memcpy(trace,trace_ring,sizeof trace);
+  assert(trace[start_trace%TRACE_LEN].from==base&&trace[start_trace%TRACE_LEN].to==base+split&&trace[start_trace%TRACE_LEN].op==0xd4);
+  for(unsigned cut=split;cut<n;cut++){
+   size=cut;fault=0;
+   assert(!step()&&fault&&ip==base+split);
+   assert(steps==start_steps+1&&trace_count==start_trace+1);
+   assert(!memcmp(saved,r,sizeof saved)&&!memcmp(trace,trace_ring,sizeof trace));
+   assert(cflag==flags[0]&&zflag==flags[1]&&sflag==flags[2]&&oflag==flags[3]&&pflag==flags[4]&&aflag==flags[5]&&dflag==flags[6]);
+   assert(!memcmp(original,code,n));cuts++;
+  }
+  size=n;fault=0;
+  assert(step()&&!fault&&ip==base+n&&steps==start_steps+2&&trace_count==start_trace+2);
+  saved[0]=0xabcd0000u|al;assert(!memcmp(saved,r,sizeof saved));
+  unsigned ones=0;for(unsigned bit=0;bit<8;bit++)ones+=(al>>bit)&1u;
+  assert(zflag==(al==0)&&sflag==(al>>7)&&pflag==(1u-(ones&1u))&&dflag==flags[6]);
+  /* CF/OF are undefined architecturally for AAD; check the recorded model. */
+  trace[(start_trace+1)%TRACE_LEN]=(TraceEntry){base+split,base+n,0xd5,(cflag?1u:0u)|(zflag?2u:0u)|(sflag?4u:0u)|(oflag?8u:0u)};
+  assert(!memcmp(trace,trace_ring,sizeof trace)&&!memcmp(original,code,n));pairs++;
+ }
+ assert(pairs==1024&&cuts==3072);
+ image=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());extension_fetch_restart_fixture();lock_fetch_restart_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();aad_immediate_restart_fixture();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();aam_matrix_fixture();aam_aad_sequence_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
