@@ -18,7 +18,10 @@ def ruled_out(condition, excluded):
         raise ValueError("invalid AARCHMRS predicate object")
     kind = condition.get("_type")
     if kind == "AST.Bool":
-        return condition.get("value") is False
+        value = condition.get("value")
+        if not isinstance(value, bool):
+            raise ValueError("invalid AARCHMRS predicate boolean")
+        return value is False
     if kind == "AST.Function" and condition.get("name") == "IsFeatureImplemented":
         args = condition.get("arguments", [])
         if not isinstance(args, list) or any(not isinstance(arg, dict) for arg in args):

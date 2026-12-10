@@ -87,3 +87,20 @@ class A64Tests(unittest.TestCase):
                 doc = fixture()
                 doc["instructions"][0]["children"][0]["condition"] = condition
                 self.assertEqual(inventory(doc, profile)["forms"][0]["target_state"], state)
+
+    def test_bool_literals_require_actual_booleans(self):
+        def document(condition):
+            return {"_type": "Instruction.Instructions", "instructions": [
+                {"_type": "Instruction.InstructionSet", "name": "A64", "read_width": 32,
+                 "children": [{"_type": "Instruction.Instruction", "name": "ADD", "condition": condition}]}]}
+        for condition in [{"_type": "AST.Bool"}]+[
+                {"_type": "AST.Bool", "value": value} for value in (None, 0, 1, "false", [], {})]:
+            for predicate in (condition, {"_type": "AST.BinaryOp", "op": "&&",
+                                          "left": {"_type": "AST.Bool", "value": False}, "right": condition}):
+                with self.subTest(predicate=predicate):
+                    with self.assertRaisesRegex(ValueError, "invalid AARCHMRS predicate boolean"):
+                        inventory(document(predicate), {})
+        for value, state in ((False, "excluded"), (True, "unclassified")):
+            with self.subTest(value=value):
+                row = inventory(document({"_type": "AST.Bool", "value": value}), {})["forms"][0]
+                self.assertEqual(row["target_state"], state)
