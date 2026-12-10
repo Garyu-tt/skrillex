@@ -1034,3 +1034,50 @@ class AluCatalogTests(unittest.TestCase):
                 read_catalog_text(catalog)
             catalog.write_bytes(b'{}')
             self.assertEqual(read_catalog_text(catalog), '{}')
+
+    def test_oracle_catalog_refuses_descriptor_substitution_and_mutation(self):
+        import os
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from check_a64_alu_catalog import read_catalog_text
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            target, replacement = root / 'catalog.json', root / 'replacement.json'
+            good, bad = b'{"a":1}', b'{"a":2}'
+            real_open, real_fstat = os.open, os.fstat
+            scenarios = ['substitute', 'mutate']
+            if os.name != 'nt':
+                scenarios.append('replace')
+            for case in scenarios:
+                with self.subTest(case=case):
+                    target.write_bytes(bad)
+                    replacement.write_bytes(good)
+                    changed = False
+
+                    def open_swap(path, flags):
+                        return real_open(replacement if case == 'substitute' else path, flags)
+
+                    def fstat_change(fd):
+                        nonlocal changed
+                        snapshot = real_fstat(fd)
+                        if not changed:
+                            changed = True
+                            if case == 'mutate':
+                                target.write_bytes(good)
+                                os.utime(target, ns=(snapshot.st_atime_ns,
+                                                     snapshot.st_mtime_ns + 2_000_000_000))
+                            elif case == 'replace':
+                                os.replace(replacement, target)
+                        return snapshot
+
+                    with patch('os.open', side_effect=open_swap), \
+                            patch('os.fstat', side_effect=fstat_change):
+                        with self.assertRaisesRegex(ValueError, 'ALU catalog changed during read'):
+                            read_catalog_text(target)
+                    target.write_bytes(good)
+                    self.assertEqual(read_catalog_text(target), good.decode())
+            if os.name != 'nt':
+                link = root / 'link'
+                link.symlink_to(target)
+                self.assertEqual(read_catalog_text(link), good.decode())
