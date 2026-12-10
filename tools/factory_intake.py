@@ -381,11 +381,14 @@ def main():
             validate_helper(a.helper)
         if a.artifact is not None:
             validate_artifact(a.artifact)
+        batch = read_batch(a.batch) if a.batch is not None else None
+        if batch is not None:
+            for req in batch:
+                normalize_selector(req["isa"], req["kind"], req["value"])
     except ValueError as exc:
         p.error(str(exc))
     registry = read(a.root / "tools/factory-intake-r112.json")
-    report = audit(a.root, a.archive, registry, a.helper, a.artifact,
-                   read_batch(a.batch) if a.batch is not None else None, a.all_helpers)
+    report = audit(a.root, a.archive, registry, a.helper, a.artifact, batch, a.all_helpers)
     if a.opcode is not None:
         report["matches"] = lookup(a.opcode, registry)
     print(json.dumps(report, sort_keys=True, indent=2))
