@@ -822,6 +822,23 @@ static void rep_scas_restart_fixture(void){
 /* DA/DE /6 and /7: signed integer division and reverse division.
  * The binary64 reference model refuses zero divisors instead of delivering
  * architectural x87 exceptions. Seed success and read-fault cases separately. */
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+/* Native x87 oracle for exactly representable binary64 non-NaN inputs.
+ * Restore the caller's FPU/SIMD state, including exception flags and rounding. */
+static uint64_t native_x87_sign(unsigned op,uint64_t input){
+ unsigned char saved[512] __attribute__((aligned(16)));
+ uint64_t result;
+ if(op){
+  __asm__ volatile("fxsave %0\n\tfninit\n\tfldl %2\n\tfabs\n\tfstpl %1\n\tfxrstor %0"
+   : "=m"(saved),"=m"(result) : "m"(input) : "memory","st");
+ }else{
+  __asm__ volatile("fxsave %0\n\tfninit\n\tfldl %2\n\tfchs\n\tfstpl %1\n\tfxrstor %0"
+   : "=m"(saved),"=m"(result) : "m"(input) : "memory","st");
+ }
+ return result;
+}
+#endif
+
 static void x87_sign_fixture(void){
  const uint64_t sign=UINT64_C(1)<<63;
  const uint64_t magnitudes[]={0,1,UINT64_C(0x3ff0000000000000),UINT64_C(0x7fefffffffffffff),
@@ -836,6 +853,11 @@ static void x87_sign_fixture(void){
   expected[top]=magnitudes[i]|(neg?sign:0);
   memcpy(fp,expected,sizeof expected);
   expected[top]=op?magnitudes[i]:expected[top]^sign;
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+  if(magnitudes[i]<=UINT64_C(0x7ff0000000000000)){
+   assert(expected[top]==native_x87_sign(op,magnitudes[i]|(neg?sign:0)));
+  }
+#endif
   fp_top=top;fp_mask=0xff;fp_status=0x4100|(c1<<9);fp_control=0x37f;
   code[1]=(uint8_t)(0xe0+op);ip=base;fault=0;
   assert(step()&&!fault&&ip==base+2);
