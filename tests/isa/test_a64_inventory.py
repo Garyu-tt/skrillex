@@ -301,3 +301,50 @@ class AluCatalogTests(unittest.TestCase):
             with redirect_stdout(StringIO()) as retry:
                 verify({'forms': rows}, code, code)
             self.assertEqual(retry.getvalue(), expected)
+
+    def test_cli_rejects_duplicate_json_members_before_evidence(self):
+        import json
+        import subprocess
+        import sys
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from check_a64_alu_catalog import cases
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        code = b''.join(word.to_bytes(4, 'little') for word in words)
+        rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        valid = json.dumps({'forms': rows})
+        expected = ''.join(f"{row['id']} {row['path'][-1]} {word:08x}\n"
+                           for row, word in zip(rows, words))
+        last_id = json.dumps(rows[-1]['id'])
+        variants = (
+            ('forms', valid.replace('"forms":', '"forms": null, "forms":', 1)),
+            ('id', valid.replace('"id": ' + last_id, '"id": null, "id": ' + last_id, 1)),
+            ('id', valid.replace('"id": ' + last_id, r'"\u0069d": null, "id": ' + last_id, 1)),
+            ('mask', valid.replace('"mask": 4294967295', '"mask": 0, "mask": 4294967295', 1)),
+        )
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog, binary = root / 'catalog.json', root / 'code.bin'
+            binary.write_bytes(code)
+            script = Path(__file__).with_name('check_a64_alu_catalog.py')
+            def run(content):
+                catalog.write_text(content, encoding='utf-8')
+                return subprocess.run([sys.executable, str(script), str(catalog), str(binary), str(binary)],
+                                      capture_output=True, text=True, check=False)
+            first = run(valid)
+            self.assertEqual(first.returncode, 0, first.stderr)
+            self.assertEqual(first.stdout, expected)
+            for key, malformed in variants:
+                with self.subTest(key=key, malformed=malformed):
+                    self.assertNotEqual(malformed, valid)
+                    result = run(malformed)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout, '')
+                    self.assertIn('duplicate catalog JSON member: ' + repr(key), result.stderr)
+                retry = run(valid)
+                self.assertEqual(retry.returncode, 0, retry.stderr)
+                self.assertEqual(retry.stdout, expected)
