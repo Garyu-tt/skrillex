@@ -126,6 +126,25 @@ def main(runner, control):
             result = subprocess.run([runner, kib, missing, *extra], capture_output=True, text=True)
             assert result.returncode == 2 and not result.stdout, result
             assert result.stderr.startswith(diagnostic) and str(missing) not in result.stderr, result
+        # Error precedence: validate arena, step budget, then RAM, before opening.
+        for arena in ("8", "0", "9", "+8"):
+            for steps in ("1", "0", "65537", "+1"):
+                for kib in ("60", "59", "65597", "+60"):
+                    result = subprocess.run([runner, kib, missing, arena, steps],
+                                            capture_output=True, text=True)
+                    assert result.returncode == 2 and not result.stdout, result
+                    if arena != "8":
+                        diagnostic = "arena must fit between the stack and the image window\n"
+                    elif steps != "1":
+                        diagnostic = "EFI step budget must be 1..65536\n"
+                    elif kib != "60":
+                        diagnostic = "EFI RAM limit must be 60..65596 KiB\n"
+                    else:
+                        assert result.stderr.startswith(str(missing) + ":"), result
+                        continue
+                    assert result.stderr == diagnostic, result
+                    assert str(missing) not in result.stderr, result
+        assert not missing.exists()
         # A valid decimal budget must get as far as the missing-file error.
         result = subprocess.run([runner, "040", missing, "01", "00065536"],
                                 capture_output=True, text=True)
