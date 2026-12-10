@@ -37,6 +37,13 @@ def parse_finite_float(token):
     return value
 
 
+def read_oracle_bytes(path):
+    # The oracle emits exactly one four-byte word per case. Read one extra
+    # byte to detect oversized inputs without loading the entire file.
+    with path.open("rb") as stream:
+        return stream.read(4 * len(list(cases())) + 1)
+
+
 def verify(catalog, emitted, assembled):
     if emitted != assembled or len(emitted) != 4 * len(list(cases())):
         raise ValueError("emitter bytes differ from the Cortex-A57 assembler oracle")
@@ -82,7 +89,7 @@ if __name__ == "__main__":
         print(".text", *(line for _, line in cases()), sep="\n")
     elif len(sys.argv) == 4 and "--assembly" not in sys.argv[1:]:
         catalog, emitted, assembled = map(Path, sys.argv[1:])
-        verify(json.loads(catalog.read_text(encoding="utf-8"), object_pairs_hook=unique_json_object, parse_constant=reject_json_constant, parse_float=parse_finite_float), emitted.read_bytes(), assembled.read_bytes())
+        verify(json.loads(catalog.read_text(encoding="utf-8"), object_pairs_hook=unique_json_object, parse_constant=reject_json_constant, parse_float=parse_finite_float), read_oracle_bytes(emitted), read_oracle_bytes(assembled))
     else:
         print("Usage: check_a64_alu_catalog.py --assembly | CATALOG EMITTED ASSEMBLED", file=sys.stderr)
         sys.exit(2)
