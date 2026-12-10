@@ -69,3 +69,35 @@ class A64Tests(unittest.TestCase):
         children.append(children[0])
         with self.assertRaises(ValueError):
             inventory(data,{})
+
+    def test_oracle_metadata_covers_all_scalar_and_move_wide_forms(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from copy import deepcopy
+        from check_a64_alu_catalog import cases, verify
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023,
+                 0x52824681, 0x72a00021, 0x12a24681,
+                 0xd2824681, 0xf2a00021, 0x92a24681)
+        names = [name for name, _ in cases()]
+        self.assertEqual(len(names), len(words))
+        code = b''.join(word.to_bytes(4, 'little') for word in words)
+        rows = [{'path': ['A64', name], 'id': 'synthetic-' + name,
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'} for name, word in zip(names, words)]
+        with redirect_stdout(StringIO()):
+            verify({'forms': rows}, code, code)
+            for i, name in enumerate(names):
+                for field, bad in (
+                    ('target_state', 'unknown'), ('target_state', None),
+                    ('id', ''), ('id', rows[(i + 1) % len(rows)]['id']),
+                    ('fixed_bits', {'mask': -1, 'value': words[i]}),
+                    ('fixed_bits', {'mask': 0x1ffffffff, 'value': words[i]}),
+                    ('path', name), ('path', [' ', name]),
+                ):
+                    with self.subTest(name=name, field=field, bad=bad):
+                        changed = deepcopy(rows)
+                        changed[i][field] = bad
+                        with self.assertRaises(ValueError):
+                            verify({'forms': changed}, code, code)
+            verify({'forms': rows}, code, code)
