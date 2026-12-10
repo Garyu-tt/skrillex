@@ -511,3 +511,43 @@ class AluCatalogTests(unittest.TestCase):
                         retry = run(valid)
                         self.assertEqual(retry.returncode, 0, retry.stderr)
                         self.assertEqual(retry.stdout, first.stdout)
+
+    def test_cli_rejects_malformed_utf8_bytes_in_catalog_strings(self):
+        import json
+        import subprocess
+        import sys
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from check_a64_alu_catalog import cases
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        valid = json.dumps({'forms': rows, 'metadata': {'KEY_MARKER': 'VALUE_MARKER'}}).encode('ascii')
+        malformed = (b'\x80', b'\xc0\xaf', b'\xe2\x82', b'\xed\xa0\x80',
+                     b'\xf4\x90\x80\x80', b'\xff')
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog, binary = root / 'catalog.json', root / 'code.bin'
+            binary.write_bytes(b''.join(word.to_bytes(4, 'little') for word in words))
+            script = Path(__file__).with_name('check_a64_alu_catalog.py')
+            def run(content):
+                catalog.write_bytes(content)
+                return subprocess.run([sys.executable, str(script), str(catalog), str(binary), str(binary)],
+                                      capture_output=True, check=False)
+            good = valid.replace(b'KEY_MARKER', 'é'.encode()).replace(b'VALUE_MARKER', '😀'.encode())
+            expected = run(good)
+            self.assertEqual(expected.returncode, 0, expected.stderr)
+            self.assertEqual(len(expected.stdout.splitlines()), len(words))
+            for marker in (b'KEY_MARKER', b'VALUE_MARKER'):
+                for bad in malformed:
+                    with self.subTest(marker=marker, bad=bad):
+                        result = run(valid.replace(marker, bad))
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertEqual(result.stdout, b'')
+                        self.assertIn(b'UnicodeDecodeError', result.stderr)
+                        retry = run(good)
+                        self.assertEqual(retry.returncode, 0, retry.stderr)
+                        self.assertEqual(retry.stdout, expected.stdout)
