@@ -46,6 +46,7 @@ def verify(forms):
         blob = (root / "oracle.bin").read_bytes()
     if len(blob) != 16 * len(cases):
         raise ValueError("unexpected assembler case alignment")
+    evidence = []
     for index, (asm, marker, name, packed, memory, prefix, expected_vl, opcode, expected_w) in enumerate(cases):
         word = blob[16 * index:16 * (index + 1)]
         if word[0] != prefix:
@@ -125,7 +126,10 @@ def verify(forms):
                            (expected_w is not None and p["explicit_xed_w"] != expected_w) or
                            (packed and p["explicit_xed_vl"] != vl) for _, p in rows):
             raise ValueError(f"{asm}: catalog selectors disagree with {word.hex()}")
-        print(asm, *(identity for identity, _ in rows))
+        evidence.append((asm, *(identity for identity, _ in rows)))
+    # Publish only after every case has passed.
+    for row in evidence:
+        print(*row)
 
 
 if __name__ == "__main__":
