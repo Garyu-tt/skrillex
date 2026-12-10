@@ -889,7 +889,22 @@ static void x87_reset_fixture(void){
   _Static_assert(sizeof bits==sizeof fp,"binary64 storage");
   memcpy(fp,bits,sizeof fp);fp_top=top;fp_mask=mask;fp_status=seeds[j];fp_control=0x027f;
   base=0x400000;image=code;size=sizeof code;ip=base;fault=0;
+  /* A missing ModRM must not reset metadata or retire the instruction. */
+  uint32_t prior[8];memcpy(prior,r,sizeof prior);
+  unsigned flags[]={cflag,zflag,sflag,oflag,pflag,aflag,dflag};
+  TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+  unsigned old_steps=steps,old_trace=trace_count;
+  size=1;
+  assert(!step()&&fault&&ip==base);
+  assert(fp_top==top&&fp_mask==mask&&fp_status==seeds[j]&&fp_control==0x027f);
+  assert(!memcmp(fp,bits,sizeof fp)&&!memcmp(prior,r,sizeof prior));
+  assert(cflag==flags[0]&&zflag==flags[1]&&sflag==flags[2]&&oflag==flags[3]&&pflag==flags[4]&&aflag==flags[5]&&dflag==flags[6]);
+  assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+  size=sizeof code;fault=0;
   assert(step()&&!fault&&ip==base+2);
+  assert(steps==old_steps+1&&trace_count==old_trace+1);
+  assert(!memcmp(prior,r,sizeof prior));
+  assert(cflag==flags[0]&&zflag==flags[1]&&sflag==flags[2]&&oflag==flags[3]&&pflag==flags[4]&&aflag==flags[5]&&dflag==flags[6]);
   if(init){assert(fp_top==0&&fp_mask==0&&fp_status==0&&fp_control==0x037f);}
   else{
    assert(fp_top==top&&fp_mask==mask&&fp_status==(uint16_t)(seeds[j]&0x7f00u)&&fp_control==0x027f);
