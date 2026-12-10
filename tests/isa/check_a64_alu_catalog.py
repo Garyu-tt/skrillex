@@ -54,6 +54,21 @@ def read_fixture_bytes(path):
         os.close(fd)
 
 
+def read_catalog_text(path):
+    # The catalog is variable length, but must be a regular file like the binaries.
+    if not stat.S_ISREG(path.stat().st_mode):
+        raise ValueError("expected a regular ALU catalog file")
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(path, flags)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("expected a regular ALU catalog file")
+        with os.fdopen(fd, "r", encoding="utf-8", closefd=False) as stream:
+            return stream.read()
+    finally:
+        os.close(fd)
+
+
 def require_unicode_scalars(value):
     # Strict byte decoding does not reject escaped lone UTF-16 surrogates.
     pending = [value]
@@ -124,7 +139,7 @@ if __name__ == "__main__":
         print(".text", *(line for _, line in cases()), sep="\n")
     elif len(sys.argv) == 4 and "--assembly" not in sys.argv[1:]:
         catalog, emitted, assembled = map(Path, sys.argv[1:])
-        verify(json.loads(catalog.read_text(encoding="utf-8"), object_pairs_hook=unique_json_object, parse_constant=reject_json_constant, parse_float=parse_finite_float), read_fixture_bytes(emitted), read_fixture_bytes(assembled))
+        verify(json.loads(read_catalog_text(catalog), object_pairs_hook=unique_json_object, parse_constant=reject_json_constant, parse_float=parse_finite_float), read_fixture_bytes(emitted), read_fixture_bytes(assembled))
     else:
         print("Usage: check_a64_alu_catalog.py --assembly | CATALOG EMITTED ASSEMBLED", file=sys.stderr)
         sys.exit(2)
