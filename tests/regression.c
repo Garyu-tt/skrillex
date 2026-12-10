@@ -851,4 +851,56 @@ static void x87_fidiv_memory_fixture(void){
  memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
  memset(r,0,sizeof r);image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+/* FXSAVE exposes physical tag occupancy and the architectural TOP in FSW. */
+typedef struct { _Alignas(16) unsigned char bytes[512]; } X87FxArea;
+static void compare_native_reset(unsigned init, unsigned top, unsigned tags,
+                                 uint16_t status){
+ X87FxArea input, original, after;
+ __asm__ volatile("fxsave64 %0" : "=m"(input));
+ uint16_t control=0x027f;
+ status=(uint16_t)((status&~0x3800u)|(top<<11));
+ memcpy(input.bytes,&control,2);
+ memcpy(input.bytes+2,&status,2);
+ input.bytes[4]=(unsigned char)tags;
+ /* Preserve host state across the complete probe, including SIMD and MXCSR. */
+#define PROBE_RESET(op) __asm__ volatile( \
+   "fxsave64 %0\n\tfxrstor64 %2\n\t" op "\n\tfxsave64 %1\n\tfxrstor64 %0" \
+   : "=&m"(original), "=m"(after) : "m"(input) : "memory")
+ if(init){PROBE_RESET("fninit");}else{PROBE_RESET("fnclex");}
+#undef PROBE_RESET
+ memcpy(&control,after.bytes,2);
+ memcpy(&status,after.bytes+2,2);
+ assert(fp_control==control);
+ assert(fp_mask==after.bytes[4]);
+ assert(((fp_status&~0x3800u)|(fp_top<<11))==status);
+}
+#endif
+/* FNINIT resets modeled x87 metadata; FNCLEX clears only exception bits. */
+static void x87_reset_fixture(void){
+ static const uint16_t seeds[]={0,0xffff,0x8080,0x7f00};
+ double saved_fp[8];memcpy(saved_fp,fp,sizeof fp);
+ unsigned saved_top=fp_top,saved_mask=fp_mask;
+ uint16_t saved_control=fp_control,saved_status=fp_status;
+ for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)
+ for(unsigned j=0;j<4;j++)for(unsigned init=0;init<2;init++){
+  uint8_t code[]={0xdb,(uint8_t)(init?0xe3:0xe2)};
+  static const uint64_t bits[]={UINT64_C(0),UINT64_C(0x8000000000000000),UINT64_C(0x7ff8000000000042),UINT64_C(0xfff80000000000a5),UINT64_C(0x7ff0000000000000),UINT64_C(0xfff0000000000000),UINT64_C(1),UINT64_C(0x3ff0000000000000)};
+  _Static_assert(sizeof bits==sizeof fp,"binary64 storage");
+  memcpy(fp,bits,sizeof fp);fp_top=top;fp_mask=mask;fp_status=seeds[j];fp_control=0x027f;
+  base=0x400000;image=code;size=sizeof code;ip=base;fault=0;
+  assert(step()&&!fault&&ip==base+2);
+  if(init){assert(fp_top==0&&fp_mask==0&&fp_status==0&&fp_control==0x037f);}
+  else{
+   assert(fp_top==top&&fp_mask==mask&&fp_status==(uint16_t)(seeds[j]&0x7f00u)&&fp_control==0x027f);
+  }
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+  compare_native_reset(init,top,mask,seeds[j]);
+#endif
+  /* FNINIT marks tags empty but does not overwrite physical register data. */
+  assert(!memcmp(fp,bits,sizeof fp));
+ }
+ memcpy(fp,saved_fp,sizeof fp);fp_top=saved_top;fp_mask=saved_mask;fp_control=saved_control;fp_status=saved_status;
+ image=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_reset_fixture();x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
