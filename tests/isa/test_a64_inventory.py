@@ -180,3 +180,42 @@ class AluCatalogTests(unittest.TestCase):
                     finally:
                         row['id'] = saved
             verify(catalog, code, code)
+
+    def test_evidence_output_is_all_or_nothing(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from check_a64_alu_catalog import cases, verify
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        code = b''.join(word.to_bytes(4, 'little') for word in words)
+        rows = [{'path': [name], 'id': 'synthetic-' + name,
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        catalog = {'forms': rows}
+        expected = ''.join(f"{row['id']} {row['path'][-1]} {word:08x}\n"
+                           for row, word in zip(rows, words))
+        for index, row in enumerate(rows):
+            mutations = [('id', ''), ('fixed_bits', None), ('target_state', 'excluded')]
+            if index:
+                mutations.append(('id', rows[0]['id']))
+            for key, bad in mutations:
+                with self.subTest(index=index, key=key, bad=bad):
+                    saved = row[key]
+                    output = StringIO()
+                    try:
+                        row[key] = bad
+                        with redirect_stdout(output), self.assertRaises(ValueError):
+                            verify(catalog, code, code)
+                        self.assertEqual(output.getvalue(), '')
+                    finally:
+                        row[key] = saved
+                    recovered = StringIO()
+                    with redirect_stdout(recovered):
+                        verify(catalog, code, code)
+                    self.assertEqual(recovered.getvalue(), expected)
+        for emitted, assembled in ((code[:-4], code[:-4]), (code, bytes(len(code)))):
+            output = StringIO()
+            with redirect_stdout(output), self.assertRaises(ValueError):
+                verify(catalog, emitted, assembled)
+            self.assertEqual(output.getvalue(), '')
