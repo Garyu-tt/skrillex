@@ -121,9 +121,14 @@ def verify(forms):
                 and (modrm >> 6) in p["modrm_domains"]["MOD"]
                 and (not packed or suffix in p["tokens"])
                 and "not64" not in p["tokens"] and "BCRC=1" not in p["tokens"]]
-        if not rows or any(p["explicit_xed_w"] not in (None, w) or p["encoded_pp"] != pp or
+        # JSON booleans and floats must not qualify as integer selectors merely
+        # because Python compares True == 1 and 1.0 == 1.
+        if not rows or any((p["explicit_xed_w"] is not None and type(p["explicit_xed_w"]) is not int) or
+                           p["explicit_xed_w"] not in (None, w) or
+                           type(p["encoded_pp"]) is not int or p["encoded_pp"] != pp or
                            (expected_w is not None and p["explicit_xed_w"] != expected_w) or
-                           (packed and p["explicit_xed_vl"] != vl) for _, p in rows):
+                           (packed and (type(p["explicit_xed_vl"]) is not int or p["explicit_xed_vl"] != vl))
+                           for _, p in rows):
             raise ValueError(f"{asm}: catalog selectors disagree with {word.hex()}")
         print(asm, *(identity for identity, _ in rows))
 
