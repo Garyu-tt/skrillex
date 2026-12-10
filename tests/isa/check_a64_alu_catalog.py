@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Compare the scalar emitter to separately assembled words and pinned A64 forms."""
 import json
+import re
 from pathlib import Path
 import sys
 
@@ -44,7 +45,7 @@ def verify(catalog, emitted, assembled):
                 or row.get("target_state") != "unclassified"):
             raise ValueError(f"{name}: incompatible profile or fixed bits")
         form_id = row.get("id")
-        if not isinstance(form_id, str) or not form_id.strip() or form_id in seen_ids:
+        if not isinstance(form_id, str) or not re.fullmatch(r"a64:[0-9a-f]{24}", form_id) or form_id in seen_ids:
             raise ValueError(f"{name}: missing, invalid or duplicate form ID")
         seen_ids.add(form_id)
         print(f"{form_id} {name} {word:08x}")
