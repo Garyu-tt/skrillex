@@ -561,6 +561,7 @@ static void stateful_rejection_fixture(void) {
                        opcode == USIR_OP_LSHR ||
                        opcode == USIR_OP_ASHR ||
                        opcode == USIR_OP_ICMP_EQ ||
+                       opcode == USIR_OP_ICMP_SLT ||
                        opcode == USIR_OP_ICMP_ULT ||
                        opcode == USIR_OP_SELECT ||
                        opcode == USIR_OP_ZERO_EXTEND ||
@@ -709,6 +710,49 @@ static void stateful_narrow_multiply_fixture(void) {
 #endif
         free(code);
         usir_program_free(&program);
+    }
+}
+
+static void stateful_signed_less_fixture(void) {
+    for (unsigned width = 8; width <= 64; width *= 2) {
+        UsirProgram p;
+        usir_program_init(&p);
+        UsirType type = usir_type_integer(width);
+        UsirOpcode read = width < 32 ? USIR_OP_GET_REGISTER_SLICE : USIR_OP_GET_REGISTER;
+        UsirValue a = usir_emit_value(&p, read, type, NULL, 0, 0, 0);
+        UsirValue b = usir_emit_value(&p, read, type, NULL, 0, 0, 1);
+        UsirValue lt = binary(&p, USIR_OP_ICMP_SLT, usir_type_integer(1), a, b);
+        assert(lt && usir_emit_effect(&p, USIR_OP_SET_FLAG, &lt, 1, 0, USIR_FLAG_SIGN) == USIR_STATUS_OK);
+        dispatch_to(&p, 0x2000);
+        size_t size;
+        uint8_t *code = emit_machine_code(&p, &size);
+#if defined(__aarch64__) && defined(__linux__)
+        ExecutableMachine executable = prepare_generated_machine(code, size);
+#endif
+        const uint64_t sign = UINT64_C(1) << (width - 1);
+        const uint64_t mask = UINT64_MAX >> (64 - width);
+        const uint64_t edges[] = {0, 1, sign - 1, sign, sign + 1, mask - 1, mask};
+        unsigned count = width == 8 ? 256 : sizeof edges / sizeof edges[0];
+        for (unsigned i = 0; i < count; ++i) for (unsigned j = 0; j < count; ++j) {
+            uint64_t lhs = width == 8 ? i : edges[i];
+            uint64_t rhs = width == 8 ? j : edges[j];
+            UsirMachine reference = {.registers = {lhs | ~mask, rhs}, .flags = 0x55, .defined_flags = 0x7f};
+#if defined(__aarch64__) && defined(__linux__)
+            UsirMachine generated = reference;
+#endif
+            int expected = ((lhs ^ rhs) & sign) ? (lhs & sign) != 0 : lhs < rhs;
+            assert(usir_execute(&p, &reference, NULL) == USIR_STATUS_OK);
+            assert(((reference.flags >> USIR_FLAG_SIGN) & 1u) == (unsigned)expected);
+#if defined(__aarch64__) && defined(__linux__)
+            assert(executable.function(&generated) == USIR_STATUS_OK);
+            assert_machine_equal(&generated, &reference);
+#endif
+        }
+#if defined(__aarch64__) && defined(__linux__)
+        release_generated_machine(&executable);
+#endif
+        free(code);
+        usir_program_free(&p);
     }
 }
 
@@ -1629,6 +1673,7 @@ int main(void) {
     stateful_rejection_fixture();
     stateful_multiply_fixture();
     stateful_narrow_multiply_fixture();
+    stateful_signed_less_fixture();
     stateful_shift_fixture(USIR_OP_LSHR);
     stateful_shift_fixture(USIR_OP_SHL);
     stateful_shift_fixture(USIR_OP_ASHR);

@@ -129,6 +129,7 @@ int skr_aarch64_machine_opcode_is_supported(UsirOpcode opcode) {
     case USIR_OP_LSHR:
     case USIR_OP_ASHR:
     case USIR_OP_ICMP_EQ:
+    case USIR_OP_ICMP_SLT:
     case USIR_OP_ICMP_ULT:
     case USIR_OP_SELECT:
     case USIR_OP_ZERO_EXTEND:
@@ -497,6 +498,7 @@ static SkrAarch64EmitStatus preflight_machine(
             emitted = 4;
             break;
         case USIR_OP_ICMP_EQ:
+        case USIR_OP_ICMP_SLT:
         case USIR_OP_ICMP_ULT:
         case USIR_OP_CARRY_ADD: {
             const UsirType operand = value_type(program, instruction->inputs[0]);
@@ -505,6 +507,7 @@ static SkrAarch64EmitStatus preflight_machine(
                     result, index, opcode,
                     "unsupported stateful comparison or carry type");
             emitted = 5;
+            if (opcode == USIR_OP_ICMP_SLT && operand.bits < 32) emitted += 2;
             break;
         }
         case USIR_OP_SELECT:
@@ -882,6 +885,14 @@ static void emit_machine_comparison_or_flag(
         const int carry = opcode == USIR_OP_CARRY_ADD;
         uint32_t arithmetic = carry ? UINT32_C(0x2b000000) : UINT32_C(0x6b000000);
         unsigned condition = carry ? 2u : (opcode == USIR_OP_ICMP_EQ ? 0u : 3u);
+        if (opcode == USIR_OP_ICMP_SLT) {
+            condition = 11; /* LT: N != V */
+            if (bits < 32) {
+                /* SXTB/SXTH before comparing canonical unsigned spills. */
+                emit_word(output, offset, ubfm_word(32, 9, 9, 0, bits - 1) & ~UINT32_C(0x40000000));
+                emit_word(output, offset, ubfm_word(32, 10, 10, 0, bits - 1) & ~UINT32_C(0x40000000));
+            }
+        }
         if (bits == 64) arithmetic |= UINT32_C(0x80000000);
         emit_word(output, offset,
                   arithmetic | UINT32_C(10) << 16 |
@@ -1270,6 +1281,7 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
             emit_machine_shift(output, &offset, instruction, &plan);
             break;
         case USIR_OP_ICMP_EQ:
+        case USIR_OP_ICMP_SLT:
         case USIR_OP_ICMP_ULT:
         case USIR_OP_CARRY_ADD:
             emit_machine_comparison_or_flag(
