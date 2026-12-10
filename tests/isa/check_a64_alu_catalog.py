@@ -18,9 +18,21 @@ def cases():
 def verify(catalog, emitted, assembled):
     if emitted != assembled or len(emitted) != 4 * len(list(cases())):
         raise ValueError("emitter bytes differ from the Cortex-A57 assembler oracle")
+    if not isinstance(catalog, dict) or not isinstance(catalog.get("forms"), list):
+        raise ValueError("invalid forms catalog")
+    by_name = {}
+    for index, row in enumerate(catalog["forms"]):
+        path = row.get("path") if isinstance(row, dict) else None
+        if (not isinstance(path, list) or not path
+                or any(not isinstance(part, str) or not part.strip() for part in path)):
+            raise ValueError(f"form {index}: invalid path")
+        by_name.setdefault(path[-1], []).append(row)
     seen_ids = set()
     for index, (name, _) in enumerate(cases()):
-        row, = (r for r in catalog["forms"] if r["path"][-1] == name)
+        matches = by_name.get(name, [])
+        if len(matches) != 1:
+            raise ValueError(f"{name}: expected exactly one catalog form")
+        row = matches[0]
         fixed = row.get("fixed_bits")
         if not isinstance(fixed, dict):
             raise ValueError(f"{name}: incompatible profile or fixed bits")

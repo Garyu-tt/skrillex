@@ -180,3 +180,34 @@ class AluCatalogTests(unittest.TestCase):
                     finally:
                         row['id'] = saved
             verify(catalog, code, code)
+
+    def test_selected_paths_are_structured_and_unambiguous(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from check_a64_alu_catalog import cases, verify
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        code = b''.join(word.to_bytes(4, 'little') for word in words)
+        rows = [{'path': ['A64', name], 'id': 'synthetic-' + name,
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        catalog = {'forms': rows}
+        with redirect_stdout(StringIO()):
+            verify(catalog, code, code)
+            for bad in (None, [], {}, 'invalid', 1, [None], [''], [' ', 'name'], [1, 'name']):
+                with self.subTest(path=bad), self.assertRaisesRegex(ValueError, r'form 0: invalid path'):
+                    verify({'forms': [dict(rows[0], path=bad), *rows[1:]]}, code, code)
+            for bad in (None, [], 1, {}):
+                with self.subTest(row=bad), self.assertRaisesRegex(ValueError, r'form 0: invalid path'):
+                    verify({'forms': [bad, *rows[1:]]}, code, code)
+            for bad in (None, [], {}, {'forms': None}, {'forms': {}}, {'forms': 'bad'}):
+                with self.subTest(catalog=bad), self.assertRaisesRegex(ValueError, 'invalid forms'):
+                    verify(bad, code, code)
+            for i, row in enumerate(rows):
+                name = row['path'][-1]
+                with self.subTest(missing=name), self.assertRaisesRegex(ValueError, name):
+                    verify({'forms': rows[:i] + rows[i+1:]}, code, code)
+                with self.subTest(duplicate=name), self.assertRaisesRegex(ValueError, name):
+                    verify({'forms': [*rows, dict(row)]}, code, code)
+            verify(catalog, code, code)
