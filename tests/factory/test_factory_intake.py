@@ -993,3 +993,40 @@ class BatchPreflightIntegration(unittest.TestCase):
                 batch.assert_called_once_with(Path("unused"))
                 reader.assert_called_once()
                 auditor.assert_called_once_with(Path("."), Path("unused"), {}, None, None, selectors, True)
+
+
+class BatchIORefusal(unittest.TestCase):
+    def test_unreadable_batch_before_registry_and_retry(self):
+        from tools.factory_intake import main
+        from io import StringIO
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            batch = root / "private-batch.json"
+            for path in (batch, root):
+                with self.subTest(path=path), \
+                     patch("sys.argv", ["factory", "--archive", "unused", "--batch", str(path)]), \
+                     patch("tools.factory_intake.read") as reader, patch("tools.factory_intake.audit") as auditor, \
+                     patch("sys.stderr", new_callable=StringIO) as err:
+                    with self.assertRaises(SystemExit) as exc:
+                        main()
+                    self.assertEqual(exc.exception.code, 2)
+                    self.assertTrue(err.getvalue().endswith("error: unreadable batch file\n"))
+                    self.assertNotIn(str(root), err.getvalue())
+                    reader.assert_not_called()
+                    auditor.assert_not_called()
+            batch.write_text("[]", encoding="utf-8")
+            with patch("sys.argv", ["factory", "--archive", "unused", "--batch", str(batch)]), \
+                 patch("tools.factory_intake.read", return_value={}) as reader, \
+                 patch("tools.factory_intake.audit", return_value={}) as auditor, patch("builtins.print"):
+                main()
+                reader.assert_called_once()
+                auditor.assert_called_once_with(Path("."), Path("unused"), {}, None, None, [], False)
+
+    def test_batch_read_failure_is_not_parsed(self):
+        with patch.object(Path, "open") as opened, patch("tools.factory_intake.json.loads") as parser:
+            stream = opened.return_value.__enter__.return_value
+            stream.read.side_effect = OSError("private-read-failure")
+            with self.assertRaisesRegex(ValueError, "^unreadable batch file$"):
+                read_batch(Path("unused"))
+            parser.assert_not_called()
+            opened.return_value.__exit__.assert_called_once()
