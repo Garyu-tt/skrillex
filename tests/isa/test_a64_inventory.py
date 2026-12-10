@@ -510,3 +510,30 @@ class AluCatalogTests(unittest.TestCase):
                         retry = run(valid)
                         self.assertEqual(retry.returncode, 0, retry.stderr)
                         self.assertEqual(retry.stdout, first.stdout)
+
+    def test_oracle_refuses_ambiguous_leaf_names_with_distinct_ids(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from check_a64_alu_catalog import cases, verify
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        code = b''.join(word.to_bytes(4, 'little') for word in words)
+        rows = [{'path': ['A64', 'original', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        expected = ''.join(f"{row['id']} {row['path'][-1]} {word:08x}\n"
+                           for row, word in zip(rows, words))
+        for row in rows:
+            # Different canonical-format ID and ancestor, same selected leaf.
+            duplicate = dict(row, id='a64:' + 'f' * 24,
+                             path=['A64', 'alternative', row['path'][-1]])
+            for mutated in ([duplicate, *rows], [*rows, duplicate]):
+                with self.subTest(name=row['path'][-1], first=mutated[0] is duplicate):
+                    with redirect_stdout(StringIO()) as refused:
+                        with self.assertRaisesRegex(ValueError, 'expected exactly one catalog form'):
+                            verify({'forms': mutated}, code, code)
+                    self.assertEqual(refused.getvalue(), '')
+            with redirect_stdout(StringIO()) as recovered:
+                verify({'forms': list(reversed(rows))}, code, code)
+            self.assertEqual(recovered.getvalue(), expected)
