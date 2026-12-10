@@ -80,6 +80,9 @@ def verify(catalog, emitted, assembled):
 if __name__ == "__main__":
     if sys.argv[1:] == ["--assembly"]:
         print(".text", *(line for _, line in cases()), sep="\n")
-    else:
+    elif len(sys.argv) == 4 and sys.argv[1] != "--assembly":
         catalog, emitted, assembled = map(Path, sys.argv[1:])
         verify(json.loads(catalog.read_text(encoding="utf-8"), object_pairs_hook=unique_json_object, parse_constant=reject_json_constant, parse_float=parse_finite_float), emitted.read_bytes(), assembled.read_bytes())
+    else:
+        print("Usage: check_a64_alu_catalog.py --assembly | CATALOG EMITTED ASSEMBLED", file=sys.stderr)
+        sys.exit(2)
