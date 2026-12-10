@@ -1619,6 +1619,33 @@ static void undefined_flag_fixture(void) {
 }
 #endif
 
+/* Decode the emitted move-wide instructions on any host, not just AArch64. */
+static uint64_t decode_move_wide(const uint8_t *code, unsigned moves,
+                                 unsigned bits) {
+    uint64_t value = 0;
+    uint64_t width_mask = bits == 32 ? UINT32_MAX : UINT64_MAX;
+    for (unsigned i = 0; i < moves; ++i) {
+        const uint8_t *p = code + 4 * i;
+        uint32_t word = (uint32_t)p[0] | (uint32_t)p[1] << 8 |
+                        (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+        assert((word >> 31) == (bits == 64));
+        assert((word & 31u) == 1u);
+        unsigned shift = ((word >> 21) & 3u) * 16;
+        assert(shift < bits);
+        uint64_t part = (uint64_t)((word >> 5) & 0xffffu) << shift;
+        uint32_t opcode = word & UINT32_C(0x7f800000);
+        if (i == 0) {
+            assert(opcode == UINT32_C(0x12800000) ||
+                   opcode == UINT32_C(0x52800000));
+            value = opcode == UINT32_C(0x12800000) ? ~part : part;
+        } else {
+            assert(opcode == UINT32_C(0x72800000));
+            value = (value & ~(UINT64_C(0xffff) << shift)) | part;
+        }
+    }
+    return value & width_mask;
+}
+
 static void move_wide_constants(void) {
     const uint16_t samples[] = {0, UINT16_MAX, 1, 0x8001};
     for (unsigned bits = 32; bits <= 64; bits += 32) {
@@ -1646,8 +1673,15 @@ static void move_wide_constants(void) {
             assert(skr_aarch64_emit(&p, NULL, 0, &result) == SKR_AARCH64_EMIT_OK);
             size_t required = (moves + 2) * 4;
             assert(result.code_size == required);
+            memset(code, 0xa5, sizeof code);
+            assert(skr_aarch64_emit(&p, code, required - 1, &result) ==
+                   SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
+            assert(result.code_size == required);
+            for (size_t i = 0; i < sizeof code; ++i) assert(code[i] == 0xa5);
             assert(skr_aarch64_emit(&p, code, required, &result) == SKR_AARCH64_EMIT_OK);
             assert(result.code_size == required);
+            assert(decode_move_wide(code, moves, bits) == reference);
+            for (size_t i = required; i < sizeof code; ++i) assert(code[i] == 0xa5);
 #if defined(__aarch64__) && defined(__linux__)
             assert(execute_generated(code, result.code_size) == reference);
 #endif
