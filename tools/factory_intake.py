@@ -277,6 +277,14 @@ def validate_manifest_counts(receipt, cov):
         require(type(value) is int and value == cov[field], "manifest coverage counts")
 
 
+def read_shift_proof(archive, rule):
+    name = rule.get("receipt")
+    require(isinstance(name, str) and name.isascii() and 5 < len(name) <= 255 and
+            name[0].isalnum() and name.endswith(".json") and
+            all(c.isalnum() or c in "._-" for c in name), "shift receipt filename")
+    return read(archive / name)
+
+
 def validate_shift_proof(proof, rule):
     require(isinstance(proof, dict) and isinstance(proof.get("metadata"), dict), "shift receipt shape")
     meta = proof["metadata"]
@@ -342,7 +350,7 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
     for rule in registry["families"]:
         backend = {}
         if "receipt" in rule:
-            proof = read(archive / rule["receipt"])
+            proof = read_shift_proof(archive, rule)
             meta = validate_shift_proof(proof, rule)
             for path, key in (("source/usir.c", "usir_semantics_sha256"),
                               ("source/aarch64_emit.c", "native_emitter_sha256")):
