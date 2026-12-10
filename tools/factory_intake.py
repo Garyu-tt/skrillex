@@ -5,6 +5,7 @@ import argparse
 import copy
 import hashlib
 import json
+import math
 import subprocess
 import tempfile
 from pathlib import Path
@@ -14,7 +15,23 @@ def sha(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 def read(path):
-    return json.loads(path.read_text(encoding="utf-8"))
+    def unique_fields(pairs):
+        result = {}
+        for key, value in pairs:
+            require(key not in result, "duplicate evidence field: " + repr(key))
+            result[key] = value
+        return result
+    def reject_constant(token):
+        raise ValueError("nonfinite evidence JSON constant: " + token)
+    def finite_float(token):
+        value = float(token)
+        require(math.isfinite(value), "nonfinite evidence JSON number")
+        return value
+    try:
+        return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_fields,
+                          parse_constant=reject_constant, parse_float=finite_float)
+    except RecursionError as exc:
+        raise ValueError("evidence JSON nesting exceeds decoder limit") from exc
 
 def require(condition, message):
     if not condition:
