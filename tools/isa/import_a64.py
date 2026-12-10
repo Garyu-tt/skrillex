@@ -71,12 +71,15 @@ def inventory(document, profile):
             if uid in seen:
                 raise ValueError("duplicate A64 identity " + uid)
             seen.add(uid)
+            # Evaluate every inherited predicate before combining exclusions.
+            # A valid exclusion must not hide a malformed later predicate.
+            exclusions = [ruled_out(c, excluded) for c in constraints]
             rows.append({"id":uid, **identity,
                          "assembly":node.get("assembly"),
                          "assertions":node.get("assertions"),
                          "metadata":{k:v for k,v in node.items() if k not in
                             {"children","encoding","condition","assembly","assertions"}},
-                         "target_state":("excluded" if any(ruled_out(c, excluded) for c in constraints)
+                         "target_state":("excluded" if any(exclusions)
                                          else "unclassified")})
         for child in node.get("children", []):
             walk(child,path,constraints,encodings,operation)
