@@ -1445,3 +1445,49 @@ class AluCatalogTests(unittest.TestCase):
         for _ in range(2000):
             deep = [deep]
         require_unicode_scalars(deep)
+
+    def test_oracle_metadata_failures_close_descriptor_and_allow_retry(self):
+        import errno
+        import os
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from check_a64_alu_catalog import read_catalog_text, read_fixture_bytes
+        data = b'{}'
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'fixture'
+            path.write_bytes(data)
+            for reader, expected in ((read_catalog_text, '{}'), (read_fixture_bytes, data)):
+                for failure in ('opened-stat', 'after-stat', 'path-stat'):
+                    with self.subTest(reader=reader.__name__, failure=failure):
+                        real_open, real_close, real_fstat = os.open, os.close, os.fstat
+                        real_stat = type(path).stat
+                        calls = {'fstat': 0, 'stat': 0}
+                        injected = OSError(errno.EIO, 'injected metadata failure')
+                        def fstat(fd):
+                            calls['fstat'] += 1
+                            if (failure == 'opened-stat' and calls['fstat'] == 1
+                                    or failure == 'after-stat' and calls['fstat'] == 2):
+                                raise injected
+                            return real_fstat(fd)
+                        def path_stat(instance, *args, **kwargs):
+                            if instance == path:
+                                calls['stat'] += 1
+                                if failure == 'path-stat' and calls['stat'] == 2:
+                                    raise injected
+                            return real_stat(instance, *args, **kwargs)
+                        with patch('os.open', wraps=real_open) as opened, \
+                             patch('os.close', wraps=real_close) as closed, \
+                             patch('os.fstat', side_effect=fstat), \
+                             patch.object(type(path), 'stat', path_stat):
+                            with self.assertRaises(OSError) as caught:
+                                reader(path)
+                            self.assertIs(caught.exception, injected)
+                            opened.assert_called_once()
+                            closed.assert_called_once()
+                            fd = closed.call_args.args[0]
+                            with self.assertRaises(OSError) as invalid:
+                                real_fstat(fd)
+                            self.assertEqual(invalid.exception.errno, errno.EBADF)
+                        self.assertEqual(path.read_bytes(), data)
+                        self.assertEqual(reader(path), expected)
