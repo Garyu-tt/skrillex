@@ -16,9 +16,12 @@ def vectors():
                 if family == "vex" and register == "zmm":
                     continue
                 for memory in (False, True):
-                    source = "(%rax)" if memory else f"%{register}2"
-                    asm = f"{{{family}}} {name} {source}, %{register}1, %{register}0"
-                    yield asm, marker, name.upper(), packed, memory
+                    # Extended r/m operands require the three-byte VEX prefix.
+                    for extended in ((False, True) if family == "vex" else (False,)):
+                        source = ("(%r8)" if extended else "(%rax)") if memory else f"%{register}{10 if extended else 2}"
+                        asm = f"{{{family}}} {name} {source}, %{register}1, %{register}0"
+                        prefix = 0x62 if family == "evex" else (0xc4 if extended else 0xc5)
+                        yield asm, marker, name.upper(), packed, memory, prefix
 
 
 def verify(forms):
@@ -33,8 +36,10 @@ def verify(forms):
         blob = (root / "oracle.bin").read_bytes()
     if len(blob) != 16 * len(cases):
         raise ValueError("unexpected assembler case alignment")
-    for index, (asm, marker, name, packed, memory) in enumerate(cases):
+    for index, (asm, marker, name, packed, memory, prefix) in enumerate(cases):
         word = blob[16 * index:16 * (index + 1)]
+        if word[0] != prefix:
+            raise ValueError(f"{asm}: expected prefix {prefix:02x}, got {word[0]:02x}")
         if marker == "EVV" and word[0] == 0x62:
             pp, vl, opcode_index = word[2] & 3, (word[3] >> 5) & 3, 4
         elif marker == "VV1" and word[0] in (0xc4, 0xc5):
