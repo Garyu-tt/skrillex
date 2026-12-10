@@ -6,6 +6,44 @@ import tempfile
 from pathlib import Path
 
 
+
+def check_preflight(runner, probe):
+    # The preflight must reject each malformed span before consulting SizeOfImage
+    # or calling the full loader. Use an oversized declared image as a sentinel.
+    header = bytearray(148)
+    header[:2] = b'MZ'
+    struct.pack_into('<I', header, 60, 64)
+    header[64:68] = b'PE\0\0'
+    struct.pack_into('<H', header, 84, 60)
+    struct.pack_into('<H', header, 88, 0x20b)
+    struct.pack_into('<I', header, 144, 8193)
+    def expect(payload, diagnostic):
+        probe.write_bytes(payload)
+        result = subprocess.run([runner, '40', probe], capture_output=True, text=True)
+        assert result.returncode == 2 and not result.stdout, result
+        assert result.stderr.strip() == diagnostic, result
+    invalid = 'invalid EFI PE32+ header'
+    for length in (0, 1, 2, 59, 60, 63):
+        expect(header[:length], 'truncated DOS header')
+    for length in (64, 65, 67, 68, 87, 88, 89, 147):
+        expect(header[:length], invalid)
+    for offset in (0, 1, 63, 65, 124, 125, 148, 149, 0xffffffff):
+        bad = bytearray(header)
+        struct.pack_into('<I', bad, 60, offset)
+        expect(bad, invalid)
+    for size in (0, 1, 59, 61, 0xffff):
+        bad = bytearray(header)
+        struct.pack_into('<H', bad, 84, size)
+        expect(bad, invalid)
+    for magic in (0, 0x10b, 0x20a, 0xffff):
+        bad = bytearray(header)
+        struct.pack_into('<H', bad, 88, magic)
+        expect(bad, invalid)
+    for required in (8193, 0xffffffff):
+        struct.pack_into('<I', header, 144, required)
+        expect(header, f'EFI SizeOfImage={required} exceeds image budget=8192 bytes')
+
+
 def main(runner, control):
     image = control.read_bytes()
     pe = struct.unpack_from("<I", image, 60)[0]
@@ -153,6 +191,7 @@ def main(runner, control):
             prefix = str(missing) + ":" if valid else "EFI RAM limit must be 40..65568 KiB"
             assert result.stderr.startswith(prefix), result
         assert not missing.exists()
+        check_preflight(runner, probe)
         enlarged = bytearray(image)
         struct.pack_into("<I", enlarged, pe + 24 + 56, 12288)
         probe.write_bytes(enlarged)
