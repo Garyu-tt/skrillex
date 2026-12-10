@@ -899,6 +899,13 @@ static void rep_stos_restart_fixture(void){
   }
   assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==direction);
+  /* Retrying with the same inaccessible element must not make further progress. */
+  uint8_t interrupted[sizeof data];memcpy(interrupted,data,sizeof data);
+  fault=0;
+  assert(!step()&&fault&&ip==start);
+  assert(!memcmp(r,before,sizeof before)&&!memcmp(data,interrupted,sizeof data));
+  assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==direction);
   image=data;base=data_base;size=3*width;fault=0;
   before[1]=0;before[7]=direction?before[7]-(3-progress)*width:before[7]+(3-progress)*width;
   assert(step()&&!fault&&ip==start+len&&!memcmp(r,before,sizeof before));
