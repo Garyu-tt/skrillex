@@ -1314,3 +1314,27 @@ class EvidenceFileEncoding(unittest.TestCase):
                     path.write_bytes(valid)
                     self.assertEqual(read(path), expected)
                     self.assertEqual(path.read_bytes(), valid)
+
+
+class EvidenceUnicodeScalars(unittest.TestCase):
+    def test_escaped_surrogates_rejected_with_valid_retry(self):
+        from tools.factory_intake import read
+        invalid = (r'"\ud800"', r'"\udfff"', r'{"\ud800":1}',
+                   r'{"name":"\udfff"}', r'{"items":[null,{"name":"\ud800"}]}',
+                   r'{"items":[{"\udfff":null}]}', r'["\ud800\ud800"]',
+                   r'{"name":"\udfff\ud800"}')
+        expected = {"items": [None, {"🚀": "é界🚀"}]}
+        valid = (json.dumps(expected, ensure_ascii=True), json.dumps(expected, ensure_ascii=False))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "evidence.json"
+            for raw in invalid:
+                with self.subTest(raw=raw):
+                    encoded = raw.encode("utf-8")
+                    path.write_bytes(encoded)
+                    with self.assertRaisesRegex(ValueError, "valid Unicode scalar values"):
+                        read(path)
+                    self.assertEqual(path.read_bytes(), encoded)
+                    for good in valid:
+                        path.write_bytes(good.encode("utf-8"))
+                        self.assertEqual(read(path), expected)
+                        self.assertEqual(path.read_bytes(), good.encode("utf-8"))
