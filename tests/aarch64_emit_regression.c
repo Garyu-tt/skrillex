@@ -1619,7 +1619,45 @@ static void undefined_flag_fixture(void) {
 }
 #endif
 
+static void move_wide_constants(void) {
+    const uint16_t samples[] = {0, UINT16_MAX, 1, 0x8001};
+    for (unsigned bits = 32; bits <= 64; bits += 32) {
+        unsigned cases = 1u << (bits / 8);
+        for (unsigned pattern = 0; pattern < cases; ++pattern) {
+            uint64_t value = 0;
+            unsigned zeros = 0, ones = 0;
+            for (unsigned lane = 0; lane < bits / 16; ++lane) {
+                uint16_t part = samples[(pattern >> (2 * lane)) & 3];
+                value |= (uint64_t)part << (16 * lane);
+                zeros += part == 0;
+                ones += part == UINT16_MAX;
+            }
+            unsigned moves = bits / 16 - (zeros > ones ? zeros : ones);
+            if (!moves) moves = 1;
+            UsirProgram p;
+            usir_program_init(&p);
+            finish(&p, constant(&p, usir_type_integer(bits), value));
+            UsirMachine machine = {0};
+            uint64_t reference;
+            assert(usir_execute(&p, &machine, &reference) == USIR_STATUS_OK);
+            assert(reference == value);
+            SkrAarch64EmitResult result;
+            uint8_t code[24];
+            assert(skr_aarch64_emit(&p, NULL, 0, &result) == SKR_AARCH64_EMIT_OK);
+            size_t required = (moves + 2) * 4;
+            assert(result.code_size == required);
+            assert(skr_aarch64_emit(&p, code, required, &result) == SKR_AARCH64_EMIT_OK);
+            assert(result.code_size == required);
+#if defined(__aarch64__) && defined(__linux__)
+            assert(execute_generated(code, result.code_size) == reference);
+#endif
+            usir_program_free(&p);
+        }
+    }
+}
+
 int main(void) {
+    move_wide_constants();
     scalar_i32_fixture();
     scalar_i64_fixture();
     integer_extension_fixture(USIR_OP_ZERO_EXTEND);

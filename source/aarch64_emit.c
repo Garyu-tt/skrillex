@@ -81,12 +81,17 @@ static int add_words(size_t *total, size_t count) {
     return 1;
 }
 
-static size_t constant_word_count(uint64_t value, unsigned bits) {
-    size_t words = 1;
-    if (bits == 32) value &= UINT32_MAX;
-    for (unsigned shift = 16; shift < bits; shift += 16)
-        if ((value >> shift) & UINT64_C(0xffff)) ++words;
-    return words;
+/* A MOVZ seed fills the untouched lanes with zero, MOVN with ones. */
+static size_t constant_word_count(uint64_t value, unsigned bits, uint16_t *fill) {
+    unsigned nonzero = 0, nonones = 0;
+    for (unsigned shift = 0; shift < bits; shift += 16) {
+        uint16_t lane = (uint16_t)(value >> shift);
+        nonzero += lane != 0;
+        nonones += lane != UINT16_MAX;
+    }
+    if (fill) *fill = nonones < nonzero ? UINT16_MAX : 0;
+    unsigned count = nonones < nonzero ? nonones : nonzero;
+    return count ? count : 1;
 }
 
 int skr_aarch64_opcode_is_supported(UsirOpcode opcode) {
@@ -188,7 +193,7 @@ static SkrAarch64EmitStatus preflight(const UsirProgram *program,
                                  index, opcode,
                                  "AArch64 SSA register budget is exhausted");
             emitted = constant_word_count(instruction->immediate,
-                                          instruction->type.bits);
+                                          instruction->type.bits, NULL);
             break;
         case USIR_OP_IADD:
         case USIR_OP_ISUB:
@@ -251,22 +256,21 @@ static void emit_constant(uint8_t *output, size_t *offset,
     unsigned bits = instruction->type.bits;
     unsigned destination = instruction->result;
     uint64_t value = instruction->immediate;
-    if (bits == 32) value &= UINT32_MAX;
-    uint32_t movz = bits == 64 ? UINT32_C(0xd2800000)
-                               : UINT32_C(0x52800000);
-    uint32_t movk = bits == 64 ? UINT32_C(0xf2800000)
-                               : UINT32_C(0x72800000);
-    uint32_t low = (uint32_t)(value & UINT64_C(0xffff));
-    emit_word(output, offset,
-              movz | low << 5 | (uint32_t)destination);
-    for (unsigned shift = 16; shift < bits; shift += 16) {
-        uint32_t part =
-            (uint32_t)((value >> shift) & UINT64_C(0xffff));
-        if (part)
-            emit_word(output, offset,
-                      movk | (shift / 16) << 21 | part << 5 |
-                          (uint32_t)destination);
+    uint16_t fill;
+    constant_word_count(value, bits, &fill);
+    uint32_t size = bits == 64 ? UINT32_C(0x80000000) : 0;
+    uint32_t seed = fill ? UINT32_C(0x12800000) : UINT32_C(0x52800000);
+    int seeded = 0;
+    for (unsigned shift = 0; shift < bits; shift += 16) {
+        uint16_t lane = (uint16_t)(value >> shift);
+        if (lane == fill) continue;
+        uint32_t opcode = seeded ? UINT32_C(0x72800000) : seed;
+        uint32_t immediate = seeded ? lane : (lane ^ fill);
+        emit_word(output, offset, size | opcode | ((shift / 16) << 21) |
+                  (immediate << 5) | destination);
+        seeded = 1;
     }
+    if (!seeded) emit_word(output, offset, size | seed | destination);
 }
 
 static uint32_t binary_base(UsirOpcode opcode, unsigned bits) {
@@ -414,7 +418,7 @@ static SkrAarch64EmitStatus preflight_machine(
             emitted = constant_word_count(
                           instruction->immediate &
                               machine_value_mask(instruction->type),
-                          machine_register_width(instruction->type)) +
+                          machine_register_width(instruction->type), NULL) +
                       1;
             break;
         case USIR_OP_GET_REGISTER:
