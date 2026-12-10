@@ -993,3 +993,47 @@ class BatchPreflightIntegration(unittest.TestCase):
                 batch.assert_called_once_with(Path("unused"))
                 reader.assert_called_once()
                 auditor.assert_called_once_with(Path("."), Path("unused"), {}, None, None, selectors, True)
+
+
+class BatchIOPreflight(unittest.TestCase):
+    def test_unreadable_batch_is_cli_error_before_registry(self):
+        from tools.factory_intake import main
+        import io
+        with tempfile.TemporaryDirectory() as tmp:
+            for path in (Path(tmp) / "absent.json", Path(tmp)):
+                with self.subTest(path=path), \
+                     patch("sys.argv", ["factory", "--archive", "unused", "--batch", str(path)]), \
+                     patch("tools.factory_intake.read") as reader, patch("tools.factory_intake.audit") as auditor, \
+                     patch("sys.stderr", new_callable=io.StringIO) as stderr, patch("sys.stdout", new_callable=io.StringIO) as stdout:
+                    with self.assertRaises(SystemExit) as exc:
+                        main()
+                    self.assertEqual(exc.exception.code, 2)
+                    self.assertIn("error:", stderr.getvalue())
+                    self.assertIn(str(path), stderr.getvalue())
+                    self.assertNotIn("Traceback", stderr.getvalue())
+                    self.assertEqual(stdout.getvalue(), "")
+                    reader.assert_not_called()
+                    auditor.assert_not_called()
+
+    def test_read_fault_and_valid_empty_batch(self):
+        from tools.factory_intake import main
+        import io
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            path.write_text("[]", encoding="utf-8")
+            with patch("sys.argv", ["factory", "--archive", "unused", "--batch", str(path)]), \
+                 patch("tools.factory_intake.read_batch", side_effect=OSError("injected read failure")), \
+                 patch("tools.factory_intake.read") as reader, patch("tools.factory_intake.audit") as auditor, \
+                 patch("sys.stderr", new_callable=io.StringIO) as stderr:
+                with self.assertRaises(SystemExit) as exc:
+                    main()
+                self.assertEqual(exc.exception.code, 2)
+                self.assertIn("error: injected read failure", stderr.getvalue())
+                reader.assert_not_called()
+                auditor.assert_not_called()
+            with patch("sys.argv", ["factory", "--archive", "unused", "--batch", str(path)]), \
+                 patch("tools.factory_intake.read", return_value={}) as reader, \
+                 patch("tools.factory_intake.audit", return_value={}) as auditor, patch("builtins.print"):
+                main()
+                reader.assert_called_once()
+                auditor.assert_called_once_with(Path("."), Path("unused"), {}, None, None, [], False)
