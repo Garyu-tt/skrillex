@@ -37,6 +37,21 @@ def parse_finite_float(token):
     return value
 
 
+def require_unicode_scalars(value):
+    # Strict byte decoding does not reject escaped lone UTF-16 surrogates.
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, str):
+            if any(0xd800 <= ord(char) <= 0xdfff for char in item):
+                raise ValueError("invalid catalog Unicode string")
+        elif isinstance(item, dict):
+            pending.extend(item)
+            pending.extend(item.values())
+        elif isinstance(item, list):
+            pending.extend(item)
+
+
 def verify(catalog, emitted, assembled):
     if emitted != assembled or len(emitted) != 4 * len(list(cases())):
         raise ValueError("emitter bytes differ from the Cortex-A57 assembler oracle")
@@ -56,6 +71,8 @@ def verify(catalog, emitted, assembled):
             raise ValueError(f"{label}: missing, invalid or duplicate form ID")
         seen_ids.add(form_id)
         by_name.setdefault(path[-1], []).append(row)
+    # Preserve contextual form diagnostics above; refuse malformed metadata before evidence.
+    require_unicode_scalars(catalog)
     evidence = []
     for index, (name, _) in enumerate(cases()):
         matches = by_name.get(name, [])
