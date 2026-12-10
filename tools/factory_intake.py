@@ -143,6 +143,14 @@ def lookup_artifact(name, paths):
              "runtime_admitted": False} for path in sorted(matches)]
 
 
+def family_metadata(family):
+    prs, admission = family.get("candidate_prs"), family.get("admission")
+    require(isinstance(prs, list) and all(type(n) is int and n > 0 for n in prs)
+            and len(set(prs)) == len(prs), "family candidate PR list")
+    require(isinstance(admission, str) and bool(admission.strip())
+            and admission == admission.strip(), "family admission reason")
+
+
 def family_index(registry):
     """Validate stable family identity before any matching or archive access."""
     families = registry.get("families") if isinstance(registry, dict) else None
@@ -160,6 +168,7 @@ def family_index(registry):
         require(isinstance(groups, list) and bool(groups) and
                 all(type(g) is int and 0 <= g <= 7 for g in groups) and
                 len(set(groups)) == len(groups), "family group list")
+        family_metadata(family)
         result[ident] = family
     return result
 
