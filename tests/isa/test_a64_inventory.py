@@ -510,3 +510,59 @@ class AluCatalogTests(unittest.TestCase):
                         retry = run(valid)
                         self.assertEqual(retry.returncode, 0, retry.stderr)
                         self.assertEqual(retry.stdout, first.stdout)
+
+    def test_oracle_refuses_ambiguous_leaf_names_with_distinct_ids(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from check_a64_alu_catalog import cases, verify
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        code = b''.join(word.to_bytes(4, 'little') for word in words)
+        rows = [{'path': ['A64', 'original', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        expected = ''.join(f"{row['id']} {row['path'][-1]} {word:08x}\n"
+                           for row, word in zip(rows, words))
+        for row in rows:
+            # Different canonical-format ID and ancestor, same selected leaf.
+            duplicate = dict(row, id='a64:' + 'f' * 24,
+                             path=['A64', 'alternative', row['path'][-1]])
+            for mutated in ([duplicate, *rows], [*rows, duplicate]):
+                with self.subTest(name=row['path'][-1], first=mutated[0] is duplicate):
+                    with redirect_stdout(StringIO()) as refused:
+                        with self.assertRaisesRegex(ValueError, 'expected exactly one catalog form'):
+                            verify({'forms': mutated}, code, code)
+                    self.assertEqual(refused.getvalue(), '')
+            with redirect_stdout(StringIO()) as recovered:
+                verify({'forms': list(reversed(rows))}, code, code)
+            self.assertEqual(recovered.getvalue(), expected)
+
+    def test_oracle_invalid_id_diagnostic_does_not_echo_nonprintable_path(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from check_a64_alu_catalog import cases, verify
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        code = b''.join(word.to_bytes(4, 'little') for word in words)
+        rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        expected = ''.join(f"{row['id']} {row['path'][-1]} {word:08x}\n"
+                           for row, word in zip(rows, words))
+        for suffix in ('\n', '\r', '\0', '\x1b', '\u202e', '\u200b', '\u2028'):
+            for index, form_id in ((0, 'invalid'), (len(rows), 'invalid'),
+                                   (len(rows), rows[0]['id'])):
+                with self.subTest(suffix=repr(suffix), form_id=form_id, index=index):
+                    extra = {'path': ['A64', 'other' + suffix + 'name'], 'id': form_id}
+                    catalog = {'forms': rows[:index] + [extra] + rows[index:]}
+                    with redirect_stdout(StringIO()) as output:
+                        with self.assertRaises(ValueError) as refused:
+                            verify(catalog, code, code)
+                    self.assertEqual(str(refused.exception),
+                                     f'form {index}: missing, invalid or duplicate form ID')
+                    self.assertEqual(output.getvalue(), '')
+        with redirect_stdout(StringIO()) as output:
+            verify({'forms': rows}, code, code)
+        self.assertEqual(output.getvalue(), expected)
