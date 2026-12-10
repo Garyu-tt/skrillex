@@ -1420,3 +1420,45 @@ class AluCatalogTests(unittest.TestCase):
                 verify({'forms': forms}, code, code)
             self.assertEqual(output.getvalue(), '')
             self.assertEqual(run(rows + extras), expected)
+
+    def test_oracle_selected_ambiguity_is_absorbing_and_preserves_global_refusal_order(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from check_a64_alu_catalog import cases, verify
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        code = b''.join(word.to_bytes(4, 'little') for word in words)
+        rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        def accepted(forms):
+            out = StringIO()
+            with redirect_stdout(out):
+                verify({'forms': forms}, code, code)
+            return out.getvalue()
+        expected = accepted(rows)
+        def refused(forms, diagnostic):
+            out = StringIO()
+            with redirect_stdout(out), self.assertRaises(ValueError) as caught:
+                verify({'forms': forms}, code, code)
+            self.assertEqual(str(caught.exception), diagnostic)
+            self.assertEqual(out.getvalue(), '')
+        for row in rows:
+            name = row['path'][-1]
+            for count in (2, 3, 4, 5):
+                copies = [dict(row, id=f'a64:{i:024x}') for i in range(count - 1)]
+                # A duplicate can precede the original, follow it, or straddle it.
+                for split in range(count):
+                    with self.subTest(name=name, count=count, split=split):
+                        forms = copies[:split] + rows + copies[split:]
+                        refused(forms, f'{name}: expected exactly one catalog form')
+                        self.assertEqual(accepted(rows), expected)
+            # Global path/ID/Unicode checks must not be skipped once a name is ambiguous.
+            forms = rows + [dict(row, id='a64:' + 'f' * 24)]
+            refused(forms + [{'path': ['BAD', 'extra']}], 'form 11: invalid path')
+            refused(forms + [{'path': ['A64', 'extra'], 'id': row['id']}],
+                    'extra: missing, invalid or duplicate form ID')
+            refused(forms + [{'path': ['A64', 'extra'], 'id': 'a64:' + 'e' * 24,
+                              'note': '\ud800'}], 'invalid catalog Unicode string')
+            self.assertEqual(accepted(rows), expected)
