@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "skrillex/aarch64_emit.h"
-#include <assert.h>
 #include <stdio.h>
 
 int main(void) {
@@ -16,13 +15,25 @@ int main(void) {
                 inputs[j] = usir_emit_value(&program, USIR_OP_CONSTANT, type,
                                             NULL, 0, j + 1, 0);
             UsirValue result = usir_emit_value(&program, ops[i], type, inputs, 2, 0, 0);
-            assert(usir_emit_effect(&program, USIR_OP_RETURN, &result, 1, 0, 0) == USIR_STATUS_OK);
+            if (usir_emit_effect(&program, USIR_OP_RETURN, &result, 1, 0, 0) != USIR_STATUS_OK) {
+                usir_program_free(&program);
+                fputs("ALU oracle: cannot emit return\n", stderr);
+                return 1;
+            }
             uint8_t code[20];
             SkrAarch64EmitResult emission;
-            assert(skr_aarch64_emit(&program, code, sizeof code, &emission) == SKR_AARCH64_EMIT_OK);
-            assert(emission.code_size == sizeof code);
+            if (skr_aarch64_emit(&program, code, sizeof code, &emission) != SKR_AARCH64_EMIT_OK ||
+                emission.code_size != sizeof code) {
+                usir_program_free(&program);
+                fputs("ALU oracle: emission failed or unexpected size\n", stderr);
+                return 1;
+            }
             /* Two MOVZs, binary instruction, return move and RET. */
-            assert(fwrite(code + 8, 1, 4, stdout) == 4);
+            if (fwrite(code + 8, 1, 4, stdout) != 4) {
+                usir_program_free(&program);
+                fputs("ALU oracle: output failed\n", stderr);
+                return 1;
+            }
             usir_program_free(&program);
         }
     }
