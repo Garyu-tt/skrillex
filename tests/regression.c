@@ -840,19 +840,28 @@ static void x87_compare_condition_fixture(void) {
    else if(forms[i].opcode==0xdc){double operand=2.0;memcpy(code+8,&operand,8);}
    else code[8]=2;
   }
-  for(unsigned top=0;top<8;top++)for(int sign=-1;sign<=1;sign++){
-   r[0]=base+8; ip=base; fault=0; fp_top=top; fp_mask=255;
-   fp_status=0x4720; /* all condition bits set, plus precision sticky bit */
-   fp_put(0,(double)sign+(memory?2.0:0.0)); fp_put(1,0.0);
-   assert(step()&&!fault);
-   assert(step()&&!fault&&ip==base+4);
-   unsigned expected_top=(top+forms[i].pops)&7;
-   unsigned relation=sign<0?0x100u:sign==0?0x4000u:0u;
-   assert((r[0]&0xffffu)==((expected_top<<11)|relation|0x20u));
-   assert((r[0]&0xffff0000u)==((base+8)&0xffff0000u));
-   unsigned expected_mask=255;
-   for(unsigned pop=0;pop<forms[i].pops;pop++)expected_mask&=~(1u<<((top+pop)&7));
-   assert(fp_mask==expected_mask&&fp_top==expected_top);
+  /* All occupied/empty tag combinations with the required operands present. */
+  const unsigned required=(!memory&&forms[i].opcode!=0xd9)?3u:1u;
+  for(unsigned logical=1;logical<256;logical++){
+   if((logical&required)!=required)continue;
+   for(unsigned top=0;top<8;top++)for(int sign=-1;sign<=1;sign++){
+    r[0]=base+8; ip=base; fault=0; fp_top=top; fp_mask=0;
+    fp_status=0x4720; /* all condition bits set, plus precision sticky bit */
+    for(unsigned j=0;j<8;j++)if(logical&(1u<<j))fp_put(j,10.0+j);
+    fp_put(0,(double)sign+(memory?2.0:0.0));
+    if(logical&2u)fp_put(1,0.0);
+    unsigned expected_mask=fp_mask;
+    double saved[8];memcpy(saved,fp,sizeof saved);
+    assert(step()&&!fault);
+    assert(step()&&!fault&&ip==base+4);
+    unsigned expected_top=(top+forms[i].pops)&7;
+    unsigned relation=sign<0?0x100u:sign==0?0x4000u:0u;
+    assert((r[0]&0xffffu)==((expected_top<<11)|relation|0x20u));
+    assert((r[0]&0xffff0000u)==((base+8)&0xffff0000u));
+    for(unsigned pop=0;pop<forms[i].pops;pop++)expected_mask&=~(1u<<((top+pop)&7));
+    assert(fp_mask==expected_mask&&fp_top==expected_top);
+    for(unsigned j=0;j<8;j++)if(expected_mask&(1u<<j))assert(fp[j]==saved[j]);
+   }
   }
  }
  image=NULL; size=0; fp_mask=fp_top=fp_status=0;
