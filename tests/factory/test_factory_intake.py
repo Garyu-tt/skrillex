@@ -856,3 +856,24 @@ class FamilyReportMetadata(unittest.TestCase):
                     build_queue(reqs, {}, [], invalid, {}, "runtime-a")
                 with self.assertRaisesRegex(ValueError, "family group list"):
                     lookup("90", invalid)
+
+    def test_artifact_preflight_after_index_consolidation(self):
+        for bad in ("", "/root", "../bad", "dir/../bad", "dir/./bad", "dir//bad",
+                    "dir/", "a\0b", "a" * 4097, 1, True, [], {}):
+            with self.subTest(artifact=repr(bad)[:80]), patch("tools.factory_intake.read") as read_mock, patch("tools.factory_intake.sha") as hash_mock, patch("tools.factory_intake.subprocess.run") as run:
+                with self.assertRaisesRegex(ValueError, "invalid artifact query"):
+                    audit(Path("."), Path("archive"), REGISTRY, artifact=bad)
+                read_mock.assert_not_called()
+                hash_mock.assert_not_called()
+                run.assert_not_called()
+                with self.assertRaisesRegex(ValueError, "invalid artifact query"):
+                    normalize_selector("any", "artifact", bad)
+                with self.assertRaisesRegex(ValueError, "invalid artifact query"):
+                    lookup_artifact(bad, [])
+        for name in ("a", "dir/a", "dir with spaces/é", "a" * 4096):
+            with self.subTest(artifact=name[:80]), patch("tools.factory_intake.read", side_effect=RuntimeError("read reached")) as read_mock:
+                with self.assertRaisesRegex(RuntimeError, "read reached"):
+                    audit(Path("."), Path("archive"), REGISTRY, artifact=name)
+                read_mock.assert_called_once_with(Path("archive/manifest.json"))
+                self.assertEqual(normalize_selector("any", "artifact", name), name)
+                self.assertEqual(lookup_artifact(name, [name]), [{"path": name, "status": "source_candidate_only", "runtime_admitted": False}])
