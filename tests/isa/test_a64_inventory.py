@@ -1368,3 +1368,55 @@ class AluCatalogTests(unittest.TestCase):
                 run({'path': ['A64', name]})
             self.assertEqual(str(caught.exception), label + ': missing, invalid or duplicate form ID')
         self.assertEqual(run({'path': ['A64', 'x' * 100_000], 'id': 'a64:' + 'f' * 24}), expected)
+
+    def test_oracle_catalog_read_request_tracks_observed_size(self):
+        import stat
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock, patch
+        from check_a64_alu_catalog import read_catalog_text
+        for data in (b'', b'{}', 'é😀'.encode('utf-8'), b'x' * 4096):
+            with self.subTest(size=len(data)):
+                path = MagicMock()
+                snapshot = SimpleNamespace(st_mode=stat.S_IFREG, st_dev=1, st_ino=2,
+                                           st_size=len(data), st_mtime_ns=3, st_ctime_ns=4)
+                path.stat.return_value = snapshot
+                with patch('os.open', return_value=123), patch('os.fstat', return_value=snapshot), \
+                        patch('os.fdopen') as fdopen, patch('os.close') as close:
+                    stream = fdopen.return_value.__enter__.return_value
+                    stream.read.return_value = data
+                    self.assertEqual(read_catalog_text(path), data.decode('utf-8'))
+                    stream.read.assert_called_once_with(len(data) + 1)
+                    fdopen.return_value.__exit__.assert_called_once()
+                    close.assert_called_once_with(123)
+
+    def test_oracle_wide_catalog_preserves_global_validation_and_fixture_uniqueness(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from check_a64_alu_catalog import cases, verify
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        code = b''.join(word.to_bytes(4, 'little') for word in words)
+        rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        def run(forms):
+            output = StringIO()
+            with redirect_stdout(output):
+                verify({'forms': forms}, code, code)
+            return output.getvalue()
+        expected = run(rows)
+        extras = [{'path': ['A64', f'extra_{i // 2}'], 'id': f'a64:{i:024x}'}
+                  for i in range(2048)]
+        self.assertEqual(run(rows + extras), expected)
+        selected = dict(rows[0], id='a64:' + 'f' * 24)
+        for forms, diagnostic in (
+                (rows + extras + [selected], 'expected exactly one catalog form'),
+                (rows + extras + [extras[0]], 'duplicate form ID'),
+                (rows + extras + [dict(selected, path=['A64', 'extra'], id='bad')], 'invalid or duplicate form ID'),
+                (rows[1:] + extras, 'expected exactly one catalog form')):
+            output = StringIO()
+            with redirect_stdout(output), self.assertRaisesRegex(ValueError, diagnostic):
+                verify({'forms': forms}, code, code)
+            self.assertEqual(output.getvalue(), '')
+            self.assertEqual(run(rows + extras), expected)
