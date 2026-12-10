@@ -1034,3 +1034,62 @@ class AluCatalogTests(unittest.TestCase):
                 read_catalog_text(catalog)
             catalog.write_bytes(b'{}')
             self.assertEqual(read_catalog_text(catalog), '{}')
+
+    def test_cli_input_errors_are_controlled_and_evidence_free(self):
+        import json
+        import subprocess
+        import sys
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from check_a64_alu_catalog import cases
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        valid = json.dumps({'forms': rows}).encode('utf-8')
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog, binary = root / 'catalog.json', root / 'code.bin'
+            binary.write_bytes(b''.join(word.to_bytes(4, 'little') for word in words))
+            script = Path(__file__).with_name('check_a64_alu_catalog.py')
+            args = [str(catalog), str(binary), str(binary)]
+            def run(arguments):
+                return subprocess.run([sys.executable, str(script), *arguments],
+                                      capture_output=True, text=True, timeout=10, check=False)
+            catalog.write_bytes(valid)
+            good = run(args)
+            self.assertEqual(good.returncode, 0, good.stderr)
+            self.assertEqual(len(good.stdout.splitlines()), len(words))
+            for content, diagnostic in ((b'{', 'JSONDecodeError'),
+                                        (b'\xff', 'UnicodeDecodeError'),
+                                        (b'null', 'invalid forms catalog'),
+                                        (b'[' * 2000 + b']' * 2000, 'RecursionError|invalid forms catalog')):
+                with self.subTest(diagnostic=diagnostic):
+                    catalog.write_bytes(content)
+                    refused = run(args)
+                    self.assertEqual(refused.returncode, 1)
+                    self.assertEqual(refused.stdout, '')
+                    self.assertRegex(refused.stderr, diagnostic)
+                    self.assertNotIn('Traceback', refused.stderr)
+                    catalog.write_bytes(valid)
+                    self.assertEqual(run(args).stdout, good.stdout)
+            for index in range(3):
+                missing = list(args)
+                missing[index] = str(root / 'missing')
+                refused = run(missing)
+                self.assertEqual(refused.returncode, 1)
+                self.assertEqual(refused.stdout, '')
+                self.assertIn('FileNotFoundError', refused.stderr)
+                self.assertNotIn('Traceback', refused.stderr)
+            for invalid in ([], args[:1], args[:2], args + ['extra']):
+                refused = run(invalid)
+                self.assertEqual(refused.returncode, 2)
+                self.assertEqual(refused.stdout, '')
+                self.assertIn('Usage:', refused.stderr)
+                self.assertNotIn('Traceback', refused.stderr)
+            assembly = run(['--assembly'])
+            self.assertEqual(assembly.returncode, 0, assembly.stderr)
+            self.assertTrue(assembly.stdout.startswith('.text\n'))
+            self.assertEqual(run(args).stdout, good.stdout)
