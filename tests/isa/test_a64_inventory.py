@@ -469,3 +469,58 @@ class AluCatalogTests(unittest.TestCase):
             verify({'forms': rows + [{'path': extra['path']}]}, code, code)
         self.assertEqual(output.getvalue(), '')
         self.assertEqual(run(valid), expected)
+
+    def test_imported_inherited_constraints_reach_scalar_oracle(self):
+        from contextlib import redirect_stdout
+        from copy import deepcopy
+        from io import StringIO
+        from check_a64_alu_catalog import cases, verify
+
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        code = b''.join(word.to_bytes(4, 'little') for word in words)
+        names = [name for name, _ in cases()]
+
+        def encoding(start, width, value):
+            return {'width': 32, 'values': [{'range': {'start': start, 'width': width},
+                    'value': {'value': f"'{value:0{width}b}'"},
+                    'should_be_mask': {'value': "'" + '0' * width + "'"}}]}
+
+        groups = [{'_type': 'Instruction.InstructionGroup', 'name': name + '_group',
+                   'encoding': encoding(0, 5, word & 31),
+                   'children': [{'_type': 'Instruction.Instruction', 'name': name,
+                                 'encoding': encoding(5, 27, word >> 5)}]}
+                  for name, word in zip(names, words)]
+        document = {'_type': 'Instruction.Instructions', 'instructions': [
+            {'_type': 'Instruction.InstructionSet', 'name': 'A64', 'read_width': 32,
+             'children': groups}]}
+        profile = {'capability_policy': {'excluded': ['SVE']}}
+        feature = {'_type': 'AST.Function', 'name': 'IsFeatureImplemented',
+                   'arguments': [{'_type': 'AST.Identifier', 'value': 'FEAT_SVE'}]}
+
+        catalog = inventory(document, profile)
+        by_name = {row['path'][-1]: row for row in catalog['forms']}
+        self.assertEqual(len(by_name), len(words))
+        expected = ''.join(f"{by_name[name]['id']} {name} {word:08x}\n"
+                           for name, word in zip(names, words))
+        for name, word in zip(names, words):
+            self.assertEqual(by_name[name]['fixed_bits'], {'mask': 0xffffffff, 'value': word})
+        def accept():
+            with redirect_stdout(StringIO()) as output:
+                verify(inventory(document, profile), code, code)
+            self.assertEqual(output.getvalue(), expected)
+        accept()
+        for index, (name, word) in enumerate(zip(names, words)):
+            for failure in ('inherited-bit', 'inherited-feature'):
+                with self.subTest(name=name, failure=failure):
+                    changed = deepcopy(document)
+                    group = changed['instructions'][0]['children'][index]
+                    if failure == 'inherited-bit':
+                        group['encoding'] = encoding(0, 5, (word & 31) ^ 1)
+                    else:
+                        group['condition'] = feature
+                    with redirect_stdout(StringIO()) as output:
+                        with self.assertRaisesRegex(ValueError, name + ': incompatible profile or fixed bits'):
+                            verify(inventory(changed, profile), code, code)
+                    self.assertEqual(output.getvalue(), '')
+                    accept()
