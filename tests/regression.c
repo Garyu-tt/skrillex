@@ -901,6 +901,18 @@ static void movbe_sib_alias_fixture(void){
    assert(steps==prior_steps&&trace_count==prior_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
    assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
   }
+  /* Fixed TEB mapping cannot be extended like the image. Move the SIB base
+   * to each short operand at its end, verify refusal, then repair the base. */
+  if(fs)for(unsigned avail=0;avail<width;avail++){
+   r[0]=(uint32_t)sizeof teb-avail-16; /* [eax+ecx*4+8] */
+   uint32_t fault_before[8];memcpy(fault_before,r,sizeof fault_before);
+   size=sizeof code;ip=base;fault=0;
+   assert(!step()&&fault&&ip==base&&!memcmp(fault_before,r,sizeof fault_before));
+   assert(!memcmp(code,saved,sizeof saved)&&!memcmp(teb,saved_data,sizeof saved_data));
+   assert(steps==prior_steps&&trace_count==prior_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+   r[0]=before[0];
+  }
   size=sizeof code;fault=0; /* Retry at the restored instruction pointer. */
   assert(step()&&!fault&&ip==base+n&&steps==prior_steps+1&&trace_count==prior_trace+1);
   /* A successful retry may modify only the destination bytes and one trace slot. */
