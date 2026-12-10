@@ -4,6 +4,7 @@ Pass grubx64.efi.signed from grub-efi-amd64-signed and debian-uefi-ca.der
 from Debian shim-unsigned 16.1-2~deb13u1. Obtain both from authenticated APT.
 """
 import argparse
+import errno
 import fcntl
 import hashlib
 import mmap
@@ -32,7 +33,11 @@ def sealed_file(name, data):
     try:
         stream = os.fdopen(fd, "w+b")
     except BaseException:
-        os.close(fd)
+        try:
+            os.close(fd)
+        except OSError as cleanup:
+            if cleanup.errno != errno.EBADF:
+                raise
         raise
     try:
         stream.write(data)
