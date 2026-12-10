@@ -1421,3 +1421,34 @@ class AluCatalogTests(unittest.TestCase):
             self.assertLess(peak, 128 * 1024)
         else:
             require_unicode_scalars(wide)
+
+
+    def test_oracle_unicode_walk_wide_mapping_and_mixed_nesting(self):
+        import tracemalloc
+        from check_a64_alu_catalog import require_unicode_scalars
+        wide = {str(i): None for i in range(100_000)}
+        if not tracemalloc.is_tracing():
+            tracemalloc.start()
+            try:
+                require_unicode_scalars(wide)
+                _, peak = tracemalloc.get_traced_memory()
+            finally:
+                tracemalloc.stop()
+            self.assertLess(peak, 512 * 1024)
+        else:
+            require_unicode_scalars(wide)
+        for key, value in (('\ud800', None), ('tail', '\udfff')):
+            wide[key] = value
+            with self.assertRaisesRegex(ValueError, 'invalid catalog Unicode string'):
+                require_unicode_scalars(wide)
+            del wide[key]
+            require_unicode_scalars(wide)
+        for leaf in ('valid', '\ud800', {'\udfff': None}):
+            nested = leaf
+            for _ in range(2500):
+                nested = {'next': [nested]}
+            if leaf == 'valid':
+                require_unicode_scalars(nested)
+            else:
+                with self.assertRaisesRegex(ValueError, 'invalid catalog Unicode string'):
+                    require_unicode_scalars(nested)
