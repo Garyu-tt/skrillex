@@ -62,6 +62,10 @@ def verify(forms):
             pp, vl = payload & 3, (payload >> 2) & 1
         else:
             raise ValueError(f"{asm}: unexpected prefix")
+        expected_pp = {"VADDPS": 0, "VADDPD": 1, "VADDSS": 2, "VADDSD": 3,
+                       "VPEXTRD": 1, "VPEXTRQ": 1, "VPINSRD": 1, "VPINSRQ": 1}[name]
+        if pp != expected_pp:
+            raise ValueError(f"{asm}: expected pp={expected_pp}, got {pp}")
         expected_map = 1 if expected_w is None else 3
         if opcode_map != expected_map:
             raise ValueError(f"{asm}: expected opcode map {expected_map}, got {opcode_map}")
