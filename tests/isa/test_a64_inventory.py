@@ -348,3 +348,50 @@ class AluCatalogTests(unittest.TestCase):
                 retry = run(valid)
                 self.assertEqual(retry.returncode, 0, retry.stderr)
                 self.assertEqual(retry.stdout, expected)
+
+    def test_cli_rejects_nonstandard_json_constants_before_evidence(self):
+        import json
+        import subprocess
+        import sys
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from check_a64_alu_catalog import cases
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        code = b''.join(word.to_bytes(4, 'little') for word in words)
+        rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        rows[-1]['metadata'] = ['PLACEHOLDER']
+        valid = json.dumps({'forms': rows, 'metadata': 'PLACEHOLDER'})
+        expected = ''.join(f"{row['id']} {row['path'][-1]} {word:08x}\n"
+                           for row, word in zip(rows, words))
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog, binary = root / 'catalog.json', root / 'code.bin'
+            binary.write_bytes(code)
+            script = Path(__file__).with_name('check_a64_alu_catalog.py')
+            def run(content):
+                catalog.write_text(content, encoding='utf-8')
+                return subprocess.run([sys.executable, str(script), str(catalog), str(binary), str(binary)],
+                                      capture_output=True, text=True, check=False)
+            first = run(valid)
+            self.assertEqual(first.returncode, 0, first.stderr)
+            self.assertEqual(first.stdout, expected)
+            for token in ('NaN', 'Infinity', '-Infinity'):
+                for target in ('["PLACEHOLDER"]', '"metadata": "PLACEHOLDER"'):
+                    replacement = '[' + token + ']' if target.startswith('[') else '"metadata": ' + token
+                    malformed = valid.replace(target, replacement, 1)
+                    with self.subTest(token=token, target=target):
+                        self.assertNotEqual(malformed, valid)
+                        result = run(malformed)
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertEqual(result.stdout, '')
+                        self.assertIn('invalid catalog JSON constant: ' + token, result.stderr)
+                    retry = run(valid)
+                    self.assertEqual(retry.returncode, 0, retry.stderr)
+                    self.assertEqual(retry.stdout, expected)
+            quoted = run(valid.replace('"PLACEHOLDER"', '"NaN"'))
+            self.assertEqual(quoted.returncode, 0, quoted.stderr)
+            self.assertEqual(quoted.stdout, expected)
