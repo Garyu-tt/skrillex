@@ -1176,3 +1176,27 @@ class BatchEncodingContract(unittest.TestCase):
                         read_batch(path)
                     path.write_bytes(document.encode("utf-8"))
                     self.assertEqual(read_batch(path), requests)
+
+
+class BatchArtifactExactUnicode(unittest.TestCase):
+    def test_canonically_equivalent_names_remain_distinct(self):
+        pairs = [("caf\u00e9.txt", "cafe\u0301.txt"), ("\uac00.txt", "\u1100\u1161.txt"),
+                 ("a\u0323\u0301.txt", "a\u0301\u0323.txt")]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "batch.json"
+            for left, right in pairs:
+                inventory = ["src/" + left, "src/" + right, "other/" + left]
+                requests = [{"isa": "any", "kind": "artifact", "value": value}
+                            for value in (left, right, inventory[0], inventory[1])]
+                for escaped in (False, True):
+                    with self.subTest(left=left, escaped=escaped):
+                        path.write_text(json.dumps(requests, ensure_ascii=escaped), encoding="utf-8")
+                        parsed = read_batch(path)
+                        self.assertEqual(parsed, requests)
+                        for req, expected in zip(parsed, ([inventory[2], inventory[0]], [inventory[1]],
+                                                          [inventory[0]], [inventory[1]])):
+                            value = normalize_selector(req["isa"], req["kind"], req["value"])
+                            self.assertEqual(value, req["value"])
+                            self.assertEqual(lookup_artifact(value, inventory),
+                                             [{"path": p, "status": "source_candidate_only", "runtime_admitted": False}
+                                              for p in sorted(expected)])
