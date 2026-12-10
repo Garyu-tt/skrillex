@@ -19,6 +19,7 @@ def verify(catalog, emitted, assembled):
     if emitted != assembled or len(emitted) != 4 * len(list(cases())):
         raise ValueError("emitter bytes differ from the Cortex-A57 assembler oracle")
     seen_ids = set()
+    evidence = []
     for index, (name, _) in enumerate(cases()):
         row, = (r for r in catalog["forms"] if r["path"][-1] == name)
         fixed = row.get("fixed_bits")
@@ -35,7 +36,9 @@ def verify(catalog, emitted, assembled):
         if not isinstance(form_id, str) or not form_id.strip() or form_id in seen_ids:
             raise ValueError(f"{name}: missing, invalid or duplicate form ID")
         seen_ids.add(form_id)
-        print(f"{form_id} {name} {word:08x}")
+        evidence.append(f"{form_id} {name} {word:08x}")
+    for line in evidence:
+        print(line)
 
 
 if __name__ == "__main__":
