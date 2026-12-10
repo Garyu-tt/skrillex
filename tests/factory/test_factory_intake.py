@@ -993,3 +993,35 @@ class BatchPreflightIntegration(unittest.TestCase):
                 batch.assert_called_once_with(Path("unused"))
                 reader.assert_called_once()
                 auditor.assert_called_once_with(Path("."), Path("unused"), {}, None, None, selectors, True)
+
+
+class RealBatchPreflight(unittest.TestCase):
+    def test_bad_real_batch_precedes_missing_registry(self):
+        import subprocess
+        import sys
+        from tools import factory_intake
+        cases = (
+            (b'\xff', 'utf-8'),
+            (b'[', 'Expecting value'),
+            (b'{}', 'batch requests must be an array'),
+            (b'[{"isa":"rv64","kind":"helper","value":"a","value":"b"}]', 'duplicate batch field'),
+            (b'[{"isa":"rv64","kind":"helper","value":1}]', 'batch JSON numbers are not permitted'),
+            (b'[{"isa":"rv64","kind":"helper"}]', 'request fields'),
+            (b'[{"isa":"rv64","kind":"helper","value":"good"},'
+             b'{"isa":"any","kind":"artifact","value":"../bad"}]', 'invalid artifact query'),
+            (b' ' * (16 * 1024 * 1024 + 1), 'batch file exceeds byte limit'),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            batch = root / 'batch.json'
+            for raw, diagnostic in cases:
+                with self.subTest(diagnostic=diagnostic):
+                    batch.write_bytes(raw)
+                    result = subprocess.run([sys.executable, str(Path(factory_intake.__file__).resolve()),
+                                             '--root', str(root / 'missing-root'),
+                                             '--archive', str(root / 'missing-archive'), '--batch', str(batch)],
+                                            capture_output=True, text=True, timeout=20)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn(diagnostic, result.stderr)
+                    self.assertNotIn('Traceback', result.stderr)
+                    self.assertEqual(result.stdout, '')
