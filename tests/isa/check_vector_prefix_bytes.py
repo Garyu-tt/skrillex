@@ -83,6 +83,13 @@ def verify(forms):
         modrm = word[opcode_index + 1]
         if word[opcode_index] != opcode or (modrm >> 6 != 3) != memory:
             raise ValueError(f"{asm}: unexpected opcode or operand")
+        # Fixed operands specify exact low register fields and addressing mode,
+        # not merely the register/memory class. Extension bits are separate.
+        expected_modrm = ((0x08 if memory else 0xc9) if name.startswith("VPEXTR")
+                          else (0x00 if memory else 0xc1) if name.startswith("VPINSR")
+                          else (0x00 if memory else 0xc2))
+        if modrm != expected_modrm:
+            raise ValueError(f"{asm}: expected ModRM={expected_modrm:02x}, got {modrm:02x}")
         # Lane fixtures use register-direct or [r8] without SIB/displacement.
         if expected_w is not None and word[opcode_index + 2] != 1:
             raise ValueError(f"{asm}: unexpected lane immediate")
