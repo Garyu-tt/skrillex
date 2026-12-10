@@ -113,7 +113,10 @@ def main():
         raise ValueError("AARCHMRS revision mismatch")
     if subprocess.check_output(["git","-C",str(args.source_root),"status","--porcelain"],encoding="utf-8").strip():
         raise ValueError("AARCHMRS checkout is not clean")
-    document=json.loads((args.source_root/"Instructions.json").read_text(encoding="utf-8"))
+    # The worktree can hide modifications via index flags. Read the pinned blob,
+    # not a mutable checkout path, and disable Git replacement objects.
+    document=json.loads(subprocess.check_output(["git","--no-replace-objects","-C",
+        str(args.source_root),"cat-file","blob",revision+":Instructions.json"]).decode("utf-8"))
     result=inventory(document,profile)
     args.output.parent.mkdir(parents=True,exist_ok=True)
     args.output.write_bytes(canonical(result)+b"\n")
