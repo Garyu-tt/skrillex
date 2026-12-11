@@ -99,4 +99,41 @@ with tempfile.TemporaryDirectory() as tmp:
     ok = subprocess.run([sys.executable, spec.origin, str(source), str(fresh)],
                         capture_output=True, text=True, timeout=2)
     assert ok.returncode == 0 and fresh.read_bytes() == m.pack(raw)
+# Path resolution can raise OSError, or RuntimeError for loops on older Python.
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    source, target, fresh = root / "raw.bin", root / "existing.bin", root / "fresh.bin"
+    source.write_bytes(raw)
+    target.write_bytes(b"recovery fixture")
+    real_resolve = Path.resolve
+    for failing_side in (source, target, fresh):
+        output = fresh if failing_side == fresh else target
+        for error in (OSError("resolution denied"), RuntimeError("Symlink loop")):
+            def injected_resolve(path, *args, **kwargs):
+                if path == failing_side:
+                    raise error
+                return real_resolve(path, *args, **kwargs)
+            stderr = io.StringIO()
+            with patch.object(Path, "resolve", injected_resolve), patch.object(sys, "argv", [spec.origin, str(source), str(output)]), redirect_stderr(stderr):
+                try:
+                    m.main()
+                except SystemExit as exc:
+                    assert exc.code == 2 and "cannot inspect launcher paths:" in stderr.getvalue()
+                else:
+                    raise AssertionError("path resolution failure reported success")
+            assert source.read_bytes() == raw and target.read_bytes() == b"recovery fixture" and not fresh.exists()
+    if hasattr(os, "symlink") and os.name != "nt":
+        missing, dangling, first, second = (root / name for name in ("missing", "dangling", "first", "second"))
+        dangling.symlink_to(missing.name)
+        first.symlink_to(second.name)
+        second.symlink_to(first.name)
+        for input_path, output in ((dangling, target), (first, target), (source, first), (source, dangling)):
+            refused = subprocess.run([sys.executable, spec.origin, str(input_path), str(output)],
+                                     capture_output=True, text=True, timeout=10)
+            assert refused.returncode == 2 and not refused.stdout and "Traceback" not in refused.stderr, refused.stderr
+            assert source.read_bytes() == raw and target.read_bytes() == b"recovery fixture" and not missing.exists()
+            assert all(link.is_symlink() and os.readlink(link) == dest.name
+                       for link, dest in ((dangling, missing), (first, second), (second, first)))
+    ok = subprocess.run([sys.executable, spec.origin, str(source), str(fresh)], capture_output=True, text=True, timeout=10)
+    assert ok.returncode == 0 and fresh.read_bytes() == m.pack(raw)
 print("Exoboot launcher packaging: PASS")
