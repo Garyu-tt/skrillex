@@ -68,6 +68,28 @@ class A64Tests(unittest.TestCase):
                     inventory(data, {})
         self.assertEqual(inventory(fixture(), {}), expected)
 
+
+    def test_descendant_names_must_be_strings(self):
+        expected = inventory(fixture(), {})
+        for depth in (1, 2):
+            for value in (None, True, False, 0, 1.5, [], {}, ["ADD"]):
+                with self.subTest(depth=depth, value=value):
+                    data = fixture()
+                    node = data["instructions"][0]
+                    for _ in range(depth):
+                        node = node["children"][0]
+                    node["name"] = value
+                    with self.assertRaisesRegex(ValueError, "A64 instruction name must be a string"):
+                        inventory(data, {})
+            data = fixture()
+            node = data["instructions"][0]
+            for _ in range(depth):
+                node = node["children"][0]
+            del node["name"]
+            with self.assertRaisesRegex(ValueError, "A64 instruction name must be a string"):
+                inventory(data, {})
+        self.assertEqual(inventory(fixture(), {}), expected)
+
     def test_bad_root(self):
         data=fixture()
         data["instructions"][0]["name"]="A32"
