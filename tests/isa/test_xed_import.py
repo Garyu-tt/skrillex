@@ -173,6 +173,27 @@ class CatalogAndCoverageTests(unittest.TestCase):
                         with self.assertRaisesRegex(XedFormatError, "schema version 1"):
                             validate_support(catalog, support, REPO_ROOT)
 
+    def test_empty_evidence_detail_does_not_qualify_coverage(self) -> None:
+        form_id = self.catalog["forms"][0]["id"]
+        support = empty_support()
+        claim = {stage: missing_stage() for stage in
+                 ("decode", "semantics", "translation", "verification")}
+        support["forms"] = {form_id: claim}
+        for kind in ("hardware", "command", "external", "test", "code"):
+            for suffix in ("", " \t", "\u2003"):
+                with self.subTest(kind=kind, suffix=suffix):
+                    claim["decode"] = {"state": "verified", "evidence": [kind + ":" + suffix]}
+                    with self.assertRaisesRegex(XedFormatError, "evidence detail must be non-empty"):
+                        validate_support(self.catalog, support, REPO_ROOT)
+        for evidence in ("hardware:synthetic fixture", "command:make test",
+                         "external:synthetic reference", "test:tests/isa/test_xed_import.py",
+                         "code:tools/isa/coverage.py"):
+            with self.subTest(evidence=evidence):
+                claim["decode"] = {"state": "partial", "evidence": [evidence]}
+                counts = validate_support(self.catalog, support, REPO_ROOT)
+                self.assertEqual(counts["decode"]["partial"], 1)
+                self.assertEqual(counts["decode"]["verified"], 0)
+
     def test_unknown_form_claim_is_rejected(self) -> None:
         support = empty_support()
         support["forms"] = {"xed:does-not-exist": {}}
