@@ -1349,3 +1349,36 @@ class AluCatalogTests(unittest.TestCase):
         for _ in range(2000):
             deep = [deep]
         require_unicode_scalars(deep)
+
+    def test_oracle_requires_every_opcode_mask_bit(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from check_a64_alu_catalog import cases, verify
+
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        required = 0xff200000
+        rows = [{'id': f'a64:{i:024x}', 'path': ['A64', name],
+                 'fixed_bits': {'mask': required, 'value': word & required},
+                 'target_state': 'unclassified'}
+                for i, ((name, _), word) in enumerate(zip(cases(), words))]
+        self.assertEqual(len(rows), len(words))
+        binary = b''.join(word.to_bytes(4, 'little') for word in words)
+        expected = ''.join(f"{row['id']} {row['path'][-1]} {word:08x}\n"
+                           for row, word in zip(rows, words))
+        def accepted():
+            with redirect_stdout(StringIO()) as out:
+                verify({'forms': rows}, binary, binary)
+            self.assertEqual(out.getvalue(), expected)
+        accepted()
+        for index, (row, word) in enumerate(zip(rows, words)):
+            for bit in range(32):
+                if not required & (1 << bit):
+                    continue
+                mask = required & ~(1 << bit)
+                changed = dict(row, fixed_bits={'mask': mask, 'value': word & mask})
+                with self.subTest(index=index, bit=bit), redirect_stdout(StringIO()) as out:
+                    with self.assertRaisesRegex(ValueError, 'incompatible profile or fixed bits'):
+                        verify({'forms': rows[:index] + [changed] + rows[index+1:]}, binary, binary)
+                    self.assertEqual(out.getvalue(), '')
+                accepted()
