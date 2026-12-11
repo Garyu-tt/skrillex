@@ -180,4 +180,36 @@ if hasattr(os, "symlink") and os.name != "nt":
         replaced = run(alias)
         assert replaced.returncode == 0 and target.read_bytes() == m.pack(raw), replaced.stderr
         assert alias.is_symlink() and os.readlink(alias) == target.name and src.read_bytes() == raw
+# Invalid raw formats must fail before creating or replacing any output.
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    src, dst = root / "raw.bin", root / "packed.bin"
+    good = b"R" * 17
+    for bad, diagnostic in (
+        (b"", "expected an already linked raw BPMP first stage"),
+        (b"\x7fELF" + good, "expected an already linked raw BPMP first stage"),
+        (b"MZ" + good, "expected an already linked raw BPMP first stage"),
+        (bytes(16) + b"NRO0" + good, "expected an already linked raw BPMP first stage"),
+        (m.pack(good), "input already contains a blank V1 trailer"),
+    ):
+        for existing in (False, True):
+            src.write_bytes(bad)
+            if existing:
+                dst.write_bytes(b"prior output")
+            else:
+                dst.unlink(missing_ok=True)
+            refused = subprocess.run([sys.executable, spec.origin, str(src), str(dst)],
+                                     capture_output=True, text=True, timeout=10)
+            assert refused.returncode == 2 and refused.stdout == "", refused.stderr
+            assert diagnostic in refused.stderr and "Traceback" not in refused.stderr
+            assert src.read_bytes() == bad
+            if existing:
+                assert dst.read_bytes() == b"prior output"
+            else:
+                assert not dst.exists()
+            src.write_bytes(good)
+            recovered = subprocess.run([sys.executable, spec.origin, str(src), str(dst)],
+                                       capture_output=True, text=True, timeout=10)
+            assert recovered.returncode == 0, recovered.stderr
+            assert dst.read_bytes() == m.pack(good) and src.read_bytes() == good
 print("Exoboot launcher packaging: PASS")
