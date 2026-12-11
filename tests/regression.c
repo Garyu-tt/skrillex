@@ -105,6 +105,38 @@ static void loop_fetch_restart_fixture(void){
  }
  image=NULL;size=0;fault=0;
 }
+/* Immediate PUSH must not commit a partial fetch or stack write. */
+static void push_immediate_restart_fixture(void){
+ uint8_t code[6],expected[16];stack=malloc(STACKSIZE);assert(stack);image=code;base=0x400000;
+ for(unsigned width=2;width<=4;width+=2)for(unsigned short_imm=0;short_imm<2;short_imm++){
+  unsigned prefix=width==2,n=short_imm?1:width,len=prefix+1+n;
+  code[0]=0x66;code[prefix]=short_imm?0x6a:0x68;
+  for(unsigned i=0;i<n;i++)code[prefix+1+i]=(uint8_t)(0x81+i);
+  for(unsigned scenario=0;scenario<=n;scenario++){
+   size=scenario<n?prefix+1+scenario:len;ip=base;fault=0;
+   memset(stack+STACKSIZE-16,0xa5,16);memset(expected,0xa5,sizeof expected);
+   for(unsigned i=0;i<8;i++)r[i]=0x12345678u+i;
+   r[4]=scenario==n?BASESTACK:BASESTACK+STACKSIZE-4;
+   uint32_t before[8];memcpy(before,r,sizeof before);
+   TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+   unsigned prior_steps=steps,prior_trace=trace_count;
+   zflag=cflag=pflag=dflag=1;sflag=oflag=aflag=0;
+   assert(!step()&&fault&&ip==base);
+   assert(steps==prior_steps&&trace_count==prior_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+   assert(!memcmp(before,r,sizeof before)&&!memcmp(expected,stack+STACKSIZE-16,16));
+   assert(zflag&&cflag&&pflag&&dflag&&!sflag&&!oflag&&!aflag);
+   size=len;fault=0;
+   if(scenario==n)r[4]=before[4]=BASESTACK+STACKSIZE-4;
+   before[4]-=width;
+   for(unsigned i=0;i<width;i++)expected[12-width+i]=short_imm?(i?0xff:0x81):(uint8_t)(0x81+i);
+   assert(step()&&!fault&&ip==base+len);
+   assert(steps==prior_steps+1&&trace_count==prior_trace+1);
+   assert(!memcmp(before,r,sizeof before)&&!memcmp(expected,stack+STACKSIZE-16,16));
+   assert(zflag&&cflag&&pflag&&dflag&&!sflag&&!oflag&&!aflag);
+  }
+ }
+ free(stack);image=stack=NULL;size=0;fault=0;
+}
 static void instruction_fixture(void) {
  static const uint8_t program[]={
   0xb8,0x81,0x80,0x34,0x12, /* mov eax,12348081h */
@@ -879,4 +911,4 @@ static void x87_fidiv_memory_fixture(void){
  memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
  memset(r,0,sizeof r);image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();loop_fetch_restart_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();loop_fetch_restart_fixture();push_immediate_restart_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
