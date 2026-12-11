@@ -852,6 +852,24 @@ static void x87_fidiv_memory_fixture(void){
  memset(r,0,sizeof r);image=NULL;size=0;fault=0;
 }
 /* CMOVcc r16,r/m16 always reads the source, even for a false condition. */
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+/* Set OF with an 8-bit add, then the five low flags with SAHF.
+ * No stack manipulation or DF changes; CMOVcc itself ignores DF. */
+static uint32_t native_word_cmov(unsigned cond,unsigned seed,uint32_t dst,uint32_t src){
+ unsigned ah=2|(seed&1)|((seed>>4&1)<<2)|((seed>>5&1)<<4)|((seed>>1&1)<<6)|((seed>>2&1)<<7);
+ unsigned char of=seed>>3&1;
+ #define NATIVE_CMOV(n,op) case n: __asm__ volatile("addb $127,%[of]\n\tsahf\n\tcmov" op " %w[src],%w[dst]" : [dst] "+r"(dst),[of] "+&q"(of) : [src] "r"(src),"a"(ah<<8) : "cc"); break
+ switch(cond){
+ NATIVE_CMOV(0,"o");NATIVE_CMOV(1,"no");NATIVE_CMOV(2,"b");NATIVE_CMOV(3,"ae");
+ NATIVE_CMOV(4,"e");NATIVE_CMOV(5,"ne");NATIVE_CMOV(6,"be");NATIVE_CMOV(7,"a");
+ NATIVE_CMOV(8,"s");NATIVE_CMOV(9,"ns");NATIVE_CMOV(10,"p");NATIVE_CMOV(11,"np");
+ NATIVE_CMOV(12,"l");NATIVE_CMOV(13,"ge");NATIVE_CMOV(14,"le");NATIVE_CMOV(15,"g");
+ default: assert(0);
+ }
+ #undef NATIVE_CMOV
+ return dst;
+}
+#endif
 static unsigned word_cmov_expected(unsigned cond,unsigned seed){
  unsigned c=seed&1,z=seed>>1&1,s=seed>>2&1,o=seed>>3&1,p=seed>>4&1;
  unsigned even[]={o,c,z,c|z,s,p,s^o,z|(s^o)};
@@ -872,6 +890,9 @@ static void word_cmov_fixture(void){
    for(unsigned j=0;j<8;j++)r[j]=0x12340000u+j*0x1010101u;
    memcpy(expected,r,sizeof r);
    if(take)expected[g]=(r[g]&0xffff0000u)|(r[src]&65535);
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+   assert(expected[g]==native_word_cmov(cond,seed,r[g],r[src]));
+#endif
    code[3]=0xc0|(g<<3)|src;size=4;ip=base;fault=0;
    unsigned n=steps,t=trace_count;
    assert(step()&&!fault&&ip==base+4&&!memcmp(expected,r,sizeof r));
