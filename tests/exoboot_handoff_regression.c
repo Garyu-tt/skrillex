@@ -137,25 +137,34 @@ static void length_span_matrix(void)
  * supplied span. ASan catches even read-only access beyond a short input. */
 static void short_object_matrix(void)
 {
-    static const char name[]="skrillex/machines/arch-01.ini";
-    uint8_t full[SKR_EXOBOOT_SLOT_SIZE]="SKRHAND1";
-    full[8]=1;full[12]=(uint8_t)(sizeof name-1);
-    memcpy(full+16,name,sizeof name);
-    for(size_t n=0;n<sizeof full;++n){
-        uint8_t *storage=malloc(n?n:1);
-        assert(storage);
-        /* At zero length use a non-null one-past pointer, not a null input. */
-        uint8_t *short_slot=storage+(n==0);
-        if(n)memcpy(short_slot,full,n);
-        char guarded[SKR_EXOBOOT_PATH_CAP+2], expected[sizeof guarded];
-        memset(guarded,0xa5,sizeof guarded);memcpy(expected,guarded,sizeof guarded);
-        assert(!skr_exoboot_machine_path(short_slot,n,guarded+1));
-        assert(!memcmp(guarded,expected,sizeof guarded));
-        if(n)assert(!memcmp(short_slot,full,n));
-        free(storage);
-        memcpy(expected+1,name,sizeof name);
-        assert(skr_exoboot_machine_path(full,sizeof full,guarded+1));
-        assert(!memcmp(guarded,expected,sizeof guarded));
+    static const char root[]="skrillex/machines/";
+    const size_t prefix=sizeof root-1;
+    for(size_t len=1;len<=60;++len){
+        uint8_t full[SKR_EXOBOOT_SLOT_SIZE]="SKRHAND1";
+        const size_t path_len=prefix+len+4;
+        full[8]=1;full[12]=(uint8_t)path_len;
+        memcpy(full+16,root,prefix);
+        memset(full+16+prefix,'Q',len);
+        memcpy(full+16+prefix+len,".ini",4);
+        for(size_t n=0;n<sizeof full;++n){
+            uint8_t *storage=malloc(n?n:1);
+            char *out=malloc(SKR_EXOBOOT_PATH_CAP);
+            char expected[SKR_EXOBOOT_PATH_CAP];
+            assert(storage&&out);
+            /* A non-null one-past pointer represents the zero-length span. */
+            uint8_t *short_slot=storage+(n==0);
+            if(n)memcpy(short_slot,full,n);
+            memset(out,0xa5,SKR_EXOBOOT_PATH_CAP);
+            memset(expected,0xa5,sizeof expected);
+            assert(!skr_exoboot_machine_path(short_slot,n,out));
+            assert(!memcmp(out,expected,sizeof expected));
+            if(n)assert(!memcmp(short_slot,full,n));
+            free(storage);
+            memcpy(expected,full+16,path_len+1);
+            assert(skr_exoboot_machine_path(full,sizeof full,out));
+            assert(!memcmp(out,expected,sizeof expected));
+            free(out);
+        }
     }
 }
 /* Allocate precisely the documented input/output capacities. The previous
