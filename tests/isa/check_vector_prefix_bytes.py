@@ -117,9 +117,11 @@ def verify(forms):
         if vl != expected_vl:
             raise ValueError(f"{asm}: unexpected encoded vector length {vl}")
         suffix = ("VL128", "VL256", "VL512")[expected_vl]
+        fields = {"MOD": modrm >> 6, "REG": (modrm >> 3) & 7, "RM": modrm & 7}
         rows = [(form["id"], p) for form in forms if form["iclass"] == name
                 for p in form["patterns"] if marker in p["tokens"]
-                and (modrm >> 6) in p["modrm_domains"]["MOD"]
+                and p["modrm_domains"] is not None
+                and all(value in p["modrm_domains"][field] for field, value in fields.items())
                 and (not packed or suffix in p["tokens"])
                 and "not64" not in p["tokens"] and "BCRC=1" not in p["tokens"]]
         if not rows or any(p["explicit_xed_w"] not in (None, w) or p["encoded_pp"] != pp or
