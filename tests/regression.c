@@ -924,7 +924,7 @@ static void group2_teb_boundary_fixture(void){
  * oracle uses a double-width expression instead of the interpreter's loop. */
 static void group2_cl_alias_fixture(void){
  uint8_t code[3];base=0x400000;image=code;
- for(unsigned lane=0;lane<4;lane++)for(unsigned g=0;g<2;g++)
+ for(unsigned lane=0;lane<4;lane++)for(unsigned g=0;g<4;g++)
  for(unsigned cl=0;cl<256;cl++)for(unsigned seed=0;seed<2;seed++){
   unsigned width=lane<2?8:lane==2?16:32,shift=lane==1?8:0;
   unsigned prefix=width==16;
@@ -937,13 +937,15 @@ static void group2_cl_alias_fixture(void){
   uint32_t expected[8];memcpy(expected,r,sizeof r);
   uint32_t mask=width==32?UINT32_MAX:(UINT32_C(1)<<width)-1;
   uint32_t a=(r[1]>>shift)&mask;
-  unsigned count=cl&31,n=count%width;
-  uint32_t v=a;
-  if(n)v=(uint32_t)(g?((uint64_t)a>>n)|((uint64_t)a<<(width-n)):((uint64_t)a<<n)|((uint64_t)a>>(width-n)))&mask;
+  unsigned count=cl&31,ring=width+(g>=2),n=count%ring;
+  uint64_t bits=(uint64_t)a|((g>=2?(uint64_t)seed:0)<<width);
+  uint64_t ring_mask=(UINT64_C(1)<<ring)-1;
+  if(n)bits=((g&1)?(bits>>n)|(bits<<(ring-n)):(bits<<n)|(bits>>(ring-n)))&ring_mask;
+  uint32_t v=(uint32_t)bits&mask;
   expected[1]=(r[1]&~(mask<<shift))|(v<<shift);
   zflag=seed;sflag=!seed;cflag=seed;oflag=!seed;pflag=seed;aflag=!seed;dflag=seed;
-  unsigned cf=count?(g?v>>(width-1):v&1u):seed;
-  unsigned of=count==1?(g?((v>>(width-1))^((v>>(width-2))&1u)):((v>>(width-1))^cf)):!seed;
+  unsigned cf=g>=2?(unsigned)(bits>>width):count?((g&1)?v>>(width-1):v&1u):seed;
+  unsigned of=count==1?((g&1)?((v>>(width-1))^((v>>(width-2))&1u)):((v>>(width-1))^cf)):!seed;
   assert(step()&&!fault&&steps==18&&ip==base+size);
   assert(!memcmp(expected,r,sizeof r));
   assert(cflag==cf&&zflag==seed&&sflag==!seed&&pflag==seed&&aflag==!seed&&dflag==seed);
