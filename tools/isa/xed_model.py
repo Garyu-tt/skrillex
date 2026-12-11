@@ -159,6 +159,19 @@ _MODRM_FIELDS = {"MOD": (4, "mm"), "REG": (8, "rrr"), "RM": (8, "nnn")}
 _MODRM_TOKEN = re.compile(r"(MOD|REG|RM)(?:\[([^]]+)\]|(!?=)([0-9]+))")
 
 
+def _modrm_value(digits: str, base: int, limit: int, token: str) -> int:
+    # Normalize leading zeros before conversion so malformed, very long
+    # numeric tokens cannot escape as Python's integer-conversion ValueError.
+    significant = digits.lstrip("0") or "0"
+    max_digits = len(str(limit - 1)) if base == 10 else (limit - 1).bit_length()
+    if len(significant) > max_digits:
+        raise XedFormatError(f"out-of-range ModR/M predicate: {token[:80]}")
+    value = int(significant, base)
+    if value >= limit:
+        raise XedFormatError(f"out-of-range ModR/M predicate: {token[:80]}")
+    return value
+
+
 def _modrm_domains(tokens: list[str]) -> dict[str, list[int]] | None:
     """Allowed raw field values from explicit ModR/M tokens in this alternative.
 
@@ -179,18 +192,19 @@ def _modrm_domains(tokens: list[str]) -> dict[str, list[int]] | None:
         if capture == wildcard:
             continue
         if operator:
-            values = {int(number)}
+            values = {_modrm_value(number, 10, limit, token)}
         elif re.fullmatch(r"0b[01]+", capture):
-            values = {int(capture, 2)}
+            values = {_modrm_value(capture[2:], 2, limit, token)}
         elif re.fullmatch(r"[0-9]+-[0-9]+", capture):
-            low, high = map(int, capture.split("-"))
+            try:
+                low, high = (_modrm_value(part, 10, limit, token) for part in capture.split("-"))
+            except XedFormatError:
+                raise XedFormatError(f"invalid ModR/M range: {token[:80]}") from None
             if not 0 <= low <= high < limit:
                 raise XedFormatError(f"invalid ModR/M range: {token}")
             values = set(range(low, high + 1))
         else:
             raise XedFormatError(f"unrecognized ModR/M capture: {token}")
-        if any(value >= limit for value in values):
-            raise XedFormatError(f"out-of-range ModR/M predicate: {token}")
         if operator == "!=":
             domains[name].difference_update(values)
         else:
