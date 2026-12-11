@@ -381,4 +381,61 @@ with tempfile.TemporaryDirectory() as tmp:
     with patch.object(sys,'argv',[spec.origin,str(src),str(dst)]):
         m.main()
     assert dst.read_bytes()==expected
+# A successful write count is insufficient if closing the output stream fails.
+# Exercise real Path.write_bytes and a real file, injecting only the stream fault.
+with tempfile.TemporaryDirectory() as tmp:
+    src, dst = Path(tmp)/'raw.bin', Path(tmp)/'packed.bin'
+    raw = b'Q'*31
+    src.write_bytes(raw)
+    expected = m.pack(raw)
+    original_open = Path.open
+    for stage in ('write', 'close'):
+        for existing in (False, True):
+            dst.unlink(missing_ok=True)
+            if existing:
+                dst.write_bytes(b'prior output')
+            streams = []
+
+            class FaultyOutput:
+                def __init__(self, stream):
+                    self.stream = stream
+                    streams.append(stream)
+
+                def __enter__(self):
+                    return self
+
+                def write(self, payload):
+                    assert payload == expected
+                    if stage == 'write':
+                        self.stream.write(payload[:7])
+                        raise OSError('injected output write failure')
+                    return self.stream.write(payload)
+
+                def __exit__(self, *exc):
+                    self.stream.close()
+                    if stage == 'close':
+                        raise OSError('injected output close failure')
+                    return False
+
+            def fault_open(path, *args, **kwargs):
+                stream = original_open(path, *args, **kwargs)
+                return FaultyOutput(stream) if path == dst else stream
+
+            stderr, stdout = io.StringIO(), io.StringIO()
+            with patch.object(sys, 'argv', [spec.origin, str(src), str(dst)]), \
+                 patch.object(Path, 'open', fault_open), \
+                 redirect_stderr(stderr), redirect_stdout(stdout):
+                try:
+                    m.main()
+                except SystemExit as exc:
+                    assert exc.code == 2
+                else:
+                    raise AssertionError('output stream failure reported success')
+            assert 'cannot write packed launcher: injected output '+stage+' failure' in stderr.getvalue()
+            assert stdout.getvalue() == '' and src.read_bytes() == raw
+            assert len(streams) == 1 and streams[0].closed
+            # Failed outputs are not promised atomic; an ordinary retry must work.
+            with patch.object(sys, 'argv', [spec.origin, str(src), str(dst)]):
+                m.main()
+            assert dst.read_bytes() == expected and src.read_bytes() == raw
 print("Exoboot launcher packaging: PASS")
