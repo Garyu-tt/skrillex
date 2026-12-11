@@ -33,7 +33,10 @@ def fixed_bits(encodings):
     """Return necessary fixed opcode bits. Feature and operand predicates still apply."""
     mask = value = 0
     for encoding in encodings:
-        for field in encoding["values"]:
+        fields = encoding.get("values") if isinstance(encoding, dict) else None
+        if not isinstance(fields, list) or any(not isinstance(field, dict) for field in fields):
+            raise ValueError("invalid A64 encoding values")
+        for field in fields:
             start, width = field["range"]["start"], field["range"]["width"]
             pattern = field["value"]["value"]
             advisory = field["should_be_mask"]["value"]
