@@ -5,6 +5,8 @@
 #include "skrillex/machine.h"
 
 enum { SKR_EFI_PAGE_BYTES = 4096, SKR_EFI_MAX_PAGES = 8192 + 16 };
+/* Ownership values used in the registry's allocated[] entries. Zero is free. */
+enum { SKR_EFI_OWNER_PAGE = 1, SKR_EFI_OWNER_POOL = 2, SKR_EFI_OWNER_CODE = 3 };
 typedef struct SkrEfiPages {
     const SkrMachine *machine;
     uint64_t base, key;
