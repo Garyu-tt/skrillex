@@ -1416,3 +1416,61 @@ class AluCatalogTests(unittest.TestCase):
                     with redirect_stdout(StringIO()) as out:
                         verify({'forms': rows[:index] + [good] + rows[index+1:]}, binary, binary)
                     self.assertEqual(out.getvalue(), expected)
+
+    def test_oracle_readers_refuse_short_reads_with_unchanged_metadata(self):
+        import errno
+        import os
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import MagicMock, patch
+        from check_a64_alu_catalog import read_catalog_text, read_fixture_bytes
+
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'input'
+            for size in (40, 100):
+                data = b'x' * size
+                path.write_bytes(data)
+                for reader, expected, label in (
+                    (read_fixture_bytes, data[:41], 'fixture'),
+                    (read_catalog_text, data.decode('ascii'), 'catalog'),
+                ):
+                    for short_size in (0, len(expected) - 1):
+                        with self.subTest(reader=label, size=size, short_size=short_size):
+                            real_open, real_fstat, real_fdopen = os.open, os.fstat, os.fdopen
+                            owned = []
+
+                            def opened(*args, **kwargs):
+                                fd = real_open(*args, **kwargs)
+                                owned.append(fd)
+                                return fd
+
+                            def wrapped(fd, *args, **kwargs):
+                                stream = MagicMock()
+                                def short_read(limit):
+                                    with real_fdopen(fd, *args, **kwargs) as real:
+                                        return real.read(limit)[:short_size]
+                                stream.__enter__.return_value.read.side_effect = short_read
+                                return stream
+
+                            try:
+                                before = path.stat()
+                                with patch('os.open', side_effect=opened), patch('os.fdopen', side_effect=wrapped):
+                                    with self.assertRaisesRegex(ValueError, f'ALU {label} changed during read'):
+                                        reader(path)
+                                self.assertEqual(len(owned), 1)
+                                with self.assertRaises(OSError) as closed:
+                                    real_fstat(owned[0])
+                                self.assertEqual(closed.exception.errno, errno.EBADF)
+                                after = path.stat()
+                                self.assertEqual((before.st_size, before.st_mtime_ns, before.st_ctime_ns),
+                                                 (after.st_size, after.st_mtime_ns, after.st_ctime_ns))
+                            finally:
+                                for fd in owned:
+                                    try:
+                                        real_fstat(fd)
+                                    except OSError as error:
+                                        if error.errno != errno.EBADF:
+                                            raise
+                                    else:
+                                        os.close(fd)
+                            self.assertEqual(reader(path), expected)
