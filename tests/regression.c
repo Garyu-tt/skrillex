@@ -879,6 +879,11 @@ static unsigned word_cmov_expected(unsigned cond,unsigned seed){
 static void word_cmov_flags(unsigned seed){
  assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
 }
+static uint32_t word_cmov_input(unsigned pattern,unsigned j){
+ static const uint32_t edges[]={0x00000000u,0xffffffffu,0x80007fffu,0x7fff8000u,0xffff0000u,0x0000ffffu,0x80000001u,0x7ffffffeu};
+ if(!pattern)return 0x12340000u+j*0x1010101u;
+ return edges[(j+(pattern-1)*3)%8];
+}
 static void word_cmov_fixture(void){
  uint8_t code[10]={0x66,0x0f,0,0,8,0,0x40,0,0x34,0x92};
  base=0x400000;image=code;
@@ -886,9 +891,9 @@ static void word_cmov_fixture(void){
   unsigned take=word_cmov_expected(cond,seed);
   code[2]=0x40+cond;
   cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
-  for(unsigned g=0;g<8;g++)for(unsigned src=0;src<8;src++){
+  for(unsigned pattern=0;pattern<3;pattern++)for(unsigned g=0;g<8;g++)for(unsigned src=0;src<8;src++){
    uint32_t expected[8];
-   for(unsigned j=0;j<8;j++)r[j]=0x12340000u+j*0x1010101u;
+   for(unsigned j=0;j<8;j++)r[j]=word_cmov_input(pattern,j);
    memcpy(expected,r,sizeof r);
    if(take)expected[g]=(r[g]&0xffff0000u)|(r[src]&65535);
 #if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
