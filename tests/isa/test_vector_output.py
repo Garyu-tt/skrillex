@@ -153,5 +153,35 @@ class VectorOutputTest(unittest.TestCase):
         self.assertEqual(retry.getvalue(), good.getvalue())
 
 
+    def test_catalog_selectors_require_actual_integers(self):
+        from copy import deepcopy
+        import json
+
+        forms = synthetic_forms()
+        good = StringIO()
+        with redirect_stdout(good):
+            verify(forms)
+        for i, row in enumerate(forms):
+            for field in ("explicit_xed_w", "explicit_xed_vl", "encoded_pp"):
+                value = row["patterns"][0][field]
+                if value is None:
+                    continue
+                variants = [float(value)]
+                if value in (0, 1):
+                    variants.append(bool(value))
+                for malformed in variants:
+                    with self.subTest(form=row["id"], field=field, type=type(malformed).__name__):
+                        changed = deepcopy(forms)
+                        changed[i]["patterns"][0][field] = malformed
+                        bad = StringIO()
+                        with redirect_stdout(bad), self.assertRaisesRegex(ValueError, "non-integer catalog selector"):
+                            verify(json.loads(json.dumps(changed)))
+                        self.assertEqual(bad.getvalue(), "")
+        retry = StringIO()
+        with redirect_stdout(retry):
+            verify(forms)
+        self.assertEqual(retry.getvalue(), good.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
