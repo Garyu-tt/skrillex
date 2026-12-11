@@ -11,6 +11,32 @@ def fixture():
         {"_type":"Instruction.InstructionSet","name":"A64","read_width":32,
          "encoding":{"width":32,"values":[]},"children":[group]}]}
 class A64Tests(unittest.TestCase):
+    def test_encoding_field_subcontainers_reject_malformed_values(self):
+        def field():
+            return {"range": {"start": 30, "width": 2},
+                    "value": {"value": "'10'"},
+                    "should_be_mask": {"value": "'00'"}}
+        invalid = []
+        for key in ("range", "value", "should_be_mask"):
+            for bad in (None, False, 1, [], {}, ""):
+                f = field()
+                f[key] = bad
+                invalid.append(f)
+            f = field()
+            del f[key]
+            invalid.append(f)
+        for key, member in (("range", "start"), ("range", "width"),
+                            ("value", "value"), ("should_be_mask", "value")):
+            f = field()
+            del f[key][member]
+            invalid.append(f)
+        for f in invalid:
+            for encodings in ([{"values": [f]}], [{"values": [field()]}, {"values": [f]}]):
+                with self.subTest(encodings=encodings), self.assertRaisesRegex(ValueError, "invalid A64 encoding"):
+                    fixed_bits(encodings)
+        self.assertEqual(fixed_bits([{"values": [field()]}]),
+                         {"mask": 0xc0000000, "value": 0x80000000})
+
     def test_inheritance_and_determinism(self):
         data=fixture()
         first=inventory(data,{})
