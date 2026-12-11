@@ -756,6 +756,58 @@ static void stateful_signed_less_fixture(void) {
     }
 }
 
+/* Distinct slices of one register, including the highest legal bit offset.
+ * Keep surrounding bits nonzero and check both operand orders. */
+static void stateful_signed_less_offset_slices_fixture(void) {
+    for (unsigned width = 8; width <= 16; width *= 2) {
+        const unsigned lo = width, hi = 64 - width;
+        const uint64_t mask = (UINT64_C(1) << width) - 1;
+        const uint64_t sign = UINT64_C(1) << (width - 1);
+        const uint64_t field = (mask << lo) | (mask << hi);
+        const uint64_t edges[] = {0, 1, sign - 1, sign, sign + 1, mask - 1, mask};
+        const unsigned count = width == 8 ? 256 : sizeof edges / sizeof edges[0];
+        UsirProgram p;
+        usir_program_init(&p);
+        UsirType type = usir_type_integer(width), boolean = usir_type_integer(1);
+        UsirValue a = usir_emit_value(&p, USIR_OP_GET_REGISTER_SLICE, type, NULL, 0, lo, 0);
+        UsirValue b = usir_emit_value(&p, USIR_OP_GET_REGISTER_SLICE, type, NULL, 0, hi, 0);
+        UsirValue lt = binary(&p, USIR_OP_ICMP_SLT, boolean, a, b);
+        UsirValue gt = binary(&p, USIR_OP_ICMP_SLT, boolean, b, a);
+        assert(lt && gt);
+        assert(usir_emit_effect(&p, USIR_OP_SET_FLAG, &lt, 1, 0, USIR_FLAG_SIGN) == USIR_STATUS_OK);
+        assert(usir_emit_effect(&p, USIR_OP_SET_FLAG, &gt, 1, 0, USIR_FLAG_ZERO) == USIR_STATUS_OK);
+        dispatch_to(&p, 0x2000);
+        size_t size;
+        uint8_t *code = emit_machine_code(&p, &size);
+#if defined(__aarch64__) && defined(__linux__)
+        ExecutableMachine executable = prepare_generated_machine(code, size);
+#endif
+        for (unsigned i = 0; i < count; ++i) for (unsigned j = 0; j < count; ++j) {
+            uint64_t lhs = width == 8 ? i : edges[i], rhs = width == 8 ? j : edges[j];
+            uint64_t packed = (UINT64_C(0xa55a699696695aa5) & ~field) | (lhs << lo) | (rhs << hi);
+            int64_t left = (int64_t)lhs - ((lhs & sign) ? (int64_t)(mask + 1) : 0);
+            int64_t right = (int64_t)rhs - ((rhs & sign) ? (int64_t)(mask + 1) : 0);
+            UsirMachine reference = {.registers = {packed}, .flags = 0x55, .defined_flags = 0x7f};
+#if defined(__aarch64__) && defined(__linux__)
+            UsirMachine generated = reference;
+#endif
+            assert(usir_execute(&p, &reference, NULL) == USIR_STATUS_OK);
+            assert(((reference.flags >> USIR_FLAG_SIGN) & 1u) == (unsigned)(left < right));
+            assert(((reference.flags >> USIR_FLAG_ZERO) & 1u) == (unsigned)(right < left));
+            assert(reference.registers[0] == packed);
+#if defined(__aarch64__) && defined(__linux__)
+            assert(executable.function(&generated) == USIR_STATUS_OK);
+            assert_machine_equal(&generated, &reference);
+#endif
+        }
+#if defined(__aarch64__) && defined(__linux__)
+        release_generated_machine(&executable);
+#endif
+        free(code);
+        usir_program_free(&p);
+    }
+}
+
 static void stateful_shift_fixture(UsirOpcode opcode) {
     for (unsigned width = 32; width <= 64; width *= 2) {
         const UsirType type = usir_type_integer(width);
@@ -1674,6 +1726,7 @@ int main(void) {
     stateful_multiply_fixture();
     stateful_narrow_multiply_fixture();
     stateful_signed_less_fixture();
+    stateful_signed_less_offset_slices_fixture();
     stateful_shift_fixture(USIR_OP_LSHR);
     stateful_shift_fixture(USIR_OP_SHL);
     stateful_shift_fixture(USIR_OP_ASHR);
