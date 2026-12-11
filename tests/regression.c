@@ -4,14 +4,34 @@
 #undef main
 #include <assert.h>
 #if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
-/* Native oracle: do not assert OF for multi-bit rotates. */
-static uint32_t native_rotate(unsigned g,unsigned w,uint32_t a,unsigned count,unsigned carry,unsigned *cf){
- unsigned char out;
-#define NATIVE_ROT(op,reg) __asm__ volatile("btl $0,%[carry]\n\t" op " %%cl," reg "\n\tsetc %[out]" : "+&a"(a),[out]"=&q"(out) : "c"(count),[carry]"r"(carry) : "cc")
- if(w==8){switch(g){case 0:NATIVE_ROT("rolb","%%al");break;case 1:NATIVE_ROT("rorb","%%al");break;case 2:NATIVE_ROT("rclb","%%al");break;default:NATIVE_ROT("rcrb","%%al");break;}}
- else{switch(g){case 0:NATIVE_ROT("rolw","%%ax");break;case 1:NATIVE_ROT("rorw","%%ax");break;case 2:NATIVE_ROT("rclw","%%ax");break;default:NATIVE_ROT("rcrw","%%ax");break;}}
-#undef NATIVE_ROT
- *cf=out;return a;
+/* Compare every masked count on boundary operands, including dword rotates.
+ * OF is defined only for masked count 1; masked zero preserves guest OF. */
+static uint32_t native_rotate_flags(unsigned g,unsigned w,uint32_t a,unsigned count,unsigned carry,unsigned *cf,unsigned *of){
+ unsigned char c,o;
+#define NATIVE_ROT_FLAGS(op,reg) __asm__ volatile("btl $0,%[carry]\n\t" op " %%cl," reg "\n\tsetc %[c]\n\tseto %[o]" : "+&a"(a),[c]"=&q"(c),[o]"=&q"(o) : "c"(count),[carry]"r"(carry) : "cc")
+ if(w==8){switch(g){case 0:NATIVE_ROT_FLAGS("rolb","%%al");break;case 1:NATIVE_ROT_FLAGS("rorb","%%al");break;case 2:NATIVE_ROT_FLAGS("rclb","%%al");break;default:NATIVE_ROT_FLAGS("rcrb","%%al");break;}}
+ else if(w==16){switch(g){case 0:NATIVE_ROT_FLAGS("rolw","%%ax");break;case 1:NATIVE_ROT_FLAGS("rorw","%%ax");break;case 2:NATIVE_ROT_FLAGS("rclw","%%ax");break;default:NATIVE_ROT_FLAGS("rcrw","%%ax");break;}}
+ else{switch(g){case 0:NATIVE_ROT_FLAGS("roll","%%eax");break;case 1:NATIVE_ROT_FLAGS("rorl","%%eax");break;case 2:NATIVE_ROT_FLAGS("rcll","%%eax");break;default:NATIVE_ROT_FLAGS("rcrl","%%eax");break;}}
+#undef NATIVE_ROT_FLAGS
+ *cf=c;*of=o;return a;
+}
+static void rotate_native_boundary_fixture(void){
+ unsigned old[]={zflag,sflag,cflag,oflag,pflag,aflag,dflag};
+ for(unsigned w=8;w<=32;w*=2){
+  uint32_t mask=UINT32_MAX>>(32-w),sign=UINT32_C(1)<<(w-1);
+  const uint32_t values[]={0,1,2,sign-1,sign,sign+1,mask-1,mask,0xaaaaaaaau&mask,0x55555555u&mask};
+  for(unsigned g=0;g<4;g++)for(unsigned i=0;i<sizeof values/sizeof values[0];i++)
+  for(unsigned carry=0;carry<2;carry++)for(unsigned count=0;count<256;count++)for(unsigned seed=0;seed<2;seed++){
+   unsigned cf,of;uint32_t expected=native_rotate_flags(g,w,values[i],count,carry,&cf,&of);
+   cflag=carry;oflag=seed;zflag=seed;sflag=!seed;pflag=seed;aflag=!seed;dflag=seed;
+   assert(shift_group(g,values[i],count,w)==expected&&cflag==cf);
+   assert(zflag==seed&&sflag==!seed&&pflag==seed&&aflag==!seed&&dflag==seed);
+   if((count&31)==1)assert(oflag==of);
+   if(!(count&31))assert(oflag==seed);
+  }
+ }
+ zflag=old[0];sflag=old[1];cflag=old[2];oflag=old[3];
+ pflag=old[4];aflag=old[5];dflag=old[6];
 }
 #endif
 /* Nonzero masked full-width ROL/ROR update CF even when data is unchanged.
@@ -25,13 +45,35 @@ static void rotate_full_width_fixture(void){
   if(masked%(w+(g>=2)))continue;
   unsigned expected=!masked||g>=2?carry:g==0?(a&1u):((a>>(w-1))&1u);
 #if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
-  unsigned native_cf;
-  assert(native_rotate(g,w,a,count,carry,&native_cf)==a&&native_cf==expected);
+  unsigned native_cf,native_of;
+  assert(native_rotate_flags(g,w,a,count,carry,&native_cf,&native_of)==a&&native_cf==expected);
 #endif
   cflag=carry;zflag=1;sflag=0;pflag=1;aflag=0;dflag=1;oflag=1;
   assert(shift_group(g,a,count,w)==a&&cflag==expected);
   assert(zflag==1&&sflag==0&&pflag==1&&aflag==0&&dflag==1);
   if(!masked)assert(oflag==1); /* OF is undefined for nonzero multi-bit rotates. */
+ }
+ zflag=old[0];sflag=old[1];cflag=old[2];oflag=old[3];
+ pflag=old[4];aflag=old[5];dflag=old[6];
+}
+static void rotate_one_fixture(void){
+ unsigned old[]={zflag,sflag,cflag,oflag,pflag,aflag,dflag};
+ const uint32_t edges[]={0,1,2,0x7ffffffe,0x7fffffff,0x80000000,0x80000001,0xfffffffe,0xffffffff,0x55555555,0xaaaaaaaa};
+ for(unsigned w=8;w<=32;w*=2)for(unsigned g=0;g<4;g++)
+ for(unsigned i=0;i<(w==32?sizeof edges/sizeof edges[0]:1u<<w);i++)for(unsigned carry=0;carry<2;carry++){
+  uint32_t a=w==32?edges[i]:i,mask=UINT32_MAX>>(32-w);
+  unsigned cf=g%2?a&1u:a>>(w-1);
+  uint32_t v=g%2?(a>>1)|((g==1?cf:carry)<<(w-1)):((a<<1)|(g==0?cf:carry))&mask;
+  unsigned of=g%2?((v>>(w-1))^(v>>(w-2)&1u)):((v>>(w-1))^cf);
+  for(unsigned count=1;count<256;count+=32){
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+   unsigned nc,no;
+   assert(native_rotate_flags(g,w,a,count,carry,&nc,&no)==v&&nc==cf&&no==of);
+#endif
+   cflag=carry;oflag=!of;zflag=1;sflag=0;pflag=1;aflag=0;dflag=1;
+   assert(shift_group(g,a,count,w)==v&&cflag==cf&&oflag==of);
+   assert(zflag==1&&sflag==0&&pflag==1&&aflag==0&&dflag==1);
+  }
  }
  zflag=old[0];sflag=old[1];cflag=old[2];oflag=old[3];
  pflag=old[4];aflag=old[5];dflag=old[6];
@@ -936,4 +978,8 @@ static void x87_fidiv_memory_fixture(void){
  memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
  memset(r,0,sizeof r);image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();carry_alu_wide_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fidiv_memory_fixture();rotate_full_width_fixture();
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+ rotate_native_boundary_fixture();
+#endif
+ rotate_one_fixture();carry_alu8_matrix();carry_alu_wide_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
