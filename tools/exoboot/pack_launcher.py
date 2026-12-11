@@ -23,6 +23,14 @@ def pack(raw: bytes) -> bytes:
         raise ValueError("launcher exceeds Exoboot payload limit")
     return result
 
+def read_raw(path: Path) -> bytes:
+    # One extra byte detects an oversized input without reading the whole file.
+    with path.open("rb") as stream:
+        raw = stream.read(MAX_PAYLOAD - len(SLOT) + 1)
+    if len(raw) > MAX_PAYLOAD - len(SLOT):
+        raise ValueError("launcher exceeds Exoboot payload limit")
+    return raw
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("raw", type=Path)
@@ -38,7 +46,7 @@ def main():
             same_file = False
         if same_file:
             raise ValueError("input and output must differ")
-        a.output.write_bytes(pack(a.raw.read_bytes()))
+        a.output.write_bytes(pack(read_raw(a.raw)))
     except (ValueError, OSError) as e:
         p.error(str(e))
 
