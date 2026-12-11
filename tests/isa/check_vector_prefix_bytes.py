@@ -47,6 +47,14 @@ def matches_modrm(domains, fields):
     return all(value in domains[field] for field, value in fields.items())
 
 
+def pattern_tokens(pattern):
+    # Membership in strings and mappings is not token-list evidence.
+    tokens = pattern.get("tokens")
+    if type(tokens) is not list or any(type(token) is not str for token in tokens):
+        raise ValueError("invalid vector pattern tokens")
+    return tokens
+
+
 def verify(forms):
     # IDs are printed as whitespace-separated evidence tokens. Validate the
     # full inventory before matching so even an unselected duplicate is refused.
@@ -142,7 +150,7 @@ def verify(forms):
         suffix = ("VL128", "VL256", "VL512")[expected_vl]
         fields = {"MOD": modrm >> 6, "REG": (modrm >> 3) & 7, "RM": modrm & 7}
         rows = [(form["id"], p) for form in forms if form["iclass"] == name
-                for p in form["patterns"] if marker in p["tokens"]
+                for p in form["patterns"] if marker in pattern_tokens(p)
                 and p["modrm_domains"] is not None
                 and matches_modrm(p["modrm_domains"], fields)
                 and (not packed or suffix in p["tokens"])
