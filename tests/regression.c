@@ -920,4 +920,35 @@ static void group2_teb_boundary_fixture(void){
  }
  memcpy(teb,saved_teb,sizeof teb);image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());group2_fault_fixture();group2_sib_fetch_fixture();group2_teb_boundary_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* CL is sampled before the aliased destination is overwritten. The rotate
+ * oracle uses a double-width expression instead of the interpreter's loop. */
+static void group2_cl_alias_fixture(void){
+ uint8_t code[3];base=0x400000;image=code;
+ for(unsigned lane=0;lane<4;lane++)for(unsigned g=0;g<2;g++)
+ for(unsigned cl=0;cl<256;cl++)for(unsigned seed=0;seed<2;seed++){
+  unsigned width=lane<2?8:lane==2?16:32,shift=lane==1?8:0;
+  unsigned prefix=width==16;
+  if(prefix)code[0]=0x66;
+  code[prefix]=width==8?0xd2:0xd3;
+  code[prefix+1]=0xc0|(g<<3)|(lane==1?5:1);
+  size=prefix+2;ip=base;fault=0;steps=17;
+  for(unsigned i=0;i<8;i++)r[i]=0x12345678u+i;
+  r[1]=(seed?0x815aa500u:0x7ea55a00u)|cl;
+  uint32_t expected[8];memcpy(expected,r,sizeof r);
+  uint32_t mask=width==32?UINT32_MAX:(UINT32_C(1)<<width)-1;
+  uint32_t a=(r[1]>>shift)&mask;
+  unsigned count=cl&31,n=count%width;
+  uint32_t v=a;
+  if(n)v=(uint32_t)(g?((uint64_t)a>>n)|((uint64_t)a<<(width-n)):((uint64_t)a<<n)|((uint64_t)a>>(width-n)))&mask;
+  expected[1]=(r[1]&~(mask<<shift))|(v<<shift);
+  zflag=seed;sflag=!seed;cflag=seed;oflag=!seed;pflag=seed;aflag=!seed;dflag=seed;
+  unsigned cf=count?(g?v>>(width-1):v&1u):seed;
+  unsigned of=count==1?(g?((v>>(width-1))^((v>>(width-2))&1u)):((v>>(width-1))^cf)):!seed;
+  assert(step()&&!fault&&steps==18&&ip==base+size);
+  assert(!memcmp(expected,r,sizeof r));
+  assert(cflag==cf&&zflag==seed&&sflag==!seed&&pflag==seed&&aflag==!seed&&dflag==seed);
+  if(count<=1)assert(oflag==of);
+ }
+ image=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());group2_fault_fixture();group2_sib_fetch_fixture();group2_teb_boundary_fixture();group2_cl_alias_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
