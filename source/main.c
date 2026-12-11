@@ -1230,7 +1230,7 @@ static double fp_get(unsigned i){return fp[(fp_top+i)&7];}
 static void fp_put(unsigned i,double v){unsigned k=(fp_top+i)&7;fp[k]=v;fp_mask|=1u<<k;}
 static int fp_push(double v){unsigned k=(fp_top+7)&7;if(fp_mask&(1u<<k))return 0;fp_top=k;fp_put(0,v);return 1;}
 static int fp_pop(void){if(!fp_has(0))return 0;fp_mask&=~(1u<<fp_top);fp_top=(fp_top+1)&7;return 1;}
-static void fp_compare(double a,double b){fp_status&=~0x4500u;if(a!=a||b!=b)fp_status|=0x4500;else if(a<b)fp_status|=0x100;else if(a==b)fp_status|=0x4000;}
+static void fp_compare(double a,double b){fp_status&=~0x4700u;if(a!=a||b!=b)fp_status|=0x4500;else if(a<b)fp_status|=0x100;else if(a==b)fp_status|=0x4000;}
 static uint16_t fp_sw(void){return (fp_status&~0x3800u)|(fp_top<<11);}
 static int fp_arith(unsigned g,double a,double b,double*out){switch(g){case 0:*out=a+b;break;case 1:*out=a*b;break;case 4:*out=a-b;break;case 5:*out=b-a;break;case 6:if(b==0)return 0;*out=a/b;break;case 7:if(a==0)return 0;*out=b/a;break;default:return 0;}return 1;}
 static int fp_step(unsigned op,unsigned fs){unsigned m=byte(),g=m>>3&7,k=m&7;double v=0,z=0;Operand o;uint8_t*p;
