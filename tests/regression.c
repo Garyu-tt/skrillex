@@ -861,8 +861,8 @@ static void setcc_register_truth_fixture(void){
   0x56a9,0x5659,0xa5a9,0x6559,0x5665,0x5655,0xa565,0x6555
  };
  uint8_t code[3]={0x0f,0,0};image=code;base=0x400000;size=sizeof code;
- for(unsigned seed=0;seed<128;seed++)for(unsigned cc=0;cc<16;cc++)for(unsigned dst=0;dst<8;dst++){
-  code[1]=(uint8_t)(0x90+cc);code[2]=(uint8_t)(0xc0+dst);
+ for(unsigned seed=0;seed<128;seed++)for(unsigned cc=0;cc<16;cc++)for(unsigned field=0;field<8;field++)for(unsigned dst=0;dst<8;dst++){
+  code[1]=(uint8_t)(0x90+cc);code[2]=(uint8_t)(0xc0+(field<<3)+dst);
   zflag=seed&1;sflag=seed>>1&1;cflag=seed>>2&1;oflag=seed>>3&1;
   pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
   uint32_t expected[8];for(unsigned j=0;j<8;j++)r[j]=expected[j]=0xa5b6c75du+17*j;
@@ -875,7 +875,7 @@ static void setcc_register_truth_fixture(void){
   assert(steps==old_steps+1&&trace_count==old_trace+1);
   before[old_trace%TRACE_LEN]=(TraceEntry){base,base+3,0x0f,(seed>>2&1)|((seed&3)<<1)|(seed&8)};
   assert(!memcmp(before,trace_ring,sizeof before));
-  assert(code[0]==0x0f&&code[1]==0x90+cc&&code[2]==0xc0+dst);
+  assert(code[0]==0x0f&&code[1]==0x90+cc&&code[2]==0xc0+(field<<3)+dst);
  }
  image=NULL;size=0;fault=0;
 }
