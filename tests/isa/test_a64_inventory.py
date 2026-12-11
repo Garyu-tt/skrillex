@@ -1324,3 +1324,66 @@ class AluCatalogTests(unittest.TestCase):
                                 else:
                                     os.close(fd)
                         self.assertEqual(reader(path), expected)
+
+    def test_oracle_readers_release_descriptor_on_validation_refusal(self):
+        import errno
+        import os
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from check_a64_alu_catalog import read_catalog_text, read_fixture_bytes
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'input'
+            replacement = Path(directory) / 'replacement'
+            replacement.write_bytes(b'y' * 41)
+            for reader, expected in ((read_fixture_bytes, b'x' * 40),
+                                     (read_catalog_text, 'x' * 40)):
+                stages = ['open', 'identity']
+                if reader is read_catalog_text:
+                    stages.extend(['size', 'decode'])
+                for stage in stages:
+                    with self.subTest(reader=reader.__name__, stage=stage):
+                        path.write_bytes(b'\xff' if stage == 'decode' else b'x' * 40)
+                        real_open = os.open
+                        owned = []
+                        failure = OSError(errno.EIO, 'injected open failure')
+
+                        def opened(target, flags):
+                            if stage == 'open':
+                                raise failure
+                            fd = real_open(replacement if stage == 'identity' else target, flags)
+                            owned.append(fd)
+                            return fd
+
+                        try:
+                            with patch('os.open', side_effect=opened), \
+                                    patch('check_a64_alu_catalog.MAX_CATALOG_BYTES',
+                                          39 if stage == 'size' else 64 * 1024 * 1024):
+                                if stage == 'open':
+                                    with self.assertRaises(OSError) as raised:
+                                        reader(path)
+                                    self.assertIs(raised.exception, failure)
+                                elif stage == 'decode':
+                                    with self.assertRaises(UnicodeDecodeError):
+                                        reader(path)
+                                else:
+                                    diagnostic = ('changed during read' if stage == 'identity'
+                                                  else 'exceeds byte limit')
+                                    with self.assertRaisesRegex(ValueError, diagnostic):
+                                        reader(path)
+                            self.assertEqual(len(owned), 0 if stage == 'open' else 1)
+                            for fd in owned:
+                                with self.assertRaises(OSError) as closed:
+                                    os.fstat(fd)
+                                self.assertEqual(closed.exception.errno, errno.EBADF)
+                        finally:
+                            for fd in owned:
+                                try:
+                                    os.fstat(fd)
+                                except OSError as error:
+                                    if error.errno != errno.EBADF:
+                                        raise
+                                else:
+                                    os.close(fd)
+                        path.write_bytes(b'x' * 40)
+                        self.assertEqual(reader(path), expected)
