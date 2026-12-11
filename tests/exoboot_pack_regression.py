@@ -3,6 +3,8 @@
 import importlib.util
 import io
 import os
+import stat
+from types import SimpleNamespace
 from contextlib import redirect_stderr
 from unittest.mock import MagicMock, Mock, patch
 import subprocess
@@ -99,4 +101,25 @@ with tempfile.TemporaryDirectory() as tmp:
     ok = subprocess.run([sys.executable, spec.origin, str(source), str(fresh)],
                         capture_output=True, text=True, timeout=2)
     assert ok.returncode == 0 and fresh.read_bytes() == m.pack(raw)
+# The OS descriptor is the authority for what will be read.
+with tempfile.TemporaryDirectory() as tmp:
+    source, target = Path(tmp) / "raw.bin", Path(tmp) / "unused.bin"
+    source.write_bytes(raw)
+    initial = source.stat()
+    for mode, inode in ((stat.S_IFIFO, initial.st_ino), (stat.S_IFREG, initial.st_ino + 1)):
+        error = io.StringIO()
+        fake = SimpleNamespace(st_mode=mode, st_dev=initial.st_dev, st_ino=inode)
+        real_close = os.close
+        with patch.object(m.os, "fstat", return_value=fake), \
+             patch.object(m.os, "fdopen", side_effect=AssertionError("different input was read")), \
+             patch.object(m.os, "close", wraps=real_close) as close, \
+             patch.object(sys, "argv", [spec.origin, str(source), str(target)]), redirect_stderr(error):
+            try:
+                m.main()
+            except SystemExit as exc:
+                assert exc.code == 2 and "input changed" in error.getvalue()
+            else:
+                raise AssertionError("descriptor mismatch accepted")
+            close.assert_called_once()
+        assert source.read_bytes() == raw and not target.exists()
 print("Exoboot launcher packaging: PASS")
