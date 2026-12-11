@@ -1762,9 +1762,92 @@ static void stateful_move_wide_constants(void) {
     }
 }
 
+/* Consecutive mixed-width constants share x9/w9 but must occupy distinct
+ * SSA slots. Consume them only after all four have been materialized. */
+static void stateful_mixed_constant_spills(void) {
+    const unsigned widths[] = {8, 16, 32, 64};
+    const uint64_t patterns[] = {
+        0, UINT64_MAX, UINT64_C(0x123456789abcdef0),
+        UINT64_C(0xffff1234ffffffff)
+    };
+    for (unsigned pattern = 0; pattern < 64; ++pattern) {
+        UsirProgram program;
+        usir_program_init(&program);
+        UsirValue values[4];
+        uint64_t expected[4];
+        for (unsigned i = 0; i < 4; ++i) {
+            unsigned width = widths[(i + (pattern >> 4)) & 3];
+            uint64_t raw = patterns[(i + (pattern & 3) +
+                                    ((pattern >> 2) & 3) * (i + 1)) & 3];
+            expected[i] = raw & (UINT64_MAX >> (64 - width));
+            values[i] = constant(&program, usir_type_integer(width), raw);
+            assert(values[i] == i + 1);
+        }
+        for (unsigned i = 0; i < 4; ++i) {
+            unsigned width = widths[(i + (pattern >> 4)) & 3];
+            UsirValue v = values[i];
+            if (width < 32)
+                v = usir_emit_value(&program, USIR_OP_ZERO_EXTEND,
+                    usir_type_integer(32), &v, 1, 0, 0);
+            assert(v && usir_emit_effect(&program, USIR_OP_SET_REGISTER,
+                                         &v, 1, 0, i) == USIR_STATUS_OK);
+        }
+        dispatch_to(&program, UINT32_C(0x2000));
+        UsirMachine reference = {
+            .registers = {UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX}
+        };
+#if defined(__aarch64__) && defined(__linux__)
+        UsirMachine generated = reference;
+#endif
+        assert(usir_execute(&program, &reference, NULL) == USIR_STATUS_OK);
+        for (unsigned i = 0; i < 4; ++i)
+            assert(reference.registers[i] == expected[i]);
+        assert(reference.next_pc == 0x2000 && reference.exited && !reference.exception);
+
+        SkrAarch64EmitResult result;
+        assert(skr_aarch64_emit_machine(&program, NULL, 0, &result) ==
+               SKR_AARCH64_EMIT_OK);
+        size_t required = result.code_size;
+        uint8_t *code = malloc(required + 4);
+        assert(code);
+        memset(code, 0xa5, required + 4);
+        assert(skr_aarch64_emit_machine(&program, code, required, &result) ==
+               SKR_AARCH64_EMIT_OK);
+        assert(result.code_size == required);
+        /* This small frame has one stack adjustment after three prologue words. */
+        size_t at = 16;
+        for (unsigned i = 0; i < 4; ++i) {
+            unsigned width = widths[(i + (pattern >> 4)) & 3];
+            unsigned bits = width == 64 ? 64 : 32;
+            unsigned zeros = 0, ones = 0;
+            for (unsigned shift = 0; shift < bits; shift += 16) {
+                uint16_t lane = (uint16_t)(expected[i] >> shift);
+                zeros += lane == 0;
+                ones += lane == UINT16_MAX;
+            }
+            unsigned moves = bits / 16 - (zeros > ones ? zeros : ones);
+            if (!moves) moves = 1;
+            assert(at + (moves + 1) * 4 <= required);
+            assert(decode_move_wide(code + at, moves, bits, 9) == expected[i]);
+            /* STR X9,[SP,#8*i] with the unsigned scaled immediate. */
+            assert(read_le32(code + at + moves * 4) ==
+                   (UINT32_C(0xf90003e9) | (i << 10)));
+            at += (moves + 1) * 4;
+        }
+        for (size_t i = required; i < required + 4; ++i) assert(code[i] == 0xa5);
+#if defined(__aarch64__) && defined(__linux__)
+        assert(execute_generated_machine(code, required, &generated) == USIR_STATUS_OK);
+        assert_machine_equal(&generated, &reference);
+#endif
+        free(code);
+        usir_program_free(&program);
+    }
+}
+
 int main(void) {
     move_wide_constants();
     stateful_move_wide_constants();
+    stateful_mixed_constant_spills();
     scalar_i32_fixture();
     scalar_i64_fixture();
     integer_extension_fixture(USIR_OP_ZERO_EXTEND);
