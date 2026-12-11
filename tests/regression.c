@@ -822,9 +822,19 @@ static void rep_scas_restart_fixture(void){
 /* DA/DE /6 and /7: signed integer division and reverse division.
  * The binary64 reference model refuses zero divisors instead of delivering
  * architectural x87 exceptions. Seed success and read-fault cases separately. */
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+/* Native differential for inputs that round-trip through x87 extended format
+ * without NaN conversion or a denormal load. The host stack remains balanced. */
+static uint64_t native_x87_sign(uint64_t input,unsigned abs_op){
+ double src,dst;uint64_t result;memcpy(&src,&input,sizeof src);
+ if(abs_op)__asm__ volatile("fldl %1; fabs; fstpl %0" : "=m"(dst) : "m"(src) : "st");
+ else __asm__ volatile("fldl %1; fchs; fstpl %0" : "=m"(dst) : "m"(src) : "st");
+ memcpy(&result,&dst,sizeof result);return result;
+}
+#endif
 static void x87_sign_fixture(void){
  const uint64_t sign=UINT64_C(1)<<63;
- const uint64_t magnitudes[]={0,1,UINT64_C(0x3ff0000000000000),UINT64_C(0x7fefffffffffffff),
+ const uint64_t magnitudes[]={0,1,UINT64_C(0x0010000000000000),UINT64_C(0x3ff0000000000000),UINT64_C(0x7fefffffffffffff),
   UINT64_C(0x7ff0000000000000),UINT64_C(0x7ff8000000001234),UINT64_C(0x7ff0000000005678)};
  uint8_t code[]={0xd9,0xe0};
  image=code;base=0x400000;size=sizeof code;
@@ -836,6 +846,14 @@ static void x87_sign_fixture(void){
   expected[top]=magnitudes[i]|(neg?sign:0);
   memcpy(fp,expected,sizeof expected);
   expected[top]=op?magnitudes[i]:expected[top]^sign;
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+  if(magnitudes[i]==0|| (magnitudes[i]>=UINT64_C(0x0010000000000000)&&
+      magnitudes[i]<=UINT64_C(0x7ff0000000000000))){
+   uint64_t native=native_x87_sign(magnitudes[i]|(neg?sign:0),op);
+   assert(expected[top]==native);
+   expected[top]=native;
+  }
+#endif
   fp_top=top;fp_mask=0xff;fp_status=0x4100|(c1<<9);fp_control=0x37f;
   code[1]=(uint8_t)(0xe0+op);ip=base;fault=0;
   assert(step()&&!fault&&ip==base+2);
