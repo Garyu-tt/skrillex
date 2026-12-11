@@ -83,12 +83,14 @@ static void push_immediate_restart_fixture(void){
  for(unsigned width=2;width<=4;width+=2)for(unsigned short_imm=0;short_imm<2;short_imm++)
  for(unsigned fs=0;fs<2;fs++)for(unsigned seed=0;seed<4;seed++)for(unsigned flags=0;flags<128;flags+=127){
   unsigned head=0,n=short_imm?1:width;
+  memset(code,0xa5,sizeof code);
   if(fs)code[head++]=0x64;
   if(width==2)code[head++]=0x66;
   unsigned op=short_imm?0x6a:0x68;code[head++]=(uint8_t)op;
   unsigned first=(unsigned[]){0,0x7f,0x80,0xff}[seed];
   for(unsigned i=0;i<n;i++)code[head+i]=(uint8_t)(i?0x40+i:first);
   unsigned len=head+n;
+  uint8_t original[sizeof code];memcpy(original,code,sizeof original);
   for(unsigned scenario=0;scenario<n+2*(width-1)+4;scenario++){
    unsigned k=scenario<n?0:scenario-n;
    int failed=scenario<n||k<2*(width-1)+2;
@@ -108,15 +110,21 @@ static void push_immediate_restart_fixture(void){
    unsigned prior_steps=steps,prior_trace=trace_count;
    size=scenario<n?head+scenario:len;ip=base;fault=0;
    if(failed){
-    assert(!step()&&fault&&ip==base&&!memcmp(before,r,sizeof before)&&!memcmp(stack,expected,STACKSIZE));
-    assert(steps==prior_steps&&trace_count==prior_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
-    assert(zflag==(flags&1)&&sflag==(flags>>1&1)&&cflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+    for(unsigned attempt=0;attempt<2;attempt++){
+     fault=0;
+     assert(!step()&&fault&&ip==base&&!memcmp(before,r,sizeof before)&&!memcmp(stack,expected,STACKSIZE));
+     assert(steps==prior_steps&&trace_count==prior_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+     assert(!memcmp(code,original,sizeof code));
+     assert(zflag==(flags&1)&&sflag==(flags>>1&1)&&cflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+    }
     size=len;fault=0;sp=BASESTACK+width;r[4]=sp;
    }
    before[4]=sp-width;
    for(unsigned i=0;i<width;i++)expected[sp-width-BASESTACK+i]=(uint8_t)(i?short_imm?(first&0x80?0xff:0):code[head+i]:first);
    assert(step()&&!fault&&ip==base+len&&!memcmp(before,r,sizeof before)&&!memcmp(stack,expected,STACKSIZE));
    assert(steps==prior_steps+1&&trace_count==prior_trace+1);
+   trace_before[prior_trace%TRACE_LEN]=(TraceEntry){base,base+len,op,((flags>>2)&1u)|((flags&1u)<<1)|((flags&2u)<<1)|(flags&8u)};
+   assert(!memcmp(trace_before,trace_ring,sizeof trace_before)&&!memcmp(code,original,sizeof code));
    assert(zflag==(flags&1)&&sflag==(flags>>1&1)&&cflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
   }
  }
