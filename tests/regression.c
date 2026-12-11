@@ -861,4 +861,30 @@ static void neg_wide_arithmetic_fixture(void){
  }
  cflag=old[0];zflag=old[1];sflag=old[2];oflag=old[3];pflag=old[4];aflag=old[5];dflag=old[6];
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());neg_wide_arithmetic_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Exercise the actual F7 /3 register decoder and writeback, not just ALU helpers. */
+static void neg_wide_register_fixture(void){
+ uint8_t code[3];image=code;base=0x400000;
+ for(unsigned width=16;width<=32;width*=2){
+  const uint32_t mask=width==16?UINT32_C(0xffff):UINT32_MAX,sign=UINT32_C(1)<<(width-1);
+  const uint32_t values[]={0,1,15,16,17,sign-1,sign,sign+1,mask};
+  for(unsigned reg=0;reg<8;reg++)for(unsigned i=0;i<sizeof values/sizeof values[0];i++)for(unsigned seed=0;seed<128;seed++){
+   unsigned n=0;if(width==16)code[n++]=0x66;code[n++]=0xf7;code[n++]=(uint8_t)(0xd8+reg);
+   size=n;ip=base;fault=0;
+   for(unsigned k=0;k<8;k++)r[k]=0xa5a50000u|(k*0x1111u);
+   const uint32_t a=values[i],result=(0u-a)&mask;
+   r[reg]=(r[reg]&~mask)|a;
+   uint32_t expected[8];memcpy(expected,r,sizeof expected);expected[reg]=(expected[reg]&~mask)|result;
+   cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
+   unsigned ones=0;for(unsigned bits=result&255u;bits;bits>>=1)ones+=bits&1u;
+   unsigned old_steps=steps,old_trace=trace_count;
+   assert(step()&&!fault&&ip==base+n&&!memcmp(expected,r,sizeof expected));
+   assert(steps==old_steps+1&&trace_count==old_trace+1);
+   assert(cflag==(a!=0)&&zflag==(result==0)&&sflag==!!(result&sign)&&oflag==(a==sign)&&pflag==!(ones&1)&&aflag==((a&15)!=0)&&dflag==(seed>>6&1));
+#if defined(__x86_64__) && defined(__GNUC__)
+   native_neg_check(width,a,r[reg]&mask);
+#endif
+  }
+ }
+ image=NULL;size=0;fault=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());neg_wide_arithmetic_fixture();neg_wide_register_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
