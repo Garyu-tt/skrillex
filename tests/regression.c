@@ -3,6 +3,17 @@
 #include "../source/main.c"
 #undef main
 #include <assert.h>
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+/* Native oracle: do not assert OF for multi-bit rotates. */
+static uint32_t native_rotate(unsigned g,unsigned w,uint32_t a,unsigned count,unsigned carry,unsigned *cf){
+ unsigned char out;
+#define NATIVE_ROT(op,reg) __asm__ volatile("btl $0,%[carry]\n\t" op " %%cl," reg "\n\tsetc %[out]" : "+&a"(a),[out]"=&q"(out) : "c"(count),[carry]"r"(carry) : "cc")
+ if(w==8){switch(g){case 0:NATIVE_ROT("rolb","%%al");break;case 1:NATIVE_ROT("rorb","%%al");break;case 2:NATIVE_ROT("rclb","%%al");break;default:NATIVE_ROT("rcrb","%%al");break;}}
+ else{switch(g){case 0:NATIVE_ROT("rolw","%%ax");break;case 1:NATIVE_ROT("rorw","%%ax");break;case 2:NATIVE_ROT("rclw","%%ax");break;default:NATIVE_ROT("rcrw","%%ax");break;}}
+#undef NATIVE_ROT
+ *cf=out;return a;
+}
+#endif
 /* Nonzero masked full-width ROL/ROR update CF even when data is unchanged.
  * Full-ring RCL/RCR and a masked zero count leave CF unchanged. */
 static void rotate_full_width_fixture(void){
@@ -13,6 +24,10 @@ static void rotate_full_width_fixture(void){
   unsigned masked=count&31;
   if(masked%(w+(g>=2)))continue;
   unsigned expected=!masked||g>=2?carry:g==0?(a&1u):((a>>(w-1))&1u);
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+  unsigned native_cf;
+  assert(native_rotate(g,w,a,count,carry,&native_cf)==a&&native_cf==expected);
+#endif
   cflag=carry;zflag=1;sflag=0;pflag=1;aflag=0;dflag=1;oflag=1;
   assert(shift_group(g,a,count,w)==a&&cflag==expected);
   assert(zflag==1&&sflag==0&&pflag==1&&aflag==0&&dflag==1);
