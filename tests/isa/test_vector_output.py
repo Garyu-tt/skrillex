@@ -73,5 +73,45 @@ class VectorOutputTest(unittest.TestCase):
         self.assertEqual(retry.getvalue(), good.getvalue())
 
 
+    def test_nonpacked_explicit_length_metadata(self):
+        from copy import deepcopy
+
+        forms = synthetic_forms()
+        good = StringIO()
+        with redirect_stdout(good):
+            verify(forms)
+        for i, row in enumerate(forms):
+            if row["iclass"] in ("VADDPS", "VADDPD"):
+                continue
+            for mode in ("wrong", "missing", "invented", "contradictory"):
+                with self.subTest(form=row["id"], mode=mode):
+                    changed = deepcopy(forms)
+                    pattern = changed[i]["patterns"][0]
+                    if mode == "wrong":
+                        pattern["explicit_xed_vl"] = 1
+                    elif mode == "missing":
+                        pattern["explicit_xed_vl"] = None
+                    elif mode == "invented":
+                        pattern["tokens"].remove("VL128")
+                    else:
+                        pattern["tokens"].append("VL256")
+                    bad = StringIO()
+                    with redirect_stdout(bad), self.assertRaisesRegex(ValueError, "inconsistent explicit XED vector length"):
+                        verify(changed)
+                    self.assertEqual(bad.getvalue(), "")
+            control = deepcopy(forms)
+            pattern = control[i]["patterns"][0]
+            pattern["tokens"].remove("VL128")
+            pattern["explicit_xed_vl"] = None
+            out = StringIO()
+            with redirect_stdout(out):
+                verify(control)
+            self.assertEqual(out.getvalue(), good.getvalue())
+        retry = StringIO()
+        with redirect_stdout(retry):
+            verify(forms)
+        self.assertEqual(retry.getvalue(), good.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
