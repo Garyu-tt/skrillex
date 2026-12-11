@@ -856,9 +856,9 @@ static void x87_fidiv_memory_fixture(void){
 /* Set OF with an 8-bit add, then the five low flags with SAHF.
  * No stack manipulation or DF changes; CMOVcc itself ignores DF. */
 static uint32_t native_word_cmov(unsigned cond,unsigned seed,uint32_t dst,uint32_t src){
- unsigned ah=2|(seed&1)|((seed>>4&1)<<2)|((seed>>5&1)<<4)|((seed>>1&1)<<6)|((seed>>2&1)<<7);
+ unsigned ah=2|(seed&1)|((seed>>4&1)<<2)|((seed>>5&1)<<4)|((seed>>1&1)<<6)|((seed>>2&1)<<7),ax=ah<<8;
  unsigned char of=seed>>3&1;
- #define NATIVE_CMOV(n,op) case n: __asm__ volatile("addb $127,%[of]\n\tsahf\n\tcmov" op " %w[src],%w[dst]" : [dst] "+r"(dst),[of] "+&q"(of) : [src] "r"(src),"a"(ah<<8) : "cc"); break
+ #define NATIVE_CMOV(n,op) case n: __asm__ volatile("addb $127,%[of]\n\tsahf\n\tcmov" op " %w[src],%w[dst]\n\tseto %[of]\n\tlahf" : [dst] "+r"(dst),[of] "+&q"(of),"+&a"(ax) : [src] "r"(src) : "cc"); break
  switch(cond){
  NATIVE_CMOV(0,"o");NATIVE_CMOV(1,"no");NATIVE_CMOV(2,"b");NATIVE_CMOV(3,"ae");
  NATIVE_CMOV(4,"e");NATIVE_CMOV(5,"ne");NATIVE_CMOV(6,"be");NATIVE_CMOV(7,"a");
@@ -867,6 +867,7 @@ static uint32_t native_word_cmov(unsigned cond,unsigned seed,uint32_t dst,uint32
  default: assert(0);
  }
  #undef NATIVE_CMOV
+ assert(((ax>>8)&0xd5)==(ah&0xd5)&&of==(seed>>3&1));
  return dst;
 }
 #endif
