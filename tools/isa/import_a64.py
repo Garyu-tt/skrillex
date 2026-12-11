@@ -11,7 +11,7 @@ from pathlib import Path
 import subprocess
 
 def canonical(value):
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode()
 
 def ruled_out(condition, excluded):
     """Prove a predicate false using only explicit profile exclusions."""
@@ -56,6 +56,8 @@ def fixed_bits(encodings):
 
 
 def inventory(document, profile):
+    # The direct API must reject non-JSON profile numbers just like the CLI.
+    canonical(profile)
     if document.get("_type") != "Instruction.Instructions":
         raise ValueError("unexpected AARCHMRS schema")
     roots = [node for node in document["instructions"] if node.get("name") == "A64"]
