@@ -855,10 +855,9 @@ static void x87_fidiv_memory_fixture(void){
 /* FXSAVE exposes physical tag occupancy and the architectural TOP in FSW. */
 typedef struct { _Alignas(16) unsigned char bytes[512]; } X87FxArea;
 static void compare_native_reset(unsigned init, unsigned top, unsigned tags,
-                                 uint16_t status){
+                                 uint16_t status, uint16_t control){
  X87FxArea input, original, after;
  __asm__ volatile("fxsave64 %0" : "=m"(input));
- uint16_t control=0x027f;
  status=(uint16_t)((status&~0x3800u)|(top<<11));
  memcpy(input.bytes,&control,2);
  memcpy(input.bytes+2,&status,2);
@@ -879,23 +878,33 @@ static void compare_native_reset(unsigned init, unsigned top, unsigned tags,
 /* FNINIT resets modeled x87 metadata; FNCLEX clears only exception bits. */
 static void x87_reset_fixture(void){
  static const uint16_t seeds[]={0,0xffff,0x8080,0x7f00};
+ /* Valid precision and rounding modes; vary exception masks only on clean status. */
+ static const unsigned precision[]={0,2,3};
  double saved_fp[8];memcpy(saved_fp,fp,sizeof fp);
  unsigned saved_top=fp_top,saved_mask=fp_mask;
  uint16_t saved_control=fp_control,saved_status=fp_status;
  for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)
- for(unsigned j=0;j<4;j++)for(unsigned init=0;init<2;init++){
+ for(unsigned j=0;j<10;j++)for(unsigned init=0;init<2;init++)
+ for(unsigned pc=0;pc<3;pc++)for(unsigned rc=0;rc<4;rc++)
+ /* All 64 masks on clean status at representative empty/full and TOP boundaries. */
+ for(unsigned em=(j==0&&(mask==0||mask==255)&&(top==0||top==7))?0:63;em<64;em++){
+  /* Seed each pending unmasked exception at representative TOP/tag boundaries. */
+  if(j>=4&&((top!=0&&top!=7)||(mask!=0&&mask!=255)))continue;
+  uint16_t seed=j>=4?(uint16_t)(0x8080u|(1u<<(j-4))):seeds[j];
+  unsigned exception_mask=j>=4?(63u^(1u<<(j-4))):em;
+  uint16_t control=(uint16_t)(0x0040u|exception_mask|(precision[pc]<<8)|(rc<<10));
   uint8_t code[]={0xdb,(uint8_t)(init?0xe3:0xe2)};
   static const uint64_t bits[]={UINT64_C(0),UINT64_C(0x8000000000000000),UINT64_C(0x7ff8000000000042),UINT64_C(0xfff80000000000a5),UINT64_C(0x7ff0000000000000),UINT64_C(0xfff0000000000000),UINT64_C(1),UINT64_C(0x3ff0000000000000)};
   _Static_assert(sizeof bits==sizeof fp,"binary64 storage");
-  memcpy(fp,bits,sizeof fp);fp_top=top;fp_mask=mask;fp_status=seeds[j];fp_control=0x027f;
+  memcpy(fp,bits,sizeof fp);fp_top=top;fp_mask=mask;fp_status=seed;fp_control=control;
   base=0x400000;image=code;size=sizeof code;ip=base;fault=0;
   assert(step()&&!fault&&ip==base+2);
   if(init){assert(fp_top==0&&fp_mask==0&&fp_status==0&&fp_control==0x037f);}
   else{
-   assert(fp_top==top&&fp_mask==mask&&fp_status==(uint16_t)(seeds[j]&0x7f00u)&&fp_control==0x027f);
+   assert(fp_top==top&&fp_mask==mask&&fp_status==(uint16_t)(seed&0x7f00u)&&fp_control==control);
   }
 #if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
-  compare_native_reset(init,top,mask,seeds[j]);
+  compare_native_reset(init,top,mask,seed,control);
 #endif
   /* FNINIT marks tags empty but does not overwrite physical register data. */
   assert(!memcmp(fp,bits,sizeof fp));
