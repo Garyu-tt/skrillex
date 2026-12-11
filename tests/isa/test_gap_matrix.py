@@ -8,7 +8,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from tools.isa.gaps import build_gap_matrix
-from tools.isa.xed_model import XedFormatError
+from tools.isa.xed_model import XedFormatError, require_source_lock
 
 
 class GapMatrixTests(unittest.TestCase):
@@ -52,6 +52,19 @@ class GapMatrixTests(unittest.TestCase):
         self.support["forms"]["unknown"] = {}
         with self.assertRaisesRegex(XedFormatError, "unknown form IDs"):
             build_gap_matrix(self.catalog, self.support, ROOT)
+
+
+    def test_source_lock_scope_rejects_every_wrong_json_type(self):
+        path = Path("lock.json")
+        source = {"name": "intel-xed", "url": "https://example.invalid/xed",
+                  "revision": "a" * 40, "license": "Apache-2.0"}
+        for invalid in (None, True, 1, 1.0, "", " base", "ALL", [], {}, ["base"], {"scope": "all"}):
+            with self.subTest(invalid=invalid):
+                with self.assertRaisesRegex(XedFormatError, r"lock\.json: default_scope must be base or all"):
+                    require_source_lock(dict(source, default_scope=invalid), path)
+        for valid in ("base", "all"):
+            lock = dict(source, default_scope=valid)
+            self.assertEqual(require_source_lock(lock, path), lock)
 
 
 if __name__ == "__main__":
