@@ -159,4 +159,67 @@ with tempfile.TemporaryDirectory() as tmp:
                 raise AssertionError("descriptor mismatch accepted")
             close.assert_called_once()
         assert source.read_bytes() == raw and not target.exists()
+# Input descriptor failures must never reach output creation, even with an
+# existing recovery artifact. Release only the descriptor that was acquired.
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    source, existing, fresh = root / "raw.bin", root / "existing.bin", root / "fresh.bin"
+    source.write_bytes(raw)
+    existing.write_bytes(b"recovery fixture")
+    real_open, real_fstat, real_close = os.open, os.fstat, os.close
+    for stage in ("open", "fstat", "fdopen", "read"):
+        for target in (existing, fresh):
+            acquired = []
+            def tracked_open(path, flags, *args, **kwargs):
+                if stage == "open":
+                    raise OSError("injected input failure")
+                fd = real_open(path, flags, *args, **kwargs)
+                acquired.append(fd)
+                return fd
+            def tracked_fstat(fd):
+                if stage == "fstat":
+                    raise OSError("injected input failure")
+                return real_fstat(fd)
+            class FailedReader:
+                def __enter__(self):
+                    return self
+                def __exit__(self, *args):
+                    return False
+                def read(self, size):
+                    assert size == m.MAX_PAYLOAD - len(m.SLOT) + 1
+                    raise OSError("injected input failure")
+            def failed_fdopen(fd, mode, *, closefd):
+                assert fd == acquired[0] and mode == "rb" and closefd is False
+                if stage == "fdopen":
+                    raise OSError("injected input failure")
+                assert stage == "read"
+                return FailedReader()
+            stderr = io.StringIO()
+            with patch.object(m.os, "open", tracked_open), patch.object(m.os, "fstat", tracked_fstat), \
+                 patch.object(m.os, "fdopen", failed_fdopen), patch.object(m.os, "close", wraps=real_close) as closed, \
+                 patch.object(sys, "argv", [spec.origin, str(source), str(target)]), redirect_stderr(stderr):
+                try:
+                    m.main()
+                except SystemExit as exc:
+                    assert exc.code == 2 and "injected input failure" in stderr.getvalue()
+                else:
+                    raise AssertionError("input failure reported success")
+                if stage == "open":
+                    assert not acquired
+                    closed.assert_not_called()
+                else:
+                    assert len(acquired) == 1
+                    closed.assert_called_once_with(acquired[0])
+            for fd in acquired:
+                try:
+                    real_fstat(fd)
+                except OSError as exc:
+                    import errno
+                    assert exc.errno == errno.EBADF
+                else:
+                    raise AssertionError("input descriptor leaked")
+            assert source.read_bytes() == raw and existing.read_bytes() == b"recovery fixture" and not fresh.exists()
+    with patch.object(sys, "argv", [spec.origin, str(source), str(fresh)]):
+        m.main()
+    assert fresh.read_bytes() == m.pack(raw)
 print("Exoboot launcher packaging: PASS")
