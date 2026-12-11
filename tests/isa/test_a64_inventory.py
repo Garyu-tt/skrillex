@@ -135,6 +135,34 @@ class A64Tests(unittest.TestCase):
         self.assertEqual(fixed_bits([{"values": []}]), {"mask": 0, "value": 0})
         self.assertEqual(inventory(fixture(), {}), expected)
 
+    def test_encoding_field_members_have_controlled_errors(self):
+        from copy import deepcopy
+        field = {"range": {"start": 31, "width": 1}, "value": {"value": "'1'"},
+                 "should_be_mask": {"value": "'0'"}}
+        expected = inventory(fixture(), {})
+        for key in field:
+            for bad in (None, False, 1, "", [], {}):
+                with self.subTest(key=key, bad=bad):
+                    candidate = deepcopy(field)
+                    candidate[key] = bad
+                    encoding = {"values": [candidate]}
+                    with self.assertRaisesRegex(ValueError, "invalid A64 encoding"):
+                        fixed_bits([encoding])
+                    for depth in range(3):
+                        doc = fixture()
+                        node = doc["instructions"][0]
+                        for _ in range(depth):
+                            node = node["children"][0]
+                        node["encoding"] = encoding
+                        with self.assertRaisesRegex(ValueError, "invalid A64 encoding"):
+                            inventory(doc, {})
+            candidate = deepcopy(field)
+            del candidate[key]
+            with self.assertRaisesRegex(ValueError, "invalid A64 encoding"):
+                fixed_bits([{"values": [candidate]}])
+        self.assertEqual(fixed_bits([{"values": [field]}]), {"mask": 0x80000000, "value": 0x80000000})
+        self.assertEqual(inventory(fixture(), {}), expected)
+
     def test_children_must_be_lists_of_objects(self):
         expected = inventory(fixture(), {})
         for depth in range(3):
