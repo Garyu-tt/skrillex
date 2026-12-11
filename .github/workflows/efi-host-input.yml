@@ -1,0 +1,57 @@
+name: Self-contained AMD64 EFI host suite
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/efi-host-input.yml'
+      - 'Makefile'
+      - 'experiments/efi_host/**'
+      - 'include/skrillex/efi_pages.h'
+      - 'source/efi_pages.c'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  efi-host-input:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify generated and explicit control paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          as --version | sed -n '1p'
+          objcopy --version | sed -n '1p'
+          timeout 180 make -s -j2 BUILD_DIR=build-ci check-efi-host-input
+          fixture=$(mktemp)
+          trap 'rm -f -- "$fixture"' EXIT
+          python3 -B - "$fixture" <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "experiments/efi_host")
+          from test_input import minimal_control
+          Path(sys.argv[1]).write_bytes(minimal_control())
+          PY
+          timeout 45 python3 -B experiments/efi_host/test_input.py build-ci/efi-host "$fixture"
+
+  efi-host-input-aarch64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install AArch64 cross toolchain and QEMU user-mode
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user
+      - name: Exercise the same AMD64 EFI fixtures through the AArch64 host binary
+        env:
+          SKRILLEX_EFI_HOST_EXECUTOR: /usr/bin/qemu-aarch64
+        run: |
+          timeout 300 make -s -j2 BUILD_DIR=build-ci-arm64 CC=aarch64-linux-gnu-gcc LDFLAGS=-static check-efi-host-input
