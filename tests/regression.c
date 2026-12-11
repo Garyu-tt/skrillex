@@ -883,6 +883,22 @@ static void word_lea_fixture(void){
     assert(!ok&&!!fault==(cut<n)&&!memcmp(r,orig,sizeof r));
     if(cut<n)assert(ip==base);
     assert(steps==before_steps&&trace_count==before_trace&&!memcmp(history,trace_ring,sizeof history));
+    if(cut<n){
+     /* Retry the same truncated instruction without repairing IP or registers. */
+     fault=0;ok=step();
+     assert(!ok&&fault&&ip==base&&!memcmp(r,orig,sizeof r));
+     assert(cflag==seed&&zflag==seed&&sflag==seed&&oflag==seed&&pflag==seed&&aflag==seed&&dflag==seed);
+     assert(steps==before_steps&&trace_count==before_trace&&!memcmp(history,trace_ring,sizeof history));
+     if(form!=6){
+      /* Only make the missing bytes available, then retire exactly once. */
+      size=n;fault=0;ok=step();
+      assert(ok&&!fault&&ip==base+n&&!memcmp(r,expected,sizeof r));
+      assert(cflag==seed&&zflag==seed&&sflag==seed&&oflag==seed&&pflag==seed&&aflag==seed&&dflag==seed);
+      assert(steps==before_steps+1&&trace_count==before_trace+1);
+      history[before_trace%TRACE_LEN]=(TraceEntry){base,base+n,0x8d,seed?15u:0u};
+      assert(!memcmp(history,trace_ring,sizeof history));
+     }
+    }
    }else{
     assert(ok&&!fault&&ip==base+n&&!memcmp(r,expected,sizeof r));
     assert(steps==before_steps+1&&trace_count==before_trace+1);
