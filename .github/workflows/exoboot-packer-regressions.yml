@@ -1,0 +1,25 @@
+name: Exoboot packer regressions
+on:
+  push:
+    branches: ['fix/exoboot-*']
+    paths:
+      - '.github/workflows/exoboot-packer-regressions.yml'
+      - 'tools/exoboot/pack_launcher.py'
+      - 'tests/exoboot_pack_regression.py'
+  pull_request:
+    branches: ['fix/exoboot-*']
+    paths:
+      - '.github/workflows/exoboot-packer-regressions.yml'
+      - 'tools/exoboot/pack_launcher.py'
+      - 'tests/exoboot_pack_regression.py'
+permissions:
+  contents: read
+jobs:
+  packer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: /usr/bin/python3 tests/exoboot_pack_regression.py
