@@ -98,7 +98,10 @@ def inventory(document, profile):
                             {"children","encoding","condition","assembly","assertions"}},
                          "target_state":("excluded" if any(ruled_out(c, excluded) for c in constraints)
                                          else "unclassified")})
-        for child in node.get("children", []):
+        children = node.get("children", [])
+        if not isinstance(children, list) or any(not isinstance(child, dict) for child in children):
+            raise ValueError("invalid A64 children")
+        for child in children:
             walk(child,path,constraints,encodings,operation)
     walk(roots[0],[],[],[],None)
     if not rows:
