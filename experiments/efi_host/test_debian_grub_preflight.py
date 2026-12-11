@@ -109,7 +109,7 @@ def check_failed_seal_closes_fd():
 
 @contextmanager
 def guard_image_access(image):
-    """Record even unsuccessful or swallowed probes of the image path."""
+    """Record attempts to access the image or spawn a verifier before CA acceptance."""
     target = os.path.abspath(image)
     attempts = []
 
@@ -121,7 +121,12 @@ def guard_image_access(image):
             return original(*args, **kwargs)
         return guarded
 
+    def reject_child(*args, **kwargs):
+        attempts.append("subprocess.Popen")
+        raise AssertionError("child process started before CA rejection")
+
     with ExitStack() as stack:
+        stack.enter_context(patch.object(subprocess, "Popen", side_effect=reject_child))
         for module, names in (
             (os, ("stat", "lstat", "open", "access", "readlink", "listdir", "scandir")),
             (builtins, ("open",)), (io, ("open",)),
@@ -131,7 +136,7 @@ def guard_image_access(image):
         try:
             yield
         finally:
-            assert not attempts, f"image path accessed before CA rejection: {attempts}"
+            assert not attempts, f"image or child accessed before CA rejection: {attempts}"
 
 
 def main(image, ca, map_only=False, large_arena=False, first_entry=False, extended_entry=False, next_service=False):
