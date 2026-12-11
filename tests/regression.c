@@ -834,8 +834,16 @@ static uint64_t native_x87_sign(uint64_t input,unsigned abs_op){
 #endif
 static void x87_sign_fixture(void){
  const uint64_t sign=UINT64_C(1)<<63;
- const uint64_t magnitudes[]={0,1,UINT64_C(0x0010000000000000),UINT64_C(0x3ff0000000000000),UINT64_C(0x7fefffffffffffff),
+ const uint64_t edges[]={0,1,UINT64_C(0x0010000000000000),UINT64_C(0x3ff0000000000000),UINT64_C(0x7fefffffffffffff),
   UINT64_C(0x7ff0000000000000),UINT64_C(0x7ff8000000001234),UINT64_C(0x7ff0000000005678)};
+ // Exercise every individual fraction bit at low, middle and high normal exponents.
+ const uint64_t exponents[]={UINT64_C(0x0010000000000000),UINT64_C(0x3ff0000000000000),UINT64_C(0x7fe0000000000000)};
+ uint64_t magnitudes[sizeof edges/sizeof edges[0]+52*(sizeof exponents/sizeof exponents[0])];
+ memcpy(magnitudes,edges,sizeof edges);
+ size_t n=sizeof edges/sizeof edges[0];
+ for(size_t e=0;e<sizeof exponents/sizeof exponents[0];e++)
+  for(unsigned bit=0;bit<52;bit++)magnitudes[n++]=exponents[e]|(UINT64_C(1)<<bit);
+ assert(n==sizeof magnitudes/sizeof magnitudes[0]);
  uint8_t code[]={0xd9,0xe0};
  image=code;base=0x400000;size=sizeof code;
  for(unsigned op=0;op<2;op++)for(unsigned top=0;top<8;top++)
