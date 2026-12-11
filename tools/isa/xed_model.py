@@ -169,7 +169,7 @@ def _modrm_domains(tokens: list[str]) -> dict[str, list[int]] | None:
         return None
     domains = {name: set(range(limit)) for name, (limit, _) in _MODRM_FIELDS.items()}
     for token in tokens:
-        if not re.match(r"^(?:MOD|REG|RM)(?:\[|!?=)", token):
+        if not re.match(r"^(?:MOD|REG|RM)(?:\[|[!<>=])", token):
             continue
         match = _MODRM_TOKEN.fullmatch(token)
         if match is None:
