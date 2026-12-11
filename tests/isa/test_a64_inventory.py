@@ -1324,3 +1324,55 @@ class AluCatalogTests(unittest.TestCase):
                                 else:
                                     os.close(fd)
                         self.assertEqual(reader(path), expected)
+
+    def test_oracle_readers_refuse_short_reads_with_unchanged_metadata(self):
+        import errno
+        import os
+        from contextlib import contextmanager
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from check_a64_alu_catalog import (cases, file_metadata, read_catalog_text,
+                                            read_fixture_bytes)
+        bound = 4 * len(list(cases())) + 1
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'input'
+            for reader in (read_fixture_bytes, read_catalog_text):
+                for size in (1, bound - 1, bound, bound + 1):
+                    with self.subTest(reader=reader.__name__, size=size):
+                        path.write_bytes(b'x' * size)
+                        before = file_metadata(path.stat())
+                        expected = (b'x' * min(size, bound) if reader is read_fixture_bytes
+                                    else 'x' * size)
+                        real_fdopen = os.fdopen
+                        owned = []
+
+                        @contextmanager
+                        def short_stream(fd, *args, **kwargs):
+                            owned.append(fd)
+                            with real_fdopen(fd, *args, **kwargs) as stream:
+                                class ShortRead:
+                                    def read(self, limit):
+                                        data = stream.read(limit)
+                                        return data[:-1]
+                                yield ShortRead()
+
+                        try:
+                            with patch('os.fdopen', side_effect=short_stream):
+                                with self.assertRaisesRegex(ValueError, 'changed during read'):
+                                    reader(path)
+                            self.assertEqual(file_metadata(path.stat()), before)
+                            self.assertEqual(len(owned), 1)
+                            with self.assertRaises(OSError) as closed:
+                                os.fstat(owned[0])
+                            self.assertEqual(closed.exception.errno, errno.EBADF)
+                        finally:
+                            for fd in owned:
+                                try:
+                                    os.fstat(fd)
+                                except OSError as error:
+                                    if error.errno != errno.EBADF:
+                                        raise
+                                else:
+                                    os.close(fd)
+                        self.assertEqual(reader(path), expected)
