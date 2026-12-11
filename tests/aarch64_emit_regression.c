@@ -1806,12 +1806,20 @@ static void scalar_move_wide_register_budget(void) {
             memset(code, 0xa5, sizeof code);
             assert(skr_aarch64_emit(&program, NULL, 0, &result) == SKR_AARCH64_EMIT_OK);
             assert(result.code_size == required);
-            assert(skr_aarch64_emit(&program, code, required - 1, &result) ==
-                   SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
-            assert(result.code_size == required);
-            for (size_t i = 0; i < sizeof code; ++i) assert(code[i] == 0xa5);
+            assert(result.instruction_count == required / 4);
+            /* As in the single-constant fixture, every undersized capacity
+             * must fail before emission, even at instruction boundaries. */
+            for (size_t capacity = 0; capacity < required; ++capacity) {
+                memset(code, 0xa5, sizeof code);
+                assert(skr_aarch64_emit(&program, code, capacity, &result) ==
+                       SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
+                assert(result.code_size == required);
+                assert(result.instruction_count == required / 4);
+                for (size_t i = 0; i < sizeof code; ++i) assert(code[i] == 0xa5);
+            }
             assert(skr_aarch64_emit(&program, code, required, &result) == SKR_AARCH64_EMIT_OK);
             assert(result.code_size == required);
+            assert(result.instruction_count == required / 4);
             size_t offset = 0;
             for (unsigned reg = 1; reg <= SKR_AARCH64_MAX_SSA_VALUES; ++reg) {
                 unsigned moves = lengths[reg - 1];
