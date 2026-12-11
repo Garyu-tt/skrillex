@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Check ADD and lane insert/extract prefix metadata against GNU as VEX and EVEX bytes."""
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -35,6 +36,16 @@ def vectors():
 
 
 def verify(forms):
+    # IDs are printed as whitespace-separated evidence tokens. Validate the
+    # full inventory before matching so even an unselected duplicate is refused.
+    identities = set()
+    for form in forms:
+        identity = form.get("id")
+        if type(identity) is not str or not re.fullmatch(r"[A-Za-z0-9:_-]{1,128}", identity):
+            raise ValueError("invalid catalog form ID")
+        if identity in identities:
+            raise ValueError("duplicate catalog form ID")
+        identities.add(identity)
     cases = list(vectors())
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
