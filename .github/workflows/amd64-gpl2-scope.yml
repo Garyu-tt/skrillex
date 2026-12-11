@@ -32,15 +32,19 @@ jobs:
           print("Historical transition: 34/34 exact SPDX-only changes; current closure: 34/34 GPLv2-compatible")
           PY
       - run: |
-          make -j2 build/machine build/x64-lift build/translated-x64 build/x64-aot build/x64-paged build/x64-system-cr3 build/x64-system-stack build/x64-cpuid build/x64-system-cpuid build/pe64-image
-          for t in machine x64-lift translated-x64 x64-aot x64-paged x64-system-cr3 x64-system-stack x64-cpuid x64-system-cpuid pe64-image; do
+          make -j2 build/machine build/x64-lift build/translated-x64 build/x64-aot build/x64-paged build/x64-system-cr3 build/x64-system-stack build/x64-cpuid build/x64-system-cpuid build/x64-system-mmu-controls build/pe64-image
+          for t in machine x64-lift translated-x64 x64-aot x64-paged x64-system-cr3 x64-system-stack x64-cpuid x64-system-cpuid x64-system-mmu-controls pe64-image; do
             "build/$t"
           done
-      - name: AArch64 system stack and paged regression
+      - name: AArch64 stack, paged and MMU controls regression
+        shell: bash
         run: |
+          set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y gcc-aarch64-linux-gnu qemu-user
-          make -j2 CROSS_CC=aarch64-linux-gnu-gcc build/aarch64/x64-system-stack build/aarch64/x64-paged build/aarch64/x64-system-cpuid
+          make -j2 CROSS_CC=aarch64-linux-gnu-gcc build/aarch64/x64-system-stack build/aarch64/x64-paged build/aarch64/x64-system-cpuid build/aarch64/x64-system-mmu-controls
           qemu-aarch64 build/aarch64/x64-system-stack
           qemu-aarch64 build/aarch64/x64-paged
           qemu-aarch64 build/aarch64/x64-system-cpuid
+          qemu-aarch64 build/aarch64/x64-system-mmu-controls | tee "$RUNNER_TEMP/mmu-aarch64.log"
+          grep -Fx 'AMD64 system -> AArch64 -> guest CR0.WP and EFER.NXE: PASS' "$RUNNER_TEMP/mmu-aarch64.log"
