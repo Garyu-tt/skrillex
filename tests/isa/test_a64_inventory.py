@@ -1382,3 +1382,67 @@ class AluCatalogTests(unittest.TestCase):
                         verify({'forms': rows[:index] + [changed] + rows[index+1:]}, binary, binary)
                     self.assertEqual(out.getvalue(), '')
                 accepted()
+
+    def test_oracle_rejects_inconsistent_read_length_with_unchanged_metadata(self):
+        import errno
+        import os
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from check_a64_alu_catalog import read_catalog_text, read_fixture_bytes
+
+        # The descriptor is real; only the stream result is fault-injected.
+        # Stable stat snapshots alone cannot establish a complete bounded read.
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'input'
+            for reader, diagnostic in ((read_fixture_bytes, 'ALU fixture changed during read'),
+                                       (read_catalog_text, 'ALU catalog changed during read')):
+                for size in (1, 40, 41, 64):
+                    data = b'x' * size
+                    path.write_bytes(data)
+                    expected = data[:41] if reader is read_fixture_bytes else data.decode('ascii')
+                    for delta in (-1, 1):
+                        with self.subTest(reader=reader.__name__, size=size, delta=delta):
+                            real_open, real_fdopen = os.open, os.fdopen
+                            owned = []
+
+                            def opened(*args, **kwargs):
+                                fd = real_open(*args, **kwargs)
+                                owned.append(fd)
+                                return fd
+
+                            def wrapped(*args, **kwargs):
+                                class Stream:
+                                    def __enter__(self):
+                                        self.stream = real_fdopen(*args, **kwargs)
+                                        return self
+
+                                    def __exit__(self, *exc):
+                                        self.stream.close()
+
+                                    def read(self, limit):
+                                        actual = self.stream.read(limit)
+                                        return actual[:-1] if delta < 0 else actual + b'x'
+
+                                return Stream()
+
+                            try:
+                                with patch('os.open', side_effect=opened), \
+                                        patch('os.fdopen', side_effect=wrapped):
+                                    with self.assertRaisesRegex(ValueError, diagnostic):
+                                        reader(path)
+                                self.assertEqual(len(owned), 1)
+                                with self.assertRaises(OSError) as closed:
+                                    os.fstat(owned[0])
+                                self.assertEqual(closed.exception.errno, errno.EBADF)
+                            finally:
+                                for fd in owned:
+                                    try:
+                                        os.fstat(fd)
+                                    except OSError as error:
+                                        if error.errno != errno.EBADF:
+                                            raise
+                                    else:
+                                        os.close(fd)
+                            self.assertEqual(path.read_bytes(), data)
+                            self.assertEqual(reader(path), expected)
