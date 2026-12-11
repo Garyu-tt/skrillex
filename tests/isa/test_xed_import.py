@@ -124,6 +124,27 @@ class XedParserTests(unittest.TestCase):
                 [expected for _, expected in ordered],
             )
 
+    def test_modrm_capture_survives_continuations_without_leaking(self):
+        source = "\n".join([
+            "{", "ICLASS: FIRST", "PATTERN: 0x0F " + "\\",
+            "# MOD[0b11] REG=0 must not enter the continued pattern",
+            "0xC0 MOD[mm] " + "\\", "REG=5 RM!=4",
+            "PATTERN: 0x0F 0xC0 MOD=3", "}",
+            "{", "ICLASS: SECOND", "PATTERN: 0x0F 0xC0 REG=5", "}", "",
+        ])
+        records = parse_records(source, "continued.txt")
+        self.assertEqual(len(records), 2)
+        first, second = [normalize_record(record, REVISION) for record in records]
+        self.assertEqual([p["raw"] for p in first["patterns"]], [
+            "0x0F 0xC0 MOD[mm] REG=5 RM!=4", "0x0F 0xC0 MOD=3",
+        ])
+        self.assertEqual([p["literal_bytes"] for p in first["patterns"] + second["patterns"]],
+                         [["0X0F", "0XC0"]] * 3)
+        self.assertEqual([p["modrm_domains"] for p in first["patterns"] + second["patterns"]], [
+            {"MOD": [0, 1, 2, 3], "REG": [5], "RM": [0, 1, 2, 3, 5, 6, 7]},
+            None, None,
+        ])
+
     def test_missing_iform_is_explicit(self) -> None:
         form = normalize_record(self.records[2], REVISION)
         assert form is not None
