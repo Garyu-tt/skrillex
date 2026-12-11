@@ -34,11 +34,23 @@ def vectors():
                        False, memory, 0xc4, 0, opcode, expected_w)
 
 
+def assembly_source(cases):
+    # The fixed operands never require SIB/displacement. Assert length before
+    # padding: a zero byte inside the instruction slot is otherwise ambiguous.
+    lines = [".text"]
+    for index, (asm, _, _, _, _, prefix, _, _, expected_w) in enumerate(cases):
+        length = {0xc5: 2, 0xc4: 3, 0x62: 4}[prefix] + 2 + int(expected_w is not None)
+        lines.extend(("1:", asm, f".if (. - 1b) != {length}",
+                      f'.error "unexpected instruction length in vector case {index}"',
+                      ".endif", ".balign 16,0"))
+    return "\n".join(lines) + "\n"
+
+
 def verify(forms):
     cases = list(vectors())
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
-        assembly = ".text\n" + "".join(asm + "\n.balign 16,0\n" for asm, *_ in cases)
+        assembly = assembly_source(cases)
         subprocess.run(["as", "--64", "-o", root / "oracle.o", "-"], input=assembly,
                        text=True, check=True)
         subprocess.run(["objcopy", "-O", "binary", "-j", ".text", root / "oracle.o",
