@@ -87,8 +87,18 @@ static void carry_alu_wide_matrix(void){
  unsigned old[]={zflag,sflag,cflag,oflag,pflag,aflag,dflag};
  for(unsigned width=16;width<=32;width*=2){
   uint32_t mask=width==16?UINT32_C(0xffff):UINT32_MAX,sign=UINT32_C(1)<<(width-1);
-  uint32_t values[]={0,1,0xe,0xf,0x10,0x7f,0x80,0xff,0x100,0x7fff,0x8000,sign-1,sign,sign+1,mask-1,mask};
-  for(unsigned g=2;g<=3;g++)for(unsigned i=0;i<sizeof values/sizeof values[0];i++)for(unsigned j=0;j<sizeof values/sizeof values[0];j++)for(unsigned carry=0;carry<2;carry++){
+  uint32_t values[16+4*32]={0,1,0xe,0xf,0x10,0x7f,0x80,0xff,0x100,0x7fff,0x8000,sign-1,sign,sign+1,mask-1,mask};
+  unsigned nvalues=16;
+  /* Exercise carry/borrow propagation and its interruption at every bit. */
+  for(unsigned bit=0;bit<width;bit++){
+   uint32_t one=UINT32_C(1)<<bit,low=one-1;
+   uint32_t patterns[]={one,low,mask^one,mask^low};
+   for(unsigned k=0;k<sizeof patterns/sizeof patterns[0];k++){
+    unsigned j=0;while(j<nvalues&&values[j]!=patterns[k])j++;
+    if(j==nvalues){assert(nvalues<sizeof values/sizeof values[0]);values[nvalues++]=patterns[k];}
+   }
+  }
+  for(unsigned g=2;g<=3;g++)for(unsigned i=0;i<nvalues;i++)for(unsigned j=0;j<nvalues;j++)for(unsigned carry=0;carry<2;carry++){
    uint32_t a=values[i],b=values[j];
    int64_t sa=(int64_t)a-(a&sign?((int64_t)mask+1):0),sb=(int64_t)b-(b&sign?((int64_t)mask+1):0);
    int64_t raw=g==2?(int64_t)a+b+carry:(int64_t)a-b-carry;
