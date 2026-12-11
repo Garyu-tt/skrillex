@@ -465,5 +465,77 @@ class VectorOutputTest(unittest.TestCase):
                     self.assertEqual(retry.stdout, good.stdout)
 
 
+    def test_pattern_tokens_require_split_string_lists(self):
+        from copy import deepcopy
+        import json
+
+        forms = synthetic_forms()
+        good = StringIO()
+        with redirect_stdout(good):
+            verify(forms)
+        tokens = forms[-1]["patterns"][0]["tokens"]
+        mutants = [" ".join(tokens), {t: True for t in tokens}, None, 0,
+                   tokens + [None], tokens + [False], tokens + [1],
+                   tokens + [[]], tokens + [{}], tokens + [""],
+                   tokens + ["two tokens"], tokens + ["\t"], tokens + ["\u00a0"]]
+        for mutant in mutants:
+            with self.subTest(mutant=repr(mutant)):
+                changed = deepcopy(forms)
+                changed[-1]["patterns"][0]["tokens"] = mutant
+                bad = StringIO()
+                with redirect_stdout(bad), self.assertRaisesRegex(ValueError, "invalid catalog pattern tokens"):
+                    verify(json.loads(json.dumps(changed)))
+                self.assertEqual(bad.getvalue(), "")
+        changed = deepcopy(forms)
+        del changed[-1]["patterns"][0]["tokens"]
+        bad = StringIO()
+        with redirect_stdout(bad), self.assertRaisesRegex(ValueError, "invalid catalog pattern tokens"):
+            verify(changed)
+        self.assertEqual(bad.getvalue(), "")
+        # The importer uses raw.split(): irrelevant empty lists are allowed,
+        # but malformed tokens in unselected forms must not be ignored.
+        changed = deepcopy(forms)
+        changed.append({"id": "unselected", "iclass": "OTHER", "patterns": [{"tokens": [None]}]})
+        bad = StringIO()
+        with redirect_stdout(bad), self.assertRaisesRegex(ValueError, "invalid catalog pattern tokens"):
+            verify(changed)
+        self.assertEqual(bad.getvalue(), "")
+        changed[-1]["patterns"][0]["tokens"] = []
+        for control in (changed, forms):
+            retry = StringIO()
+            with redirect_stdout(retry):
+                verify(control)
+            self.assertEqual(retry.getvalue(), good.getvalue())
+        self.assertEqual(len(good.getvalue().splitlines()), len(list(vectors())))
+
+
+
+    def test_catalog_container_shapes_before_assembly(self):
+        from unittest.mock import patch
+
+        forms = synthetic_forms()
+        invalid = [None, False, 0, {}, ""]
+        invalid += [forms + [v] for v in (None, False, 0, [], "x")]
+        invalid += [forms + [{"id": "unselected", "iclass": "OTHER", "patterns": v}]
+                    for v in (None, False, 0, {}, "", {"tokens": []}, "tokens",
+                              [None], [False], [0], [[]], ["token"])]
+        invalid.append(forms + [{"id": "unselected", "iclass": "OTHER"}])
+        for mutant in invalid:
+            with self.subTest(mutant=repr(mutant)[-100:]):
+                bad = StringIO()
+                with patch("check_vector_prefix_bytes.subprocess.run") as run:
+                    with redirect_stdout(bad), self.assertRaisesRegex(ValueError, "invalid catalog form|invalid catalog patterns"):
+                        verify(mutant)
+                    run.assert_not_called()
+                self.assertEqual(bad.getvalue(), "")
+        good, retry = StringIO(), StringIO()
+        with redirect_stdout(good):
+            verify(forms)
+        with redirect_stdout(retry):
+            verify(forms + [{"id": "unselected", "iclass": "OTHER", "patterns": []}])
+        self.assertEqual(retry.getvalue(), good.getvalue())
+        self.assertEqual(len(good.getvalue().splitlines()), len(list(vectors())))
+
+
 if __name__ == "__main__":
     unittest.main()
