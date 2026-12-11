@@ -81,19 +81,20 @@ static void direct_branch_fetch_fixture(void){
 static void push_immediate_restart_fixture(void){
  uint8_t code[7],*expected=malloc(STACKSIZE);stack=malloc(STACKSIZE);assert(stack&&expected);image=code;base=0x400000;
  for(unsigned width=2;width<=4;width+=2)for(unsigned short_imm=0;short_imm<2;short_imm++)
- for(unsigned fs=0;fs<2;fs++)for(unsigned seed=0;seed<4;seed++)for(unsigned flags=0;flags<128;flags+=127){
+ for(unsigned fs=0;fs<2;fs++)for(unsigned seed=0;seed<4;seed++)for(unsigned flags=0;flags<128;flags+=127)
+ for(unsigned reverse=0;reverse<(fs&&width==2?2u:1u);reverse++){
   unsigned head=0,n=short_imm?1:width;
-  if(fs)code[head++]=0x64;
-  if(width==2)code[head++]=0x66;
+  if(reverse){code[head++]=0x66;code[head++]=0x64;}
+  else{if(fs)code[head++]=0x64;if(width==2)code[head++]=0x66;}
   unsigned op=short_imm?0x6a:0x68;code[head++]=(uint8_t)op;
   unsigned first=(unsigned[]){0,0x7f,0x80,0xff}[seed];
   for(unsigned i=0;i<n;i++)code[head+i]=(uint8_t)(i?0x40+i:first);
   unsigned len=head+n;
-  for(unsigned scenario=0;scenario<n+2*(width-1)+4;scenario++){
-   unsigned k=scenario<n?0:scenario-n;
-   int failed=scenario<n||k<2*(width-1)+2;
+  for(unsigned scenario=0;scenario<len+2*(width-1)+4;scenario++){
+   unsigned k=scenario<len?0:scenario-len;
+   int failed=scenario<len||k<2*(width-1)+2;
    uint32_t sp=BASESTACK+width;
-   if(scenario>=n){
+   if(scenario>=len){
     if(k<width-1)sp=BASESTACK+1+k;
     else if(k<2*(width-1))sp=BASESTACK+STACKSIZE+1+k-(width-1);
     else if(k==2*(width-1))sp=0;
@@ -106,7 +107,7 @@ static void push_immediate_restart_fixture(void){
    zflag=flags&1;sflag=flags>>1&1;cflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
    TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
    unsigned prior_steps=steps,prior_trace=trace_count;
-   size=scenario<n?head+scenario:len;ip=base;fault=0;
+   size=scenario<len?scenario:len;ip=base;fault=0;
    if(failed){
     assert(!step()&&fault&&ip==base&&!memcmp(before,r,sizeof before)&&!memcmp(stack,expected,STACKSIZE));
     assert(steps==prior_steps&&trace_count==prior_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
