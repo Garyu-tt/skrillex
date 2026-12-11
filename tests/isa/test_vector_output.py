@@ -335,5 +335,33 @@ class VectorOutputTest(unittest.TestCase):
         self.assertEqual(len(good.getvalue().splitlines()), len(list(vectors())))
 
 
+
+    def test_inventory_containers_refuse_before_assembly(self):
+        import json
+        from unittest.mock import patch
+
+        valid = {"id": "unselected", "iclass": "OTHER", "patterns": [{"tokens": []}]}
+        invalid = (None, False, 0, "x", {})
+        cases = [(value, "forms container") for value in invalid]
+        cases += [([valid, value], "form object") for value in (None, False, 0, "x", [])]
+        cases += [([dict(valid, patterns=value)], "patterns container") for value in invalid]
+        cases += [([dict(valid, patterns=[value])], "pattern object")
+                  for value in (None, False, 0, "x", [])]
+        cases.append(([{"id": "missing", "iclass": "OTHER"}], "patterns container"))
+        for value, diagnostic in cases:
+            with self.subTest(value=value), patch("check_vector_prefix_bytes.subprocess.run") as run:
+                out = StringIO()
+                with redirect_stdout(out), self.assertRaisesRegex(ValueError, "invalid catalog " + diagnostic):
+                    verify(json.loads(json.dumps(value)))
+                run.assert_not_called()
+                self.assertEqual(out.getvalue(), "")
+        # Well-formed unselected forms may have no patterns or empty tokens.
+        for forms in ([valid], [dict(valid, patterns=[])], []):
+            with patch("check_vector_prefix_bytes.subprocess.run", side_effect=RuntimeError("assembly boundary")) as run:
+                with self.assertRaisesRegex(RuntimeError, "assembly boundary"):
+                    verify(forms)
+                run.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()
