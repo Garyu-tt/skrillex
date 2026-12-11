@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Check ADD and lane insert/extract prefix metadata against GNU as VEX and EVEX bytes."""
 import json
+import math
 import re
 from pathlib import Path
 import subprocess
@@ -189,6 +190,13 @@ def reject_constant(value):
     raise ValueError("nonstandard catalog JSON constant")
 
 
+def finite_float(value):
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError("nonfinite catalog JSON number")
+    return number
+
+
 if __name__ == "__main__":
     verify(json.loads(Path(sys.argv[1]).read_bytes().decode("utf-8"), object_pairs_hook=unique_object,
-                      parse_constant=reject_constant)["forms"])
+                      parse_constant=reject_constant, parse_float=finite_float)["forms"])
