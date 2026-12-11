@@ -77,6 +77,22 @@ static void direct_branch_fetch_fixture(void){
  }
  image=NULL;size=0;fault=0;
 }
+#if defined(__x86_64__) && defined(__GNUC__)
+/* Address-size override in long mode selects ECX, matching the IA-32 counter. */
+static void native_loop_oracle(unsigned op,unsigned z,uint32_t count,uint32_t expected_count,unsigned expected_taken){
+ unsigned taken,nonzero=!z;
+ #define NATIVE_LOOP(insn) __asm__ volatile("testl %[nz],%[nz]\n\tmovl $0,%[taken]\n\t" insn " 1f\n\tjmp 2f\n1:\tmovl $1,%[taken]\n2:" : "+c"(count),[taken] "=&r"(taken) : [nz] "r"(nonzero) : "cc")
+ switch(op){
+ case 0xe0:NATIVE_LOOP("addr32 loopne");break;
+ case 0xe1:NATIVE_LOOP("addr32 loope");break;
+ case 0xe2:NATIVE_LOOP("addr32 loop");break;
+ case 0xe3:NATIVE_LOOP("jecxz");break;
+ default:assert(0);return;
+ }
+ #undef NATIVE_LOOP
+ assert(count==expected_count&&taken==expected_taken);
+}
+#endif
 /* LOOPNE/LOOPE/LOOP/JECXZ must fetch the displacement before changing ECX. */
 static void loop_fetch_restart_fixture(void){
  uint8_t code[2];image=code;base=0x400000;
@@ -96,6 +112,9 @@ static void loop_fetch_restart_fixture(void){
   size=2;fault=0;
   if(op!=0xe3)expected[1]--;
   int taken=op==0xe3?expected[1]==0:expected[1]!=0&&(op==0xe2||(op==0xe1?z:!z));
+#if defined(__x86_64__) && defined(__GNUC__)
+  native_loop_oracle(op,z,counts[j],expected[1],taken);
+#endif
   uint32_t target=base+2+(taken?(uint32_t)(int32_t)(int8_t)d:0);
   assert(step()&&!fault&&ip==target&&!memcmp(expected,r,sizeof expected));
   assert(steps==old_steps+1&&trace_count==old_trace+1);
