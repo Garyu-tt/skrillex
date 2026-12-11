@@ -6,6 +6,8 @@ import sys
 import tempfile
 from itertools import combinations
 import os
+import errno
+import fcntl
 import io
 import builtins
 from contextlib import contextmanager, ExitStack
@@ -26,6 +28,51 @@ def check_missing_seal_support():
             assert str(error) == "this Python build lacks Linux memfd file sealing"
         else:
             raise AssertionError("missing file sealing was accepted")
+
+
+def check_kernel_seals():
+    payload = b"immutable test snapshot"
+    with sealed_file("seal-control", payload) as stream:
+        fd = stream.fileno()
+        required = (fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW |
+                    fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_SEAL)
+        assert fcntl.fcntl(fd, fcntl.F_GET_SEALS) & required == required
+        for mutate in (lambda: os.pwrite(fd, b"X", 0),
+                       lambda: os.ftruncate(fd, len(payload) - 1),
+                       lambda: os.ftruncate(fd, len(payload) + 1)):
+            try:
+                mutate()
+            except OSError as error:
+                assert error.errno == errno.EPERM
+            else:
+                raise AssertionError("sealed snapshot was mutable")
+        assert stream.tell() == 0 and stream.read() == payload
+
+    # Capture the actual descriptor while forcing the kernel-seal call to fail.
+    created = []
+    create = os.memfd_create
+    def track(*args, **kwargs):
+        fd = create(*args, **kwargs)
+        created.append(fd)
+        return fd
+    failure = OSError(errno.EPERM, "injected seal refusal")
+    with patch("debian_grub_preflight.os.memfd_create", side_effect=track), patch(
+        "debian_grub_preflight.fcntl.fcntl", side_effect=failure,
+    ):
+        try:
+            sealed_file("seal-refusal", payload)
+        except OSError as error:
+            assert error is failure
+        else:
+            raise AssertionError("failed sealing returned a snapshot")
+    assert len(created) == 1
+    try:
+        os.fstat(created[0])
+    except OSError as error:
+        assert error.errno == errno.EBADF
+    else:
+        os.close(created[0])
+        raise AssertionError("descriptor leaked after seal refusal")
 
 
 @contextmanager
@@ -57,6 +104,7 @@ def guard_image_access(image):
 
 def main(image, ca, map_only=False, large_arena=False, first_entry=False, extended_entry=False, next_service=False):
     check_missing_seal_support()
+    check_kernel_seals()
     with tempfile.TemporaryDirectory() as empty:
         missing = Path(empty) / "must-not-be-read"
         execution_modes = ("first_entry", "extended_entry", "next_service")
