@@ -173,6 +173,37 @@ class CatalogAndCoverageTests(unittest.TestCase):
                         with self.assertRaisesRegex(XedFormatError, "schema version 1"):
                             validate_support(catalog, support, REPO_ROOT)
 
+    def test_catalog_and_overlay_require_nonblank_source_provenance(self) -> None:
+        for key in ("name", "revision"):
+            for invalid in (None, "", " \t", 123, True, [], {}):
+                for target in ("both", "catalog", "support"):
+                    with self.subTest(key=key, invalid=invalid, target=target):
+                        catalog = copy.deepcopy(self.catalog)
+                        support = empty_support()
+                        if target in ("both", "catalog"):
+                            catalog["source"][key] = invalid
+                        if target in ("both", "support"):
+                            support["catalog_source"][key] = invalid
+                        with self.assertRaisesRegex(XedFormatError, "must be non-empty text"):
+                            validate_support(catalog, support, REPO_ROOT)
+            for target in ("both", "catalog", "support"):
+                with self.subTest(key=key, absent=target):
+                    catalog = copy.deepcopy(self.catalog)
+                    support = empty_support()
+                    if target in ("both", "catalog"):
+                        del catalog["source"][key]
+                    if target in ("both", "support"):
+                        del support["catalog_source"][key]
+                    with self.assertRaisesRegex(XedFormatError, "must be non-empty text"):
+                        validate_support(catalog, support, REPO_ROOT)
+            support = empty_support()
+            support["catalog_source"][key] = "different"
+            with self.assertRaisesRegex(XedFormatError, "does not match catalog"):
+                validate_support(self.catalog, support, REPO_ROOT)
+            counts = validate_support(self.catalog, empty_support(), REPO_ROOT)
+            self.assertEqual(counts["decode"]["missing"], 3)
+            self.assertEqual(counts["decode"]["verified"], 0)
+
     def test_unknown_form_claim_is_rejected(self) -> None:
         support = empty_support()
         support["forms"] = {"xed:does-not-exist": {}}
