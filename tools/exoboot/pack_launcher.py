@@ -7,6 +7,7 @@ launcher. The caller must link an appropriate BPMP first stage and locate
 the final trailer by its own linker contract.
 """
 import argparse
+import stat
 from pathlib import Path
 
 MAGIC = b"SKRHAND1" + (1).to_bytes(4, "little")
@@ -24,6 +25,9 @@ def pack(raw: bytes) -> bytes:
     return result
 
 def read_raw(path: Path) -> bytes:
+    # Stable local paths only; this is not a concurrent path-replacement guard.
+    if not stat.S_ISREG(path.stat().st_mode):
+        raise OSError("expected a regular input file")
     # One extra byte detects an oversized input without reading the whole file.
     with path.open("rb") as stream:
         raw = stream.read(MAX_PAYLOAD - len(SLOT) + 1)
@@ -57,6 +61,15 @@ def main():
     except ValueError as e:
         p.error(str(e))
     try:
+        try:
+            mode = a.output.stat().st_mode
+        except FileNotFoundError:
+            if a.output.is_symlink():
+                raise OSError("dangling output symlink")
+            pass  # A new output file is supported.
+        else:
+            if not stat.S_ISREG(mode):
+                raise OSError("expected a regular output file")
         if a.output.write_bytes(payload) != len(payload):
             raise OSError("short write of packed launcher")
     except OSError as e:
