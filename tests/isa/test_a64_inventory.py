@@ -1201,3 +1201,61 @@ class AluCatalogTests(unittest.TestCase):
                 link = root / 'link'
                 link.symlink_to(binary)
                 self.assertEqual(read_fixture_bytes(link), b'x' * 41)
+
+    def test_oracle_closes_descriptor_on_read_failures(self):
+        import errno
+        import os
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from check_a64_alu_catalog import read_fixture_bytes, read_catalog_text
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'fixture'
+            path.write_bytes(b'x' * 40)
+            for reader, expected in ((read_fixture_bytes, b'x' * 40), (read_catalog_text, 'x' * 40)):
+                for failure in ('fstat', 'fdopen', 'read', 'short', 'post_fstat'):
+                    with self.subTest(reader=reader.__name__, failure=failure):
+                        real_open, real_fstat, real_close = os.open, os.fstat, os.close
+                        opened = []
+                        calls = 0
+                        error = OSError(errno.EIO, 'injected fixture failure')
+                        def capture(*args, **kwargs):
+                            fd = real_open(*args, **kwargs)
+                            opened.append(fd)
+                            return fd
+                        def inspect(fd):
+                            nonlocal calls
+                            calls += 1
+                            if (failure == 'fstat' and calls == 1) or (failure == 'post_fstat' and calls == 2):
+                                raise error
+                            return real_fstat(fd)
+                        try:
+                            with patch('os.open', side_effect=capture), patch('os.fstat', side_effect=inspect), \
+                                    patch('os.fdopen') as fdopen, patch('os.close', wraps=real_close) as close:
+                                if failure == 'fdopen':
+                                    fdopen.side_effect = error
+                                stream = fdopen.return_value.__enter__.return_value
+                                stream.read.return_value = b'x' * (39 if failure == 'short' else 40)
+                                if failure == 'read':
+                                    stream.read.side_effect = error
+                                if failure == 'short':
+                                    with self.assertRaisesRegex(ValueError, 'changed during read'):
+                                        reader(path)
+                                else:
+                                    with self.assertRaises(OSError) as caught:
+                                        reader(path)
+                                    self.assertIs(caught.exception, error)
+                                self.assertEqual(len(opened), 1)
+                                close.assert_called_once_with(opened[0])
+                            with self.assertRaises(OSError) as closed:
+                                real_fstat(opened[0])
+                            self.assertEqual(closed.exception.errno, errno.EBADF)
+                        finally:
+                            # Keep the test itself leak-free if the implementation regresses.
+                            for fd in opened:
+                                try:
+                                    real_close(fd)
+                                except OSError as exc:
+                                    if exc.errno != errno.EBADF:
+                                        raise
+                        self.assertEqual(reader(path), expected)
