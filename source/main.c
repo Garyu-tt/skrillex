@@ -1233,6 +1233,12 @@ static int fp_pop(void){if(!fp_has(0))return 0;fp_mask&=~(1u<<fp_top);fp_top=(fp
 static void fp_compare(double a,double b){fp_status&=~0x4500u;if(a!=a||b!=b)fp_status|=0x4500;else if(a<b)fp_status|=0x100;else if(a==b)fp_status|=0x4000;}
 static uint16_t fp_sw(void){return (fp_status&~0x3800u)|(fp_top<<11);}
 static int fp_arith(unsigned g,double a,double b,double*out){switch(g){case 0:*out=a+b;break;case 1:*out=a*b;break;case 4:*out=a-b;break;case 5:*out=b-a;break;case 6:if(b==0)return 0;*out=a/b;break;case 7:if(a==0)return 0;*out=b/a;break;default:return 0;}return 1;}
+/* Binary64 representation; classify without evaluating signaling NaNs. */
+static unsigned fp_nan_kind(const double *value){
+ uint64_t bits;memcpy(&bits,value,sizeof bits);
+ if((bits&UINT64_C(0x7ff0000000000000))!=UINT64_C(0x7ff0000000000000)||!(bits&UINT64_C(0x000fffffffffffff)))return 0;
+ return (bits&UINT64_C(0x0008000000000000))?1u:2u;
+}
 static int fp_step(unsigned op,unsigned fs){unsigned m=byte(),g=m>>3&7,k=m&7;double v=0,z=0;Operand o;uint8_t*p;
  if(fault)return 0;
  if(m>=192){
@@ -1249,6 +1255,18 @@ static int fp_step(unsigned op,unsigned fs){unsigned m=byte(),g=m>>3&7,k=m&7;dou
   if(op==0xd9&&g==1){if(!fp_has(k))return 0;v=fp_get(k);fp_put(k,fp_get(0));fp_put(0,v);return 1;}
   if(op==0xdd&&(g==2||g==3)){fp_put(k,fp_get(0));return g==2||fp_pop();}
   if(!fp_has(k))return 0;
+  /* FCOMI(P)/FUCOMI(P): ordered binary64 and quiet unordered FUCOMI.
+   * Invalid-operation delivery (including empty tags and signaling NaNs)
+   * is not modeled: refuse before mutating state. Native x86 preserves
+   * C0/C1/C2/C3 here, including C1 (QEMU fix 6d5fb14d, 2026-09-30). */
+  if((op==0xdb||op==0xdf)&&(g==5||g==6)){
+   unsigned a_nan=fp_nan_kind(&fp[fp_top]),b_nan=fp_nan_kind(&fp[(fp_top+k)&7]);
+   if(a_nan==2||b_nan==2||(g==6&&(a_nan||b_nan)))return 0;
+   if(a_nan||b_nan)cflag=zflag=pflag=1;
+   else{cflag=fp_get(0)<fp_get(k);zflag=fp_get(0)==fp_get(k);pflag=0;}
+   oflag=sflag=aflag=0;
+   return op==0xdb||fp_pop();
+  }
   if(op==0xd8){if(g==2||g==3){fp_compare(fp_get(0),fp_get(k));return g==2||fp_pop();}if(!fp_arith(g,fp_get(0),fp_get(k),&z))return 0;fp_put(0,z);return 1;}
   if(op==0xdc||op==0xde){if(op==0xde&&m==0xd9){fp_compare(fp_get(0),fp_get(1));return fp_pop()&&fp_pop();}if(g==2||g==3)return 0;unsigned gg=g>=4?g^1:g;if(!fp_arith(gg,fp_get(k),fp_get(0),&z))return 0;fp_put(k,z);return op==0xdc||fp_pop();}
   if(op==0xdd&&(g==4||g==5)){fp_compare(fp_get(0),fp_get(k));return g==4||fp_pop();}
