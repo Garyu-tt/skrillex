@@ -68,11 +68,19 @@ def validate_support(
 ) -> dict[str, Counter[str]]:
     """Validate the overlay strictly and return complete per-stage counts."""
 
-    if catalog.get("schema_version") != 1 or catalog.get("architecture") != "x86":
+    if (
+        type(catalog.get("schema_version")) is not int
+        or catalog.get("schema_version") != 1
+        or catalog.get("architecture") != "x86"
+    ):
         raise XedFormatError("catalog must use x86 schema version 1")
     if catalog.get("catalog_state") != "catalogued":
         raise XedFormatError("catalog must explicitly use the catalogued state")
-    if support.get("schema_version") != 1 or support.get("architecture") != "x86":
+    if (
+        type(support.get("schema_version")) is not int
+        or support.get("schema_version") != 1
+        or support.get("architecture") != "x86"
+    ):
         raise XedFormatError("support overlay must use x86 schema version 1")
     allowed_support_keys = {
         "schema_version",
