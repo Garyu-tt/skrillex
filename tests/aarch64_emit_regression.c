@@ -1762,7 +1762,77 @@ static void stateful_move_wide_constants(void) {
     }
 }
 
+
+/* Exercise every scalar SSA destination with adjacent variable-size sequences.
+ * The independent decoder must reconstruct each constant at its own offset. */
+static void scalar_move_wide_register_budget(void) {
+    const uint64_t samples[] = {
+        0, UINT64_MAX, UINT64_C(0x12340000),
+        UINT64_C(0xffffabcdffffffff), UINT64_C(0x8001000200030004),
+        UINT64_C(0x000000000001ffff)
+    };
+    for (unsigned bits = 32; bits <= 64; bits += 32) {
+        for (unsigned phase = 0; phase < 6; ++phase) {
+            UsirProgram program;
+            usir_program_init(&program);
+            uint64_t values[SKR_AARCH64_MAX_SSA_VALUES];
+            unsigned lengths[SKR_AARCH64_MAX_SSA_VALUES];
+            size_t required = 8; /* Return move and RET. */
+            UsirValue last = 0;
+            for (unsigned reg = 1; reg <= SKR_AARCH64_MAX_SSA_VALUES; ++reg) {
+                uint64_t value = samples[(reg + phase) % 6];
+                if (bits == 32) value &= UINT32_MAX;
+                unsigned zeros = 0, ones = 0;
+                for (unsigned shift = 0; shift < bits; shift += 16) {
+                    uint16_t lane = (uint16_t)(value >> shift);
+                    zeros += lane == 0;
+                    ones += lane == UINT16_MAX;
+                }
+                unsigned moves = bits / 16 - (zeros > ones ? zeros : ones);
+                if (!moves) moves = 1;
+                values[reg - 1] = value;
+                lengths[reg - 1] = moves;
+                required += moves * 4;
+                last = constant(&program, usir_type_integer(bits), value);
+                assert(last == reg);
+            }
+            finish(&program, last);
+            UsirMachine machine = {0};
+            uint64_t reference;
+            assert(usir_execute(&program, &machine, &reference) == USIR_STATUS_OK);
+            assert(reference == values[last - 1]);
+            SkrAarch64EmitResult result;
+            uint8_t code[SKR_AARCH64_MAX_SSA_VALUES * 16 + 12];
+            memset(code, 0xa5, sizeof code);
+            assert(skr_aarch64_emit(&program, NULL, 0, &result) == SKR_AARCH64_EMIT_OK);
+            assert(result.code_size == required);
+            assert(skr_aarch64_emit(&program, code, required - 1, &result) ==
+                   SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
+            assert(result.code_size == required);
+            for (size_t i = 0; i < sizeof code; ++i) assert(code[i] == 0xa5);
+            assert(skr_aarch64_emit(&program, code, required, &result) == SKR_AARCH64_EMIT_OK);
+            assert(result.code_size == required);
+            size_t offset = 0;
+            for (unsigned reg = 1; reg <= SKR_AARCH64_MAX_SSA_VALUES; ++reg) {
+                unsigned moves = lengths[reg - 1];
+                assert(decode_move_wide(code + offset, moves, bits, reg) == values[reg - 1]);
+                offset += moves * 4;
+            }
+            assert(offset + 8 == required);
+            uint32_t return_move = bits == 64 ? UINT32_C(0xaa0003e0) : UINT32_C(0x2a0003e0);
+            assert(read_le32(code + offset) == (return_move | ((uint32_t)last << 16)));
+            assert(read_le32(code + offset + 4) == UINT32_C(0xd65f03c0));
+            for (size_t i = required; i < sizeof code; ++i) assert(code[i] == 0xa5);
+#if defined(__aarch64__) && defined(__linux__)
+            assert(execute_generated(code, required) == reference);
+#endif
+            usir_program_free(&program);
+        }
+    }
+}
+
 int main(void) {
+    scalar_move_wide_register_budget();
     move_wide_constants();
     stateful_move_wide_constants();
     scalar_i32_fixture();
