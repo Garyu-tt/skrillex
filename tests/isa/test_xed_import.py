@@ -17,6 +17,7 @@ if str(REPO_ROOT) not in sys.path:
 from tools.isa.coverage import render_summary, validate_support
 from tools.isa.xed_model import (
     XedFormatError,
+    _modrm_domains,
     build_catalog,
     canonical_json_bytes,
     normalize_record,
@@ -280,6 +281,36 @@ class CatalogAndCoverageTests(unittest.TestCase):
         support["auto_promote_iclass"] = True
         with self.assertRaisesRegex(XedFormatError, "unexpected fields"):
             validate_support(self.catalog, support, REPO_ROOT)
+
+
+
+class ModrmDomainBoundaryTests(unittest.TestCase):
+    def test_intersection_is_order_independent_for_every_field_value(self):
+        for field, limit in (("MOD", 4), ("REG", 8), ("RM", 8)):
+            for low in range(limit):
+                for high in range(low, limit):
+                    for excluded in range(limit):
+                        tokens = ["MOD[mm]", f"{field}[{low}-{high}]", f"{field}!={excluded}"]
+                        expected = {
+                            "MOD": list(range(4)), "REG": list(range(8)), "RM": list(range(8)),
+                        }
+                        expected[field] = [v for v in range(low, high + 1) if v != excluded]
+                        for order in (tokens, tokens[::-1]):
+                            with self.subTest(field=field, low=low, high=high, excluded=excluded, order=order):
+                                self.assertEqual(_modrm_domains(order), expected)
+
+    def test_invalid_explicit_predicates_fail_closed(self):
+        for field, limit in (("MOD", 4), ("REG", 8), ("RM", 8)):
+            for malformed in (f"{field}={limit}", f"{field}!={limit}", f"{field}[0-{limit}]",
+                              f"{field}[2-1]", f"{field}[{bin(limit)}]", f"{field}[unknown]",
+                              f"{field}=-1", f"{field}!=", f"{field}[]"):
+                with self.subTest(malformed=malformed):
+                    with self.assertRaises(XedFormatError):
+                        _modrm_domains(["MOD[mm]", malformed])
+
+    def test_absent_mod_capture_does_not_infer_modrm_from_literal_bytes(self):
+        for tokens in (["0xFF"], ["0xC0", "MOD=3"], ["0xC0", "REG[rrr]", "RM[nnn]"]):
+            self.assertIsNone(_modrm_domains(tokens))
 
 
 if __name__ == "__main__":
