@@ -139,6 +139,45 @@ class A64Tests(unittest.TestCase):
                 inventory(doc, {})
         self.assertEqual(inventory(fixture(), {}), expected)
 
+    def test_encoding_field_members_have_required_object_shape(self):
+        from copy import deepcopy
+        field = {"range": {"start": 31, "width": 1}, "value": {"value": "'1'"},
+                 "should_be_mask": {"value": "'0'"}}
+        bad = []
+        for key in field:
+            for value in (None, False, 1, "", [], {}, [field[key]]):
+                changed = deepcopy(field)
+                changed[key] = value
+                bad.append(changed)
+            changed = deepcopy(field)
+            del changed[key]
+            bad.append(changed)
+        for key in field["range"]:
+            changed = deepcopy(field)
+            del changed["range"][key]
+            bad.append(changed)
+        for invalid in bad:
+            encoding = {"values": [invalid]}
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "invalid A64 encoding field"):
+                fixed_bits([encoding])
+            for depth in range(3):
+                with self.subTest(invalid=invalid, depth=depth):
+                    doc = fixture()
+                    node = doc["instructions"][0]
+                    for _ in range(depth):
+                        node = node["children"][0]
+                    node["encoding"] = encoding
+                    with self.assertRaisesRegex(ValueError, "invalid A64 encoding field"):
+                        inventory(doc, {})
+        self.assertEqual(fixed_bits([{"values": [field]}]), {"mask": 1 << 31, "value": 1 << 31})
+        for depth in range(3):
+            doc = fixture()
+            node = doc["instructions"][0]
+            for _ in range(depth):
+                node = node["children"][0]
+            node["encoding"] = {"values": [field]}
+            self.assertEqual(inventory(doc, {})["forms"][0]["fixed_bits"], {"mask": 1 << 31, "value": 1 << 31})
+
     def test_encoding_values_must_be_lists_of_objects(self):
         expected = inventory(fixture(), {})
         bad = (False, 1, "", [], {}, {"values": None}, {"values": False},
