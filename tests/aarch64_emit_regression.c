@@ -733,11 +733,13 @@ static void stateful_signed_less_fixture(void) {
         const uint64_t mask = UINT64_MAX >> (64 - width);
         const uint64_t edges[] = {0, 1, sign - 1, sign, sign + 1, mask - 1, mask};
         /* Preserve the original exhaustive i8 matrix; exercise all upper-bit
-         * contamination combinations and both incoming sign states at edges. */
+         * contamination combinations, incoming sign states and defined masks at edges. */
         const uint64_t flag = UINT64_C(1) << USIR_FLAG_SIGN;
-        for (unsigned variant = 0; variant < 8; ++variant) {
+        const uint64_t defined_masks[] = {0x7f, 0x7f & ~flag, flag, 0};
+        for (unsigned variant = 0; variant < 32; ++variant) {
             const unsigned pollution = (variant ^ 1u) & 3u;
             const uint64_t initial_flags = (UINT64_C(0x55) & ~flag) | ((variant & 4u) ? 0 : flag);
+            const uint64_t initial_defined = defined_masks[variant >> 3];
             const int exhaustive = width == 8 && variant == 0;
             const unsigned count = exhaustive ? 256 : sizeof edges / sizeof edges[0];
             for (unsigned i = 0; i < count; ++i) for (unsigned j = 0; j < count; ++j) {
@@ -746,14 +748,14 @@ static void stateful_signed_less_fixture(void) {
                 uint64_t lhs_register = lhs | ((pollution & 1u) ? ~mask : 0);
                 uint64_t rhs_register = rhs | ((pollution & 2u) ? ~mask : 0);
                 UsirMachine reference = {.registers = {lhs_register, rhs_register},
-                                         .flags = initial_flags, .defined_flags = 0x7f};
+                                         .flags = initial_flags, .defined_flags = initial_defined};
 #if defined(__aarch64__) && defined(__linux__)
                 UsirMachine generated = reference;
 #endif
                 int expected = ((lhs ^ rhs) & sign) ? (lhs & sign) != 0 : lhs < rhs;
                 assert(usir_execute(&p, &reference, NULL) == USIR_STATUS_OK);
                 assert(reference.flags == ((initial_flags & ~flag) | (expected ? flag : 0)));
-                assert(reference.defined_flags == 0x7f);
+                assert(reference.defined_flags == (initial_defined | flag));
                 assert(reference.registers[0] == lhs_register);
                 assert(reference.registers[1] == rhs_register);
 #if defined(__aarch64__) && defined(__linux__)
