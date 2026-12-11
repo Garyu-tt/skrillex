@@ -436,3 +436,8 @@ $(BUILD_DIR)/Skrillex-Universal.nro: $(BUILD_DIR)/Skrillex-Universal.elf $(BUILD
 # Opt-in fixed-image AMD64 EFI experiment.
 $(BUILD_DIR)/efi-host: experiments/efi_host/main.c source/efi_pages.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+# Opt-in: the fixture suite uses GNU as/objcopy for x86-64 guest payloads.
+.PHONY: check-efi-host-input
+check-efi-host-input: $(BUILD_DIR)/efi-host
+	$(PYTHON) -B experiments/efi_host/test_input.py "$<"
