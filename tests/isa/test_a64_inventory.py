@@ -1712,3 +1712,39 @@ class AluCatalogTests(unittest.TestCase):
                     self.assertIn(names[-1].encode('ascii'), result.stderr)
                     self.assertIn(diagnostic, result.stderr)
                     accepted(catalog)
+
+
+class A64NodeKindTests(unittest.TestCase):
+    def test_nested_node_kind_requires_string(self):
+        from copy import deepcopy
+        missing = object()
+        expected = inventory(fixture(), {})
+        for depth in (1, 2):
+            for kind in (missing, None, False, True, 0, 32, 1.5, [], {}, ["Instruction.Instruction"]):
+                with self.subTest(depth=depth, kind=kind):
+                    doc = fixture()
+                    node = doc["instructions"][0]
+                    for _ in range(depth):
+                        node = node["children"][0]
+                    if kind is missing:
+                        del node["_type"]
+                    else:
+                        node["_type"] = kind
+                    original = deepcopy(doc)
+                    with self.assertRaisesRegex(ValueError, "invalid A64 node kind"):
+                        inventory(doc, {})
+                    self.assertEqual(doc, original)
+                    self.assertEqual(inventory(fixture(), {}), expected)
+
+    def test_known_leaf_kinds_and_unknown_string(self):
+        for kind in ("Instruction.Instruction", "Instruction.InstructionAlias", "Instruction.InstructionInstance"):
+            doc = fixture()
+            doc["instructions"][0]["children"][0]["children"][0]["_type"] = kind
+            row = inventory(doc, {})["forms"][0]
+            self.assertEqual(row["kind"], kind)
+            self.assertEqual(row["operation"], "add")
+            self.assertEqual(row["fixed_bits"], {"mask": 0, "value": 0})
+        doc = fixture()
+        doc["instructions"][0]["children"][0]["_type"] = "Instruction.Unknown"
+        with self.assertRaisesRegex(ValueError, "unknown instruction node:"):
+            inventory(doc, {})
