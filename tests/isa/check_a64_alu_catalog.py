@@ -43,16 +43,28 @@ def parse_finite_float(token):
 
 
 def read_fixture_bytes(path):
-    # Reject special files before opening and recheck the opened descriptor.
-    if not stat.S_ISREG(path.stat().st_mode):
+    # Reject special files and detect ordinary replacement or mutation during read.
+    before = path.stat()
+    if not stat.S_ISREG(before.st_mode):
         raise ValueError("expected a regular ALU fixture file")
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
     fd = os.open(path, flags)
     try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
+        opened = os.fstat(fd)
+        if not stat.S_ISREG(opened.st_mode):
             raise ValueError("expected a regular ALU fixture file")
+        def metadata(info):
+            return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+        if metadata(before) != metadata(opened):
+            raise ValueError("ALU fixture changed during read")
+        limit = 4 * len(list(cases())) + 1
         with os.fdopen(fd, "rb", closefd=False) as stream:
-            return stream.read(4 * len(list(cases())) + 1)
+            data = stream.read(limit)
+        after = os.fstat(fd)
+        if (len(data) != min(opened.st_size, limit) or metadata(opened) != metadata(after)
+                or metadata(opened) != metadata(path.stat())):
+            raise ValueError("ALU fixture changed during read")
+        return data
     finally:
         os.close(fd)
 
