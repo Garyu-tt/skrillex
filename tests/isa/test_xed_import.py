@@ -102,6 +102,33 @@ class XedParserTests(unittest.TestCase):
                                  rm in domains["RM"], expected(mod, reg, rm))
         self.assertIsNone(normalize_record(self.records[1], REVISION)["patterns"][0]["modrm_domains"])
 
+    def test_modrm_numeric_predicates_are_bounded_before_conversion(self):
+        huge, zeros = "9" * 5000, "0" * 5000
+
+        def domains(pattern):
+            source = "{\nICLASS: MATRIX\nPATTERN: 0x00 " + pattern + "\n}\n"
+            form = normalize_record(parse_records(source, "numeric.txt")[0], REVISION)
+            return form["patterns"][0]["modrm_domains"]
+
+        valid = [
+            ("MOD[mm] REG=" + zeros + "7",
+             {"MOD": [0, 1, 2, 3], "REG": [7], "RM": list(range(8))}),
+            ("MOD[0b" + zeros + "11] REG[" + zeros + "1-" + zeros + "3] RM!=" + zeros + "5",
+             {"MOD": [3], "REG": [1, 2, 3], "RM": [0, 1, 2, 3, 4, 6, 7]}),
+        ]
+        for pattern, expected in valid:
+            self.assertEqual(domains(pattern), expected)
+
+        invalid = [
+            "MOD=" + huge, "REG!=" + huge, "RM[" + huge + "-7]",
+            "REG[0b" + "1" * 5000 + "]", "MOD[0b100]", "REG=8",
+            "RM[7-1]", "MOD[0-4]", "REG[invalid]", "RM=-1",
+        ]
+        for token in invalid:
+            with self.subTest(token=token[:80]):
+                with self.assertRaises(XedFormatError):
+                    domains("MOD[mm] " + token)
+
     def test_missing_iform_is_explicit(self) -> None:
         form = normalize_record(self.records[2], REVISION)
         assert form is not None
