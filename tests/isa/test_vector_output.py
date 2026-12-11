@@ -553,5 +553,32 @@ class VectorOutputTest(unittest.TestCase):
         self.assertEqual(len(good.getvalue().splitlines()), len(list(vectors())))
 
 
+    def test_malformed_pattern_containers_are_refused_before_assembly(self):
+        from unittest.mock import patch
+
+        forms = synthetic_forms()
+        good = StringIO()
+        with redirect_stdout(good):
+            verify(forms)
+        mutants = [None, {}, "", [None], [1], [[]], [{}]]
+        for patterns in (None, {}, "", 0, [None], [[]], ["x"], [1]):
+            mutants.append(forms + [{"id": "unselected", "iclass": "OTHER",
+                                     "patterns": patterns}])
+        for mutant in mutants:
+            with self.subTest(mutant=repr(mutant)[-200:]):
+                bad = StringIO()
+                with patch("check_vector_prefix_bytes.subprocess.run") as assemble:
+                    with redirect_stdout(bad), self.assertRaisesRegex(ValueError, "invalid catalog (forms|form patterns|pattern)"):
+                        verify(mutant)
+                    assemble.assert_not_called()
+                self.assertEqual(bad.getvalue(), "")
+        for control in (forms, forms + [{"id": "unselected", "iclass": "OTHER",
+                                          "patterns": []}]):
+            retry = StringIO()
+            with redirect_stdout(retry):
+                verify(control)
+            self.assertEqual(retry.getvalue(), good.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
