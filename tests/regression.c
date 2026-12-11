@@ -851,4 +851,47 @@ static void x87_fidiv_memory_fixture(void){
  memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
  memset(r,0,sizeof r);image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* CMOVcc r16,r/m16 always reads the source, even for a false condition. */
+static unsigned word_cmov_expected(unsigned cond,unsigned seed){
+ unsigned c=seed&1,z=seed>>1&1,s=seed>>2&1,o=seed>>3&1,p=seed>>4&1;
+ unsigned even[]={o,c,z,c|z,s,p,s^o,z|(s^o)};
+ return even[cond/2]^(cond&1);
+}
+static void word_cmov_flags(unsigned seed){
+ assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+}
+static void word_cmov_fixture(void){
+ uint8_t code[10]={0x66,0x0f,0,0,8,0,0x40,0,0x34,0x92};
+ base=0x400000;image=code;
+ for(unsigned cond=0;cond<16;cond++)for(unsigned seed=0;seed<128;seed++){
+  unsigned take=word_cmov_expected(cond,seed);
+  code[2]=0x40+cond;
+  cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
+  for(unsigned g=0;g<8;g++)for(unsigned src=0;src<8;src++){
+   uint32_t expected[8];
+   for(unsigned j=0;j<8;j++)r[j]=0x12340000u+j*0x1010101u;
+   memcpy(expected,r,sizeof r);
+   if(take)expected[g]=(r[g]&0xffff0000u)|(r[src]&65535);
+   code[3]=0xc0|(g<<3)|src;size=4;ip=base;fault=0;
+   unsigned n=steps,t=trace_count;
+   assert(step()&&!fault&&ip==base+4&&!memcmp(expected,r,sizeof r));
+   assert(steps==n+1&&trace_count==t+1);word_cmov_flags(seed);
+  }
+  code[3]=5;
+  for(unsigned cut=3;cut<sizeof code;cut++){
+   uint32_t expected[8];memcpy(expected,r,sizeof r);
+   TraceEntry history[TRACE_LEN];memcpy(history,trace_ring,sizeof history);
+   size=cut;ip=base;fault=0;
+   unsigned n=steps,t=trace_count;
+   assert(!step()&&fault&&ip==base&&!memcmp(expected,r,sizeof r));
+   assert(steps==n&&trace_count==t&&!memcmp(history,trace_ring,sizeof history));word_cmov_flags(seed);
+   size=sizeof code;fault=0;
+   if(take)expected[0]=(expected[0]&0xffff0000u)|0x9234;
+   assert(step()&&!fault&&ip==base+8&&!memcmp(expected,r,sizeof r));
+   assert(steps==n+1&&trace_count==t+1);word_cmov_flags(seed);
+   TraceEntry entry=trace_ring[t%TRACE_LEN];assert(entry.from==base&&entry.to==base+8&&entry.op==0x0f&&entry.flags==(seed&15));
+  }
+ }
+ image=NULL;size=0;fault=0;dflag=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());word_cmov_fixture();x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
