@@ -126,6 +126,13 @@ def verify(forms):
                            (expected_w is not None and p["explicit_xed_w"] != expected_w) or
                            (packed and p["explicit_xed_vl"] != vl) for _, p in rows):
             raise ValueError(f"{asm}: catalog selectors disagree with {word.hex()}")
+        # Validate the normalized declaration even for scalar/LIG forms. Do not
+        # equate unspecified or normalized XED length with physical L/L' bits.
+        for _, pattern in rows:
+            declared = {i for i, token in enumerate(("VL128", "VL256", "VL512"))
+                        if token in pattern["tokens"]}
+            if len(declared) > 1 or pattern["explicit_xed_vl"] != next(iter(declared), None):
+                raise ValueError(f"{asm}: inconsistent explicit XED vector length")
         verified.append((asm, *(identity for identity, _ in rows)))
     # Publish evidence only after every assembled case and catalog match passes.
     for row in verified:
