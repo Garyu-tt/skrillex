@@ -46,7 +46,9 @@ def main():
             same_file = False
         if same_file:
             raise ValueError("input and output must differ")
-        a.output.write_bytes(pack(read_raw(a.raw)))
+        payload = pack(read_raw(a.raw))
+        if a.output.write_bytes(payload) != len(payload):
+            raise OSError("short write of packed launcher")
     except (ValueError, OSError) as e:
         p.error(str(e))
 

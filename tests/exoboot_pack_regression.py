@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 import importlib.util
+import io
+from contextlib import redirect_stderr, redirect_stdout
 import os
 import subprocess
 import sys
@@ -74,4 +76,27 @@ with tempfile.TemporaryDirectory() as tmp:
         assert rejected.returncode == 2, rejected.stderr
         assert "launcher exceeds Exoboot payload limit" in rejected.stderr
         assert dst.read_bytes() == before and src.read_bytes() == bytes(length)
+# A short write is an error, not a successfully packaged launcher.
+# This does not promise atomic replacement or preservation of partial output.
+with tempfile.TemporaryDirectory() as tmp:
+    src, dst = Path(tmp)/'raw.bin', Path(tmp)/'packed.bin'
+    raw = b'R'*19
+    src.write_bytes(raw)
+    expected = m.pack(raw)
+    for count in (0, len(expected)-1, len(expected)):
+        stderr, stdout = io.StringIO(), io.StringIO()
+        dst.write_bytes(b'old')
+        with patch.object(sys,'argv',[spec.origin,str(src),str(dst)]), patch.object(Path,'write_bytes',autospec=True,return_value=count) as write, redirect_stderr(stderr), redirect_stdout(stdout):
+            try:
+                m.main()
+            except SystemExit as exc:
+                assert count != len(expected) and exc.code == 2
+                assert 'short write' in stderr.getvalue()
+            else:
+                assert count == len(expected), 'short write reported success'
+            write.assert_called_once_with(dst,expected)
+        assert stdout.getvalue()=='' and src.read_bytes()==raw
+    with patch.object(sys,'argv',[spec.origin,str(src),str(dst)]):
+        m.main()
+    assert dst.read_bytes()==expected
 print("Exoboot launcher packaging: PASS")
