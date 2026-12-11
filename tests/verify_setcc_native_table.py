@@ -17,10 +17,15 @@ def main():
     if platform.system() != "Linux" or platform.machine() != "x86_64":
         raise SystemExit("Requires Linux x86-64")
     source = Path(__file__).with_name("regression.c").read_text(encoding="utf-8")
-    match = re.search(r"static const uint16_t truth\[32\]\s*=\s*\{([^}]+)\}", source)
-    if not match:
-        raise SystemExit("SETcc table not found")
-    expected = [int(item.strip(), 0) for item in match[1].split(",") if item.strip()]
+    # Bind the oracle to the table actually used by the named regression.
+    matches = re.findall(
+        r"^static void setcc_register_truth_fixture\(void\)\s*\{\s*"
+        r"static const uint16_t truth\[32\]\s*=\s*\{([^}]+)\}\s*;",
+        source, re.MULTILINE,
+    )
+    if len(matches) != 1:
+        raise SystemExit("Expected exactly one SETcc fixture table")
+    expected = [int(item.strip(), 0) for item in matches[0].split(",") if item.strip()]
     if len(expected) != 32 or any(not 0 <= item <= 0xffff for item in expected):
         raise SystemExit("Invalid SETcc table")
     conditions = "o no b ae e ne be a s ns p np l ge le g".split()
