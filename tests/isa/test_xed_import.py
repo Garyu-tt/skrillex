@@ -102,6 +102,29 @@ class XedParserTests(unittest.TestCase):
                                  rm in domains["RM"], expected(mod, reg, rm))
         self.assertIsNone(normalize_record(self.records[1], REVISION)["patterns"][0]["modrm_domains"])
 
+    def test_modrm_malformed_predicates_fail_closed_per_field(self):
+        def domain(predicate):
+            source = "{\nICLASS: MATRIX\nPATTERN: 0x00 MOD[mm] " + predicate + "\n}\n"
+            record = parse_records(source, "malformed-modrm.txt")[0]
+            return normalize_record(record, REVISION)["patterns"][0]["modrm_domains"]
+
+        for field, limit in (("MOD", 4), ("REG", 8), ("RM", 8)):
+            invalid = [f"{field}[]", f"{field}[bogus]", f"{field}[0b2]",
+                       f"{field}[{limit-1}-0]", f"{field}[0-{limit}]",
+                       f"{field}[0b{limit:b}]", f"{field}={limit}",
+                       f"{field}!={limit}", f"{field}==1"]
+            for predicate in invalid:
+                with self.subTest(predicate=predicate), self.assertRaisesRegex(XedFormatError, "ModR/M"):
+                    domain(predicate)
+            for predicate, expected in ((f"{field}[0-{limit-1}]", list(range(limit))),
+                                        (f"{field}={limit-1}", [limit-1]),
+                                        (f"{field}!={limit-1}", list(range(limit-1))),
+                                        (f"{field}[0b{limit-1:b}]", [limit-1])):
+                with self.subTest(predicate=predicate):
+                    expected_domains = {"MOD": list(range(4)), "REG": list(range(8)), "RM": list(range(8))}
+                    expected_domains[field] = expected
+                    self.assertEqual(domain(predicate), expected_domains)
+
     def test_missing_iform_is_explicit(self) -> None:
         form = normalize_record(self.records[2], REVISION)
         assert form is not None
