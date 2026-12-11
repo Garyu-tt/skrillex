@@ -102,6 +102,28 @@ class XedParserTests(unittest.TestCase):
                                  rm in domains["RM"], expected(mod, reg, rm))
         self.assertIsNone(normalize_record(self.records[1], REVISION)["patterns"][0]["modrm_domains"])
 
+    def test_modrm_domains_require_explicit_mod_capture_per_alternative(self):
+        all_values = {"MOD": list(range(4)), "REG": list(range(8)), "RM": list(range(8))}
+        cases = [
+            ("0x0F 0xC0", None),
+            ("0x0F 0xC0 MOD=3", None),
+            ("0x0F 0xC0 REG[0b101] RM[0b100]", None),
+            ("0x0F 0xC0 MOD!=3 REG=2 RM!=4", None),
+            ("0x0F 0xC0 MOD[mm]", all_values),
+            ("0x0F 0xC0 MOD[mm] MOD=3", {**all_values, "MOD": [3]}),
+            ("0x0F 0xC0 MOD[mm] REG[0b101] RM[0b100]", {**all_values, "REG": [5], "RM": [4]}),
+            ("0x0F 0xC0 MOD[mm] MOD!=3 REG=2 RM!=4", {"MOD": [0, 1, 2], "REG": [2], "RM": [0, 1, 2, 3, 5, 6, 7]}),
+        ]
+        for ordered in (cases, list(reversed(cases))):
+            source = "{\nICLASS: CAPTURE_MATRIX\n" + "".join(
+                "PATTERN: " + pattern + "\n" for pattern, _ in ordered
+            ) + "}\n"
+            form = normalize_record(parse_records(source, "capture.txt")[0], REVISION)
+            self.assertEqual(
+                [alternative["modrm_domains"] for alternative in form["patterns"]],
+                [expected for _, expected in ordered],
+            )
+
     def test_missing_iform_is_explicit(self) -> None:
         form = normalize_record(self.records[2], REVISION)
         assert form is not None
