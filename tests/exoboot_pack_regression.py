@@ -74,4 +74,27 @@ with tempfile.TemporaryDirectory() as tmp:
         assert rejected.returncode == 2, rejected.stderr
         assert "launcher exceeds Exoboot payload limit" in rejected.stderr
         assert dst.read_bytes() == before and src.read_bytes() == bytes(length)
+# Every residue in the last alignment block must work via the real CLI.
+# Every residue above the raw size limit must refuse without touching output.
+with tempfile.TemporaryDirectory() as tmp:
+    src = Path(tmp) / "raw.bin"
+    dst = Path(tmp) / "packed.bin"
+    limit = m.MAX_PAYLOAD - len(m.SLOT)
+    for padding in range(16):
+        raw = b'\xa5' * (limit - padding)
+        src.write_bytes(raw)
+        expected = raw + bytes(padding) + m.SLOT
+        assert len(expected) == m.MAX_PAYLOAD
+        assert m.pack(raw) == expected
+        ok = subprocess.run([sys.executable, spec.origin, str(src), str(dst)],
+                            capture_output=True, text=True, timeout=10)
+        assert ok.returncode == 0, ok.stderr
+        assert src.read_bytes() == raw and dst.read_bytes() == expected
+        oversized = b'\xa5' * (limit + padding + 1)
+        src.write_bytes(oversized)
+        rejected = subprocess.run([sys.executable, spec.origin, str(src), str(dst)],
+                                  capture_output=True, text=True, timeout=10)
+        assert rejected.returncode == 2, rejected.stderr
+        assert "launcher exceeds Exoboot payload limit" in rejected.stderr
+        assert src.read_bytes() == oversized and dst.read_bytes() == expected
 print("Exoboot launcher packaging: PASS")
