@@ -289,6 +289,62 @@ class VectorOutputTest(unittest.TestCase):
                 verify(control)
             self.assertEqual(out.getvalue(), good.getvalue())
 
+    def test_external_tool_stdout_never_becomes_evidence(self):
+        import json
+        import os
+        from pathlib import Path
+        import shlex
+        import subprocess
+        import sys
+        import tempfile
+
+        if os.name != "posix":
+            self.skipTest("POSIX tool wrappers required")
+        checker = Path(__file__).with_name("check_vector_prefix_bytes.py")
+        forms = synthetic_forms()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog = root / "catalog.json"
+            catalog.write_text(json.dumps({"forms": forms}), encoding="utf-8")
+            command = [sys.executable, str(checker), str(catalog)]
+            good = subprocess.run(command, capture_output=True, check=True)
+            self.assertEqual(len(good.stdout.splitlines()), len(list(vectors())))
+            for tool in ("as", "objcopy"):
+                wrapper = root / tool
+                real = shlex.quote(str(Path(shutil.which(tool)).absolute()))
+                wrapper.write_text(
+                    "#!/bin/sh\n"
+                    f"printf '%s\\n' 'unexpected {tool} stdout'\n"
+                    f"printf '%s\\n' 'diagnostic {tool}' >&2\n"
+                    f'if [ "$SKRILLEX_TEST_FAIL_TOOL" = "{tool}" ]; then exit 7; fi\n'
+                    f'exec {real} "$@"\n', encoding="utf-8")
+                wrapper.chmod(0o700)
+            env = dict(os.environ, PATH=str(root) + os.pathsep + os.environ.get("PATH", ""))
+
+            def run(fail=""):
+                return subprocess.run(command, capture_output=True,
+                                      env=dict(env, SKRILLEX_TEST_FAIL_TOOL=fail))
+
+            for tool in ("as", "objcopy"):
+                with self.subTest(tool=tool):
+                    failed = run(tool)
+                    self.assertNotEqual(failed.returncode, 0)
+                    self.assertEqual(failed.stdout, b"")
+                    self.assertIn(f"diagnostic {tool}".encode(), failed.stderr)
+            noisy = run()
+            self.assertEqual(noisy.returncode, 0, noisy.stderr)
+            self.assertEqual(noisy.stdout, good.stdout)
+            catalog.write_text(json.dumps({"forms": forms[:-1]}), encoding="utf-8")
+            late = run()
+            self.assertNotEqual(late.returncode, 0)
+            self.assertEqual(late.stdout, b"")
+            self.assertIn(b"catalog selectors disagree", late.stderr)
+            catalog.write_text(json.dumps({"forms": forms}), encoding="utf-8")
+            retry = run()
+            self.assertEqual(retry.returncode, 0, retry.stderr)
+            self.assertEqual(retry.stdout, good.stdout)
+
+
 
 if __name__ == "__main__":
     unittest.main()
