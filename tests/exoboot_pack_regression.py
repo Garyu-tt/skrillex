@@ -134,4 +134,36 @@ with tempfile.TemporaryDirectory() as tmp:
             raise AssertionError("path inspection error accepted")
     assert "cannot inspect launcher paths: symlink loop" in stderr.getvalue()
     assert stdout.getvalue() == "" and src.read_bytes() == raw and dst.read_bytes() == b"existing output"
+# An indeterminate file identity is not proof that input and output differ.
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    src, dst = root / "raw.bin", root / "packed.bin"
+    sample = b"synthetic raw launcher"
+    src.write_bytes(sample)
+    for existing in (False, True):
+        if existing:
+            dst.write_bytes(b"previous output")
+        for error in (PermissionError("identity permission denied"), OSError("identity I/O error")):
+            stderr, stdout = io.StringIO(), io.StringIO()
+            with patch.object(sys, "argv", [spec.origin, str(src), str(dst)]), patch.object(Path, "samefile", autospec=True, side_effect=error) as identity, patch.object(m, "read_raw", wraps=m.read_raw) as read, patch.object(Path, "write_bytes", autospec=True) as write, redirect_stderr(stderr), redirect_stdout(stdout):
+                try:
+                    m.main()
+                except SystemExit as exc:
+                    assert exc.code == 2
+                else:
+                    raise AssertionError("uncertain file identity accepted")
+                identity.assert_called_once_with(src, dst)
+                read.assert_not_called()
+                write.assert_not_called()
+            assert "cannot inspect launcher paths:" in stderr.getvalue()
+            assert str(error) in stderr.getvalue() and stdout.getvalue() == ""
+            assert src.read_bytes() == sample
+            if existing:
+                assert dst.read_bytes() == b"previous output"
+            else:
+                assert not dst.exists()
+        # Removing the failure must restore normal packaging, for both cases.
+        with patch.object(sys, "argv", [spec.origin, str(src), str(dst)]):
+            m.main()
+        assert src.read_bytes() == sample and dst.read_bytes() == m.pack(sample)
 print("Exoboot launcher packaging: PASS")
