@@ -461,6 +461,6 @@ def require_source_lock(value: object, path: Path) -> dict[str, object]:
         raise XedFormatError(f"{path}: unsupported source name {value.get('name')!r}")
     if value.get("license") != "Apache-2.0":
         raise XedFormatError(f"{path}: expected Intel XED Apache-2.0 license")
-    if value.get("default_scope") not in {"base", "all"}:
+    if value.get("default_scope") not in ("base", "all"):
         raise XedFormatError(f"{path}: default_scope must be base or all")
     return dict(value)
