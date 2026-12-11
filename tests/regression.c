@@ -858,15 +858,20 @@ static void x87_control_restart_fixture(void){
  uint8_t data[4];const uint32_t start=BASESTACK+64;
  stack=calloc(1,STACKSIZE);assert(stack);
  for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)
- for(unsigned k=0;k<sizeof words/sizeof *words;k++)for(unsigned store=0;store<2;store++){
-  stack[64]=0xd9;stack[65]=store?0x38:0x28;
+ for(unsigned k=0;k<sizeof words/sizeof *words;k++)for(unsigned store=0;store<2;store++)
+ for(unsigned sib=0;sib<2;sib++){
+  stack[64]=0xd9;stack[65]=sib?(store?0x7c:0x6c):(store?0x38:0x28);
+  /* [EAX + ECX*4 - 20] resolves to the same mapped guest address. */
+  stack[66]=0x88;stack[67]=0xec;
+  const unsigned length=sib?4:2;
   data[0]=data[3]=0xa5;data[1]=(uint8_t)words[k];data[2]=(uint8_t)(words[k]>>8);
   uint8_t expected[sizeof data];memcpy(expected,data,sizeof data);
   uint16_t seed=(uint16_t)~words[k];
   fp_control=seed;fp_status=0x4100;fp_top=top;fp_mask=mask;memcpy(fp,values,sizeof fp);
   image=data+1;base=0x400000;ip=start;fault=0;
   for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
-  r[0]=base;uint32_t prior[8];memcpy(prior,r,sizeof prior);
+  r[0]=sib?base+8:base;if(sib)r[1]=3;
+  uint32_t prior[8];memcpy(prior,r,sizeof prior);
   cflag=1;zflag=0;sflag=1;oflag=0;pflag=1;aflag=0;dflag=1;
   TraceEntry saved[TRACE_LEN];memcpy(saved,trace_ring,sizeof saved);
   unsigned old_steps=steps,old_trace=trace_count;
@@ -877,13 +882,13 @@ static void x87_control_restart_fixture(void){
    assert(cflag&&!zflag&&sflag&&!oflag&&pflag&&!aflag&&dflag);
    assert(steps==old_steps&&trace_count==old_trace&&!memcmp(saved,trace_ring,sizeof saved));
   }
-  size=2;fault=0;assert(step()&&!fault&&ip==start+2);
+  size=2;fault=0;assert(step()&&!fault&&ip==start+length);
   if(store){expected[1]=(uint8_t)seed;expected[2]=(uint8_t)(seed>>8);}
   assert(fp_control==(store?seed:words[k])&&fp_status==0x4100&&fp_top==top&&fp_mask==mask);
   assert(!memcmp(fp,values,sizeof fp)&&!memcmp(r,prior,sizeof r)&&!memcmp(data,expected,sizeof data));
   assert(cflag&&!zflag&&sflag&&!oflag&&pflag&&!aflag&&dflag);
   assert(steps==old_steps+1&&trace_count==old_trace+1);
-  saved[old_trace%TRACE_LEN]=(TraceEntry){start,start+2,0xd9,5};
+  saved[old_trace%TRACE_LEN]=(TraceEntry){start,start+length,0xd9,5};
   assert(!memcmp(saved,trace_ring,sizeof saved));
  }
  free(stack);image=stack=NULL;size=0;fault=0;
