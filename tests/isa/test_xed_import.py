@@ -102,6 +102,30 @@ class XedParserTests(unittest.TestCase):
                                  rm in domains["RM"], expected(mod, reg, rm))
         self.assertIsNone(normalize_record(self.records[1], REVISION)["patterns"][0]["modrm_domains"])
 
+    def test_modrm_domains_intersect_in_any_order(self) -> None:
+        from itertools import permutations
+
+        cases = [
+            ("MOD", ("MOD[0-2]", "MOD!=1", "MOD[mm]"), [0, 2]),
+            ("REG", ("REG[1-6]", "REG!=3", "REG[rrr]"), [1, 2, 4, 5, 6]),
+            ("RM", ("RM[2-7]", "RM!=5", "RM[nnn]"), [2, 3, 4, 6, 7]),
+            ("MOD", ("MOD=3", "MOD!=3", "MOD[mm]"), []),
+            ("REG", ("REG[0b101]", "REG=4", "REG[rrr]"), []),
+            ("RM", ("RM[0-2]", "RM[4-7]", "RM[nnn]"), []),
+        ]
+        for field, predicates, allowed in cases:
+            for order in permutations(predicates):
+                with self.subTest(field=field, order=order):
+                    source = (
+                        "{\nICLASS: MATRIX\nPATTERN: 0x00 MOD[mm] "
+                        + " ".join(order) + "\n}\n"
+                    )
+                    form = normalize_record(parse_records(source, "matrix.txt")[0], REVISION)
+                    assert form is not None
+                    expected = {"MOD": list(range(4)), "REG": list(range(8)), "RM": list(range(8))}
+                    expected[field] = allowed
+                    self.assertEqual(form["patterns"][0]["modrm_domains"], expected)
+
     def test_missing_iform_is_explicit(self) -> None:
         form = normalize_record(self.records[2], REVISION)
         assert form is not None
