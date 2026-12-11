@@ -65,6 +65,8 @@ def verify(forms):
             if type(tokens) is not list or any(type(token) is not str or not token or
                                                any(c.isspace() for c in token) for token in tokens):
                 raise ValueError("invalid catalog pattern tokens")
+            if "VV1" in tokens and "EVV" in tokens:
+                raise ValueError("conflicting vector prefix family")
     cases = list(vectors())
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
