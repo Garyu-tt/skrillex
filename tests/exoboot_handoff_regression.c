@@ -62,14 +62,14 @@ static void header_matrix(void)
         slot[pos]=saved;
     }
 }
-/* At both name-length limits, every fixed path byte and every zero padding
- * byte must be checked, with no output mutation when a slot is refused. */
+/* Across all legal name lengths, every fixed path byte and every zero padding
+ * byte must be checked, with no input or output mutation on refusal. */
 static void fixed_path_matrix(void)
 {
     static const char root[]="skrillex/machines/";
     const size_t prefix=sizeof root-1;
-    for(size_t len=1;len<=60;len+=59){
-        uint8_t slot[SKR_EXOBOOT_SLOT_SIZE]="SKRHAND1";
+    for(size_t len=1;len<=60;++len){
+        uint8_t slot[SKR_EXOBOOT_SLOT_SIZE]="SKRHAND1", original[sizeof slot];
         char guarded[SKR_EXOBOOT_PATH_CAP+2], expected[sizeof guarded];
         const size_t n=prefix+len+4;
         slot[8]=1;slot[12]=(uint8_t)n;
@@ -81,11 +81,13 @@ static void fixed_path_matrix(void)
             uint8_t saved=slot[16+pos];
             for(unsigned c=0;c<256;++c){
                 slot[16+pos]=(uint8_t)c;
+                memcpy(original,slot,sizeof slot);
                 memset(guarded,0xa5,sizeof guarded);memcpy(expected,guarded,sizeof guarded);
                 int ok=c==saved;
                 if(ok)memcpy(expected+1,slot+16,n+1);
                 assert(skr_exoboot_machine_path(slot,sizeof slot,guarded+1)==ok);
                 assert(!memcmp(guarded,expected,sizeof guarded));
+                assert(!memcmp(slot,original,sizeof slot));
             }
             slot[16+pos]=saved;
         }
