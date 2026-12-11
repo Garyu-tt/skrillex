@@ -190,5 +190,5 @@ def reject_constant(value):
 
 
 if __name__ == "__main__":
-    verify(json.loads(Path(sys.argv[1]).read_bytes(), object_pairs_hook=unique_object,
+    verify(json.loads(Path(sys.argv[1]).read_bytes().decode("utf-8"), object_pairs_hook=unique_object,
                       parse_constant=reject_constant)["forms"])
