@@ -309,6 +309,69 @@ class A64Tests(unittest.TestCase):
                             self.assertEqual(fixed_bits(pair), {"mask": mask, "value": value})
 
 
+
+    def test_malformed_evaluated_predicates_have_explicit_schema_errors(self):
+        def feature(args):
+            return {"_type": "AST.Function", "name": "IsFeatureImplemented", "arguments": args}
+
+        sve = {"_type": "AST.Identifier", "value": "FEAT_SVE"}
+        valid = feature([sve])
+        cases = [False, 1, "FEAT_SVE", [],
+                 feature(None), feature("FEAT_SVE"), feature({}), feature([None]),
+                 feature(["FEAT_SVE"]), feature([{"_type": "AST.Identifier", "value": []}]),
+                 {"_type": "AST.BinaryOp", "left": valid, "right": valid},
+                 {"_type": "AST.BinaryOp", "op": None, "left": valid, "right": valid},
+                 {"_type": "AST.BinaryOp", "op": "&&", "left": valid},
+                 {"_type": "AST.BinaryOp", "op": "||", "left": None, "right": valid}]
+        profile = {"capability_policy": {"excluded": ["SVE"]}}
+        for condition in cases:
+            with self.subTest(condition=condition):
+                doc = fixture()
+                doc["instructions"][0]["children"][0]["condition"] = condition
+                with self.assertRaisesRegex(ValueError, "invalid AARCHMRS predicate"):
+                    inventory(doc, profile)
+        for condition, state in [(valid, "excluded"),
+                                 (feature([{"_type": "AST.Other"}]), "unclassified"),
+                                 (feature([]), "unclassified"),
+                                 ({"_type": "AST.Bool", "value": False}, "excluded"),
+                                 ({"_type": "AST.Bool", "value": True}, "unclassified"),
+                                 ({"_type": "AST.Unknown"}, "unclassified"),
+                                 ({"_type": "AST.BinaryOp", "op": "==", "left": valid,
+                                   "right": valid}, "unclassified")]:
+            with self.subTest(condition=condition):
+                doc = fixture()
+                doc["instructions"][0]["children"][0]["condition"] = condition
+                self.assertEqual(inventory(doc, profile)["forms"][0]["target_state"], state)
+
+    def test_exclusion_does_not_mask_malformed_inherited_condition(self):
+        excluded = {"_type": "AST.Function", "name": "IsFeatureImplemented",
+                    "arguments": [{"_type": "AST.Identifier", "value": "FEAT_SVE"}]}
+        profile = {"capability_policy": {"excluded": ["SVE"]}}
+
+        def document(first, second):
+            return {"_type": "Instruction.Instructions", "instructions": [
+                {"_type": "Instruction.InstructionSet", "name": "A64", "read_width": 32,
+                 "condition": first, "children": [
+                    {"_type": "Instruction.InstructionGroup", "name": "group",
+                     "condition": second, "children": [
+                        {"_type": "Instruction.Instruction", "name": "ADD"}]}]}]}
+
+        for malformed in (False, [], {"_type": "AST.BinaryOp", "op": "&&"},
+                          {"_type": "AST.Function", "name": "IsFeatureImplemented", "arguments": None}):
+            for first, second in ((excluded, malformed), (malformed, excluded)):
+                with self.subTest(first=first, second=second):
+                    with self.assertRaisesRegex(ValueError, "invalid AARCHMRS predicate"):
+                        inventory(document(first, second), profile)
+        unknown = {"_type": "AST.Unknown"}
+        for first, second in ((excluded, unknown), (unknown, excluded)):
+            with self.subTest(first=first, second=second):
+                doc = document(first, second)
+                row = inventory(doc, profile)["forms"][0]
+                control = inventory(doc, {})["forms"][0]
+                self.assertEqual(row["target_state"], "excluded")
+                self.assertEqual(control["target_state"], "unclassified")
+                self.assertEqual(row["id"], control["id"])
+
 class AluCatalogTests(unittest.TestCase):
     def test_reject_invalid_fixed_bits_and_profile_states(self):
         from contextlib import redirect_stdout
