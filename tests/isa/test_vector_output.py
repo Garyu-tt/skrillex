@@ -587,5 +587,48 @@ class VectorOutputTest(unittest.TestCase):
         self.assertEqual(len(good.getvalue().splitlines()), len(list(vectors())))
 
 
+    def test_every_selected_sibling_pattern_must_agree(self):
+        from copy import deepcopy
+
+        forms = synthetic_forms()
+        good = StringIO()
+        with redirect_stdout(good):
+            verify(forms)
+        aliases = ("VNP", "V66", "VF3", "VF2")
+        lengths = ("VL128", "VL256", "VL512")
+        for i, form in enumerate(forms):
+            original = form["patterns"][0]
+            for tokens, diagnostic in (
+                ([aliases[(original["encoded_pp"] + 1) % 4]], "inconsistent explicit XED pp"),
+                (["W0", "W1"], "inconsistent explicit XED W"),
+                ([lengths[(original["explicit_xed_vl"] + 1) % 3]], "inconsistent explicit XED vector length|catalog selectors disagree"),
+            ):
+                for bad_first in (False, True):
+                    with self.subTest(form=form["id"], diagnostic=diagnostic, bad_first=bad_first):
+                        changed = deepcopy(forms)
+                        valid = changed[i]["patterns"][0]
+                        invalid = deepcopy(valid)
+                        invalid["tokens"].extend(tokens)
+                        changed[i]["patterns"] = [invalid, valid] if bad_first else [valid, invalid]
+                        out = StringIO()
+                        with redirect_stdout(out), self.assertRaisesRegex(ValueError, diagnostic):
+                            verify(changed)
+                        self.assertEqual(out.getvalue(), "")
+            control = deepcopy(forms)
+            sibling = deepcopy(control[i]["patterns"][0])
+            sibling["modrm_domains"]["MOD"] = [1]
+            sibling["tokens"].extend(["W0", "W1"])
+            control[i]["patterns"].append(sibling)
+            out = StringIO()
+            with redirect_stdout(out):
+                verify(control)
+            self.assertEqual(out.getvalue(), good.getvalue())
+        retry = StringIO()
+        with redirect_stdout(retry):
+            verify(forms)
+        self.assertEqual(retry.getvalue(), good.getvalue())
+        self.assertEqual(len(good.getvalue().splitlines()), len(list(vectors())))
+
+
 if __name__ == "__main__":
     unittest.main()
