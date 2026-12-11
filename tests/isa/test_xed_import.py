@@ -102,6 +102,29 @@ class XedParserTests(unittest.TestCase):
                                  rm in domains["RM"], expected(mod, reg, rm))
         self.assertIsNone(normalize_record(self.records[1], REVISION)["patterns"][0]["modrm_domains"])
 
+    def test_modrm_unsupported_operators_fail_closed(self):
+        for field in ("MOD", "REG", "RM"):
+            for operator in ("<", ">", "<=", ">=", "!"):
+                token = f"{field}{operator}1"
+                with self.subTest(token=token):
+                    source = (
+                        "{\nICLASS: MATRIX\nPATTERN: 0x00 MOD[mm] "
+                        f"REG[rrr] RM[nnn] {token}\n" "}\n"
+                    )
+                    with self.assertRaisesRegex(XedFormatError, "unrecognized ModR/M predicate"):
+                        normalize_record(parse_records(source, "matrix.txt")[0], REVISION)
+
+        source = (
+            "{\nICLASS: MATRIX\n"
+            "PATTERN: 0x00 MOD[mm] REG[rrr] RM[nnn] REG0=GPR MODIFIER=1 RMW=2\n"
+            "PATTERN: 0x90 MOD>=1\n}\n"
+        )
+        form = normalize_record(parse_records(source, "matrix.txt")[0], REVISION)
+        self.assertEqual(form["patterns"][0]["modrm_domains"], {
+            "MOD": list(range(4)), "REG": list(range(8)), "RM": list(range(8)),
+        })
+        self.assertIsNone(form["patterns"][1]["modrm_domains"])
+
     def test_missing_iform_is_explicit(self) -> None:
         form = normalize_record(self.records[2], REVISION)
         assert form is not None
