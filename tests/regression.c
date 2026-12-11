@@ -900,6 +900,39 @@ static void x87_sign_raw_status_fixture(void){
  image=NULL;size=0;fault=0;
 }
 
+/* A missing ModRM must not retire FABS, FCHS or FNSTSW AX; a fresh fetch can retry. */
+static void x87_sign_fetch_retry_fixture(void){
+ const uint64_t sign=UINT64_C(1)<<63;
+ uint8_t code[2];image=code;base=0x400000;
+ for(unsigned op=0;op<3;op++)for(unsigned top=0;top<8;top++)for(unsigned sparse=0;sparse<2;sparse++){
+  uint64_t before[8],expected[8];uint32_t registers[8];
+  for(unsigned k=0;k<8;k++){before[k]=UINT64_C(0x4000000000000000)+k;r[k]=0xbeef1234u+k;}
+  before[top]=UINT64_C(0xfff0000000005678);
+  memcpy(expected,before,sizeof expected);memcpy(fp,before,sizeof fp);memcpy(registers,r,sizeof registers);
+  unsigned mask=sparse?(op==2?0u:1u<<top):0xffu;
+  fp_top=top;fp_mask=mask;fp_status=0x4700;fp_control=0x37f;
+  code[0]=(uint8_t)(op==2?0xdf:0xd9);code[1]=(uint8_t)(op==1?0xe1:0xe0);
+  TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+  unsigned prior_steps=steps,prior_trace=trace_count;
+  size=1;ip=base;fault=0;
+  assert(!step()&&fault);
+  assert(steps==prior_steps&&trace_count==prior_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+  assert(!memcmp(fp,before,sizeof fp)&&!memcmp(r,registers,sizeof registers));
+  assert(fp_top==top&&fp_mask==mask&&fp_status==0x4700&&fp_control==0x37f);
+  /* Explicit restart: this model does not promise architectural EIP rewind for x87. */
+  size=sizeof code;ip=base;fault=0;
+  if(op==2)registers[0]=0xbeef4700u|(top<<11);else expected[top]=op?before[top]&~sign:before[top]^sign;
+  assert(step()&&!fault&&ip==base+2);
+  assert(steps==prior_steps+1&&trace_count==prior_trace+1);
+  assert(trace_ring[prior_trace%TRACE_LEN].from==base&&trace_ring[prior_trace%TRACE_LEN].to==base+2);
+  assert(trace_ring[prior_trace%TRACE_LEN].op==code[0]);
+  assert(!memcmp(fp,expected,sizeof fp)&&!memcmp(r,registers,sizeof registers));
+  assert(fp_top==top&&fp_mask==mask&&fp_status==(op==2?0x4700:0x4500)&&fp_control==0x37f);
+ }
+ memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
+ memset(r,0,sizeof r);image=NULL;size=0;fault=0;
+}
+
 static void x87_fidiv_memory_fixture(void){
  uint8_t code[12];image=code;base=0x400000;size=sizeof code;
  const int32_t divisors[]={-32768,-2,-1,0,1,2,32767,INT32_MIN,INT32_MAX};
@@ -929,4 +962,4 @@ static void x87_fidiv_memory_fixture(void){
  memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
  memset(r,0,sizeof r);image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_sign_fixture();x87_sign_status_sparse_fixture();x87_sign_raw_status_fixture();x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_sign_fixture();x87_sign_status_sparse_fixture();x87_sign_raw_status_fixture();x87_sign_fetch_retry_fixture();x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
