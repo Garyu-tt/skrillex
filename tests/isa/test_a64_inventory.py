@@ -68,6 +68,22 @@ class A64Tests(unittest.TestCase):
                     inventory(data, {})
         self.assertEqual(inventory(fixture(), {}), expected)
 
+    def test_root_must_be_an_instruction_set(self):
+        expected = inventory(fixture(), {})
+        for kind in ("Instruction.InstructionGroup", "Instruction.Instruction",
+                     "Instruction.InstructionAlias", "Instruction.InstructionInstance",
+                     "unknown", None, []):
+            with self.subTest(kind=kind):
+                data = fixture()
+                data["instructions"][0]["_type"] = kind
+                with self.assertRaisesRegex(ValueError, "expected exactly one 32-bit A64 root"):
+                    inventory(data, {})
+        data = fixture()
+        del data["instructions"][0]["_type"]
+        with self.assertRaisesRegex(ValueError, "expected exactly one 32-bit A64 root"):
+            inventory(data, {})
+        self.assertEqual(inventory(fixture(), {}), expected)
+
     def test_bad_root(self):
         data=fixture()
         data["instructions"][0]["name"]="A32"
