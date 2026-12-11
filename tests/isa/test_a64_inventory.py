@@ -1523,3 +1523,64 @@ class AluCatalogTests(unittest.TestCase):
                     self.assertIn(names[-1].encode('ascii'), result.stderr)
                     self.assertIn(diagnostic, result.stderr)
                     accepted(catalog)
+
+    def test_oracle_stat_and_decode_failures_release_descriptor(self):
+        import errno
+        import os
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from check_a64_alu_catalog import read_catalog_text, read_fixture_bytes
+
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'input'
+            for reader, data, expected in (
+                (read_catalog_text, b'{"a":1}', '{"a":1}'),
+                (read_fixture_bytes, b'x' * 40, b'x' * 40),
+            ):
+                path.write_bytes(data)
+                for stage in ('opened', 'after', 'path'):
+                    with self.subTest(reader=reader.__name__, stage=stage):
+                        real_fstat, real_stat = os.fstat, Path.stat
+                        fstat_calls = stat_calls = 0
+                        injected = OSError(errno.EIO, 'injected metadata failure')
+                        def fstat(fd):
+                            nonlocal fstat_calls
+                            fstat_calls += 1
+                            if (stage == 'opened' and fstat_calls == 1) or (stage == 'after' and fstat_calls == 2):
+                                raise injected
+                            return real_fstat(fd)
+                        def path_stat(value, *args, **kwargs):
+                            nonlocal stat_calls
+                            if value == path:
+                                stat_calls += 1
+                                if stage == 'path' and stat_calls == 2:
+                                    raise injected
+                            return real_stat(value, *args, **kwargs)
+                        with patch('os.fstat', side_effect=fstat), \
+                             patch.object(Path, 'stat', path_stat), \
+                             patch('os.close', wraps=os.close) as closed:
+                            with self.assertRaises(OSError) as caught:
+                                reader(path)
+                            self.assertIs(caught.exception, injected)
+                            closed.assert_called_once()
+                            fd = closed.call_args.args[0]
+                        with self.assertRaises(OSError) as caught:
+                            os.fstat(fd)
+                        self.assertEqual(caught.exception.errno, errno.EBADF)
+                        self.assertEqual(path.read_bytes(), data)
+                        self.assertEqual(reader(path), expected)
+            for invalid in (b'\xff', b'\xc0\xaf', b'\xed\xa0\x80', b'\xf0\x9f'):
+                with self.subTest(invalid=invalid):
+                    path.write_bytes(invalid)
+                    with patch('os.close', wraps=os.close) as closed:
+                        with self.assertRaises(UnicodeDecodeError):
+                            read_catalog_text(path)
+                        closed.assert_called_once()
+                        fd = closed.call_args.args[0]
+                    with self.assertRaises(OSError) as caught:
+                        os.fstat(fd)
+                    self.assertEqual(caught.exception.errno, errno.EBADF)
+                    self.assertEqual(path.read_bytes(), invalid)
+                    path.write_bytes(b'{"a":1}')
+                    self.assertEqual(read_catalog_text(path), '{"a":1}')
