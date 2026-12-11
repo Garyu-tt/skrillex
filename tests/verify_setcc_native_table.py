@@ -23,29 +23,44 @@ def main():
     expected = [int(item.strip(), 0) for item in match[1].split(",") if item.strip()]
     if len(expected) != 32 or any(not 0 <= item <= 0xffff for item in expected):
         raise SystemExit("Invalid SETcc table")
-    conditions = "o no b ae e ne be a s ns p np l ge le g".split()
-    # System V ABI: RDI = requested flags, RSI = output buffer.
+    # System V ABI: RDI = requested flags, RSI = output buffer, RDX = flag snapshots.
     # No compiler-managed stack/red-zone access inside the assembly routine.
     assembly = ".text\n.globl native_setcc\n.type native_setcc,@function\nnative_setcc:\n"
-    assembly += " pushfq\n popq %rax\n pushq %rdi\n popfq\n"
-    assembly += "".join(f" set{cc} {i}(%rsi)\n" for i, cc in enumerate(conditions))
-    assembly += " pushq %rax\n popfq\n ret\n.section .note.GNU-stack,\"\",@progbits\n"
+    assembly += " pushfq\n popq %rax\n pushq %rdi\n popfq\n pushfq\n popq (%rdx)\n"
+    # SETcc ignores ModR/M.reg. Encode mod=01, r/m=110 ([RSI+disp8])
+    # explicitly to exercise every reg field, not just the assembler's /0.
+    assembly += "".join(
+        f" .byte 0x0f, {0x90 + cc}, {0x46 | (reg << 3)}, {16 * reg + cc}\n"
+        for reg in range(8) for cc in range(16)
+    )
+    assembly += " pushfq\n popq 8(%rdx)\n pushq %rax\n popfq\n ret\n.section .note.GNU-stack,\"\",@progbits\n"
     driver = r'''#include <stdio.h>
-extern void native_setcc(unsigned long flags, unsigned char *out);
+extern void native_setcc(unsigned long flags, unsigned char *out, unsigned long *snapshots);
 int main(void) {
     const unsigned positions[] = {6, 7, 0, 11, 2, 4, 10};
     for (unsigned seed = 0; seed < 128; ++seed) {
         unsigned long flags = 0x202;
         for (unsigned i = 0; i < 7; ++i)
             flags |= (unsigned long)((seed >> i) & 1u) << positions[i];
-        unsigned char out[16];
-        native_setcc(flags, out);
-        unsigned mask = 0;
-        for (unsigned i = 0; i < 16; ++i) {
-            if (out[i] > 1) return 1;
-            mask |= (unsigned)out[i] << i;
+        unsigned char out[128];
+        for (unsigned i = 0; i < sizeof out; ++i) out[i] = 0xff;
+        unsigned long snapshots[2];
+        native_setcc(flags, out, snapshots);
+        const unsigned long mask_flags = 0xcd5ul; /* ZF,SF,CF,OF,PF,AF,DF */
+        if ((snapshots[0] & mask_flags) != (flags & mask_flags) ||
+            (snapshots[1] & mask_flags) != (flags & mask_flags)) {
+            fprintf(stderr, "seed %u: requested %lx, before %lx, after %lx\n",
+                    seed, flags, snapshots[0], snapshots[1]);
+            return 1;
         }
-        printf("%04x\n", mask);
+        for (unsigned reg = 0; reg < 8; ++reg) {
+            unsigned mask = 0;
+            for (unsigned i = 0; i < 16; ++i) {
+                if (out[16 * reg + i] > 1) return 1;
+                mask |= (unsigned)out[16 * reg + i] << i;
+            }
+            printf("%04x\n", mask);
+        }
     }
     return 0;
 }
@@ -60,12 +75,13 @@ int main(void) {
             str(root / "driver.c"), str(root / "native.S"), "-o", str(exe),
         ], check=True)
         actual = [int(line, 16) for line in subprocess.check_output([exe], text=True).splitlines()]
-    if len(actual) != 128:
-        raise SystemExit(f"Expected 128 rows, got {len(actual)}")
-    for seed, mask in enumerate(actual):
+    if len(actual) != 128 * 8:
+        raise SystemExit(f"Expected 1024 rows, got {len(actual)}")
+    for index, mask in enumerate(actual):
+        seed, reg = divmod(index, 8)
         if mask != expected[seed & 31]:
-            raise SystemExit(f"seed {seed}: native {mask:04x}, table {expected[seed & 31]:04x}")
-    print("SETcc native table: 2048 predicates PASS (128 flag combinations)")
+            raise SystemExit(f"seed {seed}, ModR/M.reg {reg}: native {mask:04x}, table {expected[seed & 31]:04x}")
+    print("SETcc native table: 16384 predicates and 256 flag snapshots PASS (128 flag combinations, 8 reg fields)")
 
 
 if __name__ == "__main__":
