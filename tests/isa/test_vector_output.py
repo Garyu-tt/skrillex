@@ -346,5 +346,46 @@ class VectorOutputTest(unittest.TestCase):
 
 
 
+    def test_cli_rejects_duplicate_json_keys_before_evidence(self):
+        import json
+        from pathlib import Path
+        import subprocess
+        import sys
+        import tempfile
+
+        checker = Path(__file__).with_name("check_vector_prefix_bytes.py")
+        clean = json.dumps({"forms": synthetic_forms()})
+        mutations = [
+            ('"forms":', '"forms": [], "forms":'),
+            ('"id":', '"id": "discarded", "id":'),
+            ('"tokens":', '"tokens": [], "tokens":'),
+            ('"MOD":', '"MOD": [], "MOD":'),
+            ('"encoded_pp":', r'"encoded_pp": -1, "encoded_\u0070p":'),
+            ('{', '{"unused": {"marker": 1, "marker": 2}, '),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            catalog = Path(directory) / "catalog.json"
+
+            def run(raw):
+                catalog.write_text(raw, encoding="utf-8")
+                return subprocess.run([sys.executable, str(checker), str(catalog)],
+                                      capture_output=True, timeout=15)
+
+            good = run(clean)
+            self.assertEqual(good.returncode, 0, good.stderr)
+            self.assertEqual(len(good.stdout.splitlines()), len(list(vectors())))
+            for old, new in mutations:
+                with self.subTest(field=old):
+                    raw = clean.replace(old, new, 1)
+                    self.assertNotEqual(raw, clean)
+                    failed = run(raw)
+                    self.assertNotEqual(failed.returncode, 0)
+                    self.assertEqual(failed.stdout, b"")
+                    self.assertIn(b"duplicate catalog JSON key", failed.stderr)
+            retry = run(clean)
+            self.assertEqual(retry.returncode, 0, retry.stderr)
+            self.assertEqual(retry.stdout, good.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
