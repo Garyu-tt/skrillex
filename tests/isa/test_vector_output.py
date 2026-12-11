@@ -113,5 +113,37 @@ class VectorOutputTest(unittest.TestCase):
         self.assertEqual(retry.getvalue(), good.getvalue())
 
 
+
+    def test_numeric_selector_types(self):
+        from copy import deepcopy
+        import json
+
+        forms = synthetic_forms()
+        good = StringIO()
+        with redirect_stdout(good):
+            verify(forms)
+        for i, row in enumerate(forms):
+            for key in ("explicit_xed_w", "encoded_pp", "explicit_xed_vl"):
+                value = row["patterns"][0][key]
+                if value is None:
+                    continue
+                invalids = [float(value)]
+                if value in (0, 1):
+                    invalids.append(bool(value))
+                for invalid in invalids:
+                    with self.subTest(form=row["id"], key=key, value=repr(invalid)):
+                        changed = deepcopy(forms)
+                        changed[i]["patterns"][0][key] = invalid
+                        changed = json.loads(json.dumps(changed))
+                        bad = StringIO()
+                        with redirect_stdout(bad), self.assertRaisesRegex(ValueError, "invalid catalog selector type"):
+                            verify(changed)
+                        self.assertEqual(bad.getvalue(), "")
+        retry = StringIO()
+        with redirect_stdout(retry):
+            verify(forms)
+        self.assertEqual(retry.getvalue(), good.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
