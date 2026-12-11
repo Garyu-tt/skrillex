@@ -68,6 +68,23 @@ class A64Tests(unittest.TestCase):
                     inventory(data, {})
         self.assertEqual(inventory(fixture(), {}), expected)
 
+    def test_instruction_roots_container_shape(self):
+        expected = inventory(fixture(), {})
+        for document in (None, True, 1, "", [], {}, {"_type": "Instruction.Instructions"}):
+            with self.subTest(document=document), self.assertRaisesRegex(ValueError, "unexpected AARCHMRS schema"):
+                inventory(document, {})
+        root = fixture()["instructions"][0]
+        for nodes in (None, True, 1, "A64", {}, [None, root], [root, False], [root, []], [root, "A32"]):
+            with self.subTest(nodes=nodes), self.assertRaisesRegex(ValueError, "unexpected AARCHMRS schema"):
+                inventory(dict(fixture(), instructions=nodes), {})
+        for nodes in ([], [root, root]):
+            with self.subTest(nodes=nodes), self.assertRaisesRegex(ValueError, "expected exactly one 32-bit A64 root"):
+                inventory(dict(fixture(), instructions=nodes), {})
+        for nodes in ([{"name": "A32"}, root], [root, {"name": "A32"}]):
+            result = inventory(dict(fixture(), instructions=nodes), {})
+            self.assertEqual(result["forms"], expected["forms"])
+        self.assertEqual(inventory(fixture(), {}), expected)
+
     def test_bad_root(self):
         data=fixture()
         data["instructions"][0]["name"]="A32"
