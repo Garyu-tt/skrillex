@@ -745,16 +745,19 @@ static void stateful_signed_less_fixture(void) {
                 for (unsigned pattern = 0; pattern < patterns; ++pattern) {
                     const uint64_t left = lhs | ((exhaustive || (pattern & 1u)) ? ~mask : 0);
                     const uint64_t right = rhs | ((pattern & 2u) ? ~mask : 0);
-                    for (unsigned initial = 0; initial < (exhaustive ? 1u : 2u); ++initial) {
-                        const uint64_t flags = (UINT64_C(0x55) & ~flag) | ((exhaustive || initial) ? flag : 0);
-                        UsirMachine reference = {.registers = {left, right}, .flags = flags, .defined_flags = 0x7f};
+                    for (unsigned initial = 0; initial < (exhaustive ? 1u : 4u); ++initial) {
+                        const uint64_t flags = (UINT64_C(0x55) & ~flag) | ((exhaustive || (initial & 1u)) ? flag : 0);
+                        /* SET_FLAG must define SIGN without defining unrelated flags. */
+                        const uint64_t defined = exhaustive ? UINT64_C(0x7f) :
+                            ((UINT64_C(0x25) & ~flag) | ((initial & 2u) ? flag : 0));
+                        UsirMachine reference = {.registers = {left, right}, .flags = flags, .defined_flags = defined};
 #if defined(__aarch64__) && defined(__linux__)
                         UsirMachine generated = reference;
 #endif
                         const int expected = ((lhs ^ rhs) & sign) ? (lhs & sign) != 0 : lhs < rhs;
                         assert(usir_execute(&p, &reference, NULL) == USIR_STATUS_OK);
                         assert(reference.flags == ((flags & ~flag) | (expected ? flag : 0)));
-                        assert(reference.defined_flags == 0x7f);
+                        assert(reference.defined_flags == (defined | flag));
                         assert(reference.registers[0] == left && reference.registers[1] == right);
 #if defined(__aarch64__) && defined(__linux__)
                         assert(executable.function(&generated) == USIR_STATUS_OK);
