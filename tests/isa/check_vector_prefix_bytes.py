@@ -35,6 +35,18 @@ def vectors():
                        False, memory, 0xc4, 0, opcode, expected_w)
 
 
+def matches_modrm(domains, fields):
+    # Python considers False == 0 and 1.0 == 1. Validate the actual JSON
+    # domain representation before membership can turn those into evidence.
+    if type(domains) is not dict:
+        raise ValueError("invalid ModRM domains")
+    for field, limit in (("MOD", 3), ("REG", 7), ("RM", 7)):
+        values = domains.get(field)
+        if type(values) is not list or any(type(v) is not int or not 0 <= v <= limit for v in values):
+            raise ValueError(f"invalid ModRM domain for {field}")
+    return all(value in domains[field] for field, value in fields.items())
+
+
 def verify(forms):
     # IDs are printed as whitespace-separated evidence tokens. Validate the
     # full inventory before matching so even an unselected duplicate is refused.
@@ -132,7 +144,7 @@ def verify(forms):
         rows = [(form["id"], p) for form in forms if form["iclass"] == name
                 for p in form["patterns"] if marker in p["tokens"]
                 and p["modrm_domains"] is not None
-                and all(value in p["modrm_domains"][field] for field, value in fields.items())
+                and matches_modrm(p["modrm_domains"], fields)
                 and (not packed or suffix in p["tokens"])
                 and "not64" not in p["tokens"] and "BCRC=1" not in p["tokens"]]
         if not rows or any(p["explicit_xed_w"] not in (None, w) or p["encoded_pp"] != pp or

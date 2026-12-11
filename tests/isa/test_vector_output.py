@@ -254,5 +254,41 @@ class VectorOutputTest(unittest.TestCase):
         self.assertEqual(retry.getvalue(), good.getvalue())
 
 
+    def test_modrm_domains_require_integer_lists(self):
+        from copy import deepcopy
+        import json
+
+        forms = synthetic_forms()
+        good = StringIO()
+        with redirect_stdout(good):
+            verify(forms)
+        # Last case uses raw MOD=REG=RM=0. Mutate each domain independently;
+        # keep a matching integer for the mixed-list cases to catch silent filtering.
+        for field, limit in (("MOD", 3), ("REG", 7), ("RM", 7)):
+            for mutant in ([False], [0.0], [0, False], [0, 0.0], [0, -1],
+                           [0, limit + 1], [0, "0"], {"0": True}, "0", None):
+                with self.subTest(field=field, mutant=repr(mutant)):
+                    changed = deepcopy(forms)
+                    changed[-1]["patterns"][0]["modrm_domains"][field] = mutant
+                    bad = StringIO()
+                    with redirect_stdout(bad), self.assertRaisesRegex(ValueError, "invalid ModRM domain"):
+                        verify(json.loads(json.dumps(changed)))
+                    self.assertEqual(bad.getvalue(), "")
+        for field in ("MOD", "REG", "RM"):
+            changed = deepcopy(forms)
+            del changed[-1]["patterns"][0]["modrm_domains"][field]
+            bad = StringIO()
+            with redirect_stdout(bad), self.assertRaisesRegex(ValueError, "invalid ModRM domain"):
+                verify(changed)
+            self.assertEqual(bad.getvalue(), "")
+        restricted = deepcopy(forms)
+        restricted[-1]["patterns"][0]["modrm_domains"] = {"MOD": [0], "REG": [0], "RM": [0]}
+        for control in (restricted, forms):
+            out = StringIO()
+            with redirect_stdout(out):
+                verify(control)
+            self.assertEqual(out.getvalue(), good.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
