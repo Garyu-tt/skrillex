@@ -284,6 +284,49 @@ static void alignment_matrix(void)
         assert(!memcmp(guarded,expected,sizeof guarded));
     }
 }
+/* Adjacent wire objects are not a single slot. A valid or corrupt neighbor
+ * must not affect decoding of the selected exact span. */
+static void adjacent_slot_matrix(void)
+{
+    static const char root[]="skrillex/machines/";
+    const size_t prefix=sizeof root-1;
+    for(size_t first=1;first<=60;++first)for(size_t second=1;second<=60;++second){
+        uint8_t slots[2*SKR_EXOBOOT_SLOT_SIZE]={0}, original[sizeof slots];
+        char guarded[SKR_EXOBOOT_PATH_CAP+2], expected[sizeof guarded];
+        const size_t lengths[]={first,second};
+        for(size_t k=0;k<2;++k){
+            uint8_t *slot=slots+k*SKR_EXOBOOT_SLOT_SIZE;
+            memcpy(slot,"SKRHAND1",8);slot[8]=1;
+            slot[12]=(uint8_t)(prefix+lengths[k]+4);
+            memcpy(slot+16,root,prefix);
+            memset(slot+16+prefix,k?'Z':'A',lengths[k]);
+            memcpy(slot+16+prefix+lengths[k],".ini",4);
+        }
+        memset(guarded,0xa5,sizeof guarded);memcpy(expected,guarded,sizeof guarded);
+        memcpy(original,slots,sizeof slots);
+        assert(!skr_exoboot_machine_path(slots,sizeof slots,guarded+1));
+        assert(!memcmp(guarded,expected,sizeof guarded));
+        assert(!memcmp(slots,original,sizeof slots));
+        for(size_t k=0;k<2;++k){
+            uint8_t *slot=slots+k*SKR_EXOBOOT_SLOT_SIZE;
+            uint8_t *neighbor=slots+(1-k)*SKR_EXOBOOT_SLOT_SIZE;
+            for(unsigned corrupt=0;corrupt<2;++corrupt){
+                neighbor[SKR_EXOBOOT_SLOT_SIZE-1]=(uint8_t)corrupt;
+                memcpy(original,slots,sizeof slots);
+                memcpy(expected+1,slot+16,(size_t)slot[12]+1);
+                assert(skr_exoboot_machine_path(slot,SKR_EXOBOOT_SLOT_SIZE,guarded+1));
+                assert(!memcmp(guarded,expected,sizeof guarded));
+                assert(!memcmp(slots,original,sizeof slots));
+                if(corrupt){
+                    assert(!skr_exoboot_machine_path(neighbor,SKR_EXOBOOT_SLOT_SIZE,guarded+1));
+                    assert(!memcmp(guarded,expected,sizeof guarded));
+                    assert(!memcmp(slots,original,sizeof slots));
+                }
+            }
+            neighbor[SKR_EXOBOOT_SLOT_SIZE-1]=0;
+        }
+    }
+}
 int main(void)
 {
     uint8_t slot[SKR_EXOBOOT_SLOT_SIZE] = "SKRHAND1";
@@ -335,6 +378,7 @@ int main(void)
     exact_object_matrix();
     reused_path_matrix();
     alignment_matrix();
+    adjacent_slot_matrix();
     puts("Exoboot V1 receiver: PASS");
     return 0;
 }
