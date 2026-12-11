@@ -239,30 +239,40 @@ done:
     return ok;
 }
 
+/* These host-only limits are positive decimal tokens, not signed C numbers. */
+static int positive_decimal(const char *text, unsigned long max, unsigned long *out) {
+    unsigned long value=0;
+    for (; *text; ++text) {
+        if (*text<'0' || *text>'9') return 0;
+        unsigned long digit=(unsigned long)(*text-'0');
+        if (value>max/10 || (value==max/10 && digit>max%10)) return 0;
+        value=value*10+digit;
+    }
+    if (!value) return 0;
+    *out=value;
+    return 1;
+}
+
 int main(int argc, char **argv) {
     if (argc < 3 || argc > 5) { fprintf(stderr,"usage: %s RAM-limit-KiB fixture.efi [arena-pages [step-budget]]\n",argv[0]); return 2; }
-    char *end;
     unsigned long arena_pages = 1;
     if (argc >= 4) {
-        arena_pages = strtoul(argv[3],&end,10);
-        if (!*argv[3] || *end || !arena_pages ||
-            arena_pages > (SKR_PE64_EFI_RELOCATION_BASE - ARENA) / PAGE) {
+        if (!positive_decimal(argv[3],(SKR_PE64_EFI_RELOCATION_BASE - ARENA) / PAGE,&arena_pages)) {
             fprintf(stderr,"arena must fit between the stack and the image window\n");
             return 2;
         }
     }
     unsigned long budget = DEFAULT_STEPS;
     if (argc == 5) {
-        budget = strtoul(argv[4],&end,10);
-        if (!*argv[4] || *end || !budget || budget > MAX_STEPS) {
+        if (!positive_decimal(argv[4],MAX_STEPS,&budget)) {
             fprintf(stderr,"EFI step budget must be 1..%u\n",MAX_STEPS);
             return 2;
         }
     }
-    unsigned long limit = strtoul(argv[1],&end,10);
+    unsigned long limit;
     const unsigned overhead = (7u + (unsigned)arena_pages) * PAGE;
     const unsigned max_kib = (SKR_PE64_MAX_IMAGE_BYTES + overhead) / 1024;
-    if (!*argv[1] || *end || limit < 40 || limit > max_kib || limit * 1024 < overhead) {
+    if (!positive_decimal(argv[1],max_kib,&limit) || limit < 40 || limit * 1024 < overhead) {
         fprintf(stderr,"EFI RAM limit must be 40..%u KiB\n",max_kib); return 2;
     }
     FILE *f = fopen(argv[2],"rb");

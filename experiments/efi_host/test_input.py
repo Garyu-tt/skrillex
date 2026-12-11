@@ -87,8 +87,13 @@ def main(runner, control):
         probe.write_bytes(fixture)
         check(2, "budget 4096 exhausted after 4096 instructions at 0x11000")
         check(2, "budget 4100 exhausted after 4100 instructions at 0x11000", extra=("1", "4100"))
-        for invalid in ("0", "65537", "12x"):
+        check(2, "budget 65536 exhausted after 65536 instructions at 0x11000", extra=("1", "65536"))
+        for invalid in ("", "0", "65537", "12x", "+1", "-1", " 1", "1 ", "9" * 32):
             check(2, "budget must be 1..65536", extra=("1", invalid))
+        for invalid in ("", "+1", " 1", "9" * 32):
+            check(2, "arena must fit", extra=(invalid,))
+        for invalid in ("", "+40", " 40", "9" * 32):
+            check(2, "EFI RAM limit must be 40", kib=invalid)
         enlarged = bytearray(image)
         struct.pack_into("<I", enlarged, pe + 24 + 56, 12288)
         probe.write_bytes(enlarged)
