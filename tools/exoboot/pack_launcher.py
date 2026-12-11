@@ -26,13 +26,19 @@ def pack(raw: bytes) -> bytes:
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("raw", type=Path)
-    p.add_argument("output", type=Path)
+    p.add_argument("output", type=Path, help="new output file; existing files are never replaced")
     a = p.parse_args()
     if a.raw.resolve() == a.output.resolve():
         p.error("input and output must differ")
     try:
-        a.output.write_bytes(pack(a.raw.read_bytes()))
-    except ValueError as e:
+        with a.raw.open("rb") as source:
+            raw = source.read(MAX_PAYLOAD - len(SLOT) + 1)
+        result = pack(raw)
+        with a.output.open("xb") as output:
+            output.write(result)
+    except FileExistsError:
+        p.error("output already exists; choose a new output file")
+    except (ValueError, OSError) as e:
         p.error(str(e))
 
 if __name__ == "__main__":
