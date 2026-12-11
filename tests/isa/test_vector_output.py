@@ -587,5 +587,50 @@ class VectorOutputTest(unittest.TestCase):
         self.assertEqual(len(good.getvalue().splitlines()), len(list(vectors())))
 
 
+
+    def test_conflicting_prefix_family_tokens(self):
+        from copy import deepcopy
+        from unittest.mock import patch
+
+        forms = synthetic_forms()
+        good = StringIO()
+        with redirect_stdout(good):
+            verify(forms)
+        for i, form in enumerate(forms):
+            tokens = form["patterns"][0]["tokens"]
+            marker = "VV1" if "VV1" in tokens else "EVV"
+            other = "EVV" if marker == "VV1" else "VV1"
+            with self.subTest(form=form["id"]):
+                changed = deepcopy(forms)
+                changed[i]["patterns"][0]["tokens"].append(other)
+                bad = StringIO()
+                with patch("check_vector_prefix_bytes.subprocess.run") as assembler:
+                    with redirect_stdout(bad), self.assertRaisesRegex(ValueError, "conflicting vector prefix family"):
+                        verify(changed)
+                    assembler.assert_not_called()
+                self.assertEqual(bad.getvalue(), "")
+            control = deepcopy(forms)
+            control[i]["patterns"][0]["tokens"].extend([marker, other + "suffix"])
+            out = StringIO()
+            with redirect_stdout(out):
+                verify(control)
+            self.assertEqual(out.getvalue(), good.getvalue())
+        # Even a form not selected by the assembler cases must not carry both.
+        unselected = deepcopy(forms[0])
+        unselected.update(id="unselected", iclass="UNSELECTED")
+        unselected["patterns"][0]["tokens"].extend(["VV1", "EVV"])
+        bad = StringIO()
+        with patch("check_vector_prefix_bytes.subprocess.run") as assembler:
+            with redirect_stdout(bad), self.assertRaisesRegex(ValueError, "conflicting vector prefix family"):
+                verify(forms + [unselected])
+            assembler.assert_not_called()
+        self.assertEqual(bad.getvalue(), "")
+        retry = StringIO()
+        with redirect_stdout(retry):
+            verify(forms)
+        self.assertEqual(retry.getvalue(), good.getvalue())
+        self.assertEqual(len(good.getvalue().splitlines()), len(list(vectors())))
+
+
 if __name__ == "__main__":
     unittest.main()
