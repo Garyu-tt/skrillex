@@ -907,10 +907,10 @@ static void x87_reset_fixture(void){
 static void x87_reset_restart_fixture(void){
  static const uint16_t seeds[]={0,0xffff,0x8080,0x7f00};
  for(unsigned prefix=0;prefix<2;prefix++)for(unsigned top=0;top<8;top++)
- for(unsigned mask=0;mask<256;mask++)for(unsigned j=0;j<4;j++)for(unsigned init=0;init<2;init++){
+ for(unsigned mask=0;mask<256;mask++)for(unsigned j=0;j<4;j++)for(unsigned init=0;init<2;init++)for(unsigned cut=0;cut<2+prefix;cut++){
   uint8_t code[]={0x64,0xdb,(uint8_t)(init?0xe3:0xe2)};
   static const uint64_t bits[]={UINT64_C(0),UINT64_C(0x8000000000000000),UINT64_C(0x7ff8000000000042),UINT64_C(0xfff80000000000a5),UINT64_C(0x7ff0000000000000),UINT64_C(0xfff0000000000000),UINT64_C(1),UINT64_C(0x3ff0000000000000)};
-  image=code+!prefix;base=0x400000;size=1+prefix;ip=base;fault=0;
+  image=code+!prefix;base=0x400000;size=cut;ip=base;fault=0;
   memcpy(fp,bits,sizeof fp);fp_top=top;fp_mask=mask;fp_status=seeds[j];fp_control=0x027f;
   for(unsigned k=0;k<8;k++)r[k]=0x12345678u+k;
   cflag=1;zflag=0;sflag=1;oflag=0;pflag=1;aflag=0;dflag=1;
