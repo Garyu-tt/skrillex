@@ -1379,8 +1379,13 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
     UsirProgram program;
     usir_program_init(&program);
     SkrBlockCache cache = SKR_BLOCK_CACHE_INITIALIZER;
-    const int cache_ready = skr_block_cache_init(&cache, X64_CACHE_ENTRIES,
-                                                 X64_CACHE_BYTES) == SKR_BLOCK_CACHE_OK;
+    /* A one-instruction reference system call cannot reuse this call-local
+     * cache. Keep the native and multi-instruction paths unchanged. */
+    const int single_reference_step = space->system &&
+        mode == SKR_X64_RUN_REFERENCE && instruction_budget == 1;
+    const int cache_ready = !single_reference_step &&
+        skr_block_cache_init(&cache, X64_CACHE_ENTRIES,
+                             X64_CACHE_BYTES) == SKR_BLOCK_CACHE_OK;
     SkrNativeCodeStatus cache_cleanup = SKR_NATIVE_CODE_OK;
     uint8_t *scratch = NULL;
     SkrX64RunStatus status = SKR_X64_RUN_OK;
