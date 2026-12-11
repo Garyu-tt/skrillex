@@ -63,9 +63,9 @@ def verify(forms):
         root = Path(directory)
         assembly = ".text\n" + "".join(asm + "\n.balign 16,0\n" for asm, *_ in cases)
         subprocess.run(["as", "--64", "-o", root / "oracle.o", "-"], input=assembly,
-                       text=True, check=True)
+                       text=True, check=True, stdout=subprocess.DEVNULL)
         subprocess.run(["objcopy", "-O", "binary", "-j", ".text", root / "oracle.o",
-                        root / "oracle.bin"], check=True)
+                        root / "oracle.bin"], check=True, stdout=subprocess.DEVNULL)
         blob = (root / "oracle.bin").read_bytes()
     if len(blob) != 16 * len(cases):
         raise ValueError("unexpected assembler case alignment")
