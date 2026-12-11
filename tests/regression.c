@@ -878,6 +878,36 @@ static void x87_sign_status_sparse_fixture(void){
  image=NULL;size=0;fault=0;
 }
 
+/* Missing ModRM must not commit sign/status or consume the absent byte.
+ * Restore the mapping and retry at the helper boundary (not exception delivery). */
+static void x87_sign_fetch_retry_fixture(void){
+ const uint64_t sign=UINT64_C(1)<<63;
+ const uint64_t values[]={0,sign,1,sign|1,UINT64_C(0xfff8000000001234),UINT64_C(0xfff0000000005678)};
+ uint8_t code[]={0xd9,0xe0};
+ uint32_t saved_eax=r[0];
+ image=code;base=0x400000;
+ for(unsigned op=0;op<2;op++)for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)
+ for(size_t v=0;v<sizeof values/sizeof values[0];v++){
+  uint64_t before[8],expected[8];
+  for(unsigned j=0;j<8;j++)before[j]=UINT64_C(0x4000000000000000)+j;
+  before[top]=values[v];memcpy(expected,before,sizeof before);memcpy(fp,before,sizeof fp);
+  fp_top=top;fp_mask=mask;fp_status=0x4700;fp_control=0x37f;r[0]=0xbeef1234;
+  code[1]=(uint8_t)(0xe0+op);size=1;ip=base+1;fault=0;
+  assert(!fp_step(0xd9,0)&&fault&&ip==base+1);
+  assert(!memcmp(fp,before,sizeof fp)&&fp_top==top&&fp_mask==mask&&fp_status==0x4700&&fp_control==0x37f&&r[0]==0xbeef1234);
+  size=sizeof code;ip=base+1;fault=0;
+  if((mask>>top)&1u){
+   expected[top]=op?expected[top]&~sign:expected[top]^sign;
+   assert(fp_step(0xd9,0)&&!fault&&ip==base+2&&fp_status==0x4500);
+  }else{
+   assert(!fp_step(0xd9,0)&&!fault&&ip==base+2&&fp_status==0x4700);
+  }
+  assert(!memcmp(fp,expected,sizeof fp)&&fp_top==top&&fp_mask==mask&&fp_control==0x37f&&r[0]==0xbeef1234);
+ }
+ r[0]=saved_eax;memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
+ image=NULL;size=0;fault=0;
+}
+
 static void x87_fidiv_memory_fixture(void){
  uint8_t code[12];image=code;base=0x400000;size=sizeof code;
  const int32_t divisors[]={-32768,-2,-1,0,1,2,32767,INT32_MIN,INT32_MAX};
@@ -907,4 +937,4 @@ static void x87_fidiv_memory_fixture(void){
  memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
  memset(r,0,sizeof r);image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_sign_fixture();x87_sign_status_sparse_fixture();x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_sign_fixture();x87_sign_status_sparse_fixture();x87_sign_fetch_retry_fixture();x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
