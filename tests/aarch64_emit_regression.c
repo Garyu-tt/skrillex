@@ -1762,10 +1762,20 @@ static void stateful_move_wide_constants(void) {
                 assert(skr_aarch64_emit_machine(&program, code, capacity, &result) ==
                        SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
                 assert(result.code_size == required);
+                assert(result.status == SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
+                assert(result.error[0] != '\0');
+                assert(result.instruction_count == required / 4);
+                assert(result.failing_instruction == SIZE_MAX);
+                assert(result.failing_opcode == USIR_OP_INVALID);
                 for (size_t i = 0; i < required + 4; ++i) assert(code[i] == 0xa5);
                 assert(skr_aarch64_emit_machine(&program, code, required + 4, &result) ==
                        SKR_AARCH64_EMIT_OK);
                 assert(result.code_size == required);
+                assert(result.status == SKR_AARCH64_EMIT_OK);
+                assert(result.error[0] == '\0');
+                assert(result.instruction_count == required / 4);
+                assert(result.failing_instruction == SIZE_MAX);
+                assert(result.failing_opcode == USIR_OP_INVALID);
                 assert(memcmp(code, baseline, required + 4) == 0);
             }
             free(baseline);
@@ -1850,10 +1860,20 @@ static void scalar_move_wide_register_budget(void) {
                 assert(skr_aarch64_emit(&program, code, capacity, &result) ==
                        SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
                 assert(result.code_size == required);
+                assert(result.status == SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
+                assert(result.error[0] != '\0');
+                assert(result.instruction_count == required / 4);
+                assert(result.failing_instruction == SIZE_MAX);
+                assert(result.failing_opcode == USIR_OP_INVALID);
                 for (size_t i = 0; i < sizeof code; ++i) assert(code[i] == 0xa5);
                 assert(skr_aarch64_emit(&program, code, sizeof code, &result) ==
                        SKR_AARCH64_EMIT_OK);
                 assert(result.code_size == required);
+                assert(result.status == SKR_AARCH64_EMIT_OK);
+                assert(result.error[0] == '\0');
+                assert(result.instruction_count == required / 4);
+                assert(result.failing_instruction == SIZE_MAX);
+                assert(result.failing_opcode == USIR_OP_INVALID);
                 assert(memcmp(code, expected, sizeof code) == 0);
             }
 #if defined(__aarch64__) && defined(__linux__)
