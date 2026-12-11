@@ -1523,3 +1523,37 @@ class AluCatalogTests(unittest.TestCase):
                     self.assertIn(names[-1].encode('ascii'), result.stderr)
                     self.assertIn(diagnostic, result.stderr)
                     accepted(catalog)
+
+    def test_direct_oracle_refuses_nonfinite_metadata_before_evidence(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from check_a64_alu_catalog import cases, verify
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        code = b''.join(word.to_bytes(4, 'little') for word in words)
+        rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        extra = {'path': ['A64', 'other'], 'id': 'a64:' + 'f' * 24}
+        def catalog(value, position):
+            metadata = {'nested': [value]}
+            forms = rows + [extra]
+            if position == 0:
+                return {'forms': forms, 'metadata': metadata}
+            index = {1: 0, 2: 9, 3: 10}[position]
+            forms[index] = dict(forms[index], metadata=metadata)
+            return {'forms': forms}
+        expected = ''.join(f"{row['id']} {row['path'][-1]} {word:08x}\n"
+                           for row, word in zip(rows, words))
+        for position in range(4):
+            for value in (float('nan'), float('inf'), -float('inf')):
+                with self.subTest(position=position, value=value):
+                    output = StringIO()
+                    with redirect_stdout(output), self.assertRaisesRegex(ValueError, 'nonfinite catalog number'):
+                        verify(catalog(value, position), code, code)
+                    self.assertEqual(output.getvalue(), '')
+                    retry = StringIO()
+                    with redirect_stdout(retry):
+                        verify(catalog(-1.25, position), code, code)
+                    self.assertEqual(retry.getvalue(), expected)
