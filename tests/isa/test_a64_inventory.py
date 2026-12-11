@@ -68,6 +68,31 @@ class A64Tests(unittest.TestCase):
                     inventory(data, {})
         self.assertEqual(inventory(fixture(), {}), expected)
 
+    def test_root_cardinality_precedes_traversal_and_ignores_other_sets(self):
+        expected = inventory(fixture(), {})
+        valid = fixture()["instructions"][0]
+        missing = dict(valid)
+        del missing["read_width"]
+        wrong = dict(valid, read_width=31)
+        other = dict(valid, name="A32", children=[{"_type": "not_an_A64_node"}])
+        cases = ([], [other], [missing], [valid, valid], [valid, wrong],
+                 [wrong, valid], [valid, missing], [missing, valid],
+                 [other, valid, wrong], [valid, other, valid])
+        for roots in cases:
+            with self.subTest(roots=[(r["name"], r.get("read_width")) for r in roots]):
+                doc = dict(fixture(), instructions=roots)
+                with self.assertRaisesRegex(ValueError, "expected exactly one 32-bit A64 root"):
+                    inventory(doc, {})
+        for roots in ([other, valid], [valid, other]):
+            with self.subTest(order=[r["name"] for r in roots]):
+                doc = dict(fixture(), instructions=roots)
+                result = inventory(doc, {})
+                self.assertEqual(result["forms"], expected["forms"])
+                self.assertEqual(result["entry_count"], expected["entry_count"])
+                self.assertNotEqual(result["source_sha256"], expected["source_sha256"])
+                self.assertEqual(result, inventory(doc, {}))
+        self.assertEqual(inventory(fixture(), {}), expected)
+
     def test_bad_root(self):
         data=fixture()
         data["instructions"][0]["name"]="A32"
