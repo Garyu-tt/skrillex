@@ -851,4 +851,30 @@ static void x87_fidiv_memory_fixture(void){
  memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
  memset(r,0,sizeof r);image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Observe architectural condition bits via FNSTSW AX after real dispatch. */
+static void x87_compare_condition_fixture(void) {
+ static const struct { uint8_t opcode, modrm, pops; } forms[] = {
+  {0xd8,0xd1,0}, {0xd8,0xd9,1}, /* FCOM / FCOMP ST(1) */
+  {0xdd,0xe1,0}, {0xdd,0xe9,1}, /* FUCOM / FUCOMP ST(1) */
+  {0xde,0xd9,2}, {0xd9,0xe4,0}, /* FCOMPP / FTST */
+  {0xd8,0x10,0}, {0xd8,0x18,1}, {0xdc,0x10,0}, {0xdc,0x18,1},
+  {0xda,0x10,0}, {0xda,0x18,1}, {0xde,0x10,0}, {0xde,0x18,1}
+ };
+ uint8_t code[16]={0,0,0xdf,0xe0};
+ base=0x400000; image=code; size=sizeof code;
+ for(unsigned i=0;i<sizeof forms/sizeof forms[0];i++){
+  code[0]=forms[i].opcode; code[1]=forms[i].modrm;
+  for(unsigned top=0;top<8;top++)for(int sign=-1;sign<=1;sign++){
+   r[0]=base+8; ip=base; fault=0; fp_top=top; fp_mask=255;
+   fp_status=0x4720; /* all condition bits set, plus precision sticky bit */
+   fp_put(0,(double)sign); fp_put(1,0.0);
+   assert(step()&&!fault);
+   assert(step()&&!fault&&ip==base+4);
+   unsigned expected_top=(top+forms[i].pops)&7;
+   unsigned relation=sign<0?0x100u:sign==0?0x4000u:0u;
+   assert((r[0]&0xffffu)==((expected_top<<11)|relation|0x20u));
+  }
+ }
+ image=NULL; size=0; fp_mask=fp_top=fp_status=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_compare_condition_fixture();x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
