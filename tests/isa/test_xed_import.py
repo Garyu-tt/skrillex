@@ -84,6 +84,30 @@ class XedParserTests(unittest.TestCase):
             with self.subTest(pattern=pattern), self.assertRaisesRegex(XedFormatError, "conflicting"):
                 form([pattern])
 
+    def test_w_alias_order_and_independent_vector_selectors(self):
+        from itertools import product
+        from tools.isa.xed_model import _parse_pattern
+
+        zero = {"W0", "norexw_prefix"}
+        one = {"W1", "rexw_prefix"}
+        alphabet = sorted(zero | one | {"W0suffix", "rexw_prefix_extra"})
+        for tokens in product(alphabet, repeat=3):
+            has_zero = any(token in zero for token in tokens)
+            has_one = any(token in one for token in tokens)
+            for pp, vl in (("VNP", "VL128"), ("VF2", "VL512")):
+                raw = " ".join(("EVV", "0x58", pp, tokens[0], vl, *tokens[1:]))
+                with self.subTest(tokens=tokens, pp=pp, vl=vl):
+                    if has_zero and has_one:
+                        with self.assertRaisesRegex(XedFormatError, "conflicting"):
+                            _parse_pattern(raw)
+                    else:
+                        row = _parse_pattern(raw)
+                        expected = 0 if has_zero else 1 if has_one else None
+                        self.assertEqual(row["explicit_xed_w"], expected)
+                        self.assertEqual(row["encoded_pp"], 0 if pp == "VNP" else 3)
+                        self.assertEqual(row["explicit_xed_vl"], 0 if vl == "VL128" else 2)
+                        self.assertEqual(row["tokens"], raw.split())
+
     def test_repeated_fields_are_preserved(self) -> None:
         form = normalize_record(self.records[1], REVISION)
         assert form is not None
