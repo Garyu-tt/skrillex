@@ -113,30 +113,35 @@ static void loop_fetch_restart_fixture(void){
 #endif
  uint8_t code[2];image=code;base=0x400000;
  const uint32_t counts[]={0,1,2,UINT32_MAX,0x80000000u};
- for(unsigned op=0xe0;op<=0xe3;op++)for(unsigned z=0;z<2;z++)
+ for(unsigned op=0xe0;op<=0xe3;op++)for(unsigned flags=0;flags<128;flags++)
  for(unsigned j=0;j<sizeof counts/sizeof counts[0];j++)for(unsigned d=0;d<256;d++){
+  /* Keep all rel8 values for the original two seeds; cover boundaries for every seed (#474). */
+  if(flags!=119&&flags!=127&&d!=0&&d!=1&&d!=127&&d!=128&&d!=255)continue;
+  unsigned z=(flags>>3)&1u;
   code[0]=(uint8_t)op;code[1]=(uint8_t)d;
   for(unsigned k=0;k<8;k++)r[k]=0x12345678u+k;
-  r[1]=counts[j];zflag=z;cflag=sflag=oflag=pflag=aflag=dflag=1;
+  r[1]=counts[j];zflag=z;cflag=flags&1u;pflag=(flags>>1)&1u;aflag=(flags>>2)&1u;
+  sflag=(flags>>4)&1u;dflag=(flags>>5)&1u;oflag=(flags>>6)&1u;
   uint32_t expected[8];memcpy(expected,r,sizeof expected);
   TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
   unsigned old_steps=steps,old_trace=trace_count;
   size=1;ip=base;fault=0;
   assert(!step()&&fault&&ip==base&&!memcmp(expected,r,sizeof expected));
   assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
-  assert(zflag==z&&cflag&&sflag&&oflag&&pflag&&aflag&&dflag);
+  assert(zflag==z&&cflag==(flags&1u)&&pflag==((flags>>1)&1u)&&aflag==((flags>>2)&1u)&&sflag==((flags>>4)&1u)&&dflag==((flags>>5)&1u)&&oflag==((flags>>6)&1u));
   size=2;fault=0;
   if(op!=0xe3)expected[1]--;
   int taken=op==0xe3?expected[1]==0:expected[1]!=0&&(op==0xe2||(op==0xe1?z:!z));
 #if defined(__x86_64__) && defined(__GNUC__)
-  native_loop_oracle(op,0xcd5u^(z?0u:0x40u),counts[j],expected[1],taken);
+  uint64_t seed=(flags&1u)|((flags&2u)<<1)|((flags&4u)<<2)|((flags&8u)<<3)|((flags&16u)<<3)|((flags&32u)<<5)|((flags&64u)<<5);
+  native_loop_oracle(op,seed,counts[j],expected[1],taken);
 #endif
   uint32_t target=base+2+(taken?(uint32_t)(int32_t)(int8_t)d:0);
   assert(step()&&!fault&&ip==target&&!memcmp(expected,r,sizeof expected));
   assert(steps==old_steps+1&&trace_count==old_trace+1);
-  trace_before[old_trace%TRACE_LEN]=(TraceEntry){base,target,op,13u|(z<<1)};
+  trace_before[old_trace%TRACE_LEN]=(TraceEntry){base,target,op,(flags&1u)|(z<<1)|((flags>>2)&4u)|((flags>>3)&8u)};
   assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
-  assert(zflag==z&&cflag&&sflag&&oflag&&pflag&&aflag&&dflag);
+  assert(zflag==z&&cflag==(flags&1u)&&pflag==((flags>>1)&1u)&&aflag==((flags>>2)&1u)&&sflag==((flags>>4)&1u)&&dflag==((flags>>5)&1u)&&oflag==((flags>>6)&1u));
  }
  image=NULL;size=0;fault=0;
 }
