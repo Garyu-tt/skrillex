@@ -1,4 +1,5 @@
-"""Run with the built efi-host and exported page-lifecycle PE as arguments."""
+"""Run with the built efi-host and, optionally, an external AMD64 EFI control."""
+import os
 import struct
 import subprocess
 import sys
@@ -6,14 +7,40 @@ import tempfile
 from pathlib import Path
 
 
-def main(runner, control):
-    image = control.read_bytes()
+def minimal_control():
+    """Build the fixed-base EFI application used as the default test input."""
+    pe, text_rva, raw = 0x80, 0x1000, 0x200
+    opt_size = 240
+    opt = pe + 24
+    image = bytearray(2 * raw)
+    image[:2] = b"MZ"
+    struct.pack_into("<I", image, 0x3C, pe)
+    struct.pack_into("<4sHHIIIHH", image, pe, b"PE\0\0", 0x8664, 1,
+                     0, 0, 0, opt_size, 0x23)
+    struct.pack_into("<H", image, opt, 0x20B)
+    struct.pack_into("<I", image, opt + 4, raw)
+    struct.pack_into("<IIQII", image, opt + 16,
+                     text_rva, text_rva, 0x10000, text_rva, raw)
+    struct.pack_into("<II", image, opt + 56, 2 * text_rva, raw)
+    struct.pack_into("<H", image, opt + 68, 10)
+    struct.pack_into("<I", image, opt + 108, 16)
+    payload = bytes.fromhex("31 c0 c3")  # xor eax, eax; ret
+    struct.pack_into("<8sIIII12xI", image, opt + opt_size,
+                     b".text", len(payload), text_rva, raw, raw, 0x60000020)
+    image[raw:raw + len(payload)] = payload
+    return image
+
+
+def main(runner, control=None):
+    executor = os.environ.get("SKRILLEX_EFI_HOST_EXECUTOR")
+    command = [executor, runner] if executor else [runner]
+    image = control.read_bytes() if control is not None else minimal_control()
     pe = struct.unpack_from("<I", image, 60)[0]
     with tempfile.TemporaryDirectory() as directory:
         probe = Path(directory) / "input.efi"
 
         def check(status, message, kib=40, extra=()):
-            result = subprocess.run([runner, str(kib), probe, *extra], capture_output=True, text=True)
+            result = subprocess.run([*command, str(kib), probe, *extra], capture_output=True, text=True)
             assert result.returncode == status, result
             assert message in result.stdout + result.stderr, result
 
@@ -106,4 +133,6 @@ def main(runner, control):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]).resolve(), Path(sys.argv[2]))
+    if len(sys.argv) not in (2, 3):
+        sys.exit("usage: test_input.py EFI-HOST [CONTROL.EFI]")
+    main(Path(sys.argv[1]).resolve(), Path(sys.argv[2]) if len(sys.argv) == 3 else None)

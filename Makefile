@@ -436,3 +436,8 @@ $(BUILD_DIR)/Skrillex-Universal.nro: $(BUILD_DIR)/Skrillex-Universal.elf $(BUILD
 # Opt-in fixed-image AMD64 EFI experiment.
 $(BUILD_DIR)/efi-host: experiments/efi_host/main.c source/efi_pages.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+# Explicit host suite; requires GNU binutils with AMD64 support.
+.PHONY: check-efi-host-input
+check-efi-host-input: $(BUILD_DIR)/efi-host
+	$(PYTHON) -B experiments/efi_host/test_input.py "$<"
