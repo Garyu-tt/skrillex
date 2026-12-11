@@ -855,10 +855,14 @@ static void x87_fidiv_memory_fixture(void){
 #if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
 /* Set OF with an 8-bit add, then the five low flags with SAHF.
  * No stack manipulation or DF changes; CMOVcc itself ignores DF. */
-static uint32_t native_word_cmov(unsigned cond,unsigned seed,uint32_t dst,uint32_t src){
+static uint32_t native_word_cmov(unsigned cond,unsigned seed,uint32_t dst,uint32_t src,int memory){
  unsigned ah=2|(seed&1)|((seed>>4&1)<<2)|((seed>>5&1)<<4)|((seed>>1&1)<<6)|((seed>>2&1)<<7),ax=ah<<8;
  unsigned char of=seed>>3&1;
- #define NATIVE_CMOV(n,op) case n: __asm__ volatile("addb $127,%[of]\n\tsahf\n\tcmov" op " %w[src],%w[dst]\n\tseto %[of]\n\tlahf" : [dst] "+r"(dst),[of] "+&q"(of),"+&a"(ax) : [src] "r"(src) : "cc"); break
+ const uint16_t word=(uint16_t)src;
+ #define NATIVE_CMOV(n,op) case n: \
+  if(memory) __asm__ volatile("addb $127,%[of]\n\tsahf\n\tcmov" op " %[src],%w[dst]\n\tseto %[of]\n\tlahf" : [dst] "+r"(dst),[of] "+&q"(of),"+&a"(ax) : [src] "m"(word) : "cc"); \
+  else __asm__ volatile("addb $127,%[of]\n\tsahf\n\tcmov" op " %w[src],%w[dst]\n\tseto %[of]\n\tlahf" : [dst] "+r"(dst),[of] "+&q"(of),"+&a"(ax) : [src] "r"(src) : "cc"); \
+  break
  switch(cond){
  NATIVE_CMOV(0,"o");NATIVE_CMOV(1,"no");NATIVE_CMOV(2,"b");NATIVE_CMOV(3,"ae");
  NATIVE_CMOV(4,"e");NATIVE_CMOV(5,"ne");NATIVE_CMOV(6,"be");NATIVE_CMOV(7,"a");
@@ -892,7 +896,8 @@ static void word_cmov_fixture(void){
    memcpy(expected,r,sizeof r);
    if(take)expected[g]=(r[g]&0xffff0000u)|(r[src]&65535);
 #if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
-   assert(expected[g]==native_word_cmov(cond,seed,r[g],r[src]));
+   assert(expected[g]==native_word_cmov(cond,seed,r[g],r[src],0));
+   assert(expected[g]==native_word_cmov(cond,seed,r[g],r[src],1));
 #endif
    code[3]=0xc0|(g<<3)|src;size=4;ip=base;fault=0;
    unsigned n=steps,t=trace_count;
@@ -909,6 +914,9 @@ static void word_cmov_fixture(void){
    assert(steps==n&&trace_count==t&&!memcmp(history,trace_ring,sizeof history));word_cmov_flags(seed);
    size=sizeof code;fault=0;
    if(take)expected[0]=(expected[0]&0xffff0000u)|0x9234;
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+   assert(expected[0]==native_word_cmov(cond,seed,r[0],0x9234,1));
+#endif
    assert(step()&&!fault&&ip==base+8&&!memcmp(expected,r,sizeof r));
    assert(steps==n+1&&trace_count==t+1);word_cmov_flags(seed);
    TraceEntry entry=trace_ring[t%TRACE_LEN];assert(entry.from==base&&entry.to==base+8&&entry.op==0x0f&&entry.flags==(seed&15));
