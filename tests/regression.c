@@ -945,9 +945,9 @@ static void alu16_immediate_restart_fixture(void){
  uint8_t code[18],saved[18];
  const unsigned seeds[]={0,127,0x55,0x2a};
  base=0x400000;image=code;
- for(unsigned g=0;g<8;g++)for(unsigned form=0;form<5;form++)for(unsigned k=0;k<sizeof seeds/sizeof seeds[0];k++){
+ for(unsigned prefixes=1;prefixes<=4;prefixes++)for(unsigned g=0;g<8;g++)for(unsigned form=0;form<5;form++)for(unsigned k=0;k<sizeof seeds/sizeof seeds[0];k++){
   unsigned seed=seeds[k],memory=form==1||form==3,short_imm=form==2||form==3,acc=form==4,len=0;
-  memset(code,0xcc,sizeof code);code[len++]=0x66;
+  memset(code,0xcc,sizeof code);for(unsigned j=0;j<prefixes;j++)code[len++]=0x66;
   code[len++]=acc?5+8*g:short_imm?0x83:0x81;
   if(!acc){code[len++]=(uint8_t)((g<<3)|(memory?5:0xc0));if(memory)for(unsigned j=0;j<4;j++)code[len++]=(uint8_t)((base+16)>>(8*j));}
   code[len++]=0x81;if(!short_imm)code[len++]=0x80;
@@ -956,7 +956,7 @@ static void alu16_immediate_restart_fixture(void){
   uint32_t before[8];memcpy(before,r,sizeof before);
   cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
   unsigned old_steps=steps,old_trace=trace_count;TraceEntry prior[TRACE_LEN];memcpy(prior,trace_ring,sizeof prior);
-  for(unsigned cut=2;cut<(memory?18u:len);cut++){
+  for(unsigned cut=0;cut<(memory?18u:len);cut++){
    if(cut>=len&&cut<16)continue;
    size=cut;ip=base;fault=0;
    assert(!step()&&fault&&ip==base&&!memcmp(r,before,sizeof before)&&!memcmp(code,saved,sizeof code));
@@ -971,7 +971,7 @@ static void alu16_immediate_restart_fixture(void){
   size=memory?sizeof code:len;fault=0;
   assert(step()&&!fault&&ip==base+len&&!memcmp(r,before,sizeof before)&&!memcmp(code,saved,sizeof code));
   assert(cflag==cf&&zflag==zf&&sflag==sf&&oflag==of&&pflag==pf&&aflag==af&&dflag==(seed>>6&1));
-  prior[old_trace%TRACE_LEN]=(TraceEntry){base,base+len,code[1],cf|(zf<<1)|(sf<<2)|(of<<3)};
+  prior[old_trace%TRACE_LEN]=(TraceEntry){base,base+len,code[prefixes],cf|(zf<<1)|(sf<<2)|(of<<3)};
   assert(steps==old_steps+1&&trace_count==old_trace+1&&!memcmp(prior,trace_ring,sizeof prior));
  }
  image=NULL;size=0;fault=0;
