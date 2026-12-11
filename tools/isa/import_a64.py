@@ -62,7 +62,8 @@ def inventory(document, profile):
     if not isinstance(instructions, list) or any(not isinstance(node, dict) for node in instructions):
         raise ValueError("unexpected AARCHMRS schema")
     roots = [node for node in instructions if node.get("name") == "A64"]
-    if (len(roots) != 1 or type(roots[0].get("read_width")) is not int
+    if (len(roots) != 1 or roots[0].get("_type") != "Instruction.InstructionSet"
+            or type(roots[0].get("read_width")) is not int
             or roots[0]["read_width"] != 32):
         raise ValueError("expected exactly one 32-bit A64 root")
     rows, seen = [], set()
