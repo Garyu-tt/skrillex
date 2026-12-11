@@ -94,6 +94,32 @@ class A64Tests(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 fixed_bits([parent, invalid])
 
+    def test_encoding_values_must_be_lists_of_objects(self):
+        expected = inventory(fixture(), {})
+        invalid = (None, False, 1, "", "x", {}, {"field": 1}, [None], [False], [1], ["x"], [[]])
+        for depth in range(3):
+            for values in invalid:
+                with self.subTest(depth=depth, values=values):
+                    doc = fixture()
+                    node = doc["instructions"][0]
+                    for _ in range(depth):
+                        node = node["children"][0]
+                    node["encoding"]["values"] = values
+                    with self.assertRaisesRegex(ValueError, "invalid A64 encoding values"):
+                        inventory(doc, {})
+            doc = fixture()
+            node = doc["instructions"][0]
+            for _ in range(depth):
+                node = node["children"][0]
+            del node["encoding"]["values"]
+            with self.assertRaisesRegex(ValueError, "invalid A64 encoding values"):
+                inventory(doc, {})
+        self.assertEqual(inventory(fixture(), {}), expected)
+        field = {"range": {"start": 31, "width": 1}, "value": {"value": "'1'"},
+                 "should_be_mask": {"value": "'0'"}}
+        self.assertEqual(fixed_bits([{"values": []}, {"values": [field]}]),
+                         {"mask": 0x80000000, "value": 0x80000000})
+
     def test_children_must_be_lists_of_objects(self):
         expected = inventory(fixture(), {})
         for depth in range(3):
