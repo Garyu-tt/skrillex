@@ -1382,3 +1382,37 @@ class AluCatalogTests(unittest.TestCase):
                         verify({'forms': rows[:index] + [changed] + rows[index+1:]}, binary, binary)
                     self.assertEqual(out.getvalue(), '')
                 accepted()
+
+    def test_oracle_additional_mask_bits_must_match_fixture_word(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from check_a64_alu_catalog import cases, verify
+
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        names = [name for name, _ in cases()]
+        self.assertEqual(len(names), len(words))
+        required = 0xff200000
+        rows = [{'id': f'a64:{i:024x}', 'path': ['A64', name],
+                 'fixed_bits': {'mask': required, 'value': word & required},
+                 'target_state': 'unclassified'}
+                for i, (name, word) in enumerate(zip(names, words))]
+        binary = b''.join(word.to_bytes(4, 'little') for word in words)
+        expected = ''.join(f"{row['id']} {name} {word:08x}\n"
+                           for row, name, word in zip(rows, names, words))
+        for index, (row, word) in enumerate(zip(rows, words)):
+            for bit in range(32):
+                flag = 1 << bit
+                if required & flag:
+                    continue
+                mask = required | flag
+                good = dict(row, fixed_bits={'mask': mask, 'value': word & mask})
+                bad = dict(row, fixed_bits={'mask': mask, 'value': (word & mask) ^ flag})
+                with self.subTest(index=index, bit=bit):
+                    with redirect_stdout(StringIO()) as out:
+                        with self.assertRaisesRegex(ValueError, names[index] + ': incompatible profile or fixed bits'):
+                            verify({'forms': rows[:index] + [bad] + rows[index+1:]}, binary, binary)
+                    self.assertEqual(out.getvalue(), '')
+                    with redirect_stdout(StringIO()) as out:
+                        verify({'forms': rows[:index] + [good] + rows[index+1:]}, binary, binary)
+                    self.assertEqual(out.getvalue(), expected)
