@@ -4,6 +4,7 @@ import errno
 import fcntl
 import struct
 import subprocess
+import runpy
 import sys
 import tempfile
 from itertools import combinations
@@ -146,6 +147,18 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
     check_stream_creation_failure()
     with tempfile.TemporaryDirectory() as empty:
         missing = Path(empty) / "must-not-be-read"
+        tool = Path(__file__).with_name("debian_grub_preflight.py")
+        secure_args = [str(tool), "--require-secure-boot", "--next-service", str(missing), str(missing)]
+        errors = io.StringIO()
+        with guard_image_access(missing), patch.object(sys, "argv", secure_args), patch.object(sys, "stderr", errors):
+            try:
+                runpy.run_path(str(tool), run_name="__main__")
+            except SystemExit as error:
+                assert error.code == 3
+            else:
+                raise AssertionError("protected launch did not refuse")
+        assert errors.getvalue() == (
+            "Protected launch unavailable: authenticated policy and child image enforcement are absent.\n")
         execution_modes = ("first_entry", "extended_entry", "next_service")
         pairs = [*combinations(execution_modes, 2),
                  *((mode, inspection) for mode in execution_modes
