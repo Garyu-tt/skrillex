@@ -115,6 +115,29 @@ class A64Tests(unittest.TestCase):
                 inventory(doc, {})
         self.assertEqual(inventory(fixture(), {}), expected)
 
+    def test_required_field_members(self):
+        from copy import deepcopy
+        field = {"range": {"start": 31, "width": 1},
+                 "value": {"value": "'1'"}, "should_be_mask": {"value": "'0'"}}
+        for key in ("range", "value", "should_be_mask"):
+            for bad in (None, False, 1, "", [], {}):
+                with self.subTest(key=key, bad=bad):
+                    malformed = dict(field, **{key: bad})
+                    with self.assertRaisesRegex(ValueError, "invalid A64 encoding field"):
+                        fixed_bits([{"values": [malformed]}])
+            with self.subTest(missing=key):
+                malformed = deepcopy(field)
+                del malformed[key]
+                with self.assertRaisesRegex(ValueError, "invalid A64 encoding field"):
+                    fixed_bits([{"values": [malformed]}])
+        for key in ("start", "width"):
+            malformed = deepcopy(field)
+            del malformed["range"][key]
+            with self.subTest(missing_range=key), self.assertRaisesRegex(ValueError, "invalid A64 encoding field"):
+                fixed_bits([{"values": [malformed]}])
+        self.assertEqual(fixed_bits([{"values": [field]}]),
+                         {"mask": 0x80000000, "value": 0x80000000})
+
     def test_encoding_values_must_be_lists_of_objects(self):
         expected = inventory(fixture(), {})
         bad = (False, 1, "", [], {}, {"values": None}, {"values": False},
