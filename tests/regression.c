@@ -36,6 +36,40 @@ static void rotate_full_width_fixture(void){
  zflag=old[0];sflag=old[1];cflag=old[2];oflag=old[3];
  pflag=old[4];aflag=old[5];dflag=old[6];
 }
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+/* OF is defined for a masked count of one, including high count aliases. */
+static uint32_t native_rotate_one(unsigned g,unsigned w,uint32_t a,unsigned count,unsigned carry,unsigned *cf,unsigned *of){
+ unsigned char c,o;
+#define NATIVE_ONE(op,reg) __asm__ volatile("btl $0,%[carry]\n\t" op " %%cl," reg "\n\tsetc %[c]\n\tseto %[o]" : "+&a"(a),[c]"=&q"(c),[o]"=&q"(o) : "c"(count),[carry]"r"(carry) : "cc")
+ if(w==8){switch(g){case 0:NATIVE_ONE("rolb","%%al");break;case 1:NATIVE_ONE("rorb","%%al");break;case 2:NATIVE_ONE("rclb","%%al");break;default:NATIVE_ONE("rcrb","%%al");break;}}
+ else if(w==16){switch(g){case 0:NATIVE_ONE("rolw","%%ax");break;case 1:NATIVE_ONE("rorw","%%ax");break;case 2:NATIVE_ONE("rclw","%%ax");break;default:NATIVE_ONE("rcrw","%%ax");break;}}
+ else{switch(g){case 0:NATIVE_ONE("roll","%%eax");break;case 1:NATIVE_ONE("rorl","%%eax");break;case 2:NATIVE_ONE("rcll","%%eax");break;default:NATIVE_ONE("rcrl","%%eax");break;}}
+#undef NATIVE_ONE
+ *cf=c;*of=o;return a;
+}
+#endif
+static void rotate_one_fixture(void){
+ unsigned old[]={zflag,sflag,cflag,oflag,pflag,aflag,dflag};
+ const uint32_t edges[]={0,1,2,0x7ffffffe,0x7fffffff,0x80000000,0x80000001,0xfffffffe,0xffffffff,0x55555555,0xaaaaaaaa};
+ for(unsigned w=8;w<=32;w*=2)for(unsigned g=0;g<4;g++)
+ for(unsigned i=0;i<(w==32?sizeof edges/sizeof edges[0]:1u<<w);i++)for(unsigned carry=0;carry<2;carry++){
+  uint32_t a=w==32?edges[i]:i,mask=UINT32_MAX>>(32-w);
+  unsigned cf=g%2?a&1u:a>>(w-1);
+  uint32_t v=g%2?(a>>1)|((g==1?cf:carry)<<(w-1)):((a<<1)|(g==0?cf:carry))&mask;
+  unsigned of=g%2?((v>>(w-1))^(v>>(w-2)&1u)):((v>>(w-1))^cf);
+  for(unsigned count=1;count<256;count+=32){
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+   unsigned nc,no;
+   assert(native_rotate_one(g,w,a,count,carry,&nc,&no)==v&&nc==cf&&no==of);
+#endif
+   cflag=carry;oflag=!of;zflag=1;sflag=0;pflag=1;aflag=0;dflag=1;
+   assert(shift_group(g,a,count,w)==v&&cflag==cf&&oflag==of);
+   assert(zflag==1&&sflag==0&&pflag==1&&aflag==0&&dflag==1);
+  }
+ }
+ zflag=old[0];sflag=old[1];cflag=old[2];oflag=old[3];
+ pflag=old[4];aflag=old[5];dflag=old[6];
+}
 /* Exhaust byte ADC/SBB, independently varying CF and the preserved DF. */
 static void carry_alu8_matrix(void){
  unsigned old[]={zflag,sflag,cflag,oflag,pflag,aflag,dflag};
@@ -866,4 +900,4 @@ static void x87_fidiv_memory_fixture(void){
  memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
  memset(r,0,sizeof r);image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fidiv_memory_fixture();rotate_full_width_fixture();rotate_one_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
