@@ -153,5 +153,34 @@ class VectorOutputTest(unittest.TestCase):
         self.assertEqual(retry.getvalue(), good.getvalue())
 
 
+    def test_selector_numbers_require_integer_types(self):
+        from copy import deepcopy
+        import json
+
+        forms = synthetic_forms()
+        good = StringIO()
+        with redirect_stdout(good):
+            verify(forms)
+        for i, row in enumerate(forms):
+            original = row["patterns"][0]
+            for field in ("explicit_xed_w", "encoded_pp", "explicit_xed_vl"):
+                value = original[field]
+                if value is None:
+                    continue
+                mutants = [float(value)] + ([bool(value)] if value in (0, 1) else [])
+                for mutant in mutants:
+                    with self.subTest(form=row["id"], field=field, mutant=repr(mutant)):
+                        changed = deepcopy(forms)
+                        changed[i]["patterns"][0][field] = mutant
+                        bad = StringIO()
+                        with redirect_stdout(bad), self.assertRaisesRegex(ValueError, "invalid selector type"):
+                            verify(json.loads(json.dumps(changed)))
+                        self.assertEqual(bad.getvalue(), "")
+        retry = StringIO()
+        with redirect_stdout(retry):
+            verify(forms)
+        self.assertEqual(retry.getvalue(), good.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
