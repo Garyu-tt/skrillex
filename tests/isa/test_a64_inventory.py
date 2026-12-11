@@ -1148,3 +1148,34 @@ class AluCatalogTests(unittest.TestCase):
             for value in ('', 'é😀'):
                 catalog.write_bytes(value.encode('utf-8'))
                 self.assertEqual(read_catalog_text(catalog), value)
+
+    def test_oracle_catalog_byte_limit_boundaries(self):
+        import os
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        import check_a64_alu_catalog as oracle
+        with TemporaryDirectory() as directory, patch.object(oracle, 'MAX_CATALOG_BYTES', 8):
+            path = Path(directory) / 'catalog.json'
+            for payload in (b'', b'x'*7, b'x'*8, 'é😀é'.encode('utf-8')):
+                with self.subTest(payload=payload):
+                    path.write_bytes(payload)
+                    self.assertEqual(oracle.read_catalog_text(path), payload.decode('utf-8'))
+            for payload in (b'x'*9, 'é😀éx'.encode('utf-8')):
+                with self.subTest(payload=payload):
+                    path.write_bytes(payload)
+                    with patch('os.fdopen', side_effect=AssertionError('oversize file read')):
+                        with self.assertRaisesRegex(ValueError, 'exceeds byte limit'):
+                            oracle.read_catalog_text(path)
+            path.write_bytes(b'x'*8)
+            real_fdopen = os.fdopen
+            def grow(fd, *args, **kwargs):
+                with path.open('ab') as writer:
+                    writer.write(b'yz')
+                return real_fdopen(fd, *args, **kwargs)
+            with patch('os.fdopen', side_effect=grow):
+                with self.assertRaisesRegex(ValueError, 'exceeds byte limit'):
+                    oracle.read_catalog_text(path)
+            self.assertEqual(path.read_bytes(), b'x'*8+b'yz')
+            path.write_bytes(b'x'*8)
+            self.assertEqual(oracle.read_catalog_text(path), 'x'*8')
