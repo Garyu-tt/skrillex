@@ -175,5 +175,17 @@ def verify(forms):
         print(*row)
 
 
+def unique_json_object(pairs):
+    # Reject ambiguous evidence even in unselected forms or nested metadata.
+    # Do not echo an untrusted key into diagnostics.
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate catalog JSON key")
+        result[key] = value
+    return result
+
+
 if __name__ == "__main__":
-    verify(json.loads(Path(sys.argv[1]).read_bytes())["forms"])
+    verify(json.loads(Path(sys.argv[1]).read_bytes(),
+                      object_pairs_hook=unique_json_object)["forms"])
