@@ -831,6 +831,24 @@ static uint64_t native_x87_sign(uint64_t input,unsigned abs_op){
  else __asm__ volatile("fldl %1; fchs; fstpl %0" : "=m"(dst) : "m"(src) : "st");
  memcpy(&result,&dst,sizeof result);return result;
 }
+/* Independently seed the architectural C1 bit, then observe it before
+ * any store/pop can overwrite status. Restore the caller's FPU state. */
+static void native_x87_sign_c1(uint64_t input,unsigned abs_op,unsigned c1){
+ double src;memcpy(&src,&input,sizeof src);
+ _Alignas(16) unsigned char saved[512],probe[512];
+ uint16_t before,after,seed=(uint16_t)(c1<<9);
+ #define SIGN_STATUS(insn) __asm__ volatile( \
+  "fxsave (%[saved]); fninit; fldl %[src]; fxsave (%[probe]); " \
+  "andw $0xfdff,2(%[probe]); orw %w[seed],2(%[probe]); fxrstor (%[probe]); " \
+  "fnstsw %[before]; " insn "; fnstsw %[after]; fxrstor (%[saved])" \
+  : [before] "=m"(before),[after] "=m"(after) \
+  : [saved] "r"(saved),[probe] "r"(probe),[src] "m"(src),[seed] "r"(seed) : "memory","cc","st")
+ if(abs_op)SIGN_STATUS("fabs");else SIGN_STATUS("fchs");
+ #undef SIGN_STATUS
+ assert((before&0x0200u)==seed);
+ assert((after&0x0200u)==0);
+ assert((after&0x3800u)==(before&0x3800u));
+}
 #endif
 static void x87_sign_fixture(void){
  const uint64_t sign=UINT64_C(1)<<63;
@@ -850,6 +868,7 @@ static void x87_sign_fixture(void){
   if(magnitudes[i]==0|| (magnitudes[i]>=UINT64_C(0x0010000000000000)&&
       magnitudes[i]<=UINT64_C(0x7ff0000000000000))){
    uint64_t native=native_x87_sign(magnitudes[i]|(neg?sign:0),op);
+   native_x87_sign_c1(magnitudes[i]|(neg?sign:0),op,c1);
    assert(expected[top]==native);
    expected[top]=native;
   }
