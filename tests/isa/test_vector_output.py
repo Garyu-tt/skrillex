@@ -335,5 +335,33 @@ class VectorOutputTest(unittest.TestCase):
         self.assertEqual(len(good.getvalue().splitlines()), len(list(vectors())))
 
 
+
+    def test_catalog_container_shapes_before_assembly(self):
+        from unittest.mock import patch
+
+        forms = synthetic_forms()
+        invalid = [None, False, 0, {}, ""]
+        invalid += [forms + [v] for v in (None, False, 0, [], "x")]
+        invalid += [forms + [{"id": "unselected", "iclass": "OTHER", "patterns": v}]
+                    for v in (None, False, 0, {}, "", {"tokens": []}, "tokens",
+                              [None], [False], [0], [[]], ["token"])]
+        invalid.append(forms + [{"id": "unselected", "iclass": "OTHER"}])
+        for mutant in invalid:
+            with self.subTest(mutant=repr(mutant)[-100:]):
+                bad = StringIO()
+                with patch("check_vector_prefix_bytes.subprocess.run") as run:
+                    with redirect_stdout(bad), self.assertRaisesRegex(ValueError, "invalid catalog form|invalid catalog patterns"):
+                        verify(mutant)
+                    run.assert_not_called()
+                self.assertEqual(bad.getvalue(), "")
+        good, retry = StringIO(), StringIO()
+        with redirect_stdout(good):
+            verify(forms)
+        with redirect_stdout(retry):
+            verify(forms + [{"id": "unselected", "iclass": "OTHER", "patterns": []}])
+        self.assertEqual(retry.getvalue(), good.getvalue())
+        self.assertEqual(len(good.getvalue().splitlines()), len(list(vectors())))
+
+
 if __name__ == "__main__":
     unittest.main()
