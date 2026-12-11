@@ -90,6 +90,48 @@ static void fixed_path_matrix(void)
         }
     }
 }
+/* Cross the on-wire length byte with every valid filename length. Also
+ * exercise every supplied span from 0 through 2 slots, including oversized
+ * buffers that really are readable. A refusal must not poison a valid retry. */
+static void length_span_matrix(void)
+{
+    static const char root[]="skrillex/machines/";
+    const size_t prefix=sizeof root-1;
+    for(size_t len=1;len<=60;++len){
+        uint8_t slot[2*SKR_EXOBOOT_SLOT_SIZE]="SKRHAND1", original[sizeof slot];
+        char guarded[SKR_EXOBOOT_PATH_CAP+2], expected[sizeof guarded];
+        const size_t n=prefix+len+4;
+        slot[8]=1;slot[12]=(uint8_t)n;
+        memcpy(slot+16,root,prefix);
+        memset(slot+16+prefix,'Z',len);
+        memcpy(slot+16+prefix+len,".ini",4);
+        for(unsigned declared=0;declared<256;++declared){
+            slot[12]=(uint8_t)declared;
+            memcpy(original,slot,sizeof slot);
+            memset(guarded,0xa5,sizeof guarded);memcpy(expected,guarded,sizeof guarded);
+            const int ok=declared==n;
+            if(ok)memcpy(expected+1,slot+16,n+1);
+            assert(skr_exoboot_machine_path(slot,SKR_EXOBOOT_SLOT_SIZE,guarded+1)==ok);
+            assert(!memcmp(guarded,expected,sizeof guarded));
+            assert(!memcmp(slot,original,sizeof slot));
+        }
+        slot[12]=(uint8_t)n;
+        memcpy(original,slot,sizeof slot);
+        for(size_t size=0;size<=sizeof slot;++size){
+            memset(guarded,0x5a,sizeof guarded);memcpy(expected,guarded,sizeof guarded);
+            const int ok=size==SKR_EXOBOOT_SLOT_SIZE;
+            if(ok)memcpy(expected+1,slot+16,n+1);
+            assert(skr_exoboot_machine_path(slot,size,guarded+1)==ok);
+            assert(!memcmp(guarded,expected,sizeof guarded));
+            assert(!memcmp(slot,original,sizeof slot));
+            /* Reuse the same destination immediately, without clearing it. */
+            memcpy(expected+1,slot+16,n+1);
+            assert(skr_exoboot_machine_path(slot,SKR_EXOBOOT_SLOT_SIZE,guarded+1));
+            assert(!memcmp(guarded,expected,sizeof guarded));
+            assert(!memcmp(slot,original,sizeof slot));
+        }
+    }
+}
 int main(void)
 {
     uint8_t slot[SKR_EXOBOOT_SLOT_SIZE] = "SKRHAND1";
@@ -136,6 +178,7 @@ int main(void)
     path_matrix();
     header_matrix();
     fixed_path_matrix();
+    length_span_matrix();
     puts("Exoboot V1 receiver: PASS");
     return 0;
 }
