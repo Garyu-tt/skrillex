@@ -867,23 +867,25 @@ static void x87_control_restart_fixture(void){
   image=data+1;base=0x400000;ip=start;fault=0;
   for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
   r[0]=base;uint32_t prior[8];memcpy(prior,r,sizeof prior);
-  cflag=1;zflag=0;sflag=1;oflag=0;pflag=1;aflag=0;dflag=1;
+  // Sweep all integer flag patterns across the existing tag matrix.
+  unsigned flags=mask&127u;
+  cflag=flags&1;zflag=flags>>1&1;sflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
   TraceEntry saved[TRACE_LEN];memcpy(saved,trace_ring,sizeof saved);
   unsigned old_steps=steps,old_trace=trace_count;
   for(unsigned n=0;n<2;n++)for(unsigned attempt=0;attempt<2;attempt++){
    size=n;fault=0;assert(!step()&&fault&&ip==start);
    assert(fp_control==seed&&fp_status==0x4100&&fp_top==top&&fp_mask==mask);
    assert(!memcmp(fp,values,sizeof fp)&&!memcmp(r,prior,sizeof r)&&!memcmp(data,expected,sizeof data));
-   assert(cflag&&!zflag&&sflag&&!oflag&&pflag&&!aflag&&dflag);
+   assert(cflag==(flags&1)&&zflag==(flags>>1&1)&&sflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
    assert(steps==old_steps&&trace_count==old_trace&&!memcmp(saved,trace_ring,sizeof saved));
   }
   size=2;fault=0;assert(step()&&!fault&&ip==start+2);
   if(store){expected[1]=(uint8_t)seed;expected[2]=(uint8_t)(seed>>8);}
   assert(fp_control==(store?seed:words[k])&&fp_status==0x4100&&fp_top==top&&fp_mask==mask);
   assert(!memcmp(fp,values,sizeof fp)&&!memcmp(r,prior,sizeof r)&&!memcmp(data,expected,sizeof data));
-  assert(cflag&&!zflag&&sflag&&!oflag&&pflag&&!aflag&&dflag);
+  assert(cflag==(flags&1)&&zflag==(flags>>1&1)&&sflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
   assert(steps==old_steps+1&&trace_count==old_trace+1);
-  saved[old_trace%TRACE_LEN]=(TraceEntry){start,start+2,0xd9,5};
+  saved[old_trace%TRACE_LEN]=(TraceEntry){start,start+2,0xd9,flags&15u};
   assert(!memcmp(saved,trace_ring,sizeof saved));
  }
  free(stack);image=stack=NULL;size=0;fault=0;
