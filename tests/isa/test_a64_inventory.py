@@ -58,6 +58,24 @@ class A64Tests(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 fixed_bits([parent, invalid])
 
+
+    def test_fixed_bits_require_integer_ranges(self):
+        def encoding(start, width, bits):
+            return {"values": [{"range": {"start": start, "width": width},
+                                "value": {"value": f"'{bits}'"},
+                                "should_be_mask": {"value": "'" + "0" * len(bits) + "'"}}]}
+
+        for invalid in (False, True, 0.0, 1.5, "1", None, [], {}):
+            for start, width in ((invalid, 1), (0, invalid)):
+                with self.subTest(start=start, width=width), self.assertRaisesRegex(ValueError, "invalid A64 encoding range"):
+                    fixed_bits([encoding(start, width, "1")])
+        for start in range(32):
+            for width in range(1, 33 - start):
+                with self.subTest(start=start, width=width):
+                    mask = ((1 << width) - 1) << start
+                    self.assertEqual(fixed_bits([encoding(start, width, "1" * width)]),
+                                     {"mask": mask, "value": mask})
+
     def test_bad_root(self):
         data=fixture()
         data["instructions"][0]["name"]="A32"
