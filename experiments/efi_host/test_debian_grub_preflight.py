@@ -23,7 +23,8 @@ def check_missing_seal_support():
         side_effect=AssertionError("no unsealed file may be created"),
     ):
         try:
-            sealed_file("must-not-create", b"test")
+            with sealed_file("must-not-create", b"test"):
+                raise AssertionError("missing seal support yielded a stream")
         except ValueError as error:
             assert str(error) == "this Python build lacks Linux memfd file sealing"
         else:
@@ -50,32 +51,60 @@ def check_kernel_seals():
             else:
                 raise AssertionError(f"kernel accepted sealed descriptor {label}")
         assert os.pread(fd, len(payload) + 1, 0) == payload
+    assert_fd_closed(fd)
+
+
+def assert_fd_closed(fd):
+    try:
+        os.fstat(fd)
+    except OSError as error:
+        assert error.errno == errno.EBADF
+    else:
+        raise AssertionError("sealed-file descriptor leaked")
+
+
+def check_stream_creation_failure():
+    attempted = []
+    denied = OSError(errno.EMFILE, "fixture stream creation failure")
+
+    def reject(fd, mode, *, closefd):
+        assert mode == "w+b" and closefd is False
+        assert os.fstat(fd).st_size == 0
+        attempted.append(fd)
+        raise denied
+
+    with patch("debian_grub_preflight.os.fdopen", side_effect=reject):
+        try:
+            with sealed_file("stream-must-fail", b"fixture"):
+                raise AssertionError("stream failure yielded a file")
+        except OSError as error:
+            assert error is denied
+        else:
+            raise AssertionError("stream creation failure was suppressed")
+    assert len(attempted) == 1
+    assert_fd_closed(attempted[0])
 
 
 def check_failed_seal_closes_fd():
     attempted = []
     denied = OSError(errno.EPERM, "fixture seal denial")
 
-    def reject(stream, command, seals):
+    def reject(fd, command, seals):
         assert command == fcntl.F_ADD_SEALS
-        attempted.append(stream.fileno())
+        attempted.append(fd)
         assert os.fstat(attempted[-1]).st_size == len(b"fixture")
         raise denied
 
     with patch("debian_grub_preflight.fcntl.fcntl", side_effect=reject):
         try:
-            sealed_file("seal-must-fail", b"fixture")
+            with sealed_file("seal-must-fail", b"fixture"):
+                raise AssertionError("seal denial yielded a stream")
         except OSError as error:
             assert error is denied
         else:
             raise AssertionError("seal installation failure was suppressed")
     assert len(attempted) == 1
-    try:
-        os.fstat(attempted[0])
-    except OSError as error:
-        assert error.errno == errno.EBADF
-    else:
-        raise AssertionError("unsealed descriptor leaked after failure")
+    assert_fd_closed(attempted[0])
 
 
 @contextmanager
@@ -109,6 +138,7 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
     check_missing_seal_support()
     check_kernel_seals()
     check_failed_seal_closes_fd()
+    check_stream_creation_failure()
     with tempfile.TemporaryDirectory() as empty:
         missing = Path(empty) / "must-not-be-read"
         execution_modes = ("first_entry", "extended_entry", "next_service")

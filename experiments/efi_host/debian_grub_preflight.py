@@ -4,6 +4,7 @@ Pass grubx64.efi.signed from grub-efi-amd64-signed and debian-uefi-ca.der
 from Debian shim-unsigned 16.1-2~deb13u1. Obtain both from authenticated APT.
 """
 import argparse
+from contextlib import contextmanager
 import fcntl
 import hashlib
 import mmap
@@ -27,6 +28,7 @@ SECTIONS = (
 )
 
 
+@contextmanager
 def sealed_file(name, data):
     try:
         create = os.memfd_create
@@ -36,16 +38,17 @@ def sealed_file(name, data):
                  fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_SEAL)
     except AttributeError as error:
         raise ValueError("this Python build lacks Linux memfd file sealing") from error
-    stream = os.fdopen(create(name, flags), "w+b")
+    fd = create(name, flags)
     try:
-        stream.write(data)
-        stream.flush()
-        fcntl.fcntl(stream, add_seals, seals)
-        stream.seek(0)
-        return stream
-    except BaseException:
-        stream.close()
-        raise
+        # The context owns the descriptor even if the stream wrapper fails.
+        with os.fdopen(fd, "w+b", closefd=False) as stream:
+            stream.write(data)
+            stream.flush()
+            fcntl.fcntl(fd, add_seals, seals)
+            stream.seek(0)
+            yield stream
+    finally:
+        os.close(fd)
 
 
 def check_layout(image):
