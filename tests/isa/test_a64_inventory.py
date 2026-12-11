@@ -1523,3 +1523,34 @@ class AluCatalogTests(unittest.TestCase):
                     self.assertIn(names[-1].encode('ascii'), result.stderr)
                     self.assertIn(diagnostic, result.stderr)
                     accepted(catalog)
+
+    def test_selected_name_ambiguity_never_resets_after_additional_matches(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from check_a64_alu_catalog import cases, verify
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        code = b''.join(word.to_bytes(4, 'little') for word in words)
+        rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        expected = ''.join(f"{row['id']} {row['path'][-1]} {word:08x}\n"
+                           for row, word in zip(rows, words))
+        for row in rows:
+            name = row['path'][-1]
+            # A differently cased leaf is not a selected match.
+            extra = dict(row, id='a64:' + 'e' * 24, path=['A64', name.lower()])
+            for count in range(2, 6):
+                duplicates = [dict(row, id=f'a64:{i:024x}', path=['A64', f'alt-{i}', name])
+                              for i in range(1, count)]
+                for forms in ([*duplicates, extra, *rows], [*rows, extra, *duplicates],
+                              [*duplicates[::2], extra, *rows, *duplicates[1::2]]):
+                    with self.subTest(name=name, count=count):
+                        with redirect_stdout(StringIO()) as refused:
+                            with self.assertRaisesRegex(ValueError, name + ': expected exactly one catalog form'):
+                                verify({'forms': forms}, code, code)
+                        self.assertEqual(refused.getvalue(), '')
+                with redirect_stdout(StringIO()) as recovered:
+                    verify({'forms': [extra, *reversed(rows)]}, code, code)
+                self.assertEqual(recovered.getvalue(), expected)
