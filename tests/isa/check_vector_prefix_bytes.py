@@ -45,6 +45,8 @@ def matches_modrm(domains, fields):
         values = domains.get(field)
         if type(values) is not list or any(type(v) is not int or not 0 <= v <= limit for v in values):
             raise ValueError(f"invalid ModRM domain for {field}")
+        if values != sorted(set(values)):
+            raise ValueError(f"noncanonical ModRM domain for {field}")
     return all(value in domains[field] for field, value in fields.items())
 
 
