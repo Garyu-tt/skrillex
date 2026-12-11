@@ -4,6 +4,17 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+/* Keep the earlier exhaustive matrices sensitive to writes into the input,
+ * on both success and refusal. Never inspect an invalid or short span. */
+static int checked_machine_path(const uint8_t *slot, size_t size, char *out)
+{
+    uint8_t original[SKR_EXOBOOT_SLOT_SIZE];
+    const int inspect=slot && size==sizeof original;
+    if(inspect)memcpy(original,slot,sizeof original);
+    const int ok=skr_exoboot_machine_path(slot,size,out);
+    if(inspect)assert(!memcmp(slot,original,sizeof original));
+    return ok;
+}
 /* Exhaust the documented filename alphabet and length, checking that the
  * receiver writes only the validated string and its terminator. */
 static void path_matrix(void)
@@ -23,7 +34,7 @@ static void path_matrix(void)
         memset(guarded,0xa5,sizeof guarded);memcpy(expected,guarded,sizeof guarded);
         int ok=len>=1&&len<=60;
         if(ok)memcpy(expected+1,slot+16,(size_t)slot[12]+1);
-        assert(skr_exoboot_machine_path(slot,sizeof slot,guarded+1)==ok);
+        assert(checked_machine_path(slot,sizeof slot,guarded+1)==ok);
         assert(!memcmp(guarded,expected,sizeof guarded));
     }
     for(size_t pos=0;pos<60;++pos)for(unsigned c=0;c<256;++c){
@@ -33,13 +44,13 @@ static void path_matrix(void)
         memset(guarded,0xa5,sizeof guarded);memcpy(expected,guarded,sizeof guarded);
         int ok=memchr(alphabet,(int)c,sizeof alphabet-1)!=NULL;
         if(ok)memcpy(expected+1,slot+16,(size_t)slot[12]+1);
-        assert(skr_exoboot_machine_path(slot,sizeof slot,guarded+1)==ok);
+        assert(checked_machine_path(slot,sizeof slot,guarded+1)==ok);
         assert(!memcmp(guarded,expected,sizeof guarded));
     }
     memset(guarded,0xa5,sizeof guarded);memcpy(expected,guarded,sizeof guarded);
-    assert(!skr_exoboot_machine_path(NULL,sizeof slot,guarded+1));
-    assert(!skr_exoboot_machine_path(slot,sizeof slot,NULL));
-    assert(!skr_exoboot_machine_path(slot,SIZE_MAX,guarded+1));
+    assert(!checked_machine_path(NULL,sizeof slot,guarded+1));
+    assert(!checked_machine_path(slot,sizeof slot,NULL));
+    assert(!checked_machine_path(slot,SIZE_MAX,guarded+1));
     assert(!memcmp(guarded,expected,sizeof guarded));
 }
 static void header_matrix(void)
@@ -56,7 +67,7 @@ static void header_matrix(void)
             memset(guarded,0xa5,sizeof guarded);memcpy(expected,guarded,sizeof guarded);
             int ok=c==saved;
             if(ok)memcpy(expected+1,name,sizeof name);
-            assert(skr_exoboot_machine_path(slot,sizeof slot,guarded+1)==ok);
+            assert(checked_machine_path(slot,sizeof slot,guarded+1)==ok);
             assert(!memcmp(guarded,expected,sizeof guarded));
         }
         slot[pos]=saved;
@@ -84,7 +95,7 @@ static void fixed_path_matrix(void)
                 memset(guarded,0xa5,sizeof guarded);memcpy(expected,guarded,sizeof guarded);
                 int ok=c==saved;
                 if(ok)memcpy(expected+1,slot+16,n+1);
-                assert(skr_exoboot_machine_path(slot,sizeof slot,guarded+1)==ok);
+                assert(checked_machine_path(slot,sizeof slot,guarded+1)==ok);
                 assert(!memcmp(guarded,expected,sizeof guarded));
             }
             slot[16+pos]=saved;
