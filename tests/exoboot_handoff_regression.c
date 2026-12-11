@@ -193,6 +193,45 @@ static void exact_object_matrix(void)
         free(out);free(slot);
     }
 }
+/* Reuse the same destination across different valid lengths without clearing
+ * it. Exercise every pair of lengths and all nonzero byte offsets modulo 8. */
+static void reused_path_matrix(void)
+{
+    static const char root[]="skrillex/machines/";
+    const size_t prefix=sizeof root-1;
+    for(size_t first=1;first<=60;++first)for(size_t second=1;second<=60;++second){
+        _Alignas(8) uint8_t backing[SKR_EXOBOOT_SLOT_SIZE+8];
+        _Alignas(8) char guarded[SKR_EXOBOOT_PATH_CAP+8];
+        uint8_t original[sizeof backing];
+        char expected[sizeof guarded];
+        uint8_t *slot=backing+1+(first-1)%7;
+        char *out=guarded+1+(second-1)%7;
+        memset(guarded,0xa5,sizeof guarded);memcpy(expected,guarded,sizeof guarded);
+        const size_t lengths[]={first,second};
+        for(size_t pass=0;pass<2;++pass){
+            const size_t len=lengths[pass], n=prefix+len+4;
+            memset(backing,0xcc,sizeof backing);
+            memset(slot,0,SKR_EXOBOOT_SLOT_SIZE);
+            memcpy(slot,"SKRHAND1",8);slot[8]=1;slot[12]=(uint8_t)n;
+            memcpy(slot+16,root,prefix);
+            memset(slot+16+prefix,pass?'B':'A',len);
+            memcpy(slot+16+prefix+len,".ini",4);
+            if(pass){
+                slot[16+n]=1;
+                memcpy(original,backing,sizeof backing);
+                assert(!skr_exoboot_machine_path(slot,SKR_EXOBOOT_SLOT_SIZE,out));
+                assert(!memcmp(guarded,expected,sizeof guarded));
+                assert(!memcmp(backing,original,sizeof backing));
+                slot[16+n]=0;
+            }
+            memcpy(original,backing,sizeof backing);
+            memcpy(expected+(out-guarded),slot+16,n+1);
+            assert(skr_exoboot_machine_path(slot,SKR_EXOBOOT_SLOT_SIZE,out));
+            assert(!memcmp(guarded,expected,sizeof guarded));
+            assert(!memcmp(backing,original,sizeof backing));
+        }
+    }
+}
 int main(void)
 {
     uint8_t slot[SKR_EXOBOOT_SLOT_SIZE] = "SKRHAND1";
@@ -242,6 +281,7 @@ int main(void)
     length_span_matrix();
     short_object_matrix();
     exact_object_matrix();
+    reused_path_matrix();
     puts("Exoboot V1 receiver: PASS");
     return 0;
 }
