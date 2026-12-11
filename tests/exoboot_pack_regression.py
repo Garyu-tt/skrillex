@@ -159,4 +159,35 @@ with tempfile.TemporaryDirectory() as tmp:
                 raise AssertionError("descriptor mismatch accepted")
             close.assert_called_once()
         assert source.read_bytes() == raw and not target.exists()
+# Detect size changes on the actual opened file, without claiming an immutable snapshot.
+with tempfile.TemporaryDirectory() as tmp:
+    source, target, recovery = (Path(tmp) / name for name in ("raw.bin", "new.bin", "existing.bin"))
+    recovery.write_bytes(b"recovery fixture")
+    real_fstat, real_close = os.fstat, os.close
+    for replacement in (raw[:8], raw + b"extra"):
+        for output in (target, recovery):
+            source.write_bytes(raw)
+            calls = []
+            def changed_fstat(fd):
+                result = real_fstat(fd)
+                if not calls:
+                    source.write_bytes(replacement)
+                calls.append(fd)
+                return result
+            stderr = io.StringIO()
+            with patch.object(m.os, "fstat", changed_fstat), patch.object(m.os, "close", wraps=real_close) as close, \
+                 patch.object(sys, "argv", [spec.origin, str(source), str(output)]), redirect_stderr(stderr):
+                try:
+                    m.main()
+                except SystemExit as exc:
+                    assert exc.code == 2 and "input size changed" in stderr.getvalue(), stderr.getvalue()
+                else:
+                    raise AssertionError("changed input accepted")
+                close.assert_called_once_with(calls[0])
+            assert source.read_bytes() == replacement and not target.exists()
+            assert recovery.read_bytes() == b"recovery fixture"
+    source.write_bytes(raw)
+    with patch.object(sys, "argv", [spec.origin, str(source), str(target)]):
+        m.main()
+    assert target.read_bytes() == m.pack(raw)
 print("Exoboot launcher packaging: PASS")
