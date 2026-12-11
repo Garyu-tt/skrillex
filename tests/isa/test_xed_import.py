@@ -146,6 +146,21 @@ class XedParserTests(unittest.TestCase):
                 source = "{\nICLASS: MALFORMED\nPATTERN: 0x00 MOD[mm] " + token + "\n}\n"
                 normalize_record(parse_records(source, "malformed.txt")[0], REVISION)
 
+    def test_modrm_multifield_wildcards_and_alternative_isolation(self):
+        tokens = ("MOD[mm]", "MOD!=3", "REG[rrr]", "REG[1-5]", "RM[nnn]", "RM=4")
+        expected = {"MOD": [0, 1, 2], "REG": [1, 2, 3, 4, 5], "RM": [4]}
+        impossible = {**expected, "REG": []}
+        for ordered in itertools.permutations(tokens):
+            patterns = (ordered, (*ordered, "REG=7"))
+            for alternatives, domains in ((patterns, [expected, impossible]),
+                                          (patterns[::-1], [impossible, expected])):
+                with self.subTest(alternatives=alternatives):
+                    source = "{\nICLASS: MULTIFIELD\n" + "".join(
+                        "PATTERN: 0x00 " + " ".join(p) + "\n" for p in alternatives
+                    ) + "}\n"
+                    form = normalize_record(parse_records(source, "multifield.txt")[0], REVISION)
+                    self.assertEqual([p["modrm_domains"] for p in form["patterns"]], domains)
+
     def test_missing_iform_is_explicit(self) -> None:
         form = normalize_record(self.records[2], REVISION)
         assert form is not None
