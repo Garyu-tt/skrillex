@@ -51,7 +51,11 @@ def verify(forms):
     # IDs are printed as whitespace-separated evidence tokens. Validate the
     # full inventory before matching so even an unselected duplicate is refused.
     identities = set()
+    if type(forms) is not list:
+        raise ValueError("invalid catalog forms container")
     for form in forms:
+        if type(form) is not dict:
+            raise ValueError("invalid catalog form object")
         identity = form.get("id")
         if type(identity) is not str or not re.fullmatch(r"[A-Za-z0-9:_-]{1,128}", identity):
             raise ValueError("invalid catalog form ID")
@@ -59,7 +63,11 @@ def verify(forms):
             raise ValueError("duplicate catalog form ID")
         identities.add(identity)
         # The importer emits raw.split(), never substring or mapping membership.
+        if type(form.get("patterns")) is not list:
+            raise ValueError("invalid catalog patterns container")
         for pattern in form["patterns"]:
+            if type(pattern) is not dict:
+                raise ValueError("invalid catalog pattern object")
             tokens = pattern.get("tokens")
             if type(tokens) is not list or any(type(token) is not str or not token or
                                                any(c.isspace() for c in token) for token in tokens):
