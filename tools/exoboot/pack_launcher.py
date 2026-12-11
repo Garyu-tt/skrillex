@@ -46,11 +46,21 @@ def main():
             same_file = False
         if same_file:
             raise ValueError("input and output must differ")
+    except (OSError, RuntimeError) as e:
+        p.error(f"cannot inspect launcher paths: {e}")
+    except ValueError as e:
+        p.error(str(e))
+    try:
         payload = pack(read_raw(a.raw))
+    except OSError as e:
+        p.error(f"cannot read raw launcher: {e}")
+    except ValueError as e:
+        p.error(str(e))
+    try:
         if a.output.write_bytes(payload) != len(payload):
             raise OSError("short write of packed launcher")
-    except (ValueError, OSError) as e:
-        p.error(str(e))
+    except OSError as e:
+        p.error(f"cannot write packed launcher: {e}")
 
 if __name__ == "__main__":
     main()
