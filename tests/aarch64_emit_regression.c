@@ -1762,9 +1762,56 @@ static void stateful_move_wide_constants(void) {
     }
 }
 
+/* A boolean constant must discard every bit except bit zero before its
+ * full-width SSA spill. Use SELECT as the consumer because i1 is not a
+ * valid integer-extension source in USIR. */
+static void boolean_move_wide_constants(void) {
+    for (unsigned bit = 0; bit < 2; ++bit) {
+        for (unsigned pattern = 0; pattern < 65; ++pattern) {
+            const uint64_t pollution = pattern == 0 ? 0 :
+                pattern == 64 ? ~UINT64_C(1) : UINT64_C(1) << pattern;
+            UsirProgram program;
+            usir_program_init(&program);
+            const UsirType i32 = usir_type_integer(32);
+            const UsirValue condition = constant(&program, usir_type_integer(1),
+                                                 pollution | bit);
+            assert(condition == 1);
+            const UsirValue yes = constant(&program, i32, UINT32_C(0xa5a5));
+            const UsirValue no = constant(&program, i32, UINT32_C(0x5a5a));
+            assert(yes && no);
+            const UsirValue inputs[] = {condition, yes, no};
+            const UsirValue selected = usir_emit_value(&program, USIR_OP_SELECT,
+                                                       i32, inputs, 3, 0, 0);
+            assert(selected && usir_emit_effect(&program, USIR_OP_SET_REGISTER,
+                                               &selected, 1, 0, 2) == USIR_STATUS_OK);
+            dispatch_to(&program, UINT32_C(0x2000));
+            UsirMachine reference = {.registers = {0, 0, UINT64_MAX}};
+#if defined(__aarch64__) && defined(__linux__)
+            UsirMachine generated = reference;
+#endif
+            assert(usir_execute(&program, &reference, NULL) == USIR_STATUS_OK);
+            assert(reference.registers[2] == (bit ? UINT32_C(0xa5a5) : UINT32_C(0x5a5a)));
+            assert(reference.next_pc == 0x2000 && reference.exited && !reference.exception);
+            size_t required;
+            uint8_t *code = emit_machine_code(&program, &required);
+            /* First constant: one W9 move and one X9 spill after the prologue. */
+            assert(required >= 24);
+            assert(decode_move_wide(code + 16, 1, 32, 9) == bit);
+            assert(read_le32(code + 20) == UINT32_C(0xf90003e9));
+#if defined(__aarch64__) && defined(__linux__)
+            assert(execute_generated_machine(code, required, &generated) == USIR_STATUS_OK);
+            assert_machine_equal(&generated, &reference);
+#endif
+            free(code);
+            usir_program_free(&program);
+        }
+    }
+}
+
 int main(void) {
     move_wide_constants();
     stateful_move_wide_constants();
+    boolean_move_wide_constants();
     scalar_i32_fixture();
     scalar_i64_fixture();
     integer_extension_fixture(USIR_OP_ZERO_EXTEND);
