@@ -72,10 +72,12 @@ def inventory(document, profile):
                "Instruction.Instruction", "Instruction.InstructionAlias",
                "Instruction.InstructionInstance"}
     def walk(node, path, constraints, encodings, operation):
-        kind = node["_type"]
-        if kind not in allowed:
-            raise ValueError("unknown instruction node: " + kind)
-        name = node["name"]
+        kind = node.get("_type")
+        if not isinstance(kind, str) or kind not in allowed:
+            raise ValueError(f"unknown instruction node: {kind!r}")
+        name = node.get("name")
+        if not isinstance(name, str):
+            raise ValueError("invalid A64 node name")
         path = path + [name]
         if node.get("condition") is not None:
             constraints = constraints + [node["condition"]]
