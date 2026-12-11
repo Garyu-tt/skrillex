@@ -852,18 +852,24 @@ static void x87_fidiv_memory_fixture(void){
  memset(r,0,sizeof r);image=NULL;size=0;fault=0;
 }
 #if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
-/* Compare the final state after guest restart with an uninterrupted native REP.
- * Padding keeps both terminal pointers inside the native buffer even with DF=1. */
+/* Native oracle checks final state and all six arithmetic flags. */
 static void compare_native_stos(const uint8_t guest[12], unsigned width,
-                                unsigned reverse, uint32_t guest_base){
+                                unsigned reverse, uint32_t guest_base,
+                                unsigned seed, unsigned iterations, unsigned first){
  uint8_t storage[20], *payload=storage+4;
  memset(storage,0xa5,sizeof storage);
- uint8_t *dest=payload+(reverse?2*width:0);
- size_t count=3;
- /* Set DF only inside the asm and restore the host ABI before returning to C. */
+ uint8_t *dest=payload+first;
+ size_t count=iterations;
+ unsigned flags=(seed&1)|((seed&2)<<5)|((seed&4)<<5)|((seed&16)>>2)|((seed&32)>>1);
+ unsigned ax=(flags<<8)|((seed&8)?0x7f:0);
+ unsigned char overflow;
+ /* Set DF before seeding flags. Restore EAX without changing flags, then
+  * observe OF and the LAHF flags immediately after REP, before clearing DF. */
 #define NATIVE_STOS(op) __asm__ volatile( \
-   "test %[direction], %[direction]\n\tjz 1f\n\tstd\n1:\trep " op "\n\tcld" \
-   : "+D"(dest), "+c"(count) : "a"(r[0]), [direction] "r"(reverse) : "cc", "memory")
+   "test %[direction], %[direction]\n\tjz 1f\n\tstd\n1:\taddb $1, %%al\n\tsahf\n\t" \
+   "movl %[value], %%eax\n\trep " op "\n\tseto %[overflow]\n\tlahf\n\tcld" \
+   : "+&a"(ax), "+D"(dest), "+c"(count), [overflow] "=&q"(overflow) \
+   : [value] "r"(r[0]), [direction] "r"(reverse) : "cc", "memory")
  switch(width){
  case 1: NATIVE_STOS("stosb");break;
  case 2: NATIVE_STOS("stosw");break;
@@ -873,6 +879,7 @@ static void compare_native_stos(const uint8_t guest[12], unsigned width,
 #undef NATIVE_STOS
  assert(count==r[1]&&guest_base+(uint32_t)(dest-payload)==r[7]);
  assert(memcmp(payload,guest,12)==0);
+ assert(((ax>>8)&0xd5u)==flags&&overflow==((seed>>3)&1));
 }
 #endif
 /* REP STOS retains completed stores and resumes at its prefix on a write fault. */
@@ -904,7 +911,7 @@ static void rep_stos_restart_fixture(void){
   assert(step()&&!fault&&ip==start+len&&!memcmp(r,before,sizeof before));
   for(unsigned j=0;j<sizeof data;j++)assert(data[j]==(j<3*width?(uint8_t)(before[0]>>(8*(j%width))):0xa5));
 #if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
-  compare_native_stos(data,width,direction,data_base);
+  compare_native_stos(data,width,direction,data_base,seed,3,first);
 #endif
   assert(steps==old_steps+1&&trace_count==old_trace+1);
   trace_before[old_trace%TRACE_LEN]=(TraceEntry){start,start+len,code[len-1],seed&15};
@@ -930,6 +937,9 @@ static void rep_stos_zero_count_fixture(void){
   ip=start;fault=0;
   assert(step()&&!fault&&ip==start+len&&!memcmp(r,before,sizeof before));
   assert(!memcmp(data,expected,sizeof data));
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+  if(mapped)compare_native_stos(data,width,direction,data_base,seed,0,4);
+#endif
   assert(steps==old_steps+1&&trace_count==old_trace+1);
   trace_before[old_trace%TRACE_LEN]=(TraceEntry){start,start+len,code[len-1],seed&15};
   assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
