@@ -129,6 +129,12 @@ def verify(forms):
         # Validate the normalized declaration even for scalar/LIG forms. Do not
         # equate unspecified or normalized XED length with physical L/L' bits.
         for _, pattern in rows:
+            # JSON booleans and floats compare equal to Python integers.
+            # Require the normalized selectors to retain their actual types.
+            for field in ("explicit_xed_w", "encoded_pp", "explicit_xed_vl"):
+                value = pattern[field]
+                if type(value) is not int and (field == "encoded_pp" or value is not None):
+                    raise ValueError(f"{asm}: invalid selector type for {field}")
             w_aliases = {value for token, value in (("W0", 0), ("W1", 1),
                          ("norexw_prefix", 0), ("rexw_prefix", 1))
                          if token in pattern["tokens"]}
