@@ -268,6 +268,42 @@ static void cmpxchg8b_fixture(void){
  assert(!step()&&!fault&&steps==2);
  free(image);free(stack);image=stack=NULL;size=0;steps=0;
 }
+/* All four modeled guest time interfaces use the same retired-step clock.
+ * Exercise exact values on both sides of a millisecond and the low-word TSC
+ * rollover; do not assume the current unsigned step counter survives wrap. */
+static void guest_clock_coherence_fixture(void){
+ const unsigned seeds[]={0,1,98,99,100,101,65535,429496728u,429496729u,429496730u,UINT_MAX-2,UINT_MAX-1};
+ const uint64_t epoch=UINT64_C(133801632000000000);
+ base=0x400000;size=128;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);
+ image[0]=0x0f;image[1]=0x31;
+ import_count=api_calls=0;fault=0;
+ const uint32_t sp=BASESTACK+STACKSIZE-64;
+ for(unsigned k=0;k<sizeof seeds/sizeof seeds[0];k++){
+  const unsigned seed=seeds[k];const uint64_t ticks=(uint64_t)seed*10;
+  steps=seed;ip=base;r[4]=sp;
+  zflag=sflag=cflag=oflag=pflag=aflag=dflag=1;
+  unsigned prior_api=api_calls;
+  assert(api_call(kernel_export("GetTickCount"),1)==1&&!fault&&r[4]==sp&&r[0]==ticks/1000);
+  memset(image+32,0xa5,40);
+  write32(sp,base+40);
+  assert(api_call(kernel_export("QueryPerformanceCounter"),1)==1&&!fault&&r[4]==sp+4&&r[0]==1);
+  assert(((uint64_t)read32(base+44)<<32|read32(base+40))==ticks);
+  r[4]=sp;write32(sp,base+48);
+  assert(api_call(kernel_export("QueryPerformanceFrequency"),1)==1&&!fault&&r[4]==sp+4&&r[0]==1);
+  assert(((uint64_t)read32(base+52)<<32|read32(base+48))==1000000);
+  r[4]=sp;write32(sp,base+56);
+  assert(api_call(kernel_export("GetSystemTimeAsFileTime"),1)==1&&!fault&&r[4]==sp+4);
+  assert(((uint64_t)read32(base+60)<<32|read32(base+56))==epoch+ticks*10);
+  assert(read32(base+32)==0xa5a5a5a5u&&read32(base+36)==0xa5a5a5a5u);
+  assert(read32(base+64)==0xa5a5a5a5u&&read32(base+68)==0xa5a5a5a5u);
+  assert(api_calls==prior_api+4&&steps==seed&&ip==base);
+  assert(step()&&!fault&&ip==base+2&&steps==seed+1);
+  assert(((uint64_t)r[2]<<32|r[0])==ticks);
+  assert(zflag&&sflag&&cflag&&oflag&&pflag&&aflag&&dflag);
+ }
+ free(image);free(stack);image=stack=NULL;size=0;steps=0;fault=0;
+}
+
 static void tsc_fixture(void){
  static const uint8_t program[]={0x0f,0x31,0x0f,0x31,0x0f,0xa2};
  base=0x400000;size=512;image=calloc(1,size);stack=calloc(1,STACKSIZE);assert(image&&stack);memcpy(image,program,sizeof program);
@@ -851,4 +887,4 @@ static void x87_fidiv_memory_fixture(void){
  memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
  memset(r,0,sizeof r);image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();guest_clock_coherence_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
