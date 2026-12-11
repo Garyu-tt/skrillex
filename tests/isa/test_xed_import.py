@@ -157,6 +157,22 @@ class CatalogAndCoverageTests(unittest.TestCase):
         self.assertIn("| Decode | 3 | 0 | 0 | 0 | 0 |", rendered)
         self.assertIn("Cataloguing an XED entry does not prove", rendered)
 
+    def test_schema_versions_require_exact_integers(self) -> None:
+        values = [1, True, False, 1.0, 0, 2, "1", None, [], {}]
+        for catalog_version in values:
+            for support_version in values:
+                with self.subTest(catalog=catalog_version, support=support_version):
+                    catalog = {**self.catalog, "schema_version": catalog_version}
+                    support = {**empty_support(), "schema_version": support_version}
+                    if (type(catalog_version) is int and catalog_version == 1
+                            and type(support_version) is int and support_version == 1):
+                        counts = validate_support(catalog, support, REPO_ROOT)
+                        self.assertEqual(counts["decode"]["missing"], 3)
+                        self.assertEqual(counts["decode"]["verified"], 0)
+                    else:
+                        with self.assertRaisesRegex(XedFormatError, "schema version 1"):
+                            validate_support(catalog, support, REPO_ROOT)
+
     def test_unknown_form_claim_is_rejected(self) -> None:
         support = empty_support()
         support["forms"] = {"xed:does-not-exist": {}}
