@@ -814,9 +814,10 @@ class AluCatalogTests(unittest.TestCase):
         from check_a64_alu_catalog import cases, read_fixture_bytes
         path = MagicMock()
         path.stat.return_value.st_mode = stat.S_IFREG
+        path.stat.return_value.st_size = 41
         with patch('os.open', return_value=123), patch('os.fstat') as fstat, \
                 patch('os.fdopen') as fdopen, patch('os.close') as close:
-            fstat.return_value.st_mode = stat.S_IFREG
+            fstat.return_value = path.stat.return_value
             stream = fdopen.return_value.__enter__.return_value
             stream.read.return_value = b'x' * 41
             self.assertEqual(read_fixture_bytes(path), b'x' * 41)
@@ -1148,3 +1149,55 @@ class AluCatalogTests(unittest.TestCase):
             for value in ('', 'é😀'):
                 catalog.write_bytes(value.encode('utf-8'))
                 self.assertEqual(read_catalog_text(catalog), value)
+
+
+    def test_oracle_binary_refuses_changed_file(self):
+        import os
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from check_a64_alu_catalog import read_fixture_bytes
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            binary, replacement = root / 'code.bin', root / 'replacement.bin'
+            good, bad = b'x' * 40, b'y' * 40
+            operations = ['swap', 'mutate', 'append', 'truncate']
+            if os.name != 'nt':
+                operations.append('replace_after_open')
+            for operation in operations:
+                with self.subTest(operation=operation):
+                    binary.write_bytes(good)
+                    replacement.write_bytes(bad)
+                    real_open, real_fstat = os.open, os.fstat
+                    calls = 0
+
+                    def change(fd):
+                        nonlocal calls
+                        snapshot = real_fstat(fd)
+                        calls += 1
+                        if calls == 1:
+                            if operation == 'mutate':
+                                binary.write_bytes(bad)
+                                os.utime(binary, ns=(1000000000, 1000000000))
+                            elif operation == 'append':
+                                with binary.open('ab') as stream:
+                                    stream.write(b'y')
+                            elif operation == 'truncate':
+                                binary.write_bytes(b'')
+                            elif operation == 'replace_after_open':
+                                os.replace(replacement, binary)
+                        return snapshot
+
+                    hook = (patch('os.open', side_effect=lambda path, flags: real_open(replacement, flags))
+                            if operation == 'swap' else patch('os.fstat', side_effect=change))
+                    with hook, self.assertRaisesRegex(ValueError, 'ALU fixture changed during read'):
+                        read_fixture_bytes(binary)
+                    binary.write_bytes(good)
+                    self.assertEqual(read_fixture_bytes(binary), good)
+            for size in (0, 39, 40, 41, 1024 * 1024):
+                binary.write_bytes(b'x' * size)
+                self.assertEqual(read_fixture_bytes(binary), b'x' * min(size, 41))
+            if os.name != 'nt':
+                link = root / 'link'
+                link.symlink_to(binary)
+                self.assertEqual(read_fixture_bytes(link), b'x' * 41)
