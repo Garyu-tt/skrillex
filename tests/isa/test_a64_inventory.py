@@ -70,6 +70,28 @@ class A64Tests(unittest.TestCase):
         with self.assertRaises(ValueError):
             inventory(data,{})
 
+    def test_fixed_bits_reject_noninteger_ranges_and_nonstring_patterns(self):
+        def encoding(start, width, pattern="'1'", advisory="'0'"):
+            return {"values": [{"range": {"start": start, "width": width},
+                                "value": {"value": pattern}, "should_be_mask": {"value": advisory}}]}
+
+        bad = [encoding(v, 1) for v in (True, False, 0.0, 0.5, "0", None, [], {})]
+        bad += [encoding(0, v) for v in (True, False, 1.0, 1.5, "1", None, [], {})]
+        bad += [encoding(0, 1, v) for v in (None, 1, True, [], {})]
+        bad += [encoding(0, 1, "'1'", v) for v in (None, 1, True, [], {})]
+        for case in bad:
+            with self.subTest(case=case), self.assertRaisesRegex(ValueError, "invalid A64 encoding range or bit pattern"):
+                fixed_bits([case])
+        for start in range(32):
+            for width in range(1, 33 - start):
+                mask = ((1 << width) - 1) << start
+                for digits, soft, expected in (("1", "0", mask), ("x", "0", 0), ("1", "1", 0)):
+                    with self.subTest(start=start, width=width, digits=digits, soft=soft):
+                        self.assertEqual(
+                            fixed_bits([encoding(start, width, "'" + digits * width + "'", "'" + soft * width + "'")]),
+                            {"mask": expected, "value": expected})
+
+
 class AluCatalogTests(unittest.TestCase):
     def test_reject_invalid_fixed_bits_and_profile_states(self):
         from contextlib import redirect_stdout
@@ -810,13 +832,17 @@ class AluCatalogTests(unittest.TestCase):
         from pathlib import Path
         from tempfile import TemporaryDirectory
         import stat
+        from types import SimpleNamespace
         from unittest.mock import MagicMock, patch
         from check_a64_alu_catalog import cases, read_fixture_bytes
         path = MagicMock()
-        path.stat.return_value.st_mode = stat.S_IFREG
+        # Model a stable file larger than the bounded read, including its identity.
+        metadata = SimpleNamespace(st_mode=stat.S_IFREG, st_dev=1, st_ino=2,
+                                   st_size=1024, st_mtime_ns=3, st_ctime_ns=4)
+        path.stat.return_value = metadata
         with patch('os.open', return_value=123), patch('os.fstat') as fstat, \
                 patch('os.fdopen') as fdopen, patch('os.close') as close:
-            fstat.return_value.st_mode = stat.S_IFREG
+            fstat.return_value = metadata
             stream = fdopen.return_value.__enter__.return_value
             stream.read.return_value = b'x' * 41
             self.assertEqual(read_fixture_bytes(path), b'x' * 41)
