@@ -29,7 +29,11 @@ def main():
     p.add_argument("raw", type=Path)
     p.add_argument("output", type=Path, help="new output file; existing files are never replaced")
     a = p.parse_args()
-    if a.raw.resolve() == a.output.resolve():
+    try:
+        same_path = a.raw.resolve() == a.output.resolve()
+    except (OSError, RuntimeError) as e:
+        p.error(f"cannot inspect launcher paths: {e}")
+    if same_path:
         p.error("input and output must differ")
     try:
         # Stable local input paths only; not a concurrent path replacement guard.
