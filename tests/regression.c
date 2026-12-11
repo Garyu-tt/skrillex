@@ -899,7 +899,7 @@ static void word_cmov_fixture(void){
    assert(steps==n+1&&trace_count==t+1);word_cmov_flags(seed);
   }
   code[3]=5;
-  for(unsigned cut=3;cut<sizeof code;cut++){
+  for(unsigned cut=0;cut<sizeof code;cut++){
    uint32_t expected[8];memcpy(expected,r,sizeof r);
    TraceEntry history[TRACE_LEN];memcpy(history,trace_ring,sizeof history);
    size=cut;ip=base;fault=0;
