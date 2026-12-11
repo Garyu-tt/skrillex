@@ -58,6 +58,16 @@ class A64Tests(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 fixed_bits([parent, invalid])
 
+    def test_root_width_must_be_an_integer(self):
+        expected = inventory(fixture(), {})
+        for width in (32.0, 31, 33, True, False, "32", None, [], {}):
+            with self.subTest(width=width):
+                data = fixture()
+                data["instructions"][0]["read_width"] = width
+                with self.assertRaisesRegex(ValueError, "expected exactly one 32-bit A64 root"):
+                    inventory(data, {})
+        self.assertEqual(inventory(fixture(), {}), expected)
+
     def test_bad_root(self):
         data=fixture()
         data["instructions"][0]["name"]="A32"
