@@ -22,7 +22,8 @@ def synthetic_forms():
         if w is not None:
             tokens.append(f"W{w}")
         forms.append({"iclass": name, "id": str(len(forms)), "patterns": [{
-            "tokens": tokens, "modrm_domains": {"MOD": [0 if memory else 3]},
+            "tokens": tokens, "modrm_domains": {"MOD": [0 if memory else 3],
+                                                "REG": list(range(8)), "RM": list(range(8))},
             "explicit_xed_w": w, "encoded_pp": pp[name], "explicit_xed_vl": vl}]})
     return forms
 
@@ -176,6 +177,35 @@ class VectorOutputTest(unittest.TestCase):
                         with redirect_stdout(bad), self.assertRaisesRegex(ValueError, "invalid selector type"):
                             verify(json.loads(json.dumps(changed)))
                         self.assertEqual(bad.getvalue(), "")
+        retry = StringIO()
+        with redirect_stdout(retry):
+            verify(forms)
+        self.assertEqual(retry.getvalue(), good.getvalue())
+
+
+    def test_catalog_register_domains_match_assembled_operands(self):
+        forms = synthetic_forms()
+        # The final case is VPINSRQ from [r8], with raw REG=0 and RM=0.
+        good = StringIO()
+        with redirect_stdout(good):
+            verify(forms)
+        domains = forms[-1]["patterns"][0]["modrm_domains"]
+        for field in ("REG", "RM"):
+            with self.subTest(field=field):
+                original = domains[field]
+                try:
+                    domains[field] = [1]
+                    bad = StringIO()
+                    with redirect_stdout(bad), self.assertRaisesRegex(ValueError, "catalog selectors disagree"):
+                        verify(forms)
+                    self.assertEqual(bad.getvalue(), "")
+                    domains[field] = [0]
+                    restricted = StringIO()
+                    with redirect_stdout(restricted):
+                        verify(forms)
+                    self.assertEqual(restricted.getvalue(), good.getvalue())
+                finally:
+                    domains[field] = original
         retry = StringIO()
         with redirect_stdout(retry):
             verify(forms)
