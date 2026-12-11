@@ -1619,6 +1619,36 @@ static void undefined_flag_fixture(void) {
 }
 #endif
 
+/* Decode the emitted move-wide instructions on any host, not just AArch64. */
+static uint64_t decode_move_wide(const uint8_t *code, unsigned moves,
+                                 unsigned bits, unsigned destination) {
+    uint64_t value = 0;
+    uint64_t width_mask = bits == 32 ? UINT32_MAX : UINT64_MAX;
+    unsigned written = 0;
+    for (unsigned i = 0; i < moves; ++i) {
+        const uint8_t *p = code + 4 * i;
+        uint32_t word = (uint32_t)p[0] | (uint32_t)p[1] << 8 |
+                        (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+        assert((word >> 31) == (bits == 64));
+        assert((word & 31u) == destination);
+        unsigned shift = ((word >> 21) & 3u) * 16;
+        assert(shift < bits);
+        assert(!(written & (1u << (shift / 16))));
+        written |= 1u << (shift / 16);
+        uint64_t part = (uint64_t)((word >> 5) & 0xffffu) << shift;
+        uint32_t opcode = word & UINT32_C(0x7f800000);
+        if (i == 0) {
+            assert(opcode == UINT32_C(0x12800000) ||
+                   opcode == UINT32_C(0x52800000));
+            value = opcode == UINT32_C(0x12800000) ? ~part : part;
+        } else {
+            assert(opcode == UINT32_C(0x72800000));
+            value = (value & ~(UINT64_C(0xffff) << shift)) | part;
+        }
+    }
+    return value & width_mask;
+}
+
 static void move_wide_constants(void) {
     const uint16_t samples[] = {0, UINT16_MAX, 1, 0x8001};
     for (unsigned bits = 32; bits <= 64; bits += 32) {
@@ -1646,8 +1676,15 @@ static void move_wide_constants(void) {
             assert(skr_aarch64_emit(&p, NULL, 0, &result) == SKR_AARCH64_EMIT_OK);
             size_t required = (moves + 2) * 4;
             assert(result.code_size == required);
+            memset(code, 0xa5, sizeof code);
+            assert(skr_aarch64_emit(&p, code, required - 1, &result) ==
+                   SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
+            assert(result.code_size == required);
+            for (size_t i = 0; i < sizeof code; ++i) assert(code[i] == 0xa5);
             assert(skr_aarch64_emit(&p, code, required, &result) == SKR_AARCH64_EMIT_OK);
             assert(result.code_size == required);
+            assert(decode_move_wide(code, moves, bits, 1) == reference);
+            for (size_t i = required; i < sizeof code; ++i) assert(code[i] == 0xa5);
 #if defined(__aarch64__) && defined(__linux__)
             assert(execute_generated(code, result.code_size) == reference);
 #endif
@@ -1656,7 +1693,101 @@ static void move_wide_constants(void) {
     }
 }
 
+/* Check the stateful constant path, including narrow-value zero extension
+ * before the full-width SSA spill and compact MOVN/MOVZ selection. */
+static void stateful_move_wide_constants(void) {
+    const unsigned widths[] = {8, 16, 32, 64};
+    const uint64_t values[] = {
+        0, UINT64_MAX, UINT64_C(0x123456789abcdef0),
+        UINT64_C(0xffff1234ffffffff), UINT64_C(0x0000000080000000),
+        UINT64_C(0xffffffffffff0000), UINT64_C(0x0001000000000000)
+    };
+    const uint16_t samples[] = {0, UINT16_MAX, 1, 0x8001};
+    for (unsigned i = 0; i < sizeof widths / sizeof widths[0]; ++i) {
+        unsigned bits = widths[i], width = bits == 64 ? 64 : 32;
+        size_t zero_size = 0;
+        const unsigned fixed = sizeof values / sizeof values[0];
+        const unsigned lanes = (bits + 15) / 16;
+        const unsigned patterns = 1u << (2 * lanes);
+        for (unsigned j = 0; j < fixed + patterns; ++j) {
+            uint64_t value = j < fixed ? values[j] : 0;
+            if (j >= fixed) {
+                unsigned pattern = j - fixed;
+                for (unsigned lane = 0; lane < lanes; ++lane)
+                    value |= (uint64_t)samples[(pattern >> (2 * lane)) & 3] << (16 * lane);
+                /* Poison the unused upper bits to exercise zero extension. */
+                if (bits < 64) value |= UINT64_MAX << bits;
+            }
+            uint64_t expected = bits == 64 ? value :
+                value & ((UINT64_C(1) << bits) - 1);
+            unsigned zeros = 0, ones = 0;
+            for (unsigned shift = 0; shift < width; shift += 16) {
+                uint16_t lane = (uint16_t)(expected >> shift);
+                zeros += lane == 0;
+                ones += lane == UINT16_MAX;
+            }
+            unsigned moves = width / 16 - (zeros > ones ? zeros : ones);
+            if (!moves) moves = 1;
+
+            UsirProgram p;
+            usir_program_init(&p);
+            UsirValue stored = constant(&p, usir_type_integer(bits), value);
+            UsirValue address = constant(&p, usir_type_integer(32), 0x1000);
+            UsirValue inputs[] = {address, stored};
+            assert(stored && address);
+            assert(usir_emit_effect(&p, USIR_OP_STORE, inputs, 2, 0, 0) ==
+                   USIR_STATUS_OK);
+            dispatch_to(&p, 0x1234abcd);
+            size_t size;
+            uint8_t *code = emit_machine_code(&p, &size);
+            if (j == 0) zero_size = size;
+            assert(size == zero_size + (moves - 1) * 4);
+
+            /* The first move-wide seed follows the stateful prologue. */
+            size_t at = 0;
+            for (; at + 4 <= size; at += 4) {
+                const uint8_t *b = code + at;
+                uint32_t word = (uint32_t)b[0] | (uint32_t)b[1] << 8 |
+                                (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24;
+                uint32_t op = word & UINT32_C(0x7f800000);
+                if (op == UINT32_C(0x12800000) ||
+                    op == UINT32_C(0x52800000)) break;
+            }
+            assert(at + (moves + 1) * 4 <= size);
+            assert(decode_move_wide(code + at, moves, width, 9) == expected);
+            /* str x9,[sp] saves the first SSA value. */
+            const uint8_t spill[] = {0xe9, 0x03, 0x00, 0xf9};
+            assert(!memcmp(code + at + moves * 4, spill, sizeof spill));
+
+            uint8_t memory[9], native_memory[9];
+            memset(memory, 0xa5, sizeof memory);
+            memcpy(native_memory, memory, sizeof memory);
+            UsirMachine reference = {0};
+            reference.memory = memory;
+            reference.memory_size = sizeof memory;
+            reference.memory_base = 0x1000;
+            UsirMachine native = reference;
+            native.memory = native_memory;
+            assert(usir_execute(&p, &reference, NULL) == USIR_STATUS_OK);
+            for (unsigned byte = 0; byte < bits / 8; ++byte)
+                assert(memory[byte] == (uint8_t)(expected >> (byte * 8)));
+            for (unsigned byte = bits / 8; byte < sizeof memory; ++byte)
+                assert(memory[byte] == 0xa5);
+#if defined(__aarch64__) && defined(__linux__)
+            assert(execute_generated_machine(code, size, &native) == USIR_STATUS_OK);
+            assert_machine_state_equal(&native, &reference);
+            assert(!memcmp(native_memory, memory, sizeof memory));
+#else
+            (void)native;
+#endif
+            free(code);
+            usir_program_free(&p);
+        }
+    }
+}
+
 int main(void) {
+    stateful_move_wide_constants();
     move_wide_constants();
     scalar_i32_fixture();
     scalar_i64_fixture();
