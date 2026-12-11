@@ -92,6 +92,34 @@ class A64Tests(unittest.TestCase):
                             {"mask": expected, "value": expected})
 
 
+    def test_overlapping_fixed_bits_exhaustive(self):
+        states = [(digit, soft) for digit in '01x' for soft in '01']
+
+        def field(bit, state):
+            digit, soft = state
+            return {"range": {"start": bit, "width": 1},
+                    "value": {"value": "'" + digit + "'"},
+                    "should_be_mask": {"value": "'" + soft + "'"}}
+
+        for bit in range(32):
+            for left in states:
+                for right in states:
+                    a, b = field(bit, left), field(bit, right)
+                    hard = {digit for digit, soft in (left, right)
+                            if digit != 'x' and soft == '0'}
+                    for encodings in ([{"values": [a, b]}],
+                                      [{"values": [a]}, {"values": [b]}]):
+                        with self.subTest(bit=bit, left=left, right=right,
+                                          groups=len(encodings)):
+                            if len(hard) == 2:
+                                with self.assertRaisesRegex(ValueError, "contradictory inherited A64 encoding"):
+                                    fixed_bits(encodings)
+                            else:
+                                self.assertEqual(fixed_bits(encodings), {
+                                    "mask": (1 << bit) if hard else 0,
+                                    "value": (1 << bit) if '1' in hard else 0})
+
+
 class AluCatalogTests(unittest.TestCase):
     def test_reject_invalid_fixed_bits_and_profile_states(self):
         from contextlib import redirect_stdout
