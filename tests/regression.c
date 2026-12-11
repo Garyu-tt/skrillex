@@ -853,35 +853,38 @@ static void x87_fidiv_memory_fixture(void){
 }
 /* Near CALL rel32: fetch and stack faults must not retire or commit. */
 static void call_rel32_fault_fixture(void){
- uint8_t code[8]={0xe8,0,0,0,0},expected[16];
- stack=malloc(STACKSIZE);assert(stack);image=code;base=0x400000;
- for(unsigned direction=0;direction<2;direction++)for(unsigned scenario=0;scenario<7;scenario++){
+ uint8_t code[8]={0xe8,0,0,0,0};
+ uint8_t *expected=malloc(STACKSIZE);stack=malloc(STACKSIZE);assert(stack&&expected);image=code;base=0x400000;
+ for(unsigned direction=0;direction<2;direction++)for(unsigned scenario=0;scenario<9;scenario++){
   uint32_t displacement=direction?0xfffffffbu:2u;
   for(unsigned j=0;j<4;j++)code[j+1]=(uint8_t)(displacement>>(8*j));
   size=scenario<4?scenario+1:sizeof code;ip=base;fault=0;
-  memset(stack+STACKSIZE-16,0xa5,16);memset(expected,0xa5,16);
+  memset(stack,0xa5,STACKSIZE);memset(expected,0xa5,STACKSIZE);
   for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
-  r[4]=scenario==4?BASESTACK:scenario==5?BASESTACK+STACKSIZE+2:BASESTACK+STACKSIZE-4;
+  r[4]=scenario==4?BASESTACK:scenario==5?BASESTACK+STACKSIZE+2:scenario==6?BASESTACK+2:scenario==7?BASESTACK+STACKSIZE+3:BASESTACK+STACKSIZE-4;
   uint32_t before[8];memcpy(before,r,sizeof before);
   TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
   unsigned prior_steps=steps,prior_trace=trace_count;
   zflag=cflag=pflag=dflag=1;sflag=oflag=aflag=0;
-  if(scenario<6){
-   assert(!step()&&fault&&ip==base);
-   assert(!memcmp(before,r,sizeof before)&&!memcmp(expected,stack+STACKSIZE-16,16));
-   assert(steps==prior_steps&&trace_count==prior_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
-   assert(zflag&&cflag&&pflag&&dflag&&!sflag&&!oflag&&!aflag);
+  if(scenario<8){
+   for(unsigned attempt=0;attempt<2;attempt++){
+    fault=0;
+    assert(!step()&&fault&&ip==base);
+    assert(!memcmp(before,r,sizeof before)&&!memcmp(expected,stack,STACKSIZE));
+    assert(steps==prior_steps&&trace_count==prior_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+    assert(zflag&&cflag&&pflag&&dflag&&!sflag&&!oflag&&!aflag);
+   }
    size=sizeof code;fault=0;r[4]=before[4]=BASESTACK+STACKSIZE-4;
   }
   assert(step()&&!fault&&ip==base+5+displacement);
   before[4]-=4;
-  for(unsigned j=0;j<4;j++)expected[8+j]=(uint8_t)((base+5)>>(8*j));
-  assert(!memcmp(before,r,sizeof before)&&!memcmp(expected,stack+STACKSIZE-16,16));
+  for(unsigned j=0;j<4;j++)expected[STACKSIZE-8+j]=(uint8_t)((base+5)>>(8*j));
+  assert(!memcmp(before,r,sizeof before)&&!memcmp(expected,stack,STACKSIZE));
   assert(steps==prior_steps+1&&trace_count==prior_trace+1);
-  TraceEntry entry=trace_ring[prior_trace%TRACE_LEN];
-  assert(entry.from==base&&entry.to==ip&&entry.op==0xe8);
+  trace_before[prior_trace%TRACE_LEN]=(TraceEntry){base,ip,0xe8,3};
+  assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
   assert(zflag&&cflag&&pflag&&dflag&&!sflag&&!oflag&&!aflag);
  }
- free(stack);image=stack=NULL;size=0;fault=0;
+ free(expected);free(stack);image=stack=NULL;size=0;fault=0;
 }
 int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();call_rel32_fault_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
