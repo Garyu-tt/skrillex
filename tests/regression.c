@@ -851,4 +851,51 @@ static void x87_fidiv_memory_fixture(void){
  memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
  memset(r,0,sizeof r);image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Construct dividends from an independently chosen quotient and remainder.
+ * Check narrow DIV/IDIV boundaries and the no-write refusal contract. */
+static void narrow_div_quotient_boundary_fixture(void){
+ uint32_t old_r[8];memcpy(old_r,r,sizeof old_r);
+ unsigned old[]={zflag,sflag,cflag,oflag,pflag,aflag,dflag};
+ static const unsigned word_divisors[]={0,1,2,3,7,127,128,255,256,257,32767,32768,32769,65534,65535};
+ for(unsigned width=8;width<=16;width*=2){
+  uint32_t mask=(1u<<width)-1,sign=1u<<(width-1);
+  unsigned limit=width==8?256:sizeof word_divisors/sizeof word_divisors[0];
+  for(unsigned group=6;group<=7;group++)for(unsigned i=0;i<limit;i++){
+   uint32_t operand=width==8?i:word_divisors[i];
+   int64_t divisor=group==7&&operand>=sign?(int64_t)operand-(mask+1):operand;
+   int64_t magnitude=divisor<0?-divisor:divisor;
+   int64_t low=group==7?-(int64_t)sign:0,high=group==7?sign-1:mask;
+   int64_t qs[]={low-1,low,low+1,-1,0,1,high-1,high,high+1};
+   for(unsigned k=0;k<sizeof qs/sizeof qs[0];k++)for(unsigned edge=0;edge<2;edge++){
+    int64_t q=qs[k];if(group==6&&q<0)continue;
+    int64_t product=q*divisor;
+    int64_t rem=edge&&magnitude?(magnitude-1)*(product<0?-1:1):0;
+    int64_t dividend=product+rem;
+    int64_t min=group==7?-(INT64_C(1)<<(2*width-1)):0;
+    int64_t max=group==7?(INT64_C(1)<<(2*width-1))-1:(INT64_C(1)<<(2*width))-1;
+    if(dividend<min||dividend>max)continue;
+    uint32_t bits=(uint32_t)dividend;
+    for(unsigned j=0;j<8;j++)r[j]=0xa5a50000u+j*0x101u;
+    if(width==8)r[0]=(r[0]&0xffff0000u)|(bits&65535u);
+    else{r[0]=(r[0]&0xffff0000u)|(bits&65535u);r[2]=(r[2]&0xffff0000u)|(bits>>16);}
+    uint32_t expected[8];memcpy(expected,r,sizeof expected);
+    int ok=divisor!=0&&q>=low&&q<=high;
+    if(ok){
+     if(width==8)expected[0]=(expected[0]&0xffff0000u)|(((uint32_t)rem&255u)<<8)|((uint32_t)q&255u);
+     else{expected[0]=(expected[0]&0xffff0000u)|((uint32_t)q&65535u);expected[2]=(expected[2]&0xffff0000u)|((uint32_t)rem&65535u);}
+    }
+    for(unsigned seed=0;seed<2;seed++){
+     uint32_t before[8];memcpy(before,r,sizeof before);
+     zflag=cflag=pflag=dflag=seed;sflag=oflag=aflag=!seed;
+     assert(muldiv_narrow(width,group,operand)==ok);
+     assert(!memcmp(r,expected,sizeof expected));
+     assert(zflag==seed&&cflag==seed&&pflag==seed&&dflag==seed&&sflag==!seed&&oflag==!seed&&aflag==!seed);
+     memcpy(r,before,sizeof before);
+    }
+   }
+  }
+ }
+ memcpy(r,old_r,sizeof old_r);
+ zflag=old[0];sflag=old[1];cflag=old[2];oflag=old[3];pflag=old[4];aflag=old[5];dflag=old[6];
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();narrow_div_quotient_boundary_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
