@@ -134,4 +134,50 @@ with tempfile.TemporaryDirectory() as tmp:
             raise AssertionError("path inspection error accepted")
     assert "cannot inspect launcher paths: symlink loop" in stderr.getvalue()
     assert stdout.getvalue() == "" and src.read_bytes() == raw and dst.read_bytes() == b"existing output"
+# Named pipes are not launcher files: opening them without a peer can hang.
+if hasattr(os, "mkfifo"):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        src, dst = root / "raw.bin", root / "packed.bin"
+        fifo, alias = root / "pipe", root / "pipe-link"
+        src.write_bytes(raw)
+        dst.write_bytes(b"existing output")
+        os.mkfifo(fifo)
+        alias.symlink_to(fifo)
+        for path in (fifo, alias):
+            for source, output, diagnostic in (
+                (path, dst, "cannot read raw launcher: expected a regular input file"),
+                (src, path, "cannot write packed launcher: expected a regular output file"),
+            ):
+                refused = subprocess.run([sys.executable, spec.origin, str(source), str(output)],
+                                         capture_output=True, text=True, timeout=3)
+                assert refused.returncode == 2, refused.stderr
+                assert refused.stdout == "" and diagnostic in refused.stderr, refused.stderr
+                assert fifo.is_fifo() and alias.is_symlink() and alias.is_fifo()
+                assert src.read_bytes() == raw and dst.read_bytes() == b"existing output"
+        ok = subprocess.run([sys.executable, spec.origin, str(src), str(dst)],
+                            capture_output=True, text=True, timeout=3)
+        assert ok.returncode == 0 and dst.read_bytes() == m.pack(raw), ok.stderr
+# A dangling output link is not an absent output pathname.
+if hasattr(os, "symlink") and os.name != "nt":
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        src, target = root / "raw.bin", root / "destination.bin"
+        alias = root / "output-link"
+        src.write_bytes(raw)
+        alias.symlink_to(target.name)
+        def run(output):
+            return subprocess.run([sys.executable, spec.origin, str(src), str(output)],
+                                  capture_output=True, text=True, timeout=10)
+        refused = run(alias)
+        assert refused.returncode == 2 and refused.stdout == "", refused.stderr
+        assert "cannot write packed launcher: dangling output symlink" in refused.stderr
+        assert alias.is_symlink() and os.readlink(alias) == target.name and not target.exists()
+        assert src.read_bytes() == raw
+        created = run(target)
+        assert created.returncode == 0 and target.read_bytes() == m.pack(raw), created.stderr
+        target.write_bytes(b"old output")
+        replaced = run(alias)
+        assert replaced.returncode == 0 and target.read_bytes() == m.pack(raw), replaced.stderr
+        assert alias.is_symlink() and os.readlink(alias) == target.name and src.read_bytes() == raw
 print("Exoboot launcher packaging: PASS")
