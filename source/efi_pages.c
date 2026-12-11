@@ -25,8 +25,6 @@ static void store_le(uint8_t *dst, unsigned width, uint64_t value) {
     for (unsigned i = 0; i < width; ++i) dst[i] = (uint8_t)(value >> (8 * i));
 }
 
-enum { PAGE_OWNER = 1, POOL_OWNER = 2, CODE_OWNER = 3 };
-
 static uint64_t reserve_pages(SkrEfiPages *pages, uint64_t count, uint64_t maximum,
                               unsigned owner, uint8_t *dst) {
     unsigned available = 0;
@@ -58,7 +56,7 @@ uint64_t skr_efi_allocate_pages(SkrEfiPages *pages,
         if (first >= pages->count || count > pages->count - first) return EFI_ERROR(NOT_FOUND);
         for (uint64_t i = first; i < first + count; ++i)
             if (pages->allocated[i]) return EFI_ERROR(NOT_FOUND);
-        memset(pages->allocated + first, CODE_OWNER, (size_t)count);
+        memset(pages->allocated + first, SKR_EFI_OWNER_CODE, (size_t)count);
         ++pages->key;
         return 0;
     }
@@ -68,7 +66,7 @@ uint64_t skr_efi_allocate_pages(SkrEfiPages *pages,
     uint64_t maximum = UINT64_MAX;
     if (mode == 1 && skr_machine_read_le(pages->machine, output, 8, &maximum) != SKR_MACHINE_OK)
         return EFI_ERROR(INVALID);
-    return reserve_pages(pages,count,maximum,PAGE_OWNER,dst);
+    return reserve_pages(pages,count,maximum,SKR_EFI_OWNER_PAGE,dst);
 }
 
 /* One dedicated mapped page per small pool buffer. Its base is the sole
@@ -78,14 +76,14 @@ static uint64_t allocate_pool(SkrEfiPages *pages, uint64_t type, uint64_t size, 
     if (!dst) return EFI_ERROR(INVALID);
     if (type != LOADER_DATA) return EFI_ERROR(UNSUPPORTED);
     if (size > SKR_EFI_PAGE_BYTES) return EFI_ERROR(NO_RESOURCES);
-    return reserve_pages(pages,1,UINT64_MAX,POOL_OWNER,dst);
+    return reserve_pages(pages,1,UINT64_MAX,SKR_EFI_OWNER_POOL,dst);
 }
 
 static uint64_t free_pool(SkrEfiPages *pages, uint64_t address) {
     if (!address || address < pages->base || address % SKR_EFI_PAGE_BYTES)
         return EFI_ERROR(INVALID);
     uint64_t index = (address - pages->base) / SKR_EFI_PAGE_BYTES;
-    if (index >= pages->count || pages->allocated[index] != POOL_OWNER)
+    if (index >= pages->count || pages->allocated[index] != SKR_EFI_OWNER_POOL)
         return EFI_ERROR(INVALID);
     pages->allocated[index] = 0;
     ++pages->key;
@@ -99,7 +97,7 @@ uint64_t skr_efi_free_pages(SkrEfiPages *pages, uint64_t address, uint64_t count
     uint64_t first = (address - pages->base) / SKR_EFI_PAGE_BYTES;
     if (first >= pages->count || count > pages->count - first) return EFI_ERROR(NOT_FOUND);
     for (unsigned i = 0; i < count; ++i)
-        if (pages->allocated[first + i] != PAGE_OWNER && pages->allocated[first + i] != CODE_OWNER) return EFI_ERROR(NOT_FOUND);
+        if (pages->allocated[first + i] != SKR_EFI_OWNER_PAGE && pages->allocated[first + i] != SKR_EFI_OWNER_CODE) return EFI_ERROR(NOT_FOUND);
     memset(pages->allocated + first, 0, (size_t)count);
     ++pages->key;
     return 0;
@@ -131,7 +129,7 @@ uint64_t skr_efi_get_memory_map(const SkrEfiPages *pages,
         while (end < pages->count && pages->allocated[end] == pages->allocated[first]) ++end;
         uint8_t *d = dst + used;
         unsigned type = pages->allocated[first] ? LOADER_DATA : CONVENTIONAL;
-        if (pages->allocated[first] == CODE_OWNER) type = LOADER_CODE;
+        if (pages->allocated[first] == SKR_EFI_OWNER_CODE) type = LOADER_CODE;
         store_le(d, 4, type);
         store_le(d + 8, 8, pages->base + first * SKR_EFI_PAGE_BYTES);
         store_le(d + 24, 8, end - first);
