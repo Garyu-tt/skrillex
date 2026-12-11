@@ -117,6 +117,40 @@ class A64Tests(unittest.TestCase):
                             self.assertEqual(fixed_bits(pair), {"mask": mask, "value": value})
 
 
+    def test_inventory_inherits_three_levels_without_sibling_leakage(self):
+        def field(start, bits, advisory):
+            return {"range": {"start": start, "width": len(bits)},
+                    "value": {"value": f"'{bits}'"},
+                    "should_be_mask": {"value": f"'{advisory}'"}}
+
+        data = fixture()
+        root = data["instructions"][0]
+        group = root["children"][0]
+        leaf = group["children"][0]
+        root["encoding"]["values"] = [field(30, "1x", "00")]
+        group["encoding"]["values"] = [field(30, "1", "0"), field(1, "1", "1")]
+        leaf["encoding"]["values"] = [field(0, "10", "00")]
+        sibling = dict(leaf, name="SUB", operation_id="sub",
+                       encoding={"width": 32, "values": [field(0, "01", "00")]})
+        group["children"].append(sibling)
+        expected = {"ADD": {"mask": 0xc0000003, "value": 0xc0000002},
+                    "SUB": {"mask": 0xc0000003, "value": 0xc0000001}}
+        rows = inventory(data, {})["forms"]
+        self.assertEqual({r["path"][-1]: r["fixed_bits"] for r in rows}, expected)
+        self.assertEqual(len({r["id"] for r in rows}), 2)
+        group["children"].reverse()
+        self.assertEqual(inventory(data, {})["forms"], rows)
+        for bit in (30, 31):
+            with self.subTest(bit=bit):
+                leaf["encoding"]["values"].append(field(bit, "0", "0"))
+                try:
+                    with self.assertRaisesRegex(ValueError, "contradictory inherited A64 encoding"):
+                        inventory(data, {})
+                finally:
+                    leaf["encoding"]["values"].pop()
+        self.assertEqual(inventory(data, {})["forms"], rows)
+
+
 class AluCatalogTests(unittest.TestCase):
     def test_reject_invalid_fixed_bits_and_profile_states(self):
         from contextlib import redirect_stdout
