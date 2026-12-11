@@ -102,6 +102,35 @@ class XedParserTests(unittest.TestCase):
                                  rm in domains["RM"], expected(mod, reg, rm))
         self.assertIsNone(normalize_record(self.records[1], REVISION)["patterns"][0]["modrm_domains"])
 
+    def test_modrm_domain_intersections_are_order_independent(self):
+        from itertools import permutations
+        from tools.isa.xed_model import _modrm_domains
+
+        cases = [
+            (["MOD[mm]", "MOD!=3", "MOD[1-2]", "REG[1-6]", "REG!=4"],
+             {"MOD": [1, 2], "REG": [1, 2, 3, 5, 6], "RM": list(range(8))}),
+            (["MOD[mm]", "MOD=3", "MOD!=3", "RM[0b101]", "RM!=5"],
+             {"MOD": [], "REG": list(range(8)), "RM": []}),
+            (["MOD[mm]", "REG=7", "REG[0-6]", "RM[0-7]", "RM!=0"],
+             {"MOD": list(range(4)), "REG": [], "RM": list(range(1, 8))}),
+        ]
+        for tokens, expected in cases:
+            for ordering in permutations(tokens):
+                with self.subTest(ordering=ordering):
+                    self.assertEqual(_modrm_domains(list(ordering)), expected)
+
+    def test_modrm_malformed_predicates_fail_closed(self):
+        from tools.isa.xed_model import _modrm_domains
+
+        for field, limit in [("MOD", 4), ("REG", 8), ("RM", 8)]:
+            for token in [f"{field}={limit}", f"{field}!={limit}",
+                          f"{field}[0-{limit}]", f"{field}[2-1]",
+                          f"{field}[0b{limit:b}]", f"{field}[bad]",
+                          f"{field}=x", f"{field}[]"]:
+                with self.subTest(token=token), self.assertRaises(XedFormatError):
+                    _modrm_domains(["MOD[mm]", token])
+        self.assertIsNone(_modrm_domains(["0xFF", "REG=7", "RM=0"]))
+
     def test_missing_iform_is_explicit(self) -> None:
         form = normalize_record(self.records[2], REVISION)
         assert form is not None
