@@ -3,6 +3,53 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+/* V1 path grammar: 1..60 ASCII identifier bytes, exact prefix and suffix.
+ * Failure must leave the entire output unchanged, and success is reusable. */
+static void path_boundaries(void)
+{
+    const char root[] = "skrillex/machines/";
+    const size_t prefix = sizeof root - 1;
+    const char allowed[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_";
+    uint8_t slot[SKR_EXOBOOT_SLOT_SIZE];
+    char out[SKR_EXOBOOT_PATH_CAP], original[sizeof out];
+    memset(original,0x5a,sizeof original);
+    for (unsigned n=0;n<=255;++n) {
+        memset(slot,0,sizeof slot);
+        memcpy(slot,"SKRHAND1",8); slot[8]=1; slot[12]=(uint8_t)n;
+        memcpy(slot+16,root,prefix);
+        if (n>=prefix+4 && n<SKR_EXOBOOT_PATH_CAP) {
+            memset(slot+16+prefix,'A',n-prefix-4);
+            memcpy(slot+16+n-4,".ini",4);
+        }
+        memcpy(out,original,sizeof out);
+        int valid=n>prefix+4 && n<=prefix+64;
+        assert(!!skr_exoboot_machine_path(slot,sizeof slot,out)==valid);
+        if (valid) { assert(!memcmp(out,slot+16,n)); assert(out[n]==0); }
+        else assert(!memcmp(out,original,sizeof out));
+    }
+    const char name[]="skrillex/machines/AAA.ini";
+    memset(slot,0,sizeof slot);
+    memcpy(slot,"SKRHAND1",8); slot[8]=1; slot[12]=sizeof name-1;
+    memcpy(slot+16,name,sizeof name);
+    for (size_t pos=0;pos<3;++pos) for (unsigned byte=0;byte<=255;++byte) {
+        slot[16+prefix+pos]=(uint8_t)byte;
+        memcpy(out,original,sizeof out);
+        int valid=byte!=0 && memchr(allowed,(int)byte,sizeof allowed-1)!=NULL;
+        assert(!!skr_exoboot_machine_path(slot,sizeof slot,out)==valid);
+        if (valid) assert(!memcmp(out,slot+16,sizeof name));
+        else assert(!memcmp(out,original,sizeof out));
+        slot[16+prefix+pos]='A';
+        assert(skr_exoboot_machine_path(slot,sizeof slot,out));
+        assert(!strcmp(out,name));
+    }
+    memcpy(out,original,sizeof out);
+    assert(!skr_exoboot_machine_path(NULL,sizeof slot,out));
+    assert(!memcmp(out,original,sizeof out));
+    assert(!skr_exoboot_machine_path(slot,sizeof slot,NULL));
+    assert(!skr_exoboot_machine_path(slot,sizeof slot+1,out));
+    assert(!memcmp(out,original,sizeof out));
+}
+
 int main(void)
 {
     uint8_t slot[SKR_EXOBOOT_SLOT_SIZE] = "SKRHAND1";
@@ -46,6 +93,7 @@ int main(void)
         assert(!skr_exoboot_machine_path(slot,sizeof slot,out));
         assert(!memcmp(out,original,sizeof out));
     }
+    path_boundaries();
     puts("Exoboot V1 receiver: PASS");
     return 0;
 }
