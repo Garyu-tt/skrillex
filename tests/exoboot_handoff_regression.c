@@ -193,6 +193,45 @@ static void exact_object_matrix(void)
         free(out);free(slot);
     }
 }
+/* Byte-slot and character-buffer APIs must also work at unaligned addresses.
+ * End each allocation at the documented capacity to expose overreads. */
+static void unaligned_object_matrix(void)
+{
+    static const char root[]="skrillex/machines/";
+    const size_t prefix=sizeof root-1;
+    for(size_t len=1;len<=60;++len)
+    for(size_t in_off=0;in_off<8;++in_off)
+    for(size_t out_off=0;out_off<8;++out_off){
+        uint8_t *storage=malloc(in_off+SKR_EXOBOOT_SLOT_SIZE);
+        char *dest=malloc(out_off+SKR_EXOBOOT_PATH_CAP);
+        uint8_t original[7+SKR_EXOBOOT_SLOT_SIZE];
+        char expected[7+SKR_EXOBOOT_PATH_CAP];
+        assert(storage&&dest);
+        uint8_t *slot=storage+in_off;
+        char *out=dest+out_off;
+        memset(storage,0x5a,in_off);
+        memset(slot,0,SKR_EXOBOOT_SLOT_SIZE);
+        memcpy(slot,"SKRHAND1",8);slot[8]=1;
+        const size_t n=prefix+len+4;
+        slot[12]=(uint8_t)n;
+        memcpy(slot+16,root,prefix);
+        memset(slot+16+prefix,'R',len);
+        memcpy(slot+16+prefix+len,".ini",4);
+        memset(dest,0xa5,out_off+SKR_EXOBOOT_PATH_CAP);
+        memcpy(expected,dest,out_off+SKR_EXOBOOT_PATH_CAP);
+        slot[16+n]=1;
+        memcpy(original,storage,in_off+SKR_EXOBOOT_SLOT_SIZE);
+        assert(!skr_exoboot_machine_path(slot,SKR_EXOBOOT_SLOT_SIZE,out));
+        assert(!memcmp(storage,original,in_off+SKR_EXOBOOT_SLOT_SIZE));
+        assert(!memcmp(dest,expected,out_off+SKR_EXOBOOT_PATH_CAP));
+        slot[16+n]=0;original[in_off+16+n]=0;
+        memcpy(expected+out_off,slot+16,n+1);
+        assert(skr_exoboot_machine_path(slot,SKR_EXOBOOT_SLOT_SIZE,out));
+        assert(!memcmp(storage,original,in_off+SKR_EXOBOOT_SLOT_SIZE));
+        assert(!memcmp(dest,expected,out_off+SKR_EXOBOOT_PATH_CAP));
+        free(dest);free(storage);
+    }
+}
 int main(void)
 {
     uint8_t slot[SKR_EXOBOOT_SLOT_SIZE] = "SKRHAND1";
@@ -242,6 +281,7 @@ int main(void)
     length_span_matrix();
     short_object_matrix();
     exact_object_matrix();
+    unaligned_object_matrix();
     puts("Exoboot V1 receiver: PASS");
     return 0;
 }
