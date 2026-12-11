@@ -36,7 +36,17 @@ def sealed_file(name, data):
                  fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_SEAL)
     except AttributeError as error:
         raise ValueError("this Python build lacks Linux memfd file sealing") from error
-    stream = os.fdopen(create(name, flags), "w+b")
+    fd = create(name, flags)
+    try:
+        stream = os.fdopen(fd, "w+b")
+    except BaseException:
+        # fdopen may fail before taking ownership, or may already have closed
+        # the descriptor. This host preflight runs synchronously.
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        raise
     try:
         stream.write(data)
         stream.flush()
