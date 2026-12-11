@@ -78,6 +78,26 @@ static void direct_branch_fetch_fixture(void){
  image=NULL;size=0;fault=0;
 }
 /* Immediate PUSH: complete instruction fetch and complete stack write before retirement. */
+/* Exercise every signed imm8 encoding at every low two-bit stack alignment. */
+static void push_imm8_alignment_fixture(void){
+ uint8_t code[1],expected[24];
+ stack=malloc(STACKSIZE);assert(stack);image=code;base=0x400000;size=sizeof code;
+ for(unsigned width=2;width<=4;width+=2)for(unsigned alignment=0;alignment<4;alignment++)
+ for(unsigned value=0;value<256;value++){
+  unsigned offset=8+alignment;
+  code[0]=(uint8_t)value;ip=base;fault=0;
+  memset(stack,0xa5,sizeof expected);memset(expected,0xa5,sizeof expected);
+  for(unsigned i=0;i<8;i++)r[i]=0x12345678u+i;
+  r[4]=BASESTACK+offset+width;
+  uint32_t before[8];memcpy(before,r,sizeof before);before[4]-=width;
+  expected[offset]=(uint8_t)value;
+  for(unsigned i=1;i<width;i++)expected[offset+i]=value<128?0:0xff;
+  assert(push_immediate(0x6a,width)&&!fault&&ip==base+1);
+  assert(!memcmp(before,r,sizeof before)&&!memcmp(stack,expected,sizeof expected));
+  assert(code[0]==value);
+ }
+ free(stack);image=stack=NULL;size=0;fault=0;
+}
 static void push_immediate_restart_fixture(void){
  uint8_t code[7],*expected=malloc(STACKSIZE);stack=malloc(STACKSIZE);assert(stack&&expected);image=code;base=0x400000;
  for(unsigned width=2;width<=4;width+=2)for(unsigned short_imm=0;short_imm<2;short_imm++)
@@ -896,4 +916,4 @@ static void x87_fidiv_memory_fixture(void){
  memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
  memset(r,0,sizeof r);image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();push_immediate_restart_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();push_imm8_alignment_fixture();push_immediate_restart_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
