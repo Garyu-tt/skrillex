@@ -193,6 +193,36 @@ static void exact_object_matrix(void)
         free(out);free(slot);
     }
 }
+/* V1 is a byte interface, independent of the addresses of both buffers. */
+static void byte_alignment_matrix(void)
+{
+    static const char root[]="skrillex/machines/";
+    const size_t prefix=sizeof root-1;
+    _Alignas(16) uint8_t input[SKR_EXOBOOT_SLOT_SIZE+32], original[sizeof input];
+    _Alignas(16) char output[SKR_EXOBOOT_PATH_CAP+32], expected[sizeof output];
+    for(size_t a=0;a<16;++a)for(size_t b=0;b<16;++b)
+    for(size_t len=1;len<=60;len+=59){
+        uint8_t *slot=input+16+a;
+        char *path=output+16+b;
+        const size_t n=prefix+len+4;
+        memset(input,0x5a,sizeof input);memset(slot,0,SKR_EXOBOOT_SLOT_SIZE);
+        memcpy(slot,"SKRHAND1",8);slot[8]=1;slot[12]=(uint8_t)n;
+        memcpy(slot+16,root,prefix);memset(slot+16+prefix,'Z',len);
+        memcpy(slot+16+prefix+len,".ini",4);
+        slot[SKR_EXOBOOT_SLOT_SIZE-1]=1;
+        memcpy(original,input,sizeof original);
+        memset(output,0xa5,sizeof output);memcpy(expected,output,sizeof output);
+        assert(!skr_exoboot_machine_path(slot,SKR_EXOBOOT_SLOT_SIZE,path));
+        assert(!memcmp(input,original,sizeof input));
+        assert(!memcmp(output,expected,sizeof output));
+        slot[SKR_EXOBOOT_SLOT_SIZE-1]=0;
+        original[16+a+SKR_EXOBOOT_SLOT_SIZE-1]=0;
+        memcpy(expected+16+b,slot+16,n+1);
+        assert(skr_exoboot_machine_path(slot,SKR_EXOBOOT_SLOT_SIZE,path));
+        assert(!memcmp(input,original,sizeof input));
+        assert(!memcmp(output,expected,sizeof output));
+    }
+}
 int main(void)
 {
     uint8_t slot[SKR_EXOBOOT_SLOT_SIZE] = "SKRHAND1";
@@ -242,6 +272,7 @@ int main(void)
     length_span_matrix();
     short_object_matrix();
     exact_object_matrix();
+    byte_alignment_matrix();
     puts("Exoboot V1 receiver: PASS");
     return 0;
 }
