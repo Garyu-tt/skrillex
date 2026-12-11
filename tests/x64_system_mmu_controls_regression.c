@@ -1309,10 +1309,27 @@ static void verify_memory_bit_test(SkrX64RunMode mode) {
     assert(read64(machine, leaf_address(next_page)) == (second | PTE_ACCESSED));
     if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
 
+    /* #399 admits dword BT. The bit string uses EAX, not the high half of RAX. */
+    const uint8_t bt32[] = {0x0f, 0xa3, 0x03}; /* BT DWORD PTR [RBX],EAX. */
+    memcpy(fixture.control + BT_MEMORY, bt32, sizeof bt32);
+    write64(machine, leaf_address(DATA_VA), first);
+    state = initial_state(0, rip);
+    state.rflags = ALU_INITIAL_RFLAGS & ~UINT64_C(1);
+    state.registers[0] = UINT64_C(0x123456780000003f);
+    state.registers[3] = address;
+    const SkrX64SystemState before32 = state;
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == rip + sizeof bt32);
+    assert(result.memory_address == address + 4 && result.memory_width == 4);
+    assert(state.rflags == (preserved | 1) && state.defined_flags == bit_flags);
+    assert(!memcmp(state.registers, before32.registers, sizeof state.registers));
+    assert(!memcmp(fixture.data, expected, sizeof expected));
+    assert(read64(machine, leaf_address(DATA_VA)) == (first | PTE_ACCESSED));
+    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+
     const uint8_t rejected[][5] = {
         {0xf0, 0x48, 0x0f, 0xa3, 0x03}, /* LOCK BT. */
-        {0x48, 0x0f, 0xa3, 0xc3},       /* Register destination. */
-        {0x0f, 0xa3, 0x03}              /* Dword memory operand. */
+        {0x48, 0x0f, 0xa3, 0xc3}        /* Register destination. */
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
         memcpy(fixture.control + BT_MEMORY, rejected[sample], sizeof rejected[sample]);
@@ -1484,10 +1501,39 @@ static void verify_memory_bit_set(SkrX64RunMode mode) {
     assert(read64(machine, leaf_address(next_page)) == (second | PTE_ACCESSED | PTE_DIRTY));
     if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
 
+    /* #399 admits unlocked dword BTS and BTR; the locked forms still refuse. */
+    const uint64_t address32 = DATA_VA + DATA_OFFSET;
+    uint8_t expected32[PAGE_SIZE];
+    const uint8_t prior_byte = fixture.data[DATA_OFFSET + 7];
+    fixture.data[DATA_OFFSET + 7] &= 0x7f;
+    memcpy(expected32, fixture.data, sizeof expected32);
+    for (unsigned clear = 0; clear <= 1; ++clear) {
+        const uint8_t op32[] = {0x0f, clear ? 0xb3 : 0xab, 0x03};
+        memcpy(fixture.control + BTS_MEMORY, op32, sizeof op32);
+        write64(machine, leaf_address(DATA_VA), first);
+        state = initial_state(0, rip);
+        state.rflags = (ALU_INITIAL_RFLAGS & ~UINT64_C(1)) | !clear;
+        state.registers[0] = UINT64_C(0x123456780000003f);
+        state.registers[3] = address32;
+        const SkrX64SystemState before32 = state;
+        assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == rip + sizeof op32);
+        assert(result.memory_address == address32 + 4 && result.memory_width == 4);
+        assert((state.rflags & ~UINT64_C(0x894)) == ((INITIAL_RFLAGS & ~UINT64_C(1)) | clear));
+        assert(state.defined_flags == bit_flags);
+        assert(!memcmp(state.registers, before32.registers, sizeof state.registers));
+        expected32[DATA_OFFSET + 7] ^= 0x80;
+        assert(!memcmp(fixture.data, expected32, sizeof expected32));
+        assert(read64(machine, leaf_address(DATA_VA)) == (first | PTE_ACCESSED | PTE_DIRTY));
+        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+    }
+
+    fixture.data[DATA_OFFSET + 7] = prior_byte;
+
     const uint8_t rejected[][5] = {
-        {0x48, 0x0f, 0xab, 0xc3},   /* Register destination. */
-        {0x0f, 0xab, 0x03},         /* Dword memory operand. */
-        {0x49, 0x0f, 0xb3, 0x5d, 0} /* BTR without LOCK. */
+        {0x48, 0x0f, 0xab, 0xc3}, /* Register destination. */
+        {0xf0, 0x0f, 0xab, 0x03}, /* LOCK dword BTS. */
+        {0xf0, 0x0f, 0xb3, 0x03}  /* LOCK dword BTR. */
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
         memcpy(fixture.control + BTS_MEMORY, rejected[sample], sizeof rejected[sample]);
@@ -2274,13 +2320,11 @@ static void verify_register_adc_immediate_dword(SkrX64RunMode mode) {
     assert(state.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
     assert(!memcmp(state.registers, expected, sizeof expected));
 
-    static const uint8_t rejected[][6] = {
+    /* #407 covers the unlocked widths, immediate sizes and accumulator
+       forms in the x64-paged ADC/SBB matrix. LOCK remains unsupported. */
+    static const uint8_t rejected[][4] = {
         {0xf0, 0x83, 0x10, 0x00},       /* Locked memory ADC. */
-        {0xf0, 0x83, 0xd6, 0x00},       /* LOCK. */
-        {0x66, 0x83, 0xd6, 0x00},       /* Word ADC. */
-        {0x48, 0x83, 0xd6, 0x00},       /* Qword ADC. */
-        {0x81, 0xd6, 0, 0, 0, 0},       /* Imm32 ADC. */
-        {0x15, 0, 0, 0, 0}             /* Accumulator ADC. */
+        {0xf0, 0x83, 0xd6, 0x00}        /* Locked register ADC. */
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
         memcpy(fixture.control + ADC_EXTENDED, rejected[sample], sizeof rejected[sample]);
