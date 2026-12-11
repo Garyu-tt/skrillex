@@ -36,6 +36,8 @@ def image(long_rep=False):
     return data
 
 def main():
+    if not __debug__:
+        raise SystemExit("Linux replay checks require Python assertions; remove -O / PYTHONOPTIMIZE")
     command = sys.argv[1:]
     assert command
     with tempfile.TemporaryDirectory() as temp:
