@@ -1,5 +1,7 @@
 """Run with the same two package files as debian_grub_preflight.py."""
 from pathlib import Path
+import errno
+import fcntl
 import struct
 import subprocess
 import sys
@@ -26,6 +28,54 @@ def check_missing_seal_support():
             assert str(error) == "this Python build lacks Linux memfd file sealing"
         else:
             raise AssertionError("missing file sealing was accepted")
+
+
+def check_kernel_seals():
+    payload = b"verified EFI bytes"
+    required = (fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW |
+                fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_SEAL)
+    with sealed_file("sealed-fixture", payload) as sealed:
+        fd = sealed.fileno()
+        assert sealed.read() == payload
+        assert fcntl.fcntl(fd, fcntl.F_GET_SEALS) & required == required
+        for label, operation in (
+            ("in-place write", lambda: os.pwrite(fd, b"x", 0)),
+            ("grow", lambda: os.ftruncate(fd, len(payload) + 1)),
+            ("shrink", lambda: os.ftruncate(fd, len(payload) - 1)),
+        ):
+            try:
+                operation()
+            except OSError as error:
+                assert error.errno == errno.EPERM, (label, error)
+            else:
+                raise AssertionError(f"kernel accepted sealed descriptor {label}")
+        assert os.pread(fd, len(payload) + 1, 0) == payload
+
+
+def check_failed_seal_closes_fd():
+    attempted = []
+    denied = OSError(errno.EPERM, "fixture seal denial")
+
+    def reject(stream, command, seals):
+        assert command == fcntl.F_ADD_SEALS
+        attempted.append(stream.fileno())
+        assert os.fstat(attempted[-1]).st_size == len(b"fixture")
+        raise denied
+
+    with patch("debian_grub_preflight.fcntl.fcntl", side_effect=reject):
+        try:
+            sealed_file("seal-must-fail", b"fixture")
+        except OSError as error:
+            assert error is denied
+        else:
+            raise AssertionError("seal installation failure was suppressed")
+    assert len(attempted) == 1
+    try:
+        os.fstat(attempted[0])
+    except OSError as error:
+        assert error.errno == errno.EBADF
+    else:
+        raise AssertionError("unsealed descriptor leaked after failure")
 
 
 @contextmanager
@@ -57,6 +107,8 @@ def guard_image_access(image):
 
 def main(image, ca, map_only=False, large_arena=False, first_entry=False, extended_entry=False, next_service=False):
     check_missing_seal_support()
+    check_kernel_seals()
+    check_failed_seal_closes_fd()
     with tempfile.TemporaryDirectory() as empty:
         missing = Path(empty) / "must-not-be-read"
         execution_modes = ("first_entry", "extended_entry", "next_service")
