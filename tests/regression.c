@@ -77,6 +77,51 @@ static void direct_branch_fetch_fixture(void){
  }
  image=NULL;size=0;fault=0;
 }
+/* Immediate PUSH: complete instruction fetch and complete stack write before retirement. */
+static void push_immediate_restart_fixture(void){
+ uint8_t code[7],*expected=malloc(STACKSIZE);stack=malloc(STACKSIZE);assert(stack&&expected);image=code;base=0x400000;
+ for(unsigned width=2;width<=4;width+=2)for(unsigned short_imm=0;short_imm<2;short_imm++)
+ for(unsigned fs=0;fs<2;fs++)for(unsigned seed=0;seed<4;seed++)for(unsigned flags=0;flags<128;flags+=127){
+  unsigned head=0,n=short_imm?1:width;
+  if(fs)code[head++]=0x64;
+  if(width==2)code[head++]=0x66;
+  unsigned op=short_imm?0x6a:0x68;code[head++]=(uint8_t)op;
+  unsigned first=(unsigned[]){0,0x7f,0x80,0xff}[seed];
+  for(unsigned i=0;i<n;i++)code[head+i]=(uint8_t)(i?0x40+i:first);
+  unsigned len=head+n;
+  for(unsigned scenario=0;scenario<n+2*(width-1)+4;scenario++){
+   unsigned k=scenario<n?0:scenario-n;
+   int failed=scenario<n||k<2*(width-1)+2;
+   uint32_t sp=BASESTACK+width;
+   if(scenario>=n){
+    if(k<width-1)sp=BASESTACK+1+k;
+    else if(k<2*(width-1))sp=BASESTACK+STACKSIZE+1+k-(width-1);
+    else if(k==2*(width-1))sp=0;
+    else if(k==2*(width-1)+1)sp=UINT32_MAX;
+    else if(k==2*(width-1)+3)sp=BASESTACK+STACKSIZE;
+   }
+   memset(stack,0xa5,STACKSIZE);memset(expected,0xa5,STACKSIZE);
+   for(unsigned i=0;i<8;i++)r[i]=0x12345678u+i;
+   r[4]=sp;uint32_t before[8];memcpy(before,r,sizeof before);
+   zflag=flags&1;sflag=flags>>1&1;cflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
+   TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
+   unsigned prior_steps=steps,prior_trace=trace_count;
+   size=scenario<n?head+scenario:len;ip=base;fault=0;
+   if(failed){
+    assert(!step()&&fault&&ip==base&&!memcmp(before,r,sizeof before)&&!memcmp(stack,expected,STACKSIZE));
+    assert(steps==prior_steps&&trace_count==prior_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
+    assert(zflag==(flags&1)&&sflag==(flags>>1&1)&&cflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+    size=len;fault=0;sp=BASESTACK+width;r[4]=sp;
+   }
+   before[4]=sp-width;
+   for(unsigned i=0;i<width;i++)expected[sp-width-BASESTACK+i]=(uint8_t)(i?short_imm?(first&0x80?0xff:0):code[head+i]:first);
+   assert(step()&&!fault&&ip==base+len&&!memcmp(before,r,sizeof before)&&!memcmp(stack,expected,STACKSIZE));
+   assert(steps==prior_steps+1&&trace_count==prior_trace+1);
+   assert(zflag==(flags&1)&&sflag==(flags>>1&1)&&cflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
+  }
+ }
+ free(expected);free(stack);image=stack=NULL;size=0;fault=0;
+}
 static void instruction_fixture(void) {
  static const uint8_t program[]={
   0xb8,0x81,0x80,0x34,0x12, /* mov eax,12348081h */
@@ -851,4 +896,4 @@ static void x87_fidiv_memory_fixture(void){
  memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
  memset(r,0,sizeof r);image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();push_immediate_restart_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
