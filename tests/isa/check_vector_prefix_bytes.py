@@ -175,5 +175,20 @@ def verify(forms):
         print(*row)
 
 
+def unique_object(pairs):
+    # Reject ambiguous JSON before the decoder can overwrite an earlier value.
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate catalog JSON key")
+        result[key] = value
+    return result
+
+
+def reject_constant(value):
+    raise ValueError("nonstandard catalog JSON constant")
+
+
 if __name__ == "__main__":
-    verify(json.loads(Path(sys.argv[1]).read_bytes())["forms"])
+    verify(json.loads(Path(sys.argv[1]).read_bytes(), object_pairs_hook=unique_object,
+                      parse_constant=reject_constant)["forms"])

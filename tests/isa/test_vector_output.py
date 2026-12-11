@@ -344,6 +344,89 @@ class VectorOutputTest(unittest.TestCase):
             self.assertEqual(retry.returncode, 0, retry.stderr)
             self.assertEqual(retry.stdout, good.stdout)
 
+    def test_duplicate_json_keys_never_become_evidence(self):
+        import json
+        import subprocess
+        import sys
+        import tempfile
+        from pathlib import Path
+
+        checker = Path(__file__).with_name("check_vector_prefix_bytes.py")
+        clean = json.dumps({"forms": synthetic_forms()}, separators=(",", ":"))
+        mutants = [
+            clean.replace('"forms":', '"forms":[],"forms":', 1),
+            clean.replace('"id":"0"', '"id":"bad id","id":"0"', 1),
+            clean.replace('"encoded_pp":0', '"encoded_pp":false,"encoded_pp":0', 1),
+            clean.replace('"MOD":[3]', '"MOD":[false],"MOD":[3]', 1),
+            clean.replace('"id":"0"', r'"\u0069d":"bad id","id":"0"', 1),
+            clean[:-1] + ',"unused":{"k":1,"k":2}}',
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            catalog = Path(directory) / "catalog.json"
+            command = [sys.executable, str(checker), str(catalog)]
+
+            def run(raw):
+                catalog.write_text(raw, encoding="utf-8")
+                return subprocess.run(command, capture_output=True)
+
+            good = run(clean)
+            self.assertEqual(good.returncode, 0, good.stderr)
+            self.assertEqual(len(good.stdout.splitlines()), len(list(vectors())))
+            for i, mutant in enumerate(mutants):
+                with self.subTest(case=i):
+                    self.assertNotEqual(mutant, clean)
+                    bad = run(mutant)
+                    self.assertNotEqual(bad.returncode, 0)
+                    self.assertEqual(bad.stdout, b"")
+                    self.assertIn(b"duplicate catalog JSON key", bad.stderr)
+                    retry = run(clean)
+                    self.assertEqual(retry.returncode, 0, retry.stderr)
+                    self.assertEqual(retry.stdout, good.stdout)
+
+
+
+    def test_nonstandard_json_constants_never_become_evidence(self):
+        import json
+        import subprocess
+        import sys
+        import tempfile
+        from pathlib import Path
+
+        checker = Path(__file__).with_name("check_vector_prefix_bytes.py")
+        clean = json.dumps({"forms": synthetic_forms()}, separators=(",", ":"))
+        with tempfile.TemporaryDirectory() as directory:
+            catalog = Path(directory) / "catalog.json"
+            command = [sys.executable, str(checker), str(catalog)]
+
+            def run(raw):
+                catalog.write_text(raw, encoding="utf-8")
+                return subprocess.run(command, capture_output=True)
+
+            good = run(clean)
+            self.assertEqual(good.returncode, 0, good.stderr)
+            self.assertEqual(len(good.stdout.splitlines()), len(list(vectors())))
+            for token in ("NaN", "Infinity", "-Infinity"):
+                mutants = (
+                    clean[:-1] + ',"unused":' + token + '}',
+                    clean[:-1] + ',"unused":{"nested":[' + token + ']}}',
+                    clean.replace('"tokens":', '"unused":' + token + ',"tokens":', 1),
+                )
+                for i, raw in enumerate(mutants):
+                    with self.subTest(token=token, location=i):
+                        self.assertNotEqual(raw, clean)
+                        bad = run(raw)
+                        self.assertNotEqual(bad.returncode, 0)
+                        self.assertEqual(bad.stdout, b"")
+                        self.assertIn(b"nonstandard catalog JSON constant", bad.stderr)
+                quoted = run(clean[:-1] + ',"unused":' + json.dumps(token) + '}')
+                self.assertEqual(quoted.returncode, 0, quoted.stderr)
+                self.assertEqual(quoted.stdout, good.stdout)
+            finite = run(clean[:-1] + ',"unused":[0,-1,1.25,1e4,null,true,false]}')
+            self.assertEqual(finite.returncode, 0, finite.stderr)
+            self.assertEqual(finite.stdout, good.stdout)
+            retry = run(clean)
+            self.assertEqual(retry.returncode, 0, retry.stderr)
+            self.assertEqual(retry.stdout, good.stdout)
 
 
 if __name__ == "__main__":
