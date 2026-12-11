@@ -38,3 +38,20 @@ jobs:
           Path(sys.argv[1]).write_bytes(minimal_control())
           PY
           timeout 45 python3 -B experiments/efi_host/test_input.py build-ci/efi-host "$fixture"
+
+  efi-host-input-aarch64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install AArch64 cross toolchain and QEMU user-mode
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross qemu-user
+      - name: Exercise the same AMD64 EFI fixtures through the AArch64 host binary
+        env:
+          SKRILLEX_EFI_HOST_EXECUTOR: /usr/bin/qemu-aarch64
+        run: |
+          timeout 300 make -s -j2 BUILD_DIR=build-ci-arm64 CC=aarch64-linux-gnu-gcc LDFLAGS=-static check-efi-host-input

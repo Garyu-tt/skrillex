@@ -1,4 +1,5 @@
 """Run with the built efi-host and, optionally, an external AMD64 EFI control."""
+import os
 import struct
 import subprocess
 import sys
@@ -31,13 +32,15 @@ def minimal_control():
 
 
 def main(runner, control=None):
+    executor = os.environ.get("SKRILLEX_EFI_HOST_EXECUTOR")
+    command = [executor, runner] if executor else [runner]
     image = control.read_bytes() if control is not None else minimal_control()
     pe = struct.unpack_from("<I", image, 60)[0]
     with tempfile.TemporaryDirectory() as directory:
         probe = Path(directory) / "input.efi"
 
         def check(status, message, kib=40, extra=()):
-            result = subprocess.run([runner, str(kib), probe, *extra], capture_output=True, text=True)
+            result = subprocess.run([*command, str(kib), probe, *extra], capture_output=True, text=True)
             assert result.returncode == status, result
             assert message in result.stdout + result.stderr, result
 
