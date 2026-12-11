@@ -714,72 +714,87 @@ static void stateful_narrow_multiply_fixture(void) {
 
 static void stateful_shift_fixture(UsirOpcode opcode) {
     for (unsigned width = 8; width <= 64; width *= 2) {
-        const UsirType type = usir_type_integer(width);
-        const uint64_t counts[] = {0, 1, 2, width - 1, width, width + 1,
-                                   UINT64_C(0x100000003), UINT64_MAX};
-        const uint64_t words[] = {UINT64_C(0xfedcba988765c3a1), UINT64_C(0x7654321076543210)};
-        const uint64_t mask = UINT64_MAX >> (64 - width);
-        const uint64_t sign = UINT64_C(1) << (width - 1);
-        const uint64_t initial_output = UINT64_C(0x123456789abcdef0);
-        UsirProgram program;
-        usir_program_init(&program);
-        UsirOpcode read = width < 32 ? USIR_OP_GET_REGISTER_SLICE : USIR_OP_GET_REGISTER;
-        UsirOpcode write = width < 32 ? USIR_OP_SET_REGISTER_SLICE : USIR_OP_SET_REGISTER;
-        UsirValue input = usir_emit_value(&program, read, type,
-                                          NULL, 0, 0, 0);
-        UsirValue count = usir_emit_value(&program, read, type,
-                                          NULL, 0, 0, 1);
-        assert(input && count);
-        UsirValue shifted = binary(&program, opcode, type, input, count);
-        assert(shifted && usir_emit_effect(&program, write,
-                                           &shifted, 1, 0, 2) == USIR_STATUS_OK);
-        dispatch_to(&program, UINT32_C(0x2000));
+        const unsigned offsets[][3] = {{0, 0, 0}, {1, 8, 64 - width},
+                                        {8, 64 - width, 1}, {64 - width, 1, 8}};
+        const unsigned layouts = width < 32 ? 4 : 1;
+        for (unsigned layout = 0; layout < layouts; ++layout) {
+            const unsigned input_low = offsets[layout][0], count_low = offsets[layout][1],
+                           output_low = offsets[layout][2];
+            const UsirType type = usir_type_integer(width);
+            const uint64_t counts[] = {0, 1, 2, width - 1, width, width + 1,
+                                       UINT64_C(0x100000003), UINT64_MAX};
+            const uint64_t words[] = {UINT64_C(0xfedcba988765c3a1), UINT64_C(0x7654321076543210)};
+            const uint64_t mask = UINT64_MAX >> (64 - width);
+            const uint64_t sign = UINT64_C(1) << (width - 1);
+            const uint64_t initial_output = UINT64_C(0x123456789abcdef0);
+            UsirProgram program;
+            usir_program_init(&program);
+            UsirOpcode read = width < 32 ? USIR_OP_GET_REGISTER_SLICE : USIR_OP_GET_REGISTER;
+            UsirOpcode write = width < 32 ? USIR_OP_SET_REGISTER_SLICE : USIR_OP_SET_REGISTER;
+            UsirValue input = usir_emit_value(&program, read, type,
+                                              NULL, 0, input_low, 0);
+            UsirValue count = usir_emit_value(&program, read, type,
+                                              NULL, 0, count_low, 1);
+            assert(input && count);
+            UsirValue shifted = binary(&program, opcode, type, input, count);
+            assert(shifted && usir_emit_effect(&program, write,
+                                               &shifted, 1, output_low, 2) == USIR_STATUS_OK);
+            dispatch_to(&program, UINT32_C(0x2000));
 
-        size_t code_size;
-        uint8_t *code = emit_machine_code(&program, &code_size);
-        uint32_t operation = opcode == USIR_OP_SHL ? UINT32_C(0x1aca2129) :
-                             opcode == USIR_OP_LSHR ? UINT32_C(0x1aca2529) : UINT32_C(0x1aca2929);
-        if (width == 64) operation |= UINT32_C(0x80000000);
-        expect_word_sequence(code, code_size, &operation, 1);
+            size_t code_size;
+            uint8_t *code = emit_machine_code(&program, &code_size);
+            uint32_t operation = opcode == USIR_OP_SHL ? UINT32_C(0x1aca2129) :
+                                 opcode == USIR_OP_LSHR ? UINT32_C(0x1aca2529) : UINT32_C(0x1aca2929);
+            if (width == 64) operation |= UINT32_C(0x80000000);
+            expect_word_sequence(code, code_size, &operation, 1);
 #if defined(__aarch64__) && defined(__linux__)
-        ExecutableMachine executable = prepare_generated_machine(code, code_size);
+            ExecutableMachine executable = prepare_generated_machine(code, code_size);
 #endif
-        for (size_t word = 0; word < sizeof words / sizeof words[0]; ++word) {
-            uint64_t operand = words[word] & mask;
-            for (size_t index = 0; index < sizeof counts / sizeof counts[0]; ++index) {
-                uint64_t shift = counts[index] & mask;
-                UsirStatus status = shift < width ? USIR_STATUS_OK : USIR_STATUS_UNDEFINED_VALUE;
-                uint64_t expected = initial_output;
-                if (status == USIR_STATUS_OK) {
-                    if (opcode == USIR_OP_SHL)
-                        expected = (operand << shift) & mask;
-                    else if (opcode == USIR_OP_ASHR && (operand & sign))
-                        expected = ~((~operand & mask) >> shift) & mask;
-                    else
-                        expected = operand >> shift;
-                    if (width < 32) expected |= initial_output & ~mask;
+            for (size_t word = 0; word < sizeof words / sizeof words[0]; ++word) {
+                uint64_t operand = words[word] & mask;
+                for (size_t index = 0; index < sizeof counts / sizeof counts[0]; ++index) {
+                    uint64_t shift = counts[index] & mask;
+                    UsirStatus status = shift < width ? USIR_STATUS_OK : USIR_STATUS_UNDEFINED_VALUE;
+                    uint64_t expected = initial_output;
+                    if (status == USIR_STATUS_OK) {
+                        if (opcode == USIR_OP_SHL)
+                            expected = (operand << shift) & mask;
+                        else if (opcode == USIR_OP_ASHR && (operand & sign))
+                            expected = ~((~operand & mask) >> shift) & mask;
+                        else
+                            expected = operand >> shift;
+                        if (width < 32)
+                            expected = (initial_output & ~(mask << output_low)) | (expected << output_low);
+                    }
+                    UsirMachine reference = {.flags = 0x65, .defined_flags = 0x6f};
+                    const uint64_t input_reg = width < 32
+                        ? (words[word] & ~(mask << input_low)) | (operand << input_low)
+                        : words[word];
+                    const uint64_t count_reg = width < 32
+                        ? (UINT64_C(0xa5f0fedcba987654) & ~(mask << count_low)) | (shift << count_low)
+                        : counts[index];
+                    reference.registers[0] = input_reg;
+                    reference.registers[1] = count_reg;
+                    reference.registers[2] = initial_output;
+#if defined(__aarch64__) && defined(__linux__)
+                    UsirMachine generated = reference;
+#endif
+                    assert(usir_execute(&program, &reference, NULL) == status);
+                    assert(reference.registers[2] == expected);
+                    assert(reference.registers[0] == input_reg && reference.registers[1] == count_reg);
+                    assert(reference.flags == 0x65 && reference.defined_flags == 0x6f);
+#if defined(__aarch64__) && defined(__linux__)
+                    assert(executable.function(&generated) == status);
+                    assert_machine_equal(&generated, &reference);
+#endif
                 }
-                UsirMachine reference = {.flags = 0x65, .defined_flags = 0x6f};
-                reference.registers[0] = words[word];
-                reference.registers[1] = counts[index];
-                reference.registers[2] = initial_output;
-#if defined(__aarch64__) && defined(__linux__)
-                UsirMachine generated = reference;
-#endif
-                assert(usir_execute(&program, &reference, NULL) == status);
-                assert(reference.registers[2] == expected);
-                assert(reference.flags == 0x65 && reference.defined_flags == 0x6f);
-#if defined(__aarch64__) && defined(__linux__)
-                assert(executable.function(&generated) == status);
-                assert_machine_equal(&generated, &reference);
-#endif
             }
-        }
 #if defined(__aarch64__) && defined(__linux__)
-        release_generated_machine(&executable);
+            release_generated_machine(&executable);
 #endif
-        free(code);
-        usir_program_free(&program);
+            free(code);
+            usir_program_free(&program);
+        }
     }
 }
 
