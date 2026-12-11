@@ -193,6 +193,43 @@ static void exact_object_matrix(void)
         free(out);free(slot);
     }
 }
+/* Reuse a previously published long path across refusal and shorter retry.
+ * Every byte beyond the new terminator must remain as it was. */
+static void reuse_output_matrix(void)
+{
+    static const char root[]="skrillex/machines/";
+    const size_t prefix=sizeof root-1;
+    for(size_t old_len=2;old_len<=60;++old_len)
+    for(size_t new_len=1;new_len<old_len;++new_len){
+        uint8_t slot[SKR_EXOBOOT_SLOT_SIZE]="SKRHAND1", original[sizeof slot];
+        char out[SKR_EXOBOOT_PATH_CAP], expected[sizeof out];
+        slot[8]=1;slot[12]=(uint8_t)(prefix+old_len+4);
+        memcpy(slot+16,root,prefix);
+        memset(slot+16+prefix,'L',old_len);
+        memcpy(slot+16+prefix+old_len,".ini",4);
+        memset(out,0xa5,sizeof out);memcpy(expected,out,sizeof out);
+        memcpy(expected,slot+16,(size_t)slot[12]+1);
+        memcpy(original,slot,sizeof slot);
+        assert(skr_exoboot_machine_path(slot,sizeof slot,out));
+        assert(!memcmp(out,expected,sizeof out));
+        assert(!memcmp(slot,original,sizeof slot));
+        memset(slot+16,0,SKR_EXOBOOT_PATH_CAP);
+        slot[12]=(uint8_t)(prefix+new_len+4);
+        memcpy(slot+16,root,prefix);
+        memset(slot+16+prefix,'S',new_len);
+        memcpy(slot+16+prefix+new_len,".ini",4);
+        slot[sizeof slot-1]=1;
+        memcpy(original,slot,sizeof slot);
+        assert(!skr_exoboot_machine_path(slot,sizeof slot,out));
+        assert(!memcmp(out,expected,sizeof out));
+        assert(!memcmp(slot,original,sizeof slot));
+        slot[sizeof slot-1]=original[sizeof slot-1]=0;
+        memcpy(expected,original+16,(size_t)original[12]+1);
+        assert(skr_exoboot_machine_path(slot,sizeof slot,out));
+        assert(!memcmp(out,expected,sizeof out));
+        assert(!memcmp(slot,original,sizeof slot));
+    }
+}
 int main(void)
 {
     uint8_t slot[SKR_EXOBOOT_SLOT_SIZE] = "SKRHAND1";
@@ -242,6 +279,7 @@ int main(void)
     length_span_matrix();
     short_object_matrix();
     exact_object_matrix();
+    reuse_output_matrix();
     puts("Exoboot V1 receiver: PASS");
     return 0;
 }
