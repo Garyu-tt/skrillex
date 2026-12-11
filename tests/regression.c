@@ -855,11 +855,12 @@ static void x87_fidiv_memory_fixture(void){
 static void push_register_restart_fixture(void){
  uint8_t data[6];stack=calloc(1,STACKSIZE);assert(stack);
  const uint32_t start=BASESTACK+64;
- const uint32_t bases[]={0x400000u,UINT32_MAX-3u};
+ const uint32_t bases[]={0x400000u,0x400001u,0x400002u,0x400003u,UINT32_MAX-3u};
+ const uint8_t before[]={0x13,0x27,0x39,0x4b,0x5d,0xe7};
  for(unsigned k=0;k<sizeof bases/sizeof bases[0];k++)for(unsigned reg=0;reg<8;reg++)for(unsigned flags=0;flags<128;flags++){
   const uint32_t data_base=bases[k];
   stack[64]=(uint8_t)(0x50+reg);
-  memset(data,0xa5,sizeof data);image=data+1;base=data_base;
+  memcpy(data,before,sizeof data);image=data+1;base=data_base;
   for(unsigned j=0;j<8;j++)r[j]=0x12345678u+j;
   r[4]=base+4;
   cflag=flags&1;zflag=flags>>1&1;sflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
@@ -871,7 +872,7 @@ static void push_register_restart_fixture(void){
   for(unsigned attempt=0;attempt<2;attempt++){
    fault=0;
    assert(!step()&&fault&&ip==start&&!memcmp(r,prior,sizeof prior));
-   for(unsigned j=0;j<sizeof data;j++)assert(data[j]==0xa5);
+   assert(!memcmp(data,before,sizeof data)&&stack[64]==0x50+reg);
    assert(steps==old_steps&&trace_count==old_trace&&!memcmp(saved,trace_ring,sizeof saved));
    assert(cflag==(flags&1)&&zflag==(flags>>1&1)&&sflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
   }
@@ -881,14 +882,14 @@ static void push_register_restart_fixture(void){
    for(unsigned attempt=0;attempt<2;attempt++){
     fault=0;
     assert(!step()&&fault&&ip==start&&!memcmp(r,prior,sizeof prior));
-    for(unsigned j=0;j<sizeof data;j++)assert(data[j]==0xa5);
+    assert(!memcmp(data,before,sizeof data)&&stack[64]==0x50+reg);
     assert(steps==old_steps&&trace_count==old_trace&&!memcmp(saved,trace_ring,sizeof saved));
     assert(cflag==(flags&1)&&zflag==(flags>>1&1)&&sflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
    }
   }
   size=4;fault=0;
   assert(step()&&!fault&&ip==start+1&&!memcmp(r,expected,sizeof expected));
-  assert(data[0]==0xa5&&data[5]==0xa5&&le32(data+1)==prior[reg]);
+  assert(data[0]==before[0]&&data[5]==before[5]&&le32(data+1)==prior[reg]&&stack[64]==0x50+reg);
   assert(steps==old_steps+1&&trace_count==old_trace+1);
   saved[old_trace%TRACE_LEN]=(TraceEntry){start,start+1,0x50+reg,flags&15};
   assert(!memcmp(saved,trace_ring,sizeof saved));
