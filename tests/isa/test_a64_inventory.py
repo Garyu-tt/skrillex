@@ -1201,3 +1201,71 @@ class AluCatalogTests(unittest.TestCase):
                 link = root / 'link'
                 link.symlink_to(binary)
                 self.assertEqual(read_fixture_bytes(link), b'x' * 41)
+
+
+    def test_oracle_readers_release_owned_descriptor_on_fault(self):
+        import errno
+        import os
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import MagicMock, patch
+        from check_a64_alu_catalog import read_catalog_text, read_fixture_bytes
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'input'
+            path.write_bytes(b'x' * 40)
+            for reader, expected in ((read_fixture_bytes, b'x' * 40),
+                                     (read_catalog_text, 'x' * 40)):
+                for stage in ('first_fstat', 'fdopen', 'read', 'last_fstat', 'success'):
+                    with self.subTest(reader=reader.__name__, stage=stage):
+                        real_open, real_fstat, real_fdopen = os.open, os.fstat, os.fdopen
+                        owned = []
+                        calls = 0
+                        failure = OSError(errno.EIO, 'injected reader fault')
+
+                        def opened(*args, **kwargs):
+                            fd = real_open(*args, **kwargs)
+                            owned.append(fd)
+                            return fd
+
+                        def inspected(fd):
+                            nonlocal calls
+                            calls += 1
+                            if (stage == 'first_fstat' and calls == 1
+                                    or stage == 'last_fstat' and calls == 2):
+                                raise failure
+                            return real_fstat(fd)
+
+                        def wrapped(*args, **kwargs):
+                            if stage == 'fdopen':
+                                raise failure
+                            if stage == 'read':
+                                stream = MagicMock()
+                                stream.__enter__.return_value.read.side_effect = failure
+                                return stream
+                            return real_fdopen(*args, **kwargs)
+
+                        try:
+                            with patch('os.open', side_effect=opened), \
+                                    patch('os.fstat', side_effect=inspected), \
+                                    patch('os.fdopen', side_effect=wrapped):
+                                if stage == 'success':
+                                    self.assertEqual(reader(path), expected)
+                                else:
+                                    with self.assertRaises(OSError) as raised:
+                                        reader(path)
+                                    self.assertIs(raised.exception, failure)
+                            self.assertEqual(len(owned), 1)
+                            with self.assertRaises(OSError) as closed:
+                                real_fstat(owned[0])
+                            self.assertEqual(closed.exception.errno, errno.EBADF)
+                        finally:
+                            # A failing regression must not itself leak an fd.
+                            for fd in owned:
+                                try:
+                                    real_fstat(fd)
+                                except OSError as error:
+                                    if error.errno != errno.EBADF:
+                                        raise
+                                else:
+                                    os.close(fd)
+                        self.assertEqual(reader(path), expected)
