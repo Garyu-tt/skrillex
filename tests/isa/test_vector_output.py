@@ -587,5 +587,47 @@ class VectorOutputTest(unittest.TestCase):
         self.assertEqual(len(good.getvalue().splitlines()), len(list(vectors())))
 
 
+    def test_catalog_containers_fail_before_assembly(self):
+        from unittest.mock import patch
+
+        forms = synthetic_forms()
+        good = StringIO()
+        with redirect_stdout(good):
+            verify(forms)
+        mutants = [(None, "forms container"), ({}, "forms container"),
+                   ("", "forms container"), (0, "forms container"),
+                   (forms + [None], "form object"),
+                   (forms + [[]], "form object"),
+                   (forms + ["x"], "form object")]
+        for value in (None, 0, [], {}, ""):
+            mutants.append((forms + [{"id": "other", "iclass": value,
+                                      "patterns": []}], "iclass"))
+        for value in (None, 0, {}, "", False):
+            mutants.append((forms + [{"id": "other", "iclass": "OTHER",
+                                      "patterns": value}], "patterns container"))
+        for value in (None, 0, [], "", False):
+            mutants.append((forms + [{"id": "other", "iclass": "OTHER",
+                                      "patterns": [value]}], "pattern object"))
+        mutants.extend([
+            (forms + [{"id": "other", "patterns": []}], "iclass"),
+            (forms + [{"id": "other", "iclass": "OTHER"}], "patterns container"),
+        ])
+        for malformed, diagnostic in mutants:
+            with self.subTest(diagnostic=diagnostic, malformed=repr(malformed)[-160:]):
+                bad = StringIO()
+                with patch("check_vector_prefix_bytes.subprocess.run") as run:
+                    with redirect_stdout(bad), self.assertRaisesRegex(ValueError, diagnostic):
+                        verify(malformed)
+                    run.assert_not_called()
+                self.assertEqual(bad.getvalue(), "")
+        for control in (forms, forms + [{"id": "other", "iclass": "OTHER", "patterns": []}],
+                        forms + [{"id": "other", "iclass": "OTHER",
+                                  "patterns": [{"tokens": []}]}]):
+            retry = StringIO()
+            with redirect_stdout(retry):
+                verify(control)
+            self.assertEqual(retry.getvalue(), good.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
