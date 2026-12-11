@@ -832,13 +832,17 @@ class AluCatalogTests(unittest.TestCase):
         from pathlib import Path
         from tempfile import TemporaryDirectory
         import stat
+        from types import SimpleNamespace
         from unittest.mock import MagicMock, patch
         from check_a64_alu_catalog import cases, read_fixture_bytes
         path = MagicMock()
-        path.stat.return_value.st_mode = stat.S_IFREG
+        # Model a stable file larger than the bounded read, including its identity.
+        metadata = SimpleNamespace(st_mode=stat.S_IFREG, st_dev=1, st_ino=2,
+                                   st_size=1024, st_mtime_ns=3, st_ctime_ns=4)
+        path.stat.return_value = metadata
         with patch('os.open', return_value=123), patch('os.fstat') as fstat, \
                 patch('os.fdopen') as fdopen, patch('os.close') as close:
-            fstat.return_value.st_mode = stat.S_IFREG
+            fstat.return_value = metadata
             stream = fdopen.return_value.__enter__.return_value
             stream.read.return_value = b'x' * 41
             self.assertEqual(read_fixture_bytes(path), b'x' * 41)
