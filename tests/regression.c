@@ -275,6 +275,10 @@ static void clock_expect_flags(unsigned seed){
  assert(zflag==(seed&1)&&sflag==(seed>>1&1)&&cflag==(seed>>2&1));
  assert(oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
 }
+static void clock_expect_memory(uint8_t expected[128],unsigned offset,uint64_t value){
+ for(unsigned i=0;i<8;i++)expected[offset+i]=(uint8_t)(value>>(8*i));
+ assert(!memcmp(image,expected,128));
+}
 static void guest_clock_coherence_fixture(void){
  const unsigned seeds[]={0,1,98,99,100,101,65535,429496728u,429496729u,429496730u,UINT_MAX-2,UINT_MAX-1};
  const uint64_t epoch=UINT64_C(133801632000000000);
@@ -288,27 +292,35 @@ static void guest_clock_coherence_fixture(void){
   zflag=flags&1;sflag=flags>>1&1;cflag=flags>>2&1;oflag=flags>>3&1;
   pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
   unsigned prior_api=api_calls;
+  uint8_t expected[128];memset(expected,0xa5,sizeof expected);expected[0]=0x0f;expected[1]=0x31;
+  memcpy(image,expected,sizeof expected);
   assert(api_call(kernel_export("GetTickCount"),1)==1&&!fault&&r[4]==sp&&r[0]==ticks/1000);
   clock_expect_flags(flags);
-  memset(image+32,0xa5,40);
+  assert(!memcmp(image,expected,sizeof expected)&&steps==seed&&ip==base&&api_calls==prior_api+1);
   write32(sp,base+40);
   assert(api_call(kernel_export("QueryPerformanceCounter"),1)==1&&!fault&&r[4]==sp+4&&r[0]==1);
   assert(((uint64_t)read32(base+44)<<32|read32(base+40))==ticks);
   clock_expect_flags(flags);
+  clock_expect_memory(expected,40,ticks);
+  assert(steps==seed&&ip==base&&api_calls==prior_api+2);
   r[4]=sp;write32(sp,base+48);
   assert(api_call(kernel_export("QueryPerformanceFrequency"),1)==1&&!fault&&r[4]==sp+4&&r[0]==1);
   assert(((uint64_t)read32(base+52)<<32|read32(base+48))==1000000);
   clock_expect_flags(flags);
+  clock_expect_memory(expected,48,UINT64_C(1000000));
+  assert(steps==seed&&ip==base&&api_calls==prior_api+3);
   r[4]=sp;write32(sp,base+56);
   assert(api_call(kernel_export("GetSystemTimeAsFileTime"),1)==1&&!fault&&r[4]==sp+4);
   assert(((uint64_t)read32(base+60)<<32|read32(base+56))==epoch+ticks*10);
   clock_expect_flags(flags);
+  clock_expect_memory(expected,56,epoch+ticks*10);
   assert(read32(base+32)==0xa5a5a5a5u&&read32(base+36)==0xa5a5a5a5u);
   assert(read32(base+64)==0xa5a5a5a5u&&read32(base+68)==0xa5a5a5a5u);
   assert(api_calls==prior_api+4&&steps==seed&&ip==base);
   assert(step()&&!fault&&ip==base+2&&steps==seed+1);
   assert(((uint64_t)r[2]<<32|r[0])==ticks);
   clock_expect_flags(flags);
+  assert(!memcmp(image,expected,sizeof expected)&&api_calls==prior_api+4);
  }
  free(image);free(stack);image=stack=NULL;size=0;steps=0;fault=0;
 }
