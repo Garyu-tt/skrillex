@@ -180,4 +180,47 @@ if hasattr(os, "symlink") and os.name != "nt":
         replaced = run(alias)
         assert replaced.returncode == 0 and target.read_bytes() == m.pack(raw), replaced.stderr
         assert alias.is_symlink() and os.readlink(alias) == target.name and src.read_bytes() == raw
+# Unix-domain sockets are nonregular paths even through a symlink. Do not
+# open them as launcher files; preserve both aliases and the live endpoint.
+if os.name != "nt":
+    import socket
+    if hasattr(socket, "AF_UNIX"):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src, dst = root / "raw.bin", root / "packed.bin"
+            endpoint, alias = root / "sock", root / "sock-link"
+            raw = b'R' * 19
+            src.write_bytes(raw)
+            dst.write_bytes(b"existing output")
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+                server.bind(str(endpoint))
+                server.listen(1)
+                alias.symlink_to(endpoint.name)
+                inode = endpoint.stat().st_ino
+                for path in (endpoint, alias):
+                    for source, output, diagnostic in (
+                        (path, dst, "cannot read raw launcher: expected a regular input file"),
+                        (src, path, "cannot write packed launcher: expected a regular output file"),
+                    ):
+                        refused = subprocess.run([sys.executable, spec.origin, str(source), str(output)],
+                                                 capture_output=True, text=True, timeout=3)
+                        assert refused.returncode == 2 and refused.stdout == "", refused.stderr
+                        assert diagnostic in refused.stderr, refused.stderr
+                        assert endpoint.is_socket() and endpoint.stat().st_ino == inode
+                        assert alias.is_symlink() and os.readlink(alias) == endpoint.name
+                        assert src.read_bytes() == raw and dst.read_bytes() == b"existing output"
+                # The rejected packaging calls must not replace the live socket.
+                server.settimeout(3)
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+                    client.settimeout(3)
+                    client.connect(str(alias))
+                    connection, _ = server.accept()
+                    with connection:
+                        connection.settimeout(3)
+                        client.sendall(b"ok")
+                        assert connection.recv(1) + connection.recv(1) == b"ok"
+                ok = subprocess.run([sys.executable, spec.origin, str(src), str(dst)],
+                                    capture_output=True, text=True, timeout=3)
+                assert ok.returncode == 0 and dst.read_bytes() == m.pack(raw), ok.stderr
+                assert src.read_bytes() == raw
 print("Exoboot launcher packaging: PASS")
