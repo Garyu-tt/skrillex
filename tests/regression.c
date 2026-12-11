@@ -854,9 +854,9 @@ static void x87_fidiv_memory_fixture(void){
 /* Operand-size POP: truncated stack word must not alter SP or its destination. */
 static void pop16_restart_fixture(void){
  uint8_t code[16];image=code;
- for(unsigned carry=0;carry<2;carry++)for(unsigned prefixed=0;prefixed<2;prefixed++)for(unsigned reg=0;reg<8;reg++)for(unsigned available=0;available<2;available++)for(unsigned seed=0;seed<128;seed++){
+ for(unsigned carry=0;carry<2;carry++)for(unsigned prefixed=0;prefixed<3;prefixed++)for(unsigned reg=0;reg<8;reg++)for(unsigned available=0;available<2;available++)for(unsigned seed=0;seed<128;seed++){
   base=carry?0x40fff6u:0x400000u;
-  memset(code,0xa5,sizeof code);unsigned len=0;if(prefixed)code[len++]=0x64;code[len++]=0x66;code[len++]=(uint8_t)(0x58u|reg);
+  memset(code,0xa5,sizeof code);unsigned len=0;if(prefixed==1)code[len++]=0x64;code[len++]=0x66;if(prefixed==2)code[len++]=0x64;code[len++]=(uint8_t)(0x58u|reg);
   unsigned payload=(seed*509u+reg*257u)&65535u;code[8]=(uint8_t)payload;code[9]=(uint8_t)(payload>>8);
   for(unsigned j=0;j<8;j++)r[j]=0x87654321u+j;
   r[4]=base+8;
