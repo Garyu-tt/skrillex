@@ -94,6 +94,22 @@ class A64Tests(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 fixed_bits([parent, invalid])
 
+    def test_a64_root_must_be_instruction_set(self):
+        expected = inventory(fixture(), {})
+        for kind in ("Instruction.InstructionGroup", "Instruction.Instruction",
+                     "Instruction.InstructionAlias", "Instruction.InstructionInstance",
+                     "unknown", None, [], {}):
+            with self.subTest(kind=kind):
+                doc = fixture()
+                doc["instructions"][0]["_type"] = kind
+                with self.assertRaisesRegex(ValueError, "expected exactly one 32-bit A64 root"):
+                    inventory(doc, {})
+        doc = fixture()
+        del doc["instructions"][0]["_type"]
+        with self.assertRaisesRegex(ValueError, "expected exactly one 32-bit A64 root"):
+            inventory(doc, {})
+        self.assertEqual(inventory(fixture(), {}), expected)
+
     def test_root_width_must_be_an_integer(self):
         expected = inventory(fixture(), {})
         for width in (32.0, 31, 33, True, False, "32", None, [], {}):
