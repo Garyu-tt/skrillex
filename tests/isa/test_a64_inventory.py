@@ -1523,3 +1523,49 @@ class AluCatalogTests(unittest.TestCase):
                     self.assertIn(names[-1].encode('ascii'), result.stderr)
                     self.assertIn(diagnostic, result.stderr)
                     accepted(catalog)
+
+    def test_oracle_declared_catalog_count_matches_forms(self):
+        import json
+        import subprocess
+        import sys
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from check_a64_alu_catalog import cases
+
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        # Losing an unselected form must not be hidden by ten valid fixture forms.
+        extra = {'path': ['A64', 'unselected'], 'id': 'a64:' + 'f' * 24}
+        full = {'schema_version': 1, 'entry_count': len(rows) + 1, 'forms': rows + [extra]}
+        expected = ''.join(f"{row['id']} {row['path'][-1]} {word:08x}\n"
+                           for row, word in zip(rows, words)).encode('ascii')
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog, binary = root / 'catalog.json', root / 'words.bin'
+            binary.write_bytes(b''.join(word.to_bytes(4, 'little') for word in words))
+            script = Path(__file__).with_name('check_a64_alu_catalog.py')
+            def run(value):
+                catalog.write_text(json.dumps(value), encoding='utf-8')
+                return subprocess.run([sys.executable, str(script), str(catalog), str(binary), str(binary)],
+                                      capture_output=True, timeout=10, check=False)
+            def accepted(value):
+                result = run(value)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, expected, b''))
+            accepted(full)
+            accepted({'forms': rows})  # retain the minimal synthetic catalog contract
+            missing = dict(full)
+            del missing['entry_count']
+            invalid = [missing, dict(full, forms=rows), dict(full, forms=full['forms'] + [
+                {'path': ['A64', 'another'], 'id': 'a64:' + 'e' * 24}])]
+            invalid += [dict(full, entry_count=count) for count in
+                        (0, -1, 10, 12, True, None, 11.0, '11', [], {})]
+            for value in invalid:
+                with self.subTest(value=value.get('entry_count'), length=len(value['forms'])):
+                    result = run(value)
+                    self.assertEqual((result.returncode, result.stdout), (1, b''))
+                    self.assertEqual(result.stderr, b'ValueError: invalid catalog entry count\n')
+                    accepted(full)
