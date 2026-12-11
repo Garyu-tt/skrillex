@@ -10,7 +10,8 @@ machine path. No guest memory or persistent storage is modified by this API.
 The packaging utility only appends an aligned blank trailer to an already
 linked raw BPMP first stage. It does not build that stage, infer its
 architecture, or turn libnx/NRO into a freestanding runtime. The 0x30000
-byte bound follows Exoboot's existing payload loader. A linker-defined
+byte bound follows Exoboot's existing payload loader. Use a new output filename;
+the packer refuses to replace an existing image. A linker-defined
 trailer address and a verified ARM7-to-Cortex-A57 launch contract are still
 needed. The AArch64 host test validates the portable parser under QEMU user
 mode, not Tegra initialization.
