@@ -18,7 +18,7 @@ def synthetic_forms():
         if key in seen:
             continue
         seen.add(key)
-        tokens = [marker, ("VL128", "VL256", "VL512")[vl]]
+        tokens = [marker, ("VL128", "VL256", "VL512")[vl], ("VNP", "V66", "VF3", "VF2")[pp[name]]]
         if w is not None:
             tokens.append(f"W{w}")
         forms.append({"iclass": name, "id": str(len(forms)), "patterns": [{
@@ -550,6 +550,40 @@ class VectorOutputTest(unittest.TestCase):
             with redirect_stdout(retry):
                 verify(control)
             self.assertEqual(retry.getvalue(), good.getvalue())
+        self.assertEqual(len(good.getvalue().splitlines()), len(list(vectors())))
+
+
+    def test_explicit_pp_alias_metadata(self):
+        from copy import deepcopy
+
+        forms = synthetic_forms()
+        good = StringIO()
+        with redirect_stdout(good):
+            verify(forms)
+        aliases = ("VNP", "V66", "VF3", "VF2")
+        for i, form in enumerate(forms):
+            pp = form["patterns"][0]["encoded_pp"]
+            right = aliases[pp]
+            wrong = aliases[(pp + 1) % 4]
+            for declared in ([], [wrong], [right, wrong], [right + "suffix"]):
+                with self.subTest(form=form["id"], declared=declared):
+                    changed = deepcopy(forms)
+                    pattern = changed[i]["patterns"][0]
+                    pattern["tokens"] = [t for t in pattern["tokens"] if t not in aliases] + declared
+                    bad = StringIO()
+                    with redirect_stdout(bad), self.assertRaisesRegex(ValueError, "inconsistent explicit XED pp"):
+                        verify(changed)
+                    self.assertEqual(bad.getvalue(), "")
+            control = deepcopy(forms)
+            control[i]["patterns"][0]["tokens"].extend([right, wrong + "suffix"])
+            out = StringIO()
+            with redirect_stdout(out):
+                verify(control)
+            self.assertEqual(out.getvalue(), good.getvalue())
+        retry = StringIO()
+        with redirect_stdout(retry):
+            verify(forms)
+        self.assertEqual(retry.getvalue(), good.getvalue())
         self.assertEqual(len(good.getvalue().splitlines()), len(list(vectors())))
 
 
