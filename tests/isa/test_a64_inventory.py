@@ -94,6 +94,44 @@ class A64Tests(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 fixed_bits([parent, invalid])
 
+    def test_inherited_operation_identity_isolated_across_siblings(self):
+        from copy import deepcopy
+        from itertools import permutations
+        def leaf(name, **fields):
+            return {"_type": "Instruction.Instruction", "name": name, **fields}
+        group = {"_type": "Instruction.InstructionGroup", "name": "group",
+                 "operation_id": "group-op", "children": [
+                     leaf("same"), leaf("same", operation_id="leaf-op"), leaf("other")]}
+        root = {"_type": "Instruction.InstructionSet", "name": "A64", "read_width": 32,
+                "operation_id": "root-op", "children": [group, leaf("outside")]}
+        doc = {"_type": "Instruction.Instructions", "instructions": [root]}
+        original = deepcopy(doc)
+        expected = {(("A64", "group", "same"), "group-op"),
+                    (("A64", "group", "same"), "leaf-op"),
+                    (("A64", "group", "other"), "group-op"),
+                    (("A64", "outside"), "root-op")}
+        baseline = inventory(doc, {})["forms"]
+        for reverse in (False, True):
+            for order in permutations(range(3)):
+                with self.subTest(reverse=reverse, order=order):
+                    candidate = deepcopy(doc)
+                    children = candidate["instructions"][0]["children"]
+                    group_children = children[0]["children"]
+                    children[0]["children"] = [group_children[i] for i in order]
+                    if reverse:
+                        children.reverse()
+                    rows = inventory(candidate, {})["forms"]
+                    self.assertEqual({(tuple(row["path"]), row["operation"]) for row in rows}, expected)
+                    self.assertEqual(len({row["id"] for row in rows}), 4)
+                    self.assertEqual(rows, baseline)
+        self.assertEqual(doc, original)
+        duplicate = deepcopy(doc)
+        children = duplicate["instructions"][0]["children"][0]["children"]
+        del children[1]["operation_id"]
+        with self.assertRaisesRegex(ValueError, "duplicate A64 identity"):
+            inventory(duplicate, {})
+        self.assertEqual(inventory(doc, {})["forms"], baseline)
+
     def test_nested_node_names_must_be_strings(self):
         expected = inventory(fixture(), {})
         for depth in (1, 2):
