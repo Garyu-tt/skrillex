@@ -51,8 +51,12 @@ def matches_modrm(domains, fields):
 def verify(forms):
     # IDs are printed as whitespace-separated evidence tokens. Validate the
     # full inventory before matching so even an unselected duplicate is refused.
+    if type(forms) is not list:
+        raise ValueError("invalid catalog forms")
     identities = set()
     for form in forms:
+        if type(form) is not dict or type(form.get("patterns")) is not list:
+            raise ValueError("invalid catalog form patterns")
         identity = form.get("id")
         if type(identity) is not str or not re.fullmatch(r"[A-Za-z0-9:_-]{1,128}", identity):
             raise ValueError("invalid catalog form ID")
@@ -61,6 +65,8 @@ def verify(forms):
         identities.add(identity)
         # The importer emits raw.split(), never substring or mapping membership.
         for pattern in form["patterns"]:
+            if type(pattern) is not dict:
+                raise ValueError("invalid catalog pattern")
             tokens = pattern.get("tokens")
             if type(tokens) is not list or any(type(token) is not str or not token or
                                                any(c.isspace() for c in token) for token in tokens):
