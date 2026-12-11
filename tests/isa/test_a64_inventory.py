@@ -68,6 +68,28 @@ class A64Tests(unittest.TestCase):
                     inventory(data, {})
         self.assertEqual(inventory(fixture(), {}), expected)
 
+    def test_inventory_refuses_nonfinite_json_numbers(self):
+        expected = inventory(fixture(), {})
+        for value in (float('nan'), float('inf'), float('-inf')):
+            for location in ('condition', 'metadata', 'source', 'profile'):
+                with self.subTest(value=value, location=location):
+                    data, profile = fixture(), {}
+                    group = data['instructions'][0]['children'][0]
+                    if location == 'condition':
+                        group['condition']['number'] = value
+                    elif location == 'metadata':
+                        group['children'][0]['extra'] = [value]
+                    elif location == 'source':
+                        data['extra'] = {'number': value}
+                    else:
+                        profile['extra'] = {'number': value}
+                    with self.assertRaises(ValueError):
+                        inventory(data, profile)
+            self.assertEqual(inventory(fixture(), {}), expected)
+        data = fixture()
+        data['extra'] = {'number': 1.25}
+        self.assertEqual(inventory(data, {'extra': -0.5})['forms'], expected['forms'])
+
     def test_bad_root(self):
         data=fixture()
         data["instructions"][0]["name"]="A32"
