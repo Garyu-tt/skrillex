@@ -43,21 +43,23 @@ static void carry_alu8_matrix(void){
 }
 /* Truncated relative Jcc/JMP operands must leave the instruction restartable. */
 static void direct_branch_fetch_fixture(void){
+ // Bits index ZF, SF, CF, OF, PF; AF and DF are independently varied.
+ static const uint32_t cc_truth[16]={0xff00ff00u,0x00ff00ffu,0xf0f0f0f0u,0x0f0f0f0fu,0xaaaaaaaau,0x55555555u,0xfafafafau,0x05050505u,0xccccccccu,0x33333333u,0xffff0000u,0x0000ffffu,0x33cc33ccu,0xcc33cc33u,0xbbeebbeeu,0x44114411u};
  uint8_t code[6];
  image=code;base=0x400000;
  for(unsigned form=0;form<4;form++){
   unsigned head=form==1?2:1,width=form==1||form==3?4:1;
   unsigned conditions=form<2?16:1;
-  for(unsigned cc=0;cc<conditions;cc++)for(unsigned pattern=0;pattern<4;pattern++){
-   unsigned flags=(unsigned[]){0,127,2,8}[pattern];
+  for(unsigned cc=0;cc<conditions;cc++)for(unsigned pattern=0;pattern<(form<2?128u:4u);pattern++){
+   unsigned flags=form<2?pattern:(unsigned[]){0,127,2,8}[pattern];
    code[0]=form==0?0x70+cc:form==1?0x0f:form==2?0xeb:0xe9;
    if(form==1)code[1]=0x80+cc;
    for(unsigned i=0;i<width;i++)code[head+i]=i?0xff:0xfe;
    for(unsigned i=0;i<8;i++)r[i]=0x12345678u+i;
    zflag=flags&1;sflag=flags>>1&1;cflag=flags>>2&1;oflag=flags>>3&1;
    pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
-   /* Independent truth table for the four flag patterns, indexed by cc. */
-   unsigned taken=form>=2||(((unsigned[]){0xaaaau,0x6555u,0x59aau,0x5aa9u}[pattern]>>cc)&1u);
+   /* Independent truth table for all 32 condition-relevant flag patterns. */
+   unsigned taken=form>=2||((cc_truth[cc]>>(flags&31))&1u);
    uint32_t before[8];memcpy(before,r,sizeof before);
    for(unsigned available=0;available<width;available++){
     TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
@@ -70,6 +72,9 @@ static void direct_branch_fetch_fixture(void){
     size=head+width;fault=0;
     assert(step()&&!fault&&ip==base+head+width-(taken?2u:0u));
     assert(steps==prior_steps+1&&trace_count==prior_trace+1);
+    const TraceEntry *entry=&trace_ring[prior_trace%TRACE_LEN];
+    assert(entry->from==base&&entry->to==ip&&entry->op==code[0]);
+    assert(entry->flags==(cflag|(zflag<<1)|(sflag<<2)|(oflag<<3)));
     assert(!memcmp(before,r,sizeof before));
     assert(zflag==(flags&1)&&sflag==(flags>>1&1)&&cflag==(flags>>2&1)&&oflag==(flags>>3&1)&&pflag==(flags>>4&1)&&aflag==(flags>>5&1)&&dflag==(flags>>6&1));
    }
@@ -113,30 +118,36 @@ static void loop_fetch_restart_fixture(void){
 #endif
  uint8_t code[2];image=code;base=0x400000;
  const uint32_t counts[]={0,1,2,UINT32_MAX,0x80000000u};
- for(unsigned op=0xe0;op<=0xe3;op++)for(unsigned z=0;z<2;z++)
+ for(unsigned op=0xe0;op<=0xe3;op++)for(unsigned flags=0;flags<128;flags++)
  for(unsigned j=0;j<sizeof counts/sizeof counts[0];j++)for(unsigned d=0;d<256;d++){
+  /* Preserve exhaustive rel8 coverage for the original two flag seeds;
+   * all other seeds cover zero, signed extrema and -1. */
+  if((flags|8u)!=127u&&d!=0&&d!=127&&d!=128&&d!=255)continue;
+  unsigned z=(flags>>3)&1u;
   code[0]=(uint8_t)op;code[1]=(uint8_t)d;
   for(unsigned k=0;k<8;k++)r[k]=0x12345678u+k;
-  r[1]=counts[j];zflag=z;cflag=sflag=oflag=pflag=aflag=dflag=1;
+  r[1]=counts[j];zflag=z;cflag=flags&1u;pflag=(flags>>1)&1u;aflag=(flags>>2)&1u;
+  sflag=(flags>>4)&1u;dflag=(flags>>5)&1u;oflag=(flags>>6)&1u;
   uint32_t expected[8];memcpy(expected,r,sizeof expected);
   TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
   unsigned old_steps=steps,old_trace=trace_count;
   size=1;ip=base;fault=0;
   assert(!step()&&fault&&ip==base&&!memcmp(expected,r,sizeof expected));
   assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
-  assert(zflag==z&&cflag&&sflag&&oflag&&pflag&&aflag&&dflag);
+  assert(zflag==z&&cflag==(flags&1u)&&pflag==((flags>>1)&1u)&&aflag==((flags>>2)&1u)&&sflag==((flags>>4)&1u)&&dflag==((flags>>5)&1u)&&oflag==((flags>>6)&1u));
   size=2;fault=0;
   if(op!=0xe3)expected[1]--;
   int taken=op==0xe3?expected[1]==0:expected[1]!=0&&(op==0xe2||(op==0xe1?z:!z));
 #if defined(__x86_64__) && defined(__GNUC__)
-  native_loop_oracle(op,0xcd5u^(z?0u:0x40u),counts[j],expected[1],taken);
+  uint64_t seed=(flags&1u)|((flags&2u)<<1)|((flags&4u)<<2)|((flags&8u)<<3)|((flags&16u)<<3)|((flags&32u)<<5)|((flags&64u)<<5);
+  native_loop_oracle(op,seed,counts[j],expected[1],taken);
 #endif
   uint32_t target=base+2+(taken?(uint32_t)(int32_t)(int8_t)d:0);
   assert(step()&&!fault&&ip==target&&!memcmp(expected,r,sizeof expected));
   assert(steps==old_steps+1&&trace_count==old_trace+1);
-  trace_before[old_trace%TRACE_LEN]=(TraceEntry){base,target,op,13u|(z<<1)};
+  trace_before[old_trace%TRACE_LEN]=(TraceEntry){base,target,op,(flags&1u)|(z<<1)|((flags&16u)>>2)|((flags&64u)>>3)};
   assert(!memcmp(trace_before,trace_ring,sizeof trace_before));
-  assert(zflag==z&&cflag&&sflag&&oflag&&pflag&&aflag&&dflag);
+  assert(zflag==z&&cflag==(flags&1u)&&pflag==((flags>>1)&1u)&&aflag==((flags>>2)&1u)&&sflag==((flags>>4)&1u)&&dflag==((flags>>5)&1u)&&oflag==((flags>>6)&1u));
  }
  image=NULL;size=0;fault=0;
 }
