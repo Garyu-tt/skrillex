@@ -877,4 +877,37 @@ static void x87_compare_condition_fixture(void) {
  }
  image=NULL; size=0; fp_mask=fp_top=fp_status=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_compare_condition_fixture();x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Native finite FCOM oracle, independent of the portable relation predicate.
+ * Save/restore the caller's FPU state; exclude NaN/exception fidelity. */
+#if defined(__x86_64__) && defined(__GNUC__)
+static __attribute__((noinline)) uint16_t native_fcom_status(double a,double b,unsigned top,unsigned c1){
+ unsigned char saved[512] __attribute__((aligned(16)));
+ unsigned char seeded[512] __attribute__((aligned(16)));
+ uint16_t sw,before,after;
+ __asm__ volatile("fxsave %0\n\tfninit" : "=m"(saved) :: "memory");
+ for(unsigned i=0;i<((top+2)&7);i++)__asm__ volatile("fincstp" ::: "memory");
+ __asm__ volatile("fldl %1\n\tfldl %2\n\tfxsave %0" : "=m"(seeded) : "m"(b),"m"(a) : "memory");
+ memcpy(&sw,seeded+2,sizeof sw);
+ sw=(uint16_t)((sw&~0x4700u)|0x4500u|(c1<<9));
+ memcpy(seeded+2,&sw,sizeof sw);
+ __asm__ volatile("fxrstor %2\n\tfnstsw %0\n\tfcom %%st(1)\n\tfnstsw %1\n\tfxrstor %3"
+  : "=m"(before),"=m"(after) : "m"(seeded),"m"(saved) : "memory");
+ assert((before&0x7f00u)==((top<<11)|0x4500u|(c1<<9)));
+ return after;
+}
+#endif
+static void x87_compare_native_fixture(void){
+#if defined(__x86_64__) && defined(__GNUC__)
+ const double values[]={-0x1.fffffffffffffp1023,-1.0,-0x1p-1022,-0.0,0.0,0x1p-1022,1.0,0x1.fffffffffffffp1023};
+ const unsigned old_top=fp_top,old_status=fp_status;
+ for(unsigned top=0;top<8;top++)for(unsigned c1=0;c1<2;c1++)
+ for(unsigned i=0;i<sizeof values/sizeof values[0];i++)for(unsigned j=0;j<sizeof values/sizeof values[0];j++){
+  const uint16_t expected=native_fcom_status(values[i],values[j],top,c1);
+  fp_top=top;fp_status=0x4500u|(c1<<9);
+  fp_compare(values[i],values[j]);
+  assert((fp_sw()&0x7f00u)==(expected&0x7f00u));
+ }
+ fp_top=old_top;fp_status=old_status;
+#endif
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_compare_native_fixture();x87_compare_condition_fixture();x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
