@@ -865,10 +865,13 @@ static void pop16_restart_fixture(void){
   uint8_t bytes[sizeof code];memcpy(bytes,code,sizeof bytes);
   TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
   unsigned old_steps=steps,old_trace=trace_count;
-  size=8+available;ip=base;fault=0;
-  assert(!step()&&fault&&ip==base&&!memcmp(r,expected,sizeof expected));
-  assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before)&&!memcmp(bytes,code,sizeof bytes));
-  assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+  size=8+available;ip=base;
+  for(unsigned attempt=0;attempt<3;attempt++){
+   fault=0; /* Resume at the EIP left by the previous refusal. */
+   assert(!step()&&fault&&ip==base&&!memcmp(r,expected,sizeof expected));
+   assert(steps==old_steps&&trace_count==old_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before)&&!memcmp(bytes,code,sizeof bytes));
+   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+  }
   size=sizeof code;fault=0;expected[4]+=2;expected[reg]=(expected[reg]&0xffff0000u)|payload;
   assert(step()&&!fault&&ip==base+len&&!memcmp(r,expected,sizeof expected));
   assert(steps==old_steps+1&&trace_count==old_trace+1&&!memcmp(bytes,code,sizeof bytes));
