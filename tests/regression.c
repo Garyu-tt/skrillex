@@ -834,6 +834,20 @@ static void native_neg_check(unsigned width,uint32_t a,uint32_t got){
  unsigned flags=(ax>>8)&255u;
  assert(got==native&&cflag==(flags&1u)&&pflag==((flags>>2)&1u)&&aflag==((flags>>4)&1u)&&zflag==((flags>>6)&1u)&&sflag==((flags>>7)&1u)&&oflag==overflow);
 }
+/* Native memory operand oracle: preserve both adjacent canaries and the
+ * high half of the 16-bit destination. This is not a guest memory test. */
+static void native_neg_memory_check(unsigned width,uint32_t a,uint32_t got){
+ struct {uint32_t before,value,after;} cell={UINT32_C(0x13579bdf),width==16?(a|UINT32_C(0xa5a50000)):a,UINT32_C(0x2468ace0)};
+ unsigned ax;unsigned char overflow;
+ if(width==16){
+  __asm__ volatile("negw %[v]\n\tlahf\n\tseto %[of]" : [v] "+m"(cell.value), "=&a"(ax), [of] "=q"(overflow) : : "cc");
+ }else{
+  __asm__ volatile("negl %[v]\n\tlahf\n\tseto %[of]" : [v] "+m"(cell.value), "=&a"(ax), [of] "=q"(overflow) : : "cc");
+ }
+ unsigned flags=(ax>>8)&255u;
+ assert(cell.before==UINT32_C(0x13579bdf)&&cell.after==UINT32_C(0x2468ace0));
+ assert(cell.value==(width==16?(got|UINT32_C(0xa5a50000)):got)&&cflag==(flags&1u)&&pflag==((flags>>2)&1u)&&aflag==((flags>>4)&1u)&&zflag==((flags>>6)&1u)&&sflag==((flags>>7)&1u)&&oflag==overflow);
+}
 #endif
 static void neg_wide_case(unsigned width,uint32_t a,unsigned seed){
  uint32_t mask=width==16?UINT32_C(0xffff):UINT32_MAX,sign=UINT32_C(1)<<(width-1);
@@ -844,6 +858,7 @@ static void neg_wide_case(unsigned width,uint32_t a,unsigned seed){
  assert(got==expected&&cflag==(a!=0)&&zflag==(expected==0)&&sflag==!!(expected&sign)&&oflag==(a==sign)&&pflag==!(ones&1)&&aflag==((a&15)!=0)&&dflag==(seed>>6&1));
 #if defined(__x86_64__) && defined(__GNUC__)
  native_neg_check(width,a,got);
+ native_neg_memory_check(width,a,got);
 #endif
 }
 static void neg_wide_arithmetic_fixture(void){
