@@ -86,7 +86,10 @@ def inventory(document, profile):
             constraints = constraints + [node["condition"]]
         if node.get("encoding") is not None:
             encodings = encodings + [node["encoding"]]
-        operation = node.get("operation_id") or operation
+        local_operation = node.get("operation_id")
+        if local_operation is not None and not isinstance(local_operation, str):
+            raise ValueError("invalid A64 operation_id: expected string or null")
+        operation = local_operation or operation
         if kind in {"Instruction.Instruction", "Instruction.InstructionAlias",
                     "Instruction.InstructionInstance"}:
             identity = {"path":path,"kind":kind,"encodings":encodings,
