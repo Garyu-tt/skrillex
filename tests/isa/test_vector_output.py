@@ -429,5 +429,41 @@ class VectorOutputTest(unittest.TestCase):
             self.assertEqual(retry.stdout, good.stdout)
 
 
+    def test_catalog_requires_utf8_without_bom(self):
+        import json
+        import subprocess
+        import sys
+        import tempfile
+        from pathlib import Path
+
+        checker = Path(__file__).with_name("check_vector_prefix_bytes.py")
+        clean = json.dumps({"forms": synthetic_forms(), "metadata": "é€😀"}, ensure_ascii=False)
+        valid = clean.encode("utf-8")
+        mutants = [(encoding, clean.encode(encoding)) for encoding in (
+            "utf-8-sig", "utf-16", "utf-16-le", "utf-16-be", "utf-32", "utf-32-le", "utf-32-be")]
+        mutants.extend(("malformed UTF-8", valid.replace("é".encode("utf-8"), bad, 1))
+                       for bad in (b"\xc0\xaf", b"\xed\xa0\x80", b"\xf4\x90\x80\x80", b"\xe2\x82"))
+        with tempfile.TemporaryDirectory() as directory:
+            catalog = Path(directory) / "catalog.json"
+            command = [sys.executable, str(checker), str(catalog)]
+
+            def run(raw):
+                catalog.write_bytes(raw)
+                return subprocess.run(command, capture_output=True, timeout=10)
+
+            good = run(valid)
+            self.assertEqual(good.returncode, 0, good.stderr)
+            self.assertEqual(len(good.stdout.splitlines()), len(list(vectors())))
+            for index, (label, raw) in enumerate(mutants):
+                with self.subTest(case=index, encoding=label):
+                    self.assertNotEqual(raw, valid)
+                    bad = run(raw)
+                    self.assertNotEqual(bad.returncode, 0)
+                    self.assertEqual(bad.stdout, b"")
+                    retry = run(valid)
+                    self.assertEqual(retry.returncode, 0, retry.stderr)
+                    self.assertEqual(retry.stdout, good.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
