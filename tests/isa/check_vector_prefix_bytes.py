@@ -60,8 +60,19 @@ def verify(forms):
             pp, vl = payload & 3, (payload >> 2) & 1
         else:
             raise ValueError(f"{asm}: unexpected prefix")
-        if expected_w is not None and (word[1] & 31 != 3 or w != expected_w):
-            raise ValueError(f"{asm}: expected 0F3A map and W={expected_w}")
+        # ADD uses 0F, whereas lane insert/extract uses 0F3A.
+        # C5 implies 0F; C4 and EVEX encode different map field widths.
+        expected_map = 3 if expected_w is not None else 1
+        if word[0] == 0xc5:
+            actual_map = 1
+        elif word[0] == 0xc4:
+            actual_map = word[1] & 31
+        else:
+            actual_map = word[1] & 7
+        if actual_map != expected_map:
+            raise ValueError(f"{asm}: expected opcode map {expected_map}, got {actual_map}")
+        if expected_w is not None and w != expected_w:
+            raise ValueError(f"{asm}: expected W={expected_w}")
         modrm = word[opcode_index + 1]
         if word[opcode_index] != opcode or (modrm >> 6 != 3) != memory:
             raise ValueError(f"{asm}: unexpected opcode or operand")
