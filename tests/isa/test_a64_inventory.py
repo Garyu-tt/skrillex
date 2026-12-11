@@ -94,6 +94,23 @@ class A64Tests(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 fixed_bits([parent, invalid])
 
+    def test_children_must_be_lists_of_objects(self):
+        expected = inventory(fixture(), {})
+        for depth in range(3):
+            for children in (None, False, 1, "", {}, [None], [True], [1], ["ADD"], [[]]):
+                with self.subTest(depth=depth, children=children):
+                    doc = fixture()
+                    node = doc["instructions"][0]
+                    for _ in range(depth):
+                        node = node["children"][0]
+                    node["children"] = children
+                    with self.assertRaisesRegex(ValueError, "invalid A64 children"):
+                        inventory(doc, {})
+        doc = fixture()
+        doc["instructions"][0]["children"][0]["children"][0]["children"] = []
+        self.assertEqual(inventory(doc, {})["forms"], expected["forms"])
+        self.assertEqual(inventory(fixture(), {}), expected)
+
     def test_a64_root_must_be_instruction_set(self):
         expected = inventory(fixture(), {})
         for kind in ("Instruction.InstructionGroup", "Instruction.Instruction",
