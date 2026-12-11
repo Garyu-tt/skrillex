@@ -35,7 +35,8 @@ def main():
             raw = source.read(MAX_PAYLOAD - len(SLOT) + 1)
         result = pack(raw)
         with a.output.open("xb") as output:
-            output.write(result)
+            if output.write(result) != len(result):
+                raise OSError("short write of packed launcher")
     except FileExistsError:
         p.error("output already exists; choose a new output file")
     except (ValueError, OSError) as e:
