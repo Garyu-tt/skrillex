@@ -94,6 +94,36 @@ class A64Tests(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 fixed_bits([parent, invalid])
 
+    def test_operation_id_shape_and_inheritance(self):
+        from copy import deepcopy
+        def leaf(name, **extra):
+            return dict(_type="Instruction.Instruction", name=name, **extra)
+        group = dict(_type="Instruction.InstructionGroup", name="group", operation_id="group-op",
+                     children=[leaf("missing"), leaf("null", operation_id=None),
+                               leaf("empty", operation_id=""), leaf("override", operation_id="leaf-op")])
+        root = dict(_type="Instruction.InstructionSet", name="A64", read_width=32,
+                    operation_id="root-op", children=[group, leaf("sibling")])
+        doc = dict(_type="Instruction.Instructions", instructions=[root])
+        expected = inventory(doc, {})
+        operations = {row["path"][-1]: row["operation"] for row in expected["forms"]}
+        self.assertEqual(operations, {"missing":"group-op", "null":"group-op", "empty":"group-op",
+                                     "override":"leaf-op", "sibling":"root-op"})
+        for depth in range(3):
+            for invalid in (False, True, 0, 1, 1.5, [], {}, ["op"], {"id":"op"}):
+                with self.subTest(depth=depth, invalid=invalid):
+                    changed = deepcopy(doc)
+                    node = changed["instructions"][0]
+                    for _ in range(depth):
+                        node = node["children"][0]
+                    node["operation_id"] = invalid
+                    with self.assertRaisesRegex(ValueError, "invalid A64 operation_id"):
+                        inventory(changed, {})
+                    self.assertEqual(inventory(doc, {}), expected)
+        reverse = deepcopy(doc)
+        reverse["instructions"][0]["children"].reverse()
+        reverse["instructions"][0]["children"][1]["children"].reverse()
+        self.assertEqual(inventory(reverse, {})["forms"], expected["forms"])
+
     def test_a64_root_must_be_instruction_set(self):
         expected = inventory(fixture(), {})
         for kind in ("Instruction.InstructionGroup", "Instruction.Instruction",
