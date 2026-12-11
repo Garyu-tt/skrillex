@@ -37,9 +37,14 @@ def fixed_bits(encodings):
                 or any(not isinstance(field, dict) for field in encoding["values"])):
             raise ValueError("invalid A64 encoding container")
         for field in encoding["values"]:
-            start, width = field["range"]["start"], field["range"]["width"]
-            pattern = field["value"]["value"]
-            advisory = field["should_be_mask"]["value"]
+            span = field.get("range")
+            bits = field.get("value")
+            soft_mask = field.get("should_be_mask")
+            if not all(isinstance(part, dict) for part in (span, bits, soft_mask)):
+                raise ValueError("invalid A64 encoding field container")
+            start, width = span.get("start"), span.get("width")
+            pattern = bits.get("value")
+            advisory = soft_mask.get("value")
             if not (type(start) is int and type(width) is int
                     and isinstance(pattern, str) and isinstance(advisory, str)
                     and 0 <= start < start + width <= 32
