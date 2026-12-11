@@ -94,6 +94,46 @@ class A64Tests(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 fixed_bits([parent, invalid])
 
+
+    def test_inherited_predicate_validation_survives_exclusion_and_order(self):
+        def feature(args):
+            return {"_type": "AST.Function", "name": "IsFeatureImplemented", "arguments": args}
+
+        valid = feature([{"_type": "AST.Identifier", "value": "FEAT_SVE"}])
+        profile = {"capability_policy": {"excluded": ["SVE"]}}
+
+        def document(first, second):
+            doc = fixture()
+            root = doc["instructions"][0]
+            root["condition"] = first
+            root["children"][0]["condition"] = second
+            return doc
+
+        malformed = [
+            False, 1, "FEAT_SVE", [], feature(None), feature("FEAT_SVE"), feature({}),
+            feature([None]), feature(["FEAT_SVE"]),
+            feature([{"_type": "AST.Identifier", "value": []}]),
+            {"_type": "AST.BinaryOp", "left": valid, "right": valid},
+            {"_type": "AST.BinaryOp", "op": None, "left": valid, "right": valid},
+            {"_type": "AST.BinaryOp", "op": "&&", "left": valid},
+            {"_type": "AST.BinaryOp", "op": "||", "left": None, "right": valid},
+        ]
+        for bad in malformed:
+            for first, second in ((valid, bad), (bad, valid)):
+                with self.subTest(first=first, second=second):
+                    with self.assertRaisesRegex(ValueError, "invalid AARCHMRS predicate"):
+                        inventory(document(first, second), profile)
+
+        unknown = {"_type": "AST.Unknown"}
+        for first, second in ((valid, unknown), (unknown, valid)):
+            with self.subTest(first=first, second=second):
+                doc = document(first, second)
+                row = inventory(doc, profile)["forms"][0]
+                control = inventory(doc, {})["forms"][0]
+                self.assertEqual(row["target_state"], "excluded")
+                self.assertEqual(control["target_state"], "unclassified")
+                self.assertEqual(row["id"], control["id"])
+
     def test_nested_node_identity_requires_string_kind_and_name(self):
         expected = inventory(fixture(), {})
         for depth in (1, 2):
