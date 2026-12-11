@@ -845,8 +845,28 @@ static uint64_t native_x87_sign_c1(uint64_t input,unsigned abs_op,unsigned c1,un
  assert(probe[4]==(1u<<top)&&post[4]==probe[4]);
  memcpy(&result,&dst,sizeof result);return result;
 }
+/* The combined oracle must restore a caller with all eight x87 slots occupied. */
+static void native_x87_sign_caller_fixture(void){
+ _Alignas(16) unsigned char saved[512],before[512],after[512];
+ const double values[]={1,2,3,4,5,6,7,8};
+ const uint64_t input=UINT64_C(0xbff0000000000000);
+ for(unsigned op=0;op<2;op++)for(unsigned top=0;top<8;top++)for(unsigned c1=0;c1<2;c1++){
+  __asm__ volatile("fxsave (%0); fninit; fldl 0(%2); fldl 8(%2); fldl 16(%2); fldl 24(%2); "
+   "fldl 32(%2); fldl 40(%2); fldl 48(%2); fldl 56(%2); fxsave (%1)"
+   : : "r"(saved),"r"(before),"r"(values) : "memory","st");
+  uint64_t actual=native_x87_sign_c1(input,op,c1,top);
+  __asm__ volatile("fxsave (%0); fxrstor (%1)" : : "r"(after),"r"(saved) : "memory","st");
+  assert(before[4]==0xff);
+  assert(actual==UINT64_C(0x3ff0000000000000));
+  assert(!memcmp(before,after,5)); /* x87 control, status and abridged tag word */
+  for(unsigned i=0;i<8;i++)assert(!memcmp(before+32+16*i,after+32+16*i,10));
+ }
+}
 #endif
 static void x87_sign_fixture(void){
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+ native_x87_sign_caller_fixture();
+#endif
  const uint64_t sign=UINT64_C(1)<<63;
  const uint64_t magnitudes[]={0,1,UINT64_C(0x0010000000000000),UINT64_C(0x3ff0000000000000),UINT64_C(0x7fefffffffffffff),
   UINT64_C(0x7ff0000000000000),UINT64_C(0x7ff8000000001234),UINT64_C(0x7ff0000000005678)};
