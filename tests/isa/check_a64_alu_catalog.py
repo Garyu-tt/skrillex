@@ -117,6 +117,8 @@ def require_unicode_scalars(value):
         if isinstance(item, str):
             if any(0xd800 <= ord(char) <= 0xdfff for char in item):
                 raise ValueError("invalid catalog Unicode string")
+        elif isinstance(item, float) and not math.isfinite(item):
+            raise ValueError("nonfinite catalog number")
         elif isinstance(item, dict):
             pending.append(chain(reversed(item.values()), reversed(item)))
         elif isinstance(item, list):
