@@ -1650,17 +1650,29 @@ static void move_wide_constants(void) {
     const uint16_t samples[] = {0, UINT16_MAX, 1, 0x8001};
     for (unsigned bits = 32; bits <= 64; bits += 32) {
         unsigned cases = 1u << (bits / 8);
-        for (unsigned pattern = 0; pattern < cases; ++pattern) {
+        for (unsigned pattern = 0; pattern < cases + 2 * bits; ++pattern) {
             uint64_t value = 0;
+            if (pattern < cases) {
+                for (unsigned lane = 0; lane < bits / 16; ++lane) {
+                    uint16_t part = samples[(pattern >> (2 * lane)) & 3];
+                    value |= (uint64_t)part << (16 * lane);
+                }
+            } else {
+                /* Walking one and walking zero cover every immediate bit
+                 * in every lane, including bits absent from the samples. */
+                unsigned index = pattern - cases;
+                value = UINT64_C(1) << (index / 2);
+                if (index & 1) value ^= UINT64_MAX >> (64 - bits);
+            }
             unsigned zeros = 0, ones = 0;
             for (unsigned lane = 0; lane < bits / 16; ++lane) {
-                uint16_t part = samples[(pattern >> (2 * lane)) & 3];
-                value |= (uint64_t)part << (16 * lane);
+                uint16_t part = (uint16_t)(value >> (16 * lane));
                 zeros += part == 0;
                 ones += part == UINT16_MAX;
             }
             unsigned moves = bits / 16 - (zeros > ones ? zeros : ones);
             if (!moves) moves = 1;
+            if (pattern >= cases) assert(moves == 1);
             UsirProgram p;
             usir_program_init(&p);
             finish(&p, constant(&p, usir_type_integer(bits), value));
