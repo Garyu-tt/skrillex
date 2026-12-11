@@ -93,6 +93,19 @@ class A64Tests(unittest.TestCase):
                 self.assertEqual(result, inventory(doc, {}))
         self.assertEqual(inventory(fixture(), {}), expected)
 
+    def test_invalid_root_selection_precedes_malformed_children(self):
+        valid = fixture()["instructions"][0]
+        poisoned = dict(valid, children=[{"_type": "not_an_A64_node"}])
+        wrong = dict(poisoned, read_width=31)
+        cases = ([poisoned, valid], [valid, poisoned], [poisoned, poisoned],
+                 [wrong], [wrong, valid], [valid, wrong])
+        for roots in cases:
+            with self.subTest(widths=[r["read_width"] for r in roots]):
+                with self.assertRaisesRegex(ValueError, "expected exactly one 32-bit A64 root"):
+                    inventory(dict(fixture(), instructions=roots), {})
+        with self.assertRaisesRegex(ValueError, "unknown instruction node: not_an_A64_node"):
+            inventory(dict(fixture(), instructions=[poisoned]), {})
+
     def test_bad_root(self):
         data=fixture()
         data["instructions"][0]["name"]="A32"
