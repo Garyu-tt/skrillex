@@ -28,11 +28,18 @@ def main():
     p.add_argument("raw", type=Path)
     p.add_argument("output", type=Path)
     a = p.parse_args()
-    if a.raw.resolve() == a.output.resolve():
-        p.error("input and output must differ")
     try:
+        if a.raw.resolve() == a.output.resolve():
+            raise ValueError("input and output must differ")
+        # resolve() detects symlinks, but not two hard links to one file.
+        try:
+            same_file = a.raw.samefile(a.output)
+        except FileNotFoundError:
+            same_file = False
+        if same_file:
+            raise ValueError("input and output must differ")
         a.output.write_bytes(pack(a.raw.read_bytes()))
-    except ValueError as e:
+    except (ValueError, OSError) as e:
         p.error(str(e))
 
 if __name__ == "__main__":
