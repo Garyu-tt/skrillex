@@ -868,4 +868,37 @@ static void flag_control_fixture(void){
  }
  image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();cmc_fixture();flag_control_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* CMC must feed the complemented carry into the next ADC/SBB, not just update a flag. */
+static void cmc_adc_sbb_fixture(void){
+ uint8_t code[3];image=code;base=0x400000;size=sizeof code;
+ for(unsigned sub=0;sub<2;sub++)for(unsigned seed=0;seed<2;seed++)
+ for(unsigned a=0;a<256;a++)for(unsigned b=0;b<256;b++){
+  code[0]=0xf5;code[1]=sub?0x1c:0x14;code[2]=(uint8_t)b;
+  for(unsigned j=0;j<8;j++)r[j]=0x13579b00u+j*0x10100u;
+  r[0]|=a;uint32_t expected[8];memcpy(expected,r,sizeof expected);
+  cflag=seed;zflag=a&1;sflag=a>>1&1;oflag=b&1;pflag=b>>1&1;aflag=b>>2&1;dflag=(a^b)&1;
+  unsigned carry=seed^1u,dir=dflag,old_steps=steps,old_trace=trace_count;
+  unsigned cmc_flags=carry|(zflag<<1)|(sflag<<2)|(oflag<<3);
+  ip=base;fault=0;
+  assert(step()&&!fault&&ip==base+1&&cflag==carry&&!memcmp(r,expected,sizeof expected));
+  assert(steps==old_steps+1&&trace_count==old_trace+1);
+  const TraceEntry *first=&trace_ring[old_trace%TRACE_LEN];
+  assert(first->from==base&&first->to==base+1&&first->op==0xf5&&first->flags==cmc_flags);
+  int math=sub?(int)a-(int)b-(int)carry:(int)a+(int)b+(int)carry;
+  unsigned low=(unsigned)math&255u,cf=sub?math<0:math>255;
+  int sa=(int)a-(a>=128?256:0),sb=(int)b-(b>=128?256:0);
+  int signed_math=sub?sa-sb-(int)carry:sa+sb+(int)carry;
+  unsigned of=signed_math< -128||signed_math>127;
+  unsigned af=sub?(a&15)<(b&15)+carry:(a&15)+(b&15)+carry>15;
+  unsigned ones=0;for(unsigned j=0;j<8;j++)ones+=low>>j&1;
+  expected[0]=(expected[0]&0xffffff00u)|low;
+  assert(step()&&!fault&&ip==base+3&&!memcmp(r,expected,sizeof expected));
+  assert(cflag==cf&&zflag==!low&&sflag==(low>>7)&&oflag==of&&pflag==(ones%2==0)&&aflag==af&&dflag==dir);
+  assert(steps==old_steps+2&&trace_count==old_trace+2);
+  const TraceEntry *last=&trace_ring[(old_trace+1)%TRACE_LEN];
+  assert(last->from==base+1&&last->to==base+3&&last->op==code[1]&&last->flags==(cf|((!low)<<1)|((low>>7)<<2)|(of<<3)));
+  assert(code[0]==0xf5&&code[1]==(sub?0x1c:0x14)&&code[2]==b);
+ }
+ image=NULL;size=0;fault=0;dflag=0;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();cmc_fixture();flag_control_fixture();cmc_adc_sbb_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
