@@ -820,6 +820,21 @@ static void rep_scas_restart_fixture(void){
  free(stack);image=stack=NULL;size=0;fault=0;
 }
 /* NEG word/dword arithmetic oracle; decoder and memory are separate contracts. */
+/* Native x86-64 NEG result and all six defined arithmetic flags, independent
+ * of the graph subtraction and software parity oracle. No host flags are set
+ * by the test, and DF preservation remains checked by the portable fixture. */
+#if defined(__x86_64__) && defined(__GNUC__)
+static void native_neg_check(unsigned width,uint32_t a,uint32_t got){
+ uint32_t native=a;unsigned ax;unsigned char overflow;
+ if(width==16){
+  __asm__ volatile("negw %w[v]\n\tlahf\n\tseto %[of]" : [v] "+r"(native), "=&a"(ax), [of] "=qm"(overflow) : : "cc");
+ }else{
+  __asm__ volatile("negl %k[v]\n\tlahf\n\tseto %[of]" : [v] "+r"(native), "=&a"(ax), [of] "=qm"(overflow) : : "cc");
+ }
+ unsigned flags=(ax>>8)&255u;
+ assert(got==native&&cflag==(flags&1u)&&pflag==((flags>>2)&1u)&&aflag==((flags>>4)&1u)&&zflag==((flags>>6)&1u)&&sflag==((flags>>7)&1u)&&oflag==overflow);
+}
+#endif
 static void neg_wide_case(unsigned width,uint32_t a,unsigned seed){
  uint32_t mask=width==16?UINT32_C(0xffff):UINT32_MAX,sign=UINT32_C(1)<<(width-1);
  uint32_t expected=(0u-a)&mask;unsigned ones=0;
@@ -827,6 +842,9 @@ static void neg_wide_case(unsigned width,uint32_t a,unsigned seed){
  cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
  uint32_t got=width==16?alu16(5,0xabcd0000u,a|0x76540000u):alu(5,0,a);
  assert(got==expected&&cflag==(a!=0)&&zflag==(expected==0)&&sflag==!!(expected&sign)&&oflag==(a==sign)&&pflag==!(ones&1)&&aflag==((a&15)!=0)&&dflag==(seed>>6&1));
+#if defined(__x86_64__) && defined(__GNUC__)
+ native_neg_check(width,a,got);
+#endif
 }
 static void neg_wide_arithmetic_fixture(void){
  unsigned old[]={cflag,zflag,sflag,oflag,pflag,aflag,dflag};
