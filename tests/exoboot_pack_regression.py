@@ -72,4 +72,41 @@ with tempfile.TemporaryDirectory() as tmp:
     with patch.object(sys, "argv", [spec.origin, str(source), str(target)]):
         m.main()
     assert target.read_bytes() == expected
+# A buffered writer may report a full write and still fail on context exit.
+with tempfile.TemporaryDirectory() as tmp:
+    source, target = Path(tmp) / "raw.bin", Path(tmp) / "new.bin"
+    source.write_bytes(raw)
+    expected = m.pack(raw)
+    real_open = Path.open
+    for phase in ("write", "close"):
+        writer = Mock()
+        writer.write.return_value = len(expected)
+        context = MagicMock()
+        context.__enter__.return_value = writer
+        diagnostic = "synthetic output " + phase + " failure"
+        if phase == "write":
+            writer.write.side_effect = OSError(diagnostic)
+        else:
+            context.__exit__.side_effect = OSError(diagnostic)
+        def injected_open(path, mode, *args, **kwargs):
+            if path == target:
+                assert mode == "xb"
+                return context
+            return real_open(path, mode, *args, **kwargs)
+        stderr = io.StringIO()
+        with patch.object(Path, "open", injected_open), patch.object(sys, "argv", [spec.origin, str(source), str(target)]), redirect_stderr(stderr):
+            try:
+                m.main()
+            except SystemExit as exc:
+                assert exc.code == 2 and diagnostic in stderr.getvalue()
+            else:
+                raise AssertionError(phase + " failure reported success")
+        writer.write.assert_called_once_with(expected)
+        context.__exit__.assert_called_once()
+        assert source.read_bytes() == raw
+    # The injected writers did not create an artifact; retry a real fresh path.
+    assert not target.exists()
+    with patch.object(sys, "argv", [spec.origin, str(source), str(target)]):
+        m.main()
+    assert target.read_bytes() == expected
 print("Exoboot launcher packaging: PASS")
