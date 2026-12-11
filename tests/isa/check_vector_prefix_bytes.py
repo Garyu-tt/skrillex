@@ -129,6 +129,11 @@ def verify(forms):
         # Validate the normalized declaration even for scalar/LIG forms. Do not
         # equate unspecified or normalized XED length with physical L/L' bits.
         for _, pattern in rows:
+            w_aliases = {value for token, value in (("W0", 0), ("W1", 1),
+                         ("norexw_prefix", 0), ("rexw_prefix", 1))
+                         if token in pattern["tokens"]}
+            if len(w_aliases) > 1 or pattern["explicit_xed_w"] != next(iter(w_aliases), None):
+                raise ValueError(f"{asm}: inconsistent explicit XED W")
             declared = {i for i, token in enumerate(("VL128", "VL256", "VL512"))
                         if token in pattern["tokens"]}
             if len(declared) > 1 or pattern["explicit_xed_vl"] != next(iter(declared), None):

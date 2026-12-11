@@ -19,6 +19,8 @@ def synthetic_forms():
             continue
         seen.add(key)
         tokens = [marker, ("VL128", "VL256", "VL512")[vl]]
+        if w is not None:
+            tokens.append(f"W{w}")
         forms.append({"iclass": name, "id": str(len(forms)), "patterns": [{
             "tokens": tokens, "modrm_domains": {"MOD": [0 if memory else 3]},
             "explicit_xed_w": w, "encoded_pp": pp[name], "explicit_xed_vl": vl}]})
@@ -107,6 +109,44 @@ class VectorOutputTest(unittest.TestCase):
             with redirect_stdout(out):
                 verify(control)
             self.assertEqual(out.getvalue(), good.getvalue())
+        retry = StringIO()
+        with redirect_stdout(retry):
+            verify(forms)
+        self.assertEqual(retry.getvalue(), good.getvalue())
+
+
+    def test_explicit_w_alias_metadata(self):
+        from copy import deepcopy
+
+        forms = synthetic_forms()
+        good = StringIO()
+        with redirect_stdout(good):
+            verify(forms)
+        aliases = ("norexw_prefix", "rexw_prefix")
+        for i, row in enumerate(forms):
+            original = row["patterns"][0]
+            w = original["explicit_xed_w"]
+            if w is None:
+                w = int("EVV" in original["tokens"] and row["iclass"] in ("VADDPD", "VADDSD"))
+            for declared in ([], [f"W{1-w}"], [f"W{w}", aliases[1-w]]):
+                with self.subTest(form=row["id"], declared=declared):
+                    changed = deepcopy(forms)
+                    pattern = changed[i]["patterns"][0]
+                    pattern["tokens"] = [t for t in pattern["tokens"] if t not in ("W0", "W1", *aliases)] + declared
+                    pattern["explicit_xed_w"] = w
+                    bad = StringIO()
+                    with redirect_stdout(bad), self.assertRaisesRegex(ValueError, "inconsistent explicit XED W"):
+                        verify(changed)
+                    self.assertEqual(bad.getvalue(), "")
+            for declared in ([f"W{w}"], [aliases[w]], [f"W{w}", aliases[w]]):
+                control = deepcopy(forms)
+                pattern = control[i]["patterns"][0]
+                pattern["tokens"] = [t for t in pattern["tokens"] if t not in ("W0", "W1", *aliases)] + declared
+                pattern["explicit_xed_w"] = w
+                out = StringIO()
+                with redirect_stdout(out):
+                    verify(control)
+                self.assertEqual(out.getvalue(), good.getvalue())
         retry = StringIO()
         with redirect_stdout(retry):
             verify(forms)
