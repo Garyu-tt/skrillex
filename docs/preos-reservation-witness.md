@@ -8,6 +8,8 @@ Native Hekate boot stays the default, with no Skrillex allocation or guest-visib
 
 First run synthetic host tests with disjoint and overlapping intervals, zero lengths, address overflow, incompatible versions and alignment failures. Validate ranges without overflowing end-address arithmetic; account separately for runtime code/data, page tables, stacks, handoff buffers, guest allocations and platform-reserved regions. No fallback allocation over unknown memory. Treat unsupported capability or ownership as a refusal before guest entry.
 
+Bind the reservation evidence to the exact authorized launch context: map producer and format/version, launch identity, board/profile and pinned build identifiers. Preserve the original map and the independently observed readback; compare them before guest entry and again at B5. If ownership changes or cannot be established, invalidate the prior qualification; do not reuse a cached map or infer permission from valid addresses. This is an evidence requirement, not a new handoff ABI.
+
 ## Evidence matrix
 
 | ID | Witness case | Acceptance evidence | Status |
@@ -18,5 +20,6 @@ First run synthetic host tests with disjoint and overlapping intervals, zero len
 | B4 | Unsupported exception level or interrupt ownership | Refusal before resident entry; record actual state and explicit error, no privileged fallback or guessed map. | NOT RUN |
 | B5 | Resident entry and ownership readback | With separate permission, witness entry on target, compare observed reservation and guest-visible map, verify protected-region negative controls in a disposable guest. | NOT RUN |
 | B6 | Abort and native recovery | Stop before uncertain writes or handoff; use existing recovery route, confirm disabled profile boots as baseline. No automatic reset-loop or irreversible storage change. | NOT RUN |
+| B7 | Stale or mismatched reservation map | In synthetic fixtures, keep ranges valid and disjoint while substituting a map from a previous launch, different board/profile or incompatible runtime build. Refuse resident entry; a matching address layout does not establish current ownership. Reacquire the authoritative map and repeat preflight before any new entry. | NOT RUN |
 
 Use a separate lab SD and preserve known-good recovery media. Hardware tests require explicit permission and independent witness; do not run destructive probes on the installed system. If entry fails, record last completed phase and preserve diagnostic evidence. No arbitrary ISO, Horizon service, unchanged Arch or complete ISA claim follows from a parser test, a host NRO, QEMU, or an isolated memory-map check. A later end-to-end guest gate is separate. Rollback: revert this documentation commit; for a future approved lab run restore the pinned native-only profile and verify original recovery.
