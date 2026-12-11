@@ -99,4 +99,46 @@ with tempfile.TemporaryDirectory() as tmp:
     with patch.object(sys,'argv',[spec.origin,str(src),str(dst)]):
         m.main()
     assert dst.read_bytes()==expected
+# Filesystem failures must be controlled CLI errors, not Python tracebacks.
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    src = root / "raw.bin"
+    dst = root / "packed.bin"
+    directory = root / "directory"
+    directory.mkdir()
+    src.write_bytes(raw)
+    dst.write_bytes(b"existing output")
+    for source, output, diagnostic in (
+        (root / "missing.bin", dst, "cannot read raw launcher"),
+        (directory, dst, "cannot read raw launcher"),
+        (src, directory, "cannot write packed launcher"),
+        (src, root / "missing-parent" / "packed.bin", "cannot write packed launcher"),
+    ):
+        result = subprocess.run([sys.executable, spec.origin, str(source), str(output)],
+                                capture_output=True, text=True, timeout=10)
+        assert result.returncode == 2, result.stderr
+        assert result.stdout == "" and diagnostic in result.stderr, result.stderr
+        assert "Traceback (most recent call last)" not in result.stderr
+        assert src.read_bytes() == raw and dst.read_bytes() == b"existing output"
+        assert list(directory.iterdir()) == []
+        assert not (root / "missing-parent").exists()
+        assert not (root / "missing.bin").exists()
+# Inspection errors (including RuntimeError on older Python symlink resolution)
+# must be CLI refusals without touching either file.
+with tempfile.TemporaryDirectory() as tmp:
+    src, dst = Path(tmp)/'raw.bin', Path(tmp)/'packed.bin'
+    raw = bytes(range(17))
+    src.write_bytes(raw)
+    dst.write_bytes(b'existing output')
+    for exc in (OSError('inspect failure'), RuntimeError('inspect failure')):
+        stderr, stdout = io.StringIO(), io.StringIO()
+        with patch.object(sys,'argv',[spec.origin,str(src),str(dst)]), patch.object(Path,'resolve',side_effect=exc), redirect_stderr(stderr), redirect_stdout(stdout):
+            try:
+                m.main()
+            except SystemExit as e:
+                assert e.code == 2
+            else:
+                raise AssertionError('accepted inspection failure')
+        assert 'cannot inspect launcher paths' in stderr.getvalue() and not stdout.getvalue()
+        assert dst.read_bytes() == b'existing output' and src.read_bytes() == raw
 print("Exoboot launcher packaging: PASS")
