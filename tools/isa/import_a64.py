@@ -33,6 +33,9 @@ def fixed_bits(encodings):
     """Return necessary fixed opcode bits. Feature and operand predicates still apply."""
     mask = value = 0
     for encoding in encodings:
+        if (not isinstance(encoding, dict) or not isinstance(encoding.get("values"), list)
+                or any(not isinstance(field, dict) for field in encoding["values"])):
+            raise ValueError("invalid A64 encoding container")
         for field in encoding["values"]:
             start, width = field["range"]["start"], field["range"]["width"]
             pattern = field["value"]["value"]

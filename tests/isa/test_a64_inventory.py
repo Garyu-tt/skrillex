@@ -115,6 +115,26 @@ class A64Tests(unittest.TestCase):
                 inventory(doc, {})
         self.assertEqual(inventory(fixture(), {}), expected)
 
+    def test_encoding_values_must_be_lists_of_objects(self):
+        expected = inventory(fixture(), {})
+        bad = (False, 1, "", [], {}, {"values": None}, {"values": False},
+               {"values": 1}, {"values": ""}, {"values": {}},
+               {"values": [None]}, {"values": [1]}, {"values": ["field"]})
+        for encoding in bad:
+            with self.subTest(encoding=encoding), self.assertRaisesRegex(ValueError, "invalid A64 encoding container"):
+                fixed_bits([encoding])
+            for depth in range(3):
+                with self.subTest(encoding=encoding, depth=depth):
+                    doc = fixture()
+                    node = doc["instructions"][0]
+                    for _ in range(depth):
+                        node = node["children"][0]
+                    node["encoding"] = encoding
+                    with self.assertRaisesRegex(ValueError, "invalid A64 encoding container"):
+                        inventory(doc, {})
+        self.assertEqual(fixed_bits([{"values": []}]), {"mask": 0, "value": 0})
+        self.assertEqual(inventory(fixture(), {}), expected)
+
     def test_children_must_be_lists_of_objects(self):
         expected = inventory(fixture(), {})
         for depth in range(3):
