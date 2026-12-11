@@ -587,5 +587,48 @@ class VectorOutputTest(unittest.TestCase):
         self.assertEqual(len(good.getvalue().splitlines()), len(list(vectors())))
 
 
+    def test_modrm_domains_require_canonical_sorted_sets(self):
+        from copy import deepcopy
+        from check_vector_prefix_bytes import matches_modrm
+        from itertools import combinations
+
+        for field, limit in (("MOD", 3), ("REG", 7), ("RM", 7)):
+            for size in range(limit + 2):
+                for subset in combinations(range(limit + 1), size):
+                    domains = {"MOD": [0], "REG": [0], "RM": [0]}
+                    domains[field] = list(subset)
+                    for value in range(limit + 1):
+                        fields = {"MOD": 0, "REG": 0, "RM": 0}
+                        fields[field] = value
+                        self.assertEqual(matches_modrm(domains, fields), value in subset)
+                    if not subset:
+                        continue
+                    mutants = [list(subset) + [subset[0]]]
+                    if len(subset) > 1:
+                        mutants.append(list(reversed(subset)))
+                    for mutant in mutants:
+                        domains[field] = mutant
+                        fields[field] = subset[0]
+                        with self.assertRaisesRegex(ValueError, "noncanonical ModRM domain"):
+                            matches_modrm(domains, fields)
+
+        forms = synthetic_forms()
+        good = StringIO()
+        with redirect_stdout(good):
+            verify(forms)
+        for field in ("MOD", "REG", "RM"):
+            for mutant in ([0, 0], [1, 0]):
+                changed = deepcopy(forms)
+                changed[-1]["patterns"][0]["modrm_domains"][field] = mutant
+                bad = StringIO()
+                with redirect_stdout(bad), self.assertRaisesRegex(ValueError, "noncanonical ModRM domain"):
+                    verify(changed)
+                self.assertEqual(bad.getvalue(), "")
+        retry = StringIO()
+        with redirect_stdout(retry):
+            verify(forms)
+        self.assertEqual(retry.getvalue(), good.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
