@@ -18,7 +18,7 @@ def synthetic_forms():
         if key in seen:
             continue
         seen.add(key)
-        tokens = [marker, ("VL128", "VL256", "VL512")[vl]]
+        tokens = [marker, ("VL128", "VL256", "VL512")[vl], ("VNP", "V66", "VF3", "VF2")[pp[name]]]
         if w is not None:
             tokens.append(f"W{w}")
         forms.append({"iclass": name, "id": str(len(forms)), "patterns": [{
@@ -248,6 +248,33 @@ class VectorOutputTest(unittest.TestCase):
         with redirect_stdout(actual):
             verify(actual_style)
         self.assertEqual(len(actual.getvalue().splitlines()), len(list(vectors())))
+        retry = StringIO()
+        with redirect_stdout(retry):
+            verify(forms)
+        self.assertEqual(retry.getvalue(), good.getvalue())
+
+
+    def test_explicit_pp_metadata(self):
+        from copy import deepcopy
+
+        forms = synthetic_forms()
+        good = StringIO()
+        with redirect_stdout(good):
+            verify(forms)
+        aliases = ("VNP", "V66", "VF3", "VF2")
+        for i, row in enumerate(forms):
+            pp = row["patterns"][0]["encoded_pp"]
+            wrong = [alias for j, alias in enumerate(aliases) if j != pp]
+            for declared in ([], *([alias] for alias in wrong),
+                             *([aliases[pp], alias] for alias in wrong)):
+                with self.subTest(form=row["id"], declared=declared):
+                    changed = deepcopy(forms)
+                    pattern = changed[i]["patterns"][0]
+                    pattern["tokens"] = [t for t in pattern["tokens"] if t not in aliases] + declared
+                    bad = StringIO()
+                    with redirect_stdout(bad), self.assertRaisesRegex(ValueError, "inconsistent explicit XED pp"):
+                        verify(changed)
+                    self.assertEqual(bad.getvalue(), "")
         retry = StringIO()
         with redirect_stdout(retry):
             verify(forms)
