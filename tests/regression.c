@@ -983,9 +983,10 @@ static void x87_fimul_retire_fixture(void) {
                 assert(memcmp(&expected, &hardware, sizeof expected) == 0);
 #endif
                 for (unsigned top = 0; top < 8; ++top) {
-                    const unsigned patterns[] = {0x01, 0x83, 0x55, 0xff};
-                    for (unsigned p = 0; p < sizeof patterns / sizeof patterns[0]; ++p) {
-                        unsigned mask = ((patterns[p] << top) | (patterns[p] >> (8-top))) & 255u;
+                    /* Enumerate every physical tag mask with an occupied ST(0). */
+                    for (unsigned p = 0; p < 256; ++p) {
+                        if (!(p & (1u << top))) continue;
+                        unsigned mask = p;
                         fp_top = top;
                         fp_mask = mask;
                         for (unsigned j = 0; j < 8; ++j) fp[j] = (double)(j+1)*-0.25;
