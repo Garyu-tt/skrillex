@@ -1269,3 +1269,58 @@ class AluCatalogTests(unittest.TestCase):
                                 else:
                                     os.close(fd)
                         self.assertEqual(reader(path), expected)
+
+
+    def test_oracle_readers_release_descriptor_on_final_path_fault_and_decode(self):
+        import errno
+        import os
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from check_a64_alu_catalog import read_catalog_text, read_fixture_bytes
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'input'
+            for reader, stage in ((read_fixture_bytes, 'stat'),
+                                  (read_catalog_text, 'stat'),
+                                  (read_catalog_text, 'decode')):
+                with self.subTest(reader=reader.__name__, stage=stage):
+                    path.write_bytes(b'\xff' if stage == 'decode' else b'x' * 40)
+                    real_open, real_stat = os.open, Path.stat
+                    owned = []
+                    calls = 0
+                    failure = OSError(errno.EIO, 'final path stat fault')
+
+                    def opened(*args, **kwargs):
+                        fd = real_open(*args, **kwargs)
+                        owned.append(fd)
+                        return fd
+
+                    def inspected(target, *args, **kwargs):
+                        nonlocal calls
+                        calls += 1
+                        if stage == 'stat' and calls == 2:
+                            raise failure
+                        return real_stat(target, *args, **kwargs)
+
+                    try:
+                        with patch('os.open', side_effect=opened), patch.object(Path, 'stat', inspected):
+                            with self.assertRaises(OSError if stage == 'stat' else UnicodeDecodeError) as raised:
+                                reader(path)
+                            if stage == 'stat':
+                                self.assertIs(raised.exception, failure)
+                        self.assertEqual(calls, 2)
+                        self.assertEqual(len(owned), 1)
+                        with self.assertRaises(OSError) as closed:
+                            os.fstat(owned[0])
+                        self.assertEqual(closed.exception.errno, errno.EBADF)
+                    finally:
+                        for fd in owned:
+                            try:
+                                os.fstat(fd)
+                            except OSError as error:
+                                if error.errno != errno.EBADF:
+                                    raise
+                            else:
+                                os.close(fd)
+                    path.write_bytes(b'x' * 40)
+                    self.assertEqual(reader(path), b'x' * 40 if reader is read_fixture_bytes else 'x' * 40)
