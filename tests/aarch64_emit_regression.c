@@ -1346,6 +1346,71 @@ static void stateful_raise_fixture(void) {
     }
 }
 
+static void stateful_raise_store_retry_fixture(void) {
+    static const unsigned widths[] = {8, 16, 32, 64};
+    static const uint32_t codes[] = {0, 0xdeadbeef, UINT32_MAX};
+    const uint64_t value = UINT64_C(0x8877665544332211);
+    const uint64_t base = UINT64_C(0x1000);
+    for (unsigned address_bits = 32; address_bits <= 64; address_bits += 32) {
+        for (size_t w = 0; w < sizeof widths / sizeof widths[0]; ++w) {
+            const unsigned bytes = widths[w] / 8;
+            const size_t offset = 16 - bytes;
+            for (size_t c = 0; c < sizeof codes / sizeof codes[0]; ++c) {
+                UsirProgram program;
+                usir_program_init(&program);
+                UsirType address_type = usir_type_integer(address_bits);
+                UsirValue first = constant(&program, address_type, base);
+                UsirValue first_value = constant(&program, usir_type_integer(8), 0x5a);
+                UsirValue last = constant(&program, address_type, base + offset);
+                UsirValue last_value = constant(&program, usir_type_integer(widths[w]), value);
+                UsirValue first_inputs[2] = {first, first_value};
+                UsirValue last_inputs[2] = {last, last_value};
+                assert(first && first_value && last && last_value);
+                assert(usir_emit_effect(&program, USIR_OP_STORE, first_inputs, 2, 0, 0) == USIR_STATUS_OK);
+                assert(usir_emit_effect(&program, USIR_OP_STORE, last_inputs, 2, 0, 0) == USIR_STATUS_OK);
+                assert(usir_emit_effect(&program, USIR_OP_RAISE, NULL, 0, 0, codes[c]) == USIR_STATUS_OK);
+                size_t code_size;
+                uint8_t *code = emit_machine_code(&program, &code_size);
+                uint8_t reference_memory[17], expected[17];
+                memset(reference_memory, 0xa5, sizeof reference_memory);
+                memset(expected, 0xa5, sizeof expected);
+                UsirMachine reference = {.memory = reference_memory,
+                    .memory_base = base, .memory_size = 15,
+                    .exception = 123, .exited = 1, .next_pc = UINT64_MAX,
+                    .flags = 13, .defined_flags = 15, .registers = {0xaa}};
+#if defined(__aarch64__) && defined(__linux__)
+                uint8_t generated_memory[17];
+                memcpy(generated_memory, reference_memory, sizeof generated_memory);
+                UsirMachine generated = reference;
+                generated.memory = generated_memory;
+#endif
+                for (unsigned retry = 0; retry <= 1; ++retry) {
+                    reference.memory_size = 15 + retry;
+                    expected[0] = 0x5a;
+                    if (retry)
+                        for (unsigned byte = 0; byte < bytes; ++byte)
+                            expected[offset + byte] = (uint8_t)(value >> (byte * 8));
+                    UsirStatus status = retry ? USIR_STATUS_OK : USIR_STATUS_MEMORY_FAULT;
+                    assert(usir_execute(&program, &reference, NULL) == status);
+                    assert(reference.exception == (retry ? codes[c] : 0));
+                    assert(reference.exited == retry && reference.next_pc == UINT64_MAX);
+                    assert(reference.flags == 13 && reference.defined_flags == 15);
+                    assert(reference.registers[0] == 0xaa);
+                    assert(memcmp(reference_memory, expected, sizeof expected) == 0);
+#if defined(__aarch64__) && defined(__linux__)
+                    generated.memory_size = reference.memory_size;
+                    assert(execute_generated_machine(code, code_size, &generated) == status);
+                    assert_machine_state_equal(&generated, &reference);
+                    assert(memcmp(generated_memory, expected, sizeof expected) == 0);
+#endif
+                }
+                free(code);
+                usir_program_free(&program);
+            }
+        }
+    }
+}
+
 static void stateful_memory_fault_fixture(void) {
     typedef struct MemoryFaultCase {
         uint32_t address;
@@ -1683,6 +1748,7 @@ int main(void) {
     stateful_memory_constant_store_fixture();
     stateful_memory_fault_fixture();
     stateful_raise_fixture();
+    stateful_raise_store_retry_fixture();
     stateful_spill_fixture();
 #if defined(__aarch64__) && defined(__linux__)
     randomized_alu_fixture();
