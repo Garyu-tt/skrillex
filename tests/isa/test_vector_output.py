@@ -290,5 +290,39 @@ class VectorOutputTest(unittest.TestCase):
             self.assertEqual(out.getvalue(), good.getvalue())
 
 
+    def test_pattern_tokens_require_string_lists(self):
+        from copy import deepcopy
+        import json
+
+        forms = synthetic_forms()
+        good = StringIO()
+        with redirect_stdout(good):
+            verify(forms)
+        tokens = forms[-1]["patterns"][0]["tokens"]
+        # Keep the required W/VL/marker declarations in malformed containers;
+        # membership alone previously accepted these as equivalent evidence.
+        mutants = [" ".join(tokens), dict.fromkeys(tokens, True),
+                   tokens + [False], tokens + [1], tokens + [None],
+                   tokens + [{}], tokens + [[]], None, False, 0]
+        for mutant in mutants:
+            with self.subTest(mutant=repr(mutant)):
+                changed = deepcopy(forms)
+                changed[-1]["patterns"][0]["tokens"] = mutant
+                bad = StringIO()
+                with redirect_stdout(bad), self.assertRaisesRegex(ValueError, "invalid vector pattern tokens"):
+                    verify(json.loads(json.dumps(changed)))
+                self.assertEqual(bad.getvalue(), "")
+        changed = deepcopy(forms)
+        del changed[-1]["patterns"][0]["tokens"]
+        bad = StringIO()
+        with redirect_stdout(bad), self.assertRaisesRegex(ValueError, "invalid vector pattern tokens"):
+            verify(changed)
+        self.assertEqual(bad.getvalue(), "")
+        retry = StringIO()
+        with redirect_stdout(retry):
+            verify(forms)
+        self.assertEqual(retry.getvalue(), good.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
