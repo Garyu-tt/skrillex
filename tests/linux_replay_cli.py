@@ -98,6 +98,34 @@ def main():
                                    capture_output=True, timeout=30)
         assert empty_bus.returncode == 3 and empty_bus.stdout == bytes.fromhex("00 ff ff ff ff"), empty_bus
         assert b"stop=guest halted until an eligible interrupt" in empty_bus.stderr, empty_bus
+        # DLAB multiplexes divisor registers, not the transmit data or IER.
+        # Capture divisor bytes before clearing DLAB, then emit them via COM1.
+        # Re-enter DLAB after an ordinary IER write to prove independent state.
+        uart = image()
+        code = bytes.fromhex(
+            "ba fb 03 00 00 b0 80 ee "
+            "ba f8 03 00 00 b0 12 ee ec 88 c3 "
+            "ba f9 03 00 00 b0 34 ee ec 88 c1 "
+            "ba fb 03 00 00 b0 03 ee "
+            "ba f9 03 00 00 b0 05 ee "
+            "ba f8 03 00 00 88 d8 ee 88 c8 ee "
+            "ba f9 03 00 00 ec "
+            "ba f8 03 00 00 ee "
+            "ba fd 03 00 00 ec 88 c3 "
+            "ba fe 03 00 00 ec 88 c1 "
+            "ba f8 03 00 00 88 d8 ee 88 c8 ee "
+            "ba fb 03 00 00 b0 83 ee "
+            "ba f8 03 00 00 ec 88 c3 "
+            "ba f9 03 00 00 ec 88 c1 "
+            "ba fb 03 00 00 b0 03 ee "
+            "ba f8 03 00 00 88 d8 ee 88 c8 ee f4")
+        uart[3072:3072 + len(code)] = code
+        kernel.write_bytes(uart)
+        serial = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
+                                capture_output=True, timeout=30)
+        assert serial.returncode == 3, serial
+        assert serial.stdout == bytes.fromhex("12 34 05 60 b0 12 34"), serial
+        assert b"stop=guest halted until an eligible interrupt" in serial.stderr, serial
         # Unrelated ports remain fail-closed.
         unknown_port = image()
         unknown_port[3072:3078] = bytes.fromhex("ba 34 12 00 00 ec")
