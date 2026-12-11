@@ -43,6 +43,42 @@ class A64Tests(unittest.TestCase):
                 self.assertEqual(row["target_state"], expected)
                 self.assertEqual(row["id"], inventory(doc, {})["forms"][0]["id"])
 
+    def test_inherited_profile_conditions_do_not_leak_across_siblings(self):
+        from copy import deepcopy
+        def feature(name):
+            return {"_type": "AST.Function", "name": "IsFeatureImplemented",
+                    "arguments": [{"_type": "AST.Identifier", "value": "FEAT_" + name}]}
+        root_condition, group_condition, leaf_condition = map(feature, ("ROOT", "GROUP", "LEAF"))
+        def leaf(name, condition=None):
+            return {"_type": "Instruction.Instruction", "name": name, "condition": condition}
+        group = {"_type": "Instruction.InstructionGroup", "name": "g", "condition": group_condition,
+                 "children": [leaf("a", leaf_condition), leaf("b")]}
+        root = {"_type": "Instruction.InstructionSet", "name": "A64", "read_width": 32,
+                "condition": root_condition, "children": [group, leaf("c")]}
+        doc = {"_type": "Instruction.Instructions", "instructions": [root]}
+        original = deepcopy(doc)
+        required = {"a": [root_condition, group_condition, leaf_condition],
+                    "b": [root_condition, group_condition], "c": [root_condition]}
+        baseline = {row["path"][-1]: row for row in inventory(doc, {})["forms"]}
+        for bits in range(8):
+            excluded = [name for i, name in enumerate(("ROOT", "GROUP", "LEAF")) if bits & (1 << i)]
+            profile = {"capability_policy": {"excluded": excluded}}
+            for reverse in (False, True):
+                candidate = deepcopy(doc)
+                if reverse:
+                    candidate["instructions"][0]["children"].reverse()
+                    candidate["instructions"][0]["children"][1]["children"].reverse()
+                rows = {row["path"][-1]: row for row in inventory(candidate, profile)["forms"]}
+                self.assertEqual(set(rows), set(required))
+                for name, conditions in required.items():
+                    with self.subTest(bits=bits, reverse=reverse, name=name):
+                        expected = "excluded" if any(c["arguments"][0]["value"][5:] in excluded
+                                                     for c in conditions) else "unclassified"
+                        self.assertEqual(rows[name], dict(baseline[name], conditions=conditions,
+                                                         target_state=expected))
+                self.assertEqual(doc, original)
+        self.assertEqual(inventory(doc, {})["forms"], sorted(baseline.values(), key=lambda row: row["id"]))
+
     def test_fixed_bits_use_lsb_ranges_and_skip_advisory_bits(self):
         def encoding(start, bits, advisory):
             return {"values": [{"range": {"start": start, "width": len(bits)},
