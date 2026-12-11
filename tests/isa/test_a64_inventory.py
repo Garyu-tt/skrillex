@@ -1387,3 +1387,83 @@ class AluCatalogTests(unittest.TestCase):
                                     os.close(fd)
                         path.write_bytes(b'x' * 40)
                         self.assertEqual(reader(path), expected)
+
+    def test_oracle_readers_close_descriptor_on_post_read_refusal(self):
+        import errno
+        import os
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from check_a64_alu_catalog import read_catalog_text, read_fixture_bytes
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'input'
+            replacement = Path(directory) / 'replacement'
+            for reader, expected in ((read_fixture_bytes, b'x' * 40),
+                                     (read_catalog_text, 'x' * 40)):
+                for stage in ('short-read', 'descriptor-change', 'path-change'):
+                    with self.subTest(reader=reader.__name__, stage=stage):
+                        path.write_bytes(b'x' * 40)
+                        replacement.write_bytes(b'y' * 41)
+                        real_open, real_fdopen, real_stat, real_fstat = (
+                            os.open, os.fdopen, Path.stat, os.fstat)
+                        owned = []
+                        reads = []
+                        inspections = 0
+                        path_inspections = 0
+
+                        def opened(*args, **kwargs):
+                            fd = real_open(*args, **kwargs)
+                            owned.append(fd)
+                            return fd
+
+                        def wrapped(*args, **kwargs):
+                            stream = real_fdopen(*args, **kwargs)
+                            class Reader:
+                                def __enter__(self):
+                                    stream.__enter__()
+                                    return self
+                                def __exit__(self, *exc):
+                                    return stream.__exit__(*exc)
+                                def read(self, limit):
+                                    data = stream.read(limit)
+                                    reads.append(len(data))
+                                    return data[:-1] if stage == 'short-read' else data
+                            return Reader()
+
+                        def inspected(fd):
+                            nonlocal inspections
+                            inspections += 1
+                            if stage == 'descriptor-change' and inspections == 2:
+                                return real_stat(replacement)
+                            return real_fstat(fd)
+
+                        def path_stat(target, *args, **kwargs):
+                            nonlocal path_inspections
+                            if target == path:
+                                path_inspections += 1
+                                if stage == 'path-change' and path_inspections == 2:
+                                    return real_stat(replacement)
+                            return real_stat(target, *args, **kwargs)
+
+                        try:
+                            with patch('os.open', side_effect=opened), \
+                                    patch('os.fdopen', side_effect=wrapped), \
+                                    patch('os.fstat', side_effect=inspected), \
+                                    patch.object(Path, 'stat', path_stat):
+                                with self.assertRaisesRegex(ValueError, 'changed during read'):
+                                    reader(path)
+                            self.assertEqual(reads, [40])
+                            self.assertEqual(len(owned), 1)
+                            with self.assertRaises(OSError) as closed:
+                                real_fstat(owned[0])
+                            self.assertEqual(closed.exception.errno, errno.EBADF)
+                        finally:
+                            for fd in owned:
+                                try:
+                                    real_fstat(fd)
+                                except OSError as error:
+                                    if error.errno != errno.EBADF:
+                                        raise
+                                else:
+                                    os.close(fd)
+                        self.assertEqual(reader(path), expected)
