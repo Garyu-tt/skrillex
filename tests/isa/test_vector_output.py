@@ -153,5 +153,34 @@ class VectorOutputTest(unittest.TestCase):
         self.assertEqual(retry.getvalue(), good.getvalue())
 
 
+    def test_numeric_selector_types_are_exact(self):
+        from copy import deepcopy
+
+        forms = synthetic_forms()
+        good = StringIO()
+        with redirect_stdout(good):
+            verify(forms)
+        for i, row in enumerate(forms):
+            for key in ("explicit_xed_w", "encoded_pp", "explicit_xed_vl"):
+                original = row["patterns"][0][key]
+                if original is None:
+                    continue
+                alternatives = [float(original)]
+                if original in (0, 1):
+                    alternatives.append(bool(original))
+                for value in alternatives:
+                    with self.subTest(form=row["id"], key=key, value=value):
+                        changed = deepcopy(forms)
+                        changed[i]["patterns"][0][key] = value
+                        bad = StringIO()
+                        with redirect_stdout(bad), self.assertRaisesRegex(ValueError, "invalid catalog selector type"):
+                            verify(changed)
+                        self.assertEqual(bad.getvalue(), "")
+        retry = StringIO()
+        with redirect_stdout(retry):
+            verify(forms)
+        self.assertEqual(retry.getvalue(), good.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
