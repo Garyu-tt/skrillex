@@ -674,5 +674,53 @@ class VectorOutputTest(unittest.TestCase):
             self.assertEqual(retry.getvalue(), good.getvalue())
 
 
+    def test_every_single_bit_change_in_fixed_slots(self):
+        from pathlib import Path
+        from unittest.mock import patch
+
+        forms = synthetic_forms()
+        cases = list(vectors())
+        original_read = Path.read_bytes
+        captured = []
+
+        def capture(path):
+            data = original_read(path)
+            captured.append(data)
+            return data
+
+        good = StringIO()
+        with patch.object(Path, "read_bytes", capture), redirect_stdout(good):
+            verify(forms)
+        self.assertEqual(len(captured), 1)
+        blob = captured[0]
+        self.assertEqual(len(blob), 16 * len(cases))
+        self.assertEqual(len(good.getvalue().splitlines()), len(cases))
+        # Assemble once with real tools, then mutate the actual binary at the
+        # read boundary. C4 VEX ADD alone has an ignored W bit; the synthetic
+        # forms deliberately have no explicit W predicate for those cases.
+        for index, case in enumerate(cases):
+            _, _, name, _, _, prefix, _, _, expected_w = case
+            for byte in range(16):
+                for bit in range(8):
+                    with self.subTest(case=index, byte=byte, bit=bit):
+                        changed = bytearray(blob)
+                        changed[index * 16 + byte] ^= 1 << bit
+                        out = StringIO()
+                        with patch("check_vector_prefix_bytes.subprocess.run"), \
+                             patch.object(Path, "read_bytes", return_value=bytes(changed)), \
+                             redirect_stdout(out):
+                            if prefix == 0xc4 and expected_w is None and byte == 2 and bit == 7:
+                                verify(forms)
+                                self.assertEqual(out.getvalue(), good.getvalue())
+                            else:
+                                with self.assertRaises(ValueError):
+                                    verify(forms)
+                                self.assertEqual(out.getvalue(), "")
+        retry = StringIO()
+        with redirect_stdout(retry):
+            verify(forms)
+        self.assertEqual(retry.getvalue(), good.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
