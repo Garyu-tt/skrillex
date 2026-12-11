@@ -157,6 +157,7 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
     print(valid.stdout, end="")
     if not next_service:
         assert "Entry indirect call:" not in valid.stdout
+        assert "Entry runtime query:" not in valid.stdout
     if map_only or large_arena:
         assert "6 regions, 2682880/2682880 bytes, entry 0x11000 RX" in valid.stdout
     if first_entry and not extended_entry:
@@ -198,7 +199,10 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
         if next_service:
             assert valid.stdout.count("Entry indirect call:") == 1
             assert valid.stdout.count("Entry indirect call: R15=0x0 offset=0x48 target unavailable") == 1
-            assert valid.stdout.index(stop) < valid.stdout.index("Entry indirect call:")
+            request = "Entry runtime query: SecureBoot global GUID size=0 attrs_arg=null data_arg=null (not dispatched)"
+            assert [line for line in valid.stdout.splitlines()
+                    if line.startswith("Entry runtime query:")] == [request]
+            assert valid.stdout.index(stop) < valid.stdout.index("Entry indirect call:") < valid.stdout.index(request)
             assert valid.stdout.count(returned) == 1
             assert valid.stdout.count(pool_freed) == 1
             assert valid.stdout.index(second_pool) < valid.stdout.index(returned)
@@ -253,7 +257,7 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
             print(result.stdout, end="")
             assert result.returncode == 1 and reason in result.stdout
             for marker in (
-                "Signature verification OK", "Entry stop:", "Entry indirect call:",
+                "Signature verification OK", "Entry stop:", "Entry indirect call:", "Entry runtime query:",
                 "OpenProtocol dispatched:", "OpenProtocol stopped", "no ConsoleIn",
                 "Exact arena ownership verified:", "AllocatePages returned:",
                 "AllocatePool returned:", "GetMemoryMap returned:",

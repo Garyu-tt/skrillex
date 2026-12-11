@@ -41,6 +41,30 @@ static uint64_t observed_le(const uint8_t *bytes, unsigned size) {
     return value;
 }
 
+/* This fixture reports matching request bytes only. It never dispatches
+   GetVariable or supplies trust state when RuntimeServices is missing. */
+static void observe_secure_boot_query(const SkrMachine *map, const SkrX64MmuConfig *paging,
+                                      const SkrX64SystemState *state) {
+    static const uint8_t name[]={'S',0,'e',0,'c',0,'u',0,'r',0,'e',0,'B',0,'o',0,'o',0,'t',0,0,0};
+    static const uint8_t global[]={
+        0x61,0xdf,0xe4,0x8b,0xca,0x93,0xd2,0x11,0xaa,0x0d,0,0xe0,0x98,3,0x2b,0x8c
+    };
+    uint8_t variable[sizeof name], guid[sizeof global], size[8], arg5[8];
+    /* The call operand faulted before entering the callee: the fifth
+       argument is after the caller's 32-byte home area, before any push. */
+    uint64_t rsp=state->registers[4];
+    if (rsp>UINT64_MAX-32 ||
+        !observe_span(map,paging,state->registers[1],sizeof variable,variable) ||
+        memcmp(variable,name,sizeof name) ||
+        !observe_span(map,paging,state->registers[2],sizeof guid,guid) ||
+        memcmp(guid,global,sizeof global) ||
+        !observe_span(map,paging,state->registers[9],sizeof size,size) ||
+        !observe_span(map,paging,rsp+32,sizeof arg5,arg5)) return;
+    printf("Entry runtime query: SecureBoot global GUID size=%" PRIu64 " attrs_arg=%s data_arg=%s (not dispatched)\n",
+           observed_le(size,sizeof size),state->registers[8]?"present":"null",
+           observed_le(arg5,sizeof arg5)?"present":"null");
+}
+
 /* The pinned reference profile provides read-only LoadedImage and one
    headless console error. Other requests stop before changing guest state. */
 #define SKR_REF_EFI_INVALID_PARAMETER UINT64_C(0x8000000000000002)
@@ -383,6 +407,8 @@ static int first_entry(SkrMachine *map, const SkrPe64Image *image,
                         printf(" target=0x%" PRIx64,observed_le(target,sizeof target));
                     else fputs(" target unavailable",stdout);
                     putchar('\n');
+                    if (!base && state.rip==result.guest_pc && !result.instructions)
+                        observe_secure_boot_query(map,&active,&state);
                 }
             }
             return 0;
