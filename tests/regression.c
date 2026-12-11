@@ -851,6 +851,17 @@ static void x87_fidiv_memory_fixture(void){
  memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
  memset(r,0,sizeof r);image=NULL;size=0;fault=0;
 }
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+/* Native word result and all six defined arithmetic flags; no DF change. */
+static void native_word_incdec(unsigned g,uint32_t input,unsigned carry,uint32_t *result,unsigned *flags){
+ uint16_t ax;unsigned char overflow;uint32_t v=input;
+ if(g) __asm__ volatile("btl $0,%[carry]\n\tdecw %w[value]\n\tseto %[of]\n\tlahf"
+  : [value] "+&r"(v),"=&a"(ax),[of] "=&q"(overflow):[carry] "r"(carry):"cc");
+ else __asm__ volatile("btl $0,%[carry]\n\tincw %w[value]\n\tseto %[of]\n\tlahf"
+  : [value] "+&r"(v),"=&a"(ax),[of] "=&q"(overflow):[carry] "r"(carry):"cc");
+ *result=v;*flags=((ax>>8)&0xd5u)|((unsigned)overflow<<11);
+}
+#endif
 /* 66 FF /0 and /1: word INC/DEC with CF preserved and precise refusal. */
 static void word_ff_incdec_fixture(void){
  const uint16_t values[]={0,1,0x000f,0x0010,0x7fff,0x8000,0xfffe,0xffff};
@@ -883,6 +894,13 @@ static void word_ff_incdec_fixture(void){
   unsigned parity=1;for(unsigned bit=0;bit<8;bit++)parity^=(v>>bit)&1u;
   assert(!memcmp(r,before,sizeof before)&&!memcmp(code,saved,sizeof code));
   assert(cflag==(seed&1)&&zflag==(v==0)&&sflag==(v>>15)&&oflag==(a==(g?0x8000:0x7fff))&&pflag==parity&&aflag==((a&15u)==(g?0u:15u))&&dflag==(seed>>6&1));
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+  uint32_t native_result;unsigned native_flags;
+  native_word_incdec(g,0xabcd0000u|a,seed&1,&native_result,&native_flags);
+  if(form<8)assert(r[form]==native_result);
+  else assert(((uint32_t)code[16]|((uint32_t)code[17]<<8))==(native_result&65535u));
+  assert(native_flags==(cflag|(pflag<<2)|(aflag<<4)|(zflag<<6)|(sflag<<7)|(oflag<<11)));
+#endif
   assert(steps==prior_steps+1&&trace_count==prior_trace+1);
   prior_ring[prior_trace%TRACE_LEN]=(TraceEntry){base,base+len,0xff,(seed&1)|(zflag<<1)|(sflag<<2)|(oflag<<3)};
   assert(!memcmp(trace_ring,prior_ring,sizeof prior_ring));
