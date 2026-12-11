@@ -94,6 +94,30 @@ class A64Tests(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 fixed_bits([parent, invalid])
 
+    def test_nested_node_identity_requires_string_kind_and_name(self):
+        expected = inventory(fixture(), {})
+        for depth in (1, 2):
+            for key, diagnostic in (("_type", "unknown instruction node"),
+                                    ("name", "invalid A64 node name")):
+                for value in (None, False, 1, [], {}):
+                    with self.subTest(depth=depth, key=key, value=value):
+                        doc = fixture()
+                        node = doc["instructions"][0]
+                        for _ in range(depth):
+                            node = node["children"][0]
+                        node[key] = value
+                        with self.assertRaisesRegex(ValueError, diagnostic):
+                            inventory(doc, {})
+                with self.subTest(depth=depth, key=key, missing=True):
+                    doc = fixture()
+                    node = doc["instructions"][0]
+                    for _ in range(depth):
+                        node = node["children"][0]
+                    del node[key]
+                    with self.assertRaisesRegex(ValueError, diagnostic):
+                        inventory(doc, {})
+        self.assertEqual(inventory(fixture(), {}), expected)
+
     def test_nested_node_names_must_be_strings(self):
         expected = inventory(fixture(), {})
         for depth in (1, 2):
