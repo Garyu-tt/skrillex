@@ -75,7 +75,9 @@ def inventory(document, profile):
         kind = node["_type"]
         if kind not in allowed:
             raise ValueError("unknown instruction node: " + kind)
-        name = node["name"]
+        name = node.get("name")
+        if not isinstance(name, str):
+            raise ValueError("invalid A64 node name")
         path = path + [name]
         if node.get("condition") is not None:
             constraints = constraints + [node["condition"]]
