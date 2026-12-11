@@ -42,6 +42,36 @@ static void path_matrix(void)
     assert(!skr_exoboot_machine_path(slot,SIZE_MAX,guarded+1));
     assert(!memcmp(guarded,expected,sizeof guarded));
 }
+/* The maximum-length alphabet matrix alone cannot catch a length-dependent
+ * validation error. Check every filename position at every shorter length. */
+static void shorter_alphabet_matrix(void)
+{
+    static const char root[]="skrillex/machines/";
+    static const char alphabet[]="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_";
+    const size_t prefix=sizeof root-1;
+    for(size_t len=1;len<60;++len){
+        uint8_t slot[SKR_EXOBOOT_SLOT_SIZE]="SKRHAND1", original[sizeof slot];
+        char guarded[SKR_EXOBOOT_PATH_CAP+2], expected[sizeof guarded];
+        const size_t n=prefix+len+4;
+        slot[8]=1;slot[12]=(uint8_t)n;
+        memcpy(slot+16,root,prefix);
+        memset(slot+16+prefix,'A',len);
+        memcpy(slot+16+prefix+len,".ini",4);
+        for(size_t pos=0;pos<len;++pos){
+            for(unsigned c=0;c<256;++c){
+                slot[16+prefix+pos]=(uint8_t)c;
+                memcpy(original,slot,sizeof slot);
+                memset(guarded,0xa5,sizeof guarded);memcpy(expected,guarded,sizeof guarded);
+                int ok=memchr(alphabet,(int)c,sizeof alphabet-1)!=NULL;
+                if(ok)memcpy(expected+1,slot+16,n+1);
+                assert(skr_exoboot_machine_path(slot,sizeof slot,guarded+1)==ok);
+                assert(!memcmp(guarded,expected,sizeof guarded));
+                assert(!memcmp(slot,original,sizeof slot));
+            }
+            slot[16+prefix+pos]='A';
+        }
+    }
+}
 static void header_matrix(void)
 {
     static const char name[]="skrillex/machines/arch-01.ini";
@@ -307,6 +337,7 @@ int main(void)
         assert(!memcmp(out,original,sizeof out));
     }
     path_matrix();
+    shorter_alphabet_matrix();
     header_matrix();
     fixed_path_matrix();
     length_span_matrix();
