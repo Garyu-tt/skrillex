@@ -632,6 +632,50 @@ class VectorOutputTest(unittest.TestCase):
         self.assertEqual(len(good.getvalue().splitlines()), len(list(vectors())))
 
 
+    def test_modrm_domain_preflight_includes_unselected_patterns(self):
+        from copy import deepcopy
+        from unittest.mock import patch
+
+        forms = synthetic_forms()
+        good = StringIO()
+        with redirect_stdout(good):
+            verify(forms)
+        unselected = deepcopy(forms[0])
+        unselected.update(id="unselected", iclass="OTHER")
+        pattern = unselected["patterns"][0]
+        baseline = deepcopy(pattern["modrm_domains"])
+        mutants = []
+        for field, limit in (("MOD", 3), ("REG", 7), ("RM", 7)):
+            for value in ([False], [0.0], [0, False], [0, 0.0], [0, -1],
+                          [0, limit + 1], [0, "0"], {}, "0", None):
+                domains = deepcopy(baseline)
+                domains[field] = value
+                mutants.append(domains)
+        mutants.extend(([], 0, "", True, {}))
+        for mutant in mutants:
+            with self.subTest(mutant=repr(mutant)):
+                pattern["modrm_domains"] = mutant
+                bad = StringIO()
+                with patch("check_vector_prefix_bytes.subprocess.run") as assembler:
+                    with redirect_stdout(bad), self.assertRaisesRegex(ValueError, "invalid ModRM domain"):
+                        verify(forms + [unselected])
+                    assembler.assert_not_called()
+                self.assertEqual(bad.getvalue(), "")
+        del pattern["modrm_domains"]
+        for marker in ("VV1", "EVV"):
+            pattern["tokens"] = [marker]
+            with patch("check_vector_prefix_bytes.subprocess.run") as assembler:
+                with self.assertRaisesRegex(ValueError, "missing ModRM domains"):
+                    verify(forms + [unselected])
+                assembler.assert_not_called()
+        for domains in (None, baseline):
+            pattern["modrm_domains"] = domains
+            retry = StringIO()
+            with redirect_stdout(retry):
+                verify(forms + [unselected])
+            self.assertEqual(retry.getvalue(), good.getvalue())
+
+
     def test_catalog_containers_fail_before_assembly(self):
         from unittest.mock import patch
 
