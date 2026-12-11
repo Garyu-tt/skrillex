@@ -31,9 +31,10 @@ def main():
     # explicitly to exercise every reg field, not just the assembler's /0.
     assembly += "".join(
         f" .byte 0x0f, {0x90 + cc}, {0x46 | (reg << 3)}, {16 * reg + cc}\n"
+        f" pushfq\n popq {8 * (16 * reg + cc + 1)}(%rdx)\n"
         for reg in range(8) for cc in range(16)
     )
-    assembly += " pushfq\n popq 8(%rdx)\n pushq %rax\n popfq\n ret\n.section .note.GNU-stack,\"\",@progbits\n"
+    assembly += " pushq %rax\n popfq\n ret\n.section .note.GNU-stack,\"\",@progbits\n"
     driver = r'''#include <stdio.h>
 extern void native_setcc(unsigned long flags, unsigned char *out, unsigned long *snapshots);
 int main(void) {
@@ -44,14 +45,16 @@ int main(void) {
             flags |= (unsigned long)((seed >> i) & 1u) << positions[i];
         unsigned char out[128];
         for (unsigned i = 0; i < sizeof out; ++i) out[i] = 0xff;
-        unsigned long snapshots[2];
+        unsigned long snapshots[129];
+        for (unsigned i = 0; i < 129; ++i) snapshots[i] = ~0ul;
         native_setcc(flags, out, snapshots);
         const unsigned long mask_flags = 0xcd5ul; /* ZF,SF,CF,OF,PF,AF,DF */
-        if ((snapshots[0] & mask_flags) != (flags & mask_flags) ||
-            (snapshots[1] & mask_flags) != (flags & mask_flags)) {
-            fprintf(stderr, "seed %u: requested %lx, before %lx, after %lx\n",
-                    seed, flags, snapshots[0], snapshots[1]);
-            return 1;
+        for (unsigned i = 0; i < 129; ++i) {
+            if ((snapshots[i] & mask_flags) != (flags & mask_flags)) {
+                fprintf(stderr, "seed %u, snapshot %u: requested %lx, actual %lx\n",
+                        seed, i, flags, snapshots[i]);
+                return 1;
+            }
         }
         for (unsigned reg = 0; reg < 8; ++reg) {
             unsigned mask = 0;
@@ -81,7 +84,7 @@ int main(void) {
         seed, reg = divmod(index, 8)
         if mask != expected[seed & 31]:
             raise SystemExit(f"seed {seed}, ModR/M.reg {reg}: native {mask:04x}, table {expected[seed & 31]:04x}")
-    print("SETcc native table: 16384 predicates and 256 flag snapshots PASS (128 flag combinations, 8 reg fields)")
+    print("SETcc native table: 16384 predicates and 16512 flag snapshots PASS (128 flag combinations, 8 reg fields)")
 
 
 if __name__ == "__main__":
