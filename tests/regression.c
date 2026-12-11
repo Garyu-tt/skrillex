@@ -823,33 +823,27 @@ static void rep_scas_restart_fixture(void){
  * The binary64 reference model refuses zero divisors instead of delivering
  * architectural x87 exceptions. Seed success and read-fault cases separately. */
 #if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
-/* Native differential for inputs that round-trip through x87 extended format
- * without NaN conversion or a denormal load. The host stack remains balanced. */
-static uint64_t native_x87_sign(uint64_t input,unsigned abs_op){
- double src,dst;uint64_t result;memcpy(&src,&input,sizeof src);
- if(abs_op)__asm__ volatile("fldl %1; fabs; fstpl %0" : "=m"(dst) : "m"(src) : "st");
- else __asm__ volatile("fldl %1; fchs; fstpl %0" : "=m"(dst) : "m"(src) : "st");
- memcpy(&result,&dst,sizeof result);return result;
-}
 /* Independently seed the architectural C1 bit, then observe it before
  * any store/pop can overwrite status. Restore the caller's FPU state. */
-static void native_x87_sign_c1(uint64_t input,unsigned abs_op,unsigned c1,unsigned top){
- double src;memcpy(&src,&input,sizeof src);
- _Alignas(16) unsigned char saved[512],probe[512];
+static uint64_t native_x87_sign_c1(uint64_t input,unsigned abs_op,unsigned c1,unsigned top){
+ double src,dst;uint64_t result;memcpy(&src,&input,sizeof src);
+ _Alignas(16) unsigned char saved[512],probe[512],post[512];
  uint16_t before,after,seed=(uint16_t)(c1<<9),topseed=(uint16_t)(((top+1u)&7u)<<11);
  #define SIGN_STATUS(insn) __asm__ volatile( \
   "fxsave (%[saved]); fninit; fxsave (%[probe]); " \
   "orw %w[topseed],2(%[probe]); fxrstor (%[probe]); fldl %[src]; fxsave (%[probe]); " \
   "andw $0xfdff,2(%[probe]); orw %w[seed],2(%[probe]); fxrstor (%[probe]); " \
-  "fnstsw %[before]; " insn "; fnstsw %[after]; fxrstor (%[saved])" \
-  : [before] "=m"(before),[after] "=m"(after) \
-  : [saved] "r"(saved),[probe] "r"(probe),[src] "m"(src),[seed] "r"(seed),[topseed] "r"(topseed) : "memory","cc","st")
+  "fnstsw %[before]; " insn "; fnstsw %[after]; fxsave (%[post]); fstpl %[dst]; fxrstor (%[saved])" \
+  : [before] "=m"(before),[after] "=m"(after),[dst] "=m"(dst) \
+  : [saved] "r"(saved),[probe] "r"(probe),[post] "r"(post),[src] "m"(src),[seed] "r"(seed),[topseed] "r"(topseed) : "memory","cc","st")
  if(abs_op)SIGN_STATUS("fabs");else SIGN_STATUS("fchs");
  #undef SIGN_STATUS
  assert((before&0x0200u)==seed);
  assert((before&0x3800u)==(top<<11));
  assert((after&0x0200u)==0);
  assert((after&0x3800u)==(before&0x3800u));
+ assert(probe[4]==(1u<<top)&&post[4]==probe[4]);
+ memcpy(&result,&dst,sizeof result);return result;
 }
 #endif
 static void x87_sign_fixture(void){
@@ -869,8 +863,7 @@ static void x87_sign_fixture(void){
 #if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
   if(magnitudes[i]==0|| (magnitudes[i]>=UINT64_C(0x0010000000000000)&&
       magnitudes[i]<=UINT64_C(0x7ff0000000000000))){
-   uint64_t native=native_x87_sign(magnitudes[i]|(neg?sign:0),op);
-   native_x87_sign_c1(magnitudes[i]|(neg?sign:0),op,c1,top);
+   uint64_t native=native_x87_sign_c1(magnitudes[i]|(neg?sign:0),op,c1,top);
    assert(expected[top]==native);
    expected[top]=native;
   }
