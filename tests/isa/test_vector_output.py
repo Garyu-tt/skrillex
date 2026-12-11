@@ -153,5 +153,42 @@ class VectorOutputTest(unittest.TestCase):
         self.assertEqual(retry.getvalue(), good.getvalue())
 
 
+    def test_every_fixture_refuses_corrupted_encoding_without_evidence(self):
+        from pathlib import Path
+        from unittest.mock import patch
+
+        forms = synthetic_forms()
+        good = StringIO()
+        with redirect_stdout(good):
+            verify(forms)
+        read_bytes = Path.read_bytes
+        for index, (_, _, _, _, _, prefix, _, _, w) in enumerate(vectors()):
+            opcode = {0xc5: 2, 0xc4: 3, 0x62: 4}[prefix]
+            payload = 1 if prefix == 0xc5 else 2
+            mutations = [(0, 1, "expected prefix"),
+                         (opcode, 1, "unexpected opcode or operand"),
+                         (opcode + 1, 1, "expected ModRM"),
+                         (payload, 8, "unexpected register extension or vvvv field"),
+                         (15, 1, "unexpected nonzero bytes after instruction")]
+            if w is not None:
+                mutations.append((opcode + 2, 1, "unexpected lane immediate"))
+            for offset, bit, diagnostic in mutations:
+                with self.subTest(case=index, offset=offset, bit=bit):
+                    def corrupt(path):
+                        data = bytearray(read_bytes(path))
+                        data[16 * index + offset] ^= bit
+                        return bytes(data)
+
+                    bad = StringIO()
+                    with patch.object(Path, "read_bytes", corrupt), redirect_stdout(bad):
+                        with self.assertRaisesRegex(ValueError, diagnostic):
+                            verify(forms)
+                    self.assertEqual(bad.getvalue(), "")
+        retry = StringIO()
+        with redirect_stdout(retry):
+            verify(forms)
+        self.assertEqual(retry.getvalue(), good.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
