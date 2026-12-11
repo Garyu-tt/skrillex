@@ -1574,3 +1574,49 @@ class AluCatalogTests(unittest.TestCase):
                     self.assertIn(names[-1].encode('ascii'), result.stderr)
                     self.assertIn(diagnostic, result.stderr)
                     accepted(catalog)
+
+
+class A64SiblingIsolationTests(unittest.TestCase):
+    def test_sibling_inheritance_does_not_leak_or_depend_on_order(self):
+        from itertools import permutations
+
+        def bit(start, digit):
+            return {'width': 32, 'values': [{'range': {'start': start, 'width': 1},
+                    'value': {'value': f"'{digit}'"}, 'should_be_mask': {'value': "'0'"}}]}
+
+        def feature(name):
+            return {'_type': 'AST.Function', 'name': 'IsFeatureImplemented',
+                    'arguments': [{'_type': 'AST.Identifier', 'value': 'FEAT_' + name}]}
+
+        def group(name, encoding, operation, condition):
+            return {'_type': 'Instruction.InstructionGroup', 'name': name,
+                    'encoding': encoding, 'operation_id': operation, 'condition': condition,
+                    'children': [{'_type': 'Instruction.Instruction', 'name': 'shared'}]}
+
+        sve, aes = feature('SVE'), feature('AES')
+        groups = [group('a', bit(7, '1'), 'op_a', sve),
+                  group('b', bit(7, '0'), 'op_b', aes),
+                  group('c', bit(8, '1'), 'op_c', None)]
+        expected = {'a': ('op_a', [sve], 0x81, 0x81, 'excluded'),
+                    'b': ('op_b', [aes], 0x81, 0x01, 'unclassified'),
+                    'c': ('op_c', [], 0x101, 0x101, 'unclassified')}
+        profile = {'capability_policy': {'excluded': ['SVE']}}
+        baseline = None
+        for order in permutations(groups):
+            root = {'_type': 'Instruction.InstructionSet', 'name': 'A64', 'read_width': 32,
+                    'encoding': bit(0, '1'), 'children': list(order)}
+            doc = {'_type': 'Instruction.Instructions', 'instructions': [root]}
+            rows = inventory(doc, profile)['forms']
+            with self.subTest(order=[g['name'] for g in order]):
+                self.assertEqual(len(rows), 3)
+                self.assertEqual(len({r['id'] for r in rows}), 3)
+                for row in rows:
+                    operation, conditions, mask, value, state = expected[row['path'][1]]
+                    self.assertEqual(row['operation'], operation)
+                    self.assertEqual(row['conditions'], conditions)
+                    self.assertEqual(row['fixed_bits'], {'mask': mask, 'value': value})
+                    self.assertEqual(row['target_state'], state)
+                if baseline is None:
+                    baseline = rows
+                else:
+                    self.assertEqual(rows, baseline)
