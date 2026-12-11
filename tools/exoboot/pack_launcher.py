@@ -37,9 +37,10 @@ def main():
     p.add_argument("output", type=Path)
     a = p.parse_args()
     try:
-        if a.raw.resolve() == a.output.resolve():
+        if a.raw == a.output:
             raise ValueError("input and output must differ")
-        # resolve() detects symlinks, but not two hard links to one file.
+        # samefile follows symlinks and detects hard links without resolve().
+        # Older pathlib versions raise RuntimeError on symlink loops.
         try:
             same_file = a.raw.samefile(a.output)
         except FileNotFoundError:
