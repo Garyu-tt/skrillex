@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 import importlib.util
+import io
+from contextlib import redirect_stderr
 import os
 import subprocess
 import sys
@@ -74,4 +76,47 @@ with tempfile.TemporaryDirectory() as tmp:
         assert rejected.returncode == 2, rejected.stderr
         assert "launcher exceeds Exoboot payload limit" in rejected.stderr
         assert dst.read_bytes() == before and src.read_bytes() == bytes(length)
+# Invalid path resolution must produce an argparse error, not a traceback.
+# Python < 3.13 can raise RuntimeError from Path.resolve() on symlink loops.
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    src = root / "raw.bin"
+    src.write_bytes(raw)
+    dst = root / "packed.bin"
+    dst.write_bytes(b"previous output")
+    loop = root / "loop.bin"
+    loop.symlink_to(loop.name)
+    missing = root / "missing.bin"
+    for source, output in ((loop, dst), (src, loop), (missing, dst),
+                           (src, root / "missing-dir" / "out.bin"), (root, dst), (src, root)):
+        result = subprocess.run([sys.executable, spec.origin, str(source), str(output)],
+                                capture_output=True, text=True, timeout=10)
+        assert result.returncode == 2 and "Traceback" not in result.stderr, result.stderr
+        assert src.read_bytes() == raw and dst.read_bytes() == b"previous output"
+        assert loop.is_symlink() and not missing.exists()
+    # Reproduce the older pathlib loop behavior without requiring another Python.
+    original_resolve = Path.resolve
+    def legacy_resolve(path, *args, **kwargs):
+        if path == loop:
+            raise RuntimeError("Symlink loop")
+        return original_resolve(path, *args, **kwargs)
+    for source, output in ((loop, dst), (src, loop)):
+        with patch.object(Path, "resolve", legacy_resolve), patch.object(sys, "argv", [spec.origin, str(source), str(output)]):
+            with redirect_stderr(io.StringIO()) as stderr:
+                try:
+                    m.main()
+                except SystemExit as exc:
+                    assert exc.code == 2 and "Traceback" not in stderr.getvalue()
+                else:
+                    raise AssertionError("symlink loop accepted")
+        assert src.read_bytes() == raw and dst.read_bytes() == b"previous output"
+    # Distinct regular files remain usable through symlinks.
+    src_link = root / "source-link.bin"
+    dst_link = root / "dest-link.bin"
+    src_link.symlink_to(src)
+    dst_link.symlink_to(dst)
+    result = subprocess.run([sys.executable, spec.origin, str(src_link), str(dst_link)],
+                            capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    assert dst.read_bytes() == p and src.read_bytes() == raw and dst_link.is_symlink()
 print("Exoboot launcher packaging: PASS")
