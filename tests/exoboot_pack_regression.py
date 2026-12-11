@@ -246,4 +246,40 @@ with tempfile.TemporaryDirectory() as tmp:
         assert rejected.returncode == 2, rejected.stderr
         assert "launcher exceeds Exoboot payload limit" in rejected.stderr
         assert src.read_bytes() == oversized and dst.read_bytes() == expected
+# Device modes must be refused before any open/write. Use actual character-device
+# metadata where available, but never read or write the device, even on failure.
+import stat
+null_device = Path(os.devnull)
+if os.name != "nt" and stat.S_ISCHR(null_device.stat().st_mode):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        src, dst = root / "raw.bin", root / "packed.bin"
+        alias = root / "device-link"
+        src.write_bytes(raw)
+        dst.write_bytes(b"existing output")
+        alias.symlink_to(null_device.resolve())
+        original_open = Path.open
+        def guarded_open(path, *args, **kwargs):
+            if path.resolve() == null_device.resolve():
+                raise AssertionError("device must not be opened")
+            return original_open(path, *args, **kwargs)
+        for device in (null_device, alias):
+            for source, output, diagnostic in (
+                (device, dst, "cannot read raw launcher: expected a regular input file"),
+                (src, device, "cannot write packed launcher: expected a regular output file"),
+            ):
+                stderr, stdout = io.StringIO(), io.StringIO()
+                with patch.object(sys, "argv", [spec.origin, str(source), str(output)]), patch.object(Path, "open", guarded_open), redirect_stderr(stderr), redirect_stdout(stdout):
+                    try:
+                        m.main()
+                    except SystemExit as exc:
+                        assert exc.code == 2
+                    else:
+                        raise AssertionError("device pathname accepted")
+                assert diagnostic in stderr.getvalue() and stdout.getvalue() == ""
+                assert src.read_bytes() == raw and dst.read_bytes() == b"existing output"
+                assert alias.is_symlink() and stat.S_ISCHR(alias.stat().st_mode)
+        with patch.object(sys, "argv", [spec.origin, str(src), str(dst)]), patch.object(Path, "open", guarded_open):
+            m.main()
+        assert dst.read_bytes() == m.pack(raw) and src.read_bytes() == raw
 print("Exoboot launcher packaging: PASS")
