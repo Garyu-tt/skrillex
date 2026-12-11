@@ -6,6 +6,8 @@ import sys
 import tempfile
 from itertools import combinations
 import os
+import errno
+import fcntl
 import io
 import builtins
 from contextlib import contextmanager, ExitStack
@@ -26,6 +28,43 @@ def check_missing_seal_support():
             assert str(error) == "this Python build lacks Linux memfd file sealing"
         else:
             raise AssertionError("missing file sealing was accepted")
+
+
+def check_fdopen_failure():
+    for already_closed in (False, True):
+        seen = []
+        error = OSError(errno.ENOMEM, 'synthetic fdopen refusal')
+        def refuse(fd, mode):
+            seen.append(fd)
+            assert mode == 'w+b'
+            os.fstat(fd)
+            if already_closed:
+                os.close(fd)
+            raise error
+        try:
+            with patch('debian_grub_preflight.os.fdopen', side_effect=refuse):
+                try:
+                    sealed_file('fdopen-refusal', b'test')
+                except OSError as caught:
+                    assert caught is error
+                else:
+                    raise AssertionError('fdopen refusal accepted')
+            assert len(seen) == 1
+            try:
+                os.fstat(seen[0])
+            except OSError as caught:
+                assert caught.errno == errno.EBADF
+            else:
+                raise AssertionError('memfd leaked after fdopen refusal')
+        finally:
+            for fd in seen:
+                try:
+                    os.close(fd)
+                except OSError as caught:
+                    assert caught.errno == errno.EBADF
+    with sealed_file('fdopen-positive', b'test') as stream:
+        assert stream.read() == b'test'
+        assert fcntl.fcntl(stream, fcntl.F_GET_SEALS) == (fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW | fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_SEAL)
 
 
 @contextmanager
@@ -57,6 +96,7 @@ def guard_image_access(image):
 
 def main(image, ca, map_only=False, large_arena=False, first_entry=False, extended_entry=False, next_service=False):
     check_missing_seal_support()
+    check_fdopen_failure()
     with tempfile.TemporaryDirectory() as empty:
         missing = Path(empty) / "must-not-be-read"
         execution_modes = ("first_entry", "extended_entry", "next_service")
