@@ -1690,8 +1690,55 @@ static void move_wide_constants(void) {
     }
 }
 
+/* An i32 USIR constant ignores the high half of its 64-bit immediate. */
+static void move_wide_i32_upper_bits(void) {
+    const uint32_t upper[] = {0, 1, UINT32_MAX, 0x80010000, 0x0000ffff};
+    const uint16_t samples[] = {0, UINT16_MAX, 1, 0x8001};
+    for (unsigned lo = 0; lo < 4; ++lo) {
+        for (unsigned hi = 0; hi < 4; ++hi) {
+            uint32_t value = (uint32_t)samples[lo] |
+                             (uint32_t)samples[hi] << 16;
+            uint8_t baseline[16];
+            size_t length = 0;
+            for (unsigned u = 0; u < sizeof upper / sizeof *upper; ++u) {
+                uint64_t immediate = (uint64_t)upper[u] << 32 | value;
+                UsirProgram p;
+                usir_program_init(&p);
+                finish(&p, constant(&p, usir_type_integer(32), immediate));
+                UsirMachine machine = {0};
+                uint64_t reference;
+                assert(usir_execute(&p, &machine, &reference) == USIR_STATUS_OK);
+                assert(reference == value);
+                uint8_t code[16];
+                SkrAarch64EmitResult result;
+                assert(skr_aarch64_emit(&p, NULL, 0, &result) ==
+                       SKR_AARCH64_EMIT_OK);
+                size_t required = result.code_size;
+                assert(required == 12 || required == 16);
+                assert(skr_aarch64_emit(&p, code, required, &result) ==
+                       SKR_AARCH64_EMIT_OK);
+                assert(result.code_size == required);
+                assert(decode_move_wide(code, (unsigned)(required / 4 - 2),
+                                        32) == value);
+                if (!u) {
+                    memcpy(baseline, code, required);
+                    length = required;
+                } else {
+                    assert(required == length);
+                    assert(memcmp(code, baseline, length) == 0);
+                }
+#if defined(__aarch64__) && defined(__linux__)
+                assert(execute_generated(code, result.code_size) == reference);
+#endif
+                usir_program_free(&p);
+            }
+        }
+    }
+}
+
 int main(void) {
     move_wide_constants();
+    move_wide_i32_upper_bits();
     scalar_i32_fixture();
     scalar_i64_fixture();
     integer_extension_fixture(USIR_OP_ZERO_EXTEND);
