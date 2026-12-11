@@ -58,24 +58,34 @@ static void path_matrix(void)
     assert(!skr_exoboot_machine_path(slot,SIZE_MAX,guarded+1));
     assert(!memcmp(guarded,expected,sizeof guarded));
 }
+/* Cross the fixed header bytes with every legal filename length. The
+ * declared length byte is also covered independently by length_span_matrix. */
 static void header_matrix(void)
 {
-    static const char name[]="skrillex/machines/arch-01.ini";
-    uint8_t slot[SKR_EXOBOOT_SLOT_SIZE]="SKRHAND1";
-    char guarded[SKR_EXOBOOT_PATH_CAP+2], expected[sizeof guarded];
-    slot[8]=1;slot[12]=(uint8_t)(sizeof name-1);
-    memcpy(slot+16,name,sizeof name);
-    for(size_t pos=0;pos<16;++pos){
-        uint8_t saved=slot[pos];
-        for(unsigned c=0;c<256;++c){
-            slot[pos]=(uint8_t)c;
-            memset(guarded,0xa5,sizeof guarded);memcpy(expected,guarded,sizeof guarded);
-            int ok=c==saved;
-            if(ok)memcpy(expected+1,name,sizeof name);
-            assert(skr_exoboot_machine_path(slot,sizeof slot,guarded+1)==ok);
-            assert(!memcmp(guarded,expected,sizeof guarded));
+    static const char root[]="skrillex/machines/";
+    const size_t prefix=sizeof root-1;
+    for(size_t len=1;len<=60;++len){
+        uint8_t slot[SKR_EXOBOOT_SLOT_SIZE]="SKRHAND1", original[sizeof slot];
+        char guarded[SKR_EXOBOOT_PATH_CAP+2], expected[sizeof guarded];
+        const size_t n=prefix+len+4;
+        slot[8]=1;slot[12]=(uint8_t)n;
+        memcpy(slot+16,root,prefix);
+        memset(slot+16+prefix,'A',len);
+        memcpy(slot+16+prefix+len,".ini",4);
+        for(size_t pos=0;pos<16;++pos){
+            uint8_t saved=slot[pos];
+            for(unsigned c=0;c<256;++c){
+                slot[pos]=(uint8_t)c;
+                memcpy(original,slot,sizeof slot);
+                memset(guarded,0xa5,sizeof guarded);memcpy(expected,guarded,sizeof guarded);
+                const int ok=c==saved;
+                if(ok)memcpy(expected+1,slot+16,n+1);
+                assert(skr_exoboot_machine_path(slot,sizeof slot,guarded+1)==ok);
+                assert(!memcmp(guarded,expected,sizeof guarded));
+                assert(!memcmp(slot,original,sizeof slot));
+            }
+            slot[pos]=saved;
         }
-        slot[pos]=saved;
     }
 }
 /* Across all legal name lengths, every fixed path byte and every zero padding
