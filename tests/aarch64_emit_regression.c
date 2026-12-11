@@ -713,6 +713,43 @@ static void stateful_narrow_multiply_fixture(void) {
     }
 }
 
+static void check_signed_less_capacity(const UsirProgram *program,
+                                       const uint8_t *expected, size_t size) {
+    /* Deliberately allocate more than the advertised capacity so a broken
+       guard can be detected without relying on an out-of-bounds write. */
+    const size_t guard = 8;
+    uint8_t *buffer = malloc(size + 2 * guard);
+    assert(buffer && size > 0);
+    SkrAarch64EmitResult result;
+    for (size_t capacity = 0; capacity < size; ++capacity) {
+        memset(buffer, 0xa5, size + 2 * guard);
+        memset(&result, 0xcc, sizeof result);
+        assert(skr_aarch64_emit_machine(program, buffer + guard, capacity,
+                                        &result) == SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
+        assert(result.status == SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
+        assert(result.code_size == size);
+        assert(result.instruction_count == size / 4);
+        assert(result.failing_instruction == SIZE_MAX);
+        assert(result.failing_opcode == USIR_OP_INVALID && result.error[0]);
+        for (size_t i = 0; i < size + 2 * guard; ++i)
+            assert(buffer[i] == 0xa5);
+
+        /* Retry the same result object and output address at exact capacity. */
+        assert(skr_aarch64_emit_machine(program, buffer + guard, size,
+                                        &result) == SKR_AARCH64_EMIT_OK);
+        assert(result.status == SKR_AARCH64_EMIT_OK && result.code_size == size);
+        assert(result.instruction_count == size / 4);
+        assert(result.failing_instruction == SIZE_MAX);
+        assert(result.failing_opcode == USIR_OP_INVALID && !result.error[0]);
+        assert(memcmp(buffer + guard, expected, size) == 0);
+        for (size_t i = 0; i < guard; ++i) {
+            assert(buffer[i] == 0xa5);
+            assert(buffer[guard + size + i] == 0xa5);
+        }
+    }
+    free(buffer);
+}
+
 static void stateful_signed_less_fixture(void) {
     for (unsigned width = 8; width <= 64; width *= 2) {
         UsirProgram p;
@@ -726,6 +763,7 @@ static void stateful_signed_less_fixture(void) {
         dispatch_to(&p, 0x2000);
         size_t size;
         uint8_t *code = emit_machine_code(&p, &size);
+        check_signed_less_capacity(&p, code, size);
 #if defined(__aarch64__) && defined(__linux__)
         ExecutableMachine executable = prepare_generated_machine(code, size);
 #endif
