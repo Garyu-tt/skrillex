@@ -128,6 +128,12 @@ def verify(catalog, emitted, assembled):
         raise ValueError("emitter bytes differ from the Cortex-A57 assembler oracle")
     if not isinstance(catalog, dict) or not isinstance(catalog.get("forms"), list):
         raise ValueError("invalid forms catalog")
+    # The importer declares its total count. Minimal synthetic catalogs may
+    # omit the header, but a declared count must match the complete row list.
+    if "schema_version" in catalog or "entry_count" in catalog:
+        count = catalog.get("entry_count")
+        if type(count) is not int or count != len(catalog["forms"]):
+            raise ValueError("invalid catalog entry count")
     # Only the ten fixture names need a lookup entry. Keep validating all IDs.
     selected_names = {name for name, _ in cases()}
     by_name = {}
