@@ -1691,6 +1691,32 @@ static void move_wide_constants(void) {
 }
 
 
+/* A sizing query is NULL/0, not NULL/nonzero. An optional result pointer
+ * must not change refusal, sizing, or emitted bytes. Reuse a populated result
+ * to expose stale diagnostic metadata across invalid arguments and retries. */
+static void move_wide_argument_retry(
+    SkrAarch64EmitStatus (*emit)(const UsirProgram *, uint8_t *, size_t,
+                                 SkrAarch64EmitResult *),
+    const UsirProgram *program, uint8_t *code, const uint8_t *baseline,
+    size_t required, size_t capacity, SkrAarch64EmitResult *result) {
+    assert(emit(program, NULL, required, result) == SKR_AARCH64_EMIT_INVALID_ARGUMENT);
+    assert(result->status == SKR_AARCH64_EMIT_INVALID_ARGUMENT);
+    assert(result->code_size == 0 && result->instruction_count == 0);
+    assert(result->failing_instruction == SIZE_MAX);
+    assert(result->failing_opcode == USIR_OP_INVALID && result->error[0] != '\0');
+    assert(emit(program, NULL, 0, result) == SKR_AARCH64_EMIT_OK);
+    assert(result->status == SKR_AARCH64_EMIT_OK && result->error[0] == '\0');
+    assert(result->code_size == required && result->instruction_count == required / 4);
+    assert(result->failing_instruction == SIZE_MAX && result->failing_opcode == USIR_OP_INVALID);
+    assert(emit(program, NULL, 0, NULL) == SKR_AARCH64_EMIT_OK);
+    assert(emit(program, NULL, required, NULL) == SKR_AARCH64_EMIT_INVALID_ARGUMENT);
+    memset(code, 0xa5, capacity);
+    assert(emit(program, code, required - 1, NULL) == SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
+    for (size_t i = 0; i < capacity; ++i) assert(code[i] == 0xa5);
+    assert(emit(program, code, capacity, NULL) == SKR_AARCH64_EMIT_OK);
+    assert(memcmp(code, baseline, capacity) == 0);
+}
+
 /* The stateful emitter materializes a width-normalized value in x9/w9,
  * spills it, then consumes it through a guest register write. */
 static void stateful_move_wide_constants(void) {
@@ -1778,6 +1804,8 @@ static void stateful_move_wide_constants(void) {
                 assert(result.failing_opcode == USIR_OP_INVALID);
                 assert(memcmp(code, baseline, required + 4) == 0);
             }
+            move_wide_argument_retry(skr_aarch64_emit_machine, &program, code,
+                                     baseline, required, required + 4, &result);
             free(baseline);
 #if defined(__aarch64__) && defined(__linux__)
             assert(execute_generated_machine(code, required, &generated) == USIR_STATUS_OK);
@@ -1876,6 +1904,8 @@ static void scalar_move_wide_register_budget(void) {
                 assert(result.failing_opcode == USIR_OP_INVALID);
                 assert(memcmp(code, expected, sizeof code) == 0);
             }
+            move_wide_argument_retry(skr_aarch64_emit, &program, code,
+                                     expected, required, sizeof code, &result);
 #if defined(__aarch64__) && defined(__linux__)
             assert(execute_generated(code, required) == reference);
 #endif
