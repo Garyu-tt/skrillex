@@ -11,6 +11,42 @@ def fixture():
         {"_type":"Instruction.InstructionSet","name":"A64","read_width":32,
          "encoding":{"width":32,"values":[]},"children":[group]}]}
 class A64Tests(unittest.TestCase):
+    def test_operation_inheritance_and_override_stay_local_to_each_branch(self):
+        from copy import deepcopy
+        from itertools import product
+        def node(kind, name, operation, children=None):
+            result = {"_type": "Instruction." + kind, "name": name}
+            if operation is not None:
+                result["operation_id"] = operation
+            if children is not None:
+                result["children"] = children
+            return result
+        for root_op, group_op, leaf_op in product((None, "root"), (None, "group"), (None, "leaf")):
+            a = node("Instruction", "a", leaf_op)
+            b = node("InstructionAlias", "b", None)
+            c = node("InstructionInstance", "c", None)
+            group = node("InstructionGroup", "g", group_op, [a, b])
+            root = node("InstructionSet", "A64", root_op, [group, c])
+            root["read_width"] = 32
+            doc = {"_type": "Instruction.Instructions", "instructions": [root]}
+            original = deepcopy(doc)
+            expected = {"a": leaf_op or group_op or root_op,
+                        "b": group_op or root_op, "c": root_op}
+            baseline = inventory(doc, {})["forms"]
+            for row in baseline:
+                self.assertEqual(row["operation"], expected[row["path"][-1]])
+            self.assertEqual(len(baseline), 3)
+            for reverse_root, reverse_group in product((False, True), repeat=2):
+                candidate = deepcopy(doc)
+                candidate_root = candidate["instructions"][0]
+                if reverse_group:
+                    candidate_root["children"][0]["children"].reverse()
+                if reverse_root:
+                    candidate_root["children"].reverse()
+                with self.subTest(expected=expected, reverse_root=reverse_root, reverse_group=reverse_group):
+                    self.assertEqual(inventory(candidate, {})["forms"], baseline)
+            self.assertEqual(doc, original)
+
     def test_inheritance_and_determinism(self):
         data=fixture()
         first=inventory(data,{})
