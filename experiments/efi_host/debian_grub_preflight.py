@@ -134,7 +134,11 @@ if __name__ == "__main__":
                         help="trace at most 1024 reference steps to the next unsupported service")
     parser.add_argument("--next-service", action="store_true",
                         help="trace at most 4096 reference steps with the same verified lab services")
+    parser.add_argument("--require-secure-boot", action="store_true",
+                        help="require authenticated firmware policy and mediated child entry")
     args = parser.parse_args()
+    if args.require_secure_boot:
+        parser.exit(3, "Protected launch unavailable: authenticated policy and child image enforcement are absent.\n")
     try:
         check_profile(args.map_only, args.large_arena, args.first_entry, args.extended_entry, args.next_service)
     except ValueError as error:
