@@ -2,6 +2,7 @@
 #include "skrillex/exoboot_handoff.h"
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 /* Exhaust the documented filename alphabet and length, checking that the
  * receiver writes only the validated string and its terminator. */
@@ -132,6 +133,31 @@ static void length_span_matrix(void)
         }
     }
 }
+/* Unlike the span matrix's large backing buffer, these objects end at the
+ * supplied span. ASan catches even read-only access beyond a short input. */
+static void short_object_matrix(void)
+{
+    static const char name[]="skrillex/machines/arch-01.ini";
+    uint8_t full[SKR_EXOBOOT_SLOT_SIZE]="SKRHAND1";
+    full[8]=1;full[12]=(uint8_t)(sizeof name-1);
+    memcpy(full+16,name,sizeof name);
+    for(size_t n=0;n<sizeof full;++n){
+        uint8_t *storage=malloc(n?n:1);
+        assert(storage);
+        /* At zero length use a non-null one-past pointer, not a null input. */
+        uint8_t *short_slot=storage+(n==0);
+        if(n)memcpy(short_slot,full,n);
+        char guarded[SKR_EXOBOOT_PATH_CAP+2], expected[sizeof guarded];
+        memset(guarded,0xa5,sizeof guarded);memcpy(expected,guarded,sizeof guarded);
+        assert(!skr_exoboot_machine_path(short_slot,n,guarded+1));
+        assert(!memcmp(guarded,expected,sizeof guarded));
+        if(n)assert(!memcmp(short_slot,full,n));
+        free(storage);
+        memcpy(expected+1,name,sizeof name);
+        assert(skr_exoboot_machine_path(full,sizeof full,guarded+1));
+        assert(!memcmp(guarded,expected,sizeof guarded));
+    }
+}
 int main(void)
 {
     uint8_t slot[SKR_EXOBOOT_SLOT_SIZE] = "SKRHAND1";
@@ -179,6 +205,7 @@ int main(void)
     header_matrix();
     fixed_path_matrix();
     length_span_matrix();
+    short_object_matrix();
     puts("Exoboot V1 receiver: PASS");
     return 0;
 }
