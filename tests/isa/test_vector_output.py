@@ -674,5 +674,58 @@ class VectorOutputTest(unittest.TestCase):
             self.assertEqual(retry.getvalue(), good.getvalue())
 
 
+    def test_every_fixture_refuses_corrupted_encoding_without_evidence(self):
+        from pathlib import Path
+        from unittest.mock import patch
+
+        forms = synthetic_forms()
+        good = StringIO()
+        with redirect_stdout(good):
+            verify(forms)
+        read_bytes = Path.read_bytes
+        for index, (_, _, _, _, _, prefix, _, _, w) in enumerate(vectors()):
+            opcode = {0xc5: 2, 0xc4: 3, 0x62: 4}[prefix]
+            payload = 1 if prefix == 0xc5 else 2
+            mutations = [(0, 1, "expected prefix"),
+                         (opcode, 1, "unexpected opcode or operand"),
+                         (opcode + 1, 1, "expected ModRM"),
+                         (payload, 8, "unexpected register extension or vvvv field"),
+                         (15, 1, "unexpected nonzero bytes after instruction"),
+                         (payload, 1, "expected pp="),
+                         (1, 128, "unexpected register extension or vvvv field")]
+            if prefix == 0x62:
+                mutations.extend([(1, 1, "expected opcode map"),
+                                  (1, 8, "invalid EVEX fixed bits"),
+                                  (2, 4, "invalid EVEX fixed bits"),
+                                  (2, 128, "unexpected EVEX ADD W="),
+                                  (3, 16, "unexpected EVEX modifiers"),
+                                  (3, 8, "unexpected register extension or vvvv field"),
+                                  (3, 32, "unexpected encoded vector length")])
+            else:
+                mutations.append((payload, 4, "unexpected encoded vector length"))
+                if prefix == 0xc4:
+                    mutations.append((1, 1, "expected opcode map"))
+            if w is not None:
+                mutations.extend([(opcode + 2, 1, "unexpected lane immediate"),
+                                  (payload, 128, "expected W=")])
+            for offset, bit, diagnostic in mutations:
+                with self.subTest(case=index, offset=offset, bit=bit):
+                    def corrupt(path):
+                        data = bytearray(read_bytes(path))
+                        data[16 * index + offset] ^= bit
+                        return bytes(data)
+
+                    bad = StringIO()
+                    with patch.object(Path, "read_bytes", corrupt), redirect_stdout(bad):
+                        with self.assertRaisesRegex(ValueError, diagnostic):
+                            verify(forms)
+                    self.assertEqual(bad.getvalue(), "")
+        retry = StringIO()
+        with redirect_stdout(retry):
+            verify(forms)
+        self.assertEqual(retry.getvalue(), good.getvalue())
+
+
+
 if __name__ == "__main__":
     unittest.main()
