@@ -212,5 +212,47 @@ class VectorOutputTest(unittest.TestCase):
         self.assertEqual(retry.getvalue(), good.getvalue())
 
 
+    def test_form_ids_are_unique_evidence_tokens(self):
+        from copy import deepcopy
+
+        forms = synthetic_forms()
+        good = StringIO()
+        with redirect_stdout(good):
+            verify(forms)
+        for i in range(len(forms)):
+            for identity in (None, False, 1, [], {}, "", "two words", "bad\nPASS",
+                             "\x1b[2J", "\ud800", "é", "x" * 129):
+                with self.subTest(index=i, identity=repr(identity)):
+                    changed = deepcopy(forms)
+                    changed[i]["id"] = identity
+                    bad = StringIO()
+                    with redirect_stdout(bad), self.assertRaisesRegex(ValueError, "invalid catalog form ID"):
+                        verify(changed)
+                    self.assertEqual(bad.getvalue(), "")
+            changed = deepcopy(forms)
+            changed[i]["id"] = forms[(i + 1) % len(forms)]["id"]
+            bad = StringIO()
+            with redirect_stdout(bad), self.assertRaisesRegex(ValueError, "duplicate catalog form ID"):
+                verify(changed)
+            self.assertEqual(bad.getvalue(), "")
+        # Even an unselected form may not share the identity of a selected form.
+        unselected = {"iclass": "OTHER", "patterns": [], "id": forms[0]["id"]}
+        bad = StringIO()
+        with redirect_stdout(bad), self.assertRaisesRegex(ValueError, "duplicate catalog form ID"):
+            verify(forms + [unselected])
+        self.assertEqual(bad.getvalue(), "")
+        actual_style = deepcopy(forms)
+        for i, form in enumerate(actual_style):
+            form["id"] = f"xed:{i:024x}"
+        actual = StringIO()
+        with redirect_stdout(actual):
+            verify(actual_style)
+        self.assertEqual(len(actual.getvalue().splitlines()), len(list(vectors())))
+        retry = StringIO()
+        with redirect_stdout(retry):
+            verify(forms)
+        self.assertEqual(retry.getvalue(), good.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
