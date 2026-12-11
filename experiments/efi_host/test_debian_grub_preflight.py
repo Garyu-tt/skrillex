@@ -9,9 +9,23 @@ import os
 import io
 import builtins
 from contextlib import contextmanager, ExitStack
+from types import SimpleNamespace
 from unittest.mock import patch
 
-from debian_grub_preflight import SECTIONS, check_layout, preflight
+from debian_grub_preflight import SECTIONS, check_layout, preflight, sealed_file
+
+
+def check_missing_seal_support():
+    with patch("debian_grub_preflight.fcntl", SimpleNamespace()), patch(
+        "debian_grub_preflight.os.memfd_create",
+        side_effect=AssertionError("no unsealed file may be created"),
+    ):
+        try:
+            sealed_file("must-not-create", b"test")
+        except ValueError as error:
+            assert str(error) == "this Python build lacks Linux memfd file sealing"
+        else:
+            raise AssertionError("missing file sealing was accepted")
 
 
 @contextmanager
@@ -42,6 +56,7 @@ def guard_image_access(image):
 
 
 def main(image, ca, map_only=False, large_arena=False, first_entry=False, extended_entry=False, next_service=False):
+    check_missing_seal_support()
     with tempfile.TemporaryDirectory() as empty:
         missing = Path(empty) / "must-not-be-read"
         execution_modes = ("first_entry", "extended_entry", "next_service")

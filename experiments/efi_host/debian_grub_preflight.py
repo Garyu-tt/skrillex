@@ -28,12 +28,19 @@ SECTIONS = (
 
 
 def sealed_file(name, data):
-    stream = os.fdopen(os.memfd_create(name, os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING), "w+b")
+    try:
+        create = os.memfd_create
+        flags = os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING
+        add_seals = fcntl.F_ADD_SEALS
+        seals = (fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW |
+                 fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_SEAL)
+    except AttributeError as error:
+        raise ValueError("this Python build lacks Linux memfd file sealing") from error
+    stream = os.fdopen(create(name, flags), "w+b")
     try:
         stream.write(data)
         stream.flush()
-        fcntl.fcntl(stream, fcntl.F_ADD_SEALS, fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW |
-                    fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_SEAL)
+        fcntl.fcntl(stream, add_seals, seals)
         stream.seek(0)
         return stream
     except BaseException:
