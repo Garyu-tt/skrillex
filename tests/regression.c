@@ -80,18 +80,22 @@ static void direct_branch_fetch_fixture(void){
 #if defined(__x86_64__) && defined(__GNUC__)
 /* Address-size override in long mode selects ECX, matching the IA-32 counter. */
 static void native_loop_oracle(unsigned op,unsigned z,uint32_t count,uint32_t expected_count,unsigned expected_taken){
- unsigned taken,nonzero=!z,before,after;
- #define NATIVE_LOOP(insn) __asm__ volatile("testl %[nz],%[nz]\n\tlahf\n\tseto %%al\n\tmovzwl %%ax,%[before]\n\tmovl $0,%[taken]\n\t" insn " 1f\n\tjmp 2f\n1:\tmovl $1,%[taken]\n2:\tlahf\n\tseto %%al\n\tmovzwl %%ax,%[after]" : "+c"(count),[taken] "=&r"(taken),[before] "=&r"(before),[after] "=&r"(after) : [nz] "r"(nonzero) : "cc","rax")
- switch(op){
- case 0xe0:NATIVE_LOOP("addr32 loopne");break;
- case 0xe1:NATIVE_LOOP("addr32 loope");break;
- case 0xe2:NATIVE_LOOP("addr32 loop");break;
- case 0xe3:NATIVE_LOOP("jecxz");break;
- default:assert(0);return;
+ for(unsigned f=0;f<32;f++){
+  unsigned taken,before,after;
+  unsigned seed=(2u|(f&1u)|((f&2u)<<1)|((f&4u)<<2)|(z<<6)|((f&8u)<<4))<<8 | (f>>4);
+  unsigned ax=seed;uint32_t actual=count;
+  #define NATIVE_LOOP(insn) __asm__ volatile("addb $0x7f,%%al\n\tsahf\n\tlahf\n\tseto %%al\n\tmovzwl %%ax,%[before]\n\tmovl $0,%[taken]\n\t" insn " 1f\n\tjmp 2f\n1:\n\tmovl $1,%[taken]\n2:\n\tlahf\n\tseto %%al\n\tmovzwl %%ax,%[after]" : "+c"(actual),"+&a"(ax),[taken] "=&r"(taken),[before] "=&r"(before),[after] "=&r"(after) : : "cc")
+  switch(op){
+  case 0xe0:NATIVE_LOOP("addr32 loopne");break;
+  case 0xe1:NATIVE_LOOP("addr32 loope");break;
+  case 0xe2:NATIVE_LOOP("addr32 loop");break;
+  case 0xe3:NATIVE_LOOP("jecxz");break;
+  default:assert(0);return;
+  }
+  #undef NATIVE_LOOP
+  assert(actual==expected_count&&taken==expected_taken);
+  assert(before==seed&&after==before);
  }
- #undef NATIVE_LOOP
- assert(count==expected_count&&taken==expected_taken);
- assert(before==after);
 }
 #endif
 /* LOOPNE/LOOPE/LOOP/JECXZ must fetch the displacement before changing ECX. */
@@ -114,7 +118,8 @@ static void loop_fetch_restart_fixture(void){
   if(op!=0xe3)expected[1]--;
   int taken=op==0xe3?expected[1]==0:expected[1]!=0&&(op==0xe2||(op==0xe1?z:!z));
 #if defined(__x86_64__) && defined(__GNUC__)
-  native_loop_oracle(op,z,counts[j],expected[1],taken);
+  /* Native oracle checks counter/selection and flags, not encoded rel8. */
+  if(d==0)native_loop_oracle(op,z,counts[j],expected[1],taken);
 #endif
   uint32_t target=base+2+(taken?(uint32_t)(int32_t)(int8_t)d:0);
   assert(step()&&!fault&&ip==target&&!memcmp(expected,r,sizeof expected));
