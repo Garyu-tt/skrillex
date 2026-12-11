@@ -80,6 +80,40 @@ class A64Tests(unittest.TestCase):
         with self.assertRaises(ValueError):
             inventory(data,{})
 
+
+    def test_identity_distinguishes_semantics_not_presentation(self):
+        from copy import deepcopy
+        baseline = inventory(fixture(), {})["forms"][0]
+        presentation = {"assembly": "different", "assertions": ["different"], "note": "different"}
+        semantic = {"name": "SUB", "_type": "Instruction.InstructionAlias",
+                    "operation_id": "sub", "condition": {"feature": "other"},
+                    "encoding": {"width": 32, "values": [{"range": {"start": 0, "width": 1},
+                        "value": {"value": "'1'"}, "should_be_mask": {"value": "'0'"}}]}}
+        for key, value in {**presentation, **semantic}.items():
+            with self.subTest(key=key):
+                doc = fixture()
+                children = doc["instructions"][0]["children"][0]["children"]
+                alternative = deepcopy(children[0])
+                alternative[key] = value
+                children.append(alternative)
+                for reverse in (False, True):
+                    if reverse:
+                        children.reverse()
+                    if key in presentation:
+                        with self.assertRaisesRegex(ValueError, "duplicate A64 identity " + baseline["id"]):
+                            inventory(doc, {})
+                    else:
+                        rows = inventory(doc, {})["forms"]
+                        ids = [row["id"] for row in rows]
+                        self.assertEqual(len(set(ids)), 2)
+                        self.assertEqual(ids, sorted(ids))
+                        self.assertIn(baseline["id"], ids)
+                        if not reverse:
+                            first = rows
+                        else:
+                            self.assertEqual(rows, first)
+                self.assertEqual(inventory(fixture(), {})["forms"], [baseline])
+
     def test_fixed_bits_reject_noninteger_ranges_and_nonstring_patterns(self):
         def encoding(start, width, pattern="'1'", advisory="'0'"):
             return {"values": [{"range": {"start": start, "width": width},
