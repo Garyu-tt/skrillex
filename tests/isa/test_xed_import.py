@@ -291,6 +291,26 @@ class CatalogAndCoverageTests(unittest.TestCase):
         with self.assertRaisesRegex(XedFormatError, "requires test: or hardware:"):
             validate_support(self.catalog, support, REPO_ROOT)
 
+    def test_evidence_requires_nonempty_detail(self) -> None:
+        form_id = self.catalog["forms"][0]["id"]
+        for kind in ("test", "code", "command", "hardware", "external"):
+            for suffix in ("", " ", "\t", "\u2003"):
+                with self.subTest(kind=kind, suffix=suffix):
+                    support = empty_support()
+                    support["forms"] = {
+                        form_id: {
+                            "decode": {
+                                "state": "verified" if kind in ("test", "hardware") else "partial",
+                                "evidence": [kind + ":" + suffix],
+                            },
+                            "semantics": missing_stage(),
+                            "translation": missing_stage(),
+                            "verification": missing_stage(),
+                        }
+                    }
+                    with self.assertRaisesRegex(XedFormatError, "evidence detail must be non-empty"):
+                        validate_support(self.catalog, support, REPO_ROOT)
+
     def test_unknown_overlay_field_is_rejected(self) -> None:
         support = empty_support()
         support["auto_promote_iclass"] = True
