@@ -59,6 +59,12 @@ def verify(forms):
         if identity in identities:
             raise ValueError("duplicate catalog form ID")
         identities.add(identity)
+        # The importer emits raw.split(), never substring or mapping membership.
+        for pattern in form["patterns"]:
+            tokens = pattern.get("tokens")
+            if type(tokens) is not list or any(type(token) is not str or not token or
+                                               any(c.isspace() for c in token) for token in tokens):
+                raise ValueError("invalid catalog pattern tokens")
     cases = list(vectors())
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
