@@ -188,6 +188,32 @@ class A64Tests(unittest.TestCase):
                             {"mask": expected, "value": expected})
 
 
+    def test_inherited_fixed_bit_overlap_matrix(self):
+        # Explicit expected contribution: wildcard and advisory bits never constrain the opcode.
+        states = [("0", "0", 0), ("1", "0", 1), ("x", "0", None),
+                  ("0", "1", None), ("1", "1", None), ("x", "1", None)]
+
+        def encoding(bit, state):
+            digit, advisory, _ = state
+            return {"values": [{"range": {"start": bit, "width": 1},
+                                "value": {"value": f"'{digit}'"},
+                                "should_be_mask": {"value": f"'{advisory}'"}}]}
+
+        for bit in range(32):
+            for parent in states:
+                for child in states:
+                    with self.subTest(bit=bit, parent=parent, child=child):
+                        pair = [encoding(bit, parent), encoding(bit, child)]
+                        hard = {v for v in (parent[2], child[2]) if v is not None}
+                        if len(hard) == 2:
+                            with self.assertRaisesRegex(ValueError, "contradictory inherited A64 encoding"):
+                                fixed_bits(pair)
+                        else:
+                            mask = (1 << bit) if hard else 0
+                            value = (1 << bit) if hard == {1} else 0
+                            self.assertEqual(fixed_bits(pair), {"mask": mask, "value": value})
+
+
 class AluCatalogTests(unittest.TestCase):
     def test_reject_invalid_fixed_bits_and_profile_states(self):
         from contextlib import redirect_stdout
