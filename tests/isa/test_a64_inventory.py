@@ -1201,3 +1201,39 @@ class AluCatalogTests(unittest.TestCase):
                 link = root / 'link'
                 link.symlink_to(binary)
                 self.assertEqual(read_fixture_bytes(link), b'x' * 41)
+
+    def test_oracle_readers_close_descriptor_on_io_failure(self):
+        import errno
+        import os
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from check_a64_alu_catalog import read_catalog_text, read_fixture_bytes
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'input'
+            path.write_bytes(b'abc')
+            for reader, expected in ((read_catalog_text, 'abc'), (read_fixture_bytes, b'abc')):
+                for phase in ('first_stat', 'fdopen', 'last_stat'):
+                    with self.subTest(reader=reader.__name__, phase=phase):
+                        failure = OSError(errno.EIO, phase)
+                        real_stat = os.fstat
+                        calls = 0
+                        def fail_stat(fd):
+                            nonlocal calls
+                            calls += 1
+                            if (phase == 'first_stat' and calls == 1 or
+                                    phase == 'last_stat' and calls == 2):
+                                raise failure
+                            return real_stat(fd)
+                        hook = (patch('os.fdopen', side_effect=failure) if phase == 'fdopen'
+                                else patch('os.fstat', side_effect=fail_stat))
+                        with hook, patch('os.close', wraps=os.close) as close:
+                            with self.assertRaises(OSError) as caught:
+                                reader(path)
+                            self.assertIs(caught.exception, failure)
+                            close.assert_called_once()
+                            fd = close.call_args.args[0]
+                        with self.assertRaises(OSError) as closed:
+                            os.fstat(fd)
+                        self.assertEqual(closed.exception.errno, errno.EBADF)
+                        self.assertEqual(reader(path), expected)
