@@ -824,12 +824,31 @@ static void rep_scas_restart_fixture(void){
  * architectural x87 exceptions. Seed success and read-fault cases separately. */
 #if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
 /* Native differential for inputs that round-trip through x87 extended format
- * without NaN conversion or a denormal load. The host stack remains balanced. */
+ * without NaN conversion or a denormal load. Isolate the caller's FPU state. */
 static uint64_t native_x87_sign(uint64_t input,unsigned abs_op){
  double src,dst;uint64_t result;memcpy(&src,&input,sizeof src);
- if(abs_op)__asm__ volatile("fldl %1; fabs; fstpl %0" : "=m"(dst) : "m"(src) : "st");
- else __asm__ volatile("fldl %1; fchs; fstpl %0" : "=m"(dst) : "m"(src) : "st");
+ _Alignas(16) unsigned char saved[512];
+ #define SIGN_VALUE(insn) __asm__ volatile( \
+  "fxsave (%[saved]); fninit; fldl %[src]; " insn "; fstpl %[dst]; fxrstor (%[saved])" \
+  : [dst] "=m"(dst) : [src] "m"(src),[saved] "r"(saved) : "memory","st")
+ if(abs_op)SIGN_VALUE("fabs");else SIGN_VALUE("fchs");
+ #undef SIGN_VALUE
  memcpy(&result,&dst,sizeof result);return result;
+}
+/* A full caller x87 stack must not affect the oracle or be modified by it. */
+static void native_x87_sign_isolation_fixture(void){
+ _Alignas(16) unsigned char saved[512],before[512],after[512];
+ const uint64_t input=UINT64_C(0xbff0000000000000);
+ for(unsigned op=0;op<2;op++){
+  __asm__ volatile("fxsave (%0); fninit; fld1; fldz; fld1; fldz; fld1; fldz; fld1; fldz; fxsave (%1)"
+   : : "r"(saved),"r"(before) : "memory","st");
+  uint64_t actual=native_x87_sign(input,op);
+  __asm__ volatile("fxsave (%0); fxrstor (%1)" : : "r"(after),"r"(saved) : "memory","st");
+  assert(before[4]==0xff);
+  assert(actual==UINT64_C(0x3ff0000000000000));
+  assert(!memcmp(before,after,5)); /* control, status and abridged tag word */
+  for(unsigned i=0;i<8;i++)assert(!memcmp(before+32+16*i,after+32+16*i,10));
+ }
 }
 /* Independently seed the architectural C1 bit, then observe it before
  * any store/pop can overwrite status. Restore the caller's FPU state. */
@@ -853,6 +872,9 @@ static void native_x87_sign_c1(uint64_t input,unsigned abs_op,unsigned c1,unsign
 }
 #endif
 static void x87_sign_fixture(void){
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+ native_x87_sign_isolation_fixture();
+#endif
  const uint64_t sign=UINT64_C(1)<<63;
  const uint64_t magnitudes[]={0,1,UINT64_C(0x0010000000000000),UINT64_C(0x3ff0000000000000),UINT64_C(0x7fefffffffffffff),
   UINT64_C(0x7ff0000000000000),UINT64_C(0x7ff8000000001234),UINT64_C(0x7ff0000000005678)};
