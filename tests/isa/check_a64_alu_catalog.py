@@ -42,17 +42,31 @@ def parse_finite_float(token):
     return value
 
 
+def file_metadata(info):
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
 def read_fixture_bytes(path):
-    # Reject special files before opening and recheck the opened descriptor.
-    if not stat.S_ISREG(path.stat().st_mode):
+    # Keep the bounded read, but reject ordinary replacement or mutation.
+    before = path.stat()
+    if not stat.S_ISREG(before.st_mode):
         raise ValueError("expected a regular ALU fixture file")
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
     fd = os.open(path, flags)
     try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
+        opened = os.fstat(fd)
+        if not stat.S_ISREG(opened.st_mode):
             raise ValueError("expected a regular ALU fixture file")
+        if file_metadata(before) != file_metadata(opened):
+            raise ValueError("ALU fixture changed during read")
+        limit = 4 * len(list(cases())) + 1
         with os.fdopen(fd, "rb", closefd=False) as stream:
-            return stream.read(4 * len(list(cases())) + 1)
+            data = stream.read(limit)
+        if (len(data) != min(opened.st_size, limit)
+                or file_metadata(opened) != file_metadata(os.fstat(fd))
+                or file_metadata(opened) != file_metadata(path.stat())):
+            raise ValueError("ALU fixture changed during read")
+        return data
     finally:
         os.close(fd)
 
@@ -68,9 +82,7 @@ def read_catalog_text(path):
         opened = os.fstat(fd)
         if not stat.S_ISREG(opened.st_mode):
             raise ValueError("expected a regular ALU catalog file")
-        def metadata(info):
-            return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
-        if metadata(before) != metadata(opened):
+        if file_metadata(before) != file_metadata(opened):
             raise ValueError("ALU catalog changed during read")
         if opened.st_size > MAX_CATALOG_BYTES:
             raise ValueError("ALU catalog exceeds byte limit")
@@ -79,8 +91,8 @@ def read_catalog_text(path):
         if len(data) > MAX_CATALOG_BYTES:
             raise ValueError("ALU catalog exceeds byte limit")
         after = os.fstat(fd)
-        if (len(data) != opened.st_size or metadata(opened) != metadata(after)
-                or metadata(opened) != metadata(path.stat())):
+        if (len(data) != opened.st_size or file_metadata(opened) != file_metadata(after)
+                or file_metadata(opened) != file_metadata(path.stat())):
             raise ValueError("ALU catalog changed during read")
         return data.decode("utf-8")
     finally:
