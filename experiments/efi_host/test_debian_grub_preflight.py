@@ -107,6 +107,32 @@ def check_failed_seal_closes_fd():
     assert_fd_closed(attempted[0])
 
 
+def check_consumer_failure():
+    payload = b"verified EFI bytes"
+    required = (fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW |
+                fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_SEAL)
+    for failure in (RuntimeError("consumer failed"), KeyboardInterrupt(), SystemExit(7)):
+        fd = None
+        try:
+            with sealed_file("consumer-failure", payload) as stream:
+                fd = stream.fileno()
+                assert stream.read() == payload
+                assert fcntl.fcntl(fd, fcntl.F_GET_SEALS) & required == required
+                raise failure
+        except BaseException as error:
+            assert error is failure
+        else:
+            raise AssertionError("consumer failure was suppressed")
+        assert fd is not None
+        assert stream.closed
+        assert_fd_closed(fd)
+        with sealed_file("consumer-retry", payload) as retry:
+            retry_fd = retry.fileno()
+            assert retry.read() == payload
+            assert fcntl.fcntl(retry_fd, fcntl.F_GET_SEALS) & required == required
+        assert_fd_closed(retry_fd)
+
+
 @contextmanager
 def guard_image_access(image):
     """Record attempts to access the image or spawn a verifier before CA acceptance."""
@@ -144,6 +170,7 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
     check_kernel_seals()
     check_failed_seal_closes_fd()
     check_stream_creation_failure()
+    check_consumer_failure()
     with tempfile.TemporaryDirectory() as empty:
         missing = Path(empty) / "must-not-be-read"
         execution_modes = ("first_entry", "extended_entry", "next_service")
