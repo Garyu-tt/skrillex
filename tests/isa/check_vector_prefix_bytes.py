@@ -36,7 +36,7 @@ def vectors():
                        False, memory, 0xc4, 0, opcode, expected_w)
 
 
-def matches_modrm(domains, fields):
+def validate_modrm_domains(domains):
     # Python considers False == 0 and 1.0 == 1. Validate the actual JSON
     # domain representation before membership can turn those into evidence.
     if type(domains) is not dict:
@@ -45,6 +45,11 @@ def matches_modrm(domains, fields):
         values = domains.get(field)
         if type(values) is not list or any(type(v) is not int or not 0 <= v <= limit for v in values):
             raise ValueError(f"invalid ModRM domain for {field}")
+    return None
+
+
+def matches_modrm(domains, fields):
+    validate_modrm_domains(domains)
     return all(value in domains[field] for field, value in fields.items())
 
 
@@ -78,6 +83,12 @@ def verify(forms):
                 raise ValueError("invalid catalog pattern tokens")
             if "VV1" in tokens and "EVV" in tokens:
                 raise ValueError("conflicting vector prefix family")
+            # Refuse malformed domains before assembly, even on unselected forms.
+            # A null domain is valid when the source has no explicit ModR/M capture.
+            if pattern.get("modrm_domains") is not None:
+                validate_modrm_domains(pattern["modrm_domains"])
+            if ("VV1" in tokens or "EVV" in tokens) and "modrm_domains" not in pattern:
+                raise ValueError("missing ModRM domains")
     cases = list(vectors())
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
