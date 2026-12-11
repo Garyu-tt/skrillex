@@ -945,23 +945,33 @@ static void alu16_immediate_restart_fixture(void){
  uint8_t code[18],saved[18];
  const unsigned seeds[]={0,127,0x55,0x2a};
  base=0x400000;image=code;
- for(unsigned g=0;g<8;g++)for(unsigned form=0;form<5;form++)for(unsigned k=0;k<sizeof seeds/sizeof seeds[0];k++){
+ for(unsigned g=0;g<8;g++)for(unsigned form=0;form<5;form++)for(unsigned k=0;k<sizeof seeds/sizeof seeds[0];k++)for(unsigned addressing=0;addressing<((form==1||form==3)?4u:1u);addressing++){
   unsigned seed=seeds[k],memory=form==1||form==3,short_imm=form==2||form==3,acc=form==4,len=0;
   memset(code,0xcc,sizeof code);code[len++]=0x66;
   code[len++]=acc?5+8*g:short_imm?0x83:0x81;
-  if(!acc){code[len++]=(uint8_t)((g<<3)|(memory?5:0xc0));if(memory)for(unsigned j=0;j<4;j++)code[len++]=(uint8_t)((base+16)>>(8*j));}
+  if(!acc){
+   if(!memory)code[len++]=(uint8_t)((g<<3)|0xc0);
+   else if(addressing==0){code[len++]=(uint8_t)((g<<3)|5);for(unsigned j=0;j<4;j++)code[len++]=(uint8_t)((base+16)>>(8*j));}
+   else if(addressing==1){code[len++]=(uint8_t)((g<<3)|0x43);code[len++]=0xfc;}
+   else if(addressing==2){code[len++]=(uint8_t)((g<<3)|0x84);code[len++]=0xb3;for(unsigned j=0;j<4;j++)code[len++]=(uint8_t)(0xfffffff4u>>(8*j));}
+   else{code[len++]=(uint8_t)((g<<3)|0x83);for(unsigned j=0;j<4;j++)code[len++]=(uint8_t)(0xfffffffcu>>(8*j));}
+  }
   code[len++]=0x81;if(!short_imm)code[len++]=0x80;
   code[16]=0x7f;code[17]=0x80;memcpy(saved,code,sizeof code);
   for(unsigned j=0;j<8;j++)r[j]=0xa5a5807fu+j;
+  if(memory&&addressing){r[3]=base+20;r[6]=2;}
   uint32_t before[8];memcpy(before,r,sizeof before);
   cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
   unsigned old_steps=steps,old_trace=trace_count;TraceEntry prior[TRACE_LEN];memcpy(prior,trace_ring,sizeof prior);
   for(unsigned cut=0;cut<(memory?18u:len);cut++){
    if(cut>=len&&cut<16)continue;
-   size=cut;ip=base;fault=0;
-   assert(!step()&&fault&&ip==base&&!memcmp(r,before,sizeof before)&&!memcmp(code,saved,sizeof code));
-   assert(steps==old_steps&&trace_count==old_trace&&!memcmp(prior,trace_ring,sizeof prior));
-   assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+   size=cut;ip=base;
+   for(unsigned attempt=0;attempt<2;attempt++){
+    fault=0;
+    assert(!step()&&fault&&ip==base&&!memcmp(r,before,sizeof before)&&!memcmp(code,saved,sizeof code));
+    assert(steps==old_steps&&trace_count==old_trace&&!memcmp(prior,trace_ring,sizeof prior));
+    assert(cflag==(seed&1)&&zflag==(seed>>1&1)&&sflag==(seed>>2&1)&&oflag==(seed>>3&1)&&pflag==(seed>>4&1)&&aflag==(seed>>5&1)&&dflag==(seed>>6&1));
+   }
   }
   /* The existing immediate matrix independently qualifies arithmetic; this checks retry equivalence. */
   uint16_t v=(uint16_t)alu16(g,0x807f,short_imm?0xff81:0x8081);
