@@ -194,6 +194,30 @@ class CatalogAndCoverageTests(unittest.TestCase):
                 self.assertEqual(counts["decode"]["partial"], 1)
                 self.assertEqual(counts["decode"]["verified"], 0)
 
+    def test_catalog_and_overlay_require_nonblank_source_provenance(self) -> None:
+        missing = object()
+        for key in ("name", "revision"):
+            for invalid in (None, "", " \t", "\u2003", 123, True, [], {}, missing):
+                for target in ("both", "catalog", "support"):
+                    with self.subTest(key=key, invalid=invalid, target=target):
+                        catalog = {**self.catalog, "source": dict(self.catalog["source"])}
+                        support = empty_support()
+                        for name, source in (("catalog", catalog["source"]),
+                                             ("support", support["catalog_source"])):
+                            if target in ("both", name):
+                                if invalid is missing:
+                                    del source[key]
+                                else:
+                                    source[key] = invalid
+                        with self.assertRaisesRegex(XedFormatError, "must be non-empty text"):
+                            validate_support(catalog, support, REPO_ROOT)
+            support = empty_support()
+            counts = validate_support(self.catalog, support, REPO_ROOT)
+            self.assertEqual(counts["decode"]["missing"], 3)
+            support["catalog_source"][key] = "different"
+            with self.assertRaisesRegex(XedFormatError, "does not match catalog"):
+                validate_support(self.catalog, support, REPO_ROOT)
+
     def test_unknown_form_claim_is_rejected(self) -> None:
         support = empty_support()
         support["forms"] = {"xed:does-not-exist": {}}
