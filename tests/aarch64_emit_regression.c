@@ -1823,6 +1823,22 @@ static void scalar_move_wide_register_budget(void) {
             assert(read_le32(code + offset) == (return_move | ((uint32_t)last << 16)));
             assert(read_le32(code + offset + 4) == UINT32_C(0xd65f03c0));
             for (size_t i = required; i < sizeof code; ++i) assert(code[i] == 0xa5);
+            /* Every short capacity must refuse before the first write, even
+             * at instruction boundaries. Retry into the same buffer, with
+             * extra room, and require the same bytes and untouched tail. */
+            uint8_t expected[sizeof code];
+            memcpy(expected, code, sizeof expected);
+            for (size_t capacity = 0; capacity < required; ++capacity) {
+                memset(code, 0xa5, sizeof code);
+                assert(skr_aarch64_emit(&program, code, capacity, &result) ==
+                       SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
+                assert(result.code_size == required);
+                for (size_t i = 0; i < sizeof code; ++i) assert(code[i] == 0xa5);
+                assert(skr_aarch64_emit(&program, code, sizeof code, &result) ==
+                       SKR_AARCH64_EMIT_OK);
+                assert(result.code_size == required);
+                assert(memcmp(code, expected, sizeof code) == 0);
+            }
 #if defined(__aarch64__) && defined(__linux__)
             assert(execute_generated(code, required) == reference);
 #endif
