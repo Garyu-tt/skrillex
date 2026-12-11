@@ -284,6 +284,46 @@ static void alignment_matrix(void)
         assert(!memcmp(guarded,expected,sizeof guarded));
     }
 }
+/* Mixed legal names and two independent faults: repairing either fault alone
+ * must not publish a path; repairing both must succeed without clearing output. */
+static void mixed_repair_matrix(void)
+{
+    static const char root[]="skrillex/machines/";
+    static const char alphabet[]="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_";
+    const size_t prefix=sizeof root-1, count=sizeof alphabet-1;
+    for(size_t len=1;len<=60;++len)for(size_t phase=0;phase<count;++phase)
+    for(unsigned order=0;order<2;++order){
+        uint8_t slot[SKR_EXOBOOT_SLOT_SIZE]="SKRHAND1", original[sizeof slot];
+        char guarded[SKR_EXOBOOT_PATH_CAP+2], expected[sizeof guarded];
+        const size_t n=prefix+len+4, pos=16+prefix+phase%len;
+        slot[8]=1;slot[12]=(uint8_t)n;
+        memcpy(slot+16,root,prefix);
+        for(size_t i=0;i<len;++i)slot[16+prefix+i]=(uint8_t)alphabet[(phase+i)%count];
+        memcpy(slot+16+prefix+len,".ini",4);
+        memset(guarded,0xa5,sizeof guarded);memcpy(expected,guarded,sizeof guarded);
+        memcpy(expected+1,slot+16,n+1);
+        memcpy(original,slot,sizeof slot);
+        assert(skr_exoboot_machine_path(slot,sizeof slot,guarded+1));
+        assert(!memcmp(guarded,expected,sizeof guarded));
+        assert(!memcmp(slot,original,sizeof slot));
+        /* Make the next legal name distinct, even for a one-byte basename. */
+        const uint8_t next=(uint8_t)alphabet[(phase+phase%len+1)%count];
+        slot[pos]='/';slot[sizeof slot-1]=1;
+        for(unsigned stage=0;stage<2;++stage){
+            memcpy(original,slot,sizeof slot);
+            assert(!skr_exoboot_machine_path(slot,sizeof slot,guarded+1));
+            assert(!memcmp(guarded,expected,sizeof guarded));
+            assert(!memcmp(slot,original,sizeof slot));
+            if(stage==order)slot[pos]=next;
+            else slot[sizeof slot-1]=0;
+        }
+        memcpy(original,slot,sizeof slot);
+        memcpy(expected+1,slot+16,n+1);
+        assert(skr_exoboot_machine_path(slot,sizeof slot,guarded+1));
+        assert(!memcmp(guarded,expected,sizeof guarded));
+        assert(!memcmp(slot,original,sizeof slot));
+    }
+}
 int main(void)
 {
     uint8_t slot[SKR_EXOBOOT_SLOT_SIZE] = "SKRHAND1";
@@ -335,6 +375,7 @@ int main(void)
     exact_object_matrix();
     reused_path_matrix();
     alignment_matrix();
+    mixed_repair_matrix();
     puts("Exoboot V1 receiver: PASS");
     return 0;
 }
