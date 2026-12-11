@@ -1558,3 +1558,59 @@ class AluCatalogTests(unittest.TestCase):
             result = subprocess.run(cmd, env=env, capture_output=True, timeout=30, check=False)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(output.read_bytes(), canonical(inventory(doc, profile)) + b'\n')
+
+    def test_pinned_blob_not_hidden_worktree_edit(self):
+        import json
+        import subprocess
+        import sys
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from tools.isa.import_a64 import canonical
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            repo = root / 'source'
+            repo.mkdir()
+            def git(*args):
+                return subprocess.check_output(['git', '-C', str(repo), *args], stderr=subprocess.PIPE)
+            git('init', '-q')
+            doc = {'_type': 'Instruction.Instructions', 'instructions': [
+                {'_type': 'Instruction.InstructionSet', 'name': 'A64', 'read_width': 32,
+                 'children': [{'_type': 'Instruction.Instruction', 'name': 'Original'}]}]}
+            source = repo / 'Instructions.json'
+            source.write_bytes(canonical(doc))
+            git('add', 'Instructions.json')
+            git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=' + str(root / 'no-hooks'),
+                'commit', '-qm', 'Synthetic source')
+            profile = {'source': {'revision': git('rev-parse', 'HEAD').decode('ascii').strip()}}
+            profile_path, output = root / 'profile.json', root / 'catalog.json'
+            profile_path.write_bytes(canonical(profile))
+            expected = canonical(inventory(doc, profile)) + b'\n'
+            script = Path(__file__).resolve().parents[2] / 'tools' / 'isa' / 'import_a64.py'
+            def run():
+                return subprocess.run([sys.executable, str(script), '--source-root', str(repo),
+                                       '--profile', str(profile_path), '--output', str(output)],
+                                      capture_output=True, timeout=30, check=False)
+            result = run()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(output.read_bytes(), expected)
+            for flag in ('--assume-unchanged', '--skip-worktree'):
+                with self.subTest(flag=flag):
+                    git('update-index', flag, 'Instructions.json')
+                    try:
+                        modified = json.loads(canonical(doc))
+                        modified['instructions'][0]['children'][0]['name'] = 'Unpinned'
+                        source.write_bytes(canonical(modified))
+                        self.assertEqual(git('status', '--porcelain'), b'')
+                        result = run()
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(output.read_bytes(), expected)
+                    finally:
+                        source.write_bytes(canonical(doc))
+                        git('update-index', flag.replace('--', '--no-', 1), 'Instructions.json')
+            source.write_bytes(canonical({'dirty': True}))
+            result = run()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b'checkout is not clean', result.stderr)
+            self.assertEqual(output.read_bytes(), expected)
