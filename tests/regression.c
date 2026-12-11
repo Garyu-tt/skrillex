@@ -89,11 +89,11 @@ static void push_immediate_restart_fixture(void){
   unsigned first=(unsigned[]){0,0x7f,0x80,0xff}[seed];
   for(unsigned i=0;i<n;i++)code[head+i]=(uint8_t)(i?0x40+i:first);
   unsigned len=head+n;
-  for(unsigned scenario=0;scenario<n+2*(width-1)+4;scenario++){
-   unsigned k=scenario<n?0:scenario-n;
-   int failed=scenario<n||k<2*(width-1)+2;
+  for(unsigned scenario=0;scenario<len+2*(width-1)+4;scenario++){
+   unsigned k=scenario<len?0:scenario-len;
+   int failed=scenario<len||k<2*(width-1)+2;
    uint32_t sp=BASESTACK+width;
-   if(scenario>=n){
+   if(scenario>=len){
     if(k<width-1)sp=BASESTACK+1+k;
     else if(k<2*(width-1))sp=BASESTACK+STACKSIZE+1+k-(width-1);
     else if(k==2*(width-1))sp=0;
@@ -106,7 +106,7 @@ static void push_immediate_restart_fixture(void){
    zflag=flags&1;sflag=flags>>1&1;cflag=flags>>2&1;oflag=flags>>3&1;pflag=flags>>4&1;aflag=flags>>5&1;dflag=flags>>6&1;
    TraceEntry trace_before[TRACE_LEN];memcpy(trace_before,trace_ring,sizeof trace_before);
    unsigned prior_steps=steps,prior_trace=trace_count;
-   size=scenario<n?head+scenario:len;ip=base;fault=0;
+   size=scenario<len?scenario:len;ip=base;fault=0;
    if(failed){
     assert(!step()&&fault&&ip==base&&!memcmp(before,r,sizeof before)&&!memcmp(stack,expected,STACKSIZE));
     assert(steps==prior_steps&&trace_count==prior_trace&&!memcmp(trace_before,trace_ring,sizeof trace_before));
