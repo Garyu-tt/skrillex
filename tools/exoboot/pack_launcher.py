@@ -7,6 +7,7 @@ launcher. The caller must link an appropriate BPMP first stage and locate
 the final trailer by its own linker contract.
 """
 import argparse
+import os
 import stat
 from pathlib import Path
 
@@ -36,11 +37,21 @@ def main():
     if same_path:
         p.error("input and output must differ")
     try:
-        # Stable local input paths only; not a concurrent path replacement guard.
-        if not stat.S_ISREG(a.raw.stat().st_mode):
+        expected = a.raw.stat()
+        if not stat.S_ISREG(expected.st_mode):
             raise OSError("expected a regular input file")
-        with a.raw.open("rb") as source:
-            raw = source.read(MAX_PAYLOAD - len(SLOT) + 1)
+        # On POSIX do not wait for a pipe if the path changed after stat.
+        flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
+        fd = os.open(a.raw, flags)
+        try:
+            actual = os.fstat(fd)
+            if (not stat.S_ISREG(actual.st_mode) or
+                    (actual.st_dev, actual.st_ino) != (expected.st_dev, expected.st_ino)):
+                raise OSError("input changed before it could be opened")
+            with os.fdopen(fd, "rb", closefd=False) as source:
+                raw = source.read(MAX_PAYLOAD - len(SLOT) + 1)
+        finally:
+            os.close(fd)
         result = pack(raw)
         with a.output.open("xb") as output:
             if output.write(result) != len(result):
