@@ -158,6 +158,41 @@ static void short_object_matrix(void)
         assert(!memcmp(guarded,expected,sizeof guarded));
     }
 }
+/* Allocate precisely the documented input/output capacities. The previous
+ * in-object canaries cannot expose read-only overrun of either buffer to ASan. */
+static void exact_object_matrix(void)
+{
+    static const char root[]="skrillex/machines/";
+    const size_t prefix=sizeof root-1;
+    for(size_t len=1;len<=60;++len){
+        uint8_t *slot=calloc(SKR_EXOBOOT_SLOT_SIZE,1);
+        char *out=malloc(SKR_EXOBOOT_PATH_CAP);
+        uint8_t original[SKR_EXOBOOT_SLOT_SIZE];
+        char expected[SKR_EXOBOOT_PATH_CAP];
+        assert(slot&&out);
+        memcpy(slot,"SKRHAND1",8);slot[8]=1;
+        const size_t n=prefix+len+4;
+        slot[12]=(uint8_t)n;
+        memcpy(slot+16,root,prefix);
+        memset(slot+16+prefix,'Q',len);
+        memcpy(slot+16+prefix+len,".ini",4);
+        /* A late invalid padding byte must not publish even a partial path. */
+        slot[SKR_EXOBOOT_SLOT_SIZE-1]=1;
+        memcpy(original,slot,sizeof original);
+        memset(out,0xa5,SKR_EXOBOOT_PATH_CAP);
+        memset(expected,0xa5,sizeof expected);
+        assert(!skr_exoboot_machine_path(slot,SKR_EXOBOOT_SLOT_SIZE,out));
+        assert(!memcmp(slot,original,sizeof original));
+        assert(!memcmp(out,expected,sizeof expected));
+        slot[SKR_EXOBOOT_SLOT_SIZE-1]=0;
+        original[SKR_EXOBOOT_SLOT_SIZE-1]=0;
+        memcpy(expected,original+16,n+1);
+        assert(skr_exoboot_machine_path(slot,SKR_EXOBOOT_SLOT_SIZE,out));
+        assert(!memcmp(slot,original,sizeof original));
+        assert(!memcmp(out,expected,sizeof expected));
+        free(out);free(slot);
+    }
+}
 int main(void)
 {
     uint8_t slot[SKR_EXOBOOT_SLOT_SIZE] = "SKRHAND1";
@@ -206,6 +241,7 @@ int main(void)
     fixed_path_matrix();
     length_span_matrix();
     short_object_matrix();
+    exact_object_matrix();
     puts("Exoboot V1 receiver: PASS");
     return 0;
 }
