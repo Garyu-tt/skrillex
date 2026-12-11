@@ -1762,7 +1762,66 @@ static void stateful_move_wide_constants(void) {
     }
 }
 
+/* Cover all 17 scalar SSA registers, not just the first constant. */
+static void move_wide_register_matrix(void) {
+    const uint64_t patterns[] = {0, UINT64_MAX, UINT64_C(0xffff0000ffff1234),
+        UINT64_C(0x0001000000020000), UINT64_C(0x123456789abcdef0)};
+    const unsigned limit = SKR_AARCH64_MAX_SSA_VALUES;
+    for (unsigned bits = 32; bits <= 64; bits += 32) {
+        uint64_t mask = bits == 32 ? UINT32_MAX : UINT64_MAX;
+        for (unsigned selected = 1; selected <= limit; ++selected) {
+            UsirProgram p;
+            usir_program_init(&p);
+            uint64_t values[SKR_AARCH64_MAX_SSA_VALUES];
+            unsigned counts[SKR_AARCH64_MAX_SSA_VALUES];
+            size_t total = 0;
+            UsirValue returned = 0;
+            for (unsigned r = 1; r <= limit; ++r) {
+                uint64_t value = patterns[(r + selected) % 5] & mask;
+                values[r - 1] = value;
+                unsigned zeros = 0, ones = 0;
+                for (unsigned shift = 0; shift < bits; shift += 16) {
+                    uint16_t lane = (uint16_t)(value >> shift);
+                    zeros += lane == 0;
+                    ones += lane == UINT16_MAX;
+                }
+                unsigned moves = bits / 16 - (zeros > ones ? zeros : ones);
+                counts[r - 1] = moves ? moves : 1;
+                total += 4 * counts[r - 1];
+                UsirValue v = constant(&p, usir_type_integer(bits), value);
+                assert(v == r);
+                if (r == selected) returned = v;
+            }
+            finish(&p, returned);
+            UsirMachine machine = {0};
+            uint64_t reference;
+            assert(usir_execute(&p, &machine, &reference) == USIR_STATUS_OK);
+            assert(reference == values[selected - 1]);
+            uint8_t code[(SKR_AARCH64_MAX_SSA_VALUES * 4 + 2) * 4];
+            SkrAarch64EmitResult result;
+            assert(skr_aarch64_emit(&p, NULL, 0, &result) == SKR_AARCH64_EMIT_OK);
+            assert(result.code_size == total + 8);
+            assert(skr_aarch64_emit(&p, code, total + 8, &result) == SKR_AARCH64_EMIT_OK);
+            assert(result.code_size == total + 8);
+            size_t pos = 0;
+            for (unsigned r = 1; r <= limit; ++r) {
+                assert(decode_move_wide(code + pos, counts[r - 1], bits, r) == values[r - 1]);
+                pos += 4 * counts[r - 1];
+            }
+            assert(pos == total);
+            uint32_t move = bits == 64 ? UINT32_C(0xaa0003e0) : UINT32_C(0x2a0003e0);
+            assert(read_le32(code + pos) == (move | (selected << 16)));
+            assert(read_le32(code + pos + 4) == UINT32_C(0xd65f03c0));
+#if defined(__aarch64__) && defined(__linux__)
+            assert(execute_generated(code, result.code_size) == reference);
+#endif
+            usir_program_free(&p);
+        }
+    }
+}
+
 int main(void) {
+    move_wide_register_matrix();
     move_wide_constants();
     stateful_move_wide_constants();
     scalar_i32_fixture();
