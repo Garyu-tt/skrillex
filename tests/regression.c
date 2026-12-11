@@ -268,9 +268,11 @@ static void cmpxchg8b_fixture(void){
  assert(!step()&&!fault&&steps==2);
  free(image);free(stack);image=stack=NULL;size=0;steps=0;
 }
-/* All four modeled guest time interfaces use the same retired-step clock.
- * Exercise exact values on both sides of a millisecond and the low-word TSC
- * rollover; do not assume the current unsigned step counter survives wrap. */
+static unsigned guest_clock_flags(void){
+ return zflag|(sflag<<1)|(cflag<<2)|(oflag<<3)|(pflag<<4)|(aflag<<5)|(dflag<<6);
+}
+/* Exercise exact values at clock boundaries and every tracked flag mask.
+ * Check all output bytes after each call, before another call can hide damage. */
 static void guest_clock_coherence_fixture(void){
  const unsigned seeds[]={0,1,98,99,100,101,65535,429496728u,429496729u,429496730u,UINT_MAX-2,UINT_MAX-1};
  const uint64_t epoch=UINT64_C(133801632000000000);
@@ -278,28 +280,31 @@ static void guest_clock_coherence_fixture(void){
  image[0]=0x0f;image[1]=0x31;
  import_count=api_calls=0;fault=0;
  const uint32_t sp=BASESTACK+STACKSIZE-64;
- for(unsigned k=0;k<sizeof seeds/sizeof seeds[0];k++){
+ for(unsigned k=0;k<sizeof seeds/sizeof seeds[0];k++)for(unsigned mask=0;mask<128;mask++){
   const unsigned seed=seeds[k];const uint64_t ticks=(uint64_t)seed*10;
   steps=seed;ip=base;r[4]=sp;
-  zflag=sflag=cflag=oflag=pflag=aflag=dflag=1;
+  zflag=mask&1;sflag=(mask>>1)&1;cflag=(mask>>2)&1;oflag=(mask>>3)&1;
+  pflag=(mask>>4)&1;aflag=(mask>>5)&1;dflag=(mask>>6)&1;
+  uint8_t expected[40];memset(expected,0xa5,sizeof expected);memset(image+32,0xa5,sizeof expected);
   unsigned prior_api=api_calls;
   assert(api_call(kernel_export("GetTickCount"),1)==1&&!fault&&r[4]==sp&&r[0]==ticks/1000);
-  memset(image+32,0xa5,40);
+  assert(guest_clock_flags()==mask&&!memcmp(image+32,expected,sizeof expected));
   write32(sp,base+40);
   assert(api_call(kernel_export("QueryPerformanceCounter"),1)==1&&!fault&&r[4]==sp+4&&r[0]==1);
-  assert(((uint64_t)read32(base+44)<<32|read32(base+40))==ticks);
+  for(unsigned b=0;b<8;b++)expected[8+b]=(uint8_t)(ticks>>(8*b));
+  assert(guest_clock_flags()==mask&&!memcmp(image+32,expected,sizeof expected));
   r[4]=sp;write32(sp,base+48);
   assert(api_call(kernel_export("QueryPerformanceFrequency"),1)==1&&!fault&&r[4]==sp+4&&r[0]==1);
-  assert(((uint64_t)read32(base+52)<<32|read32(base+48))==1000000);
+  for(unsigned b=0;b<8;b++)expected[16+b]=(uint8_t)(UINT64_C(1000000)>>(8*b));
+  assert(guest_clock_flags()==mask&&!memcmp(image+32,expected,sizeof expected));
   r[4]=sp;write32(sp,base+56);
   assert(api_call(kernel_export("GetSystemTimeAsFileTime"),1)==1&&!fault&&r[4]==sp+4);
-  assert(((uint64_t)read32(base+60)<<32|read32(base+56))==epoch+ticks*10);
-  assert(read32(base+32)==0xa5a5a5a5u&&read32(base+36)==0xa5a5a5a5u);
-  assert(read32(base+64)==0xa5a5a5a5u&&read32(base+68)==0xa5a5a5a5u);
+  for(unsigned b=0;b<8;b++)expected[24+b]=(uint8_t)((epoch+ticks*10)>>(8*b));
+  assert(guest_clock_flags()==mask&&!memcmp(image+32,expected,sizeof expected));
   assert(api_calls==prior_api+4&&steps==seed&&ip==base);
   assert(step()&&!fault&&ip==base+2&&steps==seed+1);
   assert(((uint64_t)r[2]<<32|r[0])==ticks);
-  assert(zflag&&sflag&&cflag&&oflag&&pflag&&aflag&&dflag);
+  assert(guest_clock_flags()==mask&&!memcmp(image+32,expected,sizeof expected));
  }
  free(image);free(stack);image=stack=NULL;size=0;steps=0;fault=0;
 }
