@@ -956,7 +956,7 @@ static void alu16_immediate_restart_fixture(void){
   uint32_t before[8];memcpy(before,r,sizeof before);
   cflag=seed&1;zflag=seed>>1&1;sflag=seed>>2&1;oflag=seed>>3&1;pflag=seed>>4&1;aflag=seed>>5&1;dflag=seed>>6&1;
   unsigned old_steps=steps,old_trace=trace_count;TraceEntry prior[TRACE_LEN];memcpy(prior,trace_ring,sizeof prior);
-  for(unsigned cut=2;cut<(memory?18u:len);cut++){
+  for(unsigned cut=0;cut<(memory?18u:len);cut++){
    if(cut>=len&&cut<16)continue;
    size=cut;ip=base;fault=0;
    assert(!step()&&fault&&ip==base&&!memcmp(r,before,sizeof before)&&!memcmp(code,saved,sizeof code));
