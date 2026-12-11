@@ -16,16 +16,27 @@ from debian_grub_preflight import SECTIONS, check_layout, preflight, sealed_file
 
 
 def check_missing_seal_support():
-    with patch("debian_grub_preflight.fcntl", SimpleNamespace()), patch(
-        "debian_grub_preflight.os.memfd_create",
-        side_effect=AssertionError("no unsealed file may be created"),
-    ):
-        try:
-            sealed_file("must-not-create", b"test")
-        except ValueError as error:
-            assert str(error) == "this Python build lacks Linux memfd file sealing"
-        else:
-            raise AssertionError("missing file sealing was accepted")
+    # Stand-ins are only for refusal tests, never used by the real preflight.
+    def no_create(*args):
+        raise AssertionError("no unsealed file may be created")
+
+    os_caps = dict(memfd_create=no_create, MFD_CLOEXEC=1, MFD_ALLOW_SEALING=2)
+    seal_caps = dict(F_ADD_SEALS=1, F_SEAL_WRITE=2, F_SEAL_GROW=4,
+                     F_SEAL_SHRINK=8, F_SEAL_SEAL=16)
+    for group, caps in (("os", os_caps), ("fcntl", seal_caps)):
+        for missing in caps:
+            os_stub, seal_stub = os_caps.copy(), seal_caps.copy()
+            del (os_stub if group == "os" else seal_stub)[missing]
+            with patch("debian_grub_preflight.os", SimpleNamespace(**os_stub)), patch(
+                "debian_grub_preflight.fcntl", SimpleNamespace(**seal_stub),
+            ):
+                try:
+                    sealed_file("must-not-create", b"test")
+                except ValueError as error:
+                    assert str(error) == "this Python build lacks Linux memfd file sealing"
+                    assert isinstance(error.__cause__, AttributeError)
+                else:
+                    raise AssertionError(f"missing capability accepted: {group}.{missing}")
 
 
 @contextmanager
