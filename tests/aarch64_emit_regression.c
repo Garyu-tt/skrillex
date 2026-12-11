@@ -732,21 +732,37 @@ static void stateful_signed_less_fixture(void) {
         const uint64_t sign = UINT64_C(1) << (width - 1);
         const uint64_t mask = UINT64_MAX >> (64 - width);
         const uint64_t edges[] = {0, 1, sign - 1, sign, sign + 1, mask - 1, mask};
-        unsigned count = width == 8 ? 256 : sizeof edges / sizeof edges[0];
-        for (unsigned i = 0; i < count; ++i) for (unsigned j = 0; j < count; ++j) {
-            uint64_t lhs = width == 8 ? i : edges[i];
-            uint64_t rhs = width == 8 ? j : edges[j];
-            UsirMachine reference = {.registers = {lhs | ~mask, rhs}, .flags = 0x55, .defined_flags = 0x7f};
+        const uint64_t flag = UINT64_C(1) << USIR_FLAG_SIGN;
+        /* Keep the exhaustive byte sweep; add the full boundary cross-product
+         * without multiplying the exhaustive QEMU workload by eight. */
+        for (unsigned phase = 0; phase < (width == 8 ? 2u : 1u); ++phase) {
+            const int exhaustive = width == 8 && phase == 0;
+            const unsigned count = exhaustive ? 256u : sizeof edges / sizeof edges[0];
+            const unsigned patterns = exhaustive || width == 64 ? 1u : 4u;
+            for (unsigned i = 0; i < count; ++i) for (unsigned j = 0; j < count; ++j) {
+                const uint64_t lhs = exhaustive ? i : edges[i];
+                const uint64_t rhs = exhaustive ? j : edges[j];
+                for (unsigned pattern = 0; pattern < patterns; ++pattern) {
+                    const uint64_t left = lhs | ((exhaustive || (pattern & 1u)) ? ~mask : 0);
+                    const uint64_t right = rhs | ((pattern & 2u) ? ~mask : 0);
+                    for (unsigned initial = 0; initial < (exhaustive ? 1u : 2u); ++initial) {
+                        const uint64_t flags = (UINT64_C(0x55) & ~flag) | ((exhaustive || initial) ? flag : 0);
+                        UsirMachine reference = {.registers = {left, right}, .flags = flags, .defined_flags = 0x7f};
 #if defined(__aarch64__) && defined(__linux__)
-            UsirMachine generated = reference;
+                        UsirMachine generated = reference;
 #endif
-            int expected = ((lhs ^ rhs) & sign) ? (lhs & sign) != 0 : lhs < rhs;
-            assert(usir_execute(&p, &reference, NULL) == USIR_STATUS_OK);
-            assert(((reference.flags >> USIR_FLAG_SIGN) & 1u) == (unsigned)expected);
+                        const int expected = ((lhs ^ rhs) & sign) ? (lhs & sign) != 0 : lhs < rhs;
+                        assert(usir_execute(&p, &reference, NULL) == USIR_STATUS_OK);
+                        assert(reference.flags == ((flags & ~flag) | (expected ? flag : 0)));
+                        assert(reference.defined_flags == 0x7f);
+                        assert(reference.registers[0] == left && reference.registers[1] == right);
 #if defined(__aarch64__) && defined(__linux__)
-            assert(executable.function(&generated) == USIR_STATUS_OK);
-            assert_machine_equal(&generated, &reference);
+                        assert(executable.function(&generated) == USIR_STATUS_OK);
+                        assert_machine_equal(&generated, &reference);
 #endif
+                    }
+                }
+            }
         }
 #if defined(__aarch64__) && defined(__linux__)
         release_generated_machine(&executable);
