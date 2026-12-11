@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 import importlib.util
+import contextlib
+import io
 import os
 import subprocess
 import sys
@@ -74,4 +76,39 @@ with tempfile.TemporaryDirectory() as tmp:
         assert rejected.returncode == 2, rejected.stderr
         assert "launcher exceeds Exoboot payload limit" in rejected.stderr
         assert dst.read_bytes() == before and src.read_bytes() == bytes(length)
+# Extend the #225 last-alignment-boundary matrix through the actual CLI.
+# Compare to independently constructed bytes, not another call to pack().
+with tempfile.TemporaryDirectory() as tmp:
+    src = Path(tmp) / "raw.bin"
+    dst = Path(tmp) / "packed.bin"
+    trailer = b"SKRHAND1\x01\x00\x00\x00" + bytes(132)
+    limit = 0x30000 - len(trailer)
+    for delta in range(-15, 17):
+        raw = b"\xa5" * (limit + delta)
+        src.write_bytes(raw)
+        for existing in (False, True):
+            dst.unlink(missing_ok=True)
+            sentinel = b"previous output"
+            if existing:
+                dst.write_bytes(sentinel)
+            stderr = io.StringIO()
+            with patch.object(sys, "argv", [spec.origin, str(src), str(dst)]), contextlib.redirect_stderr(stderr):
+                try:
+                    m.main()
+                    code = 0
+                except SystemExit as exc:
+                    code = exc.code
+            if delta <= 0:
+                assert code == 0, (delta, existing, stderr.getvalue())
+                expected = raw + bytes(-delta) + trailer
+                assert len(expected) == 0x30000
+                assert dst.read_bytes() == expected, (delta, existing)
+            else:
+                assert code == 2, (delta, existing, stderr.getvalue())
+                assert "launcher exceeds Exoboot payload limit" in stderr.getvalue()
+                if existing:
+                    assert dst.read_bytes() == sentinel, delta
+                else:
+                    assert not dst.exists(), delta
+            assert src.read_bytes() == raw, (delta, existing)
 print("Exoboot launcher packaging: PASS")
