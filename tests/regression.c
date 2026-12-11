@@ -60,6 +60,57 @@ static void carry_alu8_matrix(void){
  zflag=old[0];sflag=old[1];cflag=old[2];oflag=old[3];
  pflag=old[4];aflag=old[5];dflag=old[6];
 }
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+/* Keep the result separate from AX: LAHF would overwrite result bits 8..15. */
+static uint64_t native_carry_wide(unsigned width,unsigned g,uint32_t a,uint32_t b,unsigned carry){
+ uint32_t value=a,ax=0;
+ unsigned char overflow;
+#define NATIVE_CARRY_WIDE(op,dst,src) \
+ __asm__ volatile("btl $0,%[carry]\n\t" op " " src "," dst "\n\tseto %[of]\n\tlahf" \
+  : [value]"+&r"(value),"+&a"(ax),[of]"=&q"(overflow) \
+  : [rhs]"r"(b),[carry]"r"(carry):"cc")
+ if(width==16){
+  if(g==2) NATIVE_CARRY_WIDE("adcw","%w[value]","%w[rhs]");
+  else NATIVE_CARRY_WIDE("sbbw","%w[value]","%w[rhs]");
+  value&=UINT32_C(0xffff);
+ }else{
+  if(g==2) NATIVE_CARRY_WIDE("adcl","%k[value]","%k[rhs]");
+  else NATIVE_CARRY_WIDE("sbbl","%k[value]","%k[rhs]");
+ }
+#undef NATIVE_CARRY_WIDE
+ return ((uint64_t)(((ax>>8)&0xd5u)|((unsigned)overflow<<8))<<32)|value;
+}
+#endif
+/* Cross-check wider ADC/SBB carry, signed overflow and auxiliary carry at
+ * nibble, byte, word and signed/unsigned boundaries using native int64_t. */
+static void carry_alu_wide_matrix(void){
+ unsigned old[]={zflag,sflag,cflag,oflag,pflag,aflag,dflag};
+ for(unsigned width=16;width<=32;width*=2){
+  uint32_t mask=width==16?UINT32_C(0xffff):UINT32_MAX,sign=UINT32_C(1)<<(width-1);
+  uint32_t values[]={0,1,0xe,0xf,0x10,0x7f,0x80,0xff,0x100,0x7fff,0x8000,sign-1,sign,sign+1,mask-1,mask};
+  for(unsigned g=2;g<=3;g++)for(unsigned i=0;i<sizeof values/sizeof values[0];i++)for(unsigned j=0;j<sizeof values/sizeof values[0];j++)for(unsigned carry=0;carry<2;carry++){
+   uint32_t a=values[i],b=values[j];
+   int64_t sa=(int64_t)a-(a&sign?((int64_t)mask+1):0),sb=(int64_t)b-(b&sign?((int64_t)mask+1):0);
+   int64_t raw=g==2?(int64_t)a+b+carry:(int64_t)a-b-carry;
+   int64_t signed_raw=g==2?sa+sb+carry:sa-sb-carry;
+   int nibble=g==2?(int)(a&15)+(int)(b&15)+(int)carry:(int)(a&15)-(int)(b&15)-(int)carry;
+   uint32_t v=(uint32_t)raw&mask;
+   unsigned parity=1;for(unsigned bit=0;bit<8;bit++)parity^=(v>>bit)&1;
+   unsigned cf=raw<0||raw>(int64_t)mask,of=signed_raw<-(int64_t)sign||signed_raw>=(int64_t)sign,af=nibble<0||nibble>15;
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+   unsigned flags=cf|(parity<<2)|(af<<4)|((v==0)<<6)|((unsigned)!!(v&sign)<<7)|(of<<8);
+   assert(native_carry_wide(width,g,a,b,carry)==(((uint64_t)flags<<32)|v));
+#endif
+   for(unsigned df=0;df<2;df++){
+    cflag=carry;oflag=!of;aflag=!af;zflag=v!=0;sflag=!(v&sign);pflag=!parity;dflag=df;
+    assert((width==16?alu16(g,a,b):alu(g,a,b))==v);
+    assert(cflag==cf&&oflag==of&&aflag==af&&zflag==(v==0)&&sflag==!!(v&sign)&&pflag==parity&&dflag==df);
+   }
+  }
+ }
+ zflag=old[0];sflag=old[1];cflag=old[2];oflag=old[3];
+ pflag=old[4];aflag=old[5];dflag=old[6];
+}
 /* Truncated relative Jcc/JMP operands must leave the instruction restartable. */
 static void direct_branch_fetch_fixture(void){
  uint8_t code[6];
@@ -870,4 +921,4 @@ static void x87_fidiv_memory_fixture(void){
  memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
  memset(r,0,sizeof r);image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();carry_alu_wide_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
