@@ -180,4 +180,72 @@ if hasattr(os, "symlink") and os.name != "nt":
         replaced = run(alias)
         assert replaced.returncode == 0 and target.read_bytes() == m.pack(raw), replaced.stderr
         assert alias.is_symlink() and os.readlink(alias) == target.name and src.read_bytes() == raw
+# Integrate the terminal-slot and direct-allocation contracts from #568/#570.
+# Run main in-process for the full alignment matrix, but use real files.
+import tracemalloc
+oversized = b'R' * (m.MAX_PAYLOAD * 16 + 1)
+tracemalloc.start()
+try:
+    try:
+        m.pack(oversized)
+    except ValueError as exc:
+        assert str(exc) == 'launcher exceeds Exoboot payload limit'
+    else:
+        raise AssertionError('oversize accepted')
+    _, peak = tracemalloc.get_traced_memory()
+finally:
+    tracemalloc.stop()
+assert peak < m.MAX_PAYLOAD, peak
+try:
+    m.pack(oversized + m.SLOT)
+except ValueError as exc:
+    assert 'already contains' in str(exc)
+else:
+    raise AssertionError('existing terminal accepted')
+
+def terminal_case(source, output):
+    stdout, stderr = io.StringIO(), io.StringIO()
+    with patch.object(sys, 'argv', [spec.origin, str(source), str(output)]), redirect_stderr(stderr), redirect_stdout(stdout):
+        try:
+            m.main()
+        except SystemExit as exc:
+            status = exc.code
+        else:
+            status = 0
+    return status, stdout.getvalue(), stderr.getvalue()
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    src, dst = root / 'raw.bin', root / 'packed.bin'
+    for residue in range(16):
+        for field in (0, 1, 128, 129, 0xffffffff):
+            bad = b'R' * (32 + residue) + m.MAGIC + field.to_bytes(4, 'little') + b'x' + bytes(127)
+            try:
+                m.pack(bad)
+            except ValueError as exc:
+                assert 'already contains' in str(exc)
+            else:
+                raise AssertionError('second terminal slot accepted')
+            src.write_bytes(bad)
+            dst.write_bytes(b'prior output')
+            status, stdout, stderr = terminal_case(src, dst)
+            assert status == 2 and 'already contains' in stderr and not stdout
+            assert src.read_bytes() == bad and dst.read_bytes() == b'prior output'
+        # An interior magic sequence is not a terminal slot.
+        valid = b'R' * (32 + residue) + m.MAGIC + bytes(160)
+        packed = valid + bytes(-len(valid) % 16) + m.SLOT
+        assert m.pack(valid) == packed
+        src.write_bytes(valid)
+        status, stdout, stderr = terminal_case(src, dst)
+        assert status == 0 and dst.read_bytes() == packed and src.read_bytes() == valid
+    limit = m.MAX_PAYLOAD - len(m.SLOT)
+    for delta in range(16):
+        valid = b'R' * (limit - delta)
+        assert m.pack(valid) == valid + bytes(delta) + m.SLOT
+        try:
+            m.pack(b'R' * (limit + 1 + delta))
+        except ValueError as exc:
+            assert 'payload limit' in str(exc)
+        else:
+            raise AssertionError('oversize accepted')
 print("Exoboot launcher packaging: PASS")
