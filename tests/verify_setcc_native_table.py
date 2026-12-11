@@ -24,14 +24,14 @@ def main():
     if len(expected) != 32 or any(not 0 <= item <= 0xffff for item in expected):
         raise SystemExit("Invalid SETcc table")
     conditions = "o no b ae e ne be a s ns p np l ge le g".split()
-    # System V ABI: RDI = requested flags, RSI = output buffer.
+    # System V ABI: RDI = requested flags, RSI = output buffer, RDX = flag snapshots.
     # No compiler-managed stack/red-zone access inside the assembly routine.
     assembly = ".text\n.globl native_setcc\n.type native_setcc,@function\nnative_setcc:\n"
-    assembly += " pushfq\n popq %rax\n pushq %rdi\n popfq\n"
+    assembly += " pushfq\n popq %rax\n pushq %rdi\n popfq\n pushfq\n popq (%rdx)\n"
     assembly += "".join(f" set{cc} {i}(%rsi)\n" for i, cc in enumerate(conditions))
-    assembly += " pushq %rax\n popfq\n ret\n.section .note.GNU-stack,\"\",@progbits\n"
+    assembly += " pushfq\n popq 8(%rdx)\n pushq %rax\n popfq\n ret\n.section .note.GNU-stack,\"\",@progbits\n"
     driver = r'''#include <stdio.h>
-extern void native_setcc(unsigned long flags, unsigned char *out);
+extern void native_setcc(unsigned long flags, unsigned char *out, unsigned long *snapshots);
 int main(void) {
     const unsigned positions[] = {6, 7, 0, 11, 2, 4, 10};
     for (unsigned seed = 0; seed < 128; ++seed) {
@@ -39,7 +39,15 @@ int main(void) {
         for (unsigned i = 0; i < 7; ++i)
             flags |= (unsigned long)((seed >> i) & 1u) << positions[i];
         unsigned char out[16];
-        native_setcc(flags, out);
+        unsigned long snapshots[2];
+        native_setcc(flags, out, snapshots);
+        const unsigned long mask_flags = 0xcd5ul; /* ZF,SF,CF,OF,PF,AF,DF */
+        if ((snapshots[0] & mask_flags) != (flags & mask_flags) ||
+            (snapshots[1] & mask_flags) != (flags & mask_flags)) {
+            fprintf(stderr, "seed %u: requested %lx, before %lx, after %lx\n",
+                    seed, flags, snapshots[0], snapshots[1]);
+            return 1;
+        }
         unsigned mask = 0;
         for (unsigned i = 0; i < 16; ++i) {
             if (out[i] > 1) return 1;
@@ -65,7 +73,7 @@ int main(void) {
     for seed, mask in enumerate(actual):
         if mask != expected[seed & 31]:
             raise SystemExit(f"seed {seed}: native {mask:04x}, table {expected[seed & 31]:04x}")
-    print("SETcc native table: 2048 predicates PASS (128 flag combinations)")
+    print("SETcc native table: 2048 predicates and 256 flag snapshots PASS (128 flag combinations)")
 
 
 if __name__ == "__main__":
