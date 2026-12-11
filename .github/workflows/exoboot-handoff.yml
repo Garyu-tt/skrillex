@@ -23,3 +23,15 @@ jobs:
           sudo apt-get install -y gcc-aarch64-linux-gnu qemu-user
           aarch64-linux-gnu-gcc -static -std=c11 -Wall -Wextra -Werror -pedantic -Iinclude source/exoboot_handoff.c tests/exoboot_handoff_regression.c -o /tmp/handoff-arm64
           qemu-aarch64 /tmp/handoff-arm64
+      - name: Check the Cortex-A57 receiver object without a hosted runtime
+        run: |
+          set -eu
+          aarch64-linux-gnu-gcc -mcpu=cortex-a57 -Os -std=c11 -Wall -Wextra -Werror -pedantic \
+            -ffreestanding -fno-builtin -fno-stack-protector -Iinclude \
+            -c source/exoboot_handoff.c -o /tmp/handoff-freestanding.o
+          aarch64-linux-gnu-nm -u /tmp/handoff-freestanding.o > /tmp/handoff-raw-symbols.txt
+          awk '{ print $NF }' /tmp/handoff-raw-symbols.txt | LC_ALL=C sort -u > /tmp/handoff-symbols.txt
+          printf '%s\n' memcmp memcpy > /tmp/handoff-expected-symbols.txt
+          diff -u /tmp/handoff-expected-symbols.txt /tmp/handoff-symbols.txt
+          aarch64-linux-gnu-size /tmp/handoff-freestanding.o
+          echo 'Cortex-A57 receiver object dependency check passed (compile only)'
