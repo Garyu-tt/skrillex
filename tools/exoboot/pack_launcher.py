@@ -40,7 +40,6 @@ def main():
         expected = a.raw.stat()
         if not stat.S_ISREG(expected.st_mode):
             raise OSError("expected a regular input file")
-        if not stat.S_ISREG(expected.st_mode):
         # On POSIX do not wait for a pipe if the path changed after stat.
         flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
         fd = os.open(a.raw, flags)
