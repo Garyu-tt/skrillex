@@ -167,6 +167,10 @@ def verify(forms):
                 value = pattern[field]
                 if type(value) is not int and (field == "encoded_pp" or value is not None):
                     raise ValueError(f"{asm}: invalid selector type for {field}")
+            pp_aliases = {i for i, token in enumerate(("VNP", "V66", "VF3", "VF2"))
+                          if token in pattern["tokens"]}
+            if pp_aliases != {pattern["encoded_pp"]}:
+                raise ValueError(f"{asm}: inconsistent explicit XED pp")
             w_aliases = {value for token, value in (("W0", 0), ("W1", 1),
                          ("norexw_prefix", 0), ("rexw_prefix", 1))
                          if token in pattern["tokens"]}
