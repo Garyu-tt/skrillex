@@ -229,6 +229,40 @@ static void reused_path_matrix(void)
         assert(!memcmp(slot,original,sizeof slot));
     }
 }
+/* Cover every reserved position for every valid filename length, not just
+ * the endpoint lengths. Refusal must retain the previous output and input. */
+static void all_length_padding_matrix(void)
+{
+    static const char root[]="skrillex/machines/";
+    const size_t prefix=sizeof root-1;
+    for(size_t len=1;len<=60;++len){
+        uint8_t slot[SKR_EXOBOOT_SLOT_SIZE]="SKRHAND1", original[sizeof slot];
+        char guarded[SKR_EXOBOOT_PATH_CAP+2], expected[sizeof guarded];
+        const size_t n=prefix+len+4;
+        slot[8]=1;slot[12]=(uint8_t)n;
+        memcpy(slot+16,root,prefix);
+        memset(slot+16+prefix,'C',len);
+        memcpy(slot+16+prefix+len,".ini",4);
+        memset(guarded,0xa5,sizeof guarded);memcpy(expected,guarded,sizeof guarded);
+        memcpy(expected+1,slot+16,n+1);
+        assert(skr_exoboot_machine_path(slot,sizeof slot,guarded+1));
+        assert(!memcmp(guarded,expected,sizeof guarded));
+        for(size_t pos=n;pos<SKR_EXOBOOT_PATH_CAP;++pos){
+            for(unsigned c=1;c<256;++c){
+                slot[16+pos]=(uint8_t)c;
+                memcpy(original,slot,sizeof slot);
+                assert(!skr_exoboot_machine_path(slot,sizeof slot,guarded+1));
+                assert(!memcmp(slot,original,sizeof slot));
+                assert(!memcmp(guarded,expected,sizeof guarded));
+            }
+            slot[16+pos]=0;
+            memcpy(original,slot,sizeof slot);
+            assert(skr_exoboot_machine_path(slot,sizeof slot,guarded+1));
+            assert(!memcmp(slot,original,sizeof slot));
+            assert(!memcmp(guarded,expected,sizeof guarded));
+        }
+    }
+}
 int main(void)
 {
     uint8_t slot[SKR_EXOBOOT_SLOT_SIZE] = "SKRHAND1";
@@ -279,6 +313,7 @@ int main(void)
     short_object_matrix();
     exact_object_matrix();
     reused_path_matrix();
+    all_length_padding_matrix();
     puts("Exoboot V1 receiver: PASS");
     return 0;
 }
