@@ -21,6 +21,20 @@ static void rotate_full_width_fixture(void){
  zflag=old[0];sflag=old[1];cflag=old[2];oflag=old[3];
  pflag=old[4];aflag=old[5];dflag=old[6];
 }
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+/* Hardware reference: BT sets CF; LAHF and SETO capture defined flags. */
+static unsigned native_carry8(unsigned g,unsigned a,unsigned b,unsigned carry){
+ uint32_t ax=a;
+ unsigned char overflow;
+ if(g==2)
+  __asm__ volatile("btl $0,%[carry]\n\tadcb %[rhs],%%al\n\tseto %[of]\n\tlahf"
+   : "+&a"(ax),[of]"=&q"(overflow):[rhs]"q"((unsigned char)b),[carry]"r"(carry):"cc");
+ else
+  __asm__ volatile("btl $0,%[carry]\n\tsbbb %[rhs],%%al\n\tseto %[of]\n\tlahf"
+   : "+&a"(ax),[of]"=&q"(overflow):[rhs]"q"((unsigned char)b),[carry]"r"(carry):"cc");
+ return (ax&0xd5ffu)|((unsigned)overflow<<16);
+}
+#endif
 /* Exhaust byte ADC/SBB, independently varying CF and the preserved DF. */
 static void carry_alu8_matrix(void){
  unsigned old[]={zflag,sflag,cflag,oflag,pflag,aflag,dflag};
@@ -32,6 +46,11 @@ static void carry_alu8_matrix(void){
   unsigned v=(unsigned)raw&255u,ones=0;
   for(unsigned bits=v;bits;bits>>=1)ones+=bits&1u;
   unsigned cf=raw<0||raw>255,of=signed_raw< -128||signed_raw>127,af=nibble<0||nibble>15;
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+  unsigned native=native_carry8(g,a,b,carry);
+  unsigned expected=v|(cf<<8)|((ones%2==0)<<10)|(af<<12)|((v==0)<<14)|((v>=128)<<15)|(of<<16);
+  assert(native==expected);
+#endif
   for(unsigned df=0;df<2;df++){
    cflag=carry;oflag=!of;aflag=!af;zflag=v!=0;sflag=!(v>=128);pflag=ones%2;dflag=df;
    assert(alu8(g,a,b)==v);
