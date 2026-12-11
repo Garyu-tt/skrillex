@@ -122,6 +122,12 @@ def verify(forms):
                 and (modrm >> 6) in p["modrm_domains"]["MOD"]
                 and (not packed or suffix in p["tokens"])
                 and "not64" not in p["tokens"] and "BCRC=1" not in p["tokens"]]
+        # Python numeric equality also accepts bool and integral float values.
+        if any(type(p["encoded_pp"]) is not int or
+               any(p[key] is not None and type(p[key]) is not int
+                   for key in ("explicit_xed_w", "explicit_xed_vl"))
+               for _, p in rows):
+            raise ValueError(f"{asm}: invalid catalog selector type")
         if not rows or any(p["explicit_xed_w"] not in (None, w) or p["encoded_pp"] != pp or
                            (expected_w is not None and p["explicit_xed_w"] != expected_w) or
                            (packed and p["explicit_xed_vl"] != vl) for _, p in rows):
