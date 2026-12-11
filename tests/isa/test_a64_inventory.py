@@ -1523,3 +1523,46 @@ class AluCatalogTests(unittest.TestCase):
                     self.assertIn(names[-1].encode('ascii'), result.stderr)
                     self.assertIn(diagnostic, result.stderr)
                     accepted(catalog)
+
+
+class A64ImportEncodingTests(unittest.TestCase):
+    def test_import_cli_reads_utf8_independently_of_locale(self):
+        import os
+        import subprocess
+        import sys
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from tools.isa.import_a64 import canonical
+
+        script = Path(__file__).resolve().parents[2] / 'tools/isa/import_a64.py'
+        env = dict(os.environ, LC_ALL='C', PYTHONCOERCECLOCALE='0')
+        for unicode_doc, unicode_profile in ((True, False), (False, True), (True, True)):
+            with self.subTest(document=unicode_doc, profile=unicode_profile), TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                source = root / 'source'
+                source.mkdir()
+                def git(*args):
+                    return subprocess.check_output(['git', '-C', str(source), *args]).strip()
+                git('init', '-q')
+                doc = fixture()
+                if unicode_doc:
+                    doc['instructions'][0]['children'][0]['name'] = 'groupe-é-🚀'
+                (source / 'Instructions.json').write_bytes(canonical(doc) + b'\n')
+                git('add', 'Instructions.json')
+                git('-c', 'user.name=Synthetic test', '-c', 'user.email=test@example.invalid',
+                    'commit', '-q', '--no-gpg-sign', '-m', 'synthetic fixture')
+                profile = {'source': {'revision': git('rev-parse', 'HEAD').decode('ascii')},
+                           'label': 'profil-é-🚀' if unicode_profile else 'profile'}
+                profile_path = root / 'profile.json'
+                profile_path.write_bytes(canonical(profile) + b'\n')
+                expected = canonical(inventory(doc, profile)) + b'\n'
+                for mode in (0, 1):
+                    with self.subTest(utf8_mode=mode):
+                        output = root / f'catalog-{mode}.json'
+                        result = subprocess.run([sys.executable, '-X', f'utf8={mode}', str(script),
+                                                 '--source-root', str(source), '--profile', str(profile_path),
+                                                 '--output', str(output)], env=env, capture_output=True,
+                                                timeout=15, check=False)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(result.stderr, b'')
+                        self.assertEqual(output.read_bytes(), expected)
