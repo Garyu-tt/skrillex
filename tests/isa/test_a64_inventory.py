@@ -111,6 +111,23 @@ class A64Tests(unittest.TestCase):
         self.assertEqual(inventory(doc, {})["forms"], expected["forms"])
         self.assertEqual(inventory(fixture(), {}), expected)
 
+    def test_mixed_children_reject_invalid_sibling_and_allow_retry(self):
+        expected = inventory(fixture(), {})
+        for depth in (0, 1):
+            for invalid in (None, False, 1, "ADD", []):
+                for index in (0, 1):
+                    with self.subTest(depth=depth, invalid=invalid, index=index):
+                        doc = fixture()
+                        node = doc["instructions"][0]
+                        if depth:
+                            node = node["children"][0]
+                        node["children"].insert(index, invalid)
+                        with self.assertRaisesRegex(ValueError, "invalid A64 children"):
+                            inventory(doc, {})
+                        del node["children"][index]
+                        self.assertEqual(inventory(doc, {}), expected)
+        self.assertEqual(inventory(fixture(), {}), expected)
+
     def test_a64_root_must_be_instruction_set(self):
         expected = inventory(fixture(), {})
         for kind in ("Instruction.InstructionGroup", "Instruction.Instruction",
