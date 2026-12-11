@@ -2597,6 +2597,10 @@ static void verify_system_register_shr_byte_immediate(SkrX64RunMode mode) {
         unsigned length, dest;
         uint64_t prior, value, flags, defined;
     } cases[] = {
+        {{0x66, 0xc1, 0xeb, 0x04}, 4, 3, upper | 0x36d4, upper | 0x036d, 0x000, with_carry},
+        {{0x66, 0xc1, 0xeb, 0x01}, 4, 3, upper | 0x8001, upper | 0x4000, 0x805, single},
+        {{0x66, 0xc1, 0xeb, 0x10}, 4, 3, upper | 0x8001, upper, 0x044, result_defined},
+        {{0x66, 0xc1, 0xeb, 0x20}, 4, 3, upper | 0x8001, upper | 0x8001, 0x000, 0},
         {{0x41, 0xc0, 0xe8, 0x06}, 4, 8, 0xffff0a01, 0xffff0a00, 0x044, with_carry}, /* Linux SHR R8B,6. */
         {{0xc0, 0xe8, 0x00}, 3, 0, upper | 0x15c3, upper | 0x15c3, 0x000, 0},
         {{0xc0, 0xe8, 0x01}, 3, 0, upper | 0x15c3, upper | 0x1561, 0x801, single},
@@ -4514,7 +4518,7 @@ int main(void) {
         puts("AMD64 byte register OR, REX lanes and logical flags: PASS (AArch64)");
         puts("AMD64 operand-size NOP, exact fetch and state preservation: PASS (AArch64)");
         puts("AMD64 immediate register ROL/ROR widths, count masks and flags: PASS (AArch64)");
-        puts("AMD64 byte register immediate SHR, lanes, count masks and flags: PASS (AArch64)");
+        puts("AMD64 byte/word register immediate SHR, lanes, count masks and flags: PASS (AArch64)");
         puts("AMD64 register-immediate BT widths, flags and decode limits: PASS (AArch64)");
         puts("AMD64 register-immediate BTS bit insertion, widths and flag effects: PASS (AArch64)");
         puts("AMD64 two-operand register IMUL widths, signed overflow and flags: PASS (AArch64)");
@@ -4552,7 +4556,7 @@ int main(void) {
         puts("AMD64 byte register OR, REX lanes and logical flags: PASS (USIR)");
         puts("AMD64 operand-size NOP, exact fetch and state preservation: PASS (USIR)");
         puts("AMD64 immediate register ROL/ROR widths, count masks and flags: PASS (USIR)");
-        puts("AMD64 byte register immediate SHR, lanes, count masks and flags: PASS (USIR)");
+        puts("AMD64 byte/word register immediate SHR, lanes, count masks and flags: PASS (USIR)");
         puts("AMD64 register-immediate BT widths, flags and decode limits: PASS (USIR)");
         puts("AMD64 register-immediate BTS bit insertion, widths and flag effects: PASS (USIR)");
         puts("AMD64 two-operand register IMUL widths, signed overflow and flags: PASS (USIR)");
