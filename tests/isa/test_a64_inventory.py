@@ -1445,3 +1445,18 @@ class AluCatalogTests(unittest.TestCase):
         for _ in range(2000):
             deep = [deep]
         require_unicode_scalars(deep)
+
+    def test_oracle_integrated_unicode_scan_preserves_scalar_boundaries(self):
+        from check_a64_alu_catalog import SURROGATE_RE, require_unicode_scalars
+        for cp in range(0x110000):
+            self.assertEqual(bool(SURROGATE_RE.search(chr(cp))), 0xd800 <= cp <= 0xdfff)
+        for cp in range(0xd800, 0xe000):
+            char = chr(cp)
+            for bad in ({char: 'ok'}, {'ok': [char]}, [char], {'outer': {char: 'ok'}}):
+                with self.assertRaisesRegex(ValueError, 'invalid catalog Unicode string'):
+                    require_unicode_scalars(bad)
+            require_unicode_scalars({'ok': ['é', '😀', '\ufffd']})
+        deep = 'ok'
+        for _ in range(2000):
+            deep = [deep]
+        require_unicode_scalars(deep)
