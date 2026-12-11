@@ -113,6 +113,25 @@ class XedParserTests(unittest.TestCase):
                     with self.subTest(raw=raw), self.assertRaisesRegex(XedFormatError, "conflicting"):
                         _parse_pattern(raw)
 
+    def test_source_lock_rejects_noncanonical_url_and_scope(self):
+        from tools.isa.xed_model import require_source_lock
+
+        path = Path("source-lock.json")
+        invalid = {
+            "url": (None, 0, False, [], {}, "https://example.invalid/xed",
+                    "https://github.com/intelxed/xed/", "https://github.com/intelxed/xed\n"),
+            "default_scope": (None, 0, False, [], {}, "", "BASE", "all\n"),
+        }
+        for scope in ("base", "all"):
+            valid = dict(SOURCE, default_scope=scope)
+            self.assertEqual(require_source_lock(valid, path), valid)
+            for key, values in invalid.items():
+                for value in values:
+                    with self.subTest(scope=scope, key=key, value=value):
+                        with self.assertRaisesRegex(XedFormatError, "source-lock"):
+                            require_source_lock(dict(valid, **{key: value}), path)
+                        self.assertEqual(require_source_lock(valid, path), valid)
+
     def test_repeated_fields_are_preserved(self) -> None:
         form = normalize_record(self.records[1], REVISION)
         assert form is not None
