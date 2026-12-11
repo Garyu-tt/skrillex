@@ -1752,6 +1752,23 @@ static void stateful_move_wide_constants(void) {
             assert(decode_move_wide(code + 16, moves, bits, 9) == expected);
             assert(read_le32(code + 16 + moves * 4) == UINT32_C(0xf90003e9));
             for (size_t i = required; i < required + 4; ++i) assert(code[i] == 0xa5);
+            /* Exercise every short stateful output capacity before retrying
+             * into the same buffer with excess room. */
+            uint8_t *baseline = malloc(required + 4);
+            assert(baseline);
+            memcpy(baseline, code, required + 4);
+            for (size_t capacity = 0; capacity < required; ++capacity) {
+                memset(code, 0xa5, required + 4);
+                assert(skr_aarch64_emit_machine(&program, code, capacity, &result) ==
+                       SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
+                assert(result.code_size == required);
+                for (size_t i = 0; i < required + 4; ++i) assert(code[i] == 0xa5);
+                assert(skr_aarch64_emit_machine(&program, code, required + 4, &result) ==
+                       SKR_AARCH64_EMIT_OK);
+                assert(result.code_size == required);
+                assert(memcmp(code, baseline, required + 4) == 0);
+            }
+            free(baseline);
 #if defined(__aarch64__) && defined(__linux__)
             assert(execute_generated_machine(code, required, &generated) == USIR_STATUS_OK);
             assert_machine_equal(&generated, &reference);
