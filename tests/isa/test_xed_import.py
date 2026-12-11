@@ -66,6 +66,24 @@ class XedParserTests(unittest.TestCase):
         self.assertEqual(add["operands"][0]["items"][0]["access"], "rw")
         self.assertEqual(add["flags"][0]["actions"][0], {"name": "OF", "action": "mod"})
 
+    def test_empty_continuations_preserve_source_lines_and_reject_dangling_input(self):
+        # Use the same logical-line parser used by parse_records.
+        from tools.isa.xed_model import _logical_lines
+        slash = chr(92)
+        cases = [
+            (slash + "\nICLASS: X", [(1, "ICLASS: X")]),
+            (slash + "\n# comment\nPATTERN: VV1 W1", [(1, "PATTERN: VV1 W1")]),
+            ("PATTERN: VV1 " + slash + "\n# comment\nW1", [(1, "PATTERN: VV1 W1")]),
+            ("# comment\n" + slash + "\n" + slash + "\nPATTERN: EVV W0", [(2, "PATTERN: EVV W0")]),
+            (slash + "\n\nICLASS: X", [(3, "ICLASS: X")]),
+        ]
+        for text, expected in cases:
+            with self.subTest(text=text):
+                self.assertEqual(list(_logical_lines(text)), expected)
+        for text in (slash + "\n", slash + "\n# comment", "PATTERN: VV1 " + slash):
+            with self.subTest(text=text), self.assertRaisesRegex(XedFormatError, "unterminated line continuation at line 1"):
+                list(_logical_lines(text))
+
     def test_vector_selectors_are_local_to_each_pattern(self):
         patterns = ["VV1 0x58 VNP VL128 W0", "EVV 0x58 V66 VL256 W1",
                     "EVV 0x58 VF3 VL512", "VV1 0x58 VF2 VF2 W0 W0",
