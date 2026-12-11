@@ -173,6 +173,31 @@ class CatalogAndCoverageTests(unittest.TestCase):
                         with self.assertRaisesRegex(XedFormatError, "schema version 1"):
                             validate_support(catalog, support, REPO_ROOT)
 
+
+    def test_matching_invalid_catalog_provenance_is_rejected(self) -> None:
+        for key in ("name", "revision"):
+            for invalid in (None, "", " \t", 123, True, [], {}):
+                for target in ("both", "catalog", "support"):
+                    with self.subTest(key=key, invalid=invalid, target=target):
+                        catalog = {**self.catalog, "source": dict(self.catalog["source"])}
+                        support = empty_support()
+                        for label, source in (("catalog", catalog["source"]),
+                                              ("support", support["catalog_source"])):
+                            if target in (label, "both"):
+                                source[key] = invalid
+                        with self.assertRaisesRegex(XedFormatError, "must be non-empty text"):
+                            validate_support(catalog, support, REPO_ROOT)
+            catalog = {**self.catalog, "source": dict(self.catalog["source"])}
+            support = empty_support()
+            self.assertEqual(validate_support(catalog, support, REPO_ROOT)["decode"]["missing"], 3)
+            support["catalog_source"][key] = "different"
+            with self.assertRaisesRegex(XedFormatError, "does not match catalog"):
+                validate_support(catalog, support, REPO_ROOT)
+            for source in (catalog["source"], support["catalog_source"]):
+                del source[key]
+            with self.assertRaisesRegex(XedFormatError, "must be non-empty text"):
+                validate_support(catalog, support, REPO_ROOT)
+
     def test_unknown_form_claim_is_rejected(self) -> None:
         support = empty_support()
         support["forms"] = {"xed:does-not-exist": {}}
