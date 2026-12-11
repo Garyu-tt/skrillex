@@ -7,6 +7,7 @@ launcher. The caller must link an appropriate BPMP first stage and locate
 the final trailer by its own linker contract.
 """
 import argparse
+import stat
 from pathlib import Path
 
 MAGIC = b"SKRHAND1" + (1).to_bytes(4, "little")
@@ -31,6 +32,9 @@ def main():
     if a.raw.resolve() == a.output.resolve():
         p.error("input and output must differ")
     try:
+        # Stable local input paths only; not a concurrent path replacement guard.
+        if not stat.S_ISREG(a.raw.stat().st_mode):
+            raise OSError("expected a regular input file")
         with a.raw.open("rb") as source:
             raw = source.read(MAX_PAYLOAD - len(SLOT) + 1)
         result = pack(raw)

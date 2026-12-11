@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 import importlib.util
 import io
+import os
 from contextlib import redirect_stderr
 from unittest.mock import MagicMock, Mock, patch
 import subprocess
@@ -72,4 +73,30 @@ with tempfile.TemporaryDirectory() as tmp:
     with patch.object(sys, "argv", [spec.origin, str(source), str(target)]):
         m.main()
     assert target.read_bytes() == expected
+# Port the regular-input refusal from #227 to the exclusive-output contract.
+# A FIFO without a writer must fail promptly; no output may be created or replaced.
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    source, target, fresh = root / "raw.bin", root / "existing.bin", root / "fresh.bin"
+    source.write_bytes(raw)
+    target.write_bytes(b"recovery fixture")
+    invalid = [root / "directory"]
+    invalid[0].mkdir()
+    if hasattr(os, "mkfifo"):
+        fifo, alias = root / "fifo", root / "fifo-link"
+        os.mkfifo(fifo)
+        alias.symlink_to(fifo.name)
+        invalid += [fifo, alias]
+    for path in invalid:
+        for output in (target, fresh):
+            bad = subprocess.run([sys.executable, spec.origin, str(path), str(output)],
+                                 capture_output=True, text=True, timeout=2)
+            assert bad.returncode == 2 and "expected a regular input file" in bad.stderr, bad.stderr
+            assert not bad.stdout and not fresh.exists()
+            assert target.read_bytes() == b"recovery fixture" and source.read_bytes() == raw
+    if hasattr(os, "mkfifo"):
+        assert fifo.is_fifo() and alias.is_symlink() and alias.is_fifo()
+    ok = subprocess.run([sys.executable, spec.origin, str(source), str(fresh)],
+                        capture_output=True, text=True, timeout=2)
+    assert ok.returncode == 0 and fresh.read_bytes() == m.pack(raw)
 print("Exoboot launcher packaging: PASS")
