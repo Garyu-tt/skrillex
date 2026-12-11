@@ -1,0 +1,48 @@
+name: Signed Debian GRUB runtime witness
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/signed-grub-runtime-witness.yml'
+      - 'experiments/efi_host/debian_entry.inc'
+      - 'experiments/efi_host/debian_grub_map.c'
+      - 'experiments/efi_host/debian_grub_preflight.py'
+      - 'experiments/efi_host/test_debian_grub_preflight.py'
+      - 'Makefile'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  signed-grub-host:
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    timeout-minutes: 10
+    steps:
+      - name: Install host verifier and build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends bash build-essential ca-certificates git libssl-dev python3 sbsigntool
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify six bounded signed GRUB host profiles
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture=$(mktemp -d)
+          trap 'rm -rf -- "$fixture"' EXIT
+          (cd "$fixture" &&
+            apt-get download 'grub-efi-amd64-signed=1+2.12+9+deb13u4' 'shim-unsigned=16.1-2~deb13u1' &&
+            dpkg-deb -x grub-efi-amd64-signed_*.deb grub &&
+            dpkg-deb -x shim-unsigned_*.deb shim)
+          grub="$fixture/grub/usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed"
+          ca="$fixture/shim/usr/share/shim/debian-uefi-ca.der"
+          make -s -j2 build/debian-grub-entry build/debian-grub-map
+          for profile in base map-only large-arena first-entry extended-entry next-service; do
+            args=()
+            if [[ "$profile" != base ]]; then args=("--$profile"); fi
+            printf 'Profile: %s\n' "$profile"
+            /usr/bin/python3 experiments/efi_host/test_debian_grub_preflight.py "${args[@]}" "$grub" "$ca"
+          done

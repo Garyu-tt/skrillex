@@ -200,7 +200,8 @@ def main(image, ca, map_only=False, large_arena=False, first_entry=False, extend
             assert valid.stdout.count("Entry indirect call:") == 1
             assert valid.stdout.count("Entry indirect call: R15=0x0 offset=0x48 target unavailable") == 1
             request = "Entry runtime query: SecureBoot global GUID size=0 attrs_arg=null data_arg=null (not dispatched)"
-            assert valid.stdout.splitlines().count(request) == 1
+            assert [line for line in valid.stdout.splitlines()
+                    if line.startswith("Entry runtime query:")] == [request]
             assert valid.stdout.index(stop) < valid.stdout.index("Entry indirect call:") < valid.stdout.index(request)
             assert valid.stdout.count(returned) == 1
             assert valid.stdout.count(pool_freed) == 1
