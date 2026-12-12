@@ -146,6 +146,30 @@ jobs:
           # A failed nm with empty stdout is not proof of an empty symbol list.
           fault_dir=$(mktemp -d)
           trap 'rm -rf -- "$fault_dir"' EXIT
+          # A single-object link must retain the witness, even when the
+          # input defines it in an executable section discarded by the layout.
+          bash tests/check_p0_witness_link.sh "$EXPECTED_ARCH" "$out/skrillex-preos-p0-witness.o" > "$fault_dir/single.log"
+          grep -Fxq 'P0 synthetic relocation closure (no launch): PASS' "$fault_dir/single.log"
+          cat > "$fault_dir/discarded.s" <<'ASM'
+          .text
+          .global retained_text
+          retained_text: .byte 0
+          .section .rodata
+          .byte 0
+          .section .note.GNU-stack,"x"
+          .global skr_exoboot_p0_witness_v2
+          skr_exoboot_p0_witness_v2: .byte 0
+          ASM
+          cc -c "$fault_dir/discarded.s" -o "$fault_dir/discarded.o"
+          nm --defined-only "$fault_dir/discarded.o" > "$fault_dir/discarded-symbols.txt"
+          grep -Eq '[[:space:]]T[[:space:]]+skr_exoboot_p0_witness_v2$' "$fault_dir/discarded-symbols.txt"
+          status=0
+          bash tests/check_p0_witness_link.sh "$EXPECTED_ARCH" "$fault_dir/discarded.o" > "$fault_dir/discarded.log" 2>&1 || status=$?
+          test "$status" -eq 1
+          if grep -Eq '^(P0_LINK_SMOKE_ARCH=|WITNESS_INPUT_SHA256=|P0 synthetic relocation closure .*: PASS)' "$fault_dir/discarded.log"; then
+            echo 'Unexpected qualification after witness was discarded' >&2
+            exit 1
+          fi
           # Receipt digests must be independent of the filename.
           witness_digest=$(sha256sum < "$out/skrillex-preos-p0-witness.o" | awk '{print $1}')
           for suffix in 'space path' 'back\slash' $'new\nline' $'end\n' $'end\n\n'; do
