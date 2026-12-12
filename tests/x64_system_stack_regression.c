@@ -2272,7 +2272,57 @@ static void verify_x87_environment_prefixes(SkrX64RunMode mode) {
     }
 }
 
+/* All three segment-base choices write to distinct offsets within one page. */
+static void verify_x87_address32(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    map_page_table_path(&fixture.machine, (uint32_t)STACK_VA1);
+    for (unsigned store = 0; store < 2; ++store) {
+        for (unsigned segment = 0; segment < 3; ++segment) {
+            for (unsigned form = 0; form < 3; ++form) {
+                const uint64_t rip = CODE_VA + X87_INIT;
+                SkrX64SystemState state = initial_state(rip, STACK_VA1, 3);
+                state.x87 = (SkrX64X87Environment){.status = 0x2345, .control = 0x077f,
+                                                   .tag = 0xffff, .initialized = 1};
+                state.segment_bases.fs = CODE_VA + 4;
+                state.segment_bases.gs = CODE_VA + 8;
+                uint8_t *code = fixture.code + X87_INIT;
+                unsigned n = 0;
+                if (segment) code[n++] = segment == 1 ? 0x64 : 0x65;
+                code[n++] = 0x67;
+                if (form == 0) code[n++] = 0x43; /* REX.XB */
+                code[n++] = store ? 0xdd : 0xd9;
+                if (form == 0) {
+                    code[n++] = 0x7c; code[n++] = 0x88; code[n++] = 8;
+                    /* [r8d + r9d*4 + 8] wraps to the target offset. */
+                    state.registers[8] = UINT64_C(0x87654321fffffff0);
+                    state.registers[9] = UINT64_C(0x1234567800000002) + (uint32_t)STACK_VA1 / 4;
+                } else {
+                    uint32_t disp = (uint32_t)STACK_VA1;
+                    if (form == 1) {
+                        code[n++] = 0x3d; /* EIP relative */
+                        disp -= (uint32_t)(rip + n + 4);
+                    } else {
+                        code[n++] = 0x3c; code[n++] = 0x25; /* SIB, no base/index */
+                    }
+                    for (unsigned i = 0; i < 4; ++i) code[n++] = (uint8_t)(disp >> (8 * i));
+                }
+                uint8_t expected[12];
+                memset(expected, 0xa5, sizeof expected);
+                memcpy(fixture.stack[1], expected, sizeof expected);
+                expected[segment * 4] = store ? 0x45 : 0x7f;
+                expected[segment * 4 + 1] = store ? 0x23 : 0x07;
+                SkrX64RunResult result;
+                assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+                assert(result.instructions == 1 && state.rip == rip + n);
+                assert(!memcmp(fixture.stack[1], expected, sizeof expected));
+            }
+        }
+    }
+}
+
 static void verify_stack(SkrX64RunMode mode) {
+    verify_x87_address32(mode);
     verify_x87_environment(mode);
     verify_x87_environment_prefixes(mode);
     verify_push_call_and_return(mode, 0);

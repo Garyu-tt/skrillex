@@ -164,12 +164,14 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     size_t position = notrack ? 1 : 0;
     if (position == size) goto incomplete;
     unsigned operand16 = 0;
+    unsigned address32 = 0;
     uint8_t repeat = 0;
     SkrX64AddressSegment source_segment = SKR_X64_ADDRESS_FLAT;
     for (;;) {
         const unsigned prefix = code[position];
         if (notrack) break; /* only optional REX, then FF /2 or /4 */
         if (prefix == 0x66 && !operand16) operand16 = 1;
+        else if (prefix == 0x67 && !address32) address32 = 1;
         else if (prefix == 0xf3 && !repeat) repeat = 1;
         else if (prefix == 0xf2 && !repeat) repeat = 2;
         else if ((prefix == 0x64 || prefix == 0x65) && source_segment == SKR_X64_ADDRESS_FLAT)
@@ -183,6 +185,8 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         if (position == size) goto incomplete;
     }
     const unsigned primary = code[position++];
+    /* Address-size override is implemented for the two x87 word stores. */
+    if (address32 && primary != 0xd9 && primary != 0xdd) return decoded;
     if (notrack && primary != 0xff) return decoded;
     const int move_string = primary == 0xa4 || primary == 0xa5;
     const int store_string = (primary == 0xaa || primary == 0xab) &&
@@ -218,6 +222,7 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
             (modrm & 0x38u) == 0x38u) {
             if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0, &decoded.address))
                 goto incomplete;
+            decoded.address32 = address32;
             decoded.opcode = primary == 0xdd ? SKR_X64_SYSTEM_FNSTSW_MEMORY :
                                               SKR_X64_SYSTEM_FNSTCW_MEMORY;
             decoded.source_segment = source_segment;

@@ -1134,6 +1134,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                                            cpu->x87.status;
         } else if (opcode == SKR_X64_SYSTEM_FNSTSW_MEMORY || opcode == SKR_X64_SYSTEM_FNSTCW_MEMORY) {
             uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
+            if (instruction->address32) address = (uint32_t)address;
             if (instruction->source_segment == SKR_X64_ADDRESS_FS) address += cpu->segment_bases.fs;
             else if (instruction->source_segment == SKR_X64_ADDRESS_GS) address += cpu->segment_bases.gs;
             DataStage stage = {0};
