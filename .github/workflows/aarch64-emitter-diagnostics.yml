@@ -106,7 +106,8 @@ jobs:
             if [ "$case" = positive ]; then test "$status" -eq 0; else test "$status" -eq 86; fi
             echo "freestanding core ($case): exit $status"
           done
-     - name: Link the heapless profile without allocator symbols
+
+      - name: Link the heapless profile without allocator symbols
         shell: bash
         run: |
           set -euo pipefail
