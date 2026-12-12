@@ -249,7 +249,11 @@ jobs:
           fi
 
       - name: Check the AMD64-only pre-OS source boundary
+        id: amd64_preos
         shell: bash
+        env:
+          SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          SOURCE_BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
           export LC_ALL=C
@@ -295,6 +299,35 @@ jobs:
           test ! -s "$d/witness.undefined"
           "$d/amd64-witness"
           echo 'AMD64-only linked object plus V1: Linux host witness PASS'
+          evidence=$(mktemp -d "$RUNNER_TEMP/skrillex-preos-amd64.XXXXXX")
+          cp -- "$bounded" "$evidence/skrillex-preos-amd64-core.o"
+          cp -- "$d/header" "$evidence/ELF_HEADER.txt"
+          cp -- "$d/exports" "$evidence/EXPORTS.txt"
+          cp -- "$d/undefined" "$evidence/UNDEFINED.txt"
+          {
+            printf 'path\tspdx\tsha256\n'
+            while IFS= read -r input; do
+              digest=$(sha256sum -- "$input")
+              printf '%s\tGPL-2.0-or-later\t%s\n' "$input" "${digest%% *}"
+            done < "$d/source-inputs"
+          } > "$evidence/SOURCE_SCOPE.tsv"
+          target=$(uname -m)
+          if [[ "$target" == aarch64 ]]; then target=cortex-a57; fi
+          {
+            printf 'BUILT_COMMIT=%s\n' "$(git rev-parse HEAD)"
+            printf 'SOURCE_HEAD=%s\nSOURCE_BASE=%s\n' "$SOURCE_HEAD" "$SOURCE_BASE"
+            printf 'RUN_ID=%s\nATTEMPT=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+            printf 'COMPILER=%s\n' "$(cc --version | sed -n '1p')"
+            printf 'TARGET=%s\nCORE=amd64-only\nFORMAT=ET_REL\nENTRY=NONE\n' "$target"
+            printf 'LINUX_HOST_WITNESS=PASS\nHARDWARE=NOT_RUN\n'
+          } > "$evidence/BUILD_INFO.txt"
+          (
+            cd "$evidence"
+            sha256sum skrillex-preos-amd64-core.o ELF_HEADER.txt EXPORTS.txt UNDEFINED.txt \
+              SOURCE_SCOPE.tsv BUILD_INFO.txt > SHA256SUMS
+            sha256sum --strict --check SHA256SUMS
+          )
+          printf 'evidence_path=%s\n' "$evidence" >> "$GITHUB_OUTPUT"
 
       - name: Upload A57 link evidence (not firmware)
         if: matrix.arch == 'aarch64'
@@ -302,5 +335,14 @@ jobs:
         with:
           name: skrillex-a57-relocatable-NOT-FIRMWARE-${{ github.run_attempt }}
           path: ${{ steps.preos_core.outputs.evidence_path }}
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload AMD64-only A57 link evidence (not firmware)
+        if: matrix.arch == 'aarch64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: skrillex-a57-amd64-only-NOT-FIRMWARE-${{ github.run_attempt }}
+          path: ${{ steps.amd64_preos.outputs.evidence_path }}
           if-no-files-found: error
           retention-days: 7
