@@ -24,6 +24,14 @@ def verify(forms):
         if identity in by_id:
             raise ValueError("duplicate catalog form ID")
         by_id[identity] = form
+    # Non-SSE4a fixtures each represent exactly one alternative. Do not let
+    # opcode selection silently discard unexpected alternatives in these forms.
+    for identity in ("xed:ddb3af822c76b8b42791b6e0", "xed:f2dfcdd356a9c8ae6853a054",
+                     "xed:3eca9bc104bb2460c15e4586", "xed:ebf56a9239ada55dd87525e9"):
+        patterns = by_id[identity]["patterns"]
+        if (not isinstance(patterns, list) or len(patterns) != 1
+                or not isinstance(patterns[0], dict)):
+            raise ValueError(f"{identity}: expected exactly one immediate alternative")
     # These two forms contain exactly the immediate and register alternatives.
     # Validate the catalog shape before selecting either opcode for assembly.
     for identity in ("xed:42e563b4bc23173c0de8b984", "xed:09604643ad8f89f0062cf2df"):
