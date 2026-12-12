@@ -113,3 +113,36 @@ class ImmediateOracleTests(unittest.TestCase):
                                      (["as"] if failing_tool == "as" else ["as", "objcopy"]))
                     self.assertEqual(len(output.getvalue().splitlines()), case - 1)
                     self.assertTrue(all(not path.parent.exists() for path in paths))
+
+    @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
+    def test_mismatch_reports_the_single_compared_snapshot(self):
+        real_read = Path.read_bytes
+        real_run = subprocess.run
+        for damaged in (b"", b"\x90", bytes.fromhex("c8341216"), bytes.fromhex("c834121700")):
+            with self.subTest(damaged=damaged):
+                reads, calls = [], []
+
+                def run(command, **kwargs):
+                    calls.append(command[0])
+                    return real_run(command, **kwargs)
+
+                def read(path):
+                    if path.name != "fixture.bin":
+                        return real_read(path)
+                    reads.append(path)
+                    self.assertEqual(real_read(path), bytes.fromhex("c8341217"))
+                    # Simulate a different result if the diagnostic rereads the file.
+                    return damaged if len(reads) == 1 else real_read(path)
+
+                with patch("check_immediate_bytes.subprocess.run", side_effect=run), \
+                     patch.object(Path, "read_bytes", read), \
+                     contextlib.redirect_stdout(io.StringIO()) as output:
+                    with self.assertRaises(ValueError) as caught:
+                        verify(fixture())
+                self.assertEqual(str(caught.exception),
+                                 ".code16 enter $0x1234,$0x17: catalog expects c8341217, "
+                                 f"assembler produced {damaged.hex() or '<empty>'}")
+                self.assertEqual(output.getvalue(), "")
+                self.assertEqual(calls, ["as", "objcopy"])
+                self.assertEqual(len(reads), 1)
+                self.assertFalse(reads[0].parent.exists())
