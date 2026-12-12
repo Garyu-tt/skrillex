@@ -197,4 +197,53 @@ for kind in ('regular', 'symlink', 'fifo') if os.name == 'posix' else ('regular'
             m.main()
         assert target.read_bytes() == m.pack(raw) and source.read_bytes() == raw
 
+# Every error after acquiring the input descriptor must release it before retry.
+for phase in ('fstat', 'fdopen', 'read'):
+    with tempfile.TemporaryDirectory() as tmp:
+        source, target = Path(tmp) / 'raw', Path(tmp) / 'new'
+        source.write_bytes(raw)
+        real_open, real_fstat, real_fdopen = os.open, os.fstat, os.fdopen
+        acquired = []
+        failure = OSError('synthetic ' + phase + ' failure')
+        def tracked_open(path, flags, *args, **kwargs):
+            fd = real_open(path, flags, *args, **kwargs)
+            acquired.append(fd)
+            return fd
+        def checked_fstat(fd):
+            assert acquired == [fd]
+            if phase == 'fstat':
+                raise failure
+            return real_fstat(fd)
+        def checked_fdopen(fd, *args, **kwargs):
+            assert acquired == [fd] and kwargs.get('closefd') is False
+            if phase == 'fdopen':
+                raise failure
+            stream = real_fdopen(fd, *args, **kwargs)
+            stream.read = Mock(side_effect=failure)
+            return stream
+        stderr = io.StringIO()
+        with patch.object(m.os, 'open', side_effect=tracked_open), \
+             patch.object(m.os, 'fstat', side_effect=checked_fstat), \
+             patch.object(m.os, 'fdopen', side_effect=checked_fdopen), \
+             patch.object(sys, 'argv', [spec.origin, str(source), str(target)]), redirect_stderr(stderr):
+            try:
+                m.main()
+            except SystemExit as exc:
+                assert exc.code == 2 and str(failure) in stderr.getvalue(), stderr.getvalue()
+            else:
+                raise AssertionError('input fault reported success')
+        assert len(acquired) == 1
+        try:
+            real_fstat(acquired[0])
+        except OSError as exc:
+            import errno
+            assert exc.errno == errno.EBADF
+        else:
+            os.close(acquired[0])
+            raise AssertionError('input descriptor leaked after ' + phase)
+        assert source.read_bytes() == raw and not target.exists()
+        with patch.object(sys, 'argv', [spec.origin, str(source), str(target)]):
+            m.main()
+        assert target.read_bytes() == m.pack(raw)
+
 print("Exoboot launcher packaging: PASS")
