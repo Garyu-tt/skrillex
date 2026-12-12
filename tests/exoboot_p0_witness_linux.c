@@ -117,14 +117,45 @@ static int paired_native_on_stack(const struct exo_p0_reservation_layout *layout
 extern SkrP0WitnessStatus skr_test_v2_on_stack(void *top, SkrP0WitnessRunner runner,
     void *context, SkrP0WitnessWorkspace *workspace, SkrP0WitnessReceipt *receipt);
 
+static void paired_record_sp(struct paired_guest_context *state)
+{
+    uintptr_t sp;
+    __asm__ volatile("mov %0, sp" : "=r"(sp) : : "memory");
+    state->callback_sp = sp;
+}
+
 static int paired_hosted(void *opaque, const uint8_t *staging, size_t size,
                          UsirMachine *machine)
 {
     struct paired_guest_context *state = opaque;
-    uintptr_t sp;
-    __asm__ volatile("mov %0, sp" : "=r"(sp) : : "memory");
-    state->callback_sp = sp;
+    paired_record_sp(state);
     return hosted(&state->calls, staging, size, machine);
+}
+
+/* Refuses synchronously without invoking any guest machine code. */
+static int paired_decline(void *opaque, const uint8_t *staging, size_t size,
+                          UsirMachine *machine)
+{
+    struct paired_guest_context *state = opaque;
+    paired_record_sp(state);
+    return decline(&state->calls, staging, size, machine);
+}
+
+static int paired_checked_call(uintptr_t bottom, uintptr_t top,
+    SkrP0WitnessRunner runner, struct paired_guest_context *guest,
+    SkrP0WitnessWorkspace *workspace, SkrP0WitnessReceipt *receipt,
+    SkrP0WitnessStatus expected)
+{
+    *guest = (struct paired_guest_context){0};
+    uintptr_t before, after;
+    __asm__ volatile("mov %0, sp" : "=r"(before) : : "memory");
+    SkrP0WitnessStatus status = skr_test_v2_on_stack((void *)top, runner,
+                                                     guest, workspace, receipt);
+    __asm__ volatile("mov %0, sp" : "=r"(after) : : "memory");
+    return status == expected && before == after &&
+           (before < bottom || before >= top) &&
+           guest->calls == 1 && !(guest->callback_sp % 16) &&
+           guest->callback_sp >= bottom && guest->callback_sp < top;
 }
 #endif
 
@@ -188,19 +219,20 @@ static int two_stage_linux(void)
         goto out;
     puts("Paired P0: guarded Linux stack returned before AMD64 dispatch");
     struct paired_guest_context *guest = (void *)(uintptr_t)storage.context.base;
-    *guest = (struct paired_guest_context){0};
     SkrP0WitnessReceipt *r = (SkrP0WitnessReceipt *)(uintptr_t)storage.receipt.base;
+    SkrP0WitnessWorkspace *work = (void *)(uintptr_t)storage.workspace.base;
     const uintptr_t stack_bottom = (uintptr_t)layout.stack.base;
     const uintptr_t stack_top = stack_bottom + (uintptr_t)layout.stack.length;
-    uintptr_t before, after;
-    __asm__ volatile("mov %0, sp" : "=r"(before) : : "memory");
-    SkrP0WitnessStatus status = skr_test_v2_on_stack((void *)stack_top, paired_hosted,
-        guest, (SkrP0WitnessWorkspace *)(uintptr_t)storage.workspace.base, r);
-    __asm__ volatile("mov %0, sp" : "=r"(after) : : "memory");
-    if (status != SKR_P0_WITNESS_OK || before != after ||
-        (before >= stack_bottom && before < stack_top) ||
-        guest->calls != 1 || guest->callback_sp % 16 ||
-        guest->callback_sp < stack_bottom || guest->callback_sp >= stack_top ||
+
+    *r = (SkrP0WitnessReceipt){1, 2, 3};
+    if (!paired_checked_call(stack_bottom, stack_top, paired_decline, guest,
+                             work, r, SKR_P0_WITNESS_RUN_REFUSED) ||
+        r->guest_rax || r->guest_rcx || r->next_pc)
+        goto out;
+    puts("Paired P0: guarded V2 refusal restored caller and cleared receipt");
+
+    if (!paired_checked_call(stack_bottom, stack_top, paired_hosted, guest,
+                             work, r, SKR_P0_WITNESS_OK) ||
         r->guest_rax != UINT64_C(0x200000054) ||
         r->guest_rcx != UINT64_C(0x10000002a) || r->next_pc != UINT64_C(0x10000400011))
         goto out;
