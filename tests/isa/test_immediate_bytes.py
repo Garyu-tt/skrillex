@@ -201,3 +201,36 @@ class ImmediateOracleTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as output:
             verify(fixture())
         self.assertEqual(len(output.getvalue().splitlines()), 28)
+
+    @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
+    def test_short_or_corrupt_output_stops_at_exact_case(self):
+        real_run = subprocess.run
+        for case, expected in ((1, bytes.fromhex("c8341217")),
+                               (28, bytes.fromhex("48b8f0debc9a78563412"))):
+            for actual in (b"", expected[:-1], expected[:-1] + bytes([expected[-1] ^ 1])):
+                with self.subTest(case=case, actual=actual.hex()):
+                    paths, calls = [], []
+
+                    def run(command, **kwargs):
+                        result = real_run(command, **kwargs)
+                        calls.append(command[0])
+                        if command[0] == "objcopy":
+                            raw = Path(command[-1])
+                            paths.append(raw)
+                            if len(paths) == case:
+                                self.assertEqual(raw.read_bytes(), expected)
+                                raw.write_bytes(actual)
+                        return result
+
+                    with patch("check_immediate_bytes.subprocess.run", side_effect=run), \
+                         contextlib.redirect_stdout(io.StringIO()) as output:
+                        with self.assertRaises(ValueError) as caught:
+                            verify(fixture())
+                    self.assertTrue(str(caught.exception).endswith(
+                        f"catalog expects {expected.hex()}, assembler produced {actual.hex()}"))
+                    self.assertEqual(calls, ["as", "objcopy"] * case)
+                    self.assertEqual(len(output.getvalue().splitlines()), case - 1)
+                    self.assertTrue(all(not path.parent.exists() for path in paths))
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            verify(fixture())
+        self.assertEqual(len(output.getvalue().splitlines()), 28)
