@@ -45,9 +45,10 @@ def build(out):
     subprocess.run(["as","--64","-o",str(out/"corpus.o"),str(out/"corpus.s")],check=True)
     subprocess.run(["objcopy","-O","binary","-j",".text",str(out/"corpus.o"),str(out/"corpus.bin")],check=True)
     raw=(out/"corpus.bin").read_bytes()
-    assert len(raw)==16*len(cases)
+    if len(raw)!=16*len(cases):
+        raise ValueError("unexpected assembler corpus size")
     generated=['#include "skrillex/usir.h"','#include "skrillex/aarch64_emit.h"',
-        '#include "skrillex/native_code.h"','#include <assert.h>','#include <stdio.h>','#include <string.h>']
+        '#include "skrillex/native_code.h"','#include <stdio.h>','#include <string.h>']
     rows=[]
     for i,(asm,ra,rc) in enumerate(cases):
         graph=compile_one(raw[i*16:i*16+15])
@@ -81,14 +82,18 @@ int main(void) {
             fprintf(stderr,"semantic mismatch: %s\\n",cases[i].name); return 1;
         }
         uint8_t bytes[65536]; SkrAarch64EmitResult emit;
-        assert(skr_aarch64_emit_machine(&program,bytes,sizeof bytes,&emit)==SKR_AARCH64_EMIT_OK);
+        if (skr_aarch64_emit_machine(&program,bytes,sizeof bytes,&emit)!=SKR_AARCH64_EMIT_OK) {
+            fprintf(stderr,"emit: %s\\n",cases[i].name); usir_program_free(&program); return 1;
+        }
 #if defined(__aarch64__) && defined(__linux__)
         UsirMachine generated=initial; SkrNativeCodeResult run;
-        assert(skr_native_code_execute_machine(bytes,emit.code_size,&generated,&run)==SKR_NATIVE_CODE_OK);
-        assert(run.executed && run.machine_status==USIR_STATUS_OK);
-        assert(!memcmp(generated.registers,expected.registers,sizeof expected.registers));
-        assert(generated.flags==expected.flags && generated.defined_flags==expected.defined_flags);
-        assert(generated.next_pc==expected.next_pc && generated.exited && !generated.exception);
+        if (skr_native_code_execute_machine(bytes,emit.code_size,&generated,&run)!=SKR_NATIVE_CODE_OK ||
+            !run.executed || run.machine_status!=USIR_STATUS_OK ||
+            memcmp(generated.registers,expected.registers,sizeof expected.registers) ||
+            generated.flags!=expected.flags || generated.defined_flags!=expected.defined_flags ||
+            generated.next_pc!=expected.next_pc || !generated.exited || generated.exception) {
+            fprintf(stderr,"native mismatch: %s\\n",cases[i].name); usir_program_free(&program); return 1;
+        }
 #endif
         usir_program_free(&program);
     }
