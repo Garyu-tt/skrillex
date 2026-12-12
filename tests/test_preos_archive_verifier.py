@@ -231,6 +231,44 @@ class VerifyPreOSArchive(unittest.TestCase):
                         _verify_closed_symbols(obj)
         _verify_closed_symbols(elf_fixture(with_symbols=True))
 
+    def test_closed_archive_checks_object_even_with_consistent_hashes(self):
+        archive, digest = fixture(closed=True)
+        self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                built_commit=BUILT, closed=True), digest)
+        with zipfile.ZipFile(io.BytesIO(archive)) as original:
+            files = {name: original.read(name) for name in original.namelist()
+                     if name != "SHA256SUMS"}
+        for case, reason in (("reserved", "reserved first section fields"),
+                             ("carrier", "extended numbering fields"),
+                             ("undefined", "undefined symbol"),
+                             ("null-symbol", "null symbol"),
+                             ("extent", "symbol extent")):
+            with self.subTest(case=case):
+                obj = elf_fixture(with_symbols=True)
+                shoff, = struct.unpack_from("<Q", obj, 40)
+                sym_offset, = struct.unpack_from("<Q", obj, shoff + 192 + 24)
+                if case == "reserved":
+                    struct.pack_into("<Q", obj, shoff + 8, 1)
+                elif case == "carrier":
+                    struct.pack_into("<Q", obj, shoff + 32, 1)
+                elif case == "undefined":
+                    struct.pack_into("<H", obj, sym_offset + 24 + 6, 0)
+                elif case == "null-symbol":
+                    obj[sym_offset] = 1
+                else:
+                    struct.pack_into("<QQ", obj, sym_offset + 24 + 8, 4, 1)
+                files[CLOSED_OBJECT] = bytes(obj)
+                manifest = "".join(f"{sha256(value)}  {name}\n"
+                                   for name, value in sorted(files.items())).encode()
+                stream = io.BytesIO()
+                with zipfile.ZipFile(stream, "w") as bundle:
+                    for name, value in files.items():
+                        bundle.writestr(name, value)
+                    bundle.writestr("SHA256SUMS", manifest)
+                changed = stream.getvalue()
+                with self.assertRaisesRegex(ValueError, reason):
+                    verify(changed, sha256(changed), HEAD, built_commit=BUILT, closed=True)
+
     def test_closed_requires_symbol_table(self):
         with self.assertRaisesRegex(ValueError, "bounded section table"):
             _verify_closed_symbols(elf_fixture())
