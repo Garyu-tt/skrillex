@@ -53,6 +53,10 @@ def verify(forms):
                              if re.fullmatch(r"0x[0-9A-Fa-f]{2}", token)]
             if opcode_tokens != [literals[0].upper()]:
                 raise ValueError(f"{identity}: moffs opcode token mismatch")
+            opcode_index = next(i for i, token in enumerate(tokens)
+                                if re.fullmatch(r"0x[0-9A-Fa-f]{2}", token))
+            if opcode_index >= tokens.index("MEMDISPv()"):
+                raise ValueError(f"{identity}: moffs opcode must precede offset")
             key = int(literals[0], 16)
             if form["iclass"] != "MOV" or key in offsets or pattern["explicit_immediate_reads"] != []:
                 raise ValueError(f"unexpected moffs pattern {form['id']}")
