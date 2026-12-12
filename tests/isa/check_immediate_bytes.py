@@ -7,7 +7,28 @@ import sys
 import tempfile
 
 
+# Deliberately independent of xed_model: equal-width rules can have different
+# meanings, and the assembler fixtures cover only a small catalog subset.
+_DIRECT_READS = frozenset({
+    "UIMM8()", "UIMM8_1()", "SIMM8()", "SE_IMM8()",
+    "UIMM16()", "UIMM32()", "UIMMv()", "SIMMz()",
+})
+
+
+def validate_read_provenance(forms):
+    """Check the ordered source-rule identity of every encoding alternative."""
+    for form in forms:
+        for index, pattern in enumerate(form["patterns"]):
+            expected = [token for token in pattern["raw"].split() if token in _DIRECT_READS]
+            reads = pattern["explicit_immediate_reads"]
+            if (not isinstance(reads, list)
+                    or any(not isinstance(read, dict) for read in reads)
+                    or [read.get("rule") for read in reads] != expected):
+                raise ValueError(f"{form['id']} alternative {index}: wrong immediate source rules")
+
+
 def verify(forms):
+    validate_read_provenance(forms)
     by_id = {form["id"]: form for form in forms}
     # Instruction head bytes and source immediates are independent of the
     # importer. Values exercise the high bytes so padding cannot hide a mismatch.
