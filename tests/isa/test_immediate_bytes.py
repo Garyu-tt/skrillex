@@ -244,3 +244,26 @@ class ImmediateOracleTests(unittest.TestCase):
                                      (["as"] if failing_tool == "as" else ["as", "objcopy"]))
                     self.assertEqual(len(output.getvalue().splitlines()), case - 1)
                     self.assertTrue(all(not path.parent.exists() for path in paths))
+
+    def test_immediate_reads_must_be_a_list_of_records_before_assembly(self):
+        for index, form in enumerate(fixture()):
+            for alternative in range(len(form["patterns"])):
+                for invalid in ({}, "", None, False, 0, [None], ["slot"]):
+                    with self.subTest(index=index, alternative=alternative, invalid=invalid):
+                        forms = fixture()
+                        forms[index]["patterns"][alternative]["explicit_immediate_reads"] = invalid
+                        with patch("check_immediate_bytes.subprocess.run") as run:
+                            with self.assertRaisesRegex(ValueError, "invalid immediate read records"):
+                                verify(forms)
+                        run.assert_not_called()
+
+    def test_missing_immediate_reads_is_rejected_before_assembly(self):
+        for index, form in enumerate(fixture()):
+            for alternative in range(len(form["patterns"])):
+                with self.subTest(index=index, alternative=alternative):
+                    forms = fixture()
+                    del forms[index]["patterns"][alternative]["explicit_immediate_reads"]
+                    with patch("check_immediate_bytes.subprocess.run") as run:
+                        with self.assertRaisesRegex(ValueError, "invalid immediate read records"):
+                            verify(forms)
+                    run.assert_not_called()
