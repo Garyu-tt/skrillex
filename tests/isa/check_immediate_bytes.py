@@ -90,10 +90,14 @@ def verify(forms):
                 raw.unlink(missing_ok=True)
                 subprocess.run(["as", "--64", "-o", obj, "-"], check=True, text=True,
                                input=f".text\n.code{mode}\n{asm}\n", timeout=TOOL_TIMEOUT_SECONDS)
+                if obj.is_symlink():
+                    raise ValueError(f".code{mode} {asm}: as produced a symbolic link")
                 if not obj.is_file():
                     raise ValueError(f".code{mode} {asm}: as produced no output")
                 subprocess.run(["objcopy", "-O", "binary", "-j", ".text", obj, raw], check=True,
                                timeout=TOOL_TIMEOUT_SECONDS)
+                if raw.is_symlink():
+                    raise ValueError(f".code{mode} {asm}: objcopy produced a symbolic link")
                 if not raw.is_file():
                     raise ValueError(f".code{mode} {asm}: objcopy produced no output")
                 patterns = by_id[identity]["patterns"]
