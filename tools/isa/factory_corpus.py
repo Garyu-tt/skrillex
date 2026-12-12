@@ -40,10 +40,18 @@ def build(out):
         for disp in (0,7,-16,0x1234):
             addr=(seed+other*scale+disp)&((1<<64)-1)
             cases.append((f"lea rax,[rax+rcx*{scale}+({disp})]",addr,other))
-    asm=".intel_syntax noprefix\n.text\n"+ "\n".join(insn+"\n.balign 16,0x90" for insn,_,_ in cases)+"\n"
+    # Measure each instruction before slot padding, independently of both decoders.
+    asm=".intel_syntax noprefix\n.text\n"+"\n".join(
+        f".Lstart{i}:\n{insn}\n.Lend{i}:\n.balign 16,0x90\n"
+        f".pushsection .rodata\n.byte .Lend{i}-.Lstart{i}\n.popsection"
+        for i,(insn,_,_) in enumerate(cases))+"\n"
     (out/"corpus.s").write_text(asm)
     subprocess.run(["as","--64","-o",str(out/"corpus.o"),str(out/"corpus.s")],check=True)
     subprocess.run(["objcopy","-O","binary","-j",".text",str(out/"corpus.o"),str(out/"corpus.bin")],check=True)
+    subprocess.run(["objcopy","-O","binary","-j",".rodata",str(out/"corpus.o"),str(out/"lengths.bin")],check=True)
+    lengths=(out/"lengths.bin").read_bytes()
+    if len(lengths)!=len(cases) or any(not 1<=length<=15 for length in lengths):
+        raise ValueError("invalid assembler instruction lengths")
     raw=(out/"corpus.bin").read_bytes()
     if len(raw)!=16*len(cases):
         raise ValueError("unexpected assembler corpus size")
@@ -52,8 +60,10 @@ def build(out):
     rows=[]
     for i,(asm,ra,rc) in enumerate(cases):
         graph=compile_one(raw[i*16:i*16+15])
+        if graph["length"]!=lengths[i]:
+            raise ValueError(f"decoder/assembler length mismatch: {asm}")
         generated.append(render_c(graph,f"candidate_{i}"))
-        rows.append(f'    {{candidate_{i},UINT64_C({ra}),UINT64_C({rc}),{graph["length"]},"{asm}"}},')
+        rows.append(f'    {{candidate_{i},UINT64_C({ra}),UINT64_C({rc}),{lengths[i]},"{asm}"}},')
     # Explicit negative controls: unsupported architectural effects are not NOPs.
     for raw_hex in ("488b01","c3","0f20c0","4801c8"):
         try: compile_one(bytes.fromhex(raw_hex))
