@@ -301,3 +301,33 @@ class MoffsOracleTests(unittest.TestCase):
                 self.assertEqual(len(directories), 1)
                 self.assertFalse(next(iter(directories)).exists())
         verify(forms())
+
+    def test_oversized_output_is_bounded_and_cleans_up(self):
+        import subprocess
+        from pathlib import Path
+        real_run = subprocess.run
+        for fail_at in (2, 80):
+            with self.subTest(fail_at=fail_at):
+                commands, directories = [], set()
+
+                def run(args, **kwargs):
+                    result = real_run(args, **kwargs)
+                    commands.append(args[0])
+                    output = Path(args[-2] if args[0] == "as" else args[-1])
+                    directories.add(output.parent)
+                    if len(commands) == fail_at:
+                        with output.open("r+b") as stream:
+                            stream.truncate(1024 * 1024)
+                    return result
+
+                with patch("check_moffs_bytes.subprocess.run", side_effect=run):
+                    with self.assertRaises(ValueError) as caught:
+                        verify(forms())
+                message = str(caught.exception)
+                self.assertIn("actual prefix", message)
+                self.assertIn("(at least ", message)
+                self.assertLess(len(message), 300)
+                self.assertEqual(commands, ["as", "objcopy"] * (fail_at // 2))
+                self.assertEqual(len(directories), 1)
+                self.assertFalse(next(iter(directories)).exists())
+        verify(forms())
