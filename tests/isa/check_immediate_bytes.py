@@ -7,6 +7,9 @@ import sys
 import tempfile
 
 
+TOOL_TIMEOUT_SECONDS = 15
+
+
 def verify(forms):
     by_id = {}
     for form in forms:
@@ -48,8 +51,9 @@ def verify(forms):
                               bits, prefix + "b8", [value]))
             for identity, asm, bits, head, values in cases:
                 subprocess.run(["as", "--64", "-o", obj, "-"], check=True, text=True,
-                               input=f".text\n.code{mode}\n{asm}\n")
-                subprocess.run(["objcopy", "-O", "binary", "-j", ".text", obj, raw], check=True)
+                               input=f".text\n.code{mode}\n{asm}\n", timeout=TOOL_TIMEOUT_SECONDS)
+                subprocess.run(["objcopy", "-O", "binary", "-j", ".text", obj, raw], check=True,
+                               timeout=TOOL_TIMEOUT_SECONDS)
                 patterns = by_id[identity]["patterns"]
                 if len(patterns) > 1:
                     # EXTRQ and INSERTQ each group 0F 78 and 0F 79 under one ID.

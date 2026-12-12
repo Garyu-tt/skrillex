@@ -4,6 +4,9 @@ import copy
 import io
 import shutil
 import unittest
+from pathlib import Path
+import subprocess
+from unittest.mock import patch
 
 from check_immediate_bytes import verify
 
@@ -45,3 +48,27 @@ class ImmediateOracleTests(unittest.TestCase):
                 forms[0]["patterns"][0]["explicit_immediate_reads"][slot]["slot"] = invalid
                 with self.assertRaisesRegex(ValueError, "wrong immediate slots"):
                     verify(forms)
+
+    def test_tool_timeout_aborts_and_cleans_outputs(self):
+        for failing_tool in ("as", "objcopy"):
+            with self.subTest(tool=failing_tool):
+                paths, calls = [], []
+
+                def run(command, **kwargs):
+                    calls.append(command[0])
+                    self.assertEqual(kwargs.get("timeout"), 15)
+                    self.assertIs(kwargs.get("check"), True)
+                    path = Path(command[3] if command[0] == "as" else command[-1])
+                    paths.append(path)
+                    path.write_bytes(b"partial")
+                    if command[0] == failing_tool:
+                        raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+
+                with patch("check_immediate_bytes.subprocess.run", side_effect=run):
+                    with contextlib.redirect_stdout(io.StringIO()) as output:
+                        with self.assertRaises(subprocess.TimeoutExpired):
+                            verify(fixture())
+                self.assertEqual(calls, ["as"] if failing_tool == "as" else ["as", "objcopy"])
+                self.assertEqual(output.getvalue(), "")
+                self.assertTrue(paths)
+                self.assertTrue(all(not path.parent.exists() for path in paths))
