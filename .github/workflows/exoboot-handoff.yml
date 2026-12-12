@@ -3,7 +3,7 @@ on:
   push:
     branches: ['feature/exoboot-*']
   pull_request:
-    branches: ['feature/exoboot-handoff-receiver']
+    branches: ['feature/exoboot-handoff-receiver', 'feature/exoboot-a57-freestanding-receiver-dec12']
   workflow_dispatch:
 permissions:
   contents: read
