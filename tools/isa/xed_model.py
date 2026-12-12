@@ -241,9 +241,13 @@ def _parse_pattern(raw: str) -> dict[str, object]:
             slot, widths = _IMMEDIATE_READS[token]
             reads.append({"rule": token, "slot": slot,
                           "bits_by_operand_size": dict(zip(("16", "32", "64"), widths))})
+    # MEMDISPv is the inline absolute offset, not a ModR/M displacement
+    # or an immediate operand. Its wire width follows EASZ, not EOSZ.
+    moffs = {"16": 16, "32": 32, "64": 64} if "MEMDISPv()" in tokens else None
     return {
         "raw": raw,
         "tokens": tokens,
+        "moffs_bits_by_address_size": moffs,
         "modrm_domains": _modrm_domains(tokens),
         "explicit_immediate_reads": reads,
         "explicit_xed_map": _explicit_selector(tokens, _XED_MAP),
