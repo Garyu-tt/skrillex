@@ -8,23 +8,18 @@
 #include "skrillex/native_code.h"
 #include "skrillex/usir.h"
 #include "skrillex/x64_lift.h"
+#include "../source/exoboot_p0_guest.h"
 
 enum WitnessKind { WITNESS_ARITHMETIC, WITNESS_LOAD, WITNESS_STORE };
 static void check_witness(enum WitnessKind kind)
 {
-    static const uint8_t arithmetic_guest[] = {
-        0x48, 0xb8, 42, 0, 0, 0, 1, 0, 0, 0, /* movabs rax, 0x10000002a */
-        0x48, 0x89, 0xc1,                     /* mov rcx, rax */
-        0x48, 0x01, 0xc8,                     /* add rax, rcx */
-        0xc3                                  /* lift's result marker */
-    };
     /* The AMD64 lifter exposes one memory instruction per dispatch. */
     static const uint8_t load_guest[] = {0x48, 0x8b, 0x03};       /* mov rax, [rbx] */
     static const uint8_t store_guest[] = {0x48, 0x89, 0x43, 0x08}; /* mov [rbx+8], rax */
     const uint8_t *guest = kind == WITNESS_LOAD ? load_guest :
-                           kind == WITNESS_STORE ? store_guest : arithmetic_guest;
+                           kind == WITNESS_STORE ? store_guest : skr_exoboot_p0_arithmetic;
     const size_t guest_size = kind == WITNESS_LOAD ? sizeof load_guest :
-                              kind == WITNESS_STORE ? sizeof store_guest : sizeof arithmetic_guest;
+                              kind == WITNESS_STORE ? sizeof store_guest : sizeof skr_exoboot_p0_arithmetic;
     const uint64_t memory_word = UINT64_C(0x7766554433221100);
     const uint64_t start = UINT64_C(0x10000400000);
     const uint64_t untouched_stack = UINT64_C(0x102030405060708);

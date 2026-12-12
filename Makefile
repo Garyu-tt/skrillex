@@ -459,4 +459,9 @@ $(BUILD_DIR)/skrillex-preos-amd64-core.o: $(PREOS_AMD64_CORE_OBJECTS)
 $(BUILD_DIR)/skrillex-preos-amd64-closed.o: $(BUILD_DIR)/skrillex-preos-amd64-core.o $(BUILD_DIR)/preos/preos_memory.o
 	$(PREOS_CC) -nostdlib -r -no-pie -o "$@" $^
 
--include $(PREOS_CORE_OBJECTS:.o=.d) $(BUILD_DIR)/preos/preos_memory.d
+# Opt-in fixed proof, not a launchable payload.
+$(BUILD_DIR)/preos/exoboot_p0_witness.o: source/exoboot_p0_guest.h
+$(BUILD_DIR)/skrillex-preos-p0-witness.o: $(BUILD_DIR)/skrillex-preos-amd64-closed.o $(BUILD_DIR)/preos/exoboot_p0_witness.o
+	$(PREOS_CC) -nostdlib -r -no-pie -o "$@" $^
+
+-include $(PREOS_CORE_OBJECTS:.o=.d) $(BUILD_DIR)/preos/preos_memory.d $(BUILD_DIR)/preos/exoboot_p0_witness.d

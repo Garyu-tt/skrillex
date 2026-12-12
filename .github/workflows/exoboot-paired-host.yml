@@ -7,6 +7,9 @@ on:
       - '.github/workflows/exoboot-paired-host.yml'
       - 'tests/exoboot_paired_host.c'
       - 'tests/amd64_closed_native_linux.c'
+      - 'tests/exoboot_p0_witness_linux.c'
+      - 'source/exoboot_p0_witness.c'
+      - 'source/exoboot_p0_guest.h'
       - 'Makefile'
       - 'source/usir.c'
       - 'source/x64_lift.c'
@@ -22,6 +25,9 @@ on:
       - '.github/workflows/exoboot-paired-host.yml'
       - 'tests/exoboot_paired_host.c'
       - 'tests/amd64_closed_native_linux.c'
+      - 'tests/exoboot_p0_witness_linux.c'
+      - 'source/exoboot_p0_witness.c'
+      - 'source/exoboot_p0_guest.h'
       - 'Makefile'
       - 'source/usir.c'
       - 'source/x64_lift.c'
@@ -88,11 +94,20 @@ jobs:
           else
             grep -Fxq 'Closed AMD64 core: host is not native ARM64; generated code not invoked' "$out/result.log"
           fi
+          make -j2 BUILD_DIR="$out" PREOS_ARCH_FLAGS="${arch[*]}" "$out/skrillex-preos-p0-witness.o"
+          witness_unresolved=$(nm -u "$out/skrillex-preos-p0-witness.o")
+          test -z "$witness_unresolved"
+          readelf -h "$out/skrillex-preos-p0-witness.o" > "$out/witness-elf.txt"
+          grep -Eq 'Type:[[:space:]]+REL ' "$out/witness-elf.txt"
+          grep -Eq 'Entry point address:[[:space:]]+0x0$' "$out/witness-elf.txt"
+          cc "${opts[@]}" -no-pie tests/exoboot_p0_witness_linux.c source/native_code.c \
+            "$out/skrillex-preos-p0-witness.o" -o "$out/p0-witness-NOT-FIRMWARE"
+          "$out/p0-witness-NOT-FIRMWARE" | tee "$out/freestanding-result.log"
           {
             printf 'EXOBOOT_SOURCE=%s\nSKRILLEX_SOURCE_HEAD=%s\nSKRILLEX_BUILT_COMMIT=%s\n' \
               "$EXOBOOT_SHA" "$SKRILLEX_SOURCE_HEAD" "$(git rev-parse HEAD)"
             printf 'HOST_ARCH=%s\nHARDWARE=NOT_RUN\nFIRMWARE=NOT_BUILT\nBOARD_REVISION=NOT_OBSERVED\n' "$EXPECTED_ARCH"
-            (cd "$out" && sha256sum pair-NOT-FIRMWARE skrillex-preos-amd64-closed.o)
+            (cd "$out" && sha256sum pair-NOT-FIRMWARE skrillex-preos-amd64-closed.o skrillex-preos-p0-witness.o)
           } > "$out/receipt.txt"
       - uses: actions/upload-artifact@v4
         with:
@@ -100,4 +115,7 @@ jobs:
           path: |
             ${{ runner.temp }}/exoboot-paired-host/receipt.txt
             ${{ runner.temp }}/exoboot-paired-host/result.log
+            ${{ runner.temp }}/exoboot-paired-host/freestanding-result.log
+            ${{ runner.temp }}/exoboot-paired-host/witness-elf.txt
+            ${{ runner.temp }}/exoboot-paired-host/skrillex-preos-p0-witness.o
           if-no-files-found: error
