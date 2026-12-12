@@ -49,6 +49,15 @@ class ImmediateOracleTests(unittest.TestCase):
                             verify(forms)
                     run.assert_not_called()
 
+    def test_non_sse4a_spoofed_opcode_cannot_hide_extra_pattern(self):
+        forms = fixture()
+        forms[0]["patterns"][0]["literal_bytes"] = ["0X"]
+        forms[0]["patterns"].append({"literal_bytes": ["0XFF"], "explicit_immediate_reads": []})
+        with patch("check_immediate_bytes.subprocess.run") as run:
+            with self.assertRaisesRegex(ValueError, "expected exactly one immediate alternative"):
+                verify(forms)
+            run.assert_not_called()
+
     @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
     def test_valid_catalog_and_noninteger_slots(self):
         with contextlib.redirect_stdout(io.StringIO()) as output:
