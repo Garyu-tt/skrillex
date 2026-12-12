@@ -223,4 +223,44 @@ with tempfile.TemporaryDirectory() as tmp:
             assert src.read_bytes() == oversized and dst.read_bytes() == expected
             assert not fresh.exists()
         dst.unlink()
+# A competing creator wins immediately before the actual exclusive open.
+for kind in ('regular', 'hardlink', 'symlink') if os.name == 'posix' else ('regular',):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        source, target, recovery, fresh = (root / name for name in ('raw', 'target', 'recovery', 'fresh'))
+        source.write_bytes(raw)
+        recovery.write_bytes(b'competing recovery artifact')
+        real_open = Path.open
+        attempts = []
+        def competitor(path, mode, *args, **kwargs):
+            if path == target:
+                attempts.append(mode)
+                assert not target.exists()
+                if kind == 'regular':
+                    with real_open(target, 'xb') as winner:
+                        winner.write(recovery.read_bytes())
+                elif kind == 'hardlink':
+                    os.link(recovery, target)
+                else:
+                    target.symlink_to(recovery.name)
+            return real_open(path, mode, *args, **kwargs)
+        err = io.StringIO()
+        with patch.object(Path, 'open', competitor), patch.object(sys, 'argv', [spec.origin, str(source), str(target)]), redirect_stderr(err):
+            try:
+                m.main()
+            except SystemExit as exc:
+                assert exc.code == 2 and 'output already exists' in err.getvalue()
+            else:
+                raise AssertionError('competing output overwritten')
+        assert attempts == ['xb']
+        assert source.read_bytes() == raw and recovery.read_bytes() == target.read_bytes() == b'competing recovery artifact'
+        if kind == 'hardlink':
+            assert target.samefile(recovery)
+        if kind == 'symlink':
+            assert target.is_symlink() and os.readlink(target) == recovery.name
+        with patch.object(sys, 'argv', [spec.origin, str(source), str(fresh)]):
+            m.main()
+        assert fresh.read_bytes() == m.pack(raw)
+        assert target.read_bytes() == b'competing recovery artifact'
+
 print("Exoboot launcher packaging: PASS")
