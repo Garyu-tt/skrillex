@@ -1,7 +1,7 @@
 name: AArch64 emitter diagnostics
 on:
   push:
-    branches: ['feature/exoboot-a64-no-hosted-*']
+    branches: ['feature/exoboot-a64-no-hosted-*', 'codex/linux-system-next']
     paths:
       - '.github/workflows/aarch64-emitter-diagnostics.yml'
       - 'Makefile'
