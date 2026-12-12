@@ -151,6 +151,21 @@ class VerifyPreOSArchive(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "string table"):
                     _verify_closed_symbols(obj)
 
+    def test_closed_symbol_requires_used_section(self):
+        for kind, index, rejected in ((0, 1, True), (1, 1, False), (8, 1, False),
+                                      (0, 0xfff1, False), (0, 0xfff2, False)):
+            with self.subTest(kind=kind, index=index):
+                obj = elf_fixture(with_symbols=True)
+                shoff, = struct.unpack_from("<Q", obj, 40)
+                sym_offset, = struct.unpack_from("<Q", obj, shoff + 192 + 24)
+                struct.pack_into("<I", obj, shoff + 64 + 4, kind)
+                struct.pack_into("<H", obj, sym_offset + 24 + 6, index)
+                if rejected:
+                    with self.assertRaisesRegex(ValueError, "unused section"):
+                        _verify_closed_symbols(obj)
+                else:
+                    _verify_closed_symbols(obj)
+
     def test_closed_requires_closed_core_marker(self):
         archive, _ = fixture(closed=True, core="amd64-only")
         with self.assertRaisesRegex(ValueError, "unexpected build metadata: CORE"):
