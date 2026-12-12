@@ -182,6 +182,35 @@ class VerifyPreOSArchive(unittest.TestCase):
                 self.assertEqual(verify(archive, sha256(archive), HEAD,
                                         built_commit=BUILT, closed=True), digest)
 
+    def test_closed_archive_checks_symbol_table_despite_empty_undefined_report(self):
+        # A correct ZIP digest and an empty report cannot replace ELF inspection.
+        for binding in (0, 1, 2):  # local, global, weak
+            for undefined in (False, True):
+                with self.subTest(binding=binding, undefined=undefined):
+                    obj = elf_fixture(with_symbols=True, undefined_symbol=undefined)
+                    shoff, = struct.unpack_from("<Q", obj, 40)
+                    symoff, = struct.unpack_from("<Q", obj, shoff + 192 + 24)
+                    obj[symoff + 24 + 4] = (binding << 4) | 1
+                    struct.pack_into("<I", obj, shoff + 192 + 44, 2 if binding == 0 else 1)
+                    archive, digest = fixture(closed=True, object_override=obj)
+                    if undefined:
+                        with self.assertRaisesRegex(ValueError, "undefined symbol"):
+                            verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=True)
+                    else:
+                        self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                                built_commit=BUILT, closed=True), digest)
+
+    def test_closed_archive_rejects_nonzero_null_symbol(self):
+        for offset in (0, 4, 5, 6, 8, 16, 23):
+            with self.subTest(offset=offset):
+                obj = elf_fixture(with_symbols=True)
+                shoff, = struct.unpack_from("<Q", obj, 40)
+                symoff, = struct.unpack_from("<Q", obj, shoff + 192 + 24)
+                obj[symoff + offset] = 1
+                archive, _ = fixture(closed=True, object_override=obj)
+                with self.assertRaisesRegex(ValueError, "null symbol"):
+                    verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=True)
+
     def test_closed_separate_section_name_table(self):
         for case in ("good", "offset", "empty", "first", "last", "name", "alignment", "size"):
             with self.subTest(case=case):
