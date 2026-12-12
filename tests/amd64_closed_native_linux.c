@@ -34,12 +34,32 @@ int main(void)
     assert(skr_aarch64_emit_machine(&program, code, sizeof code, &emission) == SKR_AARCH64_EMIT_OK);
     assert(emission.code_size && emission.code_size <= sizeof code);
 
-    UsirMachine host = {0}, interpreted = {0};
-    host.registers[4] = interpreted.registers[4] = untouched_stack;
+    uint8_t host_ram[] = {0x13, 0x57, 0x9b, 0xdf};
+    uint8_t reference_ram[] = {0x13, 0x57, 0x9b, 0xdf};
+    const uint8_t expected_ram[] = {0x13, 0x57, 0x9b, 0xdf};
+    UsirMachine initial = {0};
+    for (unsigned i = 0; i < 32; ++i)
+        initial.registers[i] = UINT64_C(0x1234567800000000) + i;
+    initial.registers[4] = untouched_stack;
+    initial.flags = (UINT64_C(1) << USIR_FLAG_DIRECTION) |
+                    (UINT64_C(1) << USIR_FLAG_CARRY);
+    initial.defined_flags = initial.flags;
+    initial.next_pc = UINT64_C(0xfeedface);
+    initial.memory = host_ram;
+    initial.memory_size = sizeof host_ram;
+    initial.memory_base = UINT64_C(0x100000000);
+    UsirMachine host = initial, interpreted = initial;
+    interpreted.memory = reference_ram;
     assert(usir_execute_with_scratch(&program, &interpreted, NULL, scratch, 49) == USIR_STATUS_OK);
     assert(interpreted.registers[0] == UINT64_C(0x200000054));
     assert(interpreted.registers[1] == UINT64_C(0x10000002a));
-    assert(interpreted.registers[4] == untouched_stack);
+    for (unsigned i = 2; i < 32; ++i)
+        assert(interpreted.registers[i] == initial.registers[i]);
+    assert(interpreted.flags & (UINT64_C(1) << USIR_FLAG_DIRECTION));
+    assert(interpreted.defined_flags & (UINT64_C(1) << USIR_FLAG_DIRECTION));
+    assert(interpreted.memory == reference_ram);
+    assert(interpreted.memory_size == sizeof reference_ram);
+    assert(interpreted.memory_base == initial.memory_base);
     assert(interpreted.exited && !interpreted.exception && interpreted.next_pc == start + sizeof guest);
 
     SkrNativeCodeResult verdict;
@@ -48,16 +68,29 @@ int main(void)
 #if defined(__aarch64__) && defined(__linux__)
     assert(skr_native_code_capability() == SKR_NATIVE_CODE_CAPABILITY_LINUX_AARCH64_MPROTECT);
     assert(status == SKR_NATIVE_CODE_OK && verdict.executed && verdict.machine_status == USIR_STATUS_OK);
-    for (unsigned i = 0; i < 16; ++i)
+    for (unsigned i = 0; i < 32; ++i)
         assert(host.registers[i] == interpreted.registers[i]);
+    assert(host.flags == interpreted.flags);
+    assert(host.defined_flags == interpreted.defined_flags);
     assert(host.exited == interpreted.exited && host.exception == interpreted.exception);
     assert(host.next_pc == interpreted.next_pc);
     puts("Closed AMD64 core: emitted ARM64 executed on Linux host; no board claim");
 #else
     assert(status == SKR_NATIVE_CODE_UNAVAILABLE && !verdict.executed);
-    assert(!host.exited && host.registers[0] == 0 && host.registers[4] == untouched_stack);
+    for (unsigned i = 0; i < 32; ++i)
+        assert(host.registers[i] == initial.registers[i]);
+    assert(host.flags == initial.flags && host.defined_flags == initial.defined_flags);
+    assert(host.next_pc == initial.next_pc);
+    assert(host.exited == initial.exited && host.exception == initial.exception);
     puts("Closed AMD64 core: host is not native ARM64; generated code not invoked");
 #endif
+    assert(host.memory == host_ram);
+    assert(host.memory_size == sizeof host_ram);
+    assert(host.memory_base == initial.memory_base);
+    for (unsigned i = 0; i < sizeof expected_ram; ++i) {
+        assert(host_ram[i] == expected_ram[i]);
+        assert(reference_ram[i] == expected_ram[i]);
+    }
     usir_program_free(&program);
     return 0;
 }
