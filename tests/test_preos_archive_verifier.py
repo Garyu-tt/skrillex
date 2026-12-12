@@ -151,6 +151,16 @@ class VerifyPreOSArchive(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "string table"):
                     _verify_closed_symbols(obj)
 
+    def test_closed_requires_null_first_section(self):
+        for kind in (1, 2, 3, 8, 0xffffffff):
+            with self.subTest(kind=kind):
+                obj = elf_fixture(with_symbols=True)
+                shoff, = struct.unpack_from("<Q", obj, 40)
+                struct.pack_into("<I", obj, shoff + 4, kind)
+                with self.assertRaisesRegex(ValueError, "null first section"):
+                    _verify_closed_symbols(obj)
+        _verify_closed_symbols(elf_fixture(with_symbols=True))
+
     def test_closed_symbol_requires_used_section(self):
         for kind, index, rejected in ((0, 1, True), (1, 1, False), (8, 1, False),
                                       (0, 0xfff1, False), (0, 0xfff2, False)):
