@@ -172,7 +172,7 @@ jobs:
           status=0
           bash tests/check_p0_witness_link.sh "$EXPECTED_ARCH" "$fault_dir/discarded.o" > "$fault_dir/discarded.log" 2>&1 || status=$?
           test "$status" -eq 1
-          if grep -Eq '^(P0_LINK_SMOKE_ARCH=|WITNESS_INPUT_SHA256=|P0 synthetic relocation closure .*: PASS)' "$fault_dir/discarded.log"; then
+          if grep -Eq '^(P0_LINK_SMOKE_ARCH=|SYNTHETIC_VMA=|ENTRY=|HARDWARE=|FIRMWARE=|WITNESS_INPUT_SHA256=|EXOBOOT_NATIVE_INPUT_SHA256=|EXOBOOT_NATIVE_AND_SKRILLEX_WITNESS_LINKED=|P0 synthetic relocation closure .*: PASS|[[:space:]]+LOAD[[:space:]])' "$fault_dir/discarded.log"; then
             echo 'Unexpected qualification after witness was discarded' >&2
             exit 1
           fi
@@ -202,7 +202,7 @@ jobs:
             status=0
             bash tests/check_p0_witness_link.sh "$EXPECTED_ARCH" "$fault_dir/$bad.o" > "$fault_dir/$bad.log" 2>&1 || status=$?
             test "$status" -eq 1
-            if grep -Eq '^(P0_LINK_SMOKE_ARCH=|WITNESS_INPUT_SHA256=|P0 synthetic relocation closure .*: PASS)' "$fault_dir/$bad.log"; then
+            if grep -Eq '^(P0_LINK_SMOKE_ARCH=|SYNTHETIC_VMA=|ENTRY=|HARDWARE=|FIRMWARE=|WITNESS_INPUT_SHA256=|EXOBOOT_NATIVE_INPUT_SHA256=|EXOBOOT_NATIVE_AND_SKRILLEX_WITNESS_LINKED=|P0 synthetic relocation closure .*: PASS|[[:space:]]+LOAD[[:space:]])' "$fault_dir/$bad.log"; then
               echo "Unexpected qualification of nonloaded witness: $bad" >&2
               exit 1
             fi
@@ -232,7 +232,7 @@ jobs:
             fi
             if [[ "$expected" == 0 ]]; then
               grep -Fxq 'P0 synthetic relocation closure (no launch): PASS' "$fault_dir/extent.log"
-            elif grep -Eq '^(P0_LINK_SMOKE_ARCH=|WITNESS_INPUT_SHA256=|P0 synthetic relocation closure .*: PASS)' "$fault_dir/extent.log"; then
+            elif grep -Eq '^(P0_LINK_SMOKE_ARCH=|SYNTHETIC_VMA=|ENTRY=|HARDWARE=|FIRMWARE=|WITNESS_INPUT_SHA256=|EXOBOOT_NATIVE_INPUT_SHA256=|EXOBOOT_NATIVE_AND_SKRILLEX_WITNESS_LINKED=|P0 synthetic relocation closure .*: PASS|[[:space:]]+LOAD[[:space:]])' "$fault_dir/extent.log"; then
               echo "Unexpected qualification of invalid witness extent: $label" >&2
               exit 1
             fi
@@ -318,7 +318,7 @@ jobs:
             status=0
             NM_FAULT="$fault" PATH="$fault_dir:$PATH" bash tests/check_p0_witness_link.sh "$EXPECTED_ARCH" "$out/skrillex-preos-p0-witness.o" "${native[@]}" > "$fault_dir/result.log" 2>&1 || status=$?
             test "$status" -eq 19
-            if grep -Eq 'EXOBOOT_NATIVE_AND_SKRILLEX_WITNESS_LINKED=1|P0 synthetic relocation closure \(no launch\): PASS' "$fault_dir/result.log"; then
+            if grep -Eq '^(P0_LINK_SMOKE_ARCH=|SYNTHETIC_VMA=|ENTRY=|HARDWARE=|FIRMWARE=|WITNESS_INPUT_SHA256=|EXOBOOT_NATIVE_INPUT_SHA256=|EXOBOOT_NATIVE_AND_SKRILLEX_WITNESS_LINKED=|P0 synthetic relocation closure .*: PASS|[[:space:]]+LOAD[[:space:]])' "$fault_dir/result.log"; then
               echo "Unexpected success receipt after nm failure: $fault" >&2
               exit 1
             fi
@@ -376,7 +376,7 @@ jobs:
               expected=1
               if [[ "$mode" == failure ]]; then expected=73; fi
               if [[ "$status" != "$expected" || $(<"$mock/count") != "$at" ]] ||
-                 grep -Eq '^(P0_LINK_SMOKE_ARCH=|WITNESS_INPUT_SHA256=|EXOBOOT_NATIVE_INPUT_SHA256=|EXOBOOT_NATIVE_AND_SKRILLEX_WITNESS_LINKED=|P0 synthetic relocation closure .*: PASS)' "$mock/result.log"; then
+                 grep -Eq '^(P0_LINK_SMOKE_ARCH=|SYNTHETIC_VMA=|ENTRY=|HARDWARE=|FIRMWARE=|WITNESS_INPUT_SHA256=|EXOBOOT_NATIVE_INPUT_SHA256=|EXOBOOT_NATIVE_AND_SKRILLEX_WITNESS_LINKED=|P0 synthetic relocation closure .*: PASS|[[:space:]]+LOAD[[:space:]])' "$mock/result.log"; then
                 cat "$mock/result.log" >&2
                 printf 'Bad P0 digest test result: input=%s fault=%s status=%s\n' "$at" "$mode" "$status" >&2
                 exit 1
