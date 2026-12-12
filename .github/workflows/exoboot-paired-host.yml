@@ -193,7 +193,19 @@ jobs:
           .section .rodata
           .byte 0
           ASM
-          for bad in nonallocated at-end; do
+          # An orphan executable section extends the LOAD beyond .text;
+          # a witness at the end of .text must still be refused.
+          cat > "$fault_dir/at-end-orphan.s" <<'ASM'
+          .text
+          .byte 0
+          .global skr_exoboot_p0_witness_v2
+          skr_exoboot_p0_witness_v2:
+          .section .init,"ax"
+          .byte 0
+          .section .rodata
+          .byte 0
+          ASM
+          for bad in nonallocated at-end at-end-orphan; do
             cc -c "$fault_dir/$bad.s" -o "$fault_dir/$bad.o"
             nm --defined-only "$fault_dir/$bad.o" > "$fault_dir/$bad-symbols.txt"
             grep -Eq '[[:space:]]T[[:space:]]+skr_exoboot_p0_witness_v2$' "$fault_dir/$bad-symbols.txt"
