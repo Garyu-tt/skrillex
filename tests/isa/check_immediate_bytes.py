@@ -62,6 +62,13 @@ def verify(forms):
                 raise ValueError(f"{identity}: invalid immediate read records")
     # Instruction head bytes and source immediates are independent of the
     # importer. Values exercise the high bytes so padding cannot hide a mismatch.
+    # These wire widths are independently known for the four other forms.
+    width_contracts = {
+        "xed:ddb3af822c76b8b42791b6e0": ((16, 16, 16), (8, 8, 8)),
+        "xed:f2dfcdd356a9c8ae6853a054": ((8, 8, 8),),
+        "xed:3eca9bc104bb2460c15e4586": ((16, 32, 32),),
+        "xed:ebf56a9239ada55dd87525e9": ((16, 32, 64),),
+    }
     prepared = []
     for mode in (16, 32, 64):
         cases = [("xed:ddb3af822c76b8b42791b6e0", "enter $0x1234,$0x17",
@@ -103,6 +110,10 @@ def verify(forms):
             if (any(type(slot) is not int for slot in slots)
                     or slots != list(range(len(values)))):
                 raise ValueError(f"{asm}: wrong immediate slots")
+            if identity in width_contracts and any(
+                    r.get("bits_by_operand_size") != dict(zip(("16", "32", "64"), widths))
+                    for r, widths in zip(reads, width_contracts[identity])):
+                raise ValueError(f"{asm}: invalid encoded immediate width map")
             expected = bytes.fromhex(head) + b"".join(
                 encode_immediate(value, r, bits)
                 for r, value in zip(reads, values))
