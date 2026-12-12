@@ -534,6 +534,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const int cmov = (secondary & 0xf0u) == 0x40u;
     const int setcc = (secondary & 0xf0u) == 0x90u;
     const int long_nop = secondary == 0x1f;
+    const int prefetch_t0 = system_mode && secondary == 0x18;
     const int movzx = secondary == 0xb6 || secondary == 0xb7;
     const int movsxd = opcode == 0x63;
     const int extend_move = movzx || secondary == 0xbe || secondary == 0xbf || movsxd;
@@ -941,6 +942,19 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             decoded.memory_access.is_store = 1;
             decoded.memory_access.is_ram_only = 1;
         }
+    } else if (prefetch_t0) {
+        /* PREFETCHT0 m8 is an ignorable locality hint. Consume its
+         * addressing bytes without translating or touching guest memory. */
+        ++position;
+        if (position == size) return DECODE_INCOMPLETE;
+        const unsigned modrm = code[position++];
+        if ((modrm & 0x38u) != 0x08u || (modrm >> 6) == 3u || (rex & 4u))
+            return DECODE_UNSUPPORTED;
+        SkrX64MemoryAccess ignored = {0};
+        if (!decode_memory_address(code, size, &position, modrm, rex,
+                                   instruction_pc, 0, &ignored))
+            return DECODE_INCOMPLETE;
+        decoded.kind = X64_NOP;
     } else if (cmov || long_nop || extend_move) {
         if (opcode == 0x0f) ++position;
         if (position == size) return DECODE_INCOMPLETE;

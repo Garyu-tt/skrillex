@@ -414,6 +414,39 @@ static void verify_implicit_prefixes(Fixture *fixture, SkrX64RunMode mode) {
     }
 }
 
+static void verify_prefetcht0(Fixture *fixture, SkrX64RunMode mode) {
+    static const struct {
+        uint8_t bytes[8];
+        unsigned length;
+        int accept;
+    } cases[] = {
+        {{0x0f, 0x18, 0x0a}, 3, 1},
+        {{0x0f, 0x18, 0x4a, 0x40}, 4, 1},
+        {{0x0f, 0x18, 0x8c, 0x94, 0x00, 0x10, 0x00, 0x00}, 8, 1},
+        {{0x0f, 0x18, 0xc8}, 3, 0}, /* no memory operand */
+        {{0x0f, 0x18, 0x02}, 3, 0}, /* a different hint is outside this slice */
+        {{0xf0, 0x0f, 0x18, 0x0a}, 4, 0}
+    };
+    uint8_t *slot = fixture->code + LOCKED_CPUID;
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        memcpy(slot, cases[i].bytes, cases[i].length);
+        for (unsigned cpl = 0; cpl <= 3; cpl += 3) {
+            SkrX64SystemState state = initial_state(cpl, LOCKED_CPUID);
+            state.registers[2] = NONCANONICAL;
+            const SkrX64SystemState before = state;
+            SkrX64RunResult result;
+            assert(run(fixture, &full_paging, &state, 1, mode, &result) ==
+                   (cases[i].accept ? SKR_X64_RUN_BUDGET_EXHAUSTED : SKR_X64_RUN_UNSUPPORTED_GUEST));
+            assert(result.instructions == (size_t)cases[i].accept);
+            assert(state.rip == before.rip + (cases[i].accept ? cases[i].length : 0u));
+            assert(!result.memory_width);
+            assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+            verify_control_state(&before, &state);
+        }
+    }
+    puts("AMD64 PREFETCHT0 length and no guest memory access: PASS");
+}
+
 static void verify_all(SkrX64RunMode mode) {
     Fixture fixture;
     init_fixture(&fixture);
@@ -425,6 +458,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_tsc(&fixture, mode);
     verify_public_and_encoding_boundaries(&fixture, mode);
     verify_implicit_prefixes(&fixture, mode);
+    verify_prefetcht0(&fixture, mode);
 }
 
 int main(void) {
