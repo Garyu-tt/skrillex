@@ -151,6 +151,35 @@ class VerifyPreOSArchive(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "string table"):
                     _verify_closed_symbols(obj)
 
+    def test_closed_rechecks_reserved_entries_after_valid_checksums(self):
+        archive, digest = fixture(closed=True)
+        self.assertEqual(verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=True), digest)
+        with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+            original = {name: bundle.read(name) for name in bundle.namelist() if name != "SHA256SUMS"}
+        cases = [("section", kind, "null first section") for kind in (1, 2, 3, 8, 0xffffffff)]
+        cases += [("symbol", byte, "null symbol") for byte in range(24)]
+        for field, value, diagnostic in cases:
+            with self.subTest(field=field, value=value):
+                files = original.copy()
+                obj = bytearray(files[CLOSED_OBJECT])
+                shoff, = struct.unpack_from("<Q", obj, 40)
+                if field == "section":
+                    struct.pack_into("<I", obj, shoff + 4, value)
+                else:
+                    sym_offset, = struct.unpack_from("<Q", obj, shoff + 192 + 24)
+                    obj[sym_offset + value] = 1
+                files[CLOSED_OBJECT] = bytes(obj)
+                files["SHA256SUMS"] = "".join(
+                    f"{sha256(contents)}  {name}\n" for name, contents in sorted(files.items())
+                ).encode()
+                stream = io.BytesIO()
+                with zipfile.ZipFile(stream, "w") as bundle:
+                    for name, contents in files.items():
+                        bundle.writestr(name, contents)
+                candidate = stream.getvalue()
+                with self.assertRaisesRegex(ValueError, diagnostic):
+                    verify(candidate, sha256(candidate), HEAD, built_commit=BUILT, closed=True)
+
     def test_closed_requires_null_first_section(self):
         for kind in (1, 2, 3, 8, 0xffffffff):
             with self.subTest(kind=kind):
