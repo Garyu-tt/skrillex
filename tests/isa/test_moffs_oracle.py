@@ -281,7 +281,9 @@ class MoffsOracleTests(unittest.TestCase):
         import subprocess
         from pathlib import Path
         real_run = subprocess.run
-        for fail_at in (1, 2, 3, 4):
+        # Include the final two comparisons (64-bit address and operand sizes),
+        # not just the first two. Guards must survive the entire tool loop.
+        for fail_at in (1, 2, 3, 4, 77, 78, 79, 80):
             with self.subTest(fail_at=fail_at):
                 commands, directories = [], set()
 
@@ -297,7 +299,7 @@ class MoffsOracleTests(unittest.TestCase):
                 with patch("check_moffs_bytes.subprocess.run", side_effect=run):
                     with self.assertRaisesRegex(ValueError, f"{tool} produced no fresh output"):
                         verify(forms())
-                self.assertEqual(commands, ["as", "objcopy", "as", "objcopy"][:fail_at])
+                self.assertEqual(commands, (["as", "objcopy"] * 40)[:fail_at])
                 self.assertEqual(len(directories), 1)
                 self.assertFalse(next(iter(directories)).exists())
         verify(forms())
