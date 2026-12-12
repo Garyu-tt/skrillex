@@ -244,6 +244,31 @@ class VerifyPreOSArchive(unittest.TestCase):
                     else:
                         _verify_closed_symbols(obj)
 
+    def test_closed_symbol_extent(self):
+        for section_type in (1, 8):  # PROGBITS and NOBITS
+            for value, extent, rejected in ((0, 4, False), (1, 3, False), (4, 0, False),
+                                             (5, 0, True), (4, 1, True), (1, 4, True),
+                                             (0, (1 << 64) - 1, True),
+                                             ((1 << 64) - 1, 0, True)):
+                with self.subTest(section_type=section_type, value=value, extent=extent):
+                    obj = elf_fixture(with_symbols=True)
+                    shoff, = struct.unpack_from("<Q", obj, 40)
+                    sym_offset, = struct.unpack_from("<Q", obj, shoff + 192 + 24)
+                    struct.pack_into("<I", obj, shoff + 64 + 4, section_type)
+                    struct.pack_into("<QQ", obj, sym_offset + 24 + 8, value, extent)
+                    if rejected:
+                        with self.assertRaisesRegex(ValueError, "symbol extent"):
+                            _verify_closed_symbols(obj)
+                    else:
+                        _verify_closed_symbols(obj)
+        for index in (0xfff1, 0xfff2):  # ABS and COMMON do not have section-relative extents.
+            with self.subTest(index=index):
+                obj = elf_fixture(with_symbols=True)
+                shoff, = struct.unpack_from("<Q", obj, 40)
+                sym_offset, = struct.unpack_from("<Q", obj, shoff + 192 + 24)
+                struct.pack_into("<HQQ", obj, sym_offset + 24 + 6, index, 16, 32)
+                _verify_closed_symbols(obj)
+
     def test_closed_requires_closed_core_marker(self):
         archive, _ = fixture(closed=True, core="amd64-only")
         with self.assertRaisesRegex(ValueError, "unexpected build metadata: CORE"):
