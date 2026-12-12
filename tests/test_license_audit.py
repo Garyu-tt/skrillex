@@ -105,5 +105,46 @@ class LicenseAudit(unittest.TestCase):
                         self.assertEqual(inventory(cwd, ref), expected)
 
 
+    def test_inventory_ignores_git_replace_refs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, env=env).decode().strip()
+
+            def inventory(ref):
+                return json.loads(subprocess.check_output(
+                    [sys.executable, str(AUDIT), "--ref", ref], cwd=root, env=env))
+
+            git("init", "-q")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "commit.gpgsign", "false")
+            git("config", "user.name", "Original")
+            path = root / "source.txt"
+            path.write_text("SPDX-License-Identifier: MIT\n", encoding="utf-8")
+            git("add", "--", "source.txt")
+            git("commit", "-qm", "original")
+            original = git("rev-parse", "HEAD")
+            original_blob = git("rev-parse", "HEAD:source.txt")
+            expected = inventory(original)
+            git("config", "user.name", "Replacement")
+            path.write_text("SPDX-License-Identifier: GPL-2.0-only\n", encoding="utf-8")
+            git("commit", "-qam", "replacement")
+            replacement = git("rev-parse", "HEAD")
+            replacement_blob = git("rev-parse", "HEAD:source.txt")
+            for old, new in ((original_blob, replacement_blob), (original, replacement)):
+                with self.subTest(object=old):
+                    git("replace", old, new)
+                    try:
+                        self.assertEqual(git("cat-file", "-p", old), git("cat-file", "-p", new))
+                        self.assertEqual(inventory(original), expected)
+                    finally:
+                        git("replace", "-d", old)
+            self.assertNotEqual(inventory(replacement), expected)
+            self.assertEqual(inventory(original), expected)
+
+
 if __name__ == "__main__":
     unittest.main()
