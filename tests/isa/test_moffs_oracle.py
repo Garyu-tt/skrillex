@@ -332,3 +332,34 @@ class MoffsOracleTests(unittest.TestCase):
                 self.assertEqual(len(directories), 1)
                 self.assertFalse(next(iter(directories)).exists())
         verify(forms())
+
+    def test_cli_requires_exactly_one_catalog_path(self):
+        import json
+        from pathlib import Path
+        import subprocess
+        import sys
+        import tempfile
+
+        script = Path(__file__).with_name("check_moffs_bytes.py").resolve()
+        with tempfile.TemporaryDirectory() as temp:
+            valid = Path(temp) / "valid catalog.json"
+            missing = Path(temp) / "missing.json"
+            valid.write_text(json.dumps({"forms": forms()}), encoding="utf-8")
+
+            def run(*args):
+                return subprocess.run([sys.executable, str(script), *map(str, args)],
+                                      cwd=temp, capture_output=True, text=True, timeout=60)
+
+            for args in ((), (valid, missing), (missing, valid)):
+                with self.subTest(args=args):
+                    result = run(*args)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn("usage:", result.stderr.lower())
+                    self.assertNotIn("Traceback", result.stderr)
+            result = run(valid)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.strip(), "40 assembler comparisons across 4 MOV moffs forms")
+            result = run(missing)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, "")
