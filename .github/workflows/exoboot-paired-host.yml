@@ -174,6 +174,41 @@ jobs:
             fi
             printf 'receipt path case passed: %q\n' "$suffix"
           done
+          # A successful link must attest the exact bytes passed to ld, not
+          # a later version of the caller's input path.
+          export REAL_LD
+          REAL_LD=$(command -v ld)
+          cat > "$fault_dir/ld" <<'WRAP'
+          #!/bin/bash
+          set -euo pipefail
+          "$REAL_LD" "$@"
+          printf 'different bytes\n' > "$P0_MUTATE_PATH"
+          WRAP
+          chmod +x "$fault_dir/ld"
+          mutations=(witness)
+          if [[ "$EXPECTED_ARCH" == aarch64 ]]; then mutations+=(native); fi
+          for mutation in "${mutations[@]}"; do
+            witness_copy="$fault_dir/snapshot-witness.o"
+            cp -- "$out/skrillex-preos-p0-witness.o" "$witness_copy"
+            copies=()
+            mutate_path="$witness_copy"
+            if [[ "$EXPECTED_ARCH" == aarch64 ]]; then
+              native_copy="$fault_dir/snapshot-native.o"
+              cp -- "${native[0]}" "$native_copy"
+              copies+=("$native_copy")
+              native_digest=$(sha256sum < "${native[0]}" | awk '{print $1}')
+              if [[ "$mutation" == native ]]; then mutate_path="$native_copy"; fi
+            fi
+            P0_MUTATE_PATH="$mutate_path" PATH="$fault_dir:$PATH" \
+              bash tests/check_p0_witness_link.sh "$EXPECTED_ARCH" "$witness_copy" "${copies[@]}" > "$fault_dir/snapshot.log"
+            grep -Fxq 'different bytes' "$mutate_path"
+            grep -Fxq "WITNESS_INPUT_SHA256=$witness_digest" "$fault_dir/snapshot.log"
+            grep -Fxq 'P0 synthetic relocation closure (no launch): PASS' "$fault_dir/snapshot.log"
+            if [[ "$EXPECTED_ARCH" == aarch64 ]]; then
+              grep -Fxq "EXOBOOT_NATIVE_INPUT_SHA256=$native_digest" "$fault_dir/snapshot.log"
+            fi
+          done
+          rm -- "$fault_dir/ld"
           export REAL_NM=$(command -v nm)
           cat > "$fault_dir/nm" <<'WRAP'
           #!/bin/bash

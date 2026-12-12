@@ -33,7 +33,11 @@ temp=$(mktemp -d)
 trap 'rm -rf -- "$temp"' EXIT
 # Preserve trailing newlines in canonical filenames, and propagate realpath failure.
 realpath -ze -- "$2" > "$temp/resolved-path"
-IFS= read -r -d '' input < "$temp/resolved-path"
+IFS= read -r -d '' input_source < "$temp/resolved-path"
+# Validate, link and hash the same private copy even if the caller replaces its file.
+test -f "$input_source"
+input="$temp/skrillex-preos-p0-witness.o"
+cp -- "$input_source" "$input"
 
 readelf -hW "$input" > "$temp/input.txt"
 grep -Eq '^  Class:[[:space:]]+ELF64$' "$temp/input.txt"
@@ -52,7 +56,12 @@ if [[ $# -eq 3 ]]; then
     test "$1" = aarch64
     realpath -ze -- "$3" > "$temp/resolved-path"
     IFS= read -r -d '' native < "$temp/resolved-path"
-    test "$native" != "$input"
+    test "$native" != "$input_source"
+    test -f "$native"
+    test ! "$native" -ef "$input_source"
+    native_source=$native
+    native="$temp/p0-native-return.o"
+    cp -- "$native_source" "$native"
     readelf -hW "$native" > "$temp/native-header.txt"
     grep -Eq '^  Class:[[:space:]]+ELF64$' "$temp/native-header.txt"
     grep -Eq '^  Data:.*little endian$' "$temp/native-header.txt"
