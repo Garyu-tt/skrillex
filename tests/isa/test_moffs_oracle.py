@@ -246,3 +246,42 @@ class MoffsOracleTests(unittest.TestCase):
                     f"expected a037a1, actual {actual.hex() or '<empty>'}"))
                 self.assertEqual(commands, ["as", "objcopy"])
         verify(forms())
+
+    def test_late_mismatch_stops_and_discards_reused_artifacts(self):
+        import subprocess
+        from pathlib import Path
+        real_run = subprocess.run
+        # Last case of each execution mode: independent known store encoding.
+        for stop, expected in ((12, "6766a378563492"),
+                               (24, "a378563492"),
+                               (40, "48a32837465564738291")):
+            with self.subTest(stop=stop):
+                commands, paths, observed = [], set(), []
+                corrupted = b""
+
+                def run(args, **kwargs):
+                    nonlocal corrupted
+                    result = real_run(args, **kwargs)
+                    commands.append(args[0])
+                    path = Path(args[-1] if args[0] == "objcopy" else args[3])
+                    paths.add(path)
+                    if args[0] == "objcopy":
+                        observed.append(path.read_bytes())
+                        if len(observed) == stop:
+                            corrupted = observed[-1][:-1] + bytes([observed[-1][-1] ^ 1])
+                            path.write_bytes(corrupted)
+                    return result
+
+                with patch("check_moffs_bytes.subprocess.run", side_effect=run):
+                    with self.assertRaises(ValueError) as caught:
+                        verify(forms()[::-1])
+                self.assertEqual(observed[-1].hex(), expected)
+                self.assertTrue(str(caught.exception).startswith("fixture-a3: "))
+                self.assertTrue(str(caught.exception).endswith(
+                    f"expected {expected}, actual {corrupted.hex()}"))
+                self.assertEqual(commands, ["as", "objcopy"] * stop)
+                self.assertEqual(len(paths), 2)
+                for path in paths:
+                    self.assertFalse(path.exists())
+                    self.assertFalse(path.parent.exists())
+        verify(forms()[::-1])
