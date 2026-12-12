@@ -44,7 +44,9 @@ def _verify_closed_symbols(obj):
         if alignment and alignment & (alignment - 1):
             raise ValueError("invalid closed ELF section alignment")
 
-    if section(0)[1] != 0:  # The reserved first section must be SHT_NULL.
+    # No extended indexes/counts are supported in this bounded profile.
+    # All fields of the reserved section header must therefore be zero.
+    if any(section(0)):
         raise ValueError("closed ELF requires a null first section")
 
     # SHN_UNDEF means there is no section-name table. Extended indexes are
