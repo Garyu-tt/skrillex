@@ -39,8 +39,8 @@ def elf_fixture(entry=0, *, with_symbols=False, undefined_symbol=False):
 
 
 def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
-            closed=False, undefined=b'', core=None):
-    obj = elf_fixture(entry, with_symbols=closed)
+            closed=False, undefined=b'', core=None, object_bytes=None):
+    obj = elf_fixture(entry, with_symbols=closed) if object_bytes is None else object_bytes
     object_name = CLOSED_OBJECT if closed else OBJECT
     files = {name: b"diagnostic fixture\n" for name in (PAYLOADS - {OBJECT}) | {object_name}}
     files[object_name] = bytes(obj)
@@ -175,6 +175,33 @@ class VerifyPreOSArchive(unittest.TestCase):
                         _verify_closed_symbols(obj)
                 else:
                     _verify_closed_symbols(obj)
+
+    def test_closed_checks_object_even_with_matching_zip_hashes(self):
+        valid = elf_fixture(with_symbols=True)
+        shoff, = struct.unpack_from("<Q", valid, 40)
+        sym_offset, = struct.unpack_from("<Q", valid, shoff + 192 + 24)
+        cases = (
+            ("<Q", 40, len(valid), "bounded section table"),
+            ("<H", 60, 5, "bounded section table"),
+            ("<I", shoff + 4, 1, "null first section"),
+            ("<I", shoff + 192 + 40, 1, "requires a string table"),
+            ("<B", sym_offset + 4, 1, "null symbol"),
+            ("<H", sym_offset + 24 + 6, 0, "undefined symbol"),
+            ("<I", shoff + 64 + 4, 0, "unused section"),
+            ("<I", sym_offset + 24, 0xffffffff, "name outside string table"),
+        )
+        for fmt, offset, value, reason in cases:
+            with self.subTest(reason=reason, offset=offset):
+                obj = bytearray(valid)
+                struct.pack_into(fmt, obj, offset, value)
+                # Recompute both checksum layers; the ELF, not ZIP integrity,
+                # must be the reason for rejection despite an empty report.
+                archive, _ = fixture(closed=True, object_bytes=obj)
+                with self.assertRaisesRegex(ValueError, reason):
+                    verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=True)
+        archive, digest = fixture(closed=True, object_bytes=valid)
+        self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                built_commit=BUILT, closed=True), digest)
 
     def test_closed_requires_closed_core_marker(self):
         archive, _ = fixture(closed=True, core="amd64-only")
