@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import io
+from contextlib import redirect_stderr, redirect_stdout
+from unittest.mock import patch
 from pathlib import Path
 import shutil
 import sys
@@ -14,6 +17,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from tools.isa import import_spirv
 from tools.isa.spirv_coverage import render_summary, validate_support
 from tools.isa.spirv_model import (
     SpirvFormatError,
@@ -235,6 +239,39 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         }
         with self.assertRaisesRegex(SpirvFormatError, "escapes the repository"):
             validate_support(self.catalog, support, REPO_ROOT)
+
+
+
+class SpirvImportIoTests(unittest.TestCase):
+    def test_output_io_errors_return_two_and_allow_retry(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            marker = root / 'marker'
+            marker.write_bytes(b'preserve')
+            destination = root / 'destination'
+            destination.mkdir()
+            catalog = {'statistics': {'instructions': 2, 'operand_kinds': 1, 'enumerants': 0},
+                       'grammar': {'major_version': 1, 'minor_version': 6, 'revision': 1}}
+            data = b'{"synthetic":true}\n'
+            base = ['--spirv-headers-root', str(root), '--source-lock', str(root / 'lock.json')]
+            with patch.object(import_spirv, 'load_json', return_value={}), \
+                 patch.object(import_spirv, 'require_source_lock', return_value={'revision': 'synthetic'}), \
+                 patch.object(import_spirv, '_git_revision', return_value=None), \
+                 patch.object(import_spirv, 'build_catalog', return_value=catalog), \
+                 patch.object(import_spirv, 'canonical_json_bytes', return_value=data):
+                for target in (destination, marker / 'catalog.json'):
+                    with self.subTest(target=target), redirect_stderr(io.StringIO()) as err, redirect_stdout(io.StringIO()) as out:
+                        self.assertEqual(import_spirv.main(base + ['--output', str(target)]), 2)
+                        self.assertIn('error:', err.getvalue())
+                        self.assertEqual(out.getvalue(), '')
+                        self.assertTrue(destination.is_dir())
+                        self.assertEqual(marker.read_bytes(), b'preserve')
+                target = root / 'fresh' / 'catalog.json'
+                with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err:
+                    self.assertEqual(import_spirv.main(base + ['--output', str(target)]), 0)
+                    self.assertEqual(import_spirv.main(base + ['--check', str(target)]), 0)
+                    self.assertEqual(err.getvalue(), '')
+                self.assertEqual(target.read_bytes(), data)
 
 
 if __name__ == "__main__":
