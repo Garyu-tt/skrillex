@@ -71,6 +71,8 @@ def _verify_closed_symbols(obj):
             raise ValueError("invalid closed ELF section-name table bounds or terminators")
         if any(section(index)[0] >= names_size for index in range(shnum)):
             raise ValueError("closed ELF section name outside string table")
+    elif any(section(index)[0] for index in range(1, shnum)):
+        raise ValueError("closed ELF section names require a section-name table")
 
     tables = [section(index) for index in range(1, shnum) if section(index)[1] == 2]
     if len(tables) != 1:
