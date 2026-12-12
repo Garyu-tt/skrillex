@@ -78,6 +78,9 @@ jobs:
           export LC_ALL=C
           test "$(uname -m)" = "$EXPECTED_ARCH"
           test "$(git -C _exoboot rev-parse HEAD)" = "$EXOBOOT_SHA"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test "$(git rev-parse HEAD)" = "$SKRILLEX_SOURCE_HEAD"
+          fi
           out="$RUNNER_TEMP/exoboot-paired-host"
           mkdir -p "$out"
           arch=()
