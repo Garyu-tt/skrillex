@@ -382,6 +382,7 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         SkrX64SystemOpcode system;
         switch ((modrm >> 3) & 7u) {
             case 0: system = SKR_X64_SYSTEM_SGDT; break;
+            case 1: system = SKR_X64_SYSTEM_SIDT; break;
             case 2: system = SKR_X64_SYSTEM_LGDT; break;
             case 3: system = SKR_X64_SYSTEM_LIDT; break;
             case 7: system = SKR_X64_SYSTEM_INVLPG; break;
