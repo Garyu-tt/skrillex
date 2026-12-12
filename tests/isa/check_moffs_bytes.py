@@ -7,6 +7,9 @@ import subprocess
 import sys
 import tempfile
 
+# Each small assembler comparison must have a finite tool budget.
+TOOL_TIMEOUT_SECONDS = 10
+
 
 def check_data_operands(form, opcode):
     store = opcode in (0xa2, 0xa3)
@@ -96,8 +99,10 @@ def verify(forms):
                         mnemonic = ("movabs" if mode == 64 else "mov") + suffix
                         override = f"addr{address} " if mode != address else ""
                         asm = f".text\n.code{mode}\n{override}{mnemonic} {','.join(operands)}\n"
-                        subprocess.run(["as", "--64", "-o", obj, "-"], input=asm, text=True, check=True)
-                        subprocess.run(["objcopy", "-O", "binary", "-j", ".text", obj, raw], check=True)
+                        subprocess.run(["as", "--64", "-o", obj, "-"], input=asm, text=True, check=True,
+                                       timeout=TOOL_TIMEOUT_SECONDS)
+                        subprocess.run(["objcopy", "-O", "binary", "-j", ".text", obj, raw], check=True,
+                                       timeout=TOOL_TIMEOUT_SECONDS)
                         actual = raw.read_bytes()
                         if actual != expected:
                             raise ValueError(f"{identity}: {asm.strip()} expected {expected.hex()}, "

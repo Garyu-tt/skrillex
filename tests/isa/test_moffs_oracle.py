@@ -246,3 +246,33 @@ class MoffsOracleTests(unittest.TestCase):
                     f"expected a037a1, actual {actual.hex() or '<empty>'}"))
                 self.assertEqual(commands, ["as", "objcopy"])
         verify(forms())
+
+    def test_tool_timeout_stops_comparisons_and_cleans_temporary_files(self):
+        import subprocess
+        import sys
+        from pathlib import Path
+        real_run = subprocess.run
+        for fail_at in (1, 2, 3, 4):
+            with self.subTest(fail_at=fail_at):
+                commands, directories = [], set()
+
+                def run(args, **kwargs):
+                    commands.append(args[0])
+                    obj = Path(args[-2])
+                    directories.add(obj.parent)
+                    self.assertEqual(kwargs.get("timeout"), 10)
+                    self.assertIs(kwargs.get("check"), True)
+                    if len(commands) == fail_at:
+                        Path(args[-1] if args[0] == "objcopy" else obj).write_bytes(b"partial")
+                        # Shorten only the injected child's timeout to keep the test fast.
+                        return real_run([sys.executable, "-c", "import time; time.sleep(60)"],
+                                        check=True, timeout=0.1)
+                    return real_run(args, **kwargs)
+
+                with patch("check_moffs_bytes.subprocess.run", side_effect=run):
+                    with self.assertRaises(subprocess.TimeoutExpired):
+                        verify(forms())
+                self.assertEqual(commands, ["as", "objcopy", "as", "objcopy"][:fail_at])
+                self.assertEqual(len(directories), 1)
+                self.assertFalse(next(iter(directories)).exists())
+        verify(forms())
