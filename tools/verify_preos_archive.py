@@ -164,7 +164,14 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
         if sum(i.file_size for i in infos) > MAX_CONTENTS:
             raise ValueError("archive contents exceed the diagnostic size limit")
         for item in infos:
-            if item.is_dir() or item.flag_bits & 1:
+            # ZipInfo exposes the central-directory flags. Check the local
+            # header too: zipfile can read plaintext despite a local encryption bit.
+            offset = item.header_offset
+            if (not 0 <= offset <= len(archive) - 30 or
+                    archive[offset:offset + 4] != b"PK\x03\x04"):
+                raise ValueError("invalid diagnostic local header")
+            local_flags, = struct.unpack_from("<H", archive, offset + 6)
+            if item.is_dir() or (item.flag_bits | local_flags) & 1:
                 raise ValueError("expected unencrypted diagnostic members")
             # ZIP names alone do not establish a regular-file entry. Permit
             # omitted Unix type bits, but reject explicitly nonregular types
