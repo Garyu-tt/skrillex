@@ -37,6 +37,18 @@ class ImmediateOracleTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "duplicate catalog form ID"):
             verify(forms + [copy.deepcopy(forms[0])])
 
+    def test_non_sse4a_patterns_are_exact_before_assembly(self):
+        for index in (0, 1, 4, 5):
+            valid = fixture()[index]["patterns"][0]
+            for invalid in ([], [valid, copy.deepcopy(valid)], {"pattern": valid}, [None]):
+                with self.subTest(index=index, invalid=invalid):
+                    forms = fixture()
+                    forms[index]["patterns"] = invalid
+                    with patch("check_immediate_bytes.subprocess.run") as run:
+                        with self.assertRaisesRegex(ValueError, "expected exactly one immediate alternative"):
+                            verify(forms)
+                    run.assert_not_called()
+
     @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
     def test_valid_catalog_and_noninteger_slots(self):
         with contextlib.redirect_stdout(io.StringIO()) as output:
