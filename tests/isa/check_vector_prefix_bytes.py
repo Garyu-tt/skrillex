@@ -75,6 +75,16 @@ def verify(forms):
             raise ValueError(f"{asm}: unexpected prefix")
         if expected_w is not None and (word[1] & 31 != 3 or w != expected_w):
             raise ValueError(f"{asm}: expected 0F3A map and W={expected_w}")
+        # XOP's physical W is significant even when the XED pattern omits
+        # an explicit W alias. These fixtures have no SIB or displacement.
+        if marker == "XOPV":
+            expected_map = {"VPROTB": 8, "VFRCZPS": 9, "BEXTR_XOP": 10}[name]
+            physical_w = int(name == "BEXTR_XOP" and asm.startswith("bextrq "))
+            if opcode_map != expected_map or w != physical_w:
+                raise ValueError(f"{asm}: expected XOP map {expected_map} and W={physical_w}")
+            immediate = {"VPROTB": b"\x01", "BEXTR_XOP": b"\x01\x01\x00\x00"}.get(name, b"")
+            if word[opcode_index + 2:opcode_index + 2 + len(immediate)] != immediate:
+                raise ValueError(f"{asm}: unexpected XOP immediate")
         modrm = word[opcode_index + 1]
         if word[opcode_index] != opcode or (modrm >> 6 != 3) != memory:
             raise ValueError(f"{asm}: unexpected opcode or operand")
