@@ -163,6 +163,37 @@ class VerifyPreOSArchive(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "checksums must cover every diagnostic member"):
                 verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=closed)
 
+    def test_both_profiles_enforce_total_uncompressed_size_boundary(self):
+        # Independent literal budget: includes the checksum manifest itself.
+        limit = 512 * 1024
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()}
+            base_size = sum(map(len, files.values())) - len(files["RELOCATIONS.txt"])
+            for compression in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                for delta in (-1, 0, 1):
+                    with self.subTest(closed=closed, compression=compression, delta=delta):
+                        files["RELOCATIONS.txt"] = b"x" * (limit + delta - base_size)
+                        files["SHA256SUMS"] = "".join(
+                            f"{sha256(data)}  {name}\n" for name, data in sorted(files.items())
+                            if name != "SHA256SUMS"
+                        ).encode("ascii")
+                        stream = io.BytesIO()
+                        with zipfile.ZipFile(stream, "w", compression=compression) as bundle:
+                            for name, data in files.items():
+                                bundle.writestr(name, data)
+                        archive = stream.getvalue()
+                        self.assertLess(len(archive), 1024 * 1024)
+                        with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+                            self.assertEqual(sum(i.file_size for i in bundle.infolist()), limit + delta)
+                        if delta > 0:
+                            with self.assertRaisesRegex(ValueError, "archive contents exceed"):
+                                verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=closed)
+                        else:
+                            self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                                    built_commit=BUILT, closed=closed), digest)
+
     def test_both_profiles_require_elf_header_and_no_program_table(self):
         for closed in (False, True):
             for ehsize, phoff, phnum in ((64, 0, 0), (0, 0, 0), (63, 0, 0),
