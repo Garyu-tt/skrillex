@@ -80,7 +80,11 @@ class XedParserTests(unittest.TestCase):
         self.assertEqual([p["explicit_xed_w"] for p in rows], [0, 1, None, 0, None])
         legacy = form(["0x98 rexw_prefix", "0x98 norexw_prefix"])["patterns"]
         self.assertEqual([p["explicit_xed_w"] for p in legacy], [1, 0])
-        for pattern in ("VF2 VF3", "VL128 VL512", "W0 W1", "W1 norexw_prefix"):
+        aliases = "VMAP0 V0F V0F38 V0F3A MAP4 MAP5 MAP6 MAP7 XMAP8 XMAP9 XMAPA".split()
+        map_rows = form([f"{token} {token}" for token in aliases] +
+                        ["0x0F 0x38", "XMAPA_extra"])["patterns"]
+        self.assertEqual([p["explicit_xed_map"] for p in map_rows], [*range(11), None, None])
+        for pattern in ("XMAP9 XMAPA", "VF2 VF3", "VL128 VL512", "W0 W1", "W1 norexw_prefix"):
             with self.subTest(pattern=pattern), self.assertRaisesRegex(XedFormatError, "conflicting"):
                 form([pattern])
 

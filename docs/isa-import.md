@@ -12,6 +12,8 @@ Intel XED describes instruction encodings, operands, attributes, and flag effect
 
 Each encoding alternative records an `explicit_xed_w` predicate. The pinned XED state aliases `W0` and `norexw_prefix` require zero, while `W1` and `rexw_prefix` require one. A null value means the pattern has no explicit W alias. Other decoding constraints still apply.
 
+Each alternative also records `explicit_xed_map` from the pinned XED map aliases, including AMD XOP maps 8–10. A null value leaves the map undetermined by these aliases. Legacy escape bytes remain in `literal_bytes`.
+
 ## Generate and verify
 
 From the repository root, with the pinned XED checkout in the workspace `work/xed` directory:
