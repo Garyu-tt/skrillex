@@ -68,6 +68,44 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_both_profiles_require_consistent_local_zip_headers(self):
+        class NonSeekable(io.BytesIO):
+            def seekable(self):
+                return False
+
+            def seek(self, *args):
+                raise io.UnsupportedOperation("seek")
+
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()}
+            for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                for stream in (io.BytesIO(), NonSeekable()):
+                    with zipfile.ZipFile(stream, "w", compression=method) as bundle:
+                        for name, data in files.items():
+                            bundle.writestr(name, data)
+                    archive = stream.getvalue()
+                    self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                            built_commit=BUILT, closed=closed), digest)
+                    if isinstance(stream, NonSeekable):
+                        continue
+                    with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+                        for item in bundle.infolist():
+                            other_method = (zipfile.ZIP_DEFLATED if method == zipfile.ZIP_STORED
+                                            else zipfile.ZIP_STORED)
+                            for offset, value in ((6, item.flag_bits ^ 1),
+                                                  (6, item.flag_bits ^ 8),
+                                                  (8, other_method)):
+                                with self.subTest(closed=closed, method=method,
+                                                  name=item.filename, offset=offset, value=value):
+                                    damaged = bytearray(archive)
+                                    struct.pack_into("<H", damaged, item.header_offset + offset, value)
+                                    with self.assertRaisesRegex(
+                                            ValueError, "inconsistent diagnostic ZIP local header"):
+                                        verify(damaged, sha256(damaged), HEAD,
+                                               built_commit=BUILT, closed=closed)
+
     def test_both_profiles_reject_explicit_nonregular_zip_members(self):
         import stat
 
