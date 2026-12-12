@@ -5,7 +5,7 @@ import io
 import os
 import stat
 from types import SimpleNamespace
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from unittest.mock import MagicMock, Mock, patch
 import subprocess
 import sys
@@ -460,5 +460,64 @@ with tempfile.TemporaryDirectory() as d:
         else:
             raise AssertionError("existing output was accepted")
     assert source.read_bytes() == raw and fresh.read_bytes() == b"existing output"
+
+# A failed write/close may leave an unqualified artifact. Never report success
+# or silently replace it on retry; require a different fresh destination.
+for phase in ('write', 'close'):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        source, target, fresh = (root / name for name in ('raw', 'failed', 'fresh'))
+        source.write_bytes(raw)
+        expected = m.pack(raw)
+        opened = []
+        real_open = Path.open
+        failure = OSError('injected output ' + phase + ' failure')
+
+        class FaultyOutput:
+            def __init__(self, stream):
+                self.stream = stream
+            def __enter__(self):
+                return self
+            def write(self, data):
+                assert data == expected
+                if phase == 'write':
+                    self.stream.write(data[:7])
+                    raise failure
+                return self.stream.write(data)
+            def __exit__(self, *exc):
+                self.stream.close()
+                if phase == 'close':
+                    raise failure
+
+        def inject(path, mode, *args, **kwargs):
+            stream = real_open(path, mode, *args, **kwargs)
+            if path == target and mode == 'xb':
+                opened.append(stream)
+                return FaultyOutput(stream)
+            return stream
+
+        def invoke(output, diagnostic=None):
+            err, out = io.StringIO(), io.StringIO()
+            with patch.object(sys, 'argv', [spec.origin, str(source), str(output)]), \
+                 redirect_stderr(err), redirect_stdout(out):
+                try:
+                    m.main()
+                except SystemExit as exc:
+                    assert diagnostic is not None and exc.code == 2
+                    assert diagnostic in err.getvalue(), err.getvalue()
+                    assert not out.getvalue()
+                else:
+                    assert diagnostic is None, 'output failure reported as success'
+
+        with patch.object(Path, 'open', inject):
+            invoke(target, str(failure))
+        assert len(opened) == 1 and opened[0].closed
+        residue = expected[:7] if phase == 'write' else expected
+        assert target.read_bytes() == residue and source.read_bytes() == raw
+        invoke(target, 'output already exists')
+        assert target.read_bytes() == residue and source.read_bytes() == raw
+        invoke(fresh)
+        assert fresh.read_bytes() == expected and target.read_bytes() == residue
+        print(phase, 'real-file fault and recovery: PASS')
 
 print("Exoboot launcher packaging: PASS")
