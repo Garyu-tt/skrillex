@@ -182,6 +182,27 @@ class VerifyPreOSArchive(unittest.TestCase):
                 self.assertEqual(verify(archive, sha256(archive), HEAD,
                                         built_commit=BUILT, closed=True), digest)
 
+    def test_closed_archive_symbol_extents_after_hashes_match(self):
+        maximum = (1 << 64) - 1
+        cases = ((0, 4, True), (3, 1, True), (4, 0, True),
+                 (4, 1, False), (5, 0, False), (3, 2, False),
+                 (maximum, 0, False), (1, maximum, False))
+        for kind in (1, 2):  # STT_OBJECT and STT_FUNC
+            for value, extent, valid in cases:
+                with self.subTest(kind=kind, value=value, extent=extent):
+                    obj = elf_fixture(with_symbols=True)
+                    shoff, = struct.unpack_from("<Q", obj, 40)
+                    symoff, = struct.unpack_from("<Q", obj, shoff + 3 * 64 + 24)
+                    obj[symoff + 24 + 4] = 0x10 | kind  # STB_GLOBAL
+                    struct.pack_into("<QQ", obj, symoff + 24 + 8, value, extent)
+                    archive, digest = fixture(closed=True, object_override=obj)
+                    if valid:
+                        self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                                built_commit=BUILT, closed=True), digest)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "invalid closed ELF symbol extent"):
+                            verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=True)
+
     def test_closed_separate_section_name_table(self):
         for case in ("good", "offset", "empty", "first", "last", "name", "alignment", "size"):
             with self.subTest(case=case):
