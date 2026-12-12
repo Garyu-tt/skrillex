@@ -145,3 +145,42 @@ jobs:
             if [[ "$kind" == positive ]]; then test "$status" -eq 0; else test "$status" -eq 86; fi
             echo "heapless core ($kind): exit $status"
           done
+
+      - name: Check the relocatable heapless core without an entry
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          root=$PWD
+          dir=$(mktemp -d)
+          trap 'rm -rf -- "$dir"' EXIT
+          cd "$dir"
+          case "$(uname -m)" in
+            aarch64) cpu=(-mcpu=cortex-a57); machine='AArch64' ;;
+            x86_64) cpu=(); machine='Advanced Micro Devices X86-64' ;;
+            *) echo 'Unsupported test architecture' >&2; exit 1 ;;
+          esac
+          flags=(-std=c11 -Os -Wall -Wextra -Werror -pedantic -I"$root/include"
+                 -ffreestanding -fno-builtin -fno-stack-protector -fno-pie)
+          for unit in x86_lift aarch64_emit exoboot_handoff; do
+            cc "${flags[@]}" "${cpu[@]}" -c "$root/source/$unit.c" -o "$unit.o"
+          done
+          cc "${flags[@]}" "${cpu[@]}" -DSKR_USIR_NO_HEAP=1 -c "$root/source/usir.c" -o usir-bounded.o
+          cc -nostdlib -r -no-pie x86_lift.o aarch64_emit.o exoboot_handoff.o usir-bounded.o -o bounded.o
+          readelf -hW bounded.o > bounded.header
+          grep -Eq 'Type:[[:space:]]+REL[[:space:]]' bounded.header
+          grep -Eq "Machine:[[:space:]]+${machine}$" bounded.header
+          grep -Eq 'Entry point address:[[:space:]]+0x0$' bounded.header
+          nm -g --defined-only bounded.o > bounded.exports
+          for symbol in skr_x86_lift_block skr_aarch64_emit_machine skr_exoboot_machine_path usir_execute_with_scratch; do
+            grep -Eq "[[:space:]]T[[:space:]]+${symbol}$" bounded.exports
+          done
+          nm -u bounded.o | awk '{ print $NF }' | sort -u > bounded.undefined
+          printf '%s\n' memcmp memcpy memset > expected.undefined
+          diff -u expected.undefined bounded.undefined
+          cc "${flags[@]}" "${cpu[@]}" -c "$root/source/usir.c" -o usir-default.o
+          cc -nostdlib -r -no-pie x86_lift.o aarch64_emit.o exoboot_handoff.o usir-default.o -o default.o
+          nm -u default.o | awk '{ print $NF }' | sort -u > default.undefined
+          for symbol in malloc realloc free; do grep -Fx "$symbol" default.undefined; done
+          size bounded.o
+          echo "Relocatable $(uname -m) core: no entry; only memcmp, memcpy and memset unresolved"
