@@ -62,72 +62,75 @@ def verify(forms):
                 raise ValueError(f"{identity}: invalid immediate read records")
     # Instruction head bytes and source immediates are independent of the
     # importer. Values exercise the high bytes so padding cannot hide a mismatch.
+    prepared = []
+    for mode in (16, 32, 64):
+        cases = [("xed:ddb3af822c76b8b42791b6e0", "enter $0x1234,$0x17",
+                  mode, "c8", [0x1234, 0x17]),
+                 ("xed:f2dfcdd356a9c8ae6853a054", "push $-7",
+                  mode, "6a", [-7])]
+        if mode in (32, 64):
+            # GNU AT&T immediate order is reversed relative to wire order.
+            cases.extend([
+                ("xed:42e563b4bc23173c0de8b984", "extrq $3,$7,%xmm1",
+                 mode, "660f78c1", [7, 3]),
+                ("xed:09604643ad8f89f0062cf2df", "insertq $3,$7,%xmm1,%xmm2",
+                 mode, "f20f78d1", [7, 3]),
+                ("xed:42e563b4bc23173c0de8b984", "extrq %xmm1,%xmm2",
+                 mode, "660f79d1", []),
+                ("xed:09604643ad8f89f0062cf2df", "insertq %xmm1,%xmm2",
+                 mode, "f20f79d1", []),
+            ])
+        for bits, reg in ((16, "ax"), (32, "eax"), (64, "rax")):
+            if bits == 64 and mode != 64:
+                continue
+            prefix = "48" if bits == 64 else ("66" if (mode == 16) != (bits == 16) else "")
+            value = 0x2345 if bits == 16 else 0x12345678
+            cases.append(("xed:3eca9bc104bb2460c15e4586", f"add ${value},%{reg}",
+                          bits, prefix + "05", [value]))
+            if bits == 64:
+                value = 0x123456789abcdef0
+            cases.append(("xed:ebf56a9239ada55dd87525e9", f"mov ${value},%{reg}",
+                          bits, prefix + "b8", [value]))
+        for identity, asm, bits, head, values in cases:
+            patterns = by_id[identity]["patterns"]
+            if len(patterns) > 1:
+                # EXTRQ and INSERTQ each group 0F 78 and 0F 79 under one ID.
+                opcode = "0X" + head[4:6].upper()
+                patterns = [p for p in patterns if opcode in p["literal_bytes"]]
+            pattern, = patterns
+            reads = pattern["explicit_immediate_reads"]
+            slots = [r.get("slot") for r in reads]
+            if (any(type(slot) is not int for slot in slots)
+                    or slots != list(range(len(values)))):
+                raise ValueError(f"{asm}: wrong immediate slots")
+            expected = bytes.fromhex(head) + b"".join(
+                encode_immediate(value, r, bits)
+                for r, value in zip(reads, values))
+            prepared.append((mode, asm, identity, expected))
     with tempfile.TemporaryDirectory() as directory:
         obj, raw = (Path(directory) / name for name in ("fixture.o", "fixture.bin"))
-        for mode in (16, 32, 64):
-            cases = [("xed:ddb3af822c76b8b42791b6e0", "enter $0x1234,$0x17",
-                      mode, "c8", [0x1234, 0x17]),
-                     ("xed:f2dfcdd356a9c8ae6853a054", "push $-7",
-                      mode, "6a", [-7])]
-            if mode in (32, 64):
-                # GNU AT&T immediate order is reversed relative to wire order.
-                cases.extend([
-                    ("xed:42e563b4bc23173c0de8b984", "extrq $3,$7,%xmm1",
-                     mode, "660f78c1", [7, 3]),
-                    ("xed:09604643ad8f89f0062cf2df", "insertq $3,$7,%xmm1,%xmm2",
-                     mode, "f20f78d1", [7, 3]),
-                    ("xed:42e563b4bc23173c0de8b984", "extrq %xmm1,%xmm2",
-                     mode, "660f79d1", []),
-                    ("xed:09604643ad8f89f0062cf2df", "insertq %xmm1,%xmm2",
-                     mode, "f20f79d1", []),
-                ])
-            for bits, reg in ((16, "ax"), (32, "eax"), (64, "rax")):
-                if bits == 64 and mode != 64:
-                    continue
-                prefix = "48" if bits == 64 else ("66" if (mode == 16) != (bits == 16) else "")
-                value = 0x2345 if bits == 16 else 0x12345678
-                cases.append(("xed:3eca9bc104bb2460c15e4586", f"add ${value},%{reg}",
-                              bits, prefix + "05", [value]))
-                if bits == 64:
-                    value = 0x123456789abcdef0
-                cases.append(("xed:ebf56a9239ada55dd87525e9", f"mov ${value},%{reg}",
-                              bits, prefix + "b8", [value]))
-            for identity, asm, bits, head, values in cases:
-                obj.unlink(missing_ok=True)
-                raw.unlink(missing_ok=True)
-                subprocess.run(["as", "--64", "-o", obj, "-"], check=True, text=True,
-                               input=f".text\n.code{mode}\n{asm}\n", timeout=TOOL_TIMEOUT_SECONDS)
-                if obj.is_symlink():
-                    raise ValueError(f".code{mode} {asm}: as produced a symbolic link")
-                if not obj.is_file():
-                    raise ValueError(f".code{mode} {asm}: as produced no output")
-                subprocess.run(["objcopy", "-O", "binary", "-j", ".text", obj, raw], check=True,
-                               timeout=TOOL_TIMEOUT_SECONDS)
-                if raw.is_symlink():
-                    raise ValueError(f".code{mode} {asm}: objcopy produced a symbolic link")
-                if not raw.is_file():
-                    raise ValueError(f".code{mode} {asm}: objcopy produced no output")
-                patterns = by_id[identity]["patterns"]
-                if len(patterns) > 1:
-                    # EXTRQ and INSERTQ each group 0F 78 and 0F 79 under one ID.
-                    opcode = "0X" + head[4:6].upper()
-                    patterns = [p for p in patterns if opcode in p["literal_bytes"]]
-                pattern, = patterns
-                reads = pattern["explicit_immediate_reads"]
-                slots = [r["slot"] for r in reads]
-                if (any(type(slot) is not int for slot in slots)
-                        or slots != list(range(len(values)))):
-                    raise ValueError(f"{asm}: wrong immediate slots")
-                expected = bytes.fromhex(head) + b"".join(
-                    encode_immediate(value, r, bits)
-                    for r, value in zip(reads, values))
-                with raw.open("rb") as stream:
-                    actual = stream.read(len(expected) + 1)
-                if expected != actual:
-                    extra = " (extra bytes)" if len(actual) > len(expected) else ""
-                    raise ValueError(f".code{mode} {asm}: catalog expects {expected.hex()}, "
-                                     f"assembler produced {actual.hex()}{extra}")
-                print(mode, asm, identity, expected.hex())
+        for mode, asm, identity, expected in prepared:
+            obj.unlink(missing_ok=True)
+            raw.unlink(missing_ok=True)
+            subprocess.run(["as", "--64", "-o", obj, "-"], check=True, text=True,
+                           input=f".text\n.code{mode}\n{asm}\n", timeout=TOOL_TIMEOUT_SECONDS)
+            if obj.is_symlink():
+                raise ValueError(f".code{mode} {asm}: as produced a symbolic link")
+            if not obj.is_file():
+                raise ValueError(f".code{mode} {asm}: as produced no output")
+            subprocess.run(["objcopy", "-O", "binary", "-j", ".text", obj, raw], check=True,
+                           timeout=TOOL_TIMEOUT_SECONDS)
+            if raw.is_symlink():
+                raise ValueError(f".code{mode} {asm}: objcopy produced a symbolic link")
+            if not raw.is_file():
+                raise ValueError(f".code{mode} {asm}: objcopy produced no output")
+            with raw.open("rb") as stream:
+                actual = stream.read(len(expected) + 1)
+            if expected != actual:
+                extra = " (extra bytes)" if len(actual) > len(expected) else ""
+                raise ValueError(f".code{mode} {asm}: catalog expects {expected.hex()}, "
+                                 f"assembler produced {actual.hex()}{extra}")
+            print(mode, asm, identity, expected.hex())
 
 
 if __name__ == "__main__":
