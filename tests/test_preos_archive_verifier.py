@@ -163,6 +163,47 @@ class VerifyPreOSArchive(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "checksums must cover every diagnostic member"):
                 verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=closed)
 
+    def test_both_profiles_require_unambiguous_build_metadata(self):
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()
+                         if name != "SHA256SUMS"}
+            records = files["BUILD_INFO.txt"].decode("utf-8").splitlines()
+
+            def repack(lines):
+                files["BUILD_INFO.txt"] = ("\n".join(lines) + "\n").encode("utf-8")
+                checksums = "".join(f"{sha256(value)}  {name}\n"
+                                    for name, value in sorted(files.items())).encode("ascii")
+                stream = io.BytesIO()
+                with zipfile.ZipFile(stream, "w") as bundle:
+                    for name, value in files.items():
+                        bundle.writestr(name, value)
+                    bundle.writestr("SHA256SUMS", checksums)
+                return stream.getvalue()
+
+            archive = repack(list(reversed(records)))
+            self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                    built_commit=BUILT, closed=closed), digest)
+            for index, record in enumerate(records):
+                key, value = record.split("=", 1)
+                others = records[:index] + records[index + 1:]
+                missing_error = ("invalid build metadata: BUILT_COMMIT" if key == "BUILT_COMMIT"
+                                 else f"unexpected build metadata: {key}")
+                wrong_error = ("invalid build metadata: BUILT_COMMIT" if key == "BUILT_COMMIT"
+                               else f"unexpected build metadata: {key}")
+                for case, lines, error in (
+                    ("duplicate", records + [record], "invalid or duplicate build metadata"),
+                    ("missing", others, missing_error),
+                    ("wrong", others + [key + "=invalid"], wrong_error),
+                    ("conflicting duplicate", records + [key + "=invalid"],
+                     "invalid or duplicate build metadata"),
+                ):
+                    with self.subTest(closed=closed, key=key, case=case):
+                        archive = repack(lines)
+                        with self.assertRaisesRegex(ValueError, error):
+                            verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=closed)
+
     def test_both_profiles_require_elf_header_and_no_program_table(self):
         for closed in (False, True):
             for ehsize, phoff, phnum in ((64, 0, 0), (0, 0, 0), (63, 0, 0),
