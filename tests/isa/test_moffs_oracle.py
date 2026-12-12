@@ -193,3 +193,23 @@ class MoffsOracleTests(unittest.TestCase):
                 self.assertEqual(len(directories), 1)
                 self.assertFalse(next(iter(directories)).exists())
         verify(forms())
+
+    def test_mismatch_reports_bounded_actual_bytes(self):
+        import subprocess
+        from pathlib import Path
+        real_run = subprocess.run
+        for data in (b"", b"\xa1\x37\xa1", b"\xa0\x37", b"\xaa" * 80):
+            with self.subTest(data=data):
+                def run(args, **kwargs):
+                    result = real_run(args, **kwargs)
+                    if args[0] == "objcopy":
+                        Path(args[-1]).write_bytes(data)
+                    return result
+
+                with patch("check_moffs_bytes.subprocess.run", side_effect=run):
+                    with self.assertRaises(ValueError) as caught:
+                        verify(forms())
+                preview = data[:32].hex() + ("..." if len(data) > 32 else "")
+                self.assertIn(f"expected a037a1; got {preview} ({len(data)} bytes)", str(caught.exception))
+                self.assertLess(len(str(caught.exception)), 250)
+        verify(forms())
