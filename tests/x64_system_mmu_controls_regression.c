@@ -2492,8 +2492,10 @@ static void verify_f3_register_scans(SkrX64RunMode mode) {
         /* dword, qword, both word prefix orders, and REX.W overriding 66. */
         for (unsigned variant = 0; variant < 5; ++variant) {
             const unsigned bits = variant == 0 ? 32 : variant == 1 || variant == 4 ? 64 : 16;
-            for (unsigned src = 0; src < 16; ++src) {
-                unsigned dst = (src + 9) % 16;
+            /* Cover distinct registers and every same-register alias. */
+            for (unsigned pair = 0; pair < 32; ++pair) {
+                const unsigned src = pair % 16;
+                const unsigned dst = pair < 16 ? (src + 9) % 16 : src;
                 uint8_t *code = fixture.control + offset;
                 size_t n = 0;
                 if (variant == 3) code[n++] = 0x66;
@@ -2508,9 +2510,10 @@ static void verify_f3_register_scans(SkrX64RunMode mode) {
                 for (unsigned nonzero = 0; nonzero < 2; ++nonzero) {
                     SkrX64SystemState state = initial_state(0, rip);
                     const unsigned low = src % (bits / 2), high = bits - 1 - low;
+                    /* Assign destination first so an alias retains the input. */
+                    state.registers[dst] = UINT64_C(0xa55aa55abbccddee);
                     state.registers[src] = ~mask | (nonzero ?
                         (UINT64_C(1) << low) | (UINT64_C(1) << high) : 0);
-                    state.registers[dst] = UINT64_C(0xa55aa55abbccddee);
                     state.rflags = ALU_INITIAL_RFLAGS;
                     state.defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS;
                     uint64_t expected[16];
