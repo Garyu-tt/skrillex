@@ -153,7 +153,11 @@ jobs:
           done
 
       - name: Check the relocatable heapless core without an entry
+        id: preos_core
         shell: bash
+        env:
+          SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          SOURCE_BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
           export LC_ALL=C
@@ -197,3 +201,31 @@ jobs:
           for symbol in malloc realloc free; do grep -Fx "$symbol" default.undefined; done
           size "$bounded"
           echo "Relocatable $(uname -m) core: no entry; unresolved symbols within memory allowlist"
+          if [[ "$(uname -m)" == aarch64 ]]; then
+            evidence=$(mktemp -d "$RUNNER_TEMP/skrillex-preos-a57.XXXXXX")
+            cp -- "$bounded" "$evidence/skrillex-preos-core.o"
+            cp -- bounded.header bounded.exports bounded.undefined "$evidence/"
+            {
+              printf 'BUILT_COMMIT=%s\n' "$(git -C "$root" rev-parse HEAD)"
+              printf 'SOURCE_HEAD=%s\n' "$SOURCE_HEAD"
+              printf 'SOURCE_BASE=%s\n' "$SOURCE_BASE"
+              printf 'RUN_ID=%s\nATTEMPT=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+              printf 'COMPILER=%s\n' "$(cc --version | sed -n '1p')"
+              printf 'TARGET=cortex-a57\nFORMAT=ET_REL\nENTRY=NONE\nHARDWARE=NOT_RUN\n'
+            } > "$evidence/BUILD_INFO.txt"
+            (
+              cd "$evidence"
+              sha256sum skrillex-preos-core.o bounded.header bounded.exports bounded.undefined BUILD_INFO.txt > SHA256SUMS
+              sha256sum --strict --check SHA256SUMS
+            )
+            printf 'evidence_path=%s\n' "$evidence" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload A57 link evidence (not firmware)
+        if: matrix.arch == 'aarch64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: skrillex-a57-relocatable-NOT-FIRMWARE-${{ github.run_attempt }}
+          path: ${{ steps.preos_core.outputs.evidence_path }}
+          if-no-files-found: error
+          retention-days: 7
