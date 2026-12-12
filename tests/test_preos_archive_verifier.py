@@ -92,6 +92,40 @@ class VerifyPreOSArchive(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "unexpected or duplicate archive members"):
                         verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=closed)
 
+    def test_both_profiles_require_exact_member_multiset(self):
+        import warnings
+
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                entries = [(name, source.read(name)) for name in sorted(source.namelist())]
+            # A reordered valid archive is still valid; ordering is not a requirement.
+            stream = io.BytesIO()
+            with zipfile.ZipFile(stream, "w") as bundle:
+                for name, content in reversed(entries):
+                    bundle.writestr(name, content)
+            archive = stream.getvalue()
+            self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                    built_commit=BUILT, closed=closed), digest)
+            for index, (name, content) in enumerate(entries):
+                others = entries[:index] + entries[index + 1:]
+                for case, malformed in (
+                    ("extra duplicate", entries + [(name, content)]),
+                    ("missing", others),
+                    ("renamed", others + [("unexpected.txt", content)]),
+                    ("duplicate replacement", others + [others[0]]),
+                ):
+                    with self.subTest(closed=closed, member=name, case=case):
+                        stream = io.BytesIO()
+                        with warnings.catch_warnings():
+                            warnings.filterwarnings("ignore", message="Duplicate name:", category=UserWarning)
+                            with zipfile.ZipFile(stream, "w") as bundle:
+                                for member, data in malformed:
+                                    bundle.writestr(member, data)
+                        archive = stream.getvalue()
+                        with self.assertRaisesRegex(ValueError, "unexpected or duplicate archive members"):
+                            verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=closed)
+
     def test_both_profiles_require_elf_header_and_no_program_table(self):
         for closed in (False, True):
             for ehsize, phoff, phnum in ((64, 0, 0), (0, 0, 0), (63, 0, 0),
