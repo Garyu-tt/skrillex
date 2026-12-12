@@ -148,13 +148,20 @@ jobs:
           trap 'rm -rf -- "$fault_dir"' EXIT
           # Receipt digests must be independent of the filename.
           witness_digest=$(sha256sum < "$out/skrillex-preos-p0-witness.o" | awk '{print $1}')
-          for suffix in 'space path' 'back\slash' $'new\nline'; do
-            witness_copy="$fault_dir/witness-$suffix.o"
+          for suffix in 'space path' 'back\slash' $'new\nline' $'end\n' $'end\n\n'; do
+            witness_copy="$fault_dir/witness.o-$suffix"
             cp -- "$out/skrillex-preos-p0-witness.o" "$witness_copy"
+            if [[ "$suffix" == *$'\n' ]]; then
+              # A different file at the truncated path must never be selected.
+              printf 'not the requested witness\n' > "$fault_dir/witness.o-end"
+            fi
             copies=()
             if [[ "$EXPECTED_ARCH" == aarch64 ]]; then
-              native_copy="$fault_dir/native-$suffix.o"
+              native_copy="$fault_dir/native.o-$suffix"
               cp -- "${native[0]}" "$native_copy"
+              if [[ "$suffix" == *$'\n' ]]; then
+                printf 'not the requested native control\n' > "$fault_dir/native.o-end"
+              fi
               copies+=("$native_copy")
               native_digest=$(sha256sum < "${native[0]}" | awk '{print $1}')
             fi
