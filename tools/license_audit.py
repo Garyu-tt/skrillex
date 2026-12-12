@@ -40,7 +40,7 @@ def audit(ref):
                 record["binary"] = True
             # --follow is intentionally per file, not a substitute for
             # auditing copied code or historical license grants.
-            authors = git("log", "--follow", "--format=%aN <%aE>",
+            authors = git("--literal-pathspecs", "log", "--follow", "--format=%aN <%aE>",
                           commit, "--", path)
             record["git_authors"] = sorted(set(authors.decode(
                 "utf-8", "replace").splitlines()))
