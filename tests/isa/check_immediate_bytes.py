@@ -24,6 +24,14 @@ def verify(forms):
         if identity in by_id:
             raise ValueError("duplicate catalog form ID")
         by_id[identity] = form
+    # ENTER, PUSH, ADD and MOV each have exactly one tested alternative.
+    # Never apply the SSE4a opcode selector to a malformed single-pattern form.
+    for identity in ("xed:ddb3af822c76b8b42791b6e0", "xed:f2dfcdd356a9c8ae6853a054",
+                     "xed:3eca9bc104bb2460c15e4586", "xed:ebf56a9239ada55dd87525e9"):
+        patterns = by_id[identity]["patterns"]
+        if (not isinstance(patterns, list) or len(patterns) != 1
+                or not isinstance(patterns[0], dict)):
+            raise ValueError(f"{identity}: invalid single-pattern form")
     # These two forms contain exactly the immediate and register alternatives.
     # Validate the catalog shape before selecting either opcode for assembly.
     for identity in ("xed:42e563b4bc23173c0de8b984", "xed:09604643ad8f89f0062cf2df"):
