@@ -68,6 +68,31 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_both_profiles_reject_local_header_name_mismatch(self):
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            self.assertEqual(verify(original, sha256(original), HEAD,
+                                    built_commit=BUILT, closed=closed), digest)
+            with zipfile.ZipFile(io.BytesIO(original)) as bundle:
+                infos = bundle.infolist()
+            for item in infos:
+                for replacement in (0, ord("!")):
+                    with self.subTest(closed=closed, name=item.filename, replacement=replacement):
+                        archive = bytearray(original)
+                        offset = item.header_offset
+                        self.assertEqual(archive[offset:offset + 4], b"PK\x03\x04")
+                        name_size, = struct.unpack_from("<H", archive, offset + 26)
+                        self.assertEqual(archive[offset + 30:offset + 30 + name_size],
+                                         item.filename.encode("ascii"))
+                        # Change only the local filename, keeping the central directory,
+                        # payload CRCs and SHA256SUMS exactly as before.
+                        archive[offset + 30] = replacement
+                        archive = bytes(archive)
+                        with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+                            self.assertEqual(bundle.namelist(), [i.filename for i in infos])
+                        with self.assertRaises(zipfile.BadZipFile):
+                            verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=closed)
+
     def test_both_profiles_reject_normalized_archive_member_names(self):
         for closed in (False, True):
             original, digest = fixture(closed=closed)
