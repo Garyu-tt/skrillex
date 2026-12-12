@@ -49,6 +49,13 @@ def verify(forms):
             opcodes.extend(matches)
         if sorted(opcodes) != ["0X78", "0X79"]:
             raise ValueError(f"{identity}: invalid SSE4a alternatives")
+    for identity in ("xed:ddb3af822c76b8b42791b6e0", "xed:f2dfcdd356a9c8ae6853a054",
+                     "xed:3eca9bc104bb2460c15e4586", "xed:ebf56a9239ada55dd87525e9",
+                     "xed:42e563b4bc23173c0de8b984", "xed:09604643ad8f89f0062cf2df"):
+        for pattern in by_id[identity]["patterns"]:
+            reads = pattern.get("explicit_immediate_reads")
+            if not isinstance(reads, list) or any(not isinstance(read, dict) for read in reads):
+                raise ValueError(f"{identity}: invalid immediate read records")
     # Instruction head bytes and source immediates are independent of the
     # importer. Values exercise the high bytes so padding cannot hide a mismatch.
     with tempfile.TemporaryDirectory() as directory:
