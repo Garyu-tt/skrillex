@@ -284,6 +284,17 @@ jobs:
           size "$bounded"
           printf 'AMD64-only source inventory (object only, not firmware):\n'
           cat "$d/source-inputs"
+          # Link the exact object above; the Linux entry lives only in the test.
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Iinclude \
+            -ffreestanding -fno-builtin -fno-stack-protector -fno-pie \
+            -DSKR_USIR_NO_HEAP=1 -DSKR_FREESTANDING_EXOBOOT_FIXTURE=1 \
+            -DSKR_FREESTANDING_AMD64_ONLY=1 \
+            -nostdlib -static -no-pie -Wl,--no-undefined,-e,_start \
+            tests/usir_freestanding_linux.c "$bounded" -o "$d/amd64-witness"
+          nm -u "$d/amd64-witness" > "$d/witness.undefined"
+          test ! -s "$d/witness.undefined"
+          "$d/amd64-witness"
+          echo 'AMD64-only linked object plus V1: Linux host witness PASS'
 
       - name: Upload A57 link evidence (not firmware)
         if: matrix.arch == 'aarch64'

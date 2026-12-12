@@ -4,7 +4,14 @@
 #ifdef SKR_FREESTANDING_EXOBOOT_FIXTURE
 #include "skrillex/exoboot_handoff.h"
 #endif
+#if defined(SKR_FREESTANDING_AMD64_ONLY) && \
+    (!defined(SKR_USIR_NO_HEAP) || !defined(SKR_FREESTANDING_EXOBOOT_FIXTURE) || \
+     defined(SKR_FREESTANDING_NEGATIVE))
+#error "The AMD64-only linked-object witness requires the positive heapless V1 fixture"
+#endif
+#ifndef SKR_FREESTANDING_AMD64_ONLY
 #include "skrillex/x86_lift.h"
+#endif
 #include "skrillex/x64_lift.h"
 #include <asm/unistd.h>
 #include <stdlib.h>
@@ -91,22 +98,24 @@ int skr_test_freestanding_core(void) {
 #ifdef SKR_FREESTANDING_EXOBOOT_FIXTURE
     if (!check_fixture_machine()) return 19;
 #endif
-    static const uint8_t guest[] = {
-        0xb8, 37, 0, 0, 0, /* mov eax,37 */
-        0x05, 5, 0, 0, 0   /* add eax,5 */
-    };
     static UsirInstruction insn[48];
     static UsirType types[48];
     static uint64_t scratch[49];
     static uint8_t output[1024];
-    const uint32_t start = UINT32_C(0x400000);
     UsirProgram program;
-    SkrX86LiftResult lift;
-    UsirMachine machine = {0};
     SkrAarch64EmitResult emission;
 
     if (usir_program_init_borrowed(&program, insn, 48, types, 48) != USIR_STATUS_OK)
         return 11;
+#ifndef SKR_FREESTANDING_AMD64_ONLY
+    static const uint8_t guest[] = {
+        0xb8, 37, 0, 0, 0, /* mov eax,37 */
+        0x05, 5, 0, 0, 0   /* add eax,5 */
+    };
+    const uint32_t start = UINT32_C(0x400000);
+    SkrX86LiftResult lift;
+    UsirMachine machine = {0};
+
     if (skr_x86_lift_block(guest, sizeof guest, start, &program, &lift) != USIR_STATUS_OK ||
         lift.end != SKR_X86_LIFT_INPUT_END || lift.instruction_count != 2 ||
         lift.bytes_consumed != sizeof guest)
@@ -141,6 +150,7 @@ int skr_test_freestanding_core(void) {
     if (skr_aarch64_emit_machine(&program, output, sizeof output, &emission) != SKR_AARCH64_EMIT_OK ||
         !emission.code_size || emission.code_size > sizeof output)
         return 14;
+#endif
     /* Fixed register-only AMD64 input; RET here is a result marker, not
      * guest stack access. Preserve a high RIP, high halves and caller scratch. */
     static const uint8_t guest64[] = {
