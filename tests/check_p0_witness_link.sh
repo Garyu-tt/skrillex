@@ -103,9 +103,9 @@ grep -Eq "^  Machine:[[:space:]]+${machine}$" "$temp/header.txt"
 grep -Fxq 'There are no relocations in this file.' "$temp/relocations.txt"
 nm -u "$elf" > "$temp/linked-undefined.txt"
 test ! -s "$temp/linked-undefined.txt"
+nm --defined-only "$elf" > "$temp/linked-symbols.txt"
+grep -Eq '[[:space:]]T[[:space:]]+skr_exoboot_p0_witness_v2$' "$temp/linked-symbols.txt"
 if [[ $# -eq 3 ]]; then
-    nm --defined-only "$elf" > "$temp/linked-symbols.txt"
-    grep -Eq '[[:space:]]T[[:space:]]+skr_exoboot_p0_witness_v2$' "$temp/linked-symbols.txt"
     grep -Eq '[[:space:]]T[[:space:]]+exo_p0_native_return$' "$temp/linked-symbols.txt"
 fi
 awk '
