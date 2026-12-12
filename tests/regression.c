@@ -1,8 +1,15 @@
+#if defined(__linux__) && !defined(__SWITCH__) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+#endif
 /* Public synthetic instruction fixtures; no game binary required. */
 #define main skrillex_runtime_main
 #include "../source/main.c"
 #undef main
 #include <assert.h>
+#if defined(__linux__) && !defined(__SWITCH__)
+#include <unistd.h>
+#include <fcntl.h>
+#endif
 /* Nonzero masked full-width ROL/ROR update CF even when data is unchanged.
  * Full-ring RCL/RCR and a masked zero count leave CF unchanged. */
 static void rotate_full_width_fixture(void){
@@ -345,7 +352,32 @@ static uint32_t kernel_fixture_call(const char*name,const uint32_t*args,unsigned
  for(unsigned i=0;i<n;i++)write32(sp+4*i,args[i]);
  uint32_t token=kernel_export(name);assert(token&&api_call(token,1)==1&&!fault&&r[4]==sp+4*n);return r[0];
 }
+#if defined(__linux__) && !defined(__SWITCH__)
+static void file_adopt_nonseekable_fixture(void){
+ unsigned serial=file_serial;uint32_t saved_error=last_error;
+ for(unsigned i=0;i<FILE_MAX;i++)assert(!files[i].f);
+ FILE*live=tmpfile();assert(live);assert(fwrite("abc",1,3,live)==3);
+ uint32_t handle=file_adopt(live);assert(handle!=UINT32_MAX);
+ assert(fgetc(live)=='a');
+ for(unsigned i=0;i<32;i++){
+  int ends[2];assert(pipe(ends)==0);
+  FILE*stream=fdopen(ends[0],"r");assert(stream);assert(close(ends[1])==0);
+  last_error=0;
+  assert(file_adopt(stream)==UINT32_MAX&&last_error==30);
+  errno=0;assert(fcntl(ends[0],F_GETFD)==-1&&errno==EBADF);
+  assert(file_serial==serial+1&&file_find(handle)==&files[0]);
+  assert(files[0].f==live&&files[0].length==3&&ftell(live)==1);
+  for(unsigned j=1;j<FILE_MAX;j++)assert(!files[j].f);
+ }
+ assert(fgetc(live)=='b');
+ assert(fclose(live)==0);files[0]=(GuestFile){0};
+ file_serial=serial;last_error=saved_error;
+}
+#endif
 static void file_fixture(void){
+#if defined(__linux__) && !defined(__SWITCH__)
+ file_adopt_nonseekable_fixture();
+#endif
  char path[512];
  assert(resource_path("models\\gta3.img",path,sizeof path)&&!strcmp(path,"models/gta3.img"));
  assert(resource_path("C:\\games\\Grand Theft Auto San Andreas\\data\\gta.dat",path,sizeof path)&&!strcmp(path,"data/gta.dat"));
