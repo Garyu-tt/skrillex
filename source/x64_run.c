@@ -1171,8 +1171,8 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             /* The operand identifies an address. Page walks are already uncached. */
             if (canonical_span(address, 1)) invalidate_all_blocks(cache, result);
         } else if (opcode == SKR_X64_SYSTEM_LIDT || opcode == SKR_X64_SYSTEM_LGDT) {
-            uint64_t base;
-            uint16_t limit;
+            uint64_t base = 0;
+            uint16_t limit = 0;
             SkrX64RunStatus status = load_table_register(space, &instruction->address,
                                                           &base, &limit, result);
             if (status != SKR_X64_RUN_OK) return status;
