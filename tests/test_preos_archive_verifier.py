@@ -134,6 +134,43 @@ class VerifyPreOSArchive(unittest.TestCase):
                     _verify_closed_symbols(obj)
         _verify_closed_symbols(elf_fixture(with_symbols=True))
 
+    def test_closed_section_name_table_index(self):
+        # No section names and sharing the symbol string table are both valid.
+        for index in (0, 2, 1, 3, 4, 0xffff):
+            with self.subTest(index=index):
+                obj = elf_fixture(with_symbols=True)
+                struct.pack_into("<H", obj, 62, index)
+                if index in (0, 2):
+                    _verify_closed_symbols(obj)
+                else:
+                    with self.assertRaisesRegex(ValueError, "section name string table"):
+                        _verify_closed_symbols(obj)
+
+    def test_closed_section_name_table_storage(self):
+        for case in ("valid", "offset", "size", "empty", "header", "first", "last"):
+            with self.subTest(case=case):
+                obj = elf_fixture(with_symbols=True)
+                start = len(obj) + 64
+                names = b"\x00.text\x00"
+                offset, size = {
+                    "offset": (start + len(names) + 1, 1),
+                    "size": (start, len(names) + 1),
+                    "empty": (start, 0),
+                    "header": (0, 1),
+                }.get(case, (start, len(names)))
+                obj.extend(struct.pack("<IIQQQQIIQQ", 0, 3, 0, 0, offset, size, 0, 0, 1, 0))
+                obj.extend(names)
+                struct.pack_into("<HH", obj, 60, 5, 4)
+                if case == "first":
+                    obj[start] = 1
+                elif case == "last":
+                    obj[-1] = 1
+                if case == "valid":
+                    _verify_closed_symbols(obj)
+                else:
+                    with self.assertRaisesRegex(ValueError, "section name string table"):
+                        _verify_closed_symbols(obj)
+
     def test_closed_requires_symbol_table(self):
         with self.assertRaisesRegex(ValueError, "bounded section table"):
             _verify_closed_symbols(elf_fixture())
