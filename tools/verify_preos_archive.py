@@ -40,7 +40,8 @@ def _verify_closed_symbols(obj):
         if alignment and alignment & (alignment - 1):
             raise ValueError("invalid closed ELF section alignment")
 
-    if section(0)[1] != 0:  # The reserved first section must be SHT_NULL.
+    # Extended section numbering is outside this bounded diagnostic profile.
+    if any(section(0)):
         raise ValueError("closed ELF requires a null first section")
 
     tables = [section(index) for index in range(1, shnum) if section(index)[1] == 2]
