@@ -53,7 +53,6 @@ void *memcpy(void *restrict out, const void *restrict in, size_t bytes) {
     return out;
 }
 
-#ifdef SKR_FREESTANDING_EXOBOOT_FIXTURE
 int memcmp(const void *left, const void *right, size_t size) {
     const unsigned char *a = left, *b = right;
     for (size_t i = 0; i < size; ++i)
@@ -61,6 +60,7 @@ int memcmp(const void *left, const void *right, size_t size) {
     return 0;
 }
 
+#ifdef SKR_FREESTANDING_EXOBOOT_FIXTURE
 /* Admit only the synthetic machine in this host test. The V1 slot is not
  * authentication, a firmware policy decision, or a request to open a file. */
 static int check_fixture_machine(void) {
