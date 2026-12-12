@@ -24,6 +24,23 @@ def verify(forms):
         if identity in by_id:
             raise ValueError("duplicate catalog form ID")
         by_id[identity] = form
+    # These two forms contain exactly the immediate and register alternatives.
+    # Validate the catalog shape before selecting either opcode for assembly.
+    for identity in ("xed:42e563b4bc23173c0de8b984", "xed:09604643ad8f89f0062cf2df"):
+        patterns = by_id[identity]["patterns"]
+        if not isinstance(patterns, list) or len(patterns) != 2:
+            raise ValueError(f"{identity}: invalid SSE4a alternatives")
+        opcodes = []
+        for pattern in patterns:
+            literals = pattern.get("literal_bytes") if isinstance(pattern, dict) else None
+            if not isinstance(literals, list) or any(not isinstance(token, str) for token in literals):
+                raise ValueError(f"{identity}: invalid SSE4a alternatives")
+            matches = [token for token in literals if token in ("0X78", "0X79")]
+            if len(matches) != 1:
+                raise ValueError(f"{identity}: invalid SSE4a alternatives")
+            opcodes.extend(matches)
+        if sorted(opcodes) != ["0X78", "0X79"]:
+            raise ValueError(f"{identity}: invalid SSE4a alternatives")
     # Instruction head bytes and source immediates are independent of the
     # importer. Values exercise the high bytes so padding cannot hide a mismatch.
     with tempfile.TemporaryDirectory() as directory:
