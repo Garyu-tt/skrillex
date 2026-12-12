@@ -293,3 +293,20 @@ class ImmediateOracleTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "invalid immediate read records"):
                             verify(forms)
                     run.assert_not_called()
+
+    def test_missing_required_form_or_patterns_refused_before_assembly(self):
+        for index, form in enumerate(fixture()):
+            identity = form["id"]
+            for missing in ("form", "patterns"):
+                with self.subTest(identity=identity, missing=missing):
+                    forms = fixture()
+                    if missing == "form":
+                        del forms[index]
+                    else:
+                        del forms[index]["patterns"]
+                    with patch("check_immediate_bytes.subprocess.run") as run, \
+                            contextlib.redirect_stdout(io.StringIO()) as output:
+                        with self.assertRaisesRegex(ValueError, f"{identity}: missing required {missing}"):
+                            verify(forms)
+                    run.assert_not_called()
+                    self.assertEqual(output.getvalue(), "")
