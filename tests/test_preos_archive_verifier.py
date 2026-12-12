@@ -291,6 +291,21 @@ class VerifyPreOSArchive(unittest.TestCase):
                     else:
                         _verify_closed_symbols(obj)
 
+    def test_closed_section_alignment(self):
+        for index, kind in ((1, 1), (1, 8), (2, 3), (3, 2)):
+            for align in (0, 1, 2, 4, 3, 6, 2**64 - 1):
+                with self.subTest(index=index, kind=kind, align=align):
+                    obj = elf_fixture(with_symbols=True)
+                    shoff, = struct.unpack_from("<Q", obj, 40)
+                    section_offset = shoff + index * 64
+                    struct.pack_into("<I", obj, section_offset + 4, kind)
+                    struct.pack_into("<Q", obj, section_offset + 48, align)
+                    if align and align & (align - 1):
+                        with self.assertRaisesRegex(ValueError, "section alignment"):
+                            _verify_closed_symbols(obj)
+                    else:
+                        _verify_closed_symbols(obj)
+
     def test_closed_requires_closed_core_marker(self):
         archive, _ = fixture(closed=True, core="amd64-only")
         with self.assertRaisesRegex(ValueError, "unexpected build metadata: CORE"):
