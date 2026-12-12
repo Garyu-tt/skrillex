@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
+import errno
 import importlib.util
 import io
 import os
@@ -196,5 +197,62 @@ for kind in ('regular', 'symlink', 'fifo') if os.name == 'posix' else ('regular'
         with patch.object(sys, 'argv', [spec.origin, str(source), str(target)]):
             m.main()
         assert target.read_bytes() == m.pack(raw) and source.read_bytes() == raw
+
+# Once opened, the real descriptor must close even when input I/O fails.
+for phase in ('fstat', 'fdopen', 'read'):
+    for existing in (False, True):
+        with tempfile.TemporaryDirectory() as tmp:
+            source, target, fresh = (Path(tmp) / name for name in ('raw', 'target', 'retry'))
+            source.write_bytes(raw)
+            if existing:
+                target.write_bytes(b'previous launcher')
+            real_open, real_fstat, real_fdopen, real_close = os.open, os.fstat, os.fdopen, os.close
+            opened = []
+            def track_open(path, flags, *args, **kwargs):
+                fd = real_open(path, flags, *args, **kwargs)
+                if path == source:
+                    opened.append(fd)
+                return fd
+            def fail_fstat(fd):
+                if phase == 'fstat' and fd in opened:
+                    raise OSError('injected fstat failure')
+                return real_fstat(fd)
+            def fail_fdopen(fd, *args, **kwargs):
+                if phase == 'fdopen':
+                    raise OSError('injected fdopen failure')
+                stream = real_fdopen(fd, *args, **kwargs)
+                if phase == 'read':
+                    def fail_read(*_args):
+                        raise OSError('injected read failure')
+                    stream.read = fail_read
+                return stream
+            stderr = io.StringIO()
+            with patch.object(m.os, 'open', side_effect=track_open), \
+                 patch.object(m.os, 'fstat', side_effect=fail_fstat), \
+                 patch.object(m.os, 'fdopen', side_effect=fail_fdopen), \
+                 patch.object(m.os, 'close', wraps=real_close) as close, \
+                 patch.object(sys, 'argv', [spec.origin, str(source), str(target)]), redirect_stderr(stderr):
+                try:
+                    m.main()
+                except SystemExit as exc:
+                    assert exc.code == 2 and f'injected {phase} failure' in stderr.getvalue()
+                else:
+                    raise AssertionError(f'{phase} failure reported success')
+                assert len(opened) == 1
+                close.assert_called_once_with(opened[0])
+                try:
+                    real_fstat(opened[0])
+                except OSError as exc:
+                    assert exc.errno == errno.EBADF
+                else:
+                    raise AssertionError('input descriptor still open')
+            assert source.read_bytes() == raw
+            if existing:
+                assert target.read_bytes() == b'previous launcher'
+            else:
+                assert not target.exists()
+            with patch.object(sys, 'argv', [spec.origin, str(source), str(fresh)]):
+                m.main()
+            assert fresh.read_bytes() == m.pack(raw)
 
 print("Exoboot launcher packaging: PASS")
