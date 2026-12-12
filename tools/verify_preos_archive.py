@@ -24,6 +24,36 @@ def sha256(contents):
     return hashlib.sha256(contents).hexdigest()
 
 
+def _verify_closed_symbols(obj):
+    """Check the bounded static symbol table as well as the CI text report."""
+    shoff, = struct.unpack_from("<Q", obj, 40)
+    shentsize, shnum = struct.unpack_from("<HH", obj, 58)
+    if (shentsize != 64 or not shnum or not 64 <= shoff <= len(obj) or
+            shnum > (len(obj) - shoff) // shentsize):
+        raise ValueError("closed ELF requires a bounded section table")
+
+    def section(index):
+        return struct.unpack_from("<IIQQQQIIQQ", obj, shoff + index * shentsize)
+
+    tables = [section(index) for index in range(1, shnum) if section(index)[1] == 2]
+    if len(tables) != 1:
+        raise ValueError("closed ELF requires one static symbol table")
+    _, _, _, _, offset, size, link, _, _, entsize = tables[0]
+    if (entsize != 24 or size < 2 * entsize or size % entsize or
+            not 64 <= offset <= len(obj) or size > len(obj) - offset):
+        raise ValueError("invalid closed ELF symbol table bounds")
+    if not 0 < link < shnum or section(link)[1] != 3:
+        raise ValueError("closed ELF symbol table requires a string table")
+    if any(obj[offset:offset + entsize]):
+        raise ValueError("invalid closed ELF null symbol")
+    for pos in range(offset + entsize, offset + size, entsize):
+        index, = struct.unpack_from("<H", obj, pos + 6)
+        if index == 0:
+            raise ValueError("closed ELF contains an undefined symbol")
+        if index >= shnum and index not in (0xfff1, 0xfff2):  # ABS and COMMON
+            raise ValueError("closed ELF contains an unsupported symbol section index")
+
+
 def verify(archive, expected_sha, source_head, *, built_commit=None, closed=False):
     object_name = CLOSED_OBJECT if closed else OBJECT
     payloads = (PAYLOADS - {OBJECT}) | {object_name}
@@ -84,6 +114,8 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
     if (len(obj) < 64 or obj[:7] != b"\x7fELF\x02\x01\x01" or
             struct.unpack_from("<HHIQ", obj, 16) != (1, 183, 1, 0)):
         raise ValueError("expected an AArch64 ELF64 relocatable object with no entry")
+    if closed:
+        _verify_closed_symbols(obj)
     return hashes[object_name]
 
 
