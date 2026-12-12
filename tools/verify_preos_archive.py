@@ -24,8 +24,17 @@ def sha256(contents):
     return hashlib.sha256(contents).hexdigest()
 
 
+def _verify_relocatable_header(obj, *, closed=False):
+    phoff, = struct.unpack_from("<Q", obj, 32)
+    ehsize, _, phnum = struct.unpack_from("<HHH", obj, 52)
+    if ehsize != 64 or phoff != 0 or phnum != 0:
+        profile = "closed " if closed else ""
+        raise ValueError(f"invalid {profile}ELF header or program header table")
+
+
 def _verify_closed_symbols(obj):
     """Check the bounded static symbol table as well as the CI text report."""
+    _verify_relocatable_header(obj, closed=True)
     shoff, = struct.unpack_from("<Q", obj, 40)
     shentsize, shnum = struct.unpack_from("<HH", obj, 58)
     if (shentsize != 64 or not shnum or not 64 <= shoff <= len(obj) or
@@ -35,23 +44,102 @@ def _verify_closed_symbols(obj):
     def section(index):
         return struct.unpack_from("<IIQQQQIIQQ", obj, shoff + index * shentsize)
 
+    def check_alignment(entry):
+        alignment = entry[8]
+        if alignment and alignment & (alignment - 1):
+            raise ValueError("invalid closed ELF section alignment")
+
+    if section(0)[1] != 0:  # The reserved first section must be SHT_NULL.
+        raise ValueError("closed ELF requires a null first section")
+
+    # No extended section count, string-table index or program header count
+    # is supported in this bounded profile; their reserved carriers must be zero.
+    if any(section(0)[5:8]):
+        raise ValueError("unexpected closed ELF extended numbering fields")
+
+    # All remaining reserved section-zero fields must be zero in this profile.
+    if any(section(0)):
+        raise ValueError("invalid closed ELF reserved first section fields")
+
+    # SHN_UNDEF means there is no section-name table. Extended indexes are
+    # outside this bounded diagnostic profile.
+    shstrndx, = struct.unpack_from("<H", obj, 62)
+    if shstrndx:
+        if shstrndx >= shnum or section(shstrndx)[1] != 3:
+            raise ValueError("invalid closed ELF section-name table index")
+        names = section(shstrndx)
+        check_alignment(names)
+        names_offset, names_size = names[4:6]
+        if (not 64 <= names_offset <= len(obj) or
+                not 1 <= names_size <= len(obj) - names_offset or
+                obj[names_offset] != 0 or obj[names_offset + names_size - 1] != 0):
+            raise ValueError("invalid closed ELF section-name table bounds or terminators")
+        if any(section(index)[0] >= names_size for index in range(shnum)):
+            raise ValueError("closed ELF section name outside string table")
+    elif any(section(index)[0] for index in range(1, shnum)):
+        raise ValueError("closed ELF section name without string table")
+
     tables = [section(index) for index in range(1, shnum) if section(index)[1] == 2]
     if len(tables) != 1:
         raise ValueError("closed ELF requires one static symbol table")
-    _, _, _, _, offset, size, link, _, _, entsize = tables[0]
+    check_alignment(tables[0])
+    _, _, _, _, offset, size, link, first_global, _, entsize = tables[0]
     if (entsize != 24 or size < 2 * entsize or size % entsize or
             not 64 <= offset <= len(obj) or size > len(obj) - offset):
         raise ValueError("invalid closed ELF symbol table bounds")
+    if not 1 <= first_global <= size // entsize:
+        raise ValueError("invalid closed ELF symbol binding boundary")
     if not 0 < link < shnum or section(link)[1] != 3:
         raise ValueError("closed ELF symbol table requires a string table")
+    strings = section(link)
+    check_alignment(strings)
+    str_offset, str_size = strings[4:6]
+    if (not 64 <= str_offset <= len(obj) or not 1 <= str_size <= len(obj) - str_offset or
+            obj[str_offset] != 0 or obj[str_offset + str_size - 1] != 0):
+        raise ValueError("invalid closed ELF symbol string table bounds or terminators")
+    # A diagnostic must not interpret the same bytes as two different tables.
+    ranges = [(shoff, shoff + shnum * shentsize),
+              (offset, offset + size), (str_offset, str_offset + str_size)]
+    if shstrndx and shstrndx != link:
+        ranges.append((names_offset, names_offset + names_size))
+    ranges.sort()
+    if any(left[1] > right[0] for left, right in zip(ranges, ranges[1:])):
+        raise ValueError("overlapping closed ELF tables")
     if any(obj[offset:offset + entsize]):
         raise ValueError("invalid closed ELF null symbol")
     for pos in range(offset + entsize, offset + size, entsize):
+        local = obj[pos + 4] >> 4 == 0
+        if local != ((pos - offset) // entsize < first_global):
+            raise ValueError("invalid closed ELF symbol binding boundary")
+        name, = struct.unpack_from("<I", obj, pos)
+        if name >= str_size:
+            raise ValueError("closed ELF symbol name outside string table")
         index, = struct.unpack_from("<H", obj, pos + 6)
         if index == 0:
             raise ValueError("closed ELF contains an undefined symbol")
         if index >= shnum and index not in (0xfff1, 0xfff2):  # ABS and COMMON
             raise ValueError("closed ELF contains an unsupported symbol section index")
+        if index < shnum and section(index)[1] == 0:  # SHT_NULL is unused
+            raise ValueError("closed ELF symbol references an unused section")
+        if index < shnum:
+            target = section(index)
+            check_alignment(target)
+            target_offset, target_size = target[4:6]
+            # NOBITS reserves memory without occupying bytes in the object.
+            if target[1] != 8 and (target_offset > len(obj) or
+                    target_size > len(obj) - target_offset or
+                    (target_size and target_offset < 64)):
+                raise ValueError("invalid closed ELF referenced section bounds")
+            # Distinct file-backed sections cannot alias the validated tables.
+            if (target[1] not in (2, 8) and index not in (link, shstrndx) and target_size and
+                    any(target_offset < end and start < target_offset + target_size
+                        for start, end in ranges)):
+                raise ValueError("closed ELF referenced section overlaps diagnostic table")
+            # In ET_REL, ordinary object/function values are section-relative.
+            if obj[pos + 4] & 0xf in (1, 2):  # STT_OBJECT / STT_FUNC
+                value, extent = struct.unpack_from("<QQ", obj, pos + 8)
+                if value > target_size or extent > target_size - value:
+                    raise ValueError("invalid closed ELF symbol extent")
 
 
 def verify(archive, expected_sha, source_head, *, built_commit=None, closed=False):
@@ -114,8 +202,13 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
     if (len(obj) < 64 or obj[:7] != b"\x7fELF\x02\x01\x01" or
             struct.unpack_from("<HHIQ", obj, 16) != (1, 183, 1, 0)):
         raise ValueError("expected an AArch64 ELF64 relocatable object with no entry")
+    # AAELF64 section 5.2: AArch64 defines no processor-specific e_flags.
+    if struct.unpack_from("<I", obj, 48)[0] != 0:
+        raise ValueError("invalid AArch64 ELF flags: expected zero")
     if closed:
         _verify_closed_symbols(obj)
+    else:
+        _verify_relocatable_header(obj)
     return hashes[object_name]
 
 
