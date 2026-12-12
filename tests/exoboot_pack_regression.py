@@ -422,4 +422,52 @@ except ValueError as exc:
 else:
     raise AssertionError('oversized input with existing trailer accepted')
 
+# Detect observable input mutation during the bounded descriptor read.
+# Real descriptor and actual file changes; no firmware or device access.
+for phase in ('shrink','grow','same-size','short-read','post-stat-error'):
+    for existing in (False, True):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp)/'raw'; target = Path(tmp)/'out'
+            original = b'R'*64
+            source.write_bytes(original)
+            if existing: target.write_bytes(b'recovery')
+            real_fdopen, real_fstat = os.fdopen, os.fstat
+            fds=[]; calls=[]
+            class Reader:
+                def __init__(self, stream): self.stream=stream
+                def __enter__(self): self.stream.__enter__(); return self
+                def __exit__(self,*args): return self.stream.__exit__(*args)
+                def read(self, limit):
+                    data=self.stream.read(limit)
+                    if phase=='shrink': source.write_bytes(original[:32])
+                    if phase=='grow': source.write_bytes(original+b'G'*16)
+                    if phase=='same-size':
+                        before=source.stat().st_mtime_ns
+                        source.write_bytes(b'X'*64)
+                        os.utime(source, ns=(before, before+2_000_000_000))
+                    if phase=='short-read': return data[:-1]
+                    return data
+            def wrapped(fd,*args,**kwargs):
+                fds.append(fd); return Reader(real_fdopen(fd,*args,**kwargs))
+            def fstat(fd):
+                calls.append(fd)
+                if phase=='post-stat-error' and len(calls)==2: raise OSError('post-read stat failure')
+                return real_fstat(fd)
+            err=io.StringIO()
+            with patch.object(m.os,'fdopen',wrapped), patch.object(m.os,'fstat',fstat), patch.object(sys,'argv',[m.__file__,str(source),str(target)]), redirect_stderr(err):
+                try: m.main()
+                except SystemExit as exc:
+                    assert exc.code==2 and ('input changed during read' if phase!='post-stat-error' else 'post-read stat failure') in err.getvalue(), err.getvalue()
+                else: raise AssertionError(f'{phase}: input accepted')
+            assert len(fds)==1
+            try: real_fstat(fds[0])
+            except OSError: pass
+            else: raise AssertionError('descriptor leak')
+            assert target.read_bytes()==b'recovery' if existing else not target.exists()
+            source.write_bytes(original)
+            fresh=Path(tmp)/'fresh'
+            with patch.object(sys,'argv',[m.__file__,str(source),str(fresh)]): m.main()
+            assert fresh.read_bytes()==m.pack(original)
+print('10 refusal/recovery cases PASS')
+
 print("Exoboot launcher packaging: PASS")
