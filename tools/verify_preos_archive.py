@@ -7,6 +7,7 @@ import hashlib
 import io
 from pathlib import Path
 import re
+import stat
 import struct
 import zipfile
 
@@ -165,8 +166,21 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
         for item in infos:
             if item.is_dir() or item.flag_bits & 1:
                 raise ValueError("expected unencrypted diagnostic members")
+            # ZIP names alone do not establish a regular-file entry. Permit
+            # omitted Unix type bits, but reject explicitly nonregular types
+            # and the DOS directory flag, even without a trailing slash.
+            if (item.external_attr & 0x10 or
+                    (item.create_system == 3 and
+                     stat.S_IFMT(item.external_attr >> 16) not in (0, stat.S_IFREG))):
+                raise ValueError("nonregular diagnostic member")
+        def read_member(name):
+            contents = bundle.read(name)
+            if len(contents) != bundle.getinfo(name).file_size:
+                raise ValueError(f"member size mismatch: {name}")
+            return contents
+
         hashes = {}
-        for line in bundle.read("SHA256SUMS").decode("ascii").splitlines():
+        for line in read_member("SHA256SUMS").decode("ascii").splitlines():
             match = re.fullmatch(r"([0-9a-f]{64})  ([A-Za-z0-9_.-]+)", line)
             if not match or match[2] in hashes:
                 raise ValueError("invalid or duplicate checksum record")
@@ -175,7 +189,7 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
             raise ValueError("checksums must cover every diagnostic member")
         data = {}
         for name, digest in hashes.items():
-            data[name] = bundle.read(name)
+            data[name] = read_member(name)
             if sha256(data[name]) != digest:
                 raise ValueError(f"member SHA-256 mismatch: {name}")
     info = {}
