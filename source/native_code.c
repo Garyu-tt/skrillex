@@ -195,7 +195,7 @@ SkrNativeCodeStatus skr_native_code_execute_machine(
     SkrNativeCodeStatus status = validate_code(code, code_size, result);
     if (status != SKR_NATIVE_CODE_OK) return status;
 
-    SkrNativeCode prepared;
+    SkrNativeCode prepared = {0};
     status = open_code(code, code_size, &prepared, result);
     if (status != SKR_NATIVE_CODE_OK) return status;
     status = invoke_code(&prepared, machine, result);
