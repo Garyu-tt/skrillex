@@ -7,7 +7,9 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 import json
+import os
 from pathlib import Path
+import stat
 import sys
 
 try:
@@ -292,8 +294,12 @@ def main(argv: list[str] | None = None) -> int:
         if args.check:
             if not target.is_file():
                 raise XedFormatError(f"coverage summary is stale: regenerate {target}")
-            # Read only enough to compare the report and detect trailing bytes.
-            with target.open("rb") as stream:
+            # A path can change after is_file(); use a nonblocking open and check
+            # the actual descriptor before reading (not a second pathname stat).
+            with open(target, "rb", opener=lambda path, flags: os.open(
+                    path, flags | getattr(os, "O_NONBLOCK", 0))) as stream:
+                if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                    raise XedFormatError(f"coverage summary is stale: regenerate {target}")
                 if stream.read(len(rendered) + 1) != rendered:
                     raise XedFormatError(f"coverage summary is stale: regenerate {target}")
         else:

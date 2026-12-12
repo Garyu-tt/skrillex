@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 from contextlib import redirect_stderr, redirect_stdout
 import io
+import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -22,7 +24,7 @@ class CoverageBoundedCheckTests(unittest.TestCase):
             target = root / 'report.md'
             args = ['--catalog', str(root / 'catalog.json'), '--support', str(root / 'support.json'),
                     '--repo-root', str(root), '--check', str(target)]
-            original_open = Path.open
+            original_open = open
             reads = []
 
             def bounded_open(path, *args, **kwargs):
@@ -55,7 +57,7 @@ class CoverageBoundedCheckTests(unittest.TestCase):
                         before = target.stat()
                         reads.clear()
                         stderr = io.StringIO()
-                        with patch.object(Path, 'open', bounded_open), \
+                        with patch.object(coverage, 'open', bounded_open, create=True), \
                              redirect_stdout(io.StringIO()), redirect_stderr(stderr):
                             self.assertEqual(coverage.main(args), status)
                         self.assertEqual(reads, [len(expected)+1])
@@ -66,6 +68,48 @@ class CoverageBoundedCheckTests(unittest.TestCase):
                                          (before.st_size, before.st_mtime_ns))
                         with target.open('rb') as stream:
                             self.assertEqual(stream.read(len(data)), data)
+
+
+    @unittest.skipUnless(hasattr(os, 'mkfifo') and hasattr(os, 'O_NONBLOCK'),
+                         'requires POSIX FIFO support')
+    def test_check_refuses_fifo_substituted_after_path_check(self):
+        # A subprocess timeout makes this regression safe even if the
+        # nonblocking open is accidentally removed.
+        worker = r"""
+from contextlib import redirect_stderr
+import io
+import os
+from pathlib import Path
+import sys
+import tempfile
+from unittest.mock import patch
+from tools.isa import coverage
+
+with tempfile.TemporaryDirectory() as directory:
+    root = Path(directory)
+    target = root / 'report.md'
+    target.write_bytes(b'report')
+    args = ['--catalog', str(root / 'catalog.json'), '--support', str(root / 'support.json'),
+            '--repo-root', str(root), '--check', str(target)]
+    original_is_file = Path.is_file
+    def swap(path):
+        regular = original_is_file(path)
+        if path == target and regular:
+            path.unlink()
+            os.mkfifo(path)
+        return regular
+    stderr = io.StringIO()
+    with patch.object(coverage, 'load_json', return_value={'forms': {}}), \
+         patch.object(coverage, 'validate_support', return_value={}), \
+         patch.object(coverage, 'render_summary', return_value='report'), \
+         patch.object(Path, 'is_file', swap), redirect_stderr(stderr):
+        assert coverage.main(args) == 2
+    assert 'coverage summary is stale' in stderr.getvalue(), stderr.getvalue()
+    assert target.is_fifo()
+"""
+        result = subprocess.run([sys.executable, '-c', worker], cwd=ROOT,
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
 
 if __name__ == '__main__':
