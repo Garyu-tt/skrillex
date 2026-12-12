@@ -243,6 +243,44 @@ class VerifyPreOSArchive(unittest.TestCase):
                 self.assertEqual(verify(archive, sha256(archive), HEAD,
                                         built_commit=BUILT, closed=True), digest)
 
+    def test_closed_archive_checks_symbol_binding_boundary(self):
+        # Member and outer hashes agree; only the ELF binding boundary decides.
+        for first_global in (0, 1, 2, 3, 0xffffffff):
+            for binding in (0, 1, 2):
+                with self.subTest(first_global=first_global, binding=binding):
+                    obj = elf_fixture(with_symbols=True)
+                    shoff, = struct.unpack_from("<Q", obj, 40)
+                    symoff, = struct.unpack_from("<Q", obj, shoff + 192 + 24)
+                    struct.pack_into("<I", obj, shoff + 192 + 44, first_global)
+                    obj[symoff + 24 + 4] = (binding << 4) | 1
+                    archive, digest = fixture(closed=True, object_override=obj)
+                    if (first_global, binding) in ((1, 1), (1, 2), (2, 0)):
+                        self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                                built_commit=BUILT, closed=True), digest)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "symbol binding boundary"):
+                            verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=True)
+
+    def test_closed_archive_checks_disjoint_table_storage(self):
+        for case in ("strings-in-symbols", "strings-in-headers", "symbols-in-headers", "adjacent"):
+            with self.subTest(case=case):
+                obj = elf_fixture(with_symbols=True)
+                shoff, = struct.unpack_from("<Q", obj, 40)
+                symoff, = struct.unpack_from("<Q", obj, shoff + 192 + 24)
+                if case == "symbols-in-headers":
+                    obj[shoff - 1:-1] = obj[shoff:]
+                    struct.pack_into("<Q", obj, 40, shoff - 1)
+                elif case != "adjacent":
+                    start = symoff if case == "strings-in-symbols" else shoff
+                    struct.pack_into("<QQ", obj, shoff + 128 + 24, start, 8)
+                archive, digest = fixture(closed=True, object_override=obj)
+                if case == "adjacent":
+                    self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                            built_commit=BUILT, closed=True), digest)
+                else:
+                    with self.assertRaisesRegex(ValueError, "overlapping closed ELF tables"):
+                        verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=True)
+
     def test_closed_separate_section_name_table(self):
         for case in ("good", "offset", "empty", "first", "last", "name", "alignment", "size"):
             with self.subTest(case=case):
