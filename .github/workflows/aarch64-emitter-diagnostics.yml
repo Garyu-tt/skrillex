@@ -17,6 +17,8 @@ on:
       - 'tests/aarch64_emit_regression.c'
       - 'tests/usir_borrowed_noalloc.c'
       - 'tests/usir_freestanding_linux.c'
+      - 'tools/verify_preos_archive.py'
+      - 'tests/test_preos_archive_verifier.py'
       - 'include/skrillex/exoboot_handoff.h'
       - 'source/exoboot_handoff.c'
   pull_request:
@@ -36,6 +38,8 @@ on:
       - 'tests/aarch64_emit_regression.c'
       - 'tests/usir_borrowed_noalloc.c'
       - 'tests/usir_freestanding_linux.c'
+      - 'tools/verify_preos_archive.py'
+      - 'tests/test_preos_archive_verifier.py'
       - 'include/skrillex/exoboot_handoff.h'
       - 'source/exoboot_handoff.c'
 permissions:
@@ -56,6 +60,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Check the diagnostic archive verifier
+        run: python3 tests/test_preos_archive_verifier.py
+
       - name: Check diagnostic text and emitter dependencies
         env:
           EXPECTED_ARCH: ${{ matrix.arch }}
