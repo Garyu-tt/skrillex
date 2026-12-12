@@ -99,5 +99,51 @@ class GapMatrixTests(unittest.TestCase):
                 self.assertEqual(path.read_bytes(), data)
 
 
+    @unittest.skipUnless(hasattr(os, "mkfifo") and os.name != "nt", "POSIX FIFO and symlink test")
+    def test_cli_refuses_nonregular_output_without_blocking(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog = root / "catalog.json"
+            support = root / "support.json"
+            catalog.write_text(json.dumps(self.catalog), encoding="utf-8")
+            support.write_text(json.dumps(self.support), encoding="utf-8")
+            original = {p: p.read_bytes() for p in (catalog, support)}
+            fifo = root / "pipe"
+            os.mkfifo(fifo)
+            linked_fifo = root / "linked-pipe"
+            linked_fifo.symlink_to(fifo)
+            missing = root / "missing"
+            dangling = root / "dangling"
+            dangling.symlink_to(missing)
+            blocked = root / "directory"
+            blocked.mkdir()
+            outputs = (fifo, linked_fifo, dangling, blocked)
+            identities = {p: p.lstat() for p in outputs}
+            args = [sys.executable, "-m", "tools.isa.gaps",
+                    "--catalog", str(catalog), "--support", str(support),
+                    "--repo-root", str(ROOT), "--output"]
+            for output in outputs:
+                with self.subTest(output=output.name):
+                    result = subprocess.run(args + [str(output)], cwd=ROOT,
+                                            capture_output=True, text=True, timeout=10)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn("output must be a regular file", result.stderr)
+                    current = output.lstat()
+                    self.assertEqual((current.st_dev, current.st_ino, current.st_mode),
+                                     (identities[output].st_dev, identities[output].st_ino,
+                                      identities[output].st_mode))
+                    self.assertFalse(missing.exists())
+                    for path, data in original.items():
+                        self.assertEqual(path.read_bytes(), data)
+            report = root / "report.json"
+            for _ in range(2):
+                result = subprocess.run(args + [str(report)], cwd=ROOT,
+                                        capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(report.read_text(encoding="utf-8")),
+                                 build_gap_matrix(self.catalog, self.support, ROOT))
+
+
 if __name__ == "__main__":
     unittest.main()
