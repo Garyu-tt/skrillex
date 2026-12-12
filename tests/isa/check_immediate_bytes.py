@@ -18,6 +18,9 @@ def verify(forms):
                       mode, "c8", [0x1234, 0x17]),
                      ("xed:f2dfcdd356a9c8ae6853a054", "push $-7",
                       mode, "6a", [-7])]
+            # Both fields contain high bits; keep the original low-bit controls.
+            cases.append(("xed:ddb3af822c76b8b42791b6e0", "enter $0xfedc,$0xe7",
+                          mode, "c8", [0xfedc, 0xe7]))
             if mode in (32, 64):
                 # GNU AT&T immediate order is reversed relative to wire order.
                 cases.extend([
@@ -25,6 +28,10 @@ def verify(forms):
                      mode, "660f78c1", [7, 3]),
                     ("xed:09604643ad8f89f0062cf2df", "insertq $3,$7,%xmm1,%xmm2",
                      mode, "f20f78d1", [7, 3]),
+                    ("xed:42e563b4bc23173c0de8b984", "extrq $0xe3,$0x97,%xmm1",
+                     mode, "660f78c1", [0x97, 0xe3]),
+                    ("xed:09604643ad8f89f0062cf2df", "insertq $0xe3,$0x97,%xmm1,%xmm2",
+                     mode, "f20f78d1", [0x97, 0xe3]),
                     ("xed:42e563b4bc23173c0de8b984", "extrq %xmm1,%xmm2",
                      mode, "660f79d1", []),
                     ("xed:09604643ad8f89f0062cf2df", "insertq %xmm1,%xmm2",
