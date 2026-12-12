@@ -31,7 +31,12 @@ class LicenseAudit(unittest.TestCase):
             git("add", "--", ".")
             git("commit", "-qm", "initial")
             git("config", "user.name", "Renamer")
-            git("mv", "--", "old.txt", "a[1].txt")
+            # Git for Windows treats brackets as pathspec metacharacters even
+            # after ``--`` in ``git mv``.  Rename through the filesystem, then
+            # stage the complete tree so this fixture exercises the audit
+            # behavior instead of depending on command-specific glob rules.
+            (root / "old.txt").rename(root / "a[1].txt")
+            git("add", "-A", "--", ".")
             git("commit", "-qm", "rename")
             git("config", "user.name", "Decoy")
             (root / "a1.txt").write_text("different decoy\n", encoding="utf-8")
