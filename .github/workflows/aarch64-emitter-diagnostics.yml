@@ -357,9 +357,14 @@ jobs:
           printf 'evidence_path=%s\n' "$evidence" >> "$GITHUB_OUTPUT"
 
       - name: Link AMD64-only core with optional plain RAM helpers
+        id: amd64_closed
         shell: bash
+        env:
+          SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          SOURCE_BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
+          export LC_ALL=C
           d=$(mktemp -d)
           trap 'rm -rf -- "$d"' EXIT
           cpu=
@@ -380,6 +385,45 @@ jobs:
           "$d/closed-witness"
           echo 'AMD64-only closed object with plain RAM helpers: Linux host witness PASS'
 
+          evidence=$(mktemp -d "$RUNNER_TEMP/skrillex-preos-amd64-closed.XXXXXX")
+          cp -- "$closed" "$evidence/skrillex-preos-amd64-closed.o"
+          cp -- "$d/header" "$evidence/ELF_HEADER.txt"
+          cp -- "$d/undefined" "$evidence/UNDEFINED.txt"
+          nm -g --defined-only "$closed" > "$evidence/EXPORTS.txt"
+          readelf -SW "$closed" > "$evidence/SECTION_LAYOUT.txt"
+          readelf -rW "$closed" > "$evidence/RELOCATIONS.txt"
+          grep -Fq 'Relocation section' "$evidence/RELOCATIONS.txt"
+          awk '{ for (i=1;i<=NF;++i) if ($i !~ /:$/ && $i != "\\") print $i }' \
+            "$d"/build/preos/*.d | sort -u > "$d/source-inputs"
+          test "$(wc -l < "$d/source-inputs")" -eq 10
+          grep -Fxq 'source/preos_memory.c' "$d/source-inputs"
+          {
+            printf 'path\tspdx\tsha256\n'
+            while IFS= read -r input; do
+              git ls-files --error-unmatch -- "$input" >/dev/null
+              test "$(head -n 1 -- "$input")" = '/* SPDX-License-Identifier: GPL-2.0-or-later */'
+              digest=$(sha256sum -- "$input")
+              printf '%s\tGPL-2.0-or-later\t%s\n' "$input" "${digest%% *}"
+            done < "$d/source-inputs"
+          } > "$evidence/SOURCE_SCOPE.tsv"
+          target=$(uname -m)
+          if [[ "$target" == aarch64 ]]; then target=cortex-a57; fi
+          {
+            printf 'BUILT_COMMIT=%s\n' "$(git rev-parse HEAD)"
+            printf 'SOURCE_HEAD=%s\nSOURCE_BASE=%s\n' "$SOURCE_HEAD" "$SOURCE_BASE"
+            printf 'RUN_ID=%s\nATTEMPT=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+            printf 'COMPILER=%s\n' "$(cc --version | sed -n '1p')"
+            printf 'TARGET=%s\nCORE=amd64-only-plain-ram\nFORMAT=ET_REL\nENTRY=NONE\n' "$target"
+            printf 'LINUX_HOST_WITNESS=PASS\nHARDWARE=NOT_RUN\n'
+          } > "$evidence/BUILD_INFO.txt"
+          (
+            cd "$evidence"
+            sha256sum skrillex-preos-amd64-closed.o ELF_HEADER.txt EXPORTS.txt UNDEFINED.txt \
+              SECTION_LAYOUT.txt RELOCATIONS.txt SOURCE_SCOPE.tsv BUILD_INFO.txt > SHA256SUMS
+            sha256sum --strict --check SHA256SUMS
+          )
+          printf 'evidence_path=%s\n' "$evidence" >> "$GITHUB_OUTPUT"
+
       - name: Upload A57 link evidence (not firmware)
         if: matrix.arch == 'aarch64'
         uses: actions/upload-artifact@v4
@@ -395,5 +439,14 @@ jobs:
         with:
           name: skrillex-a57-amd64-only-NOT-FIRMWARE-${{ github.run_attempt }}
           path: ${{ steps.amd64_preos.outputs.evidence_path }}
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload A57 closed AMD64 link evidence (not firmware)
+        if: matrix.arch == 'aarch64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: skrillex-a57-amd64-closed-NOT-FIRMWARE-${{ github.run_attempt }}
+          path: ${{ steps.amd64_closed.outputs.evidence_path }}
           if-no-files-found: error
           retention-days: 7
