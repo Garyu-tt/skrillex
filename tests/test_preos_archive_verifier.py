@@ -68,6 +68,38 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_both_profiles_reject_explicit_nonregular_zip_members(self):
+        import stat
+
+        accepted = ((3, 0o600 << 16), (3, (stat.S_IFREG | 0o644) << 16),
+                    (0, 0x20))
+        rejected = tuple((3, (kind | 0o644) << 16) for kind in (
+            stat.S_IFLNK, stat.S_IFDIR, stat.S_IFIFO, stat.S_IFSOCK,
+            stat.S_IFCHR, stat.S_IFBLK)) + ((0, 0x10), (3, 0x10))
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()}
+            for target in sorted(files):
+                for system, attr in accepted + rejected:
+                    with self.subTest(closed=closed, target=target, system=system, attr=attr):
+                        stream = io.BytesIO()
+                        with zipfile.ZipFile(stream, "w") as bundle:
+                            for name, data in files.items():
+                                info = zipfile.ZipInfo(name)
+                                if name == target:
+                                    info.create_system = system
+                                    info.external_attr = attr
+                                bundle.writestr(info, data)
+                        archive = stream.getvalue()
+                        if (system, attr) in accepted:
+                            self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                                    built_commit=BUILT, closed=closed), digest)
+                        else:
+                            with self.assertRaisesRegex(ValueError, "nonregular diagnostic member"):
+                                verify(archive, sha256(archive), HEAD,
+                                       built_commit=BUILT, closed=closed)
+
     def test_both_profiles_require_elf_header_and_no_program_table(self):
         for closed in (False, True):
             for ehsize, phoff, phnum in ((64, 0, 0), (0, 0, 0), (63, 0, 0),
