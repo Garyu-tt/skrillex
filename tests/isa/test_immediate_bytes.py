@@ -32,6 +32,26 @@ def fixture():
 
 
 class ImmediateOracleTests(unittest.TestCase):
+    def test_narrow_width_overflow_is_a_preflight_validation_error(self):
+        for index in (0, 4, 5):
+            widths = fixture()[index]["patterns"][0]["explicit_immediate_reads"][0]["bits_by_operand_size"]
+            for bits, original in widths.items():
+                for narrow in (8, 16, 32):
+                    if narrow >= original:
+                        continue
+                    with self.subTest(index=index, bits=bits, narrow=narrow):
+                        forms = fixture()
+                        read = forms[index]["patterns"][0]["explicit_immediate_reads"][0]
+                        read["bits_by_operand_size"][bits] = narrow
+                        with patch("check_immediate_bytes.subprocess.run") as run, \
+                                patch("check_immediate_bytes.tempfile.TemporaryDirectory") as tmp, \
+                                contextlib.redirect_stdout(io.StringIO()) as output:
+                            with self.assertRaisesRegex(ValueError, f"immediate value .* does not fit encoded width {narrow}"):
+                                verify(forms)
+                        run.assert_not_called()
+                        tmp.assert_not_called()
+                        self.assertEqual(output.getvalue(), "")
+
     def test_late_malformed_metadata_refused_before_any_assembly(self):
         for index in (2, 3, 4, 5):
             for invalid in ("missing-slot", "bool-slot", "missing-width", "bad-width",
