@@ -267,3 +267,22 @@ class ImmediateOracleTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "invalid immediate read records"):
                             verify(forms)
                     run.assert_not_called()
+
+    def test_wrong_immediate_slots_are_rejected_before_assembly(self):
+        for index, form in enumerate(fixture()):
+            for alternative, pattern in enumerate(form["patterns"]):
+                valid = pattern["explicit_immediate_reads"]
+                invalid = [valid + [{"slot": len(valid)}]]
+                if valid:
+                    invalid.append(valid[:-1])
+                    for slot in (None, False, 0.0, -1, 1):
+                        invalid.append([dict(valid[0], slot=slot)] + valid[1:])
+                    invalid.append([{k: v for k, v in valid[0].items() if k != "slot"}] + valid[1:])
+                for reads in invalid:
+                    with self.subTest(index=index, alternative=alternative, reads=reads):
+                        forms = fixture()
+                        forms[index]["patterns"][alternative]["explicit_immediate_reads"] = reads
+                        with patch("check_immediate_bytes.subprocess.run") as run:
+                            with self.assertRaisesRegex(ValueError, "wrong immediate slots"):
+                                verify(forms)
+                        run.assert_not_called()
