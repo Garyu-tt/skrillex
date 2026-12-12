@@ -201,6 +201,11 @@ def _modrm_domains(tokens: list[str]) -> dict[str, list[int]] | None:
 # The two pp bits in the instruction stream differ from XED's internal
 # VEX_PREFIX numbering for F2/F3. VL here is the normalized XED field:
 # EVEX embedded rounding can repurpose the physical L'L bits.
+_XED_MAP = {
+    "VMAP0": 0, "V0F": 1, "V0F38": 2, "V0F3A": 3,
+    "MAP4": 4, "MAP5": 5, "MAP6": 6, "MAP7": 7,
+    "XMAP8": 8, "XMAP9": 9, "XMAPA": 10,
+}
 _XED_W = {"W0": 0, "W1": 1, "norexw_prefix": 0, "rexw_prefix": 1}
 _VECTOR_PP = {"VNP": 0, "V66": 1, "VF3": 2, "VF2": 3}
 _VECTOR_VL = {"VL128": 0, "VL256": 1, "VL512": 2}
@@ -219,6 +224,7 @@ def _parse_pattern(raw: str) -> dict[str, object]:
         "raw": raw,
         "tokens": tokens,
         "modrm_domains": _modrm_domains(tokens),
+        "explicit_xed_map": _explicit_selector(tokens, _XED_MAP),
         "explicit_xed_w": _explicit_selector(tokens, _XED_W),
         "encoded_pp": _explicit_selector(tokens, _VECTOR_PP),
         "explicit_xed_vl": _explicit_selector(tokens, _VECTOR_VL),

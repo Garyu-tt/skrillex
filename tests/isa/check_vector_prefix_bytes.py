@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Check ADD and lane insert/extract prefix metadata against GNU as VEX and EVEX bytes."""
+"""Compare XED prefix selectors with VEX, EVEX and AMD XOP assembler bytes."""
 import json
 from pathlib import Path
 import subprocess
@@ -33,6 +33,17 @@ def vectors():
                 yield (f"{{vex}} {name} $1, {args}", "VV1", name.upper(),
                        False, memory, 0xc4, 0, opcode, expected_w)
 
+    for memory in (False, True):
+        source = "(%r8)" if memory else "%xmm2"
+        yield (f"vprotb $1, {source}, %xmm1", "XOPV", "VPROTB",
+               False, memory, 0x8f, 0, 0xc0, None)
+        yield (f"vfrczps {source}, %xmm1", "XOPV", "VFRCZPS",
+               True, memory, 0x8f, 0, 0x80, None)
+        for suffix, reg in (("l", "%r9d"), ("q", "%r9")):
+            source = "(%r8)" if memory else reg
+            yield (f"bextr{suffix} $257, {source}, {reg}", "XOPV", "BEXTR_XOP",
+                   False, memory, 0x8f, 0, 0x10, None)
+
 
 def verify(forms):
     cases = list(vectors())
@@ -51,12 +62,14 @@ def verify(forms):
         if word[0] != prefix:
             raise ValueError(f"{asm}: expected prefix {prefix:02x}, got {word[0]:02x}")
         if marker == "EVV" and word[0] == 0x62:
+            opcode_map = word[1] & 7
             w = word[2] >> 7
             pp, vl, opcode_index = word[2] & 3, (word[3] >> 5) & 3, 4
-        elif marker == "VV1" and word[0] in (0xc4, 0xc5):
-            opcode_index = 3 if word[0] == 0xc4 else 2
+        elif marker in ("VV1", "XOPV"):
+            opcode_map = 1 if prefix == 0xc5 else word[1] & 31
+            opcode_index = 2 if prefix == 0xc5 else 3
             payload = word[opcode_index - 1]
-            w = payload >> 7 if word[0] == 0xc4 else 0
+            w = 0 if prefix == 0xc5 else payload >> 7
             pp, vl = payload & 3, (payload >> 2) & 1
         else:
             raise ValueError(f"{asm}: unexpected prefix")
@@ -71,10 +84,12 @@ def verify(forms):
         suffix = ("VL128", "VL256", "VL512")[expected_vl]
         rows = [(form["id"], p) for form in forms if form["iclass"] == name
                 for p in form["patterns"] if marker in p["tokens"]
+                and f"0X{opcode:02X}" in p["literal_bytes"]
                 and (modrm >> 6) in p["modrm_domains"]["MOD"]
                 and (not packed or suffix in p["tokens"])
                 and "not64" not in p["tokens"] and "BCRC=1" not in p["tokens"]]
-        if not rows or any(p["explicit_xed_w"] not in (None, w) or p["encoded_pp"] != pp or
+        if not rows or any(p["explicit_xed_map"] != opcode_map or
+                           p["explicit_xed_w"] not in (None, w) or p["encoded_pp"] != pp or
                            (expected_w is not None and p["explicit_xed_w"] != expected_w) or
                            (packed and p["explicit_xed_vl"] != vl) for _, p in rows):
             raise ValueError(f"{asm}: catalog selectors disagree with {word.hex()}")
