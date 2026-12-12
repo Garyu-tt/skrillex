@@ -318,3 +318,49 @@ class ImmediateOracleTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "invalid immediate read records"):
                             verify(forms)
                     run.assert_not_called()
+
+    @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
+    def test_evidence_waits_for_successful_directory_cleanup(self):
+        from tempfile import TemporaryDirectory
+
+        for fail_cleanup in (False, True):
+            with self.subTest(fail_cleanup=fail_cleanup):
+                output = io.StringIO()
+                directories = []
+                exit_calls = []
+                test = self
+
+                class ObservedDirectory(TemporaryDirectory):
+                    def __enter__(self):
+                        directory = super().__enter__()
+                        directories.append(self)
+                        return directory
+
+                    def __exit__(self, exc_type, exc, tb):
+                        exit_calls.append(exc_type)
+                        test.assertIsNone(exc_type)
+                        test.assertEqual(output.getvalue(), "")
+                        test.assertTrue(Path(self.name, "fixture.o").is_file())
+                        test.assertTrue(Path(self.name, "fixture.bin").is_file())
+                        if fail_cleanup:
+                            raise OSError("simulated cleanup failure")
+                        return super().__exit__(exc_type, exc, tb)
+
+                try:
+                    with patch("check_immediate_bytes.tempfile.TemporaryDirectory", ObservedDirectory), \
+                         patch("check_immediate_bytes.subprocess.run", wraps=subprocess.run) as run, \
+                         contextlib.redirect_stdout(output):
+                        if fail_cleanup:
+                            with self.assertRaisesRegex(OSError, "simulated cleanup failure"):
+                                verify(fixture())
+                        else:
+                            verify(fixture())
+                    self.assertEqual([call.args[0][0] for call in run.call_args_list],
+                                     ["as", "objcopy"] * 28)
+                    self.assertEqual(exit_calls, [None])
+                    self.assertEqual(len(directories), 1)
+                    self.assertEqual(Path(directories[0].name).exists(), fail_cleanup)
+                    self.assertEqual(len(output.getvalue().splitlines()), 0 if fail_cleanup else 28)
+                finally:
+                    for directory in directories:
+                        directory.cleanup()
