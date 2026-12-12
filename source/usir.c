@@ -2,8 +2,22 @@
 #include "skrillex/usir.h"
 
 #include <limits.h>
+#ifndef SKR_USIR_NO_HEAP
 #include <stdlib.h>
+#endif
 #include <string.h>
+
+/* The caller-owned profile deliberately has no allocator linkage. Owning
+ * entry points retain their normal allocation-failure behavior. */
+#ifdef SKR_USIR_NO_HEAP
+#define USIR_ALLOC(bytes) ((void)(bytes), (void *)0)
+#define USIR_RESIZE(memory, bytes) ((void)(memory), (void)(bytes), (void *)0)
+#define USIR_RELEASE(memory) ((void)(memory))
+#else
+#define USIR_ALLOC(bytes) malloc(bytes)
+#define USIR_RESIZE(memory, bytes) realloc((memory), (bytes))
+#define USIR_RELEASE(memory) free(memory)
+#endif
 
 struct UsirPreparedProgram {
     UsirProgram program;
@@ -111,8 +125,8 @@ void usir_program_reset(UsirProgram *program) {
 void usir_program_free(UsirProgram *program) {
     if (!program) return;
     if (!program->caller_storage) {
-        free(program->instructions);
-        free(program->value_types);
+        USIR_RELEASE(program->instructions);
+        USIR_RELEASE(program->value_types);
     }
     memset(program, 0, sizeof *program);
 }
@@ -128,7 +142,7 @@ static int reserve_instructions(UsirProgram *program, size_t needed) {
         capacity *= 2;
     }
     if (capacity > SIZE_MAX / sizeof *program->instructions) return 0;
-    void *memory = realloc(program->instructions,
+    void *memory = USIR_RESIZE(program->instructions,
                            capacity * sizeof *program->instructions);
     if (!memory) return 0;
     program->instructions = memory;
@@ -145,7 +159,7 @@ static int reserve_values(UsirProgram *program, size_t needed) {
         capacity *= 2;
     }
     if (capacity > SIZE_MAX / sizeof *program->value_types) return 0;
-    void *memory = realloc(program->value_types,
+    void *memory = USIR_RESIZE(program->value_types,
                            capacity * sizeof *program->value_types);
     if (!memory) return 0;
     program->value_types = memory;
@@ -919,10 +933,10 @@ UsirStatus usir_execute(const UsirProgram *program, UsirMachine *machine,
 
     const size_t count = program->value_count + 1;
     if (count > SIZE_MAX / sizeof(uint64_t)) return USIR_STATUS_OUT_OF_MEMORY;
-    uint64_t *values = malloc(count * sizeof *values);
+    uint64_t *values = USIR_ALLOC(count * sizeof *values);
     if (!values) return USIR_STATUS_OUT_OF_MEMORY;
     status = execute_scalar(program, machine, return_value, values);
-    free(values);
+    USIR_RELEASE(values);
     return status;
 }
 
@@ -947,7 +961,7 @@ UsirStatus usir_prepare_execution(UsirProgram *program,
     if (instructions > SIZE_MAX - allocation || types > SIZE_MAX - allocation - instructions)
         return USIR_STATUS_OUT_OF_MEMORY;
 
-    UsirPreparedProgram *owned = malloc(allocation);
+    UsirPreparedProgram *owned = USIR_ALLOC(allocation);
     if (!owned) return USIR_STATUS_OUT_OF_MEMORY;
     owned->program = *program;
     usir_program_init(program);
@@ -967,7 +981,7 @@ UsirStatus usir_execute_prepared(UsirPreparedProgram *prepared,
 void usir_free_prepared(UsirPreparedProgram *prepared) {
     if (!prepared) return;
     usir_program_free(&prepared->program);
-    free(prepared);
+    USIR_RELEASE(prepared);
 }
 
 const char *usir_opcode_name(UsirOpcode opcode) {

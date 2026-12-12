@@ -106,3 +106,36 @@ jobs:
             if [ "$case" = positive ]; then test "$status" -eq 0; else test "$status" -eq 86; fi
             echo "freestanding core ($case): exit $status"
           done
+     - name: Link the heapless profile without allocator symbols
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir=$(mktemp -d)
+          trap 'rm -rf -- "$dir"' EXIT
+          root=$PWD
+          cd "$dir"
+          cflags=(-std=c11 -O2 -Wall -Wextra -Werror -pedantic -I"$root/include"
+                  -ffreestanding -fno-builtin -fno-stack-protector -fno-pie
+                  -DSKR_USIR_NO_HEAP=1)
+          cc "${cflags[@]}" -c "$root/source/usir.c" -o usir.o
+          nm -u usir.o > usir.undefined
+          if grep -Eq '[[:space:]](malloc|realloc|free)$' usir.undefined; then
+            echo 'Heapless USIR still has an allocator dependency' >&2
+            exit 1
+          fi
+          for kind in positive negative; do
+            control=()
+            if [[ "$kind" == negative ]]; then control=(-DSKR_FREESTANDING_NEGATIVE=1); fi
+            cc "${cflags[@]}" "${control[@]}" -nostdlib -static -no-pie \
+              -Wl,--no-undefined,-e,_start "$root/tests/usir_freestanding_linux.c" \
+              usir.o "$root/source/x86_lift.c" "$root/source/aarch64_emit.c" -o core
+            nm core > core.symbols
+            if grep -Eq '[[:space:]](malloc|realloc|free)$' core.symbols; then
+              echo 'Heapless test unexpectedly supplies an allocator' >&2
+              exit 1
+            fi
+            status=0
+            ./core || status=$?
+            if [[ "$kind" == positive ]]; then test "$status" -eq 0; else test "$status" -eq 86; fi
+            echo "heapless core ($kind): exit $status"
+          done
