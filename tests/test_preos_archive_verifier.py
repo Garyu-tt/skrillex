@@ -68,6 +68,68 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_both_profiles_require_exact_uncompressed_member_sizes(self):
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()}
+            for compression in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                stream = io.BytesIO()
+                with zipfile.ZipFile(stream, "w", compression=compression) as bundle:
+                    for name, content in files.items():
+                        bundle.writestr(name, content)
+                good = stream.getvalue()
+                self.assertEqual(verify(good, sha256(good), HEAD,
+                                        built_commit=BUILT, closed=closed), digest)
+                # Fixture uses ordinary, non-ZIP64 central directory records.
+                end = good.rindex(b"PK\x05\x06")
+                offset, = struct.unpack_from("<I", good, end + 16)
+                for name, content in files.items():
+                    with self.subTest(closed=closed, compression=compression, name=name):
+                        self.assertEqual(good[offset:offset + 4], b"PK\x01\x02")
+                        lengths = struct.unpack_from("<HHH", good, offset + 28)
+                        self.assertEqual(good[offset + 46:offset + 46 + lengths[0]], name.encode("ascii"))
+                        bad = bytearray(good)
+                        # Keep all payload bytes, CRCs and SHA-256 records unchanged.
+                        struct.pack_into("<I", bad, offset + 24, len(content) + 1)
+                        malformed = bytes(bad)
+                        with self.assertRaisesRegex(ValueError, "member size mismatch"):
+                            verify(malformed, sha256(malformed), HEAD, built_commit=BUILT, closed=closed)
+                    offset += 46 + sum(lengths)
+                self.assertEqual(offset, end)
+
+    def test_both_profiles_reject_explicit_nonregular_zip_members(self):
+        import stat
+
+        accepted = ((3, 0o600 << 16), (3, (stat.S_IFREG | 0o644) << 16),
+                    (0, 0x20))
+        rejected = tuple((3, (kind | 0o644) << 16) for kind in (
+            stat.S_IFLNK, stat.S_IFDIR, stat.S_IFIFO, stat.S_IFSOCK,
+            stat.S_IFCHR, stat.S_IFBLK)) + ((0, 0x10), (3, 0x10))
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()}
+            for target in sorted(files):
+                for system, attr in accepted + rejected:
+                    with self.subTest(closed=closed, target=target, system=system, attr=attr):
+                        stream = io.BytesIO()
+                        with zipfile.ZipFile(stream, "w") as bundle:
+                            for name, data in files.items():
+                                info = zipfile.ZipInfo(name)
+                                if name == target:
+                                    info.create_system = system
+                                    info.external_attr = attr
+                                bundle.writestr(info, data)
+                        archive = stream.getvalue()
+                        if (system, attr) in accepted:
+                            self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                                    built_commit=BUILT, closed=closed), digest)
+                        else:
+                            with self.assertRaisesRegex(ValueError, "nonregular diagnostic member"):
+                                verify(archive, sha256(archive), HEAD,
+                                       built_commit=BUILT, closed=closed)
+
     def test_both_profiles_reject_normalized_archive_member_names(self):
         for closed in (False, True):
             original, digest = fixture(closed=closed)
