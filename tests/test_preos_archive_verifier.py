@@ -212,6 +212,38 @@ class VerifyPreOSArchive(unittest.TestCase):
                 else:
                     _verify_closed_symbols(obj)
 
+    def test_closed_combines_binding_boundary_and_section_bounds(self):
+        for first_global, binding, rejected in ((0, 1, True), (3, 1, True),
+                                                (2, 1, True), (1, 0, True),
+                                                (1, 1, False), (1, 2, False),
+                                                (2, 0, False)):
+            for case in ("offset", "end", "header", "empty-at-eof", "nobits", "valid"):
+                with self.subTest(first_global=first_global, binding=binding, case=case):
+                    obj = elf_fixture(with_symbols=True)
+                    shoff, = struct.unpack_from("<Q", obj, 40)
+                    sym_offset, = struct.unpack_from("<Q", obj, shoff + 192 + 24)
+                    struct.pack_into("<I", obj, shoff + 192 + 44, first_global)
+                    obj[sym_offset + 24 + 4] = (binding << 4) | 1
+                    start, size = {
+                        "offset": (len(obj) + 1, 1),
+                        "end": (len(obj) - 1, 2),
+                        "header": (63, 1),
+                        "empty-at-eof": (len(obj), 0),
+                        "nobits": (len(obj), len(obj) + 1),
+                        "valid": (64, 4),
+                    }[case]
+                    struct.pack_into("<QQ", obj, shoff + 64 + 24, start, size)
+                    if case == "nobits":
+                        struct.pack_into("<I", obj, shoff + 64 + 4, 8)
+                    if rejected:
+                        with self.assertRaisesRegex(ValueError, "symbol binding boundary"):
+                            _verify_closed_symbols(obj)
+                    elif case in ("offset", "end", "header"):
+                        with self.assertRaisesRegex(ValueError, "referenced section bounds"):
+                            _verify_closed_symbols(obj)
+                    else:
+                        _verify_closed_symbols(obj)
+
     def test_closed_requires_closed_core_marker(self):
         archive, _ = fixture(closed=True, core="amd64-only")
         with self.assertRaisesRegex(ValueError, "unexpected build metadata: CORE"):
