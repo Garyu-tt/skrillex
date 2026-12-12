@@ -8,6 +8,7 @@
 
 static int allocator_forbidden;
 extern void *__real_malloc(size_t size);
+extern void *__real_calloc(size_t count, size_t size);
 extern void *__real_realloc(void *pointer, size_t size);
 extern void __real_free(void *pointer);
 
@@ -21,6 +22,11 @@ static void trip_allocator_guard(void) {
 void *__wrap_malloc(size_t size) {
     trip_allocator_guard();
     return __real_malloc(size);
+}
+
+void *__wrap_calloc(size_t count, size_t size) {
+    trip_allocator_guard();
+    return __real_calloc(count, size);
 }
 
 void *__wrap_realloc(void *pointer, size_t size) {
@@ -80,11 +86,44 @@ static void check_lift_and_dispatch(void) {
         assert(emission.code_size == required && output[required] == 0xa5);
         assert(skr_aarch64_emit_machine(&program, repeat, sizeof repeat, &emission) == SKR_AARCH64_EMIT_OK);
         assert(emission.code_size == required && !memcmp(output, repeat, required));
+        /* Check every insufficient capacity, then exact and oversized
+         * output windows at each byte alignment. The allocator stays trapped. */
+        for (size_t offset = 0; offset < 8; ++offset) {
+            assert(required + offset + 1 < sizeof output);
+            for (size_t capacity = 0; capacity < required; ++capacity) {
+                memset(output, 0xa5, sizeof output);
+                assert(skr_aarch64_emit_machine(&program, output + offset, capacity, &emission) ==
+                       SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
+                assert(emission.code_size == required);
+                for (size_t j = 0; j < sizeof output; ++j) assert(output[j] == 0xa5);
+            }
+            for (size_t capacity = required; capacity <= required + 1; ++capacity) {
+                memset(output, 0xa5, sizeof output);
+                assert(skr_aarch64_emit_machine(&program, output + offset, capacity, &emission) ==
+                       SKR_AARCH64_EMIT_OK);
+                assert(emission.code_size == required);
+                assert(!memcmp(output + offset, repeat, required));
+                for (size_t j = 0; j < offset; ++j) assert(output[j] == 0xa5);
+                for (size_t j = offset + required; j < sizeof output; ++j) assert(output[j] == 0xa5);
+            }
+        }
     }
     usir_program_free(&program);
 }
 
+static int calloc_negative_control(void) {
+    /* Volatile indirect call prevents optimization from eliminating calloc. */
+    void *(*volatile allocate)(size_t, size_t) = calloc;
+    allocator_forbidden = 1;
+    void *pointer = allocate(1, 1);
+    allocator_forbidden = 0;
+    free(pointer);
+    return 1;
+}
+
 int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "--calloc-negative-control"))
+        return calloc_negative_control();
     const int negative = argc == 2 && !strcmp(argv[1], "--negative-control");
     if (argc != 1 && !negative)
         return 2;
