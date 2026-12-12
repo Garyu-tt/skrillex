@@ -182,6 +182,36 @@ class VerifyPreOSArchive(unittest.TestCase):
                 self.assertEqual(verify(archive, sha256(archive), HEAD,
                                         built_commit=BUILT, closed=True), digest)
 
+    def test_closed_archive_checks_reserved_section_zero_after_hashes_match(self):
+        fields = ((0, "<I", "reserved first section fields"),
+                  (4, "<I", "null first section"),
+                  (8, "<Q", "reserved first section fields"),
+                  (16, "<Q", "reserved first section fields"),
+                  (24, "<Q", "reserved first section fields"),
+                  (32, "<Q", "extended numbering fields"),
+                  (40, "<I", "extended numbering fields"),
+                  (44, "<I", "extended numbering fields"),
+                  (48, "<Q", "reserved first section fields"),
+                  (56, "<Q", "reserved first section fields"))
+        for named in (False, True):
+            obj = elf_fixture(with_symbols=True)
+            shoff, = struct.unpack_from("<Q", obj, 40)
+            if named:
+                struct.pack_into("<H", obj, 62, 2)
+                struct.pack_into("<I", obj, shoff + 64, 1)
+            archive, digest = fixture(closed=True, object_override=obj)
+            self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                    built_commit=BUILT, closed=True), digest)
+            for offset, fmt, reason in fields:
+                for value in (1, 2**(struct.calcsize(fmt)*8)-1):
+                    with self.subTest(named=named, offset=offset, value=value):
+                        malformed = bytearray(obj)
+                        struct.pack_into(fmt, malformed, shoff + offset, value)
+                        archive, _ = fixture(closed=True, object_override=malformed)
+                        with self.assertRaisesRegex(ValueError, reason):
+                            verify(archive, sha256(archive), HEAD,
+                                   built_commit=BUILT, closed=True)
+
     def test_closed_separate_section_name_table(self):
         for case in ("good", "offset", "empty", "first", "last", "name", "alignment", "size"):
             with self.subTest(case=case):
