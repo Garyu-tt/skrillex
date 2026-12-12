@@ -50,8 +50,16 @@ def main():
             if (not stat.S_ISREG(actual.st_mode) or
                     (actual.st_dev, actual.st_ino) != (expected.st_dev, expected.st_ino)):
                 raise OSError("input changed before it could be opened")
+            limit = MAX_PAYLOAD - len(SLOT) + 1
             with os.fdopen(fd, "rb", closefd=False) as source:
-                raw = source.read(MAX_PAYLOAD - len(SLOT) + 1)
+                raw = source.read(limit)
+            # Detect observable in-place mutation and incomplete bounded reads.
+            # This is not a guarantee of an atomic filesystem snapshot.
+            final = os.fstat(fd)
+            if (len(raw) != min(actual.st_size, limit) or
+                    (final.st_size, final.st_mtime_ns, final.st_ctime_ns) !=
+                    (actual.st_size, actual.st_mtime_ns, actual.st_ctime_ns)):
+                raise OSError("input changed during read")
         finally:
             os.close(fd)
         result = pack(raw)
