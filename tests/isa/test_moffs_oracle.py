@@ -35,3 +35,13 @@ class MoffsOracleTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     verify(catalog)
                 run.assert_not_called()
+
+    def test_invalid_or_duplicate_identity_fails_before_assembler(self):
+        for bad in ("fixture-a0", "", " ", 123, None):
+            with self.subTest(bad=bad):
+                catalog = forms()
+                catalog[-1]["id"] = bad
+                with patch("check_moffs_bytes.subprocess.run") as run:
+                    with self.assertRaisesRegex(ValueError, "invalid or duplicate form identity"):
+                        verify(catalog)
+                    run.assert_not_called()
