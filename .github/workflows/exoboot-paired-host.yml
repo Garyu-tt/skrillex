@@ -146,6 +146,27 @@ jobs:
           # A failed nm with empty stdout is not proof of an empty symbol list.
           fault_dir=$(mktemp -d)
           trap 'rm -rf -- "$fault_dir"' EXIT
+          # Receipt digests must be independent of the filename.
+          witness_digest=$(sha256sum < "$out/skrillex-preos-p0-witness.o" | awk '{print $1}')
+          for suffix in 'space path' 'back\slash' $'new\nline'; do
+            witness_copy="$fault_dir/witness-$suffix.o"
+            cp -- "$out/skrillex-preos-p0-witness.o" "$witness_copy"
+            copies=()
+            if [[ "$EXPECTED_ARCH" == aarch64 ]]; then
+              native_copy="$fault_dir/native-$suffix.o"
+              cp -- "${native[0]}" "$native_copy"
+              copies+=("$native_copy")
+              native_digest=$(sha256sum < "${native[0]}" | awk '{print $1}')
+            fi
+            bash tests/check_p0_witness_link.sh "$EXPECTED_ARCH" "$witness_copy" "${copies[@]}" > "$fault_dir/digest.log"
+            grep -Fxq "WITNESS_INPUT_SHA256=$witness_digest" "$fault_dir/digest.log"
+            grep -Fxq 'P0 synthetic relocation closure (no launch): PASS' "$fault_dir/digest.log"
+            if [[ "$EXPECTED_ARCH" == aarch64 ]]; then
+              grep -Fxq "EXOBOOT_NATIVE_INPUT_SHA256=$native_digest" "$fault_dir/digest.log"
+              grep -Fxq 'EXOBOOT_NATIVE_AND_SKRILLEX_WITNESS_LINKED=1' "$fault_dir/digest.log"
+            fi
+            printf 'receipt path case passed: %q\n' "$suffix"
+          done
           export REAL_NM=$(command -v nm)
           cat > "$fault_dir/nm" <<'WRAP'
           #!/bin/bash
