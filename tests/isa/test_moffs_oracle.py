@@ -18,6 +18,7 @@ def forms():
                      "operands": [{"items": [mem, reg] if store else [reg, mem]}],
                      "patterns": [{"literal_bytes": [f"0x{opcode:02x}"], "explicit_immediate_reads": [],
                                    "tokens": [f"0x{opcode:02x}", "MEMDISPv()"],
+                                   "raw": f"0x{opcode:02x} MEMDISPv()",
                                    "moffs_bits_by_address_size": {"16": 16, "32": 32, "64": 64}}]})
     return rows
 
@@ -88,7 +89,7 @@ class MoffsOracleTests(unittest.TestCase):
     def test_unrelated_token_without_width_is_ignored(self):
         catalog = forms()
         catalog[0]["patterns"].append({
-            "tokens": ["OTHER_MEMDISPv()"], "moffs_bits_by_address_size": None,
+            "tokens": ["OTHER_MEMDISPv()"], "raw": "OTHER_MEMDISPv()", "moffs_bits_by_address_size": None,
         })
         verify(catalog)
 
@@ -139,6 +140,7 @@ class MoffsOracleTests(unittest.TestCase):
             pattern = form["patterns"][0]
             pattern["tokens"][0] = "0x" + pattern["tokens"][0][2:].upper()
             pattern["literal_bytes"][0] = pattern["literal_bytes"][0].upper()
+            pattern["raw"] = " ".join(pattern["tokens"])
         verify(catalog)
 
     def test_corrupt_assembler_bytes_fail_comparison(self):
@@ -204,3 +206,29 @@ class MoffsOracleTests(unittest.TestCase):
                         verify(catalog)
                     run.assert_not_called()
         verify(forms())
+
+    def test_raw_pattern_matches_tokens(self):
+        for index in range(4):
+            opcode = f"0x{index + 0xa0:02x}"
+            for raw in (None, [], "", f"MEMDISPv() {opcode}", "0x90 MEMDISPv()", opcode):
+                with self.subTest(index=index, raw=raw):
+                    catalog = forms()
+                    catalog[index]["patterns"][0]["raw"] = raw
+                    with patch("check_moffs_bytes.subprocess.run") as run:
+                        with self.assertRaisesRegex(ValueError, "raw pattern/token mismatch"):
+                            verify(catalog)
+                        run.assert_not_called()
+        catalog = forms()
+        catalog[0]["patterns"].append({"raw": "0xa0 MEMDISPv()", "tokens": ["OTHER()"],
+                                       "moffs_bits_by_address_size": None})
+        with patch("check_moffs_bytes.subprocess.run") as run:
+            with self.assertRaisesRegex(ValueError, "raw pattern/token mismatch"):
+                verify(catalog)
+            run.assert_not_called()
+
+    def test_raw_pattern_whitespace(self):
+        catalog = forms()
+        for form in catalog:
+            pattern = form["patterns"][0]
+            pattern["raw"] = "  \t".join(pattern["tokens"])
+        verify(catalog)
