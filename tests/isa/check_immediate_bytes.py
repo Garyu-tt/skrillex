@@ -8,7 +8,12 @@ import tempfile
 
 
 def verify(forms):
-    by_id = {form["id"]: form for form in forms}
+    by_id = {}
+    for form in forms:
+        identity = form["id"]
+        if identity in by_id:
+            raise ValueError("duplicate catalog form ID")
+        by_id[identity] = form
     # Instruction head bytes and source immediates are independent of the
     # importer. Values exercise the high bytes so padding cannot hide a mismatch.
     with tempfile.TemporaryDirectory() as directory:
@@ -52,7 +57,9 @@ def verify(forms):
                     patterns = [p for p in patterns if opcode in p["literal_bytes"]]
                 pattern, = patterns
                 reads = pattern["explicit_immediate_reads"]
-                if [r["slot"] for r in reads] != list(range(len(values))):
+                slots = [r["slot"] for r in reads]
+                if (any(type(slot) is not int for slot in slots)
+                        or slots != list(range(len(values)))):
                     raise ValueError(f"{asm}: wrong immediate slots")
                 expected = bytes.fromhex(head) + b"".join(
                     value.to_bytes(r["bits_by_operand_size"][str(bits)] // 8, "little", signed=value < 0)
