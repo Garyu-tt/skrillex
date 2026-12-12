@@ -7,10 +7,12 @@ export LC_ALL=C
 # Hash via stdin so filenames cannot change GNU digest formatting.
 # A successful command with no canonical output is not a usable receipt.
 read_input_sha256() {
-    local receipt
+    local receipt size
     local pattern='^([0-9a-f]{64})  -$'
-    receipt=$(sha256sum < "$1") || return $?
-    if [[ ! $receipt =~ $pattern ]]; then
+    sha256sum < "$1" > "$temp/input-sha256.txt" || return $?
+    # Command substitution strips trailing newlines and NUL bytes.
+    size=$(wc -c < "$temp/input-sha256.txt") || return $?
+    if [[ $size != 68 ]] || ! IFS= read -r receipt < "$temp/input-sha256.txt" || [[ ! $receipt =~ $pattern ]]; then
         printf 'Invalid SHA-256 receipt for input: %s\n' "$1" >&2
         return 1
     fi
