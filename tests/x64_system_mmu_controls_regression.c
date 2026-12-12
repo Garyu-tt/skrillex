@@ -2512,32 +2512,38 @@ static void verify_f3_register_scans(SkrX64RunMode mode) {
                 /* Zero, two distinct bits, and single bits at both width boundaries. */
                 for (unsigned pattern = 0; pattern < 4; ++pattern) {
                     const unsigned nonzero = pattern != 0;
-                    SkrX64SystemState state = initial_state(0, rip);
-                    const unsigned low = src % (bits / 2), high = bits - 1 - low;
-                    const uint64_t operand = pattern == 0 ? 0 : pattern == 1 ?
-                        (UINT64_C(1) << low) | (UINT64_C(1) << high) :
-                        pattern == 2 ? UINT64_C(1) : UINT64_C(1) << (bits - 1);
-                    /* Assign destination first so an alias retains the input. */
-                    state.registers[dst] = UINT64_C(0xa55aa55abbccddee);
-                    state.registers[src] = ~mask | operand;
-                    state.rflags = ALU_INITIAL_RFLAGS;
-                    state.defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS;
-                    uint64_t expected[16];
-                    memcpy(expected, state.registers, sizeof expected);
-                    if (nonzero) {
-                        uint64_t keep = bits == 16 ? expected[dst] & ~mask : 0;
-                        const unsigned scan = pattern == 2 ? 0 : pattern == 3 ? bits - 1 : reverse ? high : low;
-                        expected[dst] = keep | scan;
+                    /* For representative alias and distinct pairs, independently clear initial ZF/DF. */
+                    const unsigned seeds = src == 0 && (dst == 0 || dst == (omit_rex ? 1u : 9u)) ? 4u : 1u;
+                    for (unsigned seed = 0; seed < seeds; ++seed) {
+                        SkrX64SystemState state = initial_state(0, rip);
+                        const unsigned low = src % (bits / 2), high = bits - 1 - low;
+                        const uint64_t operand = pattern == 0 ? 0 : pattern == 1 ?
+                            (UINT64_C(1) << low) | (UINT64_C(1) << high) :
+                            pattern == 2 ? UINT64_C(1) : UINT64_C(1) << (bits - 1);
+                        /* Assign destination first so an alias retains the input. */
+                        state.registers[dst] = UINT64_C(0xa55aa55abbccddee);
+                        state.registers[src] = ~mask | operand;
+                        state.rflags = ALU_INITIAL_RFLAGS;
+                        if (seed & 1u) state.rflags &= ~UINT64_C(0x40);
+                        if (seed & 2u) state.rflags &= ~RFLAGS_DF;
+                        state.defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS;
+                        uint64_t expected[16];
+                        memcpy(expected, state.registers, sizeof expected);
+                        if (nonzero) {
+                            uint64_t keep = bits == 16 ? expected[dst] & ~mask : 0;
+                            const unsigned scan = pattern == 2 ? 0 : pattern == 3 ? bits - 1 : reverse ? high : low;
+                            expected[dst] = keep | scan;
+                        }
+                        SkrX64RunResult result;
+                        assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+                        assert(result.instructions == 1 && state.rip == rip + n);
+                        assert(!memcmp(expected, state.registers, sizeof expected));
+                        assert(((state.rflags >> 6) & 1u) == !nonzero);
+                        assert(!!(state.rflags & RFLAGS_DF) == !(seed & 2u));
+                        assert(state.defined_flags == ((UINT64_C(1) << USIR_FLAG_ZERO) |
+                                                       (UINT64_C(1) << USIR_FLAG_DIRECTION)));
+                        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
                     }
-                    SkrX64RunResult result;
-                    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
-                    assert(result.instructions == 1 && state.rip == rip + n);
-                    assert(!memcmp(expected, state.registers, sizeof expected));
-                    assert(((state.rflags >> 6) & 1u) == !nonzero);
-                    assert(state.rflags & RFLAGS_DF);
-                    assert(state.defined_flags == ((UINT64_C(1) << USIR_FLAG_ZERO) |
-                                                   (UINT64_C(1) << USIR_FLAG_DIRECTION)));
-                    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
                 }
             }
         }
