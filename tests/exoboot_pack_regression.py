@@ -422,4 +422,43 @@ except ValueError as exc:
 else:
     raise AssertionError('oversized input with existing trailer accepted')
 
+# Only FileExistsError from exclusive output creation denotes a collision.
+with tempfile.TemporaryDirectory() as d:
+    root = Path(d)
+    source, fresh = root / "raw", root / "fresh"
+    source.write_bytes(raw)
+    for stage in ("input-open", "output-write", "output-close"):
+        failure = FileExistsError("injected " + stage + " error")
+        if stage == "input-open":
+            inject = patch.object(m.os, "open", side_effect=failure)
+        else:
+            stream = MagicMock()
+            stream.__enter__.return_value = stream
+            stream.write.return_value = len(m.pack(raw))
+            if stage == "output-write":
+                stream.write.side_effect = failure
+            else:
+                stream.__exit__.side_effect = failure
+            inject = patch.object(Path, "open", return_value=stream)
+        err = io.StringIO()
+        with inject, patch.object(sys, "argv", [spec.origin, str(source), str(fresh)]), redirect_stderr(err):
+            try:
+                m.main()
+            except SystemExit as exc:
+                assert exc.code == 2 and str(failure) in err.getvalue(), err.getvalue()
+                assert "output already exists" not in err.getvalue()
+            else:
+                raise AssertionError(stage + " was accepted")
+        assert source.read_bytes() == raw and not fresh.exists()
+    fresh.write_bytes(b"existing output")
+    err = io.StringIO()
+    with patch.object(sys, "argv", [spec.origin, str(source), str(fresh)]), redirect_stderr(err):
+        try:
+            m.main()
+        except SystemExit as exc:
+            assert exc.code == 2 and "output already exists" in err.getvalue(), err.getvalue()
+        else:
+            raise AssertionError("existing output was accepted")
+    assert source.read_bytes() == raw and fresh.read_bytes() == b"existing output"
+
 print("Exoboot launcher packaging: PASS")
