@@ -23,6 +23,7 @@ def verify(forms):
         by_id[identity] = form
     # Instruction head bytes and source immediates are independent of the
     # importer. Values exercise the high bytes so padding cannot hide a mismatch.
+    evidence = []
     with tempfile.TemporaryDirectory() as directory:
         obj, raw = (Path(directory) / name for name in ("fixture.o", "fixture.bin"))
         for mode in (16, 32, 64):
@@ -74,7 +75,9 @@ def verify(forms):
                 if expected != raw.read_bytes():
                     raise ValueError(f".code{mode} {asm}: catalog expects {expected.hex()}, "
                                      f"assembler produced {raw.read_bytes().hex()}")
-                print(mode, asm, identity, expected.hex())
+                evidence.append((mode, asm, identity, expected.hex()))
+    for record in evidence:
+        print(*record)
 
 
 if __name__ == "__main__":
