@@ -338,6 +338,38 @@ class VerifyPreOSArchive(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "null symbol"):
                     verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=True)
 
+    def test_closed_archive_checks_section_relative_symbol_extents(self):
+        # Rebuild all hashes so semantic bounds, not checksum mismatch, decide.
+        for kind in (1, 8):  # PROGBITS and NOBITS
+            for symbol_type in (1, 2):  # OBJECT and FUNC
+                for value, size, rejected in ((0, 4, False), (3, 1, False),
+                                              (4, 0, False), (5, 0, True),
+                                              (4, 1, True), (3, 2, True),
+                                              (0, 2**64 - 1, True)):
+                    with self.subTest(kind=kind, symbol_type=symbol_type, value=value, size=size):
+                        obj = elf_fixture(with_symbols=True)
+                        shoff, = struct.unpack_from("<Q", obj, 40)
+                        symoff, = struct.unpack_from("<Q", obj, shoff + 192 + 24)
+                        struct.pack_into("<I", obj, shoff + 64 + 4, kind)
+                        obj[symoff + 24 + 4] = 0x10 | symbol_type
+                        struct.pack_into("<QQ", obj, symoff + 24 + 8, value, size)
+                        archive, digest = fixture(closed=True, object_override=obj)
+                        if rejected:
+                            with self.assertRaisesRegex(ValueError, "symbol extent"):
+                                verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=True)
+                        else:
+                            self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                                    built_commit=BUILT, closed=True), digest)
+        for index in (0xfff1, 0xfff2):  # ABS and COMMON are not section-relative
+            with self.subTest(index=index):
+                obj = elf_fixture(with_symbols=True)
+                shoff, = struct.unpack_from("<Q", obj, 40)
+                symoff, = struct.unpack_from("<Q", obj, shoff + 192 + 24)
+                struct.pack_into("<HQQ", obj, symoff + 24 + 6, index, 8, 16)
+                archive, digest = fixture(closed=True, object_override=obj)
+                self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                        built_commit=BUILT, closed=True), digest)
+
     def test_closed_separate_section_name_table(self):
         for case in ("good", "offset", "empty", "first", "last", "name", "alignment", "size"):
             with self.subTest(case=case):
