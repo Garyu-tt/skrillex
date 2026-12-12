@@ -10,6 +10,7 @@ import re
 import stat
 import struct
 import zipfile
+import zlib
 
 MAX_ZIP = 1024 * 1024
 MAX_CONTENTS = 512 * 1024
@@ -235,7 +236,7 @@ def main():
         with args.zip.open("rb") as source:
             digest = verify(source.read(MAX_ZIP + 1), args.sha256, args.source_head,
                             built_commit=args.built_commit, closed=args.closed)
-    except (OSError, ValueError, RuntimeError, NotImplementedError, zipfile.BadZipFile) as error:
+    except (OSError, ValueError, RuntimeError, NotImplementedError, zipfile.BadZipFile, zlib.error) as error:
         parser.exit(2, f"Diagnostic archive not verified: {error}\n")
     print(f"Verified A57 diagnostic object SHA-256: {digest}")
     print("CI archive only; no hardware, firmware authentication or boot claim.")
