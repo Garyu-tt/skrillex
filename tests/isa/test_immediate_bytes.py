@@ -49,6 +49,21 @@ class ImmediateOracleTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "wrong immediate slots"):
                     verify(forms)
 
+    @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
+    def test_invalid_immediate_widths(self):
+        for slot, invalid in ((0, 17), (0, 23), (1, 9), (1, 15),
+                              (0, 16.0), (0, True), (0, 0), (0, -8)):
+            with self.subTest(slot=slot, invalid=invalid):
+                forms = fixture()
+                forms[0]["patterns"][0]["explicit_immediate_reads"][slot]["bits_by_operand_size"]["16"] = invalid
+                with contextlib.redirect_stdout(io.StringIO()) as output:
+                    with self.assertRaisesRegex(ValueError, "invalid encoded immediate width"):
+                        verify(forms)
+                self.assertEqual(output.getvalue(), "")
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            verify(fixture())
+        self.assertEqual(len(output.getvalue().splitlines()), 28)
+
     def test_tool_timeout_aborts_and_cleans_outputs(self):
         for failing_tool in ("as", "objcopy"):
             with self.subTest(tool=failing_tool):
