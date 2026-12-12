@@ -109,7 +109,12 @@ def verify(forms):
                                        timeout=TOOL_TIMEOUT_SECONDS)
                         if not raw.is_file():
                             raise ValueError(f"{identity}: objcopy produced no fresh output")
-                        actual = raw.read_bytes()
+                        # Read only a bounded prefix; malformed tool output may be huge.
+                        with raw.open("rb") as output:
+                            actual = output.read(len(expected) + 2)
+                        if len(actual) == len(expected) + 2:
+                            raise ValueError(f"{identity}: {asm.strip()} expected {expected.hex()}, "
+                                             f"actual prefix {actual.hex()} (at least {len(actual)} bytes)")
                         if actual != expected:
                             raise ValueError(f"{identity}: {asm.strip()} expected {expected.hex()}, "
                                              f"actual {actual.hex() or '<empty>'}")
