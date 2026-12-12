@@ -218,6 +218,18 @@ class VerifyPreOSArchive(unittest.TestCase):
                         _verify_closed_symbols(obj)
         _verify_closed_symbols(elf_fixture(with_symbols=True))
 
+    def test_closed_requires_zero_remaining_reserved_section_fields(self):
+        for offset, fmt in ((0, "<I"), (8, "<Q"), (16, "<Q"),
+                            (24, "<Q"), (48, "<Q"), (56, "<Q")):
+            for value in (1, 2):
+                with self.subTest(offset=offset, value=value):
+                    obj = elf_fixture(with_symbols=True)
+                    shoff, = struct.unpack_from("<Q", obj, 40)
+                    struct.pack_into(fmt, obj, shoff + offset, value)
+                    with self.assertRaisesRegex(ValueError, "reserved first section fields"):
+                        _verify_closed_symbols(obj)
+        _verify_closed_symbols(elf_fixture(with_symbols=True))
+
     def test_closed_requires_symbol_table(self):
         with self.assertRaisesRegex(ValueError, "bounded section table"):
             _verify_closed_symbols(elf_fixture())
