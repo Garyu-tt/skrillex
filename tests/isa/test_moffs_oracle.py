@@ -213,3 +213,30 @@ class MoffsOracleTests(unittest.TestCase):
                 self.assertIn(f"expected a037a1; got {preview} ({len(data)} bytes)", str(caught.exception))
                 self.assertLess(len(str(caught.exception)), 250)
         verify(forms())
+
+    def test_each_assembler_comparison_requires_fresh_outputs(self):
+        import subprocess
+        from pathlib import Path
+        real_run = subprocess.run
+        for skip_at in (1, 2, 3, 4):
+            with self.subTest(skip_at=skip_at):
+                commands, paths = [], set()
+
+                def run(args, **kwargs):
+                    commands.append(args[0])
+                    output = Path(args[-2] if args[0] == "as" else args[-1])
+                    paths.add(output.parent)
+                    self.assertFalse(output.exists(), "stale tool output before invocation")
+                    if len(commands) == skip_at:
+                        # Simulate a tool reporting success without producing its output.
+                        return subprocess.CompletedProcess(args, 0)
+                    return real_run(args, **kwargs)
+
+                with patch("check_moffs_bytes.subprocess.run", side_effect=run):
+                    with self.assertRaisesRegex(ValueError, "missing assembler output" if skip_at % 2
+                                                else "missing objcopy output"):
+                        verify(forms())
+                self.assertEqual(commands, ["as", "objcopy", "as", "objcopy"][:skip_at])
+                self.assertEqual(len(paths), 1)
+                self.assertFalse(next(iter(paths)).exists())
+        verify(forms())
