@@ -173,6 +173,15 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
                     (item.create_system == 3 and
                      stat.S_IFMT(item.external_attr >> 16) not in (0, stat.S_IFREG))):
                 raise ValueError("nonregular diagnostic member")
+            # zipfile uses central-directory flags and method for decoding.
+            # Refuse contradictory local headers even if the payload hashes match.
+            offset = item.header_offset
+            if (offset < 0 or offset + 30 > len(archive) or
+                    archive[offset:offset + 4] != b"PK\x03\x04"):
+                raise ValueError("invalid diagnostic ZIP local header")
+            flags, method = struct.unpack_from("<HH", archive, offset + 6)
+            if flags != item.flag_bits or method != item.compress_type:
+                raise ValueError("inconsistent diagnostic ZIP local header")
         hashes = {}
         for line in bundle.read("SHA256SUMS").decode("ascii").splitlines():
             match = re.fullmatch(r"([0-9a-f]{64})  ([A-Za-z0-9_.-]+)", line)
