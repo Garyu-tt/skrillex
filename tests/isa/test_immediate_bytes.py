@@ -58,6 +58,18 @@ class ImmediateOracleTests(unittest.TestCase):
                 verify(forms)
             run.assert_not_called()
 
+    def test_immediate_read_containers_are_exact_before_assembly(self):
+        for index, form in enumerate(fixture()):
+            for alternative in range(len(form["patterns"])):
+                for invalid in ("", {}, None, [None], [0]):
+                    with self.subTest(index=index, alternative=alternative, invalid=invalid):
+                        forms = fixture()
+                        forms[index]["patterns"][alternative]["explicit_immediate_reads"] = invalid
+                        with patch("check_immediate_bytes.subprocess.run") as run:
+                            with self.assertRaisesRegex(ValueError, "invalid immediate read list"):
+                                verify(forms)
+                            run.assert_not_called()
+
     @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
     def test_valid_catalog_and_noninteger_slots(self):
         with contextlib.redirect_stdout(io.StringIO()) as output:
