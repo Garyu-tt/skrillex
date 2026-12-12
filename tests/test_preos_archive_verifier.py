@@ -126,6 +126,43 @@ class VerifyPreOSArchive(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "unexpected or duplicate archive members"):
                             verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=closed)
 
+    def test_both_profiles_require_exact_checksum_records(self):
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()}
+            records = files["SHA256SUMS"].decode("ascii").splitlines()
+
+            def repack(lines):
+                stream = io.BytesIO()
+                with zipfile.ZipFile(stream, "w") as bundle:
+                    for name, data in files.items():
+                        if name == "SHA256SUMS":
+                            data = ("\n".join(lines) + "\n").encode("ascii")
+                        bundle.writestr(name, data)
+                return stream.getvalue()
+
+            # Record ordering is immaterial; the exact coverage and hashes are not.
+            archive = repack(list(reversed(records)))
+            self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                    built_commit=BUILT, closed=closed), digest)
+            for index, record in enumerate(records):
+                others = records[:index] + records[index + 1:]
+                checksum, name = record.split("  ", 1)
+                wrong = ("1" if checksum[0] == "0" else "0") + checksum[1:]
+                for case, lines, error in (
+                    ("duplicate", records + [record], "invalid or duplicate checksum record"),
+                    ("missing", others, "checksums must cover every diagnostic member"),
+                    ("wrong hash", others + [wrong + "  " + name], "member SHA-256 mismatch"),
+                ):
+                    with self.subTest(closed=closed, name=name, case=case):
+                        archive = repack(lines)
+                        with self.assertRaisesRegex(ValueError, error):
+                            verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=closed)
+            archive = repack(records + ["0" * 64 + "  unexpected.txt"])
+            with self.assertRaisesRegex(ValueError, "checksums must cover every diagnostic member"):
+                verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=closed)
+
     def test_both_profiles_require_elf_header_and_no_program_table(self):
         for closed in (False, True):
             for ehsize, phoff, phnum in ((64, 0, 0), (0, 0, 0), (63, 0, 0),
