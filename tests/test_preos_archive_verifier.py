@@ -68,6 +68,27 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_zip_crc_checked_for_every_member(self):
+        # Corrupt only central-directory CRCs: payload bytes and SHA256SUMS
+        # stay intact, and the outer digest is recomputed after each mutation.
+        for closed in (False, True):
+            archive, digest = fixture(closed=closed)
+            end = archive.rindex(b"PK\x05\x06")
+            count, = struct.unpack_from("<H", archive, end + 10)
+            pos, = struct.unpack_from("<I", archive, end + 16)
+            self.assertEqual(count, len(PAYLOADS) + 1)
+            for _ in range(count):
+                self.assertEqual(archive[pos:pos + 4], b"PK\x01\x02")
+                name_len, extra_len, comment_len = struct.unpack_from("<HHH", archive, pos + 28)
+                name = archive[pos + 46:pos + 46 + name_len].decode("ascii")
+                with self.subTest(closed=closed, name=name):
+                    bad = bytearray(archive)
+                    bad[pos + 16] ^= 1
+                    with self.assertRaisesRegex(zipfile.BadZipFile, "Bad CRC-32"):
+                        verify(bytes(bad), sha256(bad), HEAD, built_commit=BUILT, closed=closed)
+                pos += 46 + name_len + extra_len + comment_len
+            self.assertEqual(pos, end)
+
     def test_both_profiles_require_elf_header_and_no_program_table(self):
         for closed in (False, True):
             for ehsize, phoff, phnum in ((64, 0, 0), (0, 0, 0), (63, 0, 0),
