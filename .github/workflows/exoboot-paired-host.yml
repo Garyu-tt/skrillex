@@ -10,6 +10,8 @@ on:
       - 'tests/exoboot_p0_witness_linux.c'
       - 'tests/exoboot_p0_witness_a57_stack.S'
       - 'tests/check_p0_witness_link.sh'
+      - 'tests/report_p0_compiler_frames.py'
+      - 'tests/test_report_p0_compiler_frames.py'
       - 'tests/test_p0_witness_symbol_type.sh'
       - 'tests/native_code_regression.c'
       - 'tests/native_unhosted_refusal.c'
@@ -33,6 +35,8 @@ on:
       - 'tests/exoboot_p0_witness_linux.c'
       - 'tests/exoboot_p0_witness_a57_stack.S'
       - 'tests/check_p0_witness_link.sh'
+      - 'tests/report_p0_compiler_frames.py'
+      - 'tests/test_report_p0_compiler_frames.py'
       - 'tests/test_p0_witness_symbol_type.sh'
       - 'tests/native_code_regression.c'
       - 'tests/native_unhosted_refusal.c'
@@ -117,6 +121,28 @@ jobs:
             }
             END { if (n != 1) exit 1 }
           ' "$out/preos/exoboot_p0_witness.su" | tee "$out/witness-stack.txt"
+          python3 tests/test_report_p0_compiler_frames.py
+          # GCC 13 can emit a partial-inline clone edge without its frame or
+          # definition. Measure a SEPARATE, explicitly labeled compile profile;
+          # the ordinary object linked and exercised below is unchanged.
+          graph_dir="$out/compiler-graph"
+          graph_flags=("${arch[@]}" -fno-partial-inlining -fstack-usage -fcallgraph-info=su)
+          make -j2 BUILD_DIR="$graph_dir" PREOS_ARCH_FLAGS="${graph_flags[*]}" \
+            "$graph_dir/skrillex-preos-p0-witness.o"
+          graph_compiler=$(cc -dumpfullversion -dumpversion)
+          graph_digest=$(sha256sum < "$graph_dir/skrillex-preos-p0-witness.o")
+          normal_digest=$(sha256sum < "$out/skrillex-preos-p0-witness.o")
+          graph_digest=${graph_digest%% *}
+          normal_digest=${normal_digest%% *}
+          [[ -n "$graph_compiler" && "$graph_digest" =~ ^[0-9a-f]{64}$ &&
+             "$normal_digest" =~ ^[0-9a-f]{64}$ ]]
+          {
+            printf 'V2_GRAPH_COMPILER=%s\nV2_GRAPH_ARCH=%s\nV2_GRAPH_FLAGS=%s\n' \
+              "$graph_compiler" "$EXPECTED_ARCH" "${graph_flags[*]}"
+            printf 'V2_GRAPH_PROFILE_SHA256=%s\n' "$graph_digest"
+            printf 'V2_NORMAL_WITNESS_SHA256=%s\n' "$normal_digest"
+            python3 tests/report_p0_compiler_frames.py "$graph_dir"/preos/*.ci
+          } | tee "$out/witness-compiler-frames.txt"
           witness_unresolved=$(nm -u "$out/skrillex-preos-p0-witness.o")
           test -z "$witness_unresolved"
           readelf -h "$out/skrillex-preos-p0-witness.o" > "$out/witness-elf.txt"
@@ -432,6 +458,15 @@ jobs:
           cc -std=c11 -O2 -Wall -Wextra -Werror -Iinclude \
             tests/native_unhosted_refusal.c "$out/unhosted.o" -o "$out/refusal-NOT-FIRMWARE"
           "$out/refusal-NOT-FIRMWARE"
+      - name: Retain compiler graph diagnostics when validation refuses a build
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: exoboot-skrillex-compiler-graph-debug-${{ matrix.arch }}-NOT-FIRMWARE
+          path: |
+            ${{ runner.temp }}/exoboot-paired-host/compiler-graph/preos/*.ci
+            ${{ runner.temp }}/exoboot-paired-host/compiler-graph/preos/*.su
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: exoboot-skrillex-paired-host-${{ matrix.arch }}-NOT-FIRMWARE
@@ -441,6 +476,7 @@ jobs:
             ${{ runner.temp }}/exoboot-paired-host/freestanding-result.log
             ${{ runner.temp }}/exoboot-paired-host/witness-elf.txt
             ${{ runner.temp }}/exoboot-paired-host/witness-stack.txt
+            ${{ runner.temp }}/exoboot-paired-host/witness-compiler-frames.txt
             ${{ runner.temp }}/exoboot-paired-host/witness-link-smoke.txt
             ${{ runner.temp }}/exoboot-paired-host/native-ubsan.log
             ${{ runner.temp }}/exoboot-paired-host/skrillex-preos-p0-witness.o
