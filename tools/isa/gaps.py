@@ -79,6 +79,11 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         report = build_gap_matrix(load_json(args.catalog), load_json(args.support), args.repo_root)
+        # Protect the input catalog and evidence overlay from accidental overwrite,
+        # including existing symlink and hardlink aliases.
+        if args.output.exists() and any(args.output.samefile(source)
+                                        for source in (args.catalog, args.support)):
+            raise XedFormatError("output must not alias the catalog or support input")
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     except (XedFormatError, KeyError, TypeError, ValueError, OSError) as error:

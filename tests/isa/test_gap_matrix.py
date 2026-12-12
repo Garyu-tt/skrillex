@@ -1,5 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 from pathlib import Path
+from contextlib import redirect_stderr, redirect_stdout
+import io
+import json
+import os
+import tempfile
 import sys
 import unittest
 
@@ -7,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tools.isa.gaps import build_gap_matrix
+from tools.isa.gaps import build_gap_matrix, main
 from tools.isa.xed_model import XedFormatError
 
 
@@ -52,6 +57,46 @@ class GapMatrixTests(unittest.TestCase):
         self.support["forms"]["unknown"] = {}
         with self.assertRaisesRegex(XedFormatError, "unknown form IDs"):
             build_gap_matrix(self.catalog, self.support, ROOT)
+
+    def test_cli_refuses_input_aliases_and_preserves_both_inputs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog = root / "catalog.json"
+            support = root / "support.json"
+            catalog.write_text(json.dumps(self.catalog), encoding="utf-8")
+            support.write_text(json.dumps(self.support), encoding="utf-8")
+            original = {p: p.read_bytes() for p in (catalog, support)}
+            args = ["--catalog", str(catalog), "--support", str(support),
+                    "--repo-root", str(ROOT)]
+            for source in (catalog, support):
+                kinds = ["direct", "hardlink", "symlink"] if os.name != "nt" else ["direct"]
+                for kind in kinds:
+                    with self.subTest(source=source.name, kind=kind):
+                        alias = root / "alias.json"
+                        if kind == "direct":
+                            alias = source
+                        elif kind == "hardlink":
+                            os.link(source, alias)
+                        else:
+                            alias.symlink_to(source)
+                        stderr = io.StringIO()
+                        try:
+                            with redirect_stdout(io.StringIO()), redirect_stderr(stderr):
+                                self.assertEqual(main(args + ["--output", str(alias)]), 2)
+                            self.assertIn("output must not alias", stderr.getvalue())
+                            for path, data in original.items():
+                                self.assertEqual(path.read_bytes(), data)
+                        finally:
+                            if kind != "direct":
+                                alias.unlink()
+            output = root / "report.json"
+            for _ in range(2):
+                with redirect_stdout(io.StringIO()):
+                    self.assertEqual(main(args + ["--output", str(output)]), 0)
+                self.assertEqual(json.loads(output.read_text(encoding="utf-8")),
+                                 build_gap_matrix(self.catalog, self.support, ROOT))
+            for path, data in original.items():
+                self.assertEqual(path.read_bytes(), data)
 
 
 if __name__ == "__main__":
