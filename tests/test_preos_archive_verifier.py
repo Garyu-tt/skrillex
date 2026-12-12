@@ -68,6 +68,33 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_both_profiles_reject_nul_suffix_in_raw_member_names(self):
+        # zipfile truncates filenames at NUL while retaining orig_filename.
+        # The manifest must match the actual member names, not truncated aliases.
+        for closed in (False, True):
+            archive, digest = fixture(closed=closed)
+            self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                    built_commit=BUILT, closed=closed), digest)
+            for target in (CLOSED_OBJECT if closed else OBJECT, "SHA256SUMS", "BUILD_INFO.txt"):
+                with self.subTest(closed=closed, target=target):
+                    stream = io.BytesIO()
+                    suffix = "Xhidden-suffix"
+                    with zipfile.ZipFile(io.BytesIO(archive)) as original, \
+                            zipfile.ZipFile(stream, "w") as rewritten:
+                        for name in original.namelist():
+                            rewritten.writestr(name + suffix if name == target else name,
+                                               original.read(name))
+                    raw = stream.getvalue()
+                    marker = (target + suffix).encode("ascii")
+                    self.assertEqual(raw.count(marker), 2)  # local and central headers
+                    malformed = raw.replace(marker, target.encode("ascii") + b"\x00hidden-suffix")
+                    with zipfile.ZipFile(io.BytesIO(malformed)) as parsed:
+                        self.assertIn(target, parsed.namelist())
+                        self.assertNotEqual(parsed.getinfo(target).orig_filename, target)
+                    with self.assertRaisesRegex(ValueError, "noncanonical diagnostic member name"):
+                        verify(malformed, sha256(malformed), HEAD,
+                               built_commit=BUILT, closed=closed)
+
     def test_both_profiles_require_elf_header_and_no_program_table(self):
         for closed in (False, True):
             for ehsize, phoff, phnum in ((64, 0, 0), (0, 0, 0), (63, 0, 0),
