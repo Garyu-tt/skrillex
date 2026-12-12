@@ -82,6 +82,11 @@ static int paired_native_snapshot(struct exo_p0_ack *ack,
     return 1;
 }
 
+struct paired_guest_context {
+    unsigned calls;
+    uintptr_t callback_sp;
+};
+
 #if defined(__aarch64__)
 /* Reuse Exoboot's host-only AAPCS64 bridge. Never install it in firmware. */
 extern uint64_t exo_test_a57_call_on_stack(void *top, uint64_t a, uint64_t b,
@@ -106,6 +111,21 @@ static int paired_native_on_stack(const struct exo_p0_reservation_layout *layout
     return before == after && observed == top - 16 &&
            (before < bottom || before >= top);
 }
+
+/* This adapter carries the V2 arguments over the test-only stack switch.
+ * The callback still uses Linux's existing managed executable mappings. */
+extern SkrP0WitnessStatus skr_test_v2_on_stack(void *top, SkrP0WitnessRunner runner,
+    void *context, SkrP0WitnessWorkspace *workspace, SkrP0WitnessReceipt *receipt);
+
+static int paired_hosted(void *opaque, const uint8_t *staging, size_t size,
+                         UsirMachine *machine)
+{
+    struct paired_guest_context *state = opaque;
+    uintptr_t sp;
+    __asm__ volatile("mov %0, sp" : "=r"(sp) : : "memory");
+    state->callback_sp = sp;
+    return hosted(&state->calls, staging, size, machine);
+}
 #endif
 
 /* This is process-owned RAM and modeled READY, not a board lease.
@@ -113,8 +133,8 @@ static int paired_native_on_stack(const struct exo_p0_reservation_layout *layout
 static int two_stage_linux(void)
 {
     long page = sysconf(_SC_PAGESIZE);
-    if (page < 16 || (uint64_t)page > SIZE_MAX / 8) return 1;
-    const size_t arena_size = 8 * (size_t)page;
+    if (page < 4096 || (uint64_t)page > SIZE_MAX / 16) return 1;
+    const size_t arena_size = 16 * (size_t)page;
     void *arena = mmap(NULL, arena_size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (arena == MAP_FAILED) return 1;
     int failed = 1;
@@ -127,9 +147,10 @@ static int two_stage_linux(void)
     const struct exo_p0_span owned = {(uintptr_t)arena, arena_size};
     /* Allow the required alignment padding between the V2 call's RW pieces. */
     const size_t call_bytes = sizeof(SkrP0WitnessWorkspace) + sizeof(SkrP0WitnessReceipt) +
-        sizeof(unsigned) + _Alignof(SkrP0WitnessWorkspace) - 1 +
-        _Alignof(SkrP0WitnessReceipt) - 1 + _Alignof(unsigned) - 1;
-    const struct exo_p0_requirements need = {(uint64_t)page, call_bytes, 2 * (uint64_t)page};
+        sizeof(struct paired_guest_context) + _Alignof(SkrP0WitnessWorkspace) - 1 +
+        _Alignof(SkrP0WitnessReceipt) - 1 + _Alignof(struct paired_guest_context) - 1;
+    /* Test allowance for hosted callbacks, not a measured board bound. */
+    const struct exo_p0_requirements need = {(uint64_t)page, call_bytes, 8 * (uint64_t)page};
     struct exo_p0_reservation_layout layout;
     if (!exo_p0_plan_reservation(owned, (uint64_t)page, need, &layout) ||
         layout.workspace.base % _Alignof(SkrP0WitnessWorkspace) ||
@@ -142,10 +163,11 @@ static int two_stage_linux(void)
     if (!exo_p0_plan_call_storage(layout.workspace,
             (struct exo_p0_rw_request){sizeof(SkrP0WitnessWorkspace), _Alignof(SkrP0WitnessWorkspace)},
             (struct exo_p0_rw_request){sizeof(SkrP0WitnessReceipt), _Alignof(SkrP0WitnessReceipt)},
-            (struct exo_p0_rw_request){sizeof(unsigned), _Alignof(unsigned)}, &storage) ||
+            (struct exo_p0_rw_request){sizeof(struct paired_guest_context),
+                                       _Alignof(struct paired_guest_context)}, &storage) ||
         storage.workspace.base % _Alignof(SkrP0WitnessWorkspace) ||
         storage.receipt.base % _Alignof(SkrP0WitnessReceipt) ||
-        storage.context.base % _Alignof(unsigned) ||
+        storage.context.base % _Alignof(struct paired_guest_context) ||
         storage.workspace.base < layout.workspace.base ||
         storage.workspace.base + storage.workspace.length > storage.receipt.base ||
         storage.receipt.base + storage.receipt.length > storage.context.base ||
@@ -165,14 +187,24 @@ static int two_stage_linux(void)
         !paired_native_snapshot(&ack, id, a, b, native_value, stale_fixture))
         goto out;
     puts("Paired P0: guarded Linux stack returned before AMD64 dispatch");
-    unsigned *calls = (unsigned *)(uintptr_t)storage.context.base;
+    struct paired_guest_context *guest = (void *)(uintptr_t)storage.context.base;
+    *guest = (struct paired_guest_context){0};
     SkrP0WitnessReceipt *r = (SkrP0WitnessReceipt *)(uintptr_t)storage.receipt.base;
-    *calls = 0;
-    if (skr_exoboot_p0_witness_v2(hosted, calls,
-          (SkrP0WitnessWorkspace *)(uintptr_t)storage.workspace.base, r) != SKR_P0_WITNESS_OK ||
-        *calls != 1 || r->guest_rax != UINT64_C(0x200000054) ||
+    const uintptr_t stack_bottom = (uintptr_t)layout.stack.base;
+    const uintptr_t stack_top = stack_bottom + (uintptr_t)layout.stack.length;
+    uintptr_t before, after;
+    __asm__ volatile("mov %0, sp" : "=r"(before) : : "memory");
+    SkrP0WitnessStatus status = skr_test_v2_on_stack((void *)stack_top, paired_hosted,
+        guest, (SkrP0WitnessWorkspace *)(uintptr_t)storage.workspace.base, r);
+    __asm__ volatile("mov %0, sp" : "=r"(after) : : "memory");
+    if (status != SKR_P0_WITNESS_OK || before != after ||
+        (before >= stack_bottom && before < stack_top) ||
+        guest->calls != 1 || guest->callback_sp % 16 ||
+        guest->callback_sp < stack_bottom || guest->callback_sp >= stack_top ||
+        r->guest_rax != UINT64_C(0x200000054) ||
         r->guest_rcx != UINT64_C(0x10000002a) || r->next_pc != UINT64_C(0x10000400011))
         goto out;
+    puts("Paired P0: V2 runner observed the guarded Linux stack and restored its caller");
     puts("Paired P0: native return then translated AMD64 succeeded with Linux-owned workspace");
 #else
     struct exo_p0_ack modeled = ack;
