@@ -207,6 +207,21 @@ class VerifyPreOSArchive(unittest.TestCase):
                 else:
                     _verify_closed_symbols(obj)
 
+    def test_closed_first_section_is_zero_without_extended_indexes(self):
+        for names in (False, True):
+            for field in range(10):
+                with self.subTest(names=names, field=field):
+                    obj = elf_fixture(with_symbols=True)
+                    if names:
+                        struct.pack_into("<H", obj, 62, 2)
+                    _verify_closed_symbols(obj)
+                    shoff, = struct.unpack_from("<Q", obj, 40)
+                    fields = [0] * 10
+                    fields[field] = 1
+                    struct.pack_into("<IIQQQQIIQQ", obj, shoff, *fields)
+                    with self.assertRaisesRegex(ValueError, "null first section"):
+                        _verify_closed_symbols(obj)
+
     def test_closed_requires_symbol_table(self):
         with self.assertRaisesRegex(ValueError, "bounded section table"):
             _verify_closed_symbols(elf_fixture())
