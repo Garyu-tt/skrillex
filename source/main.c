@@ -1253,6 +1253,18 @@ static int fp_step(unsigned op,unsigned fs){unsigned m=byte(),g=m>>3&7,k=m&7;dou
    fp_status&=~0x0200u;
    return 1;
   }
+  if(op==0xd9&&m==0xf4){
+   /* Binary64 finite nonzero subset; unsupported exceptional cases stop before mutation. */
+   unsigned next=(fp_top+7)&7;
+   double v=fp_get(0);
+   if(!isfinite(v)||v==0.0||(fp_mask&(1u<<next)))return 0;
+   int exponent;
+   double significand=frexp(v,&exponent)*2.0;
+   fp_put(0,(double)(exponent-1));
+   fp_top=next;fp_put(0,significand);
+   fp_status&=~0x0200u;
+   return 1;
+  }
   if(op==0xd9&&m==0xe4){fp_compare(fp_get(0),0);return 1;}
   if(op==0xd9&&g==1){if(!fp_has(k))return 0;v=fp_get(k);fp_put(k,fp_get(0));fp_put(0,v);return 1;}
   if(op==0xdd&&(g==2||g==3)){fp_put(k,fp_get(0));return g==2||fp_pop();}
