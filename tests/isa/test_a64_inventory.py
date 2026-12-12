@@ -1324,3 +1324,47 @@ class AluCatalogTests(unittest.TestCase):
                                 else:
                                     os.close(fd)
                         self.assertEqual(reader(path), expected)
+
+    def test_catalog_reader_closes_descriptor_on_decode_failure(self):
+        import errno
+        import os
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from check_a64_alu_catalog import read_catalog_text
+        valid = '{"label":"\u00e9\U0001f600"}'
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / 'catalog.json'
+            for bad in (b'\x80', b'\xc0\xaf', b'\xed\xa0\x80',
+                        b'\xf4\x90\x80\x80', b'\xe2\x82'):
+                with self.subTest(bad=bad):
+                    payload = b'{"label":"' + bad + b'"}'
+                    path.write_bytes(payload)
+                    real_open = os.open
+                    owned = []
+
+                    def opened(*args, **kwargs):
+                        fd = real_open(*args, **kwargs)
+                        owned.append(fd)
+                        return fd
+
+                    try:
+                        with patch('os.open', side_effect=opened):
+                            with self.assertRaises(UnicodeDecodeError):
+                                read_catalog_text(path)
+                        self.assertEqual(len(owned), 1)
+                        with self.assertRaises(OSError) as closed:
+                            os.fstat(owned[0])
+                        self.assertEqual(closed.exception.errno, errno.EBADF)
+                        self.assertEqual(path.read_bytes(), payload)
+                    finally:
+                        for fd in owned:
+                            try:
+                                os.fstat(fd)
+                            except OSError as error:
+                                if error.errno != errno.EBADF:
+                                    raise
+                            else:
+                                os.close(fd)
+                    path.write_bytes(valid.encode('utf-8'))
+                    self.assertEqual(read_catalog_text(path), valid)
