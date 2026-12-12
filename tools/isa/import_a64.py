@@ -122,7 +122,11 @@ def main():
         raise ValueError("AARCHMRS revision mismatch")
     if subprocess.check_output(["git","-C",str(args.source_root),"status","--porcelain"],text=True).strip():
         raise ValueError("AARCHMRS checkout is not clean")
-    document=json.loads((args.source_root/"Instructions.json").read_text())
+    # Status alone cannot detect assume-unchanged/skip-worktree edits. Read the
+    # exact pinned object, never a mutable worktree path or a replacement ref.
+    source=subprocess.check_output(["git","--no-replace-objects","-C",str(args.source_root),
+                                    "show",revision+":Instructions.json"])
+    document=json.loads(source.decode("utf-8"))
     result=inventory(document,profile)
     args.output.parent.mkdir(parents=True,exist_ok=True)
     args.output.write_bytes(canonical(result)+b"\n")
