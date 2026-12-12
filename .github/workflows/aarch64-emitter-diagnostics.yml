@@ -128,7 +128,7 @@ jobs:
                   -DSKR_USIR_NO_HEAP=1 -DSKR_FREESTANDING_EXOBOOT_FIXTURE=1)
           cc "${cflags[@]}" -c "$root/source/usir.c" -o usir.o
           nm -u usir.o > usir.undefined
-          if grep -Eq '[[:space:]](malloc|realloc|free)$' usir.undefined; then
+          if grep -Eq '[[:space:]](malloc|calloc|realloc|free)$' usir.undefined; then
             echo 'Heapless USIR still has an allocator dependency' >&2
             exit 1
           fi
@@ -140,7 +140,7 @@ jobs:
               usir.o "$root/source/x86_lift.c" "$root/source/aarch64_emit.c" \
               "$root/source/exoboot_handoff.c" -o core
             nm core > core.symbols
-            if grep -Eq '[[:space:]](malloc|realloc|free)$' core.symbols; then
+            if grep -Eq '[[:space:]](malloc|calloc|realloc|free)$' core.symbols; then
               echo 'Heapless test unexpectedly supplies an allocator' >&2
               exit 1
             fi
