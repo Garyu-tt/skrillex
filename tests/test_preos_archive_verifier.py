@@ -134,6 +134,18 @@ class VerifyPreOSArchive(unittest.TestCase):
                     _verify_closed_symbols(obj)
         _verify_closed_symbols(elf_fixture(with_symbols=True))
 
+    def test_closed_rejects_unused_extended_counts(self):
+        for section_count, program_count in ((1, 0), (0xff00, 0), (0, 1),
+                                             (0, 0xffff), (1, 1)):
+            with self.subTest(section_count=section_count, program_count=program_count):
+                obj = elf_fixture(with_symbols=True)
+                shoff, = struct.unpack_from("<Q", obj, 40)
+                struct.pack_into("<Q", obj, shoff + 32, section_count)
+                struct.pack_into("<I", obj, shoff + 44, program_count)
+                with self.assertRaisesRegex(ValueError, "unused extended counts"):
+                    _verify_closed_symbols(obj)
+        _verify_closed_symbols(elf_fixture(with_symbols=True))
+
     def test_closed_requires_symbol_table(self):
         with self.assertRaisesRegex(ValueError, "bounded section table"):
             _verify_closed_symbols(elf_fixture())
