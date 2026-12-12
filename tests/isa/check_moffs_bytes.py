@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Check every MOV moffs width/direction against actual GNU assembler output."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+
+def verify(forms):
+    offsets = {}
+    for form in forms:
+        for pattern in form["patterns"]:
+            widths = pattern["moffs_bits_by_address_size"]
+            if widths is None:
+                continue
+            opcode, = pattern["literal_bytes"]
+            key = int(opcode, 16)
+            if form["iclass"] != "MOV" or key in offsets or pattern["explicit_immediate_reads"]:
+                raise ValueError(f"unexpected moffs pattern {form['id']}")
+            offsets[key] = (form["id"], widths)
+    if set(offsets) != set(range(0xa0, 0xa4)):
+        raise ValueError("expected MOV moffs opcodes A0 through A3")
+
+    count = 0
+    with tempfile.TemporaryDirectory() as temp:
+        obj, raw = (Path(temp) / name for name in ("case.o", "case.bin"))
+        for mode, addresses in ((16, (16, 32)), (32, (16, 32)), (64, (32, 64))):
+            for address in addresses:
+                value = {16: 0xa137, 32: 0x92345678, 64: 0x9182736455463728}[address]
+                for bits, suffix, reg in ((8, "b", "al"), (16, "w", "ax"),
+                                          (32, "l", "eax"), (64, "q", "rax")):
+                    if bits == 64 and mode != 64:
+                        continue
+                    for store in (False, True):
+                        opcode = 0xa0 + (bits != 8) + 2 * store
+                        identity, widths = offsets[opcode]
+                        width = widths[str(address)]
+                        if type(width) is not int or width != address:
+                            raise ValueError(f"{identity}: incorrect width for EASZ {address}")
+                        prefix = bytes([0x67]) if mode != address else b""
+                        if (bits == 16 and mode != 16) or (bits == 32 and mode == 16):
+                            prefix += bytes([0x66])
+                        if bits == 64:
+                            prefix += bytes([0x48])
+                        expected = prefix + bytes([opcode]) + value.to_bytes(width // 8, "little")
+                        operands = [hex(value), "%" + reg]
+                        if store:
+                            operands.reverse()
+                        mnemonic = ("movabs" if mode == 64 else "mov") + suffix
+                        override = f"addr{address} " if mode != address else ""
+                        asm = f".text\n.code{mode}\n{override}{mnemonic} {','.join(operands)}\n"
+                        subprocess.run(["as", "--64", "-o", obj, "-"], input=asm, text=True, check=True)
+                        subprocess.run(["objcopy", "-O", "binary", "-j", ".text", obj, raw], check=True)
+                        if raw.read_bytes() != expected:
+                            raise ValueError(f"{identity}: {asm.strip()} expected {expected.hex()}")
+                        count += 1
+    print(f"{count} assembler comparisons across {len(offsets)} MOV moffs forms")
+
+
+if __name__ == "__main__":
+    verify(json.loads(Path(sys.argv[1]).read_bytes())["forms"])
