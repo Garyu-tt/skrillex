@@ -207,6 +207,17 @@ class VerifyPreOSArchive(unittest.TestCase):
                 else:
                     _verify_closed_symbols(obj)
 
+    def test_closed_requires_zero_extended_numbering_carriers(self):
+        for offset, fmt in ((32, "<Q"), (40, "<I"), (44, "<I")):
+            for value in (1, 2**(struct.calcsize(fmt)*8)-1):
+                with self.subTest(offset=offset, value=value):
+                    obj = elf_fixture(with_symbols=True)
+                    shoff, = struct.unpack_from("<Q", obj, 40)
+                    struct.pack_into(fmt, obj, shoff + offset, value)
+                    with self.assertRaisesRegex(ValueError, "extended numbering fields"):
+                        _verify_closed_symbols(obj)
+        _verify_closed_symbols(elf_fixture(with_symbols=True))
+
     def test_closed_requires_symbol_table(self):
         with self.assertRaisesRegex(ValueError, "bounded section table"):
             _verify_closed_symbols(elf_fixture())
