@@ -136,10 +136,11 @@ jobs:
             grep -Fxq 'Paired P0: guarded Linux stack returned before AMD64 dispatch' "$out/freestanding-result.log"
             grep -Fxq 'Paired P0: V2 runner observed the guarded Linux stack and restored its caller' "$out/freestanding-result.log"
             awk '
-              /^Paired P0: V2 runner observed the guarded Linux stack and restored its caller$/ { if (++stack != 1 || guest || retry) exit 1 }
-              /^Paired P0: native return then translated AMD64 succeeded with Linux-owned workspace$/ { if (stack != 1 || ++guest != 1 || retry) exit 1 }
+              /^Paired P0: guarded Linux stack returned before AMD64 dispatch$/ { if (++native != 1 || stack || guest || retry) exit 1 }
+              /^Paired P0: V2 runner observed the guarded Linux stack and restored its caller$/ { if (native != 1 || ++stack != 1 || guest || retry) exit 1 }
+              /^Paired P0: native return then translated AMD64 succeeded with Linux-owned workspace$/ { if (native != 1 || stack != 1 || ++guest != 1 || retry) exit 1 }
               /^Paired P0: fresh native retry passed after Linux arena release$/ { if (guest != 1 || ++retry != 1) exit 1 }
-              END { if (stack != 1 || guest != 1 || retry != 1) exit 1 }
+              END { if (native != 1 || stack != 1 || guest != 1 || retry != 1) exit 1 }
             ' "$out/freestanding-result.log"
           elif grep -Eq 'guarded Linux stack returned|V2 runner observed the guarded Linux stack|fresh native retry passed' "$out/freestanding-result.log"; then
             exit 1
