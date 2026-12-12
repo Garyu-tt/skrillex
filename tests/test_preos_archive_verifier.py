@@ -68,6 +68,44 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_both_profiles_require_local_crc_without_data_descriptor(self):
+        class NonSeekable(io.BytesIO):
+            def seekable(self):
+                return False
+
+            def seek(self, *args):
+                raise io.UnsupportedOperation("seek")
+
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()}
+            for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                for stream_type in (io.BytesIO, NonSeekable):
+                    for force_zip64 in (False, True):
+                        stream = stream_type()
+                        with zipfile.ZipFile(stream, "w", compression=method) as bundle:
+                            for name, data in files.items():
+                                with bundle.open(name, "w", force_zip64=force_zip64) as out:
+                                    out.write(data)
+                        archive = stream.getvalue()
+                        self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                                built_commit=BUILT, closed=closed), digest)
+                        if stream_type is NonSeekable or force_zip64:
+                            continue
+                        with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+                            for item in bundle.infolist():
+                                with self.subTest(closed=closed, method=method,
+                                                  member=item.filename):
+                                    self.assertFalse(item.flag_bits & 8)
+                                    damaged = bytearray(archive)
+                                    struct.pack_into("<I", damaged,
+                                                     item.header_offset + 14, item.CRC ^ 1)
+                                    with self.assertRaisesRegex(
+                                            ValueError, "inconsistent diagnostic ZIP local CRC"):
+                                        verify(damaged, sha256(damaged), HEAD,
+                                               built_commit=BUILT, closed=closed)
+
     def test_both_profiles_require_consistent_local_zip_headers(self):
         class NonSeekable(io.BytesIO):
             def seekable(self):
