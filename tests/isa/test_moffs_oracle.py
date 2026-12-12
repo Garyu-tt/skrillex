@@ -193,3 +193,18 @@ class MoffsOracleTests(unittest.TestCase):
                 self.assertEqual(len(directories), 1)
                 self.assertFalse(next(iter(directories)).exists())
         verify(forms())
+
+    def test_each_data_operand_field_is_checked(self):
+        for form_index in range(4):
+            for item_index in range(2):
+                for field, bad in (("slot", "REG9"), ("expression", "OTHER()"),
+                                   ("access", "rw"), ("qualifiers", [])):
+                    with self.subTest(form=form_index, item=item_index, field=field):
+                        catalog = forms()
+                        item = catalog[form_index]["operands"][0]["items"][item_index]
+                        item[field] = bad
+                        with patch("check_moffs_bytes.subprocess.run") as run:
+                            with self.assertRaisesRegex(ValueError, "incorrect moffs data operands"):
+                                verify(catalog)
+                            run.assert_not_called()
+        verify(forms())
