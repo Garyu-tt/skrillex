@@ -73,8 +73,15 @@ def _verify_closed_symbols(obj):
             raise ValueError("closed ELF contains an undefined symbol")
         if index >= shnum and index not in (0xfff1, 0xfff2):  # ABS and COMMON
             raise ValueError("closed ELF contains an unsupported symbol section index")
-        if index < shnum and section(index)[1] == 0:  # SHT_NULL is unused
-            raise ValueError("closed ELF symbol references an unused section")
+        if index < shnum:
+            target = section(index)
+            if target[1] == 0:  # SHT_NULL is unused
+                raise ValueError("closed ELF symbol references an unused section")
+            # ET_REL symbol values are section-relative, including NOBITS.
+            value, extent = struct.unpack_from("<QQ", obj, pos + 8)
+            section_size = target[5]
+            if value > section_size or extent > section_size - value:
+                raise ValueError("closed ELF symbol extent outside section")
 
 
 def verify(archive, expected_sha, source_head, *, built_commit=None, closed=False):
