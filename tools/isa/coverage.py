@@ -298,6 +298,9 @@ def main(argv: list[str] | None = None) -> int:
                 raise XedFormatError("output must not alias the catalog or support input")
             if target.exists() and any(target.samefile(path) for path in sorted(local_paths)):
                 raise XedFormatError("output must not alias validated evidence")
+            # Refuse special files and dangling links before opening for writing.
+            if (target.exists() or target.is_symlink()) and not target.is_file():
+                raise XedFormatError("output must be a regular file")
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(rendered)
     except (XedFormatError, KeyError, TypeError, ValueError, OSError) as error:
