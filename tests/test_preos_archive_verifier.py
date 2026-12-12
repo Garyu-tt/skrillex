@@ -207,6 +207,30 @@ class VerifyPreOSArchive(unittest.TestCase):
                 else:
                     _verify_closed_symbols(obj)
 
+    def test_closed_unreferenced_sections_cannot_alias_diagnostic_tables(self):
+        for case in ("headers", "symbols", "strings", "names", "separate",
+                     "adjacent", "empty", "nobits", "null"):
+            with self.subTest(case=case):
+                obj = elf_fixture(with_symbols=True)
+                shoff, = struct.unpack_from("<Q", obj, 40)
+                str_off, = struct.unpack_from("<Q", obj, shoff + 128 + 24)
+                sym_off, = struct.unpack_from("<Q", obj, shoff + 192 + 24)
+                names_off = len(obj) + 128
+                obj.extend(struct.pack("<IIQQQQIIQQ", 0, 3, 0, 0, names_off, 1, 0, 0, 1, 0))
+                start = {"headers": shoff, "symbols": sym_off, "strings": str_off,
+                         "names": names_off, "adjacent": names_off + 1,
+                         "empty": shoff, "nobits": shoff, "null": shoff}.get(case, names_off + 2)
+                typ = {"nobits": 8, "null": 0}.get(case, 1)
+                obj.extend(struct.pack("<IIQQQQIIQQ", 0, typ, 0, 0, start,
+                                       0 if case == "empty" else 1, 0, 0, 1, 0))
+                obj.extend(b"\0\0\0")
+                struct.pack_into("<HH", obj, 60, 6, 4)
+                if case in ("headers", "symbols", "strings", "names"):
+                    with self.assertRaisesRegex(ValueError, "section overlaps diagnostic table"):
+                        _verify_closed_symbols(obj)
+                else:
+                    _verify_closed_symbols(obj)
+
     def test_closed_requires_symbol_table(self):
         with self.assertRaisesRegex(ValueError, "bounded section table"):
             _verify_closed_symbols(elf_fixture())
