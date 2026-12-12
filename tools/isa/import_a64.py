@@ -10,6 +10,14 @@ import re
 from pathlib import Path
 import subprocess
 
+def unique_members(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON member")
+        result[key] = value
+    return result
+
 def canonical(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode()
 
@@ -116,7 +124,7 @@ def main():
     parser.add_argument("--profile",type=Path,required=True)
     parser.add_argument("--output",type=Path,required=True)
     args=parser.parse_args()
-    profile=json.loads(args.profile.read_text())
+    profile=json.loads(args.profile.read_text(), object_pairs_hook=unique_members)
     revision=subprocess.check_output(["git","-C",str(args.source_root),"rev-parse","HEAD"],text=True).strip()
     if revision != profile["source"]["revision"]:
         raise ValueError("AARCHMRS revision mismatch")
@@ -126,7 +134,7 @@ def main():
     # exact pinned object, never a mutable worktree path or a replacement ref.
     source=subprocess.check_output(["git","--no-replace-objects","-C",str(args.source_root),
                                     "show",revision+":Instructions.json"])
-    document=json.loads(source.decode("utf-8"))
+    document=json.loads(source.decode("utf-8"), object_pairs_hook=unique_members)
     result=inventory(document,profile)
     args.output.parent.mkdir(parents=True,exist_ok=True)
     args.output.write_bytes(canonical(result)+b"\n")
