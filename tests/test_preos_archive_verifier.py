@@ -18,6 +18,7 @@ def elf_fixture(entry=0, *, with_symbols=False, undefined_symbol=False):
     obj = bytearray(64)
     obj[:7] = b"\x7fELF\x02\x01\x01"
     struct.pack_into("<HHIQ", obj, 16, 1, 183, 1, entry)
+    struct.pack_into("<H", obj, 52, 64)
     if not with_symbols:
         return obj
     # Three small, ordinary sections: text, symbol strings and static symbols.
@@ -39,8 +40,11 @@ def elf_fixture(entry=0, *, with_symbols=False, undefined_symbol=False):
 
 
 def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
-            closed=False, undefined=b'', core=None):
+            closed=False, undefined=b'', core=None, header_mutation=None):
     obj = elf_fixture(entry, with_symbols=closed)
+    if header_mutation is not None:
+        fmt, offset, value = header_mutation
+        struct.pack_into(fmt, obj, offset, value)
     object_name = CLOSED_OBJECT if closed else OBJECT
     files = {name: b"diagnostic fixture\n" for name in (PAYLOADS - {OBJECT}) | {object_name}}
     files[object_name] = bytes(obj)
@@ -102,6 +106,16 @@ class VerifyPreOSArchive(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "with no entry"):
             verify(archive, sha256(archive), HEAD)
 
+
+    def test_rel_header_has_no_program_header_table(self):
+        for closed in (False, True):
+            for mutation in (("<H", 52, 0), ("<H", 52, 63), ("<H", 52, 65),
+                             ("<Q", 32, 64), ("<H", 54, 56),
+                             ("<H", 56, 1), ("<H", 56, 0xffff)):
+                with self.subTest(closed=closed, mutation=mutation):
+                    archive, _ = fixture(closed=closed, header_mutation=mutation)
+                    with self.assertRaisesRegex(ValueError, "invalid relocatable ELF header"):
+                        verify(archive, sha256(archive), HEAD, closed=closed)
 
     def test_closed_requires_explicit_profile(self):
         archive, digest = fixture(closed=True)
