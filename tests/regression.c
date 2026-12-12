@@ -822,6 +822,113 @@ static void rep_scas_restart_fixture(void){
 /* DA/DE /6 and /7: signed integer division and reverse division.
  * The binary64 reference model refuses zero divisors instead of delivering
  * architectural x87 exceptions. Seed success and read-fault cases separately. */
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+/* Native differential for inputs that round-trip through x87 extended format
+ * without NaN conversion or a denormal load. The host stack remains balanced. */
+static uint64_t native_x87_sign(uint64_t input,unsigned abs_op){
+ double src,dst;uint64_t result;memcpy(&src,&input,sizeof src);
+ if(abs_op)__asm__ volatile("fldl %1; fabs; fstpl %0" : "=m"(dst) : "m"(src) : "st");
+ else __asm__ volatile("fldl %1; fchs; fstpl %0" : "=m"(dst) : "m"(src) : "st");
+ memcpy(&result,&dst,sizeof result);return result;
+}
+#endif
+static void x87_sign_fixture(void){
+ const uint64_t sign=UINT64_C(1)<<63;
+ const uint64_t magnitudes[]={0,1,UINT64_C(0x0010000000000000),UINT64_C(0x3ff0000000000000),UINT64_C(0x7fefffffffffffff),
+  UINT64_C(0x7ff0000000000000),UINT64_C(0x7ff8000000001234),UINT64_C(0x7ff0000000005678)};
+ uint8_t code[]={0xd9,0xe0};
+ image=code;base=0x400000;size=sizeof code;
+ for(unsigned op=0;op<2;op++)for(unsigned top=0;top<8;top++)
+ for(unsigned neg=0;neg<2;neg++)for(unsigned c1=0;c1<2;c1++)
+ for(size_t i=0;i<sizeof magnitudes/sizeof magnitudes[0];i++){
+  uint64_t expected[8];
+  for(unsigned k=0;k<8;k++)expected[k]=UINT64_C(0x4000000000000000)+k;
+  expected[top]=magnitudes[i]|(neg?sign:0);
+  uint64_t before[8];memcpy(before,expected,sizeof before);
+  memcpy(fp,expected,sizeof expected);
+  expected[top]=op?magnitudes[i]:expected[top]^sign;
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+  if(magnitudes[i]==0|| (magnitudes[i]>=UINT64_C(0x0010000000000000)&&
+      magnitudes[i]<=UINT64_C(0x7ff0000000000000))){
+   uint64_t native=native_x87_sign(magnitudes[i]|(neg?sign:0),op);
+   assert(expected[top]==native);
+   expected[top]=native;
+  }
+#endif
+  fp_top=top;fp_mask=0xff;fp_status=0x4100|(c1<<9);fp_control=0x37f;
+  code[1]=(uint8_t)(0xe0+op);ip=base;size=1;
+  const unsigned retired=steps,traced=trace_count;
+  for(unsigned retry=0;retry<2;retry++){
+   fault=0;
+   assert(!step()&&fault&&ip==base);
+   assert(!memcmp(fp,before,sizeof before));
+   assert(fp_status==(0x4100|(c1<<9))&&fp_top==top&&fp_mask==0xff&&fp_control==0x37f);
+   assert(steps==retired&&trace_count==traced);
+  }
+  size=sizeof code;fault=0;
+  assert(step()&&!fault&&ip==base+2);
+  assert(steps==retired+1&&trace_count==traced+1);
+  assert(!memcmp(fp,expected,sizeof expected));
+  assert(fp_status==0x4100&&fp_top==top&&fp_mask==0xff&&fp_control==0x37f);
+ }
+ memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;
+ image=NULL;size=0;fault=0;
+}
+
+/* FABS/FCHS composition and observable status with arbitrary physical tags. */
+static void x87_sign_status_sparse_fixture(void){
+ const uint64_t sign=UINT64_C(1)<<63;
+ const uint64_t values[]={0,sign,1,sign|1,UINT64_C(0xfff8000000001234),UINT64_C(0xfff0000000005678)};
+ uint8_t code[]={0xd9,0xe1,0xdf,0xe0,0xd9,0xe0,0xdf,0xe0};
+ uint32_t saved_eax=r[0];
+ image=code;base=0x400000;size=sizeof code;
+ for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)
+ for(size_t v=0;v<sizeof values/sizeof values[0];v++){
+  uint64_t before[8],expected[8];
+  for(unsigned j=0;j<8;j++)before[j]=UINT64_C(0x4000000000000000)+j;
+  before[top]=values[v];memcpy(expected,before,sizeof before);memcpy(fp,before,sizeof fp);
+  fp_top=top;fp_mask=mask;fp_status=0x4700;fp_control=0x37f;r[0]=0xbeef1234;ip=base;fault=0;
+  if((mask>>top)&1u){
+   assert(step()&&!fault&&ip==base+2);expected[top]&=~sign;
+   assert(!memcmp(fp,expected,sizeof fp));
+   assert(step()&&!fault&&ip==base+4&&r[0]==(0xbeef4500u|(top<<11)));
+   assert(step()&&!fault&&ip==base+6);expected[top]^=sign;
+   assert(!memcmp(fp,expected,sizeof fp));
+   assert(step()&&!fault&&ip==base+8&&r[0]==(0xbeef4500u|(top<<11)));
+   assert(fp_status==0x4500);
+  }else{
+   ip=base+1;assert(!fp_step(0xd9,0)&&!fault);
+   ip=base+5;assert(!fp_step(0xd9,0)&&!fault);
+   assert(!memcmp(fp,before,sizeof fp)&&fp_status==0x4700&&r[0]==0xbeef1234);
+  }
+  assert(fp_top==top&&fp_mask==mask&&fp_control==0x37f);
+ }
+ r[0]=saved_eax;memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
+ image=NULL;size=0;fault=0;
+}
+
+/* Exhaust raw model status words; this does not model delivery of pending x87 exceptions. */
+static void x87_sign_raw_status_fixture(void){
+ const uint64_t sign=UINT64_C(1)<<63;
+ uint8_t code[]={0xd9,0xe0};
+ image=code;base=0x400000;size=sizeof code;
+ for(unsigned op=0;op<2;op++)for(unsigned top=0;top<8;top++)
+ for(unsigned status=0;status<65536;status++){
+  uint64_t before[8],expected[8];
+  for(unsigned k=0;k<8;k++)before[k]=UINT64_C(0x4000000000000000)+k;
+  before[top]=UINT64_C(0xfff0000000005678);
+  memcpy(expected,before,sizeof before);memcpy(fp,before,sizeof fp);
+  expected[top]=op?before[top]&~sign:before[top]^sign;
+  fp_top=top;fp_mask=1u<<top;fp_status=status;fp_control=0x37f;
+  code[1]=(uint8_t)(0xe0+op);ip=base+1;fault=0;
+  assert(fp_step(0xd9,0)&&!fault&&ip==base+2);
+  assert(!memcmp(fp,expected,sizeof fp));
+  assert(fp_status==(status&~0x0200u)&&fp_top==top&&fp_mask==(1u<<top)&&fp_control==0x37f);
+ }
+ memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
+ image=NULL;size=0;fault=0;
+}
+
 static void x87_fidiv_memory_fixture(void){
  uint8_t code[12];image=code;base=0x400000;size=sizeof code;
  const int32_t divisors[]={-32768,-2,-1,0,1,2,32767,INT32_MIN,INT32_MAX};
@@ -889,4 +996,4 @@ static void x87_control_restart_fixture(void){
  free(stack);image=stack=NULL;size=0;fault=0;
  memset(fp,0,sizeof fp);memset(r,0,sizeof r);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_control_restart_fixture();x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_control_restart_fixture();x87_sign_fixture();x87_sign_status_sparse_fixture();x87_sign_raw_status_fixture();x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
