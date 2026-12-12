@@ -140,3 +140,38 @@ class ImmediateOracleTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as output:
             verify(forms)
         self.assertEqual(len(output.getvalue().splitlines()), 28)
+
+    def test_sse4a_malformed_alternatives_never_launch_tools(self):
+        for index in (2, 3):
+            baseline = fixture()[index]["patterns"]
+            malformed = [None, {}, "78 79", [], baseline[:1],
+                         baseline + [copy.deepcopy(baseline[0])],
+                         [None, baseline[1]], [baseline[0], False],
+                         [baseline[0], copy.deepcopy(baseline[0])],
+                         [baseline[1], copy.deepcopy(baseline[1])]]
+            for slot in (0, 1):
+                for literals in ([], ["0X7A"], ["0X78", "0X79"], None, "0X78"):
+                    patterns = copy.deepcopy(baseline)
+                    patterns[slot]["literal_bytes"] = literals
+                    malformed.append(patterns)
+            for patterns in malformed:
+                with self.subTest(index=index, patterns=patterns):
+                    forms = fixture()
+                    forms[index]["patterns"] = patterns
+                    with patch("check_immediate_bytes.subprocess.run") as run:
+                        with contextlib.redirect_stdout(io.StringIO()) as output:
+                            with self.assertRaisesRegex(ValueError, "invalid SSE4a alternatives"):
+                                verify(forms)
+                        run.assert_not_called()
+                    self.assertEqual(output.getvalue(), "")
+
+    @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
+    def test_sse4a_valid_alternatives_launch_fresh_tools(self):
+        forms = fixture()
+        for index in (2, 3):
+            forms[index]["patterns"].reverse()
+        with patch("check_immediate_bytes.subprocess.run", wraps=subprocess.run) as run:
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                verify(forms)
+        self.assertEqual([call.args[0][0] for call in run.call_args_list], ["as", "objcopy"] * 28)
+        self.assertEqual(len(output.getvalue().splitlines()), 28)
