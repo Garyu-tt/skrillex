@@ -1689,7 +1689,20 @@ static void scalar_literal_shifts(void) {
                     } else {
                         assert(expected == (count == bits ? USIR_STATUS_UNDEFINED_VALUE : USIR_STATUS_OK));
                         assert(status == SKR_AARCH64_EMIT_UNSUPPORTED_FORM);
+                        /* Sizing-only and writing passes must refuse the same shift,
+                           without publishing a usable code size or touching output. */
+                        SkrAarch64EmitResult probe;
+                        memset(&probe, 0x5a, sizeof probe);
+                        assert(skr_aarch64_emit(&program, NULL, 0, &probe) ==
+                               SKR_AARCH64_EMIT_UNSUPPORTED_FORM);
+                        assert(result.status == status && probe.status == status);
+                        assert(result.code_size == 0 && probe.code_size == 0);
+                        assert(result.instruction_count == 0 && probe.instruction_count == 0);
+                        assert(result.failing_instruction == program.instruction_count - 2);
+                        assert(probe.failing_instruction == result.failing_instruction);
                         assert(result.failing_opcode == operations[op]);
+                        assert(probe.failing_opcode == result.failing_opcode);
+                        assert(result.error[0] && strcmp(result.error, probe.error) == 0);
                         for (size_t j = 0; j < sizeof code; ++j) assert(code[j] == 0xa5);
                     }
                     usir_program_free(&program);
