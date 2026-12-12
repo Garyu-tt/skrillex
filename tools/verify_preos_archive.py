@@ -197,6 +197,9 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
     if (len(obj) < 64 or obj[:7] != b"\x7fELF\x02\x01\x01" or
             struct.unpack_from("<HHIQ", obj, 16) != (1, 183, 1, 0)):
         raise ValueError("expected an AArch64 ELF64 relocatable object with no entry")
+    # AAELF64 section 5.2: AArch64 defines no processor-specific e_flags.
+    if struct.unpack_from("<I", obj, 48)[0] != 0:
+        raise ValueError("invalid AArch64 ELF flags: expected zero")
     if closed:
         _verify_closed_symbols(obj)
     return hashes[object_name]
