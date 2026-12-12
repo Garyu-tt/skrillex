@@ -439,6 +439,9 @@ PREOS_CC ?= $(CC)
 PREOS_ARCH_FLAGS ?=
 PREOS_CORE_SOURCES := $(CORE) source/x64_lift.c $(EMITTER) source/exoboot_handoff.c
 PREOS_CORE_OBJECTS := $(patsubst source/%.c,$(BUILD_DIR)/preos/%.o,$(PREOS_CORE_SOURCES))
+# Keep the AMD64-only inventory explicit: do not pull in the IA-32 lifter.
+PREOS_AMD64_CORE_SOURCES := source/usir.c source/x64_lift.c $(EMITTER) source/exoboot_handoff.c
+PREOS_AMD64_CORE_OBJECTS := $(patsubst source/%.c,$(BUILD_DIR)/preos/%.o,$(PREOS_AMD64_CORE_SOURCES))
 
 $(BUILD_DIR)/preos/%.o: source/%.c $(wildcard include/skrillex/*.h) Makefile
 	@mkdir -p "$(@D)"
@@ -447,6 +450,9 @@ $(BUILD_DIR)/preos/%.o: source/%.c $(wildcard include/skrillex/*.h) Makefile
 		-MMD -MP -MF "$(@:.o=.d)" -c "$<" -o "$@"
 
 $(BUILD_DIR)/skrillex-preos-core.o: $(PREOS_CORE_OBJECTS)
+	$(PREOS_CC) -nostdlib -r -no-pie -o "$@" $^
+
+$(BUILD_DIR)/skrillex-preos-amd64-core.o: $(PREOS_AMD64_CORE_OBJECTS)
 	$(PREOS_CC) -nostdlib -r -no-pie -o "$@" $^
 
 -include $(PREOS_CORE_OBJECTS:.o=.d)
