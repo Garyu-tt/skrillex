@@ -105,3 +105,14 @@ class MoffsOracleTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "incorrect moffs data operands"):
                             verify(catalog)
                         run.assert_not_called()
+
+    def test_invalid_token_fields_fail_before_assembler(self):
+        for tokens in ("MEMDISPv()", {"MEMDISPv()": True}, None, 1,
+                       ["MEMDISPv()", 1], ["MEMDISPv()", "MEMDISPv()"]):
+            with self.subTest(tokens=tokens):
+                catalog = forms()
+                catalog[0]["patterns"][0]["tokens"] = tokens
+                with patch("check_moffs_bytes.subprocess.run") as run:
+                    with self.assertRaisesRegex(ValueError, "invalid pattern tokens"):
+                        verify(catalog)
+                    run.assert_not_called()
