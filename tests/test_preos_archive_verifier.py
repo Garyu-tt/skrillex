@@ -207,6 +207,36 @@ class VerifyPreOSArchive(unittest.TestCase):
                 else:
                     _verify_closed_symbols(obj)
 
+    def test_closed_section_name_storage_half_open_boundaries(self):
+        # Keep the section-name contents valid even when the ranges overlap.
+        # Exercise both sides of the overlap predicate, not only equal starts.
+        for order in ("names-first", "text-first", "headers-first"):
+            for delta in (-1, 0, 1):
+                with self.subTest(order=order, delta=delta):
+                    obj = elf_fixture(with_symbols=True)
+                    shoff, = struct.unpack_from("<Q", obj, 40)
+                    header_end = len(obj) + 64
+                    start = header_end + 4
+                    if order == "names-first":
+                        names_off, text_off = start, start + 8 + delta
+                    elif order == "text-first":
+                        text_off, names_off = start, start + 4 + delta
+                    else:
+                        names_off, text_off = header_end + delta, start + 16
+                    obj.extend(struct.pack("<IIQQQQIIQQ", 0, 3, 0, 0, names_off, 8, 0, 0, 1, 0))
+                    obj.extend(bytes(32))
+                    struct.pack_into("<HH", obj, 60, 5, 4)
+                    struct.pack_into("<Q", obj, shoff + 64 + 24, text_off)
+                    # Permit byte-granular placement of the synthetic text.
+                    struct.pack_into("<Q", obj, shoff + 64 + 48, 1)
+                    if delta < 0:
+                        reason = ("overlapping closed ELF tables" if order == "headers-first" else
+                                  "referenced section overlaps diagnostic table")
+                        with self.assertRaisesRegex(ValueError, reason):
+                            _verify_closed_symbols(obj)
+                    else:
+                        _verify_closed_symbols(obj)
+
     def test_closed_requires_symbol_table(self):
         with self.assertRaisesRegex(ValueError, "bounded section table"):
             _verify_closed_symbols(elf_fixture())
