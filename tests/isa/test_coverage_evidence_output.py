@@ -137,5 +137,56 @@ class CoverageEvidenceOutputTests(unittest.TestCase):
                 self.assertEqual(path.read_bytes(), data)
 
 
+    def test_atomic_publication_preserves_previous_report_on_replace_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog, support = root / "catalog.json", root / "support.json"
+            source = {"name": "intel-xed", "revision": "fixture"}
+            catalog.write_text(json.dumps({"schema_version": 1, "architecture": "x86",
+                "catalog_state": "catalogued", "source": source, "forms": []}), encoding="utf-8")
+            support.write_text(json.dumps({"schema_version": 1, "architecture": "x86",
+                "catalog_source": source, "forms": {}}), encoding="utf-8")
+            original = {p: p.read_bytes() for p in (catalog, support)}
+            args = ["--catalog", str(catalog), "--support", str(support), "--repo-root", str(root)]
+            rendered = b"fixture report\n"
+            for kind in (["fresh", "existing", "symlink"] if os.name != "nt" else ["fresh", "existing"]):
+                with self.subTest(kind=kind):
+                    report = root / (kind + ".md")
+                    target = report
+                    if kind != "fresh":
+                        report.write_bytes(b"previous report\n")
+                    if kind == "symlink":
+                        target = root / "alias.md"
+                        target.symlink_to(report)
+                    before = set(root.iterdir())
+                    def fail_replace(staged, destination):
+                        self.assertEqual(Path(staged).read_bytes(), rendered)
+                        self.assertEqual(Path(destination), report)
+                        raise OSError("injected replace failure")
+                    with patch.object(coverage, "render_summary", return_value=rendered.decode()):
+                        stderr = io.StringIO()
+                        with patch.object(coverage.os, "replace", side_effect=fail_replace) as replace:
+                            with redirect_stdout(io.StringIO()) as stdout, redirect_stderr(stderr):
+                                self.assertEqual(coverage.main(args + ["--output", str(target)]), 2)
+                            replace.assert_called_once()
+                        self.assertIn("injected replace failure", stderr.getvalue())
+                        self.assertEqual(stdout.getvalue(), "")
+                        self.assertEqual(set(root.iterdir()), before)
+                        if kind == "fresh":
+                            self.assertFalse(report.exists())
+                        else:
+                            self.assertEqual(report.read_bytes(), b"previous report\n")
+                        if kind == "symlink":
+                            self.assertTrue(target.is_symlink())
+                        with redirect_stdout(io.StringIO()):
+                            self.assertEqual(coverage.main(args + ["--output", str(target)]), 0)
+                            self.assertEqual(coverage.main(args + ["--check", str(target)]), 0)
+                        self.assertEqual(report.read_bytes(), rendered)
+                        self.assertFalse(list(root.glob(".coverage-*")))
+                        if kind == "symlink":
+                            self.assertTrue(target.is_symlink())
+                        for path, data in original.items():
+                            self.assertEqual(path.read_bytes(), data)
+
 if __name__ == "__main__":
     unittest.main()
