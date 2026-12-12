@@ -7,10 +7,19 @@ from check_moffs_bytes import verify
 
 
 def forms():
-    return [{"id": f"fixture-{opcode:02x}", "iclass": "MOV", "patterns": [{
-        "literal_bytes": [f"0x{opcode:02x}"], "explicit_immediate_reads": [],
-        "moffs_bits_by_address_size": {"16": 16, "32": 32, "64": 64},
-    }]} for opcode in range(0xa0, 0xa4)]
+    rows = []
+    for opcode, width, store in ((0xa0, "b", False), (0xa1, "v", False),
+                                 (0xa2, "b", True), (0xa3, "v", True)):
+        reg_access, mem_access = ("r", "w") if store else ("w", "r")
+        reg = {"slot": "REG0", "expression": "XED_REG_AL" if width == "b" else "OrAX()",
+               "access": reg_access, "qualifiers": [reg_access, "IMPL"]}
+        mem = {"slot": "MEM0", "expression": "MEM0", "access": mem_access, "qualifiers": [mem_access, width]}
+        rows.append({"id": f"fixture-{opcode:02x}", "iclass": "MOV",
+                     "operands": [{"items": [mem, reg] if store else [reg, mem]}],
+                     "patterns": [{"literal_bytes": [f"0x{opcode:02x}"], "explicit_immediate_reads": [],
+                                   "tokens": [f"0x{opcode:02x}", "MEMDISPv()"],
+                                   "moffs_bits_by_address_size": {"16": 16, "32": 32, "64": 64}}]})
+    return rows
 
 
 class MoffsOracleTests(unittest.TestCase):
@@ -55,5 +64,44 @@ class MoffsOracleTests(unittest.TestCase):
                     catalog[-1]["patterns"][0][field] = bad
                     with patch("check_moffs_bytes.subprocess.run") as run:
                         with self.assertRaises(ValueError):
+                            verify(catalog)
+                        run.assert_not_called()
+
+    def test_token_width_mismatch_fails_before_assembler(self):
+        for tokens in ([], ["MODRM()"], ["OTHER_MEMDISPv()"]):
+            with self.subTest(tokens=tokens):
+                catalog = forms()
+                catalog[0]["patterns"][0]["tokens"] = tokens
+                with patch("check_moffs_bytes.subprocess.run") as run:
+                    with self.assertRaisesRegex(ValueError, "moffs token/width mismatch"):
+                        verify(catalog)
+                    run.assert_not_called()
+        catalog = forms()
+        catalog[0]["patterns"].append({
+            "tokens": ["MEMDISPv()"], "moffs_bits_by_address_size": None,
+        })
+        with patch("check_moffs_bytes.subprocess.run") as run:
+            with self.assertRaisesRegex(ValueError, "moffs token/width mismatch"):
+                verify(catalog)
+            run.assert_not_called()
+
+    def test_unrelated_token_without_width_is_ignored(self):
+        catalog = forms()
+        catalog[0]["patterns"].append({
+            "tokens": ["OTHER_MEMDISPv()"], "moffs_bits_by_address_size": None,
+        })
+        verify(catalog)
+
+
+    def test_each_opcode_rejects_the_other_three_operand_layouts(self):
+        for dest in range(4):
+            for src in range(4):
+                if src == dest:
+                    continue
+                with self.subTest(dest=dest, src=src):
+                    catalog = forms()
+                    catalog[dest]["operands"] = catalog[src]["operands"]
+                    with patch("check_moffs_bytes.subprocess.run") as run:
+                        with self.assertRaisesRegex(ValueError, "incorrect moffs data operands"):
                             verify(catalog)
                         run.assert_not_called()
