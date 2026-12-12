@@ -209,18 +209,22 @@ static void verify_gdt(SkrX64RunMode mode, int sidt, unsigned split, int present
     for (unsigned reg = 0; reg < sizeof state.registers / sizeof state.registers[0]; ++reg)
         if (!state.registers[reg]) state.registers[reg] = UINT64_C(0x123456789abcdef0) + reg;
 
+    const SkrX64SystemState legacy_before = state;
     const uint64_t legacy_entries[] = {CODE_VA, CODE_VA + SGDT_OFFSET};
     for (size_t index = 0; index < sizeof legacy_entries / sizeof legacy_entries[0]; ++index) {
         assert(skr_x64_run_machine_paged(&fixture.machine, &paging, 0, CODE_VA, sizeof guest_code,
                                         legacy_entries[index], state.registers, 8, mode, &result) ==
                SKR_X64_RUN_UNSUPPORTED_GUEST);
         assert(!result.instructions && result.guest_pc == legacy_entries[index]);
+        assert(same_descriptor_registers(&state, &legacy_before));
+        assert(!memcmp(result.machine.registers, legacy_before.registers, sizeof legacy_before.registers));
     }
 
     assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
     assert(result.instructions == 1 && state.rip == CODE_VA + SGDT_OFFSET);
     assert(state.gdtr_loaded && state.gdtr_base == GDT_BASE && state.gdtr_limit == GDT_LIMIT);
     assert(state.rflags == INITIAL_RFLAGS);
+    assert(same_descriptor_registers(&state, &legacy_before));
 
     const SkrX64SystemState registers_before = state;
     uint8_t before[2][PAGE_SIZE];
