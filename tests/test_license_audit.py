@@ -146,5 +146,47 @@ class LicenseAudit(unittest.TestCase):
             self.assertEqual(inventory(original), expected)
 
 
+    def test_inventory_author_identity_is_independent_of_mailmap(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, env=env).decode().strip()
+
+            def inventory():
+                return json.loads(subprocess.check_output(
+                    [sys.executable, str(AUDIT), "--ref", revision], cwd=root, env=env))
+
+            git("init", "-q")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "user.name", "Original")
+            git("config", "commit.gpgsign", "false")
+            (root / "source.txt").write_text("SPDX-License-Identifier: MIT\n", encoding="utf-8")
+            git("add", "--", "source.txt")
+            git("commit", "-qm", "original")
+            revision = git("rev-parse", "HEAD")
+            expected = inventory()
+            self.assertEqual(expected["files"][0]["git_authors"], ["Original <fixture@example.invalid>"])
+            mapping = "Mapped <mapped@example.invalid> Original <fixture@example.invalid>\n"
+            mailmap = root / ".mailmap"
+            mailmap.write_text(mapping, encoding="utf-8")
+            with self.subTest(source="untracked mailmap"):
+                self.assertEqual(git("log", "-1", "--format=%aN <%aE>", revision), "Mapped <mapped@example.invalid>")
+                self.assertEqual(inventory(), expected)
+            git("add", "--", ".mailmap")
+            git("commit", "-qm", "later mailmap")
+            with self.subTest(source="later tracked mailmap"):
+                self.assertEqual(inventory(), expected)
+            mailmap.unlink()
+            external = root / "external-map"
+            external.write_text(mapping, encoding="utf-8")
+            git("config", "mailmap.file", str(external))
+            with self.subTest(source="configured mailmap"):
+                self.assertEqual(git("log", "-1", "--format=%aN <%aE>", revision), "Mapped <mapped@example.invalid>")
+                self.assertEqual(inventory(), expected)
+
+
 if __name__ == "__main__":
     unittest.main()
