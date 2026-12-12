@@ -223,4 +223,47 @@ with tempfile.TemporaryDirectory() as tmp:
             assert src.read_bytes() == oversized and dst.read_bytes() == expected
             assert not fresh.exists()
         dst.unlink()
+# Adapt #213, #210 and #229 to exclusive creation: no existing name is writable.
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    src, dst, fresh = (root / name for name in ('raw.bin', 'existing.bin', 'fresh.bin'))
+    sentinel = b'prior image\x00\xff'
+    dst.write_bytes(sentinel)
+    def run(output):
+        return subprocess.run([sys.executable, spec.origin, str(src), str(output)],
+                              capture_output=True, text=True, timeout=10)
+    for bad, reason in (
+        (b'', 'expected an already linked raw BPMP first stage'),
+        (b'\x7fELF', 'expected an already linked raw BPMP first stage'),
+        (b'MZ', 'expected an already linked raw BPMP first stage'),
+        (bytes(16) + b'NRO0', 'expected an already linked raw BPMP first stage'),
+        (p, 'input already contains a blank V1 trailer'),
+    ):
+        src.write_bytes(bad)
+        for output in (dst, fresh):
+            refused = run(output)
+            assert refused.returncode == 2 and not refused.stdout, refused.stderr
+            assert refused.stderr.splitlines()[-1].endswith(': error: ' + reason), refused.stderr
+            assert src.read_bytes() == bad and dst.read_bytes() == sentinel
+            assert not fresh.exists()
+    src.write_bytes(raw)
+    if os.name == 'posix':
+        hard = root / 'hard-link'
+        symlink = root / 'output-link'
+        dangling = root / 'dangling-link'
+        os.link(src, hard)
+        symlink.symlink_to(dst.name)
+        dangling.symlink_to(fresh.name)
+        for output in (hard, symlink, dangling):
+            refused = run(output)
+            assert refused.returncode == 2 and not refused.stdout, refused.stderr
+            assert 'output already exists' in refused.stderr, refused.stderr
+            assert src.read_bytes() == hard.read_bytes() == raw
+            assert dst.read_bytes() == sentinel and not fresh.exists()
+            assert os.path.samefile(src, hard)
+            assert symlink.is_symlink() and os.readlink(symlink) == dst.name
+            assert dangling.is_symlink() and os.readlink(dangling) == fresh.name
+    ok = run(fresh)
+    assert ok.returncode == 0, ok.stderr
+    assert fresh.read_bytes() == p and src.read_bytes() == raw and dst.read_bytes() == sentinel
 print("Exoboot launcher packaging: PASS")
