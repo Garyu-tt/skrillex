@@ -302,4 +302,41 @@ if os.name == 'posix':
             assert fresh.read_bytes() == m.pack(raw) and not missing.exists()
             print(kind, 'PASS')
 
+# A FIFO created at the exclusive-open boundary must never become a writer.
+if os.name == 'posix' and hasattr(os, 'mkfifo'):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        source, target, fresh = (root / name for name in ('raw', 'pipe', 'fresh'))
+        source.write_bytes(raw)
+        real_open = Path.open
+        created = []
+        # Keep a nonblocking reader open so a regression cannot hang the test.
+        def competitor(path, mode, *args, **kwargs):
+            if path == target:
+                os.mkfifo(target)
+                created.append(target.lstat())
+                readers.append(os.open(target, os.O_RDONLY | os.O_NONBLOCK))
+            return real_open(path, mode, *args, **kwargs)
+        readers = []
+        try:
+            err = io.StringIO()
+            with patch.object(Path, 'open', competitor), patch.object(sys, 'argv', [spec.origin, str(source), str(target)]), redirect_stderr(err):
+                try:
+                    m.main()
+                except SystemExit as exc:
+                    assert exc.code == 2 and 'output already exists' in err.getvalue(), err.getvalue()
+                else:
+                    raise AssertionError('competing FIFO accepted')
+            assert len(created) == 1 and stat.S_ISFIFO(target.lstat().st_mode)
+            assert (target.lstat().st_dev, target.lstat().st_ino) == (created[0].st_dev, created[0].st_ino)
+            assert os.read(readers[0], len(m.pack(raw))) == b''
+            assert source.read_bytes() == raw
+            with patch.object(sys, 'argv', [spec.origin, str(source), str(fresh)]):
+                m.main()
+            assert fresh.read_bytes() == m.pack(raw)
+        finally:
+            for fd in readers:
+                os.close(fd)
+    print('competing FIFO PASS')
+
 print("Exoboot launcher packaging: PASS")
