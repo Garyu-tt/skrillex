@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Assemble architectural aliases independently of the emitter's bitfield
  * arithmetic. Order follows width, opcode, then count in scalar_literal_shifts. */
+.cpu cortex-a57
 .section .rodata
 .global skr_a57_shift_words
 .hidden skr_a57_shift_words
