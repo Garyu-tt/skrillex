@@ -68,6 +68,30 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_both_profiles_reject_normalized_archive_member_names(self):
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            self.assertEqual(verify(original, sha256(original), HEAD,
+                                    built_commit=BUILT, closed=closed), digest)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()}
+            for altered in sorted(files):
+                with self.subTest(closed=closed, altered=altered):
+                    stream = io.BytesIO()
+                    with zipfile.ZipFile(stream, "w") as bundle:
+                        for name, content in files.items():
+                            info = zipfile.ZipInfo(name)
+                            if name == altered:
+                                # Assign after construction: ZipInfo truncates NUL on init.
+                                info.filename = name + "\x00suffix"
+                            bundle.writestr(info, content)
+                    archive = stream.getvalue()
+                    with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+                        self.assertEqual(bundle.getinfo(altered).orig_filename,
+                                         altered + "\x00suffix")
+                    with self.assertRaisesRegex(ValueError, "unexpected or duplicate archive members"):
+                        verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=closed)
+
     def test_both_profiles_require_elf_header_and_no_program_table(self):
         for closed in (False, True):
             for ehsize, phoff, phnum in ((64, 0, 0), (0, 0, 0), (63, 0, 0),

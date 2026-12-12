@@ -156,7 +156,9 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
     with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
         infos = bundle.infolist()
         members = payloads | {"SHA256SUMS"}
-        if len(infos) != len(members) or {i.filename for i in infos} != members:
+        # ZipInfo.filename can normalize the original spelling (e.g. truncate at NUL).
+        if (len(infos) != len(members) or {i.orig_filename for i in infos} != members or
+                any(i.orig_filename != i.filename for i in infos)):
             raise ValueError("unexpected or duplicate archive members")
         if sum(i.file_size for i in infos) > MAX_CONTENTS:
             raise ValueError("archive contents exceed the diagnostic size limit")
