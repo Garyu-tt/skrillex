@@ -18,6 +18,9 @@ on:
       - 'tests/aarch64_emit_regression.c'
       - 'tests/usir_borrowed_noalloc.c'
       - 'tests/usir_freestanding_linux.c'
+      - 'tests/amd64_closed_native_linux.c'
+      - 'source/native_code.c'
+      - 'include/skrillex/native_code.h'
       - 'tools/verify_preos_archive.py'
       - 'tests/test_preos_archive_verifier.py'
       - 'include/skrillex/exoboot_handoff.h'
@@ -40,6 +43,9 @@ on:
       - 'tests/aarch64_emit_regression.c'
       - 'tests/usir_borrowed_noalloc.c'
       - 'tests/usir_freestanding_linux.c'
+      - 'tests/amd64_closed_native_linux.c'
+      - 'source/native_code.c'
+      - 'include/skrillex/native_code.h'
       - 'tools/verify_preos_archive.py'
       - 'tests/test_preos_archive_verifier.py'
       - 'include/skrillex/exoboot_handoff.h'
@@ -384,6 +390,12 @@ jobs:
             tests/usir_freestanding_linux.c "$closed" -o "$d/closed-witness"
           "$d/closed-witness"
           echo 'AMD64-only closed object with plain RAM helpers: Linux host witness PASS'
+
+          # Linux-only execution witness for the exact object just checked.
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -UNDEBUG -Iinclude \
+            tests/amd64_closed_native_linux.c source/native_code.c "$closed" \
+            -no-pie -o "$d/amd64-closed-native-linux"
+          "$d/amd64-closed-native-linux"
 
           evidence=$(mktemp -d "$RUNNER_TEMP/skrillex-preos-amd64-closed.XXXXXX")
           cp -- "$closed" "$evidence/skrillex-preos-amd64-closed.o"
