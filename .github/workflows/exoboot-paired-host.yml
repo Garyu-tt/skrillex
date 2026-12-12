@@ -144,6 +144,206 @@ jobs:
           if [[ "$EXPECTED_ARCH" == aarch64 ]]; then
             grep -Fxq 'EXOBOOT_NATIVE_AND_SKRILLEX_WITNESS_LINKED=1' "$out/witness-link-smoke.txt"
           fi
+          # A failed nm with empty stdout is not proof of an empty symbol list.
+          fault_dir=$(mktemp -d)
+          trap 'rm -rf -- "$fault_dir"' EXIT
+          # A single-object link must retain the witness, even when the
+          # input defines it in an executable section discarded by the layout.
+          bash tests/check_p0_witness_link.sh "$EXPECTED_ARCH" "$out/skrillex-preos-p0-witness.o" > "$fault_dir/single.log"
+          grep -Fxq 'P0 synthetic relocation closure (no launch): PASS' "$fault_dir/single.log"
+          cat > "$fault_dir/discarded.s" <<'ASM'
+          .text
+          .global retained_text
+          retained_text: .byte 0
+          .section .rodata
+          .byte 0
+          .section .note.GNU-stack,"x"
+          .global skr_exoboot_p0_witness_v2
+          skr_exoboot_p0_witness_v2: .byte 0
+          ASM
+          cc -c "$fault_dir/discarded.s" -o "$fault_dir/discarded.o"
+          nm --defined-only "$fault_dir/discarded.o" > "$fault_dir/discarded-symbols.txt"
+          grep -Eq '[[:space:]]T[[:space:]]+skr_exoboot_p0_witness_v2$' "$fault_dir/discarded-symbols.txt"
+          status=0
+          bash tests/check_p0_witness_link.sh "$EXPECTED_ARCH" "$fault_dir/discarded.o" > "$fault_dir/discarded.log" 2>&1 || status=$?
+          test "$status" -eq 1
+          if grep -Eq '^(P0_LINK_SMOKE_ARCH=|WITNESS_INPUT_SHA256=|P0 synthetic relocation closure .*: PASS)' "$fault_dir/discarded.log"; then
+            echo 'Unexpected qualification after witness was discarded' >&2
+            exit 1
+          fi
+          # A T symbol can survive in an executable but non-ALLOC section,
+          # or point one byte past the file-backed executable range.
+          cat > "$fault_dir/nonallocated.s" <<'ASM'
+          .text
+          .byte 0
+          .section .rodata
+          .byte 0
+          .section .witness_not_loaded,"x"
+          .global skr_exoboot_p0_witness_v2
+          skr_exoboot_p0_witness_v2: .byte 0
+          ASM
+          cat > "$fault_dir/at-end.s" <<'ASM'
+          .text
+          .byte 0
+          .global skr_exoboot_p0_witness_v2
+          skr_exoboot_p0_witness_v2:
+          .section .rodata
+          .byte 0
+          ASM
+          for bad in nonallocated at-end; do
+            cc -c "$fault_dir/$bad.s" -o "$fault_dir/$bad.o"
+            nm --defined-only "$fault_dir/$bad.o" > "$fault_dir/$bad-symbols.txt"
+            grep -Eq '[[:space:]]T[[:space:]]+skr_exoboot_p0_witness_v2$' "$fault_dir/$bad-symbols.txt"
+            status=0
+            bash tests/check_p0_witness_link.sh "$EXPECTED_ARCH" "$fault_dir/$bad.o" > "$fault_dir/$bad.log" 2>&1 || status=$?
+            test "$status" -eq 1
+            if grep -Eq '^(P0_LINK_SMOKE_ARCH=|WITNESS_INPUT_SHA256=|P0 synthetic relocation closure .*: PASS)' "$fault_dir/$bad.log"; then
+              echo "Unexpected qualification of nonloaded witness: $bad" >&2
+              exit 1
+            fi
+          done
+          # Receipt digests must be independent of the filename.
+          witness_digest=$(sha256sum < "$out/skrillex-preos-p0-witness.o" | awk '{print $1}')
+          for suffix in 'space path' 'back\slash' $'new\nline' $'end\n' $'end\n\n'; do
+            witness_copy="$fault_dir/witness.o-$suffix"
+            cp -- "$out/skrillex-preos-p0-witness.o" "$witness_copy"
+            if [[ "$suffix" == *$'\n' ]]; then
+              # A different file at the truncated path must never be selected.
+              printf 'not the requested witness\n' > "$fault_dir/witness.o-end"
+            fi
+            copies=()
+            if [[ "$EXPECTED_ARCH" == aarch64 ]]; then
+              native_copy="$fault_dir/native.o-$suffix"
+              cp -- "${native[0]}" "$native_copy"
+              if [[ "$suffix" == *$'\n' ]]; then
+                printf 'not the requested native control\n' > "$fault_dir/native.o-end"
+              fi
+              copies+=("$native_copy")
+              native_digest=$(sha256sum < "${native[0]}" | awk '{print $1}')
+            fi
+            bash tests/check_p0_witness_link.sh "$EXPECTED_ARCH" "$witness_copy" "${copies[@]}" > "$fault_dir/digest.log"
+            grep -Fxq "WITNESS_INPUT_SHA256=$witness_digest" "$fault_dir/digest.log"
+            grep -Fxq 'P0 synthetic relocation closure (no launch): PASS' "$fault_dir/digest.log"
+            if [[ "$EXPECTED_ARCH" == aarch64 ]]; then
+              grep -Fxq "EXOBOOT_NATIVE_INPUT_SHA256=$native_digest" "$fault_dir/digest.log"
+              grep -Fxq 'EXOBOOT_NATIVE_AND_SKRILLEX_WITNESS_LINKED=1' "$fault_dir/digest.log"
+            fi
+            printf 'receipt path case passed: %q\n' "$suffix"
+          done
+          # A successful link must attest the exact bytes passed to ld, not
+          # a later version of the caller's input path.
+          export REAL_LD
+          REAL_LD=$(command -v ld)
+          cat > "$fault_dir/ld" <<'WRAP'
+          #!/bin/bash
+          set -euo pipefail
+          "$REAL_LD" "$@"
+          printf 'different bytes\n' > "$P0_MUTATE_PATH"
+          WRAP
+          chmod +x "$fault_dir/ld"
+          mutations=(witness)
+          if [[ "$EXPECTED_ARCH" == aarch64 ]]; then mutations+=(native); fi
+          for mutation in "${mutations[@]}"; do
+            witness_copy="$fault_dir/snapshot-witness.o"
+            cp -- "$out/skrillex-preos-p0-witness.o" "$witness_copy"
+            copies=()
+            mutate_path="$witness_copy"
+            if [[ "$EXPECTED_ARCH" == aarch64 ]]; then
+              native_copy="$fault_dir/snapshot-native.o"
+              cp -- "${native[0]}" "$native_copy"
+              copies+=("$native_copy")
+              native_digest=$(sha256sum < "${native[0]}" | awk '{print $1}')
+              if [[ "$mutation" == native ]]; then mutate_path="$native_copy"; fi
+            fi
+            P0_MUTATE_PATH="$mutate_path" PATH="$fault_dir:$PATH" \
+              bash tests/check_p0_witness_link.sh "$EXPECTED_ARCH" "$witness_copy" "${copies[@]}" > "$fault_dir/snapshot.log"
+            grep -Fxq 'different bytes' "$mutate_path"
+            grep -Fxq "WITNESS_INPUT_SHA256=$witness_digest" "$fault_dir/snapshot.log"
+            grep -Fxq 'P0 synthetic relocation closure (no launch): PASS' "$fault_dir/snapshot.log"
+            if [[ "$EXPECTED_ARCH" == aarch64 ]]; then
+              grep -Fxq "EXOBOOT_NATIVE_INPUT_SHA256=$native_digest" "$fault_dir/snapshot.log"
+            fi
+          done
+          rm -- "$fault_dir/ld"
+          export REAL_NM=$(command -v nm)
+          cat > "$fault_dir/nm" <<'WRAP'
+          #!/bin/bash
+          if [[ "$1" == -u ]]; then
+            case "$NM_FAULT:${2##*/}" in
+              input:skrillex-preos-p0-witness.o|linked:layout-check-NOT-FIRMWARE.elf|native:p0-native-return.o) exit 19 ;;
+            esac
+          fi
+          exec "$REAL_NM" "$@"
+          WRAP
+          chmod +x "$fault_dir/nm"
+          faults=(input linked)
+          if [[ "$EXPECTED_ARCH" == aarch64 ]]; then faults+=(native); fi
+          for fault in "${faults[@]}"; do
+            status=0
+            NM_FAULT="$fault" PATH="$fault_dir:$PATH" bash tests/check_p0_witness_link.sh "$EXPECTED_ARCH" "$out/skrillex-preos-p0-witness.o" "${native[@]}" > "$fault_dir/result.log" 2>&1 || status=$?
+            test "$status" -eq 19
+            if grep -Eq 'EXOBOOT_NATIVE_AND_SKRILLEX_WITNESS_LINKED=1|P0 synthetic relocation closure \(no launch\): PASS' "$fault_dir/result.log"; then
+              echo "Unexpected success receipt after nm failure: $fault" >&2
+              exit 1
+            fi
+            printf 'P0 nm failure refused: %s\n' "$fault"
+          done
+      - name: Reject missing or malformed P0 input receipts
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/exoboot-paired-host"
+          native=()
+          indices=(1)
+          if [[ "$EXPECTED_ARCH" == aarch64 ]]; then
+            native+=("$out/p0-native-return.o")
+            indices+=(2)
+          fi
+          mock=$(mktemp -d)
+          trap 'rm -rf -- "$mock"' EXIT
+          export P0_REAL_SHA256SUM
+          P0_REAL_SHA256SUM=$(command -v sha256sum)
+          cat > "$mock/sha256sum" <<'WRAP'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          calls=$(<"$P0_MOCK_COUNT")
+          ((calls+=1))
+          printf '%d\n' "$calls" > "$P0_MOCK_COUNT"
+          if [[ "$calls" != "$P0_MOCK_AT" ]]; then
+            exec "$P0_REAL_SHA256SUM" "$@"
+          fi
+          case "$P0_MOCK_MODE" in
+            empty) exit 0 ;;
+            malformed) printf 'not-a-digest  -\n' ;;
+            truncated) printf '%063d  -\n' 0 ;;
+            multiline) printf '%064d  -\n%064d  -\n' 0 0 ;;
+            no-newline) printf '%064d  -' 0 ;;
+            extra-newline) printf '%064d  -\n\n' 0 ;;
+            nul) printf '%064d  -\0\n' 0 ;;
+            nul-no-newline) printf '%064d  -\0' 0 ;;
+            failure) exit 73 ;;
+            *) exit 97 ;;
+          esac
+          WRAP
+          chmod +x "$mock/sha256sum"
+          for at in "${indices[@]}"; do
+            for mode in empty malformed truncated multiline no-newline extra-newline nul nul-no-newline failure; do
+              printf '0\n' > "$mock/count"
+              status=0
+              P0_MOCK_COUNT="$mock/count" P0_MOCK_AT="$at" P0_MOCK_MODE="$mode" PATH="$mock:$PATH" \
+                bash tests/check_p0_witness_link.sh "$EXPECTED_ARCH" \
+                "$out/skrillex-preos-p0-witness.o" "${native[@]}" > "$mock/result.log" 2>&1 || status=$?
+              expected=1
+              if [[ "$mode" == failure ]]; then expected=73; fi
+              if [[ "$status" != "$expected" || $(<"$mock/count") != "$at" ]] ||
+                 grep -Eq '^(P0_LINK_SMOKE_ARCH=|WITNESS_INPUT_SHA256=|EXOBOOT_NATIVE_INPUT_SHA256=|EXOBOOT_NATIVE_AND_SKRILLEX_WITNESS_LINKED=|P0 synthetic relocation closure .*: PASS)' "$mock/result.log"; then
+                cat "$mock/result.log" >&2
+                printf 'Bad P0 digest test result: input=%s fault=%s status=%s\n' "$at" "$mode" "$status" >&2
+                exit 1
+              fi
+              printf 'P0 digest failure refused: input=%s fault=%s\n' "$at" "$mode"
+            done
+          done
       - name: Exercise optimized native boundary checks under UBSan
         shell: bash
         run: |
