@@ -447,6 +447,38 @@ static void verify_sidt_bases(Fixture *fixture, SkrX64RunMode mode) {
             verify_control_state(&before, &state);
         }
     }
+    /* RIP-relative and indexed SIB destinations, including the special
+     * mod=00 base field with REX.B and an extended no-base SIB index. */
+    static const struct {
+        uint8_t bytes[9];
+        size_t size;
+        uint64_t r12, r13;
+    } forms[] = {
+        {{0x0f, 0x01, 0x0d, 0x3a, 0x20, 0, 0}, 7, 0, 0},
+        {{0x41, 0x0f, 0x01, 0x0d, 0x39, 0x20, 0, 0}, 8, 0, 0},
+        {{0x43, 0x0f, 0x01, 0x4c, 0xa5, 0xf9}, 6, 2, DATA_VA + 128},
+        {{0x42, 0x0f, 0x01, 0x0c, 0x65, 0x81, 0, 0, 0}, 9, DATA_VA / 2, 0},
+    };
+    for (unsigned cpl = 0; cpl <= 3; cpl += 3) {
+        for (size_t i = 0; i < sizeof forms / sizeof forms[0]; ++i) {
+            memcpy(fixture->code + LOCKED_CPUID, forms[i].bytes, forms[i].size);
+            SkrX64SystemState state = initial_state(cpl, LOCKED_CPUID);
+            state.idtr_loaded = 1;
+            state.idtr_base = base;
+            state.idtr_limit = limit;
+            state.registers[12] = forms[i].r12;
+            state.registers[13] = forms[i].r13;
+            const SkrX64SystemState before = state;
+            SkrX64RunResult result;
+            memset(fixture->gdt + 128, 0xa5, sizeof expected);
+            assert(run(fixture, &full_paging, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+            assert(result.instructions == 1 && state.rip == before.rip + forms[i].size);
+            assert(!memcmp(fixture->gdt + 128, expected, sizeof expected));
+            assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+            verify_control_state(&before, &state);
+        }
+    }
+
 }
 
 static void verify_all(SkrX64RunMode mode) {
