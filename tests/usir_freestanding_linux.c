@@ -5,6 +5,7 @@
 #include "skrillex/exoboot_handoff.h"
 #endif
 #include "skrillex/x86_lift.h"
+#include "skrillex/x64_lift.h"
 #include <asm/unistd.h>
 #include <stdlib.h>
 #include <string.h>
@@ -52,7 +53,6 @@ void *memcpy(void *restrict out, const void *restrict in, size_t bytes) {
     return out;
 }
 
-#ifdef SKR_FREESTANDING_EXOBOOT_FIXTURE
 int memcmp(const void *left, const void *right, size_t size) {
     const unsigned char *a = left, *b = right;
     for (size_t i = 0; i < size; ++i)
@@ -60,6 +60,7 @@ int memcmp(const void *left, const void *right, size_t size) {
     return 0;
 }
 
+#ifdef SKR_FREESTANDING_EXOBOOT_FIXTURE
 /* Admit only the synthetic machine in this host test. The V1 slot is not
  * authentication, a firmware policy decision, or a request to open a file. */
 static int check_fixture_machine(void) {
@@ -140,6 +141,31 @@ int skr_test_freestanding_core(void) {
     if (skr_aarch64_emit_machine(&program, output, sizeof output, &emission) != SKR_AARCH64_EMIT_OK ||
         !emission.code_size || emission.code_size > sizeof output)
         return 14;
+    /* Fixed register-only AMD64 input; RET here is a result marker, not
+     * guest stack access. Preserve a high RIP, high halves and caller scratch. */
+    static const uint8_t guest64[] = {
+        0x48, 0xb8, 42, 0, 0, 0, 1, 0, 0, 0, /* movabs rax,0x10000002a */
+        0x48, 0x89, 0xc1,                     /* mov rcx,rax */
+        0x48, 0x01, 0xc8,                     /* add rax,rcx */
+        0xc3                                  /* ret/result marker */
+    };
+    const uint64_t start64 = UINT64_C(0x10000400000);
+    SkrX64LiftResult lift64;
+    UsirMachine machine64 = {0};
+    machine64.registers[4] = UINT64_C(0x102030405060708);
+    if (skr_x64_lift_block(guest64, sizeof guest64, start64, &program, &lift64) != USIR_STATUS_OK ||
+        lift64.end != SKR_X64_LIFT_RETURN || lift64.instruction_count != 4 ||
+        lift64.bytes_consumed != sizeof guest64 || lift64.fallthrough_pc != start64 + sizeof guest64)
+        return 20;
+    if (usir_execute_with_scratch(&program, &machine64, NULL, scratch, 49) != USIR_STATUS_OK ||
+        machine64.registers[0] != UINT64_C(0x200000054) ||
+        machine64.registers[1] != UINT64_C(0x10000002a) ||
+        machine64.registers[4] != UINT64_C(0x102030405060708) ||
+        !machine64.exited || machine64.exception || machine64.next_pc != start64 + sizeof guest64)
+        return 21;
+    if (skr_aarch64_emit_machine(&program, output, sizeof output, &emission) != SKR_AARCH64_EMIT_OK ||
+        !emission.code_size || emission.code_size > sizeof output)
+        return 22;
     usir_program_free(&program);
     return 0;
 }

@@ -8,9 +8,12 @@ on:
       - 'source/aarch64_emit.c'
       - 'source/usir.c'
       - 'source/x86_lift.c'
+      - 'source/x64_lift.c'
+      - 'source/x64_lift_internal.h'
       - 'include/skrillex/aarch64_emit.h'
       - 'include/skrillex/usir.h'
       - 'include/skrillex/x86_lift.h'
+      - 'include/skrillex/x64_lift.h'
       - 'tests/aarch64_emit_regression.c'
       - 'tests/usir_borrowed_noalloc.c'
       - 'tests/usir_freestanding_linux.c'
@@ -24,9 +27,12 @@ on:
       - 'source/aarch64_emit.c'
       - 'source/usir.c'
       - 'source/x86_lift.c'
+      - 'source/x64_lift.c'
+      - 'source/x64_lift_internal.h'
       - 'include/skrillex/aarch64_emit.h'
       - 'include/skrillex/usir.h'
       - 'include/skrillex/x86_lift.h'
+      - 'include/skrillex/x64_lift.h'
       - 'tests/aarch64_emit_regression.c'
       - 'tests/usir_borrowed_noalloc.c'
       - 'tests/usir_freestanding_linux.c'
@@ -102,7 +108,7 @@ jobs:
               -ffreestanding -fno-builtin -fno-stack-protector -fno-pie \
               -fdata-sections -ffunction-sections -nostdlib -static -no-pie \
               -Wl,--gc-sections,--no-undefined,-e,_start \
-              "$cp_root/tests/usir_freestanding_linux.c" "$cp_root/source/usir.c" "$cp_root/source/x86_lift.c" \
+              "$cp_root/tests/usir_freestanding_linux.c" "$cp_root/source/usir.c" "$cp_root/source/x86_lift.c" "$cp_root/source/x64_lift.c" \
               "$cp_root/source/aarch64_emit.c" -o "usir-freestanding-$case"
             nm -u "usir-freestanding-$case" > "undefined-$case.txt"
             test ! -s "undefined-$case.txt"
@@ -139,7 +145,8 @@ jobs:
             if [[ "$kind" == negative ]]; then control=(-DSKR_FREESTANDING_NEGATIVE=1); fi
             cc "${cflags[@]}" "${control[@]}" -nostdlib -static -no-pie \
               -Wl,--no-undefined,-e,_start "$root/tests/usir_freestanding_linux.c" \
-              usir.o "$root/source/x86_lift.c" "$root/source/aarch64_emit.c" \
+              usir.o "$root/source/x86_lift.c" "$root/source/x64_lift.c" \
+              "$root/source/aarch64_emit.c" \
               "$root/source/exoboot_handoff.c" -o core
             nm core > core.symbols
             if grep -Eq '[[:space:]](malloc|realloc|free)$' core.symbols; then
@@ -179,7 +186,7 @@ jobs:
           grep -Eq "Machine:[[:space:]]+${machine}$" bounded.header
           grep -Eq 'Entry point address:[[:space:]]+0x0$' bounded.header
           nm -g --defined-only "$bounded" > bounded.exports
-          for symbol in skr_x86_lift_block skr_aarch64_emit_machine skr_exoboot_machine_path usir_execute_with_scratch; do
+          for symbol in skr_x86_lift_block skr_x64_lift_block skr_aarch64_emit_machine skr_exoboot_machine_path usir_execute_with_scratch; do
             grep -Eq "[[:space:]]T[[:space:]]+${symbol}$" bounded.exports
           done
           nm -u "$bounded" | awk '{ print $NF }' | sort -u > bounded.undefined
@@ -196,6 +203,7 @@ jobs:
           cc "${flags[@]}" "${cpu[@]}" -c "$root/source/usir.c" -o usir-default.o
           cc -nostdlib -r -no-pie "$dir/build/preos/x86_lift.o" \
             "$dir/build/preos/aarch64_emit.o" "$dir/build/preos/exoboot_handoff.o" \
+            "$dir/build/preos/x64_lift.o" \
             usir-default.o -o default.o
           nm -u default.o | awk '{ print $NF }' | sort -u > default.undefined
           for symbol in malloc realloc free; do grep -Fx "$symbol" default.undefined; done
@@ -214,7 +222,7 @@ jobs:
               printf 'path\tspdx\tsha256\n'
               while IFS= read -r input; do
                 case "$input" in
-                  source/*.c|include/skrillex/*.h) ;;
+                  source/*.c|source/x64_lift_internal.h|include/skrillex/*.h) ;;
                   *) printf 'Unexpected source input: %s\n' "$input" >&2; exit 1 ;;
                 esac
                 git ls-files --error-unmatch -- "$input" >/dev/null
