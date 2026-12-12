@@ -302,4 +302,65 @@ if os.name == 'posix':
             assert fresh.read_bytes() == m.pack(raw) and not missing.exists()
             print(kind, 'PASS')
 
+# An input descriptor must be closed even if inspection, wrapping or reading fails.
+for phase in ('fstat', 'fdopen', 'read'):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        source, target, fresh = (root / name for name in ('raw', 'existing', 'fresh'))
+        source.write_bytes(raw)
+        target.write_bytes(b'recovery artifact')
+        for output in (target, fresh):
+            real_open, real_close = os.open, os.close
+            opened, closed = [], []
+            def capture_open(path, flags, *args, **kwargs):
+                fd = real_open(path, flags, *args, **kwargs)
+                opened.append(fd)
+                return fd
+            def capture_close(fd):
+                closed.append(fd)
+                return real_close(fd)
+            failure = OSError('injected input ' + phase + ' failure')
+            reader = MagicMock()
+            reader.__enter__.return_value.read.side_effect = failure
+            stderr = io.StringIO()
+            with patch.object(m.os, 'open', side_effect=capture_open), \
+                 patch.object(m.os, 'close', side_effect=capture_close), \
+                 patch.object(m.os, 'fstat', side_effect=failure if phase == 'fstat' else None,
+                              wraps=os.fstat), \
+                 patch.object(m.os, 'fdopen', side_effect=failure if phase == 'fdopen' else None,
+                              return_value=reader) as wrap, \
+                 patch.object(sys, 'argv', [spec.origin, str(source), str(output)]), redirect_stderr(stderr):
+                try:
+                    m.main()
+                except SystemExit as exc:
+                    assert exc.code == 2 and str(failure) in stderr.getvalue(), stderr.getvalue()
+                else:
+                    raise AssertionError('input failure accepted')
+            try:
+                assert len(opened) == 1 and closed == opened
+                try:
+                    os.fstat(opened[0])
+                except OSError:
+                    pass
+                else:
+                    raise AssertionError('descriptor remains open')
+            finally:
+                # Clean up even when a deliberately broken implementation leaks.
+                for fd in opened:
+                    if fd not in closed:
+                        real_close(fd)
+            if phase == 'fstat':
+                wrap.assert_not_called()
+            else:
+                wrap.assert_called_once_with(opened[0], 'rb', closefd=False)
+            if phase == 'read':
+                reader.__enter__.return_value.read.assert_called_once_with(m.MAX_PAYLOAD - len(m.SLOT) + 1)
+                reader.__exit__.assert_called_once()
+            assert source.read_bytes() == raw and target.read_bytes() == b'recovery artifact'
+            assert not fresh.exists()
+        with patch.object(sys, 'argv', [spec.origin, str(source), str(fresh)]):
+            m.main()
+        assert fresh.read_bytes() == m.pack(raw) and target.read_bytes() == b'recovery artifact'
+        print(phase, 'PASS')
+
 print("Exoboot launcher packaging: PASS")
