@@ -345,7 +345,26 @@ static uint32_t kernel_fixture_call(const char*name,const uint32_t*args,unsigned
  for(unsigned i=0;i<n;i++)write32(sp+4*i,args[i]);
  uint32_t token=kernel_export(name);assert(token&&api_call(token,1)==1&&!fault&&r[4]==sp+4*n);return r[0];
 }
+static void resource_capacity_fixture(void){
+ char raw[513],guard[514];
+ memset(raw,'a',255);raw[255]='/';memset(raw+256,'b',255);raw[511]=0;
+ const char*paths[]={"a","a/b","a\\b",raw};
+ const char*expected[]={"a","a/b","a/b",raw};
+ for(unsigned i=0;i<sizeof paths/sizeof paths[0];i++){
+  unsigned need=(unsigned)strlen(expected[i])+1;
+  for(unsigned cap=0;cap<=need+1;cap++){
+   memset(guard,0x5a,sizeof guard);
+   assert(resource_path(paths[i],guard+1,cap)==(cap>=need));
+   if(cap>=need)assert(!strcmp(guard+1,expected[i]));
+   assert(guard[0]==0x5a);
+   for(unsigned j=cap+1;j<sizeof guard;j++)assert(guard[j]==0x5a);
+  }
+ }
+ raw[511]='b';raw[512]=0;
+ assert(!resource_path(raw,guard+1,512));
+}
 static void file_fixture(void){
+ resource_capacity_fixture();
  char path[512];
  assert(resource_path("models\\gta3.img",path,sizeof path)&&!strcmp(path,"models/gta3.img"));
  assert(resource_path("C:\\games\\Grand Theft Auto San Andreas\\data\\gta.dat",path,sizeof path)&&!strcmp(path,"data/gta.dat"));
