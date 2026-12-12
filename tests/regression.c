@@ -3,6 +3,39 @@
 #include "../source/main.c"
 #undef main
 #include <assert.h>
+/* Jcc uses the address after the entire instruction, not the opcode address.
+ * Truth table indexed by CF,ZF,SF,OF,PF (low to high); AF/DF are irrelevant. */
+static void jcc_displacement_matrix(void){
+ static const uint32_t taken[16]={
+  0xff00ff00u,0x00ff00ffu,0xaaaaaaaau,0x55555555u,
+  0xccccccccu,0x33333333u,0xeeeeeeeeu,0x11111111u,
+  0xf0f0f0f0u,0x0f0f0f0fu,0xffff0000u,0x0000ffffu,
+  0x0ff00ff0u,0xf00ff00fu,0xcffccffcu,0x30033003u
+ };
+ uint8_t program[1024]={0};
+ uint32_t saved[8];
+ base=0x400000;size=sizeof program;image=program;steps=128;
+ for(unsigned i=0;i<8;i++)saved[i]=0x12345678u+i;
+ for(unsigned cc=0;cc<16;cc++)for(unsigned f=0;f<128;f++)
+ for(unsigned near=0;near<2;near++)for(int direction=-1;direction<=1;direction++){
+  unsigned len=near?6:2, before=steps;
+  int displacement=direction*(near?257:127);
+  uint32_t encoded=(uint32_t)displacement;
+  memset(program+512,0,6);
+  program[512]=(uint8_t)((near?0x0f:0x70+cc));
+  if(near)program[513]=(uint8_t)(0x80+cc);
+  for(unsigned i=0;i<(near?4u:1u);i++)program[512+len-(near?4u:1u)+i]=(uint8_t)(encoded>>(8*i));
+  ip=base+512;fault=0;memcpy(r,saved,sizeof saved);
+  cflag=f&1;zflag=(f>>1)&1;sflag=(f>>2)&1;oflag=(f>>3)&1;
+  pflag=(f>>4)&1;aflag=(f>>5)&1;dflag=(f>>6)&1;
+  uint32_t expected=ip+len;
+  if((taken[cc]>>(f&31))&1u)expected+=(uint32_t)displacement;
+  assert(step()&&!fault&&ip==expected&&steps==before+1);
+  assert(memcmp(r,saved,sizeof saved)==0);
+  assert((cflag|(zflag<<1)|(sflag<<2)|(oflag<<3)|(pflag<<4)|(aflag<<5)|(dflag<<6))==f);
+ }
+ image=NULL;size=0;steps=0;trace_count=0;
+}
 static void instruction_fixture(void) {
  static const uint8_t program[]={
   0xb8,0x81,0x80,0x34,0x12, /* mov eax,12348081h */
@@ -617,4 +650,4 @@ static void d3d_fixture(void){
  assert(d3d_fixture_call(com_token(dev,2),(uint32_t[]){dev},1)==0&&!color_buffer&&!depth_buffer&&!d3d_root.refs);
  d3d_cleanup();free(image);free(stack);free(heap);image=stack=heap=NULL;size=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());jcc_displacement_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
