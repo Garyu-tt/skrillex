@@ -263,4 +263,43 @@ for kind in ('regular', 'hardlink', 'symlink') if os.name == 'posix' else ('regu
         assert fresh.read_bytes() == m.pack(raw)
         assert target.read_bytes() == b'competing recovery artifact'
 
+# A dangling link introduced after resolution must not create its missing target.
+if os.name == 'posix':
+    for kind in ('dangling-link', 'directory'):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source, target, missing, fresh = (root / name for name in ('raw', 'target', 'missing', 'fresh'))
+            source.write_bytes(raw)
+            real_open = Path.open
+            attempts = []
+            def competitor(path, mode, *args, **kwargs):
+                if path == target:
+                    attempts.append(mode)
+                    assert not os.path.lexists(target)
+                    if kind == 'dangling-link':
+                        target.symlink_to(missing.name)
+                    else:
+                        target.mkdir()
+                        with real_open(target / 'marker', 'xb') as marker:
+                            marker.write(b'competing directory content')
+                return real_open(path, mode, *args, **kwargs)
+            err = io.StringIO()
+            with patch.object(Path, 'open', competitor), patch.object(sys, 'argv', [spec.origin, str(source), str(target)]), redirect_stderr(err):
+                try:
+                    m.main()
+                except SystemExit as exc:
+                    assert exc.code == 2 and 'output already exists' in err.getvalue(), err.getvalue()
+                else:
+                    raise AssertionError('competing output accepted')
+            assert attempts == ['xb'] and not missing.exists() and source.read_bytes() == raw
+            if kind == 'dangling-link':
+                assert target.is_symlink() and os.readlink(target) == missing.name
+            else:
+                assert target.is_dir() and list(target.iterdir()) == [target / 'marker']
+                assert (target / 'marker').read_bytes() == b'competing directory content'
+            with patch.object(sys, 'argv', [spec.origin, str(source), str(fresh)]):
+                m.main()
+            assert fresh.read_bytes() == m.pack(raw) and not missing.exists()
+            print(kind, 'PASS')
+
 print("Exoboot launcher packaging: PASS")
