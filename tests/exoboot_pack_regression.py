@@ -223,4 +223,33 @@ with tempfile.TemporaryDirectory() as tmp:
             assert src.read_bytes() == oversized and dst.read_bytes() == expected
             assert not fresh.exists()
         dst.unlink()
+# Port #213's semantic refusals to exclusive creation; size cases already covered.
+with tempfile.TemporaryDirectory() as tmp:
+    src = Path(tmp) / "invalid.bin"
+    dst = Path(tmp) / "existing.bin"
+    absent = Path(tmp) / "absent.bin"
+    sentinel = b"previous output\x00\xff"
+    for bad, reason in (
+        (b"", "expected an already linked raw BPMP first stage"),
+        (b"\x7fELF", "expected an already linked raw BPMP first stage"),
+        (b"MZ", "expected an already linked raw BPMP first stage"),
+        (bytes(16)+b"NRO0", "expected an already linked raw BPMP first stage"),
+        (p, "input already contains a blank V1 trailer"),
+    ):
+        src.write_bytes(bad)
+        dst.write_bytes(sentinel)
+        for output in (dst, absent):
+            rejected = subprocess.run([sys.executable, spec.origin, str(src), str(output)],
+                                      capture_output=True, text=True, timeout=10)
+            assert rejected.returncode == 2, rejected.stderr
+            assert rejected.stdout == ""
+            assert rejected.stderr.splitlines()[-1].endswith(": error: " + reason), rejected.stderr
+            assert src.read_bytes() == bad
+            assert dst.read_bytes() == sentinel
+            assert not absent.exists()
+    src.write_bytes(raw)
+    ok = subprocess.run([sys.executable, spec.origin, str(src), str(absent)],
+                        capture_output=True, text=True, timeout=10)
+    assert ok.returncode == 0, ok.stderr
+    assert absent.read_bytes() == p and src.read_bytes() == raw and dst.read_bytes() == sentinel
 print("Exoboot launcher packaging: PASS")
