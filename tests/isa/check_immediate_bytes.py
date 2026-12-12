@@ -24,6 +24,16 @@ def verify(forms):
         if identity in by_id:
             raise ValueError("duplicate catalog form ID")
         by_id[identity] = form
+    # Validate the complete width index, including alternatives and sizes that
+    # the finite assembler fixture does not exercise. Fail before emitting evidence.
+    for identity, form in by_id.items():
+        for pattern in form["patterns"]:
+            for read in pattern["explicit_immediate_reads"]:
+                widths = read["bits_by_operand_size"]
+                if (type(widths) is not dict or set(widths) != {"16", "32", "64"}
+                        or any(type(width) is not int or width not in (8, 16, 32, 64)
+                               for width in widths.values())):
+                    raise ValueError(f"{identity}: invalid encoded immediate width map: {widths!r}")
     # Instruction head bytes and source immediates are independent of the
     # importer. Values exercise the high bytes so padding cannot hide a mismatch.
     with tempfile.TemporaryDirectory() as directory:
