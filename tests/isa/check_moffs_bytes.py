@@ -19,9 +19,12 @@ def verify(forms):
             widths = pattern["moffs_bits_by_address_size"]
             if widths is None:
                 continue
-            opcode, = pattern["literal_bytes"]
-            key = int(opcode, 16)
-            if form["iclass"] != "MOV" or key in offsets or pattern["explicit_immediate_reads"]:
+            literals = pattern["literal_bytes"]
+            if (not isinstance(literals, list) or len(literals) != 1
+                    or not isinstance(literals[0], str)):
+                raise ValueError(f"{identity}: invalid moffs literal bytes")
+            key = int(literals[0], 16)
+            if form["iclass"] != "MOV" or key in offsets or pattern["explicit_immediate_reads"] != []:
                 raise ValueError(f"unexpected moffs pattern {form['id']}")
             if (not isinstance(widths, dict) or set(widths) != {"16", "32", "64"}
                     or any(type(widths[k]) is not int or widths[k] != int(k) for k in widths)):
