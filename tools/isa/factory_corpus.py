@@ -85,6 +85,9 @@ int main(void) {
         if (skr_aarch64_emit_machine(&program,bytes,sizeof bytes,&emit)!=SKR_AARCH64_EMIT_OK) {
             fprintf(stderr,"emit: %s\\n",cases[i].name); usir_program_free(&program); return 1;
         }
+        if (!emit.code_size || emit.code_size>sizeof bytes || emit.code_size%4) {
+            fprintf(stderr,"invalid emitted code size: %s\\n",cases[i].name); usir_program_free(&program); return 1;
+        }
 #if defined(__aarch64__) && defined(__linux__)
         UsirMachine generated=initial; SkrNativeCodeResult run;
         if (skr_native_code_execute_machine(bytes,emit.code_size,&generated,&run)!=SKR_NATIVE_CODE_OK ||
