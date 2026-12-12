@@ -819,9 +819,6 @@ static void rep_scas_restart_fixture(void){
  }
  free(stack);image=stack=NULL;size=0;fault=0;
 }
-/* DA/DE /6 and /7: signed integer division and reverse division.
- * The binary64 reference model refuses zero divisors instead of delivering
- * architectural x87 exceptions. Seed success and read-fault cases separately. */
 static void x87_extract_fixture(void){
  uint8_t code[]={0xd9,0xf4};image=code;base=0x400000;size=sizeof code;
  for(int e=-1074;e<=1023;e++)for(unsigned neg=0;neg<2;neg++)
@@ -851,6 +848,28 @@ static void x87_extract_fixture(void){
  image=NULL;size=0;fault=0;
 }
 
+static void x87_extract_sparse_fixture(void){
+ uint8_t code[]={0xf4};image=code;base=0x400000;size=sizeof code;
+ const unsigned statuses[]={0,0x0200,0x45ff,0x47ff};
+ const unsigned controls[]={0x37f,0x77f,0xb7f,0xf7f};
+ for(unsigned top=0;top<8;top++)for(unsigned mask=0;mask<256;mask++)
+ for(unsigned seed=0;seed<4;seed++)for(unsigned neg=0;neg<2;neg++){
+  unsigned next=(top+7)&7, status=statuses[seed], control=controls[seed];
+  double expected[8];for(unsigned i=0;i<8;i++)expected[i]=100.0+i;
+  expected[top]=neg?-12.0:12.0;
+  memcpy(fp,expected,sizeof expected);fp_top=top;fp_mask=mask;
+  fp_status=status;fp_control=control;ip=base;fault=0;
+  int ok=(mask&(1u<<top))&&!(mask&(1u<<next));
+  if(ok){expected[top]=3.0;expected[next]=neg?-1.5:1.5;}
+  assert(fp_step(0xd9,0)==ok&&!fault&&ip==base+1);
+  assert(!memcmp(fp,expected,sizeof expected));
+  assert(fp_top==(ok?next:top)&&fp_mask==(ok?mask|(1u<<next):mask));
+  assert(fp_status==(ok?status&~0x0200u:status)&&fp_control==control);
+ }
+ memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
+ image=NULL;size=0;fault=0;
+}
+
 static void x87_sign_fixture(void){
  const uint64_t sign=UINT64_C(1)<<63;
  const uint64_t magnitudes[]={0,1,UINT64_C(0x3ff0000000000000),UINT64_C(0x7fefffffffffffff),
@@ -875,6 +894,9 @@ static void x87_sign_fixture(void){
  image=NULL;size=0;fault=0;
 }
 
+/* DA/DE /6 and /7: signed integer division and reverse division.
+ * The binary64 reference model refuses zero divisors instead of delivering
+ * architectural x87 exceptions. Seed success and read-fault cases separately. */
 static void x87_fidiv_memory_fixture(void){
  uint8_t code[12];image=code;base=0x400000;size=sizeof code;
  const int32_t divisors[]={-32768,-2,-1,0,1,2,32767,INT32_MIN,INT32_MAX};
@@ -904,4 +926,4 @@ static void x87_fidiv_memory_fixture(void){
  memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
  memset(r,0,sizeof r);image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_extract_fixture();x87_sign_fixture();x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_extract_fixture();x87_extract_sparse_fixture();x87_sign_fixture();x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
