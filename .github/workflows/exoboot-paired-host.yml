@@ -56,7 +56,7 @@ jobs:
           - runner: ubuntu-24.04-arm
             arch: aarch64
     env:
-      EXOBOOT_SHA: 1520b2851e930e179a54f259e20729e725a08e1f
+      EXOBOOT_SHA: dd1edbb7f5e5dfbb42e61124478affe17ffb26da
       EXPECTED_ARCH: ${{ matrix.arch }}
       SKRILLEX_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
@@ -111,7 +111,12 @@ jobs:
           readelf -h "$out/skrillex-preos-p0-witness.o" > "$out/witness-elf.txt"
           grep -Eq 'Type:[[:space:]]+REL ' "$out/witness-elf.txt"
           grep -Eq 'Entry point address:[[:space:]]+0x0$' "$out/witness-elf.txt"
-          cc "${opts[@]}" -no-pie tests/exoboot_p0_witness_linux.c source/native_code.c \
+          arm_control=()
+          if [[ "$EXPECTED_ARCH" == aarch64 ]]; then
+            arm_control+=(_exoboot/exoboot/arch/aarch64/p0_native_return.S)
+          fi
+          cc "${opts[@]}" -DSKR_P0_PAIRED_LAYOUT -I_exoboot/exoboot/core -no-pie \
+            tests/exoboot_p0_witness_linux.c source/native_code.c "${arm_control[@]}" \
             "$out/skrillex-preos-p0-witness.o" -o "$out/p0-witness-NOT-FIRMWARE"
           "$out/p0-witness-NOT-FIRMWARE" | tee "$out/freestanding-result.log"
           {
