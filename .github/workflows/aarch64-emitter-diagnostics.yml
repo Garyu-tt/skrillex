@@ -7,6 +7,7 @@ on:
       - 'Makefile'
       - 'source/aarch64_emit.c'
       - 'source/usir.c'
+      - 'source/preos_memory.c'
       - 'source/x86_lift.c'
       - 'source/x64_lift.c'
       - 'source/x64_lift_internal.h'
@@ -28,6 +29,7 @@ on:
       - 'Makefile'
       - 'source/aarch64_emit.c'
       - 'source/usir.c'
+      - 'source/preos_memory.c'
       - 'source/x86_lift.c'
       - 'source/x64_lift.c'
       - 'source/x64_lift_internal.h'
@@ -353,6 +355,30 @@ jobs:
             sha256sum --strict --check SHA256SUMS
           )
           printf 'evidence_path=%s\n' "$evidence" >> "$GITHUB_OUTPUT"
+
+      - name: Link AMD64-only core with optional plain RAM helpers
+        shell: bash
+        run: |
+          set -euo pipefail
+          d=$(mktemp -d)
+          trap 'rm -rf -- "$d"' EXIT
+          cpu=
+          if [[ "$(uname -m)" == aarch64 ]]; then cpu=-mcpu=cortex-a57; fi
+          closed="$d/build/skrillex-preos-amd64-closed.o"
+          make -s BUILD_DIR="$d/build" PREOS_ARCH_FLAGS="$cpu" "$closed"
+          readelf -hW "$closed" > "$d/header"
+          grep -Eq 'Type:[[:space:]]+REL[[:space:]]' "$d/header"
+          grep -Eq 'Entry point address:[[:space:]]+0x0$' "$d/header"
+          nm -u "$closed" > "$d/undefined"
+          test ! -s "$d/undefined"
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Iinclude \
+            -ffreestanding -fno-builtin -fno-stack-protector -fno-pie \
+            -DSKR_USIR_NO_HEAP=1 -DSKR_FREESTANDING_EXOBOOT_FIXTURE=1 \
+            -DSKR_FREESTANDING_AMD64_ONLY=1 -DSKR_FREESTANDING_OBJECT_MEMORY=1 \
+            -nostdlib -static -no-pie -Wl,--no-undefined,-e,_start \
+            tests/usir_freestanding_linux.c "$closed" -o "$d/closed-witness"
+          "$d/closed-witness"
+          echo 'AMD64-only closed object with plain RAM helpers: Linux host witness PASS'
 
       - name: Upload A57 link evidence (not firmware)
         if: matrix.arch == 'aarch64'

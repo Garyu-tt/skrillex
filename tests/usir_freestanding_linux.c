@@ -48,6 +48,10 @@ void *realloc(void *ptr, size_t bytes) {
 void free(void *ptr) { (void)ptr; skr_test_exit(86); }
 #endif
 
+#if defined(SKR_FREESTANDING_OBJECT_MEMORY) && !defined(SKR_FREESTANDING_AMD64_ONLY)
+#error "Object memory test requires the AMD64-only witness"
+#endif
+#ifndef SKR_FREESTANDING_OBJECT_MEMORY
 void *memset(void *out, int byte, size_t bytes) {
     unsigned char *p = out;
     for (size_t i = 0; i < bytes; ++i) p[i] = (unsigned char)byte;
@@ -66,6 +70,23 @@ int memcmp(const void *left, const void *right, size_t size) {
         if (a[i] != b[i]) return (int)a[i] - (int)b[i];
     return 0;
 }
+
+#else
+static int check_object_memory(void) {
+    const unsigned char source[] = {0, 0xfe, 0x7f, 0x80};
+    unsigned char destination[6];
+    const unsigned char smaller = 0x7f;
+    if (memset(destination, 0x1a5, sizeof destination) != destination ||
+        memcpy(destination + 1, source, sizeof source) != destination + 1 ||
+        memcmp(destination + 1, source, sizeof source) || destination[0] != 0xa5 ||
+        destination[5] != 0xa5 || memcmp(destination + 4, &smaller, 1) <= 0 ||
+        memcmp(&smaller, destination + 4, 1) >= 0)
+        return 0;
+    return memcpy(destination, source, 0) == destination &&
+           memset(destination, 0, 0) == destination &&
+           !memcmp(destination, source, 0) && destination[0] == 0xa5;
+}
+#endif
 
 #ifdef SKR_FREESTANDING_EXOBOOT_FIXTURE
 /* Admit only the synthetic machine in this host test. The V1 slot is not
@@ -95,6 +116,9 @@ static int check_fixture_machine(void) {
 #endif
 
 int skr_test_freestanding_core(void) {
+#ifdef SKR_FREESTANDING_OBJECT_MEMORY
+    if (!check_object_memory()) return 23;
+#endif
 #ifdef SKR_FREESTANDING_EXOBOOT_FIXTURE
     if (!check_fixture_machine()) return 19;
 #endif

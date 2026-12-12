@@ -455,4 +455,8 @@ $(BUILD_DIR)/skrillex-preos-core.o: $(PREOS_CORE_OBJECTS)
 $(BUILD_DIR)/skrillex-preos-amd64-core.o: $(PREOS_AMD64_CORE_OBJECTS)
 	$(PREOS_CC) -nostdlib -r -no-pie -o "$@" $^
 
--include $(PREOS_CORE_OBJECTS:.o=.d)
+# Optional closed diagnostic link, never used for the ordinary archive or firmware.
+$(BUILD_DIR)/skrillex-preos-amd64-closed.o: $(BUILD_DIR)/skrillex-preos-amd64-core.o $(BUILD_DIR)/preos/preos_memory.o
+	$(PREOS_CC) -nostdlib -r -no-pie -o "$@" $^
+
+-include $(PREOS_CORE_OBJECTS:.o=.d) $(BUILD_DIR)/preos/preos_memory.d
