@@ -363,4 +363,38 @@ for phase in ('fstat', 'fdopen', 'read'):
         assert fresh.read_bytes() == m.pack(raw) and target.read_bytes() == b'recovery artifact'
         print(phase, 'PASS')
 
+
+# A close error after reading valid input must prevent packing and publication.
+# Inject the error only after a real close, so no descriptor is leaked by the test.
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    source, target, fresh = (root / name for name in ('raw', 'existing', 'fresh'))
+    source.write_bytes(raw)
+    target.write_bytes(b'recovery artifact')
+    for output in (target, fresh):
+        real_close = os.close
+        closed = []
+        def fail_after_close(fd):
+            real_close(fd)
+            closed.append(fd)
+            raise OSError('injected input close failure')
+        stderr = io.StringIO()
+        with patch.object(m.os, 'close', side_effect=fail_after_close), \
+             patch.object(m, 'pack', wraps=m.pack) as packing, \
+             patch.object(sys, 'argv', [spec.origin, str(source), str(output)]), redirect_stderr(stderr):
+            try:
+                m.main()
+            except SystemExit as exc:
+                assert exc.code == 2 and 'injected input close failure' in stderr.getvalue()
+            else:
+                raise AssertionError('input close failure accepted')
+            packing.assert_not_called()
+        assert len(closed) == 1
+        assert source.read_bytes() == raw and target.read_bytes() == b'recovery artifact'
+        assert not fresh.exists()
+    with patch.object(sys, 'argv', [spec.origin, str(source), str(fresh)]):
+        m.main()
+    assert fresh.read_bytes() == m.pack(raw) and target.read_bytes() == b'recovery artifact'
+    print('input close failure and retry: PASS')
+
 print("Exoboot launcher packaging: PASS")
