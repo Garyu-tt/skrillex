@@ -129,11 +129,18 @@ jobs:
           graph_flags=("${arch[@]}" -fno-partial-inlining -fstack-usage -fcallgraph-info=su)
           make -j2 BUILD_DIR="$graph_dir" PREOS_ARCH_FLAGS="${graph_flags[*]}" \
             "$graph_dir/skrillex-preos-p0-witness.o"
+          graph_compiler=$(cc -dumpfullversion -dumpversion)
+          graph_digest=$(sha256sum < "$graph_dir/skrillex-preos-p0-witness.o")
+          normal_digest=$(sha256sum < "$out/skrillex-preos-p0-witness.o")
+          graph_digest=${graph_digest%% *}
+          normal_digest=${normal_digest%% *}
+          [[ -n "$graph_compiler" && "$graph_digest" =~ ^[0-9a-f]{64}$ &&
+             "$normal_digest" =~ ^[0-9a-f]{64}$ ]]
           {
             printf 'V2_GRAPH_COMPILER=%s\nV2_GRAPH_ARCH=%s\nV2_GRAPH_FLAGS=%s\n' \
-              "$(cc -dumpfullversion -dumpversion)" "$EXPECTED_ARCH" "${graph_flags[*]}"
-            printf 'V2_GRAPH_PROFILE_SHA256=%s\n' "$(sha256sum < "$graph_dir/skrillex-preos-p0-witness.o" | awk '{print $1}')"
-            printf 'V2_NORMAL_WITNESS_SHA256=%s\n' "$(sha256sum < "$out/skrillex-preos-p0-witness.o" | awk '{print $1}')"
+              "$graph_compiler" "$EXPECTED_ARCH" "${graph_flags[*]}"
+            printf 'V2_GRAPH_PROFILE_SHA256=%s\n' "$graph_digest"
+            printf 'V2_NORMAL_WITNESS_SHA256=%s\n' "$normal_digest"
             python3 tests/report_p0_compiler_frames.py "$graph_dir"/preos/*.ci
           } | tee "$out/witness-compiler-frames.txt"
           witness_unresolved=$(nm -u "$out/skrillex-preos-p0-witness.o")
