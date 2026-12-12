@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Regress malformed moffs metadata before invoking an assembler."""
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from check_moffs_bytes import verify
@@ -140,3 +141,27 @@ class MoffsOracleTests(unittest.TestCase):
             pattern["tokens"][0] = "0x" + pattern["tokens"][0][2:].upper()
             pattern["literal_bytes"][0] = pattern["literal_bytes"][0].upper()
         verify(catalog)
+
+    def test_real_assembler_byte_mismatch_fails_at_first_and_last_case(self):
+        original_read = Path.read_bytes
+        for fail_at in (1, 40):
+            for mutation in ("flip", "truncate", "append"):
+                with self.subTest(fail_at=fail_at, mutation=mutation):
+                    reads = []
+                    def read_bytes(path):
+                        data = original_read(path)
+                        self.assertEqual(path.name, "case.bin")
+                        reads.append(data)
+                        if len(reads) != fail_at:
+                            return data
+                        self.assertTrue(data)
+                        if mutation == "flip":
+                            return data[:-1] + bytes([data[-1] ^ 1])
+                        if mutation == "truncate":
+                            return data[:-1]
+                        return data + b"\x00"
+                    with patch.object(Path, "read_bytes", read_bytes):
+                        with self.assertRaisesRegex(ValueError, "expected [0-9a-f]+"):
+                            verify(forms())
+                    self.assertEqual(len(reads), fail_at)
+        verify(forms())
