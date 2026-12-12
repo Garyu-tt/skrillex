@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import itertools
 import json
 from pathlib import Path
 import shutil
@@ -119,6 +120,49 @@ class XedParserTests(unittest.TestCase):
                 self.assertEqual(mod in domains["MOD"] and reg in domains["REG"] and
                                  rm in domains["RM"], expected(mod, reg, rm))
         self.assertIsNone(normalize_record(self.records[1], REVISION)["patterns"][0]["modrm_domains"])
+
+    def test_modrm_domains_require_explicit_mod_capture_per_alternative(self):
+        all_values = {"MOD": list(range(4)), "REG": list(range(8)), "RM": list(range(8))}
+        cases = [
+            ("0x0F 0xC0", None),
+            ("0x0F 0xC0 MOD=3", None),
+            ("0x0F 0xC0 REG[0b101] RM[0b100]", None),
+            ("0x0F 0xC0 MOD!=3 REG=2 RM!=4", None),
+            ("0x0F 0xC0 MOD[mm]", all_values),
+            ("0x0F 0xC0 MOD[mm] MOD=3", {**all_values, "MOD": [3]}),
+            ("0x0F 0xC0 MOD[mm] REG[0b101] RM[0b100]", {**all_values, "REG": [5], "RM": [4]}),
+            ("0x0F 0xC0 MOD[mm] MOD!=3 REG=2 RM!=4", {"MOD": [0, 1, 2], "REG": [2], "RM": [0, 1, 2, 3, 5, 6, 7]}),
+        ]
+        for ordered in (cases, list(reversed(cases))):
+            source = "{\nICLASS: CAPTURE_MATRIX\n" + "".join(
+                "PATTERN: " + pattern + "\n" for pattern, _ in ordered
+            ) + "}\n"
+            form = normalize_record(parse_records(source, "capture.txt")[0], REVISION)
+            self.assertEqual(
+                [alternative["modrm_domains"] for alternative in form["patterns"]],
+                [expected for _, expected in ordered],
+            )
+
+    def test_modrm_intersections_are_order_independent(self):
+        cases = [
+            (("MOD[mm]", "MOD=3", "MOD!=3"), {"MOD": [], "REG": list(range(8)), "RM": list(range(8))}),
+            (("MOD[mm]", "REG[1-5]", "REG!=2", "REG!=4"), {"MOD": list(range(4)), "REG": [1, 3, 5], "RM": list(range(8))}),
+            (("MOD[mm]", "RM[0b101]", "RM=4"), {"MOD": list(range(4)), "REG": list(range(8)), "RM": []}),
+            (("MOD[mm]", "MOD!=3", "MOD[0-1]"), {"MOD": [0, 1], "REG": list(range(8)), "RM": list(range(8))}),
+        ]
+        for tokens, expected in cases:
+            for ordered in itertools.permutations(tokens):
+                with self.subTest(tokens=ordered):
+                    source = "{\nICLASS: INTERSECTION\nPATTERN: 0x00 " + " ".join(ordered) + "\n}\n"
+                    form = normalize_record(parse_records(source, "intersection.txt")[0], REVISION)
+                    self.assertEqual(form["patterns"][0]["modrm_domains"], expected)
+
+    def test_modrm_malformed_predicates_fail_with_explicit_capture(self):
+        for token in ("MOD=4", "REG=8", "RM!=8", "REG[5-1]", "RM[0-8]",
+                      "MOD[0b100]", "REG[xyz]", "RM=bad"):
+            with self.subTest(token=token), self.assertRaises(XedFormatError):
+                source = "{\nICLASS: MALFORMED\nPATTERN: 0x00 MOD[mm] " + token + "\n}\n"
+                normalize_record(parse_records(source, "malformed.txt")[0], REVISION)
 
     def test_missing_iform_is_explicit(self) -> None:
         form = normalize_record(self.records[2], REVISION)
