@@ -261,15 +261,7 @@ jobs:
           make -s BUILD_DIR="$d/build" PREOS_ARCH_FLAGS="$cpu" "$bounded"
           readelf -hW "$bounded" > "$d/header"
           grep -Eq 'Type:[[:space:]]+REL[[:space:]]' "$d/header"
-          grep -Eq 'Entry point address:[[:space:]]+0x0 (not firmware)
-        if: matrix.arch == 'aarch64'
-        uses: actions/upload-artifact@v4
-        with:
-          name: skrillex-a57-relocatable-NOT-FIRMWARE-${{ github.run_attempt }}
-          path: ${{ steps.preos_core.outputs.evidence_path }}
-          if-no-files-found: error
-          retention-days: 7
- "$d/header"
+          grep -Eq 'Entry point address:[[:space:]]+0x0$' "$d/header"
           nm -g --defined-only "$bounded" > "$d/exports"
           for symbol in skr_x64_lift_block skr_aarch64_emit_machine skr_exoboot_machine_path usir_execute_with_scratch; do
             grep -Eq "[[:space:]]T[[:space:]]+$symbol$" "$d/exports"
