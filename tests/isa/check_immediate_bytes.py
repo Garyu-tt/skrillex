@@ -130,7 +130,9 @@ def verify(forms):
                 extra = " (extra bytes)" if len(actual) > len(expected) else ""
                 raise ValueError(f".code{mode} {asm}: catalog expects {expected.hex()}, "
                                  f"assembler produced {actual.hex()}{extra}")
-            print(mode, asm, identity, expected.hex())
+    # Publish successful comparisons only after every tool and cleanup succeeds.
+    for mode, asm, identity, expected in prepared:
+        print(mode, asm, identity, expected.hex())
 
 
 if __name__ == "__main__":
