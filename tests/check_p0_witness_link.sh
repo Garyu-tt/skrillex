@@ -127,15 +127,20 @@ awk '$1 == "LOAD" && NF == 9 && $7 == "R" && $8 == "E" { print $3, $5; n++ }
      END { exit (n != 1) }' "$temp/segments.txt" > "$temp/executable-range.txt"
 read -r exec_base exec_size < "$temp/executable-range.txt"
 [[ $exec_base =~ ^0x[0-9a-f]{1,16}$ && $exec_size =~ ^0x[0-9a-f]{1,16}$ ]]
+full_extent_fits() {
+    local address="$1" length="$2"
+    [[ $address =~ ^[0-9a-f]{1,16}$ && $length =~ ^[0-9a-f]{1,16}$ ]] || return 1
+    # Bound the whole nonempty extent using subtraction, not a wrapping end.
+    (( exec_base >= 0 && exec_size > 0 && 16#$length > 0 &&
+       16#$address >= exec_base && 16#$address - exec_base < exec_size &&
+       16#$length <= exec_size - (16#$address - exec_base) ))
+}
 require_loaded_text_symbol() {
-    local address
-    address=$(awk -v name="$1" '$NF == name { n++; if ($(NF-2) != ".text") bad=1; print $1 }
+    local row address length
+    row=$(awk -v name="$1" '$NF == name { n++; if ($(NF-2) != ".text") bad=1; print $1, $(NF-1) }
          END { exit (bad || n != 1) }' "$temp/linked-objdump.txt") || return $?
-    [[ $address =~ ^[0-9a-f]{1,16}$ ]] || return 1
-    # The synthetic layout uses low addresses. Refuse signed overflow and
-    # use subtraction so an oversized end address cannot wrap the bound.
-    (( exec_base >= 0 && exec_size > 0 && 16#$address >= exec_base &&
-       16#$address - exec_base < exec_size ))
+    read -r address length <<< "$row" || return $?
+    full_extent_fits "$address" "$length"
 }
 require_loaded_text_symbol skr_exoboot_p0_witness_v2
 if [[ $# -eq 3 ]]; then
