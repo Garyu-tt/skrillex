@@ -32,6 +32,24 @@ def fixture():
 
 
 class ImmediateOracleTests(unittest.TestCase):
+    def test_non_sse4a_exact_widths_preflight(self):
+        for index, slots in ((0, 2), (1, 1), (4, 1), (5, 1)):
+            for slot in range(slots):
+                for size in ("16", "32", "64"):
+                    for width in (8, 16, 32, 64):
+                        forms = fixture()
+                        read = forms[index]["patterns"][0]["explicit_immediate_reads"][slot]
+                        if width == read["bits_by_operand_size"][size]:
+                            continue
+                        read["bits_by_operand_size"][size] = width
+                        with self.subTest(index=index, slot=slot, size=size, width=width):
+                            with patch("check_immediate_bytes.subprocess.run") as run, \
+                                    contextlib.redirect_stdout(io.StringIO()) as output:
+                                with self.assertRaisesRegex(ValueError, "invalid encoded immediate width map"):
+                                    verify(forms)
+                            run.assert_not_called()
+                            self.assertEqual(output.getvalue(), "")
+
     def test_sse4a_fixed_widths_preflight(self):
         for index in (2, 3):
             for slot in (0, 1):
