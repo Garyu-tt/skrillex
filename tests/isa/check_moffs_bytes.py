@@ -12,6 +12,8 @@ def verify(forms):
     for form in forms:
         for pattern in form["patterns"]:
             widths = pattern["moffs_bits_by_address_size"]
+            if ("MEMDISPv()" in pattern["tokens"]) != (widths is not None):
+                raise ValueError(f"{form['id']}: moffs token/width mismatch")
             if widths is None:
                 continue
             opcode, = pattern["literal_bytes"]
