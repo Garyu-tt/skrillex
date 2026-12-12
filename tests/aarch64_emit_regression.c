@@ -1626,6 +1626,28 @@ static void undefined_flag_fixture(void) {
 extern const uint8_t skr_a57_shift_words[288][4];
 #endif
 
+static void verify_scalar_shift_capacity(const UsirProgram *program,
+                                         const uint8_t *expected, size_t size) {
+    uint8_t guarded[66];
+    SkrAarch64EmitResult query, result;
+    assert(size > 0 && size <= sizeof guarded - 2 && size % 4 == 0);
+    assert(skr_aarch64_emit(program, NULL, 0, &query) == SKR_AARCH64_EMIT_OK);
+    assert(query.code_size == size && query.instruction_count == size / 4);
+    for (size_t capacity = 0; capacity < size; ++capacity) {
+        memset(guarded, 0xa5, sizeof guarded);
+        assert(skr_aarch64_emit(program, guarded + 1, capacity, &result) ==
+               SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
+        assert(result.code_size == size && result.instruction_count == size / 4);
+        for (size_t j = 0; j < sizeof guarded; ++j) assert(guarded[j] == 0xa5);
+    }
+    memset(guarded, 0xa5, sizeof guarded);
+    assert(skr_aarch64_emit(program, guarded + 1, size, &result) == SKR_AARCH64_EMIT_OK);
+    assert(result.code_size == size && result.instruction_count == size / 4);
+    assert(memcmp(guarded + 1, expected, size) == 0);
+    assert(guarded[0] == 0xa5);
+    for (size_t j = size + 1; j < sizeof guarded; ++j) assert(guarded[j] == 0xa5);
+}
+
 static void scalar_literal_shifts(void) {
     const UsirOpcode operations[] = {USIR_OP_SHL, USIR_OP_LSHR, USIR_OP_ASHR};
     const uint64_t values[] = {0, 1, UINT64_MAX, UINT64_C(0x8000000180000000),
@@ -1655,6 +1677,7 @@ static void scalar_literal_shifts(void) {
                         assert(status == SKR_AARCH64_EMIT_OK && expected == USIR_STATUS_OK);
                         assert(result.code_size >= 12 && result.code_size <= sizeof code &&
                                result.code_size % 4 == 0);
+                        verify_scalar_shift_capacity(&program, code, result.code_size);
                         uint32_t word = read_le32(code + result.code_size - 12);
 #ifdef SKR_TEST_A57_SHIFT_ORACLE
                         size_t index = (bits == 32 ? 0u : 96u) + op * bits + count;
