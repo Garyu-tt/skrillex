@@ -197,4 +197,30 @@ for kind in ('regular', 'symlink', 'fifo') if os.name == 'posix' else ('regular'
             m.main()
         assert target.read_bytes() == m.pack(raw) and source.read_bytes() == raw
 
+# Reuse #902's final-block alignment matrix with exclusive output creation.
+with tempfile.TemporaryDirectory() as tmp:
+    src = Path(tmp) / "raw.bin"
+    dst = Path(tmp) / "packed.bin"
+    fresh = Path(tmp) / "unwritten.bin"
+    limit = m.MAX_PAYLOAD - len(m.SLOT)
+    for padding in range(16):
+        payload = b'\xa5' * (limit - padding)
+        src.write_bytes(payload)
+        expected = payload + bytes(padding) + m.SLOT
+        assert len(expected) == m.MAX_PAYLOAD
+        assert m.pack(payload) == expected
+        ok = subprocess.run([sys.executable, spec.origin, str(src), str(dst)],
+                            capture_output=True, text=True, timeout=10)
+        assert ok.returncode == 0, ok.stderr
+        assert src.read_bytes() == payload and dst.read_bytes() == expected
+        oversized = b'\xa5' * (limit + padding + 1)
+        src.write_bytes(oversized)
+        for output in (dst, fresh):
+            rejected = subprocess.run([sys.executable, spec.origin, str(src), str(output)],
+                                      capture_output=True, text=True, timeout=10)
+            assert rejected.returncode == 2, rejected.stderr
+            assert "launcher exceeds Exoboot payload limit" in rejected.stderr
+            assert src.read_bytes() == oversized and dst.read_bytes() == expected
+            assert not fresh.exists()
+        dst.unlink()
 print("Exoboot launcher packaging: PASS")
