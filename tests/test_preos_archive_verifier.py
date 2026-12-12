@@ -182,6 +182,33 @@ class VerifyPreOSArchive(unittest.TestCase):
                 self.assertEqual(verify(archive, sha256(archive), HEAD,
                                         built_commit=BUILT, closed=True), digest)
 
+    def test_closed_archive_section_name_offset_boundaries(self):
+        for shared in (False, True):
+            # ELF permits suffix references and references to the final NUL.
+            names = b"\x00fixture\x00" if shared else b"\x00.text\x00"
+            for index in range(1, 4 if shared else 5):
+                for name in (0, 1, 2, len(names) - 2, len(names) - 1,
+                             len(names), 0xffffffff):
+                    with self.subTest(shared=shared, index=index, name=name):
+                        obj = elf_fixture(with_symbols=True)
+                        shoff, = struct.unpack_from("<Q", obj, 40)
+                        if shared:
+                            struct.pack_into("<H", obj, 62, 2)
+                        else:
+                            start = len(obj) + 64
+                            obj.extend(struct.pack("<IIQQQQIIQQ", 0, 3, 0, 0,
+                                                   start, len(names), 0, 0, 1, 0))
+                            obj.extend(names)
+                            struct.pack_into("<HH", obj, 60, 5, 4)
+                        struct.pack_into("<I", obj, shoff + index * 64, name)
+                        archive, digest = fixture(closed=True, object_override=obj)
+                        if name >= len(names):
+                            with self.assertRaisesRegex(ValueError, "section name outside string table"):
+                                verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=True)
+                        else:
+                            self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                                    built_commit=BUILT, closed=True), digest)
+
     def test_closed_separate_section_name_table(self):
         for case in ("good", "offset", "empty", "first", "last", "name", "alignment", "size"):
             with self.subTest(case=case):
