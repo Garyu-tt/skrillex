@@ -363,4 +363,63 @@ for phase in ('fstat', 'fdopen', 'read'):
         assert fresh.read_bytes() == m.pack(raw) and target.read_bytes() == b'recovery artifact'
         print(phase, 'PASS')
 
+# Exercise actual output descriptor lifetime, including failure after a partial write.
+# Partial new output is allowed; this is not an atomic-publication guarantee.
+for phase in ('write', 'short', 'success'):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        source, target, fresh = (root / name for name in ('raw', 'target', 'fresh'))
+        source.write_bytes(raw)
+        real_open = Path.open
+        opened = []
+        streams = []
+        class Output:
+            def __enter__(self):
+                return self
+            def write(self, data):
+                if phase == 'success':
+                    return streams[0].write(data)
+                count = streams[0].write(data[:7])
+                if phase == 'write':
+                    raise OSError('injected output write failure')
+                return count
+            def __exit__(self, *args):
+                streams[0].close()
+        def tracked_open(path, mode='r', *args, **kwargs):
+            if path != target:
+                return real_open(path, mode, *args, **kwargs)
+            assert mode == 'xb'
+            stream = real_open(path, mode, *args, **kwargs)
+            streams.append(stream)
+            opened.append(stream.fileno())
+            return Output()
+        err = io.StringIO()
+        try:
+            with patch.object(Path, 'open', tracked_open), \
+                 patch.object(sys, 'argv', [spec.origin, str(source), str(target)]), redirect_stderr(err):
+                try:
+                    m.main()
+                except SystemExit as exc:
+                    assert phase != 'success' and exc.code == 2
+                    assert ('short write' if phase == 'short' else 'injected output write failure') in err.getvalue()
+                else:
+                    assert phase == 'success'
+            assert len(opened) == 1 and streams[0].closed
+            try:
+                os.fstat(opened[0])
+            except OSError as exc:
+                import errno
+                assert exc.errno == errno.EBADF
+            else:
+                raise AssertionError('output descriptor remains open')
+            assert source.read_bytes() == raw
+            assert target.read_bytes() == (m.pack(raw) if phase == 'success' else raw[:7])
+            with patch.object(sys, 'argv', [spec.origin, str(source), str(fresh)]):
+                m.main()
+            assert fresh.read_bytes() == m.pack(raw)
+        finally:
+            for stream in streams:
+                stream.close()
+        print('output descriptor', phase, 'PASS')
+
 print("Exoboot launcher packaging: PASS")
