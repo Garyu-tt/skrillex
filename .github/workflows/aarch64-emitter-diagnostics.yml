@@ -205,6 +205,25 @@ jobs:
             evidence=$(mktemp -d "$RUNNER_TEMP/skrillex-preos-a57.XXXXXX")
             cp -- "$bounded" "$evidence/skrillex-preos-core.o"
             cp -- bounded.header bounded.exports bounded.undefined "$evidence/"
+            # Inventory the repository inputs of the actual Make compilation.
+            awk '{ for (i=1;i<=NF;++i) if ($i !~ /:$/ && $i != "\\") print $i }' \
+              "$dir"/build/preos/*.d | sort -u > "$dir/sources.list"
+            test -s "$dir/sources.list"
+            (
+              cd "$root"
+              printf 'path\tspdx\tsha256\n'
+              while IFS= read -r input; do
+                case "$input" in
+                  source/*.c|include/skrillex/*.h) ;;
+                  *) printf 'Unexpected source input: %s\n' "$input" >&2; exit 1 ;;
+                esac
+                git ls-files --error-unmatch -- "$input" >/dev/null
+                spdx=$(sed -n '1s@^/\* SPDX-License-Identifier: \(.*\) \*/$@\1@p' "$input")
+                test -n "$spdx"
+                digest=$(sha256sum -- "$input")
+                printf '%s\t%s\t%s\n' "$input" "$spdx" "${digest%% *}"
+              done < "$dir/sources.list"
+            ) > "$evidence/SOURCE_SCOPE.tsv"
             {
               printf 'BUILT_COMMIT=%s\n' "$(git -C "$root" rev-parse HEAD)"
               printf 'SOURCE_HEAD=%s\n' "$SOURCE_HEAD"
@@ -215,7 +234,7 @@ jobs:
             } > "$evidence/BUILD_INFO.txt"
             (
               cd "$evidence"
-              sha256sum skrillex-preos-core.o bounded.header bounded.exports bounded.undefined BUILD_INFO.txt > SHA256SUMS
+              sha256sum skrillex-preos-core.o bounded.header bounded.exports bounded.undefined BUILD_INFO.txt SOURCE_SCOPE.tsv > SHA256SUMS
               sha256sum --strict --check SHA256SUMS
             )
             printf 'evidence_path=%s\n' "$evidence" >> "$GITHUB_OUTPUT"

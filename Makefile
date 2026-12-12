@@ -443,7 +443,10 @@ PREOS_CORE_OBJECTS := $(patsubst source/%.c,$(BUILD_DIR)/preos/%.o,$(PREOS_CORE_
 $(BUILD_DIR)/preos/%.o: source/%.c $(wildcard include/skrillex/*.h) Makefile
 	@mkdir -p "$(@D)"
 	$(PREOS_CC) $(CPPFLAGS) $(PEDANTIC) -Os $(PREOS_ARCH_FLAGS) -ffreestanding \
-		-fno-builtin -fno-stack-protector -fno-pie -DSKR_USIR_NO_HEAP=1 -c "$<" -o "$@"
+		-fno-builtin -fno-stack-protector -fno-pie -DSKR_USIR_NO_HEAP=1 \
+		-MMD -MP -MF "$(@:.o=.d)" -c "$<" -o "$@"
 
 $(BUILD_DIR)/skrillex-preos-core.o: $(PREOS_CORE_OBJECTS)
 	$(PREOS_CC) -nostdlib -r -no-pie -o "$@" $^
+
+-include $(PREOS_CORE_OBJECTS:.o=.d)
