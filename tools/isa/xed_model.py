@@ -211,6 +211,21 @@ _VECTOR_PP = {"VNP": 0, "V66": 1, "VF3": 2, "VF2": 3}
 _VECTOR_VL = {"VL128": 0, "VL256": 1, "VL512": 2}
 
 
+# Encoded payloads from xed-immediates.txt and avx/avx-imm.txt.
+# Widths correspond to effective operand sizes 16, 32, 64. SE_IMM8
+# consumes a byte shared with a register selector; ONE consumes no byte.
+_IMMEDIATE_READS = {
+    "UIMM8()": (0, (8, 8, 8)),
+    "UIMM8_1()": (1, (8, 8, 8)),
+    "SIMM8()": (0, (8, 8, 8)),
+    "SE_IMM8()": (0, (8, 8, 8)),
+    "UIMM16()": (0, (16, 16, 16)),
+    "UIMM32()": (0, (32, 32, 32)),
+    "UIMMv()": (0, (16, 32, 64)),
+    "SIMMz()": (0, (16, 32, 32)),
+}
+
+
 def _explicit_selector(tokens: list[str], aliases: dict[str, int]) -> int | None:
     values = {aliases[token] for token in tokens if token in aliases}
     if len(values) > 1:
@@ -220,10 +235,17 @@ def _explicit_selector(tokens: list[str], aliases: dict[str, int]) -> int | None
 
 def _parse_pattern(raw: str) -> dict[str, object]:
     tokens = raw.split()
+    reads = []
+    for token in tokens:
+        if token in _IMMEDIATE_READS:
+            slot, widths = _IMMEDIATE_READS[token]
+            reads.append({"rule": token, "slot": slot,
+                          "bits_by_operand_size": dict(zip(("16", "32", "64"), widths))})
     return {
         "raw": raw,
         "tokens": tokens,
         "modrm_domains": _modrm_domains(tokens),
+        "explicit_immediate_reads": reads,
         "explicit_xed_map": _explicit_selector(tokens, _XED_MAP),
         "explicit_xed_w": _explicit_selector(tokens, _XED_W),
         "encoded_pp": _explicit_selector(tokens, _VECTOR_PP),
