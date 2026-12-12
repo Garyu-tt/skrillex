@@ -68,6 +68,36 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_both_profiles_require_exact_member_multiplicity(self):
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            self.assertEqual(verify(original, sha256(original), HEAD,
+                                    built_commit=BUILT, closed=closed), digest)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()}
+            names = sorted(files)
+            for index, name in enumerate(names):
+                other = names[(index + 1) % len(names)]
+                for mode in ("extra duplicate", "missing", "duplicate replaces missing"):
+                    with self.subTest(closed=closed, name=name, mode=mode):
+                        stream = io.BytesIO()
+                        with zipfile.ZipFile(stream, "w") as bundle:
+                            for member in names:
+                                if mode != "extra duplicate" and member == name:
+                                    continue
+                                bundle.writestr(member, files[member])
+                            if mode != "missing":
+                                duplicate = name if mode == "extra duplicate" else other
+                                with self.assertWarnsRegex(UserWarning, "Duplicate name"):
+                                    bundle.writestr(duplicate, files[duplicate])
+                        archive = stream.getvalue()
+                        with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+                            expected_count = len(names) + {"extra duplicate": 1, "missing": -1,
+                                                           "duplicate replaces missing": 0}[mode]
+                            self.assertEqual(len(bundle.infolist()), expected_count)
+                        with self.assertRaisesRegex(ValueError, "unexpected or duplicate archive members"):
+                            verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=closed)
+
     def test_both_profiles_reject_normalized_archive_member_names(self):
         for closed in (False, True):
             original, digest = fixture(closed=closed)
