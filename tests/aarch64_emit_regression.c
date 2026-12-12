@@ -394,6 +394,7 @@ static void rejection_fixture(void) {
            SKR_AARCH64_EMIT_UNSUPPORTED_OPCODE);
     assert(result.failing_instruction == 0 &&
            result.failing_opcode == USIR_OP_GPU_THREAD_ID);
+    assert(strcmp(result.error, "unsupported USIR opcode gpu_thread_id") == 0);
 
     usir_program_reset(&program);
     UsirValue narrow =
@@ -537,6 +538,7 @@ static void stateful_rejection_fixture(void) {
            SKR_AARCH64_EMIT_UNSUPPORTED_OPCODE);
     assert(result.failing_instruction == 2 &&
            result.failing_opcode == USIR_OP_GPU_THREAD_ID);
+    assert(strcmp(result.error, "unsupported stateful USIR opcode gpu_thread_id") == 0);
     for (size_t index = 0; index < sizeof output; ++index)
         assert(output[index] == 0x5a);
 
@@ -987,6 +989,7 @@ static void stateful_register_slice_rejection_fixture(void) {
             program.instructions[index].immediate = offset + 1;
             assert(skr_aarch64_emit_machine(&program, NULL, 0, &result) ==
                    SKR_AARCH64_EMIT_INVALID_PROGRAM);
+            assert(strncmp(result.error, "invalid USIR: ", sizeof "invalid USIR: " - 1) == 0);
             program.instructions[index].immediate = offset;
         }
         usir_program_free(&program);

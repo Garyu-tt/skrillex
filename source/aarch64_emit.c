@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "skrillex/aarch64_emit.h"
 
-#include <stdio.h>
 #include <string.h>
 
 enum {
@@ -54,16 +53,40 @@ static void reset_result(SkrAarch64EmitResult *result) {
     result->failing_opcode = USIR_OP_INVALID;
 }
 
+/* Keep emission diagnostics independent of hosted printf. */
+static size_t append_emit_text(char *out, size_t capacity, size_t used,
+                               const char *text, size_t limit) {
+    if (!capacity || used >= capacity)
+        return used;
+    while (limit && used < capacity - 1 && *text) {
+        out[used++] = *text++;
+        --limit;
+    }
+    out[used] = '\0';
+    return used;
+}
+
+static SkrAarch64EmitStatus fail_emit_detail(SkrAarch64EmitResult *result,
+                                             SkrAarch64EmitStatus status,
+                                             size_t instruction, UsirOpcode opcode,
+                                             const char *prefix, const char *detail,
+                                             size_t detail_limit) {
+    result->status = status;
+    result->failing_instruction = instruction;
+    result->failing_opcode = opcode;
+    size_t used = append_emit_text(result->error, sizeof result->error, 0,
+                                   prefix, SIZE_MAX);
+    (void)append_emit_text(result->error, sizeof result->error, used,
+                           detail, detail_limit);
+    return status;
+}
+
 static SkrAarch64EmitStatus fail_emit(SkrAarch64EmitResult *result,
                                       SkrAarch64EmitStatus status,
                                       size_t instruction,
                                       UsirOpcode opcode,
                                       const char *message) {
-    result->status = status;
-    result->failing_instruction = instruction;
-    result->failing_opcode = opcode;
-    (void)snprintf(result->error, sizeof result->error, "%s", message);
-    return status;
+    return fail_emit_detail(result, status, instruction, opcode, "", message, SIZE_MAX);
 }
 
 static int scalar_width(UsirType type) {
@@ -155,11 +178,8 @@ static SkrAarch64EmitStatus preflight(const UsirProgram *program,
     UsirStatus validation =
         usir_validate(program, validation_error, sizeof validation_error);
     if (validation != USIR_STATUS_OK) {
-        char message[192];
-        (void)snprintf(message, sizeof message, "invalid USIR: %.160s",
-                       validation_error);
-        return fail_emit(result, SKR_AARCH64_EMIT_INVALID_PROGRAM, SIZE_MAX,
-                         USIR_OP_INVALID, message);
+        return fail_emit_detail(result, SKR_AARCH64_EMIT_INVALID_PROGRAM, SIZE_MAX,
+                                USIR_OP_INVALID, "invalid USIR: ", validation_error, 160);
     }
 
     size_t words = 0;
@@ -169,12 +189,9 @@ static SkrAarch64EmitStatus preflight(const UsirProgram *program,
         size_t emitted = 0;
 
         if (!skr_aarch64_opcode_is_supported(opcode)) {
-            char message[192];
-            (void)snprintf(message, sizeof message,
-                           "unsupported USIR opcode %s",
-                           usir_opcode_name(opcode));
-            return fail_emit(result, SKR_AARCH64_EMIT_UNSUPPORTED_OPCODE,
-                             index, opcode, message);
+            return fail_emit_detail(result, SKR_AARCH64_EMIT_UNSUPPORTED_OPCODE, index,
+                                    opcode, "unsupported USIR opcode ", usir_opcode_name(opcode),
+                                    SIZE_MAX);
         }
 
         switch (opcode) {
@@ -376,11 +393,8 @@ static SkrAarch64EmitStatus preflight_machine(
     UsirStatus validation =
         usir_validate(program, validation_error, sizeof validation_error);
     if (validation != USIR_STATUS_OK) {
-        char message[192];
-        (void)snprintf(message, sizeof message, "invalid USIR: %.160s",
-                       validation_error);
-        return fail_emit(result, SKR_AARCH64_EMIT_INVALID_PROGRAM, SIZE_MAX,
-                         USIR_OP_INVALID, message);
+        return fail_emit_detail(result, SKR_AARCH64_EMIT_INVALID_PROGRAM, SIZE_MAX,
+                                USIR_OP_INVALID, "invalid USIR: ", validation_error, 160);
     }
     if (program->value_count > SKR_AARCH64_MACHINE_MAX_SSA_VALUES)
         return fail_emit(result, SKR_AARCH64_EMIT_REGISTER_EXHAUSTED,
@@ -396,12 +410,9 @@ static SkrAarch64EmitStatus preflight_machine(
         UsirOpcode opcode = (UsirOpcode)instruction->opcode;
         size_t emitted = 0;
         if (!skr_aarch64_machine_opcode_is_supported(opcode)) {
-            char message[192];
-            (void)snprintf(message, sizeof message,
-                           "unsupported stateful USIR opcode %s",
-                           usir_opcode_name(opcode));
-            return fail_emit(result, SKR_AARCH64_EMIT_UNSUPPORTED_OPCODE,
-                             index, opcode, message);
+            return fail_emit_detail(result, SKR_AARCH64_EMIT_UNSUPPORTED_OPCODE, index,
+                                    opcode, "unsupported stateful USIR opcode ", usir_opcode_name(opcode),
+                                    SIZE_MAX);
         }
 
         switch (opcode) {
