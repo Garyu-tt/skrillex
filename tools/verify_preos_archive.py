@@ -75,6 +75,14 @@ def _verify_closed_symbols(obj):
             raise ValueError("closed ELF contains an unsupported symbol section index")
         if index < shnum and section(index)[1] == 0:  # SHT_NULL is unused
             raise ValueError("closed ELF symbol references an unused section")
+        if index < shnum:
+            target = section(index)
+            target_offset, target_size = target[4:6]
+            # NOBITS reserves memory without occupying bytes in the object.
+            if target[1] != 8 and (target_offset > len(obj) or
+                    target_size > len(obj) - target_offset or
+                    (target_size and target_offset < 64)):
+                raise ValueError("invalid closed ELF referenced section bounds")
 
 
 def verify(archive, expected_sha, source_head, *, built_commit=None, closed=False):
