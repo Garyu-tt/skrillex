@@ -1243,8 +1243,16 @@ static int fp_step(unsigned op,unsigned fs){unsigned m=byte(),g=m>>3&7,k=m&7;dou
   if(op==0xd9&&g==0){return fp_has(k)&&fp_push(fp_get(k));}
   if(op==0xdd&&g==0){fp_mask&=~(1u<<((fp_top+k)&7));return 1;}
   if(!fp_has(0))return 0;
-  if(op==0xd9&&m==0xe0){fp_put(0,-fp_get(0));return 1;}
-  if(op==0xd9&&m==0xe1){v=fp_get(0);fp_put(0,v<0?-v:v);return 1;}
+  if(op==0xd9&&(m==0xe0||m==0xe1)){
+   /* Change only the sign in the model's binary64 register, including for NaNs. */
+   uint64_t bits;const uint64_t sign=UINT64_C(1)<<63;
+   _Static_assert(sizeof bits==sizeof fp[0],"x87 reference registers require binary64");
+   memcpy(&bits,&fp[fp_top],sizeof bits);
+   bits=m==0xe0?bits^sign:bits&~sign;
+   memcpy(&fp[fp_top],&bits,sizeof bits);
+   fp_status&=~0x0200u;
+   return 1;
+  }
   if(op==0xd9&&m==0xe4){fp_compare(fp_get(0),0);return 1;}
   if(op==0xd9&&g==1){if(!fp_has(k))return 0;v=fp_get(k);fp_put(k,fp_get(0));fp_put(0,v);return 1;}
   if(op==0xdd&&(g==2||g==3)){fp_put(k,fp_get(0));return g==2||fp_pop();}
@@ -1316,7 +1324,10 @@ static int step(void){uint32_t start=ip,v,a,b;unsigned op=byte(),m,g,fs=0,os16=0
  else if(op>=0x91&&op<=0x97&&!fs){g=op&7;v=r[0];r[0]=r[g];r[g]=v;}
  else if(op>=0xb0&&op<=0xb7){o=(Operand){1,op&7,0};put8(o,byte());}
  else switch(op){
- case 0x90:if(fs)goto unsupported;break;case 0xfc:dflag=0;break;case 0xfd:dflag=1;break;case 0xf8:cflag=0;break;case 0xf9:cflag=1;break;
+ case 0x90:
+  if(fs)goto unsupported;
+  break;
+ case 0xfc:dflag=0;break;case 0xfd:dflag=1;break;case 0xf8:cflag=0;break;case 0xf9:cflag=1;break;
  case 0x60:v=r[4];for(unsigned j=0;j<8;j++)push(j==4?v:r[j]);break;
  case 0x61:for(int j=7;j>=0;j--){v=pop();if(j!=4)r[j]=v;}break;
  case 0xe0:case 0xe1:case 0xe2:case 0xe3:v=(uint32_t)(int32_t)(int8_t)byte();if(op!=0xe3)r[1]=gs(r[1],1);if(op==0xe3?!r[1]:r[1]&&(op==0xe2||(op==0xe1?zflag:!zflag)))ip=ga(ip,v);break;
