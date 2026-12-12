@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Check every MOV moffs width/direction against actual GNU assembler output."""
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -45,8 +46,15 @@ def verify(forms):
                 continue
             literals = pattern["literal_bytes"]
             if (not isinstance(literals, list) or len(literals) != 1
-                    or not isinstance(literals[0], str)):
+                    or not isinstance(literals[0], str)
+                    or re.fullmatch(r"0[xX][0-9A-Fa-f]{2}", literals[0]) is None):
                 raise ValueError(f"{identity}: invalid moffs literal bytes")
+            # The importer derives literal_bytes from exact XED byte tokens.
+            # Refuse inconsistent metadata rather than testing a fabricated opcode.
+            source_literals = [token.upper() for token in tokens
+                               if re.fullmatch(r"0x[0-9A-Fa-f]{2}", token)]
+            if source_literals != [literals[0].upper()]:
+                raise ValueError(f"{identity}: moffs literal/token mismatch")
             key = int(literals[0], 16)
             if form["iclass"] != "MOV" or key in offsets or pattern["explicit_immediate_reads"] != []:
                 raise ValueError(f"unexpected moffs pattern {form['id']}")
