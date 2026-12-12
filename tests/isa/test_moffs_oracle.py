@@ -45,3 +45,15 @@ class MoffsOracleTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "invalid or duplicate form identity"):
                         verify(catalog)
                     run.assert_not_called()
+
+    def test_malformed_pattern_fields_fail_before_assembler(self):
+        for field, values in (("explicit_immediate_reads", (None, False, 0, "", {}, ["IMM0"])),
+                              ("literal_bytes", ({"0xa3": True}, "0xa3", [], [163], ["0xa3", "0xa3"]))):
+            for bad in values:
+                with self.subTest(field=field, bad=bad):
+                    catalog = forms()
+                    catalog[-1]["patterns"][0][field] = bad
+                    with patch("check_moffs_bytes.subprocess.run") as run:
+                        with self.assertRaises(ValueError):
+                            verify(catalog)
+                        run.assert_not_called()
