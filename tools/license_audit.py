@@ -11,7 +11,7 @@ SPDX = re.compile(r"SPDX-License-Identifier:\s*([^\r\n*<>]+)")
 NOTICE = re.compile(r"(?im)^.*(?:copyright\b|\(c\)\s*\d{4}).*$")
 
 def git(*args):
-    return subprocess.check_output(["git", *args])
+    return subprocess.check_output(["git", "--no-replace-objects", *args])
 
 def audit(ref):
     # ls-tree and log pathspecs are relative to Git's working directory.
