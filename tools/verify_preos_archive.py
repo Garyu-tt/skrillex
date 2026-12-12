@@ -52,6 +52,11 @@ def _verify_closed_symbols(obj):
     if (not 64 <= str_offset <= len(obj) or not 1 <= str_size <= len(obj) - str_offset or
             obj[str_offset] != 0 or obj[str_offset + str_size - 1] != 0):
         raise ValueError("invalid closed ELF symbol string table bounds or terminators")
+    # A diagnostic must not interpret the same bytes as two different tables.
+    ranges = sorted(((shoff, shoff + shnum * shentsize),
+                     (offset, offset + size), (str_offset, str_offset + str_size)))
+    if any(left[1] > right[0] for left, right in zip(ranges, ranges[1:])):
+        raise ValueError("overlapping closed ELF tables")
     if any(obj[offset:offset + entsize]):
         raise ValueError("invalid closed ELF null symbol")
     for pos in range(offset + entsize, offset + size, entsize):

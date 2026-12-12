@@ -151,6 +151,25 @@ class VerifyPreOSArchive(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "string table"):
                     _verify_closed_symbols(obj)
 
+    def test_closed_requires_disjoint_table_storage(self):
+        for case in ("strings-in-symbols", "strings-in-headers", "symbols-in-headers"):
+            with self.subTest(case=case):
+                obj = elf_fixture(with_symbols=True)
+                shoff, = struct.unpack_from("<Q", obj, 40)
+                sym_offset, = struct.unpack_from("<Q", obj, shoff + 192 + 24)
+                if case == "symbols-in-headers":
+                    # The last symbol byte and the first SHT_NULL byte are zero.
+                    # Shift the headers left one byte so both ranges own it.
+                    obj[shoff - 1:-1] = obj[shoff:]
+                    struct.pack_into("<Q", obj, 40, shoff - 1)
+                else:
+                    start = sym_offset if case == "strings-in-symbols" else shoff
+                    struct.pack_into("<QQ", obj, shoff + 128 + 24, start, 8)
+                with self.assertRaisesRegex(ValueError, "overlapping closed ELF tables"):
+                    _verify_closed_symbols(obj)
+        # Adjacent but non-overlapping ranges remain valid.
+        _verify_closed_symbols(elf_fixture(with_symbols=True))
+
     def test_closed_requires_null_first_section(self):
         for kind in (1, 2, 3, 8, 0xffffffff):
             with self.subTest(kind=kind):
