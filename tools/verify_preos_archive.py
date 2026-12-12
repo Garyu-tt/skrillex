@@ -83,6 +83,11 @@ def _verify_closed_symbols(obj):
                     target_size > len(obj) - target_offset or
                     (target_size and target_offset < 64)):
                 raise ValueError("invalid closed ELF referenced section bounds")
+            # Distinct file-backed sections cannot alias the validated tables.
+            if (target[1] not in (2, 8) and index != link and target_size and
+                    any(target_offset < end and start < target_offset + target_size
+                        for start, end in ranges)):
+                raise ValueError("closed ELF referenced section overlaps diagnostic table")
             # In ET_REL, ordinary object/function values are section-relative.
             if obj[pos + 4] & 0xf in (1, 2):  # STT_OBJECT / STT_FUNC
                 value, extent = struct.unpack_from("<QQ", obj, pos + 8)

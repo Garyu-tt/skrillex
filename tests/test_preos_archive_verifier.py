@@ -270,6 +270,27 @@ class VerifyPreOSArchive(unittest.TestCase):
             struct.pack_into("<HQQ", obj, sym_offset + 24 + 6, index, 8, 16)
             _verify_closed_symbols(obj)
 
+    def test_closed_referenced_section_cannot_alias_tables(self):
+        for kind in (1, 8):  # PROGBITS and NOBITS
+            for case in ("strings", "symbols", "headers", "partial", "adjacent", "empty"):
+                with self.subTest(kind=kind, case=case):
+                    obj = elf_fixture(with_symbols=True)
+                    shoff, = struct.unpack_from("<Q", obj, 40)
+                    str_offset, = struct.unpack_from("<Q", obj, shoff + 128 + 24)
+                    sym_offset, = struct.unpack_from("<Q", obj, shoff + 192 + 24)
+                    start, size = {
+                        "strings": (str_offset, 4), "symbols": (sym_offset, 4),
+                        "headers": (shoff, 4), "partial": (str_offset - 1, 2),
+                        "adjacent": (64, 4), "empty": (sym_offset, 0),
+                    }[case]
+                    struct.pack_into("<I", obj, shoff + 64 + 4, kind)
+                    struct.pack_into("<QQ", obj, shoff + 64 + 24, start, size)
+                    if kind == 1 and case in ("strings", "symbols", "headers", "partial"):
+                        with self.assertRaisesRegex(ValueError, "referenced section overlaps"):
+                            _verify_closed_symbols(obj)
+                    else:
+                        _verify_closed_symbols(obj)
+
     def test_closed_requires_closed_core_marker(self):
         archive, _ = fixture(closed=True, core="amd64-only")
         with self.assertRaisesRegex(ValueError, "unexpected build metadata: CORE"):
