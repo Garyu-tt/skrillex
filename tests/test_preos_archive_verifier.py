@@ -179,6 +179,37 @@ class VerifyPreOSArchive(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, reason):
                         _verify_closed_symbols(obj)
 
+    def test_closed_section_name_table_disjoint_storage(self):
+        for case in ("absent", "shared", "separate", "referenced-names", "symbols", "strings", "headers", "text"):
+            with self.subTest(case=case):
+                obj = elf_fixture(with_symbols=True)
+                shoff, = struct.unpack_from("<Q", obj, 40)
+                str_off, str_size = struct.unpack_from("<QQ", obj, shoff + 128 + 24)
+                sym_off, = struct.unpack_from("<Q", obj, shoff + 192 + 24)
+                if case in ("absent", "shared"):
+                    struct.pack_into("<H", obj, 62, 0 if case == "absent" else 2)
+                else:
+                    names = b"\x00.text\x00"
+                    start, size = len(obj) + 64, len(names)
+                    if case == "symbols":
+                        start, size = sym_off, 8
+                    elif case == "strings":
+                        start, size = str_off, str_size
+                    elif case == "headers":
+                        start, size = shoff, 8
+                    elif case == "text":
+                        start, size = 64, 4
+                    obj.extend(struct.pack("<IIQQQQIIQQ", 0, 3, 0, 0, start, size, 0, 0, 1, 0))
+                    obj.extend(names)
+                    struct.pack_into("<HH", obj, 60, 5, 4)
+                    if case == "referenced-names":
+                        struct.pack_into("<H", obj, sym_off + 24 + 6, 4)
+                if case in ("symbols", "strings", "headers", "text"):
+                    with self.assertRaisesRegex(ValueError, "overlap"):
+                        _verify_closed_symbols(obj)
+                else:
+                    _verify_closed_symbols(obj)
+
     def test_closed_requires_symbol_table(self):
         with self.assertRaisesRegex(ValueError, "bounded section table"):
             _verify_closed_symbols(elf_fixture())
