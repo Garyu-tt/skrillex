@@ -83,6 +83,11 @@ def _verify_closed_symbols(obj):
                     target_size > len(obj) - target_offset or
                     (target_size and target_offset < 64)):
                 raise ValueError("invalid closed ELF referenced section bounds")
+            # ET_REL symbols use section-relative offsets; zero-sized end markers
+            # are valid, but nonempty extents must fit in the referenced section.
+            value, symbol_size = struct.unpack_from("<QQ", obj, pos + 8)
+            if value > target_size or symbol_size > target_size - value:
+                raise ValueError("invalid closed ELF symbol extent")
 
 
 def verify(archive, expected_sha, source_head, *, built_commit=None, closed=False):
