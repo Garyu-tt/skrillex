@@ -69,5 +69,81 @@ class GapEvidenceOutputTests(unittest.TestCase):
                 self.assertEqual(path.read_bytes(), data)
 
 
+    def test_both_report_writers_refuse_nonregular_outputs(self):
+        import stat
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog, support = root / "catalog.json", root / "support.json"
+            source = {"name": "intel-xed", "revision": "fixture", "license": "Apache-2.0"}
+            statistics = dict.fromkeys(("source_files", "parsed_records", "catalogued_forms",
+                "unique_iclasses", "forms_with_iform", "forms_without_iform",
+                "forms_with_repeated_patterns"), 0)
+            statistics["extensions"] = {}
+            catalog.write_text(json.dumps({"schema_version": 1, "architecture": "x86",
+                "catalog_state": "catalogued", "scope": "all", "source": source,
+                "statistics": statistics, "forms": []}), encoding="utf-8")
+            support.write_text(json.dumps({"schema_version": 1, "architecture": "x86",
+                "catalog_source": source, "forms": {}}), encoding="utf-8")
+            original = {p: p.read_bytes() for p in (catalog, support)}
+            target_dir = root / "directory"
+            target_dir.mkdir()
+            marker = target_dir / "marker"
+            marker.write_bytes(b"preserve")
+            targets = [target_dir]
+            if hasattr(os, "mkfifo"):
+                fifo = root / "fifo"
+                os.mkfifo(fifo)
+                targets.append(fifo)
+            if os.name != "nt":
+                missing = root / "missing"
+                dangling = root / "dangling"
+                dangling.symlink_to(missing)
+                loop = root / "loop"
+                loop.symlink_to(loop)
+                targets.extend([dangling, loop])
+            for tool in ("gaps.py", "coverage.py"):
+                args = [sys.executable, str(ROOT / "tools/isa" / tool),
+                        "--catalog", str(catalog), "--support", str(support),
+                        "--repo-root", str(root)]
+                for path in targets:
+                    with self.subTest(tool=tool, path=path.name):
+                        result = subprocess.run(args + ["--output", str(path)],
+                                                capture_output=True, timeout=15)
+                        self.assertEqual(result.returncode, 2, result.stderr)
+                        self.assertIn(b"output must be a regular file", result.stderr)
+                        if tool == "coverage.py":
+                            result = subprocess.run(args + ["--check", str(path)],
+                                                    capture_output=True, timeout=15)
+                            self.assertEqual(result.returncode, 2, result.stderr)
+                            self.assertIn(b"coverage summary is stale", result.stderr)
+                output = root / (tool + ".report")
+                result = subprocess.run(args + ["--output", str(output)],
+                                        capture_output=True, timeout=15)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                expected = output.read_bytes()
+                self.assertTrue(expected)
+                output.write_bytes(b"stale")
+                result = subprocess.run(args + ["--output", str(output)],
+                                        capture_output=True, timeout=15)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(output.read_bytes(), expected)
+                if tool == "coverage.py":
+                    result = subprocess.run(args + ["--check", str(output)],
+                                            capture_output=True, timeout=15)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(output.read_bytes(), expected)
+                for path, data in original.items():
+                    self.assertEqual(path.read_bytes(), data)
+            self.assertEqual(marker.read_bytes(), b"preserve")
+            if hasattr(os, "mkfifo"):
+                self.assertTrue(stat.S_ISFIFO(fifo.stat().st_mode))
+            if os.name != "nt":
+                self.assertTrue(dangling.is_symlink())
+                self.assertFalse(missing.exists())
+                self.assertTrue(loop.is_symlink())
+
+
 if __name__ == "__main__":
     unittest.main()
