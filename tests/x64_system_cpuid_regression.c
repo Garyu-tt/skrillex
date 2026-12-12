@@ -396,14 +396,18 @@ static void verify_bswap(Fixture *fixture, SkrX64RunMode mode) {
             if (rex) code[length++] = (uint8_t)rex;
             code[length++] = 0x0f;
             code[length++] = (uint8_t)(0xc8 + low);
-            SkrX64SystemState invalid = initial_state(0, BSWAP_RSI);
-            const SkrX64SystemState before = invalid;
-            SkrX64RunResult result;
-            assert(run(fixture, &full_paging, &invalid, 1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
-            assert(invalid.rip == before.rip && !result.instructions);
-            assert(invalid.virtual_tsc == before.virtual_tsc);
-            assert(!memcmp(invalid.registers, before.registers, sizeof invalid.registers));
-            verify_control_state(&before, &invalid);
+            for (unsigned cpl = 0; cpl <= 3; cpl += 3) {
+                SkrX64SystemState invalid = initial_state(cpl, BSWAP_RSI);
+                invalid.virtual_tsc = UINT64_C(0xfedcba9876543210);
+                const SkrX64SystemState before = invalid;
+                SkrX64RunResult result;
+                assert(run(fixture, &full_paging, &invalid, 1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
+                assert(invalid.rip == before.rip && !result.instructions);
+                assert(invalid.virtual_tsc == before.virtual_tsc);
+                assert(!result.interrupt_entries && !result.exception_entries && !result.mmio_accesses);
+                assert(!memcmp(invalid.registers, before.registers, sizeof invalid.registers));
+                verify_control_state(&before, &invalid);
+            }
         }
     }
     puts("AMD64 BSWAP full register widths and preserved flags: PASS");
