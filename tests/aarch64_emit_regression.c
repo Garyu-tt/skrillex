@@ -1655,6 +1655,24 @@ static void scalar_literal_shifts(void) {
                         assert(status == SKR_AARCH64_EMIT_OK && expected == USIR_STATUS_OK);
                         assert(result.code_size >= 12 && result.code_size <= sizeof code &&
                                result.code_size % 4 == 0);
+                        /* Sizing and refusal must agree with the successful emission. */
+                        SkrAarch64EmitResult probe;
+                        assert(skr_aarch64_emit(&program, NULL, 0, &probe) == SKR_AARCH64_EMIT_OK);
+                        assert(probe.code_size == result.code_size);
+                        uint8_t exact[sizeof code];
+                        memset(exact, 0xa5, sizeof exact);
+                        assert(skr_aarch64_emit(&program, exact, result.code_size - 1, &probe) ==
+                               SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
+                        assert(probe.code_size == result.code_size);
+                        for (size_t j = 0; j < sizeof exact; ++j) assert(exact[j] == 0xa5);
+                        assert(skr_aarch64_emit(&program, exact, result.code_size, &probe) ==
+                               SKR_AARCH64_EMIT_OK);
+                        assert(probe.code_size == result.code_size);
+                        assert(memcmp(exact, code, result.code_size) == 0);
+                        for (size_t j = result.code_size; j < sizeof code; ++j) {
+                            assert(exact[j] == 0xa5);
+                            assert(code[j] == 0xa5);
+                        }
                         uint32_t word = read_le32(code + result.code_size - 12);
 #ifdef SKR_TEST_A57_SHIFT_ORACLE
                         size_t index = (bits == 32 ? 0u : 96u) + op * bits + count;
