@@ -246,3 +246,36 @@ class MoffsOracleTests(unittest.TestCase):
                     f"expected a037a1, actual {actual.hex() or '<empty>'}"))
                 self.assertEqual(commands, ["as", "objcopy"])
         verify(forms())
+
+    def test_late_mismatch_reports_current_form_and_cleans_outputs(self):
+        import subprocess
+        from pathlib import Path
+        real_run = subprocess.run
+        for fail_at, identity, expected in ((2, "fixture-a2", "a237a1"),
+                                             (20, "fixture-a2", "a278563492"),
+                                             (40, "fixture-a3", "48a32837465564738291")):
+            with self.subTest(fail_at=fail_at):
+                commands, directories = [], set()
+                actual = bytes.fromhex(expected) + b"\x00"
+
+                def run(args, **kwargs):
+                    commands.append(args[0])
+                    result = real_run(args, **kwargs)
+                    if args[0] == "objcopy":
+                        raw = Path(args[-1])
+                        directories.add(raw.parent)
+                        if len(commands) == 2 * fail_at:
+                            self.assertEqual(raw.read_bytes().hex(), expected)
+                            raw.write_bytes(actual)
+                    return result
+
+                with patch("check_moffs_bytes.subprocess.run", side_effect=run):
+                    with self.assertRaises(ValueError) as caught:
+                        verify(forms())
+                message = str(caught.exception)
+                self.assertTrue(message.startswith(identity + ": "), message)
+                self.assertTrue(message.endswith(f"expected {expected}, actual {actual.hex()}"), message)
+                self.assertEqual(commands, ["as", "objcopy"] * fail_at)
+                self.assertEqual(len(directories), 1)
+                self.assertFalse(next(iter(directories)).exists())
+        verify(forms())
