@@ -68,6 +68,57 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_cli_rejects_corrupt_bzip2_without_traceback(self):
+        import subprocess
+        import tempfile
+        try:
+            import bz2
+        except ImportError:
+            self.skipTest("optional BZIP2 support unavailable")
+
+        cli = Path(__file__).resolve().parents[1] / "tools" / "verify_preos_archive.py"
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "diagnostic.zip"
+            for closed in (False, True):
+                original, digest = fixture(closed=closed)
+                stream = io.BytesIO()
+                with zipfile.ZipFile(io.BytesIO(original)) as source:
+                    names = sorted(source.namelist())
+                    with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_BZIP2) as dest:
+                        for name in names:
+                            dest.writestr(name, source.read(name))
+                good = stream.getvalue()
+                for target in [None, *names]:
+                    with self.subTest(closed=closed, target=target):
+                        data = bytearray(good)
+                        if target is not None:
+                            with zipfile.ZipFile(io.BytesIO(good)) as bundle:
+                                offset = bundle.getinfo(target).header_offset
+                            name_size, extra_size = struct.unpack_from("<HH", data, offset + 26)
+                            start = offset + 30 + name_size + extra_size
+                            self.assertEqual(data[start:start + 3], b"BZh")
+                            data[start] = 0
+                            with zipfile.ZipFile(io.BytesIO(data)) as bundle:
+                                with self.assertRaises(OSError):
+                                    bundle.read(target)
+                        path.write_bytes(data)
+                        command = [sys.executable, *(["-O"] if sys.flags.optimize else []),
+                                   str(cli), str(path), "--sha256", sha256(data),
+                                   "--source-head", HEAD, "--built-commit", BUILT]
+                        if closed:
+                            command.append("--closed")
+                        result = subprocess.run(command, capture_output=True, text=True, timeout=10)
+                        if target is None:
+                            self.assertEqual(result.returncode, 0, result.stderr)
+                            self.assertIn(digest, result.stdout)
+                            self.assertEqual(result.stderr, "")
+                        else:
+                            self.assertEqual(result.returncode, 2, result.stderr)
+                            self.assertEqual(result.stdout, "")
+                            self.assertTrue(result.stderr.startswith("Diagnostic archive not verified:"))
+                            self.assertNotIn("Traceback", result.stderr)
+                        self.assertEqual(path.read_bytes(), data)
+
     def test_cli_rejects_corrupt_lzma_without_traceback(self):
         from contextlib import redirect_stdout, redirect_stderr
         import tempfile
