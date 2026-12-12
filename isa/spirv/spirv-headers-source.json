@@ -1,0 +1,8 @@
+{
+  "grammar_path": "include/spirv/unified1/spirv.core.grammar.json",
+  "grammar_sha256": "e1ecc6471c8d2e23c5a5d3e2980fa9cdb6e910479aa7aeaa95558e3af4740ad1",
+  "license": "MIT",
+  "name": "khronos-spirv-headers",
+  "revision": "f6f78c717057ac7f5f3ea021f3f962aaf9d4da7e",
+  "url": "https://github.com/KhronosGroup/SPIRV-Headers"
+}

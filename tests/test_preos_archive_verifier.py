@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+import io
+from pathlib import Path
+import struct
+import sys
+import unittest
+import zipfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools.verify_preos_archive import CLOSED_OBJECT, OBJECT, PAYLOADS, _verify_closed_symbols, sha256, verify
+
+HEAD = "1" * 40
+BUILT = "3" * 40
+
+
+def elf_fixture(entry=0, *, with_symbols=False, undefined_symbol=False):
+    obj = bytearray(64)
+    obj[:7] = b"\x7fELF\x02\x01\x01"
+    struct.pack_into("<HHIQ", obj, 16, 1, 183, 1, entry)
+    if not with_symbols:
+        return obj
+    # Three small, ordinary sections: text, symbol strings and static symbols.
+    text = bytes(4)
+    strings = b"\x00fixture\x00"
+    symbols = bytes(24) + struct.pack("<IBBHQQ", 1, 0x11, 0, 0 if undefined_symbol else 1, 0, 0)
+    text_off = len(obj)
+    str_off = text_off + len(text)
+    sym_off = str_off + len(strings)
+    shoff = sym_off + len(symbols)
+    obj.extend(text + strings + symbols + bytes(64))
+    fmt = "<IIQQQQIIQQ"
+    obj.extend(struct.pack(fmt, 0, 1, 6, 0, text_off, len(text), 0, 0, 4, 0))
+    obj.extend(struct.pack(fmt, 0, 3, 0, 0, str_off, len(strings), 0, 0, 1, 0))
+    obj.extend(struct.pack(fmt, 0, 2, 0, 0, sym_off, len(symbols), 2, 1, 1, 24))
+    struct.pack_into("<Q", obj, 40, shoff)
+    struct.pack_into("<HH", obj, 58, 64, 4)
+    return obj
+
+
+def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
+            closed=False, undefined=b'', core=None):
+    obj = elf_fixture(entry, with_symbols=closed)
+    object_name = CLOSED_OBJECT if closed else OBJECT
+    files = {name: b"diagnostic fixture\n" for name in (PAYLOADS - {OBJECT}) | {object_name}}
+    files[object_name] = bytes(obj)
+    if closed:
+        files["UNDEFINED.txt"] = undefined
+    if core is None:
+        core = "amd64-only-plain-ram" if closed else "amd64-only"
+    files["BUILD_INFO.txt"] = (
+        f"SOURCE_HEAD={source}\nTARGET=cortex-a57\nCORE={core}\nFORMAT=ET_REL\n"
+        "ENTRY=NONE\nLINUX_HOST_WITNESS=PASS\nHARDWARE=NOT_RUN\n"
+    ).encode()
+    if built is not None:
+        files["BUILD_INFO.txt"] += f"BUILT_COMMIT={built}\n".encode()
+    files["SHA256SUMS"] = "".join(
+        f"{sha256(value)}  {name}\n" for name, value in sorted(files.items())
+    ).encode()
+    if change_report:
+        files["RELOCATIONS.txt"] = b"changed text\n"
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w") as archive:
+        for name, value in files.items():
+            archive.writestr(name, value)
+    return stream.getvalue(), sha256(files[object_name])
+
+
+class VerifyPreOSArchive(unittest.TestCase):
+    def test_good(self):
+        archive, digest = fixture()
+        self.assertEqual(verify(archive, sha256(archive), HEAD), digest)
+
+    def test_outer_hash(self):
+        archive, _ = fixture()
+        with self.assertRaisesRegex(ValueError, "archive size or SHA-256"):
+            verify(archive, "0" * 64, HEAD)
+
+    def test_source_head(self):
+        archive, _ = fixture(source="2" * 40)
+        with self.assertRaisesRegex(ValueError, "SOURCE_HEAD"):
+            verify(archive, sha256(archive), HEAD)
+
+    def test_report_hash(self):
+        archive, _ = fixture(change_report=True)
+        with self.assertRaisesRegex(ValueError, "member SHA-256 mismatch"):
+            verify(archive, sha256(archive), HEAD)
+
+    def test_expected_build_commit(self):
+        archive, digest = fixture()
+        self.assertEqual(verify(archive, sha256(archive), HEAD, built_commit=BUILT), digest)
+        with self.assertRaisesRegex(ValueError, "unexpected build metadata: BUILT_COMMIT"):
+            verify(archive, sha256(archive), HEAD, built_commit=HEAD)
+
+    def test_build_commit_required_in_receipt(self):
+        archive, _ = fixture(built=None)
+        with self.assertRaisesRegex(ValueError, "invalid build metadata: BUILT_COMMIT"):
+            verify(archive, sha256(archive), HEAD)
+
+    def test_entry_must_be_zero(self):
+        archive, _ = fixture(entry=1)
+        with self.assertRaisesRegex(ValueError, "with no entry"):
+            verify(archive, sha256(archive), HEAD)
+
+
+    def test_closed_requires_explicit_profile(self):
+        archive, digest = fixture(closed=True)
+        self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                built_commit=BUILT, closed=True), digest)
+        with self.assertRaisesRegex(ValueError, "unexpected or duplicate archive members"):
+            verify(archive, sha256(archive), HEAD)
+
+    def test_regular_does_not_pass_closed_profile(self):
+        archive, _ = fixture()
+        with self.assertRaisesRegex(ValueError, "unexpected or duplicate archive members"):
+            verify(archive, sha256(archive), HEAD, closed=True)
+
+    def test_closed_requires_empty_undefined_report(self):
+        archive, _ = fixture(closed=True, undefined=b'memcpy\n')
+        with self.assertRaisesRegex(ValueError, "empty UNDEFINED.txt"):
+            verify(archive, sha256(archive), HEAD, closed=True)
+
+    def test_closed_requires_symbol_table(self):
+        with self.assertRaisesRegex(ValueError, "bounded section table"):
+            _verify_closed_symbols(elf_fixture())
+
+    def test_closed_symbol_check_rejects_external_reference(self):
+        obj = elf_fixture(with_symbols=True, undefined_symbol=True)
+        with self.assertRaisesRegex(ValueError, "undefined symbol"):
+            _verify_closed_symbols(obj)
+
+    def test_closed_requires_closed_core_marker(self):
+        archive, _ = fixture(closed=True, core="amd64-only")
+        with self.assertRaisesRegex(ValueError, "unexpected build metadata: CORE"):
+            verify(archive, sha256(archive), HEAD, closed=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

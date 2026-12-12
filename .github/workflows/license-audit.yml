@@ -1,0 +1,35 @@
+name: License provenance inventory
+on:
+  pull_request:
+    branches: [codex/linux-system-next]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          python3 tools/license_audit.py --ref HEAD > /tmp/license-audit.json
+          python3 - <<'PY'
+          import json, collections
+          with open('/tmp/license-audit.json') as f:
+              report=json.load(f)
+          files=report['files']
+          assert files and all(x['review']=='unverified' for x in files)
+          print('Revision:',report['revision'])
+          print('Files:',len(files))
+          print('SPDX inventory:',collections.Counter(tuple(x.get('spdx',[])) for x in files))
+          print('Git author identities:',len({a for x in files for a in x.get('git_authors',[])}))
+          print('This is an inventory, not license clearance.')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: license-inventory
+          path: /tmp/license-audit.json
+          retention-days: 7

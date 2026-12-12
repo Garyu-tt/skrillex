@@ -2,11 +2,86 @@
 
 Independent experimental deterministic threshold-graph x86 runtime for Nintendo Switch. No Wine, Latitude, Box64 or installed-title launcher. The game is not distributed with this repository.
 
+Skrillex source is available under GNU GPL version 3 or, at your option, any later version. See [LICENSE](LICENSE) and [third-party notices](third_party/README.md).
+
+## Universal translation foundation
+
+Skrillex can translate a subset of IA-32 PE32 blocks into AArch64 instructions.
+The translated path covers 32-bit register, immediate and selected memory
+moves, LEA, integer ALU, compare/test and flag updates, and short/near
+conditional and direct branches. PE32 tests run generated code under
+Linux/QEMU alongside the interpreter. They exercise image, stack, heap and
+TEB access, self-modifying code, precise memory faults and the bound
+`ExitProcess` import.
+
+The [freestanding AMD64 runner](docs/x64.md) accepts bounded PE32+ and static
+ELF64 images. It supports 32-bit and 64-bit register operations and direct
+control flow with full-width guest addresses, LEA, and dword and qword MOV
+and memory-destination ADD through checked RAM. Both PE32+ and ELF64 map
+independent R, RX and RW ranges.
+`make x64-fixtures`
+builds the synthetic images. Use `--x64` for reference execution or
+`--translate-x64` for native AArch64 execution.
+
+The [Skrillex Machine architecture](docs/machine.md) describes the Application,
+System and Installation profiles. Its physical address map supports RAM and
+MMIO. The system tests run a synthetic AMD64 guest that configures
+VirtIO-MMIO, fills a split queue and reads a disk sector through nonidentity
+AMD64 page tables. The paged runner updates accessed and dirty bits. The
+system test routes the device request to a local xAPIC, enters the guest
+handler through its IDT, and returns with IRETQ after the guest's EOI.
+Another guest loads its own IDTR with LIDT and handles a page fault by
+updating its page table and retrying the faulting instruction after IRETQ.
+The system profile also switches guest CR3 between distinct instruction
+and data mappings and preserves the active root across budget stops.
+The guest can load and read back GDTR, change its ring-0 CS and SS, and
+enter an interrupt handler through a different CS. The guest can load the
+data selectors and use GDT-backed FS and GS bases. IRETQ checks and restores
+the saved selectors.
+The guest can load its task register and use a TSS interrupt-stack table.
+An IST gate switches the stack at CPL0, and IRETQ restores the prior stack.
+With a guest GDT and TSS, CPL0 can return to user code via IRETQ. User
+fetches and operands respect U/S permissions, and IRQ or #PF can enter
+the kernel on the stack selected by RSP0 or IST.
+AMD64 guests can program the fast system-call MSRs and enter and return
+through their own SYSCALL and SYSRETQ targets.
+The system runner also supports guest FS/GS bases for scalar memory accesses
+and lets a kernel switch GS with SWAPGS at its syscall boundary.
+Guests can query the modeled CPU capabilities with CPUID and use INVLPG
+at CPL0 as an explicit paging invalidation boundary.
+Guests can also change CR0 write protection and EFER execute-disable
+enforcement while running in the prepared AMD64 system profile.
+Deterministic AOT artifacts have a separate verification gate.
+
+On AArch64 Linux, run `make host` and
+`build/skrillex --translate path/to/guest.exe`. The interpreter is the default.
+On Switch, `make switch` creates `build/Skrillex-Universal.nro`. Create
+`sdmc:/switch/skrillex-translate.flag` to opt in on a homebrew environment that
+provides the libnx JIT API. The default PE32 input is
+`sdmc:/switch/Skrillex-guest.exe`. The PE32 synthetic fixture and the optional
+AMD64 flag use their own documented names. Reports go to
+`sdmc:/switch/Skrillex-Universal.log`. Physical Switch execution remains to be verified.
+
+`make check check-isa check-shader check-superopt` runs the host suites.
+`make check-aarch64` runs the cross-built execution tests under QEMU. The
+[USIR notes](docs/usir.md) describe the CPU translation boundary. The
+[offline bitwise optimizer](docs/bitwise-rewrites.md) ranks candidate rewrites
+and verifies equivalence before writing a proof record.
+
+`make switch-gpu` builds the deko3d compute readback and triangle experiment
+with hand-written GLSL. `make switch-gpu-spirv` feeds the same experiment a
+compute kernel translated from binary SPIR-V, with offline UAM compilation
+into DKSH. `make switch-gpu-spirv-input` adds a separate GPU input buffer
+populated by the CPU. The [GPU experiment instructions](experiments/switch_gpu/README.md)
+describe all three builds and the evidence to capture on a Switch.
+
 ## R46
 
 PE32 loader, guest memory, stack, TEB, isolated heap, import table with synthetic dispatch tokens, partial x86 integer interpreter and partial Win32 process services. Threshold graphs implement integer add/subtract/XOR; multiplication, division, and other operations still use native C arithmetic. Not a full neural implementation of Windows.
 
-Target: `sdmc:/games/Grand Theft Auto San Andreas/gta_sa.exe`. Build with devkitPro/libnx. The NRO logs executed instructions and stops at unsupported operations. Log: `sdmc:/switch/Skrillex-R46.log`.
+R46 used GTA San Andreas as an integration fixture at
+`sdmc:/games/Grand Theft Auto San Andreas/gta_sa.exe` and wrote
+`sdmc:/switch/Skrillex-R46.log`.
 
 Last verified GTA host trace: R28, 16454 guest instructions, 77 API calls, 214 bound import tokens (not 214 implemented APIs). R28 stopped at x86 BSR (0F BD), implemented in R29. R29–R46 GTA trace has not been verified. Physical hardware confirmed through R16 (2202 instructions, 43 calls).
 
@@ -53,3 +128,5 @@ R49 starts ISA Complete with a tracked family inventory and CMPXCHG (0F B0/B1) b
 R50 extends scalar MUL/IMUL/DIV/IDIV to 8/16-bit operands and the 16-bit IMUL register/immediate forms. Narrow quotient overflow and zero divisor stop without altering result registers; architectural exception delivery remains incomplete. Multiply/divide use native integer reference operations, not graph arithmetic. Fixtures cover signed/unsigned results, upper-register preservation, flags and divide failure.
 
 R51 adds SHLD/SHRD 16/32-bit immediate and CL forms, 16-bit BT/BTS/BTR/BTC/BSF/BSR, LOCK memory bit modification, and CMPXCHG8B with optional LOCK. CMPXCHG8B sets ZF and preserves other flags in this reference. Undefined 16-bit double-shift counts above 16 stop; general prefix order and true multiprocessor atomicity remain incomplete. Regression covers shifts, zero counts, flags, signed bit memory offsets, and 64-bit compare/exchange.
+
+R52 implements POP r/m16 and r/m32 (8F /0) and PUSH r/m16 (66 FF /6). POP evaluates ESP-based destinations after increment, preserves flags, validates memory and rolls back ESP on destination fault. Synthetic fixture exercises registers, stack aliasing, POP ESP, invalid groups and destination faults. Physical Switch trace before R52 stopped at opcode 8F, with 17028 guest instructions and 79 API calls. R52 hardware execution not yet verified.

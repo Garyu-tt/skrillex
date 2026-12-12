@@ -1,0 +1,68 @@
+name: AMD64 system CPUID and prefix regression
+on:
+  pull_request:
+    branches: ['codex/linux-system-next']
+    paths:
+      - '.github/workflows/x64-system-cpuid.yml'
+      - 'Makefile'
+      - 'tests/x64_system_cpuid_regression.c'
+      - 'source/x64_*'
+      - 'source/usir.c'
+      - 'source/usir_opt.c'
+      - 'source/aarch64_emit.c'
+      - 'source/native_code.c'
+      - 'source/block_cache.c'
+      - 'source/machine.c'
+      - 'source/pe64_image.c'
+      - 'source/elf64_image.c'
+      - 'include/skrillex/**'
+  push:
+    branches: ['codex/linux-system-next', 'ci/x64-system-cpuid-*']
+    paths:
+      - '.github/workflows/x64-system-cpuid.yml'
+      - 'Makefile'
+      - 'tests/x64_system_cpuid_regression.c'
+      - 'source/x64_*'
+      - 'source/usir.c'
+      - 'source/usir_opt.c'
+      - 'source/aarch64_emit.c'
+      - 'source/native_code.c'
+      - 'source/block_cache.c'
+      - 'source/machine.c'
+      - 'source/pe64_image.c'
+      - 'source/elf64_image.c'
+      - 'include/skrillex/**'
+permissions:
+  contents: read
+jobs:
+  system-cpuid:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and run isolated guest CPU system checks
+        shell: bash
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$EXPECTED_ARCH"
+          make -s -j2 CFLAGS='-O2 -g -fsanitize=undefined -fno-sanitize-recover=all' \
+            LDFLAGS='-fsanitize=undefined' build/x64-system-cpuid
+          ./build/x64-system-cpuid | tee "$RUNNER_TEMP/system-cpuid.log"
+          grep -Fxq 'AMD64 system -> USIR -> guest CPUID feature branch and INVLPG: PASS' \
+            "$RUNNER_TEMP/system-cpuid.log"
+          if [[ "$EXPECTED_ARCH" == aarch64 ]]; then
+            grep -Fxq 'AMD64 system -> AArch64 -> guest CPUID feature branch and INVLPG: PASS' \
+              "$RUNNER_TEMP/system-cpuid.log"
+          fi

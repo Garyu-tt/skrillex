@@ -1,0 +1,50 @@
+name: AMD64 scoped GPLv2 transition
+on:
+  pull_request:
+    branches: [codex/linux-system-next]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          python3 tools/amd64_license_closure.py > /tmp/closure.json
+          python3 - <<'PY'
+          import json, subprocess
+          base="52295fcc7904421ed96631276947bb5f8aa77a9b"
+          transition="e3ea75b41d699456a0a258ada86df49a80cfcb47"
+          report=json.load(open("/tmp/closure.json"))
+          assert len(report["files"]) == 34
+          for f in report["files"]:
+              assert f["spdx"] == ["GPL-2.0-or-later"], f
+              p=f["path"]
+              old=subprocess.check_output(["git","show",base+":"+p])
+              new=subprocess.check_output(["git","show",transition+":"+p])
+              assert old.count(b"SPDX-License-Identifier: GPL-3.0-or-later") == 1, p
+              assert new == old.replace(b"SPDX-License-Identifier: GPL-3.0-or-later",b"SPDX-License-Identifier: GPL-2.0-or-later",1), p
+          print("Historical transition: 34/34 exact SPDX-only changes; current closure: 34/34 GPLv2-compatible")
+          PY
+      - run: |
+          make -j2 build/machine build/x64-lift build/translated-x64 build/x64-aot build/x64-paged build/x64-system-cr3 build/x64-system-stack build/x64-cpuid build/x64-system-cpuid build/x64-system-mmu-controls build/pe64-image
+          for t in machine x64-lift translated-x64 x64-aot x64-paged x64-system-cr3 x64-system-stack x64-cpuid x64-system-cpuid x64-system-mmu-controls pe64-image; do
+            "build/$t"
+          done
+      - name: AArch64 stack, paged and MMU controls regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu qemu-user
+          make -j2 CROSS_CC=aarch64-linux-gnu-gcc build/aarch64/x64-system-stack build/aarch64/x64-paged build/aarch64/x64-system-cpuid build/aarch64/x64-system-mmu-controls
+          qemu-aarch64 build/aarch64/x64-system-stack
+          qemu-aarch64 build/aarch64/x64-paged
+          qemu-aarch64 build/aarch64/x64-system-cpuid
+          qemu-aarch64 build/aarch64/x64-system-mmu-controls | tee "$RUNNER_TEMP/mmu-aarch64.log"
+          grep -Fx 'AMD64 system -> AArch64 -> guest CR0.WP and EFER.NXE: PASS' "$RUNNER_TEMP/mmu-aarch64.log"
