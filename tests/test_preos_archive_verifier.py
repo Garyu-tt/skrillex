@@ -68,6 +68,35 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_expected_identities_fail_before_archive_members(self):
+        stream = io.BytesIO()
+        with zipfile.ZipFile(stream, "w"):
+            pass
+        archive = stream.getvalue()
+        valid = {"expected_sha": sha256(archive), "source_head": "a" * 40,
+                 "built_commit": "b" * 40}
+        fields = (("expected_sha", 64, "expected ZIP SHA-256"),
+                  ("source_head", 40, "expected source head"),
+                  ("built_commit", 40, "expected built commit"))
+        for closed in (False, True):
+            for field, length, error in fields:
+                for case, bad in (("empty", ""), ("short", "a" * (length - 1)),
+                                  ("long", "a" * (length + 1)),
+                                  ("uppercase", "A" * length),
+                                  ("nonhex", "g" + "a" * (length - 1)),
+                                  ("newline", "a" * length + "\n"),
+                                  ("leading space", " " + "a" * length),
+                                  ("nonascii", "ａ" + "a" * (length - 1))):
+                    with self.subTest(closed=closed, field=field, case=case):
+                        args = dict(valid, **{field: bad})
+                        with self.assertRaisesRegex(ValueError, error):
+                            verify(archive, closed=closed, **args)
+            # A syntactically valid expectation reaches the next validation stage.
+            for built in (valid["built_commit"], None):
+                with self.subTest(closed=closed, built=built):
+                    with self.assertRaisesRegex(ValueError, "unexpected or duplicate archive members"):
+                        verify(archive, closed=closed, **dict(valid, built_commit=built))
+
     def test_both_profiles_reject_normalized_archive_member_names(self):
         for closed in (False, True):
             original, digest = fixture(closed=closed)
