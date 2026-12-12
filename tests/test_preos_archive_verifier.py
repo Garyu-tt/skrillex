@@ -270,6 +270,27 @@ class VerifyPreOSArchive(unittest.TestCase):
             struct.pack_into("<HQQ", obj, sym_offset + 24 + 6, index, 8, 16)
             _verify_closed_symbols(obj)
 
+    def test_closed_progbits_do_not_alias_diagnostic_tables(self):
+        for kind in (1, 8):  # PROGBITS and NOBITS
+            for symbol_type in (1, 2):  # OBJECT and FUNC
+                for case in ("strings", "symbols", "headers", "cross-boundary", "adjacent", "empty"):
+                    with self.subTest(kind=kind, symbol_type=symbol_type, case=case):
+                        obj = elf_fixture(with_symbols=True)
+                        shoff, = struct.unpack_from("<Q", obj, 40)
+                        str_offset, = struct.unpack_from("<Q", obj, shoff + 128 + 24)
+                        sym_offset, = struct.unpack_from("<Q", obj, shoff + 192 + 24)
+                        start, size = {"strings": (str_offset, 1), "symbols": (sym_offset, 1),
+                                       "headers": (shoff, 1), "cross-boundary": (str_offset - 1, 2),
+                                       "adjacent": (str_offset - 1, 1), "empty": (sym_offset, 0)}[case]
+                        struct.pack_into("<I", obj, shoff + 64 + 4, kind)
+                        struct.pack_into("<QQ", obj, shoff + 64 + 24, start, size)
+                        obj[sym_offset + 24 + 4] = 0x10 | symbol_type
+                        if kind == 1 and case in ("strings", "symbols", "headers", "cross-boundary"):
+                            with self.assertRaisesRegex(ValueError, "referenced PROGBITS overlaps"):
+                                _verify_closed_symbols(obj)
+                        else:
+                            _verify_closed_symbols(obj)
+
     def test_closed_requires_closed_core_marker(self):
         archive, _ = fixture(closed=True, core="amd64-only")
         with self.assertRaisesRegex(ValueError, "unexpected build metadata: CORE"):
