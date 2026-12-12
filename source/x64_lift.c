@@ -462,8 +462,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             return DECODE_SUPPORTED;
         }
     }
-    const int repeat_prefix = code[0] == 0xf3;
-    if (repeat_prefix) {
+    if (code[0] == 0xf3) {
         static const uint8_t endbr64[] = {0xf3, 0x0f, 0x1e, 0xfa};
         const size_t count = size < sizeof endbr64 ? size : sizeof endbr64;
         if (memcmp(code, endbr64, count) == 0) {
@@ -487,13 +486,15 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         if (position == size) return DECODE_INCOMPLETE;
         opcode = code[position++];
     }
-    if (locked || repeat_prefix) {
+    int repeat_prefix = 0;
+    if (locked) {
         if (locked && !system_mode) return DECODE_UNSUPPORTED;
         if (position == size) return DECODE_INCOMPLETE;
         opcode = code[position++];
     }
     while (!cs_padding) {
         if (opcode == 0x66 && !operand16) operand16 = 1;
+        else if (opcode == 0xf3 && !locked && !repeat_prefix) repeat_prefix = 1;
         else if (system_mode && segment == SKR_X64_ADDRESS_FLAT &&
                  (opcode == 0x64 || opcode == 0x65))
             segment = opcode == 0x64 ? SKR_X64_ADDRESS_FS : SKR_X64_ADDRESS_GS;
@@ -512,8 +513,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const unsigned secondary = opcode == 0x0f ? code[position] : 0;
     const int bit_scan_forward = secondary == 0xbc;
     const int bit_scan_reverse = secondary == 0xbd;
-    /* BMI1 is disabled in this profile, so F3 0F BC executes as BSF. */
-    if (repeat_prefix && !bit_scan_forward) return DECODE_UNSUPPORTED;
+    /* CPUID advertises neither BMI1 nor LZCNT: F3 retains BSF/BSR semantics. */
+    if (repeat_prefix && !bit_scan_forward && !bit_scan_reverse) return DECODE_UNSUPPORTED;
     const int locked_compare_exchange = locked && secondary == 0xb1;
     const int locked_add_exchange = locked && secondary == 0xc1;
     const int memory_bit_modify = system_mode &&

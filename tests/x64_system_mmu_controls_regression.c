@@ -2471,7 +2471,8 @@ static void verify_register_bit_scan(SkrX64RunMode mode) {
         {0xf3, 0x48, 0x0f, 0xbc, 0x02},  /* F3 does not admit memory. */
         {0xf0, 0x48, 0x0f, 0xbc, 0xc9},  /* LOCK on a register. */
         {0x64, 0x48, 0x0f, 0xbc, 0xc9},  /* FS prefix. */
-        {0xf3, 0x48, 0x0f, 0xbd, 0xc9},  /* F3 outside BSF and existing recognized forms. */
+        {0xf3, 0x48, 0x0f, 0xbd, 0x02},  /* Memory source remains unsupported here. */
+        {0xf3, 0x48, 0x0f, 0xaf, 0xc9},  /* Do not extend F3 handling to IMUL. */
         {0xf3, 0x0f, 0x1e, 0xfb}        /* ENDBR32 remains outside the AMD64 profile. */
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
@@ -2480,6 +2481,57 @@ static void verify_register_bit_scan(SkrX64RunMode mode) {
         assert(!lift.needs_more && !lift.instruction_count && !program.instruction_count);
     }
     usir_program_free(&program);
+}
+
+static void verify_f3_register_scans(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    const unsigned offset = BOOT_ENTRY_OFFSET + 0x30;
+    const uint64_t rip = CODE_VA + offset;
+    for (unsigned reverse = 0; reverse < 2; ++reverse) {
+        /* dword, qword, both word prefix orders, and REX.W overriding 66. */
+        for (unsigned variant = 0; variant < 5; ++variant) {
+            const unsigned bits = variant == 0 ? 32 : variant == 1 || variant == 4 ? 64 : 16;
+            for (unsigned src = 0; src < 16; ++src) {
+                unsigned dst = (src + 9) % 16;
+                uint8_t *code = fixture.control + offset;
+                size_t n = 0;
+                if (variant == 3) code[n++] = 0x66;
+                code[n++] = 0xf3;
+                if (variant == 2 || variant == 4) code[n++] = 0x66;
+                code[n++] = (uint8_t)(0x40 | (bits == 64 ? 8 : 0) | ((dst >> 3) << 2) | (src >> 3));
+                code[n++] = 0x0f;
+                code[n++] = reverse ? 0xbd : 0xbc;
+                code[n++] = (uint8_t)(0xc0 | ((dst & 7) << 3) | (src & 7));
+                code[n] = 0xf4;
+                const uint64_t mask = UINT64_MAX >> (64 - bits);
+                for (unsigned nonzero = 0; nonzero < 2; ++nonzero) {
+                    SkrX64SystemState state = initial_state(0, rip);
+                    const unsigned low = src % (bits / 2), high = bits - 1 - low;
+                    state.registers[src] = ~mask | (nonzero ?
+                        (UINT64_C(1) << low) | (UINT64_C(1) << high) : 0);
+                    state.registers[dst] = UINT64_C(0xa55aa55abbccddee);
+                    state.rflags = ALU_INITIAL_RFLAGS;
+                    state.defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS;
+                    uint64_t expected[16];
+                    memcpy(expected, state.registers, sizeof expected);
+                    if (nonzero) {
+                        uint64_t keep = bits == 16 ? expected[dst] & ~mask : 0;
+                        expected[dst] = keep | (reverse ? high : low);
+                    }
+                    SkrX64RunResult result;
+                    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+                    assert(result.instructions == 1 && state.rip == rip + n);
+                    assert(!memcmp(expected, state.registers, sizeof expected));
+                    assert(((state.rflags >> 6) & 1u) == !nonzero);
+                    assert(state.rflags & RFLAGS_DF);
+                    assert(state.defined_flags == ((UINT64_C(1) << USIR_FLAG_ZERO) |
+                                                   (UINT64_C(1) << USIR_FLAG_DIRECTION)));
+                    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+                }
+            }
+        }
+    }
 }
 
 static void verify_rip_relative_memory_inc_dec(SkrX64RunMode mode) {
@@ -3325,6 +3377,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_memory_adc_immediate_dword(mode);
     verify_accumulator_al_or_immediate(mode);
     verify_register_bit_scan(mode);
+    verify_f3_register_scans(mode);
     verify_rip_relative_memory_inc_dec(mode);
     verify_split_memory_inc_dec(mode, 0);
     verify_memory_inc_dec_aliases(mode, 0);
