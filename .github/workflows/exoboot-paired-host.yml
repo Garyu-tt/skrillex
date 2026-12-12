@@ -132,8 +132,17 @@ jobs:
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/exoboot-paired-host"
-          bash tests/check_p0_witness_link.sh "$EXPECTED_ARCH" "$out/skrillex-preos-p0-witness.o" \
+          native=()
+          if [[ "$EXPECTED_ARCH" == aarch64 ]]; then
+            cc -ffreestanding -mcpu=cortex-a57 -c _exoboot/exoboot/arch/aarch64/p0_native_return.S \
+              -o "$out/p0-native-return.o"
+            native+=("$out/p0-native-return.o")
+          fi
+          bash tests/check_p0_witness_link.sh "$EXPECTED_ARCH" "$out/skrillex-preos-p0-witness.o" "${native[@]}" \
             | tee "$out/witness-link-smoke.txt"
+          if [[ "$EXPECTED_ARCH" == aarch64 ]]; then
+            grep -Fxq 'EXOBOOT_NATIVE_AND_SKRILLEX_WITNESS_LINKED=1' "$out/witness-link-smoke.txt"
+          fi
       - name: Exercise optimized native boundary checks under UBSan
         shell: bash
         run: |
