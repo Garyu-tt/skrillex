@@ -836,20 +836,25 @@ static uint64_t native_x87_sign(uint64_t input,unsigned abs_op){
 static void native_x87_sign_c1(uint64_t input,unsigned abs_op,unsigned c1,unsigned top){
  double src;memcpy(&src,&input,sizeof src);
  _Alignas(16) unsigned char saved[512],probe[512];
- uint16_t before,after,seed=(uint16_t)(c1<<9),topseed=(uint16_t)(((top+1u)&7u)<<11);
- #define SIGN_STATUS(insn) __asm__ volatile( \
-  "fxsave (%[saved]); fninit; fxsave (%[probe]); " \
-  "orw %w[topseed],2(%[probe]); fxrstor (%[probe]); fldl %[src]; fxsave (%[probe]); " \
-  "andw $0xfdff,2(%[probe]); orw %w[seed],2(%[probe]); fxrstor (%[probe]); " \
-  "fnstsw %[before]; " insn "; fnstsw %[after]; fxrstor (%[saved])" \
-  : [before] "=m"(before),[after] "=m"(after) \
-  : [saved] "r"(saved),[probe] "r"(probe),[src] "m"(src),[seed] "r"(seed),[topseed] "r"(topseed) : "memory","cc","st")
- if(abs_op)SIGN_STATUS("fabs");else SIGN_STATUS("fchs");
- #undef SIGN_STATUS
- assert((before&0x0200u)==seed);
- assert((before&0x3800u)==(top<<11));
- assert((after&0x0200u)==0);
- assert((after&0x3800u)==(before&0x3800u));
+ for(unsigned rounding=0;rounding<4;rounding++){
+  uint16_t cw_before,cw_after,roundseed=(uint16_t)(rounding<<10);
+  uint16_t before,after,seed=(uint16_t)(c1<<9),topseed=(uint16_t)(((top+1u)&7u)<<11);
+  #define SIGN_STATUS(insn) __asm__ volatile( \
+   "fxsave (%[saved]); fninit; fxsave (%[probe]); " \
+   "orw %w[roundseed],0(%[probe]); orw %w[topseed],2(%[probe]); fxrstor (%[probe]); fldl %[src]; fxsave (%[probe]); " \
+   "andw $0xfdff,2(%[probe]); orw %w[seed],2(%[probe]); fxrstor (%[probe]); " \
+   "fnstcw %[cw_before]; fnstsw %[before]; " insn "; fnstsw %[after]; fnstcw %[cw_after]; fxrstor (%[saved])" \
+   : [before] "=m"(before),[after] "=m"(after),[cw_before] "=m"(cw_before),[cw_after] "=m"(cw_after) \
+   : [saved] "r"(saved),[probe] "r"(probe),[src] "m"(src),[seed] "r"(seed),[topseed] "r"(topseed),[roundseed] "r"(roundseed) : "memory","cc","st")
+  if(abs_op)SIGN_STATUS("fabs");else SIGN_STATUS("fchs");
+  #undef SIGN_STATUS
+  assert((before&0x0200u)==seed);
+  assert((before&0x3800u)==(top<<11));
+  assert((after&0x0200u)==0);
+  assert((after&0x3800u)==(before&0x3800u));
+  assert(cw_before==(0x037fu|roundseed));
+  assert(cw_after==cw_before);
+ }
 }
 #endif
 static void x87_sign_fixture(void){
