@@ -32,6 +32,31 @@ def fixture():
 
 
 class ImmediateOracleTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
+    def test_late_byte_mismatch_withholds_all_evidence(self):
+        real_run = subprocess.run
+        for case in (2, 14, 28):
+            with self.subTest(case=case):
+                calls = []
+
+                def run(command, **kwargs):
+                    result = real_run(command, **kwargs)
+                    if command[0] == "objcopy":
+                        calls.append(Path(command[-1]))
+                        if len(calls) == case:
+                            raw = calls[-1]
+                            data = raw.read_bytes()
+                            raw.write_bytes(bytes([data[0] ^ 1]) + data[1:])
+                    return result
+
+                with patch("check_immediate_bytes.subprocess.run", side_effect=run), \
+                        contextlib.redirect_stdout(io.StringIO()) as output:
+                    with self.assertRaisesRegex(ValueError, "assembler produced"):
+                        verify(fixture())
+                self.assertEqual(len(calls), case)
+                self.assertEqual(output.getvalue(), "")
+                self.assertTrue(all(not path.parent.exists() for path in calls))
+
     def test_late_malformed_metadata_refused_before_any_assembly(self):
         for index in (2, 3, 4, 5):
             for invalid in ("missing-slot", "bool-slot", "missing-width", "bad-width",
@@ -158,7 +183,7 @@ class ImmediateOracleTests(unittest.TestCase):
                                 verify(fixture())
                     self.assertEqual(calls, ["as", "objcopy"] * (case - 1) +
                                      (["as"] if failing_tool == "as" else ["as", "objcopy"]))
-                    self.assertEqual(len(output.getvalue().splitlines()), case - 1)
+                    self.assertEqual(output.getvalue(), "")
                     self.assertTrue(all(not path.parent.exists() for path in paths))
 
     @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
@@ -268,7 +293,7 @@ class ImmediateOracleTests(unittest.TestCase):
                             verify(fixture())
                     self.assertEqual(calls, ["as", "objcopy"] * (case - 1) +
                                      (["as"] if failing_tool == "as" else ["as", "objcopy"]))
-                    self.assertEqual(len(output.getvalue().splitlines()), case - 1)
+                    self.assertEqual(output.getvalue(), "")
                     self.assertTrue(all(not path.parent.exists() for path in paths))
 
     def test_immediate_reads_must_be_a_list_of_records_before_assembly(self):
