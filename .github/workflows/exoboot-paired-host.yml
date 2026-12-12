@@ -205,6 +205,37 @@ jobs:
               exit 1
             fi
           done
+          # Verify full function extent, including a range crossing into an executable orphan.
+          for spec in 'exact:4:0' 'zero:0:1' 'cross-text:5:1' 'cross-load:9:1'; do
+            IFS=: read -r label size expected <<< "$spec"
+            cat > "$fault_dir/extent.s" <<ASM
+          .text
+          .global skr_exoboot_p0_witness_v2
+          .type skr_exoboot_p0_witness_v2, %function
+          skr_exoboot_p0_witness_v2:
+          .space 4
+          .size skr_exoboot_p0_witness_v2, $size
+          .section .init,"ax"
+          .space 4
+          .section .rodata
+          .byte 0
+          ASM
+            cc -c "$fault_dir/extent.s" -o "$fault_dir/extent.o"
+            status=0
+            bash tests/check_p0_witness_link.sh "$EXPECTED_ARCH" "$fault_dir/extent.o" > "$fault_dir/extent.log" 2>&1 || status=$?
+            if [[ "$status" != "$expected" ]]; then
+              cat "$fault_dir/extent.log" >&2
+              printf 'Unexpected witness extent result: %s status=%s expected=%s\n' "$label" "$status" "$expected" >&2
+              exit 1
+            fi
+            if [[ "$expected" == 0 ]]; then
+              grep -Fxq 'P0 synthetic relocation closure (no launch): PASS' "$fault_dir/extent.log"
+            elif grep -Eq '^(P0_LINK_SMOKE_ARCH=|WITNESS_INPUT_SHA256=|P0 synthetic relocation closure .*: PASS)' "$fault_dir/extent.log"; then
+              echo "Unexpected qualification of invalid witness extent: $label" >&2
+              exit 1
+            fi
+            printf 'P0 witness extent case passed: %s\n' "$label"
+          done
           # Receipt digests must be independent of the filename.
           witness_digest=$(sha256sum < "$out/skrillex-preos-p0-witness.o" | awk '{print $1}')
           for suffix in 'space path' 'back\slash' $'new\nline' $'end\n' $'end\n\n'; do
