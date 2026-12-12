@@ -246,3 +246,35 @@ class MoffsOracleTests(unittest.TestCase):
                     f"expected a037a1, actual {actual.hex() or '<empty>'}"))
                 self.assertEqual(commands, ["as", "objcopy"])
         verify(forms())
+
+    def test_all_operand_layouts_must_satisfy_the_contract(self):
+        from copy import deepcopy
+        for index in range(4):
+            for corruption in ('missing-layout', 'empty-items', 'missing-item', 'duplicate-item', 'reversed-items'):
+                with self.subTest(index=index, corruption=corruption):
+                    catalog = forms()
+                    layouts = catalog[index]['operands']
+                    if corruption == 'missing-layout':
+                        layouts.clear()
+                    else:
+                        # The first layout stays valid: checking only it must fail this test.
+                        invalid = deepcopy(layouts[0])
+                        items = invalid['items']
+                        if corruption == 'empty-items':
+                            items.clear()
+                        elif corruption == 'missing-item':
+                            items.pop()
+                        elif corruption == 'duplicate-item':
+                            items.append(deepcopy(items[0]))
+                        else:
+                            items.reverse()
+                        layouts.append(invalid)
+                    expected = 'missing moffs operands' if corruption == 'missing-layout' else 'incorrect moffs data operands'
+                    with patch('check_moffs_bytes.subprocess.run') as run:
+                        with self.assertRaisesRegex(ValueError, expected):
+                            verify(catalog)
+                        run.assert_not_called()
+        catalog = forms()
+        for form in catalog:
+            form['operands'].append(deepcopy(form['operands'][0]))
+        verify(catalog)
