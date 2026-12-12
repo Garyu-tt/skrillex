@@ -134,6 +134,51 @@ class VerifyPreOSArchive(unittest.TestCase):
                     _verify_closed_symbols(obj)
         _verify_closed_symbols(elf_fixture(with_symbols=True))
 
+    def test_closed_section_name_table_index(self):
+        for index in (0, 2, 1, 3, 4, 0xffff):
+            with self.subTest(index=index):
+                obj = elf_fixture(with_symbols=True)
+                struct.pack_into("<H", obj, 62, index)
+                if index in (0, 2):
+                    _verify_closed_symbols(obj)
+                else:
+                    with self.assertRaisesRegex(ValueError, "section-name table index"):
+                        _verify_closed_symbols(obj)
+
+    def test_closed_separate_section_name_table(self):
+        for case in ("good", "offset", "empty", "first", "last", "name", "alignment", "size"):
+            with self.subTest(case=case):
+                obj = elf_fixture(with_symbols=True)
+                shoff, = struct.unpack_from("<Q", obj, 40)
+                names = b"\x00.text\x00"
+                start = len(obj) + 64
+                obj.extend(struct.pack("<IIQQQQIIQQ", 0, 3, 0, 0, start, len(names), 0, 0, 1, 0))
+                obj.extend(names)
+                struct.pack_into("<HH", obj, 60, 5, 4)
+                struct.pack_into("<I", obj, shoff + 64, 1)
+                if case == "offset":
+                    struct.pack_into("<Q", obj, shoff + 256 + 24, len(obj) + 1)
+                elif case == "empty":
+                    struct.pack_into("<Q", obj, shoff + 256 + 32, 0)
+                elif case == "first":
+                    obj[start] = 1
+                elif case == "last":
+                    obj[-1] = 1
+                elif case == "name":
+                    struct.pack_into("<I", obj, shoff + 64, len(names))
+                elif case == "alignment":
+                    struct.pack_into("<Q", obj, shoff + 256 + 48, 3)
+                elif case == "size":
+                    struct.pack_into("<Q", obj, shoff + 256 + 32, 2**64 - 1)
+                if case == "good":
+                    _verify_closed_symbols(obj)
+                else:
+                    reason = ("section alignment" if case == "alignment" else
+                              "section name outside" if case == "name" else
+                              "section-name table bounds")
+                    with self.assertRaisesRegex(ValueError, reason):
+                        _verify_closed_symbols(obj)
+
     def test_closed_requires_symbol_table(self):
         with self.assertRaisesRegex(ValueError, "bounded section table"):
             _verify_closed_symbols(elf_fixture())
