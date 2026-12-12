@@ -163,3 +163,33 @@ class MoffsOracleTests(unittest.TestCase):
                         verify(forms())
                 self.assertEqual(commands, ["as", "objcopy"])
         verify(forms())
+
+    def test_tool_failure_stops_comparisons_and_cleans_temporary_files(self):
+        import subprocess
+        from pathlib import Path
+        real_run = subprocess.run
+        for fail_at in (1, 2, 3, 4):
+            with self.subTest(fail_at=fail_at):
+                commands, directories = [], set()
+                failure = subprocess.CalledProcessError(7, "injected tool failure")
+
+                def run(args, **kwargs):
+                    commands.append(args[0])
+                    obj = Path(args[-2])
+                    directories.add(obj.parent)
+                    self.assertTrue(obj.parent.is_dir())
+                    self.assertIs(kwargs.get("check"), True)
+                    if len(commands) == fail_at:
+                        # Leave any earlier outputs (or partial current output) in place.
+                        Path(args[-1] if args[0] == "objcopy" else obj).write_bytes(b"partial output")
+                        raise failure
+                    return real_run(args, **kwargs)
+
+                with patch("check_moffs_bytes.subprocess.run", side_effect=run):
+                    with self.assertRaises(subprocess.CalledProcessError) as caught:
+                        verify(forms())
+                self.assertIs(caught.exception, failure)
+                self.assertEqual(commands, ["as", "objcopy", "as", "objcopy"][:fail_at])
+                self.assertEqual(len(directories), 1)
+                self.assertFalse(next(iter(directories)).exists())
+        verify(forms())
