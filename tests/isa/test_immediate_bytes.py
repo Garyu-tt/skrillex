@@ -177,3 +177,27 @@ class ImmediateOracleTests(unittest.TestCase):
                 self.assertEqual(output.getvalue(), "")
                 self.assertTrue(paths)
                 self.assertTrue(all(not path.parent.exists() for path in paths))
+
+    @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
+    def test_single_pattern_forms_reject_extra_or_malformed_alternatives(self):
+        for index in (0, 1, 4, 5):
+            for variant in ("extra", "empty", "tuple", "dict", "nonmapping"):
+                with self.subTest(index=index, variant=variant):
+                    forms = fixture()
+                    pattern = forms[index]["patterns"][0]
+                    pattern["literal_bytes"] = ["0X"]
+                    alternatives = {
+                        "extra": [pattern, {"literal_bytes": ["0XFF"]}],
+                        "empty": [], "tuple": (pattern,),
+                        "dict": {"pattern": pattern}, "nonmapping": [None],
+                    }
+                    forms[index]["patterns"] = alternatives[variant]
+                    with patch("check_immediate_bytes.subprocess.run") as run, \
+                         contextlib.redirect_stdout(io.StringIO()) as output:
+                        with self.assertRaisesRegex(ValueError, "invalid single-pattern form"):
+                            verify(forms)
+                    run.assert_not_called()
+                    self.assertEqual(output.getvalue(), "")
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            verify(fixture())
+        self.assertEqual(len(output.getvalue().splitlines()), 28)
