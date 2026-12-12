@@ -1653,6 +1653,9 @@ static void scalar_literal_shifts(void) {
                     SkrAarch64EmitStatus status = skr_aarch64_emit(&program, code, sizeof code, &result);
                     if (count < bits) {
                         assert(status == SKR_AARCH64_EMIT_OK && expected == USIR_STATUS_OK);
+                        /* Validate the reported extent before reading the trailing shift word. */
+                        assert(result.code_size >= 12 && result.code_size <= sizeof code && result.code_size % 4 == 0);
+                        for (size_t j = result.code_size; j < sizeof code; ++j) assert(code[j] == 0xa5);
                         uint32_t word = read_le32(code + result.code_size - 12);
 #ifdef SKR_TEST_A57_SHIFT_ORACLE
                         size_t index = (bits == 32 ? 0u : 96u) + op * bits + count;
