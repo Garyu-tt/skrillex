@@ -46,13 +46,17 @@ def verify(forms):
                 if bits == 64 and mode != 64:
                     continue
                 prefix = "48" if bits == 64 else ("66" if (mode == 16) != (bits == 16) else "")
-                value = 0x2345 if bits == 16 else 0x12345678
-                cases.append(("xed:3eca9bc104bb2460c15e4586", f"add ${value},%{reg}",
-                              bits, prefix + "05", [value]))
+                magnitude = 0x2345 if bits == 16 else 0x12345678
+                # Include negative full-width values, not just PUSH imm8. In
+                # 64-bit mode ADD encodes imm32 while MOV encodes imm64.
+                for value in (magnitude, -magnitude):
+                    cases.append(("xed:3eca9bc104bb2460c15e4586", f"add ${value},%{reg}",
+                                  bits, prefix + "05", [value]))
                 if bits == 64:
-                    value = 0x123456789abcdef0
-                cases.append(("xed:ebf56a9239ada55dd87525e9", f"mov ${value},%{reg}",
-                              bits, prefix + "b8", [value]))
+                    magnitude = 0x123456789abcdef0
+                for value in (magnitude, -magnitude):
+                    cases.append(("xed:ebf56a9239ada55dd87525e9", f"mov ${value},%{reg}",
+                                  bits, prefix + "b8", [value]))
             for identity, asm, bits, head, values in cases:
                 subprocess.run(["as", "--64", "-o", obj, "-"], check=True, text=True,
                                input=f".text\n.code{mode}\n{asm}\n")
