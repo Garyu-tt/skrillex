@@ -43,7 +43,8 @@ static int hosted(void *context, const uint8_t *staging, size_t size, UsirMachin
 /* A host-owned buffer models a stable snapshot, not shared-memory publication.
  * The stale test uses a separate attempt; a refused attempt cannot retry. */
 static int paired_native_snapshot(struct exo_p0_ack *ack,
-    struct exo_p0_identity id, uint64_t a, uint64_t b, uint64_t native_value)
+    struct exo_p0_identity id, uint64_t a, uint64_t b, uint64_t native_value,
+    struct exo_p0_native_receipt previous)
 {
     uint8_t buffer[EXO_P0_RETURN_RECORD_BYTES + 2];
     memset(buffer, 0xa5, sizeof buffer);
@@ -51,13 +52,15 @@ static int paired_native_snapshot(struct exo_p0_ack *ack,
     struct exo_p0_return_record encoded = {{id, EXO_P0_PEER_COMPLETED}, native_value};
     struct exo_p0_return_record decoded;
     struct exo_p0_ack stale_attempt = *ack;
-    --encoded.observation.identity.generation;
+    encoded.observation.identity = previous.identity;
+    encoded.value = previous.value;
     if (!exo_p0_return_record_write(wire, EXO_P0_RETURN_RECORD_BYTES, encoded) ||
         !exo_p0_return_record_read(wire, EXO_P0_RETURN_RECORD_BYTES, &decoded) ||
         exo_p0_ack_poll(&stale_attempt, &decoded.observation, 2) != EXO_P0_REFUSED)
         return 0;
 
     encoded.observation.identity = id;
+    encoded.value = native_value;
     if (!exo_p0_return_record_write(wire, EXO_P0_RETURN_RECORD_BYTES, encoded) ||
         buffer[0] != 0xa5 || buffer[sizeof buffer - 1] != 0xa5 ||
         exo_p0_return_record_read(wire, EXO_P0_RETURN_RECORD_BYTES - 1, &decoded))
@@ -115,6 +118,12 @@ static int two_stage_linux(void)
     void *arena = mmap(NULL, arena_size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (arena == MAP_FAILED) return 1;
     int failed = 1;
+    const struct exo_p0_identity id = {3, 5, 7};
+    const struct exo_p0_native_receipt stale_fixture = {{3, 5, 6}, 0};
+#if defined(__aarch64__)
+    uint64_t native_value = 0;
+#endif
+    const uint64_t a = UINT64_C(0x12345678a0b0c0d0), b = UINT64_C(0xff00ff0012345678);
     const struct exo_p0_span owned = {(uintptr_t)arena, arena_size};
     /* Allow the required alignment padding between the V2 call's RW pieces. */
     const size_t call_bytes = sizeof(SkrP0WitnessWorkspace) + sizeof(SkrP0WitnessReceipt) +
@@ -144,19 +153,16 @@ static int two_stage_linux(void)
         goto out;
     puts("Paired P0 V2 call storage: PASS (Linux-owned workspace, receipt and context)");
 
-    const struct exo_p0_identity id = {3, 5, 7};
     struct exo_p0_ack ack = {0};
     struct exo_p0_observation obs = {id, EXO_P0_PEER_READY};
     struct exo_p0_native_receipt native = {id, 0};
-    const uint64_t a = UINT64_C(0x12345678a0b0c0d0), b = UINT64_C(0xff00ff0012345678);
     if (!exo_p0_ack_start(&ack, id, 0, 8) ||
         exo_p0_native_result_matches(&ack, a, b, &native) ||
         exo_p0_ack_poll(&ack, &obs, 1) != EXO_P0_READY_SEEN)
         goto out;
 #if defined(__aarch64__)
-    uint64_t native_value;
     if (!paired_native_on_stack(&layout, a, b, &native_value) ||
-        !paired_native_snapshot(&ack, id, a, b, native_value))
+        !paired_native_snapshot(&ack, id, a, b, native_value, stale_fixture))
         goto out;
     puts("Paired P0: guarded Linux stack returned before AMD64 dispatch");
     unsigned *calls = (unsigned *)(uintptr_t)storage.context.base;
@@ -171,13 +177,29 @@ static int two_stage_linux(void)
 #else
     struct exo_p0_ack modeled = ack;
     if (exo_p0_native_result_matches(&ack, a, b, &native) ||
-        !paired_native_snapshot(&modeled, id, a, b, exo_p0_native_expected(a, b)))
+        !paired_native_snapshot(&modeled, id, a, b, exo_p0_native_expected(a, b), stale_fixture))
         goto out;
     puts("Paired P0: incompatible host did not invoke either execution stage");
 #endif
     failed = 0;
 out:
-    return munmap(arena, arena_size) || failed;
+    if (munmap(arena, arena_size) || failed)
+        return 1;
+#if defined(__aarch64__)
+    /* Host-only: retry natively on the original caller stack, with no
+     * arena left to use. A real board needs its own independent release. */
+    const struct exo_p0_identity retry = {id.launch, id.reservation, id.generation + 1};
+    const struct exo_p0_native_receipt previous = {id, native_value};
+    const struct exo_p0_observation retry_ready = {retry, EXO_P0_PEER_READY};
+    struct exo_p0_ack retry_ack = {0};
+    if (!exo_p0_ack_start(&retry_ack, retry, 0, 8) ||
+        exo_p0_ack_poll(&retry_ack, &retry_ready, 1) != EXO_P0_READY_SEEN ||
+        !paired_native_snapshot(&retry_ack, retry, a ^ 1, b,
+                                exo_p0_native_return(a ^ 1, b), previous))
+        return 1;
+    puts("Paired P0: fresh native retry passed after Linux arena release");
+#endif
+    return 0;
 }
 #endif
 

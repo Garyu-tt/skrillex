@@ -129,8 +129,12 @@ jobs:
           "$out/p0-witness-NOT-FIRMWARE" | tee "$out/freestanding-result.log"
           if [[ "$EXPECTED_ARCH" == aarch64 ]]; then
             grep -Fxq 'Paired P0: guarded Linux stack returned before AMD64 dispatch' "$out/freestanding-result.log"
-            grep -Fxq 'Paired P0: native return then translated AMD64 succeeded with Linux-owned workspace' "$out/freestanding-result.log"
-          elif grep -Fq 'guarded Linux stack returned' "$out/freestanding-result.log"; then
+            awk '
+              /^Paired P0: native return then translated AMD64 succeeded with Linux-owned workspace$/ { if (++guest != 1 || retry) exit 1 }
+              /^Paired P0: fresh native retry passed after Linux arena release$/ { if (guest != 1 || ++retry != 1) exit 1 }
+              END { if (guest != 1 || retry != 1) exit 1 }
+            ' "$out/freestanding-result.log"
+          elif grep -Eq 'guarded Linux stack returned|fresh native retry passed' "$out/freestanding-result.log"; then
             exit 1
           fi
           grep -Fxq 'Paired P0 V2 call storage: PASS (Linux-owned workspace, receipt and context)' "$out/freestanding-result.log"
