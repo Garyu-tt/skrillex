@@ -161,6 +161,40 @@ class VerifyPreOSArchive(unittest.TestCase):
         struct.pack_into("<I", obj, shoff + 64, 1)
         _verify_closed_symbols(obj)
 
+    def test_closed_archive_section_names_cannot_hide_behind_valid_hashes(self):
+        # Test the public archive verifier, not only its ELF helper. Every
+        # malformed object has freshly recomputed member and outer hashes.
+        original, _ = fixture(closed=True)
+        with zipfile.ZipFile(io.BytesIO(original)) as bundle:
+            payload = {name: bundle.read(name) for name in bundle.namelist()
+                       if name != "SHA256SUMS"}
+        for table_index in (0, 2):
+            for section_index in (1, 2, 3):
+                for name_offset in (0, 1, 0xffffffff):
+                    with self.subTest(table=table_index, section=section_index, name=name_offset):
+                        obj = bytearray(payload[CLOSED_OBJECT])
+                        shoff, = struct.unpack_from("<Q", obj, 40)
+                        struct.pack_into("<H", obj, 62, table_index)
+                        struct.pack_into("<I", obj, shoff + section_index * 64, name_offset)
+                        members = dict(payload, **{CLOSED_OBJECT: bytes(obj)})
+                        members["SHA256SUMS"] = "".join(
+                            f"{sha256(value)}  {name}\n" for name, value in sorted(members.items())
+                        ).encode()
+                        stream = io.BytesIO()
+                        with zipfile.ZipFile(stream, "w") as bundle:
+                            for name, value in members.items():
+                                bundle.writestr(name, value)
+                        archive = stream.getvalue()
+                        if table_index == 0 and name_offset != 0:
+                            with self.assertRaisesRegex(ValueError, "section name without string table"):
+                                verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=True)
+                        elif table_index == 2 and name_offset == 0xffffffff:
+                            with self.assertRaisesRegex(ValueError, "section name outside string table"):
+                                verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=True)
+                        else:
+                            self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                                    built_commit=BUILT, closed=True), sha256(obj))
+
     def test_closed_separate_section_name_table(self):
         for case in ("good", "offset", "empty", "first", "last", "name", "alignment", "size"):
             with self.subTest(case=case):
