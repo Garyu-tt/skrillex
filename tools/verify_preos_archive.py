@@ -122,6 +122,11 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
     if (len(obj) < 64 or obj[:7] != b"\x7fELF\x02\x01\x01" or
             struct.unpack_from("<HHIQ", obj, 16) != (1, 183, 1, 0)):
         raise ValueError("expected an AArch64 ELF64 relocatable object with no entry")
+    # This diagnostic profile is ET_REL only, not a loadable program image.
+    phoff, = struct.unpack_from("<Q", obj, 32)
+    ehsize, phentsize, phnum = struct.unpack_from("<HHH", obj, 52)
+    if ehsize != 64 or (phoff, phentsize, phnum) != (0, 0, 0):
+        raise ValueError("invalid relocatable ELF header or program header table")
     if closed:
         _verify_closed_symbols(obj)
     return hashes[object_name]
