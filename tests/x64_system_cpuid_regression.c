@@ -13,7 +13,7 @@ enum {
     INVLPG_WARMUP = 48,
     INVLPG_OFFSET = 51,
     BAD_INVLPG = 56,
-    PREFIXED_CPUID = 64,
+    LOCKED_CPUID = 64,
     PREFIXED_INVLPG = 72,
     REX_INVLPG_WARMUP = 80,
     REX_INVLPG = 83,
@@ -73,7 +73,7 @@ static const uint8_t guest_code[] = {
     [INVLPG_OFFSET] = 0x0f, 0x01, 0x3b, /* invlpg [rbx] */
     0xcc,
     [BAD_INVLPG] = 0x0f, 0x01, 0xfb,    /* /7 with a register operand */
-    [PREFIXED_CPUID] = 0x66, 0x0f, 0xa2,
+    [LOCKED_CPUID] = 0xf0, 0x0f, 0xa2,
     [PREFIXED_INVLPG] = 0x66, 0x0f, 0x01, 0x3b,
     [REX_INVLPG_WARMUP] = 0x90, 0xeb, 0x00,
     [REX_INVLPG] = 0x41, 0x0f, 0x01, 0x3b, /* invlpg [r11] */
@@ -312,7 +312,7 @@ static void verify_public_and_encoding_boundaries(Fixture *fixture, SkrX64RunMod
                SKR_X64_AOT_UNSUPPORTED_GUEST);
     }
 
-    const size_t invalid_offsets[] = {BAD_INVLPG, PREFIXED_CPUID, PREFIXED_INVLPG};
+    const size_t invalid_offsets[] = {BAD_INVLPG, LOCKED_CPUID, PREFIXED_INVLPG};
     for (size_t index = 0; index < sizeof invalid_offsets / sizeof invalid_offsets[0]; ++index) {
         SkrX64SystemState state = initial_state(0, invalid_offsets[index]);
         SkrX64SystemState before = state;
@@ -375,6 +375,45 @@ static void verify_tsc(Fixture *fixture, SkrX64RunMode mode) {
     }
 }
 
+/* Compare the guest-visible outcome to the corresponding unprefixed
+ * instruction, including privilege rejection and the resume address. */
+static void verify_implicit_prefixes(Fixture *fixture, SkrX64RunMode mode) {
+    const uint8_t opcodes[] = {0xa2, 0x31, 0x32, 0x30};
+    uint8_t *slot = fixture->code + LOCKED_CPUID;
+    for (size_t op = 0; op < sizeof opcodes; ++op) {
+        for (unsigned cpl = 0; cpl <= 3; cpl += 3) {
+            SkrX64SystemState initial = initial_state(cpl, LOCKED_CPUID);
+            initial.registers[0] = HIGH_REGISTER | 1;
+            initial.registers[1] = HIGH_REGISTER | SKR_X64_MSR_TSC;
+            initial.tsc = UINT64_C(0x123456789abcdef0);
+            slot[0] = 0x0f;
+            slot[1] = opcodes[op];
+            SkrX64SystemState baseline = initial;
+            SkrX64RunResult reference;
+            SkrX64RunStatus status = run(fixture, &full_paging, &baseline, 1, mode, &reference);
+            assert(status == ((cpl && op >= 2) ? SKR_X64_RUN_PRIVILEGE_FAULT :
+                                                   SKR_X64_RUN_BUDGET_EXHAUSTED));
+            for (unsigned ov = 0; ov <= 1; ++ov) {
+                for (unsigned rex = 0x3f; rex <= 0x4f; ++rex) {
+                    size_t n = 0;
+                    if (ov) slot[n++] = 0x66;
+                    if (rex >= 0x40) slot[n++] = (uint8_t)rex;
+                    slot[n] = 0x0f;
+                    slot[n + 1] = opcodes[op];
+                    SkrX64SystemState state = initial;
+                    SkrX64RunResult actual;
+                    assert(run(fixture, &full_paging, &state, 1, mode, &actual) == status);
+                    assert(actual.instructions == reference.instructions);
+                    assert(state.rip == baseline.rip + (reference.instructions ? n : 0));
+                    assert(state.tsc == baseline.tsc);
+                    assert(!memcmp(state.registers, baseline.registers, sizeof state.registers));
+                    verify_control_state(&baseline, &state);
+                }
+            }
+        }
+    }
+}
+
 static void verify_all(SkrX64RunMode mode) {
     Fixture fixture;
     init_fixture(&fixture);
@@ -385,6 +424,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_invlpg(&fixture, mode);
     verify_tsc(&fixture, mode);
     verify_public_and_encoding_boundaries(&fixture, mode);
+    verify_implicit_prefixes(&fixture, mode);
 }
 
 int main(void) {

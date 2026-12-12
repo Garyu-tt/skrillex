@@ -339,16 +339,19 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     if (primary != 0x0f) return decoded;
     if (position == size) goto incomplete;
     const unsigned opcode = code[position++];
-    if (!operand16 && !rex) {
-        switch (opcode) {
-            case 0x05: decoded.opcode = SKR_X64_SYSTEM_SYSCALL; break;
-            case 0x30: decoded.opcode = SKR_X64_SYSTEM_WRMSR; break;
-            case 0x32: decoded.opcode = SKR_X64_SYSTEM_RDMSR; break;
-            case 0xa2: decoded.opcode = SKR_X64_SYSTEM_CPUID; break;
-            case 0x31: decoded.opcode = SKR_X64_SYSTEM_RDTSC; break;
-        }
-    } else if (!operand16 && (rex & 8u) && opcode == 0x07) {
-        decoded.opcode = SKR_X64_SYSTEM_SYSRETQ;
+    /* These legacy implicit-register forms keep their register widths and
+     * identities under operand-size override and ordinary REX prefixes. */
+    switch (opcode) {
+        case 0x30: decoded.opcode = SKR_X64_SYSTEM_WRMSR; break;
+        case 0x32: decoded.opcode = SKR_X64_SYSTEM_RDMSR; break;
+        case 0xa2: decoded.opcode = SKR_X64_SYSTEM_CPUID; break;
+        case 0x31: decoded.opcode = SKR_X64_SYSTEM_RDTSC; break;
+        case 0x05:
+            if (!operand16 && !rex) decoded.opcode = SKR_X64_SYSTEM_SYSCALL;
+            break;
+        case 0x07:
+            if (!operand16 && (rex & 8u)) decoded.opcode = SKR_X64_SYSTEM_SYSRETQ;
+            break;
     }
     if (decoded.opcode != SKR_X64_SYSTEM_NONE) {
         decoded.length = position;
