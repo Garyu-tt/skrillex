@@ -50,8 +50,12 @@ def main():
             if (not stat.S_ISREG(actual.st_mode) or
                     (actual.st_dev, actual.st_ino) != (expected.st_dev, expected.st_ino)):
                 raise OSError("input changed before it could be opened")
+            limit = MAX_PAYLOAD - len(SLOT) + 1
             with os.fdopen(fd, "rb", closefd=False) as source:
-                raw = source.read(MAX_PAYLOAD - len(SLOT) + 1)
+                raw = source.read(limit)
+            # A truncated or growing raw stage is not a valid input snapshot.
+            if len(raw) != min(actual.st_size, limit) or os.fstat(fd).st_size != actual.st_size:
+                raise OSError("input size changed while reading launcher")
         finally:
             os.close(fd)
         result = pack(raw)
