@@ -161,6 +161,9 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
         if sum(i.file_size for i in infos) > MAX_CONTENTS:
             raise ValueError("archive contents exceed the diagnostic size limit")
         for item in infos:
+            # ZipInfo can truncate raw filenames at a NUL before membership checks.
+            if item.orig_filename != item.filename:
+                raise ValueError("noncanonical archive member name")
             if item.is_dir() or item.flag_bits & 1:
                 raise ValueError("expected unencrypted diagnostic members")
         hashes = {}
