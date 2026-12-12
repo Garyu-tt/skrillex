@@ -3,8 +3,8 @@
 # Close relocations using a synthetic layout, without creating a boot entry.
 set -euo pipefail
 export LC_ALL=C
-if [[ $# -ne 2 ]]; then
-    printf 'Usage: bash %s <aarch64|x86_64> <p0-witness.o>\n' "$0" >&2
+if [[ $# -lt 2 || $# -gt 3 ]]; then
+    printf 'Usage: bash %s <aarch64|x86_64> <p0-witness.o> [aarch64-native-return.o]\n' "$0" >&2
     exit 2
 fi
 
@@ -26,6 +26,25 @@ test -z "$(nm -u "$input")"
 nm --defined-only "$input" > "$temp/symbols.txt"
 grep -Eq '[[:space:]]T[[:space:]]+skr_exoboot_p0_witness_v2$' "$temp/symbols.txt"
 
+objects=("$input")
+if [[ $# -eq 3 ]]; then
+    # Optional second input: the unmodified Exoboot AArch64 control.
+    # This neither supplies a reset vector nor executes a board call.
+    test "$1" = aarch64
+    native=$(realpath -- "$3")
+    test "$native" != "$input"
+    readelf -hW "$native" > "$temp/native-header.txt"
+    grep -Eq '^  Class:[[:space:]]+ELF64$' "$temp/native-header.txt"
+    grep -Eq '^  Data:.*little endian$' "$temp/native-header.txt"
+    grep -Eq '^  Type:[[:space:]]+REL ' "$temp/native-header.txt"
+    grep -Eq '^  Machine:[[:space:]]+AArch64$' "$temp/native-header.txt"
+    nm -u "$native" > "$temp/native-undefined.txt"
+    test ! -s "$temp/native-undefined.txt"
+    nm --defined-only "$native" > "$temp/native-symbols.txt"
+    grep -Eq '[[:space:]]T[[:space:]]+exo_p0_native_return$' "$temp/native-symbols.txt"
+    objects+=("$native")
+fi
+
 cat > "$temp/layout.ld" <<'LINK'
 PHDRS {
     code PT_LOAD FLAGS(5);
@@ -45,7 +64,7 @@ SECTIONS {
 LINK
 elf="$temp/layout-check-NOT-FIRMWARE.elf"
 ld --no-undefined --entry=0 --build-id=none --fatal-warnings -z noexecstack \
-    -T "$temp/layout.ld" -o "$elf" "$input"
+    -T "$temp/layout.ld" -o "$elf" "${objects[@]}"
 readelf -hW "$elf" > "$temp/header.txt"
 readelf -lW "$elf" > "$temp/segments.txt"
 readelf -rW "$elf" > "$temp/relocations.txt"
@@ -54,6 +73,13 @@ grep -Eq '^  Entry point address:[[:space:]]+0x0$' "$temp/header.txt"
 grep -Eq "^  Machine:[[:space:]]+${machine}$" "$temp/header.txt"
 grep -Fxq 'There are no relocations in this file.' "$temp/relocations.txt"
 test -z "$(nm -u "$elf")"
+if [[ $# -eq 3 ]]; then
+    nm --defined-only "$elf" > "$temp/linked-symbols.txt"
+    grep -Eq '[[:space:]]T[[:space:]]+skr_exoboot_p0_witness_v2$' "$temp/linked-symbols.txt"
+    grep -Eq '[[:space:]]T[[:space:]]+exo_p0_native_return$' "$temp/linked-symbols.txt"
+    sha256sum -- "$native" | awk '{print "EXOBOOT_NATIVE_INPUT_SHA256=" $1}'
+    printf 'EXOBOOT_NATIVE_AND_SKRILLEX_WITNESS_LINKED=1\n'
+fi
 awk '
     $1 == "LOAD" {
         n++
