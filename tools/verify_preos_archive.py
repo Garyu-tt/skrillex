@@ -60,6 +60,8 @@ def _verify_closed_symbols(obj):
             raise ValueError("closed ELF contains an undefined symbol")
         if index >= shnum and index not in (0xfff1, 0xfff2):  # ABS and COMMON
             raise ValueError("closed ELF contains an unsupported symbol section index")
+        if index < shnum and section(index)[1] == 0:  # SHT_NULL is unused
+            raise ValueError("closed ELF symbol references an unused section")
 
 
 def verify(archive, expected_sha, source_head, *, built_commit=None, closed=False):
