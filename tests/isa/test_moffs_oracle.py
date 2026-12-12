@@ -163,3 +163,16 @@ class MoffsOracleTests(unittest.TestCase):
                         verify(forms())
                 self.assertEqual(commands, ["as", "objcopy"])
         verify(forms())
+
+    def test_hidden_immediate_tokens_fail_before_assembler(self):
+        for opcode in range(0xa0, 0xa4):
+            for token in ("UIMM8()", "UIMM8_1()", "SIMM8()", "SE_IMM8()",
+                          "UIMM16()", "UIMM32()", "UIMMv()", "SIMMz()"):
+                with self.subTest(opcode=opcode, token=token):
+                    catalog = forms()
+                    catalog[opcode - 0xa0]["patterns"][0]["tokens"].append(token)
+                    with patch("check_moffs_bytes.subprocess.run", side_effect=AssertionError("assembler must not run")) as run:
+                        with self.assertRaisesRegex(ValueError, "unexpected moffs immediate token"):
+                            verify(catalog)
+                        run.assert_not_called()
+        verify(forms())
