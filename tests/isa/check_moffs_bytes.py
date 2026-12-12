@@ -66,7 +66,6 @@ def verify(forms):
 
     count = 0
     with tempfile.TemporaryDirectory() as temp:
-        obj, raw = (Path(temp) / name for name in ("case.o", "case.bin"))
         for mode, addresses in ((16, (16, 32)), (32, (16, 32)), (64, (32, 64))):
             for address in addresses:
                 value = {16: 0xa137, 32: 0x92345678, 64: 0x9182736455463728}[address]
@@ -92,8 +91,15 @@ def verify(forms):
                         mnemonic = ("movabs" if mode == 64 else "mov") + suffix
                         override = f"addr{address} " if mode != address else ""
                         asm = f".text\n.code{mode}\n{override}{mnemonic} {','.join(operands)}\n"
+                        # Each comparison must consume only outputs from its own tools.
+                        obj = Path(temp) / f"case-{count}.o"
+                        raw = Path(temp) / f"case-{count}.bin"
                         subprocess.run(["as", "--64", "-o", obj, "-"], input=asm, text=True, check=True)
+                        if not obj.is_file():
+                            raise ValueError(f"{identity}: assembler did not produce an object")
                         subprocess.run(["objcopy", "-O", "binary", "-j", ".text", obj, raw], check=True)
+                        if not raw.is_file():
+                            raise ValueError(f"{identity}: objcopy did not produce binary output")
                         if raw.read_bytes() != expected:
                             raise ValueError(f"{identity}: {asm.strip()} expected {expected.hex()}")
                         count += 1
