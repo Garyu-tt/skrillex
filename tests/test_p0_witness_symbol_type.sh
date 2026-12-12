@@ -28,7 +28,19 @@ ASM
         exit 1
     fi
     if [[ $expected == 0 ]]; then
-        grep -Fxq 'P0 synthetic relocation closure (no launch): PASS' "$temp/$kind.log"
+        # A PASS marker alone is not a complete or correctly bound receipt.
+        digest=$(sha256sum < "$temp/$kind.o")
+        digest=${digest%% *}
+        expected_fields=$(printf '%s\n' \
+            'P0_LINK_SMOKE_ARCH=x86_64' 'SYNTHETIC_VMA=0x100000' 'ENTRY=0' \
+            'HARDWARE=NOT_RUN' 'FIRMWARE=NOT_BUILT' "WITNESS_INPUT_SHA256=$digest" \
+            'P0 synthetic relocation closure (no launch): PASS')
+        actual_fields=$(grep -E '^(P0_LINK_SMOKE_ARCH=|SYNTHETIC_VMA=|ENTRY=|HARDWARE=|FIRMWARE=|WITNESS_INPUT_SHA256=|EXOBOOT_NATIVE_INPUT_SHA256=|EXOBOOT_NATIVE_AND_SKRILLEX_WITNESS_LINKED=|P0 synthetic relocation closure .*: PASS)' "$temp/$kind.log")
+        if [[ $actual_fields != "$expected_fields" ]]; then
+            cat "$temp/$kind.log" >&2
+            printf 'Incomplete or incorrect qualification receipt\n' >&2
+            exit 1
+        fi
     elif grep -Eq '^(P0_LINK_SMOKE_ARCH=|SYNTHETIC_VMA=|ENTRY=|HARDWARE=|FIRMWARE=|WITNESS_INPUT_SHA256=|EXOBOOT_NATIVE_INPUT_SHA256=|EXOBOOT_NATIVE_AND_SKRILLEX_WITNESS_LINKED=|P0 synthetic relocation closure .*: PASS)' "$temp/$kind.log"; then
         printf 'Unexpected qualification receipt for %s symbol\n' "$kind" >&2
         exit 1
