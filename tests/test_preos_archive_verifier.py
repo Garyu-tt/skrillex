@@ -291,6 +291,19 @@ class VerifyPreOSArchive(unittest.TestCase):
                     else:
                         _verify_closed_symbols(obj)
 
+    def test_closed_null_section_has_no_extended_fields(self):
+        fields = ((0, "I"), (8, "Q"), (16, "Q"), (24, "Q"),
+                  (32, "Q"), (40, "I"), (44, "I"), (48, "Q"), (56, "Q"))
+        for offset, fmt in fields:
+            for value in (1, (1 << (8 * struct.calcsize(fmt))) - 1):
+                with self.subTest(offset=offset, value=value):
+                    obj = elf_fixture(with_symbols=True)
+                    shoff, = struct.unpack_from("<Q", obj, 40)
+                    struct.pack_into("<" + fmt, obj, shoff + offset, value)
+                    with self.assertRaisesRegex(ValueError, "null first section"):
+                        _verify_closed_symbols(obj)
+        _verify_closed_symbols(elf_fixture(with_symbols=True))
+
     def test_closed_section_alignment(self):
         for index, kind in ((1, 1), (1, 8), (2, 3), (3, 2)):
             for align in (0, 1, 2, 4, 3, 6, 2**64 - 1):
