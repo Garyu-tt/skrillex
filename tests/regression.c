@@ -1,3 +1,6 @@
+#if defined(__linux__) && !defined(__SWITCH__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#endif
 /* Public synthetic instruction fixtures; no game binary required. */
 #define main skrillex_runtime_main
 #include "../source/main.c"
@@ -345,7 +348,40 @@ static uint32_t kernel_fixture_call(const char*name,const uint32_t*args,unsigned
  for(unsigned i=0;i<n;i++)write32(sp+4*i,args[i]);
  uint32_t token=kernel_export(name);assert(token&&api_call(token,1)==1&&!fault&&r[4]==sp+4*n);return r[0];
 }
+#if defined(__GLIBC__) && !defined(__SWITCH__)
+/* Exercise errors after a successful SEEK_END, not just nonseekable streams. */
+typedef struct{unsigned fail,ends,tells,rewinds,closes;} AdoptCookie;
+static int adopt_cookie_seek(void*opaque,off64_t*off,int whence){
+ AdoptCookie*c=opaque;
+ if(whence==SEEK_END){c->ends++;*off=7;return 0;}
+ if(whence==SEEK_CUR){c->tells++;if(c->fail==1){errno=EIO;return -1;}*off=7;return 0;}
+ if(whence==SEEK_SET){c->rewinds++;if(c->fail==2){errno=EIO;return -1;}return 0;}
+ errno=EINVAL;return -1;
+}
+static int adopt_cookie_close(void*opaque){AdoptCookie*c=opaque;c->closes++;return 0;}
+static void file_adopt_late_failure_fixture(void){
+ unsigned serial=file_serial;uint32_t saved_error=last_error;
+ for(unsigned i=0;i<FILE_MAX;i++)assert(!files[i].f);
+ FILE*live=tmpfile();assert(live);assert(fwrite("abc",1,3,live)==3);
+ uint32_t handle=file_adopt(live);assert(handle!=UINT32_MAX&&fgetc(live)=='a');
+ for(unsigned fail=1;fail<=2;fail++){
+  AdoptCookie c={.fail=fail};
+  FILE*f=fopencookie(&c,"r",(cookie_io_functions_t){.seek=adopt_cookie_seek,.close=adopt_cookie_close});
+  assert(f);assert(setvbuf(f,NULL,_IONBF,0)==0);last_error=0;
+  assert(file_adopt(f)==UINT32_MAX&&last_error==30);
+  assert(c.ends==1&&c.tells==1&&c.rewinds==(fail==2)&&c.closes==1);
+  assert(file_serial==serial+1&&file_find(handle)==&files[0]);
+  assert(files[0].f==live&&files[0].length==3&&ftell(live)==1);
+  for(unsigned i=1;i<FILE_MAX;i++)assert(!files[i].f);
+ }
+ assert(fgetc(live)=='b');assert(fclose(live)==0);files[0]=(GuestFile){0};
+ file_serial=serial;last_error=saved_error;
+}
+#endif
 static void file_fixture(void){
+#if defined(__GLIBC__) && !defined(__SWITCH__)
+ file_adopt_late_failure_fixture();
+#endif
  char path[512];
  assert(resource_path("models\\gta3.img",path,sizeof path)&&!strcmp(path,"models/gta3.img"));
  assert(resource_path("C:\\games\\Grand Theft Auto San Andreas\\data\\gta.dat",path,sizeof path)&&!strcmp(path,"data/gta.dat"));
