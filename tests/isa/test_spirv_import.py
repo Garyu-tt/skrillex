@@ -145,6 +145,27 @@ class SpirvGrammarTests(unittest.TestCase):
             parse_json_bytes(b'{"x": NaN}', "nan.json")
 
 
+    @unittest.skipUnless(hasattr(sys, "set_int_max_str_digits"),
+                         "requires Python integer conversion limit")
+    def test_json_integer_conversion_failure_is_a_format_error(self) -> None:
+        old_limit = sys.get_int_max_str_digits()
+        try:
+            sys.set_int_max_str_digits(640)
+            for sign in (b"", b"-"):
+                digits = sign + b"9" * 641
+                for data in (digits, b'{"n":' + digits + b"}",
+                             b"[" + digits + b"]"):
+                    with self.subTest(sign=sign, length=len(data)):
+                        with self.assertRaisesRegex(
+                            SpirvFormatError, "oversized.json: invalid JSON numeric value"
+                        ):
+                            parse_json_bytes(data, "oversized.json")
+            self.assertEqual(parse_json_bytes(b'{"n":42}', "valid.json"), {"n": 42})
+            self.assertEqual(parse_json_bytes(b"9" * 640, "valid.json"), 10**640 - 1)
+        finally:
+            sys.set_int_max_str_digits(old_limit)
+
+
 class SpirvCatalogAndCoverageTests(unittest.TestCase):
     def setUp(self) -> None:
         self.data = FIXTURE.read_bytes()
