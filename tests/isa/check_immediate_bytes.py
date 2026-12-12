@@ -11,9 +11,13 @@ TOOL_TIMEOUT_SECONDS = 15
 
 
 def encode_immediate(value, read, bits):
-    width = read["bits_by_operand_size"][str(bits)]
-    if type(width) is not int or width not in (8, 16, 32, 64):
-        raise ValueError(f"invalid encoded immediate width: {width!r}")
+    widths = read.get("bits_by_operand_size")
+    if not isinstance(widths, dict) or set(widths) != {"16", "32", "64"}:
+        raise ValueError("invalid encoded immediate width map")
+    for width in widths.values():
+        if type(width) is not int or width not in (8, 16, 32, 64):
+            raise ValueError(f"invalid encoded immediate width: {width!r}")
+    width = widths[str(bits)]
     return value.to_bytes(width // 8, "little", signed=value < 0)
 
 

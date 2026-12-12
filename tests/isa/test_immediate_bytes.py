@@ -198,3 +198,20 @@ class ImmediateOracleTests(unittest.TestCase):
                 self.assertEqual(output.getvalue(), "")
                 self.assertTrue(paths)
                 self.assertTrue(all(not path.parent.exists() for path in paths))
+
+    @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
+    def test_all_width_keys_are_valid_even_for_unexercised_operand_sizes(self):
+        for index in (2, 3):
+            for slot in (0, 1):
+                for invalid in ({"32": 8, "64": 8},
+                                {"16": 8, "32": 8, "64": 8, "128": 8},
+                                {"16": True, "32": 8, "64": 8},
+                                {"16": 9, "32": 8, "64": 8},
+                                {"16": 8.0, "32": 8, "64": 8},
+                                {"16": None, "32": 8, "64": 8}):
+                    with self.subTest(index=index, slot=slot, invalid=invalid):
+                        forms = fixture()
+                        forms[index]["patterns"][0]["explicit_immediate_reads"][slot]["bits_by_operand_size"] = invalid
+                        with contextlib.redirect_stdout(io.StringIO()):
+                            with self.assertRaisesRegex(ValueError, "invalid encoded immediate width"):
+                                verify(forms)
