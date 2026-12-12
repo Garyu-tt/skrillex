@@ -357,7 +357,9 @@ static void verify_rdtsc(Fixture *fixture, SkrX64RunMode mode) {
 }
 
 static void verify_bswap(Fixture *fixture, SkrX64RunMode mode) {
-    const uint64_t input = UINT64_C(0xf10123b5476789ea);
+    const uint64_t inputs[] = {UINT64_C(0xf10123b5476789ea), 0, UINT64_MAX,
+        UINT64_C(1), UINT64_C(1) << 15, UINT64_C(1) << 16, UINT64_C(1) << 31,
+        UINT64_C(1) << 32, UINT64_C(1) << 47, UINT64_C(1) << 48, UINT64_C(1) << 63};
     /* REX.B selects the register; REX.W takes precedence over 66.
      * REX.R and REX.X must not affect this opcode-embedded register. */
     for (unsigned prefix = 0; prefix <= 16; ++prefix) {
@@ -371,17 +373,22 @@ static void verify_bswap(Fixture *fixture, SkrX64RunMode mode) {
                 code[length++] = 0x0f;
                 code[length++] = (uint8_t)(0xc8 + low);
                 unsigned dest = low + 8 * (rex & 1);
-                SkrX64SystemState state = initial_state(0, BSWAP_RSI);
-                state.registers[dest] = input;
-                const SkrX64SystemState before = state;
-                const uint64_t swapped = rex & 8 ? UINT64_C(0xea896747b52301f1) : UINT64_C(0xea896747);
-                SkrX64RunResult result;
-                assert(run(fixture, &full_paging, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
-                assert(result.instructions == 1 && state.rip == before.rip + length);
-                for (unsigned reg = 0; reg < 16; ++reg)
-                    assert(state.registers[reg] == (reg == dest ? swapped : before.registers[reg]));
-                verify_control_state(&before, &state);
-                if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+                for (size_t i = 0; i < sizeof inputs / sizeof inputs[0]; ++i) {
+                    SkrX64SystemState state = initial_state(0, BSWAP_RSI);
+                    state.registers[dest] = inputs[i];
+                    const SkrX64SystemState before = state;
+                    uint64_t swapped = 0;
+                    const unsigned width = rex & 8 ? 64 : 32;
+                    for (unsigned byte = 0; byte < width / 8; ++byte)
+                        swapped = (swapped << 8) | ((inputs[i] >> (8 * byte)) & UINT64_C(0xff));
+                    SkrX64RunResult result;
+                    assert(run(fixture, &full_paging, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+                    assert(result.instructions == 1 && state.rip == before.rip + length);
+                    for (unsigned reg = 0; reg < 16; ++reg)
+                        assert(state.registers[reg] == (reg == dest ? swapped : before.registers[reg]));
+                    verify_control_state(&before, &state);
+                    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+                }
             }
         }
     }
