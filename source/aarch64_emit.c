@@ -98,6 +98,9 @@ int skr_aarch64_opcode_is_supported(UsirOpcode opcode) {
     case USIR_OP_IAND:
     case USIR_OP_IOR:
     case USIR_OP_IXOR:
+    case USIR_OP_SHL:
+    case USIR_OP_LSHR:
+    case USIR_OP_ASHR:
     case USIR_OP_ZERO_EXTEND:
     case USIR_OP_SIGN_EXTEND:
     case USIR_OP_RETURN:
@@ -150,6 +153,7 @@ int skr_aarch64_machine_opcode_is_supported(UsirOpcode opcode) {
 }
 
 static SkrAarch64EmitStatus preflight(const UsirProgram *program,
+                                      uint8_t *literal_counts,
                                       SkrAarch64EmitResult *result) {
     char validation_error[192];
     UsirStatus validation =
@@ -187,9 +191,22 @@ static SkrAarch64EmitStatus preflight(const UsirProgram *program,
                 return fail_emit(result, SKR_AARCH64_EMIT_REGISTER_EXHAUSTED,
                                  index, opcode,
                                  "AArch64 SSA register budget is exhausted");
+            /* USIR constants are truncated to their declared type before use. */
+            uint64_t literal = instruction->type.bits == 32
+                ? (uint32_t)instruction->immediate : instruction->immediate;
+            if (literal < instruction->type.bits)
+                literal_counts[instruction->result] = (uint8_t)literal;
             emitted = constant_word_count(instruction->immediate,
                                           instruction->type.bits);
             break;
+        case USIR_OP_SHL:
+        case USIR_OP_LSHR:
+        case USIR_OP_ASHR:
+            /* A scalar return cannot report USIR_STATUS_UNDEFINED_VALUE. */
+            if (literal_counts[instruction->inputs[1]] == UINT8_MAX)
+                return fail_emit(result, SKR_AARCH64_EMIT_UNSUPPORTED_FORM,
+                                 index, opcode, "shift needs an in-range literal count");
+            /* fall through */
         case USIR_OP_IADD:
         case USIR_OP_ISUB:
         case USIR_OP_IMUL:
@@ -1144,7 +1161,9 @@ SkrAarch64EmitStatus skr_aarch64_emit(const UsirProgram *program,
                          USIR_OP_INVALID, "invalid AArch64 emit argument");
     }
 
-    SkrAarch64EmitStatus status = preflight(program, result);
+    uint8_t literal_counts[SKR_AARCH64_MAX_SSA_VALUES + 1];
+    memset(literal_counts, UINT8_MAX, sizeof literal_counts);
+    SkrAarch64EmitStatus status = preflight(program, literal_counts, result);
     if (status != SKR_AARCH64_EMIT_OK) return status;
     if (!output) return SKR_AARCH64_EMIT_OK;
     if (output_capacity < result->code_size)
@@ -1166,6 +1185,20 @@ SkrAarch64EmitStatus skr_aarch64_emit(const UsirProgram *program,
         case USIR_OP_IXOR:
             emit_binary(output, &offset, instruction);
             break;
+        case USIR_OP_SHL:
+        case USIR_OP_LSHR:
+        case USIR_OP_ASHR: {
+            unsigned bits = instruction->type.bits;
+            unsigned count = literal_counts[instruction->inputs[1]];
+            int left = instruction->opcode == USIR_OP_SHL;
+            uint32_t word = ubfm_word(bits, instruction->result, instruction->inputs[0],
+                                      left ? (bits - count) % bits : count,
+                                      left ? bits - 1 - count : bits - 1);
+            if (instruction->opcode == USIR_OP_ASHR)
+                word &= ~UINT32_C(0x40000000); /* SBFM */
+            emit_word(output, &offset, word);
+            break;
+        }
         case USIR_OP_ZERO_EXTEND:
         case USIR_OP_SIGN_EXTEND:
             emit_integer_extension(output, &offset, instruction,
