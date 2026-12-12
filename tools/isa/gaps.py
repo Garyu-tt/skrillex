@@ -86,6 +86,9 @@ def main(argv=None):
             raise XedFormatError("output must not alias the catalog or support input")
         if args.output.exists() and any(args.output.samefile(path) for path in sorted(local_paths)):
             raise XedFormatError("output must not alias validated evidence")
+        # Refuse special files and dangling links before opening for writing.
+        if (args.output.exists() or args.output.is_symlink()) and not args.output.is_file():
+            raise XedFormatError("output must be a regular file")
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     except (XedFormatError, KeyError, TypeError, ValueError, OSError) as error:
