@@ -300,5 +300,26 @@ class CatalogAndCoverageTests(unittest.TestCase):
             validate_support(self.catalog, support, REPO_ROOT)
 
 
+
+class ModrmIntegratedBoundaries(unittest.TestCase):
+    def test_numeric_bounds_and_unsupported_operators(self):
+        from tools.isa.xed_model import _modrm_domains
+        zeros = '0' * 5000
+        for field, limit in [('MOD', 4), ('REG', 8), ('RM', 8)]:
+            for op in ['=', '!=']:
+                for number in [str(limit), '9' * 5000]:
+                    with self.subTest(field=field, op=op, kind='bounds'), self.assertRaises(XedFormatError):
+                        _modrm_domains(['MOD[mm]', field + op + number])
+                for value in range(limit):
+                    expected = [value] if op == '=' else [n for n in range(limit) if n != value]
+                    with self.subTest(field=field, op=op, value=value):
+                        self.assertEqual(_modrm_domains(['MOD[mm]', field + op + zeros + str(value)])[field], expected)
+            for suffix in ['<2', '>2', '<=2', '>=2', '==2', '!2', '[0b'+'1'*5000+']', '[0-'+ '9'*5000+']']:
+                with self.subTest(field=field, suffix=suffix[:12]), self.assertRaises(XedFormatError):
+                    _modrm_domains(['MOD[mm]', field + suffix])
+            self.assertEqual(_modrm_domains(['MOD[mm]', field+'[0b'+zeros+'1]'])[field], [1])
+            self.assertEqual(_modrm_domains(['MOD[mm]', field+'['+zeros+'1-'+zeros+str(limit-1)+']'])[field], list(range(1,limit)))
+
+
 if __name__ == "__main__":
     unittest.main()
