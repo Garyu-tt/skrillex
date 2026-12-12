@@ -331,3 +331,39 @@ class MoffsOracleTests(unittest.TestCase):
                 self.assertEqual(len(directories), 1)
                 self.assertFalse(next(iter(directories)).exists())
         verify(forms())
+
+    def test_each_operand_field_is_checked_in_every_layout(self):
+        from copy import deepcopy
+        for form_index in range(4):
+            for item_index in range(2):
+                for field in ("slot", "expression", "access", "qualifiers"):
+                    with self.subTest(form=form_index, item=item_index, field=field):
+                        catalog = forms()
+                        layouts = catalog[form_index]["operands"]
+                        # A correct first layout must not hide a corrupt later alternative.
+                        layouts.append(deepcopy(layouts[0]))
+                        item = layouts[1]["items"][item_index]
+                        item[field] = [] if field == "qualifiers" else "invalid"
+                        with patch("check_moffs_bytes.subprocess.run") as run:
+                            with self.assertRaisesRegex(ValueError, "incorrect moffs data operands"):
+                                verify(catalog)
+                            run.assert_not_called()
+        for form_index in range(4):
+            for alteration in ("missing", "duplicate", "reverse"):
+                with self.subTest(form=form_index, alteration=alteration):
+                    catalog = forms()
+                    items = catalog[form_index]["operands"][0]["items"]
+                    if alteration == "missing":
+                        items.pop()
+                    elif alteration == "duplicate":
+                        items.append(deepcopy(items[0]))
+                    else:
+                        items.reverse()
+                    with patch("check_moffs_bytes.subprocess.run") as run:
+                        with self.assertRaisesRegex(ValueError, "incorrect moffs data operands"):
+                            verify(catalog)
+                        run.assert_not_called()
+        catalog = forms()
+        for form in catalog:
+            form["operands"].append(deepcopy(form["operands"][0]))
+        verify(catalog)
