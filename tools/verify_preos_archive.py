@@ -24,12 +24,17 @@ def sha256(contents):
     return hashlib.sha256(contents).hexdigest()
 
 
-def _verify_closed_symbols(obj):
-    """Check the bounded static symbol table as well as the CI text report."""
+def _verify_relocatable_header(obj, *, closed=False):
     phoff, = struct.unpack_from("<Q", obj, 32)
     ehsize, _, phnum = struct.unpack_from("<HHH", obj, 52)
     if ehsize != 64 or phoff != 0 or phnum != 0:
-        raise ValueError("invalid closed ELF header or program header table")
+        profile = "closed " if closed else ""
+        raise ValueError(f"invalid {profile}ELF header or program header table")
+
+
+def _verify_closed_symbols(obj):
+    """Check the bounded static symbol table as well as the CI text report."""
+    _verify_relocatable_header(obj, closed=True)
     shoff, = struct.unpack_from("<Q", obj, 40)
     shentsize, shnum = struct.unpack_from("<HH", obj, 58)
     if (shentsize != 64 or not shnum or not 64 <= shoff <= len(obj) or
@@ -202,6 +207,8 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
         raise ValueError("invalid AArch64 ELF flags: expected zero")
     if closed:
         _verify_closed_symbols(obj)
+    else:
+        _verify_relocatable_header(obj)
     return hashes[object_name]
 
 
