@@ -10,6 +10,8 @@ on:
       - 'tests/exoboot_p0_witness_linux.c'
       - 'tests/exoboot_p0_witness_a57_stack.S'
       - 'tests/check_p0_witness_link.sh'
+      - 'tests/report_p0_compiler_frames.py'
+      - 'tests/test_report_p0_compiler_frames.py'
       - 'tests/test_p0_witness_symbol_type.sh'
       - 'tests/native_code_regression.c'
       - 'tests/native_unhosted_refusal.c'
@@ -33,6 +35,8 @@ on:
       - 'tests/exoboot_p0_witness_linux.c'
       - 'tests/exoboot_p0_witness_a57_stack.S'
       - 'tests/check_p0_witness_link.sh'
+      - 'tests/report_p0_compiler_frames.py'
+      - 'tests/test_report_p0_compiler_frames.py'
       - 'tests/test_p0_witness_symbol_type.sh'
       - 'tests/native_code_regression.c'
       - 'tests/native_unhosted_refusal.c'
@@ -91,7 +95,8 @@ jobs:
           mkdir -p "$out"
           arch=()
           if [[ "$EXPECTED_ARCH" == aarch64 ]]; then arch+=(-mcpu=cortex-a57); fi
-          make -j2 BUILD_DIR="$out" PREOS_ARCH_FLAGS="${arch[*]}" "$out/skrillex-preos-amd64-closed.o"
+          preos_flags=("${arch[@]}" -fstack-usage -fcallgraph-info=su)
+          make -j2 BUILD_DIR="$out" PREOS_ARCH_FLAGS="${preos_flags[*]}" "$out/skrillex-preos-amd64-closed.o"
           unresolved=$(nm -u "$out/skrillex-preos-amd64-closed.o")
           test -z "$unresolved"
           opts=(-std=c11 -O2 -Wall -Wextra -Werror -UNDEBUG -Iinclude)
@@ -107,7 +112,7 @@ jobs:
           else
             grep -Fxq 'Closed AMD64 core: host is not native ARM64; generated code not invoked' "$out/result.log"
           fi
-          make -j2 BUILD_DIR="$out" PREOS_ARCH_FLAGS="${arch[*]} -fstack-usage" "$out/skrillex-preos-p0-witness.o"
+          make -j2 BUILD_DIR="$out" PREOS_ARCH_FLAGS="${preos_flags[*]}" "$out/skrillex-preos-p0-witness.o"
           # Entry frame only; this is not the whole-board stack budget.
           awk -F '\t' '
             $1 ~ /:skr_exoboot_p0_witness_v2$/ {
@@ -117,6 +122,8 @@ jobs:
             }
             END { if (n != 1) exit 1 }
           ' "$out/preos/exoboot_p0_witness.su" | tee "$out/witness-stack.txt"
+          python3 tests/test_report_p0_compiler_frames.py
+          python3 tests/report_p0_compiler_frames.py "$out"/preos/*.ci | tee "$out/witness-compiler-frames.txt"
           witness_unresolved=$(nm -u "$out/skrillex-preos-p0-witness.o")
           test -z "$witness_unresolved"
           readelf -h "$out/skrillex-preos-p0-witness.o" > "$out/witness-elf.txt"
@@ -441,6 +448,7 @@ jobs:
             ${{ runner.temp }}/exoboot-paired-host/freestanding-result.log
             ${{ runner.temp }}/exoboot-paired-host/witness-elf.txt
             ${{ runner.temp }}/exoboot-paired-host/witness-stack.txt
+            ${{ runner.temp }}/exoboot-paired-host/witness-compiler-frames.txt
             ${{ runner.temp }}/exoboot-paired-host/witness-link-smoke.txt
             ${{ runner.temp }}/exoboot-paired-host/native-ubsan.log
             ${{ runner.temp }}/exoboot-paired-host/skrillex-preos-p0-witness.o
