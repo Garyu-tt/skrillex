@@ -651,6 +651,25 @@ while the page-fault handler is active stops with diagnostics and preserves
 the first frame. A failure during delivery also preserves the original
 paging diagnostics. [Intel SDM, page fault](https://cdrdv2-public.intel.com/843856/253668-sdm-vol-3a-dec-24.pdf#page=145), [Intel SDM, saved RF](https://cdrdv2-public.intel.com/843857/253669-sdm-vol-3b-dec-24.pdf#page=153).
 
+### Legacy Linux console and timer devices
+
+The caller-owned legacy platform now includes a transactional dual 8259 PIC,
+8254 PIT channels 0 and 2, and a polling COM1-compatible 16550 UART. The PIC
+implements initialization, masking, edge/level inputs, priority, cascade,
+acknowledgement, EOI and ELCR ports through the generic interrupt-source
+contract. The PIT supports deterministic channel-0 IRQ0 delivery and the
+channel-2 gate/output behavior used by Linux timer calibration. The UART owns
+ports `0x3f8..0x3ff`, always reports an empty transmitter and records THR
+writes in a caller-provided bounded byte transcript. It allocates no storage,
+performs no host I/O and reports transcript overflow explicitly.
+
+The `x64-pit-hlt-wake` regression executes `STI; HLT`, advances the PIT to
+its programmed deadline, accepts IRQ0 through the PIC, executes the guest EOI
+handler and returns through IRETQ before the next HLT. The device and wake tests
+run on native x86-64 and under QEMU AArch64. This proves the portable virtual
+device path; it is not by itself evidence of Linux userspace or physical
+Nintendo Switch execution.
+
 CLI, STI, HLT, IRETQ, LIDT, LGDT, SGDT, LTR, STR, segment and control-register
 operations, and the fast system-call instructions use the portable dispatcher.
 Guest handler code uses
