@@ -231,6 +231,23 @@ class VerifyPreOSArchive(unittest.TestCase):
                         _verify_closed_symbols(obj)
         _verify_closed_symbols(elf_fixture(with_symbols=True))
 
+    def test_closed_without_section_name_table_requires_zero_names(self):
+        for index in (1, 2, 3):
+            for name in (1, 0xffffffff):
+                with self.subTest(index=index, name=name):
+                    obj = elf_fixture(with_symbols=True)
+                    shoff, = struct.unpack_from("<Q", obj, 40)
+                    struct.pack_into("<I", obj, shoff + index * 64, name)
+                    with self.assertRaisesRegex(ValueError, "section names require a section-name table"):
+                        _verify_closed_symbols(obj)
+        _verify_closed_symbols(elf_fixture(with_symbols=True))
+        # With a real string table, a nonzero name is valid.
+        obj = elf_fixture(with_symbols=True)
+        shoff, = struct.unpack_from("<Q", obj, 40)
+        struct.pack_into("<H", obj, 62, 2)
+        struct.pack_into("<I", obj, shoff + 64, 1)
+        _verify_closed_symbols(obj)
+
     def test_closed_requires_symbol_table(self):
         with self.assertRaisesRegex(ValueError, "bounded section table"):
             _verify_closed_symbols(elf_fixture())
