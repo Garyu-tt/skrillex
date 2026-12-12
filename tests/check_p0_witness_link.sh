@@ -3,6 +3,20 @@
 # Close relocations using a synthetic layout, without creating a boot entry.
 set -euo pipefail
 export LC_ALL=C
+
+# Hash via stdin so filenames cannot change GNU digest formatting.
+# A successful command with no canonical output is not a usable receipt.
+read_input_sha256() {
+    local receipt
+    local pattern='^([0-9a-f]{64})  -$'
+    receipt=$(sha256sum < "$1") || return $?
+    if [[ ! $receipt =~ $pattern ]]; then
+        printf 'Invalid SHA-256 receipt for input: %s\n' "$1" >&2
+        return 1
+    fi
+    printf '%s\n' "${BASH_REMATCH[1]}"
+}
+
 if [[ $# -lt 2 || $# -gt 3 ]]; then
     printf 'Usage: bash %s <aarch64|x86_64> <p0-witness.o> [aarch64-native-return.o]\n' "$0" >&2
     exit 2
@@ -79,7 +93,6 @@ if [[ $# -eq 3 ]]; then
     nm --defined-only "$elf" > "$temp/linked-symbols.txt"
     grep -Eq '[[:space:]]T[[:space:]]+skr_exoboot_p0_witness_v2$' "$temp/linked-symbols.txt"
     grep -Eq '[[:space:]]T[[:space:]]+exo_p0_native_return$' "$temp/linked-symbols.txt"
-    sha256sum < "$native" | awk '{print "EXOBOOT_NATIVE_INPUT_SHA256=" $1}'
 fi
 awk '
     $1 == "LOAD" {
@@ -92,8 +105,15 @@ awk '
     $1 == "INTERP" || $1 == "DYNAMIC" { bad = 1 }
     END { exit (bad || n != 2 || executable != 1) }
 ' "$temp/segments.txt"
+witness_sha=$(read_input_sha256 "$input")
+if [[ $# -eq 3 ]]; then
+    native_sha=$(read_input_sha256 "$native")
+fi
 printf 'P0_LINK_SMOKE_ARCH=%s\nSYNTHETIC_VMA=0x100000\nENTRY=0\nHARDWARE=NOT_RUN\nFIRMWARE=NOT_BUILT\n' "$1"
-sha256sum < "$input" | awk '{print "WITNESS_INPUT_SHA256=" $1}'
+printf 'WITNESS_INPUT_SHA256=%s\n' "$witness_sha"
+if [[ $# -eq 3 ]]; then
+    printf 'EXOBOOT_NATIVE_INPUT_SHA256=%s\n' "$native_sha"
+fi
 grep -E '^[[:space:]]+LOAD[[:space:]]' "$temp/segments.txt"
 if [[ $# -eq 3 ]]; then
     printf 'EXOBOOT_NATIVE_AND_SKRILLEX_WITNESS_LINKED=1\n'
