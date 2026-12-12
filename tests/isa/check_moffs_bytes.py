@@ -35,7 +35,11 @@ def verify(forms):
         identities.add(identity)
         for pattern in form["patterns"]:
             widths = pattern["moffs_bits_by_address_size"]
-            if ("MEMDISPv()" in pattern["tokens"]) != (widths is not None):
+            tokens = pattern["tokens"]
+            if (not isinstance(tokens, list) or any(not isinstance(token, str) for token in tokens)
+                    or tokens.count("MEMDISPv()") > 1):
+                raise ValueError(f"{identity}: invalid pattern tokens")
+            if ("MEMDISPv()" in tokens) != (widths is not None):
                 raise ValueError(f"{form['id']}: moffs token/width mismatch")
             if widths is None:
                 continue
