@@ -363,4 +363,63 @@ for phase in ('fstat', 'fdopen', 'read'):
         assert fresh.read_bytes() == m.pack(raw) and target.read_bytes() == b'recovery artifact'
         print(phase, 'PASS')
 
+
+# Reconcile the populated-trailer and preallocation contracts from #568/#570
+# with exclusive output creation. Input validation precedes any output open.
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    source, existing, fresh = (root / name for name in ('raw', 'existing', 'fresh'))
+    existing.write_bytes(b'recovery artifact')
+    for alignment in range(16):
+        for length in (0, 1, 128, 129, 0xffffffff):
+            dirty = bytes(16 + alignment) + m.MAGIC + length.to_bytes(4, 'little') + bytes(127) + b'x'
+            try:
+                m.pack(dirty)
+            except ValueError as exc:
+                assert 'already contains' in str(exc), str(exc)
+            else:
+                raise AssertionError('existing V1 trailer accepted')
+            source.write_bytes(dirty)
+            for output in (existing, fresh):
+                err = io.StringIO()
+                with patch.object(sys, 'argv', [spec.origin, str(source), str(output)]), redirect_stderr(err):
+                    try:
+                        m.main()
+                    except SystemExit as exc:
+                        assert exc.code == 2 and 'already contains' in err.getvalue(), err.getvalue()
+                    else:
+                        raise AssertionError('existing trailer accepted by CLI')
+                assert source.read_bytes() == dirty
+                assert existing.read_bytes() == b'recovery artifact' and not fresh.exists()
+    internal = bytes(16) + m.MAGIC + bytes(160)
+    source.write_bytes(internal)
+    with patch.object(sys, 'argv', [spec.origin, str(source), str(fresh)]):
+        m.main()
+    assert fresh.read_bytes() == m.pack(internal)
+    assert m.pack(internal).startswith(internal) and existing.read_bytes() == b'recovery artifact'
+
+import tracemalloc
+oversized = b'R' * (m.MAX_PAYLOAD * 16 + 1)
+tracemalloc.start()
+try:
+    try:
+        m.pack(oversized)
+    except ValueError as exc:
+        assert str(exc) == 'launcher exceeds Exoboot payload limit'
+    else:
+        raise AssertionError('oversized direct input accepted')
+    _, peak = tracemalloc.get_traced_memory()
+finally:
+    tracemalloc.stop()
+assert peak < m.MAX_PAYLOAD, peak
+for delta in range(16):
+    payload = b'R' * (m.MAX_PAYLOAD - len(m.SLOT) - delta)
+    assert m.pack(payload) == payload + bytes(delta) + m.SLOT
+try:
+    m.pack(oversized + m.SLOT)
+except ValueError as exc:
+    assert 'already contains' in str(exc)
+else:
+    raise AssertionError('oversized input with existing trailer accepted')
+
 print("Exoboot launcher packaging: PASS")
