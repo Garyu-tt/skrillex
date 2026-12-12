@@ -145,6 +145,22 @@ class VerifyPreOSArchive(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "section-name table index"):
                         _verify_closed_symbols(obj)
 
+    def test_closed_absent_section_name_table_requires_zero_offsets(self):
+        for index in (1, 2, 3):
+            for name in (1, 0xffffffff):
+                with self.subTest(index=index, name=name):
+                    obj = elf_fixture(with_symbols=True)
+                    shoff, = struct.unpack_from("<Q", obj, 40)
+                    struct.pack_into("<I", obj, shoff + index * 64, name)
+                    with self.assertRaisesRegex(ValueError, "section name without string table"):
+                        _verify_closed_symbols(obj)
+        _verify_closed_symbols(elf_fixture(with_symbols=True))
+        obj = elf_fixture(with_symbols=True)
+        shoff, = struct.unpack_from("<Q", obj, 40)
+        struct.pack_into("<H", obj, 62, 2)
+        struct.pack_into("<I", obj, shoff + 64, 1)
+        _verify_closed_symbols(obj)
+
     def test_closed_separate_section_name_table(self):
         for case in ("good", "offset", "empty", "first", "last", "name", "alignment", "size"):
             with self.subTest(case=case):
