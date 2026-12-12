@@ -66,6 +66,16 @@ class XedParserTests(unittest.TestCase):
         self.assertEqual(add["operands"][0]["items"][0]["access"], "rw")
         self.assertEqual(add["flags"][0]["actions"][0], {"name": "OF", "action": "mod"})
 
+    def test_moffs_is_exact_and_local_to_each_alternative(self):
+        text = ("{\nICLASS: EXAMPLE\n"
+                "PATTERN: 0xA1 MEMDISPv()\n"
+                "PATTERN: 0x8B MODRM()\n"
+                "PATTERN: 0xA1 OTHER_MEMDISPv()\n}\n")
+        form = normalize_record(parse_records(text, "offsets.txt")[0], REVISION)
+        self.assertEqual([p["moffs_bits_by_address_size"] for p in form["patterns"]],
+                         [{"16": 16, "32": 32, "64": 64}, None, None])
+        self.assertTrue(all(p["explicit_immediate_reads"] == [] for p in form["patterns"]))
+
     def test_vector_selectors_are_local_to_each_pattern(self):
         patterns = ["VV1 0x58 VNP VL128 W0", "EVV 0x58 V66 VL256 W1",
                     "EVV 0x58 VF3 VL512", "VV1 0x58 VF2 VF2 W0 W0",
