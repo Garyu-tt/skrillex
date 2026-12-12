@@ -68,5 +68,66 @@ class CoverageBoundedCheckTests(unittest.TestCase):
                             self.assertEqual(stream.read(len(data)), data)
 
 
+    def test_check_io_failure_is_read_only_and_recoverable(self):
+        rendered = 'report: π\n'
+        expected = rendered.encode('utf-8')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / 'report.md'
+            target.write_bytes(expected)
+            args = ['--catalog', str(root / 'catalog.json'), '--support', str(root / 'support.json'),
+                    '--repo-root', str(root), '--check', str(target)]
+            original_open = Path.open
+            with patch.object(coverage, 'load_json', return_value={'forms': {}}), \
+                 patch.object(coverage, 'validate_support', return_value={}), \
+                 patch.object(coverage, 'render_summary', return_value=rendered):
+                for phase in ('open', 'read', 'close'):
+                    with self.subTest(phase=phase):
+                        opened = []
+                        before = target.stat()
+                        message = f'injected report {phase} failure'
+
+                        class FaultyStream:
+                            def __init__(self, stream):
+                                self.stream = stream
+
+                            def __enter__(self):
+                                return self
+
+                            def read(self, size):
+                                if phase == 'read':
+                                    raise OSError(message)
+                                return self.stream.read(size)
+
+                            def __exit__(self, *exc):
+                                self.stream.close()
+                                if phase == 'close':
+                                    raise OSError(message)
+
+                        def faulty_open(path, *args, **kwargs):
+                            if path != target:
+                                return original_open(path, *args, **kwargs)
+                            if phase == 'open':
+                                raise OSError(message)
+                            stream = original_open(path, *args, **kwargs)
+                            opened.append(stream)
+                            return FaultyStream(stream)
+
+                        stdout, stderr = io.StringIO(), io.StringIO()
+                        with patch.object(Path, 'open', faulty_open), \
+                             redirect_stdout(stdout), redirect_stderr(stderr):
+                            self.assertEqual(coverage.main(args), 2)
+                        self.assertEqual(stdout.getvalue(), '')
+                        self.assertIn(message, stderr.getvalue())
+                        self.assertEqual(len(opened), 0 if phase == 'open' else 1)
+                        self.assertTrue(all(stream.closed for stream in opened))
+                        after = target.stat()
+                        self.assertEqual((after.st_size, after.st_mtime_ns),
+                                         (before.st_size, before.st_mtime_ns))
+                        self.assertEqual(target.read_bytes(), expected)
+                        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                            self.assertEqual(coverage.main(args), 0)
+
+
 if __name__ == '__main__':
     unittest.main()
