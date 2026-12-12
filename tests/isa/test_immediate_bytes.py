@@ -113,3 +113,30 @@ class ImmediateOracleTests(unittest.TestCase):
                                      (["as"] if failing_tool == "as" else ["as", "objcopy"]))
                     self.assertEqual(len(output.getvalue().splitlines()), case - 1)
                     self.assertTrue(all(not path.parent.exists() for path in paths))
+
+    @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
+    def test_sse4a_alternatives_are_exact_and_typed(self):
+        for index in (2, 3):
+            for slot, opcode in enumerate(("0X78", "0X79")):
+                for invalid in (opcode, {opcode: True}, [opcode, 1], [opcode, opcode]):
+                    with self.subTest(index=index, slot=slot, invalid=invalid):
+                        forms = fixture()
+                        forms[index]["patterns"][slot]["literal_bytes"] = invalid
+                        with contextlib.redirect_stdout(io.StringIO()) as output:
+                            with self.assertRaisesRegex(ValueError, "invalid SSE4a alternatives"):
+                                verify(forms)
+                        self.assertEqual(output.getvalue(), "")
+            forms = fixture()
+            forms[index]["patterns"].append({"literal_bytes": ["0X7A"], "explicit_immediate_reads": []})
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                with self.assertRaisesRegex(ValueError, "invalid SSE4a alternatives"):
+                    verify(forms)
+            self.assertEqual(output.getvalue(), "")
+        forms = fixture()
+        for index in (2, 3):
+            forms[index]["patterns"].reverse()
+            for pattern in forms[index]["patterns"]:
+                pattern["literal_bytes"].insert(0, "0X0F")
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            verify(forms)
+        self.assertEqual(len(output.getvalue().splitlines()), 28)
