@@ -1329,7 +1329,7 @@ static void verify_memory_bit_test(SkrX64RunMode mode) {
 
     const uint8_t rejected[][5] = {
         {0xf0, 0x48, 0x0f, 0xa3, 0x03}, /* LOCK BT. */
-        {0x48, 0x0f, 0xa3, 0xc3}        /* Register destination. */
+        {0xf0, 0x48, 0x0f, 0xa3, 0xc3} /* LOCK register BT. */
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
         memcpy(fixture.control + BT_MEMORY, rejected[sample], sizeof rejected[sample]);
