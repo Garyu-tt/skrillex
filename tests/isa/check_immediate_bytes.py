@@ -98,9 +98,12 @@ def verify(forms):
                 expected = bytes.fromhex(head) + b"".join(
                     encode_immediate(value, r, bits)
                     for r, value in zip(reads, values))
-                if expected != raw.read_bytes():
+                with raw.open("rb") as stream:
+                    actual = stream.read(len(expected) + 1)
+                if expected != actual:
+                    extra = " (extra bytes)" if len(actual) > len(expected) else ""
                     raise ValueError(f".code{mode} {asm}: catalog expects {expected.hex()}, "
-                                     f"assembler produced {raw.read_bytes().hex()}")
+                                     f"assembler produced {actual.hex()}{extra}")
                 print(mode, asm, identity, expected.hex())
 
 

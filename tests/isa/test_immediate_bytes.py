@@ -140,3 +140,40 @@ class ImmediateOracleTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as output:
             verify(forms)
         self.assertEqual(len(output.getvalue().splitlines()), 28)
+
+    @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
+    def test_raw_comparison_reads_only_expected_length_plus_one(self):
+        real_run = subprocess.run
+        real_open = Path.open
+        for suffix_size in (1, 16 * 1024 * 1024):
+            with self.subTest(suffix_size=suffix_size):
+                paths, reads = [], []
+
+                def run(command, **kwargs):
+                    result = real_run(command, **kwargs)
+                    if command[0] == "objcopy":
+                        raw = Path(command[-1])
+                        paths.append(raw)
+                        with real_open(raw, "ab") as stream:
+                            stream.truncate(stream.tell() + suffix_size)
+                    return result
+
+                def opened(path, *args, **kwargs):
+                    stream = real_open(path, *args, **kwargs)
+                    if path.name == "fixture.bin" and path in paths:
+                        read = stream.read
+                        def observed(size=-1):
+                            reads.append(size)
+                            self.assertEqual(size, 5)  # ENTER is four bytes.
+                            return read(size)
+                        stream.read = observed
+                    return stream
+
+                with patch("check_immediate_bytes.subprocess.run", side_effect=run), \
+                     patch.object(Path, "open", opened), contextlib.redirect_stdout(io.StringIO()) as output:
+                    with self.assertRaisesRegex(ValueError, r"assembler produced c834121700 \(extra bytes\)"):
+                        verify(fixture())
+                self.assertEqual(reads, [5])
+                self.assertEqual(output.getvalue(), "")
+                self.assertTrue(paths)
+                self.assertTrue(all(not path.parent.exists() for path in paths))
