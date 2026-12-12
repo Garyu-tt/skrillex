@@ -8,6 +8,7 @@ on:
       - 'tests/exoboot_paired_host.c'
       - 'tests/amd64_closed_native_linux.c'
       - 'tests/exoboot_p0_witness_linux.c'
+      - 'tests/check_p0_witness_link.sh'
       - 'tests/native_code_regression.c'
       - 'source/exoboot_p0_witness.c'
       - 'source/exoboot_p0_guest.h'
@@ -27,6 +28,7 @@ on:
       - 'tests/exoboot_paired_host.c'
       - 'tests/amd64_closed_native_linux.c'
       - 'tests/exoboot_p0_witness_linux.c'
+      - 'tests/check_p0_witness_link.sh'
       - 'tests/native_code_regression.c'
       - 'source/exoboot_p0_witness.c'
       - 'source/exoboot_p0_guest.h'
@@ -125,6 +127,13 @@ jobs:
             printf 'HOST_ARCH=%s\nHARDWARE=NOT_RUN\nFIRMWARE=NOT_BUILT\nBOARD_REVISION=NOT_OBSERVED\n' "$EXPECTED_ARCH"
             (cd "$out" && sha256sum pair-NOT-FIRMWARE skrillex-preos-amd64-closed.o skrillex-preos-p0-witness.o)
           } > "$out/receipt.txt"
+      - name: Close P0 witness relocations in a synthetic no-entry layout
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/exoboot-paired-host"
+          bash tests/check_p0_witness_link.sh "$EXPECTED_ARCH" "$out/skrillex-preos-p0-witness.o" \
+            | tee "$out/witness-link-smoke.txt"
       - name: Exercise optimized native boundary checks under UBSan
         shell: bash
         run: |
@@ -145,6 +154,7 @@ jobs:
             ${{ runner.temp }}/exoboot-paired-host/freestanding-result.log
             ${{ runner.temp }}/exoboot-paired-host/witness-elf.txt
             ${{ runner.temp }}/exoboot-paired-host/witness-stack.txt
+            ${{ runner.temp }}/exoboot-paired-host/witness-link-smoke.txt
             ${{ runner.temp }}/exoboot-paired-host/native-ubsan.log
             ${{ runner.temp }}/exoboot-paired-host/skrillex-preos-p0-witness.o
           if-no-files-found: error
