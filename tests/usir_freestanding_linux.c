@@ -29,11 +29,13 @@ extern _Noreturn void skr_test_exit(int status);
 
 /* The prototype must not reach the owning USIR API. The test-only symbols
  * make that a hard error, not an allocator available to production code. */
+#ifndef SKR_USIR_NO_HEAP
 void *malloc(size_t bytes) { (void)bytes; skr_test_exit(86); }
 void *realloc(void *ptr, size_t bytes) {
     (void)ptr; (void)bytes; skr_test_exit(86);
 }
 void free(void *ptr) { (void)ptr; skr_test_exit(86); }
+#endif
 
 void *memset(void *out, int byte, size_t bytes) {
     unsigned char *p = out;
@@ -69,9 +71,27 @@ int skr_test_freestanding_core(void) {
         lift.bytes_consumed != sizeof guest)
         return 12;
 #ifdef SKR_FREESTANDING_NEGATIVE
+#ifdef SKR_USIR_NO_HEAP
+    /* No allocator substitutes exist in this binary. The owning APIs
+     * must fail without executing or transferring caller state. */
+    UsirProgram empty;
+    usir_program_init(&empty);
+    if (usir_emit_value(&empty, USIR_OP_CONSTANT, usir_type_integer(32),
+                        NULL, 0, 42, 0) != 0 ||
+        empty.status != USIR_STATUS_OUT_OF_MEMORY || empty.instruction_count)
+        return 15;
+    usir_program_free(&empty);
+    machine.registers[0] = 99;
+    if (usir_execute(&program, &machine, NULL) != USIR_STATUS_OUT_OF_MEMORY ||
+        machine.registers[0] != 99 || machine.exited)
+        return 16;
+    usir_program_free(&program);
+    return 86;
+#else
     /* This valid IR must hit the test allocator in the old API. */
     (void)usir_execute(&program, &machine, NULL);
     return 17;
+#endif
 #endif
     if (usir_execute_with_scratch(&program, &machine, NULL, scratch, 49) != USIR_STATUS_OK ||
         machine.registers[0] != 42 || !machine.exited || machine.exception ||

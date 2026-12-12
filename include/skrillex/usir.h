@@ -176,6 +176,12 @@ UsirType usir_type_vector(UsirType element, unsigned lanes);
 UsirType usir_type_address(unsigned bits, unsigned address_space);
 int usir_type_equal(UsirType left, UsirType right);
 
+/*
+ * If the library is compiled with SKR_USIR_NO_HEAP, use borrowed program
+ * buffers and usir_execute_with_scratch. Owning operations that require an
+ * allocation report OUT_OF_MEMORY and do not consume inputs. Do not share
+ * owning/prepared objects between no-heap and ordinary builds.
+ */
 void usir_program_init(UsirProgram *program);
 /*
  * Initialize with empty, non-overlapping, caller-owned arrays. The arrays
