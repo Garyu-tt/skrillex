@@ -1,0 +1,82 @@
+name: Exoboot and Skrillex paired host witness
+
+on:
+  pull_request:
+    branches: ['codex/linux-system-next']
+    paths:
+      - '.github/workflows/exoboot-paired-host.yml'
+      - 'tests/exoboot_paired_host.c'
+  push:
+    branches: ['codex/linux-system-next', 'ci/exoboot-paired-host-*']
+    paths:
+      - '.github/workflows/exoboot-paired-host.yml'
+      - 'tests/exoboot_paired_host.c'
+
+permissions:
+  contents: read
+
+jobs:
+  paired-host:
+    timeout-minutes: 8
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+    env:
+      EXOBOOT_SHA: 1520b2851e930e179a54f259e20729e725a08e1f
+      EXPECTED_ARCH: ${{ matrix.arch }}
+      SKRILLEX_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Garyu-tt/exoboot
+          ref: ${{ env.EXOBOOT_SHA }}
+          path: _exoboot
+          persist-credentials: false
+      - name: Exercise the pinned V1 producer and fixed AMD64 guest in one host executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          test "$(uname -m)" = "$EXPECTED_ARCH"
+          test "$(git -C _exoboot rev-parse HEAD)" = "$EXOBOOT_SHA"
+          out="$RUNNER_TEMP/exoboot-paired-host"
+          mkdir -p "$out"
+          arch=()
+          if [[ "$EXPECTED_ARCH" == aarch64 ]]; then arch+=(-mcpu=cortex-a57); fi
+          make -j2 BUILD_DIR="$out" PREOS_ARCH_FLAGS="${arch[*]}" "$out/skrillex-preos-amd64-closed.o"
+          test -z "$(nm -u "$out/skrillex-preos-amd64-closed.o")"
+          opts=(-std=c11 -O2 -Wall -Wextra -Werror -UNDEBUG -Iinclude)
+          cc "${opts[@]}" -Dmain=exoboot_wire_suite -c _exoboot/tests/skrillex_wire.c -o "$out/wire.o"
+          cc "${opts[@]}" -Dmain=skrillex_closed_guest_suite -c tests/amd64_closed_native_linux.c -o "$out/guest.o"
+          cc "${opts[@]}" -no-pie -I_exoboot/bootloader tests/exoboot_paired_host.c source/native_code.c \
+            "$out/wire.o" "$out/guest.o" "$out/skrillex-preos-amd64-closed.o" -o "$out/pair-NOT-FIRMWARE"
+          "$out/pair-NOT-FIRMWARE" | tee "$out/result.log"
+          grep -Fxq 'Exoboot producer -> Skrillex receiver: PASS' "$out/result.log"
+          grep -Fxq 'Paired wire + fixed AMD64 guest, same Linux executable: PASS' "$out/result.log"
+          if [[ "$EXPECTED_ARCH" == aarch64 ]]; then
+            grep -Fxq 'Closed AMD64 core: emitted ARM64 executed on Linux host; no board claim' "$out/result.log"
+          else
+            grep -Fxq 'Closed AMD64 core: host is not native ARM64; generated code not invoked' "$out/result.log"
+          fi
+          {
+            printf 'EXOBOOT_SOURCE=%s\nSKRILLEX_SOURCE_HEAD=%s\nSKRILLEX_BUILT_COMMIT=%s\n' \
+              "$EXOBOOT_SHA" "$SKRILLEX_SOURCE_HEAD" "$(git rev-parse HEAD)"
+            printf 'HOST_ARCH=%s\nHARDWARE=NOT_RUN\nFIRMWARE=NOT_BUILT\nBOARD_REVISION=NOT_OBSERVED\n' "$EXPECTED_ARCH"
+            (cd "$out" && sha256sum pair-NOT-FIRMWARE skrillex-preos-amd64-closed.o)
+          } > "$out/receipt.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exoboot-skrillex-paired-host-${{ matrix.arch }}-NOT-FIRMWARE
+          path: |
+            ${{ runner.temp }}/exoboot-paired-host/receipt.txt
+            ${{ runner.temp }}/exoboot-paired-host/result.log
+          if-no-files-found: error
