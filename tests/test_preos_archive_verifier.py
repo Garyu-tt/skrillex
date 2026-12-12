@@ -68,6 +68,32 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_both_profiles_require_exact_elf_identity(self):
+        for closed in (False, True):
+            original = elf_fixture(with_symbols=closed)
+            invalid = []
+            for offset in range(7):
+                obj = original.copy()
+                obj[offset] ^= 1
+                invalid.append((f"ident byte {offset}", obj))
+            for offset, fmt, value in ((16, "<H", 2), (16, "<H", 3),
+                                       (18, "<H", 62), (18, "<H", 40),
+                                       (20, "<I", 0), (20, "<I", 2),
+                                       (24, "<Q", 1), (24, "<Q", 2**63)):
+                obj = original.copy()
+                struct.pack_into(fmt, obj, offset, value)
+                invalid.append((f"header {offset}={value}", obj))
+            for size in (0, 7, 16, 24, 32, 63):
+                invalid.append((f"truncated {size}", original[:size]))
+            for label, obj in invalid:
+                with self.subTest(closed=closed, label=label):
+                    archive, _ = fixture(closed=closed, object_override=obj)
+                    with self.assertRaisesRegex(ValueError, "expected an AArch64 ELF64 relocatable object with no entry"):
+                        verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=closed)
+            archive, digest = fixture(closed=closed, object_override=original)
+            self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                    built_commit=BUILT, closed=closed), digest)
+
     def test_both_profiles_require_elf_header_and_no_program_table(self):
         for closed in (False, True):
             for ehsize, phoff, phnum in ((64, 0, 0), (0, 0, 0), (63, 0, 0),
