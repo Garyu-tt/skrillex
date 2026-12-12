@@ -219,13 +219,17 @@ jobs:
             malformed) printf 'not-a-digest  -\n' ;;
             truncated) printf '%063d  -\n' 0 ;;
             multiline) printf '%064d  -\n%064d  -\n' 0 0 ;;
+            no-newline) printf '%064d  -' 0 ;;
+            extra-newline) printf '%064d  -\n\n' 0 ;;
+            nul) printf '%064d  -\0\n' 0 ;;
+            nul-no-newline) printf '%064d  -\0' 0 ;;
             failure) exit 73 ;;
             *) exit 97 ;;
           esac
           WRAP
           chmod +x "$mock/sha256sum"
           for at in "${indices[@]}"; do
-            for mode in empty malformed truncated multiline failure; do
+            for mode in empty malformed truncated multiline no-newline extra-newline nul nul-no-newline failure; do
               printf '0\n' > "$mock/count"
               status=0
               P0_MOCK_COUNT="$mock/count" P0_MOCK_AT="$at" P0_MOCK_MODE="$mode" PATH="$mock:$PATH" \
