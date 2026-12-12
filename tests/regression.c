@@ -851,4 +851,38 @@ static void x87_fidiv_memory_fixture(void){
  memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
  memset(r,0,sizeof r);image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Independent closed-form oracle for defined SHL/SHR/SAR results and flags. */
+static void shift_defined_flags_matrix(void){
+ unsigned old[]={zflag,sflag,cflag,oflag,pflag,aflag,dflag};
+ static const uint32_t edges[]={0,1,2,0x7f,0x80,0xff,0x7fff,0x8000,0xffff,0x7fffffff,0x80000000u,0xffffffffu,0x55555555,0xaaaaaaaa};
+ for(unsigned w=8;w<=32;w*=2){
+  uint64_t mask=(UINT64_C(1)<<w)-1;
+  unsigned limit=w==8?256:sizeof edges/sizeof edges[0];
+  for(unsigned i=0;i<limit;i++)for(unsigned g=4;g<=7;g++){
+   if(g==6)continue;
+   uint64_t a=(w==8?i:edges[i])&mask;
+   unsigned sign=(unsigned)(a>>(w-1));
+   for(unsigned raw=0;raw<64;raw++)for(unsigned initial=0;initial<2;initial++){
+    unsigned n=raw&31;
+    uint64_t v=g==4?(a<<n)&mask:a>>n;
+    if(g==7&&sign&&n)v|=mask^(mask>>n);
+    zflag=sflag=cflag=oflag=pflag=aflag=dflag=initial;
+    assert(shift_group(g,(uint32_t)a,raw,w)==v);
+    assert(dflag==initial);
+    if(!n){
+     assert(zflag==initial&&sflag==initial&&cflag==initial&&oflag==initial&&pflag==initial&&aflag==initial);
+     continue;
+    }
+    unsigned ones=0;
+    for(unsigned bits=(unsigned)(v&255);bits;bits/=2)ones+=bits%2;
+    assert(zflag==(v==0)&&sflag==(v>>(w-1))&&pflag==(ones%2==0));
+    /* CF for out-of-width logical shifts and OF for multi-bit shifts are not asserted. */
+    if(n<w)assert(cflag==(g==4?(a>>(w-n))&1:(a>>(n-1))&1));
+    if(n==1)assert(oflag==(g==4?((v>>(w-1))^sign):g==5?sign:0));
+   }
+  }
+ }
+ zflag=old[0];sflag=old[1];cflag=old[2];oflag=old[3];pflag=old[4];aflag=old[5];dflag=old[6];
+}
+
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fidiv_memory_fixture();rotate_full_width_fixture();shift_defined_flags_matrix();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
