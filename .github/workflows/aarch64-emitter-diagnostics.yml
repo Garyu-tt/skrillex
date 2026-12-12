@@ -69,9 +69,13 @@ jobs:
           set -eu
           cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -UNDEBUG -Iinclude \
             tests/usir_borrowed_noalloc.c source/usir.c source/x86_lift.c source/aarch64_emit.c \
-            -Wl,--wrap=malloc,--wrap=realloc,--wrap=free -o /tmp/usir-borrowed-noalloc
+            -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free -o /tmp/usir-borrowed-noalloc
           /tmp/usir-borrowed-noalloc
           status=0
           /tmp/usir-borrowed-noalloc --negative-control > /tmp/usir-allocator-control.txt 2>&1 || status=$?
           test "$status" -eq 86
           grep -Fx 'USIR allocator guard tripped' /tmp/usir-allocator-control.txt
+          status=0
+          /tmp/usir-borrowed-noalloc --calloc-negative-control > /tmp/usir-calloc-control.txt 2>&1 || status=$?
+          test "$status" -eq 86
+          grep -Fx 'USIR allocator guard tripped' /tmp/usir-calloc-control.txt
