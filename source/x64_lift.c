@@ -201,11 +201,13 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         decoded.source_segment = source_segment;
         return decoded;
     }
-    if (!repeat && !operand16 && (primary == 0xdb || primary == 0xdf ||
+    /* These no-wait environment forms have fixed operands. REX.B/X still
+     * participate in memory addressing. */
+    if (!repeat && (primary == 0xdb || primary == 0xdf ||
                                   primary == 0xdd || primary == 0xd9)) {
         if (position == size) goto incomplete;
         const unsigned modrm = code[position++];
-        if (source_segment == SKR_X64_ADDRESS_FLAT && !rex) {
+        if (source_segment == SKR_X64_ADDRESS_FLAT) {
             if (primary == 0xdb && (modrm == 0xe3 || modrm == 0xe2))
                 return (SkrX64SystemInstruction){.opcode = modrm == 0xe3 ? SKR_X64_SYSTEM_FNINIT :
                                                       SKR_X64_SYSTEM_FNCLEX, .length = position};
