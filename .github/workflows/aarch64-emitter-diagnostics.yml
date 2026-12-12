@@ -11,6 +11,7 @@ on:
       - 'include/skrillex/usir.h'
       - 'include/skrillex/x86_lift.h'
       - 'tests/aarch64_emit_regression.c'
+      - 'tests/usir_borrowed_noalloc.c'
   pull_request:
     branches: ['codex/linux-system-next']
     paths:
@@ -22,6 +23,7 @@ on:
       - 'include/skrillex/usir.h'
       - 'include/skrillex/x86_lift.h'
       - 'tests/aarch64_emit_regression.c'
+      - 'tests/usir_borrowed_noalloc.c'
 permissions:
   contents: read
 jobs:
@@ -61,3 +63,15 @@ jobs:
             echo 'The emitter or USIR still references a hosted formatter' >&2
             exit 1
           fi
+
+      - name: Trap allocation during the borrowed USIR lifecycle
+        run: |
+          set -eu
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -UNDEBUG -Iinclude \
+            tests/usir_borrowed_noalloc.c source/usir.c \
+            -Wl,--wrap=malloc,--wrap=realloc,--wrap=free -o /tmp/usir-borrowed-noalloc
+          /tmp/usir-borrowed-noalloc
+          status=0
+          /tmp/usir-borrowed-noalloc --negative-control > /tmp/usir-allocator-control.txt 2>&1 || status=$?
+          test "$status" -eq 86
+          grep -Fx 'USIR allocator guard tripped' /tmp/usir-allocator-control.txt
