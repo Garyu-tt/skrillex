@@ -53,11 +53,13 @@ def main():
         finally:
             os.close(fd)
         result = pack(raw)
-        with a.output.open("xb") as output:
+        try:
+            output_file = a.output.open("xb")
+        except FileExistsError:
+            p.error("output already exists; choose a new output file")
+        with output_file as output:
             if output.write(result) != len(result):
                 raise OSError("short write of packed launcher")
-    except FileExistsError:
-        p.error("output already exists; choose a new output file")
     except (ValueError, OSError) as e:
         p.error(str(e))
 
