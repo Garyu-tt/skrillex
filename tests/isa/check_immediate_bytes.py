@@ -106,6 +106,11 @@ def verify(forms):
             expected = bytes.fromhex(head) + b"".join(
                 encode_immediate(value, r, bits)
                 for r, value in zip(reads, values))
+            # The SSE4a immediate form contains two fixed imm8 fields. The
+            # 16-bit width entry is not sampled by the assembler cases above.
+            if identity in ("xed:42e563b4bc23173c0de8b984", "xed:09604643ad8f89f0062cf2df"):
+                if any(r["bits_by_operand_size"]["16"] != 8 for r in reads):
+                    raise ValueError(f"{asm}: invalid SSE4a 16-bit immediate width")
             prepared.append((mode, asm, identity, expected))
     with tempfile.TemporaryDirectory() as directory:
         obj, raw = (Path(directory) / name for name in ("fixture.o", "fixture.bin"))
