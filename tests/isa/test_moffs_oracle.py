@@ -204,3 +204,21 @@ class MoffsOracleTests(unittest.TestCase):
                         verify(catalog)
                     run.assert_not_called()
         verify(forms())
+
+    def test_duplicate_opcode_with_distinct_identity_or_pattern(self):
+        from copy import deepcopy
+        for index in range(4):
+            for duplicate_form in (False, True):
+                with self.subTest(index=index, duplicate_form=duplicate_form):
+                    catalog = forms()
+                    if duplicate_form:
+                        duplicate = deepcopy(catalog[index])
+                        duplicate["id"] += "-alias"
+                        catalog.append(duplicate)
+                    else:
+                        catalog[index]["patterns"].append(deepcopy(catalog[index]["patterns"][0]))
+                    with patch("check_moffs_bytes.subprocess.run", side_effect=AssertionError("assembler must not run")) as run:
+                        with self.assertRaisesRegex(ValueError, "unexpected moffs pattern"):
+                            verify(catalog)
+                        run.assert_not_called()
+        verify(forms())
