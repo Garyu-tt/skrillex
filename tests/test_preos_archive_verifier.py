@@ -151,6 +151,24 @@ class VerifyPreOSArchive(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "string table"):
                     _verify_closed_symbols(obj)
 
+    def test_closed_symbol_tables_must_not_overlap(self):
+        _verify_closed_symbols(elf_fixture(with_symbols=True))
+        for case in ("strings-in-symbols", "strings-in-headers", "symbols-in-headers"):
+            with self.subTest(case=case):
+                obj = elf_fixture(with_symbols=True)
+                shoff, = struct.unpack_from("<Q", obj, 40)
+                sym_offset, = struct.unpack_from("<Q", obj, shoff + 192 + 24)
+                if case == "strings-in-symbols":
+                    struct.pack_into("<QQ", obj, shoff + 128 + 24, sym_offset, 2)
+                elif case == "strings-in-headers":
+                    struct.pack_into("<QQ", obj, shoff + 128 + 24, shoff, 2)
+                else:
+                    # Place a syntactically valid symbol pair inside the null section header.
+                    obj[shoff:shoff + 48] = obj[sym_offset:sym_offset + 48]
+                    struct.pack_into("<Q", obj, shoff + 192 + 24, shoff)
+                with self.assertRaisesRegex(ValueError, "overlapping.*tables"):
+                    _verify_closed_symbols(obj)
+
     def test_closed_requires_closed_core_marker(self):
         archive, _ = fixture(closed=True, core="amd64-only")
         with self.assertRaisesRegex(ValueError, "unexpected build metadata: CORE"):
