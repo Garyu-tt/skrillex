@@ -174,7 +174,74 @@ static void invalid_return_fixture(void) {
     assert(skr_native_code_release(prepared, NULL) == SKR_NATIVE_CODE_OK);
 }
 
+static void assert_fresh_native_result(const SkrNativeCodeResult *result,
+                                       SkrNativeCodeStatus expected) {
+    assert(result->status == expected);
+    assert(result->capability == skr_native_code_capability());
+    assert(result->machine_status == USIR_STATUS_INVALID_PROGRAM);
+    assert(result->platform_error == 0);
+    assert(result->allocation_size == 0);
+    assert(result->executed == 0);
+}
+
+static void result_reset_fixture(void) {
+    static const uint8_t ret[] = {0xc0, 0x03, 0x5f, 0xd6};
+    UsirMachine machine;
+    memset(&machine, 0x5a, sizeof machine);
+    const UsirMachine original = machine;
+    SkrNativeCodeResult result;
+    SkrNativeCode *prepared = NULL;
+    const struct {
+        const uint8_t *code;
+        size_t size;
+        SkrNativeCodeStatus expected;
+    } cases[] = {
+        {NULL, sizeof ret, SKR_NATIVE_CODE_INVALID_ARGUMENT},
+        {ret, 0, SKR_NATIVE_CODE_INVALID_ARGUMENT},
+        {ret, 3, SKR_NATIVE_CODE_INVALID_ARGUMENT},
+        {ret, (size_t)SKR_NATIVE_CODE_MAX_SIZE + 4, SKR_NATIVE_CODE_SIZE_LIMIT}
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        memset(&result, 0xa5, sizeof result);
+        assert(skr_native_code_execute_machine(cases[i].code, cases[i].size,
+                    &machine, &result) == cases[i].expected);
+        assert_fresh_native_result(&result, cases[i].expected);
+        assert(skr_native_code_execute_machine(cases[i].code, cases[i].size,
+                    &machine, NULL) == cases[i].expected);
+        memset(&result, 0xa5, sizeof result);
+        assert(skr_native_code_prepare_machine(cases[i].code, cases[i].size,
+                    &prepared, &result) == cases[i].expected);
+        assert_fresh_native_result(&result, cases[i].expected);
+        assert(!prepared);
+        assert(skr_native_code_prepare_machine(cases[i].code, cases[i].size,
+                    &prepared, NULL) == cases[i].expected);
+        assert(!prepared && memcmp(&machine, &original, sizeof machine) == 0);
+    }
+    memset(&result, 0xa5, sizeof result);
+    assert(skr_native_code_execute_prepared_machine(NULL, &machine, &result) ==
+           SKR_NATIVE_CODE_INVALID_ARGUMENT);
+    assert_fresh_native_result(&result, SKR_NATIVE_CODE_INVALID_ARGUMENT);
+    assert(skr_native_code_execute_prepared_machine(NULL, &machine, NULL) ==
+           SKR_NATIVE_CODE_INVALID_ARGUMENT);
+    memset(&result, 0xa5, sizeof result);
+    assert(skr_native_code_release(NULL, &result) == SKR_NATIVE_CODE_OK);
+    assert_fresh_native_result(&result, SKR_NATIVE_CODE_OK);
+    assert(memcmp(&machine, &original, sizeof machine) == 0);
+    if (skr_native_code_capability() == SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
+        memset(&result, 0xa5, sizeof result);
+        assert(skr_native_code_execute_machine(ret, sizeof ret, &machine, &result) ==
+               SKR_NATIVE_CODE_UNAVAILABLE);
+        assert_fresh_native_result(&result, SKR_NATIVE_CODE_UNAVAILABLE);
+        memset(&result, 0xa5, sizeof result);
+        assert(skr_native_code_prepare_machine(ret, sizeof ret, &prepared, &result) ==
+               SKR_NATIVE_CODE_UNAVAILABLE);
+        assert_fresh_native_result(&result, SKR_NATIVE_CODE_UNAVAILABLE);
+        assert(!prepared && memcmp(&machine, &original, sizeof machine) == 0);
+    }
+}
+
 int main(void) {
+    result_reset_fixture();
     invalid_argument_fixture();
     lifted_machine_fixture();
     invalid_return_fixture();
