@@ -32,6 +32,22 @@ def fixture():
 
 
 class ImmediateOracleTests(unittest.TestCase):
+    def test_sse4a_fixed_widths_preflight(self):
+        for index in (2, 3):
+            for slot in (0, 1):
+                for size in ("16", "32", "64"):
+                    for width in (16, 32, 64):
+                        with self.subTest(index=index, slot=slot, size=size, width=width):
+                            forms = fixture()
+                            read = forms[index]["patterns"][0]["explicit_immediate_reads"][slot]
+                            read["bits_by_operand_size"][size] = width
+                            with patch("check_immediate_bytes.subprocess.run") as run, \
+                                    contextlib.redirect_stdout(io.StringIO()) as output:
+                                with self.assertRaisesRegex(ValueError, "invalid SSE4a immediate width map"):
+                                    verify(forms)
+                            run.assert_not_called()
+                            self.assertEqual(output.getvalue(), "")
+
     @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
     def test_late_byte_mismatch_withholds_all_evidence(self):
         real_run = subprocess.run
