@@ -713,6 +713,21 @@ static void stateful_narrow_multiply_fixture(void) {
     }
 }
 
+static void expect_signed_less_words(const uint8_t *code, size_t size,
+                                     unsigned width) {
+    /* Cortex-A57 assembler reference: spill loads, optional SXTB/SXTH,
+       CMP at the correct width, signed LT CSET and result spill. */
+    static const uint32_t words[][7] = {
+        {0xf94003e9, 0xf94007ea, 0x13001d29, 0x13001d4a, 0x6b0a013f, 0x1a9fa7eb, 0xf9000beb},
+        {0xf94003e9, 0xf94007ea, 0x13003d29, 0x13003d4a, 0x6b0a013f, 0x1a9fa7eb, 0xf9000beb},
+        {0xf94003e9, 0xf94007ea, 0x6b0a013f, 0x1a9fa7eb, 0xf9000beb},
+        {0xf94003e9, 0xf94007ea, 0xeb0a013f, 0x1a9fa7eb, 0xf9000beb},
+    };
+    unsigned index = width == 8 ? 0 : width == 16 ? 1 : width == 32 ? 2 : 3;
+    assert(width == 8 || width == 16 || width == 32 || width == 64);
+    expect_word_sequence(code, size, words[index], width < 32 ? 7 : 5);
+}
+
 static void stateful_signed_less_fixture(void) {
     for (unsigned width = 8; width <= 64; width *= 2) {
         UsirProgram p;
@@ -726,6 +741,7 @@ static void stateful_signed_less_fixture(void) {
         dispatch_to(&p, 0x2000);
         size_t size;
         uint8_t *code = emit_machine_code(&p, &size);
+        expect_signed_less_words(code, size, width);
 #if defined(__aarch64__) && defined(__linux__)
         ExecutableMachine executable = prepare_generated_machine(code, size);
 #endif
