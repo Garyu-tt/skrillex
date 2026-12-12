@@ -18,20 +18,21 @@ skr_exoboot_p0_witness_v2:
 .byte 0
 ASM
     as --64 -o "$temp/$kind.o" "$temp/$kind.s"
-    if bash "$checker" x86_64 "$temp/$kind.o" > "$temp/$kind.log" 2>&1; then
-        if [[ $kind != function ]]; then
-            printf 'Unexpected PASS for %s symbol\n' "$kind" >&2
-            exit 1
-        fi
+    expected=1
+    [[ $kind != function ]] || expected=0
+    status=0
+    bash "$checker" x86_64 "$temp/$kind.o" > "$temp/$kind.log" 2>&1 || status=$?
+    if [[ $status != "$expected" ]]; then
+        cat "$temp/$kind.log" >&2
+        printf 'Unexpected status for %s: %s (expected %s)\n' "$kind" "$status" "$expected" >&2
+        exit 1
+    fi
+    if [[ $expected == 0 ]]; then
         grep -Fxq 'P0 synthetic relocation closure (no launch): PASS' "$temp/$kind.log"
-    else
-        if [[ $kind == function ]]; then
-            cat "$temp/$kind.log" >&2
-            exit 1
-        fi
-        if grep -Fq 'P0 synthetic relocation closure (no launch): PASS' "$temp/$kind.log"; then
-            exit 1
-        fi
+    elif grep -Eq '^(P0_LINK_SMOKE_ARCH=|SYNTHETIC_VMA=|ENTRY=|HARDWARE=|FIRMWARE=|WITNESS_INPUT_SHA256=|EXOBOOT_NATIVE_INPUT_SHA256=|EXOBOOT_NATIVE_AND_SKRILLEX_WITNESS_LINKED=|P0 synthetic relocation closure .*: PASS)' "$temp/$kind.log"; then
+        cat "$temp/$kind.log" >&2
+        printf 'Unexpected qualification receipt for %s\n' "$kind" >&2
+        exit 1
     fi
     printf '%s: expected result\n' "$kind"
 done
