@@ -293,3 +293,19 @@ class ImmediateOracleTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "invalid immediate read records"):
                             verify(forms)
                     run.assert_not_called()
+
+    def test_sse4a_immediates_remain_bytes_for_every_operand_size(self):
+        for index in (2, 3):
+            for slot in (0, 1):
+                for bits in ("16", "32", "64"):
+                    for width in (16, 32, 64):
+                        with self.subTest(index=index, slot=slot, bits=bits, width=width):
+                            forms = fixture()
+                            read = forms[index]["patterns"][0]["explicit_immediate_reads"][slot]
+                            read["bits_by_operand_size"][bits] = width
+                            with patch("check_immediate_bytes.subprocess.run") as run, \
+                                    contextlib.redirect_stdout(io.StringIO()) as output:
+                                with self.assertRaisesRegex(ValueError, "SSE4a immediate width"):
+                                    verify(forms)
+                            run.assert_not_called()
+                            self.assertEqual(output.getvalue(), "")
