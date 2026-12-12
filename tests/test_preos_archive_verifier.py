@@ -68,6 +68,49 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_closed_referenced_sections_have_disjoint_storage(self):
+        for reverse in (False, True):
+            for second_offset, second_size, second_type, same_section, rejected in (
+                    (64, 4, 1, False, True),  # exact alias
+                    (65, 4, 1, False, True),  # partial overlap
+                    (67, 1, 1, False, True),  # one byte
+                    (68, 4, 1, False, False), # adjacent
+                    (64, 4, 8, False, False), # NOBITS has no file storage
+                    (64, 0, 1, False, False), # empty section
+                    (68, 4, 1, True, False)): # multiple symbols in one section
+                with self.subTest(reverse=reverse, offset=second_offset, size=second_size,
+                                  kind=second_type, same_section=same_section):
+                    obj = bytearray(64)
+                    obj[:7] = b"\x7fELF\x02\x01\x01"
+                    struct.pack_into("<HHIQ", obj, 16, 1, 183, 1, 0)
+                    struct.pack_into("<H", obj, 52, 64)
+                    obj.extend(bytes(8))
+                    strings = b"\0first\0second\0"
+                    str_off = len(obj)
+                    obj.extend(strings)
+                    sym_off = len(obj)
+                    indices = (1, 1 if same_section else 2)
+                    if reverse:
+                        indices = indices[::-1]
+                    obj.extend(bytes(24))
+                    for name, index in zip((1, 7), indices):
+                        obj.extend(struct.pack("<IBBHQQ", name, 0x11, 0, index, 0, 0))
+                    shoff = len(obj)
+                    obj.extend(bytes(64))
+                    fmt = "<IIQQQQIIQQ"
+                    obj.extend(struct.pack(fmt, 0, 1, 0, 0, 64, 4, 0, 0, 1, 0))
+                    obj.extend(struct.pack(fmt, 0, second_type, 0, 0, second_offset,
+                                           second_size, 0, 0, 1, 0))
+                    obj.extend(struct.pack(fmt, 0, 3, 0, 0, str_off, len(strings), 0, 0, 1, 0))
+                    obj.extend(struct.pack(fmt, 0, 2, 0, 0, sym_off, 72, 3, 1, 1, 24))
+                    struct.pack_into("<Q", obj, 40, shoff)
+                    struct.pack_into("<HH", obj, 58, 64, 5)
+                    if rejected:
+                        with self.assertRaisesRegex(ValueError, "overlapping closed ELF referenced sections"):
+                            _verify_closed_symbols(obj)
+                    else:
+                        _verify_closed_symbols(obj)
+
     def test_both_profiles_require_elf_header_and_no_program_table(self):
         for closed in (False, True):
             for ehsize, phoff, phnum in ((64, 0, 0), (0, 0, 0), (63, 0, 0),
