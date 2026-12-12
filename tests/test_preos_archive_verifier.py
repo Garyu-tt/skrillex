@@ -68,6 +68,40 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_duplicate_records_in_both_profiles(self):
+        for closed in (False, True):
+            archive, digest = fixture(closed=closed)
+            self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                    built_commit=BUILT, closed=closed), digest)
+            with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+                files = {name: bundle.read(name) for name in bundle.namelist()}
+            for member, diagnostic in (("BUILD_INFO.txt", "invalid or duplicate build metadata"),
+                                       ("SHA256SUMS", "invalid or duplicate checksum record")):
+                original = files[member]
+                for line in original.splitlines(keepends=True):
+                    if member == "BUILD_INFO.txt":
+                        wrong = line.split(b"=", 1)[0] + b"=invalid\n"
+                    else:
+                        wrong = b"0" * 64 + line[64:]
+                    for position, content in (("identical", original + line),
+                                              ("wrong-first", wrong + original),
+                                              ("wrong-last", original + wrong)):
+                        with self.subTest(closed=closed, member=member, line=line, position=position):
+                            changed = dict(files)
+                            changed[member] = content
+                            if member == "BUILD_INFO.txt":
+                                changed["SHA256SUMS"] = "".join(
+                                    f"{sha256(value)}  {name}\n"
+                                    for name, value in sorted(changed.items()) if name != "SHA256SUMS"
+                                ).encode()
+                            stream = io.BytesIO()
+                            with zipfile.ZipFile(stream, "w") as bundle:
+                                for name, value in changed.items():
+                                    bundle.writestr(name, value)
+                            bad = stream.getvalue()
+                            with self.assertRaisesRegex(ValueError, diagnostic):
+                                verify(bad, sha256(bad), HEAD, built_commit=BUILT, closed=closed)
+
     def test_both_profiles_require_elf_header_and_no_program_table(self):
         for closed in (False, True):
             for ehsize, phoff, phnum in ((64, 0, 0), (0, 0, 0), (63, 0, 0),
