@@ -40,8 +40,8 @@ def elf_fixture(entry=0, *, with_symbols=False, undefined_symbol=False):
 
 
 def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
-            closed=False, undefined=b'', core=None):
-    obj = elf_fixture(entry, with_symbols=closed)
+            closed=False, undefined=b'', core=None, object_override=None):
+    obj = elf_fixture(entry, with_symbols=closed) if object_override is None else object_override
     object_name = CLOSED_OBJECT if closed else OBJECT
     files = {name: b"diagnostic fixture\n" for name in (PAYLOADS - {OBJECT}) | {object_name}}
     files[object_name] = bytes(obj)
@@ -160,6 +160,27 @@ class VerifyPreOSArchive(unittest.TestCase):
         struct.pack_into("<H", obj, 62, 2)
         struct.pack_into("<I", obj, shoff + 64, 1)
         _verify_closed_symbols(obj)
+
+    def test_closed_archive_checks_section_names_after_hashes_match(self):
+        for index in (1, 2, 3):
+            for name in (1, 0xffffffff):
+                with self.subTest(index=index, name=name):
+                    obj = elf_fixture(with_symbols=True)
+                    shoff, = struct.unpack_from("<Q", obj, 40)
+                    struct.pack_into("<I", obj, shoff + index * 64, name)
+                    archive, _ = fixture(closed=True, object_override=obj)
+                    with self.assertRaisesRegex(ValueError, "section name without string table"):
+                        verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=True)
+        for named in (False, True):
+            with self.subTest(named=named):
+                obj = elf_fixture(with_symbols=True)
+                if named:
+                    shoff, = struct.unpack_from("<Q", obj, 40)
+                    struct.pack_into("<H", obj, 62, 2)
+                    struct.pack_into("<I", obj, shoff + 64, 1)
+                archive, digest = fixture(closed=True, object_override=obj)
+                self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                        built_commit=BUILT, closed=True), digest)
 
     def test_closed_separate_section_name_table(self):
         for case in ("good", "offset", "empty", "first", "last", "name", "alignment", "size"):
