@@ -385,13 +385,29 @@ static void verify_bswap(Fixture *fixture, SkrX64RunMode mode) {
             }
         }
     }
-    SkrX64SystemState invalid = initial_state(0, BSWAP_SIXTEEN);
-    const SkrX64SystemState before = invalid;
-    SkrX64RunResult result;
-    assert(run(fixture, &full_paging, &invalid, 1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
-    assert(invalid.rip == before.rip && !result.instructions);
-    assert(!memcmp(invalid.registers, before.registers, sizeof invalid.registers));
-    verify_control_state(&before, &invalid);
+    /* The 16-bit form remains outside the supported guest contract.
+     * REX.R/X/B without REX.W must not enable it on any register. */
+    for (unsigned prefix = 0; prefix <= 8; ++prefix) {
+        const unsigned rex = prefix ? 0x40 + prefix - 1 : 0;
+        for (unsigned low = 0; low < 8; ++low) {
+            /* Reuse the four-byte scratch space, not the three-byte
+             * BSWAP_SIXTEEN fixture at the end of the code array. */
+            uint8_t *code = fixture->code + BSWAP_RSI;
+            size_t length = 0;
+            code[length++] = 0x66;
+            if (rex) code[length++] = (uint8_t)rex;
+            code[length++] = 0x0f;
+            code[length++] = (uint8_t)(0xc8 + low);
+            SkrX64SystemState invalid = initial_state(0, BSWAP_RSI);
+            invalid.registers[low + 8 * (rex & 1)] = input;
+            const SkrX64SystemState before = invalid;
+            SkrX64RunResult result;
+            assert(run(fixture, &full_paging, &invalid, 1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
+            assert(invalid.rip == before.rip && !result.instructions);
+            assert(!memcmp(invalid.registers, before.registers, sizeof invalid.registers));
+            verify_control_state(&before, &invalid);
+        }
+    }
     puts("AMD64 BSWAP full register widths and preserved flags: PASS");
 }
 
