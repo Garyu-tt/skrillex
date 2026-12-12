@@ -91,6 +91,8 @@ def verify(forms):
                     patterns = [p for p in patterns if opcode in p["literal_bytes"]]
                 pattern, = patterns
                 reads = pattern["explicit_immediate_reads"]
+                if not isinstance(reads, list) or any(not isinstance(r, dict) for r in reads):
+                    raise ValueError(f"{asm}: invalid immediate reads")
                 slots = [r["slot"] for r in reads]
                 if (any(type(slot) is not int for slot in slots)
                         or slots != list(range(len(values)))):
