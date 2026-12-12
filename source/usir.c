@@ -80,6 +80,26 @@ void usir_program_init(UsirProgram *program) {
     if (program) memset(program, 0, sizeof *program);
 }
 
+UsirStatus usir_program_init_borrowed(UsirProgram *program,
+                                    UsirInstruction *instructions,
+                                    size_t instruction_capacity,
+                                    UsirType *value_types,
+                                    size_t value_capacity) {
+    if (!program || (instruction_capacity && !instructions) ||
+        (value_capacity && !value_types))
+        return USIR_STATUS_INVALID_PROGRAM;
+    if (instruction_capacity > SIZE_MAX / sizeof *instructions ||
+        value_capacity > SIZE_MAX / sizeof *value_types)
+        return USIR_STATUS_OUT_OF_MEMORY;
+    usir_program_init(program);
+    program->instructions = instructions;
+    program->instruction_capacity = instruction_capacity;
+    program->value_types = value_types;
+    program->value_capacity = value_capacity;
+    program->caller_storage = 1;
+    return USIR_STATUS_OK;
+}
+
 void usir_program_reset(UsirProgram *program) {
     if (!program) return;
     program->instruction_count = 0;
@@ -90,13 +110,16 @@ void usir_program_reset(UsirProgram *program) {
 
 void usir_program_free(UsirProgram *program) {
     if (!program) return;
-    free(program->instructions);
-    free(program->value_types);
+    if (!program->caller_storage) {
+        free(program->instructions);
+        free(program->value_types);
+    }
     memset(program, 0, sizeof *program);
 }
 
 static int reserve_instructions(UsirProgram *program, size_t needed) {
     if (needed <= program->instruction_capacity) return 1;
+    if (program->caller_storage) return 0;
     size_t capacity = program->instruction_capacity
                           ? program->instruction_capacity
                           : 32;
@@ -115,6 +138,7 @@ static int reserve_instructions(UsirProgram *program, size_t needed) {
 
 static int reserve_values(UsirProgram *program, size_t needed) {
     if (needed <= program->value_capacity) return 1;
+    if (program->caller_storage) return 0;
     size_t capacity = program->value_capacity ? program->value_capacity : 32;
     while (capacity < needed) {
         if (capacity > SIZE_MAX / 2) return 0;
@@ -905,7 +929,8 @@ UsirStatus usir_execute(const UsirProgram *program, UsirMachine *machine,
 UsirStatus usir_prepare_execution(UsirProgram *program,
                                   UsirPreparedProgram **prepared,
                                   size_t *owned_bytes) {
-    if (!prepared || *prepared) return USIR_STATUS_INVALID_PROGRAM;
+    if (!prepared || *prepared || (program && program->caller_storage))
+        return USIR_STATUS_INVALID_PROGRAM;
     UsirStatus status = usir_validate(program, NULL, 0);
     if (status != USIR_STATUS_OK) return status;
     status = validate_executable(program);

@@ -1593,7 +1593,50 @@ static void caller_scratch_fixture(void) {
     usir_program_free(&program);
 }
 
+static void borrowed_program_storage_fixture(void) {
+    UsirInstruction instructions[3], sentinel;
+    UsirType types[2], type_sentinel;
+    memset(instructions, 0x5a, sizeof instructions);
+    memcpy(&sentinel, &instructions[2], sizeof sentinel);
+    memset(types, 0x6b, sizeof types);
+    memcpy(&type_sentinel, &types[1], sizeof type_sentinel);
+
+    UsirProgram program;
+    usir_program_init(&program);
+    assert(usir_program_init_borrowed(&program, NULL, 1, types, 1) ==
+           USIR_STATUS_INVALID_PROGRAM);
+    assert(!program.instructions && !program.caller_storage);
+    assert(usir_program_init_borrowed(&program, instructions, 2, types, 1) ==
+           USIR_STATUS_OK);
+    assert(constant(&program, usir_type_integer(64), 41));
+    assert(!constant(&program, usir_type_integer(64), 99));
+    assert(program.status == USIR_STATUS_OUT_OF_MEMORY);
+    assert(program.instruction_count == 1 && program.value_count == 1);
+    usir_program_reset(&program);
+    assert(program.instructions == instructions && program.value_types == types);
+    UsirValue result_id = constant(&program, usir_type_integer(64), 42);
+    assert(result_id == 1);
+    finish(&program, result_id);
+
+    UsirPreparedProgram *owned = NULL;
+    size_t owned_bytes = 171;
+    assert(usir_prepare_execution(&program, &owned, &owned_bytes) == USIR_STATUS_INVALID_PROGRAM);
+    assert(!owned && owned_bytes == 171 && program.instruction_count == 2);
+    UsirMachine machine = {0};
+    uint64_t result = 0, values[2];
+    assert(usir_execute_with_scratch(&program, &machine, &result, values, 2) == USIR_STATUS_OK);
+    assert(result == 42);
+    assert(usir_emit_effect(&program, USIR_OP_RETURN, &result_id, 1, 0, 0) ==
+           USIR_STATUS_OUT_OF_MEMORY);
+    assert(program.instruction_count == 2 && program.value_count == 1);
+    usir_program_free(&program);
+    assert(!program.instructions && !program.value_types && !program.caller_storage);
+    assert(!memcmp(&instructions[2], &sentinel, sizeof sentinel));
+    assert(!memcmp(&types[1], &type_sentinel, sizeof type_sentinel));
+}
+
 int main(void) {
+    borrowed_program_storage_fixture();
     caller_scratch_fixture();
     bounded_validation_message_fixture();
     scalar_i32_fixture();
