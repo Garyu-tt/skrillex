@@ -177,3 +177,55 @@ class ImmediateOracleTests(unittest.TestCase):
                 self.assertEqual(output.getvalue(), "")
                 self.assertTrue(paths)
                 self.assertTrue(all(not path.parent.exists() for path in paths))
+
+    @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
+    def test_late_raw_output_comparison_is_bounded_for_each_mode(self):
+        real_run, real_open = subprocess.run, Path.open
+        cases = ((6, 16, "66b878563412"), (16, 32, "b878563412"),
+                 (28, 64, "48b8f0debc9a78563412"))
+        for target, mode, expected in cases:
+            for extra in (False, True):
+                with self.subTest(mode=mode, extra=extra):
+                    paths, reads = [], []
+                    calls = 0
+                    expected_bytes = bytes.fromhex(expected)
+
+                    def run(command, **kwargs):
+                        nonlocal calls
+                        result = real_run(command, **kwargs)
+                        if command[0] == "objcopy":
+                            calls += 1
+                            raw = Path(command[-1])
+                            paths.append(raw)
+                            if calls == target:
+                                with real_open(raw, "rb") as original:
+                                    self.assertEqual(original.read(), expected_bytes)
+                                with real_open(raw, "r+b") as stream:
+                                    stream.truncate(len(expected_bytes) + 1024 * 1024 if extra
+                                                    else len(expected_bytes) - 1)
+                        return result
+
+                    def opened(path, *args, **kwargs):
+                        stream = real_open(path, *args, **kwargs)
+                        if path.name == "fixture.bin" and calls == target and args == ("rb",):
+                            read = stream.read
+                            def observed(size=-1):
+                                reads.append(size)
+                                self.assertEqual(size, len(expected_bytes) + 1)
+                                return read(size)
+                            stream.read = observed
+                        return stream
+
+                    actual = (expected_bytes + b"\x00" if extra else expected_bytes[:-1]).hex()
+                    suffix = " (extra bytes)" if extra else ""
+                    with patch("check_immediate_bytes.subprocess.run", side_effect=run), \
+                         patch.object(Path, "open", opened), contextlib.redirect_stdout(io.StringIO()) as output:
+                        with self.assertRaises(ValueError) as raised:
+                            verify(fixture())
+                    self.assertTrue(str(raised.exception).startswith(f".code{mode} mov "))
+                    self.assertTrue(str(raised.exception).endswith(
+                        f"catalog expects {expected}, assembler produced {actual}{suffix}"))
+                    self.assertEqual(calls, target)
+                    self.assertEqual(reads, [len(expected_bytes) + 1])
+                    self.assertEqual(len(output.getvalue().splitlines()), target - 1)
+                    self.assertTrue(all(not path.parent.exists() for path in paths))
