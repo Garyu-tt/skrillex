@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-#include "skrillex/usir.h"
+#include "skrillex/x86_lift.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,6 +30,43 @@ void *__wrap_realloc(void *pointer, size_t size) {
 void __wrap_free(void *pointer) {
     trip_allocator_guard();
     __real_free(pointer);
+}
+
+static void check_lift_and_dispatch(void) {
+    static const uint8_t guest[] = {
+        0xb8, 37, 0, 0, 0, /* mov eax,37 */
+        0x05, 5, 0, 0, 0,  /* add eax,5 */
+        0x89, 0xc1         /* mov ecx,eax */
+    };
+    const uint32_t pc = UINT32_C(0x00400000);
+    UsirProgram program;
+    SkrX86LiftResult lift;
+    UsirInstruction code[48];
+    UsirType types[48];
+    uint64_t scratch[49];
+
+    /* First refuse a buffer that cannot hold even MOV. The same storage
+     * is then reused at full capacity, with the allocator still trapped. */
+    assert(usir_program_init_borrowed(&program, code, 1, types, 48) == USIR_STATUS_OK);
+    assert(skr_x86_lift_block(guest, sizeof guest, pc, &program, &lift) ==
+           USIR_STATUS_OUT_OF_MEMORY);
+    assert(lift.status == USIR_STATUS_OUT_OF_MEMORY && lift.bytes_consumed == 0);
+    usir_program_free(&program);
+    assert(usir_program_init_borrowed(&program, code, 48, types, 48) == USIR_STATUS_OK);
+    for (unsigned i = 0; i < 2; ++i) {
+        const uint32_t start = pc + 16u * i;
+        UsirMachine mach = {0};
+        mach.registers[2] = 99;
+        assert(skr_x86_lift_block(guest, sizeof guest, start, &program, &lift) ==
+               USIR_STATUS_OK);
+        assert(lift.end == SKR_X86_LIFT_INPUT_END && lift.instruction_count == 3 &&
+               lift.bytes_consumed == sizeof guest && lift.fallthrough_pc == start + sizeof guest);
+        assert(usir_execute_with_scratch(&program, &mach, NULL, scratch, 49) ==
+               USIR_STATUS_OK);
+        assert(mach.registers[0] == 42 && mach.registers[1] == 42 && mach.registers[2] == 99);
+        assert(mach.next_pc == start + sizeof guest && mach.exited && !mach.exception);
+    }
+    usir_program_free(&program);
 }
 
 int main(int argc, char **argv) {
@@ -63,7 +100,9 @@ int main(int argc, char **argv) {
         usir_program_reset(&program);
     }
     usir_program_free(&program);
+    check_lift_and_dispatch();
     allocator_forbidden = 0;
+    puts("IA-32 lift and USIR dispatch: no allocator calls");
     puts("USIR borrowed lifecycle: no allocator calls");
     return 0;
 }

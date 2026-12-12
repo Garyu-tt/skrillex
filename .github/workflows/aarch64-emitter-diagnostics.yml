@@ -68,7 +68,7 @@ jobs:
         run: |
           set -eu
           cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -UNDEBUG -Iinclude \
-            tests/usir_borrowed_noalloc.c source/usir.c \
+            tests/usir_borrowed_noalloc.c source/usir.c source/x86_lift.c \
             -Wl,--wrap=malloc,--wrap=realloc,--wrap=free -o /tmp/usir-borrowed-noalloc
           /tmp/usir-borrowed-noalloc
           status=0
