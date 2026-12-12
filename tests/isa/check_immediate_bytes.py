@@ -7,6 +7,13 @@ import sys
 import tempfile
 
 
+def encode_immediate(value, read, bits):
+    width = read["bits_by_operand_size"][str(bits)]
+    if type(width) is not int or width not in (8, 16, 32, 64):
+        raise ValueError(f"invalid encoded immediate width: {width!r}")
+    return value.to_bytes(width // 8, "little", signed=value < 0)
+
+
 def verify(forms):
     by_id = {}
     for form in forms:
@@ -62,7 +69,7 @@ def verify(forms):
                         or slots != list(range(len(values)))):
                     raise ValueError(f"{asm}: wrong immediate slots")
                 expected = bytes.fromhex(head) + b"".join(
-                    value.to_bytes(r["bits_by_operand_size"][str(bits)] // 8, "little", signed=value < 0)
+                    encode_immediate(value, r, bits)
                     for r, value in zip(reads, values))
                 if expected != raw.read_bytes():
                     raise ValueError(f".code{mode} {asm}: catalog expects {expected.hex()}, "
