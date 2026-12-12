@@ -18,3 +18,18 @@ class TestImmediateWidth(unittest.TestCase):
                 with self.subTest(bits=bits, width=width):
                     self.assertEqual(encode_immediate(-1, read, bits), b'\xff' * (width // 8))
                     self.assertEqual(encode_immediate(1 << (width - 1), read, bits), b'\0' * (width // 8 - 1) + b'\x80')
+
+    def test_immediate_boundaries_do_not_wrap(self):
+        for bits in (16, 32, 64):
+            for width in (8, 16, 32, 64):
+                read = {'bits_by_operand_size': {str(bits): width}}
+                size = width // 8
+                minimum = -(1 << (width - 1))
+                maximum = (1 << width) - 1
+                with self.subTest(bits=bits, width=width):
+                    self.assertEqual(encode_immediate(minimum, read, bits), b'\0' * (size - 1) + b'\x80')
+                    self.assertEqual(encode_immediate(maximum, read, bits), b'\xff' * size)
+                    self.assertEqual(encode_immediate(0, read, bits), b'\0' * size)
+                    for value in (minimum - 1, maximum + 1):
+                        with self.assertRaises(OverflowError):
+                            encode_immediate(value, read, bits)
