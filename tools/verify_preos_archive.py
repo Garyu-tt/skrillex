@@ -52,6 +52,10 @@ def _verify_closed_symbols(obj):
     if any(section(0)[5:8]):
         raise ValueError("unexpected closed ELF extended numbering fields")
 
+    # All remaining reserved section-zero fields must be zero in this profile.
+    if any(section(0)):
+        raise ValueError("invalid closed ELF reserved first section fields")
+
     # SHN_UNDEF means there is no section-name table. Extended indexes are
     # outside this bounded diagnostic profile.
     shstrndx, = struct.unpack_from("<H", obj, 62)
