@@ -44,9 +44,17 @@ def _verify_closed_symbols(obj):
         raise ValueError("invalid closed ELF symbol table bounds")
     if not 0 < link < shnum or section(link)[1] != 3:
         raise ValueError("closed ELF symbol table requires a string table")
+    strings = section(link)
+    str_offset, str_size = strings[4:6]
+    if (not 64 <= str_offset <= len(obj) or not 1 <= str_size <= len(obj) - str_offset or
+            obj[str_offset] != 0 or obj[str_offset + str_size - 1] != 0):
+        raise ValueError("invalid closed ELF symbol string table bounds or terminators")
     if any(obj[offset:offset + entsize]):
         raise ValueError("invalid closed ELF null symbol")
     for pos in range(offset + entsize, offset + size, entsize):
+        name, = struct.unpack_from("<I", obj, pos)
+        if name >= str_size:
+            raise ValueError("closed ELF symbol name outside string table")
         index, = struct.unpack_from("<H", obj, pos + 6)
         if index == 0:
             raise ValueError("closed ELF contains an undefined symbol")
