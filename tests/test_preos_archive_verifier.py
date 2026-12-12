@@ -68,6 +68,24 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_aarch64_header_shape_in_both_profiles(self):
+        for closed in (False, True):
+            for ehsize, phoff, phnum in ((64, 0, 0), (0, 0, 0), (63, 0, 0),
+                                        (65, 0, 0), (64, 64, 0), (64, 0, 1),
+                                        (64, 64, 1), (64, 0, 0xffff)):
+                with self.subTest(closed=closed, ehsize=ehsize, phoff=phoff, phnum=phnum):
+                    obj = elf_fixture(with_symbols=closed)
+                    struct.pack_into("<H", obj, 52, ehsize)
+                    struct.pack_into("<Q", obj, 32, phoff)
+                    struct.pack_into("<H", obj, 56, phnum)
+                    archive, digest = fixture(closed=closed, object_override=obj)
+                    if (ehsize, phoff, phnum) != (64, 0, 0):
+                        with self.assertRaisesRegex(ValueError, "ELF header or program header table"):
+                            verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=closed)
+                    else:
+                        self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                                built_commit=BUILT, closed=closed), digest)
+
     def test_aarch64_elf_flags_must_be_zero_in_both_profiles(self):
         for closed in (False, True):
             for flags in (0, 1, 0x80000000, 0xffffffff):
