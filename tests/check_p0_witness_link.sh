@@ -1,0 +1,71 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Close relocations using a synthetic layout, without creating a boot entry.
+set -euo pipefail
+export LC_ALL=C
+if [[ $# -ne 2 ]]; then
+    printf 'Usage: bash %s <aarch64|x86_64> <p0-witness.o>\n' "$0" >&2
+    exit 2
+fi
+
+case "$1" in
+    aarch64) machine='AArch64' ;;
+    x86_64) machine='Advanced Micro Devices X86-64' ;;
+    *) exit 2 ;;
+esac
+input=$(realpath -- "$2")
+temp=$(mktemp -d)
+trap 'rm -rf -- "$temp"' EXIT
+
+readelf -hW "$input" > "$temp/input.txt"
+grep -Eq '^  Class:[[:space:]]+ELF64$' "$temp/input.txt"
+grep -Eq '^  Data:.*little endian$' "$temp/input.txt"
+grep -Eq '^  Type:[[:space:]]+REL ' "$temp/input.txt"
+grep -Eq "^  Machine:[[:space:]]+${machine}$" "$temp/input.txt"
+test -z "$(nm -u "$input")"
+nm --defined-only "$input" > "$temp/symbols.txt"
+grep -Eq '[[:space:]]T[[:space:]]+skr_exoboot_p0_witness_v2$' "$temp/symbols.txt"
+
+cat > "$temp/layout.ld" <<'LINK'
+PHDRS {
+    code PT_LOAD FLAGS(5);
+    read_only PT_LOAD FLAGS(4);
+}
+SECTIONS {
+    . = 0x100000;
+    .text : { *(.text .text.*) } :code
+    . = ALIGN(0x10000);
+    .rodata : { *(.rodata .rodata.*) } :read_only
+    .eh_frame : { *(.eh_frame .eh_frame.*) } :read_only
+    .data : { *(.data .data.*) } :read_only
+    .bss : { *(.bss .bss.* COMMON) } :read_only
+    ASSERT(SIZEOF(.data) == 0 && SIZEOF(.bss) == 0, "unexpected writable storage")
+    /DISCARD/ : { *(.comment .note.GNU-stack) }
+}
+LINK
+elf="$temp/layout-check-NOT-FIRMWARE.elf"
+ld --no-undefined --entry=0 --build-id=none --fatal-warnings -z noexecstack \
+    -T "$temp/layout.ld" -o "$elf" "$input"
+readelf -hW "$elf" > "$temp/header.txt"
+readelf -lW "$elf" > "$temp/segments.txt"
+readelf -rW "$elf" > "$temp/relocations.txt"
+grep -Eq '^  Type:[[:space:]]+EXEC ' "$temp/header.txt"
+grep -Eq '^  Entry point address:[[:space:]]+0x0$' "$temp/header.txt"
+grep -Eq "^  Machine:[[:space:]]+${machine}$" "$temp/header.txt"
+grep -Fxq 'There are no relocations in this file.' "$temp/relocations.txt"
+test -z "$(nm -u "$elf")"
+awk '
+    $1 == "LOAD" {
+        n++
+        for (i = 7; i < NF; i++) {
+            if ($i ~ /W/) bad = 1
+            if ($i ~ /E/) executable++
+        }
+    }
+    $1 == "INTERP" || $1 == "DYNAMIC" { bad = 1 }
+    END { exit (bad || n != 2 || executable != 1) }
+' "$temp/segments.txt"
+printf 'P0_LINK_SMOKE_ARCH=%s\nSYNTHETIC_VMA=0x100000\nENTRY=0\nHARDWARE=NOT_RUN\nFIRMWARE=NOT_BUILT\n' "$1"
+sha256sum -- "$input" | awk '{print "WITNESS_INPUT_SHA256=" $1}'
+grep -E '^[[:space:]]+LOAD[[:space:]]' "$temp/segments.txt"
+printf 'P0 synthetic relocation closure (no launch): PASS\n'
