@@ -32,6 +32,32 @@ def fixture():
 
 
 class ImmediateOracleTests(unittest.TestCase):
+    def test_late_malformed_metadata_refused_before_any_assembly(self):
+        for index in (2, 3, 4, 5):
+            for invalid in ("missing-slot", "bool-slot", "missing-width", "bad-width",
+                            "missing-width-map", "extra-width-key"):
+                with self.subTest(index=index, invalid=invalid):
+                    forms = fixture()
+                    read = forms[index]["patterns"][0]["explicit_immediate_reads"][0]
+                    if invalid == "missing-slot":
+                        del read["slot"]
+                    elif invalid == "bool-slot":
+                        read["slot"] = False
+                    elif invalid == "missing-width":
+                        del read["bits_by_operand_size"]["64"]
+                    elif invalid == "bad-width":
+                        read["bits_by_operand_size"]["64"] = True
+                    elif invalid == "missing-width-map":
+                        del read["bits_by_operand_size"]
+                    else:
+                        read["bits_by_operand_size"]["128"] = 8
+                    with patch("check_immediate_bytes.subprocess.run") as run, \
+                            contextlib.redirect_stdout(io.StringIO()) as output:
+                        with self.assertRaises(ValueError):
+                            verify(forms)
+                    run.assert_not_called()
+                    self.assertEqual(output.getvalue(), "")
+
     def test_duplicate_ids_are_rejected_before_assembly(self):
         forms = fixture()
         with self.assertRaisesRegex(ValueError, "duplicate catalog form ID"):
