@@ -222,7 +222,7 @@ jobs:
               printf 'path\tspdx\tsha256\n'
               while IFS= read -r input; do
                 case "$input" in
-                  source/*.c|include/skrillex/*.h) ;;
+                  source/*.c|source/x64_lift_internal.h|include/skrillex/*.h) ;;
                   *) printf 'Unexpected source input: %s\n' "$input" >&2; exit 1 ;;
                 esac
                 git ls-files --error-unmatch -- "$input" >/dev/null
