@@ -60,7 +60,7 @@ jobs:
           - runner: ubuntu-24.04-arm
             arch: aarch64
     env:
-      EXOBOOT_SHA: 40d096a198ae082bb428f01d511f07cd7f33e75c
+      EXOBOOT_SHA: 6de78e42b935c915af92a644d0fcaa3c82e6d8e1
       EXPECTED_ARCH: ${{ matrix.arch }}
       SKRILLEX_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
@@ -126,6 +126,7 @@ jobs:
             tests/exoboot_p0_witness_linux.c source/native_code.c "${arm_control[@]}" \
             "$out/skrillex-preos-p0-witness.o" -o "$out/p0-witness-NOT-FIRMWARE"
           "$out/p0-witness-NOT-FIRMWARE" | tee "$out/freestanding-result.log"
+          grep -Fxq 'Paired P0 V2 call storage: PASS (Linux-owned workspace, receipt and context)' "$out/freestanding-result.log"
           grep -Fxq 'Paired P0 return snapshot: PASS (stable host fixture, no ownership claim)' "$out/freestanding-result.log"
           {
             printf 'EXOBOOT_SOURCE=%s\nSKRILLEX_SOURCE_HEAD=%s\nSKRILLEX_BUILT_COMMIT=%s\n' \

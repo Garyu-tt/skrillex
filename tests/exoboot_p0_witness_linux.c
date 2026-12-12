@@ -90,8 +90,11 @@ static int two_stage_linux(void)
     if (arena == MAP_FAILED) return 1;
     int failed = 1;
     const struct exo_p0_span owned = {(uintptr_t)arena, arena_size};
-    const struct exo_p0_requirements need = {(uint64_t)page,
-        sizeof(SkrP0WitnessWorkspace), 2 * (uint64_t)page};
+    /* Allow the required alignment padding between the V2 call's RW pieces. */
+    const size_t call_bytes = sizeof(SkrP0WitnessWorkspace) + sizeof(SkrP0WitnessReceipt) +
+        sizeof(unsigned) + _Alignof(SkrP0WitnessWorkspace) - 1 +
+        _Alignof(SkrP0WitnessReceipt) - 1 + _Alignof(unsigned) - 1;
+    const struct exo_p0_requirements need = {(uint64_t)page, call_bytes, 2 * (uint64_t)page};
     struct exo_p0_reservation_layout layout;
     if (!exo_p0_plan_reservation(owned, (uint64_t)page, need, &layout) ||
         layout.workspace.base % _Alignof(SkrP0WitnessWorkspace) ||
@@ -99,6 +102,21 @@ static int two_stage_linux(void)
         mprotect((void *)(uintptr_t)layout.workspace.base, (size_t)layout.workspace.length,
                  PROT_READ | PROT_WRITE))
         goto out;
+
+    struct exo_p0_call_storage storage;
+    if (!exo_p0_plan_call_storage(layout.workspace,
+            (struct exo_p0_rw_request){sizeof(SkrP0WitnessWorkspace), _Alignof(SkrP0WitnessWorkspace)},
+            (struct exo_p0_rw_request){sizeof(SkrP0WitnessReceipt), _Alignof(SkrP0WitnessReceipt)},
+            (struct exo_p0_rw_request){sizeof(unsigned), _Alignof(unsigned)}, &storage) ||
+        storage.workspace.base % _Alignof(SkrP0WitnessWorkspace) ||
+        storage.receipt.base % _Alignof(SkrP0WitnessReceipt) ||
+        storage.context.base % _Alignof(unsigned) ||
+        storage.workspace.base < layout.workspace.base ||
+        storage.workspace.base + storage.workspace.length > storage.receipt.base ||
+        storage.receipt.base + storage.receipt.length > storage.context.base ||
+        storage.context.base + storage.context.length > layout.guard.base)
+        goto out;
+    puts("Paired P0 V2 call storage: PASS (Linux-owned workspace, receipt and context)");
 
     const struct exo_p0_identity id = {3, 5, 7};
     struct exo_p0_ack ack = {0};
@@ -112,12 +130,13 @@ static int two_stage_linux(void)
 #if defined(__aarch64__)
     if (!paired_native_snapshot(&ack, id, a, b, exo_p0_native_return(a, b)))
         goto out;
-    unsigned calls = 0;
-    SkrP0WitnessReceipt r = {0};
-    if (skr_exoboot_p0_witness_v2(hosted, &calls,
-          (SkrP0WitnessWorkspace *)(uintptr_t)layout.workspace.base, &r) != SKR_P0_WITNESS_OK ||
-        calls != 1 || r.guest_rax != UINT64_C(0x200000054) ||
-        r.guest_rcx != UINT64_C(0x10000002a) || r.next_pc != UINT64_C(0x10000400011))
+    unsigned *calls = (unsigned *)(uintptr_t)storage.context.base;
+    SkrP0WitnessReceipt *r = (SkrP0WitnessReceipt *)(uintptr_t)storage.receipt.base;
+    *calls = 0;
+    if (skr_exoboot_p0_witness_v2(hosted, calls,
+          (SkrP0WitnessWorkspace *)(uintptr_t)storage.workspace.base, r) != SKR_P0_WITNESS_OK ||
+        *calls != 1 || r->guest_rax != UINT64_C(0x200000054) ||
+        r->guest_rcx != UINT64_C(0x10000002a) || r->next_pc != UINT64_C(0x10000400011))
         goto out;
     puts("Paired P0: native return then translated AMD64 succeeded with Linux-owned workspace");
 #else
