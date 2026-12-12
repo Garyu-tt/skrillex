@@ -3,7 +3,7 @@ on:
   push:
     branches: ['feature/exoboot-*']
   pull_request:
-    branches: ['feature/exoboot-handoff-receiver']
+    branches: ['feature/exoboot-handoff-receiver', 'feature/exoboot-a57-freestanding-receiver-dec12']
   workflow_dispatch:
 permissions:
   contents: read
@@ -35,3 +35,27 @@ jobs:
           diff -u /tmp/handoff-expected-symbols.txt /tmp/handoff-symbols.txt
           aarch64-linux-gnu-size /tmp/handoff-freestanding.o
           echo 'Cortex-A57 receiver object dependency check passed (compile only)'
+      - name: Link the Cortex-A57 receiver with explicit test-only dependencies
+        run: |
+          set -eu
+          dir=$(mktemp -d)
+          trap 'rm -rf -- "$dir"' EXIT
+          aarch64-linux-gnu-gcc -mcpu=cortex-a57 -Os -std=c11 -Wall -Wextra -Werror -pedantic \
+            -ffreestanding -fno-builtin -fno-stack-protector \
+            -c tests/exoboot_handoff_freestanding.c -o "$dir/memory.o"
+          link_receiver() {
+            aarch64-linux-gnu-ld -static -nostdlib --no-undefined --fatal-warnings \
+              -e skr_exoboot_machine_path -o "$dir/receiver.elf" /tmp/handoff-freestanding.o "$@"
+          }
+          if link_receiver >"$dir/missing.log" 2>&1; then
+            echo 'Receiver unexpectedly linked without its memory routines' >&2
+            exit 1
+          fi
+          grep -F memcmp "$dir/missing.log"
+          grep -F memcpy "$dir/missing.log"
+          link_receiver "$dir/memory.o"
+          aarch64-linux-gnu-nm -u "$dir/receiver.elf" >"$dir/undefined.txt"
+          test ! -s "$dir/undefined.txt"
+          LC_ALL=C aarch64-linux-gnu-readelf -h "$dir/receiver.elf" >"$dir/header.txt"
+          grep -Eq 'Machine:[[:space:]]+AArch64$' "$dir/header.txt"
+          echo 'Cortex-A57 receiver link passed (test shims, no execution)'
