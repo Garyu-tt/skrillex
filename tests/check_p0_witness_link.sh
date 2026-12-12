@@ -29,9 +29,11 @@ case "$1" in
     x86_64) machine='Advanced Micro Devices X86-64' ;;
     *) exit 2 ;;
 esac
-input=$(realpath -- "$2")
 temp=$(mktemp -d)
 trap 'rm -rf -- "$temp"' EXIT
+# Preserve trailing newlines in canonical filenames, and propagate realpath failure.
+realpath -ze -- "$2" > "$temp/resolved-path"
+IFS= read -r -d '' input < "$temp/resolved-path"
 
 readelf -hW "$input" > "$temp/input.txt"
 grep -Eq '^  Class:[[:space:]]+ELF64$' "$temp/input.txt"
@@ -48,7 +50,8 @@ if [[ $# -eq 3 ]]; then
     # Optional second input: the unmodified Exoboot AArch64 control.
     # This neither supplies a reset vector nor executes a board call.
     test "$1" = aarch64
-    native=$(realpath -- "$3")
+    realpath -ze -- "$3" > "$temp/resolved-path"
+    IFS= read -r -d '' native < "$temp/resolved-path"
     test "$native" != "$input"
     readelf -hW "$native" > "$temp/native-header.txt"
     grep -Eq '^  Class:[[:space:]]+ELF64$' "$temp/native-header.txt"
