@@ -183,6 +183,12 @@ static void verify_descriptor_fault(const SkrX64RunResult *result, uint64_t addr
     assert(result->interrupt.linear_address == address);
 }
 
+static int same_descriptor_registers(const SkrX64SystemState *state,
+                                     const SkrX64SystemState *before) {
+    return !memcmp(state->registers, before->registers, sizeof state->registers) &&
+           state->rflags == before->rflags && state->defined_flags == before->defined_flags;
+}
+
 static void verify_gdt(SkrX64RunMode mode, int sidt, unsigned split, int present) {
     Fixture fixture;
     init_fixture(&fixture, split);
@@ -200,6 +206,8 @@ static void verify_gdt(SkrX64RunMode mode, int sidt, unsigned split, int present
         .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
     };
     SkrX64RunResult result;
+    for (unsigned reg = 0; reg < sizeof state.registers / sizeof state.registers[0]; ++reg)
+        if (!state.registers[reg]) state.registers[reg] = UINT64_C(0x123456789abcdef0) + reg;
 
     const uint64_t legacy_entries[] = {CODE_VA, CODE_VA + SGDT_OFFSET};
     for (size_t index = 0; index < sizeof legacy_entries / sizeof legacy_entries[0]; ++index) {
@@ -214,6 +222,7 @@ static void verify_gdt(SkrX64RunMode mode, int sidt, unsigned split, int present
     assert(state.gdtr_loaded && state.gdtr_base == GDT_BASE && state.gdtr_limit == GDT_LIMIT);
     assert(state.rflags == INITIAL_RFLAGS);
 
+    const SkrX64SystemState registers_before = state;
     uint8_t before[2][PAGE_SIZE];
     uint8_t stack_before[PAGE_SIZE];
     memcpy(before, fixture.operands, sizeof before);
@@ -223,6 +232,7 @@ static void verify_gdt(SkrX64RunMode mode, int sidt, unsigned split, int present
     assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
     verify_descriptor_fault(&result, GDT_BASE + KERNEL_CS);
     assert(state.rip == CODE_VA + SGDT_OFFSET && state.cr2 == OPERAND_VA1);
+    assert(same_descriptor_registers(&state, &registers_before));
     assert(result.mmu_status == SKR_X64_MMU_PAGE_FAULT && result.mmu.linear_address == OPERAND_VA1);
     assert(result.mmu.page_fault_error == ((present ? SKR_X64_MMU_PF_PRESENT : 0) | SKR_X64_MMU_PF_WRITE));
     assert(!memcmp(before, fixture.operands, sizeof before));
@@ -233,6 +243,7 @@ static void verify_gdt(SkrX64RunMode mode, int sidt, unsigned split, int present
     write64(&fixture.machine, leaf_address(OPERAND_VA1), OPERAND_PA1 | PTE_NX | PTE_PRESENT | PTE_WRITE);
     assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
     assert(result.instructions == 1 && state.rip == CODE_VA + FAULT_OFFSET);
+    assert(same_descriptor_registers(&state, &registers_before));
     assert(state.gdtr_loaded && state.gdtr_base == GDT_BASE && state.gdtr_limit == GDT_LIMIT);
     uint8_t idtr[GDTR_SIZE] = {(uint8_t)IDT_LIMIT, (uint8_t)(IDT_LIMIT >> 8)};
     for (unsigned i = 0; i < 8; ++i) idtr[2 + i] = (uint8_t)(IDT_VA >> (8 * i));
