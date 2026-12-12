@@ -190,6 +190,58 @@ jobs:
             fi
             printf 'P0 nm failure refused: %s\n' "$fault"
           done
+      - name: Reject missing or malformed P0 input receipts
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/exoboot-paired-host"
+          native=()
+          indices=(1)
+          if [[ "$EXPECTED_ARCH" == aarch64 ]]; then
+            native+=("$out/p0-native-return.o")
+            indices+=(2)
+          fi
+          mock=$(mktemp -d)
+          trap 'rm -rf -- "$mock"' EXIT
+          export P0_REAL_SHA256SUM
+          P0_REAL_SHA256SUM=$(command -v sha256sum)
+          cat > "$mock/sha256sum" <<'WRAP'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          calls=$(<"$P0_MOCK_COUNT")
+          ((calls+=1))
+          printf '%d\n' "$calls" > "$P0_MOCK_COUNT"
+          if [[ "$calls" != "$P0_MOCK_AT" ]]; then
+            exec "$P0_REAL_SHA256SUM" "$@"
+          fi
+          case "$P0_MOCK_MODE" in
+            empty) exit 0 ;;
+            malformed) printf 'not-a-digest  -\n' ;;
+            truncated) printf '%063d  -\n' 0 ;;
+            multiline) printf '%064d  -\n%064d  -\n' 0 0 ;;
+            failure) exit 73 ;;
+            *) exit 97 ;;
+          esac
+          WRAP
+          chmod +x "$mock/sha256sum"
+          for at in "${indices[@]}"; do
+            for mode in empty malformed truncated multiline failure; do
+              printf '0\n' > "$mock/count"
+              status=0
+              P0_MOCK_COUNT="$mock/count" P0_MOCK_AT="$at" P0_MOCK_MODE="$mode" PATH="$mock:$PATH" \
+                bash tests/check_p0_witness_link.sh "$EXPECTED_ARCH" \
+                "$out/skrillex-preos-p0-witness.o" "${native[@]}" > "$mock/result.log" 2>&1 || status=$?
+              expected=1
+              if [[ "$mode" == failure ]]; then expected=73; fi
+              if [[ "$status" != "$expected" || $(<"$mock/count") != "$at" ]] ||
+                 grep -Eq '^(P0_LINK_SMOKE_ARCH=|WITNESS_INPUT_SHA256=|EXOBOOT_NATIVE_INPUT_SHA256=|EXOBOOT_NATIVE_AND_SKRILLEX_WITNESS_LINKED=|P0 synthetic relocation closure .*: PASS)' "$mock/result.log"; then
+                cat "$mock/result.log" >&2
+                printf 'Bad P0 digest test result: input=%s fault=%s status=%s\n' "$at" "$mode" "$status" >&2
+                exit 1
+              fi
+              printf 'P0 digest failure refused: input=%s fault=%s\n' "$at" "$mode"
+            done
+          done
       - name: Exercise optimized native boundary checks under UBSan
         shell: bash
         run: |
