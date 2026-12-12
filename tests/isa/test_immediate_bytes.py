@@ -113,3 +113,36 @@ class ImmediateOracleTests(unittest.TestCase):
                                      (["as"] if failing_tool == "as" else ["as", "objcopy"]))
                     self.assertEqual(len(output.getvalue().splitlines()), case - 1)
                     self.assertTrue(all(not path.parent.exists() for path in paths))
+
+    @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
+    def test_late_corrupt_bytes_abort_and_clean_outputs(self):
+        real_run = subprocess.run
+        for case in (1, 14, 28):
+            for corruption in ("flip", "truncate", "append"):
+                with self.subTest(case=case, corruption=corruption):
+                    calls, paths = [], []
+
+                    def run(command, **kwargs):
+                        tool = command[0]
+                        calls.append(tool)
+                        path = Path(command[3] if tool == "as" else command[-1])
+                        paths.append(path)
+                        result = real_run(command, **kwargs)
+                        if tool == "objcopy" and calls.count(tool) == case:
+                            data = path.read_bytes()
+                            if corruption == "flip":
+                                data = bytes([data[0] ^ 1]) + data[1:]
+                            elif corruption == "truncate":
+                                data = data[:-1]
+                            else:
+                                data += b"\x00"
+                            path.write_bytes(data)
+                        return result
+
+                    with patch("check_immediate_bytes.subprocess.run", side_effect=run):
+                        with contextlib.redirect_stdout(io.StringIO()) as output:
+                            with self.assertRaisesRegex(ValueError, "catalog expects .*assembler produced"):
+                                verify(fixture())
+                    self.assertEqual(calls, ["as", "objcopy"] * case)
+                    self.assertEqual(len(output.getvalue().splitlines()), case - 1)
+                    self.assertTrue(all(not path.parent.exists() for path in paths))
