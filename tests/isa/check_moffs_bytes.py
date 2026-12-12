@@ -9,6 +9,8 @@ import tempfile
 
 # Each small assembler comparison must have a finite tool budget.
 TOOL_TIMEOUT_SECONDS = 10
+# More than enough for one x86 instruction; bound reads and error output.
+MAX_DIAGNOSTIC_BYTES = 64
 
 
 def check_data_operands(form, opcode):
@@ -109,10 +111,14 @@ def verify(forms):
                                        timeout=TOOL_TIMEOUT_SECONDS)
                         if not raw.is_file():
                             raise ValueError(f"{identity}: objcopy produced no fresh output")
-                        actual = raw.read_bytes()
+                        with raw.open("rb") as output:
+                            actual = output.read(MAX_DIAGNOSTIC_BYTES + 1)
                         if actual != expected:
+                            observed = actual[:MAX_DIAGNOSTIC_BYTES].hex() or "<empty>"
+                            if len(actual) > MAX_DIAGNOSTIC_BYTES:
+                                observed += f"... (output exceeds {MAX_DIAGNOSTIC_BYTES} bytes)"
                             raise ValueError(f"{identity}: {asm.strip()} expected {expected.hex()}, "
-                                             f"actual {actual.hex() or '<empty>'}")
+                                             f"actual {observed}")
                         count += 1
     print(f"{count} assembler comparisons across {len(offsets)} MOV moffs forms")
 
