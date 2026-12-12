@@ -2272,14 +2272,16 @@ static void verify_x87_environment_prefixes(SkrX64RunMode mode) {
     }
 }
 
-/* All three segment-base choices write to distinct offsets within one page. */
+/* All three segment-base choices write to distinct offsets within one page.
+ * Exercise both orders of the segment and address-size prefixes. */
 static void verify_x87_address32(SkrX64RunMode mode) {
     Fixture fixture;
     init_fixture(&fixture);
     map_page_table_path(&fixture.machine, (uint32_t)STACK_VA1);
     for (unsigned store = 0; store < 2; ++store) {
-        for (unsigned segment = 0; segment < 3; ++segment) {
-            for (unsigned form = 0; form < 3; ++form) {
+        for (unsigned prefix = 0; prefix < 5; ++prefix) {
+            const unsigned segment = prefix == 0 ? 0 : 1 + (prefix - 1) % 2;
+            for (unsigned form = 0; form < 6; ++form) {
                 const uint64_t rip = CODE_VA + X87_INIT;
                 SkrX64SystemState state = initial_state(rip, STACK_VA1, 3);
                 state.x87 = (SkrX64X87Environment){.status = 0x2345, .control = 0x077f,
@@ -2288,15 +2290,30 @@ static void verify_x87_address32(SkrX64RunMode mode) {
                 state.segment_bases.gs = CODE_VA + 8;
                 uint8_t *code = fixture.code + X87_INIT;
                 unsigned n = 0;
-                if (segment) code[n++] = segment == 1 ? 0x64 : 0x65;
+                if (segment && prefix < 3) code[n++] = segment == 1 ? 0x64 : 0x65;
                 code[n++] = 0x67;
+                if (segment && prefix >= 3) code[n++] = segment == 1 ? 0x64 : 0x65;
                 if (form == 0) code[n++] = 0x43; /* REX.XB */
+                else if (form >= 3) code[n++] = 0x41; /* REX.B */
                 code[n++] = store ? 0xdd : 0xd9;
                 if (form == 0) {
                     code[n++] = 0x7c; code[n++] = 0x88; code[n++] = 8;
                     /* [r8d + r9d*4 + 8] wraps to the target offset. */
                     state.registers[8] = UINT64_C(0x87654321fffffff0);
                     state.registers[9] = UINT64_C(0x1234567800000002) + (uint32_t)STACK_VA1 / 4;
+                } else if (form >= 3) {
+                    /* Direct r8d base, negative disp8, and negative disp32. */
+                    state.registers[8] = UINT64_C(0x8765432100000000) + (uint32_t)STACK_VA1;
+                    if (form == 3) code[n++] = 0x38;
+                    else if (form == 4) {
+                        code[n++] = 0x78; code[n++] = 0xf8;
+                        state.registers[8] += 8;
+                    } else {
+                        code[n++] = 0xb8;
+                        const uint32_t disp = (uint32_t)-0x12345;
+                        for (unsigned i = 0; i < 4; ++i) code[n++] = (uint8_t)(disp >> (8 * i));
+                        state.registers[8] += 0x12345;
+                    }
                 } else {
                     uint32_t disp = (uint32_t)STACK_VA1;
                     if (form == 1) {
