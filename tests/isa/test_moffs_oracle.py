@@ -331,3 +331,61 @@ class MoffsOracleTests(unittest.TestCase):
                 self.assertEqual(len(directories), 1)
                 self.assertFalse(next(iter(directories)).exists())
         verify(forms())
+
+    def test_read_budget_at_exact_output_boundaries(self):
+        import subprocess
+        from pathlib import Path
+        real_run, real_open = subprocess.run, Path.open
+        for fail_at in (1, 40):
+            for extra in (0, 1, 2, 8192):
+                with self.subTest(fail_at=fail_at, extra=extra):
+                    reads, sizes, directories = [], [], set()
+
+                    def run(args, **kwargs):
+                        result = real_run(args, **kwargs)
+                        if args[0] == "objcopy":
+                            output = Path(args[-1])
+                            sizes.append(output.stat().st_size)
+                            directories.add(output.parent)
+                            if len(sizes) == fail_at and extra:
+                                with real_open(output, "ab") as stream:
+                                    stream.write(b"\xa5" * extra)
+                        return result
+
+                    def guarded_open(path, mode="r", *args, **kwargs):
+                        stream = real_open(path, mode, *args, **kwargs)
+                        if path.name != "case.bin" or mode != "rb":
+                            return stream
+                        class GuardedRead:
+                            def __enter__(self):
+                                return self
+
+                            def __exit__(self, *exc):
+                                stream.close()
+
+                            def read(self, size=-1):
+                                reads.append(size)
+                                self_size = sizes[-1]
+                                if size != self_size + 2:
+                                    raise AssertionError(f"unbounded or incorrect read: {size}")
+                                return stream.read(size)
+                        return GuardedRead()
+
+                    with patch("check_moffs_bytes.subprocess.run", side_effect=run), \
+                            patch.object(Path, "open", guarded_open):
+                        if extra:
+                            with self.assertRaises(ValueError) as caught:
+                                verify(forms())
+                            if extra == 1:
+                                self.assertIn(", actual ", str(caught.exception))
+                                self.assertNotIn("actual prefix", str(caught.exception))
+                            else:
+                                self.assertIn("actual prefix", str(caught.exception))
+                                self.assertIn(f"(at least {sizes[-1] + 2} bytes)", str(caught.exception))
+                            self.assertEqual(len(reads), fail_at)
+                        else:
+                            verify(forms())
+                            self.assertEqual(len(reads), 40)
+                    self.assertEqual(reads, [size + 2 for size in sizes])
+                    self.assertEqual(len(directories), 1)
+                    self.assertFalse(next(iter(directories)).exists())
