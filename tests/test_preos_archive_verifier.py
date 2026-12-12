@@ -18,6 +18,7 @@ def elf_fixture(entry=0, *, with_symbols=False, undefined_symbol=False):
     obj = bytearray(64)
     obj[:7] = b"\x7fELF\x02\x01\x01"
     struct.pack_into("<HHIQ", obj, 16, 1, 183, 1, entry)
+    struct.pack_into("<H", obj, 52, 64)
     if not with_symbols:
         return obj
     # Three small, ordinary sections: text, symbol strings and static symbols.
@@ -119,6 +120,19 @@ class VerifyPreOSArchive(unittest.TestCase):
         archive, _ = fixture(closed=True, undefined=b'memcpy\n')
         with self.assertRaisesRegex(ValueError, "empty UNDEFINED.txt"):
             verify(archive, sha256(archive), HEAD, closed=True)
+
+    def test_closed_requires_canonical_elf_header_and_no_program_table(self):
+        for ehsize, phoff, phnum in ((0, 0, 0), (63, 0, 0), (65, 0, 0),
+                                     (64, 64, 0), (64, 0, 1), (64, 64, 1),
+                                     (64, 0, 0xffff)):
+            with self.subTest(ehsize=ehsize, phoff=phoff, phnum=phnum):
+                obj = elf_fixture(with_symbols=True)
+                struct.pack_into("<H", obj, 52, ehsize)
+                struct.pack_into("<Q", obj, 32, phoff)
+                struct.pack_into("<H", obj, 56, phnum)
+                with self.assertRaisesRegex(ValueError, "closed ELF header or program header table"):
+                    _verify_closed_symbols(obj)
+        _verify_closed_symbols(elf_fixture(with_symbols=True))
 
     def test_closed_requires_symbol_table(self):
         with self.assertRaisesRegex(ValueError, "bounded section table"):
