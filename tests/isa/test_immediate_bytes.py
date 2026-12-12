@@ -293,3 +293,39 @@ class ImmediateOracleTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "invalid immediate read records"):
                             verify(forms)
                     run.assert_not_called()
+
+    @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
+    def test_nonzero_exit_with_existing_output_stops_at_exact_case(self):
+        real_run = subprocess.run
+        with contextlib.redirect_stdout(io.StringIO()) as baseline:
+            verify(fixture())
+        expected = baseline.getvalue().splitlines()
+        self.assertEqual(len(expected), 28)
+        for failing_tool in ("as", "objcopy"):
+            for case in (1, 2, len(expected)):
+                with self.subTest(tool=failing_tool, case=case):
+                    calls, paths = [], []
+
+                    def run(command, **kwargs):
+                        tool = command[0]
+                        calls.append(tool)
+                        path = Path(command[3] if tool == "as" else command[-1])
+                        paths.append(path)
+                        result = real_run(command, **kwargs)
+                        if tool == failing_tool and calls.count(tool) == case:
+                            self.assertTrue(path.is_file())
+                            return real_run([tool, "--invalid-immediate-oracle-test-option"],
+                                            check=kwargs["check"], timeout=kwargs["timeout"],
+                                            capture_output=True)
+                        return result
+
+                    with patch("check_immediate_bytes.subprocess.run", side_effect=run), \
+                            contextlib.redirect_stdout(io.StringIO()) as output:
+                        with self.assertRaises(subprocess.CalledProcessError) as failure:
+                            verify(fixture())
+                    self.assertEqual(failure.exception.cmd[0], failing_tool)
+                    self.assertNotEqual(failure.exception.returncode, 0)
+                    self.assertEqual(calls, ["as", "objcopy"] * (case - 1) +
+                                     (["as"] if failing_tool == "as" else ["as", "objcopy"]))
+                    self.assertEqual(output.getvalue().splitlines(), expected[:case - 1])
+                    self.assertTrue(all(not path.parent.exists() for path in paths))
