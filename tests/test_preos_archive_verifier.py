@@ -112,6 +112,46 @@ class VerifyPreOSArchive(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "invalid or duplicate build metadata"):
                         verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=closed)
 
+    def test_both_profiles_enforce_total_uncompressed_budget_before_reading(self):
+        from unittest.mock import patch
+
+        # Include the checksum manifest itself in the fixed 512 KiB budget.
+        limit = 512 * 1024
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()}
+            remaining = limit - sum(map(len, files.values()))
+            self.assertGreater(remaining, 0)
+            for compression in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                for delta in (-1, 0, 1):
+                    with self.subTest(closed=closed, compression=compression, delta=delta):
+                        payloads = dict(files)
+                        # Split the extra bytes across two reports: neither alone
+                        # exceeds the budget, but their aggregate may do so.
+                        extra = remaining + delta
+                        payloads["ELF_HEADER.txt"] += b"x" * (extra // 2)
+                        payloads["SECTION_LAYOUT.txt"] += b"y" * (extra - extra // 2)
+                        del payloads["SHA256SUMS"]
+                        payloads["SHA256SUMS"] = "".join(
+                            f"{sha256(data)}  {name}\n" for name, data in sorted(payloads.items())
+                        ).encode("ascii")
+                        stream = io.BytesIO()
+                        with zipfile.ZipFile(stream, "w", compression=compression) as bundle:
+                            for name, data in payloads.items():
+                                bundle.writestr(name, data)
+                        archive = stream.getvalue()
+                        with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+                            self.assertEqual(sum(i.file_size for i in bundle.infolist()), limit + delta)
+                        self.assertLess(len(archive), 1024 * 1024)
+                        if delta <= 0:
+                            self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                                    built_commit=BUILT, closed=closed), digest)
+                        else:
+                            with patch.object(zipfile.ZipFile, "read", side_effect=AssertionError("read before budget check")):
+                                with self.assertRaisesRegex(ValueError, "contents exceed the diagnostic size limit"):
+                                    verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=closed)
+
     def test_both_profiles_reject_explicit_nonregular_zip_members(self):
         import stat
 
