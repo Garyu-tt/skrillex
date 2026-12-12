@@ -1622,7 +1622,57 @@ static void undefined_flag_fixture(void) {
 }
 #endif
 
+static void scalar_literal_shifts(void) {
+    const UsirOpcode operations[] = {USIR_OP_SHL, USIR_OP_LSHR, USIR_OP_ASHR};
+    const uint64_t values[] = {0, 1, UINT64_MAX, UINT64_C(0x8000000180000000),
+                               UINT64_C(0x1234567843218765)};
+    for (unsigned bits = 32; bits <= 64; bits *= 2) {
+        UsirType type = usir_type_integer(bits);
+        for (unsigned op = 0; op < 3; ++op) {
+            for (unsigned count = 0; count <= bits + 1; ++count) {
+                for (size_t v = 0; v < sizeof values / sizeof values[0]; ++v) {
+                    UsirProgram program;
+                    usir_program_init(&program);
+                    UsirValue value = constant(&program, type, values[v]);
+                    uint64_t immediate = count;
+                    if (bits == 32) immediate |= UINT64_C(1) << 32;
+                    UsirValue shift = constant(&program, type, immediate);
+                    if (count == bits + 1)
+                        shift = binary(&program, USIR_OP_IXOR, type, shift, shift);
+                    finish(&program, binary(&program, operations[op], type, value, shift));
+                    uint8_t code[64];
+                    memset(code, 0xa5, sizeof code);
+                    SkrAarch64EmitResult result;
+                    UsirMachine machine = {0};
+                    uint64_t reference = 0;
+                    UsirStatus expected = usir_execute(&program, &machine, &reference);
+                    SkrAarch64EmitStatus status = skr_aarch64_emit(&program, code, sizeof code, &result);
+                    if (count < bits) {
+                        assert(status == SKR_AARCH64_EMIT_OK && expected == USIR_STATUS_OK);
+                        uint32_t word = read_le32(code + result.code_size - 12);
+                        assert((word & UINT32_C(0xffc003ff)) ==
+                               ((bits == 32 ? UINT32_C(0x53000023) : UINT32_C(0xd3400023)) ^
+                                (op == 2 ? UINT32_C(0x40000000) : 0)));
+                        assert(((word >> 16) & 63) == (op == 0 ? (-count & (bits - 1)) : count));
+                        assert(((word >> 10) & 63) == (op == 0 ? bits - count - 1 : bits - 1));
+#if defined(__aarch64__) && defined(__linux__)
+                        assert(execute_generated(code, result.code_size) == reference);
+#endif
+                    } else {
+                        assert(expected == (count == bits ? USIR_STATUS_UNDEFINED_VALUE : USIR_STATUS_OK));
+                        assert(status == SKR_AARCH64_EMIT_UNSUPPORTED_FORM);
+                        assert(result.failing_opcode == operations[op]);
+                        for (size_t j = 0; j < sizeof code; ++j) assert(code[j] == 0xa5);
+                    }
+                    usir_program_free(&program);
+                }
+            }
+        }
+    }
+}
+
 int main(void) {
+    scalar_literal_shifts();
     scalar_i32_fixture();
     scalar_i64_fixture();
     integer_extension_fixture(USIR_OP_ZERO_EXTEND);

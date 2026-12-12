@@ -14,7 +14,8 @@ extern "C" {
  * The generated code is a no-argument AAPCS64 function. SSA values occupy
  * caller-saved x1..x17, and RETURN moves an i32/i64 value to w0/x0 before
  * emitting RET. The byte stream is always little-endian, independently of
- * the host byte order.
+ * the host byte order. Scalar SHL, LSHR and ASHR accept an i32/i64 literal
+ * count smaller than the operand width. Dynamic shifts use the stateful ABI.
  */
 #define SKR_AARCH64_MAX_SSA_VALUES 17u
 #define SKR_AARCH64_MACHINE_MAX_SSA_VALUES 4095u
