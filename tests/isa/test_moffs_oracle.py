@@ -222,3 +222,27 @@ class MoffsOracleTests(unittest.TestCase):
                             verify(catalog)
                         run.assert_not_called()
         verify(forms())
+
+    def test_mismatch_diagnostic_contains_observed_bytes(self):
+        import subprocess
+        from pathlib import Path
+        real_run = subprocess.run
+        for actual in (b"\xa1\x37\xa1", b"\xa0\x37", b"\xa0\x37\xa1\x00", b""):
+            with self.subTest(actual=actual):
+                commands = []
+
+                def run(args, **kwargs):
+                    result = real_run(args, **kwargs)
+                    commands.append(args[0])
+                    if args[0] == "objcopy":
+                        Path(args[-1]).write_bytes(actual)
+                    return result
+
+                with patch("check_moffs_bytes.subprocess.run", side_effect=run):
+                    with self.assertRaises(ValueError) as caught:
+                        verify(forms())
+                self.assertTrue(str(caught.exception).startswith("fixture-a0: "))
+                self.assertTrue(str(caught.exception).endswith(
+                    f"expected a037a1, actual {actual.hex() or '<empty>'}"))
+                self.assertEqual(commands, ["as", "objcopy"])
+        verify(forms())

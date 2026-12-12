@@ -98,8 +98,10 @@ def verify(forms):
                         asm = f".text\n.code{mode}\n{override}{mnemonic} {','.join(operands)}\n"
                         subprocess.run(["as", "--64", "-o", obj, "-"], input=asm, text=True, check=True)
                         subprocess.run(["objcopy", "-O", "binary", "-j", ".text", obj, raw], check=True)
-                        if raw.read_bytes() != expected:
-                            raise ValueError(f"{identity}: {asm.strip()} expected {expected.hex()}")
+                        actual = raw.read_bytes()
+                        if actual != expected:
+                            raise ValueError(f"{identity}: {asm.strip()} expected {expected.hex()}, "
+                                             f"actual {actual.hex() or '<empty>'}")
                         count += 1
     print(f"{count} assembler comparisons across {len(offsets)} MOV moffs forms")
 
