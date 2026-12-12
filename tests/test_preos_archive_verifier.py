@@ -207,6 +207,44 @@ class VerifyPreOSArchive(unittest.TestCase):
                 else:
                     _verify_closed_symbols(obj)
 
+    def test_closed_archive_section_name_overlap_with_valid_hashes(self):
+        original, _ = fixture(closed=True)
+        with zipfile.ZipFile(io.BytesIO(original)) as archive:
+            payloads = {name: archive.read(name) for name in archive.namelist()
+                        if name != "SHA256SUMS"}
+        for case in ("headers", "symbols", "strings", "text", "separate", "shared", "nobits"):
+            with self.subTest(case=case):
+                obj = bytearray(payloads[CLOSED_OBJECT])
+                shoff, = struct.unpack_from("<Q", obj, 40)
+                text_off, = struct.unpack_from("<Q", obj, shoff + 64 + 24)
+                str_off, = struct.unpack_from("<Q", obj, shoff + 128 + 24)
+                sym_off, = struct.unpack_from("<Q", obj, shoff + 192 + 24)
+                if case == "shared":
+                    struct.pack_into("<H", obj, 62, 2)
+                else:
+                    start = {"headers": shoff, "symbols": sym_off, "strings": str_off,
+                             "text": text_off, "nobits": text_off}.get(case, len(obj) + 64)
+                    obj.extend(struct.pack("<IIQQQQIIQQ", 0, 3, 0, 0, start, 1, 0, 0, 1, 0))
+                    obj.append(0)
+                    struct.pack_into("<HH", obj, 60, 5, 4)
+                    if case == "nobits":
+                        struct.pack_into("<I", obj, shoff + 64 + 4, 8)
+                files = dict(payloads, **{CLOSED_OBJECT: bytes(obj)})
+                files["SHA256SUMS"] = "".join(
+                    f"{sha256(value)}  {name}\n" for name, value in sorted(files.items())
+                ).encode("ascii")
+                stream = io.BytesIO()
+                with zipfile.ZipFile(stream, "w") as archive:
+                    for name, value in files.items():
+                        archive.writestr(name, value)
+                data = stream.getvalue()
+                if case in ("headers", "symbols", "strings", "text"):
+                    with self.assertRaisesRegex(ValueError, "overlap"):
+                        verify(data, sha256(data), HEAD, built_commit=BUILT, closed=True)
+                else:
+                    self.assertEqual(verify(data, sha256(data), HEAD, built_commit=BUILT, closed=True),
+                                     sha256(obj))
+
     def test_closed_requires_symbol_table(self):
         with self.assertRaisesRegex(ValueError, "bounded section table"):
             _verify_closed_symbols(elf_fixture())
