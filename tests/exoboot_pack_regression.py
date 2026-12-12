@@ -363,4 +363,52 @@ for phase in ('fstat', 'fdopen', 'read'):
         assert fresh.read_bytes() == m.pack(raw) and target.read_bytes() == b'recovery artifact'
         print(phase, 'PASS')
 
+
+# A late write or flush/close failure must never be reported as successful.
+for phase in ('write', 'close'):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        source, target, recovery, fresh = (root / name for name in ('raw', 'target', 'recovery', 'fresh'))
+        source.write_bytes(raw)
+        recovery.write_bytes(b'known recovery')
+        real_path_open = Path.open
+        opened = []
+        failure = OSError('injected output ' + phase + ' failure')
+        class FaultyOutput:
+            def __init__(self, stream):
+                self.stream = stream
+            def __enter__(self):
+                return self
+            def write(self, data):
+                if phase == 'write':
+                    self.stream.write(data[:7])
+                    raise failure
+                return self.stream.write(data)
+            def __exit__(self, *exc):
+                self.stream.close()
+                if phase == 'close':
+                    raise failure
+        def open_output(path, mode='r', *args, **kwargs):
+            stream = real_path_open(path, mode, *args, **kwargs)
+            if path == target and mode == 'xb':
+                opened.append(stream)
+                return FaultyOutput(stream)
+            return stream
+        stderr = io.StringIO()
+        with patch.object(Path, 'open', open_output), patch.object(sys, 'argv', [spec.origin, str(source), str(target)]), redirect_stderr(stderr):
+            try:
+                m.main()
+            except SystemExit as exc:
+                assert exc.code == 2 and str(failure) in stderr.getvalue(), stderr.getvalue()
+            else:
+                raise AssertionError('output failure accepted')
+        assert len(opened) == 1 and opened[0].closed
+        assert source.read_bytes() == raw and recovery.read_bytes() == b'known recovery'
+        assert target.read_bytes() == (m.pack(raw)[:7] if phase == 'write' else m.pack(raw))
+        # A failed output is not an atomic publication; retry at a different path.
+        with patch.object(sys, 'argv', [spec.origin, str(source), str(fresh)]):
+            m.main()
+        assert fresh.read_bytes() == m.pack(raw)
+        print(phase, 'PASS')
+
 print("Exoboot launcher packaging: PASS")
