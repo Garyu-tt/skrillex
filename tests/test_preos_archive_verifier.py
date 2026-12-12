@@ -212,6 +212,25 @@ class VerifyPreOSArchive(unittest.TestCase):
                 else:
                     _verify_closed_symbols(obj)
 
+    def test_closed_requires_symbol_extent_within_section(self):
+        cases = ((1, 1, 5, 0, True), (1, 1, 3, 2, True),
+                 (1, 1, 0, 2**64 - 1, True), (8, 1, 4, 1, True),
+                 (1, 1, 0, 4, False), (1, 1, 4, 0, False),
+                 (8, 1, 2, 2, False), (1, 0xfff1, 2**64 - 1, 1, False),
+                 (1, 0xfff2, 8, 16, False))
+        for kind, index, value, extent, rejected in cases:
+            with self.subTest(kind=kind, index=index, value=value, extent=extent):
+                obj = elf_fixture(with_symbols=True)
+                shoff, = struct.unpack_from("<Q", obj, 40)
+                sym_offset, = struct.unpack_from("<Q", obj, shoff + 192 + 24)
+                struct.pack_into("<I", obj, shoff + 64 + 4, kind)
+                struct.pack_into("<HQQ", obj, sym_offset + 24 + 6, index, value, extent)
+                if rejected:
+                    with self.assertRaisesRegex(ValueError, "symbol extent outside section"):
+                        _verify_closed_symbols(obj)
+                else:
+                    _verify_closed_symbols(obj)
+
     def test_closed_requires_closed_core_marker(self):
         archive, _ = fixture(closed=True, core="amd64-only")
         with self.assertRaisesRegex(ValueError, "unexpected build metadata: CORE"):
