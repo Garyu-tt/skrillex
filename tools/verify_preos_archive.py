@@ -35,12 +35,18 @@ def _verify_closed_symbols(obj):
     def section(index):
         return struct.unpack_from("<IIQQQQIIQQ", obj, shoff + index * shentsize)
 
+    def check_alignment(entry):
+        alignment = entry[8]
+        if alignment and alignment & (alignment - 1):
+            raise ValueError("invalid closed ELF section alignment")
+
     if section(0)[1] != 0:  # The reserved first section must be SHT_NULL.
         raise ValueError("closed ELF requires a null first section")
 
     tables = [section(index) for index in range(1, shnum) if section(index)[1] == 2]
     if len(tables) != 1:
         raise ValueError("closed ELF requires one static symbol table")
+    check_alignment(tables[0])
     _, _, _, _, offset, size, link, first_global, _, entsize = tables[0]
     if (entsize != 24 or size < 2 * entsize or size % entsize or
             not 64 <= offset <= len(obj) or size > len(obj) - offset):
@@ -50,6 +56,7 @@ def _verify_closed_symbols(obj):
     if not 0 < link < shnum or section(link)[1] != 3:
         raise ValueError("closed ELF symbol table requires a string table")
     strings = section(link)
+    check_alignment(strings)
     str_offset, str_size = strings[4:6]
     if (not 64 <= str_offset <= len(obj) or not 1 <= str_size <= len(obj) - str_offset or
             obj[str_offset] != 0 or obj[str_offset + str_size - 1] != 0):
@@ -77,6 +84,7 @@ def _verify_closed_symbols(obj):
             raise ValueError("closed ELF symbol references an unused section")
         if index < shnum:
             target = section(index)
+            check_alignment(target)
             target_offset, target_size = target[4:6]
             # NOBITS reserves memory without occupying bytes in the object.
             if target[1] != 8 and (target_offset > len(obj) or
