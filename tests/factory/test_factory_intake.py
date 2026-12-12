@@ -82,3 +82,37 @@ class ArtifactLookup(unittest.TestCase):
         for bad in ("", "../shift.c", "/source/shift.c", "source//shift.c"):
             with self.assertRaises(ValueError):
                 lookup_artifact(bad, paths)
+
+
+class StrictHelperMetadata(unittest.TestCase):
+    def test_exact_integer_counts_and_revision_identity(self):
+        coverage = {
+            "schema": 1, "scope": "bounded_helper_evidence_not_guest_isa_or_runtime_coverage",
+            "catalog_helpers": 1, "qualified_names": 1, "remaining_count": 0,
+            "qualified": {"fadd_d": "R1"}, "remaining": [],
+            "evidence": [{"revision": "R1", "helpers": 1, "cases_per_host": 32,
+                          "manifest_sha256": "a" * 64, "receipt_sha256": "b" * 64}]
+        }
+        for key in ("schema", "catalog_helpers", "qualified_names", "remaining_count"):
+            for convert in (bool, float):
+                with self.subTest(key=key, convert=convert.__name__):
+                    invalid = copy.deepcopy(coverage)
+                    invalid[key] = convert(invalid[key])
+                    with self.assertRaises(ValueError):
+                        helper_index(invalid)
+        for count in (True, 1.0):
+            with self.subTest(helpers=count):
+                invalid = copy.deepcopy(coverage)
+                invalid["evidence"][0]["helpers"] = count
+                with self.assertRaises(ValueError):
+                    helper_index(invalid)
+        for qualified, revision in ((True, 1), (1.0, 1), (None, None), ("", "")):
+            with self.subTest(qualified=qualified, revision=revision):
+                invalid = copy.deepcopy(coverage)
+                invalid["qualified"]["fadd_d"] = qualified
+                invalid["evidence"][0]["revision"] = revision
+                with self.assertRaises(ValueError):
+                    helper_index(invalid)
+        index = helper_index(coverage)
+        self.assertEqual(index["fadd_d"]["revision"], "R1")
+        self.assertFalse(index["fadd_d"]["runtime_admitted"])
