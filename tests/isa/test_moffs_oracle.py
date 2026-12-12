@@ -246,3 +246,43 @@ class MoffsOracleTests(unittest.TestCase):
                     f"expected a037a1, actual {actual.hex() or '<empty>'}"))
                 self.assertEqual(commands, ["as", "objcopy"])
         verify(forms())
+
+
+    def test_late_mismatch_never_publishes_success_and_cleans_outputs(self):
+        import contextlib
+        import io
+        import subprocess
+        from pathlib import Path
+        real_run = subprocess.run
+        # Each case follows earlier successful comparisons, including the final case.
+        for fail_at, identity in ((2, "fixture-a2"), (20, "fixture-a2"), (40, "fixture-a3")):
+            with self.subTest(fail_at=fail_at):
+                calls, outputs = [], []
+                stdout = io.StringIO()
+                expected = actual = None
+
+                def run(args, **kwargs):
+                    nonlocal expected, actual
+                    result = real_run(args, **kwargs)
+                    calls.append(args[0])
+                    if args[0] == "objcopy":
+                        raw = Path(args[-1])
+                        outputs.append(raw)
+                        if len(outputs) == fail_at:
+                            expected = raw.read_bytes()
+                            actual = expected[:-1] + bytes([expected[-1] ^ 1])
+                            raw.write_bytes(actual)
+                    return result
+
+                with contextlib.redirect_stdout(stdout), patch("check_moffs_bytes.subprocess.run", side_effect=run):
+                    with self.assertRaises(ValueError) as caught:
+                        verify(forms())
+                self.assertTrue(str(caught.exception).startswith(identity + ": "))
+                self.assertTrue(str(caught.exception).endswith(
+                    f"expected {expected.hex()}, actual {actual.hex()}"))
+                self.assertEqual(calls, ["as", "objcopy"] * fail_at)
+                self.assertEqual(stdout.getvalue(), "")
+                self.assertFalse(outputs[-1].parent.exists())
+        with contextlib.redirect_stdout(io.StringIO()) as stdout:
+            verify(forms())
+        self.assertEqual(stdout.getvalue(), "40 assembler comparisons across 4 MOV moffs forms\n")
