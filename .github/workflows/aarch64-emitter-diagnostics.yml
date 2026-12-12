@@ -5,7 +5,6 @@ on:
     paths:
       - '.github/workflows/aarch64-emitter-diagnostics.yml'
       - 'source/aarch64_emit.c'
-      - 'source/diagnostic_text.h'
       - 'source/usir.c'
       - 'source/x86_lift.c'
       - 'include/skrillex/aarch64_emit.h'
@@ -17,7 +16,6 @@ on:
     paths:
       - '.github/workflows/aarch64-emitter-diagnostics.yml'
       - 'source/aarch64_emit.c'
-      - 'source/diagnostic_text.h'
       - 'source/usir.c'
       - 'source/x86_lift.c'
       - 'include/skrillex/aarch64_emit.h'
