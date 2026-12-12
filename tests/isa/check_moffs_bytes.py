@@ -102,5 +102,14 @@ def verify(forms):
     print(f"{count} assembler comparisons across {len(offsets)} MOV moffs forms")
 
 
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate catalog JSON key")
+        result[key] = value
+    return result
+
+
 if __name__ == "__main__":
-    verify(json.loads(Path(sys.argv[1]).read_bytes())["forms"])
+    verify(json.loads(Path(sys.argv[1]).read_bytes(), object_pairs_hook=unique_object)["forms"])
