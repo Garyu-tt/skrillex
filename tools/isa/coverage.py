@@ -33,7 +33,8 @@ def _require_dict(value: object, where: str) -> dict[str, object]:
     return value
 
 
-def _validate_evidence(evidence: object, where: str, repo_root: Path) -> list[str]:
+def _validate_evidence(evidence: object, where: str, repo_root: Path,
+                       local_paths: set[Path] | None = None) -> list[str]:
     if not isinstance(evidence, list) or not all(
         isinstance(item, str) and item.strip() for item in evidence
     ):
@@ -58,6 +59,8 @@ def _validate_evidence(evidence: object, where: str, repo_root: Path) -> list[st
                 ) from error
             if not candidate.is_file():
                 raise XedFormatError(f"{where}: evidence path does not exist: {relative}")
+            if local_paths is not None:
+                local_paths.add(candidate)
     return normalized
 
 
@@ -65,6 +68,8 @@ def validate_support(
     catalog: dict[str, object],
     support: dict[str, object],
     repo_root: Path,
+    *,
+    local_paths: set[Path] | None = None,
 ) -> dict[str, Counter[str]]:
     """Validate the overlay strictly and return complete per-stage counts."""
 
@@ -137,7 +142,7 @@ def validate_support(
             if state not in STATES:
                 raise XedFormatError(f"{form_id}.{stage}: invalid state {state!r}")
             evidence = _validate_evidence(
-                stage_claim.get("evidence"), f"{form_id}.{stage}", repo_root
+                stage_claim.get("evidence"), f"{form_id}.{stage}", repo_root, local_paths
             )
             rationale = stage_claim.get("rationale")
             if rationale is not None and (not isinstance(rationale, str) or not rationale.strip()):
