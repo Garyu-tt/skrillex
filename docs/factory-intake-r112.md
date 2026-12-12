@@ -33,3 +33,20 @@ python3 tools/factory_intake.py --archive PATH_TO_ARCHIVE_DIRECTORY --artifact x
 ```
 
 The verified bare repository supplies all tracked paths via NUL-delimited Git tree enumeration. Exact path or basename matches are source candidates only, including any duplicate basenames. This search is architecture-independent; it does not load source code, infer semantic equivalence or confer licensing approval. CI checks discovery of the archived shift header alongside an exact RV64 helper query.
+
+## Batch qualification planning
+
+Use a JSON array of exact selectors:
+```json
+[
+  {"isa":"amd64","kind":"opcode","value":"66 c1 eb 04"},
+  {"isa":"rv64","kind":"helper","value":"fadd_d"},
+  {"isa":"any","kind":"artifact","value":"x64_uied_shift.h"}
+]
+```
+
+```sh
+python3 tools/factory_intake.py --archive PATH_TO_ARCHIVE_DIRECTORY --batch blockers.json --all-helpers > queue.json
+```
+
+The optional full helper sweep adds all 1131 names from verified coverage, including 115 unqualified entries. The planner normalizes hex, deduplicates exact targets and recognized AMD64 families, preserves unique selectors, and sorts by stable SHA-256 task identity. IDs bind source/archive commits and runtime HEAD plus USIR/emitter content hashes; a different runtime revision invalidates IDs. The queue is a planning receipt, not an executable job dispatcher or proof of a clean runtime checkout. It carries existing helper/registry evidence and explicit required gates. Unknown instructions remain discovery work, not assumed equivalent to an RV64 helper. No task can admit itself or execute source; only the existing independent qualification and licensing process may admit production code. AMD64 recognition remains Group 2 only.
