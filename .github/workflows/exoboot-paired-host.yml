@@ -170,6 +170,37 @@ jobs:
             echo 'Unexpected qualification after witness was discarded' >&2
             exit 1
           fi
+          # A T symbol can survive in an executable but non-ALLOC section,
+          # or point one byte past the file-backed executable range.
+          cat > "$fault_dir/nonallocated.s" <<'ASM'
+          .text
+          .byte 0
+          .section .rodata
+          .byte 0
+          .section .witness_not_loaded,"x"
+          .global skr_exoboot_p0_witness_v2
+          skr_exoboot_p0_witness_v2: .byte 0
+          ASM
+          cat > "$fault_dir/at-end.s" <<'ASM'
+          .text
+          .byte 0
+          .global skr_exoboot_p0_witness_v2
+          skr_exoboot_p0_witness_v2:
+          .section .rodata
+          .byte 0
+          ASM
+          for bad in nonallocated at-end; do
+            cc -c "$fault_dir/$bad.s" -o "$fault_dir/$bad.o"
+            nm --defined-only "$fault_dir/$bad.o" > "$fault_dir/$bad-symbols.txt"
+            grep -Eq '[[:space:]]T[[:space:]]+skr_exoboot_p0_witness_v2$' "$fault_dir/$bad-symbols.txt"
+            status=0
+            bash tests/check_p0_witness_link.sh "$EXPECTED_ARCH" "$fault_dir/$bad.o" > "$fault_dir/$bad.log" 2>&1 || status=$?
+            test "$status" -eq 1
+            if grep -Eq '^(P0_LINK_SMOKE_ARCH=|WITNESS_INPUT_SHA256=|P0 synthetic relocation closure .*: PASS)' "$fault_dir/$bad.log"; then
+              echo "Unexpected qualification of nonloaded witness: $bad" >&2
+              exit 1
+            fi
+          done
           # Receipt digests must be independent of the filename.
           witness_digest=$(sha256sum < "$out/skrillex-preos-p0-witness.o" | awk '{print $1}')
           for suffix in 'space path' 'back\slash' $'new\nline' $'end\n' $'end\n\n'; do
