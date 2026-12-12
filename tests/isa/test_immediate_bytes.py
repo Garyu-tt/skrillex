@@ -293,3 +293,47 @@ class ImmediateOracleTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "invalid immediate read records"):
                             verify(forms)
                     run.assert_not_called()
+
+    @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
+    def test_nonregular_output_is_rejected_without_consumption(self):
+        import os
+        real_run, real_open = subprocess.run, Path.open
+        kinds = ("directory", "fifo") if hasattr(os, "mkfifo") else ("directory",)
+        for failing_tool in ("as", "objcopy"):
+            for case in (1, 28):
+                for kind in kinds:
+                    with self.subTest(tool=failing_tool, case=case, kind=kind):
+                        calls, paths = [], []
+                        nonregular = None
+
+                        def run(command, **kwargs):
+                            nonlocal nonregular
+                            self.assertIsNone(nonregular, "nonregular output reached another tool")
+                            result = real_run(command, **kwargs)
+                            tool = command[0]
+                            calls.append(tool)
+                            path = Path(command[3] if tool == "as" else command[-1])
+                            paths.append(path)
+                            if tool == failing_tool and calls.count(tool) == case:
+                                path.unlink()
+                                if kind == "directory":
+                                    path.mkdir()
+                                else:
+                                    os.mkfifo(path)
+                                nonregular = path
+                            return result
+
+                        def safe_open(path, *args, **kwargs):
+                            self.assertNotEqual(path, nonregular, "nonregular output reached open")
+                            return real_open(path, *args, **kwargs)
+
+                        with patch("check_immediate_bytes.subprocess.run", side_effect=run), \
+                             patch.object(Path, "open", safe_open), \
+                             contextlib.redirect_stdout(io.StringIO()) as output:
+                            with self.assertRaisesRegex(ValueError, f"{failing_tool} produced no output"):
+                                verify(fixture())
+                        self.assertIsNotNone(nonregular)
+                        self.assertEqual(calls, ["as", "objcopy"] * (case - 1) +
+                                         (["as"] if failing_tool == "as" else ["as", "objcopy"]))
+                        self.assertEqual(len(output.getvalue().splitlines()), case - 1)
+                        self.assertTrue(all(not path.parent.exists() for path in paths))
