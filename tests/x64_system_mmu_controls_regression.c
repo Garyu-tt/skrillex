@@ -2509,20 +2509,25 @@ static void verify_f3_register_scans(SkrX64RunMode mode) {
                 code[n++] = (uint8_t)(0xc0 | ((dst & 7) << 3) | (src & 7));
                 code[n] = 0xf4;
                 const uint64_t mask = UINT64_MAX >> (64 - bits);
-                for (unsigned nonzero = 0; nonzero < 2; ++nonzero) {
+                /* Zero, two distinct bits, and single bits at both width boundaries. */
+                for (unsigned pattern = 0; pattern < 4; ++pattern) {
+                    const unsigned nonzero = pattern != 0;
                     SkrX64SystemState state = initial_state(0, rip);
                     const unsigned low = src % (bits / 2), high = bits - 1 - low;
+                    const uint64_t operand = pattern == 0 ? 0 : pattern == 1 ?
+                        (UINT64_C(1) << low) | (UINT64_C(1) << high) :
+                        pattern == 2 ? UINT64_C(1) : UINT64_C(1) << (bits - 1);
                     /* Assign destination first so an alias retains the input. */
                     state.registers[dst] = UINT64_C(0xa55aa55abbccddee);
-                    state.registers[src] = ~mask | (nonzero ?
-                        (UINT64_C(1) << low) | (UINT64_C(1) << high) : 0);
+                    state.registers[src] = ~mask | operand;
                     state.rflags = ALU_INITIAL_RFLAGS;
                     state.defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS;
                     uint64_t expected[16];
                     memcpy(expected, state.registers, sizeof expected);
                     if (nonzero) {
                         uint64_t keep = bits == 16 ? expected[dst] & ~mask : 0;
-                        expected[dst] = keep | (reverse ? high : low);
+                        const unsigned scan = pattern == 2 ? 0 : pattern == 3 ? bits - 1 : reverse ? high : low;
+                        expected[dst] = keep | scan;
                     }
                     SkrX64RunResult result;
                     assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
