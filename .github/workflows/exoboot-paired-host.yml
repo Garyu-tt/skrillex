@@ -96,7 +96,16 @@ jobs:
           else
             grep -Fxq 'Closed AMD64 core: host is not native ARM64; generated code not invoked' "$out/result.log"
           fi
-          make -j2 BUILD_DIR="$out" PREOS_ARCH_FLAGS="${arch[*]}" "$out/skrillex-preos-p0-witness.o"
+          make -j2 BUILD_DIR="$out" PREOS_ARCH_FLAGS="${arch[*]} -fstack-usage" "$out/skrillex-preos-p0-witness.o"
+          # Entry frame only; this is not the whole-board stack budget.
+          awk -F '\t' '
+            $1 ~ /:skr_exoboot_p0_witness_v2$/ {
+              if ($2 !~ /^[0-9]+$/ || $2 < 1 || $2 > 1024 || $3 != "static") exit 1
+              n++
+              print "P0_WITNESS_ENTRY_STACK_BYTES=" $2
+            }
+            END { if (n != 1) exit 1 }
+          ' "$out/preos/exoboot_p0_witness.su" | tee "$out/witness-stack.txt"
           witness_unresolved=$(nm -u "$out/skrillex-preos-p0-witness.o")
           test -z "$witness_unresolved"
           readelf -h "$out/skrillex-preos-p0-witness.o" > "$out/witness-elf.txt"
@@ -130,6 +139,7 @@ jobs:
             ${{ runner.temp }}/exoboot-paired-host/result.log
             ${{ runner.temp }}/exoboot-paired-host/freestanding-result.log
             ${{ runner.temp }}/exoboot-paired-host/witness-elf.txt
+            ${{ runner.temp }}/exoboot-paired-host/witness-stack.txt
             ${{ runner.temp }}/exoboot-paired-host/native-ubsan.log
             ${{ runner.temp }}/exoboot-paired-host/skrillex-preos-p0-witness.o
           if-no-files-found: error
