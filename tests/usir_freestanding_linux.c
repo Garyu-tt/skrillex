@@ -1,0 +1,85 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Linux process exit is only a CI witness; this is not a firmware entry. */
+#include "skrillex/aarch64_emit.h"
+#include "skrillex/x86_lift.h"
+#include <asm/unistd.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define STR_IMPL(x) #x
+#define STR(x) STR_IMPL(x)
+#if !defined(__linux__)
+#error "This standalone test requires Linux process startup"
+#elif defined(__x86_64__)
+__asm__(".text\n"
+        ".global _start\n_start:\n"
+        "and $-16, %rsp\ncall skr_test_freestanding_core\nmov %eax, %edi\n"
+        ".global skr_test_exit\nskr_test_exit:\n"
+        "mov $" STR(__NR_exit) ", %eax\nsyscall\nud2\n");
+#elif defined(__aarch64__)
+__asm__(".text\n"
+        ".global _start\n_start:\nbl skr_test_freestanding_core\n"
+        ".global skr_test_exit\nskr_test_exit:\n"
+        "mov x8, #" STR(__NR_exit) "\nsvc #0\nbrk #0\n");
+#else
+#error "Add a test process entry for this host"
+#endif
+
+extern _Noreturn void skr_test_exit(int status);
+
+/* The prototype must not reach the owning USIR API. The test-only symbols
+ * make that a hard error, not an allocator available to production code. */
+void *malloc(size_t bytes) { (void)bytes; skr_test_exit(86); }
+void *realloc(void *ptr, size_t bytes) {
+    (void)ptr; (void)bytes; skr_test_exit(86);
+}
+void free(void *ptr) { (void)ptr; skr_test_exit(86); }
+
+void *memset(void *out, int byte, size_t bytes) {
+    unsigned char *p = out;
+    for (size_t i = 0; i < bytes; ++i) p[i] = (unsigned char)byte;
+    return out;
+}
+void *memcpy(void *restrict out, const void *restrict in, size_t bytes) {
+    unsigned char *p = out;
+    const unsigned char *q = in;
+    for (size_t i = 0; i < bytes; ++i) p[i] = q[i];
+    return out;
+}
+
+int skr_test_freestanding_core(void) {
+    static const uint8_t guest[] = {
+        0xb8, 37, 0, 0, 0, /* mov eax,37 */
+        0x05, 5, 0, 0, 0   /* add eax,5 */
+    };
+    static UsirInstruction insn[48];
+    static UsirType types[48];
+    static uint64_t scratch[49];
+    static uint8_t output[1024];
+    const uint32_t start = UINT32_C(0x400000);
+    UsirProgram program;
+    SkrX86LiftResult lift;
+    UsirMachine machine = {0};
+    SkrAarch64EmitResult emission;
+
+    if (usir_program_init_borrowed(&program, insn, 48, types, 48) != USIR_STATUS_OK)
+        return 11;
+    if (skr_x86_lift_block(guest, sizeof guest, start, &program, &lift) != USIR_STATUS_OK ||
+        lift.end != SKR_X86_LIFT_INPUT_END || lift.instruction_count != 2 ||
+        lift.bytes_consumed != sizeof guest)
+        return 12;
+#ifdef SKR_FREESTANDING_NEGATIVE
+    /* This valid IR must hit the test allocator in the old API. */
+    (void)usir_execute(&program, &machine, NULL);
+    return 17;
+#endif
+    if (usir_execute_with_scratch(&program, &machine, NULL, scratch, 49) != USIR_STATUS_OK ||
+        machine.registers[0] != 42 || !machine.exited || machine.exception ||
+        machine.next_pc != start + sizeof guest)
+        return 13;
+    if (skr_aarch64_emit_machine(&program, output, sizeof output, &emission) != SKR_AARCH64_EMIT_OK ||
+        !emission.code_size || emission.code_size > sizeof output)
+        return 14;
+    usir_program_free(&program);
+    return 0;
+}

@@ -12,6 +12,7 @@ on:
       - 'include/skrillex/x86_lift.h'
       - 'tests/aarch64_emit_regression.c'
       - 'tests/usir_borrowed_noalloc.c'
+      - 'tests/usir_freestanding_linux.c'
   pull_request:
     branches: ['codex/linux-system-next']
     paths:
@@ -24,6 +25,7 @@ on:
       - 'include/skrillex/x86_lift.h'
       - 'tests/aarch64_emit_regression.c'
       - 'tests/usir_borrowed_noalloc.c'
+      - 'tests/usir_freestanding_linux.c'
 permissions:
   contents: read
 jobs:
@@ -75,3 +77,32 @@ jobs:
           /tmp/usir-borrowed-noalloc --negative-control > /tmp/usir-allocator-control.txt 2>&1 || status=$?
           test "$status" -eq 86
           grep -Fx 'USIR allocator guard tripped' /tmp/usir-allocator-control.txt
+
+      - name: Link and run the standalone CPU core without libc
+        run: |
+          dir=$(mktemp -d)
+          trap 'rm -rf -- "$dir"' EXIT
+          cp_root=$PWD
+          cd "$dir"
+          set -eu
+          for case in positive negative; do
+            define=
+            if [ "$case" = negative ]; then define=-DSKR_FREESTANDING_NEGATIVE=1; fi
+            cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -I"$cp_root/include" $define \
+              -ffreestanding -fno-builtin -fno-stack-protector -fno-pie \
+              -fdata-sections -ffunction-sections -nostdlib -static -no-pie \
+              -Wl,--gc-sections,--no-undefined,-e,_start \
+              "$cp_root/tests/usir_freestanding_linux.c" "$cp_root/source/usir.c" "$cp_root/source/x86_lift.c" \
+              "$cp_root/source/aarch64_emit.c" -o "usir-freestanding-$case"
+            nm -u "usir-freestanding-$case" > "undefined-$case.txt"
+            test ! -s "undefined-$case.txt"
+            LC_ALL=C readelf -lW "usir-freestanding-$case" > "program-$case.txt"
+            if grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]' "program-$case.txt"; then
+              echo 'Unexpected hosted ELF segment' >&2
+              exit 1
+            fi
+            status=0
+            "./usir-freestanding-$case" || status=$?
+            if [ "$case" = positive ]; then test "$status" -eq 0; else test "$status" -eq 86; fi
+            echo "freestanding core ($case): exit $status"
+          done
