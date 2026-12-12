@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "skrillex/x86_lift.h"
+#include "skrillex/aarch64_emit.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -65,6 +66,20 @@ static void check_lift_and_dispatch(void) {
                USIR_STATUS_OK);
         assert(mach.registers[0] == 42 && mach.registers[1] == 42 && mach.registers[2] == 99);
         assert(mach.next_pc == start + sizeof guest && mach.exited && !mach.exception);
+        SkrAarch64EmitResult emission;
+        uint8_t output[1024], repeat[1024];
+        memset(output, 0xa5, sizeof output);
+        assert(skr_aarch64_emit_machine(&program, NULL, 0, &emission) == SKR_AARCH64_EMIT_OK);
+        const size_t required = emission.code_size;
+        assert(required > 16 && required < sizeof output && required % 4 == 0);
+        assert(skr_aarch64_emit_machine(&program, output, required - 1, &emission) ==
+               SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
+        assert(emission.code_size == required);
+        for (size_t j = 0; j < sizeof output; ++j) assert(output[j] == 0xa5);
+        assert(skr_aarch64_emit_machine(&program, output, required, &emission) == SKR_AARCH64_EMIT_OK);
+        assert(emission.code_size == required && output[required] == 0xa5);
+        assert(skr_aarch64_emit_machine(&program, repeat, sizeof repeat, &emission) == SKR_AARCH64_EMIT_OK);
+        assert(emission.code_size == required && !memcmp(output, repeat, required));
     }
     usir_program_free(&program);
 }
@@ -102,7 +117,7 @@ int main(int argc, char **argv) {
     usir_program_free(&program);
     check_lift_and_dispatch();
     allocator_forbidden = 0;
-    puts("IA-32 lift and USIR dispatch: no allocator calls");
+    puts("IA-32 lift, USIR dispatch and AArch64 emission: no allocator calls");
     puts("USIR borrowed lifecycle: no allocator calls");
     return 0;
 }
