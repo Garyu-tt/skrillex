@@ -422,4 +422,49 @@ except ValueError as exc:
 else:
     raise AssertionError('oversized input with existing trailer accepted')
 
+# Only a failed exclusive output open should be diagnosed as an existing output.
+with tempfile.TemporaryDirectory() as tmp:
+    source, target = Path(tmp) / 'raw.bin', Path(tmp) / 'new.bin'
+    source.write_bytes(raw)
+    for phase in ('input open', 'output write', 'output close'):
+        failure = FileExistsError(phase + ' injected failure')
+        context = MagicMock()
+        context.__enter__.return_value.write.return_value = len(m.pack(raw))
+        if phase == 'output write':
+            context.__enter__.return_value.write.side_effect = failure
+        elif phase == 'output close':
+            context.__exit__.side_effect = failure
+        real_open = Path.open
+        def injected_open(path, mode, *args, **kwargs):
+            if path == target:
+                assert mode == 'xb'
+                return context
+            return real_open(path, mode, *args, **kwargs)
+        error = io.StringIO()
+        with patch.object(m.os, 'open', side_effect=failure if phase == 'input open' else os.open), \
+             patch.object(Path, 'open', injected_open), \
+             patch.object(sys, 'argv', [spec.origin, str(source), str(target)]), redirect_stderr(error):
+            try:
+                m.main()
+            except SystemExit as exc:
+                assert exc.code == 2 and str(failure) in error.getvalue(), error.getvalue()
+                assert 'output already exists' not in error.getvalue()
+            else:
+                raise AssertionError('injected failure accepted')
+        assert source.read_bytes() == raw and not target.exists()
+    target.write_bytes(b'recovery fixture')
+    error = io.StringIO()
+    with patch.object(sys, 'argv', [spec.origin, str(source), str(target)]), redirect_stderr(error):
+        try:
+            m.main()
+        except SystemExit as exc:
+            assert exc.code == 2 and 'output already exists' in error.getvalue()
+        else:
+            raise AssertionError('existing output accepted')
+    assert target.read_bytes() == b'recovery fixture'
+    target.unlink()
+    with patch.object(sys, 'argv', [spec.origin, str(source), str(target)]):
+        m.main()
+    assert target.read_bytes() == m.pack(raw) and source.read_bytes() == raw
+
 print("Exoboot launcher packaging: PASS")
