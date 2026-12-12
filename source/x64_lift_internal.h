@@ -93,6 +93,7 @@ typedef struct SkrX64SystemInstruction {
     uint8_t repeat; /* 0: none, 1: F3 REP/REPE, 2: F2 REPNE. */
     unsigned port_from_dx;
     unsigned operand16;
+    unsigned address32;
     unsigned incomplete;
 } SkrX64SystemInstruction;
 
