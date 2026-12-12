@@ -8,7 +8,12 @@ import tempfile
 
 
 def verify(forms):
-    by_id = {form["id"]: form for form in forms}
+    by_id = {}
+    for form in forms:
+        identity = form["id"]
+        if identity in by_id:
+            raise ValueError(f"duplicate form ID: {identity}")
+        by_id[identity] = form
     # Instruction head bytes and source immediates are independent of the
     # importer. Values exercise the high bytes so padding cannot hide a mismatch.
     with tempfile.TemporaryDirectory() as directory:
