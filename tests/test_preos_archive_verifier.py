@@ -68,6 +68,33 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_elf_identity_is_checked_in_both_archive_profiles(self):
+        # The outer and member digests are regenerated for every mutation.
+        changes = [(i, "<B", 0) for i in range(7)] + [
+            (4, "<B", 1), (5, "<B", 2), (6, "<B", 2),
+            (16, "<H", 2), (16, "<H", 3),
+            (18, "<H", 62), (18, "<H", 40),
+            (20, "<I", 0), (20, "<I", 2),
+            (24, "<Q", 1), (24, "<Q", 1 << 63),
+        ]
+        for closed in (False, True):
+            for offset, fmt, value in changes:
+                with self.subTest(closed=closed, offset=offset, value=value):
+                    obj = elf_fixture(with_symbols=closed)
+                    struct.pack_into(fmt, obj, offset, value)
+                    archive, _ = fixture(closed=closed, object_override=obj)
+                    with self.assertRaisesRegex(ValueError, "expected an AArch64 ELF64 relocatable"):
+                        verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=closed)
+            for size in (0, 6, 16, 31, 63):
+                with self.subTest(closed=closed, size=size):
+                    obj = elf_fixture(with_symbols=closed)[:size]
+                    archive, _ = fixture(closed=closed, object_override=obj)
+                    with self.assertRaisesRegex(ValueError, "expected an AArch64 ELF64 relocatable"):
+                        verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=closed)
+            archive, digest = fixture(closed=closed)
+            self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                    built_commit=BUILT, closed=closed), digest)
+
     def test_aarch64_elf_flags_must_be_zero_in_both_profiles(self):
         for closed in (False, True):
             for flags in (0, 1, 0x80000000, 0xffffffff):
