@@ -869,12 +869,28 @@ done:
     return status;
 }
 
-UsirStatus usir_execute(const UsirProgram *program, UsirMachine *machine,
-                        uint64_t *return_value) {
+static UsirStatus validate_scalar_execution(const UsirProgram *program,
+                                            const UsirMachine *machine) {
     UsirStatus status = usir_validate(program, NULL, 0);
     if (status != USIR_STATUS_OK) return status;
     if (!machine) return USIR_STATUS_INVALID_PROGRAM;
-    status = validate_executable(program);
+    return validate_executable(program);
+}
+
+UsirStatus usir_execute_with_scratch(const UsirProgram *program, UsirMachine *machine,
+                                     uint64_t *return_value, uint64_t *scratch,
+                                     size_t scratch_count) {
+    UsirStatus status = validate_scalar_execution(program, machine);
+    if (status != USIR_STATUS_OK) return status;
+    if (!scratch) return USIR_STATUS_INVALID_PROGRAM;
+    if (program->value_count >= scratch_count)
+        return USIR_STATUS_OUT_OF_MEMORY;
+    return execute_scalar(program, machine, return_value, scratch);
+}
+
+UsirStatus usir_execute(const UsirProgram *program, UsirMachine *machine,
+                        uint64_t *return_value) {
+    UsirStatus status = validate_scalar_execution(program, machine);
     if (status != USIR_STATUS_OK) return status;
 
     const size_t count = program->value_count + 1;
