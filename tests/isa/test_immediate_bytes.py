@@ -113,3 +113,30 @@ class ImmediateOracleTests(unittest.TestCase):
                                      (["as"] if failing_tool == "as" else ["as", "objcopy"]))
                     self.assertEqual(len(output.getvalue().splitlines()), case - 1)
                     self.assertTrue(all(not path.parent.exists() for path in paths))
+
+    @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
+    def test_all_operand_sizes_are_checked_before_assembly(self):
+        # EXTRQ is assembled only in 32/64-bit modes by this fixture.
+        # Its otherwise-unused 16-bit width must still obey the catalog contract.
+        changes = (
+            lambda widths: widths.pop("16"),
+            lambda widths: widths.update({"128": 8}),
+            lambda widths: widths.update({"16": True}),
+            lambda widths: widths.update({"16": 8.0}),
+            lambda widths: widths.update({"16": 9}),
+            lambda widths: widths.update({"16": None}),
+        )
+        for change in changes:
+            with self.subTest(change=change):
+                forms = fixture()
+                widths = forms[2]["patterns"][0]["explicit_immediate_reads"][0]["bits_by_operand_size"]
+                change(widths)
+                with patch("check_immediate_bytes.subprocess.run") as run:
+                    with contextlib.redirect_stdout(io.StringIO()) as output:
+                        with self.assertRaisesRegex(ValueError, "invalid encoded immediate width"):
+                            verify(forms)
+                    run.assert_not_called()
+                    self.assertEqual(output.getvalue(), "")
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            verify(fixture())
+        self.assertEqual(len(output.getvalue().splitlines()), 28)
