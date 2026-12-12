@@ -129,6 +129,28 @@ class VerifyPreOSArchive(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "undefined symbol"):
             _verify_closed_symbols(obj)
 
+    def test_closed_requires_bounded_symbol_strings(self):
+        for case in ("offset", "size", "empty", "first", "last", "name"):
+            with self.subTest(case=case):
+                obj = elf_fixture(with_symbols=True)
+                shoff, = struct.unpack_from("<Q", obj, 40)
+                str_offset, str_size = struct.unpack_from("<QQ", obj, shoff + 128 + 24)
+                sym_offset, = struct.unpack_from("<Q", obj, shoff + 192 + 24)
+                if case == "offset":
+                    struct.pack_into("<Q", obj, shoff + 128 + 24, len(obj) + 1)
+                elif case == "size":
+                    struct.pack_into("<Q", obj, shoff + 128 + 32, len(obj))
+                elif case == "empty":
+                    struct.pack_into("<Q", obj, shoff + 128 + 32, 0)
+                elif case == "first":
+                    obj[str_offset] = 1
+                elif case == "last":
+                    obj[str_offset + str_size - 1] = 1
+                else:
+                    struct.pack_into("<I", obj, sym_offset + 24, str_size)
+                with self.assertRaisesRegex(ValueError, "string table"):
+                    _verify_closed_symbols(obj)
+
     def test_closed_requires_closed_core_marker(self):
         archive, _ = fixture(closed=True, core="amd64-only")
         with self.assertRaisesRegex(ValueError, "unexpected build metadata: CORE"):
