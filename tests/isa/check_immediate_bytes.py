@@ -28,6 +28,14 @@ def verify(forms):
         if identity in by_id:
             raise ValueError("duplicate catalog form ID")
         by_id[identity] = form
+    # Required oracle fixtures must be present before pattern validation.
+    for identity in ("xed:ddb3af822c76b8b42791b6e0", "xed:f2dfcdd356a9c8ae6853a054",
+                     "xed:3eca9bc104bb2460c15e4586", "xed:ebf56a9239ada55dd87525e9",
+                     "xed:42e563b4bc23173c0de8b984", "xed:09604643ad8f89f0062cf2df"):
+        if identity not in by_id:
+            raise ValueError(f"{identity}: missing required form")
+        if "patterns" not in by_id[identity]:
+            raise ValueError(f"{identity}: missing required patterns")
     # Non-SSE4a fixtures each represent exactly one alternative. Do not let
     # opcode selection silently discard unexpected alternatives in these forms.
     for identity in ("xed:ddb3af822c76b8b42791b6e0", "xed:f2dfcdd356a9c8ae6853a054",
