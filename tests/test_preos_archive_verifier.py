@@ -434,6 +434,41 @@ class VerifyPreOSArchive(unittest.TestCase):
                     else:
                         _verify_closed_symbols(obj)
 
+    def test_closed_checks_every_symbol_across_binding_boundary(self):
+        # Null, two locals, one global and one weak symbol. A fault in a
+        # later entry must not be hidden by earlier valid entries.
+        obj = elf_fixture(with_symbols=True)
+        shoff, = struct.unpack_from("<Q", obj, 40)
+        symoff, = struct.unpack_from("<Q", obj, shoff + 192 + 24)
+        str_size, = struct.unpack_from("<Q", obj, shoff + 128 + 32)
+        bindings = (0, 0, 1, 2)
+        symbols = b"".join(struct.pack("<IBBHQQ", 1, binding << 4 | 1, 0, 1, 0, 4)
+                           for binding in bindings)
+        obj[symoff + 24:shoff] = symbols
+        shoff = symoff + 24 + len(symbols)
+        struct.pack_into("<Q", obj, 40, shoff)
+        struct.pack_into("<Q", obj, shoff + 192 + 32, 24 + len(symbols))
+        struct.pack_into("<I", obj, shoff + 192 + 44, 3)
+        _verify_closed_symbols(obj)
+        for index, binding in enumerate(bindings, 1):
+            pos = symoff + index * 24
+            cases = (("<I", 0, str_size, "symbol name outside"),
+                     ("<B", 4, 0x11 if binding == 0 else 1, "symbol binding boundary"),
+                     ("<H", 6, 0, "undefined symbol"),
+                     ("<H", 6, 4, "unsupported symbol section index"),
+                     ("<Q", 8, 5, "symbol extent"),
+                     ("<Q", 16, 5, "symbol extent"))
+            for fmt, delta, value, reason in cases:
+                with self.subTest(index=index, reason=reason, delta=delta):
+                    bad = bytearray(obj)
+                    struct.pack_into(fmt, bad, pos + delta, value)
+                    with self.assertRaisesRegex(ValueError, reason):
+                        _verify_closed_symbols(bad)
+                    # Restoring only the mutated bytes restores acceptance.
+                    width = struct.calcsize(fmt)
+                    bad[pos + delta:pos + delta + width] = obj[pos + delta:pos + delta + width]
+                    _verify_closed_symbols(bad)
+
     def test_closed_requires_closed_core_marker(self):
         archive, _ = fixture(closed=True, core="amd64-only")
         with self.assertRaisesRegex(ValueError, "unexpected build metadata: CORE"):
