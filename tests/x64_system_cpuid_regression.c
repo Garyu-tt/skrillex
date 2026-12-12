@@ -449,6 +449,43 @@ static void verify_sidt_bases(Fixture *fixture, SkrX64RunMode mode) {
     }
 }
 
+
+/* Both RIP-relative forms target DATA_VA + 129 from CODE_VA + 64.
+ * The indexed form uses REX.X with R12 (not the no-index sentinel),
+ * REX.B with R11, scale 4 and a negative displacement. */
+static void verify_sidt_addressing(Fixture *fixture, SkrX64RunMode mode) {
+    static const struct {
+        uint8_t code[8];
+        unsigned length;
+    } cases[] = {
+        {{0x0f, 0x01, 0x0d, 0x3a, 0x20, 0, 0}, 7},
+        {{0x43, 0x0f, 0x01, 0x4c, 0xa3, 0xe0}, 6},
+        {{0x41, 0x0f, 0x01, 0x0d, 0x39, 0x20, 0, 0}, 8}
+    };
+    const uint8_t expected[] = {0xa5, 0x56, 0x34, 0x9a, 0x78, 0x56, 0x34,
+                                0x12, 0x80, 0xff, 0xff, 0xa5};
+    write64(&fixture->machine, leaf_address(DATA_VA), GDT_PA | PTE_PRESENT | PTE_WRITE | PTE_USER);
+    for (unsigned cpl = 0; cpl <= 3; cpl += 3) {
+        for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+            memcpy(fixture->code + LOCKED_CPUID, cases[i].code, cases[i].length);
+            SkrX64SystemState state = initial_state(cpl, LOCKED_CPUID);
+            state.idtr_loaded = 1;
+            state.idtr_base = UINT64_C(0xffff80123456789a);
+            state.idtr_limit = 0x3456;
+            state.registers[11] = DATA_VA + 129;
+            state.registers[12] = 8;
+            const SkrX64SystemState before = state;
+            SkrX64RunResult result;
+            memset(fixture->gdt + 128, 0xa5, sizeof expected);
+            assert(run(fixture, &full_paging, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+            assert(result.instructions == 1 && state.rip == before.rip + cases[i].length);
+            assert(!memcmp(fixture->gdt + 128, expected, sizeof expected));
+            assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+            verify_control_state(&before, &state);
+        }
+    }
+}
+
 static void verify_all(SkrX64RunMode mode) {
     Fixture fixture;
     init_fixture(&fixture);
@@ -461,6 +498,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_public_and_encoding_boundaries(&fixture, mode);
     verify_implicit_prefixes(&fixture, mode);
     verify_sidt_bases(&fixture, mode);
+    verify_sidt_addressing(&fixture, mode);
 }
 
 int main(void) {
