@@ -143,6 +143,32 @@ jobs:
           if [[ "$EXPECTED_ARCH" == aarch64 ]]; then
             grep -Fxq 'EXOBOOT_NATIVE_AND_SKRILLEX_WITNESS_LINKED=1' "$out/witness-link-smoke.txt"
           fi
+          # A failed nm with empty stdout is not proof of an empty symbol list.
+          fault_dir=$(mktemp -d)
+          trap 'rm -rf -- "$fault_dir"' EXIT
+          export REAL_NM=$(command -v nm)
+          cat > "$fault_dir/nm" <<'WRAP'
+          #!/bin/bash
+          if [[ "$1" == -u ]]; then
+            case "$NM_FAULT:${2##*/}" in
+              input:skrillex-preos-p0-witness.o|linked:layout-check-NOT-FIRMWARE.elf|native:p0-native-return.o) exit 19 ;;
+            esac
+          fi
+          exec "$REAL_NM" "$@"
+          WRAP
+          chmod +x "$fault_dir/nm"
+          faults=(input linked)
+          if [[ "$EXPECTED_ARCH" == aarch64 ]]; then faults+=(native); fi
+          for fault in "${faults[@]}"; do
+            status=0
+            NM_FAULT="$fault" PATH="$fault_dir:$PATH" bash tests/check_p0_witness_link.sh "$EXPECTED_ARCH" "$out/skrillex-preos-p0-witness.o" "${native[@]}" > "$fault_dir/result.log" 2>&1 || status=$?
+            test "$status" -eq 19
+            if grep -Eq 'EXOBOOT_NATIVE_AND_SKRILLEX_WITNESS_LINKED=1|P0 synthetic relocation closure \(no launch\): PASS' "$fault_dir/result.log"; then
+              echo "Unexpected success receipt after nm failure: $fault" >&2
+              exit 1
+            fi
+            printf 'P0 nm failure refused: %s\n' "$fault"
+          done
       - name: Exercise optimized native boundary checks under UBSan
         shell: bash
         run: |
