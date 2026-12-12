@@ -240,3 +240,44 @@ class MoffsOracleTests(unittest.TestCase):
                 self.assertEqual(len(paths), 1)
                 self.assertFalse(next(iter(paths)).exists())
         verify(forms())
+
+    def test_oversized_assembler_output_is_read_with_a_bound(self):
+        import subprocess
+        from pathlib import Path
+        real_run, real_open = subprocess.run, Path.open
+        for size in (32, 33, 8 * 1024 * 1024):
+            with self.subTest(size=size):
+                commands, reads = [], []
+
+                def run(args, **kwargs):
+                    commands.append(args[0])
+                    result = real_run(args, **kwargs)
+                    if args[0] == "objcopy":
+                        with real_open(Path(args[-1]), "r+b") as stream:
+                            stream.truncate(size)
+                    return result
+
+                def open_checked(path, *args, **kwargs):
+                    stream = real_open(path, *args, **kwargs)
+                    if path.name != "case.bin" or (args[0] if args else kwargs.get("mode")) != "rb":
+                        return stream
+                    read = stream.read
+
+                    def bounded_read(n=-1):
+                        self.assertGreater(n, 0, "unbounded assembler output read")
+                        self.assertLessEqual(n, 32)
+                        reads.append(n)
+                        return read(n)
+
+                    stream.read = bounded_read
+                    return stream
+
+                with patch("check_moffs_bytes.subprocess.run", side_effect=run), \
+                     patch.object(Path, "open", autospec=True, side_effect=open_checked):
+                    with self.assertRaises(ValueError) as caught:
+                        verify(forms())
+                preview = "a037a1" + "00" * 29 + ("..." if size > 32 else "")
+                self.assertIn(f"expected a037a1; got {preview} ({size} bytes)", str(caught.exception))
+                self.assertEqual(commands, ["as", "objcopy"])
+                self.assertEqual(reads, [32])
+        verify(forms())
