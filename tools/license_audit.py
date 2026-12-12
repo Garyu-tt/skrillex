@@ -13,6 +13,9 @@ NOTICE = re.compile(r"(?im)^.*(?:copyright\b|\(c\)\s*\d{4}).*$")
 def git(*args):
     return subprocess.check_output(["git", "--no-replace-objects", *args])
 
+class IncompleteHistoryError(ValueError):
+    pass
+
 def audit(ref):
     # ls-tree and log pathspecs are relative to Git's working directory.
     # --show-cdup is empty at the root and in bare repositories.
@@ -20,6 +23,10 @@ def audit(ref):
 
     def repo_git(*args):
         return git("-C", root, *args)
+
+    # A shallow boundary silently truncates per-file author history.
+    if repo_git("rev-parse", "--is-shallow-repository").strip() != b"false":
+        raise IncompleteHistoryError("shallow repository: fetch complete history before auditing")
 
     commit = repo_git("rev-parse", "--verify", ref + "^{commit}").decode().strip()
     raw = repo_git("ls-tree", "-r", "-z", commit)
@@ -59,7 +66,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ref", default="HEAD")
     args = parser.parse_args()
-    print(json.dumps(audit(args.ref), ensure_ascii=True, indent=2))
+    try:
+        report = audit(args.ref)
+    except IncompleteHistoryError as error:
+        parser.error(str(error))
+    print(json.dumps(report, ensure_ascii=True, indent=2))
 
 if __name__ == "__main__":
     main()
