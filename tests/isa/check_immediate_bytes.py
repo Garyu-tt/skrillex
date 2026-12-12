@@ -60,6 +60,15 @@ def verify(forms):
             reads = pattern.get("explicit_immediate_reads")
             if not isinstance(reads, list) or any(not isinstance(read, dict) for read in reads):
                 raise ValueError(f"{identity}: invalid immediate read records")
+            # Each selected alternative has a fixed number of wire-order immediates.
+            if len(by_id[identity]["patterns"]) == 2:
+                count = 2 if "0X78" in pattern["literal_bytes"] else 0
+            else:
+                count = 2 if identity == "xed:ddb3af822c76b8b42791b6e0" else 1
+            slots = [read.get("slot") for read in reads]
+            if (any(type(slot) is not int for slot in slots)
+                    or slots != list(range(count))):
+                raise ValueError(f"{identity}: wrong immediate slots")
     # Instruction head bytes and source immediates are independent of the
     # importer. Values exercise the high bytes so padding cannot hide a mismatch.
     with tempfile.TemporaryDirectory() as directory:
