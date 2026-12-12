@@ -2279,7 +2279,7 @@ static void verify_x87_address32(SkrX64RunMode mode) {
     map_page_table_path(&fixture.machine, (uint32_t)STACK_VA1);
     for (unsigned store = 0; store < 2; ++store) {
         for (unsigned segment = 0; segment < 3; ++segment) {
-            for (unsigned form = 0; form < 3; ++form) {
+            for (unsigned form = 0; form < 4; ++form) {
                 const uint64_t rip = CODE_VA + X87_INIT;
                 SkrX64SystemState state = initial_state(rip, STACK_VA1, 3);
                 state.x87 = (SkrX64X87Environment){.status = 0x2345, .control = 0x077f,
@@ -2291,12 +2291,16 @@ static void verify_x87_address32(SkrX64RunMode mode) {
                 if (segment) code[n++] = segment == 1 ? 0x64 : 0x65;
                 code[n++] = 0x67;
                 if (form == 0) code[n++] = 0x43; /* REX.XB */
+                if (form == 3) code[n++] = 0x41; /* REX.B */
                 code[n++] = store ? 0xdd : 0xd9;
                 if (form == 0) {
                     code[n++] = 0x7c; code[n++] = 0x88; code[n++] = 8;
                     /* [r8d + r9d*4 + 8] wraps to the target offset. */
                     state.registers[8] = UINT64_C(0x87654321fffffff0);
                     state.registers[9] = UINT64_C(0x1234567800000002) + (uint32_t)STACK_VA1 / 4;
+                } else if (form == 3) {
+                    code[n++] = 0x7d; code[n++] = 0xf8; /* [r13d - 8] */
+                    state.registers[13] = UINT64_C(0x8765432100000000) | ((uint32_t)STACK_VA1 + 8u);
                 } else {
                     uint32_t disp = (uint32_t)STACK_VA1;
                     if (form == 1) {
@@ -2312,10 +2316,15 @@ static void verify_x87_address32(SkrX64RunMode mode) {
                 memcpy(fixture.stack[1], expected, sizeof expected);
                 expected[segment * 4] = store ? 0x45 : 0x7f;
                 expected[segment * 4 + 1] = store ? 0x23 : 0x07;
+                const SkrX64SystemState before = state;
                 SkrX64RunResult result;
                 assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
                 assert(result.instructions == 1 && state.rip == rip + n);
                 assert(!memcmp(fixture.stack[1], expected, sizeof expected));
+                assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+                assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
+                assert(state.x87.status == before.x87.status && state.x87.control == before.x87.control);
+                assert(state.x87.tag == before.x87.tag && state.x87.initialized == before.x87.initialized);
             }
         }
     }
