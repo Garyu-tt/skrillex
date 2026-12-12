@@ -117,4 +117,5 @@ jobs:
             ${{ runner.temp }}/exoboot-paired-host/result.log
             ${{ runner.temp }}/exoboot-paired-host/freestanding-result.log
             ${{ runner.temp }}/exoboot-paired-host/witness-elf.txt
+            ${{ runner.temp }}/exoboot-paired-host/skrillex-preos-p0-witness.o
           if-no-files-found: error
