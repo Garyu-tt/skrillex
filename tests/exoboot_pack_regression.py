@@ -461,4 +461,42 @@ with tempfile.TemporaryDirectory() as d:
             raise AssertionError("existing output was accepted")
     assert source.read_bytes() == raw and fresh.read_bytes() == b"existing output"
 
+
+# Integrate the bounded descriptor-size contract from 89b4a0e and be19d36.
+# In addition to actual growth/shrink, reject a short read with stable metadata.
+with tempfile.TemporaryDirectory() as tmp:
+    source, target, recovery = (Path(tmp) / name for name in ('raw.bin', 'new.bin', 'existing.bin'))
+    recovery.write_bytes(b'recovery fixture')
+    real_fstat, real_close = os.fstat, os.close
+    for replacement in (raw[:8], raw + b'extra', None):
+        for output in (target, recovery):
+            source.write_bytes(raw)
+            calls = []
+            def changed_fstat(fd):
+                result = real_fstat(fd)
+                if not calls and replacement is not None:
+                    source.write_bytes(replacement)
+                calls.append(fd)
+                return result
+            reader = MagicMock()
+            reader.__enter__.return_value.read.return_value = raw[:8]
+            err = io.StringIO()
+            from contextlib import nullcontext
+            inject = patch.object(m.os, 'fdopen', return_value=reader) if replacement is None else nullcontext()
+            with inject, patch.object(m.os, 'fstat', changed_fstat), patch.object(m.os, 'close', wraps=real_close) as close, \
+                 patch.object(sys, 'argv', [spec.origin, str(source), str(output)]), redirect_stderr(err):
+                try:
+                    m.main()
+                except SystemExit as exc:
+                    assert exc.code == 2 and 'input size changed' in err.getvalue(), err.getvalue()
+                else:
+                    raise AssertionError('changed or incomplete input accepted')
+                close.assert_called_once_with(calls[0])
+            assert source.read_bytes() == (raw if replacement is None else replacement)
+            assert not target.exists() and recovery.read_bytes() == b'recovery fixture'
+    source.write_bytes(raw)
+    with patch.object(sys, 'argv', [spec.origin, str(source), str(target)]):
+        m.main()
+    assert target.read_bytes() == m.pack(raw)
+
 print("Exoboot launcher packaging: PASS")
