@@ -159,4 +159,45 @@ with tempfile.TemporaryDirectory() as tmp:
                 raise AssertionError("descriptor mismatch accepted")
             close.assert_called_once()
         assert source.read_bytes() == raw and not target.exists()
+
+# Failures after os.open must close the real input descriptor exactly once,
+# without opening an output; retry must succeed with the same source.
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    source, target, fresh = root / 'raw.bin', root / 'existing.bin', root / 'fresh.bin'
+    source.write_bytes(raw)
+    target.write_bytes(b'recovery fixture')
+    real_close = os.close
+    for output in (target, fresh):
+        for stage in ('fstat', 'fdopen', 'read'):
+            context = MagicMock()
+            context.__enter__.return_value.read.side_effect = OSError('injected read failure')
+            error = io.StringIO()
+            with patch.object(m.os, 'close', wraps=real_close) as close, \
+                 patch.object(sys, 'argv', [spec.origin, str(source), str(output)]), redirect_stderr(error):
+                name = 'fdopen' if stage == 'read' else stage
+                kwargs = {'return_value': context} if stage == 'read' else {'side_effect': OSError('injected ' + stage + ' failure')}
+                with patch.object(m.os, name, **kwargs) as failing:
+                    try:
+                        m.main()
+                    except SystemExit as exc:
+                        assert exc.code == 2 and 'injected ' + stage + ' failure' in error.getvalue()
+                    else:
+                        raise AssertionError('input failure reported success')
+                    failing.assert_called_once()
+                    if stage == 'read':
+                        context.__exit__.assert_called_once()
+                close.assert_called_once()
+                fd = close.call_args.args[0]
+                try:
+                    os.fstat(fd)
+                except OSError as exc:
+                    assert exc.errno == __import__("errno").EBADF
+                else:
+                    raise AssertionError('input descriptor leaked')
+            assert source.read_bytes() == raw and target.read_bytes() == b'recovery fixture' and not fresh.exists()
+    with patch.object(sys, 'argv', [spec.origin, str(source), str(fresh)]):
+        m.main()
+    assert fresh.read_bytes() == m.pack(raw)
+
 print("Exoboot launcher packaging: PASS")
