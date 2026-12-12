@@ -195,6 +195,28 @@ class VerifyPreOSArchive(unittest.TestCase):
                 else:
                     _verify_closed_symbols(obj)
 
+    def test_closed_symbol_requires_bounded_file_backed_section(self):
+        for case in ("offset", "end", "header", "empty-at-eof", "nobits", "valid"):
+            with self.subTest(case=case):
+                obj = elf_fixture(with_symbols=True)
+                shoff, = struct.unpack_from("<Q", obj, 40)
+                start, size = {
+                    "offset": (len(obj) + 1, 1),
+                    "end": (len(obj) - 1, 2),
+                    "header": (63, 1),
+                    "empty-at-eof": (len(obj), 0),
+                    "nobits": (len(obj), len(obj) + 1),
+                    "valid": (64, 4),
+                }[case]
+                struct.pack_into("<QQ", obj, shoff + 64 + 24, start, size)
+                if case == "nobits":
+                    struct.pack_into("<I", obj, shoff + 64 + 4, 8)
+                if case in ("offset", "end", "header"):
+                    with self.assertRaisesRegex(ValueError, "referenced section bounds"):
+                        _verify_closed_symbols(obj)
+                else:
+                    _verify_closed_symbols(obj)
+
     def test_closed_requires_closed_core_marker(self):
         archive, _ = fixture(closed=True, core="amd64-only")
         with self.assertRaisesRegex(ValueError, "unexpected build metadata: CORE"):
