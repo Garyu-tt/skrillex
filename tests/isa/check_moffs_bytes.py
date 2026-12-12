@@ -7,6 +7,24 @@ import sys
 import tempfile
 
 
+def check_data_operands(form, opcode):
+    store = opcode in (0xa2, 0xa3)
+    byte_operand = opcode in (0xa0, 0xa2)
+    memory = ("MEM0", "MEM0", "w" if store else "r", "b" if byte_operand else "v")
+    accumulator = ("REG0", "XED_REG_AL" if byte_operand else "OrAX()",
+                   "r" if store else "w", "IMPL")
+    expected = (memory, accumulator) if store else (accumulator, memory)
+    if not form["operands"]:
+        raise ValueError(f"{form['id']}: missing moffs operands")
+    for layout in form["operands"]:
+        primary = [item for item in layout["items"] if item["slot"] in ("MEM0", "REG0")]
+        if len(primary) != 2 or any(
+                (item["slot"], item["expression"], item["access"]) != spec[:3]
+                or item["qualifiers"] != [spec[2], spec[3]]
+                for item, spec in zip(primary, expected)):
+            raise ValueError(f"{form['id']}: incorrect moffs data operands")
+
+
 def verify(forms):
     offsets = {}
     identities = set()
@@ -17,6 +35,8 @@ def verify(forms):
         identities.add(identity)
         for pattern in form["patterns"]:
             widths = pattern["moffs_bits_by_address_size"]
+            if ("MEMDISPv()" in pattern["tokens"]) != (widths is not None):
+                raise ValueError(f"{form['id']}: moffs token/width mismatch")
             if widths is None:
                 continue
             literals = pattern["literal_bytes"]
@@ -29,6 +49,7 @@ def verify(forms):
             if (not isinstance(widths, dict) or set(widths) != {"16", "32", "64"}
                     or any(type(widths[k]) is not int or widths[k] != int(k) for k in widths)):
                 raise ValueError(f"{form['id']}: invalid moffs address widths")
+            check_data_operands(form, key)
             offsets[key] = (form["id"], widths)
     if set(offsets) != set(range(0xa0, 0xa4)):
         raise ValueError("expected MOV moffs opcodes A0 through A3")
