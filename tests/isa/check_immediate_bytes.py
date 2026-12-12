@@ -106,6 +106,12 @@ def verify(forms):
             expected = bytes.fromhex(head) + b"".join(
                 encode_immediate(value, r, bits)
                 for r, value in zip(reads, values))
+            # SSE4a 0F 78 always carries two byte immediates. The 16-bit
+            # width map is not exercised by the assembler cases above.
+            if identity in ("xed:42e563b4bc23173c0de8b984", "xed:09604643ad8f89f0062cf2df"):
+                if any(width != 8 for read in reads
+                       for width in read["bits_by_operand_size"].values()):
+                    raise ValueError(f"{asm}: invalid SSE4a immediate width")
             prepared.append((mode, asm, identity, expected))
     with tempfile.TemporaryDirectory() as directory:
         obj, raw = (Path(directory) / name for name in ("fixture.o", "fixture.bin"))
