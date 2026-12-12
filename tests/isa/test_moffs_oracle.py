@@ -143,3 +143,40 @@ class MoffsOracleTests(unittest.TestCase):
             pattern["literal_bytes"] = [pattern["literal_bytes"][0].upper()]
             pattern["tokens"][0] = "0x" + pattern["tokens"][0][2:].upper()
         verify(catalog)
+
+    def test_assembler_failures_and_corrupted_output_never_pass(self):
+        from contextlib import redirect_stdout
+        import io
+        from pathlib import Path
+        import subprocess
+
+        real_run = subprocess.run
+        # Fail after one complete case to exercise rejection of stale artifacts.
+        for fault in ("as", "objcopy", "short", "extra", "wrong"):
+            with self.subTest(fault=fault):
+                calls = []
+                paths = []
+                def run(args, **kwargs):
+                    calls.append(args[0])
+                    if args[0] == "as":
+                        paths.append(Path(args[3]).parent)
+                    if len(calls) > 2 and args[0] == fault:
+                        raise subprocess.CalledProcessError(1, args)
+                    result = real_run(args, **kwargs)
+                    if len(calls) == 4 and fault in ("short", "extra", "wrong"):
+                        raw = Path(args[-1])
+                        data = raw.read_bytes()
+                        raw.write_bytes(data[:-1] if fault == "short" else
+                                        data + b"\0" if fault == "extra" else
+                                        bytes([data[0] ^ 1]) + data[1:])
+                    return result
+                out = io.StringIO()
+                with patch("check_moffs_bytes.subprocess.run", side_effect=run), redirect_stdout(out):
+                    with self.assertRaises(subprocess.CalledProcessError if fault in ("as", "objcopy") else ValueError):
+                        verify(forms())
+                self.assertEqual(calls, ["as", "objcopy", "as"] + ([] if fault == "as" else ["objcopy"]))
+                self.assertEqual(out.getvalue(), "")
+                self.assertTrue(paths)
+                self.assertTrue(all(not path.exists() for path in paths))
+        # A fresh invocation must work after all failed ones.
+        verify(forms())
