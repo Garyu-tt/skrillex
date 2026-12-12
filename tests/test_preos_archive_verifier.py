@@ -68,6 +68,50 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_both_profiles_require_unique_and_correct_build_metadata(self):
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()
+                         if name != "SHA256SUMS"}
+            records = files["BUILD_INFO.txt"].decode("utf-8").splitlines()
+
+            def repack(lines):
+                payloads = dict(files)
+                payloads["BUILD_INFO.txt"] = ("\n".join(lines) + "\n").encode("utf-8")
+                payloads["SHA256SUMS"] = "".join(
+                    f"{sha256(data)}  {name}\n" for name, data in sorted(payloads.items())
+                ).encode("ascii")
+                stream = io.BytesIO()
+                with zipfile.ZipFile(stream, "w") as bundle:
+                    for name, data in payloads.items():
+                        bundle.writestr(name, data)
+                return stream.getvalue()
+
+            for lines in (records, list(reversed(records)), records + ["EXTRA=diagnostic"]):
+                archive = repack(lines)
+                self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                        built_commit=BUILT, closed=closed), digest)
+            for index, record in enumerate(records):
+                key, _, _ = record.partition("=")
+                others = records[:index] + records[index + 1:]
+                missing = "invalid" if key == "BUILT_COMMIT" else "unexpected"
+                wrong = HEAD if key == "BUILT_COMMIT" else "wrong"
+                for case, lines, error in (
+                    ("missing", others, f"{missing} build metadata: {key}"),
+                    ("duplicate", records + [record], "invalid or duplicate build metadata"),
+                    ("wrong value", others + [key + "=" + wrong], f"unexpected build metadata: {key}"),
+                ):
+                    with self.subTest(closed=closed, key=key, case=case):
+                        archive = repack(lines)
+                        with self.assertRaisesRegex(ValueError, error):
+                            verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=closed)
+            for malformed in ("", "NO_EQUALS", "bad-key=value", "lowercase=value"):
+                with self.subTest(closed=closed, malformed=malformed):
+                    archive = repack(records + [malformed])
+                    with self.assertRaisesRegex(ValueError, "invalid or duplicate build metadata"):
+                        verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=closed)
+
     def test_both_profiles_reject_explicit_nonregular_zip_members(self):
         import stat
 
