@@ -47,10 +47,12 @@ def audit(ref):
                 record["binary"] = True
             # --follow is intentionally per file, not a substitute for
             # auditing copied code or historical license grants.
-            authors = repo_git("--literal-pathspecs", "log", "--follow", "--format=%aN <%aE>",
+            authors = repo_git("--literal-pathspecs", "log", "--follow", "-z", "--format=%aN <%aE>",
                           commit, "--", path)
-            record["git_authors"] = sorted(set(authors.decode(
-                "utf-8", "replace").splitlines()))
+            # NUL is Git's record terminator; Unicode line separators may
+            # legitimately be part of an author's name.
+            record["git_authors"] = sorted({entry.decode("utf-8", "replace")
+                                             for entry in authors.split(b"\0") if entry})
         result.append(record)
     return {"revision": commit, "files": result,
             "warning": "Git metadata and SPDX strings do not establish copyright ownership."}
