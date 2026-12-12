@@ -60,7 +60,7 @@ jobs:
           - runner: ubuntu-24.04-arm
             arch: aarch64
     env:
-      EXOBOOT_SHA: 6de78e42b935c915af92a644d0fcaa3c82e6d8e1
+      EXOBOOT_SHA: 406b93a3c81f56f0bdd764afcbd588cc603716cc
       EXPECTED_ARCH: ${{ matrix.arch }}
       SKRILLEX_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
@@ -120,12 +120,19 @@ jobs:
           grep -Eq 'Entry point address:[[:space:]]+0x0$' "$out/witness-elf.txt"
           arm_control=()
           if [[ "$EXPECTED_ARCH" == aarch64 ]]; then
-            arm_control+=(_exoboot/exoboot/arch/aarch64/p0_native_return.S)
+            arm_control+=(_exoboot/exoboot/arch/aarch64/p0_native_return.S
+                          _exoboot/tests/exoboot_p0_alternate_stack.S)
           fi
           cc "${opts[@]}" -DSKR_P0_PAIRED_LAYOUT -I_exoboot/exoboot/core -no-pie \
             tests/exoboot_p0_witness_linux.c source/native_code.c "${arm_control[@]}" \
             "$out/skrillex-preos-p0-witness.o" -o "$out/p0-witness-NOT-FIRMWARE"
           "$out/p0-witness-NOT-FIRMWARE" | tee "$out/freestanding-result.log"
+          if [[ "$EXPECTED_ARCH" == aarch64 ]]; then
+            grep -Fxq 'Paired P0: guarded Linux stack returned before AMD64 dispatch' "$out/freestanding-result.log"
+            grep -Fxq 'Paired P0: native return then translated AMD64 succeeded with Linux-owned workspace' "$out/freestanding-result.log"
+          elif grep -Fq 'guarded Linux stack returned' "$out/freestanding-result.log"; then
+            exit 1
+          fi
           grep -Fxq 'Paired P0 V2 call storage: PASS (Linux-owned workspace, receipt and context)' "$out/freestanding-result.log"
           grep -Fxq 'Paired P0 return snapshot: PASS (stable host fixture, no ownership claim)' "$out/freestanding-result.log"
           {
