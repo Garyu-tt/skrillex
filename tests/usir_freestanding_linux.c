@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Linux process exit is only a CI witness; this is not a firmware entry. */
 #include "skrillex/aarch64_emit.h"
+#ifdef SKR_FREESTANDING_EXOBOOT_FIXTURE
+#include "skrillex/exoboot_handoff.h"
+#endif
 #include "skrillex/x86_lift.h"
 #include <asm/unistd.h>
 #include <stdlib.h>
@@ -49,7 +52,44 @@ void *memcpy(void *restrict out, const void *restrict in, size_t bytes) {
     return out;
 }
 
+#ifdef SKR_FREESTANDING_EXOBOOT_FIXTURE
+int memcmp(const void *left, const void *right, size_t size) {
+    const unsigned char *a = left, *b = right;
+    for (size_t i = 0; i < size; ++i)
+        if (a[i] != b[i]) return (int)a[i] - (int)b[i];
+    return 0;
+}
+
+/* Admit only the synthetic machine in this host test. The V1 slot is not
+ * authentication, a firmware policy decision, or a request to open a file. */
+static int check_fixture_machine(void) {
+    static const char selected[] = "skrillex/machines/core-smoke.ini";
+    static const char other[] = "skrillex/machines/other.ini";
+    uint8_t slot[SKR_EXOBOOT_SLOT_SIZE] = {
+        0x53, 0x4b, 0x52, 0x48, 0x41, 0x4e, 0x44, 0x31, 1, 0, 0, 0
+    };
+    char path[SKR_EXOBOOT_PATH_CAP];
+    memset(path, 0xa5, sizeof path);
+    slot[12] = sizeof selected - 1u;
+    memcpy(slot + 16, selected, sizeof selected);
+    if (skr_exoboot_machine_path(slot, sizeof slot - 1, path)) return 0;
+    for (size_t i = 0; i < sizeof path; ++i)
+        if ((unsigned char)path[i] != 0xa5) return 0;
+    if (!skr_exoboot_machine_path(slot, sizeof slot, path) ||
+        memcmp(path, selected, sizeof selected)) return 0;
+    memset(slot + 16, 0, SKR_EXOBOOT_PATH_CAP);
+    slot[12] = sizeof other - 1u;
+    memcpy(slot + 16, other, sizeof other);
+    return skr_exoboot_machine_path(slot, sizeof slot, path) &&
+           !memcmp(path, other, sizeof other) &&
+           memcmp(path, selected, sizeof other);
+}
+#endif
+
 int skr_test_freestanding_core(void) {
+#ifdef SKR_FREESTANDING_EXOBOOT_FIXTURE
+    if (!check_fixture_machine()) return 19;
+#endif
     static const uint8_t guest[] = {
         0xb8, 37, 0, 0, 0, /* mov eax,37 */
         0x05, 5, 0, 0, 0   /* add eax,5 */

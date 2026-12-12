@@ -13,6 +13,8 @@ on:
       - 'tests/aarch64_emit_regression.c'
       - 'tests/usir_borrowed_noalloc.c'
       - 'tests/usir_freestanding_linux.c'
+      - 'include/skrillex/exoboot_handoff.h'
+      - 'source/exoboot_handoff.c'
   pull_request:
     branches: ['codex/linux-system-next']
     paths:
@@ -26,6 +28,8 @@ on:
       - 'tests/aarch64_emit_regression.c'
       - 'tests/usir_borrowed_noalloc.c'
       - 'tests/usir_freestanding_linux.c'
+      - 'include/skrillex/exoboot_handoff.h'
+      - 'source/exoboot_handoff.c'
 permissions:
   contents: read
 jobs:
@@ -107,7 +111,7 @@ jobs:
             echo "freestanding core ($case): exit $status"
           done
 
-      - name: Link the heapless profile without allocator symbols
+      - name: Exercise the V1 decoder and heapless CPU core without libc
         shell: bash
         run: |
           set -euo pipefail
@@ -117,7 +121,7 @@ jobs:
           cd "$dir"
           cflags=(-std=c11 -O2 -Wall -Wextra -Werror -pedantic -I"$root/include"
                   -ffreestanding -fno-builtin -fno-stack-protector -fno-pie
-                  -DSKR_USIR_NO_HEAP=1)
+                  -DSKR_USIR_NO_HEAP=1 -DSKR_FREESTANDING_EXOBOOT_FIXTURE=1)
           cc "${cflags[@]}" -c "$root/source/usir.c" -o usir.o
           nm -u usir.o > usir.undefined
           if grep -Eq '[[:space:]](malloc|realloc|free)$' usir.undefined; then
@@ -129,7 +133,8 @@ jobs:
             if [[ "$kind" == negative ]]; then control=(-DSKR_FREESTANDING_NEGATIVE=1); fi
             cc "${cflags[@]}" "${control[@]}" -nostdlib -static -no-pie \
               -Wl,--no-undefined,-e,_start "$root/tests/usir_freestanding_linux.c" \
-              usir.o "$root/source/x86_lift.c" "$root/source/aarch64_emit.c" -o core
+              usir.o "$root/source/x86_lift.c" "$root/source/aarch64_emit.c" \
+              "$root/source/exoboot_handoff.c" -o core
             nm core > core.symbols
             if grep -Eq '[[:space:]](malloc|realloc|free)$' core.symbols; then
               echo 'Heapless test unexpectedly supplies an allocator' >&2
