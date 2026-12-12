@@ -10,13 +10,15 @@ import tempfile
 TOOL_TIMEOUT_SECONDS = 15
 
 
-def encode_immediate(value, read, bits):
+def encode_immediate(value, read, bits, expected_widths=None):
     widths = read.get("bits_by_operand_size")
     if not isinstance(widths, dict) or set(widths) != {"16", "32", "64"}:
         raise ValueError("invalid encoded immediate width map")
     for width in widths.values():
         if type(width) is not int or width not in (8, 16, 32, 64):
             raise ValueError(f"invalid encoded immediate width: {width!r}")
+    if expected_widths is not None and tuple(widths[key] for key in ("16", "32", "64")) != expected_widths:
+        raise ValueError("incorrect immediate width map for fixture")
     width = widths[str(bits)]
     return value.to_bytes(width // 8, "little", signed=value < 0)
 
@@ -62,6 +64,13 @@ def verify(forms):
                 raise ValueError(f"{identity}: invalid immediate read records")
     # Instruction head bytes and source immediates are independent of the
     # importer. Values exercise the high bytes so padding cannot hide a mismatch.
+    # Independent expected maps, in effective operand-size order 16/32/64.
+    fixture_widths = {
+        "xed:ddb3af822c76b8b42791b6e0": ((16, 16, 16), (8, 8, 8)),
+        "xed:f2dfcdd356a9c8ae6853a054": ((8, 8, 8),),
+        "xed:3eca9bc104bb2460c15e4586": ((16, 32, 32),),
+        "xed:ebf56a9239ada55dd87525e9": ((16, 32, 64),),
+    }
     prepared = []
     for mode in (16, 32, 64):
         cases = [("xed:ddb3af822c76b8b42791b6e0", "enter $0x1234,$0x17",
@@ -104,8 +113,9 @@ def verify(forms):
                     or slots != list(range(len(values)))):
                 raise ValueError(f"{asm}: wrong immediate slots")
             expected = bytes.fromhex(head) + b"".join(
-                encode_immediate(value, r, bits)
-                for r, value in zip(reads, values))
+                encode_immediate(value, r, bits, fixture_widths[identity][slot]
+                                 if identity in fixture_widths else None)
+                for slot, (r, value) in enumerate(zip(reads, values)))
             # Both SSE4a immediate fields are fixed bytes, including the
             # operand-size key not exercised by the assembler fixtures.
             if len(by_id[identity]["patterns"]) == 2 and any(
