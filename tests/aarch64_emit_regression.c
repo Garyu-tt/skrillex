@@ -1622,6 +1622,10 @@ static void undefined_flag_fixture(void) {
 }
 #endif
 
+#ifdef SKR_TEST_A57_SHIFT_ORACLE
+extern const uint8_t skr_a57_shift_words[288][4];
+#endif
+
 static void scalar_literal_shifts(void) {
     const UsirOpcode operations[] = {USIR_OP_SHL, USIR_OP_LSHR, USIR_OP_ASHR};
     const uint64_t values[] = {0, 1, UINT64_MAX, UINT64_C(0x8000000180000000),
@@ -1650,6 +1654,10 @@ static void scalar_literal_shifts(void) {
                     if (count < bits) {
                         assert(status == SKR_AARCH64_EMIT_OK && expected == USIR_STATUS_OK);
                         uint32_t word = read_le32(code + result.code_size - 12);
+#ifdef SKR_TEST_A57_SHIFT_ORACLE
+                        size_t index = (bits == 32 ? 0u : 96u) + op * bits + count;
+                        assert(word == read_le32(skr_a57_shift_words[index]));
+#endif
                         assert((word & UINT32_C(0xffc003ff)) ==
                                ((bits == 32 ? UINT32_C(0x53000023) : UINT32_C(0xd3400023)) ^
                                 (op == 2 ? UINT32_C(0x40000000) : 0)));

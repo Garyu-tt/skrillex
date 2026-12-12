@@ -177,8 +177,8 @@ $(BUILD_DIR)/x64-system-port-io: tests/x64_system_port_io_regression.c $(X64_TES
 $(BUILD_DIR)/x64-pci-config: tests/x64_pci_config_regression.c $(X64_PCI_CONFIG) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
-$(BUILD_DIR)/aarch64/emitter: tests/aarch64_emit_regression.c $(CORE) $(EMITTER) $(HEADERS) | $(BUILD_DIR)/aarch64
-	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+$(BUILD_DIR)/aarch64/emitter: tests/aarch64_emit_regression.c tests/a57_scalar_shift_oracle.S $(CORE) $(EMITTER) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -DSKR_TEST_A57_SHIFT_ORACLE -static $(filter %.c %.S,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/native: tests/native_code_regression.c $(CORE) $(EMITTER) $(NATIVE) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
