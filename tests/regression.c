@@ -933,6 +933,45 @@ static void x87_sign_fetch_retry_fixture(void){
  memset(r,0,sizeof r);image=NULL;size=0;fault=0;
 }
 
+/* After FFREE, sign operations refuse the freed ST(0); FLD ST(1) can
+ * establish a new live top without resurrecting the freed physical tag. */
+static void x87_free_reload_sign_fixture(void){
+ const uint64_t sign=UINT64_C(1)<<63;
+ const uint64_t values[]={UINT64_C(0x3ff0000000000000),UINT64_C(0xbff0000000000000)};
+ uint8_t code[]={0xc0,0xe0,0xc1,0xe0};
+ image=code;base=0x400000;size=sizeof code;
+ for(unsigned op=0;op<2;op++)for(unsigned top=0;top<8;top++)
+ for(unsigned dense=0;dense<2;dense++)for(unsigned c1=0;c1<2;c1++)
+ for(unsigned neg=0;neg<2;neg++){
+  unsigned neighbor=(top+1)&7,newtop=(top+7)&7;
+  unsigned initial=dense?(0xffu&~(1u<<newtop)):((1u<<top)|(1u<<neighbor));
+  unsigned freed=initial&~(1u<<top),loaded=freed|(1u<<newtop);
+  uint64_t before[8],expected[8];
+  for(unsigned k=0;k<8;k++)before[k]=UINT64_C(0x4000000000000000)+k;
+  before[neighbor]=values[neg];memcpy(fp,before,sizeof fp);
+  memcpy(expected,before,sizeof expected);
+  unsigned status=0x4100u|(c1<<9);
+  fp_top=top;fp_mask=initial;fp_status=(uint16_t)status;fp_control=0x077f;
+  code[1]=code[3]=(uint8_t)(0xe0+op);ip=base;fault=0;
+  assert(fp_step(0xdd,0)&&!fault&&ip==base+1);
+  assert(fp_top==top&&fp_mask==freed&&fp_status==status&&fp_control==0x077f);
+  assert(!memcmp(fp,before,sizeof fp));
+  assert(!fp_step(0xd9,0)&&!fault&&ip==base+2);
+  assert(fp_top==top&&fp_mask==freed&&fp_status==status&&fp_control==0x077f);
+  assert(!memcmp(fp,before,sizeof fp));
+  assert(fp_step(0xd9,0)&&!fault&&ip==base+3);
+  expected[newtop]=values[neg];
+  assert(!memcmp(fp,expected,sizeof fp));
+  assert(fp_top==newtop&&fp_mask==loaded&&fp_status==status&&fp_control==0x077f);
+  assert(fp_step(0xd9,0)&&!fault&&ip==base+4);
+  expected[newtop]=op?values[neg]&~sign:values[neg]^sign;
+  assert(!memcmp(fp,expected,sizeof fp));
+  assert(fp_top==newtop&&fp_mask==loaded&&fp_status==(status&~0x0200u)&&fp_control==0x077f);
+ }
+ memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
+ image=NULL;size=0;fault=0;
+}
+
 static void x87_fidiv_memory_fixture(void){
  uint8_t code[12];image=code;base=0x400000;size=sizeof code;
  const int32_t divisors[]={-32768,-2,-1,0,1,2,32767,INT32_MIN,INT32_MAX};
@@ -962,4 +1001,4 @@ static void x87_fidiv_memory_fixture(void){
  memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
  memset(r,0,sizeof r);image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_sign_fixture();x87_sign_status_sparse_fixture();x87_sign_raw_status_fixture();x87_sign_fetch_retry_fixture();x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_sign_fixture();x87_sign_status_sparse_fixture();x87_sign_raw_status_fixture();x87_sign_fetch_retry_fixture();x87_free_reload_sign_fixture();x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
