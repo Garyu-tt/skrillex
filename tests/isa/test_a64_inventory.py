@@ -1448,3 +1448,46 @@ class AluCatalogTests(unittest.TestCase):
                 verify({'forms': forms}, code, code)
             self.assertEqual(output.getvalue(), '')
             self.assertEqual(run(rows + extras), expected)
+
+    def test_cli_rejects_unicode_key_aliases_in_nested_metadata(self):
+        import json
+        import subprocess
+        import sys
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from check_a64_alu_catalog import cases
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        rows = [{'path': ['A64', name], 'id': f'a64:{word:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for (name, _), word in zip(cases(), words)]
+        valid = json.dumps({'forms': rows})
+        expected = ''.join(f"{row['id']} {row['path'][-1]} {word:08x}\n"
+                           for row, word in zip(rows, words)).encode('ascii')
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog, binary = root / 'catalog.json', root / 'code.bin'
+            binary.write_bytes(b''.join(word.to_bytes(4, 'little') for word in words))
+            script = Path(__file__).with_name('check_a64_alu_catalog.py')
+            def run(first, second):
+                content = valid[:-1] + ',"metadata":{"' + first + '":1,"' + second + '":2}}'
+                catalog.write_bytes(content.encode('utf-8'))
+                return subprocess.run([sys.executable, str(script), str(catalog),
+                                       str(binary), str(binary)],
+                                      capture_output=True, check=False, timeout=10)
+            for literal, escaped, distinct in (
+                    ('é', r'\u00e9', 'e\u0301'),
+                    ('😀', r'\ud83d\ude00', '😁')):
+                for first, second in ((literal, escaped), (escaped, literal)):
+                    with self.subTest(literal=literal, first=first):
+                        refused = run(first, second)
+                        self.assertEqual(refused.returncode, 1, refused.stderr)
+                        self.assertEqual(refused.stdout, b'')
+                        self.assertIn(b'duplicate catalog JSON member', refused.stderr)
+                        self.assertNotIn(b'Traceback', refused.stderr)
+                        # Distinct code-point sequences must not be normalized
+                        # into duplicates, even if canonically equivalent.
+                        retry = run(first, distinct)
+                        self.assertEqual((retry.returncode, retry.stdout, retry.stderr),
+                                         (0, expected, b''))
