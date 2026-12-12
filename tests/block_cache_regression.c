@@ -311,6 +311,52 @@ static void resource_invalidation_and_teardown_fixture(void) {
         assert(releases[index] == 1 && contexts[index] == 1);
 }
 
+static void revalidate_top_address_fixture(void) {
+    SkrBlockCache cache = SKR_BLOCK_CACHE_INITIALIZER;
+    assert(skr_block_cache_init(&cache, 6, 64) == SKR_BLOCK_CACHE_OK);
+    const uint8_t bytes[] = {1, 2, 3, 4, 5};
+    uint8_t image[] = {2, 3, 4, 5};
+    const SkrBlockCacheKey keys[] = {
+        key(SKR_GUEST_ARCH_AMD64, 64, UINT64_MAX - 4, bytes, 2),
+        key(SKR_GUEST_ARCH_AMD64, 64, UINT64_MAX - 3, bytes + 1, 4),
+        key(SKR_GUEST_ARCH_AMD64, 64, UINT64_MAX - 1, bytes + 3, 2),
+        key(SKR_GUEST_ARCH_AMD64, 64, UINT64_MAX, bytes + 4, 1),
+        key(SKR_GUEST_ARCH_AMD64, 64, 0, bytes, 1),
+        key(SKR_GUEST_ARCH_AMD64, 64, UINT64_MAX - 3, bytes + 1, 3)
+    };
+    unsigned releases[6] = {0}, contexts[6] = {0};
+    for (size_t i = 0; i < 6; ++i) {
+        const SkrBlockCacheResource resource = {&releases[i], 2, record_release, &contexts[i]};
+        assert(skr_block_cache_put_resource(&cache, &keys[i], bytes, 1, &resource) ==
+               SKR_BLOCK_CACHE_OK);
+    }
+    assert(skr_block_cache_entry_count(&cache) == 6 && skr_block_cache_byte_count(&cache) == 31);
+    assert(skr_block_cache_revalidate_image(&cache, UINT64_MAX - 3, image, 3) == 3);
+    assert(skr_block_cache_entry_count(&cache) == 3 && skr_block_cache_byte_count(&cache) == 14);
+    SkrBlockCacheView view;
+    for (size_t i = 0; i < 6; ++i) {
+        assert(lookup(&cache, &keys[i], &view) == (i >= 3));
+        assert(releases[i] == (i < 3) && contexts[i] == releases[i]);
+        assert(view.resource == (i >= 3 ? &releases[i] : NULL));
+    }
+    /* UINT64_MAX is a valid inclusive endpoint, but wrapping is not. */
+    assert(skr_block_cache_revalidate_image(&cache, UINT64_MAX - 3, image, 4) == 0);
+    image[3] ^= 0xff;
+    assert(skr_block_cache_revalidate_image(&cache, UINT64_MAX - 2, image, 4) == 0);
+    assert(skr_block_cache_revalidate_image(&cache, UINT64_MAX, image, 0) == 0);
+    assert(skr_block_cache_entry_count(&cache) == 3 && skr_block_cache_byte_count(&cache) == 14);
+    for (size_t i = 3; i < 6; ++i) {
+        assert(lookup(&cache, &keys[i], &view) && !releases[i] && !contexts[i]);
+    }
+    assert(skr_block_cache_revalidate_image(&cache, UINT64_MAX - 3, image, 4) == 1);
+    assert(!lookup(&cache, &keys[3], &view) && releases[3] == 1 && contexts[3] == 1);
+    assert(lookup(&cache, &keys[4], &view) && lookup(&cache, &keys[5], &view));
+    assert(skr_block_cache_entry_count(&cache) == 2 && skr_block_cache_byte_count(&cache) == 10);
+    skr_block_cache_destroy(&cache);
+    for (size_t i = 0; i < 6; ++i)
+        assert(releases[i] == 1 && contexts[i] == 1);
+}
+
 int main(void) {
     exact_key_and_ownership_fixture();
     lru_and_replacement_fixture();
@@ -319,6 +365,7 @@ int main(void) {
     prefix_and_image_fixture();
     resource_budget_and_replacement_fixture();
     resource_invalidation_and_teardown_fixture();
+    revalidate_top_address_fixture();
     puts("block cache regression: ok");
     return 0;
 }
