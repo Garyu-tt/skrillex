@@ -101,11 +101,15 @@ def verify(forms):
                         subprocess.run(["objcopy", "-O", "binary", "-j", ".text", obj, raw], check=True)
                         if not raw.is_file():
                             raise ValueError(f"{identity}: missing objcopy output")
-                        actual = raw.read_bytes()
-                        if actual != expected:
-                            preview = actual[:32].hex() + ("..." if len(actual) > 32 else "")
+                        # No valid moffs encoding exceeds the diagnostic preview.
+                        # Size the same opened file without allocating arbitrary output.
+                        with raw.open("rb") as stream:
+                            actual = stream.read(32)
+                            actual_size = stream.seek(0, 2)
+                        if actual_size != len(expected) or actual != expected:
+                            preview = actual.hex() + ("..." if actual_size > 32 else "")
                             raise ValueError(f"{identity}: {asm.strip()} expected {expected.hex()}; "
-                                             f"got {preview} ({len(actual)} bytes)")
+                                             f"got {preview} ({actual_size} bytes)")
                         count += 1
     print(f"{count} assembler comparisons across {len(offsets)} MOV moffs forms")
 
