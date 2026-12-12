@@ -125,6 +125,16 @@ def _verify_closed_symbols(obj):
                 if value > target_size or extent > target_size - value:
                     raise ValueError("invalid closed ELF symbol extent")
 
+    # Even sections without a symbol must not reinterpret diagnostic tables.
+    for index in range(1, shnum):
+        target = section(index)
+        if target[1] in (0, 2, 8) or index in (link, shstrndx):
+            continue
+        target_offset, target_size = target[4:6]
+        if target_size and any(target_offset < end and start < target_offset + target_size
+                               for start, end in ranges):
+            raise ValueError("closed ELF section overlaps diagnostic table")
+
 
 def verify(archive, expected_sha, source_head, *, built_commit=None, closed=False):
     object_name = CLOSED_OBJECT if closed else OBJECT
