@@ -414,6 +414,39 @@ static void verify_implicit_prefixes(Fixture *fixture, SkrX64RunMode mode) {
     }
 }
 
+/* Operand and REX prefix support must not accidentally admit LOCK on
+ * implicit-register operations. Refuse without any guest retirement. */
+static void verify_locked_implicit_prefixes(Fixture *fixture, SkrX64RunMode mode) {
+    const uint8_t opcodes[] = {0xa2, 0x31, 0x32, 0x30};
+    uint8_t *slot = fixture->code + LOCKED_CPUID;
+    for (size_t op = 0; op < sizeof opcodes; ++op) {
+        for (unsigned cpl = 0; cpl <= 3; cpl += 3) {
+            for (unsigned ov = 0; ov <= 1; ++ov) {
+                for (unsigned rex = 0x3f; rex <= 0x4f; ++rex) {
+                    size_t n = 0;
+                    slot[n++] = 0xf0;
+                    if (ov) slot[n++] = 0x66;
+                    if (rex >= 0x40) slot[n++] = (uint8_t)rex;
+                    slot[n++] = 0x0f;
+                    slot[n++] = opcodes[op];
+                    SkrX64SystemState state = initial_state(cpl, LOCKED_CPUID);
+                    state.registers[0] = HIGH_REGISTER | 1;
+                    state.registers[1] = HIGH_REGISTER | SKR_X64_MSR_TSC;
+                    state.tsc = UINT64_C(0x123456789abcdef0);
+                    const SkrX64SystemState before = state;
+                    SkrX64RunResult result;
+                    assert(run(fixture, &full_paging, &state, 1, mode, &result) ==
+                           SKR_X64_RUN_UNSUPPORTED_GUEST);
+                    assert(!result.instructions && state.rip == before.rip);
+                    assert(state.tsc == before.tsc);
+                    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+                    verify_control_state(&before, &state);
+                }
+            }
+        }
+    }
+}
+
 static void verify_all(SkrX64RunMode mode) {
     Fixture fixture;
     init_fixture(&fixture);
@@ -425,6 +458,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_tsc(&fixture, mode);
     verify_public_and_encoding_boundaries(&fixture, mode);
     verify_implicit_prefixes(&fixture, mode);
+    verify_locked_implicit_prefixes(&fixture, mode);
 }
 
 int main(void) {
