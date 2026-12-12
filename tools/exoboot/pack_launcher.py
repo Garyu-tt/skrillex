@@ -28,7 +28,8 @@ def main():
     p.add_argument("raw", type=Path)
     p.add_argument("output", type=Path)
     a = p.parse_args()
-    if a.raw.resolve() == a.output.resolve():
+    if (a.raw.resolve() == a.output.resolve() or
+            (a.raw.exists() and a.output.exists() and a.raw.samefile(a.output))):
         p.error("input and output must differ")
     try:
         a.output.write_bytes(pack(a.raw.read_bytes()))
