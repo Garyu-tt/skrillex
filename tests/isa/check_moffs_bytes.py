@@ -15,13 +15,19 @@ def check_data_operands(form, opcode):
     accumulator = ("REG0", "XED_REG_AL" if byte_operand else "OrAX()",
                    "r" if store else "w", "IMPL")
     expected = (memory, accumulator) if store else (accumulator, memory)
-    if not form["operands"]:
-        raise ValueError(f"{form['id']}: missing moffs operands")
-    for layout in form["operands"]:
-        primary = [item for item in layout["items"] if item["slot"] in ("MEM0", "REG0")]
+    layouts = form.get("operands")
+    if not isinstance(layouts, list) or not layouts:
+        raise ValueError(f"{form['id']}: invalid moffs operand layouts")
+    for layout in layouts:
+        items = layout.get("items") if isinstance(layout, dict) else None
+        if not isinstance(items, list) or any(
+                not isinstance(item, dict) or not isinstance(item.get("slot"), str)
+                or not item["slot"] for item in items):
+            raise ValueError(f"{form['id']}: invalid moffs operand items")
+        primary = [item for item in items if item["slot"] in ("MEM0", "REG0")]
         if len(primary) != 2 or any(
-                (item["slot"], item["expression"], item["access"]) != spec[:3]
-                or item["qualifiers"] != [spec[2], spec[3]]
+                (item["slot"], item.get("expression"), item.get("access")) != spec[:3]
+                or item.get("qualifiers") != [spec[2], spec[3]]
                 for item, spec in zip(primary, expected)):
             raise ValueError(f"{form['id']}: incorrect moffs data operands")
 
