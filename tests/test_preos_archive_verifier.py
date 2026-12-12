@@ -287,6 +287,36 @@ class VerifyPreOSArchive(unittest.TestCase):
                 else:
                     _verify_closed_symbols(obj)
 
+    def test_closed_archive_section_name_storage_is_disjoint(self):
+        for case in ("headers", "symbols", "strings", "text", "separate", "shared", "referenced", "nobits"):
+            with self.subTest(case=case):
+                obj = elf_fixture(with_symbols=True)
+                shoff, = struct.unpack_from("<Q", obj, 40)
+                text_off, = struct.unpack_from("<Q", obj, shoff + 64 + 24)
+                str_off, = struct.unpack_from("<Q", obj, shoff + 128 + 24)
+                sym_off, = struct.unpack_from("<Q", obj, shoff + 192 + 24)
+                if case == "shared":
+                    struct.pack_into("<H", obj, 62, 2)
+                else:
+                    names_off = len(obj) + 64
+                    start = {"headers": shoff, "symbols": sym_off,
+                             "strings": str_off, "text": text_off,
+                             "nobits": text_off}.get(case, names_off)
+                    obj.extend(struct.pack("<IIQQQQIIQQ", 0, 3, 0, 0, start, 1, 0, 0, 1, 0))
+                    obj.append(0)
+                    struct.pack_into("<HH", obj, 60, 5, 4)
+                    if case == "referenced":
+                        struct.pack_into("<H", obj, sym_off + 24 + 6, 4)
+                    elif case == "nobits":
+                        struct.pack_into("<I", obj, shoff + 64 + 4, 8)
+                archive, digest = fixture(closed=True, object_override=obj)
+                if case in ("headers", "symbols", "strings", "text"):
+                    with self.assertRaisesRegex(ValueError, "overlap"):
+                        verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=True)
+                else:
+                    self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                            built_commit=BUILT, closed=True), digest)
+
     def test_closed_requires_zero_extended_numbering_carriers(self):
         for offset, fmt in ((32, "<Q"), (40, "<I"), (44, "<I")):
             for value in (1, 2**(struct.calcsize(fmt)*8)-1):
