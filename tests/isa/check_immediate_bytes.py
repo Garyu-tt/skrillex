@@ -18,7 +18,10 @@ def encode_immediate(value, read, bits):
         if type(width) is not int or width not in (8, 16, 32, 64):
             raise ValueError(f"invalid encoded immediate width: {width!r}")
     width = widths[str(bits)]
-    return value.to_bytes(width // 8, "little", signed=value < 0)
+    try:
+        return value.to_bytes(width // 8, "little", signed=value < 0)
+    except OverflowError as exc:
+        raise ValueError(f"immediate value {value} does not fit encoded width {width}") from exc
 
 
 def verify(forms):
