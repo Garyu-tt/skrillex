@@ -51,6 +51,9 @@ def _verify_closed_symbols(obj):
     # is supported in this bounded profile; their reserved carriers must be zero.
     if any(section(0)[5:8]):
         raise ValueError("unexpected closed ELF extended numbering fields")
+    # All remaining fields of reserved section zero are also unused.
+    if any(section(0)):
+        raise ValueError("invalid closed ELF reserved first section fields")
 
     # SHN_UNDEF means there is no section-name table. Extended indexes are
     # outside this bounded diagnostic profile.
