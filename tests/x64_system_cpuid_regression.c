@@ -371,17 +371,22 @@ static void verify_bswap(Fixture *fixture, SkrX64RunMode mode) {
                 code[length++] = 0x0f;
                 code[length++] = (uint8_t)(0xc8 + low);
                 unsigned dest = low + 8 * (rex & 1);
-                SkrX64SystemState state = initial_state(0, BSWAP_RSI);
-                state.registers[dest] = input;
-                const SkrX64SystemState before = state;
-                const uint64_t swapped = rex & 8 ? UINT64_C(0xea896747b52301f1) : UINT64_C(0xea896747);
-                SkrX64RunResult result;
-                assert(run(fixture, &full_paging, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
-                assert(result.instructions == 1 && state.rip == before.rip + length);
-                for (unsigned reg = 0; reg < 16; ++reg)
-                    assert(state.registers[reg] == (reg == dest ? swapped : before.registers[reg]));
-                verify_control_state(&before, &state);
-                if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+                for (unsigned cpl = 0; cpl <= 3; cpl += 3) {
+                    SkrX64SystemState state = initial_state(cpl, BSWAP_RSI);
+                    state.virtual_tsc = UINT64_C(0xfedcba9876543210);
+                    state.registers[dest] = input;
+                    const SkrX64SystemState before = state;
+                    const uint64_t swapped = rex & 8 ? UINT64_C(0xea896747b52301f1) : UINT64_C(0xea896747);
+                    SkrX64RunResult result;
+                    assert(run(fixture, &full_paging, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+                    assert(result.instructions == 1 && state.rip == before.rip + length);
+                    assert(state.virtual_tsc == before.virtual_tsc + 1);
+                    assert(!result.interrupt_entries && !result.exception_entries && !result.mmio_accesses);
+                    for (unsigned reg = 0; reg < 16; ++reg)
+                        assert(state.registers[reg] == (reg == dest ? swapped : before.registers[reg]));
+                    verify_control_state(&before, &state);
+                    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+                }
             }
         }
     }
