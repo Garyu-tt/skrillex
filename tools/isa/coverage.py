@@ -46,18 +46,27 @@ def _validate_evidence(evidence: object, where: str, repo_root: Path,
             raise XedFormatError(
                 f"{where}: evidence must start with test:, code:, command:, hardware:, or external:"
             )
+        if not detail.strip():
+            raise XedFormatError(f"{where}: evidence detail must be non-empty")
         if kind in {"test", "code"}:
             relative = detail.split("::", 1)[0]
             if not relative or Path(relative).is_absolute():
                 raise XedFormatError(f"{where}: evidence path does not exist: {relative}")
-            candidate = (repo_root / relative).resolve()
+            try:
+                candidate = (repo_root / relative).resolve()
+            except (OSError, RuntimeError, ValueError) as error:
+                raise XedFormatError(f"{where}: invalid evidence path: {relative!r}") from error
             try:
                 candidate.relative_to(repo_root)
             except ValueError as error:
                 raise XedFormatError(
                     f"{where}: evidence path escapes the repository: {relative}"
                 ) from error
-            if not candidate.is_file():
+            try:
+                is_file = candidate.is_file()
+            except (OSError, ValueError) as error:
+                raise XedFormatError(f"{where}: invalid evidence path: {relative!r}") from error
+            if not is_file:
                 raise XedFormatError(f"{where}: evidence path does not exist: {relative}")
             if local_paths is not None:
                 local_paths.add(candidate)
