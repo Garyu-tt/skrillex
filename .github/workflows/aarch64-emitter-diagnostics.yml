@@ -176,11 +176,19 @@ jobs:
             grep -Eq "[[:space:]]T[[:space:]]+${symbol}$" bounded.exports
           done
           nm -u bounded.o | awk '{ print $NF }' | sort -u > bounded.undefined
-          printf '%s\n' memcmp memcpy memset > expected.undefined
-          diff -u expected.undefined bounded.undefined
+          # The compiler may inline a memory helper. Only extra references fail.
+          printf '%s\n' memcmp memcpy memset > memory-allowlist
+          comm -23 bounded.undefined memory-allowlist > unexpected.undefined
+          if [[ -s unexpected.undefined ]]; then
+            echo 'Unexpected relocatable-core linkage:' >&2
+            cat unexpected.undefined >&2
+            exit 1
+          fi
+          echo 'Relocatable core unresolved memory symbols:'
+          cat bounded.undefined
           cc "${flags[@]}" "${cpu[@]}" -c "$root/source/usir.c" -o usir-default.o
           cc -nostdlib -r -no-pie x86_lift.o aarch64_emit.o exoboot_handoff.o usir-default.o -o default.o
           nm -u default.o | awk '{ print $NF }' | sort -u > default.undefined
           for symbol in malloc realloc free; do grep -Fx "$symbol" default.undefined; done
           size bounded.o
-          echo "Relocatable $(uname -m) core: no entry; only memcmp, memcpy and memset unresolved"
+          echo "Relocatable $(uname -m) core: no entry; unresolved symbols within memory allowlist"
