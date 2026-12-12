@@ -2957,12 +2957,13 @@ static void verify_system_btr_immediate_failures(SkrX64RunMode mode) {
     const uint64_t second_entry = DATA_PA1 | PTE_PRESENT | PTE_WRITE | PTE_NX;
     const uint64_t next_page = DATA_VA + PAGE;
     const uint8_t immediates[] = {13, 77, 0, 63, 255};
-    for (unsigned split = 0; split < 2; ++split) {
+    /* Zero is a non-split control; 1..7 cover every qword page split. */
+    for (unsigned split = 0; split < 8; ++split) {
         for (size_t sample = 0; sample < sizeof immediates; ++sample) {
             for (unsigned old_bit = 0; old_bit < 2; ++old_bit) {
                 Fixture fixture;
                 init_fixture(&fixture);
-                const uint64_t target = split ? next_page - 4 : DATA_VA + 32;
+                const uint64_t target = split ? next_page - split : DATA_VA + 32;
                 const uint8_t code[] = {0x48, 0x0f, 0xba, 0x30, immediates[sample]};
                 memcpy(fixture.code[0], code, sizeof code);
                 put_entry(&fixture, 3, DATA_VA, first_entry);
