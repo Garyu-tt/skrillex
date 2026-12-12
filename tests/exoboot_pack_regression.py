@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 import importlib.util
 import io
+import errno
 import os
 import stat
 from types import SimpleNamespace
@@ -460,5 +461,44 @@ with tempfile.TemporaryDirectory() as d:
         else:
             raise AssertionError("existing output was accepted")
     assert source.read_bytes() == raw and fresh.read_bytes() == b"existing output"
+
+# Input-side FileExistsError after descriptor acquisition is not an output collision.
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    source, fresh, existing = root / 'raw', root / 'fresh', root / 'existing'
+    source.write_bytes(raw)
+    existing.write_bytes(b'recovery')
+    real_fdopen, real_close, real_fstat = os.fdopen, os.close, os.fstat
+    for stage in ('fstat', 'fdopen', 'input-close'):
+        for output in (fresh, existing):
+            closed = []
+            failure = FileExistsError('injected ' + stage)
+            def close_input(fd):
+                real_close(fd)
+                closed.append(fd)
+                if stage == 'input-close':
+                    raise failure
+            inject = (patch.object(m.os, stage, side_effect=failure)
+                      if stage in ('fstat', 'fdopen') else patch.object(m.os, 'fdopen', real_fdopen))
+            err = io.StringIO()
+            with inject, patch.object(m.os, 'close', side_effect=close_input), patch.object(sys, 'argv', [spec.origin, str(source), str(output)]), redirect_stderr(err):
+                try:
+                    m.main()
+                except SystemExit as exc:
+                    assert exc.code == 2 and str(failure) in err.getvalue(), err.getvalue()
+                    assert 'output already exists' not in err.getvalue()
+                else:
+                    raise AssertionError(stage + ' was accepted')
+            assert len(closed) == 1
+            try:
+                real_fstat(closed[0])
+            except OSError as exc:
+                assert exc.errno == errno.EBADF
+            else:
+                raise AssertionError('input descriptor leaked')
+            assert source.read_bytes() == raw and existing.read_bytes() == b'recovery' and not fresh.exists()
+    with patch.object(sys, 'argv', [spec.origin, str(source), str(fresh)]):
+        m.main()
+    assert fresh.read_bytes() == m.pack(raw)
 
 print("Exoboot launcher packaging: PASS")
