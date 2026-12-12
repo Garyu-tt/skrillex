@@ -437,7 +437,7 @@ $(BUILD_DIR)/Skrillex-Universal.nro: $(BUILD_DIR)/Skrillex-Universal.elf $(BUILD
 # implementations. Use a separate BUILD_DIR per toolchain/architecture.
 PREOS_CC ?= $(CC)
 PREOS_ARCH_FLAGS ?=
-PREOS_CORE_SOURCES := $(CORE) $(EMITTER) source/exoboot_handoff.c
+PREOS_CORE_SOURCES := $(CORE) source/x64_lift.c $(EMITTER) source/exoboot_handoff.c
 PREOS_CORE_OBJECTS := $(patsubst source/%.c,$(BUILD_DIR)/preos/%.o,$(PREOS_CORE_SOURCES))
 
 $(BUILD_DIR)/preos/%.o: source/%.c $(wildcard include/skrillex/*.h) Makefile
