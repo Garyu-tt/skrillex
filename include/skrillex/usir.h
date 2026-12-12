@@ -151,6 +151,7 @@ typedef struct UsirProgram {
     size_t value_capacity;
     UsirStatus status;
     char error[192];
+    int caller_storage;
 } UsirProgram;
 
 typedef struct UsirMachine {
@@ -176,6 +177,19 @@ UsirType usir_type_address(unsigned bits, unsigned address_space);
 int usir_type_equal(UsirType left, UsirType right);
 
 void usir_program_init(UsirProgram *program);
+/*
+ * Initialize with empty, non-overlapping, caller-owned arrays. The arrays
+ * must outlive the program and may not be shared with another live program.
+ * Reset retains them; free only resets the program. Emission past either
+ * capacity fails without allocating, and ownership-transfer preparation is
+ * not available for borrowed buffers. Initialize a new or freed program
+ * only; a failed initialization leaves the program unchanged.
+ */
+UsirStatus usir_program_init_borrowed(UsirProgram *program,
+                                    UsirInstruction *instructions,
+                                    size_t instruction_capacity,
+                                    UsirType *value_types,
+                                    size_t value_capacity);
 void usir_program_reset(UsirProgram *program);
 void usir_program_free(UsirProgram *program);
 
