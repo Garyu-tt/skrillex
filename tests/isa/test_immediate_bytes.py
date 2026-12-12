@@ -140,3 +140,19 @@ class ImmediateOracleTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as output:
             verify(forms)
         self.assertEqual(len(output.getvalue().splitlines()), 28)
+
+    @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
+    def test_immediate_reads_require_a_list(self):
+        for index in (2, 3):
+            for invalid in ("", {}, None, False, [None]):
+                with self.subTest(index=index, invalid=invalid):
+                    forms = fixture()
+                    forms[index]["patterns"][1]["explicit_immediate_reads"] = invalid
+                    with contextlib.redirect_stdout(io.StringIO()) as output:
+                        with self.assertRaisesRegex(ValueError, "invalid immediate reads"):
+                            verify(forms)
+                    self.assertFalse(any("0f79" in line for line in output.getvalue().splitlines()
+                                         if forms[index]["id"] in line))
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            verify(fixture())
+        self.assertEqual(len(output.getvalue().splitlines()), 28)
