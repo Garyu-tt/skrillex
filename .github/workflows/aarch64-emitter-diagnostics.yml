@@ -295,6 +295,21 @@ jobs:
           size "$bounded"
           printf 'AMD64-only source inventory (object only, not firmware):\n'
           cat "$d/source-inputs"
+          # Reject all seven unsupported AMD64-only macro combinations at
+          # preprocessing time; check the intended diagnostic, not any failure.
+          for flags in {0..7}; do
+            if ((flags == 3)); then continue; fi # positive configuration linked below
+            defs=(-DSKR_FREESTANDING_AMD64_ONLY=1)
+            if ((flags & 1)); then defs+=(-DSKR_USIR_NO_HEAP=1); fi
+            if ((flags & 2)); then defs+=(-DSKR_FREESTANDING_EXOBOOT_FIXTURE=1); fi
+            if ((flags & 4)); then defs+=(-DSKR_FREESTANDING_NEGATIVE=1); fi
+            if cc -std=c11 -E -Iinclude "${defs[@]}" tests/usir_freestanding_linux.c \
+              -o /dev/null 2> "$d/flag-error"; then
+              echo "AMD64-only witness accepted invalid flags: $flags" >&2
+              exit 1
+            fi
+            grep -Fq 'The AMD64-only linked-object witness requires the positive heapless V1 fixture' "$d/flag-error"
+          done
           # Link the exact object above; the Linux entry lives only in the test.
           cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Iinclude \
             -ffreestanding -fno-builtin -fno-stack-protector -fno-pie \
