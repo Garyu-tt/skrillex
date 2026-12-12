@@ -25,7 +25,9 @@ def git(path, *args):
 
 def helper_index(cov):
     """Validate and index every named RV64 helper without importing factory code."""
-    require(cov["schema"] == 1, "coverage schema")
+    require(type(cov["schema"]) is int and cov["schema"] == 1, "coverage schema")
+    for key in ("catalog_helpers", "qualified_names", "remaining_count"):
+        require(type(cov[key]) is int and cov[key] >= 0, "coverage count type: " + key)
     require(cov["scope"] == "bounded_helper_evidence_not_guest_isa_or_runtime_coverage", "coverage scope")
     qualified, remaining = cov["qualified"], cov["remaining"]
     require(isinstance(qualified, dict) and isinstance(remaining, list), "helper index types")
@@ -39,7 +41,9 @@ def helper_index(cov):
     evidence = {}
     for entry in cov["evidence"]:
         revision = entry["revision"]
+        require(isinstance(revision, str) and revision, "evidence revision")
         require(revision not in evidence, "duplicate evidence revision")
+        require(type(entry["helpers"]) is int and entry["helpers"] > 0, "revision helper count type")
         for key in ("manifest_sha256", "receipt_sha256"):
             digest = entry[key]
             require(isinstance(digest, str) and len(digest) == 64 and
@@ -48,7 +52,7 @@ def helper_index(cov):
         evidence[revision] = entry
     counts = {}
     for revision in qualified.values():
-        require(revision in evidence, "missing helper evidence")
+        require(isinstance(revision, str) and revision in evidence, "missing helper evidence")
         counts[revision] = counts.get(revision, 0) + 1
     require(counts == {r: e["helpers"] for r, e in evidence.items()}, "revision helper counts")
     return {n: {"isa": "rv64", "helper": n, "status": "factory_qualified",
