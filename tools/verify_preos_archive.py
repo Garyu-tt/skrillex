@@ -26,6 +26,10 @@ def sha256(contents):
 
 def _verify_closed_symbols(obj):
     """Check the bounded static symbol table as well as the CI text report."""
+    phoff, = struct.unpack_from("<Q", obj, 32)
+    ehsize, _, phnum = struct.unpack_from("<HHH", obj, 52)
+    if ehsize != 64 or phoff != 0 or phnum != 0:
+        raise ValueError("invalid closed ELF header or program header table")
     shoff, = struct.unpack_from("<Q", obj, 40)
     shentsize, shnum = struct.unpack_from("<HH", obj, 58)
     if (shentsize != 64 or not shnum or not 64 <= shoff <= len(obj) or
