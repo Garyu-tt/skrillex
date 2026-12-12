@@ -68,6 +68,20 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_aarch64_elf_flags_must_be_zero_in_both_profiles(self):
+        for closed in (False, True):
+            for flags in (0, 1, 0x80000000, 0xffffffff):
+                with self.subTest(closed=closed, flags=flags):
+                    obj = elf_fixture(with_symbols=closed)
+                    struct.pack_into("<I", obj, 48, flags)
+                    archive, digest = fixture(closed=closed, object_override=obj)
+                    if flags:
+                        with self.assertRaisesRegex(ValueError, "AArch64 ELF flags"):
+                            verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=closed)
+                    else:
+                        self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                                built_commit=BUILT, closed=closed), digest)
+
     def test_good(self):
         archive, digest = fixture()
         self.assertEqual(verify(archive, sha256(archive), HEAD), digest)
