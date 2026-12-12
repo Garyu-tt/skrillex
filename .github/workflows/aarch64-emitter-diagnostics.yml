@@ -1,0 +1,61 @@
+name: AArch64 emitter diagnostics
+on:
+  push:
+    branches: ['feature/exoboot-a64-no-hosted-*']
+    paths:
+      - '.github/workflows/aarch64-emitter-diagnostics.yml'
+      - 'source/aarch64_emit.c'
+      - 'source/usir.c'
+      - 'source/x86_lift.c'
+      - 'include/skrillex/aarch64_emit.h'
+      - 'include/skrillex/usir.h'
+      - 'include/skrillex/x86_lift.h'
+      - 'tests/aarch64_emit_regression.c'
+  pull_request:
+    branches: ['codex/linux-system-next']
+    paths:
+      - '.github/workflows/aarch64-emitter-diagnostics.yml'
+      - 'source/aarch64_emit.c'
+      - 'source/usir.c'
+      - 'source/x86_lift.c'
+      - 'include/skrillex/aarch64_emit.h'
+      - 'include/skrillex/usir.h'
+      - 'include/skrillex/x86_lift.h'
+      - 'tests/aarch64_emit_regression.c'
+permissions:
+  contents: read
+jobs:
+  emitter:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check diagnostic text and emitter dependencies
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          set -eu
+          test "$(uname -m)" = "$EXPECTED_ARCH"
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Iinclude \
+            -fsanitize=undefined -fno-sanitize-recover=all \
+            tests/aarch64_emit_regression.c source/aarch64_emit.c \
+            source/usir.c source/x86_lift.c -o /tmp/emitter-regression
+          /tmp/emitter-regression
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Iinclude \
+            -ffreestanding -fno-builtin -c source/aarch64_emit.c -o /tmp/emitter-freestanding.o
+          nm -u /tmp/emitter-freestanding.o > /tmp/emitter-dependencies.txt
+          cat /tmp/emitter-dependencies.txt
+          if grep -Eq '(^|[[:space:]])(snprintf|__snprintf_chk)$' /tmp/emitter-dependencies.txt; then
+            echo 'The emitter still references a hosted formatter' >&2
+            exit 1
+          fi
