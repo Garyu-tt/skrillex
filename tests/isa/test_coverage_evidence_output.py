@@ -3,6 +3,8 @@ from contextlib import redirect_stderr, redirect_stdout
 import io
 import json
 import os
+import stat
+import subprocess
 from pathlib import Path
 import sys
 import tempfile
@@ -71,6 +73,68 @@ class CoverageEvidenceOutputTests(unittest.TestCase):
                     self.assertEqual(output.read_bytes(), b"fixture report\n")
                 for path, data in original.items():
                     self.assertEqual(path.read_bytes(), data)
+
+
+    def test_output_refuses_special_files_without_touching_inputs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog, support = root / "catalog.json", root / "support.json"
+            source = {"name": "intel-xed", "revision": "fixture", "license": "fixture"}
+            statistics = dict.fromkeys(("source_files", "parsed_records", "catalogued_forms",
+                "unique_iclasses", "forms_with_iform", "forms_without_iform",
+                "forms_with_repeated_patterns"), 0)
+            statistics["extensions"] = {}
+            catalog.write_text(json.dumps({"schema_version": 1, "architecture": "x86",
+                "catalog_state": "catalogued", "scope": "all", "source": source,
+                "statistics": statistics, "forms": []}), encoding="utf-8")
+            support.write_text(json.dumps({"schema_version": 1, "architecture": "x86",
+                "catalog_source": source, "forms": {}}), encoding="utf-8")
+            original = {p: p.read_bytes() for p in (catalog, support)}
+            args = [sys.executable, str(ROOT / "tools/isa/coverage.py"),
+                    "--catalog", str(catalog), "--support", str(support),
+                    "--repo-root", str(root)]
+            target_dir = root / "directory"
+            target_dir.mkdir()
+            marker = target_dir / "marker"
+            marker.write_bytes(b"keep")
+            paths = [target_dir]
+            if hasattr(os, "mkfifo"):
+                fifo = root / "fifo"
+                os.mkfifo(fifo)
+                paths.append(fifo)
+            if os.name != "nt":
+                missing = root / "missing"
+                dangling = root / "dangling"
+                dangling.symlink_to(missing)
+                paths.append(dangling)
+            for path in paths:
+                with self.subTest(path=path.name):
+                    for mode, diagnostic in (("--output", b"output must be a regular file"),
+                                             ("--check", b"coverage summary is stale")):
+                        result = subprocess.run(args + [mode, str(path)],
+                                                capture_output=True, timeout=15)
+                        self.assertEqual(result.returncode, 2, result.stderr)
+                        self.assertIn(diagnostic, result.stderr)
+            self.assertEqual(marker.read_bytes(), b"keep")
+            if hasattr(os, "mkfifo"):
+                self.assertTrue(stat.S_ISFIFO(fifo.stat().st_mode))
+            if os.name != "nt":
+                self.assertTrue(dangling.is_symlink())
+                self.assertFalse(missing.exists())
+            report = root / "report.md"
+            destinations = [report, report]
+            if os.name != "nt":
+                alias = root / "alias.md"
+                alias.symlink_to(report)
+                destinations.append(alias)
+            for path in destinations:
+                for mode in ("--output", "--check"):
+                    result = subprocess.run(args + [mode, str(path)],
+                                            capture_output=True, timeout=15)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(report.read_bytes())
+            for path, data in original.items():
+                self.assertEqual(path.read_bytes(), data)
 
 
 if __name__ == "__main__":
