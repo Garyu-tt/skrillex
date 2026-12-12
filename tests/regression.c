@@ -955,6 +955,31 @@ static void x87_sign_raw_control_fixture(void){
  image=NULL;size=0;fault=0;
 }
 
+/* Empty ST(0) must refuse FABS/FCHS for every raw model control word,
+ * even when other physical stack slots are occupied. No architectural
+ * delivery of pending x87 exceptions is asserted here. */
+static void x87_sign_empty_control_fixture(void){
+ const uint64_t values[]={0,UINT64_C(0x8000000000000000),1,UINT64_C(0x8000000000000001),
+  UINT64_C(0x7ff8000000001234),UINT64_C(0xfff0000000005678),UINT64_C(0x3ff0000000000000),UINT64_C(0xfff0000000000000)};
+ uint8_t code[]={0xd9,0xe0};
+ image=code;base=0x400000;size=sizeof code;
+ for(unsigned op=0;op<2;op++)for(unsigned top=0;top<8;top++)
+ for(unsigned control=0;control<65536;control++){
+  uint64_t before[8];
+  for(unsigned k=0;k<8;k++)before[k]=values[(k+control)&7u];
+  memcpy(fp,before,sizeof before);
+  unsigned mask=(control>>8)&~(1u<<top);
+  uint16_t status=(uint16_t)(control^0x4700u);
+  fp_top=top;fp_mask=mask;fp_status=status;fp_control=(uint16_t)control;
+  code[1]=(uint8_t)(0xe0+op);ip=base+1;fault=0;
+  assert(!fp_step(0xd9,0)&&!fault&&ip==base+2);
+  assert(!memcmp(fp,before,sizeof fp));
+  assert(fp_status==status&&fp_top==top&&fp_mask==mask&&fp_control==control);
+ }
+ memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
+ image=NULL;size=0;fault=0;
+}
+
 static void x87_fidiv_memory_fixture(void){
  uint8_t code[12];image=code;base=0x400000;size=sizeof code;
  const int32_t divisors[]={-32768,-2,-1,0,1,2,32767,INT32_MIN,INT32_MAX};
@@ -1022,4 +1047,4 @@ static void x87_control_restart_fixture(void){
  free(stack);image=stack=NULL;size=0;fault=0;
  memset(fp,0,sizeof fp);memset(r,0,sizeof r);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_control_restart_fixture();x87_sign_fixture();x87_sign_status_sparse_fixture();x87_sign_raw_status_fixture();x87_sign_raw_control_fixture();x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_control_restart_fixture();x87_sign_fixture();x87_sign_status_sparse_fixture();x87_sign_raw_status_fixture();x87_sign_raw_control_fixture();x87_sign_empty_control_fixture();x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
