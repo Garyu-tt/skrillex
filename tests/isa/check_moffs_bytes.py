@@ -44,6 +44,11 @@ def verify(forms):
                 raise ValueError(f"{form['id']}: moffs token/width mismatch")
             if widths is None:
                 continue
+            # The source pattern must not encode an immediate even when the
+            # derived explicit_immediate_reads list is falsely empty.
+            if any(token in {"UIMM8()", "UIMM8_1()", "SIMM8()", "SE_IMM8()",
+                             "UIMM16()", "UIMM32()", "UIMMv()", "SIMMz()"} for token in tokens):
+                raise ValueError(f"{identity}: unexpected moffs immediate token")
             literals = pattern["literal_bytes"]
             if (not isinstance(literals, list) or len(literals) != 1
                     or not isinstance(literals[0], str)):
