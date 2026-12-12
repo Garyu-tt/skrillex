@@ -193,3 +193,28 @@ class MoffsOracleTests(unittest.TestCase):
                 self.assertEqual(len(directories), 1)
                 self.assertFalse(next(iter(directories)).exists())
         verify(forms())
+
+    def test_success_without_output_cannot_reuse_previous_case(self):
+        import subprocess
+        from pathlib import Path
+        real_run = subprocess.run
+        for fail_at in (1, 2, 3, 4):
+            with self.subTest(fail_at=fail_at):
+                commands, directories = [], set()
+
+                def run(args, **kwargs):
+                    commands.append(args[0])
+                    output = Path(args[-2] if args[0] == "as" else args[-1])
+                    directories.add(output.parent)
+                    self.assertFalse(output.exists(), "output from an earlier case survived")
+                    if len(commands) == fail_at:
+                        return subprocess.CompletedProcess(args, 0)
+                    return real_run(args, **kwargs)
+
+                with patch("check_moffs_bytes.subprocess.run", side_effect=run):
+                    with self.assertRaisesRegex(ValueError, "did not produce"):
+                        verify(forms())
+                self.assertEqual(commands, ["as", "objcopy", "as", "objcopy"][:fail_at])
+                self.assertEqual(len(directories), 1)
+                self.assertFalse(next(iter(directories)).exists())
+        verify(forms())
