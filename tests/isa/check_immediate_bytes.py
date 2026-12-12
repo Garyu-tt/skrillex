@@ -63,5 +63,18 @@ def verify(forms):
                 print(mode, asm, identity, expected.hex())
 
 
+def _unique_members(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON member in immediate catalog")
+        result[key] = value
+    return result
+
+
+def load_catalog(path):
+    return json.loads(Path(path).read_bytes(), object_pairs_hook=_unique_members)
+
+
 if __name__ == "__main__":
-    verify(json.loads(Path(sys.argv[1]).read_bytes())["forms"])
+    verify(load_catalog(sys.argv[1])["forms"])
