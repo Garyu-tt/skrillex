@@ -81,9 +81,10 @@ def verify(forms):
                 expected = bytes.fromhex(head) + b"".join(
                     encode_immediate(value, r, bits)
                     for r, value in zip(reads, values))
-                if expected != raw.read_bytes():
+                actual = raw.read_bytes()
+                if expected != actual:
                     raise ValueError(f".code{mode} {asm}: catalog expects {expected.hex()}, "
-                                     f"assembler produced {raw.read_bytes().hex()}")
+                                     f"assembler produced {actual.hex() or '<empty>'}")
                 print(mode, asm, identity, expected.hex())
 
 
