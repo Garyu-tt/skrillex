@@ -26,6 +26,12 @@ def check_data_operands(form, opcode):
             raise ValueError(f"{form['id']}: incorrect moffs data operands")
 
 
+def check_raw_tokens(pattern, tokens, identity):
+    raw = pattern.get("raw")
+    if not isinstance(raw, str) or raw.split() != tokens:
+        raise ValueError(f"{identity}: raw pattern/token mismatch")
+
+
 def verify(forms):
     offsets = {}
     identities = set()
@@ -43,6 +49,7 @@ def verify(forms):
             if ("MEMDISPv()" in tokens) != (widths is not None):
                 raise ValueError(f"{form['id']}: moffs token/width mismatch")
             if widths is None:
+                check_raw_tokens(pattern, tokens, identity)
                 continue
             literals = pattern["literal_bytes"]
             if (not isinstance(literals, list) or len(literals) != 1
@@ -63,6 +70,7 @@ def verify(forms):
             if (not isinstance(widths, dict) or set(widths) != {"16", "32", "64"}
                     or any(type(widths[k]) is not int or widths[k] != int(k) for k in widths)):
                 raise ValueError(f"{form['id']}: invalid moffs address widths")
+            check_raw_tokens(pattern, tokens, identity)
             check_data_operands(form, key)
             offsets[key] = (form["id"], widths)
     if set(offsets) != set(range(0xa0, 0xa4)):
