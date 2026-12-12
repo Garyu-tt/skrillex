@@ -68,6 +68,29 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_both_profiles_reject_truncated_zip_member_names(self):
+        for closed in (False, True):
+            archive, digest = fixture(closed=closed)
+            self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                    built_commit=BUILT, closed=closed), digest)
+            with zipfile.ZipFile(io.BytesIO(archive)) as original:
+                files = {name: original.read(name) for name in original.namelist()}
+            for member in sorted(files):
+                for suffix in (b"\x00", b"\x00tail"):
+                    with self.subTest(closed=closed, member=member, suffix=suffix):
+                        placeholder = member + "Z" * len(suffix)
+                        stream = io.BytesIO()
+                        with zipfile.ZipFile(stream, "w") as bundle:
+                            for name, value in files.items():
+                                bundle.writestr(placeholder if name == member else name, value)
+                        raw = stream.getvalue()
+                        # Patch both local and central names; preserve lengths,
+                        # payloads, CRCs, and all member checksum records.
+                        self.assertEqual(raw.count(placeholder.encode()), 2)
+                        raw = raw.replace(placeholder.encode(), member.encode() + suffix)
+                        with self.assertRaisesRegex(ValueError, "noncanonical archive member name"):
+                            verify(raw, sha256(raw), HEAD, built_commit=BUILT, closed=closed)
+
     def test_both_profiles_require_elf_header_and_no_program_table(self):
         for closed in (False, True):
             for ehsize, phoff, phnum in ((64, 0, 0), (0, 0, 0), (63, 0, 0),
