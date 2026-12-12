@@ -32,6 +32,33 @@ def fixture():
 
 
 class ImmediateOracleTests(unittest.TestCase):
+    def test_wrong_unexercised_sse4a_width(self):
+        from itertools import product
+        for index, slot, invalid, reverse in product((2, 3), (0, 1), (16, 32, 64), (False, True)):
+            with self.subTest(index=index, slot=slot, invalid=invalid, reverse=reverse):
+                forms = fixture()
+                patterns = forms[index]["patterns"]
+                patterns[0]["explicit_immediate_reads"][slot]["bits_by_operand_size"]["16"] = invalid
+                if reverse:
+                    patterns.reverse()
+                with patch("check_immediate_bytes.subprocess.run") as run, \
+                        contextlib.redirect_stdout(io.StringIO()) as output:
+                    with self.assertRaisesRegex(ValueError, "invalid SSE4a 16-bit immediate width"):
+                        verify(forms)
+                    run.assert_not_called()
+                    self.assertEqual(output.getvalue(), "")
+
+    @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
+    def test_sse4a_fixed_width_both_alternative_orders(self):
+        for reverse in (False, True):
+            forms = fixture()
+            if reverse:
+                for index in (2, 3):
+                    forms[index]["patterns"].reverse()
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                verify(forms)
+            self.assertEqual(len(output.getvalue().splitlines()), 28)
+
     def test_late_malformed_metadata_refused_before_any_assembly(self):
         for index in (2, 3, 4, 5):
             for invalid in ("missing-slot", "bool-slot", "missing-width", "bad-width",
