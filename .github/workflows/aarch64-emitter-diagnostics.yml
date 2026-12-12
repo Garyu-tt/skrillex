@@ -304,6 +304,9 @@ jobs:
           cp -- "$d/header" "$evidence/ELF_HEADER.txt"
           cp -- "$d/exports" "$evidence/EXPORTS.txt"
           cp -- "$d/undefined" "$evidence/UNDEFINED.txt"
+          readelf -SW "$evidence/skrillex-preos-amd64-core.o" > "$evidence/SECTION_LAYOUT.txt"
+          readelf -rW "$evidence/skrillex-preos-amd64-core.o" > "$evidence/RELOCATIONS.txt"
+          grep -Fq 'Relocation section' "$evidence/RELOCATIONS.txt"
           {
             printf 'path\tspdx\tsha256\n'
             while IFS= read -r input; do
@@ -324,7 +327,7 @@ jobs:
           (
             cd "$evidence"
             sha256sum skrillex-preos-amd64-core.o ELF_HEADER.txt EXPORTS.txt UNDEFINED.txt \
-              SOURCE_SCOPE.tsv BUILD_INFO.txt > SHA256SUMS
+              SECTION_LAYOUT.txt RELOCATIONS.txt SOURCE_SCOPE.tsv BUILD_INFO.txt > SHA256SUMS
             sha256sum --strict --check SHA256SUMS
           )
           printf 'evidence_path=%s\n' "$evidence" >> "$GITHUB_OUTPUT"
