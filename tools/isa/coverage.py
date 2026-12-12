@@ -287,9 +287,12 @@ def main(argv: list[str] | None = None) -> int:
             if not target.is_file() or target.read_bytes() != rendered:
                 raise XedFormatError(f"coverage summary is stale: regenerate {target}")
         else:
+            if target.exists() and any(target.samefile(source)
+                                       for source in (args.catalog, args.support)):
+                raise XedFormatError("output must not alias the catalog or support input")
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(rendered)
-    except (XedFormatError, KeyError, TypeError, ValueError) as error:
+    except (XedFormatError, KeyError, TypeError, ValueError, OSError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
     print(f"Validated {len(support['forms'])} evidence-backed entry claims.")
