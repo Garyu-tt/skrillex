@@ -248,6 +248,43 @@ jobs:
             printf 'evidence_path=%s\n' "$evidence" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Check the AMD64-only pre-OS source boundary
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          d=$(mktemp -d)
+          trap 'rm -rf -- "$d"' EXIT
+          cpu=
+          if [[ "$(uname -m)" == aarch64 ]]; then cpu=-mcpu=cortex-a57; fi
+          bounded="$d/build/skrillex-preos-amd64-core.o"
+          make -s BUILD_DIR="$d/build" PREOS_ARCH_FLAGS="$cpu" "$bounded"
+          readelf -hW "$bounded" > "$d/header"
+          grep -Eq 'Type:[[:space:]]+REL[[:space:]]' "$d/header"
+          grep -Eq 'Entry point address:[[:space:]]+0x0$' "$d/header"
+          nm -g --defined-only "$bounded" > "$d/exports"
+          for symbol in skr_x64_lift_block skr_aarch64_emit_machine skr_exoboot_machine_path usir_execute_with_scratch; do
+            grep -Eq "[[:space:]]T[[:space:]]+$symbol$" "$d/exports"
+          done
+          if grep -Eq '[[:space:]]skr_x86_lift_' "$d/exports"; then
+            echo 'IA-32 unexpectedly linked into AMD64-only object' >&2
+            exit 1
+          fi
+          nm -u "$bounded" | awk '{print $NF}' | sort -u > "$d/undefined"
+          printf '%s\n' memcmp memcpy memset > "$d/memory-allowlist"
+          comm -23 "$d/undefined" "$d/memory-allowlist" > "$d/unexpected"
+          test ! -s "$d/unexpected"
+          awk '{ for (i=1;i<=NF;++i) if ($i !~ /:$/ && $i != "\\") print $i }' \
+            "$d"/build/preos/*.d | sort -u > "$d/source-inputs"
+          test "$(wc -l < "$d/source-inputs")" -eq 9
+          while IFS= read -r input; do
+            git ls-files --error-unmatch -- "$input" >/dev/null
+            test "$(head -n 1 -- "$input")" = '/* SPDX-License-Identifier: GPL-2.0-or-later */'
+          done < "$d/source-inputs"
+          size "$bounded"
+          printf 'AMD64-only source inventory (object only, not firmware):\n'
+          cat "$d/source-inputs"
+
       - name: Upload A57 link evidence (not firmware)
         if: matrix.arch == 'aarch64'
         uses: actions/upload-artifact@v4
