@@ -31,7 +31,9 @@ class MoffsOracleTests(unittest.TestCase):
                     run.assert_not_called()
 
     def test_missing_and_duplicate_opcode_fail_before_assembler(self):
-        for catalog in (forms()[:-1], forms() + forms()[:1]):
+        duplicate = forms() + forms()[:1]
+        duplicate[-1]["id"] = "duplicate-opcode"
+        for catalog in (forms()[:-1], duplicate):
             with patch("check_moffs_bytes.subprocess.run") as run:
                 with self.assertRaises(ValueError):
                     verify(catalog)
@@ -61,3 +63,13 @@ class MoffsOracleTests(unittest.TestCase):
             "tokens": ["OTHER_MEMDISPv()"], "moffs_bits_by_address_size": None,
         })
         verify(catalog)
+
+    def test_invalid_or_duplicate_identity_fails_before_assembler(self):
+        for bad in ("fixture-a0", "", " ", 123, None):
+            with self.subTest(bad=bad):
+                catalog = forms()
+                catalog[-1]["id"] = bad
+                with patch("check_moffs_bytes.subprocess.run") as run:
+                    with self.assertRaisesRegex(ValueError, "invalid or duplicate form identity"):
+                        verify(catalog)
+                    run.assert_not_called()
