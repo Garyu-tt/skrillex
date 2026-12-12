@@ -166,7 +166,14 @@ static SkrX64RunStatus run(Fixture *fixture, SkrX64SystemState *state, size_t bu
                               state, budget, mode, result);
 }
 
-static void verify_frame(const Fixture *fixture) {
+static int outside_frame_equal(const uint8_t *stack, const uint8_t *stack_before) {
+    return !memcmp(stack, stack_before, FRAME_OFFSET) &&
+           !memcmp(stack + FRAME_OFFSET + FRAME_SIZE, stack_before + FRAME_OFFSET + FRAME_SIZE,
+                   PAGE_SIZE - FRAME_OFFSET - FRAME_SIZE);
+}
+
+static void verify_frame(const Fixture *fixture, const uint8_t *stack_before) {
+    assert(outside_frame_equal(fixture->stack, stack_before));
     const uint64_t expected[] = {
         0, CODE_VA + FAULT_OFFSET, KERNEL_CS, INITIAL_RFLAGS | SKR_X64_INTERRUPT_RFLAGS_RF,
         STACK_VA + STACK_OFFSET, KERNEL_SS
@@ -262,7 +269,7 @@ static void verify_gdt(SkrX64RunMode mode, int sidt, unsigned split, int present
     assert(state.registers[4] == STACK_VA + FRAME_OFFSET + 8 && state.registers[12] == HANDLER_MARK);
     assert(read64(&fixture.machine, CS_PA) == (CODE_DESCRIPTOR | DESCRIPTOR_ACCESSED));
     assert(read64(&fixture.machine, SS_PA) == (STACK_DESCRIPTOR & ~DESCRIPTOR_PRESENT));
-    verify_frame(&fixture);
+    verify_frame(&fixture, stack_before);
 
     /* A rejected return must leave the staged CS access-bit update unpublished. */
     write64(&fixture.machine, CS_PA, CODE_DESCRIPTOR);
@@ -273,7 +280,7 @@ static void verify_gdt(SkrX64RunMode mode, int sidt, unsigned split, int present
     assert(state.registers[4] == STACK_VA + FRAME_OFFSET + 8 && state.rflags == handler_flags);
     assert(read64(&fixture.machine, CS_PA) == CODE_DESCRIPTOR);
     assert(read64(&fixture.machine, SS_PA) == (STACK_DESCRIPTOR & ~DESCRIPTOR_PRESENT));
-    verify_frame(&fixture);
+    verify_frame(&fixture, stack_before);
 
     write64(&fixture.machine, SS_PA, STACK_DESCRIPTOR);
     write64(&fixture.machine, leaf_address(TARGET_VA), TARGET_PA | PTE_PRESENT | PTE_NX);
@@ -288,7 +295,7 @@ static void verify_gdt(SkrX64RunMode mode, int sidt, unsigned split, int present
     assert(result.instructions == 2 && !result.exception_entries && state.halted);
     assert(state.rip == CODE_VA + HANDLER_OFFSET && state.gdtr_base == GDT_BASE);
     assert(state.rflags == INITIAL_RFLAGS && state.registers[10] == TARGET_VALUE);
-    verify_frame(&fixture);
+    verify_frame(&fixture, stack_before);
     if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks > 0);
 }
 
