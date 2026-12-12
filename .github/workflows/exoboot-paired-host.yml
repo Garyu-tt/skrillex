@@ -8,6 +8,7 @@ on:
       - 'tests/exoboot_paired_host.c'
       - 'tests/amd64_closed_native_linux.c'
       - 'tests/exoboot_p0_witness_linux.c'
+      - 'tests/native_code_regression.c'
       - 'source/exoboot_p0_witness.c'
       - 'source/exoboot_p0_guest.h'
       - 'Makefile'
@@ -26,6 +27,7 @@ on:
       - 'tests/exoboot_paired_host.c'
       - 'tests/amd64_closed_native_linux.c'
       - 'tests/exoboot_p0_witness_linux.c'
+      - 'tests/native_code_regression.c'
       - 'source/exoboot_p0_witness.c'
       - 'source/exoboot_p0_guest.h'
       - 'Makefile'
@@ -109,6 +111,17 @@ jobs:
             printf 'HOST_ARCH=%s\nHARDWARE=NOT_RUN\nFIRMWARE=NOT_BUILT\nBOARD_REVISION=NOT_OBSERVED\n' "$EXPECTED_ARCH"
             (cd "$out" && sha256sum pair-NOT-FIRMWARE skrillex-preos-amd64-closed.o skrillex-preos-p0-witness.o)
           } > "$out/receipt.txt"
+      - name: Exercise optimized native boundary checks under UBSan
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/exoboot-paired-host"
+          make -j2 BUILD_DIR="$out/native-regression" \
+            CFLAGS='-O1 -g -DNDEBUG -fsanitize=undefined -fno-sanitize-recover=all' \
+            LDFLAGS='-fsanitize=undefined' "$out/native-regression/native"
+          "$out/native-regression/native" | tee "$out/native-ubsan.log"
+          grep -Fxq 'native AArch64 execution boundary fixtures: PASS' "$out/native-ubsan.log"
+          grep -Fxq 'AArch64 prepared native code reuse and ownership: PASS' "$out/native-ubsan.log"
       - uses: actions/upload-artifact@v4
         with:
           name: exoboot-skrillex-paired-host-${{ matrix.arch }}-NOT-FIRMWARE
@@ -117,5 +130,6 @@ jobs:
             ${{ runner.temp }}/exoboot-paired-host/result.log
             ${{ runner.temp }}/exoboot-paired-host/freestanding-result.log
             ${{ runner.temp }}/exoboot-paired-host/witness-elf.txt
+            ${{ runner.temp }}/exoboot-paired-host/native-ubsan.log
             ${{ runner.temp }}/exoboot-paired-host/skrillex-preos-p0-witness.o
           if-no-files-found: error

@@ -3,10 +3,17 @@
 #include "skrillex/native_code.h"
 #include "skrillex/x86_lift.h"
 
-#include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* The fixture must evaluate checks even when the build defines NDEBUG. */
+#define CHECK(condition) do { \
+    if (!(condition)) { \
+        fprintf(stderr, "%s:%d: check failed: %s\n", __FILE__, __LINE__, #condition); \
+        abort(); \
+    } \
+} while (0)
 
 static void invalid_argument_fixture(void) {
     static const uint8_t ret[] = {0xc0, 0x03, 0x5f, 0xd6};
@@ -14,41 +21,41 @@ static void invalid_argument_fixture(void) {
     memset(&machine, 0x5a, sizeof machine);
     UsirMachine original = machine;
     SkrNativeCodeResult result;
-    assert(skr_native_code_execute_machine(NULL, sizeof ret, &machine,
+    CHECK(skr_native_code_execute_machine(NULL, sizeof ret, &machine,
                                             &result) ==
            SKR_NATIVE_CODE_INVALID_ARGUMENT);
-    assert(!result.executed && memcmp(&machine, &original, sizeof machine) == 0);
-    assert(skr_native_code_execute_machine(ret, 0, &machine, &result) ==
+    CHECK(!result.executed && memcmp(&machine, &original, sizeof machine) == 0);
+    CHECK(skr_native_code_execute_machine(ret, 0, &machine, &result) ==
            SKR_NATIVE_CODE_INVALID_ARGUMENT);
-    assert(skr_native_code_execute_machine(ret, 3, &machine, &result) ==
+    CHECK(skr_native_code_execute_machine(ret, 3, &machine, &result) ==
            SKR_NATIVE_CODE_INVALID_ARGUMENT);
-    assert(skr_native_code_execute_machine(ret, sizeof ret, NULL, &result) ==
+    CHECK(skr_native_code_execute_machine(ret, sizeof ret, NULL, &result) ==
            SKR_NATIVE_CODE_INVALID_ARGUMENT);
-    assert(skr_native_code_execute_machine(
+    CHECK(skr_native_code_execute_machine(
                ret, (size_t)SKR_NATIVE_CODE_MAX_SIZE + 4, &machine,
                &result) == SKR_NATIVE_CODE_SIZE_LIMIT);
-    assert(!result.executed && memcmp(&machine, &original, sizeof machine) == 0);
+    CHECK(!result.executed && memcmp(&machine, &original, sizeof machine) == 0);
 
     SkrNativeCode *prepared = NULL;
-    assert(skr_native_code_prepare_machine(ret, sizeof ret, NULL, &result) ==
+    CHECK(skr_native_code_prepare_machine(ret, sizeof ret, NULL, &result) ==
            SKR_NATIVE_CODE_INVALID_ARGUMENT);
-    assert(skr_native_code_prepare_machine(NULL, sizeof ret, &prepared, &result) ==
+    CHECK(skr_native_code_prepare_machine(NULL, sizeof ret, &prepared, &result) ==
            SKR_NATIVE_CODE_INVALID_ARGUMENT);
-    assert(skr_native_code_prepare_machine(ret, 0, &prepared, &result) ==
+    CHECK(skr_native_code_prepare_machine(ret, 0, &prepared, &result) ==
            SKR_NATIVE_CODE_INVALID_ARGUMENT);
-    assert(skr_native_code_prepare_machine(ret, 3, &prepared, &result) ==
+    CHECK(skr_native_code_prepare_machine(ret, 3, &prepared, &result) ==
            SKR_NATIVE_CODE_INVALID_ARGUMENT);
-    assert(skr_native_code_prepare_machine(
+    CHECK(skr_native_code_prepare_machine(
                ret, (size_t)SKR_NATIVE_CODE_MAX_SIZE + 4, &prepared, &result) ==
            SKR_NATIVE_CODE_SIZE_LIMIT);
-    assert(!prepared && !result.executed && !result.allocation_size);
-    assert(skr_native_code_execute_prepared_machine(NULL, &machine, &result) ==
+    CHECK(!prepared && !result.executed && !result.allocation_size);
+    CHECK(skr_native_code_execute_prepared_machine(NULL, &machine, &result) ==
            SKR_NATIVE_CODE_INVALID_ARGUMENT);
-    assert(!result.executed && memcmp(&machine, &original, sizeof machine) == 0);
-    assert(skr_native_code_release(NULL, NULL) == SKR_NATIVE_CODE_OK);
+    CHECK(!result.executed && memcmp(&machine, &original, sizeof machine) == 0);
+    CHECK(skr_native_code_release(NULL, NULL) == SKR_NATIVE_CODE_OK);
 
-    assert(strcmp(skr_native_code_status_name(SKR_NATIVE_CODE_OK), "ok") == 0);
-    assert(strcmp(skr_native_code_capability_name(
+    CHECK(strcmp(skr_native_code_status_name(SKR_NATIVE_CODE_OK), "ok") == 0);
+    CHECK(strcmp(skr_native_code_capability_name(
                       SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE),
                   "unavailable") == 0);
 }
@@ -61,15 +68,15 @@ static void lifted_machine_fixture(void) {
     UsirProgram program;
     SkrX86LiftResult lift;
     usir_program_init(&program);
-    assert(skr_x86_lift_block(x86, sizeof x86, UINT32_C(0x00400000),
+    CHECK(skr_x86_lift_block(x86, sizeof x86, UINT32_C(0x00400000),
                               &program, &lift) == USIR_STATUS_OK);
     SkrAarch64EmitResult emit;
-    assert(skr_aarch64_emit_machine(&program, NULL, 0, &emit) ==
+    CHECK(skr_aarch64_emit_machine(&program, NULL, 0, &emit) ==
            SKR_AARCH64_EMIT_OK);
-    assert(emit.code_size > 0 && emit.code_size <= SKR_NATIVE_CODE_MAX_SIZE);
+    CHECK(emit.code_size > 0 && emit.code_size <= SKR_NATIVE_CODE_MAX_SIZE);
     uint8_t *code = malloc(emit.code_size);
-    assert(code);
-    assert(skr_aarch64_emit_machine(&program, code, emit.code_size, &emit) ==
+    CHECK(code);
+    CHECK(skr_aarch64_emit_machine(&program, code, emit.code_size, &emit) ==
            SKR_AARCH64_EMIT_OK);
 
     UsirMachine initial;
@@ -80,40 +87,40 @@ static void lifted_machine_fixture(void) {
     initial.exception = 99;
     initial.exited = 1;
     UsirMachine reference = initial;
-    assert(usir_execute(&program, &reference, NULL) == USIR_STATUS_OK);
+    CHECK(usir_execute(&program, &reference, NULL) == USIR_STATUS_OK);
     UsirMachine native = initial;
     SkrNativeCodeResult result;
     SkrNativeCodeCapability capability = skr_native_code_capability();
     SkrNativeCodeStatus status = skr_native_code_execute_machine(
         code, emit.code_size, &native, &result);
     if (capability == SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
-        assert(status == SKR_NATIVE_CODE_UNAVAILABLE);
-        assert(!result.executed);
-        assert(memcmp(&native, &initial, sizeof native) == 0);
+        CHECK(status == SKR_NATIVE_CODE_UNAVAILABLE);
+        CHECK(!result.executed);
+        CHECK(memcmp(&native, &initial, sizeof native) == 0);
     } else if (status == SKR_NATIVE_CODE_UNAVAILABLE) {
         /* A Switch loader may not grant JIT syscalls/code memory. */
-        assert(capability == SKR_NATIVE_CODE_CAPABILITY_SWITCH_LIBNX_JIT);
-        assert(!result.executed && result.platform_error != 0);
-        assert(memcmp(&native, &initial, sizeof native) == 0);
+        CHECK(capability == SKR_NATIVE_CODE_CAPABILITY_SWITCH_LIBNX_JIT);
+        CHECK(!result.executed && result.platform_error != 0);
+        CHECK(memcmp(&native, &initial, sizeof native) == 0);
     } else {
-        assert(status == SKR_NATIVE_CODE_OK);
-        assert(result.executed && result.machine_status == USIR_STATUS_OK);
-        assert(memcmp(&native, &reference, sizeof native) == 0);
+        CHECK(status == SKR_NATIVE_CODE_OK);
+        CHECK(result.executed && result.machine_status == USIR_STATUS_OK);
+        CHECK(memcmp(&native, &reference, sizeof native) == 0);
     }
 
     SkrNativeCode *prepared = NULL;
-    assert(skr_native_code_prepare_machine(code, emit.code_size, &prepared, &result) == status);
-    assert(!result.executed);
+    CHECK(skr_native_code_prepare_machine(code, emit.code_size, &prepared, &result) == status);
+    CHECK(!result.executed);
     if (status == SKR_NATIVE_CODE_OK) {
-        assert(prepared && result.allocation_size >= emit.code_size);
+        CHECK(prepared && result.allocation_size >= emit.code_size);
         const size_t allocation_size = result.allocation_size;
         const SkrNativeCode *const owner = prepared;
-        assert(skr_native_code_prepare_machine(code, emit.code_size, &prepared, &result) ==
+        CHECK(skr_native_code_prepare_machine(code, emit.code_size, &prepared, &result) ==
                SKR_NATIVE_CODE_INVALID_ARGUMENT);
-        assert(prepared == owner && !result.executed);
-        assert(skr_native_code_execute_prepared_machine(prepared, NULL, &result) ==
+        CHECK(prepared == owner && !result.executed);
+        CHECK(skr_native_code_execute_prepared_machine(prepared, NULL, &result) ==
                SKR_NATIVE_CODE_INVALID_ARGUMENT);
-        assert(!result.executed);
+        CHECK(!result.executed);
 
         memset(code, 0, emit.code_size);
         free(code);
@@ -122,17 +129,17 @@ static void lifted_machine_fixture(void) {
             native = initial;
             native.registers[2] = i + 1;
             reference = native;
-            assert(usir_execute(&program, &reference, NULL) == USIR_STATUS_OK);
-            assert(skr_native_code_execute_prepared_machine(prepared, &native, &result) ==
+            CHECK(usir_execute(&program, &reference, NULL) == USIR_STATUS_OK);
+            CHECK(skr_native_code_execute_prepared_machine(prepared, &native, &result) ==
                    SKR_NATIVE_CODE_OK);
-            assert(result.executed && result.machine_status == USIR_STATUS_OK);
-            assert(result.allocation_size == allocation_size);
-            assert(memcmp(&native, &reference, sizeof native) == 0);
+            CHECK(result.executed && result.machine_status == USIR_STATUS_OK);
+            CHECK(result.allocation_size == allocation_size);
+            CHECK(memcmp(&native, &reference, sizeof native) == 0);
         }
-        assert(skr_native_code_release(prepared, &result) == SKR_NATIVE_CODE_OK);
-        assert(!result.executed && result.allocation_size == allocation_size);
+        CHECK(skr_native_code_release(prepared, &result) == SKR_NATIVE_CODE_OK);
+        CHECK(!result.executed && result.allocation_size == allocation_size);
     } else {
-        assert(!prepared);
+        CHECK(!prepared);
     }
 
     free(code);
@@ -157,21 +164,21 @@ static void invalid_return_fixture(void) {
     SkrNativeCodeStatus status = skr_native_code_execute_machine(
         invalid_return, sizeof invalid_return, &machine, &result);
     if (status == SKR_NATIVE_CODE_UNAVAILABLE) {
-        assert(!result.executed);
-        assert(memcmp(&machine, &original, sizeof machine) == 0);
+        CHECK(!result.executed);
+        CHECK(memcmp(&machine, &original, sizeof machine) == 0);
         return;
     }
-    assert(status == SKR_NATIVE_CODE_INVALID_RETURN);
-    assert(result.executed);
-    assert(memcmp(&machine, &original, sizeof machine) == 0);
+    CHECK(status == SKR_NATIVE_CODE_INVALID_RETURN);
+    CHECK(result.executed);
+    CHECK(memcmp(&machine, &original, sizeof machine) == 0);
 
     SkrNativeCode *prepared = NULL;
-    assert(skr_native_code_prepare_machine(invalid_return, sizeof invalid_return,
+    CHECK(skr_native_code_prepare_machine(invalid_return, sizeof invalid_return,
                                            &prepared, NULL) == SKR_NATIVE_CODE_OK);
-    assert(skr_native_code_execute_prepared_machine(prepared, &machine, &result) ==
+    CHECK(skr_native_code_execute_prepared_machine(prepared, &machine, &result) ==
            SKR_NATIVE_CODE_INVALID_RETURN);
-    assert(result.executed && memcmp(&machine, &original, sizeof machine) == 0);
-    assert(skr_native_code_release(prepared, NULL) == SKR_NATIVE_CODE_OK);
+    CHECK(result.executed && memcmp(&machine, &original, sizeof machine) == 0);
+    CHECK(skr_native_code_release(prepared, NULL) == SKR_NATIVE_CODE_OK);
 }
 
 int main(void) {
