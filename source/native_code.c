@@ -5,9 +5,15 @@
 
 #include "skrillex/native_code.h"
 
+#include <string.h>
+
+#if defined(__SWITCH__) || (defined(__aarch64__) && defined(__linux__))
+#define SKR_NATIVE_CODE_HOSTED 1
 #include <errno.h>
 #include <stdlib.h>
-#include <string.h>
+#else
+#define SKR_NATIVE_CODE_HOSTED 0
+#endif
 
 #if defined(__SWITCH__)
 #include <switch/kernel/jit.h>
@@ -213,9 +219,7 @@ SkrNativeCodeStatus skr_native_code_prepare_machine(
         return fail_result(result, SKR_NATIVE_CODE_INVALID_ARGUMENT, 0);
     SkrNativeCodeStatus status = validate_code(code, code_size, result);
     if (status != SKR_NATIVE_CODE_OK) return status;
-    if (result->capability == SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE)
-        return fail_result(result, SKR_NATIVE_CODE_UNAVAILABLE, 0);
-
+#if SKR_NATIVE_CODE_HOSTED
     SkrNativeCode *owned = malloc(sizeof *owned);
     if (!owned) return fail_result(result, SKR_NATIVE_CODE_ALLOCATION_FAILED, 0);
     status = open_code(code, code_size, owned, result);
@@ -225,6 +229,9 @@ SkrNativeCodeStatus skr_native_code_prepare_machine(
     }
     *prepared = owned;
     return SKR_NATIVE_CODE_OK;
+#else
+    return fail_result(result, SKR_NATIVE_CODE_UNAVAILABLE, 0);
+#endif
 }
 
 SkrNativeCodeStatus skr_native_code_execute_prepared_machine(
@@ -245,9 +252,14 @@ SkrNativeCodeStatus skr_native_code_release(SkrNativeCode *prepared,
     reset_result(result);
     if (!prepared) return SKR_NATIVE_CODE_OK;
 
+#if SKR_NATIVE_CODE_HOSTED
     const SkrNativeCodeStatus status = close_code(prepared, result);
     free(prepared);
     return status;
+#else
+    /* No owned prepared object can be created on this target. */
+    return fail_result(result, SKR_NATIVE_CODE_UNAVAILABLE, 0);
+#endif
 }
 
 const char *skr_native_code_status_name(SkrNativeCodeStatus status) {

@@ -11,6 +11,7 @@ on:
       - 'tests/check_p0_witness_link.sh'
       - 'tests/test_p0_witness_symbol_type.sh'
       - 'tests/native_code_regression.c'
+      - 'tests/native_unhosted_refusal.c'
       - 'source/exoboot_p0_witness.c'
       - 'source/exoboot_p0_guest.h'
       - 'Makefile'
@@ -32,6 +33,7 @@ on:
       - 'tests/check_p0_witness_link.sh'
       - 'tests/test_p0_witness_symbol_type.sh'
       - 'tests/native_code_regression.c'
+      - 'tests/native_unhosted_refusal.c'
       - 'source/exoboot_p0_witness.c'
       - 'source/exoboot_p0_guest.h'
       - 'Makefile'
@@ -407,6 +409,23 @@ jobs:
           "$out/native-regression/native" | tee "$out/native-ubsan.log"
           grep -Fxq 'native AArch64 execution boundary fixtures: PASS' "$out/native-ubsan.log"
           grep -Fxq 'AArch64 prepared native code reuse and ownership: PASS' "$out/native-ubsan.log"
+      - name: Check unhosted AArch64 native refusal without a heap
+        if: matrix.arch == 'aarch64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/exoboot-paired-host/unhosted-native"
+          mkdir -p "$out"
+          cc -std=c11 -Os -Wall -Wextra -Werror -ffreestanding -mcpu=cortex-a57 -U__linux__ \
+            -Iinclude -c source/native_code.c -o "$out/native.o"
+          cc -std=c11 -Os -Wall -Wextra -Werror -ffreestanding -mcpu=cortex-a57 -U__linux__ \
+            -c source/preos_memory.c -o "$out/memory.o"
+          cc -nostdlib -r -no-pie "$out/native.o" "$out/memory.o" -o "$out/unhosted.o"
+          undefined=$(nm -u "$out/unhosted.o")
+          test -z "$undefined"
+          cc -std=c11 -O2 -Wall -Wextra -Werror -Iinclude \
+            tests/native_unhosted_refusal.c "$out/unhosted.o" -o "$out/refusal-NOT-FIRMWARE"
+          "$out/refusal-NOT-FIRMWARE"
       - uses: actions/upload-artifact@v4
         with:
           name: exoboot-skrillex-paired-host-${{ matrix.arch }}-NOT-FIRMWARE

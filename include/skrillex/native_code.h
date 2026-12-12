@@ -93,7 +93,8 @@ SkrNativeCodeStatus skr_native_code_execute_prepared_machine(
 
 /*
  * Consume the owner, even on a cleanup error. NULL is accepted. Call only
- * after all invocations using the mapping have finished.
+ * after all invocations using the mapping have finished. On a platform
+ * without a native backend, a non-NULL handle is refused without freeing it.
  */
 SkrNativeCodeStatus skr_native_code_release(
     SkrNativeCode *prepared,
