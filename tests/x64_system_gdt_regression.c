@@ -16,7 +16,6 @@ enum {
     GDT_LIMIT = KERNEL_SS + 7,
     GDT_OFFSET = 0x100,
     INPUT_OFFSET = 0x140,
-    OUTPUT_SPLIT = 4,
     GDTR_SIZE = 10,
     STACK_OFFSET = 0xffb,
     FRAME_SIZE = 6 * 8,
@@ -103,7 +102,7 @@ static uint64_t read64(const SkrMachine *machine, uint64_t address) {
     return value;
 }
 
-static void init_fixture(Fixture *fixture) {
+static void init_fixture(Fixture *fixture, unsigned split) {
     memset(fixture, 0, sizeof *fixture);
     memcpy(fixture->code, guest_code, sizeof guest_code);
     memset(fixture->stack + FRAME_OFFSET - 1, 0xa5, FRAME_SIZE + 2);
@@ -114,8 +113,8 @@ static void init_fixture(Fixture *fixture) {
     input[1] = (uint8_t)(GDT_LIMIT >> 8);
     for (unsigned byte = 0; byte < 8; ++byte)
         input[2 + byte] = (uint8_t)(GDT_BASE >> (byte * 8));
-    memset(fixture->operands[0] + PAGE_SIZE - OUTPUT_SPLIT - 1, 0xa5, OUTPUT_SPLIT + 1);
-    memset(fixture->operands[1], 0x5a, GDTR_SIZE - OUTPUT_SPLIT + 1);
+    memset(fixture->operands[0] + PAGE_SIZE - split - 1, 0xa5, split + 1);
+    memset(fixture->operands[1], 0x5a, GDTR_SIZE - split + 1);
 
     SkrMachine *machine = &fixture->machine;
     assert(skr_machine_map_ram(machine, TABLE_PA, fixture->tables, sizeof fixture->tables,
@@ -184,16 +183,17 @@ static void verify_descriptor_fault(const SkrX64RunResult *result, uint64_t addr
     assert(result->interrupt.linear_address == address);
 }
 
-static void verify_gdt(SkrX64RunMode mode, int sidt) {
+static void verify_gdt(SkrX64RunMode mode, int sidt, unsigned split, int present) {
     Fixture fixture;
-    init_fixture(&fixture);
+    init_fixture(&fixture, split);
+    if (!present) write64(&fixture.machine, leaf_address(OPERAND_VA1), 0);
     if (sidt) fixture.code[SGDT_OFFSET + 2] = 0x0f; /* SIDT [rdi] */
     const uint64_t fault_address = TARGET_VA + TARGET_OFFSET;
     const uint64_t stack_top = STACK_VA + STACK_OFFSET;
     SkrX64SystemState state = {
         .registers = {
             [1] = 8, [2] = fault_address, [3] = OPERAND_VA0 + INPUT_OFFSET,
-            [4] = stack_top, [7] = OPERAND_VA1 - OUTPUT_SPLIT, [10] = UINT64_MAX
+            [4] = stack_top, [7] = OPERAND_VA1 - split, [10] = UINT64_MAX
         },
         .rip = CODE_VA,
         .rflags = INITIAL_RFLAGS,
@@ -224,25 +224,25 @@ static void verify_gdt(SkrX64RunMode mode, int sidt) {
     verify_descriptor_fault(&result, GDT_BASE + KERNEL_CS);
     assert(state.rip == CODE_VA + SGDT_OFFSET && state.cr2 == OPERAND_VA1);
     assert(result.mmu_status == SKR_X64_MMU_PAGE_FAULT && result.mmu.linear_address == OPERAND_VA1);
-    assert(result.mmu.page_fault_error == (SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_WRITE));
+    assert(result.mmu.page_fault_error == ((present ? SKR_X64_MMU_PF_PRESENT : 0) | SKR_X64_MMU_PF_WRITE));
     assert(!memcmp(before, fixture.operands, sizeof before));
     assert(!memcmp(stack_before, fixture.stack + FRAME_OFFSET - 1, sizeof stack_before));
     assert(read64(&fixture.machine, leaf_address(OPERAND_VA0)) == first_leaf);
     assert(read64(&fixture.machine, leaf_address(OPERAND_VA1)) == second_leaf);
 
-    write64(&fixture.machine, leaf_address(OPERAND_VA1), second_leaf | PTE_WRITE);
+    write64(&fixture.machine, leaf_address(OPERAND_VA1), OPERAND_PA1 | PTE_NX | PTE_PRESENT | PTE_WRITE);
     assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
     assert(result.instructions == 1 && state.rip == CODE_VA + FAULT_OFFSET);
     assert(state.gdtr_loaded && state.gdtr_base == GDT_BASE && state.gdtr_limit == GDT_LIMIT);
     uint8_t idtr[GDTR_SIZE] = {(uint8_t)IDT_LIMIT, (uint8_t)(IDT_LIMIT >> 8)};
     for (unsigned i = 0; i < 8; ++i) idtr[2 + i] = (uint8_t)(IDT_VA >> (8 * i));
     const uint8_t *input = sidt ? idtr : before[0] + INPUT_OFFSET;
-    memcpy(before[0] + PAGE_SIZE - OUTPUT_SPLIT, input, OUTPUT_SPLIT);
-    memcpy(before[1], input + OUTPUT_SPLIT, GDTR_SIZE - OUTPUT_SPLIT);
+    memcpy(before[0] + PAGE_SIZE - split, input, split);
+    memcpy(before[1], input + split, GDTR_SIZE - split);
     assert(!memcmp(before, fixture.operands, sizeof before));
     assert(read64(&fixture.machine, leaf_address(OPERAND_VA0)) == (first_leaf | PTE_DIRTY));
     assert(read64(&fixture.machine, leaf_address(OPERAND_VA1)) ==
-           (second_leaf | PTE_WRITE | PTE_ACCESSED | PTE_DIRTY));
+           (OPERAND_PA1 | PTE_NX | PTE_PRESENT | PTE_WRITE | PTE_ACCESSED | PTE_DIRTY));
 
     assert(run(&fixture, &state, 8, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
     verify_descriptor_fault(&result, GDT_BASE + KERNEL_CS);
@@ -291,11 +291,20 @@ static void verify_gdt(SkrX64RunMode mode, int sidt) {
     if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks > 0);
 }
 
+static void verify_store_boundaries(SkrX64RunMode mode) {
+    for (int sidt = 0; sidt <= 1; ++sidt) {
+        for (unsigned split = 1; split < GDTR_SIZE; ++split) {
+            for (int present = 0; present <= 1; ++present)
+                verify_gdt(mode, sidt, split, present);
+        }
+    }
+}
+
 int main(void) {
-    for (int sidt = 0; sidt <= 1; ++sidt) verify_gdt(SKR_X64_RUN_REFERENCE, sidt);
+    verify_store_boundaries(SKR_X64_RUN_REFERENCE);
     puts("AMD64 system -> USIR -> guest LGDT, SGDT/SIDT, #PF and IRETQ: PASS");
     if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
-        for (int sidt = 0; sidt <= 1; ++sidt) verify_gdt(SKR_X64_RUN_NATIVE, sidt);
+        verify_store_boundaries(SKR_X64_RUN_NATIVE);
         puts("AMD64 system -> AArch64 -> guest LGDT, SGDT/SIDT, #PF and IRETQ: PASS");
     }
     return 0;
