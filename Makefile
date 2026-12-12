@@ -432,3 +432,18 @@ $(BUILD_DIR)/Skrillex-Universal.nacp: Makefile | $(BUILD_DIR)
 
 $(BUILD_DIR)/Skrillex-Universal.nro: $(BUILD_DIR)/Skrillex-Universal.elf $(BUILD_DIR)/Skrillex-Universal.nacp
 	"$(DEVKITPRO)/tools/bin/elf2nro" "$<" "$@" --nacp="$(word 2,$^)"
+
+# Optional partial link only: no firmware entry, libc, or platform memory
+# implementations. Use a separate BUILD_DIR per toolchain/architecture.
+PREOS_CC ?= $(CC)
+PREOS_ARCH_FLAGS ?=
+PREOS_CORE_SOURCES := $(CORE) $(EMITTER) source/exoboot_handoff.c
+PREOS_CORE_OBJECTS := $(patsubst source/%.c,$(BUILD_DIR)/preos/%.o,$(PREOS_CORE_SOURCES))
+
+$(BUILD_DIR)/preos/%.o: source/%.c $(wildcard include/skrillex/*.h) Makefile
+	@mkdir -p "$(@D)"
+	$(PREOS_CC) $(CPPFLAGS) $(PEDANTIC) -Os $(PREOS_ARCH_FLAGS) -ffreestanding \
+		-fno-builtin -fno-stack-protector -fno-pie -DSKR_USIR_NO_HEAP=1 -c "$<" -o "$@"
+
+$(BUILD_DIR)/skrillex-preos-core.o: $(PREOS_CORE_OBJECTS)
+	$(PREOS_CC) -nostdlib -r -no-pie -o "$@" $^
