@@ -116,3 +116,30 @@ class MoffsOracleTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "invalid pattern tokens"):
                         verify(catalog)
                     run.assert_not_called()
+
+    def test_literal_tokens_match_before_assembler(self):
+        for tokens in (["0xa1", "MEMDISPv()"], ["MEMDISPv()"],
+                       ["0xa0", "0xa0", "MEMDISPv()"], ["0xa0", "0xff", "MEMDISPv()"]):
+            with self.subTest(tokens=tokens):
+                catalog = forms()
+                catalog[0]["patterns"][0]["tokens"] = tokens
+                with patch("check_moffs_bytes.subprocess.run") as run:
+                    with self.assertRaisesRegex(ValueError, "moffs literal/token mismatch"):
+                        verify(catalog)
+                    run.assert_not_called()
+        for literal in ("a0", "+0xa0", " 0xa0", "0x0a0", "0x_a0"):
+            with self.subTest(literal=literal):
+                catalog = forms()
+                catalog[0]["patterns"][0]["literal_bytes"] = [literal]
+                with patch("check_moffs_bytes.subprocess.run") as run:
+                    with self.assertRaisesRegex(ValueError, "invalid moffs literal bytes"):
+                        verify(catalog)
+                    run.assert_not_called()
+
+    def test_importer_uppercase_literal_matches_source_token(self):
+        catalog = forms()
+        for form in catalog:
+            pattern = form["patterns"][0]
+            pattern["literal_bytes"] = [pattern["literal_bytes"][0].upper()]
+            pattern["tokens"][0] = "0x" + pattern["tokens"][0][2:].upper()
+        verify(catalog)
