@@ -215,9 +215,9 @@ static void verify_gdt(SkrX64RunMode mode, int sidt, unsigned split, int present
     assert(state.rflags == INITIAL_RFLAGS);
 
     uint8_t before[2][PAGE_SIZE];
-    uint8_t stack_before[FRAME_SIZE + 2];
+    uint8_t stack_before[PAGE_SIZE];
     memcpy(before, fixture.operands, sizeof before);
-    memcpy(stack_before, fixture.stack + FRAME_OFFSET - 1, sizeof stack_before);
+    memcpy(stack_before, fixture.stack, sizeof stack_before);
     uint64_t first_leaf = read64(&fixture.machine, leaf_address(OPERAND_VA0));
     uint64_t second_leaf = read64(&fixture.machine, leaf_address(OPERAND_VA1));
     assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
@@ -226,7 +226,7 @@ static void verify_gdt(SkrX64RunMode mode, int sidt, unsigned split, int present
     assert(result.mmu_status == SKR_X64_MMU_PAGE_FAULT && result.mmu.linear_address == OPERAND_VA1);
     assert(result.mmu.page_fault_error == ((present ? SKR_X64_MMU_PF_PRESENT : 0) | SKR_X64_MMU_PF_WRITE));
     assert(!memcmp(before, fixture.operands, sizeof before));
-    assert(!memcmp(stack_before, fixture.stack + FRAME_OFFSET - 1, sizeof stack_before));
+    assert(!memcmp(stack_before, fixture.stack, sizeof stack_before));
     assert(read64(&fixture.machine, leaf_address(OPERAND_VA0)) == first_leaf);
     assert(read64(&fixture.machine, leaf_address(OPERAND_VA1)) == second_leaf);
 
@@ -240,6 +240,7 @@ static void verify_gdt(SkrX64RunMode mode, int sidt, unsigned split, int present
     memcpy(before[0] + PAGE_SIZE - split, input, split);
     memcpy(before[1], input + split, GDTR_SIZE - split);
     assert(!memcmp(before, fixture.operands, sizeof before));
+    assert(!memcmp(stack_before, fixture.stack, sizeof stack_before));
     assert(read64(&fixture.machine, leaf_address(OPERAND_VA0)) == (first_leaf | PTE_DIRTY));
     assert(read64(&fixture.machine, leaf_address(OPERAND_VA1)) ==
            (OPERAND_PA1 | PTE_NX | PTE_PRESENT | PTE_WRITE | PTE_ACCESSED | PTE_DIRTY));
@@ -250,7 +251,7 @@ static void verify_gdt(SkrX64RunMode mode, int sidt, unsigned split, int present
     assert(result.mmu_status == SKR_X64_MMU_PAGE_FAULT && result.mmu.linear_address == fault_address);
     assert(!result.mmu.page_fault_error && !state.page_fault_active);
     assert(state.registers[4] == stack_top && state.registers[10] == UINT64_MAX);
-    assert(!memcmp(stack_before, fixture.stack + FRAME_OFFSET - 1, sizeof stack_before));
+    assert(!memcmp(stack_before, fixture.stack, sizeof stack_before));
     assert(read64(&fixture.machine, CS_PA) == (CODE_DESCRIPTOR & ~DESCRIPTOR_PRESENT));
     assert(read64(&fixture.machine, SS_PA) == (STACK_DESCRIPTOR & ~DESCRIPTOR_PRESENT));
 
