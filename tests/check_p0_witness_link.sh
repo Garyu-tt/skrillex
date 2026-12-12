@@ -119,6 +119,28 @@ awk '
     $1 == "INTERP" || $1 == "DYNAMIC" { bad = 1 }
     END { exit (bad || n != 2 || executable != 1) }
 ' "$temp/segments.txt"
+# A T symbol in a non-ALLOC section can survive nm without being loaded.
+# Require each witness entry to belong to .text and to have a file-backed
+# address in the single read/execute LOAD segment of the synthetic image.
+objdump -t "$elf" > "$temp/linked-objdump.txt"
+awk '$1 == "LOAD" && NF == 9 && $7 == "R" && $8 == "E" { print $3, $5; n++ }
+     END { exit (n != 1) }' "$temp/segments.txt" > "$temp/executable-range.txt"
+read -r exec_base exec_size < "$temp/executable-range.txt"
+[[ $exec_base =~ ^0x[0-9a-f]{1,16}$ && $exec_size =~ ^0x[0-9a-f]{1,16}$ ]]
+require_loaded_text_symbol() {
+    local address
+    address=$(awk -v name="$1" '$NF == name { n++; if ($(NF-2) != ".text") bad=1; print $1 }
+         END { exit (bad || n != 1) }' "$temp/linked-objdump.txt") || return $?
+    [[ $address =~ ^[0-9a-f]{1,16}$ ]] || return 1
+    # The synthetic layout uses low addresses. Refuse signed overflow and
+    # use subtraction so an oversized end address cannot wrap the bound.
+    (( exec_base >= 0 && exec_size > 0 && 16#$address >= exec_base &&
+       16#$address - exec_base < exec_size ))
+}
+require_loaded_text_symbol skr_exoboot_p0_witness_v2
+if [[ $# -eq 3 ]]; then
+    require_loaded_text_symbol exo_p0_native_return
+fi
 witness_sha=$(read_input_sha256 "$input")
 if [[ $# -eq 3 ]]; then
     native_sha=$(read_input_sha256 "$native")
