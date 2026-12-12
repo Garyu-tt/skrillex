@@ -146,5 +146,50 @@ class LicenseAudit(unittest.TestCase):
             self.assertEqual(inventory(original), expected)
 
 
+    def test_shallow_history_refused_until_unshallowed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "origin"
+            root.mkdir()
+            clone = Path(directory) / "shallow"
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+
+            def git(*args, cwd=root):
+                return subprocess.check_output(["git", *args], cwd=cwd, env=env).decode().strip()
+
+            def inventory(cwd):
+                return subprocess.run([sys.executable, str(AUDIT)], cwd=cwd, env=env,
+                                      capture_output=True, text=True, check=False)
+
+            git("init", "-q")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "commit.gpgsign", "false")
+            git("config", "user.name", "Original")
+            (root / "source.txt").write_text("first\n", encoding="utf-8")
+            git("add", "--", "source.txt")
+            git("commit", "-qm", "original")
+            git("config", "user.name", "Second")
+            (root / "source.txt").write_text("second\n", encoding="utf-8")
+            git("commit", "-qam", "second")
+            expected = inventory(root)
+            self.assertEqual(expected.returncode, 0, expected.stderr)
+            report = json.loads(expected.stdout)
+            self.assertEqual(report["files"][0]["git_authors"],
+                             ["Original <fixture@example.invalid>", "Second <fixture@example.invalid>"])
+            git("clone", "-q", "--depth=1", root.resolve().as_uri(), str(clone))
+            self.assertEqual(git("rev-parse", "--is-shallow-repository", cwd=clone), "true")
+            self.assertEqual(git("rev-parse", "HEAD", cwd=clone), report["revision"])
+            refused = inventory(clone)
+            self.assertEqual(refused.returncode, 2, refused.stderr)
+            self.assertEqual(refused.stdout, "")
+            self.assertIn("shallow repository", refused.stderr)
+            self.assertNotIn("Traceback", refused.stderr)
+            self.assertEqual(git("rev-parse", "--is-shallow-repository", cwd=clone), "true")
+            git("fetch", "-q", "--unshallow", cwd=clone)
+            recovered = inventory(clone)
+            self.assertEqual(recovered.returncode, 0, recovered.stderr)
+            self.assertEqual(json.loads(recovered.stdout), report)
+
+
 if __name__ == "__main__":
     unittest.main()
