@@ -8,17 +8,39 @@ import unittest
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tools.verify_preos_archive import CLOSED_OBJECT, OBJECT, PAYLOADS, sha256, verify
+from tools.verify_preos_archive import CLOSED_OBJECT, OBJECT, PAYLOADS, _verify_closed_symbols, sha256, verify
 
 HEAD = "1" * 40
 BUILT = "3" * 40
 
 
-def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
-            closed=False, undefined=b'', core=None):
+def elf_fixture(entry=0, *, with_symbols=False, undefined_symbol=False):
     obj = bytearray(64)
     obj[:7] = b"\x7fELF\x02\x01\x01"
     struct.pack_into("<HHIQ", obj, 16, 1, 183, 1, entry)
+    if not with_symbols:
+        return obj
+    # Three small, ordinary sections: text, symbol strings and static symbols.
+    text = bytes(4)
+    strings = b"\x00fixture\x00"
+    symbols = bytes(24) + struct.pack("<IBBHQQ", 1, 0x11, 0, 0 if undefined_symbol else 1, 0, 0)
+    text_off = len(obj)
+    str_off = text_off + len(text)
+    sym_off = str_off + len(strings)
+    shoff = sym_off + len(symbols)
+    obj.extend(text + strings + symbols + bytes(64))
+    fmt = "<IIQQQQIIQQ"
+    obj.extend(struct.pack(fmt, 0, 1, 6, 0, text_off, len(text), 0, 0, 4, 0))
+    obj.extend(struct.pack(fmt, 0, 3, 0, 0, str_off, len(strings), 0, 0, 1, 0))
+    obj.extend(struct.pack(fmt, 0, 2, 0, 0, sym_off, len(symbols), 2, 1, 1, 24))
+    struct.pack_into("<Q", obj, 40, shoff)
+    struct.pack_into("<HH", obj, 58, 64, 4)
+    return obj
+
+
+def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
+            closed=False, undefined=b'', core=None):
+    obj = elf_fixture(entry, with_symbols=closed)
     object_name = CLOSED_OBJECT if closed else OBJECT
     files = {name: b"diagnostic fixture\n" for name in (PAYLOADS - {OBJECT}) | {object_name}}
     files[object_name] = bytes(obj)
@@ -97,6 +119,15 @@ class VerifyPreOSArchive(unittest.TestCase):
         archive, _ = fixture(closed=True, undefined=b'memcpy\n')
         with self.assertRaisesRegex(ValueError, "empty UNDEFINED.txt"):
             verify(archive, sha256(archive), HEAD, closed=True)
+
+    def test_closed_requires_symbol_table(self):
+        with self.assertRaisesRegex(ValueError, "bounded section table"):
+            _verify_closed_symbols(elf_fixture())
+
+    def test_closed_symbol_check_rejects_external_reference(self):
+        obj = elf_fixture(with_symbols=True, undefined_symbol=True)
+        with self.assertRaisesRegex(ValueError, "undefined symbol"):
+            _verify_closed_symbols(obj)
 
     def test_closed_requires_closed_core_marker(self):
         archive, _ = fixture(closed=True, core="amd64-only")
