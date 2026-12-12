@@ -12,6 +12,13 @@ import struct
 import zipfile
 import zlib
 
+try:
+    from lzma import LZMAError
+except ImportError:  # LZMA is optional in Python builds.
+    _COMPRESSION_ERRORS = (zlib.error,)
+else:
+    _COMPRESSION_ERRORS = (zlib.error, LZMAError)
+
 MAX_ZIP = 1024 * 1024
 MAX_CONTENTS = 512 * 1024
 OBJECT = "skrillex-preos-amd64-core.o"
@@ -236,7 +243,7 @@ def main():
         with args.zip.open("rb") as source:
             digest = verify(source.read(MAX_ZIP + 1), args.sha256, args.source_head,
                             built_commit=args.built_commit, closed=args.closed)
-    except (OSError, ValueError, RuntimeError, NotImplementedError, zipfile.BadZipFile, zlib.error) as error:
+    except (OSError, ValueError, RuntimeError, NotImplementedError, zipfile.BadZipFile, *_COMPRESSION_ERRORS) as error:
         parser.exit(2, f"Diagnostic archive not verified: {error}\n")
     print(f"Verified A57 diagnostic object SHA-256: {digest}")
     print("CI archive only; no hardware, firmware authentication or boot claim.")
