@@ -2217,8 +2217,64 @@ static void verify_x87_environment(SkrX64RunMode mode) {
     }
 }
 
+static void verify_x87_environment_prefixes(SkrX64RunMode mode) {
+    static const uint8_t forms[][2] = {
+        {0xdb, 0xe3}, {0xdb, 0xe2}, {0xdf, 0xe0}, {0xdd, 0x3b}, {0xd9, 0x3b}
+    };
+    Fixture fixture;
+    init_fixture(&fixture);
+    for (unsigned form = 0; form < sizeof forms / sizeof forms[0]; ++form) {
+        for (unsigned cpl = 0; cpl <= 3; cpl += 3) {
+            for (unsigned operand16 = 0; operand16 < 2; ++operand16) {
+                for (unsigned prefix = 0; prefix <= 16; ++prefix) {
+                    uint8_t *code = fixture.code + X87_INIT;
+                    unsigned len = 0;
+                    if (operand16) code[len++] = 0x66;
+                    unsigned rex = prefix ? 0x40 + prefix - 1 : 0;
+                    if (rex) code[len++] = (uint8_t)rex;
+                    memcpy(code + len, forms[form], 2);
+                    len += 2;
+                    SkrX64SystemState state = initial_state(CODE_VA + X87_INIT, STACK_VA1, cpl);
+                    state.registers[0] = UINT64_C(0x9876543212346789);
+                    state.registers[3] = STACK_VA1;
+                    state.registers[11] = STACK_VA1 + 4;
+                    state.x87 = (SkrX64X87Environment){.control = 0x077f, .status = 0xefab,
+                                                       .tag = 0x1234, .initialized = 1};
+                    SkrX64SystemState expected = state;
+                    uint8_t bytes[8];
+                    memset(bytes, 0xa5, sizeof bytes);
+                    memcpy(fixture.stack[1], bytes, sizeof bytes);
+                    if (form == 0) {
+                        expected.x87.control = 0x037f;
+                        expected.x87.status = 0;
+                        expected.x87.tag = 0xffff;
+                    } else if (form == 1) {
+                        expected.x87.status &= (uint16_t)~0x80ffu;
+                    } else if (form == 2) {
+                        expected.registers[0] = UINT64_C(0x987654321234efab);
+                    } else {
+                        uint16_t word = form == 3 ? state.x87.status : state.x87.control;
+                        unsigned offset = (rex & 1) ? 4 : 0;
+                        bytes[offset] = (uint8_t)word;
+                        bytes[offset + 1] = (uint8_t)(word >> 8);
+                    }
+                    SkrX64RunResult result;
+                    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+                    assert(result.instructions == 1 && state.rip == expected.rip + len);
+                    assert(!memcmp(state.registers, expected.registers, sizeof state.registers));
+                    assert(state.x87.control == expected.x87.control && state.x87.tag == expected.x87.tag);
+                    assert(state.x87.status == expected.x87.status && state.x87.initialized);
+                    assert(state.rflags == expected.rflags && state.defined_flags == expected.defined_flags);
+                    assert(!memcmp(fixture.stack[1], bytes, sizeof bytes));
+                }
+            }
+        }
+    }
+}
+
 static void verify_stack(SkrX64RunMode mode) {
     verify_x87_environment(mode);
+    verify_x87_environment_prefixes(mode);
     verify_push_call_and_return(mode, 0);
     verify_push_call_and_return(mode, 3);
     verify_push_call_write_faults(mode);
