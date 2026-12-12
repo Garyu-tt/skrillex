@@ -159,4 +159,57 @@ with tempfile.TemporaryDirectory() as tmp:
                 raise AssertionError("descriptor mismatch accepted")
             close.assert_called_once()
         assert source.read_bytes() == raw and not target.exists()
+# Replace the actual directory entry after stat, before the real OS open.
+# Test the nonblocking flag before opening a FIFO so a regression cannot hang.
+if os.name == "posix" and hasattr(os, "O_NONBLOCK") and hasattr(os, "mkfifo"):
+    for replacement in ("regular", "fifo"):
+        for existing in (False, True):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                source, saved, target = (root / name for name in ("raw.bin", "saved.bin", "output.bin"))
+                source.write_bytes(raw)
+                if existing:
+                    target.write_bytes(b"recovery fixture")
+                real_open = os.open
+                opened = []
+                def replace_before_open(path, flags, *args, **kwargs):
+                    assert Path(path) == source
+                    assert flags & os.O_NONBLOCK, "input open may block on a replacement FIFO"
+                    source.rename(saved)
+                    if replacement == "fifo":
+                        os.mkfifo(source)
+                    else:
+                        source.write_bytes(b"replacement bytes")
+                    fd = real_open(path, flags, *args, **kwargs)
+                    opened.append(fd)
+                    return fd
+                error = io.StringIO()
+                with patch.object(m.os, "open", replace_before_open), \
+                     patch.object(m.os, "fdopen", side_effect=AssertionError("replacement was read")), \
+                     patch.object(sys, "argv", [spec.origin, str(source), str(target)]), redirect_stderr(error):
+                    try:
+                        m.main()
+                    except SystemExit as exc:
+                        assert exc.code == 2 and "input changed" in error.getvalue()
+                    else:
+                        raise AssertionError("replacement input accepted")
+                assert len(opened) == 1
+                try:
+                    os.fstat(opened[0])
+                except OSError as exc:
+                    import errno
+                    assert exc.errno == errno.EBADF
+                else:
+                    raise AssertionError("replacement descriptor leaked")
+                assert saved.read_bytes() == raw
+                if existing:
+                    assert target.read_bytes() == b"recovery fixture"
+                else:
+                    assert not target.exists()
+                source.unlink()
+                saved.rename(source)
+                retry = root / "retry.bin"
+                with patch.object(sys, "argv", [spec.origin, str(source), str(retry)]):
+                    m.main()
+                assert retry.read_bytes() == m.pack(raw) and source.read_bytes() == raw
 print("Exoboot launcher packaging: PASS")
