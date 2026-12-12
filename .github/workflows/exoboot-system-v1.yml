@@ -1,0 +1,49 @@
+name: System lane Exoboot V1 receiver
+on:
+  push:
+    branches: ['feature/exoboot-system-v1-*']
+    paths:
+      - '.github/workflows/exoboot-system-v1.yml'
+      - 'include/skrillex/exoboot_handoff.h'
+      - 'source/exoboot_handoff.c'
+      - 'tests/exoboot_handoff_regression.c'
+      - 'docs/exoboot-handoff-license.md'
+  pull_request:
+    branches: ['codex/linux-system-next']
+    paths:
+      - '.github/workflows/exoboot-system-v1.yml'
+      - 'include/skrillex/exoboot_handoff.h'
+      - 'source/exoboot_handoff.c'
+      - 'tests/exoboot_handoff_regression.c'
+      - 'docs/exoboot-handoff-license.md'
+permissions:
+  contents: read
+jobs:
+  receiver:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            architecture: x86_64
+          - runner: ubuntu-24.04-arm
+            architecture: aarch64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exercise the portable V1 receiver on the selected host
+        env:
+          EXPECTED_ARCH: ${{ matrix.architecture }}
+        run: |
+          set -eu
+          test "$(uname -m)" = "$EXPECTED_ARCH"
+          test -s LICENSES/GPL-2.0.txt
+          for file in include/skrillex/exoboot_handoff.h source/exoboot_handoff.c tests/exoboot_handoff_regression.c; do
+            grep -Fx '/* SPDX-License-Identifier: GPL-2.0-or-later */' "$file"
+          done
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Iinclude \
+            source/exoboot_handoff.c tests/exoboot_handoff_regression.c -o /tmp/system-v1-receiver
+          /tmp/system-v1-receiver

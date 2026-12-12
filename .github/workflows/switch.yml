@@ -1,4 +1,5 @@
-name: Skrillex R51 Switch build
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Skrillex Universal
 on:
   push:
     branches: [main]
@@ -12,40 +13,66 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Compile and run built-in regressions
+      - name: Install SPIRV-Tools
         run: |
-          cc -std=c11 -O2 -Wall -Wextra -Werror source/main.c -o skrillex-host
-          ./skrillex-host
-          cc -std=c11 -O2 -Wall -Wextra -Werror tests/regression.c -o skrillex-regression
-          ./skrillex-regression
-      - name: Sanitizer regression
+          sudo apt-get update
+          sudo apt-get install -y spirv-tools
+      - name: Strict host and ISA tests
+        run: make -j2 check check-isa check-shader check-superopt shader-compute shader-compute-input
+      - name: Address and undefined behavior sanitizers
+        env:
+          ASAN_OPTIONS: detect_leaks=1
+        run: make -j2 BUILD_DIR=build/sanitize CC=clang CFLAGS='-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all' check
+      - name: Verify the pinned Intel XED inventory
         run: |
-          cc -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all source/main.c -o skrillex-sanitize
-          ./skrillex-sanitize
-          cc -std=c11 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all tests/regression.c -o skrillex-regression-sanitize
-          ./skrillex-regression-sanitize
+          revision=$(python -c 'import json; print(json.load(open("isa/x86/xed-source.json"))["revision"])')
+          git init "$RUNNER_TEMP/xed"
+          git -C "$RUNNER_TEMP/xed" fetch --depth 1 https://github.com/intelxed/xed.git "$revision"
+          git -C "$RUNNER_TEMP/xed" checkout --detach FETCH_HEAD
+          python tools/isa/import_xed.py --xed-root "$RUNNER_TEMP/xed" --source-lock isa/x86/xed-source.json --scope base --output "$RUNNER_TEMP/xed-base-catalog.json"
+          python tools/isa/import_xed.py --xed-root "$RUNNER_TEMP/xed" --source-lock isa/x86/xed-source.json --scope base --check "$RUNNER_TEMP/xed-base-catalog.json"
+          python tools/isa/coverage.py --catalog "$RUNNER_TEMP/xed-base-catalog.json" --support isa/x86/support.json --repo-root . --check docs/generated/x86-coverage.md
+      - name: Verify the pinned SPIR-V inventory
+        run: |
+          revision=$(python -c 'import json; print(json.load(open("isa/spirv/spirv-headers-source.json"))["revision"])')
+          git init "$RUNNER_TEMP/spirv-headers"
+          git -C "$RUNNER_TEMP/spirv-headers" fetch --depth 1 https://github.com/KhronosGroup/SPIRV-Headers.git "$revision"
+          git -C "$RUNNER_TEMP/spirv-headers" checkout --detach FETCH_HEAD
+          python tools/isa/import_spirv.py --spirv-headers-root "$RUNNER_TEMP/spirv-headers" --source-lock isa/spirv/spirv-headers-source.json --output "$RUNNER_TEMP/spirv-core-catalog.json"
+          python tools/isa/import_spirv.py --spirv-headers-root "$RUNNER_TEMP/spirv-headers" --source-lock isa/spirv/spirv-headers-source.json --check "$RUNNER_TEMP/spirv-core-catalog.json"
+          python tools/isa/spirv_coverage.py --catalog "$RUNNER_TEMP/spirv-core-catalog.json" --support isa/spirv/support.json --repo-root . --check docs/generated/spirv-coverage.md
+          spirv-as --target-env spv1.6 tests/isa/fixtures/spirv-compute-empty.spvasm -o "$RUNNER_TEMP/compute.spv"
+          python tools/isa/spirv_decode.py --catalog "$RUNNER_TEMP/spirv-core-catalog.json" "$RUNNER_TEMP/compute.spv" > "$RUNNER_TEMP/compute-decoded.json"
+          python -c 'import json, sys; records = json.load(open(sys.argv[1]))["instructions"]; assert len(records) == 10 and all(record["catalog_id"] for record in records)' "$RUNNER_TEMP/compute-decoded.json"
+  aarch64-execution:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install AArch64 Linux cross tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu qemu-user
+      - name: Execute generated code and translated PE32 under QEMU
+        run: make -j2 check-aarch64
   build:
-    needs: host-regression
+    needs: [host-regression, aarch64-execution]
     runs-on: ubuntu-latest
     container: devkitpro/devkita64:latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build native NRO
+      - name: Build native NRO and package source
         shell: bash
         run: |
           set -euo pipefail
-          export DEVKITPRO=/opt/devkitpro
-          export DEVKITA64="$DEVKITPRO/devkitA64"
-          export PATH="$DEVKITA64/bin:$DEVKITPRO/tools/bin:$PATH"
-          aarch64-none-elf-gcc -O2 -Wall -Wextra -D__SWITCH__ -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE -ffunction-sections -fdata-sections -I"$DEVKITPRO/libnx/include" -L"$DEVKITPRO/libnx/lib" -specs="$DEVKITPRO/libnx/switch.specs" source/main.c -Wl,--gc-sections -lnx -o Skrillex-R51.elf
-          nacptool --create Skrillex InfraCare 0.51.0 Skrillex-R51.nacp
-          elf2nro Skrillex-R51.elf Skrillex-R51.nro --nacp=Skrillex-R51.nacp --icon="$DEVKITPRO/libnx/default_icon.jpg"
-          test "$(dd if=Skrillex-R51.nro bs=1 skip=16 count=4 2>/dev/null)" = NRO0
-          sha256sum Skrillex-R51.nro > SHA256SUMS
+          make switch
+          test "$(dd if=build/Skrillex-Universal.nro bs=1 skip=16 count=4 2>/dev/null)" = NRO0
+          git -c safe.directory="$GITHUB_WORKSPACE" archive --format=tar.gz --prefix=skrillex/ -o build/Skrillex-Universal-source.tar.gz HEAD
+          (cd build && sha256sum Skrillex-Universal.nro Skrillex-Universal-source.tar.gz > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: Skrillex-R51-Switch
+          name: Skrillex-Universal-Switch
           path: |
-            Skrillex-R51.nro
-            SHA256SUMS
+            build/Skrillex-Universal.nro
+            build/Skrillex-Universal-source.tar.gz
+            build/SHA256SUMS
           if-no-files-found: error

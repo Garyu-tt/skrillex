@@ -1,0 +1,464 @@
+name: AArch64 emitter diagnostics
+on:
+  push:
+    branches: ['feature/exoboot-a64-no-hosted-*', 'codex/linux-system-next']
+    paths:
+      - '.github/workflows/aarch64-emitter-diagnostics.yml'
+      - 'Makefile'
+      - 'source/aarch64_emit.c'
+      - 'source/usir.c'
+      - 'source/preos_memory.c'
+      - 'source/x86_lift.c'
+      - 'source/x64_lift.c'
+      - 'source/x64_lift_internal.h'
+      - 'include/skrillex/aarch64_emit.h'
+      - 'include/skrillex/usir.h'
+      - 'include/skrillex/x86_lift.h'
+      - 'include/skrillex/x64_lift.h'
+      - 'tests/aarch64_emit_regression.c'
+      - 'tests/usir_borrowed_noalloc.c'
+      - 'tests/usir_freestanding_linux.c'
+      - 'tests/amd64_closed_native_linux.c'
+      - 'source/native_code.c'
+      - 'include/skrillex/native_code.h'
+      - 'tools/verify_preos_archive.py'
+      - 'tests/test_preos_archive_verifier.py'
+      - 'include/skrillex/exoboot_handoff.h'
+      - 'source/exoboot_handoff.c'
+  pull_request:
+    branches: ['codex/linux-system-next']
+    paths:
+      - '.github/workflows/aarch64-emitter-diagnostics.yml'
+      - 'Makefile'
+      - 'source/aarch64_emit.c'
+      - 'source/usir.c'
+      - 'source/preos_memory.c'
+      - 'source/x86_lift.c'
+      - 'source/x64_lift.c'
+      - 'source/x64_lift_internal.h'
+      - 'include/skrillex/aarch64_emit.h'
+      - 'include/skrillex/usir.h'
+      - 'include/skrillex/x86_lift.h'
+      - 'include/skrillex/x64_lift.h'
+      - 'tests/aarch64_emit_regression.c'
+      - 'tests/usir_borrowed_noalloc.c'
+      - 'tests/usir_freestanding_linux.c'
+      - 'tests/amd64_closed_native_linux.c'
+      - 'source/native_code.c'
+      - 'include/skrillex/native_code.h'
+      - 'tools/verify_preos_archive.py'
+      - 'tests/test_preos_archive_verifier.py'
+      - 'include/skrillex/exoboot_handoff.h'
+      - 'source/exoboot_handoff.c'
+permissions:
+  contents: read
+jobs:
+  emitter:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check the diagnostic archive verifier
+        run: python3 tests/test_preos_archive_verifier.py
+
+      - name: Check diagnostic text and emitter dependencies
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          set -eu
+          test "$(uname -m)" = "$EXPECTED_ARCH"
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Iinclude \
+            -fsanitize=undefined -fno-sanitize-recover=all \
+            tests/aarch64_emit_regression.c source/aarch64_emit.c \
+            source/usir.c source/x86_lift.c -o /tmp/emitter-regression
+          /tmp/emitter-regression
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Iinclude \
+            -ffreestanding -fno-builtin -c source/aarch64_emit.c -o /tmp/emitter-freestanding.o
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Iinclude \
+            -ffreestanding -fno-builtin -c source/usir.c -o /tmp/usir-freestanding.o
+          nm -u /tmp/emitter-freestanding.o /tmp/usir-freestanding.o > /tmp/emitter-dependencies.txt
+          cat /tmp/emitter-dependencies.txt
+          if grep -Eq '(^|[[:space:]])(snprintf|__snprintf_chk)$' /tmp/emitter-dependencies.txt; then
+            echo 'The emitter or USIR still references a hosted formatter' >&2
+            exit 1
+          fi
+
+      - name: Trap allocation during the borrowed USIR lifecycle
+        run: |
+          set -eu
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -UNDEBUG -Iinclude \
+            tests/usir_borrowed_noalloc.c source/usir.c source/x86_lift.c source/aarch64_emit.c \
+            -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free -o /tmp/usir-borrowed-noalloc
+          /tmp/usir-borrowed-noalloc
+          status=0
+          /tmp/usir-borrowed-noalloc --negative-control > /tmp/usir-allocator-control.txt 2>&1 || status=$?
+          test "$status" -eq 86
+          grep -Fx 'USIR allocator guard tripped' /tmp/usir-allocator-control.txt
+          status=0
+          /tmp/usir-borrowed-noalloc --calloc-negative-control > /tmp/usir-calloc-control.txt 2>&1 || status=$?
+          test "$status" -eq 86
+          grep -Fx 'USIR allocator guard tripped' /tmp/usir-calloc-control.txt
+
+      - name: Link and run the standalone CPU core without libc
+        run: |
+          dir=$(mktemp -d)
+          trap 'rm -rf -- "$dir"' EXIT
+          cp_root=$PWD
+          cd "$dir"
+          set -eu
+          for case in positive negative; do
+            define=
+            if [ "$case" = negative ]; then define=-DSKR_FREESTANDING_NEGATIVE=1; fi
+            cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -I"$cp_root/include" $define \
+              -ffreestanding -fno-builtin -fno-stack-protector -fno-pie \
+              -fdata-sections -ffunction-sections -nostdlib -static -no-pie \
+              -Wl,--gc-sections,--no-undefined,-e,_start \
+              "$cp_root/tests/usir_freestanding_linux.c" "$cp_root/source/usir.c" "$cp_root/source/x86_lift.c" "$cp_root/source/x64_lift.c" \
+              "$cp_root/source/aarch64_emit.c" -o "usir-freestanding-$case"
+            nm -u "usir-freestanding-$case" > "undefined-$case.txt"
+            test ! -s "undefined-$case.txt"
+            LC_ALL=C readelf -lW "usir-freestanding-$case" > "program-$case.txt"
+            if grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]' "program-$case.txt"; then
+              echo 'Unexpected hosted ELF segment' >&2
+              exit 1
+            fi
+            status=0
+            "./usir-freestanding-$case" || status=$?
+            if [ "$case" = positive ]; then test "$status" -eq 0; else test "$status" -eq 86; fi
+            echo "freestanding core ($case): exit $status"
+          done
+
+      - name: Exercise the V1 decoder and heapless CPU core without libc
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir=$(mktemp -d)
+          trap 'rm -rf -- "$dir"' EXIT
+          root=$PWD
+          cd "$dir"
+          cflags=(-std=c11 -O2 -Wall -Wextra -Werror -pedantic -I"$root/include"
+                  -ffreestanding -fno-builtin -fno-stack-protector -fno-pie
+                  -DSKR_USIR_NO_HEAP=1 -DSKR_FREESTANDING_EXOBOOT_FIXTURE=1)
+          cc "${cflags[@]}" -c "$root/source/usir.c" -o usir.o
+          nm -u usir.o > usir.undefined
+          if grep -Eq '[[:space:]](malloc|realloc|free)$' usir.undefined; then
+            echo 'Heapless USIR still has an allocator dependency' >&2
+            exit 1
+          fi
+          for kind in positive negative; do
+            control=()
+            if [[ "$kind" == negative ]]; then control=(-DSKR_FREESTANDING_NEGATIVE=1); fi
+            cc "${cflags[@]}" "${control[@]}" -nostdlib -static -no-pie \
+              -Wl,--no-undefined,-e,_start "$root/tests/usir_freestanding_linux.c" \
+              usir.o "$root/source/x86_lift.c" "$root/source/x64_lift.c" \
+              "$root/source/aarch64_emit.c" \
+              "$root/source/exoboot_handoff.c" -o core
+            nm core > core.symbols
+            if grep -Eq '[[:space:]](malloc|realloc|free)$' core.symbols; then
+              echo 'Heapless test unexpectedly supplies an allocator' >&2
+              exit 1
+            fi
+            status=0
+            ./core || status=$?
+            if [[ "$kind" == positive ]]; then test "$status" -eq 0; else test "$status" -eq 86; fi
+            echo "heapless core ($kind): exit $status"
+          done
+
+      - name: Check the relocatable heapless core without an entry
+        id: preos_core
+        shell: bash
+        env:
+          SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          SOURCE_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          root=$PWD
+          dir=$(mktemp -d)
+          trap 'rm -rf -- "$dir"' EXIT
+          cd "$dir"
+          case "$(uname -m)" in
+            aarch64) cpu=(-mcpu=cortex-a57); machine='AArch64' ;;
+            x86_64) cpu=(); machine='Advanced Micro Devices X86-64' ;;
+            *) echo 'Unsupported test architecture' >&2; exit 1 ;;
+          esac
+          flags=(-std=c11 -Os -Wall -Wextra -Werror -pedantic -I"$root/include"
+                 -ffreestanding -fno-builtin -fno-stack-protector -fno-pie)
+          bounded="$dir/build/skrillex-preos-core.o"
+          make -s -C "$root" BUILD_DIR="$dir/build" PREOS_ARCH_FLAGS="${cpu[*]}" "$bounded"
+          readelf -hW "$bounded" > bounded.header
+          grep -Eq 'Type:[[:space:]]+REL[[:space:]]' bounded.header
+          grep -Eq "Machine:[[:space:]]+${machine}$" bounded.header
+          grep -Eq 'Entry point address:[[:space:]]+0x0$' bounded.header
+          nm -g --defined-only "$bounded" > bounded.exports
+          for symbol in skr_x86_lift_block skr_x64_lift_block skr_aarch64_emit_machine skr_exoboot_machine_path usir_execute_with_scratch; do
+            grep -Eq "[[:space:]]T[[:space:]]+${symbol}$" bounded.exports
+          done
+          nm -u "$bounded" | awk '{ print $NF }' | sort -u > bounded.undefined
+          # The compiler may inline a memory helper. Only extra references fail.
+          printf '%s\n' memcmp memcpy memset > memory-allowlist
+          comm -23 bounded.undefined memory-allowlist > unexpected.undefined
+          if [[ -s unexpected.undefined ]]; then
+            echo 'Unexpected relocatable-core linkage:' >&2
+            cat unexpected.undefined >&2
+            exit 1
+          fi
+          echo 'Relocatable core unresolved memory symbols:'
+          cat bounded.undefined
+          cc "${flags[@]}" "${cpu[@]}" -c "$root/source/usir.c" -o usir-default.o
+          cc -nostdlib -r -no-pie "$dir/build/preos/x86_lift.o" \
+            "$dir/build/preos/aarch64_emit.o" "$dir/build/preos/exoboot_handoff.o" \
+            "$dir/build/preos/x64_lift.o" \
+            usir-default.o -o default.o
+          nm -u default.o | awk '{ print $NF }' | sort -u > default.undefined
+          for symbol in malloc realloc free; do grep -Fx "$symbol" default.undefined; done
+          size "$bounded"
+          echo "Relocatable $(uname -m) core: no entry; unresolved symbols within memory allowlist"
+          if [[ "$(uname -m)" == aarch64 ]]; then
+            evidence=$(mktemp -d "$RUNNER_TEMP/skrillex-preos-a57.XXXXXX")
+            cp -- "$bounded" "$evidence/skrillex-preos-core.o"
+            cp -- bounded.header bounded.exports bounded.undefined "$evidence/"
+            # Inventory the repository inputs of the actual Make compilation.
+            awk '{ for (i=1;i<=NF;++i) if ($i !~ /:$/ && $i != "\\") print $i }' \
+              "$dir"/build/preos/*.d | sort -u > "$dir/sources.list"
+            test -s "$dir/sources.list"
+            (
+              cd "$root"
+              printf 'path\tspdx\tsha256\n'
+              while IFS= read -r input; do
+                case "$input" in
+                  source/*.c|source/x64_lift_internal.h|include/skrillex/*.h) ;;
+                  *) printf 'Unexpected source input: %s\n' "$input" >&2; exit 1 ;;
+                esac
+                git ls-files --error-unmatch -- "$input" >/dev/null
+                spdx=$(sed -n '1s@^/\* SPDX-License-Identifier: \(.*\) \*/$@\1@p' "$input")
+                test -n "$spdx"
+                digest=$(sha256sum -- "$input")
+                printf '%s\t%s\t%s\n' "$input" "$spdx" "${digest%% *}"
+              done < "$dir/sources.list"
+            ) > "$evidence/SOURCE_SCOPE.tsv"
+            {
+              printf 'BUILT_COMMIT=%s\n' "$(git -C "$root" rev-parse HEAD)"
+              printf 'SOURCE_HEAD=%s\n' "$SOURCE_HEAD"
+              printf 'SOURCE_BASE=%s\n' "$SOURCE_BASE"
+              printf 'RUN_ID=%s\nATTEMPT=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+              printf 'COMPILER=%s\n' "$(cc --version | sed -n '1p')"
+              printf 'TARGET=cortex-a57\nFORMAT=ET_REL\nENTRY=NONE\nHARDWARE=NOT_RUN\n'
+            } > "$evidence/BUILD_INFO.txt"
+            (
+              cd "$evidence"
+              sha256sum skrillex-preos-core.o bounded.header bounded.exports bounded.undefined BUILD_INFO.txt SOURCE_SCOPE.tsv > SHA256SUMS
+              sha256sum --strict --check SHA256SUMS
+            )
+            printf 'evidence_path=%s\n' "$evidence" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check the AMD64-only pre-OS source boundary
+        id: amd64_preos
+        shell: bash
+        env:
+          SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          SOURCE_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          d=$(mktemp -d)
+          trap 'rm -rf -- "$d"' EXIT
+          cpu=
+          if [[ "$(uname -m)" == aarch64 ]]; then cpu=-mcpu=cortex-a57; fi
+          bounded="$d/build/skrillex-preos-amd64-core.o"
+          make -s BUILD_DIR="$d/build" PREOS_ARCH_FLAGS="$cpu" "$bounded"
+          readelf -hW "$bounded" > "$d/header"
+          grep -Eq 'Type:[[:space:]]+REL[[:space:]]' "$d/header"
+          grep -Eq 'Entry point address:[[:space:]]+0x0$' "$d/header"
+          nm -g --defined-only "$bounded" > "$d/exports"
+          for symbol in skr_x64_lift_block skr_aarch64_emit_machine skr_exoboot_machine_path usir_execute_with_scratch; do
+            grep -Eq "[[:space:]]T[[:space:]]+$symbol$" "$d/exports"
+          done
+          if grep -Eq '[[:space:]]skr_x86_lift_' "$d/exports"; then
+            echo 'IA-32 unexpectedly linked into AMD64-only object' >&2
+            exit 1
+          fi
+          nm -u "$bounded" | awk '{print $NF}' | sort -u > "$d/undefined"
+          printf '%s\n' memcmp memcpy memset > "$d/memory-allowlist"
+          comm -23 "$d/undefined" "$d/memory-allowlist" > "$d/unexpected"
+          test ! -s "$d/unexpected"
+          awk '{ for (i=1;i<=NF;++i) if ($i !~ /:$/ && $i != "\\") print $i }' \
+            "$d"/build/preos/*.d | sort -u > "$d/source-inputs"
+          test "$(wc -l < "$d/source-inputs")" -eq 9
+          while IFS= read -r input; do
+            git ls-files --error-unmatch -- "$input" >/dev/null
+            test "$(head -n 1 -- "$input")" = '/* SPDX-License-Identifier: GPL-2.0-or-later */'
+          done < "$d/source-inputs"
+          size "$bounded"
+          printf 'AMD64-only source inventory (object only, not firmware):\n'
+          cat "$d/source-inputs"
+          # Reject all seven unsupported AMD64-only macro combinations at
+          # preprocessing time; check the intended diagnostic, not any failure.
+          for flags in {0..7}; do
+            if ((flags == 3)); then continue; fi # positive configuration linked below
+            defs=(-DSKR_FREESTANDING_AMD64_ONLY=1)
+            if ((flags & 1)); then defs+=(-DSKR_USIR_NO_HEAP=1); fi
+            if ((flags & 2)); then defs+=(-DSKR_FREESTANDING_EXOBOOT_FIXTURE=1); fi
+            if ((flags & 4)); then defs+=(-DSKR_FREESTANDING_NEGATIVE=1); fi
+            if cc -std=c11 -E -Iinclude "${defs[@]}" tests/usir_freestanding_linux.c \
+              -o /dev/null 2> "$d/flag-error"; then
+              echo "AMD64-only witness accepted invalid flags: $flags" >&2
+              exit 1
+            fi
+            grep -Fq 'The AMD64-only linked-object witness requires the positive heapless V1 fixture' "$d/flag-error"
+          done
+          # Link the exact object above; the Linux entry lives only in the test.
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Iinclude \
+            -ffreestanding -fno-builtin -fno-stack-protector -fno-pie \
+            -DSKR_USIR_NO_HEAP=1 -DSKR_FREESTANDING_EXOBOOT_FIXTURE=1 \
+            -DSKR_FREESTANDING_AMD64_ONLY=1 \
+            -nostdlib -static -no-pie -Wl,--no-undefined,-e,_start \
+            tests/usir_freestanding_linux.c "$bounded" -o "$d/amd64-witness"
+          nm -u "$d/amd64-witness" > "$d/witness.undefined"
+          test ! -s "$d/witness.undefined"
+          "$d/amd64-witness"
+          echo 'AMD64-only linked object plus V1: Linux host witness PASS'
+          evidence=$(mktemp -d "$RUNNER_TEMP/skrillex-preos-amd64.XXXXXX")
+          cp -- "$bounded" "$evidence/skrillex-preos-amd64-core.o"
+          cp -- "$d/header" "$evidence/ELF_HEADER.txt"
+          cp -- "$d/exports" "$evidence/EXPORTS.txt"
+          cp -- "$d/undefined" "$evidence/UNDEFINED.txt"
+          readelf -SW "$evidence/skrillex-preos-amd64-core.o" > "$evidence/SECTION_LAYOUT.txt"
+          readelf -rW "$evidence/skrillex-preos-amd64-core.o" > "$evidence/RELOCATIONS.txt"
+          grep -Fq 'Relocation section' "$evidence/RELOCATIONS.txt"
+          {
+            printf 'path\tspdx\tsha256\n'
+            while IFS= read -r input; do
+              digest=$(sha256sum -- "$input")
+              printf '%s\tGPL-2.0-or-later\t%s\n' "$input" "${digest%% *}"
+            done < "$d/source-inputs"
+          } > "$evidence/SOURCE_SCOPE.tsv"
+          target=$(uname -m)
+          if [[ "$target" == aarch64 ]]; then target=cortex-a57; fi
+          {
+            printf 'BUILT_COMMIT=%s\n' "$(git rev-parse HEAD)"
+            printf 'SOURCE_HEAD=%s\nSOURCE_BASE=%s\n' "$SOURCE_HEAD" "$SOURCE_BASE"
+            printf 'RUN_ID=%s\nATTEMPT=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+            printf 'COMPILER=%s\n' "$(cc --version | sed -n '1p')"
+            printf 'TARGET=%s\nCORE=amd64-only\nFORMAT=ET_REL\nENTRY=NONE\n' "$target"
+            printf 'LINUX_HOST_WITNESS=PASS\nHARDWARE=NOT_RUN\n'
+          } > "$evidence/BUILD_INFO.txt"
+          (
+            cd "$evidence"
+            sha256sum skrillex-preos-amd64-core.o ELF_HEADER.txt EXPORTS.txt UNDEFINED.txt \
+              SECTION_LAYOUT.txt RELOCATIONS.txt SOURCE_SCOPE.tsv BUILD_INFO.txt > SHA256SUMS
+            sha256sum --strict --check SHA256SUMS
+          )
+          printf 'evidence_path=%s\n' "$evidence" >> "$GITHUB_OUTPUT"
+
+      - name: Link AMD64-only core with optional plain RAM helpers
+        id: amd64_closed
+        shell: bash
+        env:
+          SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          SOURCE_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          d=$(mktemp -d)
+          trap 'rm -rf -- "$d"' EXIT
+          cpu=
+          if [[ "$(uname -m)" == aarch64 ]]; then cpu=-mcpu=cortex-a57; fi
+          closed="$d/build/skrillex-preos-amd64-closed.o"
+          make -s BUILD_DIR="$d/build" PREOS_ARCH_FLAGS="$cpu" "$closed"
+          readelf -hW "$closed" > "$d/header"
+          grep -Eq 'Type:[[:space:]]+REL[[:space:]]' "$d/header"
+          grep -Eq 'Entry point address:[[:space:]]+0x0$' "$d/header"
+          nm -u "$closed" > "$d/undefined"
+          test ! -s "$d/undefined"
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Iinclude \
+            -ffreestanding -fno-builtin -fno-stack-protector -fno-pie \
+            -DSKR_USIR_NO_HEAP=1 -DSKR_FREESTANDING_EXOBOOT_FIXTURE=1 \
+            -DSKR_FREESTANDING_AMD64_ONLY=1 -DSKR_FREESTANDING_OBJECT_MEMORY=1 \
+            -nostdlib -static -no-pie -Wl,--no-undefined,-e,_start \
+            tests/usir_freestanding_linux.c "$closed" -o "$d/closed-witness"
+          "$d/closed-witness"
+          echo 'AMD64-only closed object with plain RAM helpers: Linux host witness PASS'
+
+          # Linux-only execution witness for the exact object just checked.
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -UNDEBUG -Iinclude \
+            tests/amd64_closed_native_linux.c source/native_code.c "$closed" \
+            -no-pie -o "$d/amd64-closed-native-linux"
+          "$d/amd64-closed-native-linux"
+
+          evidence=$(mktemp -d "$RUNNER_TEMP/skrillex-preos-amd64-closed.XXXXXX")
+          cp -- "$closed" "$evidence/skrillex-preos-amd64-closed.o"
+          cp -- "$d/header" "$evidence/ELF_HEADER.txt"
+          cp -- "$d/undefined" "$evidence/UNDEFINED.txt"
+          nm -g --defined-only "$closed" > "$evidence/EXPORTS.txt"
+          readelf -SW "$closed" > "$evidence/SECTION_LAYOUT.txt"
+          readelf -rW "$closed" > "$evidence/RELOCATIONS.txt"
+          grep -Fq 'Relocation section' "$evidence/RELOCATIONS.txt"
+          awk '{ for (i=1;i<=NF;++i) if ($i !~ /:$/ && $i != "\\") print $i }' \
+            "$d"/build/preos/*.d | sort -u > "$d/source-inputs"
+          test "$(wc -l < "$d/source-inputs")" -eq 10
+          grep -Fxq 'source/preos_memory.c' "$d/source-inputs"
+          {
+            printf 'path\tspdx\tsha256\n'
+            while IFS= read -r input; do
+              git ls-files --error-unmatch -- "$input" >/dev/null
+              test "$(head -n 1 -- "$input")" = '/* SPDX-License-Identifier: GPL-2.0-or-later */'
+              digest=$(sha256sum -- "$input")
+              printf '%s\tGPL-2.0-or-later\t%s\n' "$input" "${digest%% *}"
+            done < "$d/source-inputs"
+          } > "$evidence/SOURCE_SCOPE.tsv"
+          target=$(uname -m)
+          if [[ "$target" == aarch64 ]]; then target=cortex-a57; fi
+          {
+            printf 'BUILT_COMMIT=%s\n' "$(git rev-parse HEAD)"
+            printf 'SOURCE_HEAD=%s\nSOURCE_BASE=%s\n' "$SOURCE_HEAD" "$SOURCE_BASE"
+            printf 'RUN_ID=%s\nATTEMPT=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+            printf 'COMPILER=%s\n' "$(cc --version | sed -n '1p')"
+            printf 'TARGET=%s\nCORE=amd64-only-plain-ram\nFORMAT=ET_REL\nENTRY=NONE\n' "$target"
+            printf 'LINUX_HOST_WITNESS=PASS\nHARDWARE=NOT_RUN\n'
+          } > "$evidence/BUILD_INFO.txt"
+          (
+            cd "$evidence"
+            sha256sum skrillex-preos-amd64-closed.o ELF_HEADER.txt EXPORTS.txt UNDEFINED.txt \
+              SECTION_LAYOUT.txt RELOCATIONS.txt SOURCE_SCOPE.tsv BUILD_INFO.txt > SHA256SUMS
+            sha256sum --strict --check SHA256SUMS
+          )
+          printf 'evidence_path=%s\n' "$evidence" >> "$GITHUB_OUTPUT"
+
+      - name: Upload A57 link evidence (not firmware)
+        if: matrix.arch == 'aarch64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: skrillex-a57-relocatable-NOT-FIRMWARE-${{ github.run_attempt }}
+          path: ${{ steps.preos_core.outputs.evidence_path }}
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload AMD64-only A57 link evidence (not firmware)
+        if: matrix.arch == 'aarch64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: skrillex-a57-amd64-only-NOT-FIRMWARE-${{ github.run_attempt }}
+          path: ${{ steps.amd64_preos.outputs.evidence_path }}
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload A57 closed AMD64 link evidence (not firmware)
+        if: matrix.arch == 'aarch64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: skrillex-a57-amd64-closed-NOT-FIRMWARE-${{ github.run_attempt }}
+          path: ${{ steps.amd64_closed.outputs.evidence_path }}
+          if-no-files-found: error
+          retention-days: 7

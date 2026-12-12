@@ -1,0 +1,644 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Strict importer model for the Khronos SPIR-V core JSON grammar.
+
+The machine-readable grammar is a syntax and inventory source.  It does not
+define executable shader semantics, validation behavior, or a target backend.
+Imported instructions therefore remain in the ``catalogued`` state until a
+separate evidence overlay makes narrower implementation claims.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+import hashlib
+import json
+from pathlib import Path, PurePosixPath
+import re
+from typing import Any
+
+
+SCHEMA_VERSION = 1
+GRAMMAR_RELATIVE_PATH = "include/spirv/unified1/spirv.core.grammar.json"
+_VERSION_RE = re.compile(r"^(?:None|[0-9]+\.[0-9]+)$")
+_HEX_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+_HEX_DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
+_OPERAND_CATEGORIES = {"BitEnum", "ValueEnum", "Id", "Literal", "Composite"}
+_QUANTIFIERS = {"?", "*"}
+
+
+class SpirvFormatError(ValueError):
+    """Raised when a source lock or SPIR-V grammar violates the contract."""
+
+
+def _reject_json_constant(value: str) -> None:
+    raise SpirvFormatError(f"non-standard JSON constant is not allowed: {value}")
+
+
+def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise SpirvFormatError(f"duplicate JSON object key: {key}")
+        result[key] = value
+    return result
+
+
+def parse_json_bytes(data: bytes, source: str) -> object:
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise SpirvFormatError(f"{source}: grammar is not UTF-8") from error
+    try:
+        return json.loads(
+            text,
+            object_pairs_hook=_unique_object,
+            parse_constant=_reject_json_constant,
+        )
+    except json.JSONDecodeError as error:
+        raise SpirvFormatError(f"{source}: invalid JSON: {error}") from error
+
+
+def load_json(path: Path) -> object:
+    try:
+        return parse_json_bytes(path.read_bytes(), str(path))
+    except OSError as error:
+        raise SpirvFormatError(f"cannot read {path}: {error}") from error
+
+
+def _require_object(value: object, where: str) -> dict[str, object]:
+    if not isinstance(value, dict):
+        raise SpirvFormatError(f"{where} must be a JSON object")
+    return value
+
+
+def _require_list(value: object, where: str) -> list[object]:
+    if not isinstance(value, list):
+        raise SpirvFormatError(f"{where} must be a JSON array")
+    return value
+
+
+def _require_string(value: object, where: str) -> str:
+    if not isinstance(value, str) or not value:
+        raise SpirvFormatError(f"{where} must be a non-empty string")
+    return value
+
+
+def _require_integer(value: object, where: str, maximum: int = 0xFFFFFFFF) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise SpirvFormatError(f"{where} must be an integer")
+    if value < 0 or value > maximum:
+        raise SpirvFormatError(f"{where} is outside 0..{maximum}")
+    return value
+
+
+def _check_keys(
+    value: dict[str, object],
+    required: set[str],
+    optional: set[str],
+    where: str,
+) -> None:
+    missing = sorted(required - value.keys())
+    unexpected = sorted(value.keys() - required - optional)
+    if missing:
+        raise SpirvFormatError(f"{where} is missing fields: {', '.join(missing)}")
+    if unexpected:
+        raise SpirvFormatError(f"{where} has unexpected fields: {', '.join(unexpected)}")
+
+
+def _string_list(value: object, where: str) -> list[str]:
+    items = _require_list(value, where)
+    result = [_require_string(item, f"{where}[{index}]") for index, item in enumerate(items)]
+    duplicates = sorted(name for name, count in Counter(result).items() if count > 1)
+    if duplicates:
+        raise SpirvFormatError(f"{where} contains duplicates: {', '.join(duplicates)}")
+    return result
+
+
+def _text_lines(value: object, where: str) -> list[str]:
+    """Preserve notice text exactly, including intentional blank lines."""
+
+    items = _require_list(value, where)
+    if not all(isinstance(item, str) for item in items):
+        raise SpirvFormatError(f"{where} must contain only strings")
+    return [str(item) for item in items]
+
+
+def _ordered_string_list(value: object, where: str) -> list[str]:
+    """Read an ordered string sequence in which repetition is meaningful."""
+
+    items = _require_list(value, where)
+    return [_require_string(item, f"{where}[{index}]") for index, item in enumerate(items)]
+
+
+def _optional_string_list(value: dict[str, object], key: str, where: str) -> list[str]:
+    if key not in value:
+        return []
+    return _string_list(value[key], f"{where}.{key}")
+
+
+def _version(value: object, where: str) -> str:
+    version = _require_string(value, where)
+    if not _VERSION_RE.fullmatch(version):
+        raise SpirvFormatError(f"{where} has invalid SPIR-V version {version!r}")
+    return version
+
+
+def _optional_version(value: dict[str, object], key: str, where: str) -> str | None:
+    if key not in value:
+        return None
+    return _version(value[key], f"{where}.{key}")
+
+
+def _optional_bool(value: dict[str, object], key: str, where: str) -> bool:
+    if key not in value:
+        return False
+    result = value[key]
+    if not isinstance(result, bool):
+        raise SpirvFormatError(f"{where}.{key} must be boolean")
+    return result
+
+
+def _numeric_enumerant(value: object, where: str) -> tuple[object, int]:
+    if isinstance(value, bool):
+        raise SpirvFormatError(f"{where} must be an integer or integer string")
+    if isinstance(value, int):
+        numeric = value
+        raw: object = value
+    elif isinstance(value, str):
+        try:
+            numeric = int(value, 0)
+        except ValueError as error:
+            raise SpirvFormatError(f"{where} is not an integer literal: {value!r}") from error
+        raw = value
+    else:
+        raise SpirvFormatError(f"{where} must be an integer or integer string")
+    if numeric < 0 or numeric > 0xFFFFFFFF:
+        raise SpirvFormatError(f"{where} is outside the 32-bit SPIR-V word range")
+    return raw, numeric
+
+
+def _normalize_descriptor(value: object, where: str) -> dict[str, object]:
+    descriptor = _require_object(value, where)
+    _check_keys(descriptor, {"kind"}, {"name", "quantifier"}, where)
+    result: dict[str, object] = {"kind": _require_string(descriptor["kind"], f"{where}.kind")}
+    if "name" in descriptor:
+        result["name"] = _require_string(descriptor["name"], f"{where}.name")
+    if "quantifier" in descriptor:
+        quantifier = _require_string(descriptor["quantifier"], f"{where}.quantifier")
+        if quantifier not in _QUANTIFIERS:
+            raise SpirvFormatError(f"{where}.quantifier must be ? or *")
+        result["quantifier"] = quantifier
+    return result
+
+
+def _normalize_descriptors(value: object, where: str) -> list[dict[str, object]]:
+    return [
+        _normalize_descriptor(item, f"{where}[{index}]")
+        for index, item in enumerate(_require_list(value, where))
+    ]
+
+
+def _provenance(source: dict[str, object], pointer: str) -> dict[str, object]:
+    return {
+        "project": source["name"],
+        "revision": source["revision"],
+        "file": source["grammar_path"],
+        "json_pointer": pointer,
+    }
+
+
+def _normalize_enumerant(
+    value: object,
+    kind: str,
+    kind_index: int,
+    enumerant_index: int,
+    source: dict[str, object],
+) -> dict[str, object]:
+    where = f"operand_kinds[{kind_index}].enumerants[{enumerant_index}]"
+    enumerant = _require_object(value, where)
+    _check_keys(
+        enumerant,
+        {"enumerant", "value"},
+        {
+            "aliases",
+            "parameters",
+            "capabilities",
+            "extensions",
+            "version",
+            "lastVersion",
+            "provisional",
+        },
+        where,
+    )
+    name = _require_string(enumerant["enumerant"], f"{where}.enumerant")
+    aliases = _optional_string_list(enumerant, "aliases", where)
+    if name in aliases:
+        raise SpirvFormatError(f"{where}.aliases repeats canonical name {name}")
+    raw_value, numeric_value = _numeric_enumerant(enumerant["value"], f"{where}.value")
+    parameters = (
+        _normalize_descriptors(enumerant["parameters"], f"{where}.parameters")
+        if "parameters" in enumerant
+        else []
+    )
+    return {
+        "id": f"spirv:enumerant:{kind}:{numeric_value}",
+        "state": "catalogued",
+        "enumerant": name,
+        "aliases": aliases,
+        "value": raw_value,
+        "numeric_value": numeric_value,
+        "parameters": parameters,
+        "capabilities": _optional_string_list(enumerant, "capabilities", where),
+        "extensions": _optional_string_list(enumerant, "extensions", where),
+        "version": _optional_version(enumerant, "version", where),
+        "last_version": _optional_version(enumerant, "lastVersion", where),
+        "provisional": _optional_bool(enumerant, "provisional", where),
+        "provenance": _provenance(
+            source, f"/operand_kinds/{kind_index}/enumerants/{enumerant_index}"
+        ),
+    }
+
+
+def _normalize_operand_kind(
+    value: object,
+    kind_index: int,
+    source: dict[str, object],
+) -> dict[str, object]:
+    where = f"operand_kinds[{kind_index}]"
+    operand_kind = _require_object(value, where)
+    _check_keys(
+        operand_kind,
+        {"category", "kind"},
+        {"doc", "bases", "enumerants"},
+        where,
+    )
+    category = _require_string(operand_kind["category"], f"{where}.category")
+    if category not in _OPERAND_CATEGORIES:
+        raise SpirvFormatError(f"{where}.category is unknown: {category}")
+    kind = _require_string(operand_kind["kind"], f"{where}.kind")
+    bases = (
+        _ordered_string_list(operand_kind["bases"], f"{where}.bases")
+        if "bases" in operand_kind
+        else []
+    )
+    raw_enumerants = operand_kind.get("enumerants", [])
+    if category in {"BitEnum", "ValueEnum"} and "enumerants" not in operand_kind:
+        raise SpirvFormatError(f"{where}: enumerated category requires enumerants")
+    if category not in {"BitEnum", "ValueEnum"} and "enumerants" in operand_kind:
+        raise SpirvFormatError(f"{where}: only enum categories may define enumerants")
+    enumerants = [
+        _normalize_enumerant(item, kind, kind_index, index, source)
+        for index, item in enumerate(_require_list(raw_enumerants, f"{where}.enumerants"))
+    ]
+    doc = None
+    if "doc" in operand_kind:
+        doc = _require_string(operand_kind["doc"], f"{where}.doc")
+    return {
+        "id": f"spirv:operand-kind:{kind}",
+        "state": "catalogued",
+        "category": category,
+        "kind": kind,
+        "doc": doc,
+        "bases": bases,
+        "enumerants": sorted(
+            enumerants,
+            key=lambda item: (int(item["numeric_value"]), str(item["enumerant"])),
+        ),
+        "provenance": _provenance(source, f"/operand_kinds/{kind_index}"),
+    }
+
+
+def _normalize_instruction(
+    value: object,
+    instruction_index: int,
+    source: dict[str, object],
+) -> dict[str, object]:
+    where = f"instructions[{instruction_index}]"
+    instruction = _require_object(value, where)
+    _check_keys(
+        instruction,
+        {"opname", "class", "opcode", "version"},
+        {
+            "aliases",
+            "operands",
+            "capabilities",
+            "extensions",
+            "lastVersion",
+            "provisional",
+        },
+        where,
+    )
+    opname = _require_string(instruction["opname"], f"{where}.opname")
+    aliases = _optional_string_list(instruction, "aliases", where)
+    if opname in aliases:
+        raise SpirvFormatError(f"{where}.aliases repeats canonical name {opname}")
+    opcode = _require_integer(instruction["opcode"], f"{where}.opcode", 0xFFFF)
+    operands = (
+        _normalize_descriptors(instruction["operands"], f"{where}.operands")
+        if "operands" in instruction
+        else []
+    )
+    return {
+        "id": f"spirv:opcode:{opcode}",
+        "state": "catalogued",
+        "opname": opname,
+        "aliases": aliases,
+        "opcode": opcode,
+        "class": _require_string(instruction["class"], f"{where}.class"),
+        "operands": operands,
+        "capabilities": _optional_string_list(instruction, "capabilities", where),
+        "extensions": _optional_string_list(instruction, "extensions", where),
+        "version": _version(instruction["version"], f"{where}.version"),
+        "last_version": _optional_version(instruction, "lastVersion", where),
+        "provisional": _optional_bool(instruction, "provisional", where),
+        "provenance": _provenance(source, f"/instructions/{instruction_index}"),
+    }
+
+
+def _register_aliases(
+    registry: dict[str, dict[str, object]],
+    canonical: str,
+    aliases: list[str],
+    target: dict[str, object],
+    where: str,
+) -> None:
+    for name in [canonical, *aliases]:
+        previous = registry.get(name)
+        if previous is not None:
+            raise SpirvFormatError(
+                f"{where}: name or alias {name!r} collides with {previous['id']}"
+            )
+        registry[name] = target
+
+
+def normalize_grammar(
+    raw: object,
+    source: dict[str, object],
+    grammar_sha256: str,
+) -> dict[str, object]:
+    """Validate and normalize the complete core grammar inventory."""
+
+    grammar = _require_object(raw, "grammar")
+    _check_keys(
+        grammar,
+        {
+            "copyright",
+            "magic_number",
+            "major_version",
+            "minor_version",
+            "revision",
+            "instruction_printing_class",
+            "instructions",
+            "operand_kinds",
+        },
+        set(),
+        "grammar",
+    )
+    copyright_lines = _text_lines(grammar["copyright"], "grammar.copyright")
+    magic_number, magic_number_numeric = _numeric_enumerant(
+        grammar["magic_number"], "grammar.magic_number"
+    )
+    major_version = _require_integer(grammar["major_version"], "grammar.major_version", 255)
+    minor_version = _require_integer(grammar["minor_version"], "grammar.minor_version", 255)
+    revision = _require_integer(grammar["revision"], "grammar.revision", 0xFFFFFFFF)
+
+    printing_classes: list[dict[str, str | None]] = []
+    printing_tags: set[str] = set()
+    for index, raw_class in enumerate(
+        _require_list(grammar["instruction_printing_class"], "instruction_printing_class")
+    ):
+        where = f"instruction_printing_class[{index}]"
+        item = _require_object(raw_class, where)
+        _check_keys(item, {"tag"}, {"heading"}, where)
+        tag = _require_string(item["tag"], f"{where}.tag")
+        if tag in printing_tags:
+            raise SpirvFormatError(f"{where}: duplicate printing-class tag {tag}")
+        printing_tags.add(tag)
+        heading = None
+        if "heading" in item:
+            heading = _require_string(item["heading"], f"{where}.heading")
+        printing_classes.append({"tag": tag, "heading": heading})
+
+    operand_kinds = [
+        _normalize_operand_kind(item, index, source)
+        for index, item in enumerate(_require_list(grammar["operand_kinds"], "operand_kinds"))
+    ]
+    kind_by_name: dict[str, dict[str, object]] = {}
+    enumerant_name_index: dict[str, dict[str, object]] = {}
+    for operand_kind in operand_kinds:
+        kind = str(operand_kind["kind"])
+        if kind in kind_by_name:
+            raise SpirvFormatError(f"duplicate operand kind: {kind}")
+        kind_by_name[kind] = operand_kind
+        seen_values: set[int] = set()
+        local_names: dict[str, dict[str, object]] = {}
+        for enumerant in operand_kind["enumerants"]:  # type: ignore[union-attr]
+            numeric_value = int(enumerant["numeric_value"])
+            if numeric_value in seen_values:
+                raise SpirvFormatError(
+                    f"operand kind {kind} has duplicate numeric value {numeric_value}; use aliases"
+                )
+            seen_values.add(numeric_value)
+            target = {
+                "id": enumerant["id"],
+                "kind": kind,
+                "enumerant": enumerant["enumerant"],
+                "numeric_value": numeric_value,
+            }
+            _register_aliases(
+                local_names,
+                str(enumerant["enumerant"]),
+                list(enumerant["aliases"]),  # type: ignore[arg-type]
+                target,
+                f"operand kind {kind}",
+            )
+        for name, target in local_names.items():
+            enumerant_name_index[f"{kind}.{name}"] = target
+
+    instructions = [
+        _normalize_instruction(item, index, source)
+        for index, item in enumerate(_require_list(grammar["instructions"], "instructions"))
+    ]
+    opcode_index: dict[int, str] = {}
+    instruction_name_index: dict[str, dict[str, object]] = {}
+    for instruction in instructions:
+        opcode = int(instruction["opcode"])
+        if opcode in opcode_index:
+            raise SpirvFormatError(
+                f"duplicate opcode {opcode}: {opcode_index[opcode]} and {instruction['opname']}"
+            )
+        opcode_index[opcode] = str(instruction["opname"])
+        target = {
+            "id": instruction["id"],
+            "opcode": opcode,
+            "opname": instruction["opname"],
+        }
+        _register_aliases(
+            instruction_name_index,
+            str(instruction["opname"]),
+            list(instruction["aliases"]),  # type: ignore[arg-type]
+            target,
+            f"opcode {opcode}",
+        )
+        if instruction["class"] not in printing_tags:
+            raise SpirvFormatError(
+                f"{instruction['opname']}: unknown printing class {instruction['class']}"
+            )
+
+    def validate_descriptor(descriptor: dict[str, object], where: str) -> None:
+        kind = str(descriptor["kind"])
+        if kind not in kind_by_name:
+            raise SpirvFormatError(f"{where}: unknown operand kind {kind}")
+
+    for operand_kind in operand_kinds:
+        kind = str(operand_kind["kind"])
+        for index, base in enumerate(operand_kind["bases"]):  # type: ignore[union-attr]
+            if base not in kind_by_name:
+                raise SpirvFormatError(f"operand kind {kind}.bases[{index}]: unknown kind {base}")
+        for enumerant in operand_kind["enumerants"]:  # type: ignore[union-attr]
+            for index, parameter in enumerate(enumerant["parameters"]):
+                validate_descriptor(
+                    parameter,
+                    f"{kind}.{enumerant['enumerant']}.parameters[{index}]",
+                )
+    for instruction in instructions:
+        for index, operand in enumerate(instruction["operands"]):  # type: ignore[union-attr]
+            validate_descriptor(operand, f"{instruction['opname']}.operands[{index}]")
+
+    capability_names = {
+        key.split(".", 1)[1]
+        for key in enumerant_name_index
+        if key.startswith("Capability.")
+    }
+    if "Capability" not in kind_by_name:
+        raise SpirvFormatError("operand kind Capability is required")
+
+    def validate_capabilities(values: list[str], where: str) -> None:
+        unknown = sorted(set(values) - capability_names)
+        if unknown:
+            raise SpirvFormatError(f"{where}: unknown capabilities: {', '.join(unknown)}")
+
+    for instruction in instructions:
+        validate_capabilities(
+            list(instruction["capabilities"]),  # type: ignore[arg-type]
+            f"{instruction['opname']}.capabilities",
+        )
+    for operand_kind in operand_kinds:
+        for enumerant in operand_kind["enumerants"]:  # type: ignore[union-attr]
+            validate_capabilities(
+                list(enumerant["capabilities"]),  # type: ignore[arg-type]
+                f"{operand_kind['kind']}.{enumerant['enumerant']}.capabilities",
+            )
+
+    instructions.sort(key=lambda item: (int(item["opcode"]), str(item["opname"])))
+    operand_kinds.sort(key=lambda item: str(item["kind"]))
+    class_counts = Counter(str(item["class"]) for item in instructions)
+    version_counts = Counter(str(item["version"]) for item in instructions)
+    capabilities = sorted(
+        {
+            capability
+            for instruction in instructions
+            for capability in instruction["capabilities"]  # type: ignore[union-attr]
+        }
+    )
+    extensions = sorted(
+        {
+            extension
+            for instruction in instructions
+            for extension in instruction["extensions"]  # type: ignore[union-attr]
+        }
+    )
+    enumerants = [
+        enumerant
+        for operand_kind in operand_kinds
+        for enumerant in operand_kind["enumerants"]  # type: ignore[union-attr]
+    ]
+    statistics = {
+        "instructions": len(instructions),
+        "instruction_alias_names": sum(len(item["aliases"]) for item in instructions),
+        "instruction_classes": dict(sorted(class_counts.items())),
+        "instruction_versions": dict(sorted(version_counts.items())),
+        "provisional_instructions": sum(bool(item["provisional"]) for item in instructions),
+        "operand_kinds": len(operand_kinds),
+        "operand_descriptors": sum(len(item["operands"]) for item in instructions),
+        "enumerants": len(enumerants),
+        "enumerant_alias_names": sum(len(item["aliases"]) for item in enumerants),
+        "distinct_instruction_capabilities": len(capabilities),
+        "distinct_instruction_extensions": len(extensions),
+    }
+    normalized_source = dict(source)
+    normalized_source["grammar_sha256"] = grammar_sha256
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "architecture": "spirv",
+        "catalog_state": "catalogued",
+        "scope": "core-grammar",
+        "source": normalized_source,
+        "grammar": {
+            "copyright": copyright_lines,
+            "magic_number": magic_number,
+            "magic_number_numeric": magic_number_numeric,
+            "major_version": major_version,
+            "minor_version": minor_version,
+            "revision": revision,
+            "instruction_printing_class": printing_classes,
+        },
+        "statistics": statistics,
+        "capabilities": capabilities,
+        "extensions": extensions,
+        "instruction_name_index": dict(sorted(instruction_name_index.items())),
+        "enumerant_name_index": dict(sorted(enumerant_name_index.items())),
+        "instructions": instructions,
+        "operand_kinds": operand_kinds,
+    }
+
+
+def require_source_lock(value: object, path: Path) -> dict[str, object]:
+    lock = _require_object(value, str(path))
+    _check_keys(
+        lock,
+        {"name", "url", "revision", "license", "grammar_path", "grammar_sha256"},
+        set(),
+        str(path),
+    )
+    if lock.get("name") != "khronos-spirv-headers":
+        raise SpirvFormatError(f"{path}: unsupported source name {lock.get('name')!r}")
+    if lock.get("license") != "MIT":
+        raise SpirvFormatError(f"{path}: expected Khronos SPIRV-Headers MIT license")
+    revision = _require_string(lock["revision"], f"{path}.revision")
+    if not _HEX_SHA_RE.fullmatch(revision):
+        raise SpirvFormatError(f"{path}.revision must be a lowercase 40-digit Git SHA")
+    digest = _require_string(lock["grammar_sha256"], f"{path}.grammar_sha256")
+    if not _HEX_DIGEST_RE.fullmatch(digest):
+        raise SpirvFormatError(f"{path}.grammar_sha256 must be a lowercase SHA-256")
+    grammar_path = _require_string(lock["grammar_path"], f"{path}.grammar_path")
+    pure_path = PurePosixPath(grammar_path)
+    if pure_path.is_absolute() or ".." in pure_path.parts:
+        raise SpirvFormatError(f"{path}.grammar_path must be a safe relative path")
+    if grammar_path != GRAMMAR_RELATIVE_PATH:
+        raise SpirvFormatError(
+            f"{path}.grammar_path must select the unified core grammar, not an extended set"
+        )
+    _require_string(lock["url"], f"{path}.url")
+    return dict(lock)
+
+
+def build_catalog(headers_root: Path, source: dict[str, object]) -> dict[str, object]:
+    grammar_path = headers_root.joinpath(*PurePosixPath(str(source["grammar_path"])).parts)
+    if not grammar_path.is_file():
+        raise SpirvFormatError(f"SPIR-V core grammar not found: {grammar_path}")
+    data = grammar_path.read_bytes()
+    actual_digest = hashlib.sha256(data).hexdigest()
+    expected_digest = str(source["grammar_sha256"])
+    if actual_digest != expected_digest:
+        raise SpirvFormatError(
+            f"grammar SHA-256 mismatch: lock has {expected_digest}, file has {actual_digest}"
+        )
+    raw = parse_json_bytes(data, str(grammar_path))
+    return normalize_grammar(raw, source, actual_digest)
+
+
+def canonical_json_bytes(value: object) -> bytes:
+    return (
+        json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    ).encode("utf-8")

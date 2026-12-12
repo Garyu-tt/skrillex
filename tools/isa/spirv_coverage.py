@@ -1,0 +1,323 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Validate SPIR-V support evidence and render a compact inventory summary."""
+
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+from pathlib import Path
+import sys
+
+try:
+    from .spirv_model import SpirvFormatError, load_json
+except ImportError:  # Direct execution: python tools/isa/spirv_coverage.py
+    from spirv_model import SpirvFormatError, load_json  # type: ignore[no-redef]
+
+
+STAGES = ("decode", "validation", "semantics", "translation", "verification")
+STATES = (
+    "missing",
+    "partial",
+    "implemented_unverified",
+    "verified",
+    "unsupported_by_design",
+)
+_IMPLEMENTED_STATES = {"partial", "implemented_unverified", "verified"}
+
+
+def _object(value: object, where: str) -> dict[str, object]:
+    if not isinstance(value, dict):
+        raise SpirvFormatError(f"{where} must be a JSON object")
+    return value
+
+
+def _evidence(value: object, where: str, repo_root: Path) -> list[str]:
+    if not isinstance(value, list) or not all(
+        isinstance(item, str) and item.strip() for item in value
+    ):
+        raise SpirvFormatError(f"{where}.evidence must be a list of non-empty strings")
+    result = [str(item).strip() for item in value]
+    for item in result:
+        kind, separator, detail = item.partition(":")
+        if not separator or kind not in {"test", "code", "command", "hardware", "external"}:
+            raise SpirvFormatError(
+                f"{where}: evidence must start with test:, code:, command:, hardware:, or external:"
+            )
+        if kind in {"test", "code"}:
+            relative = detail.split("::", 1)[0]
+            if not relative or Path(relative).is_absolute():
+                raise SpirvFormatError(f"{where}: evidence path does not exist: {relative}")
+            candidate = (repo_root / relative).resolve()
+            try:
+                candidate.relative_to(repo_root)
+            except ValueError as error:
+                raise SpirvFormatError(
+                    f"{where}: evidence path escapes the repository: {relative}"
+                ) from error
+            if not candidate.is_file():
+                raise SpirvFormatError(f"{where}: evidence path does not exist: {relative}")
+    return result
+
+
+def validate_support(
+    catalog: dict[str, object],
+    support: dict[str, object],
+    repo_root: Path,
+) -> dict[str, Counter[str]]:
+    if catalog.get("schema_version") != 1 or catalog.get("architecture") != "spirv":
+        raise SpirvFormatError("catalog must use SPIR-V schema version 1")
+    if catalog.get("catalog_state") != "catalogued":
+        raise SpirvFormatError("SPIR-V catalog must remain in the catalogued state")
+    if support.get("schema_version") != 1 or support.get("architecture") != "spirv":
+        raise SpirvFormatError("support overlay must use SPIR-V schema version 1")
+    allowed_top = {"schema_version", "architecture", "catalog_source", "forms", "notes"}
+    unexpected_top = sorted(set(support) - allowed_top)
+    if unexpected_top:
+        raise SpirvFormatError(
+            f"support overlay has unexpected fields: {', '.join(unexpected_top)}"
+        )
+    notes = support.get("notes", [])
+    if not isinstance(notes, list) or not all(
+        isinstance(note, str) and note.strip() for note in notes
+    ):
+        raise SpirvFormatError("support.notes must be a list of non-empty strings")
+    catalog_source = _object(catalog.get("source"), "catalog.source")
+    support_source = _object(support.get("catalog_source"), "support.catalog_source")
+    if set(support_source) != {"name", "revision", "grammar_sha256"}:
+        raise SpirvFormatError(
+            "support.catalog_source must contain only name, revision, and grammar_sha256"
+        )
+    for key in ("name", "revision", "grammar_sha256"):
+        if support_source.get(key) != catalog_source.get(key):
+            raise SpirvFormatError(f"support catalog_source.{key} does not match catalog")
+
+    raw_instructions = catalog.get("instructions")
+    if not isinstance(raw_instructions, list):
+        raise SpirvFormatError("catalog.instructions must be an array")
+    instructions: dict[str, dict[str, object]] = {}
+    for index, value in enumerate(raw_instructions):
+        instruction = _object(value, f"catalog.instructions[{index}]")
+        instruction_id = instruction.get("id")
+        if not isinstance(instruction_id, str) or instruction_id in instructions:
+            raise SpirvFormatError(f"invalid or duplicate instruction ID {instruction_id!r}")
+        if instruction.get("state") != "catalogued":
+            raise SpirvFormatError(f"{instruction_id}: imported instruction must be catalogued")
+        instructions[instruction_id] = instruction
+
+    claims = _object(support.get("forms"), "support.forms")
+    unknown = sorted(set(claims) - set(instructions))
+    if unknown:
+        raise SpirvFormatError(f"support overlay references unknown instruction IDs: {', '.join(unknown)}")
+    counts = {stage: Counter({"missing": len(instructions)}) for stage in STAGES}
+    for instruction_id, raw_claim in sorted(claims.items()):
+        claim = _object(raw_claim, f"support.forms.{instruction_id}")
+        unexpected = sorted(set(claim) - set(STAGES) - {"comment"})
+        if unexpected:
+            raise SpirvFormatError(
+                f"{instruction_id}: unexpected support fields: {', '.join(unexpected)}"
+            )
+        absent = [stage for stage in STAGES if stage not in claim]
+        if absent:
+            raise SpirvFormatError(f"{instruction_id}: missing stages: {', '.join(absent)}")
+        states: dict[str, str] = {}
+        for stage in STAGES:
+            stage_claim = _object(claim[stage], f"{instruction_id}.{stage}")
+            extra = sorted(set(stage_claim) - {"state", "evidence", "rationale"})
+            if extra:
+                raise SpirvFormatError(
+                    f"{instruction_id}.{stage}: unexpected fields: {', '.join(extra)}"
+                )
+            state = stage_claim.get("state")
+            if state not in STATES:
+                raise SpirvFormatError(f"{instruction_id}.{stage}: invalid state {state!r}")
+            evidence = _evidence(
+                stage_claim.get("evidence"), f"{instruction_id}.{stage}", repo_root
+            )
+            rationale = stage_claim.get("rationale")
+            if rationale is not None and (not isinstance(rationale, str) or not rationale.strip()):
+                raise SpirvFormatError(
+                    f"{instruction_id}.{stage}.rationale must be non-empty text"
+                )
+            if state in _IMPLEMENTED_STATES and not evidence:
+                raise SpirvFormatError(f"{instruction_id}.{stage}: {state} requires evidence")
+            if state == "verified" and not any(
+                item.startswith(("test:", "hardware:")) for item in evidence
+            ):
+                raise SpirvFormatError(
+                    f"{instruction_id}.{stage}: verified requires test: or hardware: evidence"
+                )
+            if state == "missing" and evidence:
+                raise SpirvFormatError(
+                    f"{instruction_id}.{stage}: missing state cannot claim evidence"
+                )
+            if state == "unsupported_by_design" and not rationale:
+                raise SpirvFormatError(
+                    f"{instruction_id}.{stage}: unsupported_by_design requires a rationale"
+                )
+            states[stage] = str(state)
+            counts[stage]["missing"] -= 1
+            counts[stage][str(state)] += 1
+        if states["validation"] in _IMPLEMENTED_STATES and states["decode"] not in _IMPLEMENTED_STATES:
+            raise SpirvFormatError(
+                f"{instruction_id}: validation cannot be implemented without decoding"
+            )
+        if states["translation"] in _IMPLEMENTED_STATES and any(
+            states[stage] not in _IMPLEMENTED_STATES
+            for stage in ("decode", "validation", "semantics")
+        ):
+            raise SpirvFormatError(
+                f"{instruction_id}: translation requires decode, validation, and semantics"
+            )
+        if states["verification"] == "verified" and any(
+            states[stage] != "verified" for stage in STAGES[:-1]
+        ):
+            raise SpirvFormatError(
+                f"{instruction_id}: full verification requires every preceding stage to be verified"
+            )
+    return counts
+
+
+def render_summary(
+    catalog: dict[str, object],
+    support: dict[str, object],
+    counts: dict[str, Counter[str]],
+) -> str:
+    source = _object(catalog["source"], "catalog.source")
+    grammar = _object(catalog["grammar"], "catalog.grammar")
+    statistics = _object(catalog["statistics"], "catalog.statistics")
+    classes = _object(statistics["instruction_classes"], "statistics.instruction_classes")
+    versions = _object(statistics["instruction_versions"], "statistics.instruction_versions")
+    top_classes = sorted(
+        ((str(name), int(count)) for name, count in classes.items()),
+        key=lambda item: (-item[1], item[0]),
+    )
+    lines = [
+        "# Generated SPIR-V core grammar inventory and coverage",
+        "",
+        "> Generated by `tools/isa/spirv_coverage.py`. Do not edit by hand.",
+        "",
+        "The Khronos core JSON grammar is imported as syntax and inventory metadata only. An opcode being catalogued does not imply shader validation, executable semantics, translation, or GPU execution support.",
+        "",
+        "## Pinned source",
+        "",
+        "| Field | Value |",
+        "|---|---|",
+        f"| Project | {source['name']} |",
+        f"| Git revision | `{source['revision']}` |",
+        f"| Grammar SHA-256 | `{source['grammar_sha256']}` |",
+        f"| License | {source['license']} |",
+        f"| Grammar version | {grammar['major_version']}.{grammar['minor_version']}.{grammar['revision']} |",
+        f"| Scope | {catalog['scope']} |",
+        "",
+        "## Inventory",
+        "",
+        "| Metric | Count |",
+        "|---|---:|",
+        f"| Instructions/opcodes | {statistics['instructions']} |",
+        f"| Instruction alias names | {statistics['instruction_alias_names']} |",
+        f"| Operand descriptors | {statistics['operand_descriptors']} |",
+        f"| Operand kinds | {statistics['operand_kinds']} |",
+        f"| Operand enumerants | {statistics['enumerants']} |",
+        f"| Enumerant alias names | {statistics['enumerant_alias_names']} |",
+        f"| Provisional instructions | {statistics['provisional_instructions']} |",
+        f"| Distinct referenced capabilities | {statistics['distinct_instruction_capabilities']} |",
+        f"| Distinct referenced extensions | {statistics['distinct_instruction_extensions']} |",
+        "",
+        "Alias names resolve to the same stable `spirv:opcode:<number>` or enumerant ID as their canonical name; they are not counted as separate instructions or numeric values.",
+        "",
+        "## Evidence-backed implementation stages",
+        "",
+        "Unlisted instructions are `missing`. Claims are keyed by numeric opcode ID and never inferred from instruction class, capability, extension, version, or alias.",
+        "",
+        "| Stage | Missing | Partial | Implemented, unverified | Verified | Unsupported by design |",
+        "|---|---:|---:|---:|---:|---:|",
+    ]
+    for stage in STAGES:
+        label = "Full verification" if stage == "verification" else stage.capitalize()
+        row = counts[stage]
+        lines.append(
+            f"| {label} | {row['missing']} | {row['partial']} | "
+            f"{row['implemented_unverified']} | {row['verified']} | "
+            f"{row['unsupported_by_design']} |"
+        )
+    lines.extend(
+        [
+            "",
+            "## Declared core versions",
+            "",
+            "`None` is Khronos grammar metadata for instructions without a core-version assignment; it is not interpreted as executable support.",
+            "",
+            "| Version field | Instructions |",
+            "|---|---:|",
+        ]
+    )
+    for version, count in sorted(versions.items(), key=lambda item: str(item[0])):
+        lines.append(f"| {version} | {count} |")
+    lines.extend(
+        [
+            "",
+            "## Largest instruction classes",
+            "",
+            "| Printing class | Instructions |",
+            "|---|---:|",
+        ]
+    )
+    for name, count in top_classes[:12]:
+        lines.append(f"| {name} | {count} |")
+    remainder = sum(count for _, count in top_classes[12:])
+    if remainder:
+        lines.append(f"| Other classes | {remainder} |")
+    lines.extend(
+        [
+            "",
+            "## Interpretation",
+            "",
+            "- `catalogued` means the pinned JSON record was structurally imported and cross-checked.",
+            "- The importer preserves operands, enumerants, aliases, versions, capabilities, extensions, provisional markers, and JSON-pointer provenance.",
+            "- The grammar describes binary syntax; shader behavior and equivalence must come from separate semantic implementations and tests.",
+        ]
+    )
+    notes = support.get("notes", [])
+    if isinstance(notes, list):
+        for note in notes:
+            if isinstance(note, str) and note.strip():
+                lines.append(f"- {note.strip()}")
+    return "\n".join(lines) + "\n"
+
+
+def make_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--catalog", required=True, type=Path)
+    parser.add_argument("--support", required=True, type=Path)
+    parser.add_argument("--repo-root", type=Path, default=Path.cwd())
+    destination = parser.add_mutually_exclusive_group(required=True)
+    destination.add_argument("--output", type=Path)
+    destination.add_argument("--check", type=Path)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = make_parser().parse_args(argv)
+    try:
+        catalog = _object(load_json(args.catalog), "catalog")
+        support = _object(load_json(args.support), "support")
+        counts = validate_support(catalog, support, args.repo_root.resolve())
+        rendered = render_summary(catalog, support, counts).encode("utf-8")
+        target = args.check or args.output
+        assert target is not None
+        if args.check:
+            if not target.is_file() or target.read_bytes() != rendered:
+                raise SpirvFormatError(f"SPIR-V coverage summary is stale: regenerate {target}")
+        else:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(rendered)
+    except (SpirvFormatError, KeyError, TypeError, ValueError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+    print(f"Validated {len(support['forms'])} evidence-backed SPIR-V claims.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

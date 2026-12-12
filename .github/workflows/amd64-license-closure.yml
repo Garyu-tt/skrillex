@@ -1,0 +1,33 @@
+name: AMD64 license dependency closure
+on:
+  pull_request:
+    branches: [codex/linux-system-next]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  closure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          python3 tools/amd64_license_closure.py > /tmp/amd64-license-closure.json
+          python3 - <<'PY'
+          import json
+          r=json.load(open('/tmp/amd64-license-closure.json'))
+          print('Revision:',r['revision'])
+          print('AMD64 closure:',len(r['files']))
+          for f in r['files']:
+              print(f['path'], ' | '.join(f['spdx']), ', '.join(f['authors']), f['oldest_visible_commit'], 'notices='+str(len(f['notices'])))
+              for n in f['notices']:
+                  print('  NOTICE:',n[:200])
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: amd64-license-closure
+          path: /tmp/amd64-license-closure.json
+          retention-days: 7

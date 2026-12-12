@@ -1,0 +1,293 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "skrillex/virtio_mmio.h"
+
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+#define MMIO_BASE UINT64_C(0x10000000)
+#define RAM_BASE UINT64_C(0x100003000)
+
+enum {
+    DESCRIPTORS = 0x040,
+    AVAILABLE = 0x100,
+    USED = 0x180,
+    FIRST_HEADER = 0x220,
+    FIRST_DATA = 0x280,
+    FIRST_STATUS = 0x490,
+    SECOND_HEADER = 0x4a0,
+    SECOND_DATA = 0x510,
+    SECOND_STATUS = 0x720,
+    SECTOR_BYTES = 512
+};
+
+typedef struct Fixture {
+    SkrMachine machine;
+    SkrVirtioBlock block;
+    SkrVirtioMmio device;
+    uint8_t ram[4096];
+    uint8_t disk[2 * SECTOR_BYTES];
+} Fixture;
+
+static void init(Fixture *fixture) {
+    memset(fixture, 0, sizeof *fixture);
+    for (size_t byte = 0; byte < sizeof fixture->disk; ++byte)
+        fixture->disk[byte] = (uint8_t)(byte * 7u + byte / SECTOR_BYTES);
+    assert(skr_virtio_block_init(&fixture->block, fixture->disk, sizeof fixture->disk));
+    assert(skr_machine_map_ram(&fixture->machine, RAM_BASE, fixture->ram, sizeof fixture->ram,
+                               SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    assert(skr_virtio_mmio_map(&fixture->device, &fixture->machine, MMIO_BASE,
+                              &fixture->block) == SKR_MACHINE_OK);
+}
+
+static uint32_t reg_read(const Fixture *fixture, unsigned offset) {
+    uint64_t value = UINT64_MAX;
+    assert(skr_machine_read_le(&fixture->machine, MMIO_BASE + offset, 4,
+                                &value) == SKR_MACHINE_OK);
+    return (uint32_t)value;
+}
+
+static void reg_write(const Fixture *fixture, unsigned offset, uint32_t value) {
+    assert(skr_machine_write_le(&fixture->machine, MMIO_BASE + offset, 4,
+                                 value) == SKR_MACHINE_OK);
+}
+
+static void rejected_reg_write(const Fixture *fixture, unsigned offset, uint32_t value) {
+    assert(skr_machine_write_le(&fixture->machine, MMIO_BASE + offset, 4,
+                                 value) == SKR_MACHINE_DEVICE_FAULT);
+}
+
+static uint64_t ram_read(const Fixture *fixture, unsigned offset, unsigned width) {
+    uint64_t value = 0;
+    assert(skr_machine_read_le(&fixture->machine, RAM_BASE + offset, width,
+                                &value) == SKR_MACHINE_OK);
+    return value;
+}
+
+static void ram_write(const Fixture *fixture, unsigned offset, unsigned width, uint64_t value) {
+    assert(skr_machine_write_le(&fixture->machine, RAM_BASE + offset, width,
+                                 value) == SKR_MACHINE_OK);
+}
+
+static void setup_queue(const Fixture *fixture, unsigned used_offset) {
+    const unsigned registers[] = {0x080, 0x090, 0x0a0};
+    const unsigned offsets[] = {DESCRIPTORS, AVAILABLE, used_offset};
+    reg_write(fixture, 0x038, 8);
+    for (size_t index = 0; index < sizeof offsets / sizeof offsets[0]; ++index) {
+        uint64_t address = RAM_BASE + offsets[index];
+        reg_write(fixture, registers[index], (uint32_t)address);
+        reg_write(fixture, registers[index] + 4, (uint32_t)(address >> 32));
+    }
+}
+
+static void request(Fixture *fixture, unsigned first, unsigned header,
+                    unsigned data, unsigned status, uint64_t sector) {
+    unsigned descriptor = DESCRIPTORS + 16 * first;
+    ram_write(fixture, header + 8, 8, sector); /* type and reserved stay zero. */
+    ram_write(fixture, descriptor, 8, RAM_BASE + header);
+    ram_write(fixture, descriptor + 8, 4, 16);
+    ram_write(fixture, descriptor + 12, 2, 1);
+    ram_write(fixture, descriptor + 14, 2, first + 1);
+    ram_write(fixture, descriptor + 16, 8, RAM_BASE + data);
+    ram_write(fixture, descriptor + 24, 4, SECTOR_BYTES);
+    ram_write(fixture, descriptor + 28, 2, 3);
+    ram_write(fixture, descriptor + 30, 2, first + 2);
+    ram_write(fixture, descriptor + 32, 8, RAM_BASE + status);
+    ram_write(fixture, descriptor + 40, 4, 1);
+    ram_write(fixture, descriptor + 44, 2, 2);
+    memset(fixture->ram + data, 0x75, SECTOR_BYTES);
+    fixture->ram[status] = 0xff;
+}
+
+static void negotiate(Fixture *fixture) {
+    reg_write(fixture, 0x070, 1);
+    reg_write(fixture, 0x070, 3);
+    reg_write(fixture, 0x024, 1);
+    reg_write(fixture, 0x020, 1);
+    reg_write(fixture, 0x024, 0);
+    reg_write(fixture, 0x020, 1u << 5);
+    reg_write(fixture, 0x070, 11);
+    assert(reg_read(fixture, 0x070) == 11);
+}
+
+static void check_discovery_and_register_access(void) {
+    Fixture fixture;
+    init(&fixture);
+    assert(reg_read(&fixture, 0x000) == UINT32_C(0x74726976));
+    assert(reg_read(&fixture, 0x004) == 2);
+    assert(reg_read(&fixture, 0x008) == 2);
+    assert(reg_read(&fixture, 0x00c) == UINT32_C(0x4c524b53));
+    assert(reg_read(&fixture, 0x070) == 0 && !skr_virtio_mmio_irq_pending(&fixture.device));
+    assert(reg_read(&fixture, 0x034) == 256 && reg_read(&fixture, 0x044) == 0);
+    assert(reg_read(&fixture, 0x0fc) == 0);
+    assert(reg_read(&fixture, 0x100) == 2 && reg_read(&fixture, 0x104) == 0);
+    assert(reg_read(&fixture, 0x010) == (1u << 5));
+    reg_write(&fixture, 0x014, 1);
+    assert(reg_read(&fixture, 0x010) == 1);
+    reg_write(&fixture, 0x014, UINT32_MAX);
+    assert(reg_read(&fixture, 0x010) == 0);
+    reg_write(&fixture, 0x030, 7);
+    assert(reg_read(&fixture, 0x034) == 0 && reg_read(&fixture, 0x044) == 0);
+    reg_write(&fixture, 0x0ac, 0);
+    assert(reg_read(&fixture, 0x0b0) == UINT32_MAX);
+    assert(reg_read(&fixture, 0x0b4) == UINT32_MAX);
+
+    uint64_t unchanged = UINT64_C(0x456789abcdef0);
+    assert(skr_machine_read_le(&fixture.machine, MMIO_BASE + 0x100, 1,
+                                &unchanged) == SKR_MACHINE_OK && unchanged == 2);
+    assert(skr_machine_read_le(&fixture.machine, MMIO_BASE + 0x106, 2,
+                                &unchanged) == SKR_MACHINE_OK && unchanged == 0);
+    unchanged = UINT64_C(0x456789abcdef0);
+    assert(skr_machine_read_le(&fixture.machine, MMIO_BASE + 0x100, 8,
+                                &unchanged) == SKR_MACHINE_DEVICE_FAULT);
+    assert(skr_machine_read_le(&fixture.machine, MMIO_BASE + 5, 4,
+                                &unchanged) == SKR_MACHINE_DEVICE_FAULT);
+    assert(skr_machine_read_le(&fixture.machine, MMIO_BASE + 4, 2,
+                                &unchanged) == SKR_MACHINE_DEVICE_FAULT);
+    assert(skr_machine_read_le(&fixture.machine, MMIO_BASE + 0x050, 4,
+                                &unchanged) == SKR_MACHINE_DEVICE_FAULT);
+    assert(unchanged == UINT64_C(0x456789abcdef0));
+    rejected_reg_write(&fixture, 0x004, 1);
+    rejected_reg_write(&fixture, 0x100, 1);
+    assert(reg_read(&fixture, 0x004) == 2 && reg_read(&fixture, 0x100) == 2);
+    assert(skr_machine_write_le(&fixture.machine, MMIO_BASE + 0x070, 1,
+                                 1) == SKR_MACHINE_DEVICE_FAULT);
+    assert(reg_read(&fixture, 0x070) == 0);
+
+    SkrVirtioMmio unmapped = {0};
+    assert(skr_virtio_mmio_map(&unmapped, &fixture.machine, MMIO_BASE + 1,
+                              &fixture.block) == SKR_MACHINE_INVALID_ARGUMENT);
+    assert(skr_virtio_mmio_map(&unmapped, &fixture.machine, MMIO_BASE,
+                              &fixture.block) == SKR_MACHINE_OVERLAP);
+    assert(skr_virtio_mmio_map(&fixture.device, &fixture.machine, MMIO_BASE + 0x1000,
+                              &fixture.block) == SKR_MACHINE_INVALID_ARGUMENT);
+    assert(!unmapped.machine && !skr_virtio_mmio_irq_pending(&unmapped));
+}
+
+static void check_negotiation_and_transfer(void) {
+    Fixture fixture;
+    init(&fixture);
+    rejected_reg_write(&fixture, 0x070, 2);
+    rejected_reg_write(&fixture, 0x020, 1u << 5);
+    rejected_reg_write(&fixture, 0x038, 8);
+    assert(reg_read(&fixture, 0x070) == 0);
+    reg_write(&fixture, 0x070, 1);
+    reg_write(&fixture, 0x070, 3);
+    reg_write(&fixture, 0x020, (1u << 5) | (1u << 30));
+    reg_write(&fixture, 0x070, 11);
+    assert(reg_read(&fixture, 0x070) == 3); /* Unknown feature and missing VERSION_1. */
+    reg_write(&fixture, 0x024, 1);
+    reg_write(&fixture, 0x020, 1);
+    reg_write(&fixture, 0x024, 0);
+    reg_write(&fixture, 0x070, 11);
+    assert(reg_read(&fixture, 0x070) == 3); /* VERSION_1 alone does not clear unknown bits. */
+    reg_write(&fixture, 0x020, 1u << 5);
+    reg_write(&fixture, 0x070, 11);
+    assert(reg_read(&fixture, 0x070) == 11);
+    rejected_reg_write(&fixture, 0x020, 0);
+    rejected_reg_write(&fixture, 0x070, 3);
+    rejected_reg_write(&fixture, 0x070, 15);
+    rejected_reg_write(&fixture, 0x038, 3);
+    rejected_reg_write(&fixture, 0x038, 257);
+    assert(reg_read(&fixture, 0x070) == 11);
+
+    reg_write(&fixture, 0x030, 1);
+    assert(reg_read(&fixture, 0x034) == 0);
+    rejected_reg_write(&fixture, 0x038, 8);
+    reg_write(&fixture, 0x030, 0);
+    request(&fixture, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 0);
+    request(&fixture, 3, SECOND_HEADER, SECOND_DATA, SECOND_STATUS, 1);
+    ram_write(&fixture, AVAILABLE + 2, 2, 2);
+    ram_write(&fixture, AVAILABLE + 4, 2, 0);
+    ram_write(&fixture, AVAILABLE + 6, 2, 3);
+    setup_queue(&fixture, AVAILABLE);
+    rejected_reg_write(&fixture, 0x044, 1); /* Used and available areas overlap. */
+    assert(reg_read(&fixture, 0x044) == 0 && ram_read(&fixture, AVAILABLE + 2, 2) == 2);
+    setup_queue(&fixture, USED);
+    reg_write(&fixture, 0x044, 1);
+    assert(reg_read(&fixture, 0x044) == 1);
+    rejected_reg_write(&fixture, 0x0a0, 0);
+    reg_write(&fixture, 0x050, 0);
+    assert(ram_read(&fixture, USED + 2, 2) == 0 && fixture.ram[FIRST_STATUS] == 0xff);
+    reg_write(&fixture, 0x070, 15);
+    rejected_reg_write(&fixture, 0x050, 1);
+    reg_write(&fixture, 0x050, 0);
+    assert(ram_read(&fixture, USED + 2, 2) == 2);
+    assert(ram_read(&fixture, USED + 4, 4) == 0 && ram_read(&fixture, USED + 8, 4) == 513);
+    assert(ram_read(&fixture, USED + 12, 4) == 3 && ram_read(&fixture, USED + 16, 4) == 513);
+    assert(!memcmp(fixture.ram + FIRST_DATA, fixture.disk, SECTOR_BYTES));
+    assert(!memcmp(fixture.ram + SECOND_DATA, fixture.disk + SECTOR_BYTES, SECTOR_BYTES));
+    assert(fixture.ram[FIRST_STATUS] == 0 && fixture.ram[SECOND_STATUS] == 0);
+    assert(reg_read(&fixture, 0x060) == 1 && skr_virtio_mmio_irq_pending(&fixture.device));
+    rejected_reg_write(&fixture, 0x064, 4);
+    assert(reg_read(&fixture, 0x060) == 1);
+    reg_write(&fixture, 0x064, 1);
+    assert(!skr_virtio_mmio_irq_pending(&fixture.device));
+
+    fixture.ram[FIRST_STATUS] = 0xff;
+    reg_write(&fixture, 0x050, 0);
+    assert(ram_read(&fixture, USED + 2, 2) == 2 && fixture.ram[FIRST_STATUS] == 0xff);
+    reg_write(&fixture, 0x044, 0);
+    assert(reg_read(&fixture, 0x044) == 0);
+    ram_write(&fixture, AVAILABLE, 2, 1); /* Suppress used-buffer interrupts. */
+    ram_write(&fixture, AVAILABLE + 8, 2, 0);
+    ram_write(&fixture, AVAILABLE + 2, 2, 3);
+    reg_write(&fixture, 0x050, 0);
+    assert(ram_read(&fixture, USED + 2, 2) == 2 && fixture.ram[FIRST_STATUS] == 0xff);
+    reg_write(&fixture, 0x044, 1);
+    assert(ram_read(&fixture, USED + 2, 2) == 2); /* Resume without resetting the ring. */
+    reg_write(&fixture, 0x050, 0);
+    assert(ram_read(&fixture, USED + 2, 2) == 3 && fixture.ram[FIRST_STATUS] == 0);
+    assert(!skr_virtio_mmio_irq_pending(&fixture.device));
+}
+
+static void check_malformed_chain_and_reset(void) {
+    Fixture fixture;
+    init(&fixture);
+    negotiate(&fixture);
+    setup_queue(&fixture, USED);
+    request(&fixture, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 0);
+    ram_write(&fixture, AVAILABLE + 2, 2, 2);
+    ram_write(&fixture, AVAILABLE + 4, 2, 0);
+    ram_write(&fixture, AVAILABLE + 6, 2, 8); /* Second head lies outside the queue. */
+    reg_write(&fixture, 0x044, 1);
+    reg_write(&fixture, 0x070, 15);
+    reg_write(&fixture, 0x050, 0);
+    assert(ram_read(&fixture, USED + 2, 2) == 1);
+    assert(fixture.ram[FIRST_STATUS] == 0);
+    assert(reg_read(&fixture, 0x070) == (15 | 64));
+    assert(reg_read(&fixture, 0x060) == 3);
+    reg_write(&fixture, 0x064, 1);
+    assert(reg_read(&fixture, 0x060) == 2 && skr_virtio_mmio_irq_pending(&fixture.device));
+    reg_write(&fixture, 0x064, 2);
+    assert(!skr_virtio_mmio_irq_pending(&fixture.device));
+    ram_write(&fixture, AVAILABLE + 6, 2, 0);
+    reg_write(&fixture, 0x050, 0);
+    assert(ram_read(&fixture, USED + 2, 2) == 1);
+    reg_write(&fixture, 0x070, 15 | 128);
+    assert(reg_read(&fixture, 0x070) == (15 | 64 | 128));
+    reg_write(&fixture, 0x014, 1);
+    reg_write(&fixture, 0x030, 7);
+    reg_write(&fixture, 0x070, 0);
+    assert(reg_read(&fixture, 0x070) == 0 && reg_read(&fixture, 0x060) == 0);
+    assert(reg_read(&fixture, 0x044) == 0 && reg_read(&fixture, 0x034) == 256);
+    assert(reg_read(&fixture, 0x010) == (1u << 5));
+    assert(ram_read(&fixture, USED + 2, 2) == 1 && reg_read(&fixture, 0x100) == 2);
+
+    ram_write(&fixture, AVAILABLE + 2, 2, 0);
+    negotiate(&fixture);
+    setup_queue(&fixture, USED);
+    reg_write(&fixture, 0x044, 1);
+    assert(ram_read(&fixture, USED + 2, 2) == 0);
+    reg_write(&fixture, 0x070, 15);
+    reg_write(&fixture, 0x050, 0);
+    assert(ram_read(&fixture, USED + 2, 2) == 0 && !skr_virtio_mmio_irq_pending(&fixture.device));
+}
+
+int main(void) {
+    check_discovery_and_register_access();
+    check_negotiation_and_transfer();
+    check_malformed_chain_and_reset();
+    puts("VirtIO-MMIO modern block negotiation, transfer, IRQ and reset: PASS");
+    return 0;
+}
