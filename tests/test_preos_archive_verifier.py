@@ -182,6 +182,29 @@ class VerifyPreOSArchive(unittest.TestCase):
                 self.assertEqual(verify(archive, sha256(archive), HEAD,
                                         built_commit=BUILT, closed=True), digest)
 
+    def test_closed_archive_checks_symbol_extents_after_hashes_match(self):
+        for kind in (1, 8):  # PROGBITS / NOBITS
+            for symbol_type in (1, 2):  # STT_OBJECT / STT_FUNC
+                for value, extent, rejected in ((0, 4, False), (4, 0, False),
+                                                 (3, 1, False), (5, 0, True),
+                                                 (4, 1, True), (3, 2, True),
+                                                 (0, 2**64 - 1, True), (2**64 - 1, 0, True)):
+                    with self.subTest(kind=kind, symbol_type=symbol_type,
+                                      value=value, extent=extent):
+                        obj = elf_fixture(with_symbols=True)
+                        shoff, = struct.unpack_from("<Q", obj, 40)
+                        symoff, = struct.unpack_from("<Q", obj, shoff + 192 + 24)
+                        struct.pack_into("<I", obj, shoff + 64 + 4, kind)
+                        obj[symoff + 24 + 4] = 0x10 | symbol_type
+                        struct.pack_into("<QQ", obj, symoff + 24 + 8, value, extent)
+                        archive, digest = fixture(closed=True, object_override=obj)
+                        if rejected:
+                            with self.assertRaisesRegex(ValueError, "invalid closed ELF symbol extent"):
+                                verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=True)
+                        else:
+                            self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                                    built_commit=BUILT, closed=True), digest)
+
     def test_closed_separate_section_name_table(self):
         for case in ("good", "offset", "empty", "first", "last", "name", "alignment", "size"):
             with self.subTest(case=case):
