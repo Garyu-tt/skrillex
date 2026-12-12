@@ -2,6 +2,7 @@
 """Check every MOV moffs width/direction against actual GNU assembler output."""
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -47,6 +48,11 @@ def verify(forms):
             if (not isinstance(literals, list) or len(literals) != 1
                     or not isinstance(literals[0], str)):
                 raise ValueError(f"{identity}: invalid moffs literal bytes")
+            # Check the derived opcode against the original pattern tokens.
+            opcode_tokens = [token.upper() for token in tokens
+                             if re.fullmatch(r"0x[0-9A-Fa-f]{2}", token)]
+            if opcode_tokens != [literals[0].upper()]:
+                raise ValueError(f"{identity}: moffs opcode token mismatch")
             key = int(literals[0], 16)
             if form["iclass"] != "MOV" or key in offsets or pattern["explicit_immediate_reads"] != []:
                 raise ValueError(f"unexpected moffs pattern {form['id']}")
