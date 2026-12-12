@@ -79,6 +79,32 @@ static int paired_native_snapshot(struct exo_p0_ack *ack,
     return 1;
 }
 
+#if defined(__aarch64__)
+/* Reuse Exoboot's host-only AAPCS64 bridge. Never install it in firmware. */
+extern uint64_t exo_test_a57_call_on_stack(void *top, uint64_t a, uint64_t b,
+                                          uintptr_t *observed_sp);
+
+static int paired_native_on_stack(const struct exo_p0_reservation_layout *layout,
+    uint64_t a, uint64_t b, uint64_t *value)
+{
+    const uintptr_t bottom = (uintptr_t)layout->stack.base;
+    const size_t bytes = (size_t)layout->stack.length;
+    if (bytes < 16 || bottom > UINTPTR_MAX - bytes ||
+        layout->guard.base > bottom || layout->guard.length != bottom - layout->guard.base)
+        return 0;
+    const uintptr_t top = bottom + bytes;
+    if (top % 16 || mprotect((void *)bottom, bytes, PROT_READ | PROT_WRITE))
+        return 0;
+
+    uintptr_t before, after, observed = 0;
+    __asm__ volatile("mov %0, sp" : "=r"(before) : : "memory");
+    *value = exo_test_a57_call_on_stack((void *)top, a, b, &observed);
+    __asm__ volatile("mov %0, sp" : "=r"(after) : : "memory");
+    return before == after && observed == top - 16 &&
+           (before < bottom || before >= top);
+}
+#endif
+
 /* This is process-owned RAM and modeled READY, not a board lease.
  * The Linux runner continues to own executable mappings and cache sync. */
 static int two_stage_linux(void)
@@ -128,8 +154,11 @@ static int two_stage_linux(void)
         exo_p0_ack_poll(&ack, &obs, 1) != EXO_P0_READY_SEEN)
         goto out;
 #if defined(__aarch64__)
-    if (!paired_native_snapshot(&ack, id, a, b, exo_p0_native_return(a, b)))
+    uint64_t native_value;
+    if (!paired_native_on_stack(&layout, a, b, &native_value) ||
+        !paired_native_snapshot(&ack, id, a, b, native_value))
         goto out;
+    puts("Paired P0: guarded Linux stack returned before AMD64 dispatch");
     unsigned *calls = (unsigned *)(uintptr_t)storage.context.base;
     SkrP0WitnessReceipt *r = (SkrP0WitnessReceipt *)(uintptr_t)storage.receipt.base;
     *calls = 0;
