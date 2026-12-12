@@ -18,6 +18,9 @@ def verify(forms):
             key = int(opcode, 16)
             if form["iclass"] != "MOV" or key in offsets or pattern["explicit_immediate_reads"]:
                 raise ValueError(f"unexpected moffs pattern {form['id']}")
+            if (not isinstance(widths, dict) or set(widths) != {"16", "32", "64"}
+                    or any(type(widths[k]) is not int or widths[k] != int(k) for k in widths)):
+                raise ValueError(f"{form['id']}: invalid moffs address widths")
             offsets[key] = (form["id"], widths)
     if set(offsets) != set(range(0xa0, 0xa4)):
         raise ValueError("expected MOV moffs opcodes A0 through A3")
