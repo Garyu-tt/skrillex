@@ -124,4 +124,7 @@ def verify(forms):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        print("usage: check_moffs_bytes.py CATALOG.json", file=sys.stderr)
+        sys.exit(2)
     verify(json.loads(Path(sys.argv[1]).read_bytes())["forms"])
