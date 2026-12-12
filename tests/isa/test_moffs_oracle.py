@@ -140,3 +140,36 @@ class MoffsOracleTests(unittest.TestCase):
             pattern["tokens"][0] = "0x" + pattern["tokens"][0][2:].upper()
             pattern["literal_bytes"][0] = pattern["literal_bytes"][0].upper()
         verify(catalog)
+
+    def test_corrupted_assembler_output_is_rejected(self):
+        from pathlib import Path
+        import subprocess
+
+        real_run = subprocess.run
+        for target in (1, 20, 40):
+            for corruption in ("flip", "truncate", "append"):
+                with self.subTest(target=target, corruption=corruption):
+                    copies = 0
+
+                    def run(args, **kwargs):
+                        nonlocal copies
+                        result = real_run(args, **kwargs)
+                        if args[0] == "objcopy":
+                            copies += 1
+                            if copies == target:
+                                path = Path(args[-1])
+                                data = path.read_bytes()
+                                if corruption == "flip":
+                                    data = bytes([data[0] ^ 1]) + data[1:]
+                                elif corruption == "truncate":
+                                    data = data[:-1]
+                                else:
+                                    data += b"\x00"
+                                path.write_bytes(data)
+                        return result
+
+                    with patch("check_moffs_bytes.subprocess.run", side_effect=run):
+                        with self.assertRaisesRegex(ValueError, "expected [0-9a-f]+"):
+                            verify(forms())
+                    self.assertEqual(copies, target)
+        verify(forms())
