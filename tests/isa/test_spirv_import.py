@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import copy
+from contextlib import redirect_stdout, redirect_stderr
+import io
+import os
 import hashlib
 from pathlib import Path
 import shutil
@@ -14,7 +17,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from tools.isa.spirv_coverage import render_summary, validate_support
+from tools.isa.spirv_coverage import main as coverage_main, render_summary, validate_support
 from tools.isa.spirv_model import (
     SpirvFormatError,
     build_catalog,
@@ -156,6 +159,71 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         grammar.parent.mkdir(parents=True)
         shutil.copyfile(FIXTURE, grammar)
         self.catalog = build_catalog(self.root, self.source)
+
+
+    def test_coverage_cli_refuses_input_aliases_and_preserves_check(self) -> None:
+        root = Path(self.temp.name) / "coverage-files"
+        root.mkdir()
+        catalog = root / "catalog.json"
+        support = root / "support.json"
+        overlay = empty_support(str(self.source["grammar_sha256"]))
+        catalog.write_bytes(canonical_json_bytes(self.catalog))
+        support.write_bytes(canonical_json_bytes(overlay))
+        original = {p: p.read_bytes() for p in (catalog, support)}
+        args = ["--catalog", str(catalog), "--support", str(support),
+                "--repo-root", str(REPO_ROOT)]
+
+        def run(flag, target):
+            stderr = io.StringIO()
+            with redirect_stdout(io.StringIO()), redirect_stderr(stderr):
+                result = coverage_main(args + [flag, str(target)])
+            return result, stderr.getvalue()
+
+        for source in original:
+            kinds = ["direct", "hardlink", "symlink", "symlink-parent"] if os.name != "nt" else ["direct"]
+            for kind in kinds:
+                with self.subTest(source=source.name, kind=kind):
+                    link = root / "alias"
+                    if kind == "direct":
+                        alias = source
+                    elif kind == "hardlink":
+                        os.link(source, link)
+                        alias = link
+                    elif kind == "symlink":
+                        link.symlink_to(source)
+                        alias = link
+                    else:
+                        link.symlink_to(root, target_is_directory=True)
+                        alias = link / source.name
+                    try:
+                        result, error = run("--output", alias)
+                        self.assertEqual(result, 2)
+                        self.assertIn("output must not alias", error)
+                        self.assertTrue(alias.samefile(source))
+                        for path, data in original.items():
+                            self.assertEqual(path.read_bytes(), data)
+                        result, error = run("--check", alias)
+                        self.assertEqual(result, 2)
+                        self.assertIn("coverage summary is stale", error)
+                        for path, data in original.items():
+                            self.assertEqual(path.read_bytes(), data)
+                    finally:
+                        if kind != "direct":
+                            link.unlink()
+
+        blocked = root / "directory"
+        blocked.mkdir()
+        self.assertEqual(run("--output", blocked)[0], 2)
+        self.assertTrue(blocked.is_dir())
+        output = root / "new" / "report.md"
+        expected = render_summary(self.catalog, overlay,
+                                  validate_support(self.catalog, overlay, REPO_ROOT)).encode("utf-8")
+        for _ in range(2):
+            self.assertEqual(run("--output", output)[0], 0)
+            self.assertEqual(output.read_bytes(), expected)
+            self.assertEqual(run("--check", output)[0], 0)
+        for path, data in original.items():
+            self.assertEqual(path.read_bytes(), data)
 
     def test_catalog_generation_is_byte_deterministic(self) -> None:
         again = build_catalog(self.root, self.source)
