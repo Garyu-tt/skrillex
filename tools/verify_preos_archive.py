@@ -41,10 +41,12 @@ def _verify_closed_symbols(obj):
     tables = [section(index) for index in range(1, shnum) if section(index)[1] == 2]
     if len(tables) != 1:
         raise ValueError("closed ELF requires one static symbol table")
-    _, _, _, _, offset, size, link, _, _, entsize = tables[0]
+    _, _, _, _, offset, size, link, first_global, _, entsize = tables[0]
     if (entsize != 24 or size < 2 * entsize or size % entsize or
             not 64 <= offset <= len(obj) or size > len(obj) - offset):
         raise ValueError("invalid closed ELF symbol table bounds")
+    if not 1 <= first_global <= size // entsize:
+        raise ValueError("invalid closed ELF symbol local boundary")
     if not 0 < link < shnum or section(link)[1] != 3:
         raise ValueError("closed ELF symbol table requires a string table")
     strings = section(link)
@@ -55,6 +57,9 @@ def _verify_closed_symbols(obj):
     if any(obj[offset:offset + entsize]):
         raise ValueError("invalid closed ELF null symbol")
     for pos in range(offset + entsize, offset + size, entsize):
+        is_local = obj[pos + 4] >> 4 == 0
+        if is_local != ((pos - offset) // entsize < first_global):
+            raise ValueError("closed ELF symbol binding disagrees with local boundary")
         name, = struct.unpack_from("<I", obj, pos)
         if name >= str_size:
             raise ValueError("closed ELF symbol name outside string table")
