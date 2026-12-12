@@ -92,8 +92,15 @@ def verify(forms):
                         mnemonic = ("movabs" if mode == 64 else "mov") + suffix
                         override = f"addr{address} " if mode != address else ""
                         asm = f".text\n.code{mode}\n{override}{mnemonic} {','.join(operands)}\n"
+                        # A successful tool exit must produce fresh output for this case.
+                        obj.unlink(missing_ok=True)
+                        raw.unlink(missing_ok=True)
                         subprocess.run(["as", "--64", "-o", obj, "-"], input=asm, text=True, check=True)
+                        if not obj.is_file():
+                            raise ValueError(f"{identity}: missing assembler output")
                         subprocess.run(["objcopy", "-O", "binary", "-j", ".text", obj, raw], check=True)
+                        if not raw.is_file():
+                            raise ValueError(f"{identity}: missing objcopy output")
                         actual = raw.read_bytes()
                         if actual != expected:
                             preview = actual[:32].hex() + ("..." if len(actual) > 32 else "")
