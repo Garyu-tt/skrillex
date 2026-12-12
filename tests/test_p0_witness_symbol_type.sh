@@ -28,8 +28,21 @@ ASM
         exit 1
     fi
     if [[ $expected == 0 ]]; then
-        grep -Fxq 'P0 synthetic relocation closure (no launch): PASS' "$temp/$kind.log"
-    elif grep -Eq '^(P0_LINK_SMOKE_ARCH=|SYNTHETIC_VMA=|ENTRY=|HARDWARE=|FIRMWARE=|WITNESS_INPUT_SHA256=|EXOBOOT_NATIVE_INPUT_SHA256=|EXOBOOT_NATIVE_AND_SKRILLEX_WITNESS_LINKED=|P0 synthetic relocation closure .*: PASS)' "$temp/$kind.log"; then
+        digest=$(sha256sum < "$temp/$kind.o")
+        cat > "$temp/expected-receipt" <<RECEIPT
+P0_LINK_SMOKE_ARCH=x86_64
+SYNTHETIC_VMA=0x100000
+ENTRY=0
+HARDWARE=NOT_RUN
+FIRMWARE=NOT_BUILT
+WITNESS_INPUT_SHA256=${digest%% *}
+P0 synthetic relocation closure (no launch): PASS
+RECEIPT
+        # Compare every qualification field, including duplicates and forbidden native claims.
+        grep -E '^(P0_LINK_SMOKE_ARCH=|SYNTHETIC_VMA=|ENTRY=|HARDWARE=|FIRMWARE=|WITNESS_INPUT_SHA256=|EXOBOOT_NATIVE_INPUT_SHA256=|EXOBOOT_NATIVE_AND_SKRILLEX_WITNESS_LINKED=|P0 synthetic relocation closure )' "$temp/$kind.log" > "$temp/actual-receipt"
+        diff -u "$temp/expected-receipt" "$temp/actual-receipt"
+        [[ $(grep -Ec '^[[:space:]]+LOAD[[:space:]]' "$temp/$kind.log") == 2 ]]
+    elif grep -Eq '^(P0_LINK_SMOKE_ARCH=|SYNTHETIC_VMA=|ENTRY=|HARDWARE=|FIRMWARE=|WITNESS_INPUT_SHA256=|EXOBOOT_NATIVE_INPUT_SHA256=|EXOBOOT_NATIVE_AND_SKRILLEX_WITNESS_LINKED=|P0 synthetic relocation closure .*: PASS|[[:space:]]+LOAD[[:space:]])' "$temp/$kind.log"; then
         printf 'Unexpected qualification receipt for %s symbol\n' "$kind" >&2
         exit 1
     fi
