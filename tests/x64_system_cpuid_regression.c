@@ -392,7 +392,31 @@ static void verify_bswap(Fixture *fixture, SkrX64RunMode mode) {
     assert(invalid.rip == before.rip && !result.instructions);
     assert(!memcmp(invalid.registers, before.registers, sizeof invalid.registers));
     verify_control_state(&before, &invalid);
-    puts("AMD64 BSWAP full register widths and preserved flags: PASS");
+    /* LOCK is invalid for every register BSWAP, including 66+REX.W.
+     * The refusal must not retire an instruction or modify guest state. */
+    for (unsigned prefix = 0; prefix <= 16; ++prefix) {
+        unsigned rex = prefix ? 0x40 + prefix - 1 : 0;
+        for (unsigned override = 0; override <= ((rex & 8) != 0); ++override) {
+            for (unsigned low = 0; low < 8; ++low) {
+                uint8_t *code = fixture->code + BSWAP_RSI;
+                size_t length = 0;
+                code[length++] = 0xf0;
+                if (override) code[length++] = 0x66;
+                if (rex) code[length++] = (uint8_t)rex;
+                code[length++] = 0x0f;
+                code[length++] = (uint8_t)(0xc8 + low);
+                SkrX64SystemState rejected = initial_state(0, BSWAP_RSI);
+                rejected.registers[low + 8 * (rex & 1)] = input;
+                const SkrX64SystemState unchanged = rejected;
+                SkrX64RunResult rejected_result;
+                assert(run(fixture, &full_paging, &rejected, 1, mode, &rejected_result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
+                assert(rejected.rip == unchanged.rip && !rejected_result.instructions);
+                assert(!memcmp(rejected.registers, unchanged.registers, sizeof rejected.registers));
+                verify_control_state(&unchanged, &rejected);
+            }
+        }
+    }
+    puts("AMD64 BSWAP full register widths, LOCK rejection and preserved flags: PASS");
 }
 
 static void verify_all(SkrX64RunMode mode) {
