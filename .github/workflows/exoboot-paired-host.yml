@@ -439,6 +439,15 @@ jobs:
           cc -std=c11 -O2 -Wall -Wextra -Werror -Iinclude \
             tests/native_unhosted_refusal.c "$out/unhosted.o" -o "$out/refusal-NOT-FIRMWARE"
           "$out/refusal-NOT-FIRMWARE"
+      - name: Retain compiler graph diagnostics when validation refuses a build
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: exoboot-skrillex-compiler-graph-debug-${{ matrix.arch }}-NOT-FIRMWARE
+          path: |
+            ${{ runner.temp }}/exoboot-paired-host/preos/*.ci
+            ${{ runner.temp }}/exoboot-paired-host/preos/*.su
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: exoboot-skrillex-paired-host-${{ matrix.arch }}-NOT-FIRMWARE
