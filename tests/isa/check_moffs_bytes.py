@@ -9,7 +9,12 @@ import tempfile
 
 def verify(forms):
     offsets = {}
+    identities = set()
     for form in forms:
+        identity = form["id"]
+        if not isinstance(identity, str) or not identity.strip() or identity in identities:
+            raise ValueError(f"invalid or duplicate form identity: {identity!r}")
+        identities.add(identity)
         for pattern in form["patterns"]:
             widths = pattern["moffs_bits_by_address_size"]
             if widths is None:
