@@ -47,6 +47,17 @@ def _verify_closed_symbols(obj):
     if section(0)[1] != 0:  # The reserved first section must be SHT_NULL.
         raise ValueError("closed ELF requires a null first section")
 
+    # Zero means no section-name table; extended numbering is unsupported.
+    names_index, = struct.unpack_from("<H", obj, 62)
+    if names_index:
+        if names_index >= shnum or section(names_index)[1] != 3:
+            raise ValueError("invalid closed ELF section name string table index")
+        names_offset, names_size = section(names_index)[4:6]
+        if (not 64 <= names_offset <= len(obj) or
+                not 1 <= names_size <= len(obj) - names_offset or
+                obj[names_offset] != 0 or obj[names_offset + names_size - 1] != 0):
+            raise ValueError("invalid closed ELF section name string table bounds or terminators")
+
     tables = [section(index) for index in range(1, shnum) if section(index)[1] == 2]
     if len(tables) != 1:
         raise ValueError("closed ELF requires one static symbol table")
