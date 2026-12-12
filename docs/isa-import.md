@@ -14,6 +14,9 @@ Each encoding alternative records an `explicit_xed_w` predicate. The pinned XED 
 
 Each alternative also records `explicit_xed_map` from the pinned XED map aliases, including AMD XOP maps 8–10. A null value leaves the map undetermined by these aliases. Legacy escape bytes remain in `literal_bytes`.
 
+The ordered `explicit_immediate_reads` list identifies direct XED immediate reads in each alternative. Each entry gives the source rule, immediate slot and encoded width in bits for effective operand sizes 16, 32 and 64. For example, ENTER consumes IMM0 then IMM1; SIMMz consumes 32 bits at operand size 64. SE_IMM8 shares its byte with a register selector. An empty list means no recognized direct immediate-read rule. Implicit constants, displacements and fields hidden inside other nonterminals are outside this index.
+
+
 ## Generate and verify
 
 From the repository root, with the pinned XED checkout in the workspace `work/xed` directory:

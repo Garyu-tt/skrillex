@@ -27,6 +27,7 @@ jobs:
           python3 tools/isa/gaps.py --catalog build/isa/x86-all.json --support isa/x86/support.json --output build/isa/x86-gaps.json
           python3 -B -m unittest discover -s tests/isa -p 'test_*.py'
           python3 tests/isa/check_vector_prefix_bytes.py build/isa/x86-all.json | tee build/isa/vector-prefix-forms.txt
+          python3 tests/isa/check_immediate_bytes.py build/isa/x86-all.json
           (cd build/isa && sha256sum x86-all.json x86-gaps.json > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:

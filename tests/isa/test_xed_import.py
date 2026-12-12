@@ -88,6 +88,20 @@ class XedParserTests(unittest.TestCase):
             with self.subTest(pattern=pattern), self.assertRaisesRegex(XedFormatError, "conflicting"):
                 form([pattern])
 
+    def test_immediate_layouts_follow_each_pattern_in_wire_order(self):
+        patterns = ["UIMM16() UIMM8_1()", "UIMMv()", "SIMMz()", "ONE() UIMM8_extra()",
+                    "UIMM32()", "SIMM8()", "SE_IMM8()", "UIMM8()"]
+        source = "{\nICLASS: EXAMPLE\n" + "".join("PATTERN: " + p + "\n" for p in patterns) + "}\n"
+        form = normalize_record(parse_records(source, "immediates.txt")[0], REVISION)
+        layouts = [[(r["rule"], r["slot"], tuple(r["bits_by_operand_size"][k] for k in ("16","32","64")))
+                    for r in p["explicit_immediate_reads"]] for p in form["patterns"]]
+        self.assertEqual(layouts, [
+            [("UIMM16()", 0, (16,16,16)), ("UIMM8_1()", 1, (8,8,8))],
+            [("UIMMv()", 0, (16,32,64))], [("SIMMz()", 0, (16,32,32))], [],
+            [("UIMM32()", 0, (32,32,32))], [("SIMM8()", 0, (8,8,8))],
+            [("SE_IMM8()", 0, (8,8,8))], [("UIMM8()", 0, (8,8,8))],
+        ])
+
     def test_repeated_fields_are_preserved(self) -> None:
         form = normalize_record(self.records[1], REVISION)
         assert form is not None
