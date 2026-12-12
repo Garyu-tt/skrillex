@@ -6,6 +6,7 @@ import shutil
 import unittest
 from pathlib import Path
 import subprocess
+import sys
 from unittest.mock import patch
 
 from check_immediate_bytes import verify
@@ -71,4 +72,31 @@ class ImmediateOracleTests(unittest.TestCase):
                 self.assertEqual(calls, ["as"] if failing_tool == "as" else ["as", "objcopy"])
                 self.assertEqual(output.getvalue(), "")
                 self.assertTrue(paths)
+                self.assertTrue(all(not path.parent.exists() for path in paths))
+
+    @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
+    def test_nonzero_tool_exit_after_success_aborts_and_cleans_outputs(self):
+        real_run = subprocess.run
+        for failing_tool in ("as", "objcopy"):
+            with self.subTest(tool=failing_tool):
+                calls, paths = [], []
+
+                def run(command, **kwargs):
+                    tool = command[0]
+                    calls.append(tool)
+                    path = Path(command[3] if tool == "as" else command[-1])
+                    paths.append(path)
+                    if tool == failing_tool and calls.count(tool) == 2:
+                        path.write_bytes(b"partial")
+                        return real_run([sys.executable, "-c", "raise SystemExit(7)"], **kwargs)
+                    return real_run(command, **kwargs)
+
+                with patch("check_immediate_bytes.subprocess.run", side_effect=run):
+                    with contextlib.redirect_stdout(io.StringIO()) as output:
+                        with self.assertRaises(subprocess.CalledProcessError) as error:
+                            verify(fixture())
+                self.assertEqual(error.exception.returncode, 7)
+                self.assertEqual(calls, ["as", "objcopy", "as"] +
+                                 (["objcopy"] if failing_tool == "objcopy" else []))
+                self.assertEqual(len(output.getvalue().splitlines()), 1)
                 self.assertTrue(all(not path.parent.exists() for path in paths))
