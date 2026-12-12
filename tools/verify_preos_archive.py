@@ -35,6 +35,9 @@ def _verify_closed_symbols(obj):
     def section(index):
         return struct.unpack_from("<IIQQQQIIQQ", obj, shoff + index * shentsize)
 
+    if section(0)[1] != 0:  # The reserved first section must be SHT_NULL.
+        raise ValueError("closed ELF requires a null first section")
+
     tables = [section(index) for index in range(1, shnum) if section(index)[1] == 2]
     if len(tables) != 1:
         raise ValueError("closed ELF requires one static symbol table")
