@@ -12,6 +12,7 @@
 #include <unistd.h>
 #include "p0_native_return.h"
 #include "p0_reservation_layout.h"
+#include "p0_return_record.h"
 #endif
 
 static int decline(void *context, const uint8_t *staging, size_t size, UsirMachine *machine)
@@ -39,6 +40,45 @@ static int hosted(void *context, const uint8_t *staging, size_t size, UsirMachin
 }
 
 #if defined(SKR_P0_PAIRED_LAYOUT)
+/* A host-owned buffer models a stable snapshot, not shared-memory publication.
+ * The stale test uses a separate attempt; a refused attempt cannot retry. */
+static int paired_native_snapshot(struct exo_p0_ack *ack,
+    struct exo_p0_identity id, uint64_t a, uint64_t b, uint64_t native_value)
+{
+    uint8_t buffer[EXO_P0_RETURN_RECORD_BYTES + 2];
+    memset(buffer, 0xa5, sizeof buffer);
+    uint8_t *wire = buffer + 1; /* Do not rely on native alignment. */
+    struct exo_p0_return_record encoded = {{id, EXO_P0_PEER_COMPLETED}, native_value};
+    struct exo_p0_return_record decoded;
+    struct exo_p0_ack stale_attempt = *ack;
+    --encoded.observation.identity.generation;
+    if (!exo_p0_return_record_write(wire, EXO_P0_RETURN_RECORD_BYTES, encoded) ||
+        !exo_p0_return_record_read(wire, EXO_P0_RETURN_RECORD_BYTES, &decoded) ||
+        exo_p0_ack_poll(&stale_attempt, &decoded.observation, 2) != EXO_P0_REFUSED)
+        return 0;
+
+    encoded.observation.identity = id;
+    if (!exo_p0_return_record_write(wire, EXO_P0_RETURN_RECORD_BYTES, encoded) ||
+        buffer[0] != 0xa5 || buffer[sizeof buffer - 1] != 0xa5 ||
+        exo_p0_return_record_read(wire, EXO_P0_RETURN_RECORD_BYTES - 1, &decoded))
+        return 0;
+    wire[6] = 1; /* Reserved byte: reject before treating it as an observation. */
+    if (exo_p0_return_record_read(wire, EXO_P0_RETURN_RECORD_BYTES, &decoded))
+        return 0;
+    wire[6] = 0;
+    if (!exo_p0_return_record_read(wire, EXO_P0_RETURN_RECORD_BYTES, &decoded) ||
+        exo_p0_ack_poll(ack, &decoded.observation, 2) != EXO_P0_COMPLETED)
+        return 0;
+    struct exo_p0_native_receipt native = {decoded.observation.identity, decoded.value};
+    struct exo_p0_native_receipt incorrect = native;
+    incorrect.value ^= 1;
+    if (exo_p0_native_result_matches(ack, a, b, &incorrect) ||
+        !exo_p0_native_result_matches(ack, a, b, &native))
+        return 0;
+    puts("Paired P0 return snapshot: PASS (stable host fixture, no ownership claim)");
+    return 1;
+}
+
 /* This is process-owned RAM and modeled READY, not a board lease.
  * The Linux runner continues to own executable mappings and cache sync. */
 static int two_stage_linux(void)
@@ -70,15 +110,7 @@ static int two_stage_linux(void)
         exo_p0_ack_poll(&ack, &obs, 1) != EXO_P0_READY_SEEN)
         goto out;
 #if defined(__aarch64__)
-    native.value = exo_p0_native_return(a, b);
-    obs.phase = EXO_P0_PEER_COMPLETED;
-    if (exo_p0_ack_poll(&ack, &obs, 2) != EXO_P0_COMPLETED)
-        goto out;
-    ++native.identity.generation;
-    if (exo_p0_native_result_matches(&ack, a, b, &native))
-        goto out;
-    native.identity = id;
-    if (!exo_p0_native_result_matches(&ack, a, b, &native))
+    if (!paired_native_snapshot(&ack, id, a, b, exo_p0_native_return(a, b)))
         goto out;
     unsigned calls = 0;
     SkrP0WitnessReceipt r = {0};
@@ -89,7 +121,9 @@ static int two_stage_linux(void)
         goto out;
     puts("Paired P0: native return then translated AMD64 succeeded with Linux-owned workspace");
 #else
-    if (exo_p0_native_result_matches(&ack, a, b, &native))
+    struct exo_p0_ack modeled = ack;
+    if (exo_p0_native_result_matches(&ack, a, b, &native) ||
+        !paired_native_snapshot(&modeled, id, a, b, exo_p0_native_expected(a, b)))
         goto out;
     puts("Paired P0: incompatible host did not invoke either execution stage");
 #endif
