@@ -107,6 +107,7 @@ def _verify_closed_symbols(obj):
         raise ValueError("overlapping closed ELF tables")
     if any(obj[offset:offset + entsize]):
         raise ValueError("invalid closed ELF null symbol")
+    referenced_ranges = {}
     for pos in range(offset + entsize, offset + size, entsize):
         local = obj[pos + 4] >> 4 == 0
         if local != ((pos - offset) // entsize < first_global):
@@ -135,11 +136,17 @@ def _verify_closed_symbols(obj):
                     any(target_offset < end and start < target_offset + target_size
                         for start, end in ranges)):
                 raise ValueError("closed ELF referenced section overlaps diagnostic table")
+            if target[1] not in (2, 8) and index not in (link, shstrndx) and target_size:
+                referenced_ranges[index] = (target_offset, target_offset + target_size)
             # In ET_REL, ordinary object/function values are section-relative.
             if obj[pos + 4] & 0xf in (1, 2):  # STT_OBJECT / STT_FUNC
                 value, extent = struct.unpack_from("<QQ", obj, pos + 8)
                 if value > target_size or extent > target_size - value:
                     raise ValueError("invalid closed ELF symbol extent")
+
+    ordered = sorted(referenced_ranges.values())
+    if any(left[1] > right[0] for left, right in zip(ordered, ordered[1:])):
+        raise ValueError("overlapping closed ELF referenced sections")
 
 
 def verify(archive, expected_sha, source_head, *, built_commit=None, closed=False):
