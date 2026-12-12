@@ -201,6 +201,20 @@ UsirStatus usir_execute(const UsirProgram *program,
                         uint64_t *return_value);
 
 /*
+ * Validate and run with caller-provided SSA scratch; this path does not
+ * allocate. scratch_count counts uint64_t entries, at least value_count + 1.
+ * The aligned array must not overlap program buffers, machine/guest memory
+ * or return_value, and must not be shared by simultaneous executions.
+ * Invalid input or short scratch is rejected before execution; once
+ * execution begins, results and partial effects follow usir_execute.
+ */
+UsirStatus usir_execute_with_scratch(const UsirProgram *program,
+                                     UsirMachine *machine,
+                                     uint64_t *return_value,
+                                     uint64_t *scratch,
+                                     size_t scratch_count);
+
+/*
  * Validate a scalar program, take ownership of its buffers, and allocate
  * reusable SSA storage. The output slot must be initialized to NULL. On
  * success program is reinitialized and owned_bytes, if supplied, receives the

@@ -1557,7 +1557,44 @@ static void bounded_validation_message_fixture(void) {
     usir_program_free(&program);
 }
 
+static void caller_scratch_fixture(void) {
+    const uint64_t canary = UINT64_C(0x123456789abcdef0);
+    UsirProgram program;
+    usir_program_init(&program);
+    UsirType i64 = usir_type_integer(64);
+    UsirValue a = constant(&program, i64, 13);
+    UsirValue b = constant(&program, i64, 29);
+    UsirValue sum = binary(&program, USIR_OP_IADD, i64, a, b);
+    finish(&program, sum);
+    assert(program.value_count == 3);
+
+    UsirMachine expected = {0}, actual;
+    expected.registers[1] = 7;
+    expected.exited = 1;
+    memcpy(&actual, &expected, sizeof actual);
+    unsigned char saved[sizeof actual];
+    memcpy(saved, &actual, sizeof saved);
+    uint64_t result = canary, reference = canary;
+    uint64_t scratch[] = {canary, canary, canary, canary, canary, canary};
+    assert(usir_execute_with_scratch(&program, &actual, &result, scratch + 1, 3) ==
+           USIR_STATUS_OUT_OF_MEMORY);
+    assert(usir_execute_with_scratch(&program, &actual, &result, NULL, 4) ==
+           USIR_STATUS_INVALID_PROGRAM);
+    assert(result == canary && !memcmp(&actual, saved, sizeof actual));
+    for (size_t i = 0; i < sizeof scratch / sizeof scratch[0]; ++i)
+        assert(scratch[i] == canary);
+
+    assert(usir_execute(&program, &expected, &reference) == USIR_STATUS_OK);
+    assert(usir_execute_with_scratch(&program, &actual, &result, scratch + 1, 4) ==
+           USIR_STATUS_OK);
+    assert(result == reference && result == 42);
+    assert(!memcmp(&actual, &expected, sizeof actual));
+    assert(scratch[0] == canary && scratch[5] == canary);
+    usir_program_free(&program);
+}
+
 int main(void) {
+    caller_scratch_fixture();
     bounded_validation_message_fixture();
     scalar_i32_fixture();
     scalar_i64_fixture();
