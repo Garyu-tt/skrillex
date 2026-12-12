@@ -68,6 +68,62 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_cli_rejects_corrupt_lzma_without_traceback(self):
+        from contextlib import redirect_stdout, redirect_stderr
+        import tempfile
+        from unittest.mock import patch
+        from tools.verify_preos_archive import main
+        try:
+            import lzma
+        except ImportError:
+            self.skipTest("optional LZMA support unavailable")
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "diagnostic.zip"
+            for closed in (False, True):
+                original, digest = fixture(closed=closed)
+                stream = io.BytesIO()
+                with zipfile.ZipFile(io.BytesIO(original)) as source:
+                    names = sorted(source.namelist())
+                    with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_LZMA) as dest:
+                        for name in names:
+                            dest.writestr(name, source.read(name))
+                good = stream.getvalue()
+                for target in [None, *names]:
+                    with self.subTest(closed=closed, target=target):
+                        data = bytearray(good)
+                        if target is not None:
+                            with zipfile.ZipFile(io.BytesIO(good)) as bundle:
+                                offset = bundle.getinfo(target).header_offset
+                            name_size, extra_size = struct.unpack_from("<HH", data, offset + 26)
+                            start = offset + 30 + name_size + extra_size
+                            # ZIP LZMA prefix: two version bytes, two property-length
+                            # bytes, then LZMA1 properties. 0xff is invalid.
+                            data[start + 4] = 0xff
+                            with zipfile.ZipFile(io.BytesIO(data)) as bundle:
+                                with self.assertRaises(lzma.LZMAError):
+                                    bundle.read(target)
+                        path.write_bytes(data)
+                        command = ["verify_preos_archive.py", str(path), "--sha256", sha256(data),
+                                   "--source-head", HEAD, "--built-commit", BUILT]
+                        if closed:
+                            command.append("--closed")
+                        stdout, stderr = io.StringIO(), io.StringIO()
+                        with patch.object(sys, "argv", command), redirect_stdout(stdout), redirect_stderr(stderr):
+                            if target is None:
+                                main()
+                            else:
+                                with self.assertRaises(SystemExit) as rejected:
+                                    main()
+                                self.assertEqual(rejected.exception.code, 2)
+                        if target is None:
+                            self.assertIn(digest, stdout.getvalue())
+                            self.assertEqual(stderr.getvalue(), "")
+                        else:
+                            self.assertEqual(stdout.getvalue(), "")
+                            self.assertTrue(stderr.getvalue().startswith("Diagnostic archive not verified:"))
+                            self.assertNotIn("Traceback", stderr.getvalue())
+
     def test_cli_rejects_corrupt_deflate_without_traceback(self):
         from contextlib import redirect_stdout, redirect_stderr
         import tempfile
