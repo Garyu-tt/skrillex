@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 import io
 import json
 import os
@@ -161,7 +161,7 @@ class CoverageEvidenceOutputTests(unittest.TestCase):
                     before = set(root.iterdir())
                     def fail_replace(staged, destination):
                         self.assertEqual(Path(staged).read_bytes(), rendered)
-                        self.assertEqual(Path(destination), report)
+                        self.assertEqual(Path(destination).resolve(), report.resolve())
                         raise OSError("injected replace failure")
                     with patch.object(coverage, "render_summary", return_value=rendered.decode()):
                         stderr = io.StringIO()
@@ -170,6 +170,28 @@ class CoverageEvidenceOutputTests(unittest.TestCase):
                                 self.assertEqual(coverage.main(args + ["--output", str(target)]), 2)
                             replace.assert_called_once()
                         self.assertIn("injected replace failure", stderr.getvalue())
+                        self.assertEqual(stdout.getvalue(), "")
+                        self.assertEqual(set(root.iterdir()), before)
+                        if kind == "fresh":
+                            self.assertFalse(report.exists())
+                        else:
+                            self.assertEqual(report.read_bytes(), b"previous report\n")
+                        if kind == "symlink":
+                            self.assertTrue(target.is_symlink())
+                        original_tempfile = coverage.tempfile.NamedTemporaryFile
+                        @contextmanager
+                        def short_tempfile(*args, **kwargs):
+                            with original_tempfile(*args, **kwargs) as stream:
+                                real_write = stream.write
+                                with patch.object(stream, "write", side_effect=lambda data: real_write(data[:1])):
+                                    yield stream
+                        stderr = io.StringIO()
+                        with patch.object(coverage.tempfile, "NamedTemporaryFile", side_effect=short_tempfile), \
+                             patch.object(coverage.os, "replace") as replace:
+                            with redirect_stdout(io.StringIO()) as stdout, redirect_stderr(stderr):
+                                self.assertEqual(coverage.main(args + ["--output", str(target)]), 2)
+                            replace.assert_not_called()
+                        self.assertIn("short coverage summary write", stderr.getvalue())
                         self.assertEqual(stdout.getvalue(), "")
                         self.assertEqual(set(root.iterdir()), before)
                         if kind == "fresh":
