@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 import importlib.util
 import io
+import errno
 import os
 import stat
 from types import SimpleNamespace
@@ -223,4 +224,73 @@ with tempfile.TemporaryDirectory() as tmp:
             assert src.read_bytes() == oversized and dst.read_bytes() == expected
             assert not fresh.exists()
         dst.unlink()
+# FileExistsError from other stages is not an exclusive-output collision.
+with tempfile.TemporaryDirectory() as tmp:
+    source, target, retry = (Path(tmp) / name for name in ('raw', 'target', 'retry'))
+    source.write_bytes(raw)
+    for existing in (False, True):
+        if existing:
+            target.write_bytes(b'previous launcher')
+        for phase in ('input open', 'input fstat', 'input fdopen', 'input read', 'output write', 'output close'):
+            failure = FileExistsError(phase + ' injected failure')
+            reader, writer = MagicMock(), MagicMock()
+            reader.__enter__.return_value.read.side_effect = failure
+            writer.__enter__.return_value.write.return_value = len(m.pack(raw))
+            if phase == 'output write':
+                writer.__enter__.return_value.write.side_effect = failure
+            if phase == 'output close':
+                writer.__exit__.side_effect = failure
+            real_open, real_fstat, real_fdopen, real_close = os.open, os.fstat, os.fdopen, os.close
+            real_path_open = Path.open
+            def injected_open(path, mode, *args, **kwargs):
+                if path == target and mode == 'xb':
+                    return writer
+                return real_path_open(path, mode, *args, **kwargs)
+            error = io.StringIO()
+            with patch.object(m.os, 'open', side_effect=failure if phase == 'input open' else real_open), \
+                 patch.object(m.os, 'fstat', side_effect=failure if phase == 'input fstat' else real_fstat), \
+                 patch.object(m.os, 'fdopen', side_effect=failure if phase == 'input fdopen' else None,
+                              wraps=real_fdopen if phase not in ('input fdopen', 'input read') else None,
+                              **({'return_value': reader} if phase == 'input read' else {})), \
+                 patch.object(m.os, 'close', wraps=real_close) as close, \
+                 patch.object(Path, 'open', injected_open), \
+                 patch.object(sys, 'argv', [spec.origin, str(source), str(target)]), redirect_stderr(error):
+                try:
+                    m.main()
+                except SystemExit as exc:
+                    assert exc.code == 2 and str(failure) in error.getvalue(), error.getvalue()
+                    assert 'output already exists' not in error.getvalue()
+                else:
+                    raise AssertionError('injected failure accepted')
+                if phase == 'input open':
+                    close.assert_not_called()
+                else:
+                    close.assert_called_once()
+                    try:
+                        real_fstat(close.call_args.args[0])
+                    except OSError as exc:
+                        assert exc.errno == errno.EBADF
+                    else:
+                        raise AssertionError('input descriptor leaked')
+                if phase.startswith('input'):
+                    writer.__enter__.assert_not_called()
+                else:
+                    writer.__exit__.assert_called_once()
+            assert source.read_bytes() == raw
+            if existing:
+                assert target.read_bytes() == b'previous launcher'
+            else:
+                assert not target.exists()
+    with patch.object(sys, 'argv', [spec.origin, str(source), str(target)]), redirect_stderr(io.StringIO()) as error:
+        try:
+            m.main()
+        except SystemExit as exc:
+            assert exc.code == 2 and 'output already exists' in error.getvalue()
+        else:
+            raise AssertionError('existing output accepted')
+    assert target.read_bytes() == b'previous launcher'
+    with patch.object(sys, 'argv', [spec.origin, str(source), str(retry)]):
+        m.main()
+    assert retry.read_bytes() == m.pack(raw) and source.read_bytes() == raw
+
 print("Exoboot launcher packaging: PASS")
