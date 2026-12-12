@@ -68,6 +68,26 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_both_profiles_reject_local_encryption_flag(self):
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            self.assertEqual(verify(original, sha256(original), HEAD,
+                                    built_commit=BUILT, closed=closed), digest)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                entries = [(item.filename, item.header_offset) for item in source.infolist()]
+            for name, offset in entries:
+                with self.subTest(closed=closed, name=name):
+                    archive = bytearray(original)
+                    flags, = struct.unpack_from("<H", archive, offset + 6)
+                    struct.pack_into("<H", archive, offset + 6, flags | 1)
+                    archive = bytes(archive)
+                    # Only the local header declares encryption; member bytes,
+                    # central metadata and the internal SHA256SUMS stay intact.
+                    with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+                        self.assertEqual(bundle.getinfo(name).flag_bits & 1, 0)
+                    with self.assertRaisesRegex(ValueError, "expected unencrypted diagnostic members"):
+                        verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=closed)
+
     def test_both_profiles_reject_explicit_nonregular_zip_members(self):
         import stat
 
