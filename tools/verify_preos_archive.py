@@ -23,11 +23,13 @@ def sha256(contents):
     return hashlib.sha256(contents).hexdigest()
 
 
-def verify(archive, expected_sha, source_head):
+def verify(archive, expected_sha, source_head, *, built_commit=None):
     if not re.fullmatch(r"[0-9a-f]{64}", expected_sha):
         raise ValueError("expected ZIP SHA-256 must be 64 lowercase hex digits")
     if not re.fullmatch(r"[0-9a-f]{40}", source_head):
         raise ValueError("expected source head must be a full Git SHA")
+    if built_commit is not None and not re.fullmatch(r"[0-9a-f]{40}", built_commit):
+        raise ValueError("expected built commit must be a full Git SHA")
     if len(archive) > MAX_ZIP or sha256(archive) != expected_sha:
         raise ValueError("archive size or SHA-256 does not match")
     with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
@@ -67,6 +69,11 @@ def verify(archive, expected_sha, source_head):
     for key, value in expected.items():
         if info.get(key) != value:
             raise ValueError(f"unexpected build metadata: {key}")
+    actual_built = info.get("BUILT_COMMIT", "")
+    if not re.fullmatch(r"[0-9a-f]{40}", actual_built):
+        raise ValueError("invalid build metadata: BUILT_COMMIT")
+    if built_commit is not None and actual_built != built_commit:
+        raise ValueError("unexpected build metadata: BUILT_COMMIT")
     obj = data[OBJECT]
     if (len(obj) < 64 or obj[:7] != b"\x7fELF\x02\x01\x01" or
             struct.unpack_from("<HHIQ", obj, 16) != (1, 183, 1, 0)):
@@ -79,10 +86,12 @@ def main():
     parser.add_argument("zip", type=Path, metavar="ZIP")
     parser.add_argument("--sha256", required=True, help="expected ZIP hash from the CI run")
     parser.add_argument("--source-head", required=True, help="expected source head from the CI run")
+    parser.add_argument("--built-commit", help="expected checked-out full Git SHA (optional)")
     args = parser.parse_args()
     try:
         with args.zip.open("rb") as source:
-            digest = verify(source.read(MAX_ZIP + 1), args.sha256, args.source_head)
+            digest = verify(source.read(MAX_ZIP + 1), args.sha256, args.source_head,
+                            built_commit=args.built_commit)
     except (OSError, ValueError, RuntimeError, NotImplementedError, zipfile.BadZipFile) as error:
         parser.exit(2, f"Diagnostic archive not verified: {error}\n")
     print(f"Verified A57 diagnostic object SHA-256: {digest}")
