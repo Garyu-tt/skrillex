@@ -41,6 +41,15 @@ def verify(forms):
                     value = 0x123456789abcdef0
                 cases.append(("xed:ebf56a9239ada55dd87525e9", f"mov ${value},%{reg}",
                               bits, prefix + "b8", [value]))
+                # Exercise a set high bit in every encoded immediate width:
+                # negative ADD uses a sign-extended imm32 in 64-bit mode,
+                # while MOV with a high unsigned bit needs the full width.
+                negative = -0x2345 if bits == 16 else -0x12345678
+                high = {16: 0xfedc, 32: 0xfedcba98, 64: 0xfedcba9876543210}[bits]
+                cases.append(("xed:3eca9bc104bb2460c15e4586", f"add ${negative},%{reg}",
+                              bits, prefix + "05", [negative]))
+                cases.append(("xed:ebf56a9239ada55dd87525e9", f"mov ${high},%{reg}",
+                              bits, prefix + "b8", [high]))
             for identity, asm, bits, head, values in cases:
                 subprocess.run(["as", "--64", "-o", obj, "-"], check=True, text=True,
                                input=f".text\n.code{mode}\n{asm}\n")
