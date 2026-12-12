@@ -6,11 +6,31 @@ on:
     paths:
       - '.github/workflows/exoboot-paired-host.yml'
       - 'tests/exoboot_paired_host.c'
+      - 'tests/amd64_closed_native_linux.c'
+      - 'Makefile'
+      - 'source/usir.c'
+      - 'source/x64_lift.c'
+      - 'source/x64_*internal.h'
+      - 'source/aarch64_emit.c'
+      - 'source/exoboot_handoff.c'
+      - 'source/preos_memory.c'
+      - 'source/native_code.c'
+      - 'include/skrillex/**'
   push:
     branches: ['codex/linux-system-next', 'ci/exoboot-paired-host-*']
     paths:
       - '.github/workflows/exoboot-paired-host.yml'
       - 'tests/exoboot_paired_host.c'
+      - 'tests/amd64_closed_native_linux.c'
+      - 'Makefile'
+      - 'source/usir.c'
+      - 'source/x64_lift.c'
+      - 'source/x64_*internal.h'
+      - 'source/aarch64_emit.c'
+      - 'source/exoboot_handoff.c'
+      - 'source/preos_memory.c'
+      - 'source/native_code.c'
+      - 'include/skrillex/**'
 
 permissions:
   contents: read
@@ -53,7 +73,8 @@ jobs:
           arch=()
           if [[ "$EXPECTED_ARCH" == aarch64 ]]; then arch+=(-mcpu=cortex-a57); fi
           make -j2 BUILD_DIR="$out" PREOS_ARCH_FLAGS="${arch[*]}" "$out/skrillex-preos-amd64-closed.o"
-          test -z "$(nm -u "$out/skrillex-preos-amd64-closed.o")"
+          unresolved=$(nm -u "$out/skrillex-preos-amd64-closed.o")
+          test -z "$unresolved"
           opts=(-std=c11 -O2 -Wall -Wextra -Werror -UNDEBUG -Iinclude)
           cc "${opts[@]}" -Dmain=exoboot_wire_suite -c _exoboot/tests/skrillex_wire.c -o "$out/wire.o"
           cc "${opts[@]}" -Dmain=skrillex_closed_guest_suite -c tests/amd64_closed_native_linux.c -o "$out/guest.o"
