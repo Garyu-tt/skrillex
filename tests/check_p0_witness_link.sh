@@ -79,7 +79,7 @@ if [[ $# -eq 3 ]]; then
     nm --defined-only "$elf" > "$temp/linked-symbols.txt"
     grep -Eq '[[:space:]]T[[:space:]]+skr_exoboot_p0_witness_v2$' "$temp/linked-symbols.txt"
     grep -Eq '[[:space:]]T[[:space:]]+exo_p0_native_return$' "$temp/linked-symbols.txt"
-    sha256sum -- "$native" | awk '{print "EXOBOOT_NATIVE_INPUT_SHA256=" $1}'
+    sha256sum < "$native" | awk '{print "EXOBOOT_NATIVE_INPUT_SHA256=" $1}'
 fi
 awk '
     $1 == "LOAD" {
@@ -93,7 +93,7 @@ awk '
     END { exit (bad || n != 2 || executable != 1) }
 ' "$temp/segments.txt"
 printf 'P0_LINK_SMOKE_ARCH=%s\nSYNTHETIC_VMA=0x100000\nENTRY=0\nHARDWARE=NOT_RUN\nFIRMWARE=NOT_BUILT\n' "$1"
-sha256sum -- "$input" | awk '{print "WITNESS_INPUT_SHA256=" $1}'
+sha256sum < "$input" | awk '{print "WITNESS_INPUT_SHA256=" $1}'
 grep -E '^[[:space:]]+LOAD[[:space:]]' "$temp/segments.txt"
 if [[ $# -eq 3 ]]; then
     printf 'EXOBOOT_NATIVE_AND_SKRILLEX_WITNESS_LINKED=1\n'
