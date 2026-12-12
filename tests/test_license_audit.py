@@ -57,5 +57,53 @@ class LicenseAudit(unittest.TestCase):
             self.assertEqual(report["revision"], git("rev-parse", "HEAD").decode().strip())
 
 
+    def test_inventory_is_repository_relative_from_nested_and_bare_directories(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "working"
+            root.mkdir()
+            nested = root / "sub" / "deep"
+            nested.mkdir(parents=True)
+            bare = Path(directory) / "bare.git"
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, env=env)
+
+            def inventory(cwd, ref):
+                return json.loads(subprocess.check_output(
+                    [sys.executable, str(AUDIT), "--ref", ref], cwd=cwd, env=env))
+
+            git("init", "-q")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "commit.gpgsign", "false")
+            git("config", "user.name", "Original")
+            (root / "top.txt").write_text("root\n", encoding="utf-8")
+            (nested / "old.txt").write_text("nested\n", encoding="utf-8")
+            git("add", "--", ".")
+            git("commit", "-qm", "initial")
+            initial = git("rev-parse", "HEAD").decode().strip()
+            git("config", "user.name", "Renamer")
+            git("mv", "--", "sub/deep/old.txt", "sub/deep/a[1].txt")
+            git("commit", "-qm", "rename")
+            git("clone", "-q", "--bare", ".", str(bare))
+            (root / "top.txt").write_text("uncommitted\n", encoding="utf-8")
+            for ref, paths in [(initial, {"top.txt", "sub/deep/old.txt"}),
+                               ("HEAD", {"top.txt", "sub/deep/a[1].txt"})]:
+                expected = inventory(root, ref)
+                records = {item["path"]: item for item in expected["files"]}
+                self.assertEqual(set(records), paths)
+                self.assertEqual(records["top.txt"]["git_authors"],
+                                 ["Original <fixture@example.invalid>"])
+                nested_path = next(path for path in paths if path.startswith("sub/"))
+                authors = ["Original <fixture@example.invalid>"]
+                if ref == "HEAD":
+                    authors.append("Renamer <fixture@example.invalid>")
+                self.assertEqual(records[nested_path]["git_authors"], authors)
+                for cwd in (root / "sub", nested, bare):
+                    with self.subTest(ref=ref, cwd=cwd.name):
+                        self.assertEqual(inventory(cwd, ref), expected)
+
+
 if __name__ == "__main__":
     unittest.main()

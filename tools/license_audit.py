@@ -14,8 +14,15 @@ def git(*args):
     return subprocess.check_output(["git", *args])
 
 def audit(ref):
-    commit = git("rev-parse", "--verify", ref + "^{commit}").decode().strip()
-    raw = git("ls-tree", "-r", "-z", commit)
+    # ls-tree and log pathspecs are relative to Git's working directory.
+    # --show-cdup is empty at the root and in bare repositories.
+    root = git("rev-parse", "--show-cdup").decode("ascii").strip() or "."
+
+    def repo_git(*args):
+        return git("-C", root, *args)
+
+    commit = repo_git("rev-parse", "--verify", ref + "^{commit}").decode().strip()
+    raw = repo_git("ls-tree", "-r", "-z", commit)
     result = []
     for entry in raw.split(b"\0"):
         if not entry:
@@ -26,7 +33,7 @@ def audit(ref):
         record = {"path": path, "mode": mode, "object": oid,
                   "kind": kind, "review": "unverified"}
         if kind == "blob":
-            data = git("cat-file", "blob", oid)
+            data = repo_git("cat-file", "blob", oid)
             record["sha256"] = hashlib.sha256(data).hexdigest()
             record["bytes"] = len(data)
             if b"\0" not in data:
@@ -40,7 +47,7 @@ def audit(ref):
                 record["binary"] = True
             # --follow is intentionally per file, not a substitute for
             # auditing copied code or historical license grants.
-            authors = git("--literal-pathspecs", "log", "--follow", "--format=%aN <%aE>",
+            authors = repo_git("--literal-pathspecs", "log", "--follow", "--format=%aN <%aE>",
                           commit, "--", path)
             record["git_authors"] = sorted(set(authors.decode(
                 "utf-8", "replace").splitlines()))
