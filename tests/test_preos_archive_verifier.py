@@ -68,6 +68,67 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_both_profiles_enforce_archive_and_aggregate_contents_budgets(self):
+        contents_limit = 512 * 1024
+        archive_limit = 1024 * 1024
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()}
+            baseline = sum(map(len, files.values()))
+
+            def repack(target, compression, split=False, extra=False, comment=b''):
+                payloads = {name: data for name, data in files.items() if name != "SHA256SUMS"}
+                padding = target - baseline
+                first = padding // 2 if split else padding
+                payloads["ELF_HEADER.txt"] += b'x' * first
+                payloads["RELOCATIONS.txt"] += b'y' * (padding - first)
+                payloads["SHA256SUMS"] = "".join(
+                    f"{sha256(data)}  {name}\n" for name, data in sorted(payloads.items())
+                ).encode("ascii")
+                self.assertEqual(sum(map(len, payloads.values())), target)
+                stream = io.BytesIO()
+                with zipfile.ZipFile(stream, "w", compression=compression) as bundle:
+                    for index, (name, data) in enumerate(sorted(payloads.items())):
+                        info = zipfile.ZipInfo(name)
+                        if extra and index < 4:
+                            info.extra = struct.pack("<HH", 0xcafe, 60000) + bytes(60000)
+                        bundle.writestr(info, data, compress_type=compression)
+                    bundle.comment = comment
+                return stream.getvalue()
+
+            for compression in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                for split in (False, True):
+                    for delta in (-1, 0, 1):
+                        with self.subTest(closed=closed, compression=compression, split=split, delta=delta):
+                            archive = repack(contents_limit + delta, compression, split)
+                            self.assertLess(len(archive), archive_limit)
+                            if delta <= 0:
+                                self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                                        built_commit=BUILT, closed=closed), digest)
+                            else:
+                                with self.assertRaisesRegex(ValueError, "archive contents exceed the diagnostic size limit"):
+                                    verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=closed)
+
+            # Valid ZIP extra fields and a comment consume outer bytes without
+            # increasing the uncompressed diagnostic payload size.
+            base = repack(contents_limit, zipfile.ZIP_STORED, extra=True)
+            padding = archive_limit - len(base)
+            self.assertTrue(1 <= padding < 65535)
+            for delta in (-1, 0, 1):
+                with self.subTest(closed=closed, outer_delta=delta):
+                    archive = repack(contents_limit, zipfile.ZIP_STORED, extra=True,
+                                     comment=b'z' * (padding + delta))
+                    self.assertEqual(len(archive), archive_limit + delta)
+                    with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+                        self.assertEqual(sum(info.file_size for info in bundle.infolist()), contents_limit)
+                    if delta <= 0:
+                        self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                                built_commit=BUILT, closed=closed), digest)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "archive size or SHA-256 does not match"):
+                            verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=closed)
+
     def test_both_profiles_require_unique_and_correct_build_metadata(self):
         for closed in (False, True):
             original, digest = fixture(closed=closed)
