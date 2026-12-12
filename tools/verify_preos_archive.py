@@ -7,6 +7,7 @@ import hashlib
 import io
 from pathlib import Path
 import re
+import stat
 import struct
 import zipfile
 
@@ -163,6 +164,13 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
         for item in infos:
             if item.is_dir() or item.flag_bits & 1:
                 raise ValueError("expected unencrypted diagnostic members")
+            # ZIP names alone do not establish a regular-file entry. Permit
+            # omitted Unix type bits, but reject explicitly nonregular types
+            # and the DOS directory flag, even without a trailing slash.
+            if (item.external_attr & 0x10 or
+                    (item.create_system == 3 and
+                     stat.S_IFMT(item.external_attr >> 16) not in (0, stat.S_IFREG))):
+                raise ValueError("nonregular diagnostic member")
         hashes = {}
         for line in bundle.read("SHA256SUMS").decode("ascii").splitlines():
             match = re.fullmatch(r"([0-9a-f]{64})  ([A-Za-z0-9_.-]+)", line)
