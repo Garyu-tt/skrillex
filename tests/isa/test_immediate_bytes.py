@@ -6,6 +6,7 @@ import shutil
 import unittest
 from pathlib import Path
 import subprocess
+import tempfile
 from unittest.mock import patch
 
 from check_immediate_bytes import verify
@@ -198,3 +199,41 @@ class ImmediateOracleTests(unittest.TestCase):
                 self.assertEqual(output.getvalue(), "")
                 self.assertTrue(paths)
                 self.assertTrue(all(not path.parent.exists() for path in paths))
+
+    @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
+    def test_symlink_outputs_are_not_fresh_regular_files(self):
+        real_run = subprocess.run
+        for tool in ("as", "objcopy"):
+            for case in (1, 2):
+                with self.subTest(tool=tool, case=case), tempfile.TemporaryDirectory() as directory:
+                    target = Path(directory) / "external-output"
+                    probe = Path(directory) / "probe"
+                    try:
+                        probe.symlink_to(target)
+                    except (OSError, NotImplementedError) as error:
+                        self.skipTest(f"symlinks unavailable: {error}")
+                    probe.unlink()
+                    calls, links = [], []
+                    contents = []
+
+                    def run(command, **kwargs):
+                        calls.append(command[0])
+                        result = real_run(command, **kwargs)
+                        if command[0] == tool and calls.count(tool) == case:
+                            path = Path(command[3] if tool == "as" else command[-1])
+                            contents.append(path.read_bytes())
+                            path.rename(target)
+                            path.symlink_to(target)
+                            links.append(path)
+                        return result
+
+                    with patch("check_immediate_bytes.subprocess.run", side_effect=run), \
+                         contextlib.redirect_stdout(io.StringIO()) as output:
+                        with self.assertRaisesRegex(ValueError, f"{tool} produced symbolic link output"):
+                            verify(fixture())
+                    self.assertEqual(calls, ["as", "objcopy"] * (case - 1) +
+                                     (["as"] if tool == "as" else ["as", "objcopy"]))
+                    self.assertEqual(len(output.getvalue().splitlines()), case - 1)
+                    self.assertEqual(len(links), 1)
+                    self.assertFalse(links[0].parent.exists())
+                    self.assertEqual(target.read_bytes(), contents[0])
