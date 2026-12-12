@@ -495,8 +495,8 @@ static SkrX64RunStatus load_table_register(const AddressSpace *space,
     return SKR_X64_RUN_OK;
 }
 
-static SkrX64RunStatus store_gdtr(const AddressSpace *space, const SkrX64MemoryAccess *access,
-                                 const SystemCpu *cpu, SkrBlockCache *cache,
+static SkrX64RunStatus store_table_register(const AddressSpace *space, const SkrX64MemoryAccess *access,
+                                 uint64_t base, uint16_t limit, SkrBlockCache *cache,
                                  SkrX64RunResult *result) {
     uint64_t address = skr_x64_memory_address(access, &result->machine);
     DataStage stage = {0};
@@ -506,10 +506,10 @@ static SkrX64RunStatus store_gdtr(const AddressSpace *space, const SkrX64MemoryA
         return report_access_fault(result, &fault, X64_DESCRIPTOR_OPERAND_BYTES,
                                     SKR_X64_RUN_MEMORY_FAULT);
 
-    stage.bytes[0] = (uint8_t)cpu->idt.gdtr_limit;
-    stage.bytes[1] = (uint8_t)(cpu->idt.gdtr_limit >> 8);
-    for (unsigned byte = 0; byte < sizeof cpu->idt.gdtr_base; ++byte)
-        stage.bytes[2 + byte] = (uint8_t)(cpu->idt.gdtr_base >> (8 * byte));
+    stage.bytes[0] = (uint8_t)limit;
+    stage.bytes[1] = (uint8_t)(limit >> 8);
+    for (unsigned byte = 0; byte < sizeof base; ++byte)
+        stage.bytes[2 + byte] = (uint8_t)(base >> (8 * byte));
     write_staged_data(&stage);
     invalidate_all_blocks(cache, result);
     return SKR_X64_RUN_OK;
@@ -996,6 +996,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_READ_SEGMENT:
         case SKR_X64_SYSTEM_WRITE_DATA_SEGMENT:
         case SKR_X64_SYSTEM_READ_TR:
+        case SKR_X64_SYSTEM_SIDT:
         case SKR_X64_SYSTEM_SGDT:
         case SKR_X64_SYSTEM_PUSH_REGISTER:
         case SKR_X64_SYSTEM_PUSH_MEMORY:
@@ -1184,8 +1185,11 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                 cpu->idt.idtr_base = base;
                 cpu->idt.limit = limit;
             }
-        } else if (opcode == SKR_X64_SYSTEM_SGDT) {
-            SkrX64RunStatus status = store_gdtr(space, &instruction->address, cpu, cache, result);
+        } else if (opcode == SKR_X64_SYSTEM_SGDT || opcode == SKR_X64_SYSTEM_SIDT) {
+            const int sidt = opcode == SKR_X64_SYSTEM_SIDT;
+            SkrX64RunStatus status = store_table_register(space, &instruction->address,
+                sidt ? cpu->idt.idtr_base : cpu->idt.gdtr_base,
+                sidt ? cpu->idt.limit : cpu->idt.gdtr_limit, cache, result);
             if (status != SKR_X64_RUN_OK) return status;
         } else if (opcode == SKR_X64_SYSTEM_RETURN_FAR) {
             result->interrupt_status = skr_x64_interrupt_retfq(

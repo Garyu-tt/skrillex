@@ -184,9 +184,10 @@ static void verify_descriptor_fault(const SkrX64RunResult *result, uint64_t addr
     assert(result->interrupt.linear_address == address);
 }
 
-static void verify_gdt(SkrX64RunMode mode) {
+static void verify_gdt(SkrX64RunMode mode, int sidt) {
     Fixture fixture;
     init_fixture(&fixture);
+    if (sidt) fixture.code[SGDT_OFFSET + 2] = 0x0f; /* SIDT [rdi] */
     const uint64_t fault_address = TARGET_VA + TARGET_OFFSET;
     const uint64_t stack_top = STACK_VA + STACK_OFFSET;
     SkrX64SystemState state = {
@@ -233,7 +234,9 @@ static void verify_gdt(SkrX64RunMode mode) {
     assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
     assert(result.instructions == 1 && state.rip == CODE_VA + FAULT_OFFSET);
     assert(state.gdtr_loaded && state.gdtr_base == GDT_BASE && state.gdtr_limit == GDT_LIMIT);
-    const uint8_t *input = before[0] + INPUT_OFFSET;
+    uint8_t idtr[GDTR_SIZE] = {(uint8_t)IDT_LIMIT, (uint8_t)(IDT_LIMIT >> 8)};
+    for (unsigned i = 0; i < 8; ++i) idtr[2 + i] = (uint8_t)(IDT_VA >> (8 * i));
+    const uint8_t *input = sidt ? idtr : before[0] + INPUT_OFFSET;
     memcpy(before[0] + PAGE_SIZE - OUTPUT_SPLIT, input, OUTPUT_SPLIT);
     memcpy(before[1], input + OUTPUT_SPLIT, GDTR_SIZE - OUTPUT_SPLIT);
     assert(!memcmp(before, fixture.operands, sizeof before));
@@ -289,11 +292,11 @@ static void verify_gdt(SkrX64RunMode mode) {
 }
 
 int main(void) {
-    verify_gdt(SKR_X64_RUN_REFERENCE);
-    puts("AMD64 system -> USIR -> guest LGDT, SGDT, #PF and IRETQ: PASS");
+    for (int sidt = 0; sidt <= 1; ++sidt) verify_gdt(SKR_X64_RUN_REFERENCE, sidt);
+    puts("AMD64 system -> USIR -> guest LGDT, SGDT/SIDT, #PF and IRETQ: PASS");
     if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
-        verify_gdt(SKR_X64_RUN_NATIVE);
-        puts("AMD64 system -> AArch64 -> guest LGDT, SGDT, #PF and IRETQ: PASS");
+        for (int sidt = 0; sidt <= 1; ++sidt) verify_gdt(SKR_X64_RUN_NATIVE, sidt);
+        puts("AMD64 system -> AArch64 -> guest LGDT, SGDT/SIDT, #PF and IRETQ: PASS");
     }
     return 0;
 }

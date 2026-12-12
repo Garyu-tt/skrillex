@@ -414,6 +414,41 @@ static void verify_implicit_prefixes(Fixture *fixture, SkrX64RunMode mode) {
     }
 }
 
+/* 64-bit SIDT m16:64, including REX.B and the SIB required by RSP/R12.
+ * Map a separate user-writable alias well beyond the GDT descriptors. */
+static void verify_sidt_bases(Fixture *fixture, SkrX64RunMode mode) {
+    write64(&fixture->machine, leaf_address(DATA_VA), GDT_PA | PTE_PRESENT | PTE_WRITE | PTE_USER);
+    const uint64_t base = UINT64_C(0xffff80123456789a);
+    const uint16_t limit = 0x3456;
+    const uint8_t expected[] = {0xa5, 0x56, 0x34, 0x9a, 0x78, 0x56, 0x34,
+                                0x12, 0x80, 0xff, 0xff, 0xa5};
+    for (unsigned cpl = 0; cpl <= 3; cpl += 3) {
+        for (unsigned reg = 0; reg < 16; ++reg) {
+            uint8_t *code = fixture->code + LOCKED_CPUID;
+            unsigned n = 0;
+            if (reg >= 8) code[n++] = 0x41;
+            code[n++] = 0x0f;
+            code[n++] = 0x01;
+            code[n++] = (uint8_t)(0x48 | (reg & 7)); /* /1, disp8 */
+            if ((reg & 7) == 4) code[n++] = 0x24;
+            code[n++] = 1;
+            SkrX64SystemState state = initial_state(cpl, LOCKED_CPUID);
+            state.idtr_loaded = 1;
+            state.idtr_base = base;
+            state.idtr_limit = limit;
+            state.registers[reg] = DATA_VA + 128;
+            const SkrX64SystemState before = state;
+            SkrX64RunResult result;
+            memset(fixture->gdt + 128, 0xa5, sizeof expected);
+            assert(run(fixture, &full_paging, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+            assert(result.instructions == 1 && state.rip == before.rip + n);
+            assert(!memcmp(fixture->gdt + 128, expected, sizeof expected));
+            assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+            verify_control_state(&before, &state);
+        }
+    }
+}
+
 static void verify_all(SkrX64RunMode mode) {
     Fixture fixture;
     init_fixture(&fixture);
@@ -425,6 +460,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_tsc(&fixture, mode);
     verify_public_and_encoding_boundaries(&fixture, mode);
     verify_implicit_prefixes(&fixture, mode);
+    verify_sidt_bases(&fixture, mode);
 }
 
 int main(void) {
