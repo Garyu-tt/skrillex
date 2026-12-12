@@ -177,3 +177,38 @@ class ImmediateOracleTests(unittest.TestCase):
                 self.assertEqual(output.getvalue(), "")
                 self.assertTrue(paths)
                 self.assertTrue(all(not path.parent.exists() for path in paths))
+
+    @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
+    def test_late_raw_mismatch_rejects_short_and_equal_length_corruption(self):
+        real_run = subprocess.run
+        for case in (6, 28):
+            for defect in ("short", "same-length"):
+                with self.subTest(case=case, defect=defect):
+                    paths, outputs, calls = [], [], []
+
+                    def run(command, **kwargs):
+                        result = real_run(command, **kwargs)
+                        calls.append(command[0])
+                        if command[0] == "objcopy":
+                            raw = Path(command[-1])
+                            paths.append(raw)
+                            if len(paths) == case:
+                                original = raw.read_bytes()
+                                self.assertGreater(len(original), 1)
+                                damaged = (original[:-1] if defect == "short" else
+                                           original[:-1] + bytes([original[-1] ^ 1]))
+                                raw.write_bytes(damaged)
+                                outputs.append((original, damaged))
+                        return result
+
+                    with patch("check_immediate_bytes.subprocess.run", side_effect=run), \
+                         contextlib.redirect_stdout(io.StringIO()) as output:
+                        with self.assertRaises(ValueError) as error:
+                            verify(fixture())
+                    self.assertEqual(len(outputs), 1)
+                    original, damaged = outputs[0]
+                    self.assertIn(f"catalog expects {original.hex()}", str(error.exception))
+                    self.assertTrue(str(error.exception).endswith(f"assembler produced {damaged.hex()}"))
+                    self.assertEqual(calls, ["as", "objcopy"] * case)
+                    self.assertEqual(len(output.getvalue().splitlines()), case - 1)
+                    self.assertTrue(all(not path.parent.exists() for path in paths))
