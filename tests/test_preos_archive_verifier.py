@@ -68,6 +68,32 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_both_profiles_reject_disagreeing_local_zip_names(self):
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            self.assertEqual(verify(original, sha256(original), HEAD,
+                                    built_commit=BUILT, closed=closed), digest)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                infos = source.infolist()
+                names = source.namelist()
+            for info in infos:
+                offset = info.header_offset
+                self.assertEqual(original[offset:offset + 4], b"PK\x03\x04")
+                length, = struct.unpack_from("<H", original, offset + 26)
+                start = offset + 30
+                self.assertEqual(original[start:start + length], info.filename.encode("ascii"))
+                for position, replacement in ((start, ord("!")), (start + length - 1, 0)):
+                    with self.subTest(closed=closed, member=info.filename, replacement=replacement):
+                        altered = bytearray(original)
+                        altered[position] = replacement
+                        archive = bytes(altered)
+                        self.assertNotEqual(archive, original)
+                        # The central directory, payloads and member hashes are unchanged.
+                        with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+                            self.assertEqual(bundle.namelist(), names)
+                        with self.assertRaisesRegex(zipfile.BadZipFile, "File name in directory"):
+                            verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=closed)
+
     def test_both_profiles_reject_normalized_archive_member_names(self):
         for closed in (False, True):
             original, digest = fixture(closed=closed)
