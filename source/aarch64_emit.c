@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "skrillex/aarch64_emit.h"
+#include "diagnostic_text.h"
 
 #include <string.h>
 
@@ -53,19 +54,6 @@ static void reset_result(SkrAarch64EmitResult *result) {
     result->failing_opcode = USIR_OP_INVALID;
 }
 
-/* Keep emission diagnostics independent of hosted printf. */
-static size_t append_emit_text(char *out, size_t capacity, size_t used,
-                               const char *text, size_t limit) {
-    if (!capacity || used >= capacity)
-        return used;
-    while (limit && used < capacity - 1 && *text) {
-        out[used++] = *text++;
-        --limit;
-    }
-    out[used] = '\0';
-    return used;
-}
-
 static SkrAarch64EmitStatus fail_emit_detail(SkrAarch64EmitResult *result,
                                              SkrAarch64EmitStatus status,
                                              size_t instruction, UsirOpcode opcode,
@@ -74,9 +62,9 @@ static SkrAarch64EmitStatus fail_emit_detail(SkrAarch64EmitResult *result,
     result->status = status;
     result->failing_instruction = instruction;
     result->failing_opcode = opcode;
-    size_t used = append_emit_text(result->error, sizeof result->error, 0,
+    size_t used = skr_diag_append(result->error, sizeof result->error, 0,
                                    prefix, SIZE_MAX);
-    (void)append_emit_text(result->error, sizeof result->error, used,
+    (void)skr_diag_append(result->error, sizeof result->error, used,
                            detail, detail_limit);
     return status;
 }

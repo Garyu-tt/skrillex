@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "skrillex/usir.h"
 
-#include <stdio.h>
+#include "diagnostic_text.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -45,7 +45,7 @@ static void set_error(UsirProgram *program, UsirStatus status,
     if (!program) return;
     program->status = status;
     if (message) {
-        (void)snprintf(program->error, sizeof program->error, "%s", message);
+        (void)skr_diag_append(program->error, sizeof program->error, 0, message, SIZE_MAX);
     } else {
         program->error[0] = '\0';
     }
@@ -191,7 +191,10 @@ UsirStatus usir_emit_effect(UsirProgram *program, UsirOpcode opcode,
 static void validation_error(char *error, size_t capacity, size_t index,
                              const char *message) {
     if (!error || !capacity) return;
-    (void)snprintf(error, capacity, "instruction %zu: %s", index, message);
+    size_t used = skr_diag_append(error, capacity, 0, "instruction ", 12);
+    used = skr_diag_append_size(error, capacity, used, index);
+    used = skr_diag_append(error, capacity, used, ": ", 2);
+    (void)skr_diag_append(error, capacity, used, message, SIZE_MAX);
 }
 
 static int integer_type(UsirType type) {
