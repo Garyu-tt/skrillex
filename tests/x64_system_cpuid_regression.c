@@ -385,13 +385,27 @@ static void verify_bswap(Fixture *fixture, SkrX64RunMode mode) {
             }
         }
     }
-    SkrX64SystemState invalid = initial_state(0, BSWAP_SIXTEEN);
-    const SkrX64SystemState before = invalid;
-    SkrX64RunResult result;
-    assert(run(fixture, &full_paging, &invalid, 1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
-    assert(invalid.rip == before.rip && !result.instructions);
-    assert(!memcmp(invalid.registers, before.registers, sizeof invalid.registers));
-    verify_control_state(&before, &invalid);
+    /* The project refuses the undefined 16-bit form, including every
+     * REX prefix without W. Use the larger BSWAP_RSI fixture slot. */
+    for (unsigned prefix = 0; prefix <= 8; ++prefix) {
+        unsigned rex = prefix ? 0x40 + prefix - 1 : 0;
+        for (unsigned low = 0; low < 8; ++low) {
+            uint8_t *code = fixture->code + BSWAP_RSI;
+            size_t length = 0;
+            code[length++] = 0x66;
+            if (rex) code[length++] = (uint8_t)rex;
+            code[length++] = 0x0f;
+            code[length++] = (uint8_t)(0xc8 + low);
+            SkrX64SystemState invalid = initial_state(0, BSWAP_RSI);
+            const SkrX64SystemState before = invalid;
+            SkrX64RunResult result;
+            assert(run(fixture, &full_paging, &invalid, 1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
+            assert(invalid.rip == before.rip && !result.instructions);
+            assert(invalid.virtual_tsc == before.virtual_tsc);
+            assert(!memcmp(invalid.registers, before.registers, sizeof invalid.registers));
+            verify_control_state(&before, &invalid);
+        }
+    }
     puts("AMD64 BSWAP full register widths and preserved flags: PASS");
 }
 
