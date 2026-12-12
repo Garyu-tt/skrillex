@@ -46,6 +46,9 @@ def _verify_closed_symbols(obj):
 
     if section(0)[1] != 0:  # The reserved first section must be SHT_NULL.
         raise ValueError("closed ELF requires a null first section")
+    # Neither extended section counts nor extended program counts are used here.
+    if section(0)[5] or section(0)[7]:
+        raise ValueError("closed ELF first section has unused extended counts")
 
     tables = [section(index) for index in range(1, shnum) if section(index)[1] == 2]
     if len(tables) != 1:
