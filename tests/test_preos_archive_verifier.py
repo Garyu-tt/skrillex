@@ -151,6 +151,25 @@ class VerifyPreOSArchive(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "string table"):
                     _verify_closed_symbols(obj)
 
+    def test_closed_requires_valid_symbol_binding_partition(self):
+        # ELF sh_info is the first non-local symbol index (one past the last
+        # local symbol). The null symbol is local and must count toward it.
+        for boundary, binding, valid in (
+                (1, 1, True), (1, 2, True), (2, 0, True),
+                (0, 1, False), (3, 1, False), (0xffffffff, 1, False),
+                (2, 1, False), (2, 2, False), (1, 0, False)):
+            with self.subTest(boundary=boundary, binding=binding):
+                obj = elf_fixture(with_symbols=True)
+                shoff, = struct.unpack_from("<Q", obj, 40)
+                sym_offset, = struct.unpack_from("<Q", obj, shoff + 192 + 24)
+                struct.pack_into("<I", obj, shoff + 192 + 44, boundary)
+                obj[sym_offset + 24 + 4] = (binding << 4) | 1
+                if valid:
+                    _verify_closed_symbols(obj)
+                else:
+                    with self.assertRaisesRegex(ValueError, "symbol binding partition"):
+                        _verify_closed_symbols(obj)
+
     def test_closed_requires_closed_core_marker(self):
         archive, _ = fixture(closed=True, core="amd64-only")
         with self.assertRaisesRegex(ValueError, "unexpected build metadata: CORE"):
