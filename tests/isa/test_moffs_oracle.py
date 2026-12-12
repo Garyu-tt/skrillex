@@ -193,3 +193,14 @@ class MoffsOracleTests(unittest.TestCase):
                 self.assertEqual(len(directories), 1)
                 self.assertFalse(next(iter(directories)).exists())
         verify(forms())
+
+    def test_opcode_precedes_offset(self):
+        for index in range(4):
+            with self.subTest(index=index):
+                catalog = forms()
+                catalog[index]["patterns"][0]["tokens"].reverse()
+                with patch("check_moffs_bytes.subprocess.run", side_effect=AssertionError("assembler must not run")) as run:
+                    with self.assertRaisesRegex(ValueError, "moffs opcode must precede offset"):
+                        verify(catalog)
+                    run.assert_not_called()
+        verify(forms())
