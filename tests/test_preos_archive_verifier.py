@@ -68,6 +68,36 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_both_profiles_require_exact_uncompressed_member_sizes(self):
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()}
+            for compression in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                stream = io.BytesIO()
+                with zipfile.ZipFile(stream, "w", compression=compression) as bundle:
+                    for name, content in files.items():
+                        bundle.writestr(name, content)
+                good = stream.getvalue()
+                self.assertEqual(verify(good, sha256(good), HEAD,
+                                        built_commit=BUILT, closed=closed), digest)
+                # Fixture uses ordinary, non-ZIP64 central directory records.
+                end = good.rindex(b"PK\x05\x06")
+                offset, = struct.unpack_from("<I", good, end + 16)
+                for name, content in files.items():
+                    with self.subTest(closed=closed, compression=compression, name=name):
+                        self.assertEqual(good[offset:offset + 4], b"PK\x01\x02")
+                        lengths = struct.unpack_from("<HHH", good, offset + 28)
+                        self.assertEqual(good[offset + 46:offset + 46 + lengths[0]], name.encode("ascii"))
+                        bad = bytearray(good)
+                        # Keep all payload bytes, CRCs and SHA-256 records unchanged.
+                        struct.pack_into("<I", bad, offset + 24, len(content) + 1)
+                        malformed = bytes(bad)
+                        with self.assertRaisesRegex(ValueError, "member size mismatch"):
+                            verify(malformed, sha256(malformed), HEAD, built_commit=BUILT, closed=closed)
+                    offset += 46 + sum(lengths)
+                self.assertEqual(offset, end)
+
     def test_both_profiles_reject_explicit_nonregular_zip_members(self):
         import stat
 
