@@ -306,6 +306,35 @@ class VerifyPreOSArchive(unittest.TestCase):
                     else:
                         _verify_closed_symbols(obj)
 
+    def test_closed_archive_rejects_invalid_alignment_despite_valid_checksums(self):
+        original, _ = fixture(closed=True)
+        for index, kind in ((1, 1), (1, 8), (2, 3), (3, 2)):
+            for align in (0, 1, 2**63, 3, 2**64 - 1):
+                with self.subTest(index=index, kind=kind, align=align):
+                    with zipfile.ZipFile(io.BytesIO(original)) as archive:
+                        files = {name: archive.read(name) for name in archive.namelist()
+                                 if name != "SHA256SUMS"}
+                    obj = bytearray(files[CLOSED_OBJECT])
+                    shoff, = struct.unpack_from("<Q", obj, 40)
+                    section_offset = shoff + index * 64
+                    struct.pack_into("<I", obj, section_offset + 4, kind)
+                    struct.pack_into("<Q", obj, section_offset + 48, align)
+                    files[CLOSED_OBJECT] = bytes(obj)
+                    files["SHA256SUMS"] = "".join(
+                        f"{sha256(value)}  {name}\n" for name, value in sorted(files.items())
+                    ).encode()
+                    stream = io.BytesIO()
+                    with zipfile.ZipFile(stream, "w") as archive:
+                        for name, value in files.items():
+                            archive.writestr(name, value)
+                    archive = stream.getvalue()
+                    if align in (3, 2**64 - 1):
+                        with self.assertRaisesRegex(ValueError, "section alignment"):
+                            verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=True)
+                    else:
+                        self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                                built_commit=BUILT, closed=True), sha256(obj))
+
     def test_closed_requires_closed_core_marker(self):
         archive, _ = fixture(closed=True, core="amd64-only")
         with self.assertRaisesRegex(ValueError, "unexpected build metadata: CORE"):
