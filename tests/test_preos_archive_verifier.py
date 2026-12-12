@@ -11,9 +11,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools.verify_preos_archive import OBJECT, PAYLOADS, sha256, verify
 
 HEAD = "1" * 40
+BUILT = "3" * 40
 
 
-def fixture(entry=0, change_report=False, source=HEAD):
+def fixture(entry=0, change_report=False, source=HEAD, built=BUILT):
     obj = bytearray(64)
     obj[:7] = b"\x7fELF\x02\x01\x01"
     struct.pack_into("<HHIQ", obj, 16, 1, 183, 1, entry)
@@ -23,6 +24,8 @@ def fixture(entry=0, change_report=False, source=HEAD):
         f"SOURCE_HEAD={source}\nTARGET=cortex-a57\nCORE=amd64-only\nFORMAT=ET_REL\n"
         "ENTRY=NONE\nLINUX_HOST_WITNESS=PASS\nHARDWARE=NOT_RUN\n"
     ).encode()
+    if built is not None:
+        files["BUILD_INFO.txt"] += f"BUILT_COMMIT={built}\n".encode()
     files["SHA256SUMS"] = "".join(
         f"{sha256(value)}  {name}\n" for name, value in sorted(files.items())
     ).encode()
@@ -53,6 +56,17 @@ class VerifyPreOSArchive(unittest.TestCase):
     def test_report_hash(self):
         archive, _ = fixture(change_report=True)
         with self.assertRaisesRegex(ValueError, "member SHA-256 mismatch"):
+            verify(archive, sha256(archive), HEAD)
+
+    def test_expected_build_commit(self):
+        archive, digest = fixture()
+        self.assertEqual(verify(archive, sha256(archive), HEAD, built_commit=BUILT), digest)
+        with self.assertRaisesRegex(ValueError, "unexpected build metadata: BUILT_COMMIT"):
+            verify(archive, sha256(archive), HEAD, built_commit=HEAD)
+
+    def test_build_commit_required_in_receipt(self):
+        archive, _ = fixture(built=None)
+        with self.assertRaisesRegex(ValueError, "invalid build metadata: BUILT_COMMIT"):
             verify(archive, sha256(archive), HEAD)
 
     def test_entry_must_be_zero(self):

@@ -14,3 +14,8 @@ ZIP hash, every covered member, expected build metadata and the object's
 AArch64 ELF64 relocatable header with no entry. Exit status 2 means the
 archive was not verified. This is not a signature check, an authorization to
 load firmware, a proof of target memory ownership, or a Switch result.
+
+A pull-request run can build a synthetic merge commit rather than the source
+branch tip. When the checked-out SHA is recorded separately in the CI run,
+add `--built-commit EXPECTED_CHECKED_OUT_SHA` to pin that context as well.
+The expected source head and expected built commit need not be equal.
