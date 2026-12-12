@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+from itertools import product
 import json
 from pathlib import Path
 import shutil
@@ -17,6 +18,7 @@ if str(REPO_ROOT) not in sys.path:
 from tools.isa.coverage import render_summary, validate_support
 from tools.isa.xed_model import (
     XedFormatError,
+    _parse_pattern,
     build_catalog,
     canonical_json_bytes,
     normalize_record,
@@ -83,6 +85,30 @@ class XedParserTests(unittest.TestCase):
         for pattern in ("VF2 VF3", "VL128 VL512", "W0 W1", "W1 norexw_prefix"):
             with self.subTest(pattern=pattern), self.assertRaisesRegex(XedFormatError, "conflicting"):
                 form([pattern])
+
+    def test_w_alias_order_duplicates_and_independent_selectors(self):
+        # The expectation is based on alias groups, not the production map.
+        groups = (("W0", "norexw_prefix"), ("W1", "rexw_prefix"))
+        alphabet = (*groups[0], *groups[1], "W0suffix", "prefix_rexw_prefix")
+        for length in range(4):
+            for aliases in product(alphabet, repeat=length):
+                has_zero = any(token in groups[0] for token in aliases)
+                has_one = any(token in groups[1] for token in aliases)
+                for pp, pp_token in enumerate(("VNP", "V66", "VF3", "VF2")):
+                    for vl, vl_token in enumerate(("VL128", "VL256", "VL512")):
+                        raw = " ".join(("EVV", pp_token, *aliases, vl_token, "0x58", "MOD[mm]", "MOD!=3"))
+                        with self.subTest(raw=raw):
+                            if has_zero and has_one:
+                                with self.assertRaisesRegex(XedFormatError, "conflicting"):
+                                    _parse_pattern(raw)
+                            else:
+                                row = _parse_pattern(raw)
+                                expected = 0 if has_zero else 1 if has_one else None
+                                self.assertEqual(row["explicit_xed_w"], expected)
+                                self.assertEqual(row["encoded_pp"], pp)
+                                self.assertEqual(row["explicit_xed_vl"], vl)
+                                self.assertEqual(row["modrm_domains"]["MOD"], [0, 1, 2])
+                                self.assertEqual(row["literal_bytes"], ["0X58"])
 
     def test_repeated_fields_are_preserved(self) -> None:
         form = normalize_record(self.records[1], REVISION)
