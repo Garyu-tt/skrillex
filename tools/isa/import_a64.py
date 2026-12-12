@@ -11,7 +11,7 @@ from pathlib import Path
 import subprocess
 
 def canonical(value):
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode()
 
 def ruled_out(condition, excluded):
     """Prove a predicate false using only explicit profile exclusions."""
@@ -33,7 +33,10 @@ def fixed_bits(encodings):
     """Return necessary fixed opcode bits. Feature and operand predicates still apply."""
     mask = value = 0
     for encoding in encodings:
-        for field in encoding["values"]:
+        fields = encoding.get("values") if isinstance(encoding, dict) else None
+        if not isinstance(fields, list) or any(not isinstance(field, dict) for field in fields):
+            raise ValueError("invalid A64 encoding values")
+        for field in fields:
             start, width = field["range"]["start"], field["range"]["width"]
             pattern = field["value"]["value"]
             advisory = field["should_be_mask"]["value"]
@@ -56,6 +59,8 @@ def fixed_bits(encodings):
 
 
 def inventory(document, profile):
+    # The direct API must reject non-JSON profile numbers just like the CLI.
+    canonical(profile)
     if document.get("_type") != "Instruction.Instructions":
         raise ValueError("unexpected AARCHMRS schema")
     roots = [node for node in document["instructions"] if node.get("name") == "A64"]
@@ -70,7 +75,9 @@ def inventory(document, profile):
         kind = node["_type"]
         if kind not in allowed:
             raise ValueError("unknown instruction node: " + kind)
-        name = node["name"]
+        name = node.get("name")
+        if not isinstance(name, str):
+            raise ValueError("A64 instruction name must be a string")
         path = path + [name]
         if node.get("condition") is not None:
             constraints = constraints + [node["condition"]]
