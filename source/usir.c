@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "skrillex/usir.h"
 
-#include <stdio.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -40,12 +40,37 @@ int usir_type_equal(UsirType left, UsirType right) {
            left.address_space == right.address_space;
 }
 
+static inline size_t usir_diag_append(char *out, size_t capacity, size_t used,
+                                     const char *text, size_t limit) {
+    if (!capacity || used >= capacity)
+        return used;
+    while (limit && used < capacity - 1 && *text) {
+        out[used++] = *text++;
+        --limit;
+    }
+    out[used] = '\0';
+    return used;
+}
+
+static inline size_t usir_diag_append_size(char *out, size_t capacity,
+                                          size_t used, size_t value) {
+    char digits[sizeof(size_t) * CHAR_BIT + 1];
+    size_t first = sizeof digits - 1;
+    digits[first] = '\0';
+    do {
+        digits[--first] = (char)('0' + value % 10);
+        value /= 10;
+    } while (value);
+    return usir_diag_append(out, capacity, used, digits + first,
+                           sizeof digits - 1 - first);
+}
+
 static void set_error(UsirProgram *program, UsirStatus status,
                       const char *message) {
     if (!program) return;
     program->status = status;
     if (message) {
-        (void)snprintf(program->error, sizeof program->error, "%s", message);
+        (void)usir_diag_append(program->error, sizeof program->error, 0, message, SIZE_MAX);
     } else {
         program->error[0] = '\0';
     }
@@ -191,7 +216,10 @@ UsirStatus usir_emit_effect(UsirProgram *program, UsirOpcode opcode,
 static void validation_error(char *error, size_t capacity, size_t index,
                              const char *message) {
     if (!error || !capacity) return;
-    (void)snprintf(error, capacity, "instruction %zu: %s", index, message);
+    size_t used = usir_diag_append(error, capacity, 0, "instruction ", 12);
+    used = usir_diag_append_size(error, capacity, used, index);
+    used = usir_diag_append(error, capacity, used, ": ", 2);
+    (void)usir_diag_append(error, capacity, used, message, SIZE_MAX);
 }
 
 static int integer_type(UsirType type) {

@@ -53,9 +53,11 @@ jobs:
           /tmp/emitter-regression
           cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Iinclude \
             -ffreestanding -fno-builtin -c source/aarch64_emit.c -o /tmp/emitter-freestanding.o
-          nm -u /tmp/emitter-freestanding.o > /tmp/emitter-dependencies.txt
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Iinclude \
+            -ffreestanding -fno-builtin -c source/usir.c -o /tmp/usir-freestanding.o
+          nm -u /tmp/emitter-freestanding.o /tmp/usir-freestanding.o > /tmp/emitter-dependencies.txt
           cat /tmp/emitter-dependencies.txt
           if grep -Eq '(^|[[:space:]])(snprintf|__snprintf_chk)$' /tmp/emitter-dependencies.txt; then
-            echo 'The emitter still references a hosted formatter' >&2
+            echo 'The emitter or USIR still references a hosted formatter' >&2
             exit 1
           fi

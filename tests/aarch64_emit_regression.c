@@ -1531,7 +1531,34 @@ static void undefined_flag_fixture(void) {
 }
 #endif
 
+static void bounded_validation_message_fixture(void) {
+    const char expected[] = "instruction 123: invalid opcode or input count";
+    UsirProgram program;
+    usir_program_init(&program);
+    UsirValue value = 0;
+    for (size_t i = 0; i < 130; ++i)
+        value = constant(&program, usir_type_integer(32), i);
+    finish(&program, value);
+    program.instructions[123].opcode = UINT16_MAX;
+
+    for (size_t capacity = 0; capacity <= sizeof expected + 2; ++capacity) {
+        char error[sizeof expected + 3];
+        memset(error, 'Z', sizeof error);
+        assert(usir_validate(&program, error, capacity) == USIR_STATUS_INVALID_PROGRAM);
+        if (capacity) {
+            size_t written = capacity - 1;
+            if (written > sizeof expected - 1)
+                written = sizeof expected - 1;
+            assert(!memcmp(error, expected, written) && !error[written]);
+        }
+        for (size_t i = capacity; i < sizeof error; ++i)
+            assert(error[i] == 'Z');
+    }
+    usir_program_free(&program);
+}
+
 int main(void) {
+    bounded_validation_message_fixture();
     scalar_i32_fixture();
     scalar_i64_fixture();
     integer_extension_fixture(USIR_OP_ZERO_EXTEND);
