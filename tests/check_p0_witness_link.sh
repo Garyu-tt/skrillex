@@ -120,7 +120,7 @@ awk '
     END { exit (bad || n != 2 || executable != 1) }
 ' "$temp/segments.txt"
 # A T symbol in a non-ALLOC section can survive nm without being loaded.
-# Require each witness entry to belong to .text and to have a file-backed
+# Require each witness entry to be an ELF function in .text with a file-backed
 # address in the single read/execute LOAD segment of the synthetic image.
 objdump -t "$elf" > "$temp/linked-objdump.txt"
 awk '$1 == "LOAD" && NF == 9 && $7 == "R" && $8 == "E" { print $3, $5; n++ }
@@ -143,7 +143,7 @@ full_extent_fits() {
 }
 require_loaded_text_symbol() {
     local row address length
-    row=$(awk -v name="$1" '$NF == name { n++; if ($(NF-2) != ".text") bad=1; print $1, $(NF-1) }
+    row=$(awk -v name="$1" '$NF == name { n++; if ($(NF-2) != ".text" || $(NF-3) != "F") bad=1; print $1, $(NF-1) }
          END { exit (bad || n != 1) }' "$temp/linked-objdump.txt") || return $?
     read -r address length <<< "$row" || return $?
     full_extent_fits "$address" "$length" "$exec_base" "$exec_size" &&
