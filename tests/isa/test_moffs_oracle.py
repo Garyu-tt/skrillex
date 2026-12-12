@@ -246,3 +246,35 @@ class MoffsOracleTests(unittest.TestCase):
                     f"expected a037a1, actual {actual.hex() or '<empty>'}"))
                 self.assertEqual(commands, ["as", "objcopy"])
         verify(forms())
+
+    def test_each_moffs_layout_has_exactly_two_primary_operands(self):
+        from copy import deepcopy
+        for index in range(4):
+            for corruption in ("missing-layout", "empty", "drop-first", "drop-last",
+                               "duplicate-first", "duplicate-last", "reverse"):
+                # A valid alternative must never hide an invalid one, in either order.
+                for position in ((0,) if corruption == "missing-layout" else (0, 1, 2)):
+                    with self.subTest(index=index, corruption=corruption, position=position):
+                        catalog = forms()
+                        good = catalog[index]["operands"][0]
+                        first, last = good["items"]
+                        variants = {"empty": [], "drop-first": [last], "drop-last": [first],
+                                    "duplicate-first": [first, first, last],
+                                    "duplicate-last": [first, last, last], "reverse": [last, first]}
+                        if corruption == "missing-layout":
+                            layouts = []
+                            error = "missing moffs operands"
+                        else:
+                            bad = {"items": deepcopy(variants[corruption])}
+                            layouts = ([bad], [deepcopy(good), bad], [bad, deepcopy(good)])[position]
+                            error = "incorrect moffs data operands"
+                        catalog[index]["operands"] = layouts
+                        with patch("check_moffs_bytes.subprocess.run") as run:
+                            with self.assertRaisesRegex(ValueError, error):
+                                verify(catalog)
+                            run.assert_not_called()
+        # Multiple valid alternatives still describe the same opcode, not duplicate patterns.
+        catalog = forms()
+        for form in catalog:
+            form["operands"].append(deepcopy(form["operands"][0]))
+        verify(catalog)
