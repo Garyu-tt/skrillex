@@ -461,6 +461,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     if (cs_padding && (opcode < 0x30 || opcode > 0x33)) return DECODE_UNSUPPORTED;
     if (opcode == 0x0f && position == size) return DECODE_INCOMPLETE;
     const unsigned secondary = opcode == 0x0f ? code[position] : 0;
+    const int byte_swap = secondary >= 0xc8 && secondary <= 0xcf;
     const int bit_scan_forward = secondary == 0xbc;
     const int bit_scan_reverse = secondary == 0xbd;
     /* BMI1 is disabled in this profile, so F3 0F BC executes as BSF. */
@@ -535,7 +536,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
          !cmov && !setcc && !long_nop && !extend_move && !cmp_al && opcode != 0x25 && opcode != 0x3d &&
          !xor_modrm && !bit_test_immediate && !bit_scan_forward && !bit_scan_reverse &&
          !byte_or && !word_memory_alu && !byte_register_immediate && !extend_accumulator &&
-         !sign_accumulator_pair &&
+         !sign_accumulator_pair && !(byte_swap && (rex & 8u)) &&
          !(opcode == 0x90 && !rex) && opcode != 0xc1 &&
          !(system_mode && opcode == 0xd1) &&
          !((multiply_immediate || multiply_register) && (rex & 8u))))
@@ -650,7 +651,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         decoded.kind = bit_scan_reverse ? X64_BIT_SCAN_REVERSE : X64_BIT_SCAN_FORWARD;
         decoded.destination = ((modrm >> 3) & 7u) | reg_extension;
         decoded.source = (modrm & 7u) | rm_extension;
-    } else if (secondary >= 0xc8 && secondary <= 0xcf) {
+    } else if (byte_swap) {
         ++position;
         decoded.kind = X64_BYTE_SWAP;
         decoded.destination = (secondary & 7u) | rm_extension;
