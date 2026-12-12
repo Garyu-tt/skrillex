@@ -301,3 +301,34 @@ class MoffsOracleTests(unittest.TestCase):
                 self.assertEqual(len(directories), 1)
                 self.assertFalse(next(iter(directories)).exists())
         verify(forms())
+
+    def test_late_success_with_missing_or_directory_output(self):
+        import subprocess
+        from pathlib import Path
+        real_run = subprocess.run
+        # Last comparison in each of the 16/32/64-bit code modes.
+        for comparison in (12, 24, 40):
+            for tool_index, tool in ((1, "as"), (2, "objcopy")):
+                for directory in (False, True):
+                    with self.subTest(comparison=comparison, tool=tool, directory=directory):
+                        fail_at = 2 * (comparison - 1) + tool_index
+                        commands, directories = [], set()
+
+                        def run(args, **kwargs):
+                            commands.append(args[0])
+                            output = Path(args[-2] if args[0] == "as" else args[-1])
+                            directories.add(output.parent)
+                            self.assertFalse(output.exists(), "previous output must not survive")
+                            if len(commands) == fail_at:
+                                if directory:
+                                    output.mkdir()
+                                return subprocess.CompletedProcess(args, 0)
+                            return real_run(args, **kwargs)
+
+                        with patch("check_moffs_bytes.subprocess.run", side_effect=run):
+                            with self.assertRaisesRegex(ValueError, f"fixture-a3: {tool} produced no fresh output"):
+                                verify(forms())
+                        self.assertEqual(commands, (["as", "objcopy"] * 40)[:fail_at])
+                        self.assertEqual(len(directories), 1)
+                        self.assertFalse(next(iter(directories)).exists())
+        verify(forms())
