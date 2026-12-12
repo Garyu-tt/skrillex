@@ -17,8 +17,8 @@ except ImportError:
     from xed_model import XedFormatError, load_json
 
 
-def build_gap_matrix(catalog, support, repo_root):
-    counts = validate_support(catalog, support, repo_root.resolve())
+def build_gap_matrix(catalog, support, repo_root, *, local_paths=None):
+    counts = validate_support(catalog, support, repo_root.resolve(), local_paths=local_paths)
     rows = []
     groups = {}
     for form in sorted(catalog["forms"], key=lambda f: (
@@ -78,12 +78,16 @@ def main(argv=None):
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args(argv)
     try:
-        report = build_gap_matrix(load_json(args.catalog), load_json(args.support), args.repo_root)
+        local_paths: set[Path] = set()
+        report = build_gap_matrix(load_json(args.catalog), load_json(args.support), args.repo_root,
+                                  local_paths=local_paths)
         # Protect the input catalog and evidence overlay from accidental overwrite,
         # including existing symlink and hardlink aliases.
         if args.output.exists() and any(args.output.samefile(source)
                                         for source in (args.catalog, args.support)):
             raise XedFormatError("output must not alias the catalog or support input")
+        if args.output.exists() and any(args.output.samefile(path) for path in sorted(local_paths)):
+            raise XedFormatError("output must not alias validated evidence")
         # Refuse special files and dangling links before opening for writing.
         if (args.output.exists() or args.output.is_symlink()) and not args.output.is_file():
             raise XedFormatError("output must be a regular file")
