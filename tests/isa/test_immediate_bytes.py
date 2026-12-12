@@ -140,3 +140,32 @@ class ImmediateOracleTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as output:
             verify(forms)
         self.assertEqual(len(output.getvalue().splitlines()), 28)
+
+    def test_single_pattern_forms_are_checked_before_tools(self):
+        for index in (0, 1, 4, 5):
+            for variant in ("missing", "null", "empty", "mapping", "string", "row", "extra"):
+                with self.subTest(index=index, variant=variant):
+                    forms = fixture()
+                    form = forms[index]
+                    if variant == "missing":
+                        del form["patterns"]
+                    elif variant == "extra":
+                        # Previously a bogus 0X marker selected the valid alternative,
+                        # silently ignoring the other one in all three assembler modes.
+                        form["patterns"][0]["literal_bytes"] = ["0X"]
+                        form["patterns"].append({"literal_bytes": ["0XFF"]})
+                    else:
+                        form["patterns"] = {"null": None, "empty": [], "mapping": {},
+                                            "string": "bad", "row": [None]}[variant]
+                    with patch("check_immediate_bytes.subprocess.run") as run:
+                        with contextlib.redirect_stdout(io.StringIO()) as output:
+                            with self.assertRaisesRegex(ValueError, "invalid single-pattern form"):
+                                verify(forms)
+                    run.assert_not_called()
+                    self.assertEqual(output.getvalue(), "")
+
+    @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
+    def test_single_pattern_positive_control(self):
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            verify(fixture())
+        self.assertEqual(len(output.getvalue().splitlines()), 28)
