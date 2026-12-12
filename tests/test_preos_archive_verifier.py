@@ -179,6 +179,34 @@ class VerifyPreOSArchive(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, reason):
                         _verify_closed_symbols(obj)
 
+    def test_closed_section_name_storage_is_disjoint(self):
+        for case in ("headers", "symbols", "strings", "text", "separate", "shared", "referenced", "nobits"):
+            with self.subTest(case=case):
+                obj = elf_fixture(with_symbols=True)
+                shoff, = struct.unpack_from("<Q", obj, 40)
+                text_off, = struct.unpack_from("<Q", obj, shoff + 64 + 24)
+                str_off, = struct.unpack_from("<Q", obj, shoff + 128 + 24)
+                sym_off, = struct.unpack_from("<Q", obj, shoff + 192 + 24)
+                if case == "shared":
+                    struct.pack_into("<H", obj, 62, 2)
+                else:
+                    names_off = len(obj) + 64
+                    start = {"headers": shoff, "symbols": sym_off,
+                             "strings": str_off, "text": text_off,
+                             "nobits": text_off}.get(case, names_off)
+                    obj.extend(struct.pack("<IIQQQQIIQQ", 0, 3, 0, 0, start, 1, 0, 0, 1, 0))
+                    obj.append(0)
+                    struct.pack_into("<HH", obj, 60, 5, 4)
+                    if case == "referenced":
+                        struct.pack_into("<H", obj, sym_off + 24 + 6, 4)
+                    elif case == "nobits":
+                        struct.pack_into("<I", obj, shoff + 64 + 4, 8)
+                if case in ("headers", "symbols", "strings", "text"):
+                    with self.assertRaisesRegex(ValueError, "overlap"):
+                        _verify_closed_symbols(obj)
+                else:
+                    _verify_closed_symbols(obj)
+
     def test_closed_requires_symbol_table(self):
         with self.assertRaisesRegex(ValueError, "bounded section table"):
             _verify_closed_symbols(elf_fixture())
