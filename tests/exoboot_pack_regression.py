@@ -159,4 +159,42 @@ with tempfile.TemporaryDirectory() as tmp:
                 raise AssertionError("descriptor mismatch accepted")
             close.assert_called_once()
         assert source.read_bytes() == raw and not target.exists()
+
+# Inject the replacement at the open boundary, but use real OS open/fstat/close.
+# A real inode replacement must never become a packed output.
+for kind in ('regular', 'symlink', 'fifo') if os.name == 'posix' else ('regular',):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        source, backup, other, target = (root / name for name in ('raw', 'backup', 'other', 'new'))
+        source.write_bytes(raw)
+        other.write_bytes(b'other valid raw stage')
+        real_open = os.open
+        def swap_on_open(path, flags, *args, **kwargs):
+            assert path == source
+            source.rename(backup)
+            if kind == 'regular':
+                source.write_bytes(other.read_bytes())
+            elif kind == 'symlink':
+                source.symlink_to(other.name)
+            else:
+                assert flags & os.O_NONBLOCK, 'FIFO open must not block'
+                os.mkfifo(source)
+            return real_open(path, flags, *args, **kwargs)
+        error = io.StringIO()
+        with patch.object(m.os, 'open', side_effect=swap_on_open), \
+             patch.object(sys, 'argv', [spec.origin, str(source), str(target)]), redirect_stderr(error):
+            try:
+                m.main()
+            except SystemExit as exc:
+                assert exc.code == 2 and 'input changed' in error.getvalue(), error.getvalue()
+            else:
+                raise AssertionError('replacement input accepted')
+        assert backup.read_bytes() == raw and other.read_bytes() == b'other valid raw stage'
+        assert not target.exists()
+        source.unlink()
+        backup.rename(source)
+        with patch.object(sys, 'argv', [spec.origin, str(source), str(target)]):
+            m.main()
+        assert target.read_bytes() == m.pack(raw) and source.read_bytes() == raw
+
 print("Exoboot launcher packaging: PASS")
