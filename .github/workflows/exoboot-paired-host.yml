@@ -232,6 +232,37 @@ jobs:
             fi
             printf 'P0 nm failure refused: %s\n' "$fault"
           done
+      - name: Refuse non-regular P0 witness sources before copy
+        shell: bash
+        run: |
+          set -euo pipefail
+          # A non-regular source must be refused before cp can read it (a FIFO can block).
+          fault_dir=$(mktemp -d)
+          trap 'rm -rf -- "$fault_dir"' EXIT
+          mkdir "$fault_dir/directory" "$fault_dir/tmp"
+          mkfifo "$fault_dir/fifo"
+          ln -s directory "$fault_dir/directory-link"
+          ln -s fifo "$fault_dir/fifo-link"
+          export P0_REAL_CP=$(command -v cp)
+          export P0_COPY_LOG="$fault_dir/copies"
+          cat > "$fault_dir/cp" <<'WRAP'
+          #!/bin/bash
+          set -euo pipefail
+          printf '%s\n' "$2" >> "$P0_COPY_LOG"
+          if [[ ! -f "$2" ]]; then exit 73; fi
+          exec "$P0_REAL_CP" "$@"
+          WRAP
+          chmod +x "$fault_dir/cp"
+          for source in directory fifo directory-link fifo-link; do
+            : > "$P0_COPY_LOG"
+            status=0
+            TMPDIR="$fault_dir/tmp" PATH="$fault_dir:$PATH" bash tests/check_p0_witness_link.sh "$EXPECTED_ARCH" "$fault_dir/$source" > "$fault_dir/result.log" 2>&1 || status=$?
+            test "$status" -eq 1
+            test ! -s "$P0_COPY_LOG"
+            test ! -s "$fault_dir/result.log"
+            test -z "$(find "$fault_dir/tmp" -mindepth 1 -print -quit)"
+            printf 'P0 non-regular source refused before copy: %s\n' "$source"
+          done
       - name: Reject missing or malformed P0 input receipts
         shell: bash
         run: |
