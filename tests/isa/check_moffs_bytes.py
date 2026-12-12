@@ -99,10 +99,16 @@ def verify(forms):
                         mnemonic = ("movabs" if mode == 64 else "mov") + suffix
                         override = f"addr{address} " if mode != address else ""
                         asm = f".text\n.code{mode}\n{override}{mnemonic} {','.join(operands)}\n"
+                        obj.unlink(missing_ok=True)
+                        raw.unlink(missing_ok=True)
                         subprocess.run(["as", "--64", "-o", obj, "-"], input=asm, text=True, check=True,
                                        timeout=TOOL_TIMEOUT_SECONDS)
+                        if not obj.is_file():
+                            raise ValueError(f"{identity}: as produced no fresh output")
                         subprocess.run(["objcopy", "-O", "binary", "-j", ".text", obj, raw], check=True,
                                        timeout=TOOL_TIMEOUT_SECONDS)
+                        if not raw.is_file():
+                            raise ValueError(f"{identity}: objcopy produced no fresh output")
                         actual = raw.read_bytes()
                         if actual != expected:
                             raise ValueError(f"{identity}: {asm.strip()} expected {expected.hex()}, "
