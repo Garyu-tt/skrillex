@@ -4,6 +4,7 @@ on:
     branches: ['feature/exoboot-a64-no-hosted-*']
     paths:
       - '.github/workflows/aarch64-emitter-diagnostics.yml'
+      - 'Makefile'
       - 'source/aarch64_emit.c'
       - 'source/usir.c'
       - 'source/x86_lift.c'
@@ -19,6 +20,7 @@ on:
     branches: ['codex/linux-system-next']
     paths:
       - '.github/workflows/aarch64-emitter-diagnostics.yml'
+      - 'Makefile'
       - 'source/aarch64_emit.c'
       - 'source/usir.c'
       - 'source/x86_lift.c'
@@ -166,20 +168,17 @@ jobs:
           esac
           flags=(-std=c11 -Os -Wall -Wextra -Werror -pedantic -I"$root/include"
                  -ffreestanding -fno-builtin -fno-stack-protector -fno-pie)
-          for unit in x86_lift aarch64_emit exoboot_handoff; do
-            cc "${flags[@]}" "${cpu[@]}" -c "$root/source/$unit.c" -o "$unit.o"
-          done
-          cc "${flags[@]}" "${cpu[@]}" -DSKR_USIR_NO_HEAP=1 -c "$root/source/usir.c" -o usir-bounded.o
-          cc -nostdlib -r -no-pie x86_lift.o aarch64_emit.o exoboot_handoff.o usir-bounded.o -o bounded.o
-          readelf -hW bounded.o > bounded.header
+          bounded="$dir/build/skrillex-preos-core.o"
+          make -s -C "$root" BUILD_DIR="$dir/build" PREOS_ARCH_FLAGS="${cpu[*]}" "$bounded"
+          readelf -hW "$bounded" > bounded.header
           grep -Eq 'Type:[[:space:]]+REL[[:space:]]' bounded.header
           grep -Eq "Machine:[[:space:]]+${machine}$" bounded.header
           grep -Eq 'Entry point address:[[:space:]]+0x0$' bounded.header
-          nm -g --defined-only bounded.o > bounded.exports
+          nm -g --defined-only "$bounded" > bounded.exports
           for symbol in skr_x86_lift_block skr_aarch64_emit_machine skr_exoboot_machine_path usir_execute_with_scratch; do
             grep -Eq "[[:space:]]T[[:space:]]+${symbol}$" bounded.exports
           done
-          nm -u bounded.o | awk '{ print $NF }' | sort -u > bounded.undefined
+          nm -u "$bounded" | awk '{ print $NF }' | sort -u > bounded.undefined
           # The compiler may inline a memory helper. Only extra references fail.
           printf '%s\n' memcmp memcpy memset > memory-allowlist
           comm -23 bounded.undefined memory-allowlist > unexpected.undefined
@@ -191,8 +190,10 @@ jobs:
           echo 'Relocatable core unresolved memory symbols:'
           cat bounded.undefined
           cc "${flags[@]}" "${cpu[@]}" -c "$root/source/usir.c" -o usir-default.o
-          cc -nostdlib -r -no-pie x86_lift.o aarch64_emit.o exoboot_handoff.o usir-default.o -o default.o
+          cc -nostdlib -r -no-pie "$dir/build/preos/x86_lift.o" \
+            "$dir/build/preos/aarch64_emit.o" "$dir/build/preos/exoboot_handoff.o" \
+            usir-default.o -o default.o
           nm -u default.o | awk '{ print $NF }' | sort -u > default.undefined
           for symbol in malloc realloc free; do grep -Fx "$symbol" default.undefined; done
-          size bounded.o
+          size "$bounded"
           echo "Relocatable $(uname -m) core: no entry; unresolved symbols within memory allowlist"
