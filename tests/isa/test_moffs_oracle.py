@@ -140,3 +140,26 @@ class MoffsOracleTests(unittest.TestCase):
             pattern["tokens"][0] = "0x" + pattern["tokens"][0][2:].upper()
             pattern["literal_bytes"][0] = pattern["literal_bytes"][0].upper()
         verify(catalog)
+
+    def test_corrupt_assembler_bytes_fail_comparison(self):
+        import subprocess
+        from pathlib import Path
+        real_run = subprocess.run
+        for corrupt in (lambda data: bytes([data[0] ^ 1]) + data[1:],
+                        lambda data: data[:-1], lambda data: data + b"\x00"):
+            with self.subTest(corrupt=corrupt):
+                commands = []
+
+                def run(args, **kwargs):
+                    result = real_run(args, **kwargs)
+                    commands.append(args[0])
+                    if args[0] == "objcopy":
+                        raw = Path(args[-1])
+                        raw.write_bytes(corrupt(raw.read_bytes()))
+                    return result
+
+                with patch("check_moffs_bytes.subprocess.run", side_effect=run):
+                    with self.assertRaisesRegex(ValueError, r"(?s)fixture-a0: .*expected a037a1"):
+                        verify(forms())
+                self.assertEqual(commands, ["as", "objcopy"])
+        verify(forms())
