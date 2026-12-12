@@ -223,4 +223,44 @@ with tempfile.TemporaryDirectory() as tmp:
             assert src.read_bytes() == oversized and dst.read_bytes() == expected
             assert not fresh.exists()
         dst.unlink()
+# Another producer may create the destination after validation, before open.
+for kind in ('regular', 'hardlink', 'symlink', 'dangling') if os.name == 'posix' else ('regular',):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        source, target, other, missing = (root / name for name in ('raw', 'new', 'other', 'missing'))
+        source.write_bytes(raw)
+        other.write_bytes(b'competing artifact')
+        real_pack = m.pack
+        def create_during_pack(payload):
+            assert not target.exists() and not target.is_symlink()
+            result = real_pack(payload)
+            if kind == 'regular':
+                target.write_bytes(b'competing artifact')
+            elif kind == 'hardlink':
+                os.link(other, target)
+            else:
+                target.symlink_to(other.name if kind == 'symlink' else missing.name)
+            return result
+        stderr = io.StringIO()
+        with patch.object(m, 'pack', side_effect=create_during_pack), \
+             patch.object(sys, 'argv', [spec.origin, str(source), str(target)]), redirect_stderr(stderr):
+            try:
+                m.main()
+            except SystemExit as exc:
+                assert exc.code == 2 and 'output already exists' in stderr.getvalue(), stderr.getvalue()
+            else:
+                raise AssertionError('late destination creation accepted')
+        assert source.read_bytes() == raw and other.read_bytes() == b'competing artifact'
+        assert not missing.exists()
+        if kind in ('symlink', 'dangling'):
+            assert target.is_symlink() and os.readlink(target) == (other.name if kind == 'symlink' else missing.name)
+        if kind == 'hardlink':
+            assert target.samefile(other)
+        if kind != 'dangling':
+            assert target.read_bytes() == b'competing artifact'
+        target.unlink()
+        with patch.object(sys, 'argv', [spec.origin, str(source), str(target)]):
+            m.main()
+        assert target.read_bytes() == real_pack(raw) and source.read_bytes() == raw
+
 print("Exoboot launcher packaging: PASS")
