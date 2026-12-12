@@ -82,8 +82,11 @@ def _verify_closed_symbols(obj):
             obj[str_offset] != 0 or obj[str_offset + str_size - 1] != 0):
         raise ValueError("invalid closed ELF symbol string table bounds or terminators")
     # A diagnostic must not interpret the same bytes as two different tables.
-    ranges = sorted(((shoff, shoff + shnum * shentsize),
-                     (offset, offset + size), (str_offset, str_offset + str_size)))
+    ranges = [(shoff, shoff + shnum * shentsize),
+              (offset, offset + size), (str_offset, str_offset + str_size)]
+    if shstrndx and shstrndx != link:
+        ranges.append((names_offset, names_offset + names_size))
+    ranges.sort()
     if any(left[1] > right[0] for left, right in zip(ranges, ranges[1:])):
         raise ValueError("overlapping closed ELF tables")
     if any(obj[offset:offset + entsize]):
@@ -112,7 +115,7 @@ def _verify_closed_symbols(obj):
                     (target_size and target_offset < 64)):
                 raise ValueError("invalid closed ELF referenced section bounds")
             # Distinct file-backed sections cannot alias the validated tables.
-            if (target[1] not in (2, 8) and index != link and target_size and
+            if (target[1] not in (2, 8) and index not in (link, shstrndx) and target_size and
                     any(target_offset < end and start < target_offset + target_size
                         for start, end in ranges)):
                 raise ValueError("closed ELF referenced section overlaps diagnostic table")
