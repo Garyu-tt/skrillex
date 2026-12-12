@@ -246,3 +246,27 @@ class MoffsOracleTests(unittest.TestCase):
                     f"expected a037a1, actual {actual.hex() or '<empty>'}"))
                 self.assertEqual(commands, ["as", "objcopy"])
         verify(forms())
+
+    def test_unsigned_address_boundary_matrix(self):
+        import re
+        import subprocess
+        from collections import Counter
+        with patch('check_moffs_bytes.subprocess.run', wraps=subprocess.run) as run:
+            verify(forms())
+        actual = Counter()
+        for call in run.call_args_list:
+            if call.args[0][0] != 'as':
+                continue
+            asm = call.kwargs['input']
+            mode = int(re.search(r'\.code(16|32|64)\b', asm).group(1))
+            override = re.search(r'\baddr(16|32|64)\b', asm)
+            width = int(override.group(1)) if override else mode
+            value = int(re.search(r'0x[0-9a-f]+', asm).group(0), 16)
+            actual[width, value] += 1
+        expected = Counter()
+        for width, mixed, count in ((16, 0xa137, 12), (32, 0x92345678, 20),
+                                    (64, 0x9182736455463728, 8)):
+            for value in (mixed, 0, 1 << (width - 1), (1 << width) - 1):
+                expected[width, value] = count
+        self.assertEqual(actual, expected)
+        self.assertEqual(len(run.call_args_list), 320)
