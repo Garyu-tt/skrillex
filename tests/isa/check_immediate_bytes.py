@@ -18,6 +18,15 @@ def verify(forms):
                       mode, "c8", [0x1234, 0x17]),
                      ("xed:f2dfcdd356a9c8ae6853a054", "push $-7",
                       mode, "6a", [-7])]
+            # Check the signed imm8 endpoints and independent unsigned ENTER
+            # fields, including high-bit payloads and zeros in either slot.
+            for value in (-128, -1, 0, 1, 127):
+                cases.append(("xed:f2dfcdd356a9c8ae6853a054", f"push ${value}",
+                              mode, "6a", [value]))
+            for frame, level in ((0, 0), (0, 255), (65535, 0), (65535, 255),
+                                 (32768, 128), (255, 1), (256, 127)):
+                cases.append(("xed:ddb3af822c76b8b42791b6e0", f"enter ${frame},${level}",
+                              mode, "c8", [frame, level]))
             if mode in (32, 64):
                 # GNU AT&T immediate order is reversed relative to wire order.
                 cases.extend([
