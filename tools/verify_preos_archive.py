@@ -182,6 +182,12 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
             flags, method = struct.unpack_from("<HH", archive, offset + 6)
             if flags != item.flag_bits or method != item.compress_type:
                 raise ValueError("inconsistent diagnostic ZIP local header")
+            # With bit 3 clear, the local header must carry the actual CRC.
+            # Streaming data-descriptor entries may use a placeholder instead.
+            if not flags & 8:
+                crc, = struct.unpack_from("<I", archive, offset + 14)
+                if crc != item.CRC:
+                    raise ValueError("inconsistent diagnostic ZIP local CRC")
         hashes = {}
         for line in bundle.read("SHA256SUMS").decode("ascii").splitlines():
             match = re.fullmatch(r"([0-9a-f]{64})  ([A-Za-z0-9_.-]+)", line)
