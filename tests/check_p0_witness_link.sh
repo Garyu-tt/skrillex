@@ -22,7 +22,8 @@ grep -Eq '^  Class:[[:space:]]+ELF64$' "$temp/input.txt"
 grep -Eq '^  Data:.*little endian$' "$temp/input.txt"
 grep -Eq '^  Type:[[:space:]]+REL ' "$temp/input.txt"
 grep -Eq "^  Machine:[[:space:]]+${machine}$" "$temp/input.txt"
-test -z "$(nm -u "$input")"
+nm -u "$input" > "$temp/input-undefined.txt"
+test ! -s "$temp/input-undefined.txt"
 nm --defined-only "$input" > "$temp/symbols.txt"
 grep -Eq '[[:space:]]T[[:space:]]+skr_exoboot_p0_witness_v2$' "$temp/symbols.txt"
 
@@ -72,13 +73,13 @@ grep -Eq '^  Type:[[:space:]]+EXEC ' "$temp/header.txt"
 grep -Eq '^  Entry point address:[[:space:]]+0x0$' "$temp/header.txt"
 grep -Eq "^  Machine:[[:space:]]+${machine}$" "$temp/header.txt"
 grep -Fxq 'There are no relocations in this file.' "$temp/relocations.txt"
-test -z "$(nm -u "$elf")"
+nm -u "$elf" > "$temp/linked-undefined.txt"
+test ! -s "$temp/linked-undefined.txt"
 if [[ $# -eq 3 ]]; then
     nm --defined-only "$elf" > "$temp/linked-symbols.txt"
     grep -Eq '[[:space:]]T[[:space:]]+skr_exoboot_p0_witness_v2$' "$temp/linked-symbols.txt"
     grep -Eq '[[:space:]]T[[:space:]]+exo_p0_native_return$' "$temp/linked-symbols.txt"
     sha256sum -- "$native" | awk '{print "EXOBOOT_NATIVE_INPUT_SHA256=" $1}'
-    printf 'EXOBOOT_NATIVE_AND_SKRILLEX_WITNESS_LINKED=1\n'
 fi
 awk '
     $1 == "LOAD" {
@@ -94,4 +95,7 @@ awk '
 printf 'P0_LINK_SMOKE_ARCH=%s\nSYNTHETIC_VMA=0x100000\nENTRY=0\nHARDWARE=NOT_RUN\nFIRMWARE=NOT_BUILT\n' "$1"
 sha256sum -- "$input" | awk '{print "WITNESS_INPUT_SHA256=" $1}'
 grep -E '^[[:space:]]+LOAD[[:space:]]' "$temp/segments.txt"
+if [[ $# -eq 3 ]]; then
+    printf 'EXOBOOT_NATIVE_AND_SKRILLEX_WITNESS_LINKED=1\n'
+fi
 printf 'P0 synthetic relocation closure (no launch): PASS\n'
