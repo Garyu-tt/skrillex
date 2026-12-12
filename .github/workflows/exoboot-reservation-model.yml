@@ -1,0 +1,29 @@
+name: Exoboot reservation binding model
+on:
+  push:
+    branches: ['feature/exoboot-reservation-*']
+    paths:
+      - '.github/workflows/exoboot-reservation-model.yml'
+      - 'include/skrillex/exoboot_reservation_binding.h'
+      - 'tests/exoboot_reservation_binding.c'
+  pull_request:
+    branches: ['codex/linux-system-next']
+    paths:
+      - '.github/workflows/exoboot-reservation-model.yml'
+      - 'include/skrillex/exoboot_reservation_binding.h'
+      - 'tests/exoboot_reservation_binding.c'
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic \
+            -fsanitize=undefined -fno-sanitize-recover=all -Iinclude \
+            tests/exoboot_reservation_binding.c -o /tmp/exoboot-reservation
+          /tmp/exoboot-reservation
