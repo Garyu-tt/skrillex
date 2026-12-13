@@ -331,3 +331,38 @@ class MoffsOracleTests(unittest.TestCase):
                 self.assertEqual(len(directories), 1)
                 self.assertFalse(next(iter(directories)).exists())
         verify(forms())
+
+    def test_linked_tool_output_is_not_fresh(self):
+        import os
+        import subprocess
+        import tempfile
+        from pathlib import Path
+        if os.name == "nt":
+            self.skipTest("POSIX symlink fixture")
+        real_run = subprocess.run
+        for fail_at in (1, 2, 3, 4):
+            with self.subTest(fail_at=fail_at), tempfile.TemporaryDirectory() as external:
+                target = Path(external) / "outside"
+                commands, directories = [], set()
+                original = []
+
+                def run(args, **kwargs):
+                    result = real_run(args, **kwargs)
+                    commands.append(args[0])
+                    output = Path(args[-2] if args[0] == "as" else args[-1])
+                    directories.add(output.parent)
+                    if len(commands) == fail_at:
+                        output.rename(target)
+                        original.append(target.read_bytes())
+                        output.symlink_to(target)
+                    return result
+
+                tool = "as" if fail_at % 2 else "objcopy"
+                with patch("check_moffs_bytes.subprocess.run", side_effect=run):
+                    with self.assertRaisesRegex(ValueError, f"{tool} produced no fresh output"):
+                        verify(forms())
+                self.assertEqual(commands, ["as", "objcopy", "as", "objcopy"][:fail_at])
+                self.assertEqual(len(directories), 1)
+                self.assertFalse(next(iter(directories)).exists())
+                self.assertEqual(target.read_bytes(), original[0])
+        verify(forms())
