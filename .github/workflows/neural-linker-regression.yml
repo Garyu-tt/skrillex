@@ -7,6 +7,7 @@ on:
       - 'tools/neural_linker/**'
       - 'tools/superopt/**'
       - 'tests/neural_linker/**'
+      - 'tests/superopt/**'
       - 'models/neural_linker/**'
 permissions:
   contents: read
@@ -18,7 +19,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Verify Neural Linker tests and proof benchmark
-        run: make PYTHON=python3 check-neural-linker
+      - name: Verify Neural Linker and superoptimizer regressions
+        run: make PYTHON=python3 check-superopt
       - name: Repeat Python regressions with optimization
-        run: python3 -O -B -m unittest discover -s tests/neural_linker -p 'test_*.py'
+        run: |
+          python3 -O -B -m unittest discover -s tests/neural_linker -p 'test_*.py'
+          python3 -O -B -m unittest discover -s tests/superopt -p 'test_*.py'
