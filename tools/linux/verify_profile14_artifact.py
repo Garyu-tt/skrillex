@@ -82,6 +82,17 @@ def check_end_record_disks(stream, member_count):
         require(counts == (member_count, member_count), "ZIP end record member count mismatch")
 
 
+def check_central_extra(extra):
+    # zipfile may ignore one to three trailing bytes in a central extra field.
+    offset = 0
+    while offset < len(extra):
+        require(len(extra) - offset >= 4, "invalid central ZIP extra field")
+        _, length = struct.unpack_from("<HH", extra, offset)
+        offset += 4
+        require(length <= len(extra) - offset, "invalid central ZIP extra field")
+        offset += length
+
+
 def check_data_descriptor(stream, item, header, boundary):
     # Bit 3 makes the descriptor authoritative for CRC and sizes, not the
     # placeholders in the local header. Accept signed and unsigned layouts.
@@ -120,6 +131,7 @@ def verify(path, archive_sha, source, run, attempt):
             # Named payloads must be regular files, not explicit special entries.
             # Permit omitted Unix type bits and ordinary DOS file attributes.
             for item in archive.infolist():
+                check_central_extra(item.extra)
                 # An Actions artifact is one ZIP, not a split archive.
                 require(item.volume == 0, "ZIP member starts on a nonzero disk")
                 require(not (item.external_attr & 0x10), "nonregular ZIP member")
