@@ -112,5 +112,56 @@ class LinuxDirectNativeRuntimeSourceTest(unittest.TestCase):
             self.assertIn(symbol, self.workflow)
 
 
+
+    def test_variant_ignores_inherited_internal_builder_state(self):
+        import os
+        import subprocess
+        import tempfile
+
+        polluted = {
+            "progress_define": "-DSKR_LINUX_DIRECT_PROGRESS=1",
+            "cache_mmu_define": "-DSKR_LINUX_DIRECT_CACHE_MMU=1",
+            "native_define": "-DSKR_LINUX_DIRECT_NATIVE=1",
+            "cache_mmu_source": "unexpected-cache.c",
+            "native_sources": "unexpected-native.c",
+            "fixed_cache_define": "-DSKR_X64_NATIVE_FIXED_CACHE=1",
+        }
+        with tempfile.TemporaryDirectory() as path:
+            directory = Path(path)
+            compiler = directory / "fake-cc"
+            compiler.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\nexit 99\n')
+            compiler.chmod(0o700)
+            for dirty in (False, True):
+                env = {k: v for k, v in os.environ.items() if k not in polluted}
+                env.update(CC=str(compiler), CPPFLAGS="")
+                if dirty:
+                    env.update(polluted)
+                for variant in ("standard", "progress", "cache-mmu",
+                                "cache-native", "cache-native-fixed"):
+                    with self.subTest(dirty=dirty, variant=variant):
+                        result = subprocess.run(
+                            ["sh", str(ROOT / "tools/exoboot/build_linux_direct_runtime.sh"),
+                             str(directory / variant), variant],
+                            env=env, capture_output=True, text=True, check=False,
+                        )
+                        self.assertEqual(result.returncode, 99, result.stderr)
+                        flags = result.stdout.splitlines()
+                        native = variant in ("cache-native", "cache-native-fixed")
+                        cache = native or variant == "cache-mmu"
+                        for flag, expected in (
+                            ("-DSKR_LINUX_DIRECT_PROGRESS=1", variant != "standard"),
+                            ("-DSKR_LINUX_DIRECT_CACHE_MMU=1", cache),
+                            ("-DSKR_LINUX_DIRECT_NATIVE=1", native),
+                            ("-DSKR_X64_REFERENCE_ONLY=1", not native),
+                            ("-DSKR_X64_NATIVE_BORROWED=1", native),
+                            ("-DSKR_X64_NATIVE_FIXED_CACHE=1", variant == "cache-native-fixed"),
+                            (str(ROOT / "tools/exoboot/linux_direct_cache_mmu.c"), cache),
+                            (str(ROOT / "source/aarch64_emit.c"), native),
+                            (str(ROOT / "source/native_code.c"), native),
+                        ):
+                            self.assertEqual(flag in flags, expected, flag)
+                        self.assertFalse(any("unexpected-" in flag for flag in flags))
+
+
 if __name__ == "__main__":
     unittest.main()
