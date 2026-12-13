@@ -1525,6 +1525,15 @@ class Profile14CompressionTests(unittest.TestCase):
                 self.assertEqual(result.stdout, "")
                 self.assertEqual(result.stderr.strip(),
                                  "Profile 14 artifact refused: ZIP LZMA end marker required")
+                # Invalid properties must not reach the decoder when the framing is unsupported.
+                corrupt = bytearray(raw)
+                nl, el = struct.unpack_from("<HH", corrupt, item.header_offset + 26)
+                corrupt[item.header_offset + 30 + nl + el + 4] = 0xff
+                result = self.run_cli(corrupt)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertEqual(result.stderr.strip(),
+                                 "Profile 14 artifact refused: ZIP LZMA end marker required")
                 if item is items[-1]:
                     # A trailing byte used to evade strict validation when bit 1 was cleared.
                     raw = raw[:directory] + b"\0" + raw[directory:]
