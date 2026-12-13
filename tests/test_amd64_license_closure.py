@@ -298,5 +298,63 @@ class SignedClosureTests(unittest.TestCase):
                     subprocess.run(["gpgconf", "--kill", "gpg-agent"], env=env, capture_output=True, timeout=10)
 
 
+class RenamedClosureTests(unittest.TestCase):
+    def test_renamed_header_history_and_revision_bytes_in_both_object_formats(self):
+        for object_format in ("sha1", "sha256"):
+            with self.subTest(object_format=object_format), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+                env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+
+                def git(*args):
+                    return subprocess.check_output(["git", *args], cwd=root, env=env, timeout=20)
+
+                for name in ("source", "include", "tools"):
+                    (root / name).mkdir()
+                script = root / "tools/amd64_license_closure.py"
+                shutil.copyfile(AUDIT, script)
+                (root / "Makefile").write_text("X64_TEST = source/x64_run.c\n", encoding="utf-8")
+                src = root / "source/x64_run.c"
+                src.write_text('#include "old.h"\n', encoding="utf-8")
+                original = b"// SPDX-License-Identifier: MIT\n// original header\n"
+                (root / "include/old.h").write_bytes(original)
+                git("init", "-q", "--object-format=" + object_format)
+                git("config", "user.name", "Original Author")
+                git("config", "user.email", "fixture@example.invalid")
+                git("add", "--", "source", "include", "Makefile")
+                git("commit", "-qm", "original")
+                oldest = git("rev-parse", "HEAD").decode().strip()
+                git("config", "user.name", "Rename Author")
+                git("mv", "include/old.h", "include/new.h")
+                src.write_text('#include "new.h"\n', encoding="utf-8")
+                git("add", "--", "source/x64_run.c")
+                git("commit", "-qm", "rename")
+                head = git("rev-parse", "HEAD").decode().strip()
+                git("config", "user.name", "Edit Author")
+                header = root / "include/new.h"
+
+                def inventory(matches):
+                    report = json.loads(subprocess.check_output([sys.executable, str(script)], cwd=root, env=env, timeout=20))
+                    self.assertEqual(report["revision"], head)
+                    self.assertEqual(len(head), 40 if object_format == "sha1" else 64)
+                    records = {record["path"]: record for record in report["files"]}
+                    self.assertEqual(set(records), {"include/new.h", "source/x64_run.c"})
+                    record = records["include/new.h"]
+                    self.assertEqual(record["authors"], ["Original Author", "Rename Author"])
+                    self.assertEqual(record["oldest_visible_commit"], oldest)
+                    self.assertEqual(record["spdx"], ["MIT"])
+                    self.assertIs(record["matches_revision_bytes"], matches)
+                    self.assertEqual("do not match the recorded revision" in report["warning"], not matches)
+                    self.assertIs(records["source/x64_run.c"]["matches_revision_bytes"], True)
+
+                inventory(True)
+                header.write_bytes(original + b"// local edit\n")
+                inventory(False)
+                git("add", "--", "include/new.h")
+                inventory(False)
+                header.write_bytes(original)
+                inventory(True)
+
+
 if __name__ == "__main__":
     unittest.main()
