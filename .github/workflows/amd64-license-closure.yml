@@ -1,7 +1,7 @@
 name: AMD64 license dependency closure
 on:
   pull_request:
-    branches: [codex/linux-system-next, fix/amd64-closure-author-history-dec13-run11]
+    branches: [codex/linux-system-next]
   workflow_dispatch:
 permissions:
   contents: read
