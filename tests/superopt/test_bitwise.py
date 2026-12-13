@@ -93,6 +93,49 @@ class BitwiseTests(unittest.TestCase):
         with self.assertRaisesRegex(RewriteError, "input signature"):
             verify_record(tampered)
 
+    def test_record_requires_exact_builtin_evidence(self):
+        class DictAlias(dict):
+            def __iter__(self):
+                raise AssertionError("dict iteration hook invoked")
+
+        class TextAlias(str):
+            armed = False
+
+            def __hash__(self):
+                if self.armed:
+                    raise AssertionError("key hash hook invoked")
+                return str.__hash__(self)
+
+            def __eq__(self, other):
+                if self.armed:
+                    raise AssertionError("text equality hook invoked")
+                return str.__eq__(self, other)
+
+        valid = make_record(parse_graph(DISTRIBUTED), parse_graph(FACTORED))
+        for scope in ("record", "proof"):
+            changed = deepcopy(valid)
+            if scope == "record":
+                changed = DictAlias(changed)
+            else:
+                changed["proof"] = DictAlias(changed["proof"])
+            with self.subTest(scope=scope), self.assertRaises(RewriteError):
+                verify_record(changed)
+            for field in (valid if scope == "record" else valid["proof"]):
+                changed = deepcopy(valid)
+                target = changed if scope == "record" else changed["proof"]
+                key = TextAlias(field)
+                target[key] = target.pop(field)
+                key.armed = True
+                with self.subTest(scope=scope, field=field), self.assertRaises(RewriteError):
+                    verify_record(changed)
+        for field in ("format", "target"):
+            changed = deepcopy(valid)
+            changed[field] = TextAlias(changed[field])
+            changed[field].armed = True
+            with self.subTest(field=field), self.assertRaises(RewriteError):
+                verify_record(changed)
+        self.assertEqual(verify_record(valid), valid)
+
     def test_constants_and_non_improvement(self):
         const = parse_graph(graph([], ("CONST", "ones"), ("CONST", "zero"),
                                   ("IXOR", 0, 1)))
