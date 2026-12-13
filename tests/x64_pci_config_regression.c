@@ -88,9 +88,43 @@ static void check_rejected_shapes(void) {
     assert(value == sentinel && device.address == address);
 }
 
+/* Independent guest contexts must never share the configuration latch. */
+static void check_context_isolation(void) {
+    SkrX64EmptyPciConfig devices[2] = {{0}, {0}};
+    uint32_t expected[2] = {0, 0};
+    const uint32_t sentinel = UINT32_C(0x12345678);
+    for (unsigned bit = 0; bit < 32; ++bit) {
+        for (unsigned selected = 0; selected < 2; ++selected) {
+            for (unsigned enabled = 0; enabled < 2; ++enabled) {
+                uint32_t value = (UINT32_C(1) << bit) | (enabled ? UINT32_C(0x80000000) : 0);
+                const uint32_t input = value;
+                /* Independently encode enable, bus/device/function and register fields. */
+                expected[selected] = (input & UINT32_C(0x80000000)) |
+                                     (((input >> 2) & UINT32_C(0x003fffff)) << 2);
+                assert(skr_x64_empty_pci_config_access(&devices[selected], 0xcf8, 4, 1, &value) == SKR_MACHINE_OK);
+                assert(value == input);
+                for (unsigned guest = 0; guest < 2; ++guest) {
+                    value = sentinel;
+                    assert(skr_x64_empty_pci_config_access(&devices[guest], 0xcf8, 4, 0, &value) == SKR_MACHINE_OK);
+                    assert(value == expected[guest]);
+                    for (unsigned write = 0; write < 2; ++write) {
+                        value = sentinel;
+                        const int active = (expected[guest] >> 31) != 0;
+                        assert(skr_x64_empty_pci_config_access(&devices[guest], 0xcfc, 4, write, &value) ==
+                               (active ? SKR_MACHINE_OK : SKR_MACHINE_UNMAPPED));
+                        assert(value == (active && !write ? UINT32_MAX : sentinel));
+                        assert(devices[0].address == expected[0] && devices[1].address == expected[1]);
+                    }
+                }
+            }
+        }
+    }
+}
+
 int main(void) {
     check_empty_bus();
     check_rejected_shapes();
+    check_context_isolation();
     puts("Empty legacy PCI mechanism 1 config: PASS");
     return 0;
 }
