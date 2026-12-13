@@ -47,7 +47,12 @@ def closure():
         deps = run("cc", "-std=c11", "-Iinclude", "-MM", source)
         deps = deps.replace("\\\n", " ").split(":", 1)[1]
         # Compiler dependency output uses Make escaping, including $$ for a literal $.
-        paths.update(name.replace("$$", "$") for name in shlex.split(deps))
+        # Make dependency names do not use shell quote delimiters.
+        lexer = shlex.shlex(deps, posix=True)
+        lexer.whitespace_split = True
+        lexer.commenters = ""
+        lexer.quotes = ""
+        paths.update(name.replace("$$", "$") for name in lexer)
     return sorted(paths)
 
 def matches_revision_bytes(revision, name, data):
