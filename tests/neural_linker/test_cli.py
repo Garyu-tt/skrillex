@@ -9,7 +9,9 @@ import sys
 import tempfile
 import unittest
 
-from tools.neural_linker.__main__ import _c_literal, _reject_input_alias, main
+from tools.neural_linker.__main__ import (
+    _c_literal, _reject_checkpoint_output, _reject_input_alias, main,
+)
 from tools.neural_linker.core import LinkerError
 from tools.neural_linker.knowledge import (read_store, store_checkpoint_directory,
                                             store_lock_path)
@@ -161,6 +163,41 @@ class CliTests(unittest.TestCase):
                          "--task", str(TASK), "--out", str(header)])
             self.assertIn("SKR_NEURAL_NODE_IAND", header.read_text(encoding="utf-8"))
             self.assertEqual(checkpoint.read_bytes(), original)
+
+    def test_export_checkpoint_guard_resolves_symlink_aliases(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            checkpoints = root / "knowledge.json.checkpoints"
+            backing = root / "backing"
+            backing.mkdir()
+            record = backing / "record.json"
+            record.write_bytes(b"checkpoint")
+            external = root / "external.h"
+            external.write_bytes(b"external")
+            alias = root / "alias"
+            final_alias = root / "final.h"
+            inside_alias = backing / "inside.h"
+            try:
+                checkpoints.symlink_to(backing, target_is_directory=True)
+                alias.symlink_to(backing, target_is_directory=True)
+                final_alias.symlink_to(record)
+                inside_alias.symlink_to(external)
+            except (OSError, NotImplementedError) as error:
+                self.skipTest(f"symlinks unavailable: {error}")
+            for output in (checkpoints, backing, alias, alias / record.name,
+                           final_alias, checkpoints / inside_alias.name,
+                           alias / "absent" / "generated.h"):
+                with self.subTest(output=output):
+                    with self.assertRaisesRegex(LinkerError, "knowledge checkpoint directory"):
+                        _reject_checkpoint_output(output, checkpoints)
+            for output in (root / "generated.h", root / (checkpoints.name + "-other") / "header.h"):
+                with self.subTest(output=output):
+                    _reject_checkpoint_output(output, checkpoints)
+            self.assertEqual(record.read_bytes(), b"checkpoint")
+            self.assertEqual(external.read_bytes(), b"external")
+            self.assertTrue(checkpoints.is_symlink())
+            self.assertTrue(inside_alias.is_symlink())
+            self.assertFalse((backing / "absent").exists())
 
     def test_export_alias_guard_rejects_hardlink(self):
         with tempfile.TemporaryDirectory() as directory:
