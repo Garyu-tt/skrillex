@@ -42,7 +42,7 @@ def verify(path, archive_sha, source, run, attempt):
                 "archive SHA-256 mismatch")
         stream.seek(0)
         with zipfile.ZipFile(stream) as archive:
-            names = archive.namelist()
+            names = [member.orig_filename for member in archive.infolist()]
             require(len(names) == len(MEMBERS) + 1 and set(names) == set((*MEMBERS, MANIFEST)),
                     "unexpected or duplicate ZIP members")
             require(archive.getinfo(MEMBERS[0]).file_size == IMAGE_BYTES, "wrong image size")
