@@ -40,6 +40,7 @@ permissions:
 jobs:
   freestanding-profile14:
     runs-on: ubuntu-24.04
+    container: ubuntu:26.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -48,10 +49,12 @@ jobs:
 
       - name: Install AArch64 build and user-emulation tools
         run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends \
+          apt-get update
+          apt-get install --no-install-recommends \
             binutils-aarch64-linux-gnu gcc-aarch64-linux-gnu \
             libc6-dev-arm64-cross qemu-user
+          test "$(aarch64-linux-gnu-gcc -dumpfullversion | cut -d. -f1)" = 15
+          aarch64-linux-gnu-ld --version | head -1 | grep -F '2.46'
 
       - name: Build and inspect the standard and diagnostic 2 MiB runtimes
         shell: bash
