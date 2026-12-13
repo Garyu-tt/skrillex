@@ -126,6 +126,15 @@ def _decode_result(data: bytes) -> dict[str, Any]:
     return result
 
 
+def _validate_source_input(x86_bytes: bytes, guest_pc: int) -> None:
+    if (not isinstance(x86_bytes, bytes) or
+            not 1 <= len(x86_bytes) <= SOURCE_BYTE_LIMIT):
+        raise SourceCertificateError("x86 source must be bounded nonempty bytes")
+    if (type(guest_pc) is not int or guest_pc < 0 or
+            guest_pc > (1 << 64) - 1 - len(x86_bytes)):
+        raise SourceCertificateError("source guest PC is outside the 64-bit range")
+
+
 def probe_x64_source(x86_bytes: bytes, guest_pc: int,
                      certifier: str | os.PathLike[str]) -> dict[str, Any]:
     """Run the C adapter once over the exact supplied bytes.
@@ -133,12 +142,7 @@ def probe_x64_source(x86_bytes: bytes, guest_pc: int,
     The request is an in-memory binary envelope, so the helper never reopens a
     mutable task path.  Exit code 2 is the expected structured-defer path.
     """
-    if (not isinstance(x86_bytes, bytes) or
-            not 1 <= len(x86_bytes) <= SOURCE_BYTE_LIMIT):
-        raise SourceCertificateError("x86 source must be bounded nonempty bytes")
-    if (type(guest_pc) is not int or guest_pc < 0 or
-            guest_pc > (1 << 64) - 1 - len(x86_bytes)):
-        raise SourceCertificateError("source guest PC is outside the 64-bit range")
+    _validate_source_input(x86_bytes, guest_pc)
     executable = _resolve_certifier(certifier)
     request = (_REQUEST_MAGIC + struct.pack("<QI", guest_pc, len(x86_bytes)) +
                x86_bytes)
@@ -195,6 +199,7 @@ def validate_x64_deferred(raw: object, source_size: int) -> dict[str, Any]:
 
 def validate_x64_certificate(raw: object, x86_bytes: bytes,
                              guest_pc: int) -> dict[str, Any]:
+    _validate_source_input(x86_bytes, guest_pc)
     if (type(raw) is not dict or set(raw) != {"format", "status", "certificate"} or
             raw["format"] != SOURCE_CERTIFICATE_FORMAT or
             raw["status"] != "certified"):
