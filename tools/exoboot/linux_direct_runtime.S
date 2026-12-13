@@ -171,15 +171,40 @@ runtime_exception:
 .type runtime_terminal_stop, %function
 runtime_terminal_stop:
     /* Clean terminal telemetry, then publish the fixed host-owned stop word. */
+#ifdef SKR_LINUX_DIRECT_CACHE_MMU
+    /* Cache/MMU setup can fault before SCTLR.M/C become live.  In that case
+     * the stores are uncached and a range clean is both unnecessary and
+     * unsafe; after successful enable, preserve the existing clean ordering. */
+    mov x27, #0
+    cmp x21, #12
+    b.ne .Lcache_state_known
+    mrs x27, sctlr_el3
+    mov x26, #5
+    and x27, x27, x26
+    cmp x27, x26
+    cset x27, eq
+.Lcache_state_known:
+    cbz x27, .Lterminal_clean_done
+#endif
     add x26, x20, #0x1c0
     dc cvac, x26
     add x26, x20, #0x200
     dc cvac, x26
+#ifdef SKR_LINUX_DIRECT_CACHE_MMU
+.Lterminal_clean_done:
+#endif
     dsb sy
     movz w25, #0x5453
     movk w25, #0x504f, lsl #16
     str w25, [x20, #(STOP_WORD * 4)]
+#ifdef SKR_LINUX_DIRECT_CACHE_MMU
+    cbz x27, .Lstop_clean_done
+    add x26, x20, #0x200
+#endif
     dc cvac, x26
+#ifdef SKR_LINUX_DIRECT_CACHE_MMU
+.Lstop_clean_done:
+#endif
     dsb sy
     b halt
 .size runtime_terminal_stop, . - runtime_terminal_stop

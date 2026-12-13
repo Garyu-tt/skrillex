@@ -1,5 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "skrillex/linux_direct.h"
+#ifdef SKR_LINUX_DIRECT_CACHE_MMU
+#include "linux_direct_cache_mmu.h"
+#endif
 
 #include <stddef.h>
 #include <stdint.h>
@@ -11,6 +14,10 @@ enum {
     STACK_PATTERN = 0xa5,
     A57_CACHE_LINE_BYTES = 64
 };
+
+#ifdef SKR_LINUX_DIRECT_CACHE_MMU
+static uint32_t data_cache_live;
+#endif
 
 _Static_assert(SKR_LD_I_RESERVED_119 - SKR_LD_I_MAGIC + 1 ==
                    SKR_LINUX_DIRECT_INPUT_WORDS,
@@ -64,6 +71,15 @@ static void barrier(void) {
 }
 
 static void clean_data_cache(const void *memory, size_t size) {
+#ifdef SKR_LINUX_DIRECT_CACHE_MMU
+    /* Before the v3 setup has proved SCTLR.M/C, uncached stores plus DSB are
+     * sufficient.  A pre-enable CVAC could evict unknown stale A57 state over
+     * newly staged DRAM. */
+    if (!data_cache_live) {
+        barrier();
+        return;
+    }
+#endif
     uintptr_t line = (uintptr_t)memory & ~(uintptr_t)(A57_CACHE_LINE_BYTES - 1);
     const uintptr_t end = (uintptr_t)memory + size;
     while (line < end) {
@@ -141,6 +157,19 @@ static void publish_runtime_phase(RuntimeProgress *context, uint32_t phase,
     publish_progress(context, &progress);
 }
 
+#ifdef SKR_LINUX_DIRECT_CACHE_MMU
+static void publish_cache_mmu_phase(
+    RuntimeProgress *context, uint32_t phase,
+    SkrLinuxDirectCacheMmuStatus status,
+    const SkrLinuxDirectCacheMmuReadback *readback) {
+    SkrLinuxDirectProgress progress;
+    skr_linux_direct_cache_mmu_progress(
+        phase, status, readback, &progress);
+    publish_progress(context, &progress);
+}
+#endif
+
+#ifndef SKR_LINUX_DIRECT_CACHE_MMU
 static int enable_instruction_cache(uint32_t current_el) {
     uint64_t control = 0;
     uint64_t readback = 0;
@@ -170,6 +199,7 @@ static int enable_instruction_cache(uint32_t current_el) {
     __asm__ volatile("isb" ::: "memory");
     return (readback & (UINT64_C(1) << 12)) != 0;
 }
+#endif
 
 static void publish_rejected(volatile uint32_t *mailbox,
                              SkrLinuxDirectReport *report,
@@ -201,6 +231,9 @@ void linux_direct_runtime_main(uint8_t *runtime) {
     volatile uint32_t *stop = NULL;
 #ifdef SKR_LINUX_DIRECT_PROGRESS
     RuntimeProgress progress = {.mailbox = mailbox};
+#ifdef SKR_LINUX_DIRECT_CACHE_MMU
+    SkrLinuxDirectCacheMmuReadback cache_mmu = {0};
+#endif
     mailbox[SKR_LINUX_DIRECT_REPORT_WORDS] = 0;
     clear_progress(&progress);
     publish_runtime_phase(&progress,
@@ -231,6 +264,33 @@ void linux_direct_runtime_main(uint8_t *runtime) {
     mailbox[SKR_LD_RT_STATE] = SKR_LINUX_DIRECT_RUNTIME_INPUT_ACCEPTED;
     barrier();
 #ifdef SKR_LINUX_DIRECT_PROGRESS
+#ifdef SKR_LINUX_DIRECT_CACHE_MMU
+    publish_cache_mmu_phase(
+        &progress, SKR_LINUX_DIRECT_PROGRESS_CACHE_MMU_BEGIN,
+        SKR_LD_CACHE_MMU_OK, &cache_mmu);
+    SkrLinuxDirectCacheMmuStatus cache_mmu_status =
+        skr_linux_direct_cache_mmu_prepare(
+            mailbox[SKR_LD_RT_CURRENT_EL], &cache_mmu);
+    if (cache_mmu_status == SKR_LD_CACHE_MMU_OK)
+        cache_mmu_status = skr_linux_direct_cache_mmu_enable(
+            mailbox[SKR_LD_RT_CURRENT_EL], runtime, &inputs, &cache_mmu);
+    if ((cache_mmu.sctlr & UINT64_C(5)) == UINT64_C(5))
+        data_cache_live = 1;
+    if (cache_mmu_status != SKR_LD_CACHE_MMU_OK) {
+        publish_cache_mmu_phase(
+            &progress, SKR_LINUX_DIRECT_PROGRESS_CACHE_MMU_FAILED,
+            cache_mmu_status, &cache_mmu);
+        publish_rejected(mailbox, &report,
+                         SKR_LINUX_DIRECT_RUNTIME_CACHE_MMU_REJECTED,
+                         SKR_LINUX_DIRECT_MACHINE_REJECTED);
+        return;
+    }
+    publish_runtime_phase(&progress,
+                          SKR_LINUX_DIRECT_PROGRESS_ICACHE_READY, 1);
+    publish_cache_mmu_phase(
+        &progress, SKR_LINUX_DIRECT_PROGRESS_CACHE_MMU_READY,
+        cache_mmu_status, &cache_mmu);
+#else
     if (!enable_instruction_cache(mailbox[SKR_LD_RT_CURRENT_EL])) {
         publish_runtime_phase(&progress,
                               SKR_LINUX_DIRECT_PROGRESS_ICACHE_FAILED, 1);
@@ -242,7 +302,15 @@ void linux_direct_runtime_main(uint8_t *runtime) {
     publish_runtime_phase(&progress,
                           SKR_LINUX_DIRECT_PROGRESS_ICACHE_READY, 1);
 #endif
+#endif
     mailbox[SKR_LD_RT_STATE] = SKR_LINUX_DIRECT_RUNTIME_RUNNING;
+#ifdef SKR_LINUX_DIRECT_CACHE_MMU
+    /* D-cache is now live. Make the timeout-visible state survive a forced
+     * A57 reset instead of leaving the runtime telemetry line dirty. */
+    clean_data_cache(
+        (const void *)(mailbox + SKR_LD_RT_STATE),
+        (SKR_LD_RT_REPORT_CRC32C - SKR_LD_RT_STATE + 1) * sizeof(uint32_t));
+#endif
 #ifdef SKR_LINUX_DIRECT_PROGRESS
     publish_runtime_phase(&progress,
                           SKR_LINUX_DIRECT_PROGRESS_CALL_BOUNDARY, 0);

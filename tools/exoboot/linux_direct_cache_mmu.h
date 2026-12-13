@@ -1,0 +1,212 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#ifndef SKRILLEX_LINUX_DIRECT_CACHE_MMU_H
+#define SKRILLEX_LINUX_DIRECT_CACHE_MMU_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+enum {
+    SKR_LD_CACHE_MMU_TABLE_ENTRIES = 512,
+    SKR_LD_CACHE_MMU_L2_TABLES = 4,
+    SKR_LD_CACHE_MMU_TABLE_BYTES = 0x1000,
+    SKR_LD_CACHE_MMU_BLOCK_BYTES = 0x200000,
+    SKR_LD_CACHE_MMU_MAX_SPANS = 4
+};
+
+#define SKR_LD_CACHE_MMU_ADDRESS_LIMIT UINT64_C(0x100000000)
+#define SKR_LD_CACHE_MMU_PROFILE14_RUNTIME UINT64_C(0xb0200000)
+#define SKR_LD_CACHE_MMU_PROFILE14_KERNEL UINT64_C(0xb4000000)
+#define SKR_LD_CACHE_MMU_PROFILE14_INITRAMFS UINT64_C(0xb5100000)
+#define SKR_LD_CACHE_MMU_PROFILE14_GUEST UINT64_C(0xe5000000)
+#define SKR_LD_CACHE_MMU_PROFILE14_KERNEL_BYTES UINT64_C(0x01088200)
+#define SKR_LD_CACHE_MMU_PROFILE14_INITRAMFS_BYTES UINT64_C(209)
+#define SKR_LD_CACHE_MMU_PROFILE14_GUEST_BYTES UINT64_C(0x05000000)
+#define SKR_LD_CACHE_MMU_TABLE_DESCRIPTOR UINT64_C(0x3)
+/* Valid block | AttrIdx0 | AP[1] RES1 for the EL3 one-VA-range regime |
+ * inner-shareable | access flag.  AP[1] must not be simplified away. */
+#define SKR_LD_CACHE_MMU_BLOCK_DESCRIPTOR UINT64_C(0x741)
+/* EL3 stage-1 has one execute-never bit in a block descriptor: bit 54. */
+#define SKR_LD_CACHE_MMU_BLOCK_XN (UINT64_C(1) << 54)
+
+typedef struct SkrLinuxDirectCacheMmuSpan {
+    uint64_t address;
+    uint64_t size;
+    uint32_t executable;
+} SkrLinuxDirectCacheMmuSpan;
+
+/* Five fixed 4 KiB pages: one 39-bit L1 and one L2 for each GiB below
+ * 4 GiB. Only L1 entries which contain an explicitly requested span are
+ * made valid; this is storage capacity, not a blanket low-memory mapping. */
+typedef struct SkrLinuxDirectCacheMmuTables {
+    _Alignas(SKR_LD_CACHE_MMU_TABLE_BYTES)
+        uint64_t l1[SKR_LD_CACHE_MMU_TABLE_ENTRIES];
+    _Alignas(SKR_LD_CACHE_MMU_TABLE_BYTES)
+        uint64_t l2[SKR_LD_CACHE_MMU_L2_TABLES]
+                   [SKR_LD_CACHE_MMU_TABLE_ENTRIES];
+} SkrLinuxDirectCacheMmuTables;
+
+typedef struct SkrLinuxDirectCacheMmuReadback {
+    uint64_t midr;
+    uint64_t mmfr0;
+    uint64_t cpuectlr_before;
+    uint64_t cpuectlr;
+    uint64_t sctlr_before;
+    uint64_t sctlr;
+    uint64_t ttbr0;
+    uint64_t tcr;
+    uint64_t mair;
+} SkrLinuxDirectCacheMmuReadback;
+
+typedef enum SkrLinuxDirectCacheMmuStatus {
+    SKR_LD_CACHE_MMU_OK = 0,
+    SKR_LD_CACHE_MMU_UNSUPPORTED_EL = 1,
+    SKR_LD_CACHE_MMU_UNSUPPORTED_CPU = 2,
+    SKR_LD_CACHE_MMU_SMPEN_FAILED = 3,
+    SKR_LD_CACHE_MMU_UNSUPPORTED_GRANULE = 4,
+    SKR_LD_CACHE_MMU_ACTIVE_CONTROL = 5,
+    SKR_LD_CACHE_MMU_INVALID_LAYOUT = 6,
+    SKR_LD_CACHE_MMU_READBACK_FAILED = 7
+} SkrLinuxDirectCacheMmuStatus;
+
+_Static_assert(sizeof(SkrLinuxDirectCacheMmuTables) ==
+                   (1 + SKR_LD_CACHE_MMU_L2_TABLES) *
+                       SKR_LD_CACHE_MMU_TABLE_BYTES,
+               "cache/MMU tables must occupy exactly five pages");
+_Static_assert(offsetof(SkrLinuxDirectCacheMmuTables, l2) ==
+                   SKR_LD_CACHE_MMU_TABLE_BYTES,
+               "cache/MMU L2 tables must follow the L1 page");
+
+static inline int skr_linux_direct_cache_mmu_span_valid(
+    const SkrLinuxDirectCacheMmuSpan *span) {
+    return span && span->address && span->size && span->executable <= 1 &&
+           span->address < SKR_LD_CACHE_MMU_ADDRESS_LIMIT &&
+           span->size <= SKR_LD_CACHE_MMU_ADDRESS_LIMIT - span->address;
+}
+
+static inline int skr_linux_direct_cache_mmu_profile14_layout(
+    const SkrLinuxDirectCacheMmuSpan *spans, size_t span_count) {
+    return spans && span_count == 4 &&
+        spans[0].address == SKR_LD_CACHE_MMU_PROFILE14_RUNTIME &&
+        spans[0].size == SKR_LD_CACHE_MMU_BLOCK_BYTES &&
+        spans[0].executable == 1 &&
+        spans[1].address == SKR_LD_CACHE_MMU_PROFILE14_KERNEL &&
+        spans[1].size == SKR_LD_CACHE_MMU_PROFILE14_KERNEL_BYTES &&
+        spans[1].executable == 0 &&
+        spans[2].address == SKR_LD_CACHE_MMU_PROFILE14_INITRAMFS &&
+        spans[2].size == SKR_LD_CACHE_MMU_PROFILE14_INITRAMFS_BYTES &&
+        spans[2].executable == 0 &&
+        spans[3].address == SKR_LD_CACHE_MMU_PROFILE14_GUEST &&
+        spans[3].size == SKR_LD_CACHE_MMU_PROFILE14_GUEST_BYTES &&
+        spans[3].executable == 0;
+}
+
+static inline uint64_t skr_linux_direct_cache_mmu_block_start(
+    const SkrLinuxDirectCacheMmuSpan *span) {
+    return span->address &
+        ~(uint64_t)(SKR_LD_CACHE_MMU_BLOCK_BYTES - 1);
+}
+
+static inline uint64_t skr_linux_direct_cache_mmu_block_end(
+    const SkrLinuxDirectCacheMmuSpan *span) {
+    return (span->address + span->size + SKR_LD_CACHE_MMU_BLOCK_BYTES - 1) &
+        ~(uint64_t)(SKR_LD_CACHE_MMU_BLOCK_BYTES - 1);
+}
+
+/* Build an identity map without touching architectural state. spans[0] is
+ * the executable runtime and must contain the complete fixed table object;
+ * every remaining span is data-only. Permission-conflicting spans may not
+ * share a 2 MiB block because this diagnostic deliberately uses L2 blocks. */
+static inline int skr_linux_direct_cache_mmu_build(
+    SkrLinuxDirectCacheMmuTables *tables, uint64_t table_address,
+    const SkrLinuxDirectCacheMmuSpan *spans, size_t span_count) {
+    if (!tables || !spans || !span_count ||
+        span_count > SKR_LD_CACHE_MMU_MAX_SPANS ||
+        (table_address & (SKR_LD_CACHE_MMU_TABLE_BYTES - 1)) ||
+        table_address >= SKR_LD_CACHE_MMU_ADDRESS_LIMIT ||
+        sizeof *tables > SKR_LD_CACHE_MMU_ADDRESS_LIMIT - table_address)
+        return 0;
+
+    for (size_t span = 0; span < span_count; ++span) {
+        if (!skr_linux_direct_cache_mmu_span_valid(&spans[span]) ||
+            spans[span].executable != (span == 0))
+            return 0;
+    }
+    if ((spans[0].address & (SKR_LD_CACHE_MMU_BLOCK_BYTES - 1)) ||
+        spans[0].size != SKR_LD_CACHE_MMU_BLOCK_BYTES)
+        return 0;
+
+    const uint64_t runtime_end = spans[0].address + spans[0].size;
+    if (table_address < spans[0].address ||
+        table_address + sizeof *tables > runtime_end)
+        return 0;
+
+    for (size_t left = 0; left < span_count; ++left) {
+        const uint64_t left_start =
+            skr_linux_direct_cache_mmu_block_start(&spans[left]);
+        const uint64_t left_end =
+            skr_linux_direct_cache_mmu_block_end(&spans[left]);
+        if (left_end > SKR_LD_CACHE_MMU_ADDRESS_LIMIT ||
+            left_end <= left_start)
+            return 0;
+        for (size_t right = left + 1; right < span_count; ++right) {
+            const uint64_t right_start =
+                skr_linux_direct_cache_mmu_block_start(&spans[right]);
+            const uint64_t right_end =
+                skr_linux_direct_cache_mmu_block_end(&spans[right]);
+            if (spans[left].executable != spans[right].executable &&
+                left_start < right_end && right_start < left_end)
+                return 0;
+        }
+    }
+
+    for (size_t entry = 0; entry < SKR_LD_CACHE_MMU_TABLE_ENTRIES; ++entry) {
+        tables->l1[entry] = 0;
+        for (size_t l2 = 0; l2 < SKR_LD_CACHE_MMU_L2_TABLES; ++l2)
+            tables->l2[l2][entry] = 0;
+    }
+
+    for (size_t span = 0; span < span_count; ++span) {
+        const uint64_t end =
+            skr_linux_direct_cache_mmu_block_end(&spans[span]);
+        const uint64_t permissions = spans[span].executable ? 0 :
+            SKR_LD_CACHE_MMU_BLOCK_XN;
+        for (uint64_t block =
+                 skr_linux_direct_cache_mmu_block_start(&spans[span]);
+             block < end; block += SKR_LD_CACHE_MMU_BLOCK_BYTES) {
+            const size_t l1 = (size_t)(block >> 30);
+            const size_t l2 =
+                (size_t)((block >> 21) &
+                         (SKR_LD_CACHE_MMU_TABLE_ENTRIES - 1));
+            if (l1 >= SKR_LD_CACHE_MMU_L2_TABLES) return 0;
+            const uint64_t descriptor = block |
+                SKR_LD_CACHE_MMU_BLOCK_DESCRIPTOR | permissions;
+            if (tables->l2[l1][l2] &&
+                tables->l2[l1][l2] != descriptor)
+                return 0;
+            tables->l2[l1][l2] = descriptor;
+            const uint64_t l2_address = table_address +
+                offsetof(SkrLinuxDirectCacheMmuTables, l2) +
+                l1 * SKR_LD_CACHE_MMU_TABLE_BYTES;
+            tables->l1[l1] = l2_address |
+                SKR_LD_CACHE_MMU_TABLE_DESCRIPTOR;
+        }
+    }
+    return 1;
+}
+
+#ifdef SKR_LINUX_DIRECT_CACHE_MMU
+struct SkrLinuxDirectInputs;
+struct SkrLinuxDirectProgress;
+SkrLinuxDirectCacheMmuStatus skr_linux_direct_cache_mmu_prepare(
+    uint32_t current_el, SkrLinuxDirectCacheMmuReadback *readback);
+SkrLinuxDirectCacheMmuStatus skr_linux_direct_cache_mmu_enable(
+    uint32_t current_el, uint8_t *runtime,
+    const struct SkrLinuxDirectInputs *inputs,
+    SkrLinuxDirectCacheMmuReadback *readback);
+void skr_linux_direct_cache_mmu_progress(
+    uint32_t phase, SkrLinuxDirectCacheMmuStatus status,
+    const SkrLinuxDirectCacheMmuReadback *readback,
+    struct SkrLinuxDirectProgress *progress);
+#endif
+
+#endif

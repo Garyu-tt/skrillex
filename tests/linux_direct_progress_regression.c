@@ -192,6 +192,12 @@ int main(void) {
     assert(skr_linux_direct_progress_return_due(
         1, 257, SKR_X64_RUN_INVALID_PC));
 
+    /* The v2 ABI must continue to reject the v3-only phase range. */
+    progress.phase = SKR_LINUX_DIRECT_PROGRESS_ICACHE_FAILED + 1;
+    skr_linux_direct_progress_encode(first, 11, &progress);
+    for (unsigned word = 0; word < SKR_LINUX_DIRECT_PROGRESS_WORDS; ++word)
+        assert(first[word] == 0);
+
     puts("Linux direct progress journal and dual runner cadence: PASS");
     return 0;
 }
