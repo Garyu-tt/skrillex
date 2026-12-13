@@ -55,6 +55,10 @@ class ClosureHistoryTests(unittest.TestCase):
             git("config", "i18n.logOutputEncoding", "ISO-8859-1")
             self.assertEqual(git("log", "-1", "--format=%an", oldest), b"\xc9lodie\n")
             self.assertEqual(inventory()[0], expected)
+            # A local replacement can make HEAD appear to be a new root commit.
+            git("replace", "--graft", "HEAD")
+            self.assertEqual(len(git("log", "--format=%H", "--", "source/x64_run.c").splitlines()), 1)
+            self.assertEqual(inventory()[0], expected)
 
 
 if __name__ == "__main__":

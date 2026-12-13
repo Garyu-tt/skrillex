@@ -46,7 +46,7 @@ def inventory():
         # Preserve the raw author from each historical commit, not a mutable
         # mailmap alias. Pin output encoding and frame fields with NUL: Unicode
         # line separators are valid in author names and are not record breaks.
-        raw_history = subprocess.check_output(["git", "log", "--follow", "-z",
+        raw_history = subprocess.check_output(["git", "--no-replace-objects", "log", "--follow", "-z",
                                                "--encoding=UTF-8", "--format=%H%x00%an", "--", name])
         fields = raw_history.decode("utf-8").split("\0")
         if fields[-1] != "" or len(fields) % 2 != 1:
