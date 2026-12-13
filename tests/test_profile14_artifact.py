@@ -138,5 +138,33 @@ class Profile14CompressionTests(unittest.TestCase):
                 self.assertNotIn("Traceback", result.stderr)
 
 
+    def test_reject_nul_suffixed_member_names(self):
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            original, names = fixture(method)
+            control = self.run_cli(original)
+            self.assertEqual(control.returncode, 0, control.stderr)
+            with zipfile.ZipFile(io.BytesIO(original)) as archive:
+                members = {name: archive.read(name) for name in names}
+            for target in names:
+                with self.subTest(method=method, target=target):
+                    stream = io.BytesIO()
+                    with zipfile.ZipFile(stream, "w", compression=method) as archive:
+                        for name, data in members.items():
+                            archive.writestr(name + "~ignored" if name == target else name, data)
+                    raw = stream.getvalue()
+                    marker = (target + "~ignored").encode("ascii")
+                    self.assertEqual(raw.count(marker), 2)
+                    damaged = raw.replace(marker, (target + "\0ignored").encode("ascii"))
+                    with zipfile.ZipFile(io.BytesIO(damaged)) as archive:
+                        self.assertEqual(set(archive.namelist()), set(names))
+                        self.assertEqual(archive.getinfo(target).orig_filename, target + "\0ignored")
+                        self.assertEqual(archive.read(target), members[target])
+                    result = self.run_cli(damaged)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn("noncanonical ZIP member name", result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
