@@ -127,7 +127,7 @@ def _decode_result(data: bytes) -> dict[str, Any]:
 
 
 def _validate_source_input(x86_bytes: bytes, guest_pc: int) -> None:
-    if (not isinstance(x86_bytes, bytes) or
+    if (type(x86_bytes) is not bytes or
             not 1 <= len(x86_bytes) <= SOURCE_BYTE_LIMIT):
         raise SourceCertificateError("x86 source must be bounded nonempty bytes")
     if (type(guest_pc) is not int or guest_pc < 0 or
