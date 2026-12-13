@@ -170,6 +170,44 @@ class SourceBoundaryTests(unittest.TestCase):
         for size in (1, 960):
             self.assertEqual(validate_x64_deferred(raw, size), raw)
 
+    def test_direct_deferred_requires_builtin_identity_strings(self):
+        class Plain(str):
+            pass
+
+        class Hooked(str):
+            def __ne__(self, other):
+                raise AssertionError("identity comparison invoked")
+
+            def __len__(self):
+                raise AssertionError("identity length invoked")
+
+        class EqualAlias:
+            def __ne__(self, other):
+                raise AssertionError("non-string comparison invoked")
+
+        raw = {"format": "skrillex.x64-neural-source-certificate.v1",
+               "status": "deferred", "reason": "partial-input",
+               "lift_status": "unsupported", "lift_end": 0,
+               "bytes_consumed": 0, "needs_more": 0, "stop_offset": 0,
+               "failing_usir_instruction": None}
+        for field in ("format", "status", "reason", "lift_status"):
+            for invalid in (Plain(raw[field]), Hooked(raw[field]), EqualAlias(),
+                            None, 1, raw[field].encode()):
+                with self.subTest(field=field, invalid_type=type(invalid)):
+                    changed = {**raw, field: invalid}
+                    with self.assertRaisesRegex(SourceCertificateError,
+                                                "deferred source identity"):
+                        validate_x64_deferred(changed, 1)
+        for field in ("reason", "lift_status"):
+            for value in ("x", "x" * 96):
+                changed = {**raw, field: value}
+                self.assertEqual(validate_x64_deferred(changed, 1), changed)
+            for value in ("", "x" * 97):
+                with self.assertRaisesRegex(SourceCertificateError,
+                                            "deferred source identity"):
+                    validate_x64_deferred({**raw, field: value}, 1)
+        self.assertEqual(validate_x64_deferred(raw, 1), raw)
+
     def test_next_pc_must_remain_representable(self):
         maximum = (1 << 64) - 1
         last_valid_pc = maximum - len(ABSORPTION)
