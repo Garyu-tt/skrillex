@@ -117,6 +117,46 @@ class AutonomousFactoryTests(unittest.TestCase):
                 )
             self.assertEqual(checkpoint.read_bytes(), before)
 
+    def test_checkpoint_symlink_entry_cannot_escape_reserved_namespace(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            tree = root / "knowledge.json.checkpoints"
+            tree.mkdir()
+            existing = root / "existing.json"
+            existing.write_bytes(b"sentinel")
+            missing = root / "missing.json"
+            alias = root / "tree-alias"
+            links = [tree / "existing-link.json", tree / "dangling-link.json"]
+            try:
+                alias.symlink_to(tree, target_is_directory=True)
+                links[0].symlink_to(existing)
+                links[1].symlink_to(missing)
+            except (OSError, NotImplementedError) as error:
+                self.skipTest(f"symlinks unavailable: {error}")
+            for link in links:
+                for path in (link, alias / link.name):
+                    with self.subTest(path=path, role="output"), \
+                            self.assertRaisesRegex(LinkerError, "namespace"):
+                        autonomous.validate_artifact_paths(
+                            outputs={"report": path},
+                            protected_trees={"checkpoints": tree},
+                        )
+                    with self.subTest(path=path, role="input"), \
+                            self.assertRaisesRegex(LinkerError, "namespace"):
+                        autonomous.validate_artifact_paths(
+                            outputs={"report": root / "report.json"},
+                            protected={"task": path},
+                            protected_trees={"checkpoints": tree},
+                        )
+            autonomous.validate_artifact_paths(
+                outputs={"report": root / "report.json"},
+                protected={"task": existing},
+                protected_trees={"checkpoints": tree},
+            )
+            self.assertEqual(existing.read_bytes(), b"sentinel")
+            self.assertFalse(missing.exists())
+            self.assertTrue(all(link.is_symlink() for link in links))
+
     def test_existing_hardlink_outputs_are_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
