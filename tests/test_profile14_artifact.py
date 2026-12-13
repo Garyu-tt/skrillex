@@ -1659,5 +1659,43 @@ class Profile14CompressionTests(unittest.TestCase):
             central += 46 + nl + el + cl
 
 
+    def test_local_member_name_preflight(self):
+        methods = [zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED]
+        if importlib.util.find_spec("bz2") is not None:
+            methods.append(zipfile.ZIP_BZIP2)
+        if importlib.util.find_spec("lzma") is not None:
+            methods.append(zipfile.ZIP_LZMA)
+        for method in methods:
+            original, names = fixture(method)
+            control = self.run_cli(original)
+            self.assertEqual(control.returncode, 0, control.stderr)
+            self.assertEqual(control.stderr, "")
+            with zipfile.ZipFile(io.BytesIO(original)) as archive:
+                items = archive.infolist()
+            self.assertEqual([item.filename for item in items], list(names))
+            for item in items:
+                with self.subTest(method=method, member=item.filename):
+                    raw = bytearray(original)
+                    if method == zipfile.ZIP_DEFLATED:
+                        # A corrupt first compressed payload must not mask a
+                        # mismatched local name of a later member.
+                        first = items[0]
+                        nl, el = struct.unpack_from("<HH", raw, first.header_offset + 26)
+                        offset = first.header_offset + 30 + nl + el
+                        raw[offset] = (raw[offset] & ~6) | 6
+                        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                            with self.assertRaises(zlib.error):
+                                archive.read(first.filename)
+                    raw[item.header_offset + 30] ^= 1
+                    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                        with self.assertRaises(zipfile.BadZipFile):
+                            archive.open(item.filename)
+                    result = self.run_cli(raw)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertEqual(result.stderr.strip(),
+                                     "Profile 14 artifact refused: ZIP local member name mismatch")
+
+
 if __name__ == "__main__":
     unittest.main()
