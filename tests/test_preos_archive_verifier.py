@@ -68,6 +68,28 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_both_profiles_reject_nonzero_central_member_disk(self):
+        for closed in (False, True):
+            archive, digest = fixture(closed=closed)
+            self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                    built_commit=BUILT, closed=closed), digest)
+            with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+                offset = bundle.start_dir
+                for item in bundle.infolist():
+                    self.assertEqual(archive[offset:offset + 4], b"PK\x01\x02")
+                    name_size, extra_size, comment_size = struct.unpack_from("<HHH", archive, offset + 28)
+                    for volume in (1, 0xffff):
+                        with self.subTest(closed=closed, name=item.filename, volume=volume):
+                            damaged = bytearray(archive)
+                            struct.pack_into("<H", damaged, offset + 34, volume)
+                            with zipfile.ZipFile(io.BytesIO(damaged)) as altered:
+                                self.assertEqual(altered.getinfo(item.filename).volume, volume)
+                                self.assertIsNone(altered.testzip())
+                            with self.assertRaisesRegex(ValueError, "nonzero diagnostic ZIP member disk"):
+                                verify(damaged, sha256(damaged), HEAD,
+                                       built_commit=BUILT, closed=closed)
+                    offset += 46 + name_size + extra_size + comment_size
+
     def test_both_profiles_require_consistent_local_zip_headers(self):
         class NonSeekable(io.BytesIO):
             def seekable(self):
