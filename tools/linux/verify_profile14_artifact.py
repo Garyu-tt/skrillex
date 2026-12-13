@@ -205,8 +205,14 @@ def verify(path, archive_sha, source, run, attempt):
             for name in MEMBERS:
                 with archive.open(name) as member:
                     hashes[name] = hashlib.file_digest(member, "sha256").hexdigest()
+                    require(member.tell() == archive.getinfo(name).file_size,
+                            "wrong decoded image size" if name == MEMBERS[0]
+                            else "ZIP decoded member size mismatch: " + name)
             manifest = "".join(f"{hashes[name]}  {name}\n" for name in MEMBERS).encode("ascii")
-            require(archive.read(MANIFEST) == manifest, "artifact manifest mismatch")
+            manifest_bytes = archive.read(MANIFEST)
+            require(len(manifest_bytes) == archive.getinfo(MANIFEST).file_size,
+                    "ZIP decoded member size mismatch: " + MANIFEST)
+            require(manifest_bytes == manifest, "artifact manifest mismatch")
             image_manifest = f"image-bytes {IMAGE_BYTES}\nimage-sha256 {hashes[MEMBERS[0]]}\n"
             require(archive.read(MEMBERS[3]) == image_manifest.encode("ascii"), "image manifest mismatch")
             receipt = archive.read(MEMBERS[4]).decode("utf-8")
