@@ -763,5 +763,44 @@ class Profile14CompressionTests(unittest.TestCase):
                             self.assertNotIn("Traceback", result.stderr)
 
 
+
+    def test_reject_dos_volume_labels_on_all_named_payloads(self):
+        import stat
+
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            original, names = fixture(method)
+            with zipfile.ZipFile(io.BytesIO(original)) as archive:
+                expected = {name: archive.read(name) for name in names}
+                offsets = {}
+                offset = archive.start_dir
+                for item in archive.infolist():
+                    self.assertEqual(original[offset:offset + 4], b"PK\x01\x02")
+                    offsets[item.filename] = offset
+                    lengths = struct.unpack_from("<HHH", original, offset + 28)
+                    offset += 46 + sum(lengths)
+            for target in names:
+                for system, attrs in ((0, 0x08), (0, 0x28),
+                                      (3, (stat.S_IFREG | 0o644) << 16 | 0x08),
+                                      (0, 0x20), (3, (stat.S_IFREG | 0o644) << 16 | 0x20)):
+                    with self.subTest(method=method, target=target, system=system, attrs=attrs):
+                        changed = bytearray(original)
+                        offset = offsets[target]
+                        changed[offset + 5] = system
+                        struct.pack_into("<I", changed, offset + 38, attrs)
+                        with zipfile.ZipFile(io.BytesIO(changed)) as archive:
+                            self.assertEqual(archive.getinfo(target).external_attr, attrs)
+                            self.assertEqual(archive.getinfo(target).create_system, system)
+                            self.assertEqual({name: archive.read(name) for name in names}, expected)
+                        result = self.run_cli(changed)
+                        if attrs & 0x08:
+                            self.assertEqual(result.returncode, 2, result.stderr)
+                            self.assertEqual(result.stdout, "")
+                            self.assertIn("nonregular ZIP member", result.stderr)
+                            self.assertNotIn("Traceback", result.stderr)
+                        else:
+                            self.assertEqual(result.returncode, 0, result.stderr)
+                            self.assertEqual(result.stderr, "")
+
+
 if __name__ == "__main__":
     unittest.main()
