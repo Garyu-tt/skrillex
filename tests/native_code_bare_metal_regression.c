@@ -21,6 +21,15 @@ static void record_sync(const uint8_t *code, size_t code_size) {
     record_sync((code), (code_size))
 #include "../source/native_code.c"
 
+static void assert_clean_result(const SkrNativeCodeResult *result,
+                                SkrNativeCodeStatus expected) {
+    assert(result->status == expected);
+    assert(result->capability == SKR_NATIVE_CODE_CAPABILITY_BARE_METAL_AARCH64_IN_PLACE);
+    assert(result->machine_status == USIR_STATUS_INVALID_PROGRAM);
+    assert(!result->executed && !result->allocation_size && !result->platform_error);
+    assert(!synced_code && !synced_size);
+}
+
 int main(void) {
     assert(skr_native_code_capability() ==
            SKR_NATIVE_CODE_CAPABILITY_BARE_METAL_AARCH64_IN_PLACE);
@@ -96,12 +105,54 @@ int main(void) {
     assert(!synced_code && !synced_size);
     assert(!memcmp(snapshot, &machine, sizeof snapshot));
 
+    /* Ownership is unavailable on bare metal; no API may consume the slot
+       or synchronize/execute bytes while refusing an owned operation. */
+    const struct {
+        const uint8_t *code;
+        size_t size;
+        SkrNativeCodeStatus expected;
+    } prepare_cases[] = {
+        {NULL, 4, SKR_NATIVE_CODE_INVALID_ARGUMENT},
+        {arena, 0, SKR_NATIVE_CODE_INVALID_ARGUMENT},
+        {arena, 6, SKR_NATIVE_CODE_INVALID_ARGUMENT},
+        {arena, SKR_NATIVE_CODE_MAX_SIZE + 4u, SKR_NATIVE_CODE_SIZE_LIMIT},
+        {arena, 4, SKR_NATIVE_CODE_UNAVAILABLE},
+    };
     SkrNativeCode *owned = NULL;
-    assert(skr_native_code_prepare_machine(
-               arena, 4, &owned, &result) == SKR_NATIVE_CODE_UNAVAILABLE);
-    assert(!owned);
+    for (size_t i = 0; i < sizeof prepare_cases / sizeof prepare_cases[0]; ++i) {
+        memset(&result, 0xff, sizeof result);
+        assert(skr_native_code_prepare_machine(prepare_cases[i].code,
+                   prepare_cases[i].size, &owned, &result) == prepare_cases[i].expected);
+        assert(!owned);
+        assert_clean_result(&result, prepare_cases[i].expected);
+    }
+    owned = &prepared;
+    memset(&result, 0xff, sizeof result);
+    assert(skr_native_code_prepare_machine(arena, 4, &owned, &result) ==
+           SKR_NATIVE_CODE_INVALID_ARGUMENT);
+    assert(owned == &prepared);
+    assert_clean_result(&result, SKR_NATIVE_CODE_INVALID_ARGUMENT);
+    memset(&result, 0xff, sizeof result);
+    assert(skr_native_code_prepare_machine(arena, 4, NULL, &result) ==
+           SKR_NATIVE_CODE_INVALID_ARGUMENT);
+    assert_clean_result(&result, SKR_NATIVE_CODE_INVALID_ARGUMENT);
+    memset(&result, 0xff, sizeof result);
+    assert(skr_native_code_execute_prepared_machine(NULL, &machine, &result) ==
+           SKR_NATIVE_CODE_INVALID_ARGUMENT);
+    assert_clean_result(&result, SKR_NATIVE_CODE_INVALID_ARGUMENT);
+    assert(!memcmp(snapshot, &machine, sizeof snapshot));
+    memset(&result, 0xff, sizeof result);
+    assert(skr_native_code_execute_prepared_machine(&prepared, NULL, &result) ==
+           SKR_NATIVE_CODE_INVALID_ARGUMENT);
+    assert_clean_result(&result, SKR_NATIVE_CODE_INVALID_ARGUMENT);
+    memset(&result, 0xff, sizeof result);
     assert(skr_native_code_release(NULL, &result) == SKR_NATIVE_CODE_OK);
-    assert(skr_native_code_release(&prepared, &result) ==
-           SKR_NATIVE_CODE_UNAVAILABLE);
+    assert_clean_result(&result, SKR_NATIVE_CODE_OK);
+    unsigned char prepared_snapshot[sizeof prepared];
+    memcpy(prepared_snapshot, &prepared, sizeof prepared_snapshot);
+    memset(&result, 0xff, sizeof result);
+    assert(skr_native_code_release(&prepared, &result) == SKR_NATIVE_CODE_UNAVAILABLE);
+    assert_clean_result(&result, SKR_NATIVE_CODE_UNAVAILABLE);
+    assert(!memcmp(prepared_snapshot, &prepared, sizeof prepared_snapshot));
     return 0;
 }
