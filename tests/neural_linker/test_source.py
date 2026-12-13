@@ -202,6 +202,34 @@ class SourceBoundaryTests(unittest.TestCase):
                         parse_graph(graph(bad))
             self.assertEqual(parse_graph(graph(value)).as_json(), graph(value))
 
+    def test_graph_text_fields_require_exact_builtin_strings(self):
+        class Plain(str):
+            pass
+
+        class Throw(str):
+            def __eq__(self, other):
+                raise AssertionError("graph text equality invoked")
+
+            def __ne__(self, other):
+                raise AssertionError("graph text inequality invoked")
+
+            def __hash__(self):
+                raise AssertionError("graph text hash invoked")
+
+        for field, value in (("format", GRAPH_FORMAT), ("input", "x"),
+                             ("opcode", "INPUT")):
+            def graph(text):
+                return {"format": text if field == "format" else GRAPH_FORMAT,
+                        "inputs": [text if field == "input" else "x"],
+                        "nodes": [[text if field == "opcode" else "INPUT", "x"]],
+                        "output": 0}
+
+            for bad in (Plain(value), Throw(value), None, True, 1, [], {}):
+                with self.subTest(field=field, bad_type=type(bad)):
+                    with self.assertRaises(RewriteError):
+                        parse_graph(graph(bad))
+            self.assertEqual(parse_graph(graph(value)).as_json(), graph(value))
+
     def test_next_pc_must_remain_representable(self):
         maximum = (1 << 64) - 1
         last_valid_pc = maximum - len(ABSORPTION)
