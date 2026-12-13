@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -248,6 +249,53 @@ class RevisionBytesTests(unittest.TestCase):
             inventory(True, False)
             git("commit", "-qm", "add header")
             inventory(True, True)
+
+
+
+class RevisionFilterTests(unittest.TestCase):
+    def test_clean_crlf_checkout_discloses_raw_byte_mismatch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, env=env)
+            for name in ("source", "include", "tools"):
+                (root / name).mkdir()
+            script = root / "tools/amd64_license_closure.py"
+            shutil.copyfile(AUDIT, script)
+            (root / "Makefile").write_bytes(b"X64_TEST = source/x64_run.c\n")
+            (root / ".gitattributes").write_bytes(b"source/*.c text eol=crlf\ninclude/*.h text eol=lf\n")
+            src = root / "source/x64_run.c"
+            header = root / "include/fixture.h"
+            original = b'#include "fixture.h"\n'
+            src.write_bytes(original)
+            header.write_bytes(b"// header\n")
+            git("init", "-q")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "user.name", "First")
+            git("config", "commit.gpgsign", "false")
+            git("add", "--", "source", "include", "Makefile", ".gitattributes")
+            git("commit", "-qm", "first")
+            revision = git("rev-parse", "HEAD").decode().strip()
+            self.assertEqual(git("show", "HEAD:source/x64_run.c"), original)
+            def inventory(expected):
+                report = json.loads(subprocess.check_output([sys.executable, str(script)], cwd=root, env=env))
+                self.assertEqual(report["revision"], revision)
+                by_path = {record["path"]: record for record in report["files"]}
+                self.assertIs(by_path["source/x64_run.c"]["matches_revision_bytes"], expected)
+                self.assertIs(by_path["include/fixture.h"]["matches_revision_bytes"], True)
+                self.assertEqual(by_path["source/x64_run.c"]["sha256"], hashlib.sha256(src.read_bytes()).hexdigest())
+                self.assertEqual("do not match the recorded revision" in report["warning"], not expected)
+                if not expected:
+                    self.assertEqual(git("status", "--porcelain", "--untracked-files=no"), b"")
+            inventory(True)
+            src.unlink()
+            git("checkout", "--", "source/x64_run.c")
+            self.assertEqual(src.read_bytes(), original.replace(b"\n", b"\r\n"))
+            inventory(False)
+            src.write_bytes(original)
+            inventory(True)
 
 
 if __name__ == "__main__":
