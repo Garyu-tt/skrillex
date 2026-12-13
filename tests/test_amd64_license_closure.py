@@ -166,5 +166,38 @@ class LiteralClosureTests(unittest.TestCase):
             self.assertEqual(record["oldest_visible_commit"], head)
 
 
+class RepositorySelectorTests(unittest.TestCase):
+    def test_foreign_git_selectors_do_not_rebind_checkout_history(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+            def git(repo, *args, selected=env):
+                return subprocess.check_output(["git", *args], cwd=repo, env=selected)
+            for name, author in (("real", "Real"), ("foreign", "Foreign")):
+                repo = root / name
+                (repo / "source").mkdir(parents=True)
+                (repo / "tools").mkdir()
+                (repo / "Makefile").write_text("X64_TEST = source/x64_run.c\n", encoding="utf-8")
+                (repo / "source/x64_run.c").write_text(f"// {author}\n", encoding="utf-8")
+                git(repo, "init", "-q")
+                git(repo, "config", "user.name", author)
+                git(repo, "config", "user.email", "fixture@example.invalid")
+                git(repo, "add", ".")
+                git(repo, "commit", "-qm", author)
+            real, foreign = root / "real", root / "foreign"
+            script = real / "tools/amd64_license_closure.py"
+            shutil.copyfile(AUDIT, script)
+            def inventory(selected):
+                return json.loads(subprocess.check_output([sys.executable, str(script)], cwd=real, env=selected))
+            expected = inventory(env)
+            self.assertEqual(expected["revision"], git(real, "rev-parse", "HEAD").decode().strip())
+            self.assertEqual(expected["files"][0]["authors"], ["Real"])
+            selected = {**env, "GIT_DIR": str(foreign / ".git"), "GIT_WORK_TREE": str(foreign)}
+            self.assertEqual(git(real, "rev-parse", "HEAD", selected=selected), git(foreign, "rev-parse", "HEAD"))
+            self.assertEqual(inventory(selected), expected)
+            self.assertEqual(inventory({**env, "GIT_INDEX_FILE": str(foreign / ".git/index")}), expected)
+
+
 if __name__ == "__main__":
     unittest.main()
