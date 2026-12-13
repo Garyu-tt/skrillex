@@ -117,8 +117,37 @@ static SkrLinuxDirectProgress sample_progress(void) {
     };
 }
 
+static void journal_boundary_regression(void) {
+    uint32_t first[SKR_LINUX_DIRECT_PROGRESS_WORDS];
+    uint32_t second[SKR_LINUX_DIRECT_PROGRESS_WORDS];
+    SkrLinuxDirectProgress progress = sample_progress();
+    skr_linux_direct_progress_encode(first, 1, &progress);
+    assert(skr_linux_direct_progress_valid(first));
+    for (unsigned word = 0; word < SKR_LINUX_DIRECT_PROGRESS_WORDS; ++word) {
+        for (unsigned bit = 0; bit < 32; ++bit) {
+            memcpy(second, first, sizeof second);
+            second[word] ^= UINT32_C(1) << bit;
+            assert(!skr_linux_direct_progress_valid(second));
+            assert(!skr_linux_direct_progress_newer(first, second));
+            assert(!skr_linux_direct_progress_newer(second, first));
+        }
+    }
+    const uint32_t deltas[] = {0, 1, UINT32_C(0x7fffffff),
+                               UINT32_C(0x80000000), UINT32_C(0x80000001),
+                               UINT32_C(0xfffffffe)};
+    for (unsigned i = 0; i < sizeof deltas / sizeof deltas[0]; ++i) {
+        skr_linux_direct_progress_encode(second, 1 + deltas[i], &progress);
+        assert(skr_linux_direct_progress_valid(second));
+        assert(!!skr_linux_direct_progress_newer(first, second) ==
+               (i == 1 || i == 2));
+        assert(!!skr_linux_direct_progress_newer(second, first) ==
+               (i == 4 || i == 5));
+    }
+}
+
 int main(void) {
     runner_observer_parity();
+    journal_boundary_regression();
     uint32_t first[SKR_LINUX_DIRECT_PROGRESS_WORDS];
     uint32_t second[SKR_LINUX_DIRECT_PROGRESS_WORDS];
     SkrLinuxDirectProgress progress = sample_progress();
