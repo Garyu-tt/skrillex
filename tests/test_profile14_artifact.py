@@ -20,13 +20,13 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def fixture(method):
-    image = bytes(2 * 1024 * 1024)
+def fixture(method, image_size=2 * 1024 * 1024):
+    image = bytes(image_size)
     members = {
         "linux-direct-elf4.bin": image,
         "linux-direct-elf4.elf": b"synthetic ELF",
         "linux-direct-elf4.map": b"synthetic map",
-        "SHA256SUMS.linux-direct.txt": f"image-bytes {len(image)}\nimage-sha256 {digest(image)}\n".encode(),
+        "SHA256SUMS.linux-direct.txt": f"image-bytes {2 * 1024 * 1024}\nimage-sha256 {digest(image)}\n".encode(),
         "BUILD_INFO.txt": (f"source_commit={SOURCE}\nworkflow_run={RUN}\nrun_attempt={ATTEMPT}\n"
                            "compiler=fixture\nqualification=host-and-aarch64-diagnostics-only\n"
                            "pinned_kernel_replay=not-run-kernel-unavailable\n").encode(),
@@ -1142,6 +1142,41 @@ class Profile14CompressionTests(unittest.TestCase):
                             self.assertEqual(result.stderr.strip(),
                                              "Profile 14 artifact refused: invalid local ZIP64 sizes")
 
+
+
+    def test_declared_size_exceeds_decoded_member_size(self):
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            raw, names = fixture(method)
+            control = self.run_cli(raw)
+            self.assertEqual(control.returncode, 0, control.stderr)
+            self.assertEqual(control.stderr, "")
+            for name in names:
+                with self.subTest(method=method, name=name):
+                    is_image = name == names[0]
+                    original = fixture(method, image_size=2 * 1024 * 1024 - 1)[0] if is_image else raw
+                    data = bytearray(original)
+                    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                        item = archive.getinfo(name)
+                        position = archive.start_dir
+                        for entry in archive.infolist():
+                            if entry.filename == name:
+                                break
+                            nl, el, cl = struct.unpack_from("<HHH", data, position + 28)
+                            position += 46 + nl + el + cl
+                        self.assertEqual(data[position:position + 4], b"PK\x01\x02")
+                        expected = archive.read(name)
+                        declared = item.file_size + 1
+                        struct.pack_into("<I", data, item.header_offset + 22, declared)
+                        struct.pack_into("<I", data, position + 24, declared)
+                    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                        self.assertEqual(archive.getinfo(name).file_size, declared)
+                        self.assertEqual(archive.read(name), expected)
+                    result = self.run_cli(data)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    diagnostic = ("wrong decoded image size" if is_image
+                                  else "ZIP decoded member size mismatch: " + name)
+                    self.assertEqual(result.stderr.strip(), "Profile 14 artifact refused: " + diagnostic)
 
 if __name__ == "__main__":
     unittest.main()
