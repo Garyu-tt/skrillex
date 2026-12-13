@@ -200,11 +200,52 @@ static void check_coalescing_and_reenable(void) {
     expect_no_vector(&fixture);
 }
 
+static void check_full_vector_bank_drain(void) {
+    Fixture fixture = {0};
+    map_enabled(&fixture);
+    /* Queue every supported vector in a non-priority order. */
+    for (unsigned n = 0; n < 240; ++n)
+        assert(skr_x64_lapic_raise(&fixture.lapic, 16 + (n * 37) % 240));
+    uint32_t pending[8] = {UINT32_C(0xffff0000), UINT32_MAX, UINT32_MAX,
+        UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX};
+    for (unsigned vector = 255; vector >= 16; --vector) {
+        unsigned bank = vector / 32;
+        uint32_t bit = UINT32_C(1) << (vector % 32);
+        expect_vector(&fixture, vector);
+        if (vector > 16) assert(!skr_x64_lapic_accept(&fixture.lapic, vector - 1));
+        for (unsigned word = 0; word < 8; ++word)
+            assert(read_register(&fixture, SKR_X64_LAPIC_IRR + 16 * word) == pending[word]);
+        assert(skr_x64_lapic_accept(&fixture.lapic, vector));
+        pending[bank] &= ~bit;
+        assert(read_register(&fixture, SKR_X64_LAPIC_PPR) == (vector & 0xf0));
+        expect_no_vector(&fixture);
+        for (unsigned word = 0; word < 8; ++word) {
+            assert(read_register(&fixture, SKR_X64_LAPIC_IRR + 16 * word) == pending[word]);
+            assert(read_register(&fixture, SKR_X64_LAPIC_ISR + 16 * word) == (word == bank ? bit : 0));
+            assert(read_register(&fixture, SKR_X64_LAPIC_TMR + 16 * word) == 0);
+        }
+        write_register(&fixture, SKR_X64_LAPIC_EOI, 0);
+        assert(read_register(&fixture, SKR_X64_LAPIC_PPR) == 0);
+        for (unsigned word = 0; word < 8; ++word)
+            assert(read_register(&fixture, SKR_X64_LAPIC_ISR + 16 * word) == 0);
+    }
+    expect_no_vector(&fixture);
+    /* Reuse the lowest and highest vectors after draining every bank. */
+    assert(skr_x64_lapic_raise(&fixture.lapic, 16));
+    assert(skr_x64_lapic_raise(&fixture.lapic, 255));
+    assert(skr_x64_lapic_accept(&fixture.lapic, 255));
+    write_register(&fixture, SKR_X64_LAPIC_EOI, 0);
+    assert(skr_x64_lapic_accept(&fixture.lapic, 16));
+    write_register(&fixture, SKR_X64_LAPIC_EOI, 0);
+    expect_no_vector(&fixture);
+}
+
 int main(void) {
     check_map_and_reset();
     check_mmio_contract();
     check_priority_and_nested_service();
     check_coalescing_and_reenable();
+    check_full_vector_bank_drain();
     puts("AMD64 xAPIC MMIO, interrupt priority, coalescing and EOI: PASS");
     return 0;
 }
