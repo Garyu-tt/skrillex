@@ -208,6 +208,21 @@ class BitwiseTests(unittest.TestCase):
             with self.subTest(graph=bad), self.assertRaises(RewriteError):
                 parse_graph(bad)
 
+    def test_json_decoder_rejects_float_tokens(self):
+        tokens = ("0.0", "-0.0", "1.0", "1e0", "1E+0", "1e309", "-1e309", "1e-9999")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "input.json"
+            for token in tokens:
+                for envelope in ("{}", '{{"output":{}}}', '{{"proof":{{"rows":{}}}}}', '[{}]'):
+                    with self.subTest(token=token, envelope=envelope):
+                        path.write_text(envelope.format(token), encoding="utf-8")
+                        with self.assertRaisesRegex(RewriteError, "floating-point JSON"):
+                            read_json(path)
+            for value in (0, 1, -1, 2**64-1, "1e309", {"proof": {"rows": 8}}):
+                with self.subTest(value=value):
+                    path.write_text(json.dumps(value), encoding="utf-8")
+                    self.assertEqual(read_json(path), value)
+
     def test_cli_malformed_and_verified(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "graph.json"
