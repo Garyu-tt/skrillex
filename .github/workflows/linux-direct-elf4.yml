@@ -13,6 +13,13 @@ on:
       - 'tests/linux_direct_cache_mmu_regression.c'
       - 'tests/test_linux_direct_progress_source.py'
       - 'tests/test_linux_direct_cache_mmu_source.py'
+      - 'tests/check_linux_direct_native_replay.sh'
+      - 'tests/check_linux_direct_native_runtime_contracts.sh'
+      - 'tests/linux_direct_native_replay_arena.c'
+      - 'tests/linux_direct_native_report_regression.c'
+      - 'tests/test_linux_direct_native_runtime_source.py'
+      - 'tests/test_pinned_initramfs.py'
+      - 'tests/x64_native_borrowed_config.h'
       - 'tests/x64_paged_regression.c'
       - 'tests/x64_native_fixed_cache*'
       - 'tests/check_x64_native_fixed_cache.sh'
@@ -31,6 +38,13 @@ on:
       - 'tests/linux_direct_cache_mmu_regression.c'
       - 'tests/test_linux_direct_progress_source.py'
       - 'tests/test_linux_direct_cache_mmu_source.py'
+      - 'tests/check_linux_direct_native_replay.sh'
+      - 'tests/check_linux_direct_native_runtime_contracts.sh'
+      - 'tests/linux_direct_native_replay_arena.c'
+      - 'tests/linux_direct_native_report_regression.c'
+      - 'tests/test_linux_direct_native_runtime_source.py'
+      - 'tests/test_pinned_initramfs.py'
+      - 'tests/x64_native_borrowed_config.h'
       - 'tests/x64_paged_regression.c'
       - 'tests/x64_native_fixed_cache*'
       - 'tests/check_x64_native_fixed_cache.sh'
@@ -59,6 +73,9 @@ jobs:
             libc6-dev-arm64-cross qemu-user
           test "$(aarch64-linux-gnu-gcc -dumpfullversion | cut -d. -f1)" = 15
           aarch64-linux-gnu-ld --version | head -1 | grep -F '2.46'
+
+      - name: Check Profile 15 native runtime compile contracts
+        run: make check-linux-direct-native-runtime-contracts
 
       - name: Build and inspect every 2 MiB runtime
         shell: bash
@@ -137,12 +154,21 @@ jobs:
             tools/exoboot/linux_direct_runtime.ld
 
       - name: Qualify opt-in fixed native cache
+        shell: bash
         run: |
+          set -euo pipefail
           sh tests/check_x64_native_fixed_cache.sh
           sh tools/exoboot/build_linux_direct_runtime.sh build/linux-direct-runtime-native-fixed-cache cache-native-fixed
-          test "$(stat -c %s build/linux-direct-runtime-native-fixed-cache/linux-direct-elf4-native-fixed-cache.bin)" -eq 2097152
-          test "$(sha256sum build/linux-direct-runtime-native-fixed-cache/linux-direct-elf4-native-fixed-cache.bin | cut -d ' ' -f1)" = \
+          fixed_dir=build/linux-direct-runtime-native-fixed-cache
+          fixed_raw="$fixed_dir/linux-direct-elf4-native-fixed-cache.bin"
+          fixed_receipt="$fixed_dir/SHA256SUMS.linux-direct-elf4-native-fixed-cache.txt"
+          test "$(stat -c %s "$fixed_raw")" -eq 2097152
+          fixed_sha=$(sha256sum "$fixed_raw")
+          fixed_sha=${fixed_sha%% *}
+          test "$fixed_sha" = \
             e6ea461eec4d78ca1ed28bc595e6c9141cf415bd9a17d95ee44b125865a01bb4
+          printf '%s\n' 'variant cache-native-fixed' 'image-bytes 2097152' \
+            "image-sha256 $fixed_sha" | cmp - "$fixed_receipt"
 
       - name: Run report, CRC, input ABI and reference-only regressions
         shell: bash
