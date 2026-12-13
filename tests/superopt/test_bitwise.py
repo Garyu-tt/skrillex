@@ -41,6 +41,34 @@ class BitwiseTests(unittest.TestCase):
         self.assertEqual(truth_table(shared), 0)
         self.assertEqual(direct_instruction_count(shared), 2)
 
+    def test_two_operation_dags_against_packed_truth_and_reachability_oracles(self):
+        from itertools import product
+        from operator import and_, or_, xor
+
+        operations = {"IAND": and_, "IOR": or_, "IXOR": xor}
+        # Each bit of a packed byte represents one of the eight input rows.
+        # Include repeated operands, unused nodes and every possible output.
+        leaves = (("INPUT", "x"), ("INPUT", "y"), ("INPUT", "z"))
+        masks = [0xAA, 0xCC, 0xF0]
+        cases = 0
+        for op1, a, b in product(operations, range(3), range(3)):
+            first = operations[op1](masks[a], masks[b])
+            values = masks + [first]
+            for op2, c, d in product(operations, range(4), range(4)):
+                nodes = leaves + ((op1, a, b), (op2, c, d))
+                packed = values + [operations[op2](values[c], values[d])]
+                for output in range(5):
+                    with self.subTest(nodes=nodes, output=output):
+                        parsed = parse_graph(graph(["x", "y", "z"], *nodes, output=output))
+                        # In a two-operation DAG, node 3 is reachable only
+                        # directly or as an operand of reachable node 4.
+                        expected_cost = int(output == 4) + int(
+                            output == 3 or (output == 4 and 3 in (c, d)))
+                        self.assertEqual(truth_table(parsed), packed[output])
+                        self.assertEqual(direct_instruction_count(parsed), expected_cost)
+                    cases += 1
+        self.assertEqual(cases, 6480)
+
     def test_model_training_is_deterministic(self):
         examples = candidate_graphs(("x", "y", "z"))
         self.assertLess(len(examples), 3 * 3 * 2 * 256 + 5)
