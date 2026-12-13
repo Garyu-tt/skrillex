@@ -82,6 +82,20 @@ def check_end_record_disks(stream, member_count):
         require(counts == (member_count, member_count), "ZIP end record member count mismatch")
 
 
+def check_local_extra_framing(stream, header):
+    name_length, extra_length = struct.unpack_from("<HH", header, 26)
+    stream.seek(name_length, 1)
+    extra = stream.read(extra_length)
+    require(len(extra) == extra_length, "invalid local ZIP extra field")
+    offset = 0
+    while offset < len(extra):
+        require(len(extra) - offset >= 4, "invalid local ZIP extra field")
+        _, length = struct.unpack_from("<HH", extra, offset)
+        offset += 4
+        require(length <= len(extra) - offset, "invalid local ZIP extra field")
+        offset += length
+
+
 def check_data_descriptor(stream, item, header, boundary):
     # Bit 3 makes the descriptor authoritative for CRC and sizes, not the
     # placeholders in the local header. Accept signed and unsigned layouts.
@@ -138,6 +152,10 @@ def verify(path, archive_sha, source, run, attempt):
                         "ZIP compression method mismatch")
                 require(struct.unpack_from("<H", header, 6)[0] == item.flag_bits,
                         "ZIP flags mismatch")
+                # The ZIP64 size path below already validates extra framing.
+                # Ordinary and streaming entries must not bypass that check.
+                if item.flag_bits & 8 or 0xffffffff not in struct.unpack_from("<II", header, 18):
+                    check_local_extra_framing(stream, header)
                 # Streaming entries use a descriptor rather than local placeholders.
                 if item.flag_bits & 8:
                     check_data_descriptor(stream, item, header, boundaries[item.header_offset])
