@@ -35,7 +35,7 @@ def inventory():
         path = Path(name)
         if path.is_absolute() or ".." in path.parts:
             raise ValueError("unexpected dependency " + name)
-        run("git", "ls-files", "--error-unmatch", name)
+        run("git", "--no-replace-objects", "ls-files", "--error-unmatch", name)
         data = path.read_bytes()
         lines = data.decode("utf-8", "replace").splitlines()
         # Match actual comment headers rather than source string literals.
@@ -46,7 +46,7 @@ def inventory():
         # Preserve the raw author from each historical commit, not a mutable
         # mailmap alias. Pin output encoding and frame fields with NUL: Unicode
         # line separators are valid in author names and are not record breaks.
-        raw_history = subprocess.check_output(["git", "log", "--follow", "-z",
+        raw_history = subprocess.check_output(["git", "--no-replace-objects", "log", "--follow", "-z",
                                                "--encoding=UTF-8", "--format=%H%x00%an", "--", name])
         fields = raw_history.decode("utf-8").split("\0")
         if fields[-1] != "" or len(fields) % 2 != 1:
@@ -57,7 +57,7 @@ def inventory():
                         "authors":sorted({author for _, author in history}),
                         "oldest_visible_commit":history[-1][0] if history else None,
                         "review":"unverified"})
-    return {"revision":run("git","rev-parse","HEAD").strip(),"files":records,
+    return {"revision":run("git","--no-replace-objects","rev-parse","HEAD").strip(),"files":records,
             "scope":"X64_TEST local source/header closure; excludes system libraries, generated inputs and release-specific link dependencies",
             "warning":"Git authors and SPDX headers do not prove rights."}
 
