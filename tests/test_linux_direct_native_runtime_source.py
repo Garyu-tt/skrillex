@@ -1,5 +1,9 @@
 """Source policy for the isolated profile15 bare-metal native runtime."""
 from pathlib import Path
+import os
+import shutil
+import subprocess
+import tempfile
 import unittest
 
 
@@ -197,6 +201,99 @@ class LinuxDirectNativeRuntimeSourceTest(unittest.TestCase):
                             self.assertEqual(flags.count(str(root / "source" / source)),
                                              int(native), flags)
                         self.assertFalse(any("unexpected-" in flag for flag in flags))
+
+
+    @unittest.skipUnless(os.name == "posix" and shutil.which("sh")
+                         and shutil.which("grep"), "requires POSIX shell")
+    def test_native_builder_rejects_inspection_tool_failures(self):
+        # Execute the actual checked-in inspection section, not a reimplementation.
+        start = self.script.index('undefined=$("$nm"')
+        end = self.script.index('"$objcopy"', start)
+        inspection = self.script[start:end]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            nm = root / "nm"
+            nm.write_text("""#!/bin/sh
+case "$1" in
+-u) [ "$MODE" != nm_u_error ] || exit 7
+    if [ "$MODE" = undefined ]; then echo ' U foo'; fi ;;
+-a) case "$MODE" in
+      allocator) echo '0 T malloc';;
+      optimizer) echo '0 T skr_usir_fold_constants';;
+      similar) echo '0 T free_other';;
+      nm_a_error) exit 7;;
+      nm_a_partial) echo '0 T allowed'; exit 7;;
+    esac ;;
+-n) case "$MODE" in
+      missing_entry) echo '1 T _start';;
+      nm_n_error) echo '0 T _start'; exit 7;;
+      *) echo '0 T _start';;
+    esac ;;
+esac
+""", encoding="ascii")
+            readelf = root / "readelf"
+            readelf.write_text("""#!/bin/sh
+case "$MODE" in
+  relocation) echo 'R_AARCH64_ABS64';;
+  readelf_error) exit 8;;
+  readelf_partial) echo 'There are no relocations'; exit 8;;
+esac
+""", encoding="ascii")
+            for tool in (nm, readelf):
+                tool.chmod(0o700)
+            for mode in ("good", "similar", "undefined", "allocator",
+                         "optimizer", "missing_entry", "relocation",
+                         "nm_u_error", "nm_a_error", "nm_a_partial",
+                         "nm_n_error", "readelf_error", "readelf_partial"):
+                with self.subTest(mode=mode):
+                    env = {**os.environ, "MODE": mode, "nm": str(nm),
+                           "readelf": str(readelf), "out": directory,
+                           "image": "sample"}
+                    result = subprocess.run(
+                        ["sh", "-ec", inspection + "\necho INSPECTION_OK"],
+                        env=env, capture_output=True, text=True, timeout=10,
+                    )
+                    if mode in ("good", "similar"):
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertIn("INSPECTION_OK", result.stdout)
+                    else:
+                        self.assertNotEqual(result.returncode, 0, result.stdout)
+                        self.assertNotIn("INSPECTION_OK", result.stdout)
+
+
+    def test_fixed_cache_flag_comes_only_from_explicit_variant(self):
+        if "cache-native|cache-native-fixed)" not in self.script:
+            self.skipTest("this builder has no fixed-cache variant")
+        with tempfile.TemporaryDirectory() as path:
+            directory = Path(path)
+            compiler = directory / "fake-cc"
+            compiler.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\nexit 99\n')
+            compiler.chmod(0o700)
+            env = {**os.environ, "CC": str(compiler), "CPPFLAGS": "",
+                   "fixed_cache_define": "-DSKR_X64_NATIVE_FIXED_CACHE=1"}
+            for variant, name, fixed in (
+                ("standard", "linux-direct-elf4", False),
+                ("progress", "linux-direct-elf4-progress", False),
+                ("cache-mmu", "linux-direct-elf4-cache-v3", False),
+                ("cache-native", "linux-direct-elf4-native-v4", False),
+                ("cache-native-fixed", "linux-direct-elf4-native-fixed-cache", True),
+            ):
+                with self.subTest(variant=variant):
+                    out = directory / variant
+                    result = subprocess.run(
+                        ["sh", str(ROOT / "tools/exoboot/build_linux_direct_runtime.sh"),
+                         str(out), variant],
+                        env=env, capture_output=True, text=True, check=False,
+                    )
+                    self.assertEqual(result.returncode, 99, result.stderr)
+                    flags = result.stdout.splitlines()
+                    self.assertEqual("-DSKR_X64_NATIVE_FIXED_CACHE=1" in flags, fixed)
+                    self.assertIn(str(out / (name + ".elf")), flags)
+                    self.assertEqual("-DSKR_LINUX_DIRECT_PROGRESS=1" in flags,
+                                     variant != "standard")
+                    self.assertEqual("-DSKR_LINUX_DIRECT_CACHE_MMU=1" in flags,
+                                     variant in ("cache-mmu", "cache-native",
+                                                 "cache-native-fixed"))
 
 
 if __name__ == "__main__":
