@@ -254,6 +254,11 @@ def verify(path, archive_sha, source, run, attempt):
             for item in archive.infolist():
                 # An Actions artifact is one ZIP, not a split archive.
                 require(item.volume == 0, "ZIP member starts on a nonzero disk")
+                # Only methods with an explicit exact-stream validation path are supported.
+                # A newer Python zipfile must not silently broaden the artifact profile.
+                require(item.compress_type in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED,
+                                               zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA),
+                        "unsupported ZIP compression method")
                 # STORED members are uncompressed; zipfile can truncate reads to file_size.
                 require(item.compress_type != zipfile.ZIP_STORED or item.compress_size == item.file_size,
                         "ZIP STORED size mismatch")
