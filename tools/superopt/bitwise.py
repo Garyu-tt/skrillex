@@ -63,18 +63,18 @@ class Graph:
 
 def parse_graph(raw: object) -> Graph:
     graph = _object(raw, {"format", "inputs", "nodes", "output"}, "graph")
-    if graph["format"] != GRAPH_FORMAT:
+    if type(graph["format"]) is not str or graph["format"] != GRAPH_FORMAT:
         raise RewriteError("unknown graph format")
     inputs = graph["inputs"]
     if (not isinstance(inputs, list) or len(inputs) > 3 or
-            any(not isinstance(name, str) or not IDENTIFIER.fullmatch(name)
+            any(type(name) is not str or not IDENTIFIER.fullmatch(name)
                 for name in inputs) or len(set(inputs)) != len(inputs)):
         raise RewriteError("graph inputs must contain at most three unique identifiers")
     nodes = graph["nodes"]
     if not isinstance(nodes, list) or not 1 <= len(nodes) <= MAX_NODES:
         raise RewriteError(f"graph must contain 1 to {MAX_NODES} nodes")
     for index, node in enumerate(nodes):
-        if not isinstance(node, list) or not node or not isinstance(node[0], str):
+        if not isinstance(node, list) or not node or type(node[0]) is not str:
             raise RewriteError(f"node {index} must be an opcode followed by operands")
         op = node[0]
         if (op == "INPUT" and len(node) == 2 and
