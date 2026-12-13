@@ -176,6 +176,8 @@ def certify_x64_source(x86_bytes: bytes, guest_pc: int,
 
 
 def validate_x64_deferred(raw: object, source_size: int) -> dict[str, Any]:
+    if type(source_size) is not int or not 1 <= source_size <= SOURCE_BYTE_LIMIT:
+        raise SourceCertificateError("deferred source size is invalid")
     if type(raw) is not dict or set(raw) != _DEFERRED_FIELDS:
         raise SourceCertificateError("deferred source result has unknown fields")
     if (raw["format"] != SOURCE_CERTIFICATE_FORMAT or
