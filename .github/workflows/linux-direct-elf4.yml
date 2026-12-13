@@ -10,6 +10,7 @@ on:
       - 'source/**'
       - 'tests/linux_direct_report_regression.c'
       - 'tests/x64_paged_regression.c'
+      - 'tests/test_profile14_artifact.py'
       - 'tools/exoboot/**'
       - 'tools/linux/**'
       - 'docs/linux-direct-elf4.md'
@@ -22,6 +23,7 @@ on:
       - 'source/**'
       - 'tests/linux_direct_report_regression.c'
       - 'tests/x64_paged_regression.c'
+      - 'tests/test_profile14_artifact.py'
       - 'tools/exoboot/**'
       - 'tools/linux/**'
   workflow_dispatch:
@@ -37,6 +39,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+
+      - name: Run profile-14 artifact verifier regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -c 'import lzma'
+          python3 tests/test_profile14_artifact.py
+          python3 -O tests/test_profile14_artifact.py
 
       - name: Install AArch64 build and user-emulation tools
         run: |
