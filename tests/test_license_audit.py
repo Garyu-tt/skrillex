@@ -190,5 +190,42 @@ class LicenseAudit(unittest.TestCase):
             self.assertEqual(inventory(original), expected)
 
 
+    def test_author_encoding_is_independent_of_git_log_config(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, env=env)
+
+            def inventory(ref):
+                return json.loads(subprocess.check_output(
+                    [sys.executable, str(AUDIT), "--ref", ref], cwd=root, env=env))
+
+            git("init", "-q")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "commit.gpgsign", "false")
+            git("config", "user.name", "\u00c9lodie")
+            (root / "source.txt").write_text("SPDX-License-Identifier: MIT\n", encoding="utf-8")
+            git("add", "--", "source.txt")
+            git("commit", "-qm", "original")
+            original = git("rev-parse", "HEAD").decode().strip()
+            expected = inventory(original)
+            self.assertEqual(expected["files"][0]["git_authors"],
+                             ["\u00c9lodie <fixture@example.invalid>"])
+            for encoding, codec in (("ISO-8859-1", "latin-1"), ("UTF-8", "utf-8")):
+                with self.subTest(encoding=encoding):
+                    git("config", "i18n.logOutputEncoding", encoding)
+                    try:
+                        # Positive control: Git really honors this output setting.
+                        self.assertEqual(git("log", "-1", "--format=%an <%ae>", original),
+                                         "\u00c9lodie <fixture@example.invalid>\n".encode(codec))
+                        self.assertEqual(inventory(original), expected)
+                    finally:
+                        git("config", "--unset", "i18n.logOutputEncoding")
+            self.assertEqual(inventory(original), expected)
+
+
 if __name__ == "__main__":
     unittest.main()
