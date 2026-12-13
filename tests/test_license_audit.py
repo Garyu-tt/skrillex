@@ -227,5 +227,48 @@ class LicenseAudit(unittest.TestCase):
             self.assertEqual(inventory(original), expected)
 
 
+    def test_shallow_history_cannot_masquerade_as_complete_inventory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "original"
+            root.mkdir()
+            shallow = Path(directory) / "shallow"
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+
+            def git(cwd, *args):
+                return subprocess.check_output(["git", *args], cwd=cwd, env=env).decode().strip()
+
+            def inventory(cwd):
+                return subprocess.run([sys.executable, str(AUDIT)], cwd=cwd, env=env,
+                                      capture_output=True)
+
+            git(root, "init", "-q")
+            git(root, "config", "user.email", "fixture@example.invalid")
+            git(root, "config", "commit.gpgsign", "false")
+            git(root, "config", "user.name", "Original")
+            (root / "source.txt").write_text("SPDX-License-Identifier: MIT\n", encoding="utf-8")
+            git(root, "add", "--", "source.txt")
+            git(root, "commit", "-qm", "original")
+            git(root, "config", "user.name", "Editor")
+            (root / "source.txt").write_text("SPDX-License-Identifier: MIT\nedit\n", encoding="utf-8")
+            git(root, "commit", "-qam", "edit")
+            full = inventory(root)
+            self.assertEqual(full.returncode, 0, full.stderr)
+            expected = json.loads(full.stdout)
+            self.assertEqual(expected["files"][0]["git_authors"],
+                             ["Editor <fixture@example.invalid>", "Original <fixture@example.invalid>"])
+            git(root, "clone", "-q", "--depth=1", root.as_uri(), str(shallow))
+            self.assertEqual(git(shallow, "rev-parse", "--is-shallow-repository"), "true")
+            self.assertEqual(git(shallow, "rev-parse", "HEAD"), expected["revision"])
+            refused = inventory(shallow)
+            self.assertEqual(refused.returncode, 2, refused.stderr)
+            self.assertEqual(refused.stdout, b"")
+            self.assertIn(b"shallow repository", refused.stderr)
+            git(shallow, "fetch", "-q", "--unshallow")
+            restored = inventory(shallow)
+            self.assertEqual(restored.returncode, 0, restored.stderr)
+            self.assertEqual(json.loads(restored.stdout), expected)
+
+
 if __name__ == "__main__":
     unittest.main()
