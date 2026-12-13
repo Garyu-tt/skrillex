@@ -8,6 +8,13 @@ import zipfile
 import zlib
 from pathlib import Path
 
+try:
+    from lzma import LZMAError
+except ImportError:
+    LZMA_ERRORS = ()
+else:
+    LZMA_ERRORS = (LZMAError,)
+
 MEMBERS = (
     "linux-direct-elf4.bin",
     "linux-direct-elf4.elf",
@@ -73,7 +80,7 @@ def main():
     args = parser.parse_args()
     try:
         outcome = verify(args.archive, args.archive_sha, args.source, args.run, args.attempt)
-    except (OSError, ValueError, RuntimeError, zipfile.BadZipFile, EOFError, NotImplementedError, zlib.error) as error:
+    except (OSError, ValueError, RuntimeError, zipfile.BadZipFile, EOFError, NotImplementedError, zlib.error) + LZMA_ERRORS as error:
         print(f"Profile 14 artifact refused: {error}", file=sys.stderr)
         return 2
     print("Artifact integrity and recorded provenance verified; " + outcome)
