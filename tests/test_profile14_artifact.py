@@ -331,5 +331,46 @@ class Profile14CompressionTests(unittest.TestCase):
                     self.assertNotIn("Traceback", result.stderr)
 
 
+    def test_reject_nonzero_end_record_disk_fields(self):
+        from unittest.mock import patch
+
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            for use_zip64 in (False, True):
+                # Lower the writer threshold to exercise real ZIP64 end records
+                # without allocating gigabytes. The CLI runs unmodified.
+                with patch.object(zipfile, "ZIP64_LIMIT", 1 if use_zip64 else zipfile.ZIP64_LIMIT):
+                    raw, names = fixture(method)
+                for comment in (b"", b"synthetic archive comment"):
+                    with self.subTest(method=method, zip64=use_zip64, comment=comment):
+                        original = raw[:-2] + struct.pack("<H", len(comment)) + comment
+                        end = len(original) - len(comment) - 22
+                        self.assertEqual(original[end:end + 4], b"PK\x05\x06")
+                        control = self.run_cli(original)
+                        self.assertEqual(control.returncode, 0, control.stderr)
+                        self.assertEqual(control.stderr, "")
+                        with zipfile.ZipFile(io.BytesIO(original)) as archive:
+                            members = {name: archive.read(name) for name in names}
+                        fields = [(end + 4, "<H", 1), (end + 6, "<H", 1)]
+                        if use_zip64:
+                            locator, record = end - 20, end - 76
+                            self.assertEqual(original[locator:locator + 4], b"PK\x06\x07")
+                            self.assertEqual(original[record:record + 4], b"PK\x06\x06")
+                            fields += [(record + 16, "<I", 1), (record + 20, "<I", 1),
+                                       (locator + 16, "<I", 0)]
+                        for offset, fmt, wrong in fields:
+                            with self.subTest(offset=offset):
+                                damaged = bytearray(original)
+                                self.assertNotEqual(struct.unpack_from(fmt, damaged, offset)[0], wrong)
+                                struct.pack_into(fmt, damaged, offset, wrong)
+                                # CPython reads identical payloads despite the split-disk claim.
+                                with zipfile.ZipFile(io.BytesIO(damaged)) as archive:
+                                    self.assertEqual({name: archive.read(name) for name in names}, members)
+                                result = self.run_cli(damaged)
+                                self.assertEqual(result.returncode, 2, result.stderr)
+                                self.assertEqual(result.stdout, "")
+                                self.assertIn("ZIP end record disk mismatch", result.stderr)
+                                self.assertNotIn("Traceback", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
