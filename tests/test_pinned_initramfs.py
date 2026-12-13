@@ -1,6 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import gzip
 import hashlib
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -29,6 +33,41 @@ class PinnedInitramfsTests(unittest.TestCase):
         init = smoke.make_init()
         self.assertEqual(gzip.decompress(smoke.make_initramfs(init)),
                          smoke.make_archive(init))
+
+
+    def test_cli_output_aliases_rejected_without_writes(self):
+        for pinned in (False, True):
+            for kind in ("same", "hardlink", "symlink"):
+                with self.subTest(pinned=pinned, kind=kind), tempfile.TemporaryDirectory() as directory:
+                    output = Path(directory) / "archive"
+                    output.write_bytes(b"keep original")
+                    elf = Path(directory) / "init"
+                    if kind == "same":
+                        elf = output
+                    elif kind == "hardlink":
+                        elf.hardlink_to(output)
+                    else:
+                        elf.symlink_to(output)
+                    args = [sys.executable, str(smoke.__file__), str(output), "--init-elf", str(elf)]
+                    if pinned:
+                        args.append("--pinned-profile14")
+                    result = subprocess.run(args, capture_output=True)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn(b"must be different files", result.stderr)
+                    self.assertEqual(output.read_bytes(), b"keep original")
+                    self.assertEqual(elf.read_bytes(), b"keep original")
+
+    def test_cli_distinct_outputs(self):
+        for pinned in (False, True):
+            with self.subTest(pinned=pinned), tempfile.TemporaryDirectory() as directory:
+                output = Path(directory) / "archive"
+                elf = Path(directory) / "init"
+                args = [sys.executable, str(smoke.__file__), str(output), "--init-elf", str(elf)]
+                if pinned:
+                    args.append("--pinned-profile14")
+                subprocess.run(args, check=True, capture_output=True)
+                self.assertEqual(elf.read_bytes(), smoke.make_init())
+                self.assertEqual(gzip.decompress(output.read_bytes()), smoke.make_archive(elf.read_bytes()))
 
 
 if __name__ == "__main__":
