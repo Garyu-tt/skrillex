@@ -995,6 +995,80 @@ static void verify_paged_memory_or_immediate(SkrX64RunMode mode) {
     usir_program_free(&program);
 }
 
+static void verify_system_memory_and_dword_imm32(SkrX64RunMode mode) {
+    const uint8_t code[] = {0x41, 0x81, 0x66, 0x30, 0x7f, 0xff, 0xff, 0xff};
+    const uint64_t leaf = DATA_PA0 | PTE_PRESENT | PTE_WRITE | PTE_NX;
+    const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF |
+                           UINT64_C(0x400);
+    const size_t slot = 0x30;
+    Fixture fixture;
+    init_fixture(&fixture);
+    memcpy(fixture.code[0], code, sizeof code);
+    SkrX64Lapic lapic = {0};
+    assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+    const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+    const SkrX64SystemState initial = {
+        .registers = {[0] = 0x1234, [6] = DATA_VA + 0x100, [14] = DATA_VA, [4] = DATA_VA + PAGE},
+        .rip = CODE_VA, .rflags = fixed | UINT64_C(0x8d5), .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
+    };
+    memset(fixture.data[0], 0x5a, PAGE);
+    const uint8_t cases[][4] = {{0x80, 0, 0, 0x80}, {0x80, 0, 0, 0}, {0x81, 0x80, 0x12, 0x34}};
+    const uint64_t flags[] = {0x84, 0x44, 0};
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        uint8_t expected[PAGE];
+        memcpy(fixture.data[0] + slot, cases[i], sizeof cases[i]);
+        memcpy(expected, fixture.data[0], sizeof expected);
+        SkrX64SystemState state = initial;
+        SkrX64RunResult result;
+        put_entry(&fixture, 3, DATA_VA, leaf & ~PTE_WRITE);
+        assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                                  sizeof code, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+        assert(!result.instructions && state.rip == CODE_VA && state.cr2 == DATA_VA + slot);
+        assert(result.mmu.page_fault_error == (SKR_X64_MMU_PF_WRITE | SKR_X64_MMU_PF_PRESENT));
+        assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
+        assert(state.rflags == initial.rflags && state.defined_flags == initial.defined_flags);
+        assert(!memcmp(fixture.data[0], expected, sizeof expected));
+
+        put_entry(&fixture, 3, DATA_VA, leaf);
+        expected[slot] &= 0x7f;
+        assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                                  sizeof code, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == CODE_VA + sizeof code);
+        assert(result.memory_address == DATA_VA + slot && result.memory_width == 4);
+        assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
+        assert((state.rflags & ~UINT64_C(0x10)) == (fixed | flags[i]));
+        assert(state.defined_flags == (SKR_X64_SYSTEM_DEFINED_FLAGS & ~(uint64_t)CMP_AF));
+        assert(!memcmp(fixture.data[0], expected, sizeof expected));
+        assert(get_entry(&fixture, 3, DATA_VA) == (leaf | PTE_ACCESSED | PTE_DIRTY));
+        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+    }
+
+    unsigned device_calls = 0;
+    assert(skr_machine_map_mmio(&fixture.machine, MMIO_PA, PAGE,
+               SKR_MACHINE_READ | SKR_MACHINE_WRITE, &device_calls,
+               observed_read, observed_write) == SKR_MACHINE_OK);
+    put_entry(&fixture, 3, DATA_VA, MMIO_PA | PTE_PRESENT | PTE_WRITE | PTE_NX);
+    uint8_t page_before[PAGE];
+    memcpy(page_before, fixture.data[0], sizeof page_before);
+    SkrX64SystemState state = initial;
+    SkrX64RunResult result;
+    assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+            sizeof code, &state, 1, mode, &result) == SKR_X64_RUN_MEMORY_FAULT);
+    assert(result.memory_status == SKR_MACHINE_NOT_RAM && !device_calls &&
+           !result.mmio_accesses && !result.instructions);
+    assert(state.rip == initial.rip && state.rflags == initial.rflags &&
+           state.defined_flags == initial.defined_flags);
+    assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
+    assert(!memcmp(fixture.data[0], page_before, sizeof page_before));
+
+    UsirProgram program;
+    usir_program_init(&program);
+    SkrX64LiftResult lift;
+    assert(skr_x64_lift_block(code, sizeof code, CODE_VA, &program, &lift) == USIR_STATUS_UNSUPPORTED);
+    assert(!lift.needs_more && !lift.instruction_count && !program.instruction_count);
+    usir_program_free(&program);
+}
+
 static void verify_system_locked_memory_and_byte(SkrX64RunMode mode) {
     const uint64_t linux_rip = UINT64_C(0xffffffff837e83c2);
     const uint64_t first = UINT64_C(0xffffffff83782a80);
@@ -2947,6 +3021,96 @@ static void verify_system_register_bt_immediate(SkrX64RunMode mode) {
     usir_program_free(&program);
 }
 
+/* Pinned WSL decompressor 49 0f a3 f1: BT R9,RSI. */
+static void verify_system_register_bt_register_qword(SkrX64RunMode mode) {
+    const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED;
+    const uint64_t undefined = UINT64_C(0x894);
+    const struct {
+        uint8_t code[4];
+        unsigned value_reg;
+        unsigned index_reg;
+    } forms[] = {
+        {{0x49, 0x0f, 0xa3, 0xf1}, 9, 6},
+        {{0x4c, 0x0f, 0xa3, 0xd8}, 0, 11},
+        {{0x4d, 0x0f, 0xa3, 0xff}, 15, 15}
+    };
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrX64Lapic lapic = {0};
+    assert(skr_x64_lapic_map(&lapic, &fixture.machine,
+                             SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+    const SkrX64SystemConfig config = {
+        .idt = {.cs = 8, .ss = 16}, .lapic = &lapic
+    };
+    for (size_t form = 0; form < sizeof forms / sizeof forms[0]; ++form) {
+        memcpy(fixture.code[0], forms[form].code, sizeof forms[form].code);
+        for (unsigned sample = 0; sample < 128; ++sample) {
+            const uint64_t index = sample < 64 ? sample : UINT64_MAX - (sample - 64);
+            const uint64_t mask = UINT64_C(1) << (index & 63);
+            for (unsigned set = 0; set < 2; ++set) {
+                for (unsigned qual = 0; qual < 3; ++qual) {
+                    const uint64_t kept = qual == 0 ? UINT64_C(0x440) :
+                                          qual == 1 ? UINT64_C(0x400) : UINT64_C(0x40);
+                    const uint64_t defined = qual == 0 ? CMP_DF | CMP_ZF :
+                                            qual == 1 ? CMP_DF : CMP_ZF;
+                    SkrX64SystemState state = {
+                        .registers = {[4] = DATA_VA + PAGE},
+                        .rip = CODE_VA,
+                        .rflags = fixed | undefined | kept,
+                        .defined_flags = CMP_PF | CMP_AF | CMP_SF | CMP_OF | defined
+                    };
+                    state.registers[forms[form].value_reg] = set ? mask : ~mask;
+                    state.registers[forms[form].index_reg] = index;
+                    const uint64_t expected_bit =
+                        state.registers[forms[form].value_reg] >>
+                        (state.registers[forms[form].index_reg] & 63) & 1;
+                    state.rflags |= !expected_bit;
+                    uint64_t expected[16];
+                    memcpy(expected, state.registers, sizeof expected);
+                    SkrX64RunResult result;
+                    assert(skr_x64_run_system(&fixture.machine, &fixture.config,
+                                              &config, CODE_VA, 4, &state, 1,
+                                              mode, &result) ==
+                           SKR_X64_RUN_BUDGET_EXHAUSTED);
+                    assert(result.instructions == 1 && state.rip == CODE_VA + 4);
+                    assert(!memcmp(state.registers, expected, sizeof expected));
+                    assert((state.rflags & ~undefined) ==
+                           (fixed | kept | expected_bit));
+                    assert(state.defined_flags == (CMP_CF | defined));
+                    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+                }
+            }
+        }
+    }
+
+    const struct {
+        uint8_t code[5];
+        size_t length;
+    } rejected[] = {
+        {{0x0f, 0xa3, 0xf1}, 3},             /* dword BT without REX.W */
+        {{0x66, 0x0f, 0xa3, 0xf1}, 4},       /* word BT */
+        {{0xf0, 0x49, 0x0f, 0xa3, 0xf1}, 5} /* LOCK register BT */
+    };
+    for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
+        memcpy(fixture.code[0], rejected[sample].code, rejected[sample].length);
+        SkrX64SystemState state = {
+            .registers = {[4] = DATA_VA + PAGE},
+            .rip = CODE_VA,
+            .rflags = fixed,
+            .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
+        };
+        const SkrX64SystemState before = state;
+        SkrX64RunResult result;
+        assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config,
+                                  CODE_VA, rejected[sample].length, &state, 1,
+                                  mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
+        assert(!result.instructions && result.guest_pc == CODE_VA);
+        assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+        assert(state.rip == before.rip && state.rflags == before.rflags &&
+               state.defined_flags == before.defined_flags);
+    }
+}
+
 static void verify_system_memory_bit_register(SkrX64RunMode mode) {
     const uint64_t undefined = UINT64_C(0x894);
     const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED;
@@ -3247,53 +3411,6 @@ static void verify_system_btr_immediate_failures(SkrX64RunMode mode) {
 }
 
 /* Real Ubuntu decompressor 49 0f a3 f1: BT R9,RSI. */
-static void verify_system_register_bt_register(SkrX64RunMode mode) {
-    const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED;
-    const uint64_t undefined = UINT64_C(0x894);
-    const struct {
-        uint8_t code[4];
-        unsigned value_reg, index_reg;
-    } forms[] = {
-        {{0x49, 0x0f, 0xa3, 0xf1}, 9, 6},
-        {{0x4c, 0x0f, 0xa3, 0xd8}, 0, 11},
-        {{0x4d, 0x0f, 0xa3, 0xff}, 15, 15}
-    };
-    Fixture fixture;
-    init_fixture(&fixture);
-    SkrX64Lapic lapic = {0};
-    assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
-    const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
-    for (size_t form = 0; form < sizeof forms / sizeof forms[0]; ++form) {
-        memcpy(fixture.code[0], forms[form].code, 4);
-        for (unsigned i = 0; i < 128; ++i) for (unsigned seed = 0; seed < 2; ++seed) {
-            const uint64_t index = i < 64 ? i : UINT64_MAX - (i - 64);
-            const uint64_t mask = UINT64_C(1) << (index & 63);
-            SkrX64SystemState state = {
-                .registers = {[4] = DATA_VA + PAGE},
-                .rip = CODE_VA,
-                .rflags = fixed | undefined | (seed ? UINT64_C(0x400) : UINT64_C(0x40)),
-                .defined_flags = CMP_PF | CMP_AF | CMP_SF | CMP_OF | (seed ? CMP_DF : CMP_ZF)
-            };
-            state.registers[forms[form].value_reg] = seed ? mask : ~mask;
-            state.registers[forms[form].index_reg] = index;
-            const uint64_t expected_bit = (state.registers[forms[form].value_reg] >> (index & 63)) & 1;
-            state.rflags |= !expected_bit;
-            uint64_t expected[16];
-            memcpy(expected, state.registers, sizeof expected);
-            SkrX64RunResult result;
-            assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
-                                      4, &state, 1, mode, &result) ==
-                   SKR_X64_RUN_BUDGET_EXHAUSTED);
-            assert(result.instructions == 1 && state.rip == CODE_VA + 4);
-            assert(!memcmp(state.registers, expected, sizeof expected));
-            assert((state.rflags & ~undefined) ==
-                   (fixed | (seed ? UINT64_C(0x400) : UINT64_C(0x40)) | expected_bit));
-            assert(state.defined_flags == (CMP_CF | (seed ? CMP_DF : CMP_ZF)));
-            if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
-        }
-    }
-}
-
 static void verify_system_register_bts_immediate(SkrX64RunMode mode) {
     const uint64_t base = UINT64_C(0x1122334455667788);
     const uint64_t undefined = UINT64_C(0x894); /* PF/AF/SF/OF */
@@ -4820,6 +4937,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_qword_and_transaction(mode);
     verify_paged_memory_or_immediate(mode);
     verify_paged_word_register_or(mode);
+    verify_system_memory_and_dword_imm32(mode);
     verify_system_locked_memory_and_byte(mode);
     verify_paged_locked_bts_register(mode);
     verify_paged_locked_btr_register(mode);
@@ -4858,7 +4976,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_system_rotate_qword_one(mode);
     verify_system_register_shr_byte_immediate(mode);
     verify_system_register_bt_immediate(mode);
-    verify_system_register_bt_register(mode);
+    verify_system_register_bt_register_qword(mode);
     verify_system_register_bts_immediate(mode);
     verify_system_memory_bit_immediate(mode);
     verify_system_btr_immediate_failures(mode);
@@ -4921,6 +5039,7 @@ int main(void) {
         puts("AMD64 locked qword BTR, old bit and precise checked writes: PASS (AArch64)");
         puts("AMD64 locked immediate qword BTS, exact RIP-relative encoding, split RAM and MMIO refusal: PASS (AArch64)");
         puts("AMD64 GS RIP-relative dword OR, precise RAM access and MMIO refusal: PASS (AArch64)");
+        puts("AMD64 dword RAM AND imm32, exact retry and MMIO refusal: PASS (AArch64)");
         puts("AMD64 immediate qword BTR split faults and MMIO refusal: PASS (AArch64)");
         puts("AMD64 memory-source IMUL, split reads and overflow: PASS (AArch64)");
         puts("AMD64 byte register immediate XOR lanes and flag effects: PASS (AArch64)");
@@ -4962,6 +5081,7 @@ int main(void) {
         puts("AMD64 locked qword BTR, old bit and precise checked writes: PASS (USIR)");
         puts("AMD64 locked immediate qword BTS, exact RIP-relative encoding, split RAM and MMIO refusal: PASS (USIR)");
         puts("AMD64 GS RIP-relative dword OR, precise RAM access and MMIO refusal: PASS (USIR)");
+        puts("AMD64 dword RAM AND imm32, exact retry and MMIO refusal: PASS (USIR)");
         puts("AMD64 immediate qword BTR split faults and MMIO refusal: PASS (USIR)");
         puts("AMD64 memory-source IMUL, split reads and overflow: PASS (USIR)");
         puts("AMD64 byte register immediate XOR lanes and flag effects: PASS (USIR)");

@@ -2,8 +2,21 @@
 #include "skrillex/block_cache.h"
 
 #include <stdint.h>
+#ifndef SKR_BLOCK_CACHE_NO_HEAP
 #include <stdlib.h>
+#endif
 #include <string.h>
+
+#ifdef SKR_BLOCK_CACHE_NO_HEAP
+#define CACHE_MALLOC(bytes) ((void)(bytes), (void *)0)
+#define CACHE_CALLOC(count, bytes) \
+    ((void)(count), (void)(bytes), (void *)0)
+#define CACHE_FREE(memory) ((void)(memory))
+#else
+#define CACHE_MALLOC(bytes) malloc(bytes)
+#define CACHE_CALLOC(count, bytes) calloc((count), (bytes))
+#define CACHE_FREE(memory) free(memory)
+#endif
 
 typedef struct SkrBlockCacheEntry {
     uint32_t guest_architecture;
@@ -64,8 +77,8 @@ static void remove_entry(SkrBlockCache *cache, size_t index) {
     --cache->entry_count;
     memset(&cache->entries[cache->entry_count], 0,
            sizeof *cache->entries);
-    free(entry.source);
-    free(entry.payload);
+    CACHE_FREE(entry.source);
+    CACHE_FREE(entry.payload);
     if (entry.resource.release)
         entry.resource.release(entry.resource.value, entry.resource.context);
 }
@@ -86,7 +99,7 @@ SkrBlockCacheStatus skr_block_cache_init(SkrBlockCache *cache,
         return SKR_BLOCK_CACHE_INVALID_ARGUMENT;
     }
     SkrBlockCacheEntry *entries =
-        calloc(max_entries, sizeof(SkrBlockCacheEntry));
+        CACHE_CALLOC(max_entries, sizeof(SkrBlockCacheEntry));
     if (!entries) return SKR_BLOCK_CACHE_OUT_OF_MEMORY;
     SkrBlockCache initialized = {entries, 0, max_entries, 0, max_bytes};
     *cache = initialized;
@@ -101,7 +114,7 @@ void skr_block_cache_clear(SkrBlockCache *cache) {
 void skr_block_cache_destroy(SkrBlockCache *cache) {
     if (!cache) return;
     skr_block_cache_clear(cache);
-    free(cache->entries);
+    CACHE_FREE(cache->entries);
     memset(cache, 0, sizeof *cache);
 }
 
@@ -129,11 +142,11 @@ SkrBlockCacheStatus skr_block_cache_put_resource(SkrBlockCache *cache,
         return SKR_BLOCK_CACHE_ENTRY_TOO_LARGE;
     owned += retained.bytes;
 
-    uint8_t *source_copy = malloc(key->source_size);
+    uint8_t *source_copy = CACHE_MALLOC(key->source_size);
     if (!source_copy) return SKR_BLOCK_CACHE_OUT_OF_MEMORY;
-    uint8_t *payload_copy = malloc(payload_size);
+    uint8_t *payload_copy = CACHE_MALLOC(payload_size);
     if (!payload_copy) {
-        free(source_copy);
+        CACHE_FREE(source_copy);
         return SKR_BLOCK_CACHE_OUT_OF_MEMORY;
     }
     memcpy(source_copy, key->source, key->source_size);
