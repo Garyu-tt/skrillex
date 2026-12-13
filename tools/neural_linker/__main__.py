@@ -26,7 +26,8 @@ from .core import (
     train_policy,
     verify_knowledge_entry,
 )
-from .knowledge import KnowledgeError, read_store, store_lock_path, write_store
+from .knowledge import (KnowledgeError, read_store, store_checkpoint_directory,
+                        store_lock_path, write_store)
 
 
 def _summary(task: LinkTask, result, sealed: dict) -> dict:
@@ -208,6 +209,14 @@ def _reject_input_alias(output: Path, *inputs: Path) -> None:
             pass
 
 
+def _reject_checkpoint_output(output: Path, directory: Path) -> None:
+    """Do not create or replace paths in the knowledge recovery namespace."""
+    roots = (directory.resolve(), directory.parent.resolve() / directory.name)
+    targets = (output.resolve(), output.parent.resolve() / output.name)
+    if any(target.is_relative_to(root) for root in roots for target in targets):
+        raise LinkerError("generated C output targets the knowledge checkpoint directory")
+
+
 def _export_c(args: argparse.Namespace) -> dict:
     task = load_task(args.task)
     store = read_store(args.store, CONTRACTS)
@@ -219,6 +228,7 @@ def _export_c(args: argparse.Namespace) -> dict:
     output = Path(args.out)
     _reject_input_alias(output, Path(args.store), Path(args.task),
                         store_lock_path(Path(args.store)))
+    _reject_checkpoint_output(output, store_checkpoint_directory(Path(args.store)))
     _atomic_text(output, _header_text(store, task, graph))
     return {
         "task_id": task.task_id,

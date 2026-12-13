@@ -11,7 +11,8 @@ import unittest
 
 from tools.neural_linker.__main__ import _c_literal, _reject_input_alias, main
 from tools.neural_linker.core import LinkerError
-from tools.neural_linker.knowledge import read_store, store_lock_path
+from tools.neural_linker.knowledge import (read_store, store_checkpoint_directory,
+                                            store_lock_path)
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -124,6 +125,42 @@ class CliTests(unittest.TestCase):
                          "--task", str(TASK), "--out", str(header)])
             self.assertIn("SKR_NEURAL_NODE_IAND", header.read_text(encoding="utf-8"))
             self.assertEqual(lock.read_bytes(), b"\0")
+
+    def test_export_refuses_checkpoint_namespace(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            store = root / "knowledge.json"
+            store.write_bytes(COMMITTED.read_bytes())
+            original = store.read_bytes()
+            checkpoints = store_checkpoint_directory(store)
+            checkpoint = checkpoints / (read_store(store)["integrity"] + ".json")
+            (root / "sub").mkdir()
+            for existing in (False, True):
+                if existing:
+                    checkpoints.mkdir()
+                    checkpoint.write_bytes(original)
+                for output in (checkpoints, checkpoint, checkpoints / "new" / "header.h",
+                               root / "sub" / ".." / checkpoints.name / checkpoint.name):
+                    with self.subTest(existing=existing, output=output):
+                        stdout, stderr = StringIO(), StringIO()
+                        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                            with self.assertRaises(SystemExit) as refusal:
+                                main(["export-c", "--store", str(store),
+                                      "--task", str(TASK), "--out", str(output)])
+                        self.assertEqual(refusal.exception.code, 1)
+                        self.assertEqual(stdout.getvalue(), "")
+                        self.assertIn("generated C output targets the knowledge checkpoint directory",
+                                      stderr.getvalue())
+                        self.assertEqual(store.read_bytes(), original)
+                        self.assertEqual(checkpoints.exists(), existing)
+                        if existing:
+                            self.assertEqual(list(checkpoints.iterdir()), [checkpoint])
+                            self.assertEqual(checkpoint.read_bytes(), original)
+            header = root / (checkpoints.name + "-other") / "generated.h"
+            self.invoke(["export-c", "--store", str(store),
+                         "--task", str(TASK), "--out", str(header)])
+            self.assertIn("SKR_NEURAL_NODE_IAND", header.read_text(encoding="utf-8"))
+            self.assertEqual(checkpoint.read_bytes(), original)
 
     def test_export_alias_guard_rejects_hardlink(self):
         with tempfile.TemporaryDirectory() as directory:
