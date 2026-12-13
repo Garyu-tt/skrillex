@@ -330,6 +330,51 @@ class Profile14CompressionTests(unittest.TestCase):
                     self.assertIn(diagnostic, result.stderr)
                     self.assertNotIn("Traceback", result.stderr)
 
+    def test_receipt_byte_boundary_and_line_order(self):
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            original, names = fixture(method)
+            with zipfile.ZipFile(io.BytesIO(original)) as archive:
+                members = {name: archive.read(name) for name in names}
+            good = members["BUILD_INFO.txt"]
+            # A multibyte compiler description makes character and byte limits differ.
+            remaining = 4096 - len(good) + len(b"fixture")
+            compiler = "é".encode("utf-8") * (remaining // 2) + b"x" * (remaining % 2)
+            exact = good.replace(b"compiler=fixture", b"compiler=" + compiler)
+            over = exact.replace(b"compiler=", b"compiler=x", 1)
+            self.assertEqual(len(exact), 4096)
+            self.assertEqual(len(over), 4097)
+            self.assertLess(len(over.decode("utf-8")), 4096)
+            lines = good.splitlines(keepends=True)
+            swapped = b"".join([lines[1], lines[0], *lines[2:]])
+            for info, diagnostic in (
+                (good, None), (exact, None),
+                (over, "oversized receipt or manifest"),
+                (swapped, "receipt provenance mismatch"),
+                (good.replace(b"\n", b"\r\n"), "receipt provenance mismatch"),
+                (b"\xef\xbb\xbf" + good, "receipt provenance mismatch"),
+                (good + b"\n", "receipt provenance mismatch"),
+            ):
+                with self.subTest(method=method, receipt=info[:90], length=len(info)):
+                    payloads = {**members, "BUILD_INFO.txt": info}
+                    payloads["SHA256SUMS.artifact"] = "".join(
+                        f"{digest(payloads[name])}  {name}\n" for name in names
+                        if name != "SHA256SUMS.artifact").encode("ascii")
+                    stream = io.BytesIO()
+                    with zipfile.ZipFile(stream, "w", compression=method) as archive:
+                        for name, data in payloads.items():
+                            archive.writestr(name, data)
+                    result = self.run_cli(stream.getvalue())
+                    if diagnostic is None:
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(result.stderr, "")
+                        self.assertIn("pinned_kernel_replay=not-run-kernel-unavailable", result.stdout)
+                    else:
+                        self.assertEqual(result.returncode, 2, result.stderr)
+                        self.assertEqual(result.stdout, "")
+                        self.assertIn("Profile 14 artifact refused:", result.stderr)
+                        self.assertIn(diagnostic, result.stderr)
+                        self.assertNotIn("Traceback", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
