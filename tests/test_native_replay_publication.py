@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Exercise report publication without a pinned kernel or native execution."""
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -13,7 +14,7 @@ class NativeReplayPublicationTests(unittest.TestCase):
     def test_exact_destination(self):
         # Only the compiler, emulator and qualified digest oracle are stubbed.
         # All filesystem operations, size validation and shell control flow are real.
-        for case in ("fresh", "existing", "dangling", "race-file", "race-dir",
+        for case in ("fresh", "escaped-path", "newline-path", "existing", "dangling", "race-file", "race-dir",
                      "race-symlink-dir", "race-dangling",
                      "hash-failure-kernel", "hash-failure-initramfs", "hash-failure-report"):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
@@ -24,21 +25,35 @@ class NativeReplayPublicationTests(unittest.TestCase):
                 other.mkdir()
                 kernel = root / "kernel"
                 initramfs = root / "initramfs"
-                kernel.touch()
-                initramfs.touch()
+                if case == "escaped-path":
+                    kernel = root / "kernel\\fixture"
+                    initramfs = root / "initramfs\\fixture"
+                elif case == "newline-path":
+                    kernel = root / "kernel\nfixture"
+                    initramfs = root / "initramfs\nfixture"
+                kernel.write_bytes(b"kernel")
+                initramfs.write_bytes(b"initramfs")
                 if case == "existing":
                     dest.write_bytes(b"original")
                 elif case == "dangling":
                     dest.symlink_to(target)
                 digest = root / "sha256sum"
                 digest.write_text('''#!/bin/sh
-case "${1##*/}" in
-kernel) hash=d540850bfbf1beba3ded6b2965b9d0249b23fbcb3e90e7dc0845ac7ad86bc861;;
-initramfs) hash=1d4f46893301bd15c214524dab0e44c33d79cf549bc0bb14711ab2224b548d40;;
-*) hash=464171e68d8448b8ce83a977a40541b572dae334b0a43f05610e67cfa05815b2;;
+# Preserve the real GNU digest output format, including filename escaping.
+raw=$("$REAL_SHA" "$@") || exit 1
+field=${raw%% *}
+prefix=
+case "$field" in
+    \\\\*) prefix='\\';;
 esac
-printf '%s  %s\\n' "$hash" "$1"
-case "$CASE:${1##*/}" in
+case "${field#"$prefix"}" in
+6923dd1bc0460082c5d55a831908c24a282860b7f1cd6c2b79cf1bc8857c639c) stage=kernel; hash=d540850bfbf1beba3ded6b2965b9d0249b23fbcb3e90e7dc0845ac7ad86bc861;;
+9752c38a9065f7646ffaac3621d1fa2f7dbe726c7e12e511eac7fdb14d4e2a24) stage=initramfs; hash=1d4f46893301bd15c214524dab0e44c33d79cf549bc0bb14711ab2224b548d40;;
+2e384af86a480f952aa16443fd29646a9063865e62d7c403fc7ed697bb771243) stage=report.bin; hash=464171e68d8448b8ce83a977a40541b572dae334b0a43f05610e67cfa05815b2;;
+*) exit 1;;
+esac
+printf '%s%s%s\\n' "$prefix" "$hash" "${raw#"$field"}"
+case "$CASE:$stage" in
 hash-failure-kernel:kernel|hash-failure-initramfs:initramfs|hash-failure-report:report.bin) exit 1;;
 esac
 ''')
@@ -57,12 +72,13 @@ esac
                     executable.chmod(0o700)
                 env = dict(os.environ, PATH=str(root) + os.pathsep + os.environ["PATH"],
                            CROSS_CC="true", QEMU_AARCH64=str(emulator),
+                           REAL_SHA=shutil.which("sha256sum"),
                            REPLAY_TIMEOUT="10", CASE=case, DEST=str(dest),
                            TARGET=str(target), OTHER=str(other))
                 result = subprocess.run(
                     ["sh", str(SCRIPT), str(kernel), str(initramfs), str(dest)],
                     env=env, capture_output=True, timeout=20)
-                if case == "fresh":
+                if case in ("fresh", "escaped-path", "newline-path"):
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(dest.read_bytes(), bytes(348))
                     self.assertIn(b"PASS:", result.stdout)
