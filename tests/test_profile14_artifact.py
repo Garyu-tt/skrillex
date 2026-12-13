@@ -456,7 +456,7 @@ class Profile14CompressionTests(unittest.TestCase):
             for use_zip64 in (False, True):
                 with patch.object(zipfile, "ZIP64_LIMIT", 1 if use_zip64 else zipfile.ZIP64_LIMIT):
                     raw, names = fixture(method)
-                for comment in (b"", b"comment"):
+                for comment in (b"", b"comment", b"x" * 65535):
                     original = raw[:-2] + struct.pack("<H", len(comment)) + comment
                     end = len(original) - len(comment) - 22
                     self.assertEqual(original[end:end + 4], b"PK\x05\x06")
