@@ -55,6 +55,11 @@ class ClosureHistoryTests(unittest.TestCase):
             git("config", "i18n.logOutputEncoding", "ISO-8859-1")
             self.assertEqual(git("log", "-1", "--format=%an", oldest), b"\xc9lodie\n")
             self.assertEqual(inventory()[0], expected)
+            # Hiding root diffs in local config must not hide original authors.
+            git("config", "log.showRoot", "false")
+            self.assertEqual(len(git("log", "--follow", "--format=%H", "--", "source/x64_run.c").splitlines()), 1)
+            self.assertEqual(inventory()[0], expected)
+            git("config", "--unset", "log.showRoot")
             # A local replacement can make HEAD appear to be a new root commit.
             git("replace", "--graft", "HEAD")
             self.assertEqual(len(git("log", "--format=%H", "--", "source/x64_run.c").splitlines()), 1)
