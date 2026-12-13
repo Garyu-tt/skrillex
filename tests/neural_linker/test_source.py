@@ -292,6 +292,43 @@ class SourceBoundaryTests(unittest.TestCase):
             parse_graph(raw)
         self.assertEqual(raw["nodes"][0].reads, 0)
 
+    def test_graph_keys_require_exact_builtin_strings(self):
+        class PlainKey(str):
+            pass
+        class AliasKey:
+            def __init__(self, name):
+                self.name = name
+                self.calls = 0
+                self.armed = False
+            def __hash__(self):
+                if self.armed:
+                    self.calls += 1
+                    raise AssertionError("graph key hash invoked")
+                return hash(self.name)
+            def __eq__(self, other):
+                if self.armed:
+                    self.calls += 1
+                    raise AssertionError("graph key equality invoked")
+                return self.name == other
+        valid = {"format": GRAPH_FORMAT, "inputs": ["x"],
+                 "nodes": [["INPUT", "x"]], "output": 0}
+        for field in valid:
+            for cls in (PlainKey, AliasKey):
+                key = cls(field)
+                raw = {key if name == field else name: value
+                       for name, value in valid.items()}
+                if cls is AliasKey:
+                    key.armed = True
+                with self.subTest(field=field, key_type=cls):
+                    with self.assertRaisesRegex(RewriteError, "graph keys must be built-in strings"):
+                        parse_graph(raw)
+                    if cls is AliasKey:
+                        self.assertEqual(key.calls, 0)
+        self.assertEqual(parse_graph(valid).as_json(), valid)
+        constant = {"format": GRAPH_FORMAT, "inputs": [],
+                    "nodes": [["CONST", "zero"]], "output": 0}
+        self.assertEqual(parse_graph(constant).as_json(), constant)
+
     def test_next_pc_must_remain_representable(self):
         maximum = (1 << 64) - 1
         last_valid_pc = maximum - len(ABSORPTION)
