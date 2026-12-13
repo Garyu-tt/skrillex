@@ -1,0 +1,28 @@
+# Opt-in fixed native cache
+
+The default Native V4 image and its pinned hash are unchanged. Build the
+separate candidate with:
+
+    sh tools/exoboot/build_linux_direct_runtime.sh build/linux-direct-runtime-native-fixed-cache cache-native-fixed
+
+This variant uses 64 call-local slots of 64 KiB in the existing 8 MiB
+executable arena. It requires the borrowed native backend and an exclusive
+atomic lease. No persistent translation state or heap ownership is added.
+Entries match the current fetched executable bytes, guest PC, system
+decode mode and compatible instruction budget. Fresh MMU permission and
+A/D checks and instruction cache synchronization remain mandatory.
+Concurrent native runs fail before touching the arena; reference runs
+remain available. The lease is released on ordinary runner exit, including
+rejections after acquisition. This is not a recovery mechanism for fatal
+host exceptions or forced termination.
+
+Run the hosted AArch64 regressions with:
+
+    sh tests/check_x64_native_fixed_cache.sh
+
+Optionally append the exact pinned kernel and initramfs paths for a full
+ELF4 replay with stack and allocation auditing. The report must match the
+original Native V4 report byte for byte. This is not a full Linux boot.
+The fixed-cache image is not approved by Exoboot's existing asset pin;
+do not deploy it as the current Native V4 image. Physical Tegra cache
+coherency and SMPEN behavior still require separate hardware qualification.

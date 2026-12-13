@@ -93,6 +93,18 @@ _Static_assert((size_t)(SKR_NATIVE_CODE_BARE_METAL_BYTES) >= X64_CODE_CAPACITY,
                "native emitter arena must hold one complete x64 block");
 #endif
 
+#ifdef SKR_X64_NATIVE_FIXED_CACHE
+#ifndef SKR_X64_NATIVE_BORROWED
+#error SKR_X64_NATIVE_FIXED_CACHE requires SKR_X64_NATIVE_BORROWED
+#endif
+#include "x64_native_fixed_cache.h"
+_Static_assert(SKR_NATIVE_CODE_BARE_METAL_BYTES >=
+    SKR_X64_FIXED_CACHE_SLOTS * X64_CODE_CAPACITY, "fixed cache arena too small");
+_Static_assert((int)X64_DECODE_WINDOW == (int)SKR_X64_FIXED_CACHE_WINDOW,
+    "fixed cache decode window mismatch");
+static SkrX64FixedCacheLease borrowed_arena_busy;
+#endif
+
 typedef struct AddressSpace {
     const SkrMachine *machine;
     const SkrX64MmuConfig *paging;
@@ -1478,6 +1490,10 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
     usir_program_init(&program);
 #endif
     SkrBlockCache cache = SKR_BLOCK_CACHE_INITIALIZER;
+#ifdef SKR_X64_NATIVE_FIXED_CACHE
+    SkrX64FixedCacheEntry borrowed[SKR_X64_FIXED_CACHE_SLOTS] = {0};
+    int borrowed_lease = 0;
+#endif
 #if defined(SKR_X64_REFERENCE_ONLY) || defined(SKR_X64_NATIVE_BORROWED)
     const int cache_ready = 0;
 #else
@@ -1497,11 +1513,23 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
 #ifndef SKR_X64_REFERENCE_ONLY
     if (mode == SKR_X64_RUN_NATIVE) {
 #ifdef SKR_X64_NATIVE_BORROWED
+#ifdef SKR_X64_NATIVE_FIXED_CACHE
+        if (!skr_x64_fixed_cache_acquire(&borrowed_arena_busy)) {
+            result->native_status = SKR_NATIVE_CODE_PROTECTION_FAILED;
+            status = SKR_X64_RUN_EXECUTION_FAILED;
+            goto done;
+        }
+        borrowed_lease = 1;
+#endif
         const uintptr_t arena =
             (uintptr_t)(SKR_NATIVE_CODE_BARE_METAL_BASE);
         if (!arena ||
             (arena & (SKR_X64_NATIVE_EMITTER_ARENA_ALIGNMENT - 1u)) != 0 ||
+#ifdef SKR_X64_NATIVE_FIXED_CACHE
+            arena > UINTPTR_MAX - (size_t)(SKR_NATIVE_CODE_BARE_METAL_BYTES)) {
+#else
             arena > UINTPTR_MAX - X64_CODE_CAPACITY) {
+#endif
             result->native_status = SKR_NATIVE_CODE_PROTECTION_FAILED;
             status = SKR_X64_RUN_EXECUTION_FAILED;
             goto done;
@@ -1645,12 +1673,23 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             memcpy(&lift, view.payload, sizeof lift);
             if (lift.instruction_count > limit) found = 0;
         }
+#ifdef SKR_X64_NATIVE_FIXED_CACHE
+        SkrX64FixedCacheEntry *be = &borrowed[skr_x64_fixed_cache_index(pc)];
+        int borrowed_hit = mode == SKR_X64_RUN_NATIVE && !system_opcode &&
+            skr_x64_fixed_cache_match(be, pc, guest_bytes, available, limit,
+                                      space->system != NULL);
+        if (borrowed_hit) lift = be->lift;
+#endif
         if (system_opcode) {
             lift = (SkrX64LiftResult){
                 .bytes_consumed = system_instruction.length,
                 .instruction_count = 1
             };
-        } else if (!found) {
+        } else if (!found
+#ifdef SKR_X64_NATIVE_FIXED_CACHE
+                   && !borrowed_hit
+#endif
+        ) {
             result->ir_status = space->system
                 ? skr_x64_lift_system_block(key.source, key.source_size, pc, limit, &program, &lift)
                 : skr_x64_lift_block_limit(key.source, key.source_size, pc, limit, &program, &lift);
@@ -1791,6 +1830,23 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                 goto finish;
             }
             SkrAarch64EmitResult emission;
+#ifdef SKR_X64_NATIVE_FIXED_CACHE
+            uint8_t *slot = scratch + (size_t)(be - borrowed) * X64_CODE_CAPACITY;
+            if (!borrowed_hit) {
+                be->code_size = 0;
+                if (skr_aarch64_emit_machine(&program, slot, X64_CODE_CAPACITY,
+                                             &emission) != SKR_AARCH64_EMIT_OK) {
+                    status = SKR_X64_RUN_TRANSLATION_FAILED;
+                    goto finish;
+                }
+                skr_x64_fixed_cache_publish(be, pc, guest_bytes, available,
+                    limit, space->system != NULL, &lift, emission.code_size);
+            }
+            result->native_status = skr_native_code_execute_machine(
+                slot, be->code_size, &next, &execution);
+            if (borrowed_hit && result->native_status == SKR_NATIVE_CODE_OK)
+                ++result->cache_hits;
+#else
             if (skr_aarch64_emit_machine(&program, scratch,
                                          X64_CODE_CAPACITY, &emission) !=
                     SKR_AARCH64_EMIT_OK) {
@@ -1799,6 +1855,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             }
             result->native_status = skr_native_code_execute_machine(
                 scratch, emission.code_size, &next, &execution);
+#endif
 #else
             if (found) {
                 result->native_status = skr_native_code_execute_prepared_machine(
@@ -1966,6 +2023,10 @@ done:
             status = SKR_X64_RUN_EXECUTION_FAILED;
     }
     usir_program_free(&program);
+#ifdef SKR_X64_NATIVE_FIXED_CACHE
+    if (borrowed_lease)
+        skr_x64_fixed_cache_release(&borrowed_arena_busy);
+#endif
 #ifndef SKR_X64_REFERENCE_ONLY
 #ifndef SKR_X64_NATIVE_BORROWED
     free(scratch);
