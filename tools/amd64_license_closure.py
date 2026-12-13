@@ -50,6 +50,9 @@ def inventory():
         path = Path(name)
         if path.is_absolute() or ".." in path.parts:
             raise ValueError("unexpected dependency " + name)
+        # History for a link pathname does not describe its target bytes.
+        if any(part.is_symlink() for part in (path, *path.parents)):
+            raise ValueError("symbolic link dependency " + name)
         run("git", "--literal-pathspecs", "ls-files", "--error-unmatch", "--", name)
         data = path.read_bytes()
         lines = data.decode("utf-8", "replace").splitlines()
