@@ -243,7 +243,8 @@ class Profile14CompressionTests(unittest.TestCase):
                     self.assertEqual(result.stderr, "")
             invalid = [(3, (kind | 0o600) << 16) for kind in
                        (stat.S_IFDIR, stat.S_IFLNK, stat.S_IFIFO, stat.S_IFCHR, stat.S_IFBLK, stat.S_IFSOCK)]
-            invalid.extend(((0, 0x10), (3, (stat.S_IFREG | 0o644) << 16 | 0x10)))
+            invalid.extend(((0, 0x10), (3, (stat.S_IFREG | 0o644) << 16 | 0x10),
+                            (0, 0x08), (3, (stat.S_IFREG | 0o644) << 16 | 0x08)))
             for target in names:
                 for system, attrs in invalid:
                     with self.subTest(method=method, target=target, system=system, attrs=attrs):
