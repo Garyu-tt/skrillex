@@ -9,8 +9,6 @@ objcopy=${OBJCOPY:-aarch64-linux-gnu-objcopy}
 nm=${NM:-aarch64-linux-gnu-nm}
 readelf=${READELF:-aarch64-linux-gnu-readelf}
 
-mkdir -p "$out"
-
 image=linux-direct-elf4
 fixed_cache_define=""
 progress_define=""
@@ -49,6 +47,8 @@ case "$variant" in
         exit 2
         ;;
 esac
+
+mkdir -p "$out"
 
 if [ -n "${native_define:-}" ]; then
     defines="${progress_define:-}
