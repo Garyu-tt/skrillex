@@ -1552,5 +1552,58 @@ class Profile14CompressionTests(unittest.TestCase):
                 central += 46 + nl + el + cl
 
 
+    @unittest.skipUnless(importlib.util.find_spec("lzma") is not None, "LZMA unavailable")
+    def test_reject_lzma_without_eos_flag_in_zip64_and_streaming_members(self):
+        class NonSeekable(io.BytesIO):
+            def seekable(self):
+                return False
+
+            def seek(self, *args):
+                raise io.UnsupportedOperation("seek")
+
+        original, names = fixture(zipfile.ZIP_STORED)
+        with zipfile.ZipFile(io.BytesIO(original)) as archive:
+            normal = {name: archive.read(name) for name in names}
+        # The ordinary seekable layout is covered by test_reject_lzma_without_eos_flag.
+        for streaming, force_zip64 in ((False, True), (True, False), (True, True)):
+            stream = NonSeekable() if streaming else io.BytesIO()
+            with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_LZMA) as archive:
+                for name, data in normal.items():
+                    with archive.open(name, "w", force_zip64=force_zip64) as member:
+                        member.write(data)
+            original = stream.getvalue()
+            control = self.run_cli(original)
+            self.assertEqual(control.returncode, 0, control.stderr)
+            self.assertEqual(control.stderr, "")
+            with zipfile.ZipFile(io.BytesIO(original)) as archive:
+                items = archive.infolist()
+                central = archive.start_dir
+            for item in items:
+                with self.subTest(streaming=streaming, zip64=force_zip64, target=item.filename):
+                    self.assertTrue(item.flag_bits & 2)
+                    self.assertEqual(bool(item.flag_bits & 8), streaming)
+                    self.assertEqual(original[central:central + 4], b"PK\x01\x02")
+                    raw = bytearray(original)
+                    struct.pack_into("<H", raw, item.header_offset + 6, item.flag_bits & ~2)
+                    struct.pack_into("<H", raw, central + 8, item.flag_bits & ~2)
+                    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                        self.assertEqual({name: archive.read(name) for name in names}, normal)
+                    result = self.run_cli(raw)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertEqual(result.stderr.strip(),
+                                     "Profile 14 artifact refused: ZIP LZMA end marker required")
+                    # Even corrupt properties must not reach the decoder without EOS framing.
+                    nl, el = struct.unpack_from("<HH", raw, item.header_offset + 26)
+                    raw[item.header_offset + 30 + nl + el + 4] = 0xff
+                    result = self.run_cli(raw)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertEqual(result.stderr.strip(),
+                                     "Profile 14 artifact refused: ZIP LZMA end marker required")
+                nl, el, cl = struct.unpack_from("<HHH", original, central + 28)
+                central += 46 + nl + el + cl
+
+
 if __name__ == "__main__":
     unittest.main()
