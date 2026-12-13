@@ -203,6 +203,7 @@ jobs:
             "$PINNED_KERNEL" build/linux-smoke-initramfs.cpio \
             build/linux-direct-native-pinned-report.bin
           sh tests/check_x64_native_fixed_cache.sh "$PINNED_KERNEL" build/linux-smoke-initramfs.cpio
+          FIXED_CACHE_ASSOC=1 sh tests/check_x64_native_fixed_cache.sh "$PINNED_KERNEL" build/linux-smoke-initramfs.cpio
 
       - name: Upload the opaque runtime for inspection
         uses: actions/upload-artifact@v4
