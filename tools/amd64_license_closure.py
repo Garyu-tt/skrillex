@@ -30,12 +30,16 @@ def closure():
     return sorted(paths)
 
 def inventory():
+    shallow = run("git", "rev-parse", "--is-shallow-repository").strip()
+    if shallow not in {"true", "false"}:
+        raise ValueError("unexpected Git shallow-history status")
+    history_shallow = shallow == "true"
     records = []
     for name in closure():
         path = Path(name)
         if path.is_absolute() or ".." in path.parts:
             raise ValueError("unexpected dependency " + name)
-        run("git", "ls-files", "--error-unmatch", name)
+        run("git", "--literal-pathspecs", "ls-files", "--error-unmatch", "--", name)
         data = path.read_bytes()
         lines = data.decode("utf-8", "replace").splitlines()
         # Match actual comment headers rather than source string literals.
@@ -43,15 +47,26 @@ def inventory():
                   if (m := re.match(r"^\s*(?:/\*+|//|\*|#|<!--)\s*SPDX-License-Identifier:\s*(.*?)\s*(?:\*/|-->)?\s*$", line))]
         notices = [line.strip() for line in lines
                    if re.search(r"(?i)copyright|SPDX-FileCopyrightText|derived from|adapted from|copied from", line)][:30]
-        history = run("git", "log", "--follow", "--format=%H%x09%aN", "--", name).splitlines()
+        # Preserve the raw author from each historical commit, not a mutable
+        # mailmap alias. Pin output encoding and frame fields with NUL: Unicode
+        # line separators are valid in author names and are not record breaks.
+        raw_history = subprocess.check_output(["git", "--literal-pathspecs", "--no-replace-objects", "log", "--follow", "-z",
+                                               "--encoding=UTF-8", "--format=%H%x00%an", "--", name],
+                                              env={**os.environ, "GIT_GRAFT_FILE": os.devnull})
+        fields = raw_history.decode("utf-8").split("\0")
+        if fields[-1] != "" or len(fields) % 2 != 1:
+            raise ValueError("invalid Git author history framing")
+        history = list(zip(fields[:-1:2], fields[1:-1:2], strict=True))
         records.append({"path":name, "sha256":hashlib.sha256(data).hexdigest(),
                         "spdx":grants, "notices":notices,
-                        "authors":sorted({x.split("\t",1)[1] for x in history}),
-                        "oldest_visible_commit":history[-1].split("\t")[0] if history else None,
+                        "authors":sorted({author for _, author in history}),
+                        "oldest_visible_commit":history[-1][0] if history else None,
                         "review":"unverified"})
     return {"revision":run("git","rev-parse","HEAD").strip(),"files":records,
+            "history_shallow":history_shallow,
             "scope":"X64_TEST local source/header closure; excludes system libraries, generated inputs and release-specific link dependencies",
-            "warning":"Git authors and SPDX headers do not prove rights."}
+            "warning":"Git authors and SPDX headers do not prove rights."
+                      + (" Shallow repository: author history is incomplete." if history_shallow else "")}
 
 if __name__ == "__main__":
     print(json.dumps(inventory(),indent=2))
