@@ -236,7 +236,11 @@ class Profile14CompressionTests(unittest.TestCase):
                         archive.writestr(info, data)
                 return stream.getvalue()
 
-            for system, attrs in ((3, 0o600 << 16), (3, (stat.S_IFREG | 0o644) << 16), (0, 0x20)):
+            valid = [(3, 0o600 << 16), (3, (stat.S_IFREG | 0o644) << 16)]
+            # Read-only, hidden, system and archive bits are ordinary file attributes.
+            for system, base in ((0, 0), (3, (stat.S_IFREG | 0o644) << 16)):
+                valid.extend((system, base | bits) for bits in (0x01, 0x02, 0x04, 0x20, 0x27))
+            for system, attrs in valid:
                 with self.subTest(method=method, system=system, attrs=attrs):
                     result = self.run_cli(repack(names[0], system, attrs))
                     self.assertEqual(result.returncode, 0, result.stderr)
@@ -245,6 +249,9 @@ class Profile14CompressionTests(unittest.TestCase):
                        (stat.S_IFDIR, stat.S_IFLNK, stat.S_IFIFO, stat.S_IFCHR, stat.S_IFBLK, stat.S_IFSOCK)]
             invalid.extend(((0, 0x10), (3, (stat.S_IFREG | 0o644) << 16 | 0x10),
                             (0, 0x08), (3, (stat.S_IFREG | 0o644) << 16 | 0x08)))
+            # Ordinary flags must not mask either special bit (or both).
+            for system, base in ((0, 0), (3, (stat.S_IFREG | 0o644) << 16)):
+                invalid.extend((system, base | bits) for bits in (0x09, 0x2a, 0x34, 0x3f))
             for target in names:
                 for system, attrs in invalid:
                     with self.subTest(method=method, target=target, system=system, attrs=attrs):
