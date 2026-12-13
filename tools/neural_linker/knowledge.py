@@ -22,7 +22,7 @@ import time
 from typing import Any
 
 
-STORE_FORMAT = "skrillex.neural-knowledge.v1"
+STORE_FORMAT = "skrillex.neural-knowledge.v2"
 MAX_STORE_BYTES = 1024 * 1024
 
 _ZERO_DIGEST = "0" * 64
@@ -30,48 +30,62 @@ _HEX_DIGEST = re.compile(r"[0-9a-f]{64}")
 _NAME = re.compile(r"[A-Za-z][A-Za-z0-9_.:-]{0,127}")
 _TOP_LEVEL = {
     "format", "generation", "parent_digest", "contracts", "model",
-    "experimental", "verified", "rejected", "metrics", "events",
-    "integrity",
+    "experimental", "rules", "source_bindings", "rejected", "metrics",
+    "events", "integrity",
 }
 _MODEL_FIELDS = {
     "weights", "epochs", "pairs_seen", "updates", "feature_count",
     "training_digest", "held_out_digest", "checkpoint_generation",
 }
 _METRIC_FIELDS = {
-    "cache_hits", "counterexamples", "training_runs",
-    "proof_gate_candidates",
+    "cache_hits", "semantic_reuses", "source_bindings", "counterexamples",
+    "training_runs", "proof_gate_candidates",
 }
-_EXPERIMENTAL_FIELDS = {"state", "task_id", "candidate"}
-_VERIFIED_FIELDS = {
-    "state", "task_id", "semantic_id", "source_digest", "source_binding",
-    "candidate_id", "candidate", "proof", "contract_digest",
+_EXPERIMENTAL_FIELDS = {"state", "semantic_class_id", "candidate"}
+_RULE_FIELDS = {
+    "state", "translation_rule_id", "semantic_class_id", "candidate_id",
+    "candidate", "proof", "authority_contract_digest",
     "selection_model_digest", "learned_model_digest",
-    "proof_gate_candidates", "counterexamples", "constraints",
-    "performance",
+    "proof_gate_candidates", "counterexamples", "performance",
 }
 _SOURCE_BINDING_FIELDS = {
-    "format", "admission", "x86_sha256", "source_graph_digest",
-    "task_source_digest", "independent_gate",
+    "state", "source_certificate_id", "semantic_class_id",
+    "translation_rule_id", "certificate", "constraints",
 }
 _PROOF_FIELDS = {
-    "truth_table", "rows", "before_instructions", "after_instructions",
+    "truth_table", "rows", "target_instructions", "verifier_class",
 }
 _CONSTRAINT_FIELDS = {
     "width", "flag_policy", "input_registers", "output_register", "next_pc",
+    "source_instructions", "source_direct_cost",
 }
 _PERFORMANCE_FIELDS = {
     "untrained_proof_gate_candidates", "trained_proof_gate_candidates",
-    "first_verified_candidate", "source_instructions", "target_instructions",
+    "first_verified_candidate", "origin_source_instructions",
+    "target_instructions",
 }
 _REJECTED_BASE_FIELDS = {
-    "task_id", "semantic_id", "candidate_id", "cost", "score", "outcome",
+    "task_id", "semantic_class_id", "translation_rule_id", "candidate_id",
+    "cost", "score", "outcome",
 }
 _EVENT_FIELDS = {
-    "event", "task_id", "semantic_id", "candidate_id",
+    "event", "task_id", "source_certificate_id", "semantic_class_id",
+    "translation_rule_id", "candidate_id",
     "proof_gate_candidates", "counterexamples", "reward",
     "selection_model_digest", "learned_model_digest",
 }
 _GRAPH_FIELDS = {"format", "inputs", "nodes", "output"}
+_CERTIFICATE_ENVELOPE_FIELDS = {"format", "status", "certificate"}
+_CERTIFICATE_FIELDS = {
+    "abi_version", "source_byte_count", "source_sha256", "usir_sha256", "guest_pc",
+    "next_pc", "truth_table", "direct_cost", "source_instruction_count",
+    "usir_instruction_count", "input_count", "input_registers",
+    "output_register", "width", "flag_policy", "effects", "graph",
+}
+_EFFECT_FIELDS = {
+    "register_dependencies", "register_writes", "flag_dependencies",
+    "flag_writes", "flag_undefined",
+}
 
 _MAX_CONTRACTS = 64
 _MAX_MODEL_FEATURES = 128
@@ -81,7 +95,7 @@ _MAX_EVENTS = 4096
 _MAX_JSON_DEPTH = 12
 _MAX_CONTAINER_ITEMS = 4096
 _MAX_STRING_BYTES = 8192
-_MAX_INTEGER = (1 << 63) - 1
+_MAX_INTEGER = (1 << 64) - 1
 _MAX_WEIGHT = 1_000_000_000
 _LOCK_TIMEOUT_SECONDS = 10.0
 _LOCK_POLL_SECONDS = 0.01
@@ -203,14 +217,17 @@ def _validate_graph(value: object, context: str) -> dict[str, Any]:
 
 def _validate_proof(value: object, context: str) -> dict[str, int]:
     proof = _exact_object(value, context, _PROOF_FIELDS)
-    for field in _PROOF_FIELDS:
+    for field in ("truth_table", "rows", "target_instructions"):
         _bounded_integer(proof[field], f"{context}.{field}", nonnegative=True)
+    _bounded_text(proof["verifier_class"], f"{context}.verifier_class",
+                  maximum=128)
     return proof
 
 
 def _validate_constraints(value: object, context: str) -> dict[str, Any]:
     constraints = _exact_object(value, context, _CONSTRAINT_FIELDS)
-    for field in ("width", "output_register", "next_pc"):
+    for field in ("width", "output_register", "next_pc",
+                  "source_instructions", "source_direct_cost"):
         _bounded_integer(constraints[field], f"{context}.{field}",
                          nonnegative=True)
     _bounded_text(constraints["flag_policy"], f"{context}.flag_policy",
@@ -228,14 +245,53 @@ def _validate_performance(value: object, context: str) -> dict[str, int]:
     return performance
 
 
+def _validate_certificate(value: object, context: str) -> dict[str, Any]:
+    envelope = _exact_object(value, context, _CERTIFICATE_ENVELOPE_FIELDS)
+    if (envelope["format"] != "skrillex.x64-neural-source-certificate.v1" or
+            envelope["status"] != "certified"):
+        raise KnowledgeError(f"{context} identity is invalid")
+    certificate = _exact_object(envelope["certificate"],
+                                f"{context}.certificate",
+                                _CERTIFICATE_FIELDS)
+    if certificate["abi_version"] != 1 or certificate["width"] != 64:
+        raise KnowledgeError(f"{context} ABI or width is unsupported")
+    for field in ("source_byte_count", "guest_pc", "next_pc", "truth_table",
+                  "direct_cost", "source_instruction_count",
+                  "usir_instruction_count", "input_count", "output_register"):
+        _bounded_integer(certificate[field], f"{context}.{field}",
+                         nonnegative=True)
+    _digest(certificate["source_sha256"], f"{context}.source_sha256")
+    _digest(certificate["usir_sha256"], f"{context}.usir_sha256")
+    _bounded_text(certificate["flag_policy"], f"{context}.flag_policy",
+                  maximum=128)
+    registers = _integer_list(certificate["input_registers"],
+                              f"{context}.input_registers", maximum=3)
+    if len(registers) != certificate["input_count"]:
+        raise KnowledgeError(f"{context} input count is inconsistent")
+    effects = _exact_object(certificate["effects"], f"{context}.effects",
+                            _EFFECT_FIELDS)
+    for field, width in (("register_dependencies", 8),
+                         ("register_writes", 8),
+                         ("flag_dependencies", 4),
+                         ("flag_writes", 4),
+                         ("flag_undefined", 4)):
+        value = effects[field]
+        if (not isinstance(value, str) or len(value) != width or
+                any(character not in "0123456789abcdef" for character in value)):
+            raise KnowledgeError(f"{context}.effects.{field} is invalid")
+    _validate_graph(certificate["graph"], f"{context}.graph")
+    return envelope
+
+
 def _validate_source_binding(value: object, context: str) -> dict[str, Any]:
     binding = _exact_object(value, context, _SOURCE_BINDING_FIELDS)
-    _bounded_text(binding["format"], f"{context}.format", maximum=128)
-    _bounded_text(binding["admission"], f"{context}.admission", maximum=128)
-    for field in ("x86_sha256", "source_graph_digest", "task_source_digest"):
+    if binding["state"] != "bound":
+        raise KnowledgeError(f"{context}.state is invalid")
+    for field in ("source_certificate_id", "semantic_class_id",
+                  "translation_rule_id"):
         _digest(binding[field], f"{context}.{field}")
-    _bounded_text(binding["independent_gate"],
-                  f"{context}.independent_gate", maximum=512)
+    _validate_certificate(binding["certificate"], f"{context}.certificate")
+    _validate_constraints(binding["constraints"], f"{context}.constraints")
     return binding
 
 
@@ -296,40 +352,36 @@ def _entry_mapping(value: object, context: str) -> dict[str, dict[str, Any]]:
 
 def _validate_experimental(value: object) -> dict[str, dict[str, Any]]:
     entries = _entry_mapping(value, "experimental")
-    for semantic_id, raw in entries.items():
-        _digest(semantic_id, "experimental entry id")
-        entry = _exact_object(raw, f"experimental.{semantic_id}",
+    for rule_id, raw in entries.items():
+        _digest(rule_id, "experimental entry id")
+        entry = _exact_object(raw, f"experimental.{rule_id}",
                               _EXPERIMENTAL_FIELDS)
         if entry["state"] != "experimental":
-            raise KnowledgeError(f"experimental.{semantic_id}.state is invalid")
-        _bounded_text(entry["task_id"],
-                      f"experimental.{semantic_id}.task_id", maximum=256)
+            raise KnowledgeError(f"experimental.{rule_id}.state is invalid")
+        _digest(entry["semantic_class_id"],
+                f"experimental.{rule_id}.semantic_class_id")
         _validate_graph(entry["candidate"],
-                        f"experimental.{semantic_id}.candidate")
+                        f"experimental.{rule_id}.candidate")
     return entries
 
 
-def _validate_verified(value: object) -> dict[str, dict[str, Any]]:
-    entries = _entry_mapping(value, "verified")
-    for semantic_id, raw in entries.items():
-        _digest(semantic_id, "verified entry id")
-        context = f"verified.{semantic_id}"
-        entry = _exact_object(raw, context, _VERIFIED_FIELDS)
+def _validate_rules(value: object) -> dict[str, dict[str, Any]]:
+    entries = _entry_mapping(value, "rules")
+    for rule_id, raw in entries.items():
+        _digest(rule_id, "rule entry id")
+        context = f"rules.{rule_id}"
+        entry = _exact_object(raw, context, _RULE_FIELDS)
         if entry["state"] != "verified":
             raise KnowledgeError(f"{context}.state is invalid")
-        _bounded_text(entry["task_id"], f"{context}.task_id", maximum=256)
-        if _digest(entry["semantic_id"], f"{context}.semantic_id") != semantic_id:
-            raise KnowledgeError(f"{context}.semantic_id does not match its key")
-        source_digest = _digest(entry["source_digest"],
-                                f"{context}.source_digest")
-        binding = _validate_source_binding(entry["source_binding"],
-                                           f"{context}.source_binding")
-        if binding["task_source_digest"] != source_digest:
-            raise KnowledgeError(f"{context}.source binding does not match source")
+        if (_digest(entry["translation_rule_id"],
+                    f"{context}.translation_rule_id") != rule_id):
+            raise KnowledgeError(f"{context}.translation_rule_id does not match key")
+        _digest(entry["semantic_class_id"], f"{context}.semantic_class_id")
         _digest(entry["candidate_id"], f"{context}.candidate_id")
         _validate_graph(entry["candidate"], f"{context}.candidate")
         proof = _validate_proof(entry["proof"], f"{context}.proof")
-        _digest(entry["contract_digest"], f"{context}.contract_digest")
+        _digest(entry["authority_contract_digest"],
+                f"{context}.authority_contract_digest")
         _digest(entry["selection_model_digest"],
                 f"{context}.selection_model_digest")
         _digest(entry["learned_model_digest"],
@@ -339,15 +391,25 @@ def _validate_verified(value: object) -> dict[str, dict[str, Any]]:
                                      nonnegative=True)
         _integer_list(entry["counterexamples"], f"{context}.counterexamples",
                       maximum=8)
-        _validate_constraints(entry["constraints"], f"{context}.constraints")
         performance = _validate_performance(entry["performance"],
                                             f"{context}.performance")
         if performance["trained_proof_gate_candidates"] != inspected:
             raise KnowledgeError(f"{context}.performance disagrees with entry")
         if (performance["first_verified_candidate"] > inspected or
-                performance["source_instructions"] != proof["before_instructions"] or
-                performance["target_instructions"] != proof["after_instructions"]):
+                performance["target_instructions"] !=
+                proof["target_instructions"]):
             raise KnowledgeError(f"{context}.performance disagrees with proof")
+    return entries
+
+
+def _validate_source_bindings(value: object) -> dict[str, dict[str, Any]]:
+    entries = _entry_mapping(value, "source_bindings")
+    for source_id, raw in entries.items():
+        _digest(source_id, "source binding id")
+        context = f"source_bindings.{source_id}"
+        binding = _validate_source_binding(raw, context)
+        if binding["source_certificate_id"] != source_id:
+            raise KnowledgeError(f"{context} id does not match its key")
     return entries
 
 
@@ -366,7 +428,8 @@ def _validate_rejected(value: object) -> list[dict[str, Any]]:
             raise KnowledgeError(f"{context}.outcome is invalid")
         entry = _exact_object(raw, context, fields)
         _bounded_text(entry["task_id"], f"{context}.task_id", maximum=256)
-        _digest(entry["semantic_id"], f"{context}.semantic_id")
+        _digest(entry["semantic_class_id"], f"{context}.semantic_class_id")
+        _digest(entry["translation_rule_id"], f"{context}.translation_rule_id")
         _digest(entry["candidate_id"], f"{context}.candidate_id")
         _bounded_integer(entry["cost"], f"{context}.cost", nonnegative=True)
         _bounded_integer(entry["score"], f"{context}.score")
@@ -385,7 +448,11 @@ def _validate_events(value: object) -> list[dict[str, Any]]:
         if event["event"] != "verified-promotion":
             raise KnowledgeError(f"{context}.event is invalid")
         _bounded_text(event["task_id"], f"{context}.task_id", maximum=256)
-        _digest(event["semantic_id"], f"{context}.semantic_id")
+        _digest(event["source_certificate_id"],
+                f"{context}.source_certificate_id")
+        _digest(event["semantic_class_id"], f"{context}.semantic_class_id")
+        _digest(event["translation_rule_id"],
+                f"{context}.translation_rule_id")
         _digest(event["candidate_id"], f"{context}.candidate_id")
         _digest(event["selection_model_digest"],
                 f"{context}.selection_model_digest")
@@ -422,7 +489,8 @@ def _validate_payload(payload: object) -> dict[str, Any]:
     if model["checkpoint_generation"] != data["generation"]:
         raise KnowledgeError("model checkpoint_generation does not match generation")
     _validate_experimental(data["experimental"])
-    _validate_verified(data["verified"])
+    _validate_rules(data["rules"])
+    _validate_source_bindings(data["source_bindings"])
     _validate_rejected(data["rejected"])
     _validate_metrics(data["metrics"])
     _validate_events(data["events"])

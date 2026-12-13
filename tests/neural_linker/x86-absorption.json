@@ -1,25 +1,10 @@
 {
-  "format": "skrillex.neural-link-task.v1",
+  "format": "skrillex.neural-link-task.v2",
   "task_id": "x86-64.absorption-and.r64",
-  "inputs": ["x", "y", "z"],
   "source": {
-    "format": "skrillex.bitwise-dag.v1",
-    "inputs": ["x", "y", "z"],
-    "nodes": [
-      ["INPUT", "x"],
-      ["INPUT", "y"],
-      ["INPUT", "z"],
-      ["IAND", 0, 1],
-      ["IOR", 3, 0],
-      ["IAND", 4, 1]
-    ],
-    "output": 5
-  },
-  "source_truth": 136,
-  "x86_bytes": "4889f84821f04809f84821f0",
-  "guest_pc": 4194304,
-  "input_registers": [7, 6, 2],
-  "output_register": 0,
-  "width": 64,
-  "flag_policy": "x86-logical-result-v1"
+    "architecture": "amd64",
+    "mode": "long-flat",
+    "x86_bytes": "4889f84821f04809f84821f0",
+    "guest_pc": 4194304
+  }
 }

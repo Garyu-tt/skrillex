@@ -37,15 +37,24 @@ from .knowledge import (
     content_digest,
     validate_store,
 )
+from .source import (
+    SOURCE_ADAPTER,
+    SOURCE_PROJECTOR,
+    SOURCE_USIR_CONTRACT,
+    certify_x64_source,
+    source_certificate_id,
+)
 
 
-TASK_FORMAT = "skrillex.neural-link-task.v1"
+TASK_FORMAT = "skrillex.neural-link-task.v2"
 FEATURE_SCHEMA = "skrillex.contextual-bitwise-features.v1"
 TRAINER = "skrillex.averaged-pairwise-perceptron.v1"
-SOURCE_SEMANTICS = "skrillex.x86-64-bitwise-dataflow.v1"
+USIR_SEMANTICS = SOURCE_USIR_CONTRACT
 VERIFIER = "skrillex.exhaustive-bitwise-verifier.v1"
 GENERATOR = "skrillex.bitwise-enumerator.depth3.v1"
 EMITTER_ABI = "skrillex.usir-aarch64-machine.v1"
+SEMANTIC_CLASS_FORMAT = "skrillex.neural-semantic-class.v1"
+TRANSLATION_RULE_FORMAT = "skrillex.neural-translation-rule.v1"
 FEATURE_COUNT = 9
 MODEL_EPOCHS = 30
 NEGATIVE_SAMPLE_COUNT = 12
@@ -56,31 +65,6 @@ _TASK_ID = re.compile(r"[a-z0-9][a-z0-9_.-]{0,95}")
 _HEX_BYTES = re.compile(r"(?:[0-9a-f]{2})+")
 _HEX_DIGEST = re.compile(r"[0-9a-f]{64}")
 _INPUT_NAMES = ("x", "y", "z")
-
-# The v1 source boundary is intentionally narrow. This exact block is lifted
-# again by the C regression and compared as a full UsirMachine before its
-# learned replacement is allowed into a native AArch64 build. Admitting a
-# caller-supplied graph for arbitrary bytes would make the graph, not x86, the
-# source of truth.
-QUALIFIED_TASK_ID = "x86-64.absorption-and.r64"
-QUALIFIED_X86_HEX = "4889f84821f04809f84821f0"
-QUALIFIED_GUEST_PC = 0x400000
-QUALIFIED_SOURCE = {
-    "format": GRAPH_FORMAT,
-    "inputs": ["x", "y", "z"],
-    "nodes": [
-        ["INPUT", "x"],
-        ["INPUT", "y"],
-        ["INPUT", "z"],
-        ["IAND", 0, 1],
-        ["IOR", 3, 0],
-        ["IAND", 4, 1],
-    ],
-    "output": 5,
-}
-QUALIFIED_SOURCE_TRUTH = 0x88
-QUALIFIED_INPUT_REGISTERS = (7, 6, 2)
-QUALIFIED_OUTPUT_REGISTER = 0
 
 
 def _contract(version: str, description: object) -> str:
@@ -107,12 +91,24 @@ CONTRACTS = {
     "graph_schema": _contract(GRAPH_FORMAT, {
         "inputs": 3, "nodes": 64, "topological": True,
     }),
-    "source_semantics": _contract(SOURCE_SEMANTICS, {
-        "architecture": "x86-64", "mode": "long", "width": 64,
+    "source_adapter": _contract(SOURCE_ADAPTER, {
+        "architecture": "amd64", "mode": "long-flat",
+        "entrypoint": "skr_x64_lift_block",
+        "admission": "exact-input-end-and-full-consumption",
+    }),
+    "source_projector": _contract(SOURCE_PROJECTOR, {
+        "operations": ["copy", "zero", "ones", "IAND", "IOR", "IXOR"],
+        "dependency_analysis": "effect-aware-SSA-v1",
+        "max_inputs": 3, "max_nodes": 64,
+        "effects": "one-register-x86-logical-flags-sequential-v1",
+    }),
+    "usir_semantics": _contract(USIR_SEMANTICS, {
+        "schema": "include/skrillex/usir.h",
         "observables": ["registers", "flags", "defined_flags", "next_pc"],
-        "admission": "qualified-exact-block-v1",
-        "x86_sha256": sha256(bytes.fromhex(QUALIFIED_X86_HEX)).hexdigest(),
-        "source_graph_digest": content_digest(QUALIFIED_SOURCE),
+    }),
+    "target_adapter": _contract("skrillex.target-adapter.aarch64-usir.v1", {
+        "operations": ["IAND", "IOR", "IXOR"],
+        "machine": "UsirMachine",
     }),
     "target_cost": _contract("aarch64-direct-bitwise.v1", {
         "IAND": 1, "IOR": 1, "IXOR": 1,
@@ -136,51 +132,118 @@ class LinkerError(ValueError):
 
 
 @dataclass(frozen=True)
-class LinkTask:
+class LinkTaskRequest:
     task_id: str
-    inputs: tuple[str, ...]
-    source: Graph
-    source_truth: int
     x86_bytes: bytes
     guest_pc: int
-    input_registers: tuple[int, ...]
-    output_register: int
-    width: int
-    flag_policy: str
+
+
+@dataclass(frozen=True)
+class LinkTask:
+    task_id: str
+    x86_bytes: bytes
+    guest_pc: int
+    certificate: dict
+
+    @property
+    def certificate_payload(self) -> dict:
+        return self.certificate["certificate"]
+
+    @property
+    def source(self) -> Graph:
+        return parse_graph(self.certificate_payload["graph"])
+
+    @property
+    def inputs(self) -> tuple[str, ...]:
+        return self.source.inputs
+
+    @property
+    def source_truth(self) -> int:
+        return self.certificate_payload["truth_table"]
+
+    @property
+    def input_registers(self) -> tuple[int, ...]:
+        return tuple(self.certificate_payload["input_registers"])
+
+    @property
+    def output_register(self) -> int:
+        return self.certificate_payload["output_register"]
+
+    @property
+    def width(self) -> int:
+        return self.certificate_payload["width"]
+
+    @property
+    def flag_policy(self) -> str:
+        return self.certificate_payload["flag_policy"]
 
     @property
     def next_pc(self) -> int:
-        return self.guest_pc + len(self.x86_bytes)
+        return self.certificate_payload["next_pc"]
 
     @property
     def source_cost(self) -> int:
-        return direct_instruction_count(self.source)
+        return self.certificate_payload["direct_cost"]
 
     def semantic_payload(self) -> dict:
         return {
             "format": TASK_FORMAT,
             "task_id": self.task_id,
-            "inputs": list(self.inputs),
-            "source": self.source.as_json(),
-            "source_truth": self.source_truth,
-            "x86_bytes": self.x86_bytes.hex(),
-            "guest_pc": self.guest_pc,
-            "input_registers": list(self.input_registers),
-            "output_register": self.output_register,
-            "width": self.width,
-            "flag_policy": self.flag_policy,
+            "source": {
+                "architecture": "amd64",
+                "mode": "long-flat",
+                "x86_bytes": self.x86_bytes.hex(),
+                "guest_pc": self.guest_pc,
+            },
+            "certificate": deepcopy(self.certificate),
         }
 
     @property
     def source_digest(self) -> str:
-        return content_digest(self.semantic_payload())
+        return self.source_certificate_id
+
+    @property
+    def source_certificate_id(self) -> str:
+        return source_certificate_id(self.certificate, self.x86_bytes)
+
+    @property
+    def semantic_class_id(self) -> str:
+        return content_digest({
+            "format": SEMANTIC_CLASS_FORMAT,
+            "verifier_class": "lane-independent-bitwise-v1",
+            "input_count": len(self.inputs),
+            "truth_table": self.source_truth,
+            "width": self.width,
+            "observable_effects": {
+                "register_writes": "one-full-register",
+                "flag_policy": self.flag_policy,
+                "read_flags": [],
+                "written_flags": ["CF", "OF", "PF", "SF", "ZF"],
+                "undefined_flags": ["AF"],
+                "memory": "none",
+                "control": "fallthrough",
+                "exceptions": "none",
+            },
+        })
+
+    @property
+    def translation_rule_id(self) -> str:
+        authority = {
+            key: CONTRACTS[key] for key in (
+                "graph_schema", "verifier", "target_cost",
+                "target_adapter", "emitter_abi",
+            )
+        }
+        return content_digest({
+            "format": TRANSLATION_RULE_FORMAT,
+            "semantic_class_id": self.semantic_class_id,
+            "contracts": authority,
+        })
 
     @property
     def semantic_id(self) -> str:
-        return content_digest({
-            "contracts": content_digest(CONTRACTS),
-            "source": self.semantic_payload(),
-        })
+        """Compatibility alias for callers not yet renamed to rule identity."""
+        return self.translation_rule_id
 
 
 @dataclass(frozen=True)
@@ -263,76 +326,51 @@ class SearchResult:
     model: PolicyModel
     first_verified_candidate: int
     cache_hit: bool = False
+    semantic_reuse: bool = False
 
 
 def _task_object(raw: object) -> dict:
-    expected = {
-        "format", "task_id", "inputs", "source", "source_truth",
-        "x86_bytes", "guest_pc", "input_registers", "output_register",
-        "width", "flag_policy",
-    }
+    expected = {"format", "task_id", "source"}
     if type(raw) is not dict or set(raw) != expected:
         raise LinkerError("link task has unknown or missing fields")
     return raw
 
 
-def parse_task(raw: object) -> LinkTask:
+def parse_task_request(raw: object) -> LinkTaskRequest:
     data = _task_object(raw)
     if data["format"] != TASK_FORMAT:
         raise LinkerError("unknown link task format")
     task_id = data["task_id"]
     if not isinstance(task_id, str) or not _TASK_ID.fullmatch(task_id):
         raise LinkerError("invalid task identifier")
-    inputs = data["inputs"]
-    if (type(inputs) is not list or not 1 <= len(inputs) <= 3 or
-            tuple(inputs) != _INPUT_NAMES[:len(inputs)]):
-        raise LinkerError("task inputs must be the canonical x, y, z prefix")
-    try:
-        source = parse_graph(data["source"])
-    except (RewriteError, TypeError) as error:
-        raise LinkerError(f"invalid task source graph: {error}") from error
-    if source.inputs != tuple(inputs):
-        raise LinkerError("task source graph changes the input signature")
-    source_truth = data["source_truth"]
-    rows = 1 << len(inputs)
-    if (type(source_truth) is not int or not 0 <= source_truth < (1 << rows) or
-            truth_table(source) != source_truth):
-        raise LinkerError("task source truth table does not match its graph")
-    encoded = data["x86_bytes"]
-    if (not isinstance(encoded, str) or not 2 <= len(encoded) <= 128 or
+    source_request = data["source"]
+    expected_source = {"architecture", "mode", "x86_bytes", "guest_pc"}
+    if type(source_request) is not dict or set(source_request) != expected_source:
+        raise LinkerError("link task source request has unknown or missing fields")
+    if (source_request["architecture"] != "amd64" or
+            source_request["mode"] != "long-flat"):
+        raise LinkerError("link task requires the amd64 long-flat source adapter")
+    encoded = source_request["x86_bytes"]
+    if (not isinstance(encoded, str) or not 2 <= len(encoded) <= 1920 or
             not _HEX_BYTES.fullmatch(encoded)):
         raise LinkerError("task x86 bytes must be bounded lowercase hexadecimal")
     x86_bytes = bytes.fromhex(encoded)
-    guest_pc = data["guest_pc"]
-    if type(guest_pc) is not int or not 0 <= guest_pc <= (1 << 64) - len(x86_bytes):
+    guest_pc = source_request["guest_pc"]
+    if (type(guest_pc) is not int or
+            not 0 <= guest_pc <= (1 << 64) - 1 - len(x86_bytes)):
         raise LinkerError("task guest PC is outside the 64-bit address space")
-    registers = data["input_registers"]
-    if (type(registers) is not list or len(registers) != len(inputs) or
-            any(type(index) is not int or not 0 <= index < 32 for index in registers) or
-            len(set(registers)) != len(registers)):
-        raise LinkerError("task input registers must be distinct machine registers")
-    output = data["output_register"]
-    if type(output) is not int or not 0 <= output < 32:
-        raise LinkerError("task output register is invalid")
-    if data["width"] != 64:
-        raise LinkerError("the first Neural Linker slice supports only 64-bit values")
-    if data["flag_policy"] != "x86-logical-result-v1":
-        raise LinkerError("the first Neural Linker slice requires logical-result flags")
-    task = LinkTask(task_id, tuple(inputs), source, source_truth, x86_bytes,
-                    guest_pc, tuple(registers), output, 64,
-                    data["flag_policy"])
-    if (task.task_id != QUALIFIED_TASK_ID or
-            task.inputs != _INPUT_NAMES or
-            task.source.as_json() != QUALIFIED_SOURCE or
-            task.source_truth != QUALIFIED_SOURCE_TRUTH or
-            task.x86_bytes.hex() != QUALIFIED_X86_HEX or
-            task.guest_pc != QUALIFIED_GUEST_PC or
-            task.input_registers != QUALIFIED_INPUT_REGISTERS or
-            task.output_register != QUALIFIED_OUTPUT_REGISTER):
-        raise LinkerError(
-            "v1 admits only the exact independently qualified x86-64 "
-            "absorption block")
-    return task
+    return LinkTaskRequest(task_id, x86_bytes, guest_pc)
+
+
+def parse_task(raw: object, *, certifier: str | Path) -> LinkTask:
+    request = parse_task_request(raw)
+    try:
+        certificate = certify_x64_source(
+            request.x86_bytes, request.guest_pc, certifier)
+    except ValueError as error:
+        raise LinkerError(str(error)) from error
+    return LinkTask(request.task_id, request.x86_bytes, request.guest_pc,
+                    deepcopy(certificate))
 
 
 def _unique_pairs(pairs: list[tuple[str, object]]) -> dict:
@@ -348,7 +386,7 @@ def _reject_constant(value: str) -> None:
     raise LinkerError(f"invalid JSON constant {value}")
 
 
-def load_task(path: str | Path) -> LinkTask:
+def load_task_request(path: str | Path) -> LinkTaskRequest:
     source = Path(path)
     try:
         data = source.read_bytes()
@@ -361,7 +399,18 @@ def load_task(path: str | Path) -> LinkTask:
                          parse_constant=_reject_constant)
     except (UnicodeError, json.JSONDecodeError, RecursionError) as error:
         raise LinkerError(f"invalid link task JSON: {error}") from error
-    return parse_task(raw)
+    return parse_task_request(raw)
+
+
+def load_task(path: str | Path, *, certifier: str | Path) -> LinkTask:
+    request = load_task_request(path)
+    try:
+        certificate = certify_x64_source(
+            request.x86_bytes, request.guest_pc, certifier)
+    except ValueError as error:
+        raise LinkerError(str(error)) from error
+    return LinkTask(request.task_id, request.x86_bytes, request.guest_pc,
+                    deepcopy(certificate))
 
 
 def _candidate(graph: Graph) -> Candidate:
@@ -634,48 +683,57 @@ def _entry_graph(entry: dict) -> Graph:
         raise LinkerError(f"stored candidate graph is invalid: {error}") from error
 
 
-def verify_knowledge_entry(task: LinkTask, entry: object) -> Graph:
+def _authority_contract_digest() -> str:
+    return content_digest({key: CONTRACTS[key] for key in (
+        "graph_schema", "verifier", "target_cost", "target_adapter",
+        "emitter_abi",
+    )})
+
+
+def _rule_proof(task: LinkTask, candidate: Graph) -> dict:
+    record = make_record(task.source, candidate)["proof"]
+    return {
+        "truth_table": record["truth_table"],
+        "rows": record["rows"],
+        "target_instructions": record["after_instructions"],
+        "verifier_class": "lane-independent-bitwise-v1",
+    }
+
+
+def verify_translation_rule(task: LinkTask, entry: object) -> Graph:
     expected = {
-        "state", "task_id", "semantic_id", "source_digest", "candidate_id",
-        "source_binding", "candidate", "proof", "contract_digest",
+        "state", "translation_rule_id", "semantic_class_id", "candidate_id",
+        "candidate", "proof", "authority_contract_digest",
         "selection_model_digest", "learned_model_digest",
-        "proof_gate_candidates", "counterexamples", "constraints",
-        "performance",
+        "proof_gate_candidates", "counterexamples", "performance",
     }
     if type(entry) is not dict or set(entry) != expected:
-        raise LinkerError("verified entry has unknown or missing fields")
-    if entry["state"] != "verified" or entry["task_id"] != task.task_id:
-        raise LinkerError("verified entry identity is invalid")
-    if (entry["semantic_id"] != task.semantic_id or
-            entry["source_digest"] != task.source_digest or
-            entry["contract_digest"] != content_digest(CONTRACTS)):
-        raise LinkerError("verified entry is stale for this source or contract")
-    if entry["source_binding"] != source_binding(task):
-        raise LinkerError("verified entry is not bound to the qualified x86 source")
+        raise LinkerError("verified rule has unknown or missing fields")
+    if (entry["state"] != "verified" or
+            entry["translation_rule_id"] != task.translation_rule_id or
+            entry["semantic_class_id"] != task.semantic_class_id or
+            entry["authority_contract_digest"] != _authority_contract_digest()):
+        raise LinkerError("verified rule is stale for this semantic class")
     if (not isinstance(entry["selection_model_digest"], str) or
             not _HEX_DIGEST.fullmatch(entry["selection_model_digest"]) or
             not isinstance(entry["learned_model_digest"], str) or
             not _HEX_DIGEST.fullmatch(entry["learned_model_digest"])):
-        raise LinkerError("verified entry model provenance is invalid")
+        raise LinkerError("verified rule model provenance is invalid")
     candidate = _entry_graph(entry)
-    if content_digest(candidate.as_json()) != entry["candidate_id"]:
-        raise LinkerError("verified candidate identity mismatch")
-    record = make_record(task.source, candidate)
-    if record["proof"] != entry["proof"]:
-        raise LinkerError("verified entry proof does not recompute")
-    if entry["constraints"] != {
-            "width": 64, "flag_policy": task.flag_policy,
-            "input_registers": list(task.input_registers),
-            "output_register": task.output_register,
-            "next_pc": task.next_pc,
-    }:
-        raise LinkerError("verified entry execution constraints are invalid")
+    if (candidate.inputs != task.inputs or
+            content_digest(candidate.as_json()) != entry["candidate_id"]):
+        raise LinkerError("verified rule candidate identity mismatch")
+    proof = _rule_proof(task, candidate)
+    if proof != entry["proof"]:
+        raise LinkerError("verified rule proof does not recompute")
+    if proof["target_instructions"] >= task.source_cost:
+        raise LinkerError("verified rule is not an improvement for this source")
     count = entry["proof_gate_candidates"]
     counterexamples = entry["counterexamples"]
     performance = entry["performance"]
     expected_performance_fields = {
         "untrained_proof_gate_candidates", "trained_proof_gate_candidates",
-        "first_verified_candidate", "source_instructions",
+        "first_verified_candidate", "origin_source_instructions",
         "target_instructions",
     }
     rows = 1 << len(task.inputs)
@@ -685,7 +743,7 @@ def verify_knowledge_entry(task: LinkTask, entry: object) -> Graph:
                 for row in counterexamples) or
             len(counterexamples) != len(set(counterexamples)) or
             len(counterexamples) > count):
-        raise LinkerError("verified proof-gate history is invalid")
+        raise LinkerError("verified rule proof-gate history is invalid")
     if (type(performance) is not dict or
             set(performance) != expected_performance_fields or
             any(type(value) is not int or value < 0
@@ -693,23 +751,44 @@ def verify_knowledge_entry(task: LinkTask, entry: object) -> Graph:
             performance["trained_proof_gate_candidates"] != count or
             not 1 <= performance["first_verified_candidate"] <= count or
             performance["untrained_proof_gate_candidates"] <= 0 or
-            performance["source_instructions"] != task.source_cost or
+            performance["origin_source_instructions"] <= 0 or
             performance["target_instructions"] !=
-            record["proof"]["after_instructions"]):
-        raise LinkerError("verified performance evidence is invalid")
+            proof["target_instructions"]):
+        raise LinkerError("verified rule performance evidence is invalid")
     return candidate
 
 
-def source_binding(task: LinkTask) -> dict[str, str]:
-    """Return the exact v1 source admission evidence persisted with a recipe."""
+def source_binding(task: LinkTask) -> dict:
+    """Return one exact certificate-to-rule binding, separate from authority."""
+    payload = task.certificate_payload
     return {
-        "format": "skrillex.qualified-x64-source-binding.v1",
-        "admission": "qualified-exact-x86-block-v1",
-        "x86_sha256": sha256(task.x86_bytes).hexdigest(),
-        "source_graph_digest": content_digest(task.source.as_json()),
-        "task_source_digest": task.source_digest,
-        "independent_gate": "tests/neural_linker_native.c:full-machine-v1",
+        "state": "bound",
+        "source_certificate_id": task.source_certificate_id,
+        "semantic_class_id": task.semantic_class_id,
+        "translation_rule_id": task.translation_rule_id,
+        "certificate": deepcopy(task.certificate),
+        "constraints": {
+            "width": task.width,
+            "flag_policy": task.flag_policy,
+            "input_registers": list(task.input_registers),
+            "output_register": task.output_register,
+            "next_pc": task.next_pc,
+            "source_instructions": payload["source_instruction_count"],
+            "source_direct_cost": task.source_cost,
+        },
     }
+
+
+def verify_source_binding(task: LinkTask, binding: object,
+                          rule: object) -> Graph:
+    if binding != source_binding(task):
+        raise LinkerError("source binding does not match the fresh certificate")
+    return verify_translation_rule(task, rule)
+
+
+def verify_knowledge_entry(task: LinkTask, entry: object) -> Graph:
+    """Compatibility wrapper for callers validating a reusable rule."""
+    return verify_translation_rule(task, entry)
 
 
 def make_initial_payload(model: PolicyModel | None = None) -> dict:
@@ -722,10 +801,13 @@ def make_initial_payload(model: PolicyModel | None = None) -> dict:
         "contracts": deepcopy(CONTRACTS),
         "model": model.as_store(0),
         "experimental": {},
-        "verified": {},
+        "rules": {},
+        "source_bindings": {},
         "rejected": [],
         "metrics": {
             "cache_hits": 0,
+            "semantic_reuses": 0,
+            "source_bindings": 0,
             "counterexamples": 0,
             "training_runs": int(model.epochs > 0),
             "proof_gate_candidates": 0,
@@ -734,36 +816,28 @@ def make_initial_payload(model: PolicyModel | None = None) -> dict:
     }
 
 
-def _verified_entry(task: LinkTask, result: SearchResult,
-                    baseline_candidates: int,
-                    selection_model_digest: str) -> dict:
+def _verified_rule(task: LinkTask, result: SearchResult,
+                   baseline_candidates: int,
+                   selection_model_digest: str) -> dict:
     candidate_id = content_digest(result.candidate.as_json())
     return {
         "state": "verified",
-        "task_id": task.task_id,
-        "semantic_id": task.semantic_id,
-        "source_digest": task.source_digest,
-        "source_binding": source_binding(task),
+        "translation_rule_id": task.translation_rule_id,
+        "semantic_class_id": task.semantic_class_id,
         "candidate_id": candidate_id,
         "candidate": result.candidate.as_json(),
-        "proof": deepcopy(result.proof),
-        "contract_digest": content_digest(CONTRACTS),
+        "proof": _rule_proof(task, result.candidate),
+        "authority_contract_digest": _authority_contract_digest(),
         "selection_model_digest": selection_model_digest,
         "learned_model_digest": result.model.identity,
         "proof_gate_candidates": result.proof_gate_candidates,
         "counterexamples": list(result.counterexamples),
-        "constraints": {
-            "width": 64,
-            "flag_policy": task.flag_policy,
-            "input_registers": list(task.input_registers),
-            "output_register": task.output_register,
-            "next_pc": task.next_pc,
-        },
         "performance": {
             "untrained_proof_gate_candidates": baseline_candidates,
             "trained_proof_gate_candidates": result.proof_gate_candidates,
             "first_verified_candidate": result.first_verified_candidate,
-            "source_instructions": task.source_cost,
+            "origin_source_instructions":
+                task.certificate_payload["source_instruction_count"],
             "target_instructions": result.proof["after_instructions"],
         },
     }
@@ -780,48 +854,67 @@ def learn_task(payload: object, task: LinkTask,
         store = deepcopy(payload)
     if store.get("contracts") != CONTRACTS:
         raise LinkerError("knowledge contracts do not match this linker")
-    verified = store.get("verified")
-    if type(verified) is not dict:
-        raise LinkerError("knowledge verified section is invalid")
-    existing = verified.get(task.semantic_id)
+    rules = store.get("rules")
+    bindings = store.get("source_bindings")
+    if type(rules) is not dict or type(bindings) is not dict:
+        raise LinkerError("knowledge rule or source-binding section is invalid")
+    existing = rules.get(task.translation_rule_id)
     model = PolicyModel.from_store(store.get("model"))
     if existing is not None:
-        candidate = verify_knowledge_entry(task, existing)
+        candidate = verify_translation_rule(task, existing)
+        binding = bindings.get(task.source_certificate_id)
+        semantic_reuse = binding is None
+        if binding is None:
+            bindings[task.source_certificate_id] = source_binding(task)
+            store["metrics"]["semantic_reuses"] += 1
+            store["metrics"]["source_bindings"] += 1
+        else:
+            verify_source_binding(task, binding, existing)
         store["metrics"]["cache_hits"] += 1
-        result = SearchResult(candidate, deepcopy(existing["proof"]), 0, (), (),
-                              model, 0, True)
+        result = SearchResult(
+            candidate, make_record(task.source, candidate)["proof"], 0, (), (),
+            model, 0, True, semantic_reuse,
+        )
         return store, result
 
     experimental = seed_experimental
-    stored_experiment = store.get("experimental", {}).get(task.semantic_id)
+    stored_experiment = store.get("experimental", {}).get(
+        task.translation_rule_id)
     if stored_experiment is not None:
         if (type(stored_experiment) is not dict or
-                set(stored_experiment) != {"state", "task_id", "candidate"} or
+                set(stored_experiment) != {
+                    "state", "semantic_class_id", "candidate"} or
                 stored_experiment["state"] != "experimental" or
-                stored_experiment["task_id"] != task.task_id):
+                stored_experiment["semantic_class_id"] !=
+                task.semantic_class_id):
             raise LinkerError("stored experimental entry is malformed")
         experimental = _entry_graph(stored_experiment)
 
     baseline = synthesize_task(task, untrained_policy())
     result = synthesize_task(task, model, experimental)
-    entry = _verified_entry(task, result, baseline.proof_gate_candidates,
-                            model.identity)
-    verify_knowledge_entry(task, entry)
+    entry = _verified_rule(task, result, baseline.proof_gate_candidates,
+                           model.identity)
+    verify_translation_rule(task, entry)
 
-    store["verified"][task.semantic_id] = entry
-    store["experimental"].pop(task.semantic_id, None)
+    store["rules"][task.translation_rule_id] = entry
+    store["source_bindings"][task.source_certificate_id] = source_binding(task)
+    store["metrics"]["source_bindings"] += 1
+    store["experimental"].pop(task.translation_rule_id, None)
     for attempt in result.attempts:
         if attempt["outcome"] != "verified":
             store["rejected"].append({
                 "task_id": task.task_id,
-                "semantic_id": task.semantic_id,
+                "semantic_class_id": task.semantic_class_id,
+                "translation_rule_id": task.translation_rule_id,
                 **deepcopy(attempt),
             })
     store["rejected"] = store["rejected"][-2048:]
     store["events"].append({
         "event": "verified-promotion",
         "task_id": task.task_id,
-        "semantic_id": task.semantic_id,
+        "source_certificate_id": task.source_certificate_id,
+        "semantic_class_id": task.semantic_class_id,
+        "translation_rule_id": task.translation_rule_id,
         "candidate_id": content_digest(result.candidate.as_json()),
         "selection_model_digest": model.identity,
         "learned_model_digest": result.model.identity,
@@ -845,8 +938,8 @@ def bad_experimental_graph(task: LinkTask) -> Graph:
                  ["IOR", 0, 1]]
         output = 2
     else:
-        # Keep this helper total for direct/library callers even though the
-        # v1 CLI admits only the qualified three-input source block.
+        # Keep this helper total for direct/library callers even when a source
+        # certificate discovers only one live input.
         constant = "ones" if task.source_truth == 0 else "zero"
         nodes = [["CONST", constant]]
         output = 0

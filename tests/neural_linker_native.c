@@ -1,10 +1,20 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "skrillex/aarch64_emit.h"
 #include "skrillex/native_code.h"
-#include "skrillex/neural_linker.h"
-#include "skrillex/x64_lift.h"
+#include "skrillex/neural_source.h"
 
-#include "neural_linker_fixture.h"
+#ifndef SKR_NEURAL_FIXTURE_HEADER
+#define SKR_NEURAL_FIXTURE_HEADER "neural_linker_fixture.h"
+#endif
+#include SKR_NEURAL_FIXTURE_HEADER
+
+#ifndef SKR_NEURAL_EXPECT_OUTPUT_REGISTER
+#define SKR_NEURAL_EXPECT_OUTPUT_REGISTER 0
+#endif
+
+#ifndef SKR_NEURAL_EXPECT_GUEST_PC
+#define SKR_NEURAL_EXPECT_GUEST_PC UINT64_C(0x400000)
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,34 +39,40 @@ static int is_hex_digest(const char *text) {
 
 static void generated_binding_fixture(void) {
     static const uint8_t expected_x86[] = {
-        0x48, 0x89, 0xf8, /* mov rax,rdi */
-        0x48, 0x21, 0xf0, /* and rax,rsi */
-        0x48, 0x09, 0xf8, /* or  rax,rdi */
-        0x48, 0x21, 0xf0  /* and rax,rsi */
+        0x48, 0x89, (uint8_t)(0xf8u + SKR_NEURAL_EXPECT_OUTPUT_REGISTER),
+        0x48, 0x21, (uint8_t)(0xf0u + SKR_NEURAL_EXPECT_OUTPUT_REGISTER),
+        0x48, 0x09, (uint8_t)(0xf8u + SKR_NEURAL_EXPECT_OUTPUT_REGISTER),
+        0x48, 0x21, (uint8_t)(0xf0u + SKR_NEURAL_EXPECT_OUTPUT_REGISTER)
     };
+    CHECK(SKR_NEURAL_EXPECT_OUTPUT_REGISTER == 0 ||
+          SKR_NEURAL_EXPECT_OUTPUT_REGISTER == 2);
     CHECK(skr_neural_fixture_x86_size == sizeof expected_x86);
     CHECK(sizeof skr_neural_fixture_x86 == sizeof expected_x86);
     CHECK(memcmp(skr_neural_fixture_x86, expected_x86,
                  sizeof expected_x86) == 0);
     CHECK(skr_neural_fixture_task_id[0] != '\0');
-    CHECK(is_hex_digest(skr_neural_fixture_source_digest));
+    CHECK(is_hex_digest(skr_neural_fixture_source_certificate_id));
+    CHECK(is_hex_digest(skr_neural_fixture_semantic_class_id));
+    CHECK(is_hex_digest(skr_neural_fixture_translation_rule_id));
     CHECK(is_hex_digest(skr_neural_fixture_model_digest));
     CHECK(is_hex_digest(skr_neural_fixture_knowledge_digest));
+    CHECK(skr_neural_fixture_source_certificate.guest_pc ==
+          SKR_NEURAL_EXPECT_GUEST_PC);
 
     const SkrNeuralRecipe *recipe = &skr_neural_fixture_recipe;
     CHECK(recipe->abi_version == SKR_NEURAL_RECIPE_ABI_VERSION);
-    CHECK(recipe->input_count == 3 && recipe->truth_table == UINT64_C(0x88));
+    CHECK(recipe->input_count == 2 && recipe->truth_table == UINT64_C(0x8));
     CHECK(recipe->direct_cost == 1 && recipe->width == 64);
     CHECK(recipe->input_registers[0] == 7); /* RDI */
     CHECK(recipe->input_registers[1] == 6); /* RSI */
-    CHECK(recipe->input_registers[2] == 2); /* RDX */
-    CHECK(recipe->output_register == 0);    /* RAX */
+    CHECK(recipe->output_register == SKR_NEURAL_EXPECT_OUTPUT_REGISTER);
     CHECK(recipe->flag_policy == SKR_NEURAL_FLAGS_X86_LOGICAL);
-    CHECK(recipe->next_pc >= skr_neural_fixture_x86_size);
+    CHECK(recipe->next_pc ==
+          SKR_NEURAL_EXPECT_GUEST_PC + skr_neural_fixture_x86_size);
 
     SkrNeuralResult result;
     CHECK(skr_neural_recipe_validate(recipe, &result) == SKR_NEURAL_OK);
-    CHECK(result.computed_truth_table == UINT64_C(0x88));
+    CHECK(result.computed_truth_table == UINT64_C(0x8));
     CHECK(result.computed_direct_cost == 1);
 }
 
@@ -166,7 +182,14 @@ static UsirMachine initial_machine(uint64_t x, uint64_t y, uint64_t z) {
     const SkrNeuralRecipe *recipe = &skr_neural_fixture_recipe;
     machine.registers[recipe->input_registers[0]] = x;
     machine.registers[recipe->input_registers[1]] = y;
-    machine.registers[recipe->input_registers[2]] = z;
+    for (unsigned index = 0; index < 32; ++index) {
+        if (index != recipe->input_registers[0] &&
+            index != recipe->input_registers[1] &&
+            index != recipe->output_register) {
+            machine.registers[index] = z;
+            break;
+        }
+    }
     machine.flags = UINT64_C(0x55);
     machine.defined_flags = (UINT64_C(1) << USIR_FLAG_COUNT) - 1;
     machine.next_pc = UINT64_C(0xdeadbeefcafebabe);
@@ -191,7 +214,8 @@ static void check_case(const UsirProgram *source,
     UsirMachine synthesized = initial;
     CHECK(usir_execute(source, &reference, NULL) == USIR_STATUS_OK);
     CHECK(usir_execute(learned, &synthesized, NULL) == USIR_STATUS_OK);
-    CHECK(reference.registers[0] == (x & y));
+    CHECK(reference.registers[skr_neural_fixture_recipe.output_register] ==
+          (x & y));
     check_machine_equal(&reference, &synthesized);
 
     UsirMachine native = initial;
@@ -216,6 +240,14 @@ static void check_case(const UsirProgram *source,
 static void x86_usir_native_fixture(void) {
     const SkrNeuralRecipe *recipe = &skr_neural_fixture_recipe;
     const uint64_t guest_pc = recipe->next_pc - skr_neural_fixture_x86_size;
+    CHECK(guest_pc == SKR_NEURAL_EXPECT_GUEST_PC);
+
+    SkrNeuralSourceResult source_result;
+    CHECK(skr_neural_source_verify_x64(
+              skr_neural_fixture_x86, skr_neural_fixture_x86_size, guest_pc,
+              &skr_neural_fixture_source_certificate, &source_result) ==
+          SKR_NEURAL_SOURCE_OK);
+    CHECK(source_result.mismatch_field == SKR_NEURAL_SOURCE_FIELD_NONE);
 
     UsirProgram source;
     usir_program_init(&source);
