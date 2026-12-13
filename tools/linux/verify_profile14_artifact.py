@@ -285,6 +285,9 @@ def verify(path, archive_sha, source, run, attempt):
                         "ZIP compression method mismatch")
                 require(struct.unpack_from("<H", header, 6)[0] == item.flag_bits,
                         "ZIP flags mismatch")
+                # No password, patched data or strong encryption is supported.
+                # Reject these flags for every member before any payload decoding.
+                require(not (item.flag_bits & 0x61), "unsupported ZIP member flags")
                 # Reject unsupported LZMA framing before decoding any member.
                 require(item.compress_type != zipfile.ZIP_LZMA or item.flag_bits & 2,
                         "ZIP LZMA end marker required")
