@@ -57,6 +57,59 @@ class KnowledgeTests(unittest.TestCase):
             self.assertEqual(len(list(checkpoint_dir.glob("*.json"))), 2)
             self.assertEqual(read_store(path, CONTRACTS), second)
 
+    def test_checkpoint_collision_read_is_bounded_and_head_preserved(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "knowledge.json"
+            first = write_store(path, self.fresh())
+            before = path.read_bytes()
+            checkpoint = Path(f"{path}.checkpoints") / f"{first['integrity']}.json"
+            payload = deepcopy(first)
+            del payload["integrity"]
+            payload["metrics"]["cache_hits"] += 1
+            # The valid prefix must not hide trailing bytes. Use a sparse tail.
+            with checkpoint.open("ab") as stream:
+                stream.write(b"x")
+                stream.truncate(len(before) + 2 * 1024 * 1024)
+            original_open = Path.open
+            sizes = []
+
+            def observed_open(target, *args, **kwargs):
+                stream = original_open(target, *args, **kwargs)
+                if target != checkpoint:
+                    return stream
+
+                class BoundedReader:
+                    def __enter__(self):
+                        stream.__enter__()
+                        return self
+
+                    def __exit__(self, *exc):
+                        return stream.__exit__(*exc)
+
+                    def read(self, size=-1):
+                        sizes.append(size)
+                        if size != len(before) + 1:
+                            raise AssertionError("checkpoint read is not bounded")
+                        return stream.read(size)
+
+                return BoundedReader()
+
+            with mock.patch.object(Path, "open", observed_open):
+                with self.assertRaisesRegex(KnowledgeError, "checkpoint collision"):
+                    write_store(path, payload,
+                                expected_parent_digest=first["integrity"])
+            self.assertEqual(sizes, [len(before) + 1])
+            self.assertEqual(path.read_bytes(), before)
+            self.assertEqual(len(list(checkpoint.parent.glob("*.json"))), 1)
+            self.assertEqual(checkpoint.stat().st_size,
+                             len(before) + 2 * 1024 * 1024)
+
+            checkpoint.write_bytes(before)
+            second = write_store(path, payload,
+                                 expected_parent_digest=first["integrity"])
+            self.assertEqual(second["parent_digest"], first["integrity"])
+            self.assertEqual(read_store(path, CONTRACTS), second)
+
     def test_update_restores_missing_parent_checkpoint(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "knowledge.json"
