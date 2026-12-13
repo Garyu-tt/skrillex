@@ -1498,7 +1498,21 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         cpu.halted = space->state->halted;
     }
     size_t pending_string_steps = 0;
+#ifdef SKR_LINUX_DIRECT_PROGRESS
+    size_t progress_loops = 0;
+    SkrX64ProgressSchedule progress_schedule = {0};
+#endif
     while (result->instructions < instruction_budget) {
+#ifdef SKR_LINUX_DIRECT_PROGRESS
+        ++progress_loops;
+        if (space->system && space->system->progress_observer &&
+            skr_x64_progress_due(
+                &progress_schedule, result->instructions, progress_loops,
+                space->system->progress_instruction_interval,
+                space->system->progress_loop_interval))
+            space->system->progress_observer(
+                space->system->progress_context, result, progress_loops);
+#endif
         if (cache_cleanup != SKR_NATIVE_CODE_OK) {
             status = SKR_X64_RUN_EXECUTION_FAILED;
             goto finish;

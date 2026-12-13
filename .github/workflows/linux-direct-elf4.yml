@@ -9,6 +9,8 @@ on:
       - 'include/skrillex/**'
       - 'source/**'
       - 'tests/linux_direct_report_regression.c'
+      - 'tests/linux_direct_progress_regression.c'
+      - 'tests/test_linux_direct_progress_source.py'
       - 'tests/x64_paged_regression.c'
       - 'tools/exoboot/**'
       - 'tools/linux/**'
@@ -21,6 +23,8 @@ on:
       - 'include/skrillex/**'
       - 'source/**'
       - 'tests/linux_direct_report_regression.c'
+      - 'tests/linux_direct_progress_regression.c'
+      - 'tests/test_linux_direct_progress_source.py'
       - 'tests/x64_paged_regression.c'
       - 'tools/exoboot/**'
       - 'tools/linux/**'
@@ -45,25 +49,39 @@ jobs:
             binutils-aarch64-linux-gnu gcc-aarch64-linux-gnu \
             libc6-dev-arm64-cross qemu-user
 
-      - name: Build and inspect the exact 2 MiB A57 runtime
+      - name: Build and inspect the standard and diagnostic 2 MiB runtimes
         shell: bash
         run: |
           set -euo pipefail
-          make linux-direct-runtime
+          make linux-direct-runtime linux-direct-runtime-progress
           elf=build/linux-direct-runtime/linux-direct-elf4.elf
           raw=build/linux-direct-runtime/linux-direct-elf4.bin
           test "$(stat -c %s "$raw")" -eq 2097152
-          test -z "$(aarch64-linux-gnu-nm -u "$elf")"
-          ! aarch64-linux-gnu-nm -a "$elf" |
-            grep -Eq '[[:space:]](malloc|calloc|realloc|free|printf|fprintf|abort)$'
-          ! aarch64-linux-gnu-readelf -rW "$elf" |
-            grep -Eq 'R_AARCH64_[A-Z0-9_]+'
-          aarch64-linux-gnu-readelf -hW "$elf" |
-            grep -Eq 'Entry point address:[[:space:]]+0x0$'
-          end=$(aarch64-linux-gnu-nm -n "$elf" |
-            awk '$3 == "__runtime_end" { print "0x" $1 }')
-          test -n "$end"
-          test "$((end))" -lt "$((0x100000))"
+          standard_sha=$(sha256sum "$raw" | awk '{print $1}')
+          grep -Fx "image-sha256 $standard_sha" \
+            build/linux-direct-runtime/SHA256SUMS.linux-direct.txt
+          progress_elf=build/linux-direct-runtime-progress/linux-direct-elf4-progress.elf
+          progress_raw=build/linux-direct-runtime-progress/linux-direct-elf4-progress.bin
+          test "$(stat -c %s "$progress_raw")" -eq 2097152
+          progress_sha=$(sha256sum "$progress_raw" | awk '{print $1}')
+          test "$progress_sha" != "$standard_sha"
+          grep -Fx 'variant progress' \
+            build/linux-direct-runtime-progress/SHA256SUMS.linux-direct-elf4-progress.txt
+          grep -Fx "image-sha256 $progress_sha" \
+            build/linux-direct-runtime-progress/SHA256SUMS.linux-direct-elf4-progress.txt
+          for candidate in "$elf" "$progress_elf"; do
+            test -z "$(aarch64-linux-gnu-nm -u "$candidate")"
+            ! aarch64-linux-gnu-nm -a "$candidate" |
+              grep -Eq '[[:space:]](malloc|calloc|realloc|free|printf|fprintf|abort)$'
+            ! aarch64-linux-gnu-readelf -rW "$candidate" |
+              grep -Eq 'R_AARCH64_[A-Z0-9_]+'
+            aarch64-linux-gnu-readelf -hW "$candidate" |
+              grep -Eq 'Entry point address:[[:space:]]+0x0$'
+            end=$(aarch64-linux-gnu-nm -n "$candidate" |
+              awk '$3 == "__runtime_end" { print "0x" $1 }')
+            test -n "$end"
+            test "$((end))" -lt "$((0x100000))"
+          done
           grep -Fq 'runtime code/data overlaps the bounded stack guard' \
             tools/exoboot/linux_direct_runtime.ld
 
@@ -71,9 +89,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          make -j2 build/linux-direct-report build/aarch64/linux-direct-report
+          make -j2 build/linux-direct-report build/aarch64/linux-direct-report \
+            build/linux-direct-progress build/aarch64/linux-direct-progress
           build/linux-direct-report
           qemu-aarch64 build/aarch64/linux-direct-report
+          build/linux-direct-progress
+          qemu-aarch64 build/aarch64/linux-direct-progress
+          python3 -m unittest tests.test_linux_direct_progress_source
 
       - name: Run the pinned replay when the exact kernel is provisioned
         shell: bash
@@ -90,12 +112,20 @@ jobs:
           python3 tools/linux/make_smoke_initramfs.py build/linux-smoke-initramfs.cpio
           test "$(sha256sum build/linux-smoke-initramfs.cpio | awk '{print $1}')" = \
             1d4f46893301bd15c214524dab0e44c33d79cf549bc0bb14711ab2224b548d40
-          make -j2 build/linux-direct-elf4 build/aarch64/linux-direct-elf4
+          make -j2 build/linux-direct-elf4 build/aarch64/linux-direct-elf4 \
+            build/linux-direct-elf4-progress \
+            build/aarch64/linux-direct-elf4-progress
           build/linux-direct-elf4 "$PINNED_KERNEL" \
             build/linux-smoke-initramfs.cpio build/linux-direct-host-report.bin
           qemu-aarch64 build/aarch64/linux-direct-elf4 "$PINNED_KERNEL" \
             build/linux-smoke-initramfs.cpio build/linux-direct-aarch64-report.bin
+          build/linux-direct-elf4-progress "$PINNED_KERNEL" \
+            build/linux-smoke-initramfs.cpio build/linux-direct-progress-report.bin
+          qemu-aarch64 build/aarch64/linux-direct-elf4-progress "$PINNED_KERNEL" \
+            build/linux-smoke-initramfs.cpio build/linux-direct-progress-aarch64-report.bin
           cmp build/linux-direct-host-report.bin build/linux-direct-aarch64-report.bin
+          cmp build/linux-direct-host-report.bin build/linux-direct-progress-report.bin
+          cmp build/linux-direct-host-report.bin build/linux-direct-progress-aarch64-report.bin
           test "$(sha256sum build/linux-direct-host-report.bin | awk '{print $1}')" = \
             b79d00cf54e0c33199fae9585de0c711af7f41ddc08dafcc931a8fe61b23e64f
 
@@ -108,5 +138,9 @@ jobs:
             build/linux-direct-runtime/linux-direct-elf4.elf
             build/linux-direct-runtime/linux-direct-elf4.map
             build/linux-direct-runtime/SHA256SUMS.linux-direct.txt
+            build/linux-direct-runtime-progress/linux-direct-elf4-progress.bin
+            build/linux-direct-runtime-progress/linux-direct-elf4-progress.elf
+            build/linux-direct-runtime-progress/linux-direct-elf4-progress.map
+            build/linux-direct-runtime-progress/SHA256SUMS.linux-direct-elf4-progress.txt
           if-no-files-found: error
           retention-days: 7

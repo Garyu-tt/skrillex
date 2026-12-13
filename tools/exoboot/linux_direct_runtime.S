@@ -2,6 +2,8 @@
 
 .equ MAILBOX_OFFSET, 0x1000
 .equ REPORT_WORDS, 87
+.equ PROGRESS_PADDING_WORD, 87
+.equ PROGRESS_CLEAR_WORDS, 9
 .equ RUNTIME_STATE_WORD, 120
 .equ RUNTIME_CURRENT_EL_WORD, 121
 .equ RUNTIME_EXCEPTION_WORD, 122
@@ -27,6 +29,16 @@ _start:
     str wzr, [x0], #4
     subs w1, w1, #1
     b.ne 1b
+#ifdef SKR_LINUX_DIRECT_PROGRESS
+    /* Clear padding and the diagnostic journal before EL/vector/stack setup,
+     * so an early exception cannot expose a previous attempt's record. */
+    add x0, x20, #(PROGRESS_PADDING_WORD * 4)
+    mov w1, #PROGRESS_CLEAR_WORDS
+9:
+    str wzr, [x0], #4
+    subs w1, w1, #1
+    b.ne 9b
+#endif
     add x0, x20, #(RUNTIME_STATE_WORD * 4)
     mov w1, #17
 8:
