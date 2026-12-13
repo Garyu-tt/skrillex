@@ -1384,9 +1384,27 @@ class Profile14CompressionTests(unittest.TestCase):
         for method, label in methods:
             with self.subTest(method=label):
                 self.check_trailing_compressed_stream_bytes(
-                    method, (b"\0", b"\0" * (64 * 1024 + 1)), label, map_payload=payload)
+                    method, (b"\0", b"\0" * (64 * 1024 + 1)), label, map_payload=payload,
+                    min_compressed_size=2 * 64 * 1024)
 
-    def check_trailing_compressed_stream_bytes(self, method, trailers, label, *, map_payload=None):
+    def test_compressed_output_chunk_boundaries(self):
+        # Small compressed inputs exercise the bounded output/drain loop at
+        # exact output boundaries, including empty members.
+        methods = [(zipfile.ZIP_DEFLATED, "DEFLATE")]
+        if importlib.util.find_spec("bz2") is not None:
+            methods.append((zipfile.ZIP_BZIP2, "BZIP2"))
+        if importlib.util.find_spec("lzma") is not None:
+            methods.append((zipfile.ZIP_LZMA, "LZMA"))
+        chunk = 128 * 1024
+        for method, label in methods:
+            for size in (0, 1, chunk - 1, chunk, chunk + 1, 2 * chunk, 2 * chunk + 1):
+                with self.subTest(method=label, size=size):
+                    self.check_trailing_compressed_stream_bytes(
+                        method, (b"\0", b"\0" * (64 * 1024 + 1)), label,
+                        map_payload=b"A" * size, max_compressed_size=64 * 1024)
+
+    def check_trailing_compressed_stream_bytes(self, method, trailers, label, *, map_payload=None,
+                                               min_compressed_size=None, max_compressed_size=None):
         original, names = fixture(method) if map_payload is None else fixture(method, map_payload)
         with zipfile.ZipFile(io.BytesIO(original)) as archive:
             normal = {name: archive.read(name) for name in names}
@@ -1401,8 +1419,10 @@ class Profile14CompressionTests(unittest.TestCase):
             original = out.getvalue()
             with zipfile.ZipFile(io.BytesIO(original)) as archive:
                 item = archive.getinfo(target)
-                if map_payload is not None:
-                    self.assertGreater(item.compress_size, 2 * 64 * 1024)
+                if min_compressed_size is not None:
+                    self.assertGreater(item.compress_size, min_compressed_size)
+                if max_compressed_size is not None:
+                    self.assertLess(item.compress_size, max_compressed_size)
                 central = directory = archive.start_dir
                 for entry in archive.infolist():
                     if entry.filename == target:
