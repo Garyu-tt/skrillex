@@ -173,27 +173,37 @@ int main(void) {
     };
     machine.registers[0] = 0x1234;
     machine.next_pc = 0x5678;
+    uint8_t guest[] = {0x12, 0x34, 0x56};
+    const uint8_t guest_before[] = {0x12, 0x34, 0x56};
+    machine.memory = guest;
+    machine.memory_size = sizeof guest;
+    machine.memory_base = 0x1000;
+    memset(arena, 0xa5, sizeof arena);
+    unsigned char arena_before[sizeof arena];
+    memcpy(arena_before, arena, sizeof arena);
     unsigned char snapshot[sizeof machine];
     memcpy(snapshot, &machine, sizeof snapshot);
     for (size_t i = 0; i < sizeof refusals / sizeof refusals[0]; ++i) {
-        synced_code = NULL;
-        synced_size = 0;
-        memset(&result, 0xff, sizeof result);
-        assert(skr_native_code_execute_machine(
-                   refusals[i].code, refusals[i].size,
-                   refusals[i].null_machine ? NULL : &machine, &result) ==
-               refusals[i].expected);
-        assert(result.status == refusals[i].expected);
-        assert(result.capability == SKR_NATIVE_CODE_CAPABILITY_BARE_METAL_AARCH64_IN_PLACE);
-        assert(result.machine_status == USIR_STATUS_INVALID_PROGRAM);
-        assert(!result.executed && !result.allocation_size && !result.platform_error);
-        assert(!synced_code && !synced_size);
-        assert(!memcmp(snapshot, &machine, sizeof snapshot));
+        for (unsigned absent = 0; absent < 2; ++absent) {
+            synced_code = NULL;
+            synced_size = 0;
+            memset(&result, 0xff, sizeof result);
+            assert(skr_native_code_execute_machine(
+                       refusals[i].code, refusals[i].size,
+                       refusals[i].null_machine ? NULL : &machine,
+                       absent ? NULL : &result) == refusals[i].expected);
+            if (!absent) {
+                assert(result.status == refusals[i].expected);
+                assert(result.capability == SKR_NATIVE_CODE_CAPABILITY_BARE_METAL_AARCH64_IN_PLACE);
+                assert(result.machine_status == USIR_STATUS_INVALID_PROGRAM);
+                assert(!result.executed && !result.allocation_size && !result.platform_error);
+            }
+            assert(!synced_code && !synced_size);
+            assert(!memcmp(snapshot, &machine, sizeof snapshot));
+            assert(!memcmp(guest_before, guest, sizeof guest));
+            assert(!memcmp(arena_before, arena, sizeof arena));
+        }
     }
-    assert(skr_native_code_execute_machine(arena + 60, 8, &machine, NULL) ==
-           SKR_NATIVE_CODE_PROTECTION_FAILED);
-    assert(!synced_code && !synced_size);
-    assert(!memcmp(snapshot, &machine, sizeof snapshot));
 
     /* No owning mapping exists on bare metal, even for valid arena bytes. */
     SkrNativeCode sentinel = {.executable = arena, .allocation_size = 4};
