@@ -7,6 +7,7 @@ PEDANTIC = $(WARN) -Wpedantic
 CROSS_CC ?= aarch64-linux-gnu-gcc
 CROSS_NM ?= aarch64-linux-gnu-nm
 CROSS_OBJDUMP ?= aarch64-linux-gnu-objdump
+NM ?= nm
 QEMU_AARCH64 ?= qemu-aarch64
 PYTHON ?= python3
 SPIRV_AS ?= spirv-as
@@ -42,6 +43,21 @@ X64_SYSCALL = source/x64_syscall.c
 X64_CPUID = source/x64_cpuid.c
 X64 = source/x64_lift.c source/x64_run.c source/x64_aot.c source/pe64_image.c source/elf64_image.c $(X64_INTERRUPT) $(X64_SYSCALL) $(X64_CPUID)
 X64_TEST = source/usir.c $(OPTIMIZER) $(EMITTER) $(NATIVE) $(CACHE) $(X64)
+X64_NATIVE_BORROWED_TEST = source/usir.c $(EMITTER) $(CACHE) \
+	$(filter-out source/x64_aot.c source/pe64_image.c source/elf64_image.c,$(X64))
+X64_NATIVE_BORROWED_FLAGS = -D_GNU_SOURCE \
+	-include tests/x64_native_borrowed_config.h -ffreestanding -fno-builtin \
+	-ffunction-sections -fdata-sections
+X64_NATIVE_BORROWED_FREESTANDING_FLAGS = -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 \
+	-DSKR_X64_NATIVE_BORROWED=1 -DSKR_X64_REFERENCE_BORROWED=1 \
+	-DSKR_X64_CACHE_ENTRIES=0 -DSKR_USIR_NO_HEAP=1 \
+	-DSKR_BLOCK_CACHE_NO_HEAP=1 -DSKR_NATIVE_CODE_BARE_METAL=1 \
+	-DSKR_NATIVE_CODE_BARE_METAL_BASE=0xb0400000u \
+	-DSKR_NATIVE_CODE_BARE_METAL_BYTES=0x800000u \
+	-DSKR_X64_NATIVE_EMITTER_ARENA_ALIGNMENT=0x1000u \
+	-ffreestanding -fno-builtin -ffunction-sections -fdata-sections \
+	-fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables \
+	-mgeneral-regs-only -mstrict-align -fno-tree-vectorize
 LINUX_BZIMAGE = source/linux_bzimage.c
 LINUX_DIRECT_DEFINES = -DSKR_X64_CACHE_ENTRIES=0 -DSKR_X64_REFERENCE_BORROWED=1 \
 	-DSKR_X64_REFERENCE_ONLY=1 -DSKR_USIR_NO_HEAP=1 \
@@ -52,11 +68,13 @@ LINUX_DIRECT_SOURCES = source/linux_direct.c source/linux_direct_runtime_abi.c \
 	source/x64_lapic.c source/x64_interrupt.c source/x64_syscall.c source/x64_cpuid.c
 HOST_TESTS = legacy usir usir-opt emitter cache pipeline native native-bare-metal translated-pe memory-transaction \
 	pe64-image elf64-image linux-bzimage x64-lift translated-x64 machine x64-aot virtio-split virtio-block \
-	virtio-mmio x64-mmu x64-paged x64-lapic x64-interrupt x64-pic-pit x64-pit-hlt-wake x64-uart16550 x64-virtio-machine x64-system-fault x64-system-cr3 x64-system-gdt x64-system-segments x64-system-tss x64-system-privilege x64-syscall x64-system-syscall x64-system-fs-gs x64-cpuid x64-system-cpuid x64-system-mmu-controls x64-system-stack x64-system-port-io x64-pci-config linux-direct-report linux-direct-progress linux-direct-cache-mmu
-AARCH64_TESTS = emitter native translated-pe translated-x64 linux-bzimage machine x64-aot virtio-split \
+	virtio-mmio x64-mmu x64-paged x64-lapic x64-interrupt x64-pic-pit x64-pit-hlt-wake x64-uart16550 x64-virtio-machine x64-system-fault x64-system-cr3 x64-system-gdt x64-system-segments x64-system-tss x64-system-privilege x64-syscall x64-system-syscall x64-system-fs-gs x64-cpuid x64-system-cpuid x64-system-mmu-controls x64-system-stack x64-system-port-io x64-pci-config x64-native-borrowed linux-direct-report linux-direct-progress linux-direct-cache-mmu
+AARCH64_TESTS = emitter native translated-pe translated-x64 x64-native-borrowed linux-bzimage machine x64-aot virtio-split \
 	virtio-block virtio-mmio x64-mmu x64-paged x64-lapic x64-interrupt x64-pic-pit x64-pit-hlt-wake x64-uart16550 x64-virtio-machine x64-system-fault x64-system-cr3 x64-system-gdt x64-system-segments x64-system-tss x64-system-privilege x64-syscall x64-system-syscall x64-system-fs-gs x64-cpuid x64-system-cpuid x64-system-mmu-controls x64-system-stack x64-system-port-io x64-pci-config linux-direct-report linux-direct-progress linux-direct-cache-mmu
 
-.PHONY: all host check check-aarch64 check-native-bare-metal-aarch64 check-isa switch cpu-fixture switch-gpu \
+.PHONY: all host check check-aarch64 check-native-bare-metal-aarch64 \
+	check-x64-native-borrowed-contracts \
+	check-x64-native-borrowed-freestanding check-isa switch cpu-fixture switch-gpu \
 	shader-compute shader-compute-input switch-gpu-spirv switch-gpu-spirv-input \
 	check-shader check-superopt x64-fixtures x64-aot-fixture check-x64-cli \
 	linux-direct-elf4 linux-direct-elf4-aarch64 linux-direct-runtime \
@@ -226,6 +244,20 @@ $(BUILD_DIR)/x64-system-port-io: tests/x64_system_port_io_regression.c $(X64_TES
 $(BUILD_DIR)/x64-pci-config: tests/x64_pci_config_regression.c $(X64_PCI_CONFIG) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
+$(BUILD_DIR)/x64-native-borrowed: tests/x64_native_borrowed_regression.c \
+		tests/x64_native_borrowed_config.h $(X64_NATIVE_BORROWED_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(X64_NATIVE_BORROWED_FLAGS) \
+		$(filter %.c,$^) $(LDFLAGS) -Wl,--gc-sections -o "$@"
+	@set -e; symbols="$$($(NM) -u "$@" | awk '{print $$NF}')"; \
+		if printf '%s\n' "$$symbols" | grep -Eq \
+		'^(malloc|calloc|realloc|free|skr_native_code_prepare_machine|skr_native_code_execute_prepared_machine|skr_native_code_release|skr_usir_fold_constants|skr_usir_eliminate_dead_values)$$'; then \
+			echo 'heapless native runner retained an owning symbol' >&2; exit 1; \
+		fi
+
+check-x64-native-borrowed-contracts: tests/check_x64_native_borrowed_contracts.sh \
+		source/x64_run.c $(HEADERS)
+	sh tests/check_x64_native_borrowed_contracts.sh "$(CC)" "$(NM)"
+
 $(BUILD_DIR)/aarch64/emitter: tests/aarch64_emit_regression.c $(CORE) $(EMITTER) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
@@ -256,6 +288,44 @@ $(BUILD_DIR)/aarch64/translated-pe: tests/translated_pe_regression.c $(TRANSLATI
 
 $(BUILD_DIR)/aarch64/translated-x64: tests/translated_x64_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-native-borrowed-run.o: source/x64_run.c \
+		tests/x64_native_borrowed_config.h $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(X64_NATIVE_BORROWED_FLAGS) \
+		-c $< -o "$@"
+	@set -e; symbols="$$($(CROSS_NM) -u "$@" | awk '{print $$NF}')"; \
+		if printf '%s\n' "$$symbols" | grep -Eq \
+		'^(malloc|calloc|realloc|free|skr_native_code_prepare_machine|skr_native_code_execute_prepared_machine|skr_native_code_release|skr_usir_fold_constants|skr_usir_eliminate_dead_values)$$'; then \
+			echo 'AArch64 runner object retained an owning symbol' >&2; exit 1; \
+		fi; \
+		printf '%s\n' "$$symbols" | grep -Fx skr_native_code_execute_machine >/dev/null
+
+$(BUILD_DIR)/aarch64/x64-native-borrowed-freestanding.o: \
+		$(X64_NATIVE_BORROWED_TEST) $(NATIVE) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) \
+		$(X64_NATIVE_BORROWED_FREESTANDING_FLAGS) -nostdlib -no-pie -Wl,-r \
+		$(filter %.c,$^) -o "$@"
+
+check-x64-native-borrowed-freestanding: \
+		$(BUILD_DIR)/aarch64/x64-native-borrowed-freestanding.o
+	@set -e; symbols="$$($(CROSS_NM) -a "$<" | awk '{print $$NF}')"; \
+		if printf '%s\n' "$$symbols" | grep -Eq \
+		'^(malloc|calloc|realloc|free|skr_usir_fold_constants|skr_usir_eliminate_dead_values)$$'; then \
+			echo 'freestanding aggregate retained an allocator/optimizer symbol' >&2; exit 1; \
+		fi; \
+		undefined="$$($(CROSS_NM) -u "$<" | awk '{print $$NF}' | sort | tr '\n' ' ')"; \
+		test "$$undefined" = 'memcmp memcpy memmove memset '
+
+$(BUILD_DIR)/aarch64/x64-native-borrowed: tests/x64_native_borrowed_regression.c \
+		tests/x64_native_borrowed_config.h $(X64_NATIVE_BORROWED_TEST) $(NATIVE) \
+		$(HEADERS) $(BUILD_DIR)/aarch64/x64-native-borrowed-run.o | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(X64_NATIVE_BORROWED_FLAGS) \
+		-static $(filter %.c,$^) $(LDFLAGS) -Wl,--gc-sections -o "$@"
+	@set -e; symbols="$$($(CROSS_NM) -a "$@" | awk '{print $$NF}')"; \
+		if printf '%s\n' "$$symbols" | grep -Eq \
+		'^(skr_native_code_prepare_machine|skr_native_code_execute_prepared_machine|skr_native_code_release|skr_usir_fold_constants|skr_usir_eliminate_dead_values)$$'; then \
+			echo 'AArch64 heapless native runner retained a prepared/optimizer symbol' >&2; exit 1; \
+		fi
 
 $(BUILD_DIR)/aarch64/linux-bzimage: tests/linux_bzimage_regression.c $(LINUX_BZIMAGE) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
@@ -469,12 +539,14 @@ check-x64-cli: host x64-fixtures x64-aot-fixture
 	"$(BUILD_DIR)/skrillex" --verify-x64-aot "$(BUILD_DIR)/SkrillexX64-test.elf" \
 		"$(BUILD_DIR)/SkrillexX64-entry.skraot"
 
-check: host $(addprefix $(BUILD_DIR)/,$(HOST_TESTS)) check-x64-cli
+check: host $(addprefix $(BUILD_DIR)/,$(HOST_TESTS)) \
+	check-x64-native-borrowed-contracts check-x64-cli
 	"$(BUILD_DIR)/skrillex"
 	@set -e; for test in $(HOST_TESTS); do "$(BUILD_DIR)/$$test"; done
 
 check-aarch64: $(addprefix $(BUILD_DIR)/aarch64/,$(AARCH64_TESTS)) \
-	check-native-bare-metal-aarch64 $(BUILD_DIR)/aarch64/skrillex \
+	check-native-bare-metal-aarch64 check-x64-native-borrowed-freestanding \
+	$(BUILD_DIR)/aarch64/skrillex \
 	cpu-fixture x64-fixtures x64-aot-fixture
 	@set -e; for test in $(AARCH64_TESTS); do $(QEMU_AARCH64) "$(BUILD_DIR)/aarch64/$$test"; done
 	@status=0; $(QEMU_AARCH64) "$(BUILD_DIR)/aarch64/skrillex" --translate \
