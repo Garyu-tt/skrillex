@@ -2,6 +2,7 @@
 """Verify a downloaded profile-14 Actions artifact without extracting it."""
 import argparse
 import hashlib
+import lzma
 import re
 import sys
 import zipfile
@@ -73,7 +74,7 @@ def main():
     args = parser.parse_args()
     try:
         outcome = verify(args.archive, args.archive_sha, args.source, args.run, args.attempt)
-    except (OSError, ValueError, RuntimeError, zipfile.BadZipFile, EOFError, NotImplementedError, zlib.error) as error:
+    except (OSError, ValueError, RuntimeError, zipfile.BadZipFile, EOFError, NotImplementedError, zlib.error, lzma.LZMAError) as error:
         print(f"Profile 14 artifact refused: {error}", file=sys.stderr)
         return 2
     print("Artifact integrity and recorded provenance verified; " + outcome)
