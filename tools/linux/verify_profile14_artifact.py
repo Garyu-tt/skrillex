@@ -67,6 +67,18 @@ def verify(path, archive_sha, source, run, attempt):
                         "ZIP compression method mismatch")
                 require(struct.unpack_from("<H", header, 6)[0] == item.flag_bits,
                         "ZIP flags mismatch")
+                # Local extra fields are independently length-framed. Unknown IDs are
+                # permitted, but a field must fit completely in the local extra area.
+                name_length, extra_length = struct.unpack_from("<HH", header, 26)
+                stream.seek(name_length, 1)
+                extra = stream.read(extra_length)
+                require(len(extra) == extra_length, "invalid local ZIP extra field")
+                position = 0
+                while position < len(extra):
+                    require(len(extra) - position >= 4, "invalid local ZIP extra field")
+                    _, length = struct.unpack_from("<HH", extra, position)
+                    position += 4 + length
+                    require(position <= len(extra), "invalid local ZIP extra field")
             require(archive.getinfo(MEMBERS[0]).file_size == IMAGE_BYTES, "wrong image size")
             for name in (MANIFEST, MEMBERS[3], MEMBERS[4]):
                 require(archive.getinfo(name).file_size <= 4096, "oversized receipt or manifest")
