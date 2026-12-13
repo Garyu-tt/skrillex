@@ -41,6 +41,44 @@ class BitwiseTests(unittest.TestCase):
         self.assertEqual(truth_table(shared), 0)
         self.assertEqual(direct_instruction_count(shared), 2)
 
+    def test_candidate_bank_against_packed_truth_and_reachable_cost_oracles(self):
+        import operator
+
+        operations = {"IAND": operator.and_, "IOR": operator.or_, "IXOR": operator.xor}
+        for count in range(4):
+            inputs = ("z", "x", "y")[:count]
+            rows = 1 << count
+            mask = (1 << rows) - 1
+            patterns = dict(zip(inputs, (0xAA & mask, 0xCC & mask, 0xF0 & mask)))
+            candidates = candidate_graphs(inputs)
+            self.assertTrue(candidates)
+            for index, candidate in enumerate(candidates):
+                with self.subTest(inputs=inputs, candidate=index):
+                    self.assertEqual(candidate.inputs, inputs)
+                    packed = []
+                    for op, first, *rest in candidate.nodes:
+                        if op == "INPUT":
+                            value = patterns[first]
+                        elif op == "CONST":
+                            self.assertIn(first, ("ones", "zero"))
+                            value = mask if first == "ones" else 0
+                        else:
+                            self.assertIn(op, operations)
+                            self.assertTrue(0 <= first < len(packed))
+                            self.assertTrue(0 <= rest[0] < len(packed))
+                            value = operations[op](packed[first], packed[rest[0]])
+                        packed.append(value)
+                    self.assertEqual(truth_table(candidate), packed[candidate.output])
+                    # Propagate reachability backwards once through the topological order.
+                    reachable = {candidate.output}
+                    cost = 0
+                    for node_index in range(len(candidate.nodes) - 1, -1, -1):
+                        op, *args = candidate.nodes[node_index]
+                        if node_index in reachable and op in operations:
+                            cost += 1
+                            reachable.update(args)
+                    self.assertEqual(direct_instruction_count(candidate), cost)
+
     def test_model_training_is_deterministic(self):
         examples = candidate_graphs(("x", "y", "z"))
         self.assertLess(len(examples), 3 * 3 * 2 * 256 + 5)
