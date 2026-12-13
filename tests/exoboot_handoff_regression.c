@@ -46,6 +46,46 @@ int main(void)
         assert(!skr_exoboot_machine_path(slot,sizeof slot,out));
         assert(!memcmp(out,original,sizeof out));
     }
+    /* The byte ABI allows exactly ASCII alphanumerics, '-' and '_' in the stem.
+     * Test both ends of the stem, including embedded NUL and non-ASCII bytes. */
+    const char alphabet[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_";
+    const char root[] = "skrillex/machines/";
+    const size_t prefix = sizeof root - 1;
+    for (size_t pos = 0; pos < 3; pos += 2) {
+        for (unsigned byte = 0; byte < 256; ++byte) {
+            memset(slot+16,0,SKR_EXOBOOT_PATH_CAP);
+            memcpy(slot+16,root,prefix);
+            memcpy(slot+16+prefix,"aaa.ini",7);
+            slot[12]=(uint8_t)(prefix+7);
+            slot[16+prefix+pos]=(uint8_t)byte;
+            memset(out,0xa5,sizeof out);
+            memcpy(original,out,sizeof out);
+            int allowed = byte != 0 && memchr(alphabet,(int)byte,sizeof alphabet-1)!=NULL;
+            assert(skr_exoboot_machine_path(slot,sizeof slot,out)==allowed);
+            if (allowed) {
+                assert(!memcmp(out,slot+16,slot[12]+1));
+            } else {
+                assert(!memcmp(out,original,sizeof out));
+            }
+        }
+    }
+    /* The documented length budget includes the four-byte .ini suffix. */
+    for (size_t stem=0;stem<=100;++stem) {
+        memset(slot+16,0,SKR_EXOBOOT_PATH_CAP);
+        memcpy(slot+16,root,prefix);
+        memset(slot+16+prefix,'a',stem);
+        memcpy(slot+16+prefix+stem,".ini",4);
+        slot[12]=(uint8_t)(prefix+stem+4);
+        memset(out,0xa5,sizeof out);
+        memcpy(original,out,sizeof out);
+        int allowed=stem>=1 && stem<=60;
+        assert(skr_exoboot_machine_path(slot,sizeof slot,out)==allowed);
+        if (allowed) {
+            assert(!memcmp(out,slot+16,slot[12]+1));
+        } else {
+            assert(!memcmp(out,original,sizeof out));
+        }
+    }
     puts("Exoboot V1 receiver: PASS");
     return 0;
 }
