@@ -397,6 +397,40 @@ class Profile14CompressionTests(unittest.TestCase):
 
 
 
+    def test_zip64_locator_disk_guard_independent_of_zipfile(self):
+        from unittest.mock import patch
+
+        # zipfile rejects some multi-disk locators before the verifier reaches
+        # its own guard. Exercise both layers without changing parser behavior.
+        spec = importlib.util.spec_from_file_location("profile14_locator", SCRIPT)
+        verifier = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(verifier)
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            with patch.object(zipfile, "ZIP64_LIMIT", 1):
+                raw, names = fixture(method)
+            for comment in (b"", b"synthetic archive comment"):
+                original = raw[:-2] + struct.pack("<H", len(comment)) + comment
+                locator = len(original) - len(comment) - 42
+                self.assertEqual(original[locator:locator + 4], b"PK\x06\x07")
+                verifier.check_end_record_disks(io.BytesIO(original), len(names))
+                control = self.run_cli(original)
+                self.assertEqual(control.returncode, 0, control.stderr)
+                self.assertEqual(control.stderr, "")
+                for off, values in ((4, (1, 0x80000000, 0xffffffff)),
+                                    (16, (0, 2, 0x80000000, 0xffffffff))):
+                    for value in values:
+                        with self.subTest(method=method, comment=comment, offset=off, value=value):
+                            damaged = bytearray(original)
+                            struct.pack_into("<I", damaged, locator + off, value)
+                            with self.assertRaisesRegex(ValueError, "^ZIP end record disk mismatch$"):
+                                verifier.check_end_record_disks(io.BytesIO(damaged), len(names))
+                            result = self.run_cli(damaged)
+                            self.assertEqual(result.returncode, 2, result.stderr)
+                            self.assertEqual(result.stdout, "")
+                            self.assertIn("Profile 14 artifact refused:", result.stderr)
+                            self.assertNotIn("Traceback", result.stderr)
+
+
     def test_reject_inconsistent_end_record_member_counts(self):
         from unittest.mock import patch
 
