@@ -294,17 +294,18 @@ class Profile14CompressionTests(unittest.TestCase):
                 name_len, extra_len, comment_len = struct.unpack_from("<HHH", original, offset + 28)
                 self.assertEqual(original[offset + 46:offset + 46 + name_len], name.encode("ascii"))
                 self.assertEqual(struct.unpack_from("<H", original, offset + 34)[0], 0)
-                with self.subTest(method=method, name=name):
-                    damaged = bytearray(original)
-                    struct.pack_into("<H", damaged, offset + 34, 1)
-                    with zipfile.ZipFile(io.BytesIO(damaged)) as archive:
-                        self.assertEqual(archive.getinfo(name).volume, 1)
-                        self.assertEqual(archive.read(name), members[name])
-                    result = self.run_cli(damaged)
-                    self.assertEqual(result.returncode, 2, result.stderr)
-                    self.assertEqual(result.stdout, "")
-                    self.assertIn("ZIP member starts on a nonzero disk", result.stderr)
-                    self.assertNotIn("Traceback", result.stderr)
+                for disk in (1, 2, 0x8000, 0xfffe, 0xffff):
+                    with self.subTest(method=method, name=name, disk=disk):
+                        damaged = bytearray(original)
+                        struct.pack_into("<H", damaged, offset + 34, disk)
+                        with zipfile.ZipFile(io.BytesIO(damaged)) as archive:
+                            self.assertEqual(archive.getinfo(name).volume, disk)
+                            self.assertEqual(archive.read(name), members[name])
+                        result = self.run_cli(damaged)
+                        self.assertEqual(result.returncode, 2, result.stderr)
+                        self.assertEqual(result.stdout, "")
+                        self.assertIn("ZIP member starts on a nonzero disk", result.stderr)
+                        self.assertNotIn("Traceback", result.stderr)
                 offset += 46 + name_len + extra_len + comment_len
 
     def test_receipt_contract_even_when_all_digests_match(self):
