@@ -49,7 +49,9 @@ def audit(ref):
             # auditing copied code or historical license grants.
             # Use raw commit author fields: mailmap files/config may belong to
             # a different revision or an uncommitted working tree.
-            authors = repo_git("--literal-pathspecs", "log", "--follow", "--format=%an <%ae>",
+            # Pin Git output to the encoding used by the decoder below.
+            authors = repo_git("--literal-pathspecs", "log", "--follow", "--encoding=UTF-8",
+                          "--format=%an <%ae>",
                           commit, "--", path)
             record["git_authors"] = sorted(set(authors.decode(
                 "utf-8", "replace").splitlines()))
