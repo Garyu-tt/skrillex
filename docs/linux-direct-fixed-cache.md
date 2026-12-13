@@ -5,7 +5,7 @@ separate candidate with:
 
     sh tools/exoboot/build_linux_direct_runtime.sh build/linux-direct-runtime-native-fixed-cache cache-native-fixed
 
-This variant uses 64 fixed slots of 64 KiB in the existing 8 MiB
+This variant uses 128 fixed slots of 64 KiB occupying the existing 8 MiB
 executable arena. It requires the borrowed native backend and an exclusive
 atomic lease. Metadata resides in static storage, not on the runner stack.
 Ordinary calls start with empty metadata. The Linux direct runner opens an
