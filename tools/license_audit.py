@@ -47,7 +47,9 @@ def audit(ref):
                 record["binary"] = True
             # --follow is intentionally per file, not a substitute for
             # auditing copied code or historical license grants.
-            authors = repo_git("--literal-pathspecs", "log", "--follow", "--format=%aN <%aE>",
+            # Use raw commit author fields: mailmap files/config may belong to
+            # a different revision or an uncommitted working tree.
+            authors = repo_git("--literal-pathspecs", "log", "--follow", "--format=%an <%ae>",
                           commit, "--", path)
             record["git_authors"] = sorted(set(authors.decode(
                 "utf-8", "replace").splitlines()))
