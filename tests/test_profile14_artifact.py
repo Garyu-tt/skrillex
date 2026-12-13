@@ -372,5 +372,48 @@ class Profile14CompressionTests(unittest.TestCase):
                                 self.assertNotIn("Traceback", result.stderr)
 
 
+
+    def test_reject_inconsistent_end_record_member_counts(self):
+        from unittest.mock import patch
+
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            for use_zip64 in (False, True):
+                with patch.object(zipfile, "ZIP64_LIMIT", 1 if use_zip64 else zipfile.ZIP64_LIMIT):
+                    raw, names = fixture(method)
+                for comment in (b"", b"comment"):
+                    original = raw[:-2] + struct.pack("<H", len(comment)) + comment
+                    end = len(original) - len(comment) - 22
+                    self.assertEqual(original[end:end + 4], b"PK\x05\x06")
+                    control = self.run_cli(original)
+                    self.assertEqual(control.returncode, 0, control.stderr)
+                    self.assertEqual(control.stderr, "")
+                    with zipfile.ZipFile(io.BytesIO(original)) as archive:
+                        members = {name: archive.read(name) for name in names}
+                    fields = [(end + 8, "<H"), (end + 10, "<H")]
+                    if use_zip64:
+                        record = end - 76
+                        self.assertEqual(original[record:record + 4], b"PK\x06\x06")
+                        fields += [(record + 24, "<Q"), (record + 32, "<Q")]
+                        sentinel = bytearray(original)
+                        struct.pack_into("<HH", sentinel, end + 8, 0xffff, 0xffff)
+                        control = self.run_cli(sentinel)
+                        self.assertEqual(control.returncode, 0, control.stderr)
+                        self.assertEqual(control.stderr, "")
+                    for offset, fmt in fields:
+                        for wrong in (0, len(names) + 1):
+                            with self.subTest(method=method, zip64=use_zip64, comment=comment,
+                                              offset=offset, wrong=wrong):
+                                damaged = bytearray(original)
+                                self.assertNotEqual(struct.unpack_from(fmt, damaged, offset)[0], wrong)
+                                struct.pack_into(fmt, damaged, offset, wrong)
+                                with zipfile.ZipFile(io.BytesIO(damaged)) as archive:
+                                    self.assertEqual({name: archive.read(name) for name in names}, members)
+                                result = self.run_cli(damaged)
+                                self.assertEqual(result.returncode, 2, result.stderr)
+                                self.assertEqual(result.stdout, "")
+                                self.assertIn("ZIP end record member count mismatch", result.stderr)
+                                self.assertNotIn("Traceback", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
