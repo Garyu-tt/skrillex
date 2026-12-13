@@ -91,13 +91,18 @@ class VerifyPreOSArchive(unittest.TestCase):
                         archive = stream.getvalue()
                         self.assertEqual(verify(archive, sha256(archive), HEAD,
                                                 built_commit=BUILT, closed=closed), digest)
-                        if stream_type is NonSeekable or force_zip64:
+                        if stream_type is NonSeekable:
                             continue
                         with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
                             for item in bundle.infolist():
                                 with self.subTest(closed=closed, method=method,
+                                                  force_zip64=force_zip64,
                                                   member=item.filename):
                                     self.assertFalse(item.flag_bits & 8)
+                                    if force_zip64:
+                                        self.assertEqual(struct.unpack_from("<II", archive,
+                                                                            item.header_offset + 18),
+                                                         (0xffffffff, 0xffffffff))
                                     damaged = bytearray(archive)
                                     struct.pack_into("<I", damaged,
                                                      item.header_offset + 14, item.CRC ^ 1)
