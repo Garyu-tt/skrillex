@@ -224,6 +224,9 @@ def validate_artifact_paths(*, outputs: dict[str, Path],
     try:
         resolved = {name: path.resolve(strict=False)
                     for name, path in paths.items()}
+        # Atomic replacement changes the final directory entry, not its target.
+        entries = {name: path.parent.resolve(strict=False) / path.name
+                   for name, path in paths.items()}
         resolved_trees = {name: Path(path).resolve(strict=False)
                           for name, path in protected_trees.items()}
     except (OSError, RuntimeError) as error:
@@ -251,23 +254,17 @@ def validate_artifact_paths(*, outputs: dict[str, Path],
             if aliased(left_name, right_name):
                 raise LinkerError(
                     f"{left_name} output aliases protected {right_name} input")
-        output = resolved[left_name]
         for tree_name, tree in resolved_trees.items():
-            try:
-                output.relative_to(tree)
-            except ValueError:
-                continue
-            raise LinkerError(
-                f"{left_name} output is inside protected {tree_name} namespace")
+            if any(path.is_relative_to(tree) for path in
+                   (resolved[left_name], entries[left_name])):
+                raise LinkerError(
+                    f"{left_name} output is inside protected {tree_name} namespace")
     for protected_name in protected:
-        protected_path = resolved[protected_name]
         for tree_name, tree in resolved_trees.items():
-            try:
-                protected_path.relative_to(tree)
-            except ValueError:
-                continue
-            raise LinkerError(
-                f"protected {protected_name} input is inside {tree_name} namespace")
+            if any(path.is_relative_to(tree) for path in
+                   (resolved[protected_name], entries[protected_name])):
+                raise LinkerError(
+                    f"protected {protected_name} input is inside {tree_name} namespace")
 
 
 @contextmanager
