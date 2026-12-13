@@ -50,6 +50,14 @@ def verify(path, archive_sha, source, run, attempt):
             names = archive.namelist()
             require(len(names) == len(MEMBERS) + 1 and set(names) == set((*MEMBERS, MANIFEST)),
                     "unexpected or duplicate ZIP members")
+            # The artifact has exactly six members on one disk. zipfile can
+            # ignore contradictory legacy EOCD disk numbers and entry counts.
+            stream.seek(-22 - len(archive.comment), 2)
+            end = stream.read(22)
+            require(len(end) == 22 and end[:4] == b"PK\x05\x06"
+                    and struct.unpack_from("<4H", end, 4) == (0, 0, len(names), len(names))
+                    and struct.unpack_from("<H", end, 20)[0] == len(archive.comment),
+                    "inconsistent ZIP end record")
             # Named payloads must be regular files, not explicit special entries.
             # Permit omitted Unix type bits and ordinary DOS file attributes.
             for item in archive.infolist():
