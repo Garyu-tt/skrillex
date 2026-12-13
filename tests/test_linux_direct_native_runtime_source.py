@@ -316,6 +316,44 @@ esac
                         self.assertNotIn("INSPECTION_OK", result.stdout)
 
 
+    @unittest.skipUnless(os.name == "posix" and shutil.which("sh"),
+                         "requires POSIX shell")
+    def test_unknown_variant_refuses_before_touching_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            compiler = root / "fake-cc"
+            compiler.write_text('#!/bin/sh\nprintf "compiler invoked\\n"\nexit 99\n',
+                                encoding="ascii")
+            compiler.chmod(0o700)
+            env = {**os.environ, "CC": str(compiler), "CPPFLAGS": ""}
+            script = ROOT / "tools/exoboot/build_linux_direct_runtime.sh"
+            for index, variant in enumerate(("unknown", "cache-native-fixed-typo",
+                                             "STANDARD", " ")):
+                for kind in ("missing", "existing", "file"):
+                    with self.subTest(variant=variant, kind=kind):
+                        out = root / f"{index}-{kind}" / "target"
+                        if kind == "existing":
+                            out.mkdir(parents=True)
+                            (out / "sentinel").write_bytes(b"keep")
+                        elif kind == "file":
+                            out.parent.mkdir(parents=True)
+                            out.write_bytes(b"keep")
+                        result = subprocess.run(
+                            ["sh", str(script), str(out), variant],
+                            env=env, capture_output=True, text=True, timeout=10,
+                        )
+                        self.assertEqual(result.returncode, 2, result.stderr)
+                        self.assertIn("unknown linux-direct runtime variant:",
+                                      result.stderr)
+                        self.assertEqual(result.stdout, "")
+                        if kind == "missing":
+                            self.assertFalse(out.parent.exists())
+                        elif kind == "existing":
+                            self.assertEqual(list(out.iterdir()), [out / "sentinel"])
+                            self.assertEqual((out / "sentinel").read_bytes(), b"keep")
+                        else:
+                            self.assertEqual(out.read_bytes(), b"keep")
+
     def test_fixed_cache_flag_comes_only_from_explicit_variant(self):
         if "cache-native|cache-native-fixed)" not in self.script:
             self.skipTest("this builder has no fixed-cache variant")
