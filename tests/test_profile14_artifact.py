@@ -763,5 +763,43 @@ class Profile14CompressionTests(unittest.TestCase):
                             self.assertNotIn("Traceback", result.stderr)
 
 
+
+    def test_reject_conflicting_legacy_zip64_directory_fields(self):
+        from unittest.mock import patch
+
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            with patch.object(zipfile, "ZIP64_LIMIT", 1):
+                raw, names = fixture(method)
+            for prefix in (b"", b"prefix"):
+                for comment in (b"", b"comment", b"x" * 65535):
+                    original = prefix + raw[:-2] + struct.pack("<H", len(comment)) + comment
+                    end = len(original) - len(comment) - 22
+                    record = end - 76
+                    self.assertEqual(original[record:record + 4], b"PK\x06\x06")
+                    size, offset = struct.unpack_from("<QQ", original, record + 40)
+                    with zipfile.ZipFile(io.BytesIO(original)) as archive:
+                        members = {name: archive.read(name) for name in names}
+                    for legacy in ((size, offset), (0xffffffff, offset),
+                                   (size, 0xffffffff), (0xffffffff, 0xffffffff)):
+                        with self.subTest(method=method, prefix=prefix,
+                                          comment_length=len(comment), legacy=legacy):
+                            valid = bytearray(original)
+                            struct.pack_into("<II", valid, end + 12, *legacy)
+                            control = self.run_cli(valid)
+                            self.assertEqual(control.returncode, 0, control.stderr)
+                            self.assertEqual(control.stderr, "")
+                            for index, correct in enumerate((size, offset)):
+                                damaged = bytearray(valid)
+                                struct.pack_into("<I", damaged, end + 12 + 4 * index, correct ^ 1)
+                                with zipfile.ZipFile(io.BytesIO(damaged)) as archive:
+                                    self.assertEqual({name: archive.read(name) for name in names},
+                                                     members)
+                                result = self.run_cli(damaged)
+                                self.assertEqual(result.returncode, 2, result.stderr)
+                                self.assertEqual(result.stdout, "")
+                                self.assertIn("ZIP64 central directory fields mismatch", result.stderr)
+                                self.assertNotIn("Traceback", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
