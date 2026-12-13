@@ -1412,6 +1412,9 @@ class Profile14CompressionTests(unittest.TestCase):
                                      f"Profile 14 artifact refused: ZIP {label} trailing data")
 
 
+    def test_reject_missing_deflate_stream_end(self):
+        self.check_missing_compressed_stream_end(zipfile.ZIP_DEFLATED, "DEFLATE")
+
     @unittest.skipUnless(importlib.util.find_spec("bz2") is not None, "BZIP2 unavailable")
     def test_reject_missing_bzip2_stream_end(self):
         self.check_missing_compressed_stream_end(zipfile.ZIP_BZIP2, "BZIP2")
@@ -1426,7 +1429,7 @@ class Profile14CompressionTests(unittest.TestCase):
             normal = {name: archive.read(name) for name in names}
         for target in names:
             with self.subTest(method=label, target=target):
-                # Write the target last so removing one compressed byte does not
+                # Write the target last so changing compressed bytes does not
                 # move other local headers. Repair sizes and directory offset.
                 out = io.BytesIO()
                 with zipfile.ZipFile(out, "w", compression=method) as archive:
@@ -1450,11 +1453,20 @@ class Profile14CompressionTests(unittest.TestCase):
                 control = self.run_cli(original)
                 self.assertEqual(control.returncode, 0, control.stderr)
                 self.assertEqual(control.stderr, "")
-                raw = bytearray(original[:directory - 1] + original[directory:])
-                size = item.compress_size - 1
+                if method == zipfile.ZIP_DEFLATED:
+                    # A sync flush emits all bytes but no final DEFLATE block.
+                    encoder = zlib.compressobj(wbits=-15)
+                    payload = encoder.compress(normal[target]) + encoder.flush(zlib.Z_SYNC_FLUSH)
+                    start = directory - item.compress_size
+                    raw = bytearray(original[:start] + payload + original[directory:])
+                    size = len(payload)
+                else:
+                    raw = bytearray(original[:directory - 1] + original[directory:])
+                    size = item.compress_size - 1
+                delta = size - item.compress_size
                 struct.pack_into("<I", raw, item.header_offset + 18, size)
-                struct.pack_into("<I", raw, central - 1 + 20, size)
-                struct.pack_into("<I", raw, len(raw) - 22 + 16, directory - 1)
+                struct.pack_into("<I", raw, central + delta + 20, size)
+                struct.pack_into("<I", raw, len(raw) - 22 + 16, directory + delta)
                 # CRC and every decoded byte still match. Only the strict
                 # raw-stream completion check can distinguish this archive.
                 with zipfile.ZipFile(io.BytesIO(raw)) as archive:
