@@ -426,6 +426,23 @@ class MakeDependencyEscapingTests(unittest.TestCase):
             self.assertEqual(control.returncode, 0, control.stderr)
             records = {record["path"] for record in json.loads(control.stdout)["files"]}
             self.assertEqual(records, {"source/x64_run.c", "include/dollar$.h"})
+            # A resolved path must have exactly one stage-zero index entry.
+            oid = git("rev-parse", ":include/dollar$.h").strip()
+            entry = b"\tinclude/dollar$.h\n"
+            index_info = b"0 " + b"0" * len(oid) + entry
+            for stage in (b"1", b"2", b"3"):
+                index_info += b"100644 " + oid + b" " + stage + entry
+            subprocess.run(["git", "update-index", "--index-info"], cwd=root,
+                           env=env, input=index_info, check=True, timeout=20)
+            self.assertEqual(len(git("ls-files", "--unmerged", "--", "include/dollar$.h").splitlines()), 3)
+            conflicted = invoke()
+            self.assertNotEqual(conflicted.returncode, 0)
+            self.assertEqual(conflicted.stdout, "")
+            self.assertIn("unmerged dependency in Git index: include/dollar$.h", conflicted.stderr)
+            git("add", "--", "include/dollar$.h")
+            retry = invoke()
+            self.assertEqual(retry.returncode, 0, retry.stderr)
+            self.assertEqual(json.loads(retry.stdout), json.loads(control.stdout))
             if os.name == "posix":
                 header.unlink()
                 header.symlink_to(decoy)
