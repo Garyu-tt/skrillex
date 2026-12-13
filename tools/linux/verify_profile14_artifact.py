@@ -87,16 +87,14 @@ def local_extra_fields(stream, header):
     stream.seek(name_length, 1)
     extra = stream.read(extra_length)
     require(len(extra) == extra_length, "invalid local ZIP extra field")
-    fields = []
     offset = 0
     while offset < len(extra):
         require(len(extra) - offset >= 4, "invalid local ZIP extra field")
         kind, length = struct.unpack_from("<HH", extra, offset)
         offset += 4
         require(length <= len(extra) - offset, "invalid local ZIP extra field")
-        fields.append((kind, extra[offset:offset + length]))
+        yield kind, extra[offset:offset + length]
         offset += length
-    return fields
 
 
 def check_data_descriptor(stream, item, header, boundary):
@@ -159,6 +157,8 @@ def verify(path, archive_sha, source, run, attempt):
                 fields = local_extra_fields(stream, header)
                 # Streaming entries use a descriptor rather than local placeholders.
                 if item.flag_bits & 8:
+                    for _ in fields:
+                        pass
                     check_data_descriptor(stream, item, header, boundaries[item.header_offset])
                 else:
                     require(struct.unpack_from("<I", header, 14)[0] == item.CRC,
@@ -177,6 +177,9 @@ def verify(path, archive_sha, source, run, attempt):
                             compressed = sizes[1]
                         if uncompressed == 0xffffffff:
                             uncompressed = sizes[0]
+                    else:
+                        for _ in fields:
+                            pass
                     require((compressed, uncompressed) == (item.compress_size, item.file_size),
                             "ZIP local size mismatch")
             require(archive.getinfo(MEMBERS[0]).file_size == IMAGE_BYTES, "wrong image size")
