@@ -1804,5 +1804,49 @@ class Profile14CompressionTests(unittest.TestCase):
                 central += 46 + nl + el + cl
 
 
+    def test_nonstreaming_member_padding(self):
+        methods = [zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED]
+        if importlib.util.find_spec("bz2") is not None:
+            methods.append(zipfile.ZIP_BZIP2)
+        if importlib.util.find_spec("lzma") is not None:
+            methods.append(zipfile.ZIP_LZMA)
+        for method in methods:
+            with self.subTest(method=method):
+                original, names = fixture(method)
+                with zipfile.ZipFile(io.BytesIO(original)) as archive:
+                    items = archive.infolist()
+                    central = archive.start_dir
+                    payloads = [archive.read(name) for name in names]
+                offsets = sorted(item.header_offset for item in items)
+                boundaries = offsets[1:] + [central]
+                padding = b"\x00gap\xff"
+                raw = bytearray(original)
+                # Insert a gap after each member, including the last one.
+                for boundary in reversed(boundaries):
+                    raw[boundary:boundary] = padding
+                directory = central + len(boundaries) * len(padding)
+                position = directory
+                for item in items:
+                    self.assertEqual(raw[position:position + 4], b"PK\x01\x02")
+                    shift = sum(boundary <= item.header_offset for boundary in boundaries) * len(padding)
+                    struct.pack_into("<I", raw, position + 42, item.header_offset + shift)
+                    nl, el, cl = struct.unpack_from("<HHH", raw, position + 28)
+                    position += 46 + nl + el + cl
+                self.assertEqual(raw[position:position + 4], b"PK\x05\x06")
+                struct.pack_into("<I", raw, position + 16, directory)
+                with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                    self.assertEqual([archive.read(name) for name in names], payloads)
+                    updated = archive.infolist()
+                    ends = sorted(item.header_offset for item in updated)[1:] + [archive.start_dir]
+                    for item, boundary in zip(sorted(updated, key=lambda entry: entry.header_offset), ends):
+                        nl, el = struct.unpack_from("<HH", raw, item.header_offset + 26)
+                        end = item.header_offset + 30 + nl + el + item.compress_size
+                        self.assertEqual(raw[end:boundary], padding)
+                result = self.run_cli(raw)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("pinned_kernel_replay=not-run-kernel-unavailable", result.stdout)
+                self.assertEqual(result.stderr, "")
+
+
 if __name__ == "__main__":
     unittest.main()
