@@ -137,12 +137,22 @@ jobs:
             tools/exoboot/linux_direct_runtime.ld
 
       - name: Qualify opt-in fixed native cache
+        shell: bash
         run: |
+          set -euo pipefail
           sh tests/check_x64_native_fixed_cache.sh
           sh tools/exoboot/build_linux_direct_runtime.sh build/linux-direct-runtime-native-fixed-cache cache-native-fixed
-          test "$(stat -c %s build/linux-direct-runtime-native-fixed-cache/linux-direct-elf4-native-fixed-cache.bin)" -eq 2097152
-          test "$(sha256sum build/linux-direct-runtime-native-fixed-cache/linux-direct-elf4-native-fixed-cache.bin | cut -d ' ' -f1)" = \
+          fixed_dir=build/linux-direct-runtime-native-fixed-cache
+          fixed_raw="$fixed_dir/linux-direct-elf4-native-fixed-cache.bin"
+          fixed_receipt="$fixed_dir/SHA256SUMS.linux-direct-elf4-native-fixed-cache.txt"
+          test "$(stat -c %s "$fixed_raw")" -eq 2097152
+          fixed_sha=$(sha256sum "$fixed_raw")
+          fixed_sha=${fixed_sha%% *}
+          test "$fixed_sha" = \
             e6ea461eec4d78ca1ed28bc595e6c9141cf415bd9a17d95ee44b125865a01bb4
+          grep -Fx 'variant cache-native-fixed' "$fixed_receipt"
+          grep -Fx 'image-bytes 2097152' "$fixed_receipt"
+          grep -Fx "image-sha256 $fixed_sha" "$fixed_receipt"
 
       - name: Run report, CRC, input ABI and reference-only regressions
         shell: bash
