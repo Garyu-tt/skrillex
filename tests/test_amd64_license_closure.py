@@ -393,6 +393,24 @@ class ExactIndexClosureTests(unittest.TestCase):
             self.assertEqual(accepted.returncode, 0, accepted.stderr)
             record = next(r for r in json.loads(accepted.stdout)["files"] if r["path"] == "include/fixture.h")
             self.assertFalse(record["matches_revision_bytes"])
+            # Index conflict stages are not a resolved dependency, even when
+            # all stages refer to identical bytes and the working file compiles.
+            oid = git("rev-parse", ":include/fixture.h").strip()
+            entry = b"\tinclude/fixture.h\n"
+            index_info = b"0 " + b"0" * len(oid) + entry
+            for stage in (b"1", b"2", b"3"):
+                index_info += b"100644 " + oid + b" " + stage + entry
+            subprocess.run(["git", "update-index", "--index-info"], cwd=root,
+                           env=env, input=index_info, check=True, timeout=20)
+            self.assertEqual(len(git("ls-files", "--unmerged", "--", "include/fixture.h").splitlines()), 3)
+            conflicted = invoke()
+            self.assertNotEqual(conflicted.returncode, 0)
+            self.assertEqual(conflicted.stdout, b"")
+            self.assertIn(b"unmerged dependency in Git index: include/fixture.h", conflicted.stderr)
+            git("add", "--", "include/fixture.h")
+            retry = invoke()
+            self.assertEqual(retry.returncode, 0, retry.stderr)
+            self.assertEqual(json.loads(retry.stdout), json.loads(accepted.stdout))
 
 
 if __name__ == "__main__":
