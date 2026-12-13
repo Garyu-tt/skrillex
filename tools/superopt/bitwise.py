@@ -64,6 +64,8 @@ class Graph:
 def parse_graph(raw: object) -> Graph:
     if type(raw) is not dict:
         raise RewriteError("graph must be a built-in dict")
+    if any(type(key) is not str for key in raw):
+        raise RewriteError("graph keys must be built-in strings")
     graph = _object(raw, {"format", "inputs", "nodes", "output"}, "graph")
     if type(graph["format"]) is not str or graph["format"] != GRAPH_FORMAT:
         raise RewriteError("unknown graph format")
