@@ -20,13 +20,13 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def fixture(method):
-    image = bytes(2 * 1024 * 1024)
+def fixture(method, image_size=2 * 1024 * 1024):
+    image = bytes(image_size)
     members = {
         "linux-direct-elf4.bin": image,
         "linux-direct-elf4.elf": b"synthetic ELF",
         "linux-direct-elf4.map": b"synthetic map",
-        "SHA256SUMS.linux-direct.txt": f"image-bytes {len(image)}\nimage-sha256 {digest(image)}\n".encode(),
+        "SHA256SUMS.linux-direct.txt": f"image-bytes {2 * 1024 * 1024}\nimage-sha256 {digest(image)}\n".encode(),
         "BUILD_INFO.txt": (f"source_commit={SOURCE}\nworkflow_run={RUN}\nrun_attempt={ATTEMPT}\n"
                            "compiler=fixture\nqualification=host-and-aarch64-diagnostics-only\n"
                            "pinned_kernel_replay=not-run-kernel-unavailable\n").encode(),
@@ -136,6 +136,31 @@ class Profile14CompressionTests(unittest.TestCase):
                 self.assertEqual(result.stdout, "")
                 self.assertIn("Profile 14 artifact refused:", result.stderr)
                 self.assertNotIn("Traceback", result.stderr)
+
+
+    def test_short_image_with_consistent_digests(self):
+        declared = 2 * 1024 * 1024
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            control = self.run_cli(fixture(method)[0])
+            self.assertEqual(control.returncode, 0, control.stderr)
+            for size in (1, declared - 1):
+                with self.subTest(method=method, size=size):
+                    original, names = fixture(method, image_size=size)
+                    data = bytearray(original)
+                    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                        local = archive.getinfo(names[0]).header_offset
+                        central = archive.start_dir
+                    self.assertEqual(data[central:central + 4], b'PK\x01\x02')
+                    struct.pack_into('<I', data, local + 22, declared)
+                    struct.pack_into('<I', data, central + 24, declared)
+                    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                        self.assertEqual(archive.getinfo(names[0]).file_size, declared)
+                        self.assertEqual(len(archive.read(names[0])), size)
+                    result = self.run_cli(data)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertEqual(result.stdout, '')
+                    self.assertIn('wrong decoded image size', result.stderr)
+                    self.assertNotIn('Traceback', result.stderr)
 
 
 if __name__ == "__main__":
