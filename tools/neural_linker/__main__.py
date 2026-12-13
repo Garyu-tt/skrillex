@@ -26,7 +26,7 @@ from .core import (
     train_policy,
     verify_knowledge_entry,
 )
-from .knowledge import KnowledgeError, read_store, write_store
+from .knowledge import KnowledgeError, read_store, store_lock_path, write_store
 
 
 def _summary(task: LinkTask, result, sealed: dict) -> dict:
@@ -217,7 +217,8 @@ def _export_c(args: argparse.Namespace) -> dict:
         raise LinkerError("knowledge store has no verified entry for this task") from error
     graph = verify_knowledge_entry(task, entry)
     output = Path(args.out)
-    _reject_input_alias(output, Path(args.store), Path(args.task))
+    _reject_input_alias(output, Path(args.store), Path(args.task),
+                        store_lock_path(Path(args.store)))
     _atomic_text(output, _header_text(store, task, graph))
     return {
         "task_id": task.task_id,

@@ -533,6 +533,11 @@ def _fsync_directory(path: Path) -> None:
             os.close(descriptor)
 
 
+def store_lock_path(destination: Path) -> Path:
+    """Return the permanent sidecar used by all knowledge writers."""
+    return destination.with_name(f"{destination.name}.lock")
+
+
 @contextmanager
 def _store_lock(destination: Path):
     """Serialize one complete compare/checkpoint/publish transaction.
@@ -541,7 +546,7 @@ def _store_lock(destination: Path):
     Closing the descriptor, including process termination, releases ownership,
     so recovery needs no racy stale-file deletion protocol.
     """
-    lock_path = destination.with_name(f"{destination.name}.lock")
+    lock_path = store_lock_path(destination)
     descriptor: int | None = None
     try:
         descriptor = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o600)

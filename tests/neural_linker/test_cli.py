@@ -11,7 +11,7 @@ import unittest
 
 from tools.neural_linker.__main__ import _c_literal, _reject_input_alias, main
 from tools.neural_linker.core import LinkerError
-from tools.neural_linker.knowledge import read_store
+from tools.neural_linker.knowledge import read_store, store_lock_path
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -93,6 +93,37 @@ class CliTests(unittest.TestCase):
             self.assertIn("SKR_NEURAL_NODE_IAND", output.read_text(encoding="utf-8"))
             self.assertEqual(store.read_bytes(), original_store)
             self.assertEqual(task.read_bytes(), original_task)
+
+    def test_export_refuses_knowledge_lock_sidecar(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            store = root / "knowledge.json"
+            store.write_bytes(COMMITTED.read_bytes())
+            original = store.read_bytes()
+            lock = store_lock_path(store)
+            (root / "sub").mkdir()
+            for existing in (False, True):
+                if existing:
+                    lock.write_bytes(b"\0")
+                for output in (lock, root / "sub" / ".." / lock.name):
+                    with self.subTest(existing=existing, output=output):
+                        stdout, stderr = StringIO(), StringIO()
+                        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                            with self.assertRaises(SystemExit) as refusal:
+                                main(["export-c", "--store", str(store),
+                                      "--task", str(TASK), "--out", str(output)])
+                        self.assertEqual(refusal.exception.code, 1)
+                        self.assertEqual(stdout.getvalue(), "")
+                        self.assertIn("generated C output aliases an input file", stderr.getvalue())
+                        self.assertEqual(store.read_bytes(), original)
+                        self.assertEqual(lock.exists(), existing)
+                        if existing:
+                            self.assertEqual(lock.read_bytes(), b"\0")
+            header = root / "generated.h"
+            self.invoke(["export-c", "--store", str(store),
+                         "--task", str(TASK), "--out", str(header)])
+            self.assertIn("SKR_NEURAL_NODE_IAND", header.read_text(encoding="utf-8"))
+            self.assertEqual(lock.read_bytes(), b"\0")
 
     def test_export_alias_guard_rejects_hardlink(self):
         with tempfile.TemporaryDirectory() as directory:
