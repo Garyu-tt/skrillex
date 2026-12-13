@@ -1357,6 +1357,42 @@ class Profile14CompressionTests(unittest.TestCase):
                             self.assertEqual(result.stdout, "")
                             self.assertEqual(result.stderr.strip(),
                                              "Profile 14 artifact refused: ZIP decoded size mismatch")
+                            if method == zipfile.ZIP_LZMA:
+                                # Both headers can consistently omit the EOS flag.
+                                # The unchanged zipfile payload still authenticates only a prefix.
+                                self.assert_missing_lzma_eos_refused(raw, local, central, normal)
+
+
+    def assert_missing_lzma_eos_refused(self, original, local, central, normal):
+        raw = bytearray(original)
+        self.assertEqual(raw[local:local + 4], b"PK\x03\x04")
+        self.assertEqual(raw[central:central + 4], b"PK\x01\x02")
+        for offset in (local + 6, central + 8):
+            flags = struct.unpack_from("<H", raw, offset)[0]
+            self.assertTrue(flags & 2)
+            struct.pack_into("<H", raw, offset, flags & ~2)
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            self.assertEqual({name: archive.read(name) for name in normal}, normal)
+        result = self.run_cli(raw)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(result.stderr.strip(),
+                         "Profile 14 artifact refused: ZIP LZMA without EOS flag")
+
+    @unittest.skipUnless(importlib.util.find_spec("lzma") is not None, "LZMA unavailable")
+    def test_reject_unflagged_lzma_even_with_complete_stream(self):
+        original, names = fixture(zipfile.ZIP_LZMA)
+        result = self.run_cli(original)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr, "")
+        with zipfile.ZipFile(io.BytesIO(original)) as archive:
+            normal = {name: archive.read(name) for name in names}
+            central = archive.start_dir
+            for item in archive.infolist():
+                with self.subTest(target=item.filename):
+                    self.assert_missing_lzma_eos_refused(original, item.header_offset, central, normal)
+                nl, el, cl = struct.unpack_from("<HHH", original, central + 28)
+                central += 46 + nl + el + cl
 
 
     @unittest.skipUnless(importlib.util.find_spec("bz2") is not None, "BZIP2 unavailable")
