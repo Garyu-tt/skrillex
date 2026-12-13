@@ -109,6 +109,10 @@ def verify(path, archive_sha, source, run, attempt):
                         "ZIP compression method mismatch")
                 require(struct.unpack_from("<H", header, 6)[0] == item.flag_bits,
                         "ZIP flags mismatch")
+                # Streaming data-descriptor entries may use a placeholder CRC.
+                if not item.flag_bits & 8:
+                    require(struct.unpack_from("<I", header, 14)[0] == item.CRC,
+                            "ZIP local CRC mismatch")
             require(archive.getinfo(MEMBERS[0]).file_size == IMAGE_BYTES, "wrong image size")
             for name in (MANIFEST, MEMBERS[3], MEMBERS[4]):
                 require(archive.getinfo(name).file_size <= 4096, "oversized receipt or manifest")
