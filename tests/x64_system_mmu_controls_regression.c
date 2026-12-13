@@ -2493,10 +2493,10 @@ static void verify_f3_register_scans(SkrX64RunMode mode) {
         for (unsigned variant = 0; variant < 8; ++variant) {
             const int omit_rex = variant >= 5;
             const unsigned bits = variant == 0 || variant == 5 ? 32 : variant == 1 || variant == 4 ? 64 : 16;
-            /* Without REX, cover all 64 low-register pairs, including aliases. */
-            for (unsigned pair = 0; pair < (omit_rex ? 64u : 32u); ++pair) {
+            /* Cover every register pair in each encoding, including aliases and both REX banks. */
+            for (unsigned pair = 0; pair < (omit_rex ? 64u : 256u); ++pair) {
                 const unsigned src = pair % (omit_rex ? 8u : 16u);
-                const unsigned dst = omit_rex ? pair / 8 : pair < 16 ? (src + 9) % 16 : src;
+                const unsigned dst = pair / (omit_rex ? 8u : 16u);
                 uint8_t *code = fixture.control + offset;
                 size_t n = 0;
                 if (variant == 3 || variant == 7) code[n++] = 0x66;
