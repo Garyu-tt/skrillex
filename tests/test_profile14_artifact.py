@@ -1630,5 +1630,40 @@ class Profile14CompressionTests(unittest.TestCase):
             central += 46 + nl + el + cl
 
 
+    def test_local_member_name_preflight(self):
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            original, names = fixture(method)
+            control = self.run_cli(original)
+            self.assertEqual(control.returncode, 0, control.stderr)
+            with zipfile.ZipFile(io.BytesIO(original)) as archive:
+                items = archive.infolist()
+            self.assertEqual(tuple(item.filename for item in items), names)
+            corrupt = None
+            if method == zipfile.ZIP_DEFLATED:
+                first = items[0]
+                nl, el = struct.unpack_from("<HH", original, first.header_offset + 26)
+                offset = first.header_offset + 30 + nl + el
+                corrupt = bytearray(original)
+                corrupt[offset] = (corrupt[offset] & ~6) | 6
+                with zipfile.ZipFile(io.BytesIO(corrupt)) as archive:
+                    with self.assertRaises(zlib.error):
+                        archive.read(first.filename)
+            for item in items:
+                variants = [original]
+                if corrupt is not None and item is not items[0]:
+                    # A broken earlier payload must not mask a later name mismatch.
+                    variants.append(corrupt)
+                for base in variants:
+                    with self.subTest(method=method, name=item.filename,
+                                      corrupt_first=base is corrupt):
+                        raw = bytearray(base)
+                        raw[item.header_offset + 30] ^= 1
+                        result = self.run_cli(raw)
+                        self.assertEqual(result.returncode, 2, result.stderr)
+                        self.assertEqual(result.stdout, "")
+                        self.assertEqual(result.stderr.strip(),
+                                         "Profile 14 artifact refused: ZIP local member name mismatch")
+
+
 if __name__ == "__main__":
     unittest.main()
