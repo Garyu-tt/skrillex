@@ -80,7 +80,8 @@ class VerifyPreOSArchive(unittest.TestCase):
             original, digest = fixture(closed=closed)
             with zipfile.ZipFile(io.BytesIO(original)) as source:
                 files = {name: source.read(name) for name in source.namelist()}
-            for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED,
+                           zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA):
                 for stream_type in (io.BytesIO, NonSeekable):
                     for force_zip64 in (False, True):
                         stream = stream_type()
