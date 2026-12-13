@@ -338,7 +338,10 @@ def verify(path, archive_sha, source, run, attempt):
                     check_deflate_stream(stream, item)
                 elif item.compress_type == zipfile.ZIP_BZIP2:
                     check_bzip2_stream(stream, item)
-                elif item.compress_type == zipfile.ZIP_LZMA and item.flag_bits & 2:
+                elif item.compress_type == zipfile.ZIP_LZMA:
+                    # This profile cannot prove complete raw input consumption without EOS.
+                    # Do not let a cleared flag bypass the strict stream check.
+                    require(item.flag_bits & 2, "ZIP LZMA end marker required")
                     check_lzma_stream(stream, item)
             return lines[5]
 

@@ -1500,5 +1500,48 @@ class Profile14CompressionTests(unittest.TestCase):
                                  f"Profile 14 artifact refused: incomplete ZIP {label} stream")
 
 
+    @unittest.skipUnless(importlib.util.find_spec("lzma") is not None, "LZMA unavailable")
+    def test_reject_lzma_without_eos_flag(self):
+        original, names = fixture(zipfile.ZIP_LZMA)
+        with zipfile.ZipFile(io.BytesIO(original)) as archive:
+            normal = {name: archive.read(name) for name in names}
+            items = archive.infolist()
+            directory = archive.start_dir
+        control = self.run_cli(original)
+        self.assertEqual(control.returncode, 0, control.stderr)
+        self.assertEqual(control.stderr, "")
+        central = directory
+        for item in items:
+            with self.subTest(target=item.filename):
+                self.assertTrue(item.flag_bits & 2)
+                self.assertEqual(original[central:central + 4], b"PK\x01\x02")
+                raw = bytearray(original)
+                struct.pack_into("<H", raw, item.header_offset + 6, item.flag_bits & ~2)
+                struct.pack_into("<H", raw, central + 8, item.flag_bits & ~2)
+                with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                    self.assertEqual({name: archive.read(name) for name in names}, normal)
+                result = self.run_cli(raw)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertEqual(result.stderr.strip(),
+                                 "Profile 14 artifact refused: ZIP LZMA end marker required")
+                if item is items[-1]:
+                    # A trailing byte used to evade strict validation when bit 1 was cleared.
+                    raw = raw[:directory] + b"\0" + raw[directory:]
+                    size = item.compress_size + 1
+                    struct.pack_into("<I", raw, item.header_offset + 18, size)
+                    struct.pack_into("<I", raw, central + 1 + 20, size)
+                    struct.pack_into("<I", raw, len(raw) - 22 + 16, directory + 1)
+                    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                        self.assertEqual({name: archive.read(name) for name in names}, normal)
+                    result = self.run_cli(raw)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertEqual(result.stderr.strip(),
+                                     "Profile 14 artifact refused: ZIP LZMA end marker required")
+                nl, el, cl = struct.unpack_from("<HHH", original, central + 28)
+                central += 46 + nl + el + cl
+
+
 if __name__ == "__main__":
     unittest.main()
