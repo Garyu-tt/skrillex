@@ -295,13 +295,25 @@ def _reject_json_constant(value: str) -> None:
     raise RewriteError(f"invalid JSON constant {value}")
 
 
+def _reject_json_float(value: str) -> None:
+    raise RewriteError("bitwise JSON requires integer numeric tokens")
+
+
+def _bounded_json_integer(value: str) -> int:
+    if len(value.removeprefix("-")) > 20:
+        raise RewriteError("bitwise JSON integer exceeds 20 decimal digits")
+    return int(value)
+
+
 def read_json(path: Path) -> object:
     with path.open("rb") as source:
         data = source.read(MAX_JSON_BYTES + 1)
     if len(data) > MAX_JSON_BYTES:
         raise RewriteError("input exceeds the JSON size limit")
     return json.loads(data, object_pairs_hook=_unique_pairs,
-                      parse_constant=_reject_json_constant)
+                      parse_constant=_reject_json_constant,
+                      parse_float=_reject_json_float,
+                      parse_int=_bounded_json_integer)
 
 
 def write_record(path: Path, record: object) -> None:
