@@ -538,6 +538,11 @@ def store_lock_path(destination: Path) -> Path:
     return destination.with_name(f"{destination.name}.lock")
 
 
+def store_checkpoint_directory(destination: Path) -> Path:
+    """Return the directory reserved for content-addressed recovery records."""
+    return destination.parent / f"{destination.name}.checkpoints"
+
+
 @contextmanager
 def _store_lock(destination: Path):
     """Serialize one complete compare/checkpoint/publish transaction.
@@ -672,8 +677,7 @@ def write_store(path: str | os.PathLike[str], payload: object, *,
         base["model"]["checkpoint_generation"] = generation
         sealed = seal_store(base)
 
-        checkpoint_directory = (
-            destination.parent / f"{destination.name}.checkpoints")
+        checkpoint_directory = store_checkpoint_directory(destination)
         try:
             checkpoint_directory.mkdir(parents=True, exist_ok=True)
         except OSError as error:
