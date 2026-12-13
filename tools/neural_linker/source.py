@@ -233,6 +233,8 @@ def validate_x64_certificate(raw: object, x86_bytes: bytes,
         certificate["source_instruction_count"], "source_instruction_count", 64)
     if source_instructions == 0:
         raise SourceCertificateError("source certificate has no instructions")
+    if not source_instructions <= len(x86_bytes) <= 15 * source_instructions:
+        raise SourceCertificateError("source instruction count disagrees with byte length")
     usir_instructions = _bounded_int(
         certificate["usir_instruction_count"], "usir_instruction_count", 4096)
     if usir_instructions == 0:
