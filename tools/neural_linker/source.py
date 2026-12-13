@@ -216,11 +216,11 @@ def validate_x64_certificate(raw: object, x86_bytes: bytes,
             certificate["source_byte_count"] != len(x86_bytes)):
         raise SourceCertificateError("source certificate byte count mismatch")
     digest = certificate["source_sha256"]
-    if (not isinstance(digest, str) or not _DIGEST.fullmatch(digest) or
+    if (type(digest) is not str or not _DIGEST.fullmatch(digest) or
             digest != sha256(x86_bytes).hexdigest()):
         raise SourceCertificateError("source certificate digest mismatch")
     usir_digest = certificate["usir_sha256"]
-    if (not isinstance(usir_digest, str) or
+    if (type(usir_digest) is not str or
             not _DIGEST.fullmatch(usir_digest) or usir_digest == "0" * 64):
         raise SourceCertificateError("source certificate USIR digest is invalid")
     if (type(certificate["guest_pc"]) is not int or
