@@ -610,5 +610,43 @@ class Profile14CompressionTests(unittest.TestCase):
                             self.assertNotIn("Traceback", result.stderr)
 
 
+
+    def test_mixed_local_zip64_size_fields(self):
+        original, names = fixture(zipfile.ZIP_STORED)
+        with zipfile.ZipFile(io.BytesIO(original)) as archive:
+            files = {name: archive.read(name) for name in names}
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            out = io.BytesIO()
+            with zipfile.ZipFile(out, "w", compression=method) as archive:
+                for name, data in files.items():
+                    with archive.open(name, "w", force_zip64=True) as member:
+                        member.write(data)
+            raw = out.getvalue()
+            with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                for item in archive.infolist():
+                    start = item.header_offset
+                    extra = start + 30 + struct.unpack_from("<H", raw, start + 26)[0]
+                    self.assertEqual(struct.unpack_from("<II", raw, start + 18), (0xffffffff, 0xffffffff))
+                    self.assertEqual(struct.unpack_from("<HH", raw, extra), (1, 16))
+                    for field, size, extended in ((start + 18, item.compress_size, extra + 12),
+                                                  (start + 22, item.file_size, extra + 4)):
+                        with self.subTest(method=method, member=item.filename, field=field):
+                            mixed = bytearray(raw)
+                            struct.pack_into("<I", mixed, field, size)
+                            control = self.run_cli(mixed)
+                            self.assertEqual(control.returncode, 0, control.stderr)
+                            self.assertEqual(control.stderr, "")
+                            for offset, fmt in ((field, "<I"), (extended, "<Q")):
+                                damaged = bytearray(mixed)
+                                struct.pack_into(fmt, damaged, offset, size ^ 1)
+                                with zipfile.ZipFile(io.BytesIO(damaged)) as read:
+                                    self.assertEqual(read.read(item.filename), files[item.filename])
+                                result = self.run_cli(damaged)
+                                self.assertEqual(result.returncode, 2, result.stderr)
+                                self.assertEqual(result.stdout, "")
+                                self.assertIn("ZIP local size mismatch", result.stderr)
+                                self.assertNotIn("Traceback", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
