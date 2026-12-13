@@ -42,6 +42,9 @@ def verify(path, archive_sha, source, run, attempt):
                 "archive SHA-256 mismatch")
         stream.seek(0)
         with zipfile.ZipFile(stream) as archive:
+            # ZipInfo.filename may hide a NUL suffix or normalize a raw name.
+            require(all(info.orig_filename == info.filename for info in archive.infolist()),
+                    "noncanonical ZIP member name")
             names = archive.namelist()
             require(len(names) == len(MEMBERS) + 1 and set(names) == set((*MEMBERS, MANIFEST)),
                     "unexpected or duplicate ZIP members")
