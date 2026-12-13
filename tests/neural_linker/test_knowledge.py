@@ -110,6 +110,51 @@ class KnowledgeTests(unittest.TestCase):
             self.assertEqual(second["parent_digest"], first["integrity"])
             self.assertEqual(read_store(path, CONTRACTS), second)
 
+    def test_checkpoint_collision_shapes_and_open_failure_preserve_head(self):
+        for scenario in ("empty", "truncated", "same_length", "open_error"):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "knowledge.json"
+                first = write_store(path, self.fresh())
+                before = path.read_bytes()
+                checkpoint = Path(f"{path}.checkpoints") / f"{first['integrity']}.json"
+                payload = deepcopy(first)
+                del payload["integrity"]
+                payload["metrics"]["cache_hits"] += 1
+                corrupt = {
+                    "empty": b"",
+                    "truncated": before[:-1],
+                    "same_length": bytes([before[0] ^ 1]) + before[1:],
+                    "open_error": before,
+                }[scenario]
+                checkpoint.write_bytes(corrupt)
+
+                original_open = Path.open
+
+                def observed_open(target, *args, **kwargs):
+                    if scenario == "open_error" and target == checkpoint:
+                        raise OSError("injected checkpoint open failure")
+                    return original_open(target, *args, **kwargs)
+
+                diagnostic = ("cannot inspect checkpoint: injected checkpoint open failure"
+                              if scenario == "open_error" else "checkpoint collision")
+                with mock.patch.object(Path, "open", observed_open):
+                    with self.assertRaisesRegex(KnowledgeError, diagnostic):
+                        write_store(path, payload,
+                                    expected_parent_digest=first["integrity"])
+                self.assertEqual(path.read_bytes(), before)
+                self.assertEqual(read_store(path, CONTRACTS), first)
+                self.assertEqual(checkpoint.read_bytes(), corrupt)
+                self.assertEqual(list(checkpoint.parent.glob("*.json")), [checkpoint])
+
+                checkpoint.write_bytes(before)
+                second = write_store(path, payload,
+                                     expected_parent_digest=first["integrity"])
+                self.assertEqual(second["generation"], first["generation"] + 1)
+                self.assertEqual(second["parent_digest"], first["integrity"])
+                self.assertEqual(read_store(path, CONTRACTS), second)
+                self.assertEqual(checkpoint.read_bytes(), before)
+                self.assertEqual(len(list(checkpoint.parent.glob("*.json"))), 2)
+
     def test_update_restores_missing_parent_checkpoint(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "knowledge.json"
