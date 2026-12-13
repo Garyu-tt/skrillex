@@ -1296,6 +1296,31 @@ class Profile14CompressionTests(unittest.TestCase):
     def test_reject_underreported_bzip2_output(self):
         self.check_underreported_output(zipfile.ZIP_BZIP2)
 
+    @unittest.skipUnless(importlib.util.find_spec("bz2") is not None, "BZIP2 unavailable")
+    def test_bzip2_exact_stream_end(self):
+        import bz2
+        from types import SimpleNamespace
+
+        spec = importlib.util.spec_from_file_location("profile14_verifier", SCRIPT)
+        verifier = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(verifier)
+        for payload in (b"A", bytes(2 * 1024 * 1024)):
+            encoded = bz2.compress(payload)
+            for data, message in ((encoded, None),
+                                  (encoded + b"junk", "ZIP BZIP2 trailing data"),
+                                  (encoded[:-1], "incomplete ZIP BZIP2 stream")):
+                with self.subTest(size=len(payload), message=message):
+                    # Minimal local-header framing to exercise the raw stream
+                    # reader independently of ZipExtFile's EOF behavior.
+                    stream = io.BytesIO(bytes(30) + data)
+                    item = SimpleNamespace(header_offset=0, compress_size=len(data),
+                                           file_size=len(payload))
+                    if message is None:
+                        verifier.check_bzip2_stream(stream, item)
+                    else:
+                        with self.assertRaisesRegex(ValueError, message):
+                            verifier.check_bzip2_stream(stream, item)
+
     def check_underreported_output(self, method):
         class Unseekable(io.BytesIO):
             def seek(self, *args):
