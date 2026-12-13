@@ -170,6 +170,43 @@ class SourceBoundaryTests(unittest.TestCase):
         for size in (1, 960):
             self.assertEqual(validate_x64_deferred(raw, size), raw)
 
+    def test_direct_deferred_identity_requires_builtin_strings(self):
+        class Plain(str):
+            pass
+
+        class Hook(str):
+            def __eq__(self, other):
+                raise AssertionError("identity equality hook invoked")
+
+            def __ne__(self, other):
+                raise AssertionError("identity inequality hook invoked")
+
+            def __len__(self):
+                raise AssertionError("identity length hook invoked")
+
+        class Alias:
+            def __eq__(self, other):
+                return True
+
+            def __ne__(self, other):
+                return False
+
+        raw = {"format": "skrillex.x64-neural-source-certificate.v1",
+               "status": "deferred", "reason": "partial-input",
+               "lift_status": "unsupported", "lift_end": 0,
+               "bytes_consumed": 0, "needs_more": 0, "stop_offset": 0,
+               "failing_usir_instruction": None}
+        for field in ("format", "status", "reason", "lift_status"):
+            for value in (Plain(raw[field]), Hook(raw[field]), Alias(), None, 1):
+                with self.subTest(field=field, value_type=type(value)):
+                    with self.assertRaisesRegex(
+                            SourceCertificateError, "identity is invalid"):
+                        validate_x64_deferred(dict(raw, **{field: value}), 1)
+        for reason in ("partial-input", "x" * 96):
+            for size in (1, 960):
+                valid = dict(raw, reason=reason)
+                self.assertIs(validate_x64_deferred(valid, size), valid)
+
     def test_next_pc_must_remain_representable(self):
         maximum = (1 << 64) - 1
         last_valid_pc = maximum - len(ABSORPTION)
