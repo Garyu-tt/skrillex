@@ -14,6 +14,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Test AMD64 license closure author history
+        run: python3 tests/test_amd64_license_closure.py
       - run: |
           python3 tools/amd64_license_closure.py > /tmp/amd64-license-closure.json
           python3 - <<'PY'
