@@ -126,5 +126,45 @@ class ShallowClosureTests(unittest.TestCase):
             self.assertEqual(inventory(shallow), full)
 
 
+
+class LiteralClosureTests(unittest.TestCase):
+    def test_header_pathspec_is_literal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, env=env)
+            for name in ("source", "include", "tools"):
+                (root / name).mkdir()
+            script = root / "tools/amd64_license_closure.py"
+            shutil.copyfile(AUDIT, script)
+            (root / "Makefile").write_text("X64_TEST = source/x64_run.c\n", encoding="utf-8")
+            (root / "source/x64_run.c").write_text('#include "fixture[1].h"\n', encoding="utf-8")
+            (root / "include/fixture1.h").write_text("// decoy\n", encoding="utf-8")
+            git("init", "-q")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "user.name", "Decoy")
+            git("add", "--", "Makefile", "source", "include/fixture1.h")
+            git("commit", "-qm", "decoy")
+            (root / "include/fixture[1].h").write_text("// real header\n", encoding="utf-8")
+            def inventory():
+                return subprocess.run([sys.executable, str(script)], cwd=root, env=env, capture_output=True, text=True)
+            refused = inventory()
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertEqual(refused.stdout, "")
+            self.assertIn("include/fixture[1].h", refused.stderr)
+            git("config", "user.name", "Real")
+            git("--literal-pathspecs", "add", "--", "include/fixture[1].h")
+            git("commit", "-qm", "real header")
+            head = git("rev-parse", "HEAD").decode().strip()
+            accepted = inventory()
+            self.assertEqual(accepted.returncode, 0, accepted.stderr)
+            report = json.loads(accepted.stdout)
+            record = next(f for f in report["files"] if f["path"] == "include/fixture[1].h")
+            self.assertEqual(record["authors"], ["Real"])
+            self.assertEqual(record["oldest_visible_commit"], head)
+
+
 if __name__ == "__main__":
     unittest.main()
