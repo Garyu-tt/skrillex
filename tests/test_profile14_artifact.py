@@ -1296,6 +1296,10 @@ class Profile14CompressionTests(unittest.TestCase):
     def test_reject_underreported_bzip2_output(self):
         self.check_underreported_compressed_output(zipfile.ZIP_BZIP2)
 
+    @unittest.skipUnless(importlib.util.find_spec("lzma") is not None, "LZMA unavailable")
+    def test_reject_underreported_lzma_output(self):
+        self.check_underreported_compressed_output(zipfile.ZIP_LZMA)
+
     def check_underreported_compressed_output(self, method):
         class Unseekable(io.BytesIO):
             def seek(self, *args):
@@ -1359,12 +1363,21 @@ class Profile14CompressionTests(unittest.TestCase):
     def test_reject_trailing_bzip2_stream_bytes(self):
         import bz2
 
-        original, names = fixture(zipfile.ZIP_BZIP2)
+        self.check_trailing_compressed_stream_bytes(
+            zipfile.ZIP_BZIP2, (b"\0", bz2.compress(b""), b"\0" * 65536), "BZIP2")
+
+    @unittest.skipUnless(importlib.util.find_spec("lzma") is not None, "LZMA unavailable")
+    def test_reject_trailing_lzma_stream_bytes(self):
+        self.check_trailing_compressed_stream_bytes(
+            zipfile.ZIP_LZMA, (b"\0", b"\0" * 65536), "LZMA")
+
+    def check_trailing_compressed_stream_bytes(self, method, trailers, label):
+        original, names = fixture(method)
         with zipfile.ZipFile(io.BytesIO(original)) as archive:
             normal = {name: archive.read(name) for name in names}
         for target in names:
             out = io.BytesIO()
-            with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_BZIP2) as archive:
+            with zipfile.ZipFile(out, "w", compression=method) as archive:
                 for name, data in normal.items():
                     if name != target:
                         archive.writestr(name, data)
@@ -1382,7 +1395,7 @@ class Profile14CompressionTests(unittest.TestCase):
             control = self.run_cli(original)
             self.assertEqual(control.returncode, 0, control.stderr)
             self.assertEqual(control.stderr, "")
-            for trailer in (b"\0", bz2.compress(b""), b"\0" * 65536):
+            for trailer in trailers:
                 with self.subTest(target=target, trailer_length=len(trailer)):
                     raw = bytearray(original[:directory] + trailer + original[directory:])
                     size = item.compress_size + len(trailer)
@@ -1396,7 +1409,7 @@ class Profile14CompressionTests(unittest.TestCase):
                     self.assertEqual(result.returncode, 2, result.stderr)
                     self.assertEqual(result.stdout, "")
                     self.assertEqual(result.stderr.strip(),
-                                     "Profile 14 artifact refused: ZIP BZIP2 trailing data")
+                                     f"Profile 14 artifact refused: ZIP {label} trailing data")
 
 
 if __name__ == "__main__":
