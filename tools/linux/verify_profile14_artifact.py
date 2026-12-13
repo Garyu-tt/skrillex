@@ -87,12 +87,16 @@ def local_extra_fields(stream, header):
     stream.seek(name_length, 1)
     extra = stream.read(extra_length)
     require(len(extra) == extra_length, "invalid local ZIP extra field")
+    yield from extra_fields(extra, "invalid local ZIP extra field")
+
+
+def extra_fields(extra, message):
     offset = 0
     while offset < len(extra):
-        require(len(extra) - offset >= 4, "invalid local ZIP extra field")
+        require(len(extra) - offset >= 4, message)
         kind, length = struct.unpack_from("<HH", extra, offset)
         offset += 4
-        require(length <= len(extra) - offset, "invalid local ZIP extra field")
+        require(length <= len(extra) - offset, message)
         yield kind, extra[offset:offset + length]
         offset += length
 
@@ -137,6 +141,9 @@ def verify(path, archive_sha, source, run, attempt):
             for item in archive.infolist():
                 # An Actions artifact is one ZIP, not a split archive.
                 require(item.volume == 0, "ZIP member starts on a nonzero disk")
+                # zipfile may silently ignore trailing bytes shorter than a TLV header.
+                for _ in extra_fields(item.extra, "invalid central ZIP extra field"):
+                    pass
                 require(not (item.external_attr & 0x10), "nonregular ZIP member")
                 if item.create_system == 3:
                     require(stat.S_IFMT(item.external_attr >> 16) in (0, stat.S_IFREG),
