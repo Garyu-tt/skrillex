@@ -8,6 +8,7 @@ import unittest
 from tools.neural_linker.source import (
     SourceCertificateError,
     probe_x64_source,
+    validate_x64_certificate,
 )
 
 
@@ -45,6 +46,23 @@ class SourceBoundaryTests(unittest.TestCase):
         self.assertEqual(result["reason"], "no-inputs")
         self.assertEqual(result["stop_offset"], len(source))
         self.assertIsInstance(result["failing_usir_instruction"], int)
+
+    def test_certificate_identity_requires_exact_integer_fields(self):
+        guest_pc = 1
+        raw = probe_x64_source(ABSORPTION, guest_pc, CERTIFIER)
+        self.assertEqual(raw["status"], "certified")
+        self.assertEqual(validate_x64_certificate(raw, ABSORPTION, guest_pc), raw)
+        certificate = raw["certificate"]
+        cases = [(field, float(certificate[field])) for field in (
+            "abi_version", "source_byte_count", "guest_pc", "next_pc", "width",
+        )]
+        cases.extend((("abi_version", True), ("guest_pc", True)))
+        for field, value in cases:
+            with self.subTest(field=field, value=value):
+                altered = {**raw, "certificate": {**certificate, field: value}}
+                with self.assertRaises(SourceCertificateError):
+                    validate_x64_certificate(altered, ABSORPTION, guest_pc)
+        self.assertEqual(validate_x64_certificate(raw, ABSORPTION, guest_pc), raw)
 
     def test_next_pc_must_remain_representable(self):
         maximum = (1 << 64) - 1
