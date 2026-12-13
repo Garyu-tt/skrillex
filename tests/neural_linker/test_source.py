@@ -11,6 +11,8 @@ from tools.neural_linker.source import (
     _decode_result,
     probe_x64_source,
     validate_x64_certificate,
+    validate_x64_deferred,
+    SOURCE_BYTE_LIMIT,
 )
 
 
@@ -98,6 +100,39 @@ class SourceBoundaryTests(unittest.TestCase):
         self.assertEqual(
             _decode_result(b'{"value":"1e9999","other":null}'),
             {"value": "1e9999", "other": None})
+
+    def test_direct_certificate_validation_requires_valid_source_request(self):
+        guest_pc = 1
+        valid = probe_x64_source(ABSORPTION, guest_pc, CERTIFIER)
+        self.assertEqual(valid["status"], "certified")
+        for data in (b"", b"x" * (SOURCE_BYTE_LIMIT + 1),
+                     bytearray(ABSORPTION), memoryview(ABSORPTION), None):
+            with self.subTest(data_type=type(data)):
+                with self.assertRaisesRegex(
+                        SourceCertificateError, "bounded nonempty bytes"):
+                    validate_x64_certificate(valid, data, guest_pc)
+        for pc in (True, False, float(guest_pc), "1", None, -1,
+                   (1 << 64) - 1, 1 << 64):
+            with self.subTest(pc=pc):
+                with self.assertRaisesRegex(SourceCertificateError, "64-bit range"):
+                    validate_x64_certificate(valid, ABSORPTION, pc)
+        self.assertEqual(validate_x64_certificate(valid, ABSORPTION, guest_pc), valid)
+
+    def test_direct_deferred_validation_requires_bounded_integer_size(self):
+        source = bytes.fromhex("48c7c0000000004883e000")
+        valid = probe_x64_source(source, 0x2000, CERTIFIER)
+        self.assertEqual(valid["status"], "deferred")
+        for size in (True, False, float(len(source)), float("nan"),
+                     float("inf"), str(len(source)), None, -1, 0,
+                     SOURCE_BYTE_LIMIT + 1, 1 << 64):
+            with self.subTest(size=size):
+                with self.assertRaisesRegex(
+                        SourceCertificateError, "deferred source size"):
+                    validate_x64_deferred(valid, size)
+        self.assertEqual(validate_x64_deferred(valid, len(source)), valid)
+        self.assertEqual(validate_x64_deferred(valid, SOURCE_BYTE_LIMIT), valid)
+        with self.assertRaises(SourceCertificateError):
+            validate_x64_deferred(valid, len(source) - 1)
 
     def test_next_pc_must_remain_representable(self):
         maximum = (1 << 64) - 1
