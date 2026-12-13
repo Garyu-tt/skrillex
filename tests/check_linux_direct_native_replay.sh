@@ -16,7 +16,12 @@ if [ -e "$report" ] || [ -L "$report" ]; then
     exit 2
 fi
 check_sha() {
-    actual=$(sha256sum "$1" | cut -d ' ' -f1)
+    # Do not let a successful cut hide a failing digest command in POSIX sh.
+    actual=$(sha256sum "$1") || {
+        echo "Unable to hash: $1" >&2
+        exit 3
+    }
+    actual=${actual%% *}
     if [ "$actual" != "$2" ]; then
         echo "SHA256 mismatch: $1" >&2
         exit 3
