@@ -146,6 +146,9 @@ def verify(path, archive_sha, source, run, attempt):
             for item in archive.infolist():
                 # An Actions artifact is one ZIP, not a split archive.
                 require(item.volume == 0, "ZIP member starts on a nonzero disk")
+                # STORED members are uncompressed; zipfile can truncate reads to file_size.
+                require(item.compress_type != zipfile.ZIP_STORED or item.compress_size == item.file_size,
+                        "ZIP STORED size mismatch")
                 # zipfile may silently ignore trailing bytes shorter than a TLV header.
                 seen_zip64 = False
                 for kind, _ in extra_fields(item.extra, "invalid central ZIP extra field"):
