@@ -13,10 +13,10 @@ mkdir -p "$out"
 
 image=linux-direct-elf4
 case "$variant" in
-    standard) ;;
+    standard) progress_define=-USKR_LINUX_DIRECT_PROGRESS ;;
     progress)
         image=linux-direct-elf4-progress
-        progress_define=-DSKR_LINUX_DIRECT_PROGRESS=1
+        progress_define="-USKR_LINUX_DIRECT_PROGRESS -DSKR_LINUX_DIRECT_PROGRESS=1"
         ;;
     *)
         echo "unknown linux-direct runtime variant: $variant" >&2
@@ -24,7 +24,7 @@ case "$variant" in
         ;;
 esac
 
-defines="${progress_define:-}
+defines="$progress_define
 -DSKR_X64_CACHE_ENTRIES=0
 -DSKR_X64_REFERENCE_BORROWED=1
 -DSKR_X64_REFERENCE_ONLY=1
