@@ -208,6 +208,30 @@ class BitwiseTests(unittest.TestCase):
             with self.subTest(graph=bad), self.assertRaises(RewriteError):
                 parse_graph(bad)
 
+    def test_json_numeric_tokens_are_bounded_before_conversion(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "graph.json"
+            record = Path(directory) / "record.json"
+            missing = Path(directory) / "missing.json"
+            valid = make_record(parse_graph(DISTRIBUTED), parse_graph(FACTORED))
+            write_record(record, valid)
+            original = record.read_bytes()
+            for token in ("1.0", "1e0", "1e9999", "1e-9999", "-0.0",
+                          "1000", "-1000", "9" * 5000):
+                with self.subTest(token=token[:20]):
+                    source.write_text('{"output":' + token + '}', encoding="utf-8")
+                    with self.assertRaises(RewriteError):
+                        read_json(source)
+                    with contextlib.redirect_stderr(StringIO()):
+                        self.assertEqual(main(["propose", str(source), "--out", str(record)]), 1)
+                        self.assertEqual(main(["propose", str(source), "--out", str(missing)]), 1)
+                    self.assertEqual(record.read_bytes(), original)
+                    self.assertFalse(missing.exists())
+            for value in (0, 1, 63, 64, 255):
+                source.write_text(json.dumps({"value": value}), encoding="utf-8")
+                self.assertEqual(read_json(source), {"value": value})
+            self.assertEqual(verify_record(read_json(record)), valid)
+
     def test_cli_malformed_and_verified(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "graph.json"
