@@ -1448,3 +1448,36 @@ class AluCatalogTests(unittest.TestCase):
                 verify({'forms': forms}, code, code)
             self.assertEqual(output.getvalue(), '')
             self.assertEqual(run(rows + extras), expected)
+
+    def test_oracle_selected_name_ambiguity_cannot_be_cleared_by_later_rows(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from check_a64_alu_catalog import cases, verify
+
+        words = (0x0b020023, 0x4b020023, 0x0a020023, 0x2a020023, 0x4a020023,
+                 0x8b020023, 0xcb020023, 0x8a020023, 0xaa020023, 0xca020023)
+        names = [name for name, _ in cases()]
+        self.assertEqual(len(names), len(words))
+        code = b''.join(word.to_bytes(4, 'little') for word in words)
+        rows = [{'path': ['A64', name], 'id': f'a64:{i:024x}',
+                 'fixed_bits': {'mask': 0xffffffff, 'value': word},
+                 'target_state': 'unclassified'}
+                for i, (name, word) in enumerate(zip(names, words))]
+        expected = ''.join(f"{row['id']} {name} {word:08x}\n"
+                           for row, name, word in zip(rows, names, words))
+        for index, row in enumerate(rows):
+            for multiplicity in (2, 3, 4):
+                duplicates = [dict(row, id=f'a64:{100+j:024x}',
+                                   path=['A64', f'alternative{j}', names[index]])
+                              for j in range(multiplicity-1)]
+                orders = (duplicates + rows, rows + duplicates,
+                          rows[:index] + duplicates[:1] + rows[index:] + duplicates[1:])
+                for placement, forms in enumerate(orders):
+                    with self.subTest(index=index, multiplicity=multiplicity, placement=placement):
+                        with redirect_stdout(StringIO()) as out:
+                            with self.assertRaisesRegex(ValueError, names[index] + ': expected exactly one catalog form'):
+                                verify({'forms': forms}, code, code)
+                        self.assertEqual(out.getvalue(), '')
+                        with redirect_stdout(StringIO()) as out:
+                            verify({'forms': list(reversed(rows))}, code, code)
+                        self.assertEqual(out.getvalue(), expected)
