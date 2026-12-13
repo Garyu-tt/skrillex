@@ -7,6 +7,7 @@ import subprocess
 import unittest
 
 from tools.neural_linker.source import (
+    SOURCE_OUTPUT_LIMIT,
     SourceCertificateError,
     _decode_result,
     probe_x64_source,
@@ -100,6 +101,39 @@ class SourceBoundaryTests(unittest.TestCase):
                 (b'{"nested":[0,1,null]}', {"nested": [0, 1, None]})):
             with self.subTest(data=data):
                 self.assertEqual(_decode_result(data), expected)
+
+    def test_source_json_duplicate_keys_and_size_boundary(self):
+        for data in (
+                b'{"a":1,"a":2}',
+                br'{"a":1,"\u0061":2}',
+                br'{"nested":[{"a":1,"\u0061":2}]}',
+                '{"é":1,"\\u00e9":2}'.encode("utf-8")):
+            with self.subTest(data=data):
+                with self.assertRaisesRegex(SourceCertificateError,
+                                            "duplicate source JSON key"):
+                    _decode_result(data)
+        for data, expected in (
+                (b'{"a":1,"nested":{"a":2}}', {"a": 1, "nested": {"a": 2}}),
+                (b'{"A":1,"a":2}', {"A": 1, "a": 2}),
+                ('{"é":1,"e\\u0301":2}'.encode("utf-8"), {"é": 1, "e\u0301": 2})):
+            with self.subTest(data=data):
+                self.assertEqual(_decode_result(data), expected)
+        exact = b"{}" + b" " * (SOURCE_OUTPUT_LIMIT - 2)
+        self.assertEqual(_decode_result(exact), {})
+        self.assertEqual(_decode_result(exact[:-1]), {})
+        for data in (b"", exact + b" "):
+            with self.subTest(size=len(data)):
+                with self.assertRaisesRegex(SourceCertificateError, "invalid size"):
+                    _decode_result(data)
+        for data in (b'{"a":"\xff"}', b'{"a":"\xc0\xaf"}',
+                     b'{"a":"\xed\xa0\x80"}', b'{"a":1}{}'):
+            with self.subTest(data=data):
+                with self.assertRaisesRegex(SourceCertificateError, "invalid JSON"):
+                    _decode_result(data)
+        for data in (b"[]", b"null", b"1", b'"a"', b"true"):
+            with self.subTest(data=data):
+                with self.assertRaisesRegex(SourceCertificateError, "must be an object"):
+                    _decode_result(data)
 
     def test_next_pc_must_remain_representable(self):
         maximum = (1 << 64) - 1
