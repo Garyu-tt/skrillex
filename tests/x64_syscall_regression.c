@@ -204,11 +204,46 @@ static void check_failed_transfers(void) {
     assert(arch.rip == LOW_CANONICAL && arch.cs == 0xfffb && arch.ss == 0xfff3);
 }
 
+static void check_star_selector_matrix(void) {
+    const uint64_t flags = SKR_X64_INTERRUPT_RFLAGS_FIXED;
+    const SkrX64InterruptState initial = before();
+    for (unsigned base = 0; base < 65536u; ++base) {
+        SkrX64SyscallMsrs msrs = {.star = star((uint16_t)base, 0x13), .lstar = 0x430000, .sce = 1};
+        SkrX64InterruptState arch = initial;
+        uint64_t rcx = 0x111, r11 = 0x222;
+        /* Prepared kernel profile: non-null GDT pair, RPL0, no 16-bit wrap. */
+        const int kernel_ok = base >= 8u && base <= 0xfff0u && base % 8u == 0;
+        SkrX64SyscallStatus status = skr_x64_syscall_enter(&msrs, 0x410002, flags, &arch, &rcx, &r11);
+        assert(status == (kernel_ok ? SKR_X64_SYSCALL_OK : SKR_X64_SYSCALL_INVALID_SELECTORS));
+        if (kernel_ok) {
+            assert(arch.rip == 0x430000 && arch.rsp == initial.rsp && arch.rflags == flags);
+            assert(arch.cs == base && arch.ss == base + 8u && rcx == 0x410002 && r11 == flags);
+        } else {
+            check_state(arch, initial);
+            assert(rcx == 0x111 && r11 == 0x222);
+        }
+        msrs.star = star(8, (uint16_t)base);
+        arch = initial;
+        /* User return permits all four input RPLs, but no LDT or wrap. */
+        const int user_ok = base < 0xfff0u && base % 8u < 4u;
+        status = skr_x64_syscall_return(&msrs, 0x410002, flags, 0, &arch);
+        assert(status == (user_ok ? SKR_X64_SYSCALL_OK : SKR_X64_SYSCALL_INVALID_SELECTORS));
+        if (user_ok) {
+            assert(arch.rip == 0x410002 && arch.rsp == initial.rsp && arch.rflags == flags);
+            assert(arch.cs == (base / 8u + 2u) * 8u + 3u);
+            assert(arch.ss == (base / 8u + 1u) * 8u + 3u);
+        } else {
+            check_state(arch, initial);
+        }
+    }
+}
+
 int main(void) {
     check_msrs();
     check_sysenter_msrs();
     check_transfer();
     check_failed_transfers();
+    check_star_selector_matrix();
     puts("AMD64 long-mode syscall MSRs, SYSCALL and SYSRETQ: PASS");
     return 0;
 }
