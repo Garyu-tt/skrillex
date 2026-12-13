@@ -131,6 +131,19 @@ through `UINT64_MAX`. Callers synchronize the cache if they share it.
 through machine-code emission, exact-byte cache lookup, changed-code rejection,
 and overlapping guest-write invalidation.
 
+The native execution boundary also has an opt-in freestanding AArch64 backend
+for a platform-owned executable arena. A build must provide the exact base and
+size with `SKR_NATIVE_CODE_BARE_METAL_BASE` and
+`SKR_NATIVE_CODE_BARE_METAL_BYTES`; bytes outside that span or at an unaligned
+address are rejected before invocation. The backend does not allocate, take
+ownership, or manufacture an executable mapping. It executes only trusted
+emitter output already written inside the bounded arena, cleans the written
+lines to the point of unification, invalidates the corresponding instruction
+lines, and issues full-system barriers before entry. The platform integration
+must reserve and map the arena executable and must serialize writers. Prepared
+mapping ownership remains unavailable in this mode, so a later bare-metal
+translation-cache integration needs an explicit borrowed-lifetime contract.
+
 ## PE32 integration
 
 The opt-in path builds and optimizes a bounded block, emits native code and

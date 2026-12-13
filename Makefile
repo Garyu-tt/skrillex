@@ -5,6 +5,8 @@ CFLAGS ?= -O2
 WARN = -std=c11 -Wall -Wextra -Werror
 PEDANTIC = $(WARN) -Wpedantic
 CROSS_CC ?= aarch64-linux-gnu-gcc
+CROSS_NM ?= aarch64-linux-gnu-nm
+CROSS_OBJDUMP ?= aarch64-linux-gnu-objdump
 QEMU_AARCH64 ?= qemu-aarch64
 PYTHON ?= python3
 SPIRV_AS ?= spirv-as
@@ -48,13 +50,13 @@ LINUX_DIRECT_SOURCES = source/linux_direct.c source/linux_direct_runtime_abi.c \
 	$(LINUX_BZIMAGE) source/usir.c \
 	source/block_cache.c source/x64_lift.c source/x64_run.c source/machine.c source/x64_mmu.c \
 	source/x64_lapic.c source/x64_interrupt.c source/x64_syscall.c source/x64_cpuid.c
-HOST_TESTS = legacy usir usir-opt emitter cache pipeline native translated-pe memory-transaction \
+HOST_TESTS = legacy usir usir-opt emitter cache pipeline native native-bare-metal translated-pe memory-transaction \
 	pe64-image elf64-image linux-bzimage x64-lift translated-x64 machine x64-aot virtio-split virtio-block \
 	virtio-mmio x64-mmu x64-paged x64-lapic x64-interrupt x64-pic-pit x64-pit-hlt-wake x64-uart16550 x64-virtio-machine x64-system-fault x64-system-cr3 x64-system-gdt x64-system-segments x64-system-tss x64-system-privilege x64-syscall x64-system-syscall x64-system-fs-gs x64-cpuid x64-system-cpuid x64-system-mmu-controls x64-system-stack x64-system-port-io x64-pci-config linux-direct-report linux-direct-progress linux-direct-cache-mmu
 AARCH64_TESTS = emitter native translated-pe translated-x64 linux-bzimage machine x64-aot virtio-split \
 	virtio-block virtio-mmio x64-mmu x64-paged x64-lapic x64-interrupt x64-pic-pit x64-pit-hlt-wake x64-uart16550 x64-virtio-machine x64-system-fault x64-system-cr3 x64-system-gdt x64-system-segments x64-system-tss x64-system-privilege x64-syscall x64-system-syscall x64-system-fs-gs x64-cpuid x64-system-cpuid x64-system-mmu-controls x64-system-stack x64-system-port-io x64-pci-config linux-direct-report linux-direct-progress linux-direct-cache-mmu
 
-.PHONY: all host check check-aarch64 check-isa switch cpu-fixture switch-gpu \
+.PHONY: all host check check-aarch64 check-native-bare-metal-aarch64 check-isa switch cpu-fixture switch-gpu \
 	shader-compute shader-compute-input switch-gpu-spirv switch-gpu-spirv-input \
 	check-shader check-superopt x64-fixtures x64-aot-fixture check-x64-cli \
 	linux-direct-elf4 linux-direct-elf4-aarch64 linux-direct-runtime \
@@ -91,6 +93,10 @@ $(BUILD_DIR)/emitter: tests/aarch64_emit_regression.c $(CORE) $(EMITTER) $(HEADE
 
 $(BUILD_DIR)/native: tests/native_code_regression.c $(CORE) $(EMITTER) $(NATIVE) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/native-bare-metal: tests/native_code_bare_metal_regression.c \
+		source/native_code.c include/skrillex/native_code.h | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $< $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/translated-pe: tests/translated_pe_regression.c $(TRANSLATION) $(X64) $(LINUX_BZIMAGE) source/main.c $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $(filter-out source/main.c,$(filter %.c,$^)) $(LDFLAGS) -lm -o "$@"
@@ -225,6 +231,25 @@ $(BUILD_DIR)/aarch64/emitter: tests/aarch64_emit_regression.c $(CORE) $(EMITTER)
 
 $(BUILD_DIR)/aarch64/native: tests/native_code_regression.c $(CORE) $(EMITTER) $(NATIVE) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/native-bare-metal.o: source/native_code.c \
+		include/skrillex/native_code.h | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -ffreestanding \
+		-fno-builtin -mgeneral-regs-only \
+		-DSKR_NATIVE_CODE_BARE_METAL=1 \
+		-DSKR_NATIVE_CODE_BARE_METAL_BASE=0xb0400000 \
+		-DSKR_NATIVE_CODE_BARE_METAL_BYTES=0x800000 \
+		-c $< -o "$@"
+
+check-native-bare-metal-aarch64: $(BUILD_DIR)/aarch64/native-bare-metal.o
+	@set -e; undefined="$$($(CROSS_NM) -u $< | awk '{print $$2}')"; \
+		test "$$undefined" = memcpy
+	$(CROSS_OBJDUMP) -d $< > "$(BUILD_DIR)/aarch64/native-bare-metal.dis"
+	grep -Eq '[[:space:]]mrs[[:space:]].*ctr_el0' "$(BUILD_DIR)/aarch64/native-bare-metal.dis"
+	grep -Eq '[[:space:]]dc[[:space:]]+cvau' "$(BUILD_DIR)/aarch64/native-bare-metal.dis"
+	grep -Eq '[[:space:]]ic[[:space:]]+ivau' "$(BUILD_DIR)/aarch64/native-bare-metal.dis"
+	grep -Eq '[[:space:]]dsb[[:space:]]+sy' "$(BUILD_DIR)/aarch64/native-bare-metal.dis"
+	grep -Eq '[[:space:]]isb([[:space:]]|$$)' "$(BUILD_DIR)/aarch64/native-bare-metal.dis"
 
 $(BUILD_DIR)/aarch64/translated-pe: tests/translated_pe_regression.c $(TRANSLATION) $(X64) $(LINUX_BZIMAGE) source/main.c $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -static $(filter-out source/main.c,$(filter %.c,$^)) $(LDFLAGS) -lm -o "$@"
@@ -448,7 +473,9 @@ check: host $(addprefix $(BUILD_DIR)/,$(HOST_TESTS)) check-x64-cli
 	"$(BUILD_DIR)/skrillex"
 	@set -e; for test in $(HOST_TESTS); do "$(BUILD_DIR)/$$test"; done
 
-check-aarch64: $(addprefix $(BUILD_DIR)/aarch64/,$(AARCH64_TESTS)) $(BUILD_DIR)/aarch64/skrillex cpu-fixture x64-fixtures x64-aot-fixture
+check-aarch64: $(addprefix $(BUILD_DIR)/aarch64/,$(AARCH64_TESTS)) \
+	check-native-bare-metal-aarch64 $(BUILD_DIR)/aarch64/skrillex \
+	cpu-fixture x64-fixtures x64-aot-fixture
 	@set -e; for test in $(AARCH64_TESTS); do $(QEMU_AARCH64) "$(BUILD_DIR)/aarch64/$$test"; done
 	@status=0; $(QEMU_AARCH64) "$(BUILD_DIR)/aarch64/skrillex" --translate \
 		"$(BUILD_DIR)/SkrillexCPU-test.exe" > "$(BUILD_DIR)/aarch64/translated-pe.log" || status=$$?; \
