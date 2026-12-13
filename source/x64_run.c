@@ -106,6 +106,9 @@ _Static_assert((int)X64_DECODE_WINDOW == (int)SKR_X64_FIXED_CACHE_WINDOW,
     "fixed cache decode window mismatch");
 static SkrX64FixedCacheLease borrowed_arena_busy;
 static SkrX64FixedCacheEntry borrowed_slots[SKR_X64_FIXED_CACHE_SLOTS];
+#ifdef SKR_X64_FIXED_CACHE_2WAY
+static uint8_t borrowed_victim[SKR_X64_FIXED_CACHE_SETS];
+#endif
 static SkrX64FixedCacheSession *borrowed_owner;
 
 int skr_x64_fixed_session_begin(SkrX64FixedCacheSession *session)
@@ -1732,10 +1735,19 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             if (lift.instruction_count > limit) found = 0;
         }
 #ifdef SKR_X64_NATIVE_FIXED_CACHE
+#ifdef SKR_X64_FIXED_CACHE_2WAY
+        SkrX64FixedCacheEntry *be = NULL;
+        int borrowed_hit = 0;
+        if (mode == SKR_X64_RUN_NATIVE && !system_opcode)
+            be = skr_x64_fixed_cache_select(borrowed, borrowed_victim,
+                pc, guest_bytes, available, limit, space->system != NULL,
+                &borrowed_hit);
+#else
         SkrX64FixedCacheEntry *be = &borrowed[skr_x64_fixed_cache_index(pc)];
         int borrowed_hit = mode == SKR_X64_RUN_NATIVE && !system_opcode &&
             skr_x64_fixed_cache_match(be, pc, guest_bytes, available, limit,
                                       space->system != NULL);
+#endif
         if (borrowed_hit) lift = be->lift;
 #endif
         if (system_opcode) {
@@ -1905,12 +1917,20 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                     skr_x64_fixed_cache_publish(be, pc, guest_bytes, available,
                         limit, space->system != NULL, &lift, emission.code_size);
                     be->published_pe = pe;
+#ifdef SKR_X64_FIXED_CACHE_2WAY
+                    if (be->code_size)
+                        skr_x64_fixed_cache_touch(borrowed, borrowed_victim, be);
+#endif
                 }
             } else {
                 result->native_status = skr_native_code_execute_fixed_hit(
                     slot, be->code_size, be->published_pe, &next, &execution);
                 if (result->native_status == SKR_NATIVE_CODE_OK)
                     ++result->cache_hits;
+#ifdef SKR_X64_FIXED_CACHE_2WAY
+                if (result->native_status == SKR_NATIVE_CODE_OK && execution.executed)
+                    skr_x64_fixed_cache_touch(borrowed, borrowed_victim, be);
+#endif
             }
 #else
             if (skr_aarch64_emit_machine(&program, scratch,
