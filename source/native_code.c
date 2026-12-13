@@ -283,6 +283,51 @@ SkrNativeCodeStatus skr_native_code_execute_machine(
     return cleanup == SKR_NATIVE_CODE_OK ? status : cleanup;
 }
 
+#if defined(SKR_X64_NATIVE_FIXED_CACHE) && defined(SKR_NATIVE_CODE_BARE_METAL)
+/* Internal entry point: only for an unchanged, previously synchronized
+ * slot under the exclusive fixed-cache lease. On a different PE the
+ * caller must use the ordinary full synchronization path. */
+#include "native_code_fixed_internal.h"
+
+uint64_t skr_native_code_fixed_pe(void)
+{
+#ifdef SKR_NATIVE_CODE_BARE_METAL_TEST
+    /* Hosted test backend models one coherent execution context. */
+    return 0;
+#else
+    uint64_t mpidr;
+    __asm__ volatile("mrs %0, mpidr_el1" : "=r"(mpidr));
+    return mpidr & UINT64_C(0xff00ffffff);
+#endif
+}
+
+SkrNativeCodeStatus skr_native_code_execute_fixed_hit(
+    const uint8_t *code, size_t size, uint64_t published_pe,
+    UsirMachine *machine, SkrNativeCodeResult *result)
+{
+    SkrNativeCodeResult local;
+    if (!result) result = &local;
+    reset_result(result);
+    if (!machine)
+        return fail_result(result, SKR_NATIVE_CODE_INVALID_ARGUMENT, 0);
+    SkrNativeCodeStatus status = validate_code(code, size, result);
+    if (status != SKR_NATIVE_CODE_OK) return status;
+    if (!bare_metal_span_valid(code, size))
+        return fail_result(result, SKR_NATIVE_CODE_PROTECTION_FAILED, 0);
+    if (published_pe != skr_native_code_fixed_pe())
+        return skr_native_code_execute_machine(code, size, machine, result);
+#if defined(__aarch64__)
+    /* Context synchronization remains mandatory, even on a cache hit. */
+    __asm__ volatile("isb" ::: "memory");
+#endif
+    SkrNativeCode prepared = {
+        .executable = (void *)(uintptr_t)code, .allocation_size = size
+    };
+    result->allocation_size = size;
+    return invoke_code(&prepared, machine, result);
+}
+#endif
+
 SkrNativeCodeStatus skr_native_code_prepare_machine(
     const uint8_t *code, size_t code_size, SkrNativeCode **prepared,
     SkrNativeCodeResult *result) {

@@ -12,6 +12,7 @@ readelf=${READELF:-aarch64-linux-gnu-readelf}
 mkdir -p "$out"
 
 image=linux-direct-elf4
+fixed_cache_define=""
 case "$variant" in
     standard) ;;
     progress)
@@ -24,13 +25,17 @@ case "$variant" in
         cache_mmu_define=-DSKR_LINUX_DIRECT_CACHE_MMU=1
         cache_mmu_source="$repo/tools/exoboot/linux_direct_cache_mmu.c"
         ;;
-    cache-native)
+    cache-native|cache-native-fixed)
         image=linux-direct-elf4-native-v4
         progress_define=-DSKR_LINUX_DIRECT_PROGRESS=1
         cache_mmu_define=-DSKR_LINUX_DIRECT_CACHE_MMU=1
         native_define=-DSKR_LINUX_DIRECT_NATIVE=1
         cache_mmu_source="$repo/tools/exoboot/linux_direct_cache_mmu.c"
         native_sources="$repo/source/aarch64_emit.c $repo/source/native_code.c"
+        if [ "$variant" = cache-native-fixed ]; then
+            image=linux-direct-elf4-native-fixed-cache
+            fixed_cache_define="-DSKR_X64_NATIVE_FIXED_CACHE=1 -mno-outline-atomics"
+        fi
         ;;
     *)
         echo "unknown linux-direct runtime variant: $variant" >&2
@@ -65,6 +70,7 @@ fi
 # compilation removes the native and owning paths before the final link.
 # shellcheck disable=SC2086
 "$cc" ${CPPFLAGS:-} $defines \
+  ${fixed_cache_define:-} \
   -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 \
   -I"$repo/include" -I"$repo/source" \
   -mcpu=cortex-a57 -O2 -std=c11 -Wall -Wextra -Werror -Wpedantic \
