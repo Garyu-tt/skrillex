@@ -1697,5 +1697,47 @@ class Profile14CompressionTests(unittest.TestCase):
                                      "Profile 14 artifact refused: ZIP local member name mismatch")
 
 
+    def test_unsupported_member_flags_preflight(self):
+        methods = [zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED]
+        if importlib.util.find_spec("bz2") is not None:
+            methods.append(zipfile.ZIP_BZIP2)
+        if importlib.util.find_spec("lzma") is not None:
+            methods.append(zipfile.ZIP_LZMA)
+        for method in methods:
+            original, names = fixture(method)
+            control = self.run_cli(original)
+            self.assertEqual(control.returncode, 0, control.stderr)
+            with zipfile.ZipFile(io.BytesIO(original)) as archive:
+                items = archive.infolist()
+                start = archive.start_dir
+            self.assertEqual([item.filename for item in items], list(names))
+            for flag in (1, 32, 64):
+                central = start
+                for index, item in enumerate(items):
+                    with self.subTest(method=method, flag=flag, member=item.filename):
+                        raw = bytearray(original)
+                        self.assertEqual(raw[central:central + 4], b"PK\x01\x02")
+                        for offset in (item.header_offset + 6, central + 8):
+                            value = struct.unpack_from("<H", raw, offset)[0]
+                            struct.pack_into("<H", raw, offset, value | flag)
+                        if method == zipfile.ZIP_DEFLATED and index:
+                            # Corrupt an earlier stream to prove that metadata
+                            # refusal precedes decoding, even for later members.
+                            first = items[0]
+                            nl, el = struct.unpack_from("<HH", raw, first.header_offset + 26)
+                            offset = first.header_offset + 30 + nl + el
+                            raw[offset] = (raw[offset] & ~6) | 6
+                            with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                                with self.assertRaises(zlib.error):
+                                    archive.read(first.filename)
+                        result = self.run_cli(raw)
+                        self.assertEqual(result.returncode, 2, result.stderr)
+                        self.assertEqual(result.stdout, "")
+                        self.assertEqual(result.stderr.strip(),
+                                         "Profile 14 artifact refused: unsupported ZIP member flags")
+                    nl, el, cl = struct.unpack_from("<HHH", original, central + 28)
+                    central += 46 + nl + el + cl
+
+
 if __name__ == "__main__":
     unittest.main()
