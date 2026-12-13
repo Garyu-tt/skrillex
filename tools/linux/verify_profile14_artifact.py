@@ -123,6 +123,19 @@ def check_data_descriptor(stream, item, header, boundary):
             "ZIP data descriptor mismatch")
 
 
+def hash_member(archive, name):
+    # zipfile can reach the compressed stream's EOF before the declared
+    # uncompressed size, even when the decoded bytes have the expected CRC.
+    sha = hashlib.sha256()
+    count = 0
+    with archive.open(name) as member:
+        while chunk := member.read(128 * 1024):
+            sha.update(chunk)
+            count += len(chunk)
+    require(count == archive.getinfo(name).file_size, "ZIP decoded size mismatch")
+    return sha.hexdigest()
+
+
 def verify(path, archive_sha, source, run, attempt):
     require(re.fullmatch(r"[0-9a-f]{64}", archive_sha), "invalid expected archive SHA-256")
     require(re.fullmatch(r"[0-9a-f]{40}", source), "invalid expected checkout SHA")
@@ -206,10 +219,11 @@ def verify(path, archive_sha, source, run, attempt):
                 require(archive.getinfo(name).file_size <= 4096, "oversized receipt or manifest")
             hashes = {}
             for name in MEMBERS:
-                with archive.open(name) as member:
-                    hashes[name] = hashlib.file_digest(member, "sha256").hexdigest()
+                hashes[name] = hash_member(archive, name)
             manifest = "".join(f"{hashes[name]}  {name}\n" for name in MEMBERS).encode("ascii")
-            require(archive.read(MANIFEST) == manifest, "artifact manifest mismatch")
+            saved_manifest = archive.read(MANIFEST)
+            require(len(saved_manifest) == archive.getinfo(MANIFEST).file_size, "ZIP decoded size mismatch")
+            require(saved_manifest == manifest, "artifact manifest mismatch")
             image_manifest = f"image-bytes {IMAGE_BYTES}\nimage-sha256 {hashes[MEMBERS[0]]}\n"
             require(archive.read(MEMBERS[3]) == image_manifest.encode("ascii"), "image manifest mismatch")
             receipt = archive.read(MEMBERS[4]).decode("utf-8")
