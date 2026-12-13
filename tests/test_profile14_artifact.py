@@ -1499,6 +1499,63 @@ class Profile14CompressionTests(unittest.TestCase):
                 self.assertEqual(result.stderr.strip(),
                                  f"Profile 14 artifact refused: incomplete ZIP {label} stream")
 
+    def test_underreported_output_at_decoder_chunk_boundary(self):
+        # Compressible input fits within one compressed read, but decoded output
+        # reaches or crosses the 128 KiB output limit. A hidden byte must fail
+        # even when the standard ZIP reader, CRC and manifests agree.
+        methods = [zipfile.ZIP_DEFLATED]
+        if importlib.util.find_spec("bz2") is not None:
+            methods.append(zipfile.ZIP_BZIP2)
+        if importlib.util.find_spec("lzma") is not None:
+            methods.append(zipfile.ZIP_LZMA)
+        target = "linux-direct-elf4.map"
+        for method in methods:
+            for size in (128 * 1024 - 1, 128 * 1024, 128 * 1024 + 1):
+                with self.subTest(method=method, size=size):
+                    payload = b"x" * size
+                    seed, names = fixture(zipfile.ZIP_STORED, payload)
+                    with zipfile.ZipFile(io.BytesIO(seed)) as archive:
+                        normal = {name: archive.read(name) for name in names}
+                    def packed(extra):
+                        out = io.BytesIO()
+                        with zipfile.ZipFile(out, "w") as archive:
+                            for name, data in normal.items():
+                                archive.writestr(name, data + (extra if name == target else b""),
+                                                 compress_type=method if name == target else zipfile.ZIP_STORED)
+                        return out.getvalue()
+                    original = packed(b"")
+                    with zipfile.ZipFile(io.BytesIO(original)) as archive:
+                        self.assertEqual({name: archive.read(name) for name in names}, normal)
+                        self.assertLess(archive.getinfo(target).compress_size, 64 * 1024)
+                    control = self.run_cli(original)
+                    self.assertEqual(control.returncode, 0, control.stderr)
+                    self.assertEqual(control.stderr, "")
+                    raw = bytearray(packed(b"!"))
+                    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                        item = archive.getinfo(target)
+                        self.assertLess(item.compress_size, 64 * 1024)
+                        self.assertEqual(archive.read(target), payload + b"!")
+                        central = archive.start_dir
+                        for entry in archive.infolist():
+                            if entry.filename == target:
+                                break
+                            nl, el, cl = struct.unpack_from("<HHH", raw, central + 28)
+                            central += 46 + nl + el + cl
+                    self.assertEqual(raw[central:central + 4], b"PK\x01\x02")
+                    self.assertEqual(item.flag_bits & 8, 0)
+                    crc = zlib.crc32(payload)
+                    struct.pack_into("<I", raw, item.header_offset + 14, crc)
+                    struct.pack_into("<I", raw, item.header_offset + 22, size)
+                    struct.pack_into("<I", raw, central + 16, crc)
+                    struct.pack_into("<I", raw, central + 24, size)
+                    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                        self.assertEqual({name: archive.read(name) for name in names}, normal)
+                    result = self.run_cli(raw)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertEqual(result.stderr.strip(),
+                                     "Profile 14 artifact refused: ZIP decoded size mismatch")
+
 
 if __name__ == "__main__":
     unittest.main()
