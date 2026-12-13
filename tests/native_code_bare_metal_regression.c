@@ -8,6 +8,8 @@ static _Alignas(4) uint8_t arena[64];
 static const uint8_t *synced_code;
 static size_t synced_size;
 static size_t sync_calls;
+static uintptr_t test_arena_base;
+static size_t test_arena_size;
 
 static void record_sync(const uint8_t *code, size_t code_size) {
     synced_code = code;
@@ -17,8 +19,8 @@ static void record_sync(const uint8_t *code, size_t code_size) {
 
 #define SKR_NATIVE_CODE_BARE_METAL 1
 #define SKR_NATIVE_CODE_BARE_METAL_TEST 1
-#define SKR_NATIVE_CODE_BARE_METAL_BASE ((uintptr_t)arena)
-#define SKR_NATIVE_CODE_BARE_METAL_BYTES (sizeof arena)
+#define SKR_NATIVE_CODE_BARE_METAL_BASE test_arena_base
+#define SKR_NATIVE_CODE_BARE_METAL_BYTES test_arena_size
 #define SKR_NATIVE_CODE_BARE_METAL_TEST_SYNC(code, code_size) \
     record_sync((code), (code_size))
 #include "../source/native_code.c"
@@ -150,7 +152,44 @@ static void test_borrowed_open_span(void) {
     synced_size = 0;
 }
 
+/* Exercise integer address geometry independently of the actual allocated arena. */
+static void test_arena_geometry(void) {
+    const uintptr_t saved_base = test_arena_base;
+    const size_t saved_size = test_arena_size;
+    const uintptr_t high = UINTPTR_MAX - 15u;
+    const struct {
+        uintptr_t base, address;
+        size_t arena_bytes, code_bytes;
+        int valid;
+    } cases[] = {
+        {high, high, 16, 4, 0},
+        {high, high, 15, 4, 1},
+        {high, high + 12, 15, 3, 1},
+        {high, high + 12, 15, 4, 0},
+        {high, high - 4, 15, 4, 0},
+        {high, high + 1, 15, 4, 0},
+        {high, high, 0, 4, 0},
+        {high, high, 15, 0, 0},
+        {high, high, 15, SIZE_MAX, 0},
+        {0x1001u, 0x1004u, 7, 4, 1},
+        {0x1001u, 0x1000u, 7, 4, 0},
+        {0x1001u, 0x1004u, 7, 5, 0},
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        test_arena_base = cases[i].base;
+        test_arena_size = cases[i].arena_bytes;
+        /* Integer-derived addresses are never read, synchronized or executed. */
+        assert(!!bare_metal_span_valid((const uint8_t *)cases[i].address,
+                                      cases[i].code_bytes) == cases[i].valid);
+    }
+    test_arena_base = saved_base;
+    test_arena_size = saved_size;
+}
+
 int main(void) {
+    test_arena_base = (uintptr_t)arena;
+    test_arena_size = sizeof arena;
+    test_arena_geometry();
     assert(skr_native_code_capability() ==
            SKR_NATIVE_CODE_CAPABILITY_BARE_METAL_AARCH64_IN_PLACE);
     assert(!strcmp(skr_native_code_capability_name(
