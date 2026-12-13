@@ -461,4 +461,52 @@ with tempfile.TemporaryDirectory() as d:
             raise AssertionError("existing output was accepted")
     assert source.read_bytes() == raw and fresh.read_bytes() == b"existing output"
 
+
+# A collision-shaped input error is not an output collision, even after open.
+for phase in ('fstat', 'fdopen', 'close'):
+    for existing in (False, True):
+        with tempfile.TemporaryDirectory() as d:
+            source, output = Path(d) / 'raw', Path(d) / 'out'
+            source.write_bytes(raw)
+            if existing:
+                output.write_bytes(b'keep')
+            failure = FileExistsError('injected descriptor ' + phase)
+            real_close = os.close
+            closed = []
+            def close_and_report(fd):
+                real_close(fd)
+                closed.append(fd)
+                if phase == 'close':
+                    raise failure
+            err = io.StringIO()
+            with patch.object(m.os, 'fstat', wraps=os.fstat,
+                              side_effect=failure if phase == 'fstat' else None), \
+                 patch.object(m.os, 'fdopen', wraps=os.fdopen,
+                              side_effect=failure if phase == 'fdopen' else None), \
+                 patch.object(m.os, 'close', side_effect=close_and_report), \
+                 patch.object(sys, 'argv', [spec.origin, str(source), str(output)]), redirect_stderr(err):
+                try:
+                    m.main()
+                except SystemExit as exc:
+                    assert exc.code == 2 and str(failure) in err.getvalue(), err.getvalue()
+                    assert 'output already exists' not in err.getvalue()
+                else:
+                    raise AssertionError('accepted ' + phase)
+            assert len(closed) == 1
+            try:
+                os.fstat(closed[0])
+            except OSError:
+                pass
+            else:
+                raise AssertionError('input descriptor remains open')
+            assert source.read_bytes() == raw
+            if existing:
+                assert output.read_bytes() == b'keep'
+            else:
+                assert not output.exists()
+            retry = Path(d) / 'retry'
+            with patch.object(sys, 'argv', [spec.origin, str(source), str(retry)]):
+                m.main()
+            assert retry.read_bytes() == m.pack(raw)
+
 print("Exoboot launcher packaging: PASS")
