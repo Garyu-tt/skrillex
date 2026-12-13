@@ -1359,6 +1359,10 @@ class Profile14CompressionTests(unittest.TestCase):
                                              "Profile 14 artifact refused: ZIP decoded size mismatch")
 
 
+    def test_reject_trailing_deflate_stream_bytes(self):
+        self.check_trailing_compressed_stream_bytes(
+            zipfile.ZIP_DEFLATED, (b"\0", zlib.compress(b"", wbits=-15), b"\0" * 65536), "DEFLATE")
+
     @unittest.skipUnless(importlib.util.find_spec("bz2") is not None, "BZIP2 unavailable")
     def test_reject_trailing_bzip2_stream_bytes(self):
         import bz2
