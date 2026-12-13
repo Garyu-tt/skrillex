@@ -449,6 +449,42 @@ class Profile14CompressionTests(unittest.TestCase):
                                 self.assertNotIn("Traceback", result.stderr)
 
 
+    def test_reject_agreeing_but_wrong_end_record_member_counts(self):
+        from unittest.mock import patch
+
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            for use_zip64 in (False, True):
+                with patch.object(zipfile, "ZIP64_LIMIT", 1 if use_zip64 else zipfile.ZIP64_LIMIT):
+                    raw, names = fixture(method)
+                for comment in (b"", b"comment"):
+                    original = raw[:-2] + struct.pack("<H", len(comment)) + comment
+                    end = len(original) - len(comment) - 22
+                    self.assertEqual(original[end:end + 4], b"PK\x05\x06")
+                    control = self.run_cli(original)
+                    self.assertEqual(control.returncode, 0, control.stderr)
+                    self.assertEqual(control.stderr, "")
+                    with zipfile.ZipFile(io.BytesIO(original)) as archive:
+                        members = {name: archive.read(name) for name in names}
+                    if use_zip64:
+                        record = end - 76
+                        self.assertEqual(original[record:record + 4], b"PK\x06\x06")
+                    for wrong in (0, len(names) - 1, len(names) + 1):
+                        for legacy in ((wrong, 0xffff) if use_zip64 else (wrong,)):
+                            with self.subTest(method=method, zip64=use_zip64, comment=comment,
+                                              wrong=wrong, legacy=legacy):
+                                damaged = bytearray(original)
+                                struct.pack_into("<HH", damaged, end + 8, legacy, legacy)
+                                if use_zip64:
+                                    struct.pack_into("<QQ", damaged, record + 24, wrong, wrong)
+                                with zipfile.ZipFile(io.BytesIO(damaged)) as archive:
+                                    self.assertEqual({name: archive.read(name) for name in names}, members)
+                                result = self.run_cli(damaged)
+                                self.assertEqual(result.returncode, 2, result.stderr)
+                                self.assertEqual(result.stdout, "")
+                                self.assertIn("ZIP end record member count mismatch", result.stderr)
+                                self.assertNotIn("Traceback", result.stderr)
+
+
     def assert_zip64_end_mutation_refused(self, original, damaged, offset, members, diagnostic):
         # Patched CPython versions may reject corrupt ZIP64 framing before our
         # validator sees it. Still require a clean CLI refusal on every version.
