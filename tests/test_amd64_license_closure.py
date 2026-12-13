@@ -196,7 +196,10 @@ class RepositorySelectorTests(unittest.TestCase):
             selected = {**env, "GIT_DIR": str(foreign / ".git"), "GIT_WORK_TREE": str(foreign)}
             self.assertEqual(git(real, "rev-parse", "HEAD", selected=selected), git(foreign, "rev-parse", "HEAD"))
             self.assertEqual(inventory(selected), expected)
-            self.assertEqual(inventory({**env, "GIT_INDEX_FILE": str(foreign / ".git/index")}), expected)
+            git(foreign, "rm", "--cached", "source/x64_run.c")
+            foreign_index = {**env, "GIT_INDEX_FILE": str(foreign / ".git/index")}
+            self.assertEqual(git(real, "ls-files", "--", "source/x64_run.c", selected=foreign_index), b"")
+            self.assertEqual(inventory(foreign_index), expected)
 
 
 if __name__ == "__main__":
