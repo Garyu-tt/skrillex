@@ -121,6 +121,7 @@ def verify(path, archive_sha, source, run, attempt):
             require(len(lines) == 7 and lines[-1] == "" and lines[:3] == expected,
                     "receipt provenance mismatch")
             require(lines[3].startswith("compiler=") and len(lines[3]) > len("compiler=")
+                    and "\0" not in lines[3]
                     and lines[4] == "qualification=host-and-aarch64-diagnostics-only",
                     "invalid compiler or qualification")
             require(lines[5] in ("pinned_kernel_replay=passed",
