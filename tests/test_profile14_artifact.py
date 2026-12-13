@@ -927,5 +927,49 @@ class Profile14CompressionTests(unittest.TestCase):
 
 
 
+
+    def test_reject_duplicate_central_zip64_extra_fields(self):
+        from unittest.mock import patch
+
+        original, names = fixture(zipfile.ZIP_STORED)
+        with zipfile.ZipFile(io.BytesIO(original)) as archive:
+            files = {name: archive.read(name) for name in names}
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            out = io.BytesIO()
+            with patch.object(zipfile, "ZIP64_LIMIT", 1):
+                with zipfile.ZipFile(out, "w") as archive:
+                    for name, data in files.items():
+                        info = zipfile.ZipInfo(name)
+                        info.compress_type = method
+                        info.extra = struct.pack("<HHQQ", 0xcafe, 16, 123, 456)
+                        archive.writestr(info, data)
+            for prefix in (b"", b"prefix"):
+                raw = prefix + out.getvalue()
+                control = self.run_cli(raw)
+                self.assertEqual(control.returncode, 0, control.stderr)
+                self.assertEqual(control.stderr, "")
+                with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                    position = archive.start_dir
+                    for item in archive.infolist():
+                        self.assertEqual(raw[position:position + 4], b"PK\x01\x02")
+                        nlen, elen, clen = struct.unpack_from("<HHH", raw, position + 28)
+                        start = position + 46 + nlen
+                        kind, length = struct.unpack_from("<HH", raw, start)
+                        self.assertEqual(kind, 1)
+                        second = start + 4 + length
+                        self.assertEqual(struct.unpack_from("<HH", raw, second), (0xcafe, 16))
+                        with self.subTest(method=method, prefix=prefix, name=item.filename):
+                            damaged = bytearray(raw)
+                            struct.pack_into("<H", damaged, second, 1)
+                            with zipfile.ZipFile(io.BytesIO(damaged)) as read:
+                                self.assertEqual(read.read(item.filename), files[item.filename])
+                            result = self.run_cli(damaged)
+                            self.assertEqual(result.returncode, 2, result.stderr)
+                            self.assertEqual(result.stdout, "")
+                            self.assertEqual(result.stderr.strip(),
+                                             "Profile 14 artifact refused: duplicate central ZIP64 extra field")
+                        position += 46 + nlen + elen + clen
+
+
 if __name__ == "__main__":
     unittest.main()
