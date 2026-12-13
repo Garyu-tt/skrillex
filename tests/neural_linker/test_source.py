@@ -170,6 +170,47 @@ class SourceBoundaryTests(unittest.TestCase):
         for size in (1, 960):
             self.assertEqual(validate_x64_deferred(raw, size), raw)
 
+    def test_direct_certificate_envelope_requires_plain_strings(self):
+        class EqualityAlias:
+            def __ne__(self, other):
+                return False
+
+        class ThrowingEquality:
+            def __ne__(self, other):
+                raise AssertionError("envelope comparison invoked")
+
+        class PlainString(str):
+            pass
+
+        class GuardedKey(str):
+            __hash__ = str.__hash__
+
+            def __eq__(self, other):
+                raise AssertionError("envelope key comparison invoked")
+
+        # An empty certificate should reach only the next structural check.
+        raw = {"format": "skrillex.x64-neural-source-certificate.v1",
+               "status": "certified", "certificate": {}}
+        for field in ("format", "status"):
+            for value in (EqualityAlias(), ThrowingEquality(),
+                          PlainString(raw[field]), None, True, 1):
+                with self.subTest(field=field, value_type=type(value)):
+                    changed = dict(raw, **{field: value})
+                    with self.assertRaisesRegex(
+                            SourceCertificateError, "envelope is invalid"):
+                        validate_x64_certificate(changed, ABSORPTION, 0x1000)
+        for field in raw:
+            for key_type in (PlainString, GuardedKey):
+                with self.subTest(field=field, key_type=key_type):
+                    changed = {key_type(k) if k == field else k: v
+                               for k, v in raw.items()}
+                    with self.assertRaisesRegex(
+                            SourceCertificateError, "envelope is invalid"):
+                        validate_x64_certificate(changed, ABSORPTION, 0x1000)
+        with self.assertRaisesRegex(
+                SourceCertificateError, "certificate has unknown fields"):
+            validate_x64_certificate(raw, ABSORPTION, 0x1000)
+
     def test_next_pc_must_remain_representable(self):
         maximum = (1 << 64) - 1
         last_valid_pc = maximum - len(ABSORPTION)
