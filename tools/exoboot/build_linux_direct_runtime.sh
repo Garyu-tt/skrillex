@@ -106,28 +106,31 @@ if [ -n "$undefined" ]; then
     exit 1
 fi
 
-if "$nm" -a "$out/$image.elf" |
+symbols=$("$nm" -a "$out/$image.elf")
+if printf '%s\n' "$symbols" |
    grep -Eq '[[:space:]](malloc|calloc|realloc|free|printf|fprintf|abort)$'; then
     echo "freestanding runtime retained an allocator or hosted-libc symbol" >&2
     exit 1
 fi
 
-if "$nm" -a "$out/$image.elf" |
+if printf '%s\n' "$symbols" |
    grep -Eq '[[:space:]](skr_native_code_prepare_machine|skr_native_code_execute_prepared_machine|skr_native_code_release|skr_usir_fold_constants|skr_usir_eliminate_dead_values)$'; then
     echo "freestanding runtime retained a prepared or optimizer symbol" >&2
     exit 1
 fi
 
-if ! "$nm" -n "$out/$image.elf" |
+ordered_symbols=$("$nm" -n "$out/$image.elf")
+if ! printf '%s\n' "$ordered_symbols" |
      grep -Eq '^0+ [Tt] _start$'; then
     echo "freestanding runtime entry is not fixed at offset zero" >&2
     exit 1
 fi
 
-if "$readelf" -rW "$out/$image.elf" |
+relocations=$("$readelf" -rW "$out/$image.elf")
+if printf '%s\n' "$relocations" |
    grep -Eq 'R_AARCH64_[A-Z0-9_]+'; then
     echo "freestanding runtime retained relocations" >&2
-    "$readelf" -rW "$out/$image.elf" >&2
+    printf '%s\n' "$relocations" >&2
     exit 1
 fi
 
