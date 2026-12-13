@@ -57,6 +57,8 @@ def verify(path, archive_sha, source, run, attempt):
                         "invalid local ZIP header")
                 require(struct.unpack_from("<H", header, 8)[0] == item.compress_type,
                         "ZIP compression method mismatch")
+                require(struct.unpack_from("<H", header, 6)[0] == item.flag_bits,
+                        "ZIP flags mismatch")
             require(archive.getinfo(MEMBERS[0]).file_size == IMAGE_BYTES, "wrong image size")
             for name in (MANIFEST, MEMBERS[3], MEMBERS[4]):
                 require(archive.getinfo(name).file_size <= 4096, "oversized receipt or manifest")
