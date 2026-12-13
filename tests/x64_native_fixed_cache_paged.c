@@ -104,9 +104,9 @@ static void verify_full_fixed_cache(void)
         count,count,2*count);
 }
 
-/* Three distinct PCs sharing the old direct index. Two-way must retain
- * both hot blocks, then evict the least recently used on a third fill. */
-static void verify_fixed_conflicts(void)
+/* Three distinct PCs sharing the old direct index, or with the second PC
+ * in its partner direct index. Both layouts share one two-way set. */
+static void verify_fixed_conflicts(int split_index)
 {
     Fixture fixture;
     init_fixture(&fixture);
@@ -115,7 +115,9 @@ static void verify_fixed_conflicts(void)
     const size_t target = skr_x64_fixed_cache_index(CODE_VA);
     for (unsigned offset = 0; offset < 2 * PAGE - 8 && count < 3; ++offset) {
         const uint64_t pc = CODE_VA + offset;
-        if (skr_x64_fixed_cache_index(pc) != target ||
+        const size_t wanted = (split_index && count == 1) ?
+            (target + SKR_X64_FIXED_CACHE_SLOTS / 2) % SKR_X64_FIXED_CACHE_SLOTS : target;
+        if (skr_x64_fixed_cache_index(pc) != wanted ||
             offset % PAGE > PAGE - 8 || (count && pc - pcs[count - 1] < 8))
             continue;
         pcs[count] = pc;
@@ -136,7 +138,9 @@ static void verify_fixed_conflicts(void)
 #ifdef SKR_X64_FIXED_CACHE_2WAY
     const unsigned hits[] = {0,0,1,1,1,0,1,1,0};
 #else
-    const unsigned hits[] = {0,0,0,0,0,0,0,0,0};
+    const unsigned same_hits[] = {0,0,0,0,0,0,0,0,0};
+    const unsigned split_hits[] = {0,0,1,1,1,0,0,0,1};
+    const unsigned *hits = split_index ? split_hits : same_hits;
 #endif
     for (unsigned i = 0; i < sizeof order / sizeof order[0]; ++i) {
         unsigned n = order[i];
@@ -149,12 +153,14 @@ static void verify_fixed_conflicts(void)
         assert(result.cache_hits==hits[i]);
     }
     assert(skr_x64_fixed_session_end(&session));
-    puts("Fixed cache conflict/LRU trace PASS");
+    puts(split_index ? "Fixed cache partner-index/LRU trace PASS" :
+        "Fixed cache conflict/LRU trace PASS");
 }
 
 int main(void)
 {
-    verify_fixed_conflicts();
+    verify_fixed_conflicts(0);
+    verify_fixed_conflicts(1);
     verify_full_fixed_cache();
     verify_fixed_session();
     verify_budget_after_cached_block(SKR_X64_RUN_NATIVE);
