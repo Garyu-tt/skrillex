@@ -1673,6 +1673,12 @@ static void scalar_literal_shifts(void) {
                             assert(exact[j] == 0xa5);
                             assert(code[j] == 0xa5);
                         }
+                        /* The scalar return ABI must move the shift result (SSA 3)
+                         * into w0/x0, then return through x30. Encodings checked
+                         * independently with the Cortex-A57 assembler. */
+                        assert(read_le32(code + result.code_size - 8) ==
+                               (bits == 32 ? UINT32_C(0x2a0303e0) : UINT32_C(0xaa0303e0)));
+                        assert(read_le32(code + result.code_size - 4) == UINT32_C(0xd65f03c0));
                         uint32_t word = read_le32(code + result.code_size - 12);
 #ifdef SKR_TEST_A57_SHIFT_ORACLE
                         size_t index = (bits == 32 ? 0u : 96u) + op * bits + count;
