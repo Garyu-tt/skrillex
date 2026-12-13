@@ -1,0 +1,24 @@
+name: Neural Linker regression
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/neural-linker-regression.yml'
+      - 'Makefile'
+      - 'tools/neural_linker/**'
+      - 'tools/superopt/**'
+      - 'tests/neural_linker/**'
+      - 'models/neural_linker/**'
+permissions:
+  contents: read
+jobs:
+  neural-linker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify Neural Linker tests and proof benchmark
+        run: make PYTHON=python3 check-neural-linker
+      - name: Repeat Python regressions with optimization
+        run: python3 -O -B -m unittest discover -s tests/neural_linker -p 'test_*.py'
