@@ -204,8 +204,38 @@ static void check_failed_transfers(void) {
     assert(arch.rip == LOW_CANONICAL && arch.cs == 0xfffb && arch.ss == 0xfff3);
 }
 
+static void check_msr_reserved_bits(void) {
+    const uint32_t indices[] = {SKR_X64_MSR_STAR, SKR_X64_MSR_FMASK};
+    const uint64_t values[] = {UINT64_C(0x0013000800000000), UINT64_C(0x5a5aa5a5)};
+    SkrX64SyscallMsrs msrs = {.star = values[0], .fmask = values[1],
+        .lstar = UINT64_C(0xffff800000000001), .cstar = 0x432100, .sce = 1,
+        .sysenter_cs = 0x18, .sysenter_esp = 0x500000, .sysenter_eip = 0x600000};
+    const SkrX64SyscallMsrs initial = msrs;
+    for (unsigned reg = 0; reg < 2; ++reg) {
+        for (unsigned bit = 0; bit < 32; ++bit) {
+            const uint64_t invalid = values[reg] | (UINT64_C(1) << (bit + 32 * reg));
+            assert(skr_x64_syscall_write_msr(&msrs, 1, indices[reg], invalid) ==
+                   SKR_X64_SYSCALL_INVALID_VALUE);
+            assert(msrs.star == initial.star && msrs.fmask == initial.fmask &&
+                   msrs.lstar == initial.lstar && msrs.cstar == initial.cstar &&
+                   msrs.sce == initial.sce && msrs.sysenter_cs == initial.sysenter_cs &&
+                   msrs.sysenter_esp == initial.sysenter_esp && msrs.sysenter_eip == initial.sysenter_eip);
+            uint64_t actual = UINT64_MAX;
+            assert(skr_x64_syscall_read_msr(&msrs, 1, indices[reg], &actual) == SKR_X64_SYSCALL_OK);
+            assert(actual == values[reg]);
+        }
+        const uint64_t allowed = reg == 0 ? UINT64_C(0xffffffff00000000) : UINT32_MAX;
+        uint64_t actual = 0;
+        assert(skr_x64_syscall_write_msr(&msrs, 1, indices[reg], allowed) == SKR_X64_SYSCALL_OK);
+        assert(skr_x64_syscall_read_msr(&msrs, 1, indices[reg], &actual) == SKR_X64_SYSCALL_OK);
+        assert(actual == allowed);
+        assert(skr_x64_syscall_write_msr(&msrs, 1, indices[reg], values[reg]) == SKR_X64_SYSCALL_OK);
+    }
+}
+
 int main(void) {
     check_msrs();
+    check_msr_reserved_bits();
     check_sysenter_msrs();
     check_transfer();
     check_failed_transfers();
