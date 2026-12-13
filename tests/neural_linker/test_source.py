@@ -82,6 +82,25 @@ class SourceBoundaryTests(unittest.TestCase):
                     _decode_result(b'{"value":' + token + b"}"),
                     {"value": int(token)})
 
+    def test_source_json_rejects_floating_point_tokens(self):
+        for token in (b"0.0", b"-0.0", b"1.5", b"1e0", b"1E+1",
+                      b"1e9999", b"-1e9999", b"1e-9999",
+                      b"0." + b"9" * 10000):
+            for data in (b'{"value":' + token + b'}',
+                         b'{"nested":[{"value":' + token + b'}]}'):
+                with self.subTest(token=token[:40], nested=data.startswith(b'{"nested"')):
+                    with self.assertRaisesRegex(
+                            SourceCertificateError, "floating-point number"):
+                        _decode_result(data)
+        for data, expected in (
+                (b'{"value":0}', {"value": 0}),
+                (b'{"value":18446744073709551615}', {"value": (1 << 64) - 1}),
+                (b'{"value":-1}', {"value": -1}),
+                (b'{"value":"1e9999"}', {"value": "1e9999"}),
+                (b'{"nested":[0,1,null]}', {"nested": [0, 1, None]})):
+            with self.subTest(data=data):
+                self.assertEqual(_decode_result(data), expected)
+
     def test_next_pc_must_remain_representable(self):
         maximum = (1 << 64) - 1
         last_valid_pc = maximum - len(ABSORPTION)
