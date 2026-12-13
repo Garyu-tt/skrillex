@@ -338,7 +338,10 @@ def verify(path, archive_sha, source, run, attempt):
                     check_deflate_stream(stream, item)
                 elif item.compress_type == zipfile.ZIP_BZIP2:
                     check_bzip2_stream(stream, item)
-                elif item.compress_type == zipfile.ZIP_LZMA and item.flag_bits & 2:
+                elif item.compress_type == zipfile.ZIP_LZMA:
+                    # This profile only supports LZMA with a declared EOS marker.
+                    # Otherwise zipfile can return a matching prefix without exact decoding.
+                    require(item.flag_bits & 2, "ZIP LZMA without EOS flag")
                     check_lzma_stream(stream, item)
             return lines[5]
 
