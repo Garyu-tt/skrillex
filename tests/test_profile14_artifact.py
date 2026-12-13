@@ -807,5 +807,47 @@ class Profile14CompressionTests(unittest.TestCase):
                                 self.assertNotIn("Traceback", result.stderr)
 
 
+    def test_external_pins_precede_archive_access_and_zip_parsing(self):
+        data = b"not a ZIP archive\n"
+        expected = [digest(data), SOURCE, RUN, ATTEMPT]
+        cases = []
+        for index, values, diagnostic in (
+            (0, ("A" * 64, "a" * 63, "g" * 64, "a" * 64 + "\n"), "invalid expected archive SHA-256"),
+            (1, ("A" * 40, "a" * 39, "g" * 40, "a" * 40 + "\n"), "invalid expected checkout SHA"),
+            (2, ("0", "01", "+1", "1\n", "\u0661"), "invalid expected run or attempt"),
+            (3, ("0", "01", "+1", "1\n", "\u0661"), "invalid expected run or attempt"),
+        ):
+            for value in values:
+                pins = expected.copy()
+                pins[index] = value
+                cases.append((pins, diagnostic))
+        with tempfile.TemporaryDirectory() as directory:
+            present = Path(directory) / "artifact.zip"
+            absent = Path(directory) / "missing.zip"
+            present.write_bytes(data)
+
+            def refuse(path, pins, diagnostic):
+                result = subprocess.run(
+                    [sys.executable, *(["-O"] if sys.flags.optimize else []), str(SCRIPT), str(path),
+                     "--archive-sha", pins[0], "--source", pins[1], "--run", pins[2], "--attempt", pins[3]],
+                    capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertEqual(result.stderr.strip(), "Profile 14 artifact refused: " + diagnostic)
+                self.assertFalse(absent.exists())
+                self.assertEqual(present.read_bytes(), data)
+
+            for pins, diagnostic in cases:
+                for path in (present, absent):
+                    with self.subTest(pins=pins, path=path.name):
+                        refuse(path, pins, diagnostic)
+            # Correctly shaped but wrong digest must stop before ZIP parsing.
+            wrong = expected.copy()
+            wrong[0] = "0" * 64
+            refuse(present, wrong, "archive SHA-256 mismatch")
+            # Matching digest reaches the actual ZIP parser and fails there.
+            refuse(present, expected, "File is not a zip file")
+
+
 if __name__ == "__main__":
     unittest.main()
