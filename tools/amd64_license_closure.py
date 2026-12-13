@@ -39,7 +39,7 @@ def inventory():
         path = Path(name)
         if path.is_absolute() or ".." in path.parts:
             raise ValueError("unexpected dependency " + name)
-        run("git", "ls-files", "--error-unmatch", name)
+        run("git", "--literal-pathspecs", "ls-files", "--error-unmatch", "--", name)
         data = path.read_bytes()
         lines = data.decode("utf-8", "replace").splitlines()
         # Match actual comment headers rather than source string literals.
@@ -50,7 +50,7 @@ def inventory():
         # Preserve the raw author from each historical commit, not a mutable
         # mailmap alias. Pin output encoding and frame fields with NUL: Unicode
         # line separators are valid in author names and are not record breaks.
-        raw_history = subprocess.check_output(["git", "--no-replace-objects", "log", "--follow", "-z",
+        raw_history = subprocess.check_output(["git", "--literal-pathspecs", "--no-replace-objects", "log", "--follow", "-z",
                                                "--encoding=UTF-8", "--format=%H%x00%an", "--", name],
                                               env={**os.environ, "GIT_GRAFT_FILE": os.devnull})
         fields = raw_history.decode("utf-8").split("\0")
