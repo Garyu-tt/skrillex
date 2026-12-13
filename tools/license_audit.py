@@ -14,6 +14,9 @@ def git(*args):
     return subprocess.check_output(["git", *args])
 
 def audit(ref):
+    # A shallow boundary silently truncates per-file author history.
+    if git("rev-parse", "--is-shallow-repository").strip() != b"false":
+        raise ValueError("license inventory requires complete history; shallow repository")
     # ``^0`` peels an annotated tag to a commit just like ``^{commit}``, but
     # Git for Windows' MSYS argument expansion removes brace expressions even
     # when Python passes argv directly.
