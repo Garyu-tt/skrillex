@@ -56,6 +56,17 @@ class ClosureHistoryTests(unittest.TestCase):
             self.assertEqual(git("log", "-1", "--format=%an", oldest), b"\xc9lodie\n")
             self.assertEqual(inventory()[0], expected)
 
+            # Replace the historical commit with the same tree and a different
+            # author. The normal Git view changes, but the audit must not.
+            tree = git("rev-parse", oldest + "^{tree}").decode().strip()
+            replacement = git("-c", "user.name=Replacement", "commit-tree",
+                              tree, "-m", "replacement").decode().strip()
+            git("replace", oldest, replacement)
+            self.assertEqual(git("log", "-1", "--format=%an", oldest), b"Replacement\n")
+            self.assertEqual(inventory()[0], expected)
+            git("replace", "-d", oldest)
+            self.assertEqual(inventory()[0], expected)
+
 
 if __name__ == "__main__":
     unittest.main()
