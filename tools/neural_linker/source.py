@@ -89,6 +89,11 @@ def _parse_source_int(value: str) -> int:
     return int(value)
 
 
+def _reject_source_float(value: str) -> None:
+    # The adapter's field-wise certificate has no floating-point fields.
+    raise SourceCertificateError("source JSON floating-point number is invalid")
+
+
 def _bounded_int(value: object, name: str, maximum: int) -> int:
     if type(value) is not int or not 0 <= value <= maximum:
         raise SourceCertificateError(f"source certificate {name} is invalid")
@@ -112,7 +117,8 @@ def _decode_result(data: bytes) -> dict[str, Any]:
         result = json.loads(data.decode("utf-8"),
                             object_pairs_hook=_unique_pairs,
                             parse_constant=_reject_constant,
-                            parse_int=_parse_source_int)
+                            parse_int=_parse_source_int,
+                            parse_float=_reject_source_float)
     except (UnicodeError, json.JSONDecodeError, RecursionError) as error:
         raise SourceCertificateError(
             f"source certifier returned invalid JSON: {error}") from error
