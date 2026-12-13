@@ -1289,3 +1289,42 @@ class ShiftProofShape(unittest.TestCase):
         for v in (None, True, 1344.0, 0, -1, "1344"):
             with self.subTest(templates=v), self.assertRaises(ValueError):
                 validate_shift_proof(proof, {**rule, "templates": v})
+
+
+class ShiftProofWire(unittest.TestCase):
+    def test_wire_tokens_cannot_shadow_or_coerce_proof_fields(self):
+        from tools.factory_intake import read, validate_shift_proof
+        rule = {"templates": 1344, "logical_sha256": "a" * 64}
+        meta = {"counts": {"model_proven": 1344}, "logical_sha256": "a" * 64,
+                "usir_semantics_sha256": "b" * 64, "native_emitter_sha256": "c" * 64}
+        proof = {"metadata": meta, "blocked": []}
+        valid = json.dumps(proof, separators=(",", ":"))
+        variants = []
+        for key, good, bad in (("metadata", meta, {}), ("blocked", [], ["blocked"]),
+                               ("counts", meta["counts"], {}), ("model_proven", 1344, 1343),
+                               ("logical_sha256", "a" * 64, "d" * 64),
+                               ("usir_semantics_sha256", "b" * 64, "g" * 64),
+                               ("native_emitter_sha256", "c" * 64, "g" * 64)):
+            token = json.dumps(key) + ":" + json.dumps(good, separators=(",", ":"))
+            escaped = '"\\u%04x%s"' % (ord(key[0]), key[1:])
+            bad_token = json.dumps(bad, separators=(",", ":"))
+            for replacement in (json.dumps(key) + ":" + bad_token + "," + escaped + ":" + json.dumps(good, separators=(",", ":")),
+                                escaped + ":" + json.dumps(good, separators=(",", ":")) + "," + json.dumps(key) + ":" + bad_token):
+                raw = valid.replace(token, replacement, 1)
+                self.assertNotEqual(raw, valid)
+                variants.append((raw, "duplicate evidence field"))
+        for literal in ("1344.0", "1.344e3", "true", "null", '"1344"'):
+            variants.append((valid.replace('"model_proven":1344', '"model_proven":' + literal), "shift receipt scope"))
+        for literal in ("false", "null", "0", '""', "{}"):
+            variants.append((valid.replace('"blocked":[]', '"blocked":' + literal), "shift receipt scope"))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "proof.json"
+            for raw, reason in variants:
+                with self.subTest(raw=raw):
+                    self.assertNotEqual(raw, valid)
+                    path.write_bytes(raw.encode("utf-8"))
+                    with self.assertRaisesRegex(ValueError, "^" + reason + "$"):
+                        validate_shift_proof(read(path), rule)
+                    self.assertEqual(path.read_bytes(), raw.encode("utf-8"))
+                    path.write_bytes(valid.encode("utf-8"))
+                    self.assertEqual(validate_shift_proof(read(path), rule), meta)
