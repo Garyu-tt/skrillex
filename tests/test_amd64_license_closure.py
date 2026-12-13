@@ -49,6 +49,11 @@ class ClosureHistoryTests(unittest.TestCase):
             expected, record = inventory()
             self.assertEqual(record["authors"], ["Second\u2028Author", "\u00c9lodie"])
             self.assertEqual(record["oldest_visible_commit"], oldest)
+            # Local log.showRoot must not erase the initial author or header history.
+            git("config", "log.showRoot", "false")
+            self.assertEqual(len(git("log", "--follow", "--format=%H", "--", "source/x64_run.c").splitlines()), 1)
+            self.assertEqual(inventory()[0], expected)
+            git("config", "--unset", "log.showRoot")
             (root / ".mailmap").write_text("Mapped <mapped@example.invalid> <fixture@example.invalid>\n", encoding="utf-8")
             self.assertEqual(git("log", "-1", "--format=%aN"), b"Mapped\n")
             self.assertEqual(inventory()[0], expected)
