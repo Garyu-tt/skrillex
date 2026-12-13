@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 from copy import deepcopy
+from hashlib import sha256
 import os
 from pathlib import Path
 import struct
@@ -169,6 +170,35 @@ class SourceBoundaryTests(unittest.TestCase):
                     validate_x64_deferred(raw, size)
         for size in (1, 960):
             self.assertEqual(validate_x64_deferred(raw, size), raw)
+
+    def test_certificate_instruction_count_must_fit_source_length(self):
+        guest_pc = 0x1000
+        valid = probe_x64_source(ABSORPTION, guest_pc, CERTIFIER)
+        self.assertEqual(valid["status"], "certified")
+        self.assertEqual(
+            validate_x64_certificate(valid, ABSORPTION, guest_pc), valid)
+        for count in (len(ABSORPTION) + 1, 64):
+            with self.subTest(count=count):
+                changed = deepcopy(valid)
+                changed["certificate"]["source_instruction_count"] = count
+                with self.assertRaisesRegex(
+                        SourceCertificateError,
+                        "instruction count disagrees with byte length"):
+                    validate_x64_certificate(changed, ABSORPTION, guest_pc)
+
+        # The direct validator must also reject a claim of one instruction
+        # for a 16-byte source, even when its digest and next PC agree.
+        source = ABSORPTION + bytes(16 - len(ABSORPTION))
+        changed = deepcopy(valid)
+        certificate = changed["certificate"]
+        certificate["source_byte_count"] = len(source)
+        certificate["source_sha256"] = sha256(source).hexdigest()
+        certificate["next_pc"] = guest_pc + len(source)
+        certificate["source_instruction_count"] = 1
+        with self.assertRaisesRegex(
+                SourceCertificateError,
+                "instruction count disagrees with byte length"):
+            validate_x64_certificate(changed, source, guest_pc)
 
     def test_next_pc_must_remain_representable(self):
         maximum = (1 << 64) - 1
