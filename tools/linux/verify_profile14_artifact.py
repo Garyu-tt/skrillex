@@ -44,6 +44,15 @@ def verify(path, archive_sha, source, run, attempt):
                 "archive SHA-256 mismatch")
         stream.seek(0)
         with zipfile.ZipFile(stream) as archive:
+            # The classic end record must also describe a single-file archive.
+            # This applies to ZIP64 archives too: disk zero fits in 16 bits.
+            stream.seek(-22 - len(archive.comment), 2)
+            end_record = stream.read(22)
+            require(len(end_record) == 22 and end_record[:4] == b"PK\x05\x06"
+                    and struct.unpack_from("<H", end_record, 20)[0] == len(archive.comment),
+                    "invalid ZIP end record")
+            require(struct.unpack_from("<HH", end_record, 4) == (0, 0),
+                    "ZIP end record names a nonzero disk")
             # ZipInfo normalizes names (including truncation at NUL). Reject aliases.
             require(all(item.orig_filename == item.filename for item in archive.infolist()),
                     "noncanonical ZIP member name")
