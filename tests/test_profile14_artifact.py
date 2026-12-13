@@ -1804,5 +1804,48 @@ class Profile14CompressionTests(unittest.TestCase):
                 central += 46 + nl + el + cl
 
 
+    def test_nonstreaming_member_range_padding(self):
+        methods = [zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED]
+        if importlib.util.find_spec("bz2") is not None:
+            methods.append(zipfile.ZIP_BZIP2)
+        if importlib.util.find_spec("lzma") is not None:
+            methods.append(zipfile.ZIP_LZMA)
+        padding = b"\x00padding\xff"
+        for method in methods:
+            original, names = fixture(method)
+            with zipfile.ZipFile(io.BytesIO(original)) as archive:
+                payloads = [archive.read(name) for name in names]
+            for gap_after in names:
+                with self.subTest(method=method, gap_after=gap_after):
+                    stream = io.BytesIO()
+                    with zipfile.ZipFile(stream, "w", compression=method) as archive:
+                        for name, payload in zip(names, payloads):
+                            archive.writestr(name, payload)
+                            if name == gap_after:
+                                # Advance the writer's next local header (or directory).
+                                stream.seek(archive.start_dir)
+                                stream.write(padding)
+                                archive.start_dir = stream.tell()
+                    raw = stream.getvalue()
+                    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                        items = archive.infolist()
+                        offsets = [item.header_offset for item in items]
+                        boundaries = dict(zip(offsets, offsets[1:] + [archive.start_dir]))
+                        self.assertEqual([archive.read(name) for name in names], payloads)
+                        for item in items:
+                            self.assertFalse(item.flag_bits & 8)
+                            header = raw[item.header_offset:item.header_offset + 30]
+                            nl, el = struct.unpack_from("<HH", header, 26)
+                            end = item.header_offset + 30 + nl + el + item.compress_size
+                            self.assertLessEqual(end, boundaries[item.header_offset])
+                            self.assertEqual(raw[end:boundaries[item.header_offset]],
+                                             padding if item.filename == gap_after else b"")
+                    result = self.run_cli(raw)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stderr, "")
+                    self.assertIn("pinned_kernel_replay=not-run-kernel-unavailable",
+                                  result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
