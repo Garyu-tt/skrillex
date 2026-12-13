@@ -2,7 +2,7 @@ name: Linux direct ELF4 runtime
 
 on:
   pull_request:
-    branches: [main, fix/profile14-lzma-refusal-dec13-slot4r11]
+    branches: [main, fix/profile14-lzma-refusal-dec13-slot4r11, ci/profile14-verifier-regression-dec13-slot6]
     paths:
       - '.github/workflows/linux-direct-elf4.yml'
       - 'Makefile'
@@ -42,7 +42,7 @@ jobs:
 
       - name: Test downloaded profile-14 artifact verification
         run: |
-          python3 -c 'import lzma'
+          python3 -c 'import bz2, lzma'
           python3 tests/test_profile14_artifact.py
           python3 -O tests/test_profile14_artifact.py
 

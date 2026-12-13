@@ -85,5 +85,31 @@ class Profile14CompressionTests(unittest.TestCase):
                 self.assertNotIn("Traceback", result.stderr)
 
 
+    @unittest.skipUnless(importlib.util.find_spec("bz2") is not None, "BZIP2 unavailable")
+    def test_corrupt_bzip2_magic(self):
+        original, names = fixture(zipfile.ZIP_BZIP2)
+        control = self.run_cli(original)
+        self.assertEqual(control.returncode, 0, control.stderr)
+        self.assertIn("pinned_kernel_replay=not-run-kernel-unavailable", control.stdout)
+        self.assertEqual(control.stderr, "")
+        for name in names:
+            with self.subTest(name=name):
+                data = bytearray(original)
+                with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                    offset = archive.getinfo(name).header_offset
+                name_length, extra_length = struct.unpack_from("<HH", data, offset + 26)
+                payload = offset + 30 + name_length + extra_length
+                self.assertEqual(data[payload:payload + 3], b"BZh")
+                data[payload] = 0
+                with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                    with self.assertRaises(OSError):
+                        archive.read(name)
+                result = self.run_cli(data)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("Profile 14 artifact refused:", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
