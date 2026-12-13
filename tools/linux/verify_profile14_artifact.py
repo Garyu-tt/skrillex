@@ -45,6 +45,8 @@ def check_end_record_disks(stream, member_count):
     else:
         end = tail.rfind(signature, max(0, len(tail) - (65535 + 22)))
     require(end >= 0 and end + 22 <= len(tail), "invalid ZIP end record")
+    require(end + 22 + struct.unpack_from("<H", tail, end + 20)[0] == len(tail),
+            "ZIP end record comment length mismatch")
     require(struct.unpack_from("<HH", tail, end + 4) == (0, 0),
             "ZIP end record disk mismatch")
     # A supported ZIP64 end record immediately precedes its locator.
