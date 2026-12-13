@@ -296,5 +296,61 @@ esac
                                                  "cache-native-fixed"))
 
 
+@unittest.skipUnless(os.name == "posix" and shutil.which("sh")
+                     and shutil.which("python3"), "requires POSIX shell and python3")
+class LinuxDirectBuilderReceiptTest(unittest.TestCase):
+    def test_exact_slot_and_variant_receipts(self):
+        from hashlib import sha256
+
+        variants = (
+            ("standard", "linux-direct-elf4"),
+            ("progress", "linux-direct-elf4-progress"),
+            ("cache-mmu", "linux-direct-elf4-cache-v3"),
+            ("cache-native", "linux-direct-elf4-native-v4"),
+            ("cache-native-fixed", "linux-direct-elf4-native-fixed-cache"),
+        )
+        slot = 2 * 1024 * 1024
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # The real builder runs throughout; only the cross-toolchain is stubbed.
+            scripts = {
+                "cc": '#!/bin/sh\nexit 0\n',
+                "nm": '#!/bin/sh\nif [ "$1" = -n ]; then echo "0 T _start"; fi\n',
+                "readelf": '#!/bin/sh\nexit 0\n',
+                "objcopy": '#!/usr/bin/env python3\nimport os, sys\n'
+                           'from pathlib import Path\n'
+                           'Path(sys.argv[-1]).write_bytes(b"\\xa5" * int(os.environ["TEST_SLOT_BYTES"]))\n',
+            }
+            env = {**os.environ, "CPPFLAGS": ""}
+            for name, script in scripts.items():
+                tool = root / name
+                tool.write_text(script, encoding="ascii")
+                tool.chmod(0o700)
+                env[name.upper()] = str(tool)
+            digest = sha256(b"\xa5" * slot).hexdigest()
+            for variant, image in variants:
+                for size in (0, slot - 1, slot, slot + 1):
+                    with self.subTest(variant=variant, size=size):
+                        out = root / f"{variant} {size}"
+                        result = subprocess.run(
+                            ["sh", str(ROOT / "tools/exoboot/build_linux_direct_runtime.sh"),
+                             str(out), variant], env={**env, "TEST_SLOT_BYTES": str(size)},
+                            capture_output=True, text=True, timeout=10,
+                        )
+                        receipt = "SHA256SUMS.linux-direct.txt" if variant == "standard" else f"SHA256SUMS.{image}.txt"
+                        self.assertEqual((out / f"{image}.bin").stat().st_size, size)
+                        if size != slot:
+                            self.assertNotEqual(result.returncode, 0, result.stdout)
+                            self.assertIn("exact 2 MiB slot is required", result.stderr)
+                            self.assertEqual(list(out.glob("SHA256SUMS*")), [])
+                            self.assertNotIn("image-sha256", result.stdout)
+                        else:
+                            self.assertEqual(result.returncode, 0, result.stderr)
+                            prefix = "" if variant == "standard" else f"variant {variant}\n"
+                            expected = f"image-bytes {slot}\nimage-sha256 {digest}\n"
+                            self.assertEqual(result.stdout, expected)
+                            self.assertEqual((out / receipt).read_bytes(), (prefix + expected).encode("ascii"))
+                            self.assertEqual(list(out.glob("SHA256SUMS*")), [out / receipt])
+
 if __name__ == "__main__":
     unittest.main()
