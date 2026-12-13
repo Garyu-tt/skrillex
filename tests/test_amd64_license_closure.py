@@ -255,5 +255,48 @@ class RevisionBytesTests(unittest.TestCase):
             inventory(True, True)
 
 
+
+class SignedClosureTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("gpg"), "GnuPG is required for a signed commit fixture")
+    def test_signature_display_cannot_corrupt_author_history(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            home = root / "gnupg"
+            home.mkdir(mode=0o700)
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"), GNUPGHOME=str(home))
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, env=env, timeout=20)
+            try:
+                subprocess.run(["gpg", "--batch", "--pinentry-mode", "loopback", "--passphrase", "",
+                                "--quick-generate-key", "Fixture <fixture@example.invalid>", "ed25519", "sign", "0"],
+                               cwd=root, env=env, check=True, capture_output=True, timeout=30)
+                (root / "source").mkdir()
+                (root / "tools").mkdir()
+                script = root / "tools/amd64_license_closure.py"
+                shutil.copyfile(AUDIT, script)
+                (root / "Makefile").write_text("X64_TEST = source/x64_run.c\n", encoding="utf-8")
+                (root / "source/x64_run.c").write_text("// signed fixture\n", encoding="utf-8")
+                git("init", "-q")
+                git("config", "user.name", "Fixture")
+                git("config", "user.email", "fixture@example.invalid")
+                git("config", "gpg.format", "openpgp")
+                git("add", "--", "source", "Makefile")
+                git("commit", "-q", "-S", "-m", "signed")
+                head = git("rev-parse", "HEAD").decode().strip()
+                def inventory():
+                    return json.loads(subprocess.check_output([sys.executable, str(script)], cwd=root, env=env, timeout=20))
+                expected = inventory()
+                self.assertEqual(expected["files"][0]["oldest_visible_commit"], head)
+                self.assertEqual(expected["files"][0]["authors"], ["Fixture"])
+                git("config", "log.showSignature", "true")
+                contaminated = git("log", "--follow", "-z", "--format=%H%x00%an", "HEAD", "--", "source/x64_run.c")
+                self.assertNotEqual(contaminated, (head + "\0Fixture\0").encode())
+                self.assertEqual(inventory(), expected)
+            finally:
+                if shutil.which("gpgconf"):
+                    subprocess.run(["gpgconf", "--kill", "gpg-agent"], env=env, capture_output=True, timeout=10)
+
+
 if __name__ == "__main__":
     unittest.main()
