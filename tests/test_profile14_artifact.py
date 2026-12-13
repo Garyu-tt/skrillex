@@ -215,5 +215,42 @@ class Profile14CompressionTests(unittest.TestCase):
                         self.assertNotIn("Traceback", result.stderr)
 
 
+    def test_reject_conflicting_local_crc_without_descriptor(self):
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            original, names = fixture(method)
+            for form in ("ordinary", "zip64", "descriptor"):
+                with zipfile.ZipFile(io.BytesIO(original)) as archive:
+                    members = {name: archive.read(name) for name in names}
+                class Unseekable(io.BytesIO):
+                    def seek(self, *args):
+                        raise OSError("not seekable")
+                stream = Unseekable() if form == "descriptor" else io.BytesIO()
+                with zipfile.ZipFile(stream, "w", compression=method) as archive:
+                    for name, data in members.items():
+                        with archive.open(name, "w", force_zip64=form == "zip64") as member:
+                            member.write(data)
+                raw = stream.getvalue()
+                control = self.run_cli(raw)
+                self.assertEqual(control.returncode, 0, control.stderr)
+                if form == "descriptor":
+                    continue  # CRC is recorded later, not in the local header.
+                with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                    infos = {name: archive.getinfo(name) for name in names}
+                for name, item in infos.items():
+                    with self.subTest(method=method, form=form, name=name):
+                        damaged = bytearray(raw)
+                        self.assertEqual(item.flag_bits & 8, 0)
+                        offset = item.header_offset + 14
+                        self.assertEqual(struct.unpack_from("<I", damaged, offset)[0], item.CRC)
+                        struct.pack_into("<I", damaged, offset, item.CRC ^ 1)
+                        with zipfile.ZipFile(io.BytesIO(damaged)) as archive:
+                            self.assertEqual(archive.read(name), members[name])
+                        result = self.run_cli(damaged)
+                        self.assertEqual(result.returncode, 2, result.stderr)
+                        self.assertEqual(result.stdout, "")
+                        self.assertIn("ZIP local CRC mismatch", result.stderr)
+                        self.assertNotIn("Traceback", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
