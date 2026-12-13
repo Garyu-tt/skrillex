@@ -477,5 +477,41 @@ class Profile14CompressionTests(unittest.TestCase):
                     self.assertNotIn("Traceback", result.stderr)
 
 
+    def test_reject_inconsistent_zip64_legacy_directory_fields(self):
+        from unittest.mock import patch
+
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            with patch.object(zipfile, "ZIP64_LIMIT", 1):
+                raw, names = fixture(method)
+            for prefix in (b"", b"prefix"):
+                original = prefix + raw
+                end = len(original) - 22
+                record = end - 76
+                self.assertEqual(original[record:record + 4], b"PK\x06\x06")
+                size, offset = struct.unpack_from("<QQ", original, record + 40)
+                with zipfile.ZipFile(io.BytesIO(original)) as archive:
+                    members = {name: archive.read(name) for name in names}
+                for values in ((size, offset), (0xffffffff, offset),
+                               (size, 0xffffffff), (0xffffffff, 0xffffffff)):
+                    control = bytearray(original)
+                    struct.pack_into("<II", control, end + 12, *values)
+                    result = self.run_cli(control)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stderr, "")
+                    self.assertIn("pinned_kernel_replay=not-run-kernel-unavailable", result.stdout)
+                for field, expected in ((end + 12, size), (end + 16, offset)):
+                    for wrong in (0, expected + 1):
+                        with self.subTest(method=method, prefix=prefix, field=field, wrong=wrong):
+                            damaged = bytearray(original)
+                            struct.pack_into("<I", damaged, field, wrong)
+                            with zipfile.ZipFile(io.BytesIO(damaged)) as archive:
+                                self.assertEqual({name: archive.read(name) for name in names}, members)
+                            result = self.run_cli(damaged)
+                            self.assertEqual(result.returncode, 2, result.stderr)
+                            self.assertEqual(result.stdout, "")
+                            self.assertIn("ZIP64 legacy directory mismatch", result.stderr)
+                            self.assertNotIn("Traceback", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
