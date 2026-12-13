@@ -166,5 +166,36 @@ class LiteralClosureTests(unittest.TestCase):
             self.assertEqual(record["oldest_visible_commit"], head)
 
 
+class DollarDependencyTests(unittest.TestCase):
+    def test_make_escaped_dollar_does_not_select_a_different_header(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, env=env)
+            for name in ("source", "include", "tools"):
+                (root / name).mkdir()
+            script = root / "tools/amd64_license_closure.py"
+            shutil.copyfile(AUDIT, script)
+            (root / "Makefile").write_text("X64_TEST = source/x64_run.c\n", encoding="utf-8")
+            (root / "source/x64_run.c").write_text('#include "cash$.h"\n', encoding="utf-8")
+            actual = root / "include/cash$.h"
+            decoy = root / "include/cash$$.h"
+            actual.write_text("// SPDX-License-Identifier: MIT\n", encoding="utf-8")
+            decoy.write_text("// SPDX-License-Identifier: GPL-3.0-only\n", encoding="utf-8")
+            git("init", "-q")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "user.name", "Fixture")
+            git("config", "commit.gpgsign", "false")
+            git("add", "--", "source", "include", "Makefile")
+            git("commit", "-qm", "fixture")
+            report = json.loads(subprocess.check_output([sys.executable, str(script)], cwd=root, env=env))
+            records = {record["path"]: record for record in report["files"]}
+            self.assertIn("include/cash$.h", records)
+            self.assertNotIn("include/cash$$.h", records)
+            self.assertEqual(records["include/cash$.h"]["spdx"], ["MIT"])
+
+
 if __name__ == "__main__":
     unittest.main()
