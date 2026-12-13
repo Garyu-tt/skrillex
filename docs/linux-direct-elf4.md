@@ -238,6 +238,78 @@ valid phase through report and `STOP` publication so the checked post-stop
 snapshot can identify input or I-cache rejection; such a report cannot pass
 the strict verifier.
 
+## Isolated A57 EL3 cache/MMU diagnostic v3
+
+`make linux-direct-runtime-cache-v3` builds a third, separately named physical
+diagnostic, `linux-direct-elf4-cache-v3.bin`, with both
+`SKR_LINUX_DIRECT_PROGRESS=1` and `SKR_LINUX_DIRECT_CACHE_MMU=1`. It neither
+replaces nor changes the standard or progress-v2 image. Their qualified
+SHA-256 values remain, respectively,
+`70cfe0f3896bd819ea04165d2196bbe4f6db4b926559a72d920ac00c20a1511f`
+and `f14742d0fb014d0a3486f9ed3d4cf4c3136b5c98a6f9d579dc34e2207a52ecb6`.
+Two independent clean builds of the v3 image are byte-identical with SHA-256
+`1647f15be60a54eb9a392e856d7930cf46492598a7cca69767582ea986734cc2`.
+
+The v3 experiment is deliberately narrower than the generic input ABI. It
+requires an Arm Cortex-A57 at EL3 and rejects EL1/EL2, a non-A57 MIDR, or a
+CPU without the 4 KiB translation granule. It also pins the checked Exoboot
+profile-14 staging layout before installing Normal-memory attributes:
+
+- runtime `0xb0200000`, exactly 2 MiB;
+- kernel `0xb4000000`, exactly `0x01088200` bytes;
+- initramfs `0xb5100000`, exactly 209 bytes;
+- guest RAM `0xe5000000`, exactly `0x05000000` bytes.
+
+This fail-closed address check prevents a corrupted but correctly sized
+mailbox from mapping Tegra MMIO as cacheable Normal memory. Five aligned 4 KiB
+pages in runtime BSS hold one 39-bit L1 table and four possible low-4-GiB L2
+tables. Only L1 indices 2 and 3 become valid for the pinned layout. The
+runtime block is executable; kernel, initramfs and guest blocks carry the EL3
+XN bit 54. An EL3 RW Normal-WBWA, inner-shareable, accessed block has low
+attributes `0x741`: Valid, AttrIdx 0, the mandatory one-VA-range AP[1] RES1
+bit, SH=inner-shareable, and AF. Unrequested entries remain invalid.
+
+Before any I-cache or TLB maintenance, v3 sets only
+`CPUECTLR_EL1.SMPEN` (implementation register `S3_1_C15_C2_1`, bit 6), issues
+an ISB, and verifies readback. It then completes table stores with DSB SY,
+invalidates the instruction cache, invalidates EL3 TLB entries, and installs:
+
+- `MAIR_EL3 = 0x00000000000000ff` (AttrIdx 0, Normal WBWA);
+- `TCR_EL3 = 0x0000000080803519` (RES1 bits 31/23, 39-bit VA, 4 KiB,
+  WBWA table walks, inner-shareable, intentionally 32-bit physical size);
+- `TTBR0_EL3 =` the aligned in-runtime L1 table;
+- `SCTLR_EL3 = 0x0000000030c51835` (A57 RES1 baseline plus M, C and I,
+  with WXN, EE, A and the applicable SA control clear; other set bits are the
+  required A57/Armv8.0 RES1 baseline).
+
+All four registers are read back exactly after DSB/ISB. The 32-bit physical
+size is intentional: every mapped byte is below 4 GiB even though the A57
+reports a wider native PARange. Exoboot must have completed its checked BPMP
+CLN_INV staging operation and cold-powered/reset the A57 cluster. v3 performs
+no pre-enable DC CVAC/CIVAC, because cleaning an unknown stale dirty line could
+overwrite newer uncached staged data. Once SCTLR.M/C read back live, progress,
+runtime state, rejection reports and STOP are explicitly cleaned to PoC so a
+forced reset still leaves coherent diagnostics.
+
+This first one-shot experiment does not attempt cooperative cache teardown:
+M/C/I and SMPEN remain enabled when the runtime reaches STOP or an external
+timeout. The current Exoboot trial path resets/powergates the cluster and treats
+runtime/guest dirt as disposable after preserving diagnostic lines. A future
+cooperative STOP/watchdog path should clean/invalidate L1/L2, clear C and then
+clear SMPEN before powerdown; adding an unqualified set/way teardown to the
+first physical trial would increase rather than reduce risk.
+
+The unchanged `LDP2` record gains compile-gated phases 17 `CACHE_MMU_BEGIN`,
+18 `CACHE_MMU_READY`, and 19 `CACHE_MMU_FAILED`; progress v2 still rejects
+every phase above 16. For phases 17 through 19 the existing payload fields are
+hardware evidence rather than runner counters: value/retired is TCR_EL3 low
+32 bits, runner-calls is MAIR_EL3 low 16 bits, heartbeat is SCTLR_EL3 low 16
+bits, and RIP is TTBR0_EL3. A setup failure retains phase 19 and a distinct
+status (unsupported EL/CPU/granule, SMPEN failure, active M/C, invalid layout,
+or register-readback failure), publishes a MACHINE_REJECTED report and STOP,
+and never enters the runner. Reaching phase 18 proves the complete readback;
+the following ordinary phases then retain their v2 runner meaning.
+
 ## Local verification
 
 From WSL, build the raw artifact with:
@@ -246,12 +318,14 @@ From WSL, build the raw artifact with:
 make linux-direct-runtime
 ```
 
-Build both the byte-stable runtime and the isolated diagnostic with:
+Build the byte-stable runtime and both isolated diagnostics with:
 
 ```sh
-make linux-direct-runtime linux-direct-runtime-progress
+make linux-direct-runtime linux-direct-runtime-progress \
+  linux-direct-runtime-cache-v3
 sha256sum build/linux-direct-runtime/linux-direct-elf4.bin \
-  build/linux-direct-runtime-progress/linux-direct-elf4-progress.bin
+  build/linux-direct-runtime-progress/linux-direct-elf4-progress.bin \
+  build/linux-direct-runtime-cache-v3/linux-direct-elf4-cache-v3.bin
 ```
 
 Generate the input and run host/AArch64 parity with:

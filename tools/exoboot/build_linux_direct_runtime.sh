@@ -18,6 +18,12 @@ case "$variant" in
         image=linux-direct-elf4-progress
         progress_define=-DSKR_LINUX_DIRECT_PROGRESS=1
         ;;
+    cache-mmu)
+        image=linux-direct-elf4-cache-v3
+        progress_define=-DSKR_LINUX_DIRECT_PROGRESS=1
+        cache_mmu_define=-DSKR_LINUX_DIRECT_CACHE_MMU=1
+        cache_mmu_source="$repo/tools/exoboot/linux_direct_cache_mmu.c"
+        ;;
     *)
         echo "unknown linux-direct runtime variant: $variant" >&2
         exit 2
@@ -25,6 +31,7 @@ case "$variant" in
 esac
 
 defines="${progress_define:-}
+${cache_mmu_define:-}
 -DSKR_X64_CACHE_ENTRIES=0
 -DSKR_X64_REFERENCE_BORROWED=1
 -DSKR_X64_REFERENCE_ONLY=1
@@ -47,6 +54,7 @@ defines="${progress_define:-}
   -Wl,-T,"$repo/tools/exoboot/linux_direct_runtime.ld" \
   "$repo/tools/exoboot/linux_direct_runtime.S" \
   "$repo/tools/exoboot/linux_direct_runtime.c" \
+  ${cache_mmu_source:+"$cache_mmu_source"} \
   "$repo/source/linux_direct.c" \
   "$repo/source/linux_direct_runtime_abi.c" \
   "$repo/source/linux_bzimage.c" \

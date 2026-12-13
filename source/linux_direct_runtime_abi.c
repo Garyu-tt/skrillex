@@ -115,7 +115,7 @@ void skr_linux_direct_progress_encode(
         words[i] = 0;
     if (!sequence || !progress ||
         progress->phase < SKR_LINUX_DIRECT_PROGRESS_RUNTIME_ENTRY ||
-        progress->phase > SKR_LINUX_DIRECT_PROGRESS_ICACHE_FAILED ||
+        progress->phase > SKR_LINUX_DIRECT_PROGRESS_LAST ||
         progress->runner_status > UINT8_MAX ||
         progress->retired > UINT32_MAX)
         return;
@@ -142,7 +142,7 @@ int skr_linux_direct_progress_valid(
         return 0;
     const uint32_t phase = words[2] & UINT32_C(0xff);
     if (phase < SKR_LINUX_DIRECT_PROGRESS_RUNTIME_ENTRY ||
-        phase > SKR_LINUX_DIRECT_PROGRESS_ICACHE_FAILED)
+        phase > SKR_LINUX_DIRECT_PROGRESS_LAST)
         return 0;
     return words[7] == skr_linux_direct_report_crc32c(words, 7);
 }
