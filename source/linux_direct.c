@@ -30,6 +30,16 @@ enum {
 #define EXPECTED_ELF4 UINT32_C(0x464c457f)
 #define EXPECTED_CR2 UINT64_C(0x01000000)
 
+#ifdef SKR_LINUX_DIRECT_NATIVE
+#define SKR_LINUX_DIRECT_RUN_MODE SKR_X64_RUN_NATIVE
+#define SKR_LINUX_DIRECT_MODE_FLAG SKR_LINUX_DIRECT_F_NATIVE
+#define SKR_LINUX_DIRECT_EXPECTED_PASS_MASK SKR_LINUX_DIRECT_F_NATIVE_PASS_MASK
+#else
+#define SKR_LINUX_DIRECT_RUN_MODE SKR_X64_RUN_REFERENCE
+#define SKR_LINUX_DIRECT_MODE_FLAG SKR_LINUX_DIRECT_F_REFERENCE
+#define SKR_LINUX_DIRECT_EXPECTED_PASS_MASK SKR_LINUX_DIRECT_F_REFERENCE_PASS_MASK
+#endif
+
 static const char command_line[] =
     "console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 nokaslr "
     "maxcpus=1 rdinit=/init";
@@ -189,7 +199,7 @@ static void initialize_report(SkrLinuxDirectReport *report, uint32_t generation)
     r[SKR_LD_R_HEADER_WORDS] = REPORT_HEADER_WORDS;
     r[SKR_LD_R_PROFILE] = SKR_LINUX_DIRECT_PROFILE;
     r[SKR_LD_R_BUDGET] = SKR_LINUX_DIRECT_INSTRUCTION_BUDGET;
-    r[SKR_LD_R_RUN_MODE] = SKR_X64_RUN_REFERENCE;
+    r[SKR_LD_R_RUN_MODE] = SKR_LINUX_DIRECT_RUN_MODE;
     r[SKR_LD_R_CACHE_ENTRIES] = 0;
     r[SKR_LD_R_GENERATION] = generation;
     r[SKR_LD_R_EXPECTED_ELF4] = EXPECTED_ELF4;
@@ -490,7 +500,7 @@ SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
     put64(inputs->guest + GDT + 16, UINT64_C(0x00af9b000000ffff));
     put64(inputs->guest + GDT + 24, UINT64_C(0x00cf93000000ffff));
     r[SKR_LD_R_FLAGS] |= SKR_LINUX_DIRECT_F_LAYOUT |
-                         SKR_LINUX_DIRECT_F_REFERENCE |
+                         SKR_LINUX_DIRECT_MODE_FLAG |
                          SKR_LINUX_DIRECT_F_CACHE_ZERO;
 #ifdef SKR_LINUX_DIRECT_PROGRESS
     observe_progress(observer, observer_context,
@@ -576,7 +586,7 @@ SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
         run_status = skr_x64_run_system(
             &machine, &paging, &system, code_start,
             (size_t)(UINT64_C(1) << 47), &state, call_budget,
-            SKR_X64_RUN_REFERENCE, &result);
+            SKR_LINUX_DIRECT_RUN_MODE, &result);
         retired += result.instructions;
         exception_entries += result.exception_entries;
 #ifdef SKR_LINUX_DIRECT_PROGRESS
@@ -661,7 +671,7 @@ SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
         r[SKR_LD_R_FLAGS] |= SKR_LINUX_DIRECT_F_CHECKPOINT;
     if (retired <= SKR_LINUX_DIRECT_INSTRUCTION_BUDGET)
         r[SKR_LD_R_FLAGS] |= SKR_LINUX_DIRECT_F_BOUNDED;
-    if (r[SKR_LD_R_FLAGS] != SKR_LINUX_DIRECT_F_PASS_MASK)
+    if (r[SKR_LD_R_FLAGS] != SKR_LINUX_DIRECT_EXPECTED_PASS_MASK)
         final_status = SKR_LINUX_DIRECT_PREDICATE_FAILED;
     finish_report(report, final_status, stop_reason);
     return final_status;
@@ -702,10 +712,10 @@ int skr_linux_direct_report_passed(const SkrLinuxDirectReport *report) {
     const uint32_t *r = report->words;
     if (r[SKR_LD_R_STATUS] != SKR_LINUX_DIRECT_PASS ||
         r[SKR_LD_R_STOP_REASON] != SKR_LINUX_DIRECT_STOP_REQUESTED_CHECKPOINT ||
-        r[SKR_LD_R_FLAGS] != SKR_LINUX_DIRECT_F_PASS_MASK ||
+        r[SKR_LD_R_FLAGS] != SKR_LINUX_DIRECT_EXPECTED_PASS_MASK ||
         r[SKR_LD_R_BUDGET] != SKR_LINUX_DIRECT_INSTRUCTION_BUDGET ||
         r[SKR_LD_R_RUNNER_STATUS] != SKR_X64_RUN_BUDGET_EXHAUSTED ||
-        r[SKR_LD_R_RUN_MODE] != SKR_X64_RUN_REFERENCE ||
+        r[SKR_LD_R_RUN_MODE] != SKR_LINUX_DIRECT_RUN_MODE ||
         r[SKR_LD_R_CACHE_ENTRIES] != 0 || r[SKR_LD_R_GENERATION] != 1)
         return 0;
     if (r[SKR_LD_R_RETIRED_HI] || r[SKR_LD_R_RETIRED_LO] <= COARSE_RETIREMENT ||

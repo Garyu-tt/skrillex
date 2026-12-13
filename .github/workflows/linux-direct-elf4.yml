@@ -56,12 +56,12 @@ jobs:
           test "$(aarch64-linux-gnu-gcc -dumpfullversion | cut -d. -f1)" = 15
           aarch64-linux-gnu-ld --version | head -1 | grep -F '2.46'
 
-      - name: Build and inspect the standard and diagnostic 2 MiB runtimes
+      - name: Build and inspect every 2 MiB runtime
         shell: bash
         run: |
           set -euo pipefail
           make linux-direct-runtime linux-direct-runtime-progress \
-            linux-direct-runtime-cache-v3
+            linux-direct-runtime-cache-v3 linux-direct-runtime-native-v4
           elf=build/linux-direct-runtime/linux-direct-elf4.elf
           raw=build/linux-direct-runtime/linux-direct-elf4.bin
           test "$(stat -c %s "$raw")" -eq 2097152
@@ -93,10 +93,23 @@ jobs:
             build/linux-direct-runtime-cache-v3/SHA256SUMS.linux-direct-elf4-cache-v3.txt
           grep -Fx "image-sha256 $cache_sha" \
             build/linux-direct-runtime-cache-v3/SHA256SUMS.linux-direct-elf4-cache-v3.txt
-          for candidate in "$elf" "$progress_elf" "$cache_elf"; do
+          native_elf=build/linux-direct-runtime-native-v4/linux-direct-elf4-native-v4.elf
+          native_raw=build/linux-direct-runtime-native-v4/linux-direct-elf4-native-v4.bin
+          test "$(stat -c %s "$native_raw")" -eq 2097152
+          native_sha=$(sha256sum "$native_raw" | awk '{print $1}')
+          test "$native_sha" = \
+            537173a33d6d8e349a04346a0859a56e4350d7c004362de8043fcd6db87649c2
+          test "$native_sha" != "$standard_sha"
+          test "$native_sha" != "$progress_sha"
+          test "$native_sha" != "$cache_sha"
+          grep -Fx 'variant cache-native' \
+            build/linux-direct-runtime-native-v4/SHA256SUMS.linux-direct-elf4-native-v4.txt
+          grep -Fx "image-sha256 $native_sha" \
+            build/linux-direct-runtime-native-v4/SHA256SUMS.linux-direct-elf4-native-v4.txt
+          for candidate in "$elf" "$progress_elf" "$cache_elf" "$native_elf"; do
             test -z "$(aarch64-linux-gnu-nm -u "$candidate")"
             ! aarch64-linux-gnu-nm -a "$candidate" |
-              grep -Eq '[[:space:]](malloc|calloc|realloc|free|printf|fprintf|abort)$'
+              grep -Eq '[[:space:]](malloc|calloc|realloc|free|printf|fprintf|abort|skr_native_code_prepare_machine|skr_native_code_execute_prepared_machine|skr_native_code_release|skr_usir_fold_constants|skr_usir_eliminate_dead_values)$'
             ! aarch64-linux-gnu-readelf -rW "$candidate" |
               grep -Eq 'R_AARCH64_[A-Z0-9_]+'
             aarch64-linux-gnu-readelf -hW "$candidate" |
@@ -110,6 +123,12 @@ jobs:
             awk '$3 == "cache_mmu_tables" { print "0x" $1 }')
           test -n "$tables"
           test "$((tables & 0xfff))" -eq 0
+          native_tables=$(aarch64-linux-gnu-nm -n "$native_elf" |
+            awk '$3 == "cache_mmu_tables" { print "0x" $1 }')
+          test -n "$native_tables"
+          test "$((native_tables & 0xfff))" -eq 0
+          aarch64-linux-gnu-nm -a "$native_elf" |
+            grep -Eq '[[:space:]]skr_native_code_execute_machine$'
           grep -Fq 'runtime code/data overlaps the bounded stack guard' \
             tools/exoboot/linux_direct_runtime.ld
 
@@ -118,16 +137,21 @@ jobs:
         run: |
           set -euo pipefail
           make -j2 build/linux-direct-report build/aarch64/linux-direct-report \
+            build/linux-direct-native-report \
+            build/aarch64/linux-direct-native-report \
             build/linux-direct-progress build/aarch64/linux-direct-progress \
             build/linux-direct-cache-mmu build/aarch64/linux-direct-cache-mmu
           build/linux-direct-report
           qemu-aarch64 build/aarch64/linux-direct-report
+          build/linux-direct-native-report
+          qemu-aarch64 build/aarch64/linux-direct-native-report
           build/linux-direct-progress
           qemu-aarch64 build/aarch64/linux-direct-progress
           build/linux-direct-cache-mmu
           qemu-aarch64 build/aarch64/linux-direct-cache-mmu
           python3 -m unittest tests.test_linux_direct_progress_source \
-            tests.test_linux_direct_cache_mmu_source
+            tests.test_linux_direct_cache_mmu_source \
+            tests.test_linux_direct_native_runtime_source
 
       - name: Run the pinned replay when the exact kernel is provisioned
         shell: bash
@@ -178,5 +202,9 @@ jobs:
             build/linux-direct-runtime-cache-v3/linux-direct-elf4-cache-v3.elf
             build/linux-direct-runtime-cache-v3/linux-direct-elf4-cache-v3.map
             build/linux-direct-runtime-cache-v3/SHA256SUMS.linux-direct-elf4-cache-v3.txt
+            build/linux-direct-runtime-native-v4/linux-direct-elf4-native-v4.bin
+            build/linux-direct-runtime-native-v4/linux-direct-elf4-native-v4.elf
+            build/linux-direct-runtime-native-v4/linux-direct-elf4-native-v4.map
+            build/linux-direct-runtime-native-v4/SHA256SUMS.linux-direct-elf4-native-v4.txt
           if-no-files-found: error
           retention-days: 7

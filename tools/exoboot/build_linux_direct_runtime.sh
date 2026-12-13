@@ -24,19 +24,42 @@ case "$variant" in
         cache_mmu_define=-DSKR_LINUX_DIRECT_CACHE_MMU=1
         cache_mmu_source="$repo/tools/exoboot/linux_direct_cache_mmu.c"
         ;;
+    cache-native)
+        image=linux-direct-elf4-native-v4
+        progress_define=-DSKR_LINUX_DIRECT_PROGRESS=1
+        cache_mmu_define=-DSKR_LINUX_DIRECT_CACHE_MMU=1
+        native_define=-DSKR_LINUX_DIRECT_NATIVE=1
+        cache_mmu_source="$repo/tools/exoboot/linux_direct_cache_mmu.c"
+        native_sources="$repo/source/aarch64_emit.c $repo/source/native_code.c"
+        ;;
     *)
         echo "unknown linux-direct runtime variant: $variant" >&2
         exit 2
         ;;
 esac
 
-defines="${progress_define:-}
+if [ -n "${native_define:-}" ]; then
+    defines="${progress_define:-}
+${cache_mmu_define:-}
+${native_define:-}
+-DSKR_X64_NATIVE_BORROWED=1
+-DSKR_X64_REFERENCE_BORROWED=1
+-DSKR_X64_CACHE_ENTRIES=0
+-DSKR_USIR_NO_HEAP=1
+-DSKR_BLOCK_CACHE_NO_HEAP=1
+-DSKR_NATIVE_CODE_BARE_METAL=1
+-DSKR_NATIVE_CODE_BARE_METAL_BASE=0xb0400000u
+-DSKR_NATIVE_CODE_BARE_METAL_BYTES=0x800000u
+-DSKR_X64_NATIVE_EMITTER_ARENA_ALIGNMENT=0x1000u"
+else
+    defines="${progress_define:-}
 ${cache_mmu_define:-}
 -DSKR_X64_CACHE_ENTRIES=0
 -DSKR_X64_REFERENCE_BORROWED=1
 -DSKR_X64_REFERENCE_ONLY=1
 -DSKR_USIR_NO_HEAP=1
 -DSKR_BLOCK_CACHE_NO_HEAP=1"
+fi
 
 # No allocator implementation or hosted C library is linked. Reference-only
 # compilation removes the native and owning paths before the final link.
@@ -59,6 +82,7 @@ ${cache_mmu_define:-}
   "$repo/source/linux_direct_runtime_abi.c" \
   "$repo/source/linux_bzimage.c" \
   "$repo/source/usir.c" \
+  ${native_sources:-} \
   "$repo/source/block_cache.c" \
   "$repo/source/x64_lift.c" \
   "$repo/source/x64_run.c" \
@@ -80,6 +104,12 @@ fi
 if "$nm" -a "$out/$image.elf" |
    grep -Eq '[[:space:]](malloc|calloc|realloc|free|printf|fprintf|abort)$'; then
     echo "freestanding runtime retained an allocator or hosted-libc symbol" >&2
+    exit 1
+fi
+
+if "$nm" -a "$out/$image.elf" |
+   grep -Eq '[[:space:]](skr_native_code_prepare_machine|skr_native_code_execute_prepared_machine|skr_native_code_release|skr_usir_fold_constants|skr_usir_eliminate_dead_values)$'; then
+    echo "freestanding runtime retained a prepared or optimizer symbol" >&2
     exit 1
 fi
 
