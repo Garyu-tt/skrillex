@@ -258,5 +258,39 @@ class Profile14CompressionTests(unittest.TestCase):
                         self.assertNotIn("Traceback", result.stderr)
 
 
+    def test_local_extra_field_framing(self):
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            original, names = fixture(method)
+            with zipfile.ZipFile(io.BytesIO(original)) as archive:
+                members = {name: archive.read(name) for name in names}
+            stream = io.BytesIO()
+            with zipfile.ZipFile(stream, "w") as archive:
+                for name, data in members.items():
+                    info = zipfile.ZipInfo(name)
+                    info.compress_type = method
+                    info.extra = struct.pack("<HH2s", 0xcafe, 2, b"ok")
+                    archive.writestr(info, data)
+            valid = stream.getvalue()
+            control = self.run_cli(valid)
+            self.assertEqual(control.returncode, 0, control.stderr)
+            for target in names:
+                with zipfile.ZipFile(io.BytesIO(valid)) as archive:
+                    offset = archive.getinfo(target).header_offset
+                name_length, extra_length = struct.unpack_from("<HH", valid, offset + 26)
+                self.assertEqual(extra_length, 6)
+                for length in (0, 3):
+                    with self.subTest(method=method, target=target, length=length):
+                        damaged = bytearray(valid)
+                        # Only the local extra-field length changes, not central metadata or payload.
+                        struct.pack_into("<H", damaged, offset + 30 + name_length + 2, length)
+                        with zipfile.ZipFile(io.BytesIO(damaged)) as archive:
+                            self.assertEqual(archive.read(target), members[target])
+                        result = self.run_cli(damaged)
+                        self.assertEqual(result.returncode, 2, result.stderr)
+                        self.assertEqual(result.stdout, "")
+                        self.assertIn("invalid local ZIP extra field", result.stderr)
+                        self.assertNotIn("Traceback", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
