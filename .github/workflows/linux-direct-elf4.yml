@@ -70,6 +70,9 @@ jobs:
           test "$(aarch64-linux-gnu-gcc -dumpfullversion | cut -d. -f1)" = 15
           aarch64-linux-gnu-ld --version | head -1 | grep -F '2.46'
 
+      - name: Check Profile 15 native runtime compile contracts
+        run: make check-linux-direct-native-runtime-contracts
+
       - name: Build and inspect every 2 MiB runtime
         shell: bash
         run: |
