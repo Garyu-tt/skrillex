@@ -180,6 +180,44 @@ class BitwiseTests(unittest.TestCase):
         self.assertEqual(HookText.calls, 0)
         self.assertEqual(HookDict.calls, 0)
 
+    def test_record_publication_failure_preserves_destination_and_cleans_temp(self):
+        from unittest.mock import patch
+
+        valid = make_record(parse_graph(DISTRIBUTED), parse_graph(FACTORED))
+        def interrupted_dump(proof, output, **kwargs):
+            output.write('{"partial":')
+            raise OSError("injected serialization failure")
+
+        def interrupted_replace(temp, destination):
+            self.assertEqual(temp.parent, destination.parent)
+            self.assertNotEqual(temp, destination)
+            self.assertEqual(json.loads(temp.read_bytes()), valid)
+            raise OSError("injected replacement failure")
+
+        for phase in ("serialization", "replacement"):
+            for existing in (False, True):
+                with self.subTest(phase=phase, existing=existing):
+                    with tempfile.TemporaryDirectory() as directory:
+                        path = Path(directory) / "rewrite.json"
+                        original = b"previous published content\n"
+                        if existing:
+                            path.write_bytes(original)
+                        if phase == "serialization":
+                            failure = patch.object(json, "dump", side_effect=interrupted_dump)
+                        else:
+                            failure = patch.object(Path, "replace", autospec=True,
+                                                   side_effect=interrupted_replace)
+                        with failure, self.assertRaisesRegex(OSError, f"injected {phase} failure"):
+                            write_record(path, valid)
+                        self.assertEqual(set(Path(directory).iterdir()), {path} if existing else set())
+                        if existing:
+                            self.assertEqual(path.read_bytes(), original)
+                        else:
+                            self.assertFalse(path.exists())
+                        write_record(path, valid)
+                        self.assertEqual(verify_record(read_json(path)), valid)
+                        self.assertEqual(set(Path(directory).iterdir()), {path})
+
     def test_constants_and_non_improvement(self):
         const = parse_graph(graph([], ("CONST", "ones"), ("CONST", "zero"),
                                   ("IXOR", 0, 1)))
