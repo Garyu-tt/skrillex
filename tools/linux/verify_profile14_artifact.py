@@ -323,6 +323,11 @@ def verify(path, archive_sha, source, run, attempt):
                             pass
                     require((compressed, uncompressed) == (item.compress_size, item.file_size),
                             "ZIP local size mismatch")
+                    # Match ZipFile.open's overlap check before any member is decoded.
+                    # Gaps/padding are permitted; the payload must fit its own range.
+                    name_length, extra_length = struct.unpack_from("<HH", header, 26)
+                    end = item.header_offset + 30 + name_length + extra_length + item.compress_size
+                    require(end <= boundaries[item.header_offset], "ZIP member range overlap")
             require(archive.getinfo(MEMBERS[0]).file_size == IMAGE_BYTES, "wrong image size")
             for name in (MANIFEST, MEMBERS[3], MEMBERS[4]):
                 require(archive.getinfo(name).file_size <= 4096, "oversized receipt or manifest")
