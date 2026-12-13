@@ -313,6 +313,13 @@ class CliTests(unittest.TestCase):
             self.assertEqual(store.read_bytes(), COMMITTED.read_bytes())
             self.assertEqual(task.read_bytes(), TASK.read_bytes())
 
+    def test_generated_c_literals_escape_c11_trigraphs(self):
+        for suffix in "=/'()!<>-":
+            with self.subTest(suffix=suffix):
+                self.assertEqual(_c_literal("??" + suffix),
+                                 '"' + r"\?\?" + suffix + '"')
+        self.assertEqual(_c_literal("?"), '"' + r"\?" + '"')
+
     def test_generated_c_literals_escape_and_reject_control_text(self):
         self.assertEqual(_c_literal('safe"quote'), '"safe\\"quote"')
         with self.assertRaises(LinkerError):
