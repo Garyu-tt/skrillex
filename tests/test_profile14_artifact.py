@@ -1210,5 +1210,83 @@ class Profile14CompressionTests(unittest.TestCase):
 
 
 
+
+    def test_reject_inflated_decoded_member_size(self):
+        class Unseekable(io.BytesIO):
+            def seek(self, *args):
+                raise OSError("unseekable")
+
+        original, names = fixture(zipfile.ZIP_DEFLATED)
+        with zipfile.ZipFile(io.BytesIO(original)) as archive:
+            normal = {name: archive.read(name) for name in names}
+        methods = [zipfile.ZIP_DEFLATED]
+        if importlib.util.find_spec("bz2") is not None:
+            methods.append(zipfile.ZIP_BZIP2)
+        if importlib.util.find_spec("lzma") is not None:
+            methods.append(zipfile.ZIP_LZMA)
+        for method in methods:
+            for streaming in (False, True):
+                for force_zip64 in (False, True):
+                    for target in (None, *names):
+                        with self.subTest(method=method, streaming=streaming,
+                                          zip64=force_zip64, target=target):
+                            files = normal.copy()
+                            if target == "linux-direct-elf4.bin":
+                                # Claim exactly 2 MiB, but provide one byte less.
+                                # The receipts deliberately hash the shorter data.
+                                files[target] = files[target][:-1]
+                                files["SHA256SUMS.linux-direct.txt"] = (
+                                    f"image-bytes {len(normal[target])}\n"
+                                    f"image-sha256 {digest(files[target])}\n").encode()
+                                files["SHA256SUMS.artifact"] = "".join(
+                                    f"{digest(data)}  {name}\n" for name, data in files.items()
+                                    if name != "SHA256SUMS.artifact").encode()
+                            out = Unseekable() if streaming else io.BytesIO()
+                            with zipfile.ZipFile(out, "w", compression=method) as archive:
+                                for name, data in files.items():
+                                    with archive.open(name, "w", force_zip64=force_zip64) as member:
+                                        member.write(data)
+                            raw = bytearray(out.getvalue())
+                            if target is None:
+                                result = self.run_cli(raw)
+                                self.assertEqual(result.returncode, 0, result.stderr)
+                                self.assertEqual(result.stderr, "")
+                                continue
+                            with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                                item = archive.getinfo(target)
+                                central = archive.start_dir
+                                for entry in archive.infolist():
+                                    if entry.filename == target:
+                                        break
+                                    nl, el, cl = struct.unpack_from("<HHH", raw, central + 28)
+                                    central += 46 + nl + el + cl
+                            self.assertEqual(raw[central:central + 4], b"PK\x01\x02")
+                            local = item.header_offset
+                            nl, el = struct.unpack_from("<HH", raw, local + 26)
+                            size = item.file_size + 1
+                            struct.pack_into("<I", raw, central + 24, size)
+                            if streaming:
+                                start = local + 30 + nl + el + item.compress_size
+                                self.assertEqual(raw[start:start + 4], b"PK\x07\x08")
+                                struct.pack_into("<Q" if force_zip64 else "<I", raw,
+                                                 start + (16 if force_zip64 else 12), size)
+                            elif force_zip64:
+                                extra = local + 30 + nl
+                                self.assertEqual(struct.unpack_from("<HH", raw, extra), (1, 16))
+                                struct.pack_into("<Q", raw, extra + 4, size)
+                            else:
+                                struct.pack_into("<I", raw, local + 22, size)
+                            with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                                self.assertEqual(archive.getinfo("linux-direct-elf4.bin").file_size,
+                                                 2 * 1024 * 1024)
+                                self.assertEqual(archive.getinfo(target).file_size, size)
+                                self.assertEqual({name: archive.read(name) for name in names}, files)
+                            result = self.run_cli(raw)
+                            self.assertEqual(result.returncode, 2, result.stderr)
+                            self.assertEqual(result.stdout, "")
+                            self.assertEqual(result.stderr.strip(),
+                                             "Profile 14 artifact refused: ZIP decoded size mismatch")
+
+
 if __name__ == "__main__":
     unittest.main()
