@@ -1348,5 +1348,51 @@ class Profile14CompressionTests(unittest.TestCase):
                                              "Profile 14 artifact refused: ZIP decoded size mismatch")
 
 
+
+    def test_reject_trailing_deflate_stream_bytes(self):
+        original, names = fixture(zipfile.ZIP_DEFLATED)
+        with zipfile.ZipFile(io.BytesIO(original)) as archive:
+            normal = {name: archive.read(name) for name in names}
+        for target in names:
+            # Move the target to the final local entry so inserting its trailer
+            # does not invalidate offsets of unrelated local headers.
+            out = io.BytesIO()
+            with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                for name, data in normal.items():
+                    if name != target:
+                        archive.writestr(name, data)
+                archive.writestr(target, normal[target])
+            original = out.getvalue()
+            with zipfile.ZipFile(io.BytesIO(original)) as archive:
+                item = archive.getinfo(target)
+                central = directory = archive.start_dir
+                for entry in archive.infolist():
+                    if entry.filename == target:
+                        break
+                    nl, el, cl = struct.unpack_from("<HHH", original, central + 28)
+                    central += 46 + nl + el + cl
+                self.assertEqual(original[central:central + 4], b"PK\x01\x02")
+            control = self.run_cli(original)
+            self.assertEqual(control.returncode, 0, control.stderr)
+            self.assertEqual(control.stderr, "")
+            # One padding byte, a second empty raw DEFLATE stream, and a
+            # trailer crossing the verifier's compressed-input chunk boundary.
+            for trailer in (b"\0", b"\x03\x00", b"\0" * 65536):
+                with self.subTest(target=target, trailer_length=len(trailer)):
+                    raw = bytearray(original[:directory] + trailer + original[directory:])
+                    size = item.compress_size + len(trailer)
+                    struct.pack_into("<I", raw, item.header_offset + 18, size)
+                    struct.pack_into("<I", raw, central + len(trailer) + 20, size)
+                    self.assertEqual(raw[-22:-18], b"PK\x05\x06")
+                    struct.pack_into("<I", raw, len(raw) - 22 + 16, directory + len(trailer))
+                    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                        self.assertEqual({name: archive.read(name) for name in names}, normal)
+                    result = self.run_cli(raw)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertEqual(result.stderr.strip(),
+                                     "Profile 14 artifact refused: ZIP DEFLATE trailing data")
+
+
 if __name__ == "__main__":
     unittest.main()
