@@ -356,8 +356,21 @@ static void verify_rdtsc(Fixture *fixture, SkrX64RunMode mode) {
     assert(supervisor.virtual_tsc == 1 && supervisor.registers[0] == 0 && supervisor.registers[2] == 0);
 }
 
+/* Independent byte-at-a-time oracle from qa/amd64-bswap-value-permutation-dec12-chat2-1304. */
+static uint64_t expected_swap(uint64_t input, unsigned width) {
+    uint64_t output = 0;
+    for (unsigned byte = 0; byte < width / 8; ++byte)
+        output = (output << 8) | ((input >> (byte * 8)) & UINT64_C(0xff));
+    return output;
+}
+
 static void verify_bswap(Fixture *fixture, SkrX64RunMode mode) {
-    const uint64_t input = UINT64_C(0xf10123b5476789ea);
+    static const uint64_t inputs[] = {
+        UINT64_C(0xf10123b5476789ea), 0, UINT64_MAX,
+        UINT64_C(0x8000000000000001), UINT64_C(0x0102040810204080),
+        UINT64_C(0xffffffff00000000), UINT64_C(0x00000000ffffffff),
+        UINT64_C(0xaa55aa55aa55aa55)
+    };
     /* REX.B selects the register; REX.W takes precedence over 66.
      * REX.R and REX.X must not affect this opcode-embedded register. */
     for (unsigned prefix = 0; prefix <= 16; ++prefix) {
@@ -372,20 +385,22 @@ static void verify_bswap(Fixture *fixture, SkrX64RunMode mode) {
                 code[length++] = (uint8_t)(0xc8 + low);
                 unsigned dest = low + 8 * (rex & 1);
                 for (unsigned cpl = 0; cpl <= 3; cpl += 3) {
-                    SkrX64SystemState state = initial_state(cpl, BSWAP_RSI);
-                    state.registers[dest] = input;
-                    state.virtual_tsc = UINT64_C(0xfedcba9876543210);
-                    const SkrX64SystemState before = state;
-                    const uint64_t swapped = rex & 8 ? UINT64_C(0xea896747b52301f1) : UINT64_C(0xea896747);
-                    SkrX64RunResult result;
-                    assert(run(fixture, &full_paging, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
-                    assert(result.instructions == 1 && state.rip == before.rip + length);
-                    assert(result.guest_pc == state.rip && state.virtual_tsc == before.virtual_tsc + 1);
-                    assert(!result.interrupt_entries && !result.exception_entries && !result.mmio_accesses);
-                    for (unsigned reg = 0; reg < 16; ++reg)
-                        assert(state.registers[reg] == (reg == dest ? swapped : before.registers[reg]));
-                    verify_control_state(&before, &state);
-                    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+                    for (size_t i = 0; i < sizeof inputs / sizeof inputs[0]; ++i) {
+                        SkrX64SystemState state = initial_state(cpl, BSWAP_RSI);
+                        state.registers[dest] = inputs[i];
+                        state.virtual_tsc = UINT64_C(0xfedcba9876543210);
+                        const SkrX64SystemState before = state;
+                        const uint64_t swapped = expected_swap(inputs[i], rex & 8 ? 64 : 32);
+                        SkrX64RunResult result;
+                        assert(run(fixture, &full_paging, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+                        assert(result.instructions == 1 && state.rip == before.rip + length);
+                        assert(result.guest_pc == state.rip && state.virtual_tsc == before.virtual_tsc + 1);
+                        assert(!result.interrupt_entries && !result.exception_entries && !result.mmio_accesses);
+                        for (unsigned reg = 0; reg < 16; ++reg)
+                            assert(state.registers[reg] == (reg == dest ? swapped : before.registers[reg]));
+                        verify_control_state(&before, &state);
+                        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+                    }
                 }
             }
         }
