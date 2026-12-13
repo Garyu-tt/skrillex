@@ -1450,10 +1450,18 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
 #else
     if (mode != SKR_X64_RUN_REFERENCE && mode != SKR_X64_RUN_NATIVE)
         return SKR_X64_RUN_INVALID_ARGUMENT;
-    if (mode == SKR_X64_RUN_NATIVE &&
-        skr_native_code_capability() == SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
-        result->native_status = SKR_NATIVE_CODE_UNAVAILABLE;
-        return SKR_X64_RUN_NATIVE_UNAVAILABLE;
+    if (mode == SKR_X64_RUN_NATIVE) {
+        const SkrNativeCodeCapability capability =
+            skr_native_code_capability();
+#ifdef SKR_X64_NATIVE_BORROWED
+        if (capability !=
+            SKR_NATIVE_CODE_CAPABILITY_BARE_METAL_AARCH64_IN_PLACE) {
+#else
+        if (capability == SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
+#endif
+            result->native_status = SKR_NATIVE_CODE_UNAVAILABLE;
+            return SKR_X64_RUN_NATIVE_UNAVAILABLE;
+        }
     }
 #endif
 
