@@ -20,6 +20,7 @@ enum {
     TSC_SEQUENCE = 96,
     TSC_READ_MSR = 104,
     TSC_WRITE_MSR = 108,
+    BSWAP_PROBE = 144,
     KERNEL_CS = 8,
     KERNEL_SS = 16,
     USER_CS_INDEX = 24,
@@ -79,7 +80,8 @@ static const uint8_t guest_code[] = {
     [REX_INVLPG] = 0x41, 0x0f, 0x01, 0x3b, /* invlpg [r11] */
     [TSC_SEQUENCE] = 0x0f, 0x31, 0x90, 0x0f, 0x31, 0xcc,
     [TSC_READ_MSR] = 0x0f, 0x32, 0xcc,
-    [TSC_WRITE_MSR] = 0x0f, 0x30, 0xcc
+    [TSC_WRITE_MSR] = 0x0f, 0x30, 0xcc,
+    [BSWAP_PROBE + 7] = 0xcc
 };
 
 static const SkrX64MmuConfig full_paging = {
@@ -447,6 +449,57 @@ static void verify_prefetcht0(Fixture *fixture, SkrX64RunMode mode) {
     puts("AMD64 PREFETCHT0 length and no guest memory access: PASS");
 }
 
+
+static void verify_bswap(Fixture *fixture, SkrX64RunMode mode) {
+    const uint64_t input = UINT64_C(0xf10123b5476789ea);
+    const uint64_t expected32 = UINT64_C(0xea896747);
+    const uint64_t expected64 = UINT64_C(0xea896747b52301f1);
+    unsigned accepted = 0, rejected = 0;
+    for (unsigned cpl = 0; cpl <= 3; cpl += 3) {
+        for (unsigned prefix = 0; prefix <= 16; ++prefix) {
+            const unsigned rex = prefix ? 0x40 + prefix - 1 : 0;
+            for (unsigned override = 0; override <= 1; ++override) {
+                for (unsigned low = 0; low < 8; ++low) {
+                    uint8_t *code = fixture->code + BSWAP_PROBE;
+                    memset(code, 0xcc, 8);
+                    size_t length = 0;
+                    if (override) code[length++] = 0x66;
+                    if (rex) code[length++] = (uint8_t)rex;
+                    code[length++] = 0x0f;
+                    code[length++] = (uint8_t)(0xc8 + low);
+                    const unsigned dest = low + 8 * (rex & 1u);
+                    const unsigned wide = (rex & 8u) != 0;
+                    const unsigned accept = !override || wide;
+                    SkrX64SystemState state = initial_state(cpl, BSWAP_PROBE);
+                    state.registers[dest] = input;
+                    state.tsc = UINT64_C(0x123456789ab);
+                    if (cpl) state.rflags ^= UINT64_C(0x8d5);
+                    const SkrX64SystemState before = state;
+                    SkrX64RunResult result;
+                    assert(run(fixture, &full_paging, &state, 1, mode, &result) ==
+                           (accept ? SKR_X64_RUN_BUDGET_EXHAUSTED : SKR_X64_RUN_UNSUPPORTED_GUEST));
+                    assert(result.instructions == accept && !result.memory_width);
+                    assert(state.tsc == before.tsc + accept);
+                    assert(state.rip == before.rip + (accept ? length : 0u));
+                    for (unsigned reg = 0; reg < 16; ++reg)
+                        assert(state.registers[reg] == (accept && reg == dest
+                               ? (wide ? expected64 : expected32) : before.registers[reg]));
+                    verify_control_state(&before, &state);
+                    if (accept) {
+                        ++accepted;
+                        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+                    } else {
+                        ++rejected;
+                        assert(state.tsc == before.tsc);
+                    }
+                }
+            }
+        }
+    }
+    assert(accepted == 400 && rejected == 144);
+    puts("AMD64 BSWAP: 400 architectural cases, 144 operand16 refusals, preserved flags: PASS");
+}
+
 static void verify_all(SkrX64RunMode mode) {
     Fixture fixture;
     init_fixture(&fixture);
@@ -456,6 +509,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_feature_branch(&fixture, 3, mode);
     verify_invlpg(&fixture, mode);
     verify_tsc(&fixture, mode);
+    verify_bswap(&fixture, mode);
     verify_public_and_encoding_boundaries(&fixture, mode);
     verify_implicit_prefixes(&fixture, mode);
     verify_prefetcht0(&fixture, mode);
