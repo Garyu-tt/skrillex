@@ -603,8 +603,11 @@ def _materialize_checkpoint(checkpoint_directory: Path,
     checkpoint = checkpoint_directory / f"{store['integrity']}.json"
     if checkpoint.exists():
         try:
-            if checkpoint.read_bytes() != encoded:
-                raise KnowledgeError("content-addressed checkpoint collision")
+            # Compare only the expected bytes plus one trailing byte; an
+            # existing corrupt checkpoint must not trigger an unbounded read.
+            with checkpoint.open("rb") as stream:
+                if stream.read(len(encoded) + 1) != encoded:
+                    raise KnowledgeError("content-addressed checkpoint collision")
         except OSError as error:
             raise KnowledgeError(f"cannot inspect checkpoint: {error}") from error
     else:
