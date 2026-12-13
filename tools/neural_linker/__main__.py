@@ -127,7 +127,8 @@ def _c_literal(value: object) -> str:
             any(ord(character) < 0x20 or ord(character) > 0x7e
                 for character in value)):
         raise LinkerError("generated C metadata is not bounded printable ASCII")
-    return json.dumps(value, ensure_ascii=True)
+    # C11 translates trigraphs before parsing string literals.
+    return json.dumps(value, ensure_ascii=True).replace("?", r"\?")
 
 
 def _header_text(store: dict, task: LinkTask, graph: Graph) -> str:
