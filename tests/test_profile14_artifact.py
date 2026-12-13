@@ -1750,5 +1750,59 @@ class Profile14CompressionTests(unittest.TestCase):
                 central += 46 + nl + el + cl
 
 
+
+    def test_nonstreaming_member_range_preflight(self):
+        methods = [zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED]
+        if importlib.util.find_spec("bz2") is not None:
+            methods.append(zipfile.ZIP_BZIP2)
+        if importlib.util.find_spec("lzma") is not None:
+            methods.append(zipfile.ZIP_LZMA)
+        for method in methods:
+            original, names = fixture(method)
+            control = self.run_cli(original)
+            self.assertEqual(control.returncode, 0, control.stderr)
+            self.assertEqual(control.stderr, "")
+            with zipfile.ZipFile(io.BytesIO(original)) as archive:
+                items = archive.infolist()
+                central = archive.start_dir
+            self.assertEqual([item.filename for item in items], list(names))
+            offsets = sorted(item.header_offset for item in items)
+            boundaries = dict(zip(offsets, offsets[1:] + [central]))
+            corrupt = bytearray(original)
+            if method == zipfile.ZIP_DEFLATED:
+                first = items[0]
+                nl, el = struct.unpack_from("<HH", corrupt, first.header_offset + 26)
+                offset = first.header_offset + 30 + nl + el
+                corrupt[offset] = (corrupt[offset] & ~6) | 6
+                with zipfile.ZipFile(io.BytesIO(corrupt)) as archive:
+                    with self.assertRaises(zlib.error):
+                        archive.read(first.filename)
+            for item in items:
+                with self.subTest(method=method, member=item.filename):
+                    self.assertEqual(original[central:central + 4], b"PK\x01\x02")
+                    self.assertFalse(item.flag_bits & 8)
+                    raw = bytearray(corrupt)
+                    nl, el = struct.unpack_from("<HH", raw, item.header_offset + 26)
+                    start = item.header_offset + 30 + nl + el
+                    size = boundaries[item.header_offset] - start + 1
+                    self.assertGreater(size, item.compress_size)
+                    # Agree in both headers; the only structural defect is overlap.
+                    struct.pack_into("<I", raw, item.header_offset + 18, size)
+                    struct.pack_into("<I", raw, central + 20, size)
+                    if method == zipfile.ZIP_STORED:
+                        struct.pack_into("<I", raw, item.header_offset + 22, size)
+                        struct.pack_into("<I", raw, central + 24, size)
+                    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                        with self.assertRaisesRegex(zipfile.BadZipFile, "Overlapped entries"):
+                            archive.open(item.filename)
+                    result = self.run_cli(raw)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertEqual(result.stderr.strip(),
+                                     "Profile 14 artifact refused: ZIP member range overlap")
+                nl, el, cl = struct.unpack_from("<HHH", original, central + 28)
+                central += 46 + nl + el + cl
+
+
 if __name__ == "__main__":
     unittest.main()
