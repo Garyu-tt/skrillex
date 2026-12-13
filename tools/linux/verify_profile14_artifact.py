@@ -193,6 +193,44 @@ def check_bzip2_stream(stream, item):
     require(count == item.file_size, "ZIP decoded size mismatch")
 
 
+def check_lzma_stream(stream, item):
+    # ZIP method 14 has a version/property header before the raw LZMA1 stream.
+    # This check is for streams that advertise an end-of-stream marker (bit 1).
+    import lzma
+
+    stream.seek(item.header_offset + 26)
+    name_length, extra_length = struct.unpack("<HH", stream.read(4))
+    stream.seek(name_length + extra_length, 1)
+    remaining = item.compress_size
+    require(remaining >= 9, "incomplete ZIP LZMA stream")
+    header = stream.read(4)
+    require(len(header) == 4 and struct.unpack_from("<H", header, 2)[0] == 5,
+            "invalid ZIP LZMA properties")
+    properties = stream.read(5)
+    require(len(properties) == 5, "incomplete ZIP LZMA stream")
+    remaining -= 9
+    decoder = lzma.LZMADecompressor(lzma.FORMAT_RAW, filters=[
+        lzma._decode_filter_properties(lzma.FILTER_LZMA1, properties)
+    ])
+    count = 0
+    while True:
+        if decoder.needs_input:
+            require(remaining, "incomplete ZIP LZMA stream")
+            data = stream.read(min(remaining, 64 * 1024))
+            require(data, "incomplete ZIP LZMA stream")
+            remaining -= len(data)
+        else:
+            data = b""
+        decoded = decoder.decompress(data, max_length=128 * 1024)
+        count += len(decoded)
+        require(count <= item.file_size, "ZIP decoded size mismatch")
+        if decoder.eof:
+            require(not decoder.unused_data and not remaining, "ZIP LZMA trailing data")
+            break
+        require(data or decoded or decoder.needs_input, "incomplete ZIP LZMA stream")
+    require(count == item.file_size, "ZIP decoded size mismatch")
+
+
 def verify(path, archive_sha, source, run, attempt):
     require(re.fullmatch(r"[0-9a-f]{64}", archive_sha), "invalid expected archive SHA-256")
     require(re.fullmatch(r"[0-9a-f]{40}", source), "invalid expected checkout SHA")
@@ -300,6 +338,8 @@ def verify(path, archive_sha, source, run, attempt):
                     check_deflate_stream(stream, item)
                 elif item.compress_type == zipfile.ZIP_BZIP2:
                     check_bzip2_stream(stream, item)
+                elif item.compress_type == zipfile.ZIP_LZMA and item.flag_bits & 2:
+                    check_lzma_stream(stream, item)
             return lines[5]
 
 
