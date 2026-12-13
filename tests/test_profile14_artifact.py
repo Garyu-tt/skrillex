@@ -69,25 +69,41 @@ class Profile14CompressionTests(unittest.TestCase):
             payloads = [archive.read(name) for name in names]
         methods = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED,
                    zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA)
+        class Unseekable(io.BytesIO):
+            def seek(self, *args):
+                raise OSError("unseekable")
+
         # Rotate the method assignment so each member uses every allowed
         # method once, including the three manifest and receipt members.
-        for rotation in range(len(methods)):
-            with self.subTest(rotation=rotation):
-                stream = io.BytesIO()
-                assigned = [methods[(index + rotation) % len(methods)]
-                            for index in range(len(names))]
-                with zipfile.ZipFile(stream, "w") as archive:
-                    for name, payload, method in zip(names, payloads, assigned):
-                        archive.writestr(name, payload, compress_type=method)
-                raw = stream.getvalue()
-                with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-                    self.assertEqual([item.compress_type for item in archive.infolist()],
-                                     assigned)
-                    self.assertEqual([archive.read(name) for name in names], payloads)
-                result = self.run_cli(raw)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn("pinned_kernel_replay=not-run-kernel-unavailable", result.stdout)
-                self.assertEqual(result.stderr, "")
+        for streaming in (False, True):
+            for force_zip64 in (False, True):
+                for rotation in range(len(methods)):
+                    with self.subTest(streaming=streaming, zip64=force_zip64,
+                                      rotation=rotation):
+                        stream = Unseekable() if streaming else io.BytesIO()
+                        assigned = [methods[(index + rotation) % len(methods)]
+                                    for index in range(len(names))]
+                        with zipfile.ZipFile(stream, "w") as archive:
+                            for name, payload, method in zip(names, payloads, assigned):
+                                info = zipfile.ZipInfo(name)
+                                info.compress_type = method
+                                with archive.open(info, "w", force_zip64=force_zip64) as member:
+                                    member.write(payload)
+                        raw = stream.getvalue()
+                        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                            items = archive.infolist()
+                            self.assertEqual([item.compress_type for item in items], assigned)
+                            self.assertEqual([bool(item.flag_bits & 8) for item in items],
+                                             [streaming] * len(names))
+                            self.assertEqual([archive.read(name) for name in names], payloads)
+                            for item in items:
+                                sizes = struct.unpack_from("<II", raw, item.header_offset + 18)
+                                self.assertEqual(sizes == (0xffffffff, 0xffffffff), force_zip64)
+                        result = self.run_cli(raw)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertIn("pinned_kernel_replay=not-run-kernel-unavailable", result.stdout)
+                        self.assertEqual(result.stderr, "")
+
 
     @unittest.skipUnless(importlib.util.find_spec("lzma") is not None, "LZMA unavailable")
     def test_corrupt_lzma_properties(self):
