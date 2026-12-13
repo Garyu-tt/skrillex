@@ -270,6 +270,40 @@ class BitwiseTests(unittest.TestCase):
                 self.assertEqual(read_json(source), {"value": value})
             self.assertEqual(verify_record(read_json(record)), valid)
 
+    def test_cli_json_framing_refuses_before_publication(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source.json"
+            existing = root / "existing.json"
+            missing = root / "missing.json"
+            original = b"previous published record\n"
+            existing.write_bytes(original)
+            exact = b'{"value":0}'
+            exact += b' ' * (MAX_JSON_BYTES - len(exact))
+            source.write_bytes(exact)
+            self.assertEqual(read_json(source), {"value": 0})
+            malformed = (
+                exact + b' ', b'{"before":{"output":0,"output":1}}',
+                b'{"proof":{"rows":8,"r\\u006fws":4}}', b'{} {}',
+                b'{"name":"\xff"}', b'{"value":', b'[' * 20000 + b']' * 20000,
+            )
+            for index, data in enumerate(malformed):
+                with self.subTest(index=index):
+                    source.write_bytes(data)
+                    with self.assertRaises((ValueError, UnicodeError, RecursionError)):
+                        read_json(source)
+                    for args in (["propose", str(source), "--out", str(existing)],
+                                 ["propose", str(source), "--out", str(missing)],
+                                 ["verify", str(source)]):
+                        stdout, stderr = StringIO(), StringIO()
+                        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                            self.assertEqual(main(args), 1)
+                        self.assertEqual(stdout.getvalue(), "")
+                        self.assertIn("rewrite rejected:", stderr.getvalue())
+                    self.assertEqual(existing.read_bytes(), original)
+                    self.assertEqual(source.read_bytes(), data)
+                    self.assertEqual(set(root.iterdir()), {source, existing})
+
     def test_cli_malformed_and_verified(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "graph.json"
