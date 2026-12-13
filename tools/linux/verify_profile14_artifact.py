@@ -101,6 +101,14 @@ def extra_fields(extra, message):
         offset += length
 
 
+def check_unique_local_zip64(fields):
+    seen = False
+    for kind, _ in fields:
+        if kind == 1:
+            require(not seen, "duplicate local ZIP64 extra field")
+            seen = True
+
+
 def check_data_descriptor(stream, item, header, boundary):
     # Bit 3 makes the descriptor authoritative for CRC and sizes, not the
     # placeholders in the local header. Accept signed and unsigned layouts.
@@ -167,8 +175,7 @@ def verify(path, archive_sha, source, run, attempt):
                 fields = local_extra_fields(stream, header)
                 # Streaming entries use a descriptor rather than local placeholders.
                 if item.flag_bits & 8:
-                    for _ in fields:
-                        pass
+                    check_unique_local_zip64(fields)
                     check_data_descriptor(stream, item, header, boundaries[item.header_offset])
                 else:
                     require(struct.unpack_from("<I", header, 14)[0] == item.CRC,
@@ -188,8 +195,7 @@ def verify(path, archive_sha, source, run, attempt):
                         if uncompressed == 0xffffffff:
                             uncompressed = sizes[0]
                     else:
-                        for _ in fields:
-                            pass
+                        check_unique_local_zip64(fields)
                     require((compressed, uncompressed) == (item.compress_size, item.file_size),
                             "ZIP local size mismatch")
             require(archive.getinfo(MEMBERS[0]).file_size == IMAGE_BYTES, "wrong image size")
