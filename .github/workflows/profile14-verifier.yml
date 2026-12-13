@@ -1,0 +1,28 @@
+name: Profile 14 verifier (stacked PRs)
+
+on:
+  pull_request:
+    branches-ignore: [main]
+    paths:
+      - '.github/workflows/profile14-verifier.yml'
+      - 'tools/linux/verify_profile14_artifact.py'
+      - 'tests/test_profile14_artifact.py'
+
+permissions:
+  contents: read
+
+jobs:
+  verifier:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run Profile 14 verifier regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -c 'import bz2, lzma'
+          python3 tests/test_profile14_artifact.py
+          python3 -O tests/test_profile14_artifact.py
