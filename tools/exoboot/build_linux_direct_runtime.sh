@@ -12,6 +12,7 @@ readelf=${READELF:-aarch64-linux-gnu-readelf}
 mkdir -p "$out"
 
 image=linux-direct-elf4
+fixed_cache_define=""
 case "$variant" in
     standard) ;;
     progress)

@@ -33,7 +33,7 @@ class LinuxDirectNativeRuntimeSourceTest(unittest.TestCase):
         self.assertNotIn("SKR_X64_RUN_REFERENCE, &result", self.runner)
 
     def test_native_variant_is_heapless_borrowed_and_not_reference_only(self):
-        case = self.script.split("cache-native)", 1)[1].split(";;", 1)[0]
+        case = self.script.split("cache-native|cache-native-fixed)", 1)[1].split(";;", 1)[0]
         self.assertIn("image=linux-direct-elf4-native-v4", case)
         self.assertIn("native_define=-DSKR_LINUX_DIRECT_NATIVE=1", case)
         self.assertIn("linux_direct_cache_mmu.c", case)
@@ -54,6 +54,17 @@ class LinuxDirectNativeRuntimeSourceTest(unittest.TestCase):
         ):
             self.assertIn(define, native)
         self.assertNotIn("SKR_X64_REFERENCE_ONLY", native)
+
+    def test_fixed_cache_variant_is_explicit_and_separate(self):
+        self.assertIn('fixed_cache_define=""', self.script)
+        case = self.script.split("cache-native|cache-native-fixed)", 1)[1].split(";;", 1)[0]
+        self.assertEqual(case.count("-DSKR_X64_NATIVE_FIXED_CACHE=1"), 1)
+        branch = case.split('if [ "$variant" = cache-native-fixed ]; then', 1)[1].split("\n        fi", 1)[0]
+        self.assertIn("image=linux-direct-elf4-native-fixed-cache", branch)
+        self.assertIn("-DSKR_X64_NATIVE_FIXED_CACHE=1", branch)
+        self.assertIn("-mno-outline-atomics", branch)
+        self.assertIn("sh tests/check_x64_native_fixed_cache.sh", self.workflow)
+        self.assertIn("e6ea461eec4d78ca1ed28bc595e6c9141cf415bd9a17d95ee44b125865a01bb4", self.workflow)
 
     def test_native_backend_and_mmu_share_exact_arena_geometry(self):
         self.assertIn("SKR_NATIVE_CODE_BARE_METAL_BASE=0xb0400000u",
