@@ -38,11 +38,44 @@ static void verify_metadata_identity(void) {
     assert(skr_x64_fixed_cache_select(slots,victim,pc,a,sizeof a,1,0,&hit)==first && !hit);
     puts("two-way metadata identity and failed publication PASS");
 }
+
+static void verify_metadata_boundaries(void) {
+    SkrX64FixedCacheEntry entry = {0};
+    uint8_t bytes[SKR_X64_FIXED_CACHE_WINDOW + 1] = {0};
+    const uint64_t pc = UINT64_C(0x100000000);
+    const size_t window = SKR_X64_FIXED_CACHE_WINDOW;
+    for (int end = SKR_X64_LIFT_INPUT_END; end <= SKR_X64_LIFT_MEMORY_INSTRUCTION; ++end) {
+        const SkrX64LiftResult lift = {.end = (SkrX64LiftEnd)end, .instruction_count = 2};
+        for (size_t stored = 2; stored <= 4; ++stored) {
+            skr_x64_fixed_cache_publish(&entry,pc,bytes,window,stored,0,&lift,4);
+            for (size_t requested = 1; requested <= 5; ++requested) {
+                const int expected = requested == stored ||
+                    (end != SKR_X64_LIFT_INSTRUCTION_LIMIT && stored > 2 && requested > 2);
+                assert(!!skr_x64_fixed_cache_match(&entry,pc,bytes,window,requested,0)==expected);
+            }
+        }
+    }
+    const SkrX64LiftResult lift = {.end = SKR_X64_LIFT_RETURN, .instruction_count = 2};
+    skr_x64_fixed_cache_publish(&entry,pc,bytes,window,3,0,&lift,4);
+    assert(skr_x64_fixed_cache_match(&entry,pc,bytes,window,3,0));
+    assert(!skr_x64_fixed_cache_match(&entry,0,bytes,window,3,0));
+    bytes[window-1] = 1;
+    assert(!skr_x64_fixed_cache_match(&entry,pc,bytes,window,3,0));
+    bytes[window-1] = 0;
+    assert(!skr_x64_fixed_cache_match(&entry,pc,bytes,window+1,3,0));
+    skr_x64_fixed_cache_publish(&entry,pc,bytes,window+1,3,0,&lift,4);
+    assert(!entry.code_size && !skr_x64_fixed_cache_match(&entry,pc,bytes,window,3,0));
+    skr_x64_fixed_cache_publish(&entry,pc,bytes,window,3,0,&lift,4);
+    skr_x64_fixed_cache_publish(&entry,pc,bytes,0,3,0,&lift,4);
+    assert(!entry.code_size && !skr_x64_fixed_cache_match(&entry,pc,bytes,window,3,0));
+    puts("fixed metadata limit/window boundaries PASS");
+}
 #endif
 
 int main(void) {
 #ifdef SKR_X64_FIXED_CACHE_2WAY
     verify_metadata_identity();
+    verify_metadata_boundaries();
 #endif
     static const uint8_t loop[] = {0xb9,10,0,0,0,0x31,0xc0,
         0x83,0xc0,1,0xff,0xc9,0x75,0xf9,0xc3};
