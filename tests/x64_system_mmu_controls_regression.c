@@ -547,6 +547,40 @@ static void verify_byte_and_registers(SkrX64RunMode mode) {
     }
 }
 
+static void verify_word_register_and_imm8(SkrX64RunMode mode) {
+    static const struct {
+        uint8_t code[5];
+        unsigned length, reg;
+        uint64_t initial, expected, flags;
+    } cases[] = {
+        {{0x66, 0x83, 0xe0, 0x40}, 4, 0, UINT64_C(0x112233445566ffff),
+         UINT64_C(0x1122334455660040), 0},
+        {{0x66, 0x83, 0xe0, 0x40}, 4, 0, UINT64_C(0x1122334455668001),
+         UINT64_C(0x1122334455660000), 0x44},
+        {{0x66, 0x41, 0x83, 0xe0, 0x80}, 5, 8, UINT64_C(0xfedcba9876548081),
+         UINT64_C(0xfedcba9876548080), 0x80},
+    };
+    const unsigned offset = AND_BYTE_MEMORY;
+    const uint64_t rip = CODE_VA + offset;
+    for (size_t n = 0; n < sizeof cases / sizeof cases[0]; ++n) {
+        Fixture fixture;
+        init_fixture(&fixture);
+        memcpy(fixture.control + offset, cases[n].code, cases[n].length);
+        SkrX64SystemState state = initial_state(n % 2 ? 3 : 0, rip);
+        state.rflags = ALU_INITIAL_RFLAGS;
+        state.registers[cases[n].reg] = cases[n].initial;
+        uint64_t registers[16];
+        memcpy(registers, state.registers, sizeof registers);
+        registers[cases[n].reg] = cases[n].expected;
+        SkrX64RunResult result;
+        assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == rip + cases[n].length);
+        assert(!memcmp(state.registers, registers, sizeof registers));
+        assert_byte_logic_flags(&state, cases[n].flags);
+        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks > 0);
+    }
+}
+
 static void verify_byte_and_ram(SkrX64RunMode mode) {
     Fixture fixture;
     init_fixture(&fixture);
@@ -2705,6 +2739,46 @@ static void verify_locked_memory_inc_dec(SkrX64RunMode mode) {
     verify_memory_inc_dec_aliases(mode, 1);
 }
 
+static void verify_gs_byte_cmpxchg(SkrX64RunMode mode) {
+    for (unsigned kind = 0; kind < 4; ++kind) {
+        Fixture fixture;
+        init_fixture(&fixture);
+        uint8_t cl[] = {0x65, 0x0f, 0xb0, 0x0f}; /* cmpxchg gs:[rdi],cl */
+        uint8_t ah[] = {0x65, 0x0f, 0xb0, 0x27}; /* cmpxchg gs:[rdi],ah */
+        uint8_t r9[] = {0x65, 0x44, 0x0f, 0xb0, 0x0f}; /* cmpxchg gs:[rdi],r9b */
+        const uint8_t *code = kind == 2 ? ah : kind == 3 ? r9 : cl;
+        const size_t length = kind == 3 ? sizeof r9 : sizeof cl;
+        memcpy(fixture.control, code, length);
+        write64(&fixture.machine, leaf_address(DATA_VA), DATA_PA | PTE_PRESENT | PTE_WRITE);
+        const uint64_t memory = UINT64_C(0x1966345895f2aa01);
+        write64(&fixture.machine, DATA_PA + DATA_OFFSET, memory);
+
+        SkrX64SystemState state = initial_state(0, CODE_VA);
+        state.segment_bases.gs = DATA_VA;
+        state.registers[7] = DATA_OFFSET;
+        state.registers[1] = 0x71;
+        state.registers[9] = 0xa9;
+        state.registers[0] = UINT64_C(0x8b4a79123712e901) - (kind == 1);
+        const uint64_t flags_base = SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF | RFLAGS_DF;
+        SkrX64RunResult result;
+        const SkrX64RunStatus status = run(&fixture, &prepared, &state, 1, mode, &result);
+        if (status != SKR_X64_RUN_BUDGET_EXHAUSTED)
+            fprintf(stderr, "GS byte CMPXCHG case %u: %s (native=%u ir=%u)\n",
+                    kind, skr_x64_run_status_name(status), (unsigned)result.native_status,
+                    (unsigned)result.ir_status);
+        assert(status == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == CODE_VA + length);
+        assert(result.memory_address == DATA_VA + DATA_OFFSET && result.memory_width == 1);
+        assert(state.registers[0] == UINT64_C(0x8b4a79123712e901));
+        assert(state.registers[1] == 0x71 && state.registers[7] == DATA_OFFSET && state.registers[9] == 0xa9);
+        assert(state.rflags == (flags_base | (kind == 1 ? 0x95u : 0x44u)));
+        const uint64_t byte = kind == 0 ? 0x71 : kind == 1 ? 1 : kind == 2 ? 0xe9 : 0xa9;
+        assert(read64(&fixture.machine, DATA_PA + DATA_OFFSET) == ((memory & ~UINT64_C(0xff)) | byte));
+        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+    }
+    puts("AMD64 System GS byte CMPXCHG, lanes and flags: PASS");
+}
+
 static void verify_locked_cmpxchg_memory(SkrX64RunMode mode) {
     const uint64_t pointer = DATA_VA + DATA_OFFSET;
     const uint64_t other = USER_DATA_VA + DATA_OFFSET;
@@ -3111,6 +3185,57 @@ static void verify_locked_cmpxchg_alias_and_mmio(SkrX64RunMode mode) {
     }
 }
 
+
+static void verify_gs_byte_cmpxchg_faults(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    const uint8_t code[] = {0x65, 0x0f, 0xb0, 0x0f};
+    memcpy(fixture.control, code, sizeof code);
+    const uint64_t leaf = leaf_address(DATA_VA);
+    const uint64_t mmio = UINT64_C(0x860000000);
+    const uint64_t memory = UINT64_C(0x1966345895f2aa01);
+    unsigned calls = 0;
+    assert(skr_machine_map_mmio(&fixture.machine, mmio, PAGE_SIZE,
+                               SKR_MACHINE_READ | SKR_MACHINE_WRITE, &calls,
+                               observe_and_mmio_read, observe_and_mmio_write) ==
+           SKR_MACHINE_OK);
+    write64(&fixture.machine, DATA_PA + DATA_OFFSET, memory);
+    SkrX64SystemState initial = initial_state(0, CODE_VA);
+    initial.segment_bases.gs = DATA_VA;
+    initial.registers[7] = DATA_OFFSET;
+    initial.registers[1] = 0x71;
+    initial.registers[0] = UINT64_C(0x8b4a79123712e900); /* mismatch still requires write */
+    const uint64_t denied[] = {0, DATA_PA | PTE_PRESENT,
+                                mmio | PTE_PRESENT | PTE_WRITE};
+    for (size_t n = 0; n < sizeof denied / sizeof denied[0]; ++n) {
+        SkrX64SystemState state = initial;
+        SkrX64RunResult result;
+        write64(&fixture.machine, leaf, denied[n]);
+        assert(run(&fixture, &prepared, &state, 1, mode, &result) ==
+               (n == 2 ? SKR_X64_RUN_MEMORY_FAULT : SKR_X64_RUN_INTERRUPT_FAULT));
+        if (n == 2) {
+            assert(result.memory_status == SKR_MACHINE_NOT_RAM);
+        } else {
+            assert(state.cr2 == DATA_VA + DATA_OFFSET);
+            assert(result.mmu.page_fault_error ==
+                   (SKR_X64_MMU_PF_WRITE | (n ? SKR_X64_MMU_PF_PRESENT : 0)));
+        }
+        assert(result.memory_address == DATA_VA + DATA_OFFSET && result.memory_width == 1);
+        assert(!result.instructions && !result.mmio_accesses && !calls);
+        assert(state.rip == initial.rip && state.rflags == initial.rflags);
+        assert(state.defined_flags == initial.defined_flags);
+        assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
+        assert(read64(&fixture.machine, leaf) == denied[n]);
+        assert(read64(&fixture.machine, DATA_PA + DATA_OFFSET) == memory);
+    }
+    write64(&fixture.machine, leaf, DATA_PA | PTE_PRESENT | PTE_WRITE);
+    SkrX64RunResult result;
+    assert(run(&fixture, &prepared, &initial, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(initial.registers[0] == UINT64_C(0x8b4a79123712e901));
+    assert(read64(&fixture.machine, DATA_PA + DATA_OFFSET) == memory && !calls);
+    puts("AMD64 System GS byte CMPXCHG, transactional faults and RAM-only retry: PASS");
+}
+
 static void verify_guest_nxe(SkrX64RunMode mode) {
     Fixture fixture;
     init_fixture(&fixture);
@@ -3327,6 +3452,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_user_cannot_bypass_write_protect(mode);
     verify_cs_padded_register_xor(mode);
     verify_byte_and_registers(mode);
+    verify_word_register_and_imm8(mode);
     verify_byte_and_ram(mode);
     verify_byte_and_mmio(mode);
     verify_register_xor_memory(mode);
@@ -3358,6 +3484,8 @@ static void verify_all(SkrX64RunMode mode) {
     verify_memory_inc_dec_aliases(mode, 0);
     verify_locked_memory_inc_dec(mode);
     verify_locked_cmpxchg_memory(mode);
+    verify_gs_byte_cmpxchg(mode);
+    verify_gs_byte_cmpxchg_faults(mode);
     verify_locked_cmpxchg_dword_memory(mode);
     verify_locked_cmpxchg_dword_split(mode);
     verify_locked_memory_xadd(mode);

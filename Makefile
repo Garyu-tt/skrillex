@@ -444,7 +444,7 @@ check-x64-cli: host x64-fixtures x64-aot-fixture
 	"$(BUILD_DIR)/skrillex" --verify-x64-aot "$(BUILD_DIR)/SkrillexX64-test.elf" \
 		"$(BUILD_DIR)/SkrillexX64-entry.skraot"
 
-check: host $(addprefix $(BUILD_DIR)/,$(HOST_TESTS)) check-x64-cli
+check: host $(addprefix $(BUILD_DIR)/,$(HOST_TESTS)) check-x64-cli check-linux-replay
 	"$(BUILD_DIR)/skrillex"
 	@set -e; for test in $(HOST_TESTS); do "$(BUILD_DIR)/$$test"; done
 
@@ -580,3 +580,10 @@ $(BUILD_DIR)/skrillex-preos-p0-witness.o: $(BUILD_DIR)/skrillex-preos-amd64-clos
 	$(PREOS_CC) -nostdlib -r -no-pie -o "$@" $^
 
 -include $(PREOS_CORE_OBJECTS:.o=.d) $(BUILD_DIR)/preos/preos_memory.d $(BUILD_DIR)/preos/exoboot_p0_witness.d
+
+.PHONY: check-linux-replay
+$(BUILD_DIR)/linux-replay: tools/linux/replay.c $(X64_TEST) $(LINUX_BZIMAGE) $(X64_LEGACY_IRQ) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+check-linux-replay: $(BUILD_DIR)/linux-replay
+	$(PYTHON) tests/linux_replay_cli.py "$(BUILD_DIR)/linux-replay"

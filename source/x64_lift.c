@@ -24,6 +24,7 @@ typedef enum InstructionKind {
     X64_BIT_SCAN_FORWARD,
     X64_BIT_SCAN_REVERSE,
     X64_SIGN_ACCUMULATOR_PAIR,
+    X64_BYTE_SWAP,
     X64_NEGATE,
     X64_SHIFT,
     X64_ROTATE_LEFT_IMMEDIATE,
@@ -64,6 +65,7 @@ typedef struct DecodedInstruction {
     unsigned add_exchange;
     unsigned memory_bit_immediate;
     unsigned shift_from_cl;
+    unsigned memory_sar_one;
     SkrX64MemoryAccess memory_access;
 } DecodedInstruction;
 
@@ -516,21 +518,28 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     if (cs_padding && (opcode < 0x30 || opcode > 0x33)) return DECODE_UNSUPPORTED;
     if (opcode == 0x0f && position == size) return DECODE_INCOMPLETE;
     const unsigned secondary = opcode == 0x0f ? code[position] : 0;
+    const int byte_swap = secondary >= 0xc8 && secondary <= 0xcf;
     const int bit_scan_forward = secondary == 0xbc;
     const int bit_scan_reverse = secondary == 0xbd;
     /* BMI1 is disabled in this profile, so F3 0F BC executes as BSF. */
     if (repeat_prefix && !bit_scan_forward) return DECODE_UNSUPPORTED;
     const int locked_compare_exchange = locked && secondary == 0xb1;
+    /* Ubuntu per-CPU byte compare/exchange uses an unlocked GS memory operand. */
+    const int gs_byte_compare_exchange = system_mode && !locked && !operand16 &&
+                                         segment == SKR_X64_ADDRESS_GS && secondary == 0xb0;
     const int locked_add_exchange = locked && secondary == 0xc1;
     const int memory_bit_modify = system_mode &&
         ((!locked && (secondary == 0xab || secondary == 0xb3 || secondary == 0xbb)) ||
          (locked && (rex & 8u) && (secondary == 0xab || secondary == 0xb3)));
     const int memory_bit_test = system_mode && !locked && secondary == 0xa3;
+    const int locked_bit_immediate = locked && system_mode && (rex & 8u) && secondary == 0xba;
     const int locked_byte_immediate = locked && opcode == 0x80;
     const int locked_dword_add_immediate = locked && opcode == 0x83 && !(rex & 8u);
+    const int locked_qword_add_immediate = system_mode && locked && opcode == 0x81 && (rex & 8u);
     if (locked && (operand16 || segment != SKR_X64_ADDRESS_FLAT ||
                    (opcode != 0x01 && opcode != 0xff && !locked_compare_exchange && !locked_add_exchange &&
-                    !memory_bit_modify && !locked_byte_immediate && !locked_dword_add_immediate)))
+                    !memory_bit_modify && !locked_bit_immediate &&
+                    !locked_byte_immediate && !locked_dword_add_immediate && !locked_qword_add_immediate)))
         return DECODE_UNSUPPORTED;
     const int cmov = (secondary & 0xf0u) == 0x40u;
     const int setcc = (secondary & 0xf0u) == 0x90u;
@@ -559,7 +568,12 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         ((opcode == 0x22 || opcode == 0x33) && !operand16 && segment == SKR_X64_ADDRESS_FLAT) ||
         ((adc_modrm || sbb_modrm || sub_modrm) && (opcode & 2u));
     const int qword_memory_or = opcode == 0x09 && (rex & 8u);
-    const int register_source_rmw = opcode == 0x01 || opcode == 0x08 || word_memory_alu || qword_memory_or ||
+    /* Linux per-CPU flags use a GS RIP-relative dword OR. */
+    const int gs_dword_or = system_mode && opcode == 0x09 && segment == SKR_X64_ADDRESS_GS &&
+                            !operand16 && !(rex & 8u);
+    const int gs_qword_add = system_mode && opcode == 0x01 && segment == SKR_X64_ADDRESS_GS &&
+                             !locked && !operand16 && (rex & 8u);
+    const int register_source_rmw = opcode == 0x01 || opcode == 0x08 || word_memory_alu || qword_memory_or || gs_dword_or ||
         ((adc_modrm || sbb_modrm || sub_modrm) && !(opcode & 2u));
     const int immediate_group = opcode == 0x80 || opcode == 0x81 || opcode == 0x83;
     const int test_group = opcode == 0xf6 || opcode == 0xf7;
@@ -572,21 +586,24 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const int sign_accumulator_pair = opcode == 0x99;
     const int byte_register_immediate = opcode >= 0xb0 && opcode <= 0xb7;
     const int byte_operand =
-        byte_register_immediate || byte_move || byte_compare || byte_or || opcode == 0x80 || opcode == 0xa8 || opcode == 0xf6 ||
+        gs_byte_compare_exchange || byte_register_immediate || byte_move || byte_compare || byte_or || opcode == 0x80 || opcode == 0xa8 || opcode == 0xf6 ||
         opcode == 0x10 || opcode == 0x12 || opcode == 0x14 ||
         opcode == 0x18 || opcode == 0x1a || opcode == 0x1c ||
         opcode == 0x20 || opcode == 0x22 || opcode == 0x28 || opcode == 0x2a ||
         opcode == 0x30 || opcode == 0x32 || or_al || cmp_al;
     if ((segment != SKR_X64_ADDRESS_FLAT && !move && !compare && !immediate_group &&
          !test_group && !register_destination_alu && !adc_modrm && !sbb_modrm && !sub_modrm && !cmov &&
-         !extend_move && !multiply_immediate && !multiply_register && opcode != 0xff) ||
+         !extend_move && !multiply_immediate && !multiply_register && !gs_dword_or && !gs_qword_add &&
+         !gs_byte_compare_exchange && opcode != 0xff) ||
         (operand16 && !sized_move && !sized_compare && !immediate_group && opcode != 0xf7 &&
          opcode != 0xa9 && !register_destination_alu && !adc_modrm && !sbb_modrm && !sub_modrm && !sbb_accumulator && !adc_accumulator &&
          !cmov && !setcc && !long_nop && !extend_move && !cmp_al && opcode != 0x25 && opcode != 0x3d &&
          !xor_modrm && !bit_test_immediate && !memory_bit_modify && !memory_bit_test && !bit_scan_forward && !bit_scan_reverse &&
          !byte_or && !word_memory_alu && !byte_register_immediate && !extend_accumulator &&
-         !sign_accumulator_pair &&
+         !sign_accumulator_pair && !(byte_swap && (rex & 8u)) &&
          !(opcode == 0x90 && !rex) && opcode != 0xc1 &&
+         !(system_mode && opcode == 0xd1 &&
+           ((rex & 8u) || (segment == SKR_X64_ADDRESS_FLAT && !locked))) &&
          !((multiply_immediate || multiply_register) && (rex & 8u))))
         return DECODE_UNSUPPORTED;
 
@@ -594,7 +611,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     decoded.width = byte_operand ? 8 : rex & 8u ? 64 : operand16 ? 16 : 32;
     unsigned reg_extension = (rex & 4u) << 1;
     unsigned rm_extension = (rex & 1u) << 3;
-    if (locked_compare_exchange || locked_add_exchange || memory_bit_modify || memory_bit_test) {
+    if (locked_compare_exchange || gs_byte_compare_exchange || locked_add_exchange ||
+        memory_bit_modify || memory_bit_test) {
         ++position; /* Two-byte memory opcode. */
         if (position == size) return DECODE_INCOMPLETE;
         const unsigned modrm = code[position++];
@@ -616,7 +634,12 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             decoded.memory_access.is_store = !memory_bit_test;
             decoded.memory_access.is_read_modify_write = !memory_bit_test;
             decoded.memory_access.is_read_only_alu = memory_bit_test;
-            decoded.compare_exchange = locked_compare_exchange;
+            if (gs_byte_compare_exchange) {
+                decoded.memory_access.segment = (uint8_t)segment;
+                decoded.memory_access.is_ram_only = 1;
+                decoded.source_shift = byte_register_shift(&decoded.source, rex);
+            }
+            decoded.compare_exchange = locked_compare_exchange || gs_byte_compare_exchange;
             decoded.add_exchange = locked_add_exchange;
             if (memory_bit_modify || memory_bit_test) {
                 decoded.memory_access.is_bit_string = 1;
@@ -672,6 +695,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         if (position == size) return DECODE_INCOMPLETE;
         const unsigned modrm = code[position++];
         const unsigned extension = (modrm >> 3) & 7u;
+        if (locked && ((modrm >> 6) == 3u || extension != 5u)) return DECODE_UNSUPPORTED;
         if ((modrm >> 6) != 3u) {
             if (!system_mode || extension < 4u)
                 return DECODE_UNSUPPORTED;
@@ -703,6 +727,11 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         decoded.kind = bit_scan_reverse ? X64_BIT_SCAN_REVERSE : X64_BIT_SCAN_FORWARD;
         decoded.destination = ((modrm >> 3) & 7u) | reg_extension;
         decoded.source = (modrm & 7u) | rm_extension;
+    } else if (byte_swap) {
+        /* Opcode-embedded register: REX.B selects the high bank; R/X are ignored. */
+        ++position;
+        decoded.kind = X64_BYTE_SWAP;
+        decoded.destination = (secondary & 7u) | rm_extension;
     } else if (extend_accumulator) {
         decoded.kind = X64_MOV_EXTEND;
         decoded.source_width = decoded.width / 2;
@@ -738,26 +767,46 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         decoded.compare_only = 1;
         decoded.immediate = sign_extend(read_le(code + position, count), count * 8);
         position += count;
-    } else if (opcode == 0xc0) {
+    } else if (opcode == 0xc0 || (system_mode && opcode == 0xd0)) {
         if (position == size) return DECODE_INCOMPLETE;
         const unsigned modrm = code[position++];
         if ((modrm & 0xf8u) != 0xe8u) return DECODE_UNSUPPORTED;
-        if (position == size) return DECODE_INCOMPLETE;
+        if (opcode == 0xc0 && position == size) return DECODE_INCOMPLETE;
         decoded.kind = X64_SHIFT;
         decoded.width = 8;
         decoded.operation = USIR_OP_LSHR;
         decoded.destination = (modrm & 7u) | rm_extension;
         decoded.destination_shift = byte_register_shift(&decoded.destination, rex);
-        decoded.immediate = code[position++] & 31u;
+        decoded.immediate = opcode == 0xd0 ? 1u : code[position++] & 31u;
     } else if (opcode == 0xc1 || opcode == 0xd1 || opcode == 0xd3) {
         if (position == size) return DECODE_INCOMPLETE;
         unsigned modrm = code[position++];
-        const unsigned operation = (modrm & 0xf8u);
+        if ((modrm >> 6) != 3u) {
+            /* Real Linux stop: flat word SAR r/m16,1. Stage RAM before flags/write. */
+            if (!system_mode || opcode != 0xd1 || decoded.width != 16 ||
+                (modrm & 0x38u) != 0x38u || segment != SKR_X64_ADDRESS_FLAT || locked)
+                return DECODE_UNSUPPORTED;
+            if (!decode_memory_address(code, size, &position, modrm, rex,
+                                       instruction_pc, 0, &decoded.memory_access))
+                return DECODE_INCOMPLETE;
+            decoded.kind = X64_MEMORY;
+            decoded.memory_sar_one = 1;
+            decoded.memory_access.width = 2;
+            decoded.memory_access.is_store = 1;
+            decoded.memory_access.is_read_modify_write = 1;
+            decoded.memory_access.is_ram_only = 1;
+            goto complete;
+        }
+        const unsigned operation = modrm & 0xf8u;
         decoded.destination = (modrm & 7u) | rm_extension;
-        if (opcode == 0xc1 && (operation == 0xc0u || operation == 0xc8u)) {
-            if (position == size) return DECODE_INCOMPLETE;
+        if ((opcode == 0xc1 || (system_mode && opcode == 0xd1 && decoded.width == 64)) &&
+            (operation == 0xc0u || operation == 0xc8u)) {
             decoded.kind = operation == 0xc0u ? X64_ROTATE_LEFT_IMMEDIATE : X64_ROTATE_RIGHT_IMMEDIATE;
-            decoded.immediate = code[position++] & (decoded.width == 64 ? 63u : 31u);
+            if (opcode == 0xd1) decoded.immediate = 1;
+            else {
+                if (position == size) return DECODE_INCOMPLETE;
+                decoded.immediate = code[position++] & (decoded.width == 64 ? 63u : 31u);
+            }
             goto complete;
         }
         const int word_shr = system_mode && decoded.width == 16 &&
@@ -782,22 +831,31 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         const int to_memory = (modrm >> 6) != 3u;
         const int byte_memory_or = opcode == 0x80 && group == 1 && to_memory;
         const int byte_and = opcode == 0x80 && group == 4;
-        if (locked_dword_add_immediate && (!to_memory || group != 0)) return DECODE_UNSUPPORTED;
+        if ((locked_dword_add_immediate || locked_qword_add_immediate) &&
+            (!to_memory || group != 0)) return DECODE_UNSUPPORTED;
         if (locked_byte_immediate && !byte_memory_or && !(byte_and && to_memory))
             return DECODE_UNSUPPORTED;
         const int adc = immediate_group && group == 2 &&
             (system_mode || (opcode == 0x83 && decoded.width == 32));
         const int sbb = immediate_group && group == 3;
         const int byte_register_or_xor = opcode == 0x80 && (group == 1 || group == 6) && !to_memory;
-        const int word_register_logical = opcode == 0x81 && (group == 1 || group == 4) &&
-                                          !to_memory && decoded.width == 16;
+        const int word_and_imm8 = system_mode && opcode == 0x83 && group == 4;
+        const int word_register_logical = !to_memory && decoded.width == 16 &&
+            ((opcode == 0x81 && (group == 1 || group == 4)) || word_and_imm8);
         const int byte_memory_sub = opcode == 0x80 && group == 5 && to_memory;
         const int byte_memory_add_or_xor = opcode == 0x80 && (group == 0 || group == 6) && to_memory &&
                                            !operand16 && segment == SKR_X64_ADDRESS_FLAT;
-        const int memory_and = opcode == 0x83 && group == 4 && to_memory && decoded.width >= 32;
-        const int memory_or = opcode == 0x83 && group == 1 && to_memory && decoded.width >= 32;
+        const int dword_and_imm32 = system_mode && opcode == 0x81 && group == 4 && to_memory &&
+                                    decoded.width == 32 && segment == SKR_X64_ADDRESS_FLAT && !locked;
+        const int memory_and = (opcode == 0x83 && group == 4 && to_memory && decoded.width >= 32) ||
+                               dword_and_imm32;
+        const int dword_or_imm32 = system_mode && opcode == 0x81 && group == 1 && to_memory &&
+                                   decoded.width == 32 && segment == SKR_X64_ADDRESS_FLAT && !locked;
+        const int memory_or = (opcode == 0x83 && group == 1 && to_memory && decoded.width >= 32) ||
+                              dword_or_imm32;
         const int rmw_group = adc || sbb || byte_and || byte_memory_sub || byte_memory_or || byte_memory_add_or_xor ||
-                              (opcode == 0x83 && (group == 0 || group == 5)) || memory_and || memory_or;
+                              (opcode == 0x83 && (group == 0 || group == 5)) || locked_qword_add_immediate ||
+                              memory_and || memory_or;
         if (!test_group && (to_memory || operand16 || opcode == 0x80) &&
             group != 7 && !rmw_group && !byte_register_or_xor && !word_register_logical)
             return DECODE_UNSUPPORTED;
@@ -832,6 +890,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             decoded.memory_access.segment = (uint8_t)segment;
             decoded.memory_access.is_store = rmw_group;
             decoded.memory_access.is_read_modify_write = rmw_group;
+            decoded.memory_access.is_ram_only = (uint8_t)(dword_and_imm32 || dword_or_imm32 || locked_qword_add_immediate);
             decoded.memory_access.is_read_only_alu = !rmw_group;
             decoded.alu_uses_immediate = 1;
         } else {
@@ -908,6 +967,15 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         const unsigned reg_shift = byte_operand ? byte_register_shift(&reg, rex) : 0;
         if (sbb_modrm) decoded.integer_flags = X64_FLAGS_SUBTRACT_BORROW;
         if (adc_modrm) decoded.integer_flags = X64_FLAGS_ADD_CARRY;
+        if (gs_dword_or && (modrm & 0xc7u) != 0x05u) return DECODE_UNSUPPORTED;
+        if (gs_qword_add && (modrm & 0xc7u) != 0x05u) {
+            /* Linux also indexes eight-byte GS slots via no-base SIB+disp32. */
+            if ((modrm & 0xc7u) != 0x04u) return DECODE_UNSUPPORTED;
+            if (position == size) return DECODE_INCOMPLETE;
+            const unsigned sib = code[position];
+            const unsigned index = ((sib >> 3) & 7u) | ((rex & 2u) << 2);
+            if ((sib & 0xc7u) != 0xc5u || index == 4u) return DECODE_UNSUPPORTED;
+        }
         if ((modrm & 0xc0u) != 0xc0u) {
             if (cs_padding || (!move && !compare && !register_destination_alu && !register_source_rmw))
                 return DECODE_UNSUPPORTED;
@@ -920,6 +988,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             decoded.memory_access.width = (uint8_t)(decoded.width / 8);
             decoded.memory_access.is_store = !compare && (opcode & 2u) == 0;
             decoded.memory_access.is_read_modify_write = (uint8_t)register_source_rmw;
+            decoded.memory_access.is_ram_only = (uint8_t)(gs_dword_or || gs_qword_add);
             decoded.memory_access.is_read_only_alu = (uint8_t)(compare || register_destination_alu);
             decoded.memory_access.data_register = (uint8_t)reg;
             decoded.memory_access.segment = (uint8_t)segment;
@@ -1157,11 +1226,12 @@ static int lift_extend_move(UsirProgram *program, const DecodedInstruction *inst
 }
 
 static int lift_compare_exchange(UsirProgram *program, UsirValue address,
-                                 UsirValue prior, unsigned width, unsigned source_register) {
+                                 UsirValue prior, unsigned width, unsigned source_register,
+                                 unsigned source_shift) {
     const UsirType operand_type = usir_type_integer(width);
     const UsirType i64 = usir_type_integer(64);
-    const UsirValue accumulator = read_register(program, width, 0);
-    const UsirValue source = read_register(program, width, source_register);
+    const UsirValue accumulator = read_move_register(program, width, 0, 0);
+    const UsirValue source = read_move_register(program, width, source_register, source_shift);
     if (!source || !emit_integer_alu(program, width, USIR_OP_ISUB, X64_FLAGS_ALU,
                                       accumulator, prior))
         return 0;
@@ -1170,6 +1240,14 @@ static int lift_compare_exchange(UsirProgram *program, UsirValue address,
     const UsirValue store[] = {
         address, usir_emit_value(program, USIR_OP_SELECT, operand_type, memory_choice, 3, 0, 0)
     };
+    if (width == 8) {
+        const UsirValue accumulator_choice[] = {matched, accumulator, prior};
+        const UsirValue next = usir_emit_value(program, USIR_OP_SELECT, operand_type,
+                                              accumulator_choice, 3, 0, 0);
+        return store[1] && next &&
+               usir_emit_effect(program, USIR_OP_STORE, store, 2, 0, 0) == USIR_STATUS_OK &&
+               write_move_register(program, 8, 0, 0, next);
+    }
     /* A match preserves all of RAX. Only a mismatch writes EAX or RAX. */
     const UsirValue full_accumulator = width == 64 ? accumulator : read_register(program, 64, 0);
     const UsirValue observed = width == 64 ? prior
@@ -1242,6 +1320,24 @@ static int lift_memory_bit_test(UsirProgram *program, UsirValue address,
     return value && usir_emit_effect(program, USIR_OP_STORE, store, 2, 0, 0) == USIR_STATUS_OK;
 }
 
+static int set_common_flags(UsirProgram *program, unsigned width, UsirValue value,
+                            UsirValue condition);
+
+static int lift_memory_sar_one(UsirProgram *program, UsirValue address, UsirValue prior) {
+    const UsirValue one = constant(program, 16, 1);
+    const UsirValue shifted = binary(program, USIR_OP_ASHR, 16, prior, one);
+    const UsirValue carry = usir_emit_value(program, USIR_OP_EXTRACT_BIT,
+                                            usir_type_integer(1), &prior, 1, 0, 0);
+    if (!shifted || !set_common_flags(program, 16, shifted, 0) ||
+        !set_flag(program, USIR_FLAG_CARRY, carry) ||
+        !set_flag(program, USIR_FLAG_OVERFLOW, constant(program, 1, 0)) ||
+        usir_emit_effect(program, USIR_OP_UNDEFINE_FLAG, NULL, 0, 0,
+                         USIR_FLAG_AUXILIARY) != USIR_STATUS_OK)
+        return 0;
+    const UsirValue store[] = {address, shifted};
+    return usir_emit_effect(program, USIR_OP_STORE, store, 2, 0, 0) == USIR_STATUS_OK;
+}
+
 static int lift_memory(UsirProgram *program, const DecodedInstruction *instruction) {
     const SkrX64MemoryAccess *access = &instruction->memory_access;
     const unsigned width = instruction->width;
@@ -1254,8 +1350,11 @@ static int lift_memory(UsirProgram *program, const DecodedInstruction *instructi
         prior = usir_emit_value(
             program, USIR_OP_LOAD, usir_type_integer(access->width * 8u),
             &address, 1, 0, 0);
+        if (instruction->memory_sar_one)
+            return lift_memory_sar_one(program, address, prior);
         if (instruction->compare_exchange)
-            return lift_compare_exchange(program, address, prior, width, instruction->source);
+            return lift_compare_exchange(program, address, prior, width, instruction->source,
+                                         instruction->source_shift);
         if (access->is_bit_string || instruction->memory_bit_immediate)
             return lift_memory_bit_test(program, address, prior, instruction);
         if (access->load_register_width) return lift_extend_move(program, instruction, prior);
@@ -1810,6 +1909,25 @@ static int lift_register_effect(UsirProgram *program,
     case X64_BIT_SCAN_FORWARD:
     case X64_BIT_SCAN_REVERSE:
         return lift_bit_scan(program, instruction);
+    case X64_BYTE_SWAP: {
+        const unsigned width = instruction->width;
+        const unsigned dest = instruction->destination;
+        const uint64_t masks[] = {UINT64_C(0x00ff00ff00ff00ff),
+                                  UINT64_C(0x0000ffff0000ffff),
+                                  UINT64_C(0x00000000ffffffff)};
+        UsirValue value = read_register(program, width, dest);
+        for (unsigned stage = 0, distance = 8; distance < width; ++stage, distance *= 2) {
+            const uint64_t width_mask = width == 32 ? UINT32_MAX : UINT64_MAX;
+            const UsirValue mask = constant(program, width, masks[stage] & width_mask);
+            const UsirValue count = constant(program, width, distance);
+            const UsirValue low = binary(program, USIR_OP_IAND, width, value, mask);
+            const UsirValue high = binary(program, USIR_OP_LSHR, width, value, count);
+            value = binary(program, USIR_OP_IOR, width,
+                           binary(program, USIR_OP_SHL, width, low, count),
+                           binary(program, USIR_OP_IAND, width, high, mask));
+        }
+        return set_register(program, dest, value);
+    }
     case X64_SIGN_ACCUMULATOR_PAIR: {
         const unsigned width = instruction->width;
         UsirValue source = read_move_register(program, width, 0, 0);

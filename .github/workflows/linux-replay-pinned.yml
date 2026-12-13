@@ -1,0 +1,71 @@
+name: Pinned Ubuntu direct-kernel diagnostic
+on:
+  pull_request:
+    paths:
+      - .github/workflows/linux-replay-pinned.yml
+      - Makefile
+      - tools/linux/**
+      - tests/linux_replay_cli.py
+      - include/skrillex/**
+      - source/**
+permissions:
+  contents: read
+jobs:
+  ubuntu-exact-replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and verify the synthetic contract
+        run: make -j2 check-linux-replay
+      - name: Verify and stage the historical Ubuntu fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/pinned-linux
+          cd build/pinned-linux
+          export LC_ALL=C
+          pkg=linux-image-6.8.0-151-generic_6.8.0-151.151_amd64.deb
+          curl --fail --silent --show-error --retry 2 --max-time 120 \
+            --output "$pkg" "https://archive.ubuntu.com/ubuntu/pool/main/l/linux-signed/$pkg"
+          printf '%s  %s\n' '0100b9df02a44fd4038bf4f0b98e3f8699bfb6c398d8eeac3c607af34f96a2f8' "$pkg" | sha256sum --strict --check
+          dpkg-deb -x "$pkg" extracted
+          cp extracted/boot/vmlinuz-6.8.0-151-generic bzImage
+          python3 -B ../../tools/linux/make_smoke_initramfs.py initramfs.gz
+          printf '%s\n' \
+            'fc6f2a37b8dafff46ac1ff66361503b1f6eeab0e2df680447299235b7d6453be  bzImage' \
+            'b16de6eb52651e62bd363383c1e5f6d7bc33f9386ee83050fe31d886b6eec85d  initramfs.gz' | sha256sum --strict --check
+          git rev-parse HEAD | tee source-sha.txt
+          sha256sum "$pkg" bzImage initramfs.gz > SHA256SUMS
+      - name: Observe the bounded direct-kernel diagnostic
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd build/pinned-linux
+          status=0
+          timeout --kill-after=15s 1200s ../linux-replay bzImage initramfs.gz 512 1500000000 reference > serial.log 2> stop.log || status=$?
+          printf 'exit=%s\n' "$status" | tee result.txt
+          cat stop.log
+          tail -c 16384 serial.log
+          if tr -d '\r' < serial.log | grep -Fx 'SKRILLEX_INIT_OK' >/dev/null; then
+            printf '%s\n' 'LINUX_INIT_MARKER=observed' | tee -a result.txt
+          else
+            printf '%s\n' 'LINUX_INIT_MARKER=not_observed' | tee -a result.txt
+          fi
+          case "$status" in
+            3) grep -q '^stop=' stop.log ;;
+            124) printf '%s\n' 'RUNNER_STATUS=timeout' | tee -a result.txt ;;
+            *) exit 1 ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pinned-ubuntu-direct-kernel-diagnostic
+          path: |
+            build/pinned-linux/source-sha.txt
+            build/pinned-linux/SHA256SUMS
+            build/pinned-linux/serial.log
+            build/pinned-linux/stop.log
+            build/pinned-linux/result.txt
