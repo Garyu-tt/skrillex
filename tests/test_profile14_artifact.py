@@ -138,5 +138,39 @@ class Profile14CompressionTests(unittest.TestCase):
                 self.assertNotIn("Traceback", result.stderr)
 
 
+    def test_unknown_compression_method(self):
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            original, names = fixture(method)
+            control = self.run_cli(original)
+            self.assertEqual(control.returncode, 0, control.stderr)
+            self.assertEqual(control.stderr, "")
+            # fixture emits a single-disk non-ZIP64 archive without a comment.
+            self.assertEqual(original[-22:-18], b"PK\x05\x06")
+            central = struct.unpack_from("<I", original, len(original) - 6)[0]
+            for name in names:
+                with self.subTest(method=method, name=name):
+                    data = bytearray(original)
+                    self.assertEqual(data[central:central + 4], b"PK\x01\x02")
+                    name_size, extra_size, comment_size = struct.unpack_from("<HHH", data, central + 28)
+                    self.assertEqual(data[central + 46:central + 46 + name_size], name.encode("ascii"))
+                    local = struct.unpack_from("<I", data, central + 42)[0]
+                    self.assertEqual(data[local:local + 4], b"PK\x03\x04")
+                    self.assertEqual(struct.unpack_from("<H", data, local + 8)[0], method)
+                    self.assertEqual(struct.unpack_from("<H", data, central + 10)[0], method)
+                    # Keep the headers consistent; the method itself is unsupported.
+                    struct.pack_into("<H", data, local + 8, 0xffff)
+                    struct.pack_into("<H", data, central + 10, 0xffff)
+                    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                        self.assertEqual(archive.getinfo(name).compress_type, 0xffff)
+                        with self.assertRaises(NotImplementedError):
+                            archive.read(name)
+                    result = self.run_cli(data)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn("Profile 14 artifact refused:", result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
+                    central += 46 + name_size + extra_size + comment_size
+
+
 if __name__ == "__main__":
     unittest.main()
