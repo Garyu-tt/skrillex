@@ -808,6 +808,23 @@ class Profile14CompressionTests(unittest.TestCase):
                 result = self.run_cli(unsigned)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stderr, "")
+                with zipfile.ZipFile(io.BytesIO(unsigned)) as archive:
+                    for item in archive.infolist():
+                        nl, el = struct.unpack_from("<HH", unsigned, item.header_offset + 26)
+                        start = item.header_offset + 30 + nl + el + item.compress_size
+                        width = 8 if force_zip64 else 4
+                        for offset in (start, start + 4, start + 4 + width):
+                            with self.subTest(method=method, zip64=force_zip64,
+                                              name=item.filename, unsigned_offset=offset):
+                                damaged = bytearray(unsigned)
+                                damaged[offset] ^= 1
+                                with zipfile.ZipFile(io.BytesIO(damaged)) as read:
+                                    self.assertEqual(read.read(item.filename), files[item.filename])
+                                result = self.run_cli(damaged)
+                                self.assertEqual(result.returncode, 2, result.stderr)
+                                self.assertEqual(result.stdout, "")
+                                self.assertIn("ZIP data descriptor mismatch", result.stderr)
+                                self.assertNotIn("Traceback", result.stderr)
 
 
     def test_reject_inconsistent_end_record_comment_length(self):
