@@ -214,6 +214,10 @@ SHA-256
 `70cfe0f3896bd819ea04165d2196bbe4f6db4b926559a72d920ac00c20a1511f`.
 The current diagnostic image has SHA-256
 `f14742d0fb014d0a3486f9ed3d4cf4c3136b5c98a6f9d579dc34e2207a52ecb6`.
+Those are the exact qualified deployment artifacts. Raw ELF bytes remain
+compiler-version-dependent, so generic CI verifies each generated receipt and
+the semantic host/AArch64 parity contract; Exoboot accepts only the separately
+pinned deployment digest.
 
 The diagnostic entry clears mailbox words 87 through 95 before setting up the
 exception vectors and stack. Word 87 remains reserved zero; words 88 through
