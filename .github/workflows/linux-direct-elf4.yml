@@ -50,7 +50,7 @@ jobs:
       - name: Install AArch64 build and user-emulation tools
         run: |
           apt-get update
-          apt-get install --no-install-recommends \
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             binutils-aarch64-linux-gnu gcc-aarch64-linux-gnu \
             libc6-dev-arm64-cross qemu-user
           test "$(aarch64-linux-gnu-gcc -dumpfullversion | cut -d. -f1)" = 15
