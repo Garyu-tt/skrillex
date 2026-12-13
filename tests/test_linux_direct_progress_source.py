@@ -94,5 +94,50 @@ class LinuxDirectProgressSourceTest(unittest.TestCase):
                         self.assertEqual(definitions, expected)
 
 
+    def test_unknown_build_variant_has_no_side_effects(self):
+        script = ROOT / "tools/exoboot/build_linux_direct_runtime.sh"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            probe = root / "compiler-probe"
+            marker = root / "compiler-called"
+            probe.write_text('#!/bin/sh\n: > "$PROBE_MARKER"\nexit 73\n')
+            probe.chmod(0o755)
+            env = dict(os.environ, CC=str(probe), PROBE_MARKER=str(marker))
+            for variant in ("invalid", "Progress", "--help", "standard progress"):
+                with self.subTest(variant=variant):
+                    out = root / "absent" / "out"
+                    result = subprocess.run(
+                        ["sh", str(script), str(out), variant], env=env,
+                        text=True, capture_output=True, timeout=10)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn("unknown linux-direct runtime variant: " + variant,
+                                  result.stderr)
+                    self.assertFalse(out.parent.exists())
+                    self.assertFalse(marker.exists())
+            out = root / "existing"
+            out.mkdir()
+            sentinel = out / "linux-direct-elf4.bin"
+            sentinel.write_bytes(b"existing artifact")
+            result = subprocess.run(
+                ["sh", str(script), str(out), "invalid"], env=env,
+                text=True, capture_output=True, timeout=10)
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertEqual(sentinel.read_bytes(), b"existing artifact")
+            self.assertEqual(list(out.iterdir()), [sentinel])
+            self.assertFalse(marker.exists())
+            for variant in (None, "standard", "progress"):
+                with self.subTest(variant=variant):
+                    out = root / (variant or "default")
+                    cmd = ["sh", str(script), str(out)]
+                    if variant is not None:
+                        cmd.append(variant)
+                    result = subprocess.run(cmd, env=env, text=True,
+                                            capture_output=True, timeout=10)
+                    self.assertEqual(result.returncode, 73, result.stderr)
+                    self.assertTrue(out.is_dir())
+                    self.assertTrue(marker.is_file())
+                    marker.unlink()
+
+
 if __name__ == "__main__":
     unittest.main()
