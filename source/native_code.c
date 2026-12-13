@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-#if defined(__aarch64__) && defined(__linux__) && !defined(_GNU_SOURCE)
+#if defined(__aarch64__) && defined(__linux__) && \
+    !defined(SKR_NATIVE_CODE_BARE_METAL) && !defined(_GNU_SOURCE)
 #define _GNU_SOURCE
 #endif
 
@@ -7,7 +8,9 @@
 
 #include <string.h>
 
-#if defined(__SWITCH__) || (defined(__aarch64__) && defined(__linux__))
+#if defined(SKR_NATIVE_CODE_BARE_METAL)
+#define SKR_NATIVE_CODE_HOSTED 0
+#elif defined(__SWITCH__) || (defined(__aarch64__) && defined(__linux__))
 #define SKR_NATIVE_CODE_HOSTED 1
 #include <errno.h>
 #include <stdlib.h>
@@ -15,7 +18,17 @@
 #define SKR_NATIVE_CODE_HOSTED 0
 #endif
 
-#if defined(__SWITCH__)
+#if defined(SKR_NATIVE_CODE_BARE_METAL)
+#if !defined(__aarch64__) && !defined(SKR_NATIVE_CODE_BARE_METAL_TEST)
+#error SKR_NATIVE_CODE_BARE_METAL requires an AArch64 target
+#endif
+#ifndef SKR_NATIVE_CODE_BARE_METAL_BASE
+#error SKR_NATIVE_CODE_BARE_METAL_BASE is required
+#endif
+#ifndef SKR_NATIVE_CODE_BARE_METAL_BYTES
+#error SKR_NATIVE_CODE_BARE_METAL_BYTES is required
+#endif
+#elif defined(__SWITCH__)
 #include <switch/kernel/jit.h>
 #include <switch/result.h>
 #elif defined(__aarch64__) && defined(__linux__)
@@ -49,7 +62,9 @@ static SkrNativeCodeStatus fail_result(SkrNativeCodeResult *result,
 }
 
 SkrNativeCodeCapability skr_native_code_capability(void) {
-#if defined(__SWITCH__)
+#if defined(SKR_NATIVE_CODE_BARE_METAL)
+    return SKR_NATIVE_CODE_CAPABILITY_BARE_METAL_AARCH64_IN_PLACE;
+#elif defined(__SWITCH__)
     return SKR_NATIVE_CODE_CAPABILITY_SWITCH_LIBNX_JIT;
 #elif defined(__aarch64__) && defined(__linux__)
     return SKR_NATIVE_CODE_CAPABILITY_LINUX_AARCH64_MPROTECT;
@@ -58,7 +73,64 @@ SkrNativeCodeCapability skr_native_code_capability(void) {
 #endif
 }
 
-#if defined(__aarch64__) && defined(__linux__) && !defined(__SWITCH__)
+#if defined(SKR_NATIVE_CODE_BARE_METAL)
+static int bare_metal_span_valid(const uint8_t *code, size_t code_size) {
+    const uintptr_t arena_start =
+        (uintptr_t)(SKR_NATIVE_CODE_BARE_METAL_BASE);
+    const size_t arena_size = (size_t)(SKR_NATIVE_CODE_BARE_METAL_BYTES);
+    const uintptr_t address = (uintptr_t)code;
+    return arena_size && code_size && arena_size <= UINTPTR_MAX &&
+           arena_start <= UINTPTR_MAX - arena_size &&
+           address >= arena_start && !(address & 3u) &&
+           code_size <= arena_size &&
+           address - arena_start <= arena_size - code_size;
+}
+
+#if defined(SKR_NATIVE_CODE_BARE_METAL_TEST)
+#ifndef SKR_NATIVE_CODE_BARE_METAL_TEST_SYNC
+#error SKR_NATIVE_CODE_BARE_METAL_TEST_SYNC is required by the test backend
+#endif
+#define SKR_NATIVE_CODE_BARE_METAL_SYNC(code, code_size) \
+    SKR_NATIVE_CODE_BARE_METAL_TEST_SYNC((code), (code_size))
+#else
+static void bare_metal_sync_code(const uint8_t *code, size_t code_size) {
+    uint64_t ctr;
+    __asm__ volatile("mrs %0, ctr_el0" : "=r"(ctr));
+    const uintptr_t start = (uintptr_t)code;
+    const uintptr_t end = start + code_size;
+    const size_t dline = (size_t)4u << ((ctr >> 16) & 15u);
+    const size_t iline = (size_t)4u << (ctr & 15u);
+    uintptr_t cursor = start & ~(uintptr_t)(dline - 1u);
+    for (;;) {
+        __asm__ volatile("dc cvau, %0" : : "r"(cursor) : "memory");
+        if (end - cursor <= dline) break;
+        cursor += dline;
+    }
+    __asm__ volatile("dsb sy" : : : "memory");
+    cursor = start & ~(uintptr_t)(iline - 1u);
+    for (;;) {
+        __asm__ volatile("ic ivau, %0" : : "r"(cursor) : "memory");
+        if (end - cursor <= iline) break;
+        cursor += iline;
+    }
+    __asm__ volatile("dsb sy\n\tisb" : : : "memory");
+}
+#define SKR_NATIVE_CODE_BARE_METAL_SYNC(code, code_size) \
+    bare_metal_sync_code((code), (code_size))
+#endif
+
+static SkrNativeCodeStatus open_code(const uint8_t *code, size_t code_size,
+                                     SkrNativeCode *prepared,
+                                     SkrNativeCodeResult *result) {
+    if (!bare_metal_span_valid(code, code_size))
+        return fail_result(result, SKR_NATIVE_CODE_PROTECTION_FAILED, 0);
+    SKR_NATIVE_CODE_BARE_METAL_SYNC(code, code_size);
+    prepared->executable = (void *)(uintptr_t)code;
+    prepared->allocation_size = code_size;
+    result->allocation_size = code_size;
+    return SKR_NATIVE_CODE_OK;
+}
+#elif defined(__aarch64__) && defined(__linux__) && !defined(__SWITCH__)
 static SkrNativeCodeStatus open_code(const uint8_t *code, size_t code_size,
                                      SkrNativeCode *prepared,
                                      SkrNativeCodeResult *result) {
@@ -146,7 +218,8 @@ static SkrNativeCodeStatus open_code(const uint8_t *code, size_t code_size,
 static SkrNativeCodeStatus invoke_code(const SkrNativeCode *prepared,
                                        UsirMachine *machine,
                                        SkrNativeCodeResult *result) {
-#if defined(__SWITCH__) || (defined(__aarch64__) && defined(__linux__))
+#if defined(SKR_NATIVE_CODE_BARE_METAL) || defined(__SWITCH__) || \
+    (defined(__aarch64__) && defined(__linux__))
     SkrNativeMachineFunction function;
     _Static_assert(sizeof function == sizeof prepared->executable,
                    "function and object pointers must have equal size");
@@ -174,7 +247,8 @@ static SkrNativeCodeStatus close_code(SkrNativeCode *prepared,
     Result rc = jitClose(&prepared->jit);
     if (R_FAILED(rc))
         return fail_result(result, SKR_NATIVE_CODE_CLEANUP_FAILED, (uint64_t)rc);
-#elif defined(__aarch64__) && defined(__linux__)
+#elif defined(__aarch64__) && defined(__linux__) && \
+    !defined(SKR_NATIVE_CODE_BARE_METAL)
     if (munmap(prepared->executable, prepared->allocation_size) != 0)
         return fail_result(result, SKR_NATIVE_CODE_CLEANUP_FAILED, (uint64_t)errno);
 #endif
@@ -285,6 +359,8 @@ const char *skr_native_code_capability_name(
         return "linux_aarch64_mprotect";
     case SKR_NATIVE_CODE_CAPABILITY_SWITCH_LIBNX_JIT:
         return "switch_libnx_jit";
+    case SKR_NATIVE_CODE_CAPABILITY_BARE_METAL_AARCH64_IN_PLACE:
+        return "bare_metal_aarch64_in_place";
     default: return "unknown";
     }
 }
