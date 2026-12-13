@@ -120,10 +120,14 @@ def inventory():
     records = []
     for name in closure():
         path = regular_dependency(name)
-        tracked = subprocess.check_output(["git", "--literal-pathspecs", "ls-files", "-z", "--", name],
+        tracked = subprocess.check_output(["git", "--literal-pathspecs", "ls-files", "--stage", "-z", "--", name],
                                           env=git_environment())
-        if os.fsencode(name) not in tracked.split(b"\0"):
+        stages = [meta.split()[2] for entry in tracked.split(b"\0")[:-1]
+                  for meta, _, pathname in [entry.partition(b"\t")] if pathname == os.fsencode(name)]
+        if not stages:
             raise ValueError("dependency not tracked as an exact path " + name)
+        if stages != [b"0"]:
+            raise ValueError("unmerged dependency in Git index: " + name)
         data = path.read_bytes()
         lines = data.decode("utf-8", "replace").splitlines()
         # Match actual comment headers rather than source string literals.
