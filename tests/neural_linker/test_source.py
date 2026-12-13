@@ -240,6 +240,58 @@ class SourceBoundaryTests(unittest.TestCase):
                         parse_graph(graph(bad))
             self.assertEqual(parse_graph(graph(value)).as_json(), graph(value))
 
+    def test_graph_containers_require_exact_builtin_types(self):
+        class PlainDict(dict):
+            pass
+        class PlainList(list):
+            pass
+        class ThrowDict(dict):
+            def __iter__(self):
+                raise AssertionError("graph dictionary iteration invoked")
+            def __getitem__(self, key):
+                raise AssertionError("graph dictionary lookup invoked")
+        class ThrowList(list):
+            def __iter__(self):
+                raise AssertionError("graph list iteration invoked")
+            def __len__(self):
+                raise AssertionError("graph list length invoked")
+            def __getitem__(self, key):
+                raise AssertionError("graph list lookup invoked")
+        def graph():
+            return {"format": GRAPH_FORMAT, "inputs": ["x"],
+                    "nodes": [["INPUT", "x"]], "output": 0}
+        for cls in (PlainDict, ThrowDict):
+            with self.subTest(container=cls):
+                with self.assertRaisesRegex(RewriteError, "graph must be a built-in dict"):
+                    parse_graph(cls(graph()))
+        for cls in (PlainList, ThrowList):
+            for field, diagnostic in (("inputs", "graph inputs must contain"),
+                                      ("nodes", "graph must contain"),
+                                      ("node", "node 0 must be an opcode")):
+                raw = graph()
+                if field == "node":
+                    raw["nodes"][0] = cls(raw["nodes"][0])
+                else:
+                    raw[field] = cls(raw[field])
+                with self.subTest(container=cls, field=field):
+                    with self.assertRaisesRegex(RewriteError, diagnostic):
+                        parse_graph(raw)
+        self.assertEqual(parse_graph(graph()).as_json(), graph())
+        constant = {"format": GRAPH_FORMAT, "inputs": [],
+                    "nodes": [["CONST", "zero"]], "output": 0}
+        self.assertEqual(parse_graph(constant).as_json(), constant)
+        # Index access and iteration must not disagree during snapshotting.
+        class FlipList(list):
+            reads = 0
+            def __iter__(self):
+                self.reads += 1
+                return iter(["INPUT", "missing"])
+        raw = graph()
+        raw["nodes"][0] = FlipList(raw["nodes"][0])
+        with self.assertRaisesRegex(RewriteError, "node 0 must be an opcode"):
+            parse_graph(raw)
+        self.assertEqual(raw["nodes"][0].reads, 0)
+
     def test_next_pc_must_remain_representable(self):
         maximum = (1 << 64) - 1
         last_valid_pc = maximum - len(ABSORPTION)
