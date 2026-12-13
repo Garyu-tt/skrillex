@@ -1021,5 +1021,47 @@ class Profile14CompressionTests(unittest.TestCase):
                                              "Profile 14 artifact refused: duplicate local ZIP64 extra field")
 
 
+    def test_duplicate_unknown_extra_fields_remain_accepted(self):
+        from unittest.mock import patch
+
+        class Unseekable(io.BytesIO):
+            def seek(self, *args):
+                raise io.UnsupportedOperation("streaming fixture")
+
+        original, names = fixture(zipfile.ZIP_STORED)
+        with zipfile.ZipFile(io.BytesIO(original)) as archive:
+            files = {name: archive.read(name) for name in names}
+        extra = (struct.pack("<HH", 0xcafe, 0)
+                 + struct.pack("<HH", 0xbeef, 3) + b"abc"
+                 + struct.pack("<HH", 0xcafe, 4) + b"PK\x03\x04")
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            for streaming in (False, True):
+                for use_zip64 in (False, True):
+                    out = Unseekable() if streaming else io.BytesIO()
+                    with patch.object(zipfile, "ZIP64_LIMIT", 1 if use_zip64 else zipfile.ZIP64_LIMIT):
+                        with zipfile.ZipFile(out, "w") as archive:
+                            for name, data in files.items():
+                                info = zipfile.ZipInfo(name)
+                                info.compress_type = method
+                                info.extra = extra
+                                archive.writestr(info, data)
+                    for prefix in (b"", b"prefix"):
+                        with self.subTest(method=method, streaming=streaming, zip64=use_zip64, prefix=prefix):
+                            raw = prefix + out.getvalue()
+                            with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                                for item in archive.infolist():
+                                    self.assertEqual(bool(item.flag_bits & 8), streaming)
+                                    self.assertIn(extra, item.extra)
+                                    offset = item.header_offset
+                                    nlen, elen = struct.unpack_from("<HH", raw, offset + 26)
+                                    start = offset + 30 + nlen
+                                    self.assertIn(extra, raw[start:start + elen])
+                                    self.assertEqual(archive.read(item.filename), files[item.filename])
+                            result = self.run_cli(raw)
+                            self.assertEqual(result.returncode, 0, result.stderr)
+                            self.assertEqual(result.stderr, "")
+                            self.assertIn("pinned_kernel_replay=not-run-kernel-unavailable", result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
