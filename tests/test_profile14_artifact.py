@@ -639,17 +639,18 @@ class Profile14CompressionTests(unittest.TestCase):
                                 fields = ((item.header_offset + 18, item.compress_size),
                                           (item.header_offset + 22, item.file_size))
                             for offset, size in fields:
-                                with self.subTest(method=method, force_zip64=force_zip64,
-                                                  member=item.filename, offset=offset):
-                                    damaged = bytearray(raw)
-                                    struct.pack_into("<Q" if force_zip64 else "<I", damaged, offset, size ^ 1)
-                                    with zipfile.ZipFile(io.BytesIO(damaged)) as read:
-                                        self.assertEqual(read.read(item.filename), files[item.filename])
-                                    result = self.run_cli(damaged)
-                                    self.assertEqual(result.returncode, 2, result.stderr)
-                                    self.assertEqual(result.stdout, "")
-                                    self.assertIn("ZIP local size mismatch", result.stderr)
-                                    self.assertNotIn("Traceback", result.stderr)
+                                for mask in (1, 1 << (63 if force_zip64 else 31)):
+                                    with self.subTest(method=method, force_zip64=force_zip64,
+                                                      member=item.filename, offset=offset, mask=mask):
+                                        damaged = bytearray(raw)
+                                        struct.pack_into("<Q" if force_zip64 else "<I", damaged, offset, size ^ mask)
+                                        with zipfile.ZipFile(io.BytesIO(damaged)) as read:
+                                            self.assertEqual(read.read(item.filename), files[item.filename])
+                                        result = self.run_cli(damaged)
+                                        self.assertEqual(result.returncode, 2, result.stderr)
+                                        self.assertEqual(result.stdout, "")
+                                        self.assertIn("ZIP local size mismatch", result.stderr)
+                                        self.assertNotIn("Traceback", result.stderr)
 
 
     def test_reject_malformed_local_zip64_extra_fields(self):
