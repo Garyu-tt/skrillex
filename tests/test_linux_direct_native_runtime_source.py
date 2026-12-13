@@ -163,5 +163,41 @@ class LinuxDirectNativeRuntimeSourceTest(unittest.TestCase):
                         self.assertFalse(any("unexpected-" in flag for flag in flags))
 
 
+
+    def test_native_source_paths_survive_whitespace_and_glob_characters(self):
+        import os
+        import shutil
+        import subprocess
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            compiler = directory / "fake-cc"
+            compiler.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\nexit 99\n')
+            compiler.chmod(0o700)
+            for name in ("plain", "checkout with spaces", "checkout [literal]"):
+                root = directory / name
+                script = root / "tools/exoboot/build_linux_direct_runtime.sh"
+                script.parent.mkdir(parents=True)
+                shutil.copyfile(ROOT / "tools/exoboot/build_linux_direct_runtime.sh", script)
+                env = {**os.environ, "CC": str(compiler), "CPPFLAGS": "",
+                       "native_emit_source": "unexpected-emitter.c",
+                       "native_code_source": "unexpected-native.c"}
+                for variant in ("standard", "progress", "cache-mmu",
+                                "cache-native", "cache-native-fixed"):
+                    with self.subTest(name=name, variant=variant):
+                        result = subprocess.run(
+                            ["sh", str(script), str(directory / "out"), variant],
+                            env=env, capture_output=True, text=True, check=False,
+                        )
+                        self.assertEqual(result.returncode, 99, result.stderr)
+                        native = variant in ("cache-native", "cache-native-fixed")
+                        flags = result.stdout.splitlines()
+                        for source in ("aarch64_emit.c", "native_code.c"):
+                            self.assertEqual(flags.count(str(root / "source" / source)),
+                                             int(native), flags)
+                        self.assertFalse(any("unexpected-" in flag for flag in flags))
+
+
 if __name__ == "__main__":
     unittest.main()
