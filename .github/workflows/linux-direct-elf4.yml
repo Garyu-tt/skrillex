@@ -19,6 +19,7 @@ on:
       - 'tests/linux_direct_native_report_regression.c'
       - 'tests/test_linux_direct_native_runtime_source.py'
       - 'tests/test_pinned_initramfs.py'
+      - 'tests/test_native_replay_publication.py'
       - 'tests/x64_native_borrowed_config.h'
       - 'tests/x64_paged_regression.c'
       - 'tools/exoboot/**'
@@ -42,6 +43,7 @@ on:
       - 'tests/linux_direct_native_report_regression.c'
       - 'tests/test_linux_direct_native_runtime_source.py'
       - 'tests/test_pinned_initramfs.py'
+      - 'tests/test_native_replay_publication.py'
       - 'tests/x64_native_borrowed_config.h'
       - 'tests/x64_paged_regression.c'
       - 'tools/exoboot/**'
@@ -166,7 +168,8 @@ jobs:
           python3 -m unittest tests.test_linux_direct_progress_source \
             tests.test_linux_direct_cache_mmu_source \
             tests.test_linux_direct_native_runtime_source \
-            tests.test_pinned_initramfs
+            tests.test_pinned_initramfs \
+            tests.test_native_replay_publication
 
       - name: Run the pinned replay when the exact kernel is provisioned
         shell: bash
