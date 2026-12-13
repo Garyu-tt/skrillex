@@ -128,7 +128,8 @@ jobs:
           grep -Fx "image-sha256 $native_sha" \
             build/linux-direct-runtime-native-v4/SHA256SUMS.linux-direct-elf4-native-v4.txt
           for candidate in "$elf" "$progress_elf" "$cache_elf" "$native_elf"; do
-            test -z "$(aarch64-linux-gnu-nm -u "$candidate")"
+            undefined_symbols=$(aarch64-linux-gnu-nm -u "$candidate")
+            test -z "$undefined_symbols"
             ! aarch64-linux-gnu-nm -a "$candidate" |
               grep -Eq '[[:space:]](malloc|calloc|realloc|free|printf|fprintf|abort|skr_native_code_prepare_machine|skr_native_code_execute_prepared_machine|skr_native_code_release|skr_usir_fold_constants|skr_usir_eliminate_dead_values)$'
             ! aarch64-linux-gnu-readelf -rW "$candidate" |
@@ -194,9 +195,11 @@ jobs:
             echo 'Exact pinned WSL kernel was not provisioned; replay intentionally skipped.'
             exit 0
           fi
-          test "$(sha256sum "$PINNED_KERNEL" | awk '{print $1}')" = "$expected"
+          kernel_sha=$(sha256sum < "$PINNED_KERNEL" | awk '{print $1}')
+          test "$kernel_sha" = "$expected"
           python3 tools/linux/make_smoke_initramfs.py build/linux-smoke-initramfs.cpio --pinned-profile14
-          test "$(sha256sum build/linux-smoke-initramfs.cpio | awk '{print $1}')" = \
+          initramfs_sha=$(sha256sum < build/linux-smoke-initramfs.cpio | awk '{print $1}')
+          test "$initramfs_sha" = \
             1d4f46893301bd15c214524dab0e44c33d79cf549bc0bb14711ab2224b548d40
           make -j2 build/linux-direct-elf4 build/aarch64/linux-direct-elf4 \
             build/linux-direct-elf4-progress \
@@ -212,7 +215,8 @@ jobs:
           cmp build/linux-direct-host-report.bin build/linux-direct-aarch64-report.bin
           cmp build/linux-direct-host-report.bin build/linux-direct-progress-report.bin
           cmp build/linux-direct-host-report.bin build/linux-direct-progress-aarch64-report.bin
-          test "$(sha256sum build/linux-direct-host-report.bin | awk '{print $1}')" = \
+          report_sha=$(sha256sum < build/linux-direct-host-report.bin | awk '{print $1}')
+          test "$report_sha" = \
             b79d00cf54e0c33199fae9585de0c711af7f41ddc08dafcc931a8fe61b23e64f
           sh tests/check_linux_direct_native_replay.sh \
             "$PINNED_KERNEL" build/linux-smoke-initramfs.cpio \
