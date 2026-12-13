@@ -12,8 +12,7 @@ readelf=${READELF:-aarch64-linux-gnu-readelf}
 mkdir -p "$out"
 
 image=linux-direct-elf4
-# Internal mode state must not inherit an exported shell variable.
-fixed_cache_define=
+fixed_cache_define=""
 case "$variant" in
     standard) ;;
     progress)
