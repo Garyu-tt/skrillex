@@ -162,6 +162,63 @@ class CliTests(unittest.TestCase):
             self.assertIn("SKR_NEURAL_NODE_IAND", header.read_text(encoding="utf-8"))
             self.assertEqual(checkpoint.read_bytes(), original)
 
+    def test_export_refuses_checkpoint_symlink_aliases(self):
+        for redirected in (False, True):
+            with self.subTest(redirected=redirected), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                store = root / "knowledge.json"
+                original = COMMITTED.read_bytes()
+                store.write_bytes(original)
+                checkpoints = store_checkpoint_directory(store)
+                real = root / "recovery" if redirected else checkpoints
+                real.mkdir()
+                checkpoint = real / (read_store(store)["integrity"] + ".json")
+                checkpoint.write_bytes(original)
+                outside = root / "outside.h"
+                outside.write_bytes(b"outside")
+                alias = root / "alias"
+                leaf = root / "leaf.h"
+                outbound = real / "outbound.h"
+                try:
+                    if redirected:
+                        checkpoints.symlink_to(real, target_is_directory=True)
+                    alias.symlink_to(checkpoints, target_is_directory=True)
+                    leaf.symlink_to(checkpoint)
+                    outbound.symlink_to(outside)
+                except (OSError, NotImplementedError) as error:
+                    self.skipTest(f"symlinks unavailable: {error}")
+                before = sorted(item.name for item in real.iterdir())
+                for output in (alias, alias / checkpoint.name,
+                               alias / "new" / "header.h", leaf,
+                               checkpoints / outbound.name, real / outbound.name):
+                    with self.subTest(output=output):
+                        stdout, stderr = StringIO(), StringIO()
+                        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                            with self.assertRaises(SystemExit) as refusal:
+                                main(["export-c", "--store", str(store),
+                                      "--task", str(TASK), "--out", str(output)])
+                        self.assertEqual(refusal.exception.code, 1)
+                        self.assertEqual(stdout.getvalue(), "")
+                        self.assertIn("generated C output targets the knowledge checkpoint directory",
+                                      stderr.getvalue())
+                        self.assertEqual(sorted(item.name for item in real.iterdir()), before)
+                        self.assertEqual(checkpoint.read_bytes(), original)
+                        self.assertEqual(store.read_bytes(), original)
+                        self.assertEqual(outside.read_bytes(), b"outside")
+                        self.assertTrue(alias.is_symlink())
+                        self.assertTrue(leaf.is_symlink())
+                        self.assertTrue(outbound.is_symlink())
+                        if redirected:
+                            self.assertTrue(checkpoints.is_symlink())
+                for output in (root / "generated.h",
+                               root / (checkpoints.name + "-other") / "generated.h"):
+                    self.invoke(["export-c", "--store", str(store),
+                                 "--task", str(TASK), "--out", str(output)])
+                    self.assertIn("SKR_NEURAL_NODE_IAND", output.read_text(encoding="utf-8"))
+                self.assertEqual(checkpoint.read_bytes(), original)
+                self.assertEqual(store.read_bytes(), original)
+                self.assertEqual(outside.read_bytes(), b"outside")
+
     def test_export_alias_guard_rejects_hardlink(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
