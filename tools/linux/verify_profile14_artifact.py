@@ -9,6 +9,10 @@ import sys
 import zipfile
 import zlib
 from pathlib import Path
+try:
+    import bz2
+except ImportError:
+    bz2 = None
 
 try:
     from lzma import LZMAError
@@ -165,6 +169,30 @@ def check_deflate_stream(stream, item):
     require(count == item.file_size, "ZIP decoded size mismatch")
 
 
+def check_bzip2_stream(stream, item):
+    # Like DEFLATE, ZipExtFile can authenticate only a declared prefix.
+    require(bz2 is not None, "BZIP2 support unavailable")
+    stream.seek(item.header_offset + 26)
+    name_length, extra_length = struct.unpack("<HH", stream.read(4))
+    stream.seek(name_length + extra_length, 1)
+    remaining = item.compress_size
+    decoder = bz2.BZ2Decompressor()
+    count = 0
+    while not decoder.eof:
+        if decoder.needs_input:
+            require(remaining, "incomplete ZIP BZIP2 stream")
+            data = stream.read(min(remaining, 64 * 1024))
+            require(data, "incomplete ZIP BZIP2 stream")
+            remaining -= len(data)
+        else:
+            data = b""
+        decoded = decoder.decompress(data, max_length=128 * 1024)
+        count += len(decoded)
+        require(count <= item.file_size, "ZIP decoded size mismatch")
+    require(not decoder.unused_data and not remaining, "ZIP BZIP2 trailing data")
+    require(count == item.file_size, "ZIP decoded size mismatch")
+
+
 def verify(path, archive_sha, source, run, attempt):
     require(re.fullmatch(r"[0-9a-f]{64}", archive_sha), "invalid expected archive SHA-256")
     require(re.fullmatch(r"[0-9a-f]{40}", source), "invalid expected checkout SHA")
@@ -270,6 +298,8 @@ def verify(path, archive_sha, source, run, attempt):
             for item in archive.infolist():
                 if item.compress_type == zipfile.ZIP_DEFLATED:
                     check_deflate_stream(stream, item)
+                elif item.compress_type == zipfile.ZIP_BZIP2:
+                    check_bzip2_stream(stream, item)
             return lines[5]
 
 
