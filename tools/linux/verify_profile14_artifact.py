@@ -33,7 +33,7 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def check_end_record_disks(stream):
+def check_end_record_disks(stream, member_count):
     # Match zipfile's EOCD search, but check disk fields it does not enforce.
     # The bounded tail includes the largest comment and fixed ZIP64 records.
     stream.seek(0, 2)
@@ -48,16 +48,23 @@ def check_end_record_disks(stream):
     require(struct.unpack_from("<HH", tail, end + 4) == (0, 0),
             "ZIP end record disk mismatch")
     # A supported ZIP64 end record immediately precedes its locator.
+    counts = struct.unpack_from("<HH", tail, end + 8)
     locator = end - 20
     if locator >= 0 and tail[locator:locator + 4] == b"PK\x06\x07":
         require(struct.unpack_from("<I", tail, locator + 4)[0] == 0
                 and struct.unpack_from("<I", tail, locator + 16)[0] == 1,
                 "ZIP end record disk mismatch")
+        require(all(count in (member_count, 0xffff) for count in counts),
+                "ZIP end record member count mismatch")
         record = locator - 56
         require(record >= 0 and tail[record:record + 4] == b"PK\x06\x06",
                 "invalid ZIP64 end record")
         require(struct.unpack_from("<II", tail, record + 16) == (0, 0),
                 "ZIP end record disk mismatch")
+        require(struct.unpack_from("<QQ", tail, record + 24) == (member_count, member_count),
+                "ZIP end record member count mismatch")
+    else:
+        require(counts == (member_count, member_count), "ZIP end record member count mismatch")
 
 
 def verify(path, archive_sha, source, run, attempt):
@@ -71,7 +78,7 @@ def verify(path, archive_sha, source, run, attempt):
                 "archive SHA-256 mismatch")
         stream.seek(0)
         with zipfile.ZipFile(stream) as archive:
-            check_end_record_disks(stream)
+            check_end_record_disks(stream, len(archive.infolist()))
             # ZipInfo normalizes names (including truncation at NUL). Reject aliases.
             require(all(item.orig_filename == item.filename for item in archive.infolist()),
                     "noncanonical ZIP member name")
