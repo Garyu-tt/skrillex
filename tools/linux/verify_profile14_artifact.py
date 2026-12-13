@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""Verify a downloaded profile-14 Actions artifact without extracting it."""
+import argparse
+import hashlib
+import re
+import sys
+import zipfile
+import zlib
+from pathlib import Path
+
+MEMBERS = (
+    "linux-direct-elf4.bin",
+    "linux-direct-elf4.elf",
+    "linux-direct-elf4.map",
+    "SHA256SUMS.linux-direct.txt",
+    "BUILD_INFO.txt",
+)
+MANIFEST = "SHA256SUMS.artifact"
+IMAGE_BYTES = 2 * 1024 * 1024
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def verify(path, archive_sha, source, run, attempt):
+    require(re.fullmatch(r"[0-9a-f]{64}", archive_sha), "invalid expected archive SHA-256")
+    require(re.fullmatch(r"[0-9a-f]{40}", source), "invalid expected checkout SHA")
+    require(all(re.fullmatch(r"[1-9][0-9]*", value) for value in (run, attempt)),
+            "invalid expected run or attempt")
+    # The digest must come from the trusted Actions artifact record, not the ZIP.
+    with path.open("rb") as stream:
+        require(hashlib.file_digest(stream, "sha256").hexdigest() == archive_sha,
+                "archive SHA-256 mismatch")
+        stream.seek(0)
+        with zipfile.ZipFile(stream) as archive:
+            names = archive.namelist()
+            require(len(names) == len(MEMBERS) + 1 and set(names) == set((*MEMBERS, MANIFEST)),
+                    "unexpected or duplicate ZIP members")
+            require(archive.getinfo(MEMBERS[0]).file_size == IMAGE_BYTES, "wrong image size")
+            for name in (MANIFEST, MEMBERS[3], MEMBERS[4]):
+                require(archive.getinfo(name).file_size <= 4096, "oversized receipt or manifest")
+            hashes = {}
+            for name in MEMBERS:
+                with archive.open(name) as member:
+                    hashes[name] = hashlib.file_digest(member, "sha256").hexdigest()
+            manifest = "".join(f"{hashes[name]}  {name}\n" for name in MEMBERS).encode("ascii")
+            require(archive.read(MANIFEST) == manifest, "artifact manifest mismatch")
+            image_manifest = f"image-bytes {IMAGE_BYTES}\nimage-sha256 {hashes[MEMBERS[0]]}\n"
+            require(archive.read(MEMBERS[3]) == image_manifest.encode("ascii"), "image manifest mismatch")
+            receipt = archive.read(MEMBERS[4]).decode("utf-8")
+            lines = receipt.split("\n")
+            expected = [f"source_commit={source}", f"workflow_run={run}", f"run_attempt={attempt}"]
+            require(len(lines) == 7 and lines[-1] == "" and lines[:3] == expected,
+                    "receipt provenance mismatch")
+            require(lines[3].startswith("compiler=") and len(lines[3]) > len("compiler=")
+                    and lines[4] == "qualification=host-and-aarch64-diagnostics-only",
+                    "invalid compiler or qualification")
+            require(lines[5] in ("pinned_kernel_replay=passed",
+                                 "pinned_kernel_replay=not-run-kernel-unavailable"),
+                    "invalid replay outcome")
+            return lines[5]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archive", type=Path)
+    parser.add_argument("--archive-sha", required=True)
+    parser.add_argument("--source", required=True, help="checkout SHA from Actions, not necessarily PR head")
+    parser.add_argument("--run", required=True)
+    parser.add_argument("--attempt", required=True)
+    args = parser.parse_args()
+    try:
+        outcome = verify(args.archive, args.archive_sha, args.source, args.run, args.attempt)
+    except (OSError, ValueError, RuntimeError, zipfile.BadZipFile, EOFError, NotImplementedError, zlib.error) as error:
+        print(f"Profile 14 artifact refused: {error}", file=sys.stderr)
+        return 2
+    print("Artifact integrity and recorded provenance verified; " + outcome)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
