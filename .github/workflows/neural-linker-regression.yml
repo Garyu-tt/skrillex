@@ -1,0 +1,46 @@
+name: Neural Linker regression
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/neural-linker-regression.yml'
+      - 'Makefile'
+      - 'tools/neural_linker/**'
+      - 'tools/superopt/**'
+      - 'tests/neural_linker/**'
+      - 'tests/neural_*.c'
+      - 'models/neural_linker/**'
+      - 'source/**'
+      - 'include/skrillex/**'
+permissions:
+  contents: read
+jobs:
+  neural-linker:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify source certificates, native parity and factory
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$EXPECTED_ARCH"
+          make PYTHON=python3 BUILD_DIR=build/neural-ci check-neural-linker check-neural-factory
+      - name: Repeat Python regressions with optimization
+        shell: bash
+        run: |
+          set -euo pipefail
+          export SKR_NEURAL_SOURCE_CERTIFIER="$PWD/build/neural-ci/neural-source-certify"
+          test -x "$SKR_NEURAL_SOURCE_CERTIFIER"
+          python3 -O -B -m unittest discover -s tests/neural_linker -p 'test_*.py'
