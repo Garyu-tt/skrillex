@@ -434,14 +434,14 @@ class Profile14CompressionTests(unittest.TestCase):
                     control = self.run_cli(original)
                     self.assertEqual(control.returncode, 0, control.stderr)
                     self.assertEqual(control.stderr, "")
-                    with zipfile.ZipFile(io.BytesIO(original)) as archive:
-                        members = {name: archive.read(name) for name in names}
                     for wrong in (0, expected - 1, expected + 1, (1 << 64) - 1):
                         with self.subTest(method=method, comment=comment, prefix=prefix, wrong=wrong):
                             damaged = bytearray(original)
                             struct.pack_into("<Q", damaged, locator + 8, wrong)
-                            with zipfile.ZipFile(io.BytesIO(damaged)) as archive:
-                                self.assertEqual({name: archive.read(name) for name in names}, members)
+                            # The only modified bytes are in the locator, not member data.
+                            self.assertNotEqual(damaged, original)
+                            self.assertEqual(damaged[:locator + 8], original[:locator + 8])
+                            self.assertEqual(damaged[locator + 16:], original[locator + 16:])
                             result = self.run_cli(damaged)
                             self.assertEqual(result.returncode, 2, result.stderr)
                             self.assertEqual(result.stdout, "")
@@ -467,9 +467,9 @@ class Profile14CompressionTests(unittest.TestCase):
                     self.assertIn("pinned_kernel_replay=not-run-kernel-unavailable", control.stdout)
                     damaged = bytearray(original)
                     struct.pack_into("<Q", damaged, locator + 8, expected + 1)
-                    with zipfile.ZipFile(io.BytesIO(original)) as valid, zipfile.ZipFile(io.BytesIO(damaged)) as invalid:
-                        self.assertEqual({name: valid.read(name) for name in names},
-                                         {name: invalid.read(name) for name in names})
+                    self.assertNotEqual(damaged, original)
+                    self.assertEqual(damaged[:locator + 8], original[:locator + 8])
+                    self.assertEqual(damaged[locator + 16:], original[locator + 16:])
                     result = self.run_cli(damaged)
                     self.assertEqual(result.returncode, 2, result.stderr)
                     self.assertEqual(result.stdout, "")
