@@ -1552,5 +1552,40 @@ class Profile14CompressionTests(unittest.TestCase):
                 central += 46 + nl + el + cl
 
 
+    @unittest.skipUnless(importlib.util.find_spec("lzma") is not None, "LZMA unavailable")
+    def test_lzma_preflight_checks_later_members_before_decoding_first(self):
+        original, names = fixture(zipfile.ZIP_LZMA)
+        with zipfile.ZipFile(io.BytesIO(original)) as archive:
+            items = archive.infolist()
+            central = archive.start_dir
+        control = self.run_cli(original)
+        self.assertEqual(control.returncode, 0, control.stderr)
+        self.assertEqual(control.stderr, "")
+        first = items[0]
+        nl, el = struct.unpack_from("<HH", original, first.header_offset + 26)
+        corrupt = bytearray(original)
+        corrupt[first.header_offset + 30 + nl + el + 4] = 0xff
+        first_error = self.run_cli(corrupt)
+        self.assertEqual(first_error.returncode, 2, first_error.stderr)
+        self.assertEqual(first_error.stdout, "")
+        self.assertNotIn("ZIP LZMA end marker required", first_error.stderr)
+        for item in items:
+            self.assertEqual(original[central:central + 4], b"PK\x01\x02")
+            if item is not first:
+                with self.subTest(target=item.filename):
+                    self.assertTrue(item.flag_bits & 2)
+                    raw = bytearray(corrupt)
+                    struct.pack_into("<H", raw, item.header_offset + 6, item.flag_bits & ~2)
+                    struct.pack_into("<H", raw, central + 8, item.flag_bits & ~2)
+                    result = self.run_cli(raw)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertEqual(result.stderr.strip(),
+                                     "Profile 14 artifact refused: ZIP LZMA end marker required")
+            nl, el, cl = struct.unpack_from("<HHH", original, central + 28)
+            central += 46 + nl + el + cl
+
+
+
 if __name__ == "__main__":
     unittest.main()
