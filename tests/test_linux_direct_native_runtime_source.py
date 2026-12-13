@@ -86,6 +86,8 @@ class LinuxDirectNativeRuntimeSourceTest(unittest.TestCase):
                    "fixed_cache_define": "-DSKR_X64_NATIVE_FIXED_CACHE=1"}
             for variant, name, fixed in (
                 ("standard", "linux-direct-elf4", False),
+                ("progress", "linux-direct-elf4-progress", False),
+                ("cache-mmu", "linux-direct-elf4-cache-v3", False),
                 ("cache-native", "linux-direct-elf4-native-v4", False),
                 ("cache-native-fixed", "linux-direct-elf4-native-fixed-cache", True),
             ):
@@ -100,6 +102,11 @@ class LinuxDirectNativeRuntimeSourceTest(unittest.TestCase):
                     flags = result.stdout.splitlines()
                     self.assertEqual("-DSKR_X64_NATIVE_FIXED_CACHE=1" in flags, fixed)
                     self.assertIn(str(out / (name + ".elf")), flags)
+                    self.assertEqual("-DSKR_LINUX_DIRECT_PROGRESS=1" in flags,
+                                     variant != "standard")
+                    self.assertEqual("-DSKR_LINUX_DIRECT_CACHE_MMU=1" in flags,
+                                     variant in ("cache-mmu", "cache-native",
+                                                 "cache-native-fixed"))
 
     def test_native_backend_and_mmu_share_exact_arena_geometry(self):
         self.assertIn("SKR_NATIVE_CODE_BARE_METAL_BASE=0xb0400000u",
