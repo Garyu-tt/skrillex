@@ -262,8 +262,6 @@ def verify(path, archive_sha, source, run, attempt):
                 require(item.compress_type in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED,
                                                zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA),
                         "unsupported ZIP compression method")
-                # No password is accepted; patched data and strong encryption are unsupported.
-                require(not (item.flag_bits & 0x61), "unsupported ZIP member flags")
                 # STORED members are uncompressed; zipfile can truncate reads to file_size.
                 require(item.compress_type != zipfile.ZIP_STORED or item.compress_size == item.file_size,
                         "ZIP STORED size mismatch")
@@ -290,6 +288,9 @@ def verify(path, archive_sha, source, run, attempt):
                         "ZIP compression method mismatch")
                 require(struct.unpack_from("<H", header, 6)[0] == item.flag_bits,
                         "ZIP flags mismatch")
+                # No password is accepted; patched data and strong encryption are unsupported.
+                # Diagnose disagreement first, regardless of which header contains the flag.
+                require(not (item.flag_bits & 0x61), "unsupported ZIP member flags")
                 # Reject unsupported LZMA framing before decoding any member.
                 require(item.compress_type != zipfile.ZIP_LZMA or item.flag_bits & 2,
                         "ZIP LZMA end marker required")
