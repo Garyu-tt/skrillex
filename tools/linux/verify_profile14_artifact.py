@@ -81,9 +81,11 @@ def verify(path, archive_sha, source, run, attempt):
     with path.open("rb") as stream:
         require(hashlib.file_digest(stream, "sha256").hexdigest() == archive_sha,
                 "archive SHA-256 mismatch")
+        # Validate fixed end records before zipfile parses them: CPython
+        # versions differ in which malformed ZIP64 offsets they reject first.
+        check_end_record_disks(stream, len(MEMBERS) + 1)
         stream.seek(0)
         with zipfile.ZipFile(stream) as archive:
-            check_end_record_disks(stream, len(archive.infolist()))
             # ZipInfo normalizes names (including truncation at NUL). Reject aliases.
             require(all(item.orig_filename == item.filename for item in archive.infolist()),
                     "noncanonical ZIP member name")
