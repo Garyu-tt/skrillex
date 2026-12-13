@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import re
+import stat
 import struct
 import sys
 import zipfile
@@ -49,6 +50,13 @@ def verify(path, archive_sha, source, run, attempt):
             names = archive.namelist()
             require(len(names) == len(MEMBERS) + 1 and set(names) == set((*MEMBERS, MANIFEST)),
                     "unexpected or duplicate ZIP members")
+            # Named payloads must be regular files, not explicit special entries.
+            # Permit omitted Unix type bits and ordinary DOS file attributes.
+            for item in archive.infolist():
+                require(not (item.external_attr & 0x10), "nonregular ZIP member")
+                if item.create_system == 3:
+                    require(stat.S_IFMT(item.external_attr >> 16) in (0, stat.S_IFREG),
+                            "nonregular ZIP member")
             # zipfile uses the central method even when the local header disagrees.
             for item in archive.infolist():
                 stream.seek(item.header_offset)
