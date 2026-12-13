@@ -791,11 +791,13 @@ class Profile14CompressionTests(unittest.TestCase):
                         # the original offsets. Both layouts preserve payload bytes.
                         unsigned[start:start + length] = raw[start + 4:start + 4 + length]
                         unsigned[start + length:start + length + 4] = bytes(4)
-                        for offset in (start + 4, start + 8, start + 8 + width):
+                        for offset, mask in ((start + 4, 1), (start + 8, 1), (start + 8 + width, 1),
+                                             (start + 7, 0x80), (start + 7 + width, 0x80),
+                                             (start + 7 + 2 * width, 0x80)):
                             with self.subTest(method=method, zip64=force_zip64,
-                                              name=item.filename, offset=offset):
+                                              name=item.filename, offset=offset, mask=mask):
                                 damaged = bytearray(raw)
-                                damaged[offset] ^= 1
+                                damaged[offset] ^= mask
                                 with zipfile.ZipFile(io.BytesIO(damaged)) as read:
                                     self.assertEqual(read.read(item.filename), files[item.filename])
                                 result = self.run_cli(damaged)
@@ -813,11 +815,13 @@ class Profile14CompressionTests(unittest.TestCase):
                         nl, el = struct.unpack_from("<HH", unsigned, item.header_offset + 26)
                         start = item.header_offset + 30 + nl + el + item.compress_size
                         width = 8 if force_zip64 else 4
-                        for offset in (start, start + 4, start + 4 + width):
+                        for offset, mask in ((start, 1), (start + 4, 1), (start + 4 + width, 1),
+                                             (start + 3, 0x80), (start + 3 + width, 0x80),
+                                             (start + 3 + 2 * width, 0x80)):
                             with self.subTest(method=method, zip64=force_zip64,
-                                              name=item.filename, unsigned_offset=offset):
+                                              name=item.filename, unsigned_offset=offset, mask=mask):
                                 damaged = bytearray(unsigned)
-                                damaged[offset] ^= 1
+                                damaged[offset] ^= mask
                                 with zipfile.ZipFile(io.BytesIO(damaged)) as read:
                                     self.assertEqual(read.read(item.filename), files[item.filename])
                                 result = self.run_cli(damaged)
