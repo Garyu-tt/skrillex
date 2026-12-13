@@ -52,7 +52,7 @@ def dependency_paths(output):
                 token = []
             i += 1
         elif char == "$":
-            if text[i:i+2] != "$":
+            if text[i:i+2] != "$" * 2:
                 raise ValueError("unexpected compiler dollar escape")
             token.append("$")
             i += 2
