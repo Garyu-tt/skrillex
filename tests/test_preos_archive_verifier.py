@@ -106,6 +106,45 @@ class VerifyPreOSArchive(unittest.TestCase):
                                         verify(damaged, sha256(damaged), HEAD,
                                                built_commit=BUILT, closed=closed)
 
+    def test_both_profiles_require_ordinary_local_sizes(self):
+        class NonSeekable(io.BytesIO):
+            def seekable(self):
+                return False
+
+            def seek(self, *args):
+                raise io.UnsupportedOperation("seek")
+
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()}
+            for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                for stream_type in (io.BytesIO, NonSeekable):
+                    for force_zip64 in (False, True):
+                        stream = stream_type()
+                        with zipfile.ZipFile(stream, "w", compression=method) as bundle:
+                            for name, data in files.items():
+                                with bundle.open(name, "w", force_zip64=force_zip64) as out:
+                                    out.write(data)
+                        archive = stream.getvalue()
+                        self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                                built_commit=BUILT, closed=closed), digest)
+                        if stream_type is NonSeekable or force_zip64:
+                            continue
+                        with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+                            for item in bundle.infolist():
+                                for relative, value in ((18, item.compress_size),
+                                                        (22, item.file_size)):
+                                    with self.subTest(closed=closed, method=method,
+                                                      member=item.filename, offset=relative):
+                                        damaged = bytearray(archive)
+                                        struct.pack_into("<I", damaged,
+                                                         item.header_offset + relative, value ^ 1)
+                                        with self.assertRaisesRegex(
+                                                ValueError, "inconsistent diagnostic ZIP local size"):
+                                            verify(damaged, sha256(damaged), HEAD,
+                                                   built_commit=BUILT, closed=closed)
+
     def test_both_profiles_require_consistent_local_zip_headers(self):
         class NonSeekable(io.BytesIO):
             def seekable(self):
