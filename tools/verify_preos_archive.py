@@ -188,6 +188,12 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
                 crc, = struct.unpack_from("<I", archive, offset + 14)
                 if crc != item.CRC:
                     raise ValueError("inconsistent diagnostic ZIP local CRC")
+                # Ordinary local sizes must match the central directory.
+                # ZIP64 sentinel fields are resolved separately by ZIP readers.
+                compressed, uncompressed = struct.unpack_from("<II", archive, offset + 18)
+                if ((compressed != 0xffffffff and compressed != item.compress_size) or
+                        (uncompressed != 0xffffffff and uncompressed != item.file_size)):
+                    raise ValueError("inconsistent diagnostic ZIP local size")
         hashes = {}
         for line in bundle.read("SHA256SUMS").decode("ascii").splitlines():
             match = re.fullmatch(r"([0-9a-f]{64})  ([A-Za-z0-9_.-]+)", line)
