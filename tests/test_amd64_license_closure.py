@@ -352,5 +352,88 @@ class ClosurePathTests(unittest.TestCase):
                     self.assertEqual(json.loads(retry.stdout), json.loads(baseline.stdout))
 
 
+class MakeDependencyEscapingTests(unittest.TestCase):
+    def test_compiler_make_escapes_preserve_exact_tracked_header_names(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+            for name in ("source", "include", "tools"):
+                (root / name).mkdir()
+            script = root / "tools/amd64_license_closure.py"
+            shutil.copyfile(AUDIT, script)
+            (root / "Makefile").write_text("X64_TEST = source/x64_run.c\n", encoding="utf-8")
+            names = ["quote'one.h", "dollar$.h", "hash#.h", "space x.h",
+                     "unicode-é.h", "back\\slash.h", "back\\ space.h"]
+            source = root / "source/x64_run.c"
+            source.write_text("".join(f'#include "{name}"\n' for name in names), encoding="utf-8")
+            for name in names:
+                (root / "include" / name).write_text("// " + name + "\n", encoding="utf-8")
+            # A tracked decoy is not evidence of the actual compiler dependency.
+            (root / "include/dollar$.h").write_text("// decoy\n", encoding="utf-8")
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, env=env)
+            git("init", "-q")
+            git("config", "user.name", "Fixture")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "commit.gpgsign", "false")
+            git("add", "--", "Makefile", "source", "include")
+            git("commit", "-qm", "fixture")
+            result = subprocess.run([sys.executable, str(script)], cwd=root, env=env,
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            records = {f["path"]: f for f in json.loads(result.stdout)["files"]}
+            self.assertEqual(set(records), {"source/x64_run.c", *("include/" + n for n in names)})
+            for name in names:
+                self.assertEqual(records["include/" + name]["authors"], ["Fixture"])
+
+    def test_escaped_header_requires_exact_index_path_and_regular_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+            for name in ("source", "include", "tools"):
+                (root / name).mkdir()
+            script = root / "tools/amd64_license_closure.py"
+            shutil.copyfile(AUDIT, script)
+            (root / "Makefile").write_text("X64_TEST = source/x64_run.c\n", encoding="utf-8")
+            header = root / "include/dollar$.h"
+            header.mkdir()
+            (header / "tracked").write_text("// tracked descendant\n", encoding="utf-8")
+            (root / "source/x64_run.c").write_text('#include "dollar$.h"\n', encoding="utf-8")
+            decoy = root / "include/dollar$.h"
+            decoy.write_text("// decoy\n", encoding="utf-8")
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, env=env, timeout=20)
+            git("init", "-q")
+            git("config", "user.name", "Fixture")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "commit.gpgsign", "false")
+            git("add", "--", "Makefile", "source", "include")
+            git("commit", "-qm", "fixture")
+            shutil.rmtree(header)
+            header.write_text("// replacement\n", encoding="utf-8")
+            def invoke():
+                return subprocess.run([sys.executable, str(script)], cwd=root, env=env,
+                                      capture_output=True, text=True, timeout=20)
+            refused = invoke()
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertEqual(refused.stdout, "")
+            self.assertIn("dependency not tracked as an exact path include/dollar$.h", refused.stderr)
+            git("add", "-A", "--", "include")
+            git("commit", "-qm", "track exact header")
+            control = invoke()
+            self.assertEqual(control.returncode, 0, control.stderr)
+            records = {record["path"] for record in json.loads(control.stdout)["files"]}
+            self.assertEqual(records, {"source/x64_run.c", "include/dollar$.h"})
+            if os.name == "posix":
+                header.unlink()
+                header.symlink_to(decoy)
+                refused = invoke()
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertEqual(refused.stdout, "")
+                self.assertIn("non-regular or symlink dependency include/dollar$.h", refused.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
