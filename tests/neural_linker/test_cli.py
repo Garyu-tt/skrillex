@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from tools.neural_linker.__main__ import _c_literal, _reject_input_alias, main
 from tools.neural_linker.core import LinkerError
@@ -107,6 +108,47 @@ class CliTests(unittest.TestCase):
             with self.assertRaisesRegex(LinkerError, "aliases an input file"):
                 _reject_input_alias(alias, source)
             self.assertEqual(source.read_bytes(), b"input")
+
+    def test_export_alias_guard_normalizes_legacy_resolution_errors(self):
+        output = Path("generated.h")
+        source = Path("knowledge.json")
+        for failed in (output, source):
+            with self.subTest(failed=failed):
+                original = Path.resolve
+
+                def resolve(path, *args, **kwargs):
+                    if path == failed:
+                        raise RuntimeError("Symlink loop")
+                    return original(path, *args, **kwargs)
+
+                with patch.object(Path, "resolve", resolve):
+                    with self.assertRaisesRegex(LinkerError, "cannot resolve"):
+                        _reject_input_alias(output, source)
+
+    def test_export_refuses_output_symlink_loop(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            store = root / "knowledge.json"
+            task = root / "task.json"
+            store.write_bytes(COMMITTED.read_bytes())
+            task.write_bytes(TASK.read_bytes())
+            output = root / "loop.h"
+            try:
+                output.symlink_to(output.name)
+            except (OSError, NotImplementedError) as error:
+                self.skipTest(f"symlinks unavailable: {error}")
+            stdout = StringIO()
+            stderr = StringIO()
+            with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                with self.assertRaises(SystemExit) as refusal:
+                    main(["export-c", "--store", str(store),
+                          "--task", str(task), "--out", str(output)])
+            self.assertEqual(refusal.exception.code, 1)
+            self.assertEqual(stdout.getvalue(), "")
+            self.assertIn("neural linker rejected input:", stderr.getvalue())
+            self.assertTrue(output.is_symlink())
+            self.assertEqual(store.read_bytes(), COMMITTED.read_bytes())
+            self.assertEqual(task.read_bytes(), TASK.read_bytes())
 
     def test_generated_c_literals_escape_and_reject_control_text(self):
         self.assertEqual(_c_literal('safe"quote'), '"safe\\"quote"')
