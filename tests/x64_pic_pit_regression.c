@@ -323,7 +323,42 @@ static void test_pit_channel2_atomic_rejections(void) {
     assert(pit.channel2.write_phase == 1 && pit.channel2.null_count);
 }
 
+static void test_pit_large_tick_saturation(void) {
+    const uint32_t periods[] = {2, 3, 255, 65535, 65536};
+    const unsigned modes[] = {2, 3};
+    for (size_t m = 0; m < sizeof modes / sizeof modes[0]; ++m) {
+        for (size_t p = 0; p < sizeof periods / sizeof periods[0]; ++p) {
+            const uint32_t period = periods[p];
+            const uint64_t count = UINT64_MAX / period;
+            const uint32_t remaining = period - (uint32_t)(UINT64_MAX % period);
+            const uint64_t initial[] = {0, UINT64_MAX - count,
+                                       UINT64_MAX - count + 1, UINT64_MAX};
+            for (size_t i = 0; i < sizeof initial / sizeof initial[0]; ++i) {
+                SkrX64Pit8254 pit;
+                skr_x64_pit8254_init(&pit);
+                /* Seed the valid state immediately after loading a divisor.
+                 * Expiration history is independent of the programmed divisor. */
+                pit.reload = pit.counter = period;
+                pit.mode = (uint8_t)modes[m];
+                pit.access_mode = 3;
+                pit.armed = pit.output = 1;
+                pit.expirations = initial[i];
+                assert(skr_x64_pit8254_advance(&pit, NULL, 0) == 0);
+                assert(pit.expirations == initial[i] && pit.counter == period);
+                assert(skr_x64_pit8254_advance(&pit, NULL, UINT64_MAX) == count);
+                const uint64_t total = i == 0 ? count : UINT64_MAX;
+                assert(pit.expirations == total && pit.counter == remaining);
+                assert(pit.reload == period && pit.armed);
+                assert(skr_x64_pit8254_advance(&pit, NULL, remaining) == 1);
+                assert(pit.expirations == (i == 0 ? count + 1 : UINT64_MAX));
+                assert(pit.counter == period && pit.output && pit.armed);
+            }
+        }
+    }
+}
+
 int main(void) {
+    test_pit_large_tick_saturation();
     test_transactional_master();
     test_priority_and_cascade();
     test_level_and_rejections();
