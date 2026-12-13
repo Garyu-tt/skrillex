@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+from copy import deepcopy
 import os
 from pathlib import Path
 import struct
@@ -8,6 +9,7 @@ import unittest
 from tools.neural_linker.source import (
     SourceCertificateError,
     probe_x64_source,
+    validate_x64_certificate,
 )
 
 
@@ -45,6 +47,30 @@ class SourceBoundaryTests(unittest.TestCase):
         self.assertEqual(result["reason"], "no-inputs")
         self.assertEqual(result["stop_offset"], len(source))
         self.assertIsInstance(result["failing_usir_instruction"], int)
+
+    def test_certificate_numeric_identity_fields_require_integers(self):
+        fields = ("abi_version", "source_byte_count", "guest_pc",
+                  "next_pc", "width")
+        for pc in (0, 1, 0x400000):
+            valid = probe_x64_source(ABSORPTION, pc, CERTIFIER)
+            self.assertEqual(validate_x64_certificate(valid, ABSORPTION, pc),
+                             valid)
+            for field in fields:
+                with self.subTest(pc=pc, field=field, kind="float"):
+                    changed = deepcopy(valid)
+                    changed["certificate"][field] = float(
+                        changed["certificate"][field])
+                    with self.assertRaises(SourceCertificateError):
+                        validate_x64_certificate(changed, ABSORPTION, pc)
+            for field in ("abi_version", "guest_pc"):
+                if valid["certificate"][field] not in (0, 1):
+                    continue
+                with self.subTest(pc=pc, field=field, kind="bool"):
+                    changed = deepcopy(valid)
+                    changed["certificate"][field] = bool(
+                        changed["certificate"][field])
+                    with self.assertRaises(SourceCertificateError):
+                        validate_x64_certificate(changed, ABSORPTION, pc)
 
     def test_next_pc_must_remain_representable(self):
         maximum = (1 << 64) - 1
