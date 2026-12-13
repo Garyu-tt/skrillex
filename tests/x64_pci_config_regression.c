@@ -88,9 +88,39 @@ static void check_rejected_shapes(void) {
     assert(value == sentinel && device.address == address);
 }
 
+/* Rejected API shapes must not mutate the latch or caller's value, even
+ * on an otherwise valid address/data port. */
+static void check_invalid_argument_matrix(void) {
+    static const unsigned widths[] = {0, 1, 2, 3, 4, 5, 8, 255, UINT32_MAX};
+    static const unsigned directions[] = {0, 1, 2, 3, 255, UINT32_MAX};
+    static const uint16_t ports[] = {0x0cf8, 0x0cfc, 0x0cfd, 0xffff};
+    const uint32_t sentinel = UINT32_C(0x5a123456);
+    for (unsigned enabled = 0; enabled < 2; ++enabled) {
+        const uint32_t address = UINT32_C(0x00123454) | ((uint32_t)enabled << 31);
+        for (size_t p = 0; p < sizeof ports / sizeof ports[0]; ++p) {
+            for (size_t w = 0; w < sizeof widths / sizeof widths[0]; ++w) {
+                for (size_t d = 0; d < sizeof directions / sizeof directions[0]; ++d) {
+                    const unsigned width = widths[w], write = directions[d];
+                    for (unsigned nulls = 0; nulls < 4; ++nulls) {
+                        if (!nulls && (width == 1 || width == 2 || width == 4) && write <= 1)
+                            continue;
+                        SkrX64EmptyPciConfig device = {.address = address};
+                        uint32_t value = sentinel;
+                        assert(skr_x64_empty_pci_config_access(nulls & 1 ? NULL : &device,
+                               ports[p], width, write, nulls & 2 ? NULL : &value) ==
+                               SKR_MACHINE_INVALID_ARGUMENT);
+                        assert(device.address == address && value == sentinel);
+                    }
+                }
+            }
+        }
+    }
+}
+
 int main(void) {
     check_empty_bus();
     check_rejected_shapes();
+    check_invalid_argument_matrix();
     puts("Empty legacy PCI mechanism 1 config: PASS");
     return 0;
 }
