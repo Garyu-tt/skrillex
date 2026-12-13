@@ -298,5 +298,59 @@ class SignedClosureTests(unittest.TestCase):
                     subprocess.run(["gpgconf", "--kill", "gpg-agent"], env=env, capture_output=True, timeout=10)
 
 
+class ClosurePathTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "posix", "POSIX symlink fixture")
+    def test_symlink_dependencies_are_not_inventoried(self):
+        with tempfile.TemporaryDirectory() as directory:
+            outer = Path(directory)
+            root = outer / "repo"
+            root.mkdir()
+            external = outer / "external"
+            external.mkdir()
+            (external / "fixture.h").write_text("// copyright external fixture\n", encoding="utf-8")
+            (external / "x64_run.c").write_text("// external source\n", encoding="utf-8")
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, env=env, timeout=20)
+            for name in ("tools", "source", "include"):
+                (root / name).mkdir()
+            script = root / "tools/amd64_license_closure.py"
+            shutil.copyfile(AUDIT, script)
+            (root / "Makefile").write_text("X64_TEST = source/x64_run.c\n", encoding="utf-8")
+            src = root / "source/x64_run.c"
+            hdr = root / "include/fixture.h"
+            src.write_text('#include "fixture.h"\n', encoding="utf-8")
+            hdr.write_text("// local fixture\n", encoding="utf-8")
+            git("init", "-q")
+            git("config", "user.name", "Fixture")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "commit.gpgsign", "false")
+            git("add", "--", "source", "include", "Makefile")
+            git("commit", "-qm", "baseline")
+            def invoke():
+                return subprocess.run([sys.executable, str(script)], cwd=root, env=env,
+                                      capture_output=True, timeout=20)
+            baseline = invoke()
+            self.assertEqual(baseline.returncode, 0, baseline.stderr)
+            for path, target in ((src, external / "x64_run.c"), (hdr, external / "fixture.h"),
+                                 (root / "include", external)):
+                with self.subTest(path=path.name):
+                    saved = path.with_name(path.name + ".saved")
+                    path.rename(saved)
+                    try:
+                        path.symlink_to(target, target_is_directory=target.is_dir())
+                        refused = invoke()
+                        self.assertNotEqual(refused.returncode, 0)
+                        self.assertEqual(refused.stdout, b"")
+                        self.assertIn(b"non-regular or symlink dependency", refused.stderr)
+                    finally:
+                        path.unlink()
+                        saved.rename(path)
+                    retry = invoke()
+                    self.assertEqual(retry.returncode, 0, retry.stderr)
+                    self.assertEqual(json.loads(retry.stdout), json.loads(baseline.stdout))
+
+
 if __name__ == "__main__":
     unittest.main()

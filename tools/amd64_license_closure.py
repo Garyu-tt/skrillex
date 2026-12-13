@@ -24,6 +24,16 @@ def run(*args, input=None):
     return subprocess.check_output(args, input=input, text=True,
                                    env=git_environment() if args[0] == "git" else None)
 
+def regular_dependency(name):
+    path = Path(name)
+    if path.is_absolute() or ".." in path.parts:
+        raise ValueError("unexpected dependency " + name)
+    # Refuse symlink components, including substituted parent directories.
+    # This is a checkout inventory, not a concurrent filesystem sandbox.
+    if any(part.is_symlink() for part in (path, *path.parents)) or not path.is_file():
+        raise ValueError("non-regular or symlink dependency " + name)
+    return path
+
 def closure():
     # Use the same source list as the existing AMD64 regression build.
     sources = run("make", "-s", "-f", "Makefile", "-f", "-",
@@ -33,6 +43,7 @@ def closure():
         raise ValueError("AMD64 build source list absent")
     paths = set(sources)
     for source in sources:
+        regular_dependency(source)
         deps = run("cc", "-std=c11", "-Iinclude", "-MM", source)
         deps = deps.replace("\\\n", " ").split(":", 1)[1]
         paths.update(shlex.split(deps))
@@ -64,9 +75,7 @@ def inventory():
     revision = run("git", "rev-parse", "HEAD").strip()
     records = []
     for name in closure():
-        path = Path(name)
-        if path.is_absolute() or ".." in path.parts:
-            raise ValueError("unexpected dependency " + name)
+        path = regular_dependency(name)
         run("git", "--literal-pathspecs", "ls-files", "--error-unmatch", "--", name)
         data = path.read_bytes()
         lines = data.decode("utf-8", "replace").splitlines()
