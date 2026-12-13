@@ -1595,5 +1595,40 @@ class Profile14CompressionTests(unittest.TestCase):
             central += 46 + nl + el + cl
 
 
+    def test_unsupported_compression_method_preflight(self):
+        original, names = fixture(zipfile.ZIP_DEFLATED)
+        control = self.run_cli(original)
+        self.assertEqual(control.returncode, 0, control.stderr)
+        self.assertEqual(control.stderr, "")
+        with zipfile.ZipFile(io.BytesIO(original)) as archive:
+            items = archive.infolist()
+            central = archive.start_dir
+        first = items[0]
+        self.assertEqual(first.filename, names[0])
+        # A corrupt first payload must not mask a later unsupported method.
+        corrupt = bytearray(original)
+        nl, el = struct.unpack_from("<HH", corrupt, first.header_offset + 26)
+        offset = first.header_offset + 30 + nl + el
+        corrupt[offset] = (corrupt[offset] & ~6) | 6
+        with zipfile.ZipFile(io.BytesIO(corrupt)) as archive:
+            with self.assertRaises(zlib.error):
+                archive.read(first.filename)
+        for item in items:
+            self.assertEqual(original[central:central + 4], b"PK\x01\x02")
+            for method in (20, 93, 99):
+                with self.subTest(target=item.filename, method=method):
+                    raw = bytearray(corrupt)
+                    # Match both headers: this is not a method mismatch.
+                    struct.pack_into("<H", raw, item.header_offset + 8, method)
+                    struct.pack_into("<H", raw, central + 10, method)
+                    result = self.run_cli(raw)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertEqual(result.stderr.strip(),
+                                     "Profile 14 artifact refused: unsupported ZIP compression method")
+            nl, el, cl = struct.unpack_from("<HHH", original, central + 28)
+            central += 46 + nl + el + cl
+
+
 if __name__ == "__main__":
     unittest.main()
