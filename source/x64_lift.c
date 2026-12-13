@@ -561,7 +561,10 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         ((opcode == 0x22 || opcode == 0x33) && !operand16 && segment == SKR_X64_ADDRESS_FLAT) ||
         ((adc_modrm || sbb_modrm || sub_modrm) && (opcode & 2u));
     const int qword_memory_or = opcode == 0x09 && (rex & 8u);
-    const int register_source_rmw = opcode == 0x01 || opcode == 0x08 || word_memory_alu || qword_memory_or ||
+    /* Linux per-CPU flags use a GS RIP-relative dword OR. */
+    const int gs_dword_or = system_mode && opcode == 0x09 && segment == SKR_X64_ADDRESS_GS &&
+                            !operand16 && !(rex & 8u);
+    const int register_source_rmw = opcode == 0x01 || opcode == 0x08 || word_memory_alu || qword_memory_or || gs_dword_or ||
         ((adc_modrm || sbb_modrm || sub_modrm) && !(opcode & 2u));
     const int immediate_group = opcode == 0x80 || opcode == 0x81 || opcode == 0x83;
     const int test_group = opcode == 0xf6 || opcode == 0xf7;
@@ -581,7 +584,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         opcode == 0x30 || opcode == 0x32 || or_al || cmp_al;
     if ((segment != SKR_X64_ADDRESS_FLAT && !move && !compare && !immediate_group &&
          !test_group && !register_destination_alu && !adc_modrm && !sbb_modrm && !sub_modrm && !cmov &&
-         !extend_move && !multiply_immediate && !multiply_register && opcode != 0xff) ||
+         !extend_move && !multiply_immediate && !multiply_register && !gs_dword_or && opcode != 0xff) ||
         (operand16 && !sized_move && !sized_compare && !immediate_group && opcode != 0xf7 &&
          opcode != 0xa9 && !register_destination_alu && !adc_modrm && !sbb_modrm && !sub_modrm && !sbb_accumulator && !adc_accumulator &&
          !cmov && !setcc && !long_nop && !extend_move && !cmp_al && opcode != 0x25 && opcode != 0x3d &&
@@ -911,6 +914,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         const unsigned reg_shift = byte_operand ? byte_register_shift(&reg, rex) : 0;
         if (sbb_modrm) decoded.integer_flags = X64_FLAGS_SUBTRACT_BORROW;
         if (adc_modrm) decoded.integer_flags = X64_FLAGS_ADD_CARRY;
+        if (gs_dword_or && (modrm & 0xc7u) != 0x05u) return DECODE_UNSUPPORTED;
         if ((modrm & 0xc0u) != 0xc0u) {
             if (cs_padding || (!move && !compare && !register_destination_alu && !register_source_rmw))
                 return DECODE_UNSUPPORTED;
@@ -923,6 +927,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             decoded.memory_access.width = (uint8_t)(decoded.width / 8);
             decoded.memory_access.is_store = !compare && (opcode & 2u) == 0;
             decoded.memory_access.is_read_modify_write = (uint8_t)register_source_rmw;
+            decoded.memory_access.is_ram_only = (uint8_t)gs_dword_or;
             decoded.memory_access.is_read_only_alu = (uint8_t)(compare || register_destination_alu);
             decoded.memory_access.data_register = (uint8_t)reg;
             decoded.memory_access.segment = (uint8_t)segment;

@@ -14,7 +14,10 @@ def git(*args):
     return subprocess.check_output(["git", *args])
 
 def audit(ref):
-    commit = git("rev-parse", "--verify", ref + "^{commit}").decode().strip()
+    # ``^0`` peels an annotated tag to a commit just like ``^{commit}``, but
+    # Git for Windows' MSYS argument expansion removes brace expressions even
+    # when Python passes argv directly.
+    commit = git("rev-parse", "--verify", ref + "^0").decode().strip()
     raw = git("ls-tree", "-r", "-z", commit)
     result = []
     for entry in raw.split(b"\0"):
@@ -40,8 +43,11 @@ def audit(ref):
                 record["binary"] = True
             # --follow is intentionally per file, not a substitute for
             # auditing copied code or historical license grants.
+            # Prefix the filename with Git's literal pathspec magic.  This is
+            # stronger than the global flag on Git for Windows, whose MSYS
+            # runtime can expand brackets before Git processes its options.
             authors = git("log", "--follow", "--format=%aN <%aE>",
-                          commit, "--", path)
+                          commit, "--", ":(literal)" + path)
             record["git_authors"] = sorted(set(authors.decode(
                 "utf-8", "replace").splitlines()))
         result.append(record)
