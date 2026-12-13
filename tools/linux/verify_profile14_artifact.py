@@ -142,8 +142,11 @@ def verify(path, archive_sha, source, run, attempt):
                 # An Actions artifact is one ZIP, not a split archive.
                 require(item.volume == 0, "ZIP member starts on a nonzero disk")
                 # zipfile may silently ignore trailing bytes shorter than a TLV header.
-                for _ in extra_fields(item.extra, "invalid central ZIP extra field"):
-                    pass
+                seen_zip64 = False
+                for kind, _ in extra_fields(item.extra, "invalid central ZIP extra field"):
+                    if kind == 1:
+                        require(not seen_zip64, "duplicate central ZIP64 extra field")
+                        seen_zip64 = True
                 require(not (item.external_attr & 0x10), "nonregular ZIP member")
                 if item.create_system == 3:
                     require(stat.S_IFMT(item.external_attr >> 16) in (0, stat.S_IFREG),
