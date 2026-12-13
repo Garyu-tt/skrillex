@@ -295,13 +295,25 @@ def _reject_json_constant(value: str) -> None:
     raise RewriteError(f"invalid JSON constant {value}")
 
 
+def _bounded_json_int(value: str) -> int:
+    # Graph indices and proof counts fit in three decimal digits (truth table <= 255).
+    if len(value.removeprefix("-")) > 3:
+        raise RewriteError("integer JSON token exceeds bitwise schema bounds")
+    return int(value)
+
+
+def _reject_json_float(value: str) -> None:
+    raise RewriteError("floating-point JSON tokens are unsupported")
+
+
 def read_json(path: Path) -> object:
     with path.open("rb") as source:
         data = source.read(MAX_JSON_BYTES + 1)
     if len(data) > MAX_JSON_BYTES:
         raise RewriteError("input exceeds the JSON size limit")
     return json.loads(data, object_pairs_hook=_unique_pairs,
-                      parse_constant=_reject_json_constant)
+                      parse_constant=_reject_json_constant,
+                      parse_int=_bounded_json_int, parse_float=_reject_json_float)
 
 
 def write_record(path: Path, record: object) -> None:
