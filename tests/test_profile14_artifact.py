@@ -215,5 +215,48 @@ class Profile14CompressionTests(unittest.TestCase):
                         self.assertNotIn("Traceback", result.stderr)
 
 
+    def test_reject_explicit_special_member_attributes(self):
+        import stat
+
+        # Keep content, names and manifests identical; vary only central metadata.
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            original, names = fixture(method)
+            with zipfile.ZipFile(io.BytesIO(original)) as archive:
+                members = {name: archive.read(name) for name in names}
+
+            def repack(target, system, attributes):
+                stream = io.BytesIO()
+                with zipfile.ZipFile(stream, "w") as archive:
+                    for name, data in members.items():
+                        info = zipfile.ZipInfo(name)
+                        info.compress_type = method
+                        if name == target:
+                            info.create_system = system
+                            info.external_attr = attributes
+                        archive.writestr(info, data)
+                return stream.getvalue()
+
+            for system, attrs in ((3, 0o600 << 16), (3, (stat.S_IFREG | 0o644) << 16), (0, 0x20)):
+                with self.subTest(method=method, system=system, attrs=attrs):
+                    result = self.run_cli(repack(names[0], system, attrs))
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stderr, "")
+            invalid = [(3, (kind | 0o600) << 16) for kind in
+                       (stat.S_IFDIR, stat.S_IFLNK, stat.S_IFIFO, stat.S_IFCHR, stat.S_IFBLK, stat.S_IFSOCK)]
+            invalid.extend(((0, 0x10), (3, (stat.S_IFREG | 0o644) << 16 | 0x10)))
+            for target in names:
+                for system, attrs in invalid:
+                    with self.subTest(method=method, target=target, system=system, attrs=attrs):
+                        damaged = repack(target, system, attrs)
+                        with zipfile.ZipFile(io.BytesIO(damaged)) as archive:
+                            self.assertEqual(archive.getinfo(target).external_attr, attrs)
+                            self.assertEqual(archive.read(target), members[target])
+                        result = self.run_cli(damaged)
+                        self.assertEqual(result.returncode, 2, result.stderr)
+                        self.assertEqual(result.stdout, "")
+                        self.assertIn("nonregular ZIP member", result.stderr)
+                        self.assertNotIn("Traceback", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
