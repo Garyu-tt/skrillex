@@ -68,6 +68,37 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_both_profiles_require_framed_local_extra_fields(self):
+        extra = struct.pack("<HHBHH", 0xcafe, 1, 7, 0xcafe, 0)
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()}
+            for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                stream = io.BytesIO()
+                with zipfile.ZipFile(stream, "w", compression=method) as bundle:
+                    for name, data in files.items():
+                        info = zipfile.ZipInfo(name)
+                        info.extra = extra
+                        info.compress_type = method
+                        bundle.writestr(info, data)
+                archive = stream.getvalue()
+                self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                        built_commit=BUILT, closed=closed), digest)
+                with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+                    for item in bundle.infolist():
+                        name_size, = struct.unpack_from("<H", archive, item.header_offset + 26)
+                        start = item.header_offset + 30 + name_size
+                        # Keep the central records, payload and digests unchanged.
+                        for field, size in ((2, 6), (2, 2), (7, 1)):
+                            with self.subTest(closed=closed, method=method,
+                                              name=item.filename, field=field, size=size):
+                                damaged = bytearray(archive)
+                                struct.pack_into("<H", damaged, start + field, size)
+                                with self.assertRaisesRegex(ValueError, "invalid diagnostic ZIP local extra field"):
+                                    verify(damaged, sha256(damaged), HEAD,
+                                           built_commit=BUILT, closed=closed)
+
     def test_both_profiles_require_consistent_local_zip_headers(self):
         class NonSeekable(io.BytesIO):
             def seekable(self):
