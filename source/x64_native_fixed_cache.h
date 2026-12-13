@@ -11,7 +11,7 @@
  * The caller holds an exclusive lease over the fixed executable arena.
  * Sync and guest MMU/permission checks remain the runner's responsibility. */
 enum {
-    SKR_X64_FIXED_CACHE_SLOTS = 64,
+    SKR_X64_FIXED_CACHE_SLOTS = 128,
     SKR_X64_FIXED_CACHE_WINDOW = SKR_X64_MAX_BLOCK_INSTRUCTIONS * 15
 };
 typedef struct SkrX64FixedCacheLease { unsigned busy; } SkrX64FixedCacheLease;

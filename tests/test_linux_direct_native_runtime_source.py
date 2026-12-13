@@ -67,7 +67,7 @@ class LinuxDirectNativeRuntimeSourceTest(unittest.TestCase):
         self.assertIn("-DSKR_X64_NATIVE_FIXED_CACHE=1", branch)
         self.assertIn("-mno-outline-atomics", branch)
         self.assertIn("sh tests/check_x64_native_fixed_cache.sh", self.workflow)
-        self.assertIn("5dc6e1601b8eec5194bca75da505f5e62eb910da811338b9c0c4f6f5642cc82f", self.workflow)
+        self.assertIn("2d12fcc95237fa0367f076b502cf586d37bd3f64de3abd12465e0f2f9802a077", self.workflow)
 
     def test_fixed_cache_flag_comes_only_from_explicit_variant(self):
         if "cache-native|cache-native-fixed)" not in self.script:
