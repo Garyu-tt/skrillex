@@ -99,7 +99,44 @@ static void test_initialization_contract(void) {
     assert(uart.tx_total == 1 && uart.tx_dropped == 1 && !uart.tx_length);
 }
 
+static void test_saturated_transcript_counters(void) {
+    for (size_t capacity = 0; capacity <= 2; ++capacity) {
+        uint8_t bytes[4] = {0x5a, 0xcc, 0xcc, 0xa5};
+        SkrX64Uart16550 uart;
+        assert(skr_x64_uart16550_init(&uart, bytes + 1, capacity));
+        /* Seed the observable counter boundary rather than emit 2^64 bytes. */
+        uart.tx_total = UINT64_MAX - 1;
+        uart.tx_dropped = UINT64_MAX - 2;
+        for (unsigned i = 0; i < 5; ++i) {
+            write_port(&uart, 0, (uint8_t)('A' + i));
+            const size_t count = i + 1;
+            const size_t kept = count < capacity ? count : capacity;
+            const size_t dropped = count - kept;
+            assert(uart.tx_total == UINT64_MAX);
+            assert(uart.tx_dropped == UINT64_MAX - 2 + (dropped < 2 ? dropped : 2));
+            assert(uart.tx_length == kept);
+            assert(bytes[0] == 0x5a && bytes[3] == 0xa5);
+            for (size_t j = 0; j < 2; ++j)
+                assert(bytes[j + 1] == (j < kept ? (uint8_t)('A' + j) : 0xcc));
+        }
+        write_port(&uart, 3, 0x80);
+        write_port(&uart, 0, 0x34);
+        write_port(&uart, 1, 0x12);
+        assert(uart.dll == 0x34 && uart.dlm == 0x12);
+        assert(uart.tx_total == UINT64_MAX && uart.tx_dropped == UINT64_MAX);
+        assert(uart.tx_length == capacity);
+        assert(skr_x64_uart16550_init(&uart, bytes + 1, capacity));
+        assert(!uart.tx_total && !uart.tx_dropped && !uart.tx_length);
+        write_port(&uart, 0, 'Z');
+        assert(uart.tx_total == 1 && uart.tx_length == (capacity != 0));
+        assert(uart.tx_dropped == (capacity == 0));
+        assert(bytes[0] == 0x5a && bytes[3] == 0xa5);
+        if (capacity) assert(bytes[1] == 'Z');
+    }
+}
+
 int main(void) {
+    test_saturated_transcript_counters();
     test_polling_console();
     test_divisor_and_atomic_faults();
     test_initialization_contract();
