@@ -117,7 +117,8 @@ def verify(path, archive_sha, source, run, attempt):
             for item in archive.infolist():
                 # An Actions artifact is one ZIP, not a split archive.
                 require(item.volume == 0, "ZIP member starts on a nonzero disk")
-                require(not (item.external_attr & 0x10), "nonregular ZIP member")
+                # DOS volume labels and directories are not file payloads.
+                require(not (item.external_attr & 0x18), "nonregular ZIP member")
                 if item.create_system == 3:
                     require(stat.S_IFMT(item.external_attr >> 16) in (0, stat.S_IFREG),
                             "nonregular ZIP member")
