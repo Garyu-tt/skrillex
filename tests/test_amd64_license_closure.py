@@ -202,5 +202,61 @@ class RepositorySelectorTests(unittest.TestCase):
             self.assertEqual(inventory(foreign_index), expected)
 
 
+
+class SymlinkClosureTests(unittest.TestCase):
+    def test_symlink_dependency_does_not_borrow_path_history(self):
+        for mode in ("source", "header", "parent"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
+                top = Path(directory)
+                root, foreign = top / "repo", top / "foreign"
+                for folder in (root / "source", root / "include", root / "tools", foreign):
+                    folder.mkdir(parents=True)
+                env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+                env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(top / "no-config"))
+                def git(*args):
+                    return subprocess.check_output(["git", *args], cwd=root, env=env)
+                script = root / "tools/amd64_license_closure.py"
+                shutil.copyfile(AUDIT, script)
+                (root / "Makefile").write_text("X64_TEST = source/x64_run.c\n", encoding="utf-8")
+                src, hdr = root / "source/x64_run.c", root / "include/fixture.h"
+                src.write_text('#include "fixture.h"\n', encoding="utf-8")
+                hdr.write_text("// committed header\n", encoding="utf-8")
+                git("init", "-q")
+                git("config", "user.name", "Fixture")
+                git("config", "user.email", "fixture@example.invalid")
+                git("add", "--", "source", "include", "Makefile")
+                git("commit", "-qm", "regular files")
+                def inventory():
+                    return subprocess.run([sys.executable, str(script)], cwd=root, env=env,
+                                          capture_output=True, text=True)
+                accepted = inventory()
+                self.assertEqual(accepted.returncode, 0, accepted.stderr)
+                self.assertEqual(len(json.loads(accepted.stdout)["files"]), 2)
+                if mode == "source":
+                    target = foreign / src.name
+                    target.write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
+                    src.unlink()
+                    src.symlink_to(target)
+                    git("add", "--", "source/x64_run.c")
+                    git("commit", "-qm", "tracked source symlink")
+                    refused_path = "source/x64_run.c"
+                elif mode == "header":
+                    target = root / "alternate.h"
+                    target.write_text("// unrelated local bytes\n", encoding="utf-8")
+                    hdr.unlink()
+                    hdr.symlink_to(target)
+                    refused_path = "include/fixture.h"
+                else:
+                    (foreign / hdr.name).write_text("// foreign header\n", encoding="utf-8")
+                    hdr.unlink()
+                    hdr.parent.rmdir()
+                    hdr.parent.symlink_to(foreign, target_is_directory=True)
+                    refused_path = "include/fixture.h"
+                refused = inventory()
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertEqual(refused.stdout, "")
+                self.assertIn("symbolic link dependency " + refused_path, refused.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
