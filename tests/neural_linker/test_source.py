@@ -331,6 +331,60 @@ class SourceBoundaryTests(unittest.TestCase):
             parse_graph(raw)
         self.assertEqual(parse_graph(graph()).as_json(), graph())
 
+    def test_graph_index_and_size_boundaries(self):
+        class HookInt(int):
+            calls = 0
+            def __le__(self, other):
+                type(self).calls += 1
+                raise AssertionError("index comparison invoked")
+            __lt__ = __le__
+            __ge__ = __le__
+            __gt__ = __le__
+
+        def graph():
+            return {"format": GRAPH_FORMAT, "inputs": ["x", "y", "z"],
+                    "nodes": [["INPUT", "x"], ["INPUT", "y"],
+                              ["IXOR", 0, 1]], "output": 2}
+
+        for op in ("IAND", "IOR", "IXOR"):
+            for operand in (1, 2):
+                for value in (False, True, 0.0, "0", -1, 2, 3,
+                              1 << 64, HookInt(0)):
+                    raw = graph()
+                    raw["nodes"][2][0] = op
+                    raw["nodes"][2][operand] = value
+                    with self.subTest(op=op, operand=operand, value=value):
+                        with self.assertRaisesRegex(RewriteError, "operand of node 2"):
+                            parse_graph(raw)
+                raw = graph()
+                raw["nodes"][2][0] = op
+                raw["nodes"][2][operand] = 1
+                self.assertEqual(parse_graph(raw).as_json(), raw)
+        for value in (False, True, 0.0, "0", -1, 3, 1 << 64, HookInt(0)):
+            raw = graph()
+            raw["output"] = value
+            with self.subTest(output=value):
+                with self.assertRaisesRegex(RewriteError, "graph output"):
+                    parse_graph(raw)
+        self.assertEqual(HookInt.calls, 0)
+        for output in (0, 1, 2):
+            raw = graph()
+            raw["output"] = output
+            self.assertEqual(parse_graph(raw).as_json(), raw)
+
+        raw = graph()
+        raw["nodes"] = [["INPUT", "x"]] + [["IXOR", i - 1, 0] for i in range(1, 64)]
+        raw["output"] = 63
+        self.assertEqual(parse_graph(raw).as_json(), raw)
+        for nodes in ([], raw["nodes"] + [["IXOR", 63, 0]]):
+            with self.subTest(node_count=len(nodes)):
+                with self.assertRaisesRegex(RewriteError, "graph must contain 1 to 64 nodes"):
+                    parse_graph({**raw, "nodes": nodes})
+        with self.assertRaisesRegex(RewriteError, "at most three unique identifiers"):
+            parse_graph({**raw, "inputs": ["x", "y", "z", "w"]})
+        single = {**raw, "nodes": [["CONST", "zero"]], "inputs": [], "output": 0}
+        self.assertEqual(parse_graph(single).as_json(), single)
+
     def test_next_pc_must_remain_representable(self):
         maximum = (1 << 64) - 1
         last_valid_pc = maximum - len(ABSORPTION)
