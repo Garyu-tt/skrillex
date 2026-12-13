@@ -7,7 +7,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shlex
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,6 +33,52 @@ def regular_dependency(name):
         raise ValueError("non-regular or symlink dependency " + name)
     return path
 
+def dependency_paths(output):
+    # GCC -MM writes make syntax, not shell syntax. A fixed target avoids
+    # interpreting a colon in the compiler's default target as the separator.
+    prefix = "closure:"
+    if not output.startswith(prefix) or not output.endswith("\n"):
+        raise ValueError("unexpected compiler dependency output")
+    text = output[len(prefix):-1].replace(" \\\n", " ")
+    if "\n" in text or "\r" in text:
+        raise ValueError("unexpected compiler dependency line")
+    paths, token = [], []
+    i = 0
+    while i < len(text):
+        char = text[i]
+        if char in " \t":
+            if token:
+                paths.append("".join(token))
+                token = []
+            i += 1
+        elif char == "$":
+            if text[i:i+2] != "$":
+                raise ValueError("unexpected compiler dollar escape")
+            token.append("$")
+            i += 2
+        elif char == "\\":
+            end = i + 1
+            while end < len(text) and text[end] == "\\":
+                end += 1
+            count = end - i
+            following = text[end:end+1]
+            if following and following in " \t" and count % 2:
+                token.append("\\" * (count // 2) + following)
+                i = end + 1
+            elif following == "#":
+                token.append("\\" * (count - 1) + "#")
+                i = end + 1
+            else:
+                token.append("\\" * count)
+                i = end
+        else:
+            token.append(char)
+            i += 1
+    if token:
+        paths.append("".join(token))
+    return paths
+
+
 def closure():
     # Use the same source list as the existing AMD64 regression build.
     sources = run("make", "-s", "-f", "Makefile", "-f", "-",
@@ -44,9 +89,8 @@ def closure():
     paths = set(sources)
     for source in sources:
         regular_dependency(source)
-        deps = run("cc", "-std=c11", "-Iinclude", "-MM", source)
-        deps = deps.replace("\\\n", " ").split(":", 1)[1]
-        paths.update(shlex.split(deps))
+        deps = run("cc", "-std=c11", "-Iinclude", "-MM", "-MT", "closure", source)
+        paths.update(dependency_paths(deps))
     return sorted(paths)
 
 def matches_revision_bytes(revision, name, data):
