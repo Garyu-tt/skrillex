@@ -93,6 +93,43 @@ class BitwiseTests(unittest.TestCase):
         with self.assertRaisesRegex(RewriteError, "input signature"):
             verify_record(tampered)
 
+    def test_proof_fields_require_exact_recomputed_integers(self):
+        class HookInt(int):
+            calls = 0
+            def __eq__(self, other):
+                type(self).calls += 1
+                raise AssertionError("proof equality invoked")
+            __ne__ = __eq__
+
+        constant_before = graph([], ("CONST", "ones"), ("CONST", "zero"),
+                                ("IXOR", 0, 1))
+        constant_after = graph([], ("CONST", "ones"))
+        for before, after in ((DISTRIBUTED, FACTORED), (constant_before, constant_after)):
+            valid = make_record(parse_graph(before), parse_graph(after))
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "rewrite.json"
+                absent = Path(directory) / "absent.json"
+                write_record(path, valid)
+                original = path.read_bytes()
+                for field, value in valid["proof"].items():
+                    for bad in (float(value), HookInt(value), str(value), None,
+                                value ^ 1, True, False, -1):
+                        raw = deepcopy(valid)
+                        raw["proof"][field] = bad
+                        with self.subTest(field=field, value=bad):
+                            with self.assertRaisesRegex(RewriteError, "stored proof"):
+                                verify_record(raw)
+                            with self.assertRaises(RewriteError):
+                                write_record(path, raw)
+                            with self.assertRaises(RewriteError):
+                                write_record(absent, raw)
+                            self.assertEqual(path.read_bytes(), original)
+                            self.assertEqual(set(Path(directory).iterdir()), {path})
+                self.assertEqual(verify_record(valid), valid)
+                write_record(path, valid)
+                self.assertEqual(path.read_bytes(), original)
+        self.assertEqual(HookInt.calls, 0)
+
     def test_constants_and_non_improvement(self):
         const = parse_graph(graph([], ("CONST", "ones"), ("CONST", "zero"),
                                   ("IXOR", 0, 1)))
