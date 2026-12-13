@@ -197,10 +197,15 @@ int main(void) {
         SKR_NATIVE_CODE_CAPABILITY_LINUX_AARCH64_MPROTECT);
     verify_capability_refusal(
         SKR_NATIVE_CODE_CAPABILITY_SWITCH_LIBNX_JIT);
+    verify_capability_refusal(SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE);
+    verify_capability_refusal((SkrNativeCodeCapability)99);
     test_capability =
         SKR_NATIVE_CODE_CAPABILITY_BARE_METAL_AARCH64_IN_PLACE;
 #endif
 
+    uint8_t *aligned_arena = skr_x64_native_borrowed_test_arena();
+    memset(aligned_arena, 0xa5, TEST_ARENA_BYTES);
+    const size_t arena_calls_before = arena_calls;
     arena_offset = 1;
     SkrX64RunResult misaligned;
     assert(skr_x64_run_code(guest_code, sizeof guest_code, GUEST_PC,
@@ -210,6 +215,12 @@ int main(void) {
     assert(misaligned.native_blocks == 0);
     assert(misaligned.cache_hits == 0);
     assert(sync_calls == 0);
+    assert(arena_calls - arena_calls_before == 1);
+#if !defined(__aarch64__) || !defined(__linux__)
+    assert(execute_calls == 0);
+#endif
+    for (size_t byte = 0; byte < TEST_ARENA_BYTES; ++byte)
+        assert(aligned_arena[byte] == 0xa5);
     arena_offset = 0;
 
     for (unsigned iteration = 0; iteration < 2; ++iteration) {
