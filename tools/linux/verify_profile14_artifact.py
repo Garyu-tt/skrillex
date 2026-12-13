@@ -280,6 +280,9 @@ def verify(path, archive_sha, source, run, attempt):
                         "ZIP compression method mismatch")
                 require(struct.unpack_from("<H", header, 6)[0] == item.flag_bits,
                         "ZIP flags mismatch")
+                # Reject unsupported LZMA framing before decoding any member.
+                require(item.compress_type != zipfile.ZIP_LZMA or item.flag_bits & 2,
+                        "ZIP LZMA end marker required")
                 # Extra-field framing applies even without ZIP64 sizes and with bit 3.
                 fields = local_extra_fields(stream, header)
                 # Streaming entries use a descriptor rather than local placeholders.
@@ -339,9 +342,6 @@ def verify(path, archive_sha, source, run, attempt):
                 elif item.compress_type == zipfile.ZIP_BZIP2:
                     check_bzip2_stream(stream, item)
                 elif item.compress_type == zipfile.ZIP_LZMA:
-                    # This profile cannot prove complete raw input consumption without EOS.
-                    # Do not let a cleared flag bypass the strict stream check.
-                    require(item.flag_bits & 2, "ZIP LZMA end marker required")
                     check_lzma_stream(stream, item)
             return lines[5]
 
