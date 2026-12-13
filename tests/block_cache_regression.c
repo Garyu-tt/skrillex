@@ -311,7 +311,61 @@ static void resource_invalidation_and_teardown_fixture(void) {
         assert(releases[index] == 1 && contexts[index] == 1);
 }
 
+
+static void image_boundary_matrix_fixture(void) {
+    /* Use small offsets as an independent oracle, including an image whose
+     * last byte is UINT64_MAX. Never form an exclusive 64-bit endpoint. */
+    const uint64_t bases[] = {UINT64_C(0x1000), UINT64_MAX - 15};
+    uint8_t bytes[16];
+    const uint8_t payload[] = {0x12, 0x34};
+    for (unsigned i = 0; i < sizeof bytes; ++i) bytes[i] = (uint8_t)(i + 1);
+    for (unsigned b = 0; b < sizeof bases / sizeof bases[0]; ++b) {
+        for (unsigned image_size = 1; image_size <= 12; ++image_size) {
+            for (unsigned offset = 0; offset < sizeof bytes; ++offset) {
+                for (unsigned length = 1; length <= sizeof bytes - offset; ++length) {
+                    for (unsigned changed = 0; changed <= 1; ++changed) {
+                        uint8_t source[16];
+                        memcpy(source, bytes + offset, length);
+                        if (changed) source[0] ^= 0xff;
+                        unsigned inside = 0;
+                        for (unsigned i = 0; i < length; ++i)
+                            inside += offset + i >= 4 && offset + i < 4 + image_size;
+                        const int remove = inside != 0 && (inside != length || changed);
+                        SkrBlockCache cache = SKR_BLOCK_CACHE_INITIALIZER;
+                        assert(skr_block_cache_init(&cache, 1, 64) == SKR_BLOCK_CACHE_OK);
+                        SkrBlockCacheKey entry = key(SKR_GUEST_ARCH_AMD64, 64,
+                            bases[b] + offset, source, length);
+                        unsigned released = 0, context = 0;
+                        const SkrBlockCacheResource resource = {&released, 3, record_release, &context};
+                        assert(skr_block_cache_put_resource(&cache, &entry, payload, sizeof payload,
+                            &resource) == SKR_BLOCK_CACHE_OK);
+                        assert(skr_block_cache_revalidate_image(&cache, UINT64_MAX, bytes, 2) == 0);
+                        assert(skr_block_cache_revalidate_image(&cache, bases[b] + 4,
+                            bytes + 4, image_size) == (size_t)remove);
+                        assert(skr_block_cache_entry_count(&cache) == (size_t)!remove);
+                        assert(skr_block_cache_byte_count(&cache) ==
+                            (remove ? 0 : length + sizeof payload + resource.bytes));
+                        assert(released == (unsigned)remove && context == released);
+                        SkrBlockCacheView view;
+                        assert(lookup(&cache, &entry, &view) == !remove);
+                        if (!remove) {
+                            assert(view.source_size == length && !memcmp(view.source, source, length));
+                            assert(view.payload_size == sizeof payload && !memcmp(view.payload, payload, sizeof payload));
+                            assert(view.resource == &released);
+                        } else {
+                            assert(!view.source && !view.payload && !view.resource);
+                        }
+                        skr_block_cache_destroy(&cache);
+                        assert(released == 1 && context == 1);
+                    }
+                }
+            }
+        }
+    }
+}
+
 int main(void) {
+    image_boundary_matrix_fixture();
     exact_key_and_ownership_fixture();
     lru_and_replacement_fixture();
     invalidation_fixture();
