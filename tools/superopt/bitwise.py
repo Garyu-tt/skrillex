@@ -319,6 +319,22 @@ def write_record(path: Path, record: object) -> None:
             temp.unlink(missing_ok=True)
 
 
+def _require_distinct_source(source: Path, output: Path) -> None:
+    """Refuse stable path aliases before reading or publishing a proposal."""
+    try:
+        if source.resolve() == output.resolve():
+            raise RewriteError("output aliases source graph")
+    except RuntimeError as error:
+        # Python versions before 3.13 can report a symlink loop this way.
+        raise RewriteError("cannot resolve source or output path") from error
+    try:
+        if source.samefile(output):
+            raise RewriteError("output aliases source graph")
+    except FileNotFoundError:
+        # A new output is allowed; a missing source fails during read_json.
+        pass
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest="command", required=True)
@@ -330,6 +346,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "propose":
+            _require_distinct_source(args.graph, args.out)
             record = propose_rewrite(parse_graph(read_json(args.graph)))
             if record is None:
                 print("no verified improvement within the candidate bounds")
