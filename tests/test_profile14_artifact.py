@@ -1143,5 +1143,48 @@ class Profile14CompressionTests(unittest.TestCase):
                                              "Profile 14 artifact refused: invalid local ZIP64 sizes")
 
 
+    def test_local_extra_framing_after_zero_length_field(self):
+        original, names = fixture(zipfile.ZIP_STORED)
+        with zipfile.ZipFile(io.BytesIO(original)) as archive:
+            files = {name: archive.read(name) for name in names}
+
+        class Unseekable(io.BytesIO):
+            def seek(self, *args):
+                raise OSError("unseekable")
+
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            for streaming in (False, True):
+                out = Unseekable() if streaming else io.BytesIO()
+                with zipfile.ZipFile(out, "w") as archive:
+                    for name, data in files.items():
+                        info = zipfile.ZipInfo(name)
+                        info.compress_type = method
+                        info.extra = struct.pack("<HHHH", 0xcafe, 0, 0xbeef, 8) + b"\xff" * 8
+                        archive.writestr(info, data)
+                raw = out.getvalue()
+                control = self.run_cli(raw)
+                self.assertEqual(control.returncode, 0, control.stderr)
+                self.assertEqual(control.stderr, "")
+                with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                    for item in archive.infolist():
+                        self.assertEqual(bool(item.flag_bits & 8), streaming)
+                        start = item.header_offset + 30 + struct.unpack_from(
+                            "<H", raw, item.header_offset + 26)[0]
+                        self.assertEqual(struct.unpack_from("<HHHH", raw, start), (0xcafe, 0, 0xbeef, 8))
+                        # Preserve local extra length, central metadata and payload.
+                        # Shorten the second field by 1-3 bytes or make it overrun.
+                        for length in (5, 6, 7, 9):
+                            with self.subTest(method=method, streaming=streaming, name=item.filename, length=length):
+                                damaged = bytearray(raw)
+                                struct.pack_into("<H", damaged, start + 6, length)
+                                with zipfile.ZipFile(io.BytesIO(damaged)) as read:
+                                    self.assertEqual(read.read(item.filename), files[item.filename])
+                                result = self.run_cli(damaged)
+                                self.assertEqual(result.returncode, 2, result.stderr)
+                                self.assertEqual(result.stdout, "")
+                                self.assertEqual(result.stderr.strip(),
+                                                 "Profile 14 artifact refused: invalid local ZIP extra field")
+
+
 if __name__ == "__main__":
     unittest.main()
