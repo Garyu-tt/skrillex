@@ -1412,5 +1412,45 @@ class Profile14CompressionTests(unittest.TestCase):
                                      f"Profile 14 artifact refused: ZIP {label} trailing data")
 
 
+    def test_valid_compressed_streams_cross_input_and_output_chunks(self):
+        import random
+
+        class Unseekable(io.BytesIO):
+            def seek(self, *args):
+                raise OSError("unseekable")
+
+        original, names = fixture(zipfile.ZIP_STORED)
+        with zipfile.ZipFile(io.BytesIO(original)) as archive:
+            members = {name: archive.read(name) for name in names}
+        target = "linux-direct-elf4.elf"
+        members[target] = random.Random(14).randbytes(256 * 1024) + bytes(256 * 1024)
+        members["SHA256SUMS.artifact"] = "".join(
+            f"{digest(members[name])}  {name}\n"
+            for name in names if name != "SHA256SUMS.artifact"
+        ).encode("ascii")
+        methods = [zipfile.ZIP_DEFLATED]
+        if importlib.util.find_spec("bz2") is not None:
+            methods.append(zipfile.ZIP_BZIP2)
+        if importlib.util.find_spec("lzma") is not None:
+            methods.append(zipfile.ZIP_LZMA)
+        for method in methods:
+            for streaming in (False, True):
+                for force_zip64 in (False, True):
+                    with self.subTest(method=method, streaming=streaming, zip64=force_zip64):
+                        out = Unseekable() if streaming else io.BytesIO()
+                        with zipfile.ZipFile(out, "w", compression=method) as archive:
+                            for name, data in members.items():
+                                with archive.open(name, "w", force_zip64=force_zip64) as member:
+                                    member.write(data)
+                        raw = out.getvalue()
+                        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                            self.assertGreater(archive.getinfo(target).compress_size, 2 * 65536)
+                            self.assertEqual({name: archive.read(name) for name in names}, members)
+                        result = self.run_cli(raw)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertIn("pinned_kernel_replay=not-run-kernel-unavailable", result.stdout)
+                        self.assertEqual(result.stderr, "")
+
+
 if __name__ == "__main__":
     unittest.main()
