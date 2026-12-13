@@ -395,5 +395,56 @@ class ExactIndexClosureTests(unittest.TestCase):
             self.assertFalse(record["matches_revision_bytes"])
 
 
+
+class UnmergedIndexClosureTests(unittest.TestCase):
+    def test_unmerged_dependency_is_not_inventory_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+            def git(*args, input=None):
+                return subprocess.check_output(["git", *args], cwd=root, env=env, input=input, timeout=20)
+            for name in ("tools", "source", "include"):
+                (root / name).mkdir()
+            script = root / "tools/amd64_license_closure.py"
+            shutil.copyfile(AUDIT, script)
+            (root / "Makefile").write_text("X64_TEST = source/x64_run.c\n", encoding="utf-8")
+            (root / "source/x64_run.c").write_text('#include "fixture.h"\n', encoding="utf-8")
+            (root / "include/fixture.h").write_text("// fixture\n", encoding="utf-8")
+            git("init", "-q")
+            git("config", "user.name", "Fixture")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "commit.gpgsign", "false")
+            git("add", "--", "source", "include", "Makefile")
+            git("commit", "-qm", "baseline")
+            def invoke():
+                return subprocess.run([sys.executable, str(script)], cwd=root, env=env,
+                                      capture_output=True, timeout=20)
+            baseline = invoke()
+            self.assertEqual(baseline.returncode, 0, baseline.stderr)
+            for name in ("source/x64_run.c", "include/fixture.h"):
+                with self.subTest(name=name):
+                    original = (root / name).read_bytes()
+                    oid = git("rev-parse", "HEAD:" + name).strip()
+                    other = git("hash-object", "-w", "--stdin", input=original + b"// other\n").strip()
+                    path = name.encode()
+                    git("update-index", "--index-info", input=(
+                        b"0 " + b"0" * len(oid) + b"\t" + path + b"\n" +
+                        b"100644 " + oid + b" 1\t" + path + b"\n" +
+                        b"100644 " + oid + b" 2\t" + path + b"\n" +
+                        b"100644 " + other + b" 3\t" + path + b"\n"))
+                    self.assertEqual(len(git("ls-files", "-u", "--", name).splitlines()), 3)
+                    refused = invoke()
+                    self.assertNotEqual(refused.returncode, 0)
+                    self.assertEqual(refused.stdout, b"")
+                    self.assertIn(b"unmerged dependency in Git index: " + path, refused.stderr)
+                    self.assertEqual((root / name).read_bytes(), original)
+                    self.assertEqual(len(git("ls-files", "-u", "--", name).splitlines()), 3)
+                    git("add", "--", name)
+                    retry = invoke()
+                    self.assertEqual(retry.returncode, 0, retry.stderr)
+                    self.assertEqual(json.loads(retry.stdout), json.loads(baseline.stdout))
+
+
 if __name__ == "__main__":
     unittest.main()
