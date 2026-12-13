@@ -208,6 +208,21 @@ class BitwiseTests(unittest.TestCase):
             with self.subTest(graph=bad), self.assertRaises(RewriteError):
                 parse_graph(bad)
 
+    def test_json_numeric_token_bounds(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "graph.json"
+            invalid = (b"1.0", b"1e0", b"-0.0", b"1e9999",
+                       b"1000", b"-1000", b"9" * 4000, b"9" * 5000,
+                       b'{"x":0,"x":1}', b"NaN", b" " * (MAX_JSON_BYTES + 1))
+            for token in invalid:
+                source.write_bytes(token)
+                with self.subTest(token=token[:20]), self.assertRaises(RewriteError):
+                    read_json(source)
+            for n in range(256):
+                source.write_text(str(n), encoding="utf-8")
+                self.assertIs(type(read_json(source)), int)
+                self.assertEqual(read_json(source), n)
+
     def test_cli_malformed_and_verified(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "graph.json"
