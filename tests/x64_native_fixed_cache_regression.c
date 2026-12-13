@@ -1,10 +1,49 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "skrillex/x64_run.h"
+#ifdef SKR_X64_FIXED_CACHE_2WAY
+#include "x64_native_fixed_cache.h"
+#endif
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
 
+#ifdef SKR_X64_FIXED_CACHE_2WAY
+/* Two ways may contain the same PC with different decode evidence. The
+ * second way must be searched before selecting a replacement. */
+static void verify_metadata_identity(void) {
+    static SkrX64FixedCacheEntry slots[SKR_X64_FIXED_CACHE_SLOTS];
+    uint8_t victim[SKR_X64_FIXED_CACHE_SETS] = {0};
+    const uint64_t pc = 0x100000;
+    const size_t set = skr_x64_fixed_cache_index(pc) % SKR_X64_FIXED_CACHE_SETS;
+    SkrX64FixedCacheEntry *first = slots + 2 * set, *second = first + 1;
+    const uint8_t a[] = {0x90, 0xc3}, b[] = {0x91, 0xc3};
+    const SkrX64LiftResult lift = {.end = SKR_X64_LIFT_INSTRUCTION_LIMIT, .instruction_count = 1};
+    int hit = -1;
+    assert(skr_x64_fixed_cache_select(slots,victim,pc,a,sizeof a,1,0,&hit)==first && !hit);
+    skr_x64_fixed_cache_publish(first,pc,a,sizeof a,1,0,&lift,4);
+    skr_x64_fixed_cache_touch(slots,victim,first);
+    assert(skr_x64_fixed_cache_select(slots,victim,pc,b,sizeof b,1,0,&hit)==second && !hit);
+    skr_x64_fixed_cache_publish(second,pc,b,sizeof b,1,0,&lift,4);
+    skr_x64_fixed_cache_touch(slots,victim,second);
+    assert(skr_x64_fixed_cache_select(slots,victim,pc,a,sizeof a,1,0,&hit)==first && hit);
+    assert(skr_x64_fixed_cache_select(slots,victim,pc,b,sizeof b,1,0,&hit)==second && hit);
+    assert(skr_x64_fixed_cache_select(slots,victim,pc,a,1,1,0,&hit)==first && !hit);
+    assert(skr_x64_fixed_cache_select(slots,victim,pc,a,sizeof a,2,0,&hit)==first && !hit);
+    assert(skr_x64_fixed_cache_select(slots,victim,pc,a,sizeof a,1,1,&hit)==first && !hit);
+    assert(victim[set]==0);
+    /* An unsuccessful publication invalidates only the chosen way. */
+    skr_x64_fixed_cache_publish(first,pc,a,sizeof a,1,0,&lift,0);
+    assert(!first->code_size && second->code_size==4 && victim[set]==0);
+    assert(skr_x64_fixed_cache_select(slots,victim,pc,b,sizeof b,1,0,&hit)==second && hit);
+    assert(skr_x64_fixed_cache_select(slots,victim,pc,a,sizeof a,1,0,&hit)==first && !hit);
+    puts("two-way metadata identity and failed publication PASS");
+}
+#endif
+
 int main(void) {
+#ifdef SKR_X64_FIXED_CACHE_2WAY
+    verify_metadata_identity();
+#endif
     static const uint8_t loop[] = {0xb9,10,0,0,0,0x31,0xc0,
         0x83,0xc0,1,0xff,0xc9,0x75,0xf9,0xc3};
     SkrX64RunResult native, ref;
