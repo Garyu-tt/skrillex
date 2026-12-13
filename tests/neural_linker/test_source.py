@@ -11,6 +11,7 @@ from tools.neural_linker.source import (
     _decode_result,
     probe_x64_source,
     validate_x64_certificate,
+    validate_x64_deferred,
 )
 
 
@@ -149,6 +150,33 @@ class SourceBoundaryTests(unittest.TestCase):
         valid = probe_x64_source(ABSORPTION, 0x1000, CERTIFIER)
         self.assertEqual(
             validate_x64_certificate(valid, ABSORPTION, 0x1000), valid)
+
+    def test_deferred_source_size_is_exact_bounded_integer(self):
+        class HostileInt(int):
+            def __ge__(self, other):
+                raise AssertionError("source size comparison hook invoked")
+
+        valid = {
+            "format": "skrillex.x64-neural-source-certificate.v1",
+            "status": "deferred", "reason": "partial-input",
+            "lift_status": "unsupported", "lift_end": 0,
+            "bytes_consumed": 0, "needs_more": 0, "stop_offset": 0,
+            "failing_usir_instruction": None,
+        }
+        for invalid in (0, -1, 961, 1 << 64, True, False, 1.0,
+                        float("inf"), float("nan"), "1", None,
+                        HostileInt(1)):
+            with self.subTest(source_size=invalid):
+                with self.assertRaisesRegex(SourceCertificateError,
+                                            "source size is invalid"):
+                    validate_x64_deferred(valid, invalid)
+        for size in (1, 960):
+            with self.subTest(source_size=size):
+                boundary = dict(valid, bytes_consumed=size, stop_offset=size)
+                self.assertEqual(validate_x64_deferred(boundary, size), boundary)
+                for field in ("bytes_consumed", "stop_offset"):
+                    with self.assertRaises(SourceCertificateError):
+                        validate_x64_deferred(dict(boundary, **{field: size + 1}), size)
 
     def test_next_pc_must_remain_representable(self):
         maximum = (1 << 64) - 1
