@@ -352,5 +352,48 @@ class ClosurePathTests(unittest.TestCase):
                     self.assertEqual(json.loads(retry.stdout), json.loads(baseline.stdout))
 
 
+
+class ExactIndexClosureTests(unittest.TestCase):
+    def test_tracked_directory_prefix_does_not_authorize_untracked_header(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, env=env, timeout=20)
+            for name in ("tools", "source", "include/fixture.h"):
+                (root / name).mkdir(parents=True)
+            script = root / "tools/amd64_license_closure.py"
+            shutil.copyfile(AUDIT, script)
+            (root / "Makefile").write_text("X64_TEST = source/x64_run.c\n", encoding="utf-8")
+            (root / "source/x64_run.c").write_text('#include "fixture.h"\n', encoding="utf-8")
+            hdr = root / "include/fixture.h"
+            descendant = hdr / "tracked.txt"
+            descendant.write_text("tracked descendant\n", encoding="utf-8")
+            git("init", "-q")
+            git("config", "user.name", "Fixture")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "commit.gpgsign", "false")
+            git("add", "--", "source", "include", "Makefile")
+            git("commit", "-qm", "baseline")
+            descendant.unlink()
+            hdr.rmdir()
+            hdr.write_text("// untracked replacement\n", encoding="utf-8")
+            self.assertEqual(git("--literal-pathspecs", "ls-files", "-z", "--", "include/fixture.h"),
+                             b"include/fixture.h/tracked.txt\0")
+            def invoke():
+                return subprocess.run([sys.executable, str(script)], cwd=root, env=env,
+                                      capture_output=True, timeout=20)
+            refused = invoke()
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertEqual(refused.stdout, b"")
+            self.assertIn(b"dependency absent from Git index: include/fixture.h", refused.stderr)
+            git("add", "-A", "--", "include")
+            accepted = invoke()
+            self.assertEqual(accepted.returncode, 0, accepted.stderr)
+            record = next(r for r in json.loads(accepted.stdout)["files"] if r["path"] == "include/fixture.h")
+            self.assertFalse(record["matches_revision_bytes"])
+
+
 if __name__ == "__main__":
     unittest.main()
