@@ -262,7 +262,16 @@ def propose_rewrite(before: Graph) -> dict | None:
     candidates = candidate_graphs(before.inputs)
     ranker = train_ranker(candidates)
     ranked = sorted(candidates, key=lambda g: -ranker.score(_features(g)))
+    # Pre-filter using immutable source evidence, but always re-prove a winner.
+    try:
+        source_truth = truth_table(before)
+        source_cost = direct_instruction_count(before)
+    except RewriteError:
+        return None
     for candidate in ranked:
+        if (truth_table(candidate) != source_truth or
+                direct_instruction_count(candidate) >= source_cost):
+            continue
         try:
             return make_record(before, candidate)
         except RewriteError:
