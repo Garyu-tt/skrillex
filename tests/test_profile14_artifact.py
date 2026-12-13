@@ -1399,5 +1399,50 @@ class Profile14CompressionTests(unittest.TestCase):
                                      "Profile 14 artifact refused: ZIP BZIP2 trailing data")
 
 
+
+    @unittest.skipUnless(importlib.util.find_spec("bz2") is not None, "BZIP2 unavailable")
+    def test_reject_truncated_bzip2_stream_footer(self):
+        original, names = fixture(zipfile.ZIP_BZIP2)
+        with zipfile.ZipFile(io.BytesIO(original)) as archive:
+            normal = {name: archive.read(name) for name in names}
+        for target in names:
+            out = io.BytesIO()
+            # Put the target last so removing its footer shifts only the directory.
+            with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_BZIP2) as archive:
+                for name in names:
+                    if name != target:
+                        archive.writestr(name, normal[name])
+                archive.writestr(target, normal[target])
+            original = out.getvalue()
+            with zipfile.ZipFile(io.BytesIO(original)) as archive:
+                item = archive.getinfo(target)
+                central = directory = archive.start_dir
+                for entry in archive.infolist():
+                    if entry.filename == target:
+                        break
+                    nl, el, cl = struct.unpack_from("<HHH", original, central + 28)
+                    central += 46 + nl + el + cl
+                self.assertEqual(original[central:central + 4], b"PK\x01\x02")
+            control = self.run_cli(original)
+            self.assertEqual(control.returncode, 0, control.stderr)
+            self.assertEqual(control.stderr, "")
+            for removed in (1, 2, 4):
+                with self.subTest(target=target, removed=removed):
+                    raw = bytearray(original[:directory - removed] + original[directory:])
+                    size = item.compress_size - removed
+                    struct.pack_into("<I", raw, item.header_offset + 18, size)
+                    struct.pack_into("<I", raw, central - removed + 20, size)
+                    self.assertEqual(raw[-22:-18], b"PK\x05\x06")
+                    struct.pack_into("<I", raw, len(raw) - 22 + 16, directory - removed)
+                    # The ordinary ZIP reader still returns all expected bytes.
+                    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                        self.assertEqual({name: archive.read(name) for name in names}, normal)
+                    result = self.run_cli(raw)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertEqual(result.stderr.strip(),
+                                     "Profile 14 artifact refused: incomplete ZIP BZIP2 stream")
+
+
 if __name__ == "__main__":
     unittest.main()
