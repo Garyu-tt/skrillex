@@ -248,7 +248,7 @@ SHA-256 values remain, respectively,
 `70cfe0f3896bd819ea04165d2196bbe4f6db4b926559a72d920ac00c20a1511f`
 and `f14742d0fb014d0a3486f9ed3d4cf4c3136b5c98a6f9d579dc34e2207a52ecb6`.
 Two independent clean builds of the v3 image are byte-identical with SHA-256
-`1647f15be60a54eb9a392e856d7930cf46492598a7cca69767582ea986734cc2`.
+`fc396a9f7adae01b340dcc32c765ae4bb3ac599532fc4bd2a507ca361226a90e`.
 
 The v3 experiment is deliberately narrower than the generic input ABI. It
 requires an Arm Cortex-A57 at EL3 and rejects EL1/EL2, a non-A57 MIDR, or a
@@ -261,20 +261,25 @@ profile-14 staging layout before installing Normal-memory attributes:
 - guest RAM `0xe5000000`, exactly `0x05000000` bytes.
 
 This fail-closed address check prevents a corrupted but correctly sized
-mailbox from mapping Tegra MMIO as cacheable Normal memory. Five aligned 4 KiB
-pages in runtime BSS hold one 39-bit L1 table and four possible low-4-GiB L2
-tables. Only L1 indices 2 and 3 become valid for the pinned layout. The
-runtime block is executable; kernel, initramfs and guest blocks carry the EL3
-XN bit 54. An EL3 RW Normal-WBWA, inner-shareable, accessed block has low
-attributes `0x741`: Valid, AttrIdx 0, the mandatory one-VA-range AP[1] RES1
-bit, SH=inner-shareable, and AF. Unrequested entries remain invalid.
+mailbox from mapping Tegra MMIO as cacheable Normal memory. Six aligned 4 KiB
+pages in runtime BSS hold one 39-bit L1 table, four possible low-4-GiB L2
+tables and one runtime L3 table. Only L1 indices 2 and 3 become valid for the
+pinned layout. The runtime L2 entry is a table descriptor: 511 runtime pages
+remain executable Normal-WBWA, while the single mailbox/STOP page
+`[0xb0201000,0xb0202000)` is Normal Non-cacheable and XN. Kernel, initramfs
+and guest L2 blocks carry the EL3 XN bit 54. An EL3 RW Normal-WBWA,
+inner-shareable, accessed block has low attributes `0x741`; the corresponding
+L3 page has `0x743`. The mailbox page uses AttrIdx 1 and low attributes
+`0x747`. All forms include the mandatory one-VA-range AP[1] RES1 bit,
+SH=inner-shareable and AF. Unrequested entries remain invalid.
 
 Before any I-cache or TLB maintenance, v3 sets only
 `CPUECTLR_EL1.SMPEN` (implementation register `S3_1_C15_C2_1`, bit 6), issues
 an ISB, and verifies readback. It then completes table stores with DSB SY,
 invalidates the instruction cache, invalidates EL3 TLB entries, and installs:
 
-- `MAIR_EL3 = 0x00000000000000ff` (AttrIdx 0, Normal WBWA);
+- `MAIR_EL3 = 0x00000000000044ff` (AttrIdx 0, Normal WBWA; AttrIdx 1,
+  Normal Non-cacheable);
 - `TCR_EL3 = 0x0000000080803519` (RES1 bits 31/23, 39-bit VA, 4 KiB,
   WBWA table walks, inner-shareable, intentionally 32-bit physical size);
 - `TTBR0_EL3 =` the aligned in-runtime L1 table;
@@ -287,9 +292,20 @@ size is intentional: every mapped byte is below 4 GiB even though the A57
 reports a wider native PARange. Exoboot must have completed its checked BPMP
 CLN_INV staging operation and cold-powered/reset the A57 cluster. v3 performs
 no pre-enable DC CVAC/CIVAC, because cleaning an unknown stale dirty line could
-overwrite newer uncached staged data. Once SCTLR.M/C read back live, progress,
-runtime state, rejection reports and STOP are explicitly cleaned to PoC so a
-forced reset still leaves coherent diagnostics.
+overwrite newer uncached staged data. Before MMU enable the mailbox stores are
+uncached because C is clear; afterwards the dedicated AttrIdx-1 page keeps
+report, progress, runtime state and STOP non-cacheable. Their publication uses
+DSB SY and deliberately performs no DC maintenance against the NC mapping.
+
+The first physical v3 trial used the earlier all-WB runtime digest
+`1647f15be60a54eb9a392e856d7930cf46492598a7cca69767582ea986734cc2`.
+It retired the exact 542408 guest instructions, produced the strict report
+with 10541 runner calls and stored `STOP`, but Exoboot did not observe the stop
+line before its 600003 ms timeout. The report and STOP were observed only in
+the checked snapshot after forced cluster stop/powergate. This trial proves
+successful MMU/interpreter execution, but by itself cannot distinguish late
+publication in Exoboot's blind deadline window from cache visibility. v3.1
+therefore combines the NC mailbox/STOP page with Exoboot's final deadline poll.
 
 This first one-shot experiment does not attempt cooperative cache teardown:
 M/C/I and SMPEN remain enabled when the runtime reaches STOP or an external

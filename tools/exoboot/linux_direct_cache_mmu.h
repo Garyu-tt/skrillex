@@ -9,12 +9,15 @@ enum {
     SKR_LD_CACHE_MMU_TABLE_ENTRIES = 512,
     SKR_LD_CACHE_MMU_L2_TABLES = 4,
     SKR_LD_CACHE_MMU_TABLE_BYTES = 0x1000,
+    SKR_LD_CACHE_MMU_PAGE_BYTES = 0x1000,
     SKR_LD_CACHE_MMU_BLOCK_BYTES = 0x200000,
+    SKR_LD_CACHE_MMU_MAILBOX_OFFSET = 0x1000,
     SKR_LD_CACHE_MMU_MAX_SPANS = 4
 };
 
 #define SKR_LD_CACHE_MMU_ADDRESS_LIMIT UINT64_C(0x100000000)
 #define SKR_LD_CACHE_MMU_PROFILE14_RUNTIME UINT64_C(0xb0200000)
+#define SKR_LD_CACHE_MMU_PROFILE14_MAILBOX UINT64_C(0xb0201000)
 #define SKR_LD_CACHE_MMU_PROFILE14_KERNEL UINT64_C(0xb4000000)
 #define SKR_LD_CACHE_MMU_PROFILE14_INITRAMFS UINT64_C(0xb5100000)
 #define SKR_LD_CACHE_MMU_PROFILE14_GUEST UINT64_C(0xe5000000)
@@ -25,7 +28,11 @@ enum {
 /* Valid block | AttrIdx0 | AP[1] RES1 for the EL3 one-VA-range regime |
  * inner-shareable | access flag.  AP[1] must not be simplified away. */
 #define SKR_LD_CACHE_MMU_BLOCK_DESCRIPTOR UINT64_C(0x741)
-/* EL3 stage-1 has one execute-never bit in a block descriptor: bit 54. */
+#define SKR_LD_CACHE_MMU_PAGE_DESCRIPTOR_WBWA UINT64_C(0x743)
+/* Valid page | AttrIdx1 (Normal Non-cacheable) | AP[1] RES1 |
+ * inner-shareable | access flag. */
+#define SKR_LD_CACHE_MMU_PAGE_DESCRIPTOR_NC UINT64_C(0x747)
+/* EL3 stage-1 has one execute-never bit in a block/page descriptor: bit 54. */
 #define SKR_LD_CACHE_MMU_BLOCK_XN (UINT64_C(1) << 54)
 
 typedef struct SkrLinuxDirectCacheMmuSpan {
@@ -34,15 +41,18 @@ typedef struct SkrLinuxDirectCacheMmuSpan {
     uint32_t executable;
 } SkrLinuxDirectCacheMmuSpan;
 
-/* Five fixed 4 KiB pages: one 39-bit L1 and one L2 for each GiB below
- * 4 GiB. Only L1 entries which contain an explicitly requested span are
- * made valid; this is storage capacity, not a blanket low-memory mapping. */
+/* Six fixed 4 KiB pages: one 39-bit L1, one L2 for each GiB below 4 GiB,
+ * and one L3 which splits the executable runtime block. Only L1 entries
+ * which contain an explicitly requested span are made valid; this is storage
+ * capacity, not a blanket low-memory mapping. */
 typedef struct SkrLinuxDirectCacheMmuTables {
     _Alignas(SKR_LD_CACHE_MMU_TABLE_BYTES)
         uint64_t l1[SKR_LD_CACHE_MMU_TABLE_ENTRIES];
     _Alignas(SKR_LD_CACHE_MMU_TABLE_BYTES)
         uint64_t l2[SKR_LD_CACHE_MMU_L2_TABLES]
                    [SKR_LD_CACHE_MMU_TABLE_ENTRIES];
+    _Alignas(SKR_LD_CACHE_MMU_TABLE_BYTES)
+        uint64_t l3_runtime[SKR_LD_CACHE_MMU_TABLE_ENTRIES];
 } SkrLinuxDirectCacheMmuTables;
 
 typedef struct SkrLinuxDirectCacheMmuReadback {
@@ -69,12 +79,22 @@ typedef enum SkrLinuxDirectCacheMmuStatus {
 } SkrLinuxDirectCacheMmuStatus;
 
 _Static_assert(sizeof(SkrLinuxDirectCacheMmuTables) ==
-                   (1 + SKR_LD_CACHE_MMU_L2_TABLES) *
+                   (2 + SKR_LD_CACHE_MMU_L2_TABLES) *
                        SKR_LD_CACHE_MMU_TABLE_BYTES,
-               "cache/MMU tables must occupy exactly five pages");
+               "cache/MMU tables must occupy exactly six pages");
 _Static_assert(offsetof(SkrLinuxDirectCacheMmuTables, l2) ==
                    SKR_LD_CACHE_MMU_TABLE_BYTES,
                "cache/MMU L2 tables must follow the L1 page");
+_Static_assert(offsetof(SkrLinuxDirectCacheMmuTables, l3_runtime) ==
+                   (1 + SKR_LD_CACHE_MMU_L2_TABLES) *
+                       SKR_LD_CACHE_MMU_TABLE_BYTES,
+               "cache/MMU runtime L3 must follow all L2 pages");
+_Static_assert(SKR_LD_CACHE_MMU_PAGE_BYTES == SKR_LD_CACHE_MMU_TABLE_BYTES,
+               "cache/MMU page and table geometry must agree");
+_Static_assert(SKR_LD_CACHE_MMU_PROFILE14_RUNTIME +
+                       SKR_LD_CACHE_MMU_MAILBOX_OFFSET ==
+                   SKR_LD_CACHE_MMU_PROFILE14_MAILBOX,
+               "profile14 mailbox page address");
 
 static inline int skr_linux_direct_cache_mmu_span_valid(
     const SkrLinuxDirectCacheMmuSpan *span) {
@@ -114,8 +134,8 @@ static inline uint64_t skr_linux_direct_cache_mmu_block_end(
 
 /* Build an identity map without touching architectural state. spans[0] is
  * the executable runtime and must contain the complete fixed table object;
- * every remaining span is data-only. Permission-conflicting spans may not
- * share a 2 MiB block because this diagnostic deliberately uses L2 blocks. */
+ * its mailbox/STOP page is mapped Normal Non-cacheable and XN through the
+ * dedicated L3. Every remaining span is data-only and uses L2 blocks. */
 static inline int skr_linux_direct_cache_mmu_build(
     SkrLinuxDirectCacheMmuTables *tables, uint64_t table_address,
     const SkrLinuxDirectCacheMmuSpan *spans, size_t span_count) {
@@ -163,6 +183,7 @@ static inline int skr_linux_direct_cache_mmu_build(
         tables->l1[entry] = 0;
         for (size_t l2 = 0; l2 < SKR_LD_CACHE_MMU_L2_TABLES; ++l2)
             tables->l2[l2][entry] = 0;
+        tables->l3_runtime[entry] = 0;
     }
 
     for (size_t span = 0; span < span_count; ++span) {
@@ -178,8 +199,26 @@ static inline int skr_linux_direct_cache_mmu_build(
                 (size_t)((block >> 21) &
                          (SKR_LD_CACHE_MMU_TABLE_ENTRIES - 1));
             if (l1 >= SKR_LD_CACHE_MMU_L2_TABLES) return 0;
-            const uint64_t descriptor = block |
+            uint64_t descriptor = block |
                 SKR_LD_CACHE_MMU_BLOCK_DESCRIPTOR | permissions;
+            if (span == 0) {
+                const uint64_t l3_address = table_address +
+                    offsetof(SkrLinuxDirectCacheMmuTables, l3_runtime);
+                descriptor = l3_address |
+                    SKR_LD_CACHE_MMU_TABLE_DESCRIPTOR;
+                for (size_t page = 0;
+                     page < SKR_LD_CACHE_MMU_TABLE_ENTRIES; ++page) {
+                    const uint64_t page_address = block +
+                        page * SKR_LD_CACHE_MMU_PAGE_BYTES;
+                    const uint64_t attributes =
+                        page * SKR_LD_CACHE_MMU_PAGE_BYTES ==
+                                SKR_LD_CACHE_MMU_MAILBOX_OFFSET ?
+                            SKR_LD_CACHE_MMU_PAGE_DESCRIPTOR_NC |
+                                SKR_LD_CACHE_MMU_BLOCK_XN :
+                            SKR_LD_CACHE_MMU_PAGE_DESCRIPTOR_WBWA;
+                    tables->l3_runtime[page] = page_address | attributes;
+                }
+            }
             if (tables->l2[l1][l2] &&
                 tables->l2[l1][l2] != descriptor)
                 return 0;

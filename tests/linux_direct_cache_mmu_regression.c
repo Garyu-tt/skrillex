@@ -34,9 +34,17 @@ static uint64_t block_descriptor(uint64_t address, int executable) {
         (executable ? 0 : SKR_LD_CACHE_MMU_BLOCK_XN);
 }
 
+static uint64_t page_descriptor(uint64_t address, int noncacheable,
+                                int executable) {
+    return address | (noncacheable ?
+        SKR_LD_CACHE_MMU_PAGE_DESCRIPTOR_NC :
+        SKR_LD_CACHE_MMU_PAGE_DESCRIPTOR_WBWA) |
+        (executable ? 0 : SKR_LD_CACHE_MMU_BLOCK_XN);
+}
+
 static void verify_exact_profile14_map(void) {
     assert(_Alignof(SkrLinuxDirectCacheMmuTables) == 0x1000);
-    assert(sizeof tables == 5 * 0x1000);
+    assert(sizeof tables == 6 * 0x1000);
     assert(skr_linux_direct_cache_mmu_build(
         &tables, TABLE_ADDRESS, valid_spans, 4));
 
@@ -54,8 +62,8 @@ static void verify_exact_profile14_map(void) {
             const uint64_t descriptor = tables.l2[l1][l2];
             if (descriptor) ++valid_l2;
             if (l1 == 2 && l2 == RUNTIME_L2) {
-                assert(descriptor == block_descriptor(RUNTIME_ADDRESS, 1));
-                assert(!(descriptor & SKR_LD_CACHE_MMU_BLOCK_XN));
+                assert(descriptor == ((TABLE_ADDRESS + 0x5000) |
+                                      SKR_LD_CACHE_MMU_TABLE_DESCRIPTOR));
             } else if (l1 == 2 && l2 >= KERNEL_L2_FIRST &&
                        l2 <= KERNEL_L2_LAST) {
                 const uint64_t address = UINT64_C(0x80000000) +
@@ -75,6 +83,28 @@ static void verify_exact_profile14_map(void) {
     }
     /* Runtime + nine kernel/initramfs blocks + forty guest blocks. */
     assert(valid_l2 == 50);
+
+    size_t valid_l3 = 0;
+    size_t noncacheable_l3 = 0;
+    for (size_t page = 0; page < SKR_LD_CACHE_MMU_TABLE_ENTRIES; ++page) {
+        const uint64_t address = RUNTIME_ADDRESS +
+            page * SKR_LD_CACHE_MMU_PAGE_BYTES;
+        const uint64_t descriptor = tables.l3_runtime[page];
+        if (descriptor) ++valid_l3;
+        if (page == 1) {
+            assert(address == SKR_LD_CACHE_MMU_PROFILE14_MAILBOX);
+            assert(descriptor == page_descriptor(address, 1, 0));
+            assert(descriptor & SKR_LD_CACHE_MMU_BLOCK_XN);
+            assert((descriptor & UINT64_C(0x1c)) == UINT64_C(0x4));
+            ++noncacheable_l3;
+        } else {
+            assert(descriptor == page_descriptor(address, 0, 1));
+            assert(!(descriptor & SKR_LD_CACHE_MMU_BLOCK_XN));
+            assert((descriptor & UINT64_C(0x1c)) == 0);
+        }
+    }
+    assert(valid_l3 == SKR_LD_CACHE_MMU_TABLE_ENTRIES);
+    assert(noncacheable_l3 == 1);
 }
 
 static void verify_layout_rejections(void) {
@@ -93,6 +123,8 @@ static void verify_layout_rejections(void) {
         &tables, TABLE_ADDRESS + 1, spans, 4));
     assert(!skr_linux_direct_cache_mmu_build(
         &tables, RUNTIME_ADDRESS - 0x1000, spans, 4));
+    assert(!skr_linux_direct_cache_mmu_build(
+        &tables, RUNTIME_ADDRESS + UINT64_C(0x1fb000), spans, 4));
 
     memcpy(spans, valid_spans, sizeof spans);
     ++spans[0].address;
@@ -141,6 +173,8 @@ int main(void) {
     assert(SKR_LINUX_DIRECT_PROGRESS_CACHE_MMU_FAILED == 19);
     assert(SKR_LINUX_DIRECT_PROGRESS_LAST == 19);
     assert(SKR_LD_CACHE_MMU_BLOCK_DESCRIPTOR == UINT64_C(0x741));
+    assert(SKR_LD_CACHE_MMU_PAGE_DESCRIPTOR_WBWA == UINT64_C(0x743));
+    assert(SKR_LD_CACHE_MMU_PAGE_DESCRIPTOR_NC == UINT64_C(0x747));
     assert(SKR_LD_CACHE_MMU_BLOCK_XN == (UINT64_C(1) << 54));
     verify_exact_profile14_map();
     verify_layout_rejections();

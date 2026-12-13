@@ -15,10 +15,6 @@ enum {
     A57_CACHE_LINE_BYTES = 64
 };
 
-#ifdef SKR_LINUX_DIRECT_CACHE_MMU
-static uint32_t data_cache_live;
-#endif
-
 _Static_assert(SKR_LD_I_RESERVED_119 - SKR_LD_I_MAGIC + 1 ==
                    SKR_LINUX_DIRECT_INPUT_WORDS,
                "profile14 input word count");
@@ -72,14 +68,15 @@ static void barrier(void) {
 
 static void clean_data_cache(const void *memory, size_t size) {
 #ifdef SKR_LINUX_DIRECT_CACHE_MMU
-    /* Before the v3 setup has proved SCTLR.M/C, uncached stores plus DSB are
-     * sufficient.  A pre-enable CVAC could evict unknown stale A57 state over
-     * newly staged DRAM. */
-    if (!data_cache_live) {
-        barrier();
-        return;
-    }
-#endif
+    /* The complete mailbox, including report, progress and STOP, occupies the
+     * dedicated Normal Non-cacheable page. Before MMU enable the D-cache is
+     * off; afterwards AttrIdx1 keeps these stores non-cacheable. A DSB is the
+     * required publication boundary and DC maintenance is neither needed nor
+     * appropriate for this mapping. */
+    (void)memory;
+    (void)size;
+    barrier();
+#else
     uintptr_t line = (uintptr_t)memory & ~(uintptr_t)(A57_CACHE_LINE_BYTES - 1);
     const uintptr_t end = (uintptr_t)memory + size;
     while (line < end) {
@@ -87,6 +84,7 @@ static void clean_data_cache(const void *memory, size_t size) {
         line += A57_CACHE_LINE_BYTES;
     }
     barrier();
+#endif
 }
 
 static void publish_report(volatile uint32_t *mailbox,
@@ -274,8 +272,6 @@ void linux_direct_runtime_main(uint8_t *runtime) {
     if (cache_mmu_status == SKR_LD_CACHE_MMU_OK)
         cache_mmu_status = skr_linux_direct_cache_mmu_enable(
             mailbox[SKR_LD_RT_CURRENT_EL], runtime, &inputs, &cache_mmu);
-    if ((cache_mmu.sctlr & UINT64_C(5)) == UINT64_C(5))
-        data_cache_live = 1;
     if (cache_mmu_status != SKR_LD_CACHE_MMU_OK) {
         publish_cache_mmu_phase(
             &progress, SKR_LINUX_DIRECT_PROGRESS_CACHE_MMU_FAILED,
@@ -305,8 +301,8 @@ void linux_direct_runtime_main(uint8_t *runtime) {
 #endif
     mailbox[SKR_LD_RT_STATE] = SKR_LINUX_DIRECT_RUNTIME_RUNNING;
 #ifdef SKR_LINUX_DIRECT_CACHE_MMU
-    /* D-cache is now live. Make the timeout-visible state survive a forced
-     * A57 reset instead of leaving the runtime telemetry line dirty. */
+    /* The mailbox page is Normal Non-cacheable after MMU enable. Publish the
+     * timeout-visible state before entering the runner. */
     clean_data_cache(
         (const void *)(mailbox + SKR_LD_RT_STATE),
         (SKR_LD_RT_REPORT_CRC32C - SKR_LD_RT_STATE + 1) * sizeof(uint32_t));
