@@ -30,6 +30,10 @@ def closure():
     return sorted(paths)
 
 def inventory():
+    shallow = run("git", "rev-parse", "--is-shallow-repository").strip()
+    if shallow not in {"true", "false"}:
+        raise ValueError("unexpected Git shallow-history status")
+    history_shallow = shallow == "true"
     records = []
     for name in closure():
         path = Path(name)
@@ -59,8 +63,10 @@ def inventory():
                         "oldest_visible_commit":history[-1][0] if history else None,
                         "review":"unverified"})
     return {"revision":run("git","rev-parse","HEAD").strip(),"files":records,
+            "history_shallow":history_shallow,
             "scope":"X64_TEST local source/header closure; excludes system libraries, generated inputs and release-specific link dependencies",
-            "warning":"Git authors and SPDX headers do not prove rights."}
+            "warning":"Git authors and SPDX headers do not prove rights."
+                      + (" Shallow repository: author history is incomplete." if history_shallow else "")}
 
 if __name__ == "__main__":
     print(json.dumps(inventory(),indent=2))
