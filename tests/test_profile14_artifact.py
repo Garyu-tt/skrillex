@@ -286,6 +286,50 @@ class Profile14CompressionTests(unittest.TestCase):
                     self.assertNotIn("Traceback", result.stderr)
                 offset += 46 + name_len + extra_len + comment_len
 
+    def test_receipt_contract_even_when_all_digests_match(self):
+        # Integrate the provenance matrix from qa/profile14-provenance-contract-dec13-slot5
+        # into the existing CI-targeted compression suite, preserving its optimized CLI mode.
+        original, names = fixture(zipfile.ZIP_DEFLATED)
+        with zipfile.ZipFile(io.BytesIO(original)) as archive:
+            members = {name: archive.read(name) for name in names}
+        good = members["BUILD_INFO.txt"]
+        cases = [
+            (good, None),
+            (good.replace(b"not-run-kernel-unavailable", b"passed"), None),
+            (good.replace(SOURCE.encode(), b"b" * 40), "receipt provenance mismatch"),
+            (good.replace(b"workflow_run=" + RUN.encode(), b"workflow_run=124"), "receipt provenance mismatch"),
+            (good.replace(b"run_attempt=" + ATTEMPT.encode(), b"run_attempt=2"), "receipt provenance mismatch"),
+            (good + b"run_attempt=1\n", "receipt provenance mismatch"),
+            (good[:-1], "receipt provenance mismatch"),
+            (good.replace(b"compiler=fixture", b"compiler="), "invalid compiler or qualification"),
+            (good.replace(b"host-and-aarch64-diagnostics-only", b"hardware-qualified"), "invalid compiler or qualification"),
+            (good.replace(b"not-run-kernel-unavailable", b"skipped"), "invalid replay outcome"),
+            (good.replace(b"not-run-kernel-unavailable", b""), "invalid replay outcome"),
+            (good.replace(b"compiler=fixture", b"compiler=\xff"), "codec can't decode"),
+            (good.replace(b"compiler=fixture", b"compiler=" + b"x" * 4096), "oversized receipt or manifest"),
+        ]
+        for info, diagnostic in cases:
+            with self.subTest(receipt=info[:150]):
+                payloads = {**members, "BUILD_INFO.txt": info}
+                payloads["SHA256SUMS.artifact"] = "".join(
+                    f"{digest(payloads[name])}  {name}\n" for name in names
+                    if name != "SHA256SUMS.artifact").encode("ascii")
+                stream = io.BytesIO()
+                with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                    for name, data in payloads.items():
+                        archive.writestr(name, data)
+                result = self.run_cli(stream.getvalue())
+                if diagnostic is None:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stderr, "")
+                    self.assertIn(info.decode().splitlines()[-1], result.stdout)
+                else:
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn("Profile 14 artifact refused:", result.stderr)
+                    self.assertIn(diagnostic, result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
