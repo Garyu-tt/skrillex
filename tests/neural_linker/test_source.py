@@ -134,6 +134,33 @@ class SourceBoundaryTests(unittest.TestCase):
         with self.assertRaises(SourceCertificateError):
             validate_x64_deferred(valid, len(source) - 1)
 
+    def test_source_json_document_boundary(self):
+        for data, diagnostic in (
+                (b"", "invalid size"),
+                (b"{}" + b" " * (64 * 1024 - 1), "invalid size"),
+                (b'{"key":"\xff"}', "invalid JSON"),
+                (b'\xef\xbb\xbf{}', "invalid JSON"),
+                (b'{}{}', "invalid JSON"),
+                (b'{"x":1,"x":2}', "duplicate source JSON key"),
+                (br'{"x":1,"\u0078":2}', "duplicate source JSON key"),
+                (br'{"graph":{"x":1,"\u0078":2}}', "duplicate source JSON key"),
+                (b'{"x":NaN}', "invalid source JSON constant"),
+                (b'{"x":Infinity}', "invalid source JSON constant"),
+                (b'{"x":-Infinity}', "invalid source JSON constant"),
+                (b'[]', "must be an object"),
+                (b'null', "must be an object"),
+                (b'1', "must be an object"),
+                (b'"{}"', "must be an object"),
+        ):
+            with self.subTest(data=data[:80]):
+                with self.assertRaisesRegex(SourceCertificateError, diagnostic):
+                    _decode_result(data)
+        self.assertEqual(_decode_result(b'{}' + b' ' * (64 * 1024 - 2)), {})
+        self.assertEqual(_decode_result(b' \r\n{}\t '), {})
+        self.assertEqual(_decode_result(br'{"x":1,"nested":{"\u0078":2}}'),
+                         {"x": 1, "nested": {"x": 2}})
+        self.assertEqual(_decode_result(b'{"x":"NaN"}'), {"x": "NaN"})
+
     def test_next_pc_must_remain_representable(self):
         maximum = (1 << 64) - 1
         last_valid_pc = maximum - len(ABSORPTION)
