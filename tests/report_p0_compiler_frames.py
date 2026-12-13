@@ -40,35 +40,44 @@ def direct_frames(frames, edges):
     found = set()
     memo = {}
     active = set()
-
-    def visit(name):
+    # Explicit postorder traversal: deep valid compiler call graphs must not
+    # depend on Python's recursion limit or copy a full path for every node.
+    stack = [(ENTRY, False)]
+    while stack:
+        name, exiting = stack.pop()
+        if exiting:
+            continuations = [(0, ())]
+            for target in edges.get(name, ()):
+                if target != INDIRECT:
+                    continuations.append((memo[target][0], (target,)))
+            extension, successor = max(continuations)
+            memo[name] = frames[name][0] + extension, successor
+            active.remove(name)
+            continue
         if name in memo:
-            return memo[name]
+            continue
         if name in active:
             raise ValueError(f"cycle in reachable direct calls: {name}")
         frame = frames.get(name)
         if frame is None:
             raise ValueError(f"missing reachable frame: {name}")
-        size, kind = frame
+        _, kind = frame
         if kind not in {"static", "dynamic,bounded"}:
             raise ValueError(f"no bounded compiler frame: {name} ({kind})")
-
         active.add(name)
-        continuations = [(0, ())]
-        for target in sorted(edges.get(name, ())):
+        stack.append((name, True))
+        for target in sorted(edges.get(name, ()), reverse=True):
             if target == INDIRECT:
                 found.add(name)
             else:
-                continuations.append(visit(target))
-        active.remove(name)
-        extension, path = max(continuations)
-        memo[name] = size + extension, (name,) + path
-        return memo[name]
+                stack.append((target, False))
 
-    result = visit(ENTRY)
     if found != {ENTRY}:
         raise ValueError("expected exactly the V2 platform-runner boundary")
-    return result, len(memo)
+    path = [ENTRY]
+    while memo[path[-1]][1]:
+        path.append(memo[path[-1]][1][0])
+    return (memo[ENTRY][0], tuple(path)), len(memo)
 
 
 def main(argv):
