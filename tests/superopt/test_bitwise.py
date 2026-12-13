@@ -130,6 +130,51 @@ class BitwiseTests(unittest.TestCase):
                 self.assertEqual(path.read_bytes(), original)
         self.assertEqual(HookInt.calls, 0)
 
+    def test_record_and_proof_require_exact_objects_and_metadata(self):
+        class HookDict(dict):
+            def __iter__(self):
+                raise AssertionError('dictionary iteration invoked')
+            def __getitem__(self, key):
+                raise AssertionError('dictionary lookup invoked')
+            def values(self):
+                raise AssertionError('dictionary values invoked')
+
+        class HookString(str):
+            def __eq__(self, other):
+                raise AssertionError('string comparison invoked')
+            __ne__ = __eq__
+            __hash__ = str.__hash__
+
+        valid = make_record(parse_graph(DISTRIBUTED), parse_graph(FACTORED))
+        cases = [('record subclass', HookDict(valid)),
+                 ('proof subclass', {**valid, 'proof': HookDict(valid['proof'])})]
+        for field in ('format', 'target'):
+            cases.append((field, {**valid, field: HookString(valid[field])}))
+        for context, original in (('record', valid), ('proof', valid['proof'])):
+            key = next(iter(original))
+            malformed = {k: v for k, v in original.items() if k != key}
+            malformed[HookString(key)] = original[key]
+            cases.append((context + ' key', malformed if context == 'record'
+                          else {**valid, 'proof': malformed}))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'rewrite.json'
+            absent = Path(directory) / 'absent.json'
+            write_record(path, valid)
+            original_bytes = path.read_bytes()
+            for name, malformed in cases:
+                with self.subTest(case=name):
+                    with self.assertRaises(RewriteError):
+                        verify_record(malformed)
+                    with self.assertRaises(RewriteError):
+                        write_record(path, malformed)
+                    with self.assertRaises(RewriteError):
+                        write_record(absent, malformed)
+                    self.assertEqual(path.read_bytes(), original_bytes)
+                    self.assertEqual(set(Path(directory).iterdir()), {path})
+            self.assertEqual(verify_record(valid), valid)
+            write_record(path, valid)
+            self.assertEqual(path.read_bytes(), original_bytes)
+
     def test_constants_and_non_improvement(self):
         const = parse_graph(graph([], ("CONST", "ones"), ("CONST", "zero"),
                                   ("IXOR", 0, 1)))
