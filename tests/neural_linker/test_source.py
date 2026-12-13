@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 from copy import deepcopy
+import json
 import os
 from pathlib import Path
 import struct
 import subprocess
 import unittest
+from unittest.mock import patch
 
 from tools.neural_linker.source import (
     SourceCertificateError,
@@ -160,6 +162,59 @@ class SourceBoundaryTests(unittest.TestCase):
         self.assertEqual(_decode_result(br'{"x":1,"nested":{"\u0078":2}}'),
                          {"x": 1, "nested": {"x": 2}})
         self.assertEqual(_decode_result(b'{"x":"NaN"}'), {"x": "NaN"})
+
+    def test_source_probe_fails_closed_on_process_boundary(self):
+        source, pc = b"\x00\xff\x01", 0x123456789abcdef0
+        executable = Path("synthetic-certifier")
+        valid = {"format": "skrillex.x64-neural-source-certificate.v1",
+                 "status": "deferred", "reason": "partial-input",
+                 "lift_status": "unsupported", "lift_end": 0,
+                 "bytes_consumed": 0, "needs_more": 0, "stop_offset": 0,
+                 "failing_usir_instruction": None}
+        output = json.dumps(valid).encode("utf-8")
+        certified = b'{"status":"certified"}'
+        cases = (
+            (0, output, b"", "failed closed"),
+            (1, output, b"", "failed closed"),
+            (-9, output, b"", "failed closed"),
+            (2, certified, b"", "failed closed"),
+            (1, certified, b"", "failed closed"),
+            (2, output, b"diagnostic", "unexpected diagnostics"),
+            (2, b"", b"", "invalid size"),
+            (2, b"{}{}", b"", "invalid JSON"),
+            (2, b'{"status":"deferred"}', b"", "unknown fields"),
+        )
+        with patch("tools.neural_linker.source._resolve_certifier",
+                   return_value=executable), patch(
+                       "tools.neural_linker.source.subprocess.run") as run:
+            for rc, stdout, stderr, diagnostic in cases:
+                with self.subTest(rc=rc, stdout=stdout[:80], stderr=stderr):
+                    run.reset_mock()
+                    run.return_value = subprocess.CompletedProcess(
+                        [str(executable)], rc, stdout, stderr)
+                    with self.assertRaisesRegex(SourceCertificateError, diagnostic):
+                        probe_x64_source(source, pc, executable)
+                    run.assert_called_once_with(
+                        [str(executable)],
+                        input=b"SKRNSRC1" + struct.pack("<QI", pc, len(source)) + source,
+                        capture_output=True, timeout=10, check=False)
+            for error in (OSError("unavailable"),
+                          subprocess.TimeoutExpired(str(executable), 10)):
+                with self.subTest(error=type(error)):
+                    run.reset_mock()
+                    run.side_effect = error
+                    with self.assertRaisesRegex(SourceCertificateError, "cannot execute"):
+                        probe_x64_source(source, pc, executable)
+                    run.assert_called_once()
+                    run.side_effect = None
+            run.reset_mock()
+            run.return_value = subprocess.CompletedProcess(
+                [str(executable)], 2, output, b"")
+            self.assertEqual(probe_x64_source(source, pc, executable), valid)
+            run.assert_called_once_with(
+                [str(executable)],
+                input=b"SKRNSRC1" + struct.pack("<QI", pc, len(source)) + source,
+                capture_output=True, timeout=10, check=False)
 
     def test_next_pc_must_remain_representable(self):
         maximum = (1 << 64) - 1
