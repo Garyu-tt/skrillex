@@ -35,7 +35,8 @@ class RewriteError(ValueError):
 
 
 def _object(raw: object, keys: set[str], context: str) -> dict:
-    if not isinstance(raw, dict) or set(raw) != keys:
+    if (type(raw) is not dict or any(type(key) is not str for key in raw) or
+            set(raw) != keys):
         raise RewriteError(f"{context} must have exactly {', '.join(sorted(keys))}")
     return raw
 
@@ -272,7 +273,8 @@ def propose_rewrite(before: Graph) -> dict | None:
 
 def verify_record(raw: object) -> dict:
     record = _object(raw, {"format", "target", "before", "after", "proof"}, "record")
-    if record["format"] != RECORD_FORMAT or record["target"] != TARGET:
+    if (type(record["format"]) is not str or type(record["target"]) is not str or
+            record["format"] != RECORD_FORMAT or record["target"] != TARGET):
         raise RewriteError("unknown rewrite format or target cost model")
     expected = make_record(parse_graph(record["before"]), parse_graph(record["after"]))
     proof = _object(record["proof"], set(expected["proof"]), "proof")
