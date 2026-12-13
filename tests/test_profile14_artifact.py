@@ -258,5 +258,34 @@ class Profile14CompressionTests(unittest.TestCase):
                         self.assertNotIn("Traceback", result.stderr)
 
 
+    def test_reject_members_on_nonzero_disks(self):
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            original, names = fixture(method)
+            control = self.run_cli(original)
+            self.assertEqual(control.returncode, 0, control.stderr)
+            self.assertEqual(control.stderr, "")
+            with zipfile.ZipFile(io.BytesIO(original)) as archive:
+                members = {name: archive.read(name) for name in names}
+                offset = archive.start_dir
+            # Walk the central directory rather than searching compressed bytes.
+            for name in names:
+                self.assertEqual(original[offset:offset + 4], b"PK\x01\x02")
+                name_len, extra_len, comment_len = struct.unpack_from("<HHH", original, offset + 28)
+                self.assertEqual(original[offset + 46:offset + 46 + name_len], name.encode("ascii"))
+                self.assertEqual(struct.unpack_from("<H", original, offset + 34)[0], 0)
+                with self.subTest(method=method, name=name):
+                    damaged = bytearray(original)
+                    struct.pack_into("<H", damaged, offset + 34, 1)
+                    with zipfile.ZipFile(io.BytesIO(damaged)) as archive:
+                        self.assertEqual(archive.getinfo(name).volume, 1)
+                        self.assertEqual(archive.read(name), members[name])
+                    result = self.run_cli(damaged)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn("ZIP member starts on a nonzero disk", result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
+                offset += 46 + name_len + extra_len + comment_len
+
+
 if __name__ == "__main__":
     unittest.main()
