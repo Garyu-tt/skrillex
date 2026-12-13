@@ -241,6 +241,26 @@ class Profile14CompressionTests(unittest.TestCase):
                     result = self.run_cli(repack(names[0], system, attrs))
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(result.stderr, "")
+            # Ordinary attributes may coexist; adding any special bit must refuse.
+            for system in (0, 3):
+                unix_bits = ((stat.S_IFREG | 0o644) << 16) if system == 3 else 0
+                for bits in (0x01, 0x02, 0x04, 0x20, 0x27):
+                    for special in (0, 0x08, 0x10, 0x18):
+                        attrs = unix_bits | bits | special
+                        with self.subTest(method=method, system=system, attrs=attrs):
+                            data = repack(names[0], system, attrs)
+                            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                                self.assertEqual(archive.getinfo(names[0]).external_attr, attrs)
+                                self.assertEqual(archive.read(names[0]), members[names[0]])
+                            result = self.run_cli(data)
+                            if special:
+                                self.assertEqual(result.returncode, 2, result.stderr)
+                                self.assertEqual(result.stdout, "")
+                                self.assertIn("nonregular ZIP member", result.stderr)
+                                self.assertNotIn("Traceback", result.stderr)
+                            else:
+                                self.assertEqual(result.returncode, 0, result.stderr)
+                                self.assertEqual(result.stderr, "")
             invalid = [(3, (kind | 0o600) << 16) for kind in
                        (stat.S_IFDIR, stat.S_IFLNK, stat.S_IFIFO, stat.S_IFCHR, stat.S_IFBLK, stat.S_IFSOCK)]
             invalid.extend(((0, 0x10), (3, (stat.S_IFREG | 0o644) << 16 | 0x10),
