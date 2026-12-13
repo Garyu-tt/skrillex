@@ -21,12 +21,12 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def fixture(method):
+def fixture(method, map_payload=b"synthetic map"):
     image = bytes(2 * 1024 * 1024)
     members = {
         "linux-direct-elf4.bin": image,
         "linux-direct-elf4.elf": b"synthetic ELF",
-        "linux-direct-elf4.map": b"synthetic map",
+        "linux-direct-elf4.map": map_payload,
         "SHA256SUMS.linux-direct.txt": f"image-bytes {len(image)}\nimage-sha256 {digest(image)}\n".encode(),
         "BUILD_INFO.txt": (f"source_commit={SOURCE}\nworkflow_run={RUN}\nrun_attempt={ATTEMPT}\n"
                            "compiler=fixture\nqualification=host-and-aarch64-diagnostics-only\n"
@@ -1371,11 +1371,27 @@ class Profile14CompressionTests(unittest.TestCase):
         self.check_trailing_compressed_stream_bytes(
             zipfile.ZIP_LZMA, (b"\0", b"\0" * 65536), "LZMA")
 
-    def check_trailing_compressed_stream_bytes(self, method, trailers, label):
-        original, names = fixture(method)
+    def test_multichunk_compressed_streams(self):
+        # Deterministic high-entropy payload crosses multiple 64 KiB input reads.
+        import random
+
+        payload = random.Random(0).randbytes(192 * 1024)
+        methods = [(zipfile.ZIP_DEFLATED, "DEFLATE")]
+        if importlib.util.find_spec("bz2") is not None:
+            methods.append((zipfile.ZIP_BZIP2, "BZIP2"))
+        if importlib.util.find_spec("lzma") is not None:
+            methods.append((zipfile.ZIP_LZMA, "LZMA"))
+        for method, label in methods:
+            with self.subTest(method=label):
+                self.check_trailing_compressed_stream_bytes(
+                    method, (b"\0", b"\0" * (64 * 1024 + 1)), label, map_payload=payload)
+
+    def check_trailing_compressed_stream_bytes(self, method, trailers, label, *, map_payload=None):
+        original, names = fixture(method) if map_payload is None else fixture(method, map_payload)
         with zipfile.ZipFile(io.BytesIO(original)) as archive:
             normal = {name: archive.read(name) for name in names}
-        for target in names:
+        targets = names if map_payload is None else ("linux-direct-elf4.map",)
+        for target in targets:
             out = io.BytesIO()
             with zipfile.ZipFile(out, "w", compression=method) as archive:
                 for name, data in normal.items():
@@ -1385,6 +1401,8 @@ class Profile14CompressionTests(unittest.TestCase):
             original = out.getvalue()
             with zipfile.ZipFile(io.BytesIO(original)) as archive:
                 item = archive.getinfo(target)
+                if map_payload is not None:
+                    self.assertGreater(item.compress_size, 2 * 64 * 1024)
                 central = directory = archive.start_dir
                 for entry in archive.infolist():
                     if entry.filename == target:
