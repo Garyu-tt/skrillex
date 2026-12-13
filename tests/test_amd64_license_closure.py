@@ -370,7 +370,7 @@ class MakeDependencyEscapingTests(unittest.TestCase):
             for name in names:
                 (root / "include" / name).write_text("// " + name + "\n", encoding="utf-8")
             # A tracked decoy is not evidence of the actual compiler dependency.
-            (root / "include/dollar$.h").write_text("// decoy\n", encoding="utf-8")
+            (root / ("include/dollar" + "$" * 2 + ".h")).write_text("// decoy\n", encoding="utf-8")
             def git(*args):
                 return subprocess.check_output(["git", *args], cwd=root, env=env)
             git("init", "-q")
@@ -401,7 +401,7 @@ class MakeDependencyEscapingTests(unittest.TestCase):
             header.mkdir()
             (header / "tracked").write_text("// tracked descendant\n", encoding="utf-8")
             (root / "source/x64_run.c").write_text('#include "dollar$.h"\n', encoding="utf-8")
-            decoy = root / "include/dollar$.h"
+            decoy = root / ("include/dollar" + "$" * 2 + ".h")
             decoy.write_text("// decoy\n", encoding="utf-8")
             def git(*args):
                 return subprocess.check_output(["git", *args], cwd=root, env=env, timeout=20)
