@@ -197,9 +197,14 @@ def _atomic_text(path: Path, text: str) -> None:
 
 def _reject_input_alias(output: Path, *inputs: Path) -> None:
     """Keep generated output separate from authoritative input files."""
-    resolved = output.resolve()
-    for source in inputs:
-        if resolved == source.resolve():
+    try:
+        resolved = output.resolve()
+        resolved_inputs = [source.resolve() for source in inputs]
+    except RuntimeError as error:
+        # Python <=3.12 raises RuntimeError for symlink loops.
+        raise LinkerError("cannot resolve generated C output or input path") from error
+    for source, resolved_source in zip(inputs, resolved_inputs):
+        if resolved == resolved_source:
             raise LinkerError("generated C output aliases an input file")
         try:
             if output.samefile(source):
