@@ -35,6 +35,19 @@ int main(void) {
     assert(!bare_metal_span_valid(arena + 64, 4));
     assert(!bare_metal_span_valid(arena + 60, 8));
 
+    /* Exhaustively check the bounded arena, including non-aligned spans.
+       This is the internal span predicate; public instruction-size checks
+       are covered separately. No bytes are read or executed. */
+    for (size_t offset = 0; offset <= sizeof arena; ++offset) {
+        for (size_t length = 0; length <= sizeof arena + 1; ++length) {
+            const int expected = offset % 4 == 0 && length != 0 &&
+                                 offset + length <= sizeof arena;
+            assert(!!bare_metal_span_valid(arena + offset, length) == expected);
+        }
+        assert(!bare_metal_span_valid(arena + offset, SIZE_MAX));
+    }
+    assert(!bare_metal_span_valid(NULL, 4));
+
     SkrNativeCodeResult result;
     reset_result(&result);
     SkrNativeCode prepared = {0};
