@@ -947,7 +947,15 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         const unsigned reg_shift = byte_operand ? byte_register_shift(&reg, rex) : 0;
         if (sbb_modrm) decoded.integer_flags = X64_FLAGS_SUBTRACT_BORROW;
         if (adc_modrm) decoded.integer_flags = X64_FLAGS_ADD_CARRY;
-        if ((gs_dword_or || gs_qword_add) && (modrm & 0xc7u) != 0x05u) return DECODE_UNSUPPORTED;
+        if (gs_dword_or && (modrm & 0xc7u) != 0x05u) return DECODE_UNSUPPORTED;
+        if (gs_qword_add && (modrm & 0xc7u) != 0x05u) {
+            /* Linux also indexes eight-byte GS slots via no-base SIB+disp32. */
+            if ((modrm & 0xc7u) != 0x04u) return DECODE_UNSUPPORTED;
+            if (position == size) return DECODE_INCOMPLETE;
+            const unsigned sib = code[position];
+            const unsigned index = ((sib >> 3) & 7u) | ((rex & 2u) << 2);
+            if ((sib & 0xc7u) != 0xc5u || index == 4u) return DECODE_UNSUPPORTED;
+        }
         if ((modrm & 0xc0u) != 0xc0u) {
             if (cs_padding || (!move && !compare && !register_destination_alu && !register_source_rmw))
                 return DECODE_UNSUPPORTED;
