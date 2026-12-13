@@ -120,6 +120,36 @@ class SourceBoundaryTests(unittest.TestCase):
         self.assertEqual(
             validate_x64_certificate(valid, ABSORPTION, guest_pc), valid)
 
+    def test_source_input_requires_exact_builtin_bytes(self):
+        class Plain(bytes):
+            pass
+
+        class LyingLength(bytes):
+            def __len__(self):
+                return 1
+
+        class ThrowingLength(bytes):
+            def __len__(self):
+                raise AssertionError("source length hook invoked")
+
+        class ThrowingConcat(bytes):
+            def __radd__(self, other):
+                raise AssertionError("source concatenation hook invoked")
+
+        for invalid in (Plain(ABSORPTION), LyingLength(b""),
+                        LyingLength(b"x" * 961), ThrowingLength(ABSORPTION),
+                        ThrowingConcat(ABSORPTION)):
+            with self.subTest(source_type=type(invalid)):
+                with self.assertRaisesRegex(SourceCertificateError,
+                                            "bounded nonempty bytes"):
+                    probe_x64_source(invalid, 0x1000, CERTIFIER)
+                with self.assertRaisesRegex(SourceCertificateError,
+                                            "bounded nonempty bytes"):
+                    validate_x64_certificate(None, invalid, 0x1000)
+        valid = probe_x64_source(ABSORPTION, 0x1000, CERTIFIER)
+        self.assertEqual(
+            validate_x64_certificate(valid, ABSORPTION, 0x1000), valid)
+
     def test_next_pc_must_remain_representable(self):
         maximum = (1 << 64) - 1
         last_valid_pc = maximum - len(ABSORPTION)
