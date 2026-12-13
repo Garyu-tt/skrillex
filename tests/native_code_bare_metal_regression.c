@@ -7,10 +7,12 @@
 static _Alignas(4) uint8_t arena[64];
 static const uint8_t *synced_code;
 static size_t synced_size;
+static unsigned sync_calls;
 
 static void record_sync(const uint8_t *code, size_t code_size) {
     synced_code = code;
     synced_size = code_size;
+    ++sync_calls;
 }
 
 #define SKR_NATIVE_CODE_BARE_METAL 1
@@ -107,6 +109,46 @@ static void test_invocation_status_commit(void) {
     callback_original = NULL;
 }
 
+/* Internal open/close contract: no generated instructions are executed. */
+static void test_open_close_spans(void) {
+    uint8_t before[sizeof arena];
+    memcpy(before, arena, sizeof before);
+    for (size_t offset = 0; offset <= sizeof arena; ++offset) {
+        for (size_t index = 0; index <= sizeof arena + 2; ++index) {
+            const size_t length = index == sizeof arena + 2 ? SIZE_MAX : index;
+            const int valid = offset % 4 == 0 && length != 0 &&
+                              length <= sizeof arena - offset;
+            SkrNativeCode prepared = {.executable = arena + 4, .allocation_size = 123};
+            SkrNativeCodeResult result;
+            reset_result(&result);
+            synced_code = NULL;
+            synced_size = 0;
+            sync_calls = 0;
+            const SkrNativeCodeStatus expected = valid ? SKR_NATIVE_CODE_OK : SKR_NATIVE_CODE_PROTECTION_FAILED;
+            assert(open_code(arena + offset, length, &prepared, &result) == expected);
+            assert(result.status == expected && !result.executed && !result.platform_error);
+            assert(result.capability == SKR_NATIVE_CODE_CAPABILITY_BARE_METAL_AARCH64_IN_PLACE);
+            assert(result.machine_status == USIR_STATUS_INVALID_PROGRAM);
+            if (valid) {
+                assert(prepared.executable == arena + offset && prepared.allocation_size == length);
+                assert(result.allocation_size == length && sync_calls == 1);
+                assert(synced_code == arena + offset && synced_size == length);
+                assert(close_code(&prepared, &result) == SKR_NATIVE_CODE_OK);
+                assert(prepared.executable == arena + offset && prepared.allocation_size == length);
+                assert(result.status == SKR_NATIVE_CODE_OK && result.allocation_size == length && !result.executed);
+                assert(sync_calls == 1 && synced_code == arena + offset && synced_size == length);
+            } else {
+                assert(prepared.executable == arena + 4 && prepared.allocation_size == 123);
+                assert(!result.allocation_size && !sync_calls && !synced_code && !synced_size);
+            }
+            assert(!memcmp(before, arena, sizeof before));
+        }
+    }
+    synced_code = NULL;
+    synced_size = 0;
+    sync_calls = 0;
+}
+
 int main(void) {
     assert(skr_native_code_capability() ==
            SKR_NATIVE_CODE_CAPABILITY_BARE_METAL_AARCH64_IN_PLACE);
@@ -133,6 +175,7 @@ int main(void) {
         assert(!bare_metal_span_valid(arena + offset, SIZE_MAX));
     }
     assert(!bare_metal_span_valid(NULL, 4));
+    test_open_close_spans();
 
     SkrNativeCodeResult result;
     reset_result(&result);
