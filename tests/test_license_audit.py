@@ -146,5 +146,49 @@ class LicenseAudit(unittest.TestCase):
             self.assertEqual(inventory(original), expected)
 
 
+    def test_historical_authors_do_not_depend_on_mailmap(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "working"
+            root.mkdir()
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, env=env).decode().strip()
+
+            def inventory(ref):
+                return json.loads(subprocess.check_output(
+                    [sys.executable, str(AUDIT), "--ref", ref], cwd=root, env=env))
+
+            git("init", "-q")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "commit.gpgsign", "false")
+            git("config", "user.name", "Original")
+            (root / "source.txt").write_text("SPDX-License-Identifier: MIT\n", encoding="utf-8")
+            git("add", "--", "source.txt")
+            git("commit", "-qm", "original")
+            original = git("rev-parse", "HEAD")
+            expected = inventory(original)
+            self.assertEqual(expected["files"][0]["git_authors"],
+                             ["Original <fixture@example.invalid>"])
+            alias = "Alias <alias@example.invalid> <fixture@example.invalid>\n"
+            mailmap = root / ".mailmap"
+            external = Path(directory) / "external-mailmap"
+            for source in (mailmap, external):
+                with self.subTest(source=source.name):
+                    source.write_text(alias, encoding="utf-8")
+                    if source == external:
+                        git("config", "mailmap.file", str(source))
+                    try:
+                        self.assertEqual(git("log", "-1", "--format=%aN <%aE>", original),
+                                         "Alias <alias@example.invalid>")
+                        self.assertEqual(inventory(original), expected)
+                    finally:
+                        if source == external:
+                            git("config", "--unset", "mailmap.file")
+                        source.unlink()
+            self.assertEqual(inventory(original), expected)
+
+
 if __name__ == "__main__":
     unittest.main()
