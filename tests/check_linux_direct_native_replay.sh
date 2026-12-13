@@ -8,8 +8,10 @@ if [ "$#" -ne 3 ]; then
 fi
 kernel=$(realpath "$1")
 initramfs=$(realpath "$2")
-report=$(realpath -m "$3")
-if [ -e "$report" ]; then
+# Resolve the parent, not the final component: even a dangling symlink
+# at the requested output is an existing destination and must be refused.
+report=$(realpath -m -- "$(dirname -- "$3")")/$(basename -- "$3")
+if [ -e "$report" ] || [ -L "$report" ]; then
     echo "Refusing to replace existing report: $report" >&2
     exit 2
 fi
@@ -46,6 +48,8 @@ check_sha "$tmp/report.bin" 464171e68d8448b8ce83a977a40541b572dae334b0a43f05610e
 out_tmp=$(mktemp "$(dirname "$report")/.native-report.XXXXXX")
 trap 'rm -rf "$tmp"; rm -f "$out_tmp"' EXIT
 cp "$tmp/report.bin" "$out_tmp"
-ln "$out_tmp" "$report"
+# -T prevents a directory appearing after the initial check from being
+# treated as a destination directory rather than the exact output pathname.
+ln -T -- "$out_tmp" "$report"
 echo "PASS: pinned native AArch64 replay (hosted, not Tegra EL3)"
 sha256sum "$report"
