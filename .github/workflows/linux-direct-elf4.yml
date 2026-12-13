@@ -123,7 +123,8 @@ jobs:
           grep -Fx "image-sha256 $native_sha" \
             build/linux-direct-runtime-native-v4/SHA256SUMS.linux-direct-elf4-native-v4.txt
           for candidate in "$elf" "$progress_elf" "$cache_elf" "$native_elf"; do
-            test -z "$(aarch64-linux-gnu-nm -u "$candidate")"
+            undefined=$(aarch64-linux-gnu-nm -u "$candidate")
+            test -z "$undefined"
             symbols=$(aarch64-linux-gnu-nm -a "$candidate")
             if grep -E '[[:space:]](malloc|calloc|realloc|free|printf|fprintf|abort|skr_native_code_prepare_machine|skr_native_code_execute_prepared_machine|skr_native_code_release|skr_usir_fold_constants|skr_usir_eliminate_dead_values)$' <<< "$symbols"; then
               echo "Forbidden symbol in $candidate" >&2
