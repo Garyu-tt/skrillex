@@ -21,6 +21,27 @@ class CompilerFrames(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, message):
                     direct_frames(frames, edges)
 
+    def test_deep_chain_and_deep_cycle(self):
+        names = [ENTRY] + [f'fn{i}' for i in range(2000)]
+        frames = {name: (8, 'static') for name in names}
+        edges = {a: {b} for a, b in zip(names, names[1:])}
+        edges[ENTRY].add(INDIRECT)
+        self.assertEqual(direct_frames(frames, edges),
+                         ((8 * len(names), tuple(names)), len(names)))
+        edges[names[-1]] = {names[1000]}
+        with self.assertRaisesRegex(ValueError, 'cycle'):
+            direct_frames(frames, edges)
+
+    def test_shared_suffix_and_tie_break(self):
+        frames = {ENTRY: (8, 'static'), 'a': (16, 'static'),
+                  'b': (16, 'static'), 'leaf': (0, 'static')}
+        edges = {ENTRY: {'a', 'b', INDIRECT}, 'a': {'leaf'}, 'b': {'leaf'}}
+        self.assertEqual(direct_frames(frames, edges),
+                         ((24, (ENTRY, 'b', 'leaf')), 4))
+        edges['leaf'] = {INDIRECT}
+        with self.assertRaisesRegex(ValueError, 'runner boundary'):
+            direct_frames(frames, edges)
+
 
 if __name__ == '__main__':
     unittest.main()
