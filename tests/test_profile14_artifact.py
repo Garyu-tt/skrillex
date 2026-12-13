@@ -971,5 +971,55 @@ class Profile14CompressionTests(unittest.TestCase):
                         position += 46 + nlen + elen + clen
 
 
+
+    def test_reject_duplicate_local_zip64_extra_fields(self):
+        class NonSeekable(io.BytesIO):
+            def seekable(self):
+                return False
+
+            def seek(self, *args):
+                raise io.UnsupportedOperation("seek")
+
+        original, names = fixture(zipfile.ZIP_STORED)
+        with zipfile.ZipFile(io.BytesIO(original)) as archive:
+            files = {name: archive.read(name) for name in names}
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            for streaming, force_zip64 in ((False, False), (True, False), (True, True)):
+                out = NonSeekable() if streaming else io.BytesIO()
+                with zipfile.ZipFile(out, "w") as archive:
+                    for name, data in files.items():
+                        info = zipfile.ZipInfo(name)
+                        info.compress_type = method
+                        info.extra = struct.pack("<HHQQHHQQ", 0xcafe, 16, 0, 0,
+                                                 0xcaff, 16, 0, 0)
+                        with archive.open(info, "w", force_zip64=force_zip64) as member:
+                            member.write(data)
+                raw = out.getvalue()
+                control = self.run_cli(raw)
+                self.assertEqual(control.returncode, 0, control.stderr)
+                self.assertEqual(control.stderr, "")
+                with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                    for item in archive.infolist():
+                        start = item.header_offset + 30 + struct.unpack_from(
+                            "<H", raw, item.header_offset + 26)[0]
+                        self.assertEqual(struct.unpack_from("<HH", raw, start), (0xcafe, 16))
+                        self.assertEqual(struct.unpack_from("<HH", raw, start + 20), (0xcaff, 16))
+                        if force_zip64:
+                            self.assertEqual(struct.unpack_from("<HH", raw, start + 40), (1, 16))
+                        with self.subTest(method=method, streaming=streaming,
+                                          zip64=force_zip64, member=item.filename):
+                            damaged = bytearray(raw)
+                            struct.pack_into("<H", damaged, start, 1)
+                            if not force_zip64:
+                                struct.pack_into("<H", damaged, start + 20, 1)
+                            with zipfile.ZipFile(io.BytesIO(damaged)) as decoded:
+                                self.assertEqual(decoded.read(item.filename), files[item.filename])
+                            result = self.run_cli(damaged)
+                            self.assertEqual(result.returncode, 2, result.stderr)
+                            self.assertEqual(result.stdout, "")
+                            self.assertEqual(result.stderr.strip(),
+                                             "Profile 14 artifact refused: duplicate local ZIP64 extra field")
+
+
 if __name__ == "__main__":
     unittest.main()
