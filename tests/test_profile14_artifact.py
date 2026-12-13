@@ -1735,6 +1735,17 @@ class Profile14CompressionTests(unittest.TestCase):
                         self.assertEqual(result.stdout, "")
                         self.assertEqual(result.stderr.strip(),
                                          "Profile 14 artifact refused: unsupported ZIP member flags")
+                        # With only one header changed, disagreement must win
+                        # regardless of which header has the unsupported bit.
+                        for flag_offset in (item.header_offset + 6, central + 8):
+                            with self.subTest(flag_offset=flag_offset):
+                                raw = bytearray(corrupt)
+                                struct.pack_into("<H", raw, flag_offset, item.flag_bits | flag)
+                                result = self.run_cli(raw)
+                                self.assertEqual(result.returncode, 2, result.stderr)
+                                self.assertEqual(result.stdout, "")
+                                self.assertEqual(result.stderr.strip(),
+                                                 "Profile 14 artifact refused: ZIP flags mismatch")
                 nl, el, cl = struct.unpack_from("<HHH", original, central + 28)
                 central += 46 + nl + el + cl
 
