@@ -59,6 +59,19 @@ class ClosureHistoryTests(unittest.TestCase):
             git("replace", "--graft", "HEAD")
             self.assertEqual(len(git("log", "--format=%H", "--", "source/x64_run.c").splitlines()), 1)
             self.assertEqual(inventory()[0], expected)
+            # Legacy graft files still alter history with replacement refs disabled.
+            git("replace", "-d", "HEAD")
+            graft = root / ".git/info/grafts"
+            graft.parent.mkdir(parents=True, exist_ok=True)
+            graft.write_bytes(git("rev-parse", "HEAD"))
+            self.assertEqual(len(git("--no-replace-objects", "log", "--format=%H", "--", "source/x64_run.c").splitlines()), 1)
+            self.assertEqual(inventory()[0], expected)
+            # An environment-selected graft file must not alter the result either.
+            alternate = root / "alternate-grafts"
+            graft.rename(alternate)
+            env["GIT_GRAFT_FILE"] = str(alternate)
+            self.assertEqual(len(git("--no-replace-objects", "log", "--format=%H", "--", "source/x64_run.c").splitlines()), 1)
+            self.assertEqual(inventory()[0], expected)
 
 
 if __name__ == "__main__":
