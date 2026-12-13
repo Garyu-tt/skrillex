@@ -476,6 +476,43 @@ class Profile14CompressionTests(unittest.TestCase):
                     self.assertIn("ZIP64 locator offset mismatch", result.stderr)
                     self.assertNotIn("Traceback", result.stderr)
 
+    def test_zip64_disk_and_count_fields_at_maximum_comment_boundary(self):
+        from unittest.mock import patch
+
+        comment = b"x" * 65535
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            with patch.object(zipfile, "ZIP64_LIMIT", 1):
+                raw, names = fixture(method)
+            for prefix in (b"", b"prefix"):
+                original = prefix + raw[:-2] + struct.pack("<H", len(comment)) + comment
+                end = len(original) - len(comment) - 22
+                record = end - 20 - 56
+                self.assertEqual(original[record:record + 4], b"PK\x06\x06")
+                control = self.run_cli(original)
+                self.assertEqual(control.returncode, 0, control.stderr)
+                self.assertEqual(control.stderr, "")
+                self.assertIn("pinned_kernel_replay=not-run-kernel-unavailable", control.stdout)
+                with zipfile.ZipFile(io.BytesIO(original)) as valid:
+                    members = {name: valid.read(name) for name in names}
+                for offset, fmt, value, reason in (
+                    (end + 4, "<H", 1, "disk"), (end + 6, "<H", 1, "disk"),
+                    (end + 8, "<H", len(names) - 1, "member count"),
+                    (end + 10, "<H", len(names) + 1, "member count"),
+                    (record + 16, "<I", 1, "disk"), (record + 20, "<I", 1, "disk"),
+                    (record + 24, "<Q", len(names) - 1, "member count"),
+                    (record + 32, "<Q", len(names) + 1, "member count"),
+                ):
+                    with self.subTest(method=method, prefix=prefix, offset=offset):
+                        damaged = bytearray(original)
+                        struct.pack_into(fmt, damaged, offset, value)
+                        with zipfile.ZipFile(io.BytesIO(damaged)) as invalid:
+                            self.assertEqual({name: invalid.read(name) for name in names}, members)
+                        result = self.run_cli(damaged)
+                        self.assertEqual(result.returncode, 2, result.stderr)
+                        self.assertEqual(result.stdout, "")
+                        self.assertIn(f"ZIP end record {reason} mismatch", result.stderr)
+                        self.assertNotIn("Traceback", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
