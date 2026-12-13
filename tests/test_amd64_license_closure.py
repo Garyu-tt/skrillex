@@ -57,5 +57,15 @@ class ClosureHistoryTests(unittest.TestCase):
             self.assertEqual(inventory()[0], expected)
 
 
+            # A local replace ref must not change authors under the original ID.
+            tree = git("rev-parse", oldest + "^{tree}").decode().strip()
+            git("config", "user.name", "Replacement Author")
+            replacement = git("commit-tree", tree, "-m", "replacement").decode().strip()
+            git("replace", oldest, replacement)
+            self.assertEqual(git("log", "-1", "--format=%an", oldest), b"Replacement Author\n")
+            self.assertEqual(inventory()[0], expected)
+            self.assertEqual(git("rev-parse", "refs/replace/" + oldest).decode().strip(), replacement)
+
+
 if __name__ == "__main__":
     unittest.main()
