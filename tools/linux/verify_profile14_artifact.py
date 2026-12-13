@@ -82,9 +82,12 @@ def check_end_record_disks(stream, member_count):
         require(counts == (member_count, member_count), "ZIP end record member count mismatch")
 
 
-def local_extra_fields(stream, header):
+def local_extra_fields(stream, header, item):
     name_length, extra_length = struct.unpack_from("<HH", header, 26)
-    stream.seek(name_length, 1)
+    # All allowed Profile 14 names are ASCII. Verify every local name before
+    # any payload decoding, rather than relying on ZipFile.open's late check.
+    require(stream.read(name_length) == item.filename.encode("ascii"),
+            "ZIP local member name mismatch")
     extra = stream.read(extra_length)
     require(len(extra) == extra_length, "invalid local ZIP extra field")
     seen_zip64 = False
@@ -289,7 +292,7 @@ def verify(path, archive_sha, source, run, attempt):
                 require(item.compress_type != zipfile.ZIP_LZMA or item.flag_bits & 2,
                         "ZIP LZMA end marker required")
                 # Extra-field framing applies even without ZIP64 sizes and with bit 3.
-                fields = local_extra_fields(stream, header)
+                fields = local_extra_fields(stream, header, item)
                 # Streaming entries use a descriptor rather than local placeholders.
                 if item.flag_bits & 8:
                     for _ in fields:
