@@ -99,10 +99,41 @@ static void test_initialization_contract(void) {
     assert(uart.tx_total == 1 && uart.tx_dropped == 1 && !uart.tx_length);
 }
 
+/* Seed near the counter limit without emitting 2^64 bytes. This tests the
+ * polling model's bounded transcript, not physical UART timing or interrupts. */
+static void test_transcript_counter_saturation(void) {
+    for (unsigned capacity = 0; capacity <= 2; ++capacity) {
+        uint8_t guarded[] = {0xa5, 0xcc, 0xcc, 0x5a};
+        SkrX64Uart16550 uart;
+        assert(skr_x64_uart16550_init(&uart, guarded + 1, capacity));
+        uart.tx_total = UINT64_MAX - 1;
+        uart.tx_dropped = UINT64_MAX - 1;
+        write_port(&uart, 3, 0x83);
+        write_port(&uart, 0, 0x12);
+        write_port(&uart, 1, 0x34);
+        assert(read_port(&uart, 0) == 0x12 && read_port(&uart, 1) == 0x34);
+        assert(uart.tx_total == UINT64_MAX - 1);
+        assert(uart.tx_dropped == UINT64_MAX - 1 && uart.tx_length == 0);
+        write_port(&uart, 3, 0x03);
+        for (unsigned i = 0; i < 4; ++i) {
+            write_port(&uart, 0, (uint8_t)('A' + i));
+            assert(uart.tx_total == UINT64_MAX);
+            assert(uart.tx_length == (i < capacity ? i + 1 : capacity));
+            assert(uart.tx_dropped == (i < capacity ? UINT64_MAX - 1 : UINT64_MAX));
+            assert(guarded[0] == 0xa5 && guarded[3] == 0x5a);
+            assert(guarded[1] == (capacity ? 'A' : 0xcc));
+            assert(guarded[2] == (capacity == 2 && i >= 1 ? 'B' : 0xcc));
+        }
+        assert(skr_x64_uart16550_init(&uart, guarded + 1, capacity));
+        assert(!uart.tx_total && !uart.tx_dropped && !uart.tx_length);
+    }
+}
+
 int main(void) {
     test_polling_console();
     test_divisor_and_atomic_faults();
     test_initialization_contract();
+    test_transcript_counter_saturation();
     puts("x86 COM1 16550 polling console and bounded transcript: PASS");
     return 0;
 }
