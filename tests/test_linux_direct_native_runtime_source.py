@@ -1,5 +1,6 @@
 """Source policy for the isolated profile15 bare-metal native runtime."""
 from pathlib import Path
+import re
 import unittest
 
 
@@ -33,12 +34,27 @@ class LinuxDirectNativeRuntimeSourceTest(unittest.TestCase):
         self.assertNotIn("SKR_X64_RUN_REFERENCE, &result", self.runner)
 
     def test_native_variant_is_heapless_borrowed_and_not_reference_only(self):
-        case = self.script.split("cache-native)", 1)[1].split(";;", 1)[0]
+        case_header = re.search(
+            r"(?m)^[ \t]*cache-native(?:\|cache-native-fixed)?\)[ \t]*$",
+            self.script,
+        )
+        self.assertIsNotNone(case_header, "missing cache-native builder arm")
+        case = self.script[case_header.end():].split(";;", 1)[0]
         self.assertIn("image=linux-direct-elf4-native-v4", case)
         self.assertIn("native_define=-DSKR_LINUX_DIRECT_NATIVE=1", case)
         self.assertIn("linux_direct_cache_mmu.c", case)
         self.assertIn("aarch64_emit.c", case)
         self.assertIn("native_code.c", case)
+        if "cache-native-fixed" in case_header.group():
+            fixed = re.search(
+                r'if \[ "\$variant" = cache-native-fixed \]; then(.*?)\n[ \t]*fi[ \t]*(?=\n|$)',
+                case, re.DOTALL,
+            )
+            self.assertIsNotNone(fixed, "fixed cache must be explicitly selected")
+            self.assertIn("image=linux-direct-elf4-native-fixed-cache", fixed[1])
+            self.assertIn("SKR_X64_NATIVE_FIXED_CACHE=1", fixed[1])
+            self.assertNotIn("SKR_X64_NATIVE_FIXED_CACHE=1", case[:fixed.start()])
+            self.assertNotIn("SKR_X64_NATIVE_FIXED_CACHE=1", case[fixed.end():])
 
         native = self.script.split(
             'if [ -n "${native_define:-}" ]', 1
