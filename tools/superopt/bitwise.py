@@ -77,9 +77,11 @@ def parse_graph(raw: object) -> Graph:
         if not isinstance(node, list) or not node or not isinstance(node[0], str):
             raise RewriteError(f"node {index} must be an opcode followed by operands")
         op = node[0]
-        if op == "INPUT" and len(node) == 2 and node[1] in inputs:
+        if (op == "INPUT" and len(node) == 2 and
+                type(node[1]) is str and node[1] in inputs):
             continue
-        if op == "CONST" and len(node) == 2 and node[1] in ("zero", "ones"):
+        if (op == "CONST" and len(node) == 2 and
+                type(node[1]) is str and node[1] in ("zero", "ones")):
             continue
         if op in OPS and len(node) == 3:
             for ref in node[1:]:
