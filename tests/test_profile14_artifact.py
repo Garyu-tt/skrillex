@@ -1412,5 +1412,59 @@ class Profile14CompressionTests(unittest.TestCase):
                                      f"Profile 14 artifact refused: ZIP {label} trailing data")
 
 
+    @unittest.skipUnless(importlib.util.find_spec("bz2") is not None, "BZIP2 unavailable")
+    def test_reject_missing_bzip2_stream_end(self):
+        self.check_missing_compressed_stream_end(zipfile.ZIP_BZIP2, "BZIP2")
+
+    @unittest.skipUnless(importlib.util.find_spec("lzma") is not None, "LZMA unavailable")
+    def test_reject_missing_lzma_stream_end(self):
+        self.check_missing_compressed_stream_end(zipfile.ZIP_LZMA, "LZMA")
+
+    def check_missing_compressed_stream_end(self, method, label):
+        original, names = fixture(method)
+        with zipfile.ZipFile(io.BytesIO(original)) as archive:
+            normal = {name: archive.read(name) for name in names}
+        for target in names:
+            with self.subTest(method=label, target=target):
+                # Write the target last so removing one compressed byte does not
+                # move other local headers. Repair sizes and directory offset.
+                out = io.BytesIO()
+                with zipfile.ZipFile(out, "w", compression=method) as archive:
+                    for name, data in normal.items():
+                        if name != target:
+                            archive.writestr(name, data)
+                    archive.writestr(target, normal[target])
+                original = out.getvalue()
+                with zipfile.ZipFile(io.BytesIO(original)) as archive:
+                    item = archive.getinfo(target)
+                    central = directory = archive.start_dir
+                    for entry in archive.infolist():
+                        if entry.filename == target:
+                            break
+                        nl, el, cl = struct.unpack_from("<HHH", original, central + 28)
+                        central += 46 + nl + el + cl
+                self.assertEqual(original[central:central + 4], b"PK\x01\x02")
+                self.assertEqual(original[-22:-18], b"PK\x05\x06")
+                nl, el = struct.unpack_from("<HH", original, item.header_offset + 26)
+                self.assertEqual(item.header_offset + 30 + nl + el + item.compress_size, directory)
+                control = self.run_cli(original)
+                self.assertEqual(control.returncode, 0, control.stderr)
+                self.assertEqual(control.stderr, "")
+                raw = bytearray(original[:directory - 1] + original[directory:])
+                size = item.compress_size - 1
+                struct.pack_into("<I", raw, item.header_offset + 18, size)
+                struct.pack_into("<I", raw, central - 1 + 20, size)
+                struct.pack_into("<I", raw, len(raw) - 22 + 16, directory - 1)
+                # CRC and every decoded byte still match. Only the strict
+                # raw-stream completion check can distinguish this archive.
+                with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                    self.assertEqual({name: archive.read(name) for name in names}, normal)
+                result = self.run_cli(raw)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertEqual(result.stderr.strip(),
+                                 f"Profile 14 artifact refused: incomplete ZIP {label} stream")
+
+
 if __name__ == "__main__":
     unittest.main()
