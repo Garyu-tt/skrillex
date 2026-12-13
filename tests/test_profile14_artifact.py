@@ -199,7 +199,7 @@ class Profile14CompressionTests(unittest.TestCase):
                 members = {name: archive.read(name) for name in names}
                 offsets = {name: archive.getinfo(name).header_offset for name in names}
             for name in names:
-                for bit in (1, 8):  # encryption and data-descriptor flags
+                for bit in (1 << index for index in range(16)):  # every local flag bit
                     with self.subTest(method=method, name=name, bit=bit):
                         damaged = bytearray(original)
                         offset = offsets[name] + 6
