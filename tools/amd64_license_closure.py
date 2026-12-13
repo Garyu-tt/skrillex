@@ -12,8 +12,17 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 os.chdir(ROOT)
+# Bind Git metadata to the checkout whose working-tree bytes are inventoried.
+GIT_SELECTORS = {"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
+                 "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+                 "GIT_SHALLOW_FILE", "GIT_IMPLICIT_WORK_TREE", "GIT_PREFIX"}
+
+def git_environment():
+    return {key: value for key, value in os.environ.items() if key not in GIT_SELECTORS}
+
 def run(*args, input=None):
-    return subprocess.check_output(args, input=input, text=True)
+    return subprocess.check_output(args, input=input, text=True,
+                                   env=git_environment() if args[0] == "git" else None)
 
 def closure():
     # Use the same source list as the existing AMD64 regression build.
@@ -30,6 +39,8 @@ def closure():
     return sorted(paths)
 
 def inventory():
+    if Path(run("git", "rev-parse", "--show-toplevel").strip()).resolve() != ROOT:
+        raise ValueError("Git checkout root does not match inventory root")
     shallow = run("git", "rev-parse", "--is-shallow-repository").strip()
     if shallow not in {"true", "false"}:
         raise ValueError("unexpected Git shallow-history status")
@@ -52,7 +63,7 @@ def inventory():
         # line separators are valid in author names and are not record breaks.
         raw_history = subprocess.check_output(["git", "--literal-pathspecs", "--no-replace-objects", "log", "--follow", "-z",
                                                "--encoding=UTF-8", "--format=%H%x00%an", "--", name],
-                                              env={**os.environ, "GIT_GRAFT_FILE": os.devnull})
+                                              env={**git_environment(), "GIT_GRAFT_FILE": os.devnull})
         fields = raw_history.decode("utf-8").split("\0")
         if fields[-1] != "" or len(fields) % 2 != 1:
             raise ValueError("invalid Git author history framing")
