@@ -6,11 +6,25 @@ if [ "$#" -ne 3 ]; then
     echo "Usage: sh tests/check_linux_direct_native_replay.sh KERNEL INITRAMFS REPORT" >&2
     exit 2
 fi
-kernel=$(realpath "$1")
-initramfs=$(realpath "$2")
+# Preserve trailing newlines in pathnames: command substitution normally strips them.
+# Each path command emits one newline; append a sentinel, then remove both.
+path_output() { "$@" && printf '.'; }
+kernel=$(path_output realpath -- "$1")
+kernel=${kernel%??}
+initramfs=$(path_output realpath -- "$2")
+initramfs=${initramfs%??}
+case "$3" in
+    ''|*/) echo "Report must name a file" >&2; exit 2;;
+esac
 # Resolve the parent, not the final component: even a dangling symlink
 # at the requested output is an existing destination and must be refused.
-report=$(realpath -m -- "$(dirname -- "$3")")/$(basename -- "$3")
+parent=$(path_output dirname -- "$3")
+parent=${parent%??}
+parent=$(path_output realpath -m -- "$parent")
+parent=${parent%??}
+name=$(path_output basename -- "$3")
+name=${name%??}
+report=$parent/$name
 if [ -e "$report" ] || [ -L "$report" ]; then
     echo "Refusing to replace existing report: $report" >&2
     exit 2
@@ -50,7 +64,7 @@ test "$(wc -c < "$tmp/report.bin")" -eq 348
 check_sha "$tmp/report.bin" 464171e68d8448b8ce83a977a40541b572dae334b0a43f05610e67cfa05815b2
 # Only a verified report is published. A hard link fails if destination exists;
 # copy to a temporary file in that filesystem first.
-out_tmp=$(mktemp "$(dirname "$report")/.native-report.XXXXXX")
+out_tmp=$(mktemp "$parent/.native-report.XXXXXX")
 trap 'rm -rf "$tmp"; rm -f "$out_tmp"' EXIT
 cp "$tmp/report.bin" "$out_tmp"
 # -T prevents a directory appearing after the initial check from being
