@@ -190,5 +190,30 @@ class Profile14CompressionTests(unittest.TestCase):
                     self.assertNotIn("Traceback", result.stderr)
 
 
+    def test_reject_conflicting_local_flags(self):
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            original, names = fixture(method)
+            control = self.run_cli(original)
+            self.assertEqual(control.returncode, 0, control.stderr)
+            with zipfile.ZipFile(io.BytesIO(original)) as archive:
+                members = {name: archive.read(name) for name in names}
+                offsets = {name: archive.getinfo(name).header_offset for name in names}
+            for name in names:
+                for bit in (1, 8):  # encryption and data-descriptor flags
+                    with self.subTest(method=method, name=name, bit=bit):
+                        damaged = bytearray(original)
+                        offset = offsets[name] + 6
+                        flags = struct.unpack_from("<H", damaged, offset)[0]
+                        self.assertEqual(flags & bit, 0)
+                        struct.pack_into("<H", damaged, offset, flags | bit)
+                        with zipfile.ZipFile(io.BytesIO(damaged)) as archive:
+                            self.assertEqual(archive.read(name), members[name])
+                        result = self.run_cli(damaged)
+                        self.assertEqual(result.returncode, 2, result.stderr)
+                        self.assertEqual(result.stdout, "")
+                        self.assertIn("ZIP flags mismatch", result.stderr)
+                        self.assertNotIn("Traceback", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
