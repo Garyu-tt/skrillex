@@ -1628,8 +1628,13 @@ extern const uint8_t skr_a57_shift_words[288][4];
 
 static void scalar_literal_shifts(void) {
     const UsirOpcode operations[] = {USIR_OP_SHL, USIR_OP_LSHR, USIR_OP_ASHR};
+    /* Isolate bit 31 from bit 63, including positive maxima and alternating
+     * bits, so a width/sign mix-up cannot hide behind equal sign bits. */
     const uint64_t values[] = {0, 1, UINT64_MAX, UINT64_C(0x8000000180000000),
-                               UINT64_C(0x1234567843218765)};
+                               UINT64_C(0x1234567843218765),
+                               UINT64_C(0x8000000000000000), UINT64_C(0x0000000080000000),
+                               UINT64_C(0x7fffffffffffffff), UINT64_C(0x000000007fffffff),
+                               UINT64_C(0xaaaaaaaa55555555)};
     for (unsigned bits = 32; bits <= 64; bits *= 2) {
         UsirType type = usir_type_integer(bits);
         for (unsigned op = 0; op < 3; ++op) {
