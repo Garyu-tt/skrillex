@@ -249,16 +249,17 @@ def validate_x64_certificate(raw: object, x86_bytes: bytes,
     if (type(certificate["width"]) is not int or
             certificate["width"] != 64):
         raise SourceCertificateError("source certificate width is unsupported")
-    if certificate["flag_policy"] != "x86-logical-result-v1":
+    if (type(certificate["flag_policy"]) is not str or
+            certificate["flag_policy"] != "x86-logical-result-v1"):
         raise SourceCertificateError("source flag policy is unsupported")
     effects = certificate["effects"]
     if type(effects) is not dict or set(effects) != _EFFECT_FIELDS:
         raise SourceCertificateError("source effect summary is invalid")
     for field in ("register_dependencies", "register_writes"):
-        if not isinstance(effects[field], str) or not _HEX32.fullmatch(effects[field]):
+        if type(effects[field]) is not str or not _HEX32.fullmatch(effects[field]):
             raise SourceCertificateError(f"source effect {field} is invalid")
     for field in ("flag_dependencies", "flag_writes", "flag_undefined"):
-        if not isinstance(effects[field], str) or not _HEX16.fullmatch(effects[field]):
+        if type(effects[field]) is not str or not _HEX16.fullmatch(effects[field]):
             raise SourceCertificateError(f"source effect {field} is invalid")
     expected_dependencies = sum(1 << register for register in registers)
     if int(effects["register_dependencies"], 16) != expected_dependencies:
