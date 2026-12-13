@@ -67,6 +67,10 @@ def check_end_record_disks(stream, member_count):
         # The fixed ZIP64 record follows the central directory. Offsets are
         # relative to the ZIP start, including when a prefix was prepended.
         directory_size, directory_offset = struct.unpack_from("<QQ", tail, record + 40)
+        ordinary_size, ordinary_offset = struct.unpack_from("<II", tail, end + 12)
+        require(ordinary_size in (directory_size, 0xffffffff)
+                and ordinary_offset in (directory_offset, 0xffffffff),
+                "ZIP64 end record directory mismatch")
         require(struct.unpack_from("<Q", tail, locator + 8)[0] == directory_offset + directory_size,
                 "ZIP64 locator offset mismatch")
         require(struct.unpack_from("<II", tail, record + 16) == (0, 0),

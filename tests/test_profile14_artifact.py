@@ -763,5 +763,44 @@ class Profile14CompressionTests(unittest.TestCase):
                             self.assertNotIn("Traceback", result.stderr)
 
 
+
+    def test_reject_conflicting_legacy_zip64_directory_fields(self):
+        from unittest.mock import patch
+
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            with patch.object(zipfile, "ZIP64_LIMIT", 1):
+                raw, names = fixture(method)
+            for prefix in (b"", b"prefix"):
+                for comment in (b"", b"comment", b"x" * 65535):
+                    original = prefix + raw[:-2] + struct.pack("<H", len(comment)) + comment
+                    end = len(original) - len(comment) - 22
+                    record = end - 76
+                    self.assertEqual(original[record:record + 4], b"PK\x06\x06")
+                    size, offset = struct.unpack_from("<QQ", original, record + 40)
+                    for legacy_size, legacy_offset in ((size, offset), (0xffffffff, offset),
+                                                        (size, 0xffffffff), (0xffffffff, 0xffffffff)):
+                        with self.subTest(method=method, prefix=prefix, comment=len(comment),
+                                          legacy_size=legacy_size, legacy_offset=legacy_offset):
+                            data = bytearray(original)
+                            struct.pack_into("<II", data, end + 12, legacy_size, legacy_offset)
+                            control = self.run_cli(data)
+                            self.assertEqual(control.returncode, 0, control.stderr)
+                            self.assertEqual(control.stderr, "")
+                    for field, value in ((12, size), (16, offset)):
+                        for wrong in (0, value + 1):
+                            with self.subTest(method=method, prefix=prefix, comment=len(comment),
+                                              field=field, wrong=wrong):
+                                data = bytearray(original)
+                                struct.pack_into("<I", data, end + field, wrong)
+                                with zipfile.ZipFile(io.BytesIO(original)) as valid, zipfile.ZipFile(io.BytesIO(data)) as invalid:
+                                    self.assertEqual({name: valid.read(name) for name in names},
+                                                     {name: invalid.read(name) for name in names})
+                                result = self.run_cli(data)
+                                self.assertEqual(result.returncode, 2, result.stderr)
+                                self.assertEqual(result.stdout, "")
+                                self.assertIn("ZIP64 end record directory mismatch", result.stderr)
+                                self.assertNotIn("Traceback", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
