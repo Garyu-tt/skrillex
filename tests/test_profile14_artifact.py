@@ -418,13 +418,19 @@ class Profile14CompressionTests(unittest.TestCase):
                         record = end - 76
                         self.assertEqual(original[record:record + 4], b"PK\x06\x06")
                         fields += [(record + 24, "<Q"), (record + 32, "<Q")]
-                        sentinel = bytearray(original)
-                        struct.pack_into("<HH", sentinel, end + 8, 0xffff, 0xffff)
-                        control = self.run_cli(sentinel)
-                        self.assertEqual(control.returncode, 0, control.stderr)
-                        self.assertEqual(control.stderr, "")
+                        for counts in ((0xffff, len(names)), (len(names), 0xffff), (0xffff, 0xffff)):
+                            with self.subTest(method=method, comment=comment, counts=counts):
+                                sentinel = bytearray(original)
+                                struct.pack_into("<HH", sentinel, end + 8, *counts)
+                                control = self.run_cli(sentinel)
+                                self.assertEqual(control.returncode, 0, control.stderr)
+                                self.assertEqual(control.stderr, "")
                     for offset, fmt in fields:
-                        for wrong in (0, len(names) + 1):
+                        wrongs = ((0, len(names) + 1, 0x8000) if fmt == "<H"
+                                  else (0, len(names) + 1, 1 << 63, (1 << 64) - 1))
+                        if fmt == "<H" and not use_zip64:
+                            wrongs += (0xffff,)
+                        for wrong in wrongs:
                             with self.subTest(method=method, zip64=use_zip64, comment=comment,
                                               offset=offset, wrong=wrong):
                                 damaged = bytearray(original)
