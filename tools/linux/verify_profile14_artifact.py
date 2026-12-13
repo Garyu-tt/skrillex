@@ -152,7 +152,8 @@ def verify(path, archive_sha, source, run, attempt):
                     if kind == 1:
                         require(not seen_zip64, "duplicate central ZIP64 extra field")
                         seen_zip64 = True
-                require(not (item.external_attr & 0x10), "nonregular ZIP member")
+                # DOS directory and volume-label bits are incompatible with regular files.
+                require(not (item.external_attr & 0x18), "nonregular ZIP member")
                 if item.create_system == 3:
                     require(stat.S_IFMT(item.external_attr >> 16) in (0, stat.S_IFREG),
                             "nonregular ZIP member")
