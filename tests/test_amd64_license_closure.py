@@ -202,5 +202,53 @@ class RepositorySelectorTests(unittest.TestCase):
             self.assertEqual(inventory(foreign_index), expected)
 
 
+class RevisionBytesTests(unittest.TestCase):
+    def test_inventory_discloses_bytes_not_in_recorded_revision(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, env=env)
+            for name in ("source", "include", "tools"):
+                (root / name).mkdir()
+            script = root / "tools/amd64_license_closure.py"
+            shutil.copyfile(AUDIT, script)
+            (root / "Makefile").write_text("X64_TEST = source/x64_run.c\n", encoding="utf-8")
+            src = root / "source/x64_run.c"
+            header = root / "include/fixture.h"
+            original = b'#include "fixture.h"\n'
+            src.write_bytes(original)
+            header.write_bytes(b"// header\n")
+            git("init", "-q")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "user.name", "First")
+            git("add", "--", "source", "include", "Makefile")
+            git("commit", "-qm", "first")
+            def inventory(expected_src, expected_header):
+                report = json.loads(subprocess.check_output([sys.executable, str(script)], cwd=root, env=env))
+                self.assertEqual(report["revision"], git("rev-parse", "HEAD").decode().strip())
+                by_path = {record["path"]: record for record in report["files"]}
+                self.assertIs(by_path["source/x64_run.c"]["matches_revision_bytes"], expected_src)
+                self.assertIs(by_path["include/fixture.h"]["matches_revision_bytes"], expected_header)
+                self.assertEqual("do not match the recorded revision" in report["warning"], not (expected_src and expected_header))
+                return report
+            inventory(True, True)
+            src.write_bytes(original + b"// unstaged\n")
+            inventory(False, True)
+            git("add", "--", "source/x64_run.c")
+            inventory(False, True)
+            git("commit", "-qm", "second")
+            inventory(True, True)
+            header.write_bytes(b"// changed\n")
+            inventory(True, False)
+            git("rm", "--cached", "include/fixture.h")
+            git("commit", "-qm", "remove header")
+            git("add", "--", "include/fixture.h")
+            inventory(True, False)
+            git("commit", "-qm", "add header")
+            inventory(True, True)
+
+
 if __name__ == "__main__":
     unittest.main()

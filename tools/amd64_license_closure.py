@@ -38,6 +38,22 @@ def closure():
         paths.update(shlex.split(deps))
     return sorted(paths)
 
+def matches_revision_bytes(revision, name, data):
+    # Use the exact bytes already inventoried, not index status or clean filters.
+    entry = subprocess.check_output(["git", "--literal-pathspecs", "--no-replace-objects",
+                                     "ls-tree", "-z", revision, "--", name], env=git_environment())
+    if not entry:
+        return False  # A staged addition has no entry in the recorded revision.
+    meta, _, pathname = entry.partition(b"\t")
+    if pathname != os.fsencode(name) + b"\0":
+        raise ValueError("unexpected Git tree entry for " + name)
+    mode, kind, oid = meta.split()
+    if kind != b"blob" or mode not in {b"100644", b"100755"}:
+        return False
+    actual = subprocess.check_output(["git", "hash-object", "--no-filters", "--stdin"],
+                                     input=data, env=git_environment()).strip()
+    return actual == oid
+
 def inventory():
     if Path(run("git", "rev-parse", "--show-toplevel").strip()).resolve() != ROOT:
         raise ValueError("Git checkout root does not match inventory root")
@@ -45,6 +61,7 @@ def inventory():
     if shallow not in {"true", "false"}:
         raise ValueError("unexpected Git shallow-history status")
     history_shallow = shallow == "true"
+    revision = run("git", "rev-parse", "HEAD").strip()
     records = []
     for name in closure():
         path = Path(name)
@@ -62,22 +79,25 @@ def inventory():
         # mailmap alias. Pin output encoding and frame fields with NUL: Unicode
         # line separators are valid in author names and are not record breaks.
         raw_history = subprocess.check_output(["git", "--literal-pathspecs", "--no-replace-objects", "log", "--follow", "-z",
-                                               "--encoding=UTF-8", "--format=%H%x00%an", "--", name],
+                                               "--encoding=UTF-8", "--format=%H%x00%an", revision, "--", name],
                                               env={**git_environment(), "GIT_GRAFT_FILE": os.devnull})
         fields = raw_history.decode("utf-8").split("\0")
         if fields[-1] != "" or len(fields) % 2 != 1:
             raise ValueError("invalid Git author history framing")
         history = list(zip(fields[:-1:2], fields[1:-1:2], strict=True))
         records.append({"path":name, "sha256":hashlib.sha256(data).hexdigest(),
+                        "matches_revision_bytes":matches_revision_bytes(revision, name, data),
                         "spdx":grants, "notices":notices,
                         "authors":sorted({author for _, author in history}),
                         "oldest_visible_commit":history[-1][0] if history else None,
                         "review":"unverified"})
-    return {"revision":run("git","rev-parse","HEAD").strip(),"files":records,
+    return {"revision":revision,"files":records,
             "history_shallow":history_shallow,
             "scope":"X64_TEST local source/header closure; excludes system libraries, generated inputs and release-specific link dependencies",
             "warning":"Git authors and SPDX headers do not prove rights."
-                      + (" Shallow repository: author history is incomplete." if history_shallow else "")}
+                      + (" Shallow repository: author history is incomplete." if history_shallow else "")
+                      + (" Some inventoried bytes do not match the recorded revision."
+                         if any(not record["matches_revision_bytes"] for record in records) else "")}
 
 if __name__ == "__main__":
     print(json.dumps(inventory(),indent=2))
