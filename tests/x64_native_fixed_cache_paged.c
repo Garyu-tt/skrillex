@@ -104,8 +104,57 @@ static void verify_full_fixed_cache(void)
         count,count,2*count);
 }
 
+/* Three distinct PCs sharing the old direct index. Two-way must retain
+ * both hot blocks, then evict the least recently used on a third fill. */
+static void verify_fixed_conflicts(void)
+{
+    Fixture fixture;
+    init_fixture(&fixture);
+    uint64_t pcs[3] = {0};
+    unsigned count = 0;
+    const size_t target = skr_x64_fixed_cache_index(CODE_VA);
+    for (unsigned offset = 0; offset < 2 * PAGE - 8 && count < 3; ++offset) {
+        const uint64_t pc = CODE_VA + offset;
+        if (skr_x64_fixed_cache_index(pc) != target ||
+            offset % PAGE > PAGE - 8 || (count && pc - pcs[count - 1] < 8))
+            continue;
+        pcs[count] = pc;
+        uint8_t *code = fixture.code[offset / PAGE] + offset % PAGE;
+        code[0] = 0xb8;
+        code[1] = (uint8_t)(count + 11);
+        code[2] = code[3] = code[4] = 0;
+        code[5] = 0xc3;
+        ++count;
+    }
+    assert(count == 3);
+    SkrX64Lapic lapic = {0};
+    assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+    const SkrX64SystemConfig system = {.idt = {.cs=8,.ss=16},.lapic=&lapic};
+    SkrX64FixedCacheSession session = {0};
+    assert(skr_x64_fixed_session_begin(&session));
+    const unsigned order[] = {0,1,0,1,0,2,0,2,1};
+#ifdef SKR_X64_FIXED_CACHE_2WAY
+    const unsigned hits[] = {0,0,1,1,1,0,1,1,0};
+#else
+    const unsigned hits[] = {0,0,0,0,0,0,0,0,0};
+#endif
+    for (unsigned i = 0; i < sizeof order / sizeof order[0]; ++i) {
+        unsigned n = order[i];
+        SkrX64SystemState state = {.rip=pcs[n],
+            .rflags=SKR_X64_INTERRUPT_RFLAGS_FIXED,.defined_flags=SKR_X64_SYSTEM_DEFINED_FLAGS};
+        SkrX64RunResult result;
+        assert(skr_x64_fixed_session_run(&session,&fixture.machine,&fixture.config,
+            &system,CODE_VA,2*PAGE,&state,1,&result)==SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions==1 && state.registers[0]==n+11);
+        assert(result.cache_hits==hits[i]);
+    }
+    assert(skr_x64_fixed_session_end(&session));
+    puts("Fixed cache conflict/LRU trace PASS");
+}
+
 int main(void)
 {
+    verify_fixed_conflicts();
     verify_full_fixed_cache();
     verify_fixed_session();
     verify_budget_after_cached_block(SKR_X64_RUN_NATIVE);
