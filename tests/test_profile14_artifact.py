@@ -258,5 +258,38 @@ class Profile14CompressionTests(unittest.TestCase):
                         self.assertNotIn("Traceback", result.stderr)
 
 
+    def test_reject_conflicting_explicit_local_sizes(self):
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            original, names = fixture(method)
+            control = self.run_cli(original)
+            self.assertEqual(control.returncode, 0, control.stderr)
+            with zipfile.ZipFile(io.BytesIO(original)) as archive:
+                members = {name: archive.read(name) for name in names}
+                offsets = {name: archive.getinfo(name).header_offset for name in names}
+            for name in names:
+                for field in (18, 22):
+                    with self.subTest(method=method, name=name, field=field):
+                        data = bytearray(original)
+                        offset = offsets[name]
+                        self.assertFalse(struct.unpack_from("<H", data, offset + 6)[0] & 8)
+                        size = struct.unpack_from("<I", data, offset + field)[0]
+                        struct.pack_into("<I", data, offset + field, size + 1)
+                        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                            self.assertEqual(archive.read(name), members[name])
+                        result = self.run_cli(data)
+                        self.assertEqual(result.returncode, 2, result.stderr)
+                        self.assertEqual(result.stdout, "")
+                        self.assertIn("ZIP local size mismatch", result.stderr)
+                        self.assertNotIn("Traceback", result.stderr)
+            # A forced local ZIP64 header is valid even for a small member.
+            stream = io.BytesIO()
+            with zipfile.ZipFile(stream, "w", compression=method) as archive:
+                for name, payload in members.items():
+                    with archive.open(name, "w", force_zip64=True) as member:
+                        member.write(payload)
+            control = self.run_cli(stream.getvalue())
+            self.assertEqual(control.returncode, 0, control.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
