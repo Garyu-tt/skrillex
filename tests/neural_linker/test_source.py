@@ -8,6 +8,7 @@ import unittest
 
 from tools.neural_linker.source import (
     SourceCertificateError,
+    _decode_result,
     probe_x64_source,
     validate_x64_certificate,
 )
@@ -65,6 +66,21 @@ class SourceBoundaryTests(unittest.TestCase):
                         validate_x64_certificate(changed, ABSORPTION, guest_pc)
         self.assertEqual(
             validate_x64_certificate(valid, ABSORPTION, guest_pc), valid)
+
+    def test_source_json_integer_conversion_is_bounded(self):
+        for digits in (21, 100, 4301, 10000):
+            for sign in (b"", b"-"):
+                with self.subTest(digits=digits, sign=sign):
+                    data = b'{"value":' + sign + b"9" * digits + b"}"
+                    with self.assertRaisesRegex(
+                            SourceCertificateError, "integer exceeds 20 digits"):
+                        _decode_result(data)
+        for token in (b"0", b"1", b"-1", b"18446744073709551615",
+                      b"-18446744073709551615"):
+            with self.subTest(token=token):
+                self.assertEqual(
+                    _decode_result(b'{"value":' + token + b"}"),
+                    {"value": int(token)})
 
     def test_next_pc_must_remain_representable(self):
         maximum = (1 << 64) - 1

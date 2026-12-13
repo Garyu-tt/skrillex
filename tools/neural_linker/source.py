@@ -82,6 +82,13 @@ def _reject_constant(value: str) -> None:
     raise SourceCertificateError(f"invalid source JSON constant {value}")
 
 
+def _parse_source_int(value: str) -> int:
+    # All certificate integers fit within 64 bits; bound conversion before int().
+    if len(value.removeprefix("-")) > 20:
+        raise SourceCertificateError("source JSON integer exceeds 20 digits")
+    return int(value)
+
+
 def _bounded_int(value: object, name: str, maximum: int) -> int:
     if type(value) is not int or not 0 <= value <= maximum:
         raise SourceCertificateError(f"source certificate {name} is invalid")
@@ -104,7 +111,8 @@ def _decode_result(data: bytes) -> dict[str, Any]:
     try:
         result = json.loads(data.decode("utf-8"),
                             object_pairs_hook=_unique_pairs,
-                            parse_constant=_reject_constant)
+                            parse_constant=_reject_constant,
+                            parse_int=_parse_source_int)
     except (UnicodeError, json.JSONDecodeError, RecursionError) as error:
         raise SourceCertificateError(
             f"source certifier returned invalid JSON: {error}") from error
