@@ -61,8 +61,52 @@ static void verify_fixed_session(void)
     puts("Session: 127 cross-call hits, code mutation miss, stale owner refused, new session cold PASS");
 }
 
+/* Fill every slot with a distinct guest PC. In particular, the last
+ * 64 KiB slot reaches the exclusive end of the 8 MiB arena. */
+static void verify_full_fixed_cache(void)
+{
+    Fixture fixture;
+    init_fixture(&fixture);
+    uint64_t pcs[SKR_X64_FIXED_CACHE_SLOTS] = {0};
+    unsigned count = 0;
+    for (unsigned offset = 0; offset < 2 * PAGE - 8; ++offset) {
+        const uint64_t pc = CODE_VA + offset;
+        const size_t slot = skr_x64_fixed_cache_index(pc);
+        if (pcs[slot] || offset % PAGE > PAGE - 8) continue;
+        pcs[slot] = pc;
+        uint8_t *code = fixture.code[offset / PAGE] + offset % PAGE;
+        code[0] = 0xb8; /* mov eax,slot+1; ret */
+        code[1] = (uint8_t)(slot + 1);
+        code[2] = code[3] = code[4] = 0;
+        code[5] = 0xc3;
+        ++count;
+        offset += 7;
+    }
+    assert(count == SKR_X64_FIXED_CACHE_SLOTS);
+    SkrX64Lapic lapic = {0};
+    assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+    const SkrX64SystemConfig system = {.idt = {.cs=8,.ss=16},.lapic=&lapic};
+    SkrX64FixedCacheSession session = {0};
+    assert(skr_x64_fixed_session_begin(&session));
+    for (unsigned pass=0; pass<3; ++pass) {
+        for (unsigned slot=0; slot<SKR_X64_FIXED_CACHE_SLOTS; ++slot) {
+            SkrX64SystemState state = {.rip=pcs[slot],
+                .rflags=SKR_X64_INTERRUPT_RFLAGS_FIXED,.defined_flags=SKR_X64_SYSTEM_DEFINED_FLAGS};
+            SkrX64RunResult result;
+            assert(skr_x64_fixed_session_run(&session,&fixture.machine,&fixture.config,
+                &system,CODE_VA,2*PAGE,&state,1,&result)==SKR_X64_RUN_BUDGET_EXHAUSTED);
+            assert(result.instructions==1 && state.registers[0]==slot+1);
+            assert(result.cache_hits==(pass!=0));
+        }
+    }
+    assert(skr_x64_fixed_session_end(&session));
+    printf("All %u fixed slots: %u cold fills, %u cross-call hits PASS\n",
+        count,count,2*count);
+}
+
 int main(void)
 {
+    verify_full_fixed_cache();
     verify_fixed_session();
     verify_budget_after_cached_block(SKR_X64_RUN_NATIVE);
     verify_cross_page_instruction(SKR_X64_RUN_NATIVE);

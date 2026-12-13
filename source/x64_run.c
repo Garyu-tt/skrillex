@@ -101,6 +101,7 @@ _Static_assert((size_t)(SKR_NATIVE_CODE_BARE_METAL_BYTES) >= X64_CODE_CAPACITY,
 #include "native_code_fixed_internal.h"
 _Static_assert(SKR_NATIVE_CODE_BARE_METAL_BYTES >=
     SKR_X64_FIXED_CACHE_SLOTS * X64_CODE_CAPACITY, "fixed cache arena too small");
+_Static_assert(SKR_X64_FIXED_CACHE_SLOTS == 128, "fixed cache geometry mismatch");
 _Static_assert((int)X64_DECODE_WINDOW == (int)SKR_X64_FIXED_CACHE_WINDOW,
     "fixed cache decode window mismatch");
 static SkrX64FixedCacheLease borrowed_arena_busy;
