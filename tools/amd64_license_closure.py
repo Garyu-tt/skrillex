@@ -30,6 +30,8 @@ def closure():
     return sorted(paths)
 
 def inventory():
+    if run("git", "rev-parse", "--is-shallow-repository").strip() != "false":
+        raise ValueError("cannot inventory shallow Git history; fetch complete history first")
     records = []
     for name in closure():
         path = Path(name)
