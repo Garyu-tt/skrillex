@@ -111,11 +111,135 @@ jobs:
           grep -Fx "image-sha256 $native_sha" \
             build/linux-direct-runtime-native-v4/SHA256SUMS.linux-direct-elf4-native-v4.txt
           for candidate in "$elf" "$progress_elf" "$cache_elf" "$native_elf"; do
-            test -z "$(aarch64-linux-gnu-nm -u "$candidate")"
-            ! aarch64-linux-gnu-nm -a "$candidate" |
-              grep -Eq '[[:space:]](malloc|calloc|realloc|free|printf|fprintf|abort|skr_native_code_prepare_machine|skr_native_code_execute_prepared_machine|skr_native_code_release|skr_usir_fold_constants|skr_usir_eliminate_dead_values)$'
-            ! aarch64-linux-gnu-readelf -rW "$candidate" |
-              grep -Eq 'R_AARCH64_[A-Z0-9_]+'
+            undefined=$(aarch64-linux-gnu-nm -u "$candidate")
+            test -z "$undefined"
+            symbols=$(aarch64-linux-gnu-nm -a "$candidate")
+            if grep -Eq '[[:space:]](malloc|calloc|realloc|free|printf|fprintf|abort|skr_native_code_prepare_machine|skr_native_code_execute_prepared_machine|skr_native_code_release|skr_usir_fold_constants|skr_usir_eliminate_dead_values)
+            aarch64-linux-gnu-readelf -hW "$candidate" |
+              grep -Eq 'Entry point address:[[:space:]]+0x0$'
+            end=$(aarch64-linux-gnu-nm -n "$candidate" |
+              awk '$3 == "__runtime_end" { print "0x" $1 }')
+            test -n "$end"
+            test "$((end))" -lt "$((0x100000))"
+          done
+          tables=$(aarch64-linux-gnu-nm -n "$cache_elf" |
+            awk '$3 == "cache_mmu_tables" { print "0x" $1 }')
+          test -n "$tables"
+          test "$((tables & 0xfff))" -eq 0
+          native_tables=$(aarch64-linux-gnu-nm -n "$native_elf" |
+            awk '$3 == "cache_mmu_tables" { print "0x" $1 }')
+          test -n "$native_tables"
+          test "$((native_tables & 0xfff))" -eq 0
+          aarch64-linux-gnu-nm -a "$native_elf" |
+            grep -Eq '[[:space:]]skr_native_code_execute_machine$'
+          grep -Fq 'runtime code/data overlaps the bounded stack guard' \
+            tools/exoboot/linux_direct_runtime.ld
+
+      - name: Qualify opt-in fixed native cache
+        run: |
+          sh tests/check_x64_native_fixed_cache.sh
+          FIXED_CACHE_ASSOC=1 sh tests/check_x64_native_fixed_cache.sh
+          CPPFLAGS=-DSKR_X64_FIXED_CACHE_2WAY=1 sh tools/exoboot/build_linux_direct_runtime.sh build/linux-direct-runtime-native-fixed-2way cache-native-fixed
+          sh tools/exoboot/build_linux_direct_runtime.sh build/linux-direct-runtime-native-fixed-cache cache-native-fixed
+          test "$(stat -c %s build/linux-direct-runtime-native-fixed-cache/linux-direct-elf4-native-fixed-cache.bin)" -eq 2097152
+          test "$(sha256sum build/linux-direct-runtime-native-fixed-cache/linux-direct-elf4-native-fixed-cache.bin | cut -d ' ' -f1)" = \
+            2d12fcc95237fa0367f076b502cf586d37bd3f64de3abd12465e0f2f9802a077
+
+      - name: Run report, CRC, input ABI and reference-only regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          make -j2 build/linux-direct-report build/aarch64/linux-direct-report \
+            build/linux-direct-native-report \
+            build/aarch64/linux-direct-native-report \
+            build/linux-direct-progress build/aarch64/linux-direct-progress \
+            build/linux-direct-cache-mmu build/aarch64/linux-direct-cache-mmu
+          build/linux-direct-report
+          qemu-aarch64 build/aarch64/linux-direct-report
+          build/linux-direct-native-report
+          qemu-aarch64 build/aarch64/linux-direct-native-report
+          build/linux-direct-progress
+          qemu-aarch64 build/aarch64/linux-direct-progress
+          build/linux-direct-cache-mmu
+          qemu-aarch64 build/aarch64/linux-direct-cache-mmu
+          python3 -m unittest tests.test_linux_direct_progress_source \
+            tests.test_linux_direct_cache_mmu_source \
+            tests.test_linux_direct_native_runtime_source \
+            tests.test_pinned_initramfs
+
+      - name: Run the pinned replay when the exact kernel is provisioned
+        shell: bash
+        env:
+          PINNED_KERNEL: ${{ runner.temp }}/skrillex-pinned-wsl-kernel
+        run: |
+          set -euo pipefail
+          expected=d540850bfbf1beba3ded6b2965b9d0249b23fbcb3e90e7dc0845ac7ad86bc861
+          if [[ ! -f "$PINNED_KERNEL" ]]; then
+            echo 'Exact pinned WSL kernel was not provisioned; replay intentionally skipped.'
+            exit 0
+          fi
+          test "$(sha256sum "$PINNED_KERNEL" | awk '{print $1}')" = "$expected"
+          python3 tools/linux/make_smoke_initramfs.py build/linux-smoke-initramfs.cpio --pinned-profile14
+          test "$(sha256sum build/linux-smoke-initramfs.cpio | awk '{print $1}')" = \
+            1d4f46893301bd15c214524dab0e44c33d79cf549bc0bb14711ab2224b548d40
+          make -j2 build/linux-direct-elf4 build/aarch64/linux-direct-elf4 \
+            build/linux-direct-elf4-progress \
+            build/aarch64/linux-direct-elf4-progress
+          build/linux-direct-elf4 "$PINNED_KERNEL" \
+            build/linux-smoke-initramfs.cpio build/linux-direct-host-report.bin
+          qemu-aarch64 build/aarch64/linux-direct-elf4 "$PINNED_KERNEL" \
+            build/linux-smoke-initramfs.cpio build/linux-direct-aarch64-report.bin
+          build/linux-direct-elf4-progress "$PINNED_KERNEL" \
+            build/linux-smoke-initramfs.cpio build/linux-direct-progress-report.bin
+          qemu-aarch64 build/aarch64/linux-direct-elf4-progress "$PINNED_KERNEL" \
+            build/linux-smoke-initramfs.cpio build/linux-direct-progress-aarch64-report.bin
+          cmp build/linux-direct-host-report.bin build/linux-direct-aarch64-report.bin
+          cmp build/linux-direct-host-report.bin build/linux-direct-progress-report.bin
+          cmp build/linux-direct-host-report.bin build/linux-direct-progress-aarch64-report.bin
+          test "$(sha256sum build/linux-direct-host-report.bin | awk '{print $1}')" = \
+            b79d00cf54e0c33199fae9585de0c711af7f41ddc08dafcc931a8fe61b23e64f
+          sh tests/check_linux_direct_native_replay.sh \
+            "$PINNED_KERNEL" build/linux-smoke-initramfs.cpio \
+            build/linux-direct-native-pinned-report.bin
+          sh tests/check_x64_native_fixed_cache.sh "$PINNED_KERNEL" build/linux-smoke-initramfs.cpio
+          FIXED_CACHE_ASSOC=1 sh tests/check_x64_native_fixed_cache.sh "$PINNED_KERNEL" build/linux-smoke-initramfs.cpio
+
+      - name: Upload the opaque runtime for inspection
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-direct-elf4-a57-${{ github.run_attempt }}
+          path: |
+            build/linux-direct-runtime/linux-direct-elf4.bin
+            build/linux-direct-runtime/linux-direct-elf4.elf
+            build/linux-direct-runtime/linux-direct-elf4.map
+            build/linux-direct-runtime/SHA256SUMS.linux-direct.txt
+            build/linux-direct-runtime-progress/linux-direct-elf4-progress.bin
+            build/linux-direct-runtime-progress/linux-direct-elf4-progress.elf
+            build/linux-direct-runtime-progress/linux-direct-elf4-progress.map
+            build/linux-direct-runtime-progress/SHA256SUMS.linux-direct-elf4-progress.txt
+            build/linux-direct-runtime-cache-v3/linux-direct-elf4-cache-v3.bin
+            build/linux-direct-runtime-cache-v3/linux-direct-elf4-cache-v3.elf
+            build/linux-direct-runtime-cache-v3/linux-direct-elf4-cache-v3.map
+            build/linux-direct-runtime-cache-v3/SHA256SUMS.linux-direct-elf4-cache-v3.txt
+            build/linux-direct-runtime-native-v4/linux-direct-elf4-native-v4.bin
+            build/linux-direct-runtime-native-v4/linux-direct-elf4-native-v4.elf
+            build/linux-direct-runtime-native-v4/linux-direct-elf4-native-v4.map
+            build/linux-direct-runtime-native-v4/SHA256SUMS.linux-direct-elf4-native-v4.txt
+          if-no-files-found: error
+          retention-days: 7
+ <<< "$symbols"; then
+              echo "Forbidden symbol in $candidate" >&2
+              exit 1
+            else
+              test "$?" -eq 1
+            fi
+            relocations=$(aarch64-linux-gnu-readelf -rW "$candidate")
+            if grep -Eq 'R_AARCH64_[A-Z0-9_]+' <<< "$relocations"; then
+              echo "Forbidden relocation in $candidate" >&2
+              exit 1
+            else
+              test "$?" -eq 1
+            fi
             aarch64-linux-gnu-readelf -hW "$candidate" |
               grep -Eq 'Entry point address:[[:space:]]+0x0$'
             end=$(aarch64-linux-gnu-nm -n "$candidate" |
