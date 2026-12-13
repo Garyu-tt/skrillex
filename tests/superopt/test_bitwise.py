@@ -89,6 +89,38 @@ class BitwiseTests(unittest.TestCase):
         self.assertGreater(model.score(_features(parse_graph(FACTORED))),
                            model.score(_features(parse_graph(DISTRIBUTED))))
 
+    def test_prefilter_preserves_ranked_result_and_rechecks_winner(self):
+        from unittest.mock import patch
+        from tools.superopt import bitwise
+
+        sources = (
+            parse_graph(DISTRIBUTED),
+            parse_graph(graph([], ("CONST", "ones"), ("CONST", "zero"), ("IXOR", 0, 1))),
+            parse_graph(graph([], ("CONST", "ones"))),
+            parse_graph(graph(["x"], ("INPUT", "x"))),
+        )
+        for before in sources:
+            with self.subTest(inputs=before.inputs, nodes=before.nodes):
+                bank = candidate_graphs(before.inputs)
+                ranker = train_ranker(bank)
+                expected = None
+                # Reference: exhaustive ranked attempts, with no prefilter.
+                for candidate in sorted(bank, key=lambda g: -ranker.score(_features(g))):
+                    try:
+                        expected = make_record(before, candidate)
+                        break
+                    except RewriteError:
+                        continue
+                with patch.object(bitwise, "truth_table", wraps=truth_table) as observed, \
+                     patch.object(bitwise, "make_record", wraps=make_record) as proof:
+                    actual = propose_rewrite(before)
+                self.assertEqual(actual, expected)
+                self.assertLessEqual(sum(call.args[0] is before
+                                         for call in observed.call_args_list), 2)
+                self.assertEqual(proof.call_count, int(expected is not None))
+                if actual is not None:
+                    self.assertEqual(verify_record(actual), actual)
+
     def test_propose_and_roundtrip(self):
         before = parse_graph(DISTRIBUTED)
         record = propose_rewrite(before)
