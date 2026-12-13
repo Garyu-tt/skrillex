@@ -17,7 +17,7 @@ if [ -e "$report" ] || [ -L "$report" ]; then
 fi
 check_sha() {
     # Do not let a successful cut hide a failing digest command in POSIX sh.
-    actual=$(sha256sum "$1") || {
+    actual=$(sha256sum < "$1") || {
         echo "Unable to hash: $1" >&2
         exit 3
     }
