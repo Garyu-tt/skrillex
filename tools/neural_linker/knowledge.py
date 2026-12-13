@@ -469,6 +469,14 @@ def _unique_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return result
 
 
+def _parse_integer(value: str) -> int:
+    # Check before int() so the runtime's digit limit cannot leak a plain
+    # ValueError or allow expensive arbitrary-precision conversion.
+    if len(value.removeprefix("-")) > 19:
+        raise KnowledgeError("JSON integer is outside the supported range")
+    return _bounded_integer(int(value), "JSON integer")
+
+
 def _reject_constant(value: str) -> None:
     raise KnowledgeError(f"invalid JSON constant {value}")
 
@@ -486,7 +494,7 @@ def read_store(path: str | os.PathLike[str],
         raise KnowledgeError("knowledge store exceeds the size limit")
     try:
         raw = json.loads(data.decode("utf-8"), object_pairs_hook=_unique_pairs,
-                         parse_constant=_reject_constant)
+                         parse_constant=_reject_constant, parse_int=_parse_integer)
     except (UnicodeError, json.JSONDecodeError, RecursionError) as error:
         raise KnowledgeError(f"invalid knowledge JSON: {error}") from error
     return validate_store(raw, expected_contracts)
