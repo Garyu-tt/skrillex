@@ -63,6 +63,52 @@ class CliTests(unittest.TestCase):
             self.assertIn("UINT64_C(0x88)", source)
             self.assertIn("skr_neural_fixture_source_digest", source)
 
+
+    def test_export_refuses_input_aliases_without_mutation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            store = root / "knowledge.json"
+            task = root / "task.json"
+            store_bytes, task_bytes = COMMITTED.read_bytes(), TASK.read_bytes()
+            store.write_bytes(store_bytes)
+            task.write_bytes(task_bytes)
+            nested = root / "nested"
+            nested.mkdir()
+            for source in (store, task):
+                outputs = [source, nested / ".." / source.name]
+                # Link creation can be unavailable on Windows or some filesystems.
+                for kind in ("symlink", "hardlink"):
+                    alias = root / (source.name + "." + kind)
+                    try:
+                        if kind == "symlink":
+                            alias.symlink_to(source)
+                        else:
+                            alias.hardlink_to(source)
+                    except (OSError, NotImplementedError):
+                        continue
+                    outputs.append(alias)
+                for output in outputs:
+                    with self.subTest(output=output):
+                        error = StringIO()
+                        with contextlib.redirect_stderr(error):
+                            with self.assertRaises(SystemExit) as refused:
+                                main(["export-c", "--store", str(store),
+                                      "--task", str(task), "--out", str(output)])
+                        self.assertEqual(refused.exception.code, 1)
+                        self.assertIn("output aliases a Neural Linker input",
+                                      error.getvalue())
+                        self.assertEqual(store.read_bytes(), store_bytes)
+                        self.assertEqual(task.read_bytes(), task_bytes)
+                        self.assertEqual(output.read_bytes(), source.read_bytes())
+                # A separate existing output remains supported.
+            header = root / "generated.h"
+            header.write_text("old header", encoding="utf-8")
+            self.invoke(["export-c", "--store", str(store),
+                         "--task", str(task), "--out", str(header)])
+            self.assertIn("SKR_NEURAL_NODE_IAND", header.read_text(encoding="utf-8"))
+            self.assertEqual(store.read_bytes(), store_bytes)
+            self.assertEqual(task.read_bytes(), task_bytes)
+
     def test_generated_c_literals_escape_and_reject_control_text(self):
         self.assertEqual(_c_literal('safe"quote'), '"safe\\"quote"')
         with self.assertRaises(LinkerError):
