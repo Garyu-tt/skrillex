@@ -6,7 +6,9 @@ import struct
 import subprocess
 import unittest
 
-from tools.superopt.bitwise import GRAPH_FORMAT, RewriteError, parse_graph
+from tools.superopt.bitwise import (
+    GRAPH_FORMAT, RewriteError, make_record, parse_graph, verify_record,
+)
 
 from tools.neural_linker.source import (
     SourceCertificateError,
@@ -330,6 +332,71 @@ class SourceBoundaryTests(unittest.TestCase):
         with self.assertRaisesRegex(RewriteError, "graph keys must be built-in strings"):
             parse_graph(raw)
         self.assertEqual(parse_graph(graph()).as_json(), graph())
+
+
+    def test_rewrite_record_requires_builtin_evidence(self):
+        after = parse_graph({"format": GRAPH_FORMAT, "inputs": ["x"],
+                             "nodes": [["INPUT", "x"]], "output": 0})
+        before = parse_graph({"format": GRAPH_FORMAT, "inputs": ["x"],
+                              "nodes": [["INPUT", "x"], ["IAND", 0, 0]],
+                              "output": 1})
+        valid = make_record(before, after)
+        class PlainDict(dict):
+            pass
+        class HookDict(dict):
+            def __iter__(self):
+                raise AssertionError("dictionary iteration invoked")
+            def __getitem__(self, key):
+                raise AssertionError("dictionary lookup invoked")
+            def values(self):
+                raise AssertionError("dictionary values invoked")
+        class PlainText(str):
+            pass
+        class HookText(str):
+            armed = False
+            def __hash__(self):
+                if self.armed:
+                    raise AssertionError("text hash invoked")
+                return str.__hash__(self)
+            def __eq__(self, other):
+                if self.armed:
+                    raise AssertionError("text equality invoked")
+                return str.__eq__(self, other)
+            def __ne__(self, other):
+                if self.armed:
+                    raise AssertionError("text inequality invoked")
+                return str.__ne__(self, other)
+        for context in ("record", "proof"):
+            for cls in (PlainDict, HookDict):
+                raw = deepcopy(valid)
+                if context == "record":
+                    raw = cls(raw)
+                else:
+                    raw["proof"] = cls(raw["proof"])
+                with self.subTest(context=context, container=cls):
+                    with self.assertRaises(RewriteError):
+                        verify_record(raw)
+            for field in (valid if context == "record" else valid["proof"]):
+                for cls in (PlainText, HookText):
+                    raw = deepcopy(valid)
+                    obj = raw if context == "record" else raw["proof"]
+                    key = cls(field)
+                    obj[key] = obj.pop(field)
+                    if cls is HookText:
+                        key.armed = True
+                    with self.subTest(context=context, field=field, key=cls):
+                        with self.assertRaises(RewriteError):
+                            verify_record(raw)
+        for field in ("format", "target"):
+            for cls in (PlainText, HookText):
+                raw = deepcopy(valid)
+                raw[field] = cls(valid[field])
+                if cls is HookText:
+                    raw[field].armed = True
+                with self.subTest(field=field, value=cls):
+                    with self.assertRaises(RewriteError):
+                        verify_record(raw)
+        self.assertEqual(verify_record(valid), valid)
 
     def test_next_pc_must_remain_representable(self):
         maximum = (1 << 64) - 1
