@@ -226,8 +226,54 @@ static void bounded_map(void) {
            SKR_MACHINE_INVALID_ARGUMENT && !span);
 }
 
+static void overlapping_ram_transfers(void) {
+    enum { N = 16 };
+    uint8_t guarded[N + 2], before[N + 2], expected[N + 2];
+    uint8_t *ram = guarded + 1;
+    const uint64_t base = UINT64_C(0x140001000);
+    SkrMachine machine = {0};
+    assert(skr_machine_map_ram(&machine, base, ram, N,
+                                SKR_MACHINE_READ | SKR_MACHINE_WRITE |
+                                SKR_MACHINE_EXECUTE) == SKR_MACHINE_OK);
+    for (unsigned op = 0; op < 3; ++op) {
+        for (size_t size = 1; size <= N; ++size) {
+            for (size_t src = 0; src + size <= N; ++src) {
+                for (size_t dst = 0; dst + size <= N; ++dst) {
+                    for (size_t i = 0; i < sizeof guarded; ++i)
+                        before[i] = (uint8_t)(0x31 + 7 * i);
+                    memcpy(guarded, before, sizeof guarded);
+                    memcpy(expected, before, sizeof expected);
+                    /* Read from an immutable snapshot, not memmove as oracle. */
+                    for (size_t i = 0; i < size; ++i)
+                        expected[1 + dst + i] = before[1 + src + i];
+                    SkrMachineStatus status;
+                    if (op == 0)
+                        status = skr_machine_read(&machine, base + src, ram + dst, size);
+                    else if (op == 1)
+                        status = skr_machine_write(&machine, base + dst, ram + src, size);
+                    else
+                        status = skr_machine_fetch(&machine, base + src, ram + dst, size);
+                    assert(status == SKR_MACHINE_OK);
+                    assert(!memcmp(guarded, expected, sizeof guarded));
+                }
+            }
+        }
+        memcpy(guarded, before, sizeof guarded);
+        SkrMachineStatus status;
+        if (op == 0)
+            status = skr_machine_read(&machine, base + N - 1, ram, 2);
+        else if (op == 1)
+            status = skr_machine_write(&machine, base + N - 1, ram, 2);
+        else
+            status = skr_machine_fetch(&machine, base + N - 1, ram, 2);
+        assert(status == SKR_MACHINE_RANGE);
+        assert(!memcmp(guarded, before, sizeof guarded));
+    }
+}
+
 int main(void) {
     ram_permissions();
+    overlapping_ram_transfers();
     full_width_physical_addresses();
     mmio_dispatch();
     bounded_map();
