@@ -971,5 +971,32 @@ class Profile14CompressionTests(unittest.TestCase):
                         position += 46 + nlen + elen + clen
 
 
+    def test_reject_local_filename_mismatch_with_canonical_directory(self):
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            original, names = fixture(method)
+            for prefix in (b"", b"prefix"):
+                raw = prefix + original
+                control = self.run_cli(raw)
+                self.assertEqual(control.returncode, 0, control.stderr)
+                with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                    for name in names:
+                        with self.subTest(method=method, prefix=prefix, name=name):
+                            item = archive.getinfo(name)
+                            start = item.header_offset + 30
+                            damaged = bytearray(raw)
+                            self.assertEqual(damaged[start:start + len(name)], name.encode("ascii"))
+                            damaged[start] = ord("X")
+                            with zipfile.ZipFile(io.BytesIO(damaged)) as altered:
+                                self.assertEqual(altered.namelist(), list(names))
+                                with self.assertRaisesRegex(zipfile.BadZipFile, "differ"):
+                                    altered.read(name)
+                            result = self.run_cli(damaged)
+                            self.assertEqual(result.returncode, 2, result.stderr)
+                            self.assertEqual(result.stdout, "")
+                            self.assertIn("Profile 14 artifact refused:", result.stderr)
+                            self.assertIn("differ", result.stderr)
+                            self.assertNotIn("Traceback", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
