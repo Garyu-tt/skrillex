@@ -311,7 +311,59 @@ static void resource_invalidation_and_teardown_fixture(void) {
         assert(releases[index] == 1 && contexts[index] == 1);
 }
 
+static void prefix_lru_permutation_fixture(void) {
+    const uint8_t bytes[] = {1, 2, 3, 4};
+    const uint8_t payload[] = {0x5a};
+    const SkrBlockCacheKey keys[] = {
+        {SKR_GUEST_ARCH_AMD64, 64, 100, bytes, 1},
+        {SKR_GUEST_ARCH_AMD64, 64, 100, bytes, 2},
+        {SKR_GUEST_ARCH_AMD64, 64, 100, bytes, 3},
+        {SKR_GUEST_ARCH_X86, 64, 100, bytes, 4},
+        {SKR_GUEST_ARCH_AMD64, 32, 100, bytes, 4},
+        {SKR_GUEST_ARCH_AMD64, 64, 101, bytes, 4}
+    };
+    const SkrBlockCacheKey probe = {SKR_GUEST_ARCH_AMD64, 64, 100, bytes, 4};
+    const SkrBlockCacheKey incoming = {SKR_GUEST_ARCH_AMD64, 64, 200, bytes, 1};
+    unsigned order[] = {0, 1, 2, 3, 4, 5};
+    unsigned permutations = 0;
+    for (;;) {
+        SkrBlockCache cache = SKR_BLOCK_CACHE_INITIALIZER;
+        assert(skr_block_cache_init(&cache, 6, 64) == SKR_BLOCK_CACHE_OK);
+        for (unsigned i = 0; i < 6; ++i)
+            assert(skr_block_cache_put(&cache, &keys[order[i]], payload, sizeof payload) == SKR_BLOCK_CACHE_OK);
+        assert(skr_block_cache_byte_count(&cache) == 24);
+        SkrBlockCacheView view;
+        int found;
+        assert(skr_block_cache_lookup_prefix(&cache, &probe, &view, &found) == SKR_BLOCK_CACHE_OK);
+        assert(found && view.source_size == 3 && view.payload_size == 1 && view.payload[0] == 0x5a);
+        const unsigned victim = order[0] == 2 ? order[1] : order[0];
+        assert(skr_block_cache_put(&cache, &incoming, payload, sizeof payload) == SKR_BLOCK_CACHE_OK);
+        assert(skr_block_cache_entry_count(&cache) == 6);
+        assert(skr_block_cache_byte_count(&cache) == 24 - keys[victim].source_size + 1);
+        for (unsigned i = 0; i < 6; ++i) {
+            assert(skr_block_cache_lookup(&cache, &keys[i], &view, &found) == SKR_BLOCK_CACHE_OK);
+            assert(found == (i != victim));
+        }
+        assert(skr_block_cache_lookup(&cache, &incoming, &view, &found) == SKR_BLOCK_CACHE_OK && found);
+        skr_block_cache_destroy(&cache);
+        ++permutations;
+
+        /* Enumerate every insertion order, including longest prefix initially LRU. */
+        int pivot = 4;
+        while (pivot >= 0 && order[pivot] > order[pivot + 1]) --pivot;
+        if (pivot < 0) break;
+        int successor = 5;
+        while (order[successor] < order[pivot]) --successor;
+        unsigned tmp = order[pivot]; order[pivot] = order[successor]; order[successor] = tmp;
+        for (int left = pivot + 1, right = 5; left < right; ++left, --right) {
+            tmp = order[left]; order[left] = order[right]; order[right] = tmp;
+        }
+    }
+    assert(permutations == 720);
+}
+
 int main(void) {
+    prefix_lru_permutation_fixture();
     exact_key_and_ownership_fixture();
     lru_and_replacement_fixture();
     invalidation_fixture();
