@@ -1441,11 +1441,18 @@ class Profile14CompressionTests(unittest.TestCase):
     def test_reject_missing_lzma_stream_end(self):
         self.check_missing_compressed_stream_end(zipfile.ZIP_LZMA, "LZMA")
 
-    def check_missing_compressed_stream_end(self, method, label):
-        original, names = fixture(method)
+    def test_multichunk_missing_deflate_end(self):
+        import random
+
+        self.check_missing_compressed_stream_end(
+            zipfile.ZIP_DEFLATED, "DEFLATE", map_payload=random.Random(0).randbytes(192 * 1024))
+
+    def check_missing_compressed_stream_end(self, method, label, *, map_payload=None):
+        original, names = fixture(method) if map_payload is None else fixture(method, map_payload)
         with zipfile.ZipFile(io.BytesIO(original)) as archive:
             normal = {name: archive.read(name) for name in names}
-        for target in names:
+        targets = names if map_payload is None else ("linux-direct-elf4.map",)
+        for target in targets:
             with self.subTest(method=label, target=target):
                 # Write the target last so changing compressed bytes does not
                 # move other local headers. Repair sizes and directory offset.
@@ -1458,6 +1465,8 @@ class Profile14CompressionTests(unittest.TestCase):
                 original = out.getvalue()
                 with zipfile.ZipFile(io.BytesIO(original)) as archive:
                     item = archive.getinfo(target)
+                    if map_payload is not None:
+                        self.assertGreater(item.compress_size, 2 * 64 * 1024)
                     central = directory = archive.start_dir
                     for entry in archive.infolist():
                         if entry.filename == target:
@@ -1481,6 +1490,8 @@ class Profile14CompressionTests(unittest.TestCase):
                 else:
                     raw = bytearray(original[:directory - 1] + original[directory:])
                     size = item.compress_size - 1
+                if map_payload is not None:
+                    self.assertGreater(size, 2 * 64 * 1024)
                 delta = size - item.compress_size
                 struct.pack_into("<I", raw, item.header_offset + 18, size)
                 struct.pack_into("<I", raw, central + delta + 20, size)
