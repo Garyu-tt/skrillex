@@ -163,5 +163,70 @@ class LinuxDirectNativeRuntimeSourceTest(unittest.TestCase):
                         self.assertFalse(any("unexpected-" in flag for flag in flags))
 
 
+class LinuxDirectRuntimeInspectionTest(unittest.TestCase):
+    def test_inspection_errors_cannot_produce_binary_or_receipt(self):
+        import os
+        import subprocess
+        import tempfile
+
+        stub = '''#!/usr/bin/env python3
+import os
+from pathlib import Path
+import sys
+name = Path(sys.argv[0]).name
+mode = os.environ["INSPECTION_CASE"]
+if name == "cc":
+    Path(sys.argv[-1]).write_bytes(b"stub ELF")
+elif name == "nm":
+    if sys.argv[1] == "-a":
+        if mode == "symbols-error":
+            sys.exit(7)
+        if mode == "forbidden-symbol":
+            print("00000000 T malloc")
+        if mode == "optimizer-symbol":
+            print("00000000 T skr_usir_fold_constants")
+    elif sys.argv[1] == "-n":
+        print("00000000 T _start")
+        if mode == "entry-error":
+            sys.exit(7)
+elif name == "readelf":
+    if mode == "relocation-error":
+        sys.exit(7)
+    if mode == "relocation-present":
+        print("R_AARCH64_ABS64")
+elif name == "objcopy":
+    Path(sys.argv[-1]).write_bytes(bytes(0x200000))
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            env = {**os.environ, "CPPFLAGS": ""}
+            for name in ("cc", "nm", "readelf", "objcopy"):
+                tool = directory / name
+                tool.write_text(stub, encoding="utf-8")
+                tool.chmod(0o700)
+                env[name.upper()] = str(tool)
+            for mode in ("clean", "symbols-error", "entry-error",
+                         "relocation-error", "forbidden-symbol",
+                         "optimizer-symbol", "relocation-present"):
+                with self.subTest(mode=mode):
+                    out = directory / mode
+                    result = subprocess.run(
+                        ["sh", str(ROOT / "tools/exoboot/build_linux_direct_runtime.sh"),
+                         str(out), "standard"],
+                        env={**env, "INSPECTION_CASE": mode},
+                        capture_output=True, text=True, check=False,
+                    )
+                    binary = out / "linux-direct-elf4.bin"
+                    receipt = out / "SHA256SUMS.linux-direct.txt"
+                    if mode == "clean":
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(binary.stat().st_size, 0x200000)
+                        self.assertTrue(receipt.is_file())
+                    else:
+                        self.assertNotEqual(result.returncode, 0, result.stdout)
+                        self.assertFalse(binary.exists())
+                        self.assertFalse(receipt.exists())
+
+
 if __name__ == "__main__":
     unittest.main()
