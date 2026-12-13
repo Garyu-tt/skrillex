@@ -1,5 +1,8 @@
 """Source policy for the isolated profile15 bare-metal native runtime."""
 from pathlib import Path
+import subprocess
+import tempfile
+import textwrap
 import unittest
 
 
@@ -110,6 +113,63 @@ class LinuxDirectNativeRuntimeSourceTest(unittest.TestCase):
         ):
             self.assertIn(symbol, self.script)
             self.assertIn(symbol, self.workflow)
+
+
+    def test_inspection_tool_failure_cannot_pass(self):
+        lines = self.workflow.splitlines()
+        start = next(i for i, line in enumerate(lines)
+                     if 'for candidate in "$elf"' in line) + 1
+        end = next(i for i in range(start, len(lines))
+                   if 'aarch64-linux-gnu-nm -a "$candidate"' in lines[i])
+        fragment = textwrap.dedent("\n".join(lines[start:end]))
+        for status, output, passed in (
+            (0, "", True), (0, " U missing", False),
+            (1, "", False), (1, " U missing", False),
+        ):
+            with self.subTest(status=status, output=output):
+                result = subprocess.run(
+                    ["bash", "-c", 'set -euo pipefail\n'
+                     'aarch64-linux-gnu-nm() { printf "%s" "$OUTPUT"; return "$STATUS"; }\n'
+                     'candidate=fixture\n' + fragment],
+                    env={"PATH": "/usr/bin:/bin", "OUTPUT": output,
+                         "STATUS": str(status)}, capture_output=True,
+                )
+                self.assertEqual(result.returncode == 0, passed, result.stderr)
+
+    def test_pinned_hash_tool_failure_cannot_pass(self):
+        lines = self.workflow.splitlines()
+        cases = (
+            ('"$PINNED_KERNEL"', "python3 tools/linux/make_smoke_initramfs.py",
+             "a" * 64),
+            ("build/linux-smoke-initramfs.cpio", "make -j2 build/linux-direct-elf4",
+             "1d4f46893301bd15c214524dab0e44c33d79cf549bc0bb14711ab2224b548d40"),
+            ("build/linux-direct-host-report.bin", "sh tests/check_linux_direct_native_replay.sh",
+             "b79d00cf54e0c33199fae9585de0c711af7f41ddc08dafcc931a8fe61b23e64f"),
+        )
+        for arg, next_line, digest in cases:
+            start = next(i for i, line in enumerate(lines)
+                         if "sha256sum" in line and arg in line)
+            end = next(i for i in range(start + 1, len(lines))
+                       if next_line in lines[i])
+            fragment = textwrap.dedent("\n".join(lines[start:end]))
+            for status, output, passed in (
+                (0, digest, True), (0, "0" * 64, False),
+                (1, digest, False), (1, "", False),
+            ):
+                with self.subTest(arg=arg, status=status, output=output), tempfile.TemporaryDirectory() as folder:
+                    root = Path(folder)
+                    (root / "build").mkdir()
+                    for name in ("kernel", "build/linux-smoke-initramfs.cpio",
+                                 "build/linux-direct-host-report.bin"):
+                        (root / name).touch()
+                    result = subprocess.run(
+                        ["bash", "-c", 'set -euo pipefail\n'
+                         'sha256sum() { printf "%s  -\n" "$OUTPUT"; return "$STATUS"; }\n'
+                         'PINNED_KERNEL=kernel\nexpected=' + digest + "\n" + fragment],
+                        cwd=folder, env={"PATH": "/usr/bin:/bin", "OUTPUT": output,
+                                         "STATUS": str(status)}, capture_output=True,
+                    )
+                    self.assertEqual(result.returncode == 0, passed, result.stderr)
 
 
 if __name__ == "__main__":
