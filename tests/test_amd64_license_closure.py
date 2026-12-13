@@ -433,5 +433,42 @@ class MakeDollarClosureTests(unittest.TestCase):
                 self.assertTrue(record['matches_revision_bytes'])
 
 
+class MakeQuoteClosureTests(unittest.TestCase):
+    def test_make_literal_apostrophes_identify_actual_header(self):
+        for name in ("it's.h", "a'b'c.h", "cost'$ #.h", "cost$.h", "ordinary.h"):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+                env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+                def git(*args):
+                    return subprocess.check_output(["git", *args], cwd=root, env=env, timeout=20)
+                for folder in ('tools', 'source', 'include'):
+                    (root / folder).mkdir()
+                script = root / 'tools/amd64_license_closure.py'
+                shutil.copyfile(AUDIT, script)
+                (root / 'Makefile').write_text('X64_TEST = source/x64_run.c\n', encoding='utf-8')
+                (root / 'source/x64_run.c').write_text('#include "' + name + '"\n', encoding='utf-8')
+                actual = b'// SPDX-License-Identifier: MIT\n'
+                (root / 'include' / name).write_bytes(actual)
+                stripped = name.replace("'", "")
+                if stripped != name:
+                    (root / 'include' / stripped).write_bytes(b'// SPDX-License-Identifier: GPL-3.0-only\n')
+                git('init', '-q')
+                git('config', 'user.name', 'Fixture')
+                git('config', 'user.email', 'fixture@example.invalid')
+                git('config', 'commit.gpgsign', 'false')
+                git('add', '--', 'source', 'include', 'Makefile')
+                git('commit', '-qm', 'baseline')
+                result = subprocess.run([sys.executable, str(script)], cwd=root, env=env,
+                                        capture_output=True, timeout=20)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                records = {r['path']: r for r in json.loads(result.stdout)['files']}
+                self.assertEqual(set(records), {'source/x64_run.c', 'include/' + name})
+                record = records['include/' + name]
+                self.assertEqual(record['sha256'], hashlib.sha256(actual).hexdigest())
+                self.assertEqual(record['spdx'], ['MIT'])
+                self.assertTrue(record['matches_revision_bytes'])
+
+
 if __name__ == "__main__":
     unittest.main()
