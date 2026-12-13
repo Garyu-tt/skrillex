@@ -415,5 +415,39 @@ class Profile14CompressionTests(unittest.TestCase):
                                 self.assertNotIn("Traceback", result.stderr)
 
 
+    def test_reject_inconsistent_zip64_locator_offset(self):
+        from unittest.mock import patch
+
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            with patch.object(zipfile, "ZIP64_LIMIT", 1):
+                raw, names = fixture(method)
+            for comment in (b"", b"comment"):
+                for prefix in (b"", b"prefix"):
+                    original = prefix + raw[:-2] + struct.pack("<H", len(comment)) + comment
+                    end = len(original) - len(comment) - 22
+                    locator = end - 20
+                    record = locator - 56
+                    self.assertEqual(original[locator:locator + 4], b"PK\x06\x07")
+                    self.assertEqual(original[record:record + 4], b"PK\x06\x06")
+                    expected = record - len(prefix)
+                    self.assertEqual(struct.unpack_from("<Q", original, locator + 8)[0], expected)
+                    control = self.run_cli(original)
+                    self.assertEqual(control.returncode, 0, control.stderr)
+                    self.assertEqual(control.stderr, "")
+                    with zipfile.ZipFile(io.BytesIO(original)) as archive:
+                        members = {name: archive.read(name) for name in names}
+                    for wrong in (0, expected - 1, expected + 1, (1 << 64) - 1):
+                        with self.subTest(method=method, comment=comment, prefix=prefix, wrong=wrong):
+                            damaged = bytearray(original)
+                            struct.pack_into("<Q", damaged, locator + 8, wrong)
+                            with zipfile.ZipFile(io.BytesIO(damaged)) as archive:
+                                self.assertEqual({name: archive.read(name) for name in names}, members)
+                            result = self.run_cli(damaged)
+                            self.assertEqual(result.returncode, 2, result.stderr)
+                            self.assertEqual(result.stdout, "")
+                            self.assertIn("ZIP64 locator offset mismatch", result.stderr)
+                            self.assertNotIn("Traceback", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
