@@ -59,6 +59,9 @@ def check_end_record_disks(stream, member_count):
         record = locator - 56
         require(record >= 0 and tail[record:record + 4] == b"PK\x06\x06",
                 "invalid ZIP64 end record")
+        # Only the fixed 56-byte ZIP64 record layout is supported here.
+        require(struct.unpack_from("<Q", tail, record + 4)[0] == 44,
+                "ZIP64 end record size mismatch")
         # The fixed ZIP64 record follows the central directory. Offsets are
         # relative to the ZIP start, including when a prefix was prepended.
         directory_size, directory_offset = struct.unpack_from("<QQ", tail, record + 40)
@@ -70,6 +73,23 @@ def check_end_record_disks(stream, member_count):
                 "ZIP end record member count mismatch")
     else:
         require(counts == (member_count, member_count), "ZIP end record member count mismatch")
+
+
+def check_data_descriptor(stream, item, header, boundary):
+    # Bit 3 makes the descriptor authoritative for CRC and sizes, not the
+    # placeholders in the local header. Accept signed and unsigned layouts.
+    compressed, uncompressed = struct.unpack_from("<II", header, 18)
+    zip64 = (0xffffffff in (compressed, uncompressed)
+             or max(item.compress_size, item.file_size) >= 0xffffffff)
+    expected = struct.pack("<IQQ" if zip64 else "<III",
+                           item.CRC, item.compress_size, item.file_size)
+    name_length, extra_length = struct.unpack_from("<HH", header, 26)
+    start = item.header_offset + 30 + name_length + extra_length + item.compress_size
+    require(start + len(expected) <= boundary, "ZIP data descriptor mismatch")
+    stream.seek(start)
+    actual = stream.read(min(boundary - start, len(expected) + 4))
+    require(actual.startswith(expected) or actual == b"PK\x07\x08" + expected,
+            "ZIP data descriptor mismatch")
 
 
 def verify(path, archive_sha, source, run, attempt):
@@ -99,6 +119,8 @@ def verify(path, archive_sha, source, run, attempt):
                 if item.create_system == 3:
                     require(stat.S_IFMT(item.external_attr >> 16) in (0, stat.S_IFREG),
                             "nonregular ZIP member")
+            offsets = sorted(item.header_offset for item in archive.infolist())
+            boundaries = dict(zip(offsets, offsets[1:] + [archive.start_dir]))
             # zipfile uses the central method even when the local header disagrees.
             for item in archive.infolist():
                 stream.seek(item.header_offset)
@@ -109,8 +131,10 @@ def verify(path, archive_sha, source, run, attempt):
                         "ZIP compression method mismatch")
                 require(struct.unpack_from("<H", header, 6)[0] == item.flag_bits,
                         "ZIP flags mismatch")
-                # Streaming data-descriptor entries may use a placeholder CRC.
-                if not item.flag_bits & 8:
+                # Streaming entries use a descriptor rather than local placeholders.
+                if item.flag_bits & 8:
+                    check_data_descriptor(stream, item, header, boundaries[item.header_offset])
+                else:
                     require(struct.unpack_from("<I", header, 14)[0] == item.CRC,
                             "ZIP local CRC mismatch")
                     # Ordinary local sizes must agree with the central directory.
