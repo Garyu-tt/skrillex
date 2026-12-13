@@ -1,0 +1,98 @@
+#!/bin/sh
+set -eu
+
+repo=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+out=${1:-"$repo/build/linux-direct-runtime"}
+cc=${CC:-aarch64-linux-gnu-gcc}
+objcopy=${OBJCOPY:-aarch64-linux-gnu-objcopy}
+nm=${NM:-aarch64-linux-gnu-nm}
+readelf=${READELF:-aarch64-linux-gnu-readelf}
+
+mkdir -p "$out"
+
+defines="-DSKR_X64_CACHE_ENTRIES=0
+-DSKR_X64_REFERENCE_BORROWED=1
+-DSKR_X64_REFERENCE_ONLY=1
+-DSKR_USIR_NO_HEAP=1
+-DSKR_BLOCK_CACHE_NO_HEAP=1"
+
+# No allocator implementation or hosted C library is linked. Reference-only
+# compilation removes the native and owning paths before the final link.
+# shellcheck disable=SC2086
+"$cc" ${CPPFLAGS:-} $defines \
+  -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 \
+  -I"$repo/include" -I"$repo/source" \
+  -mcpu=cortex-a57 -O2 -std=c11 -Wall -Wextra -Werror -Wpedantic \
+  -ffreestanding -fno-builtin -fpie -fvisibility=hidden \
+  -fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables \
+  -mgeneral-regs-only -mstrict-align -fno-tree-vectorize \
+  -ffunction-sections -fdata-sections -nostdlib -static -no-pie \
+  -Wl,--build-id=none,--gc-sections \
+  -Wl,-Map,"$out/linux-direct-elf4.map" \
+  -Wl,-T,"$repo/tools/exoboot/linux_direct_runtime.ld" \
+  "$repo/tools/exoboot/linux_direct_runtime.S" \
+  "$repo/tools/exoboot/linux_direct_runtime.c" \
+  "$repo/source/linux_direct.c" \
+  "$repo/source/linux_direct_runtime_abi.c" \
+  "$repo/source/linux_bzimage.c" \
+  "$repo/source/usir.c" \
+  "$repo/source/block_cache.c" \
+  "$repo/source/x64_lift.c" \
+  "$repo/source/x64_run.c" \
+  "$repo/source/machine.c" \
+  "$repo/source/x64_mmu.c" \
+  "$repo/source/x64_lapic.c" \
+  "$repo/source/x64_interrupt.c" \
+  "$repo/source/x64_syscall.c" \
+  "$repo/source/x64_cpuid.c" \
+  -lgcc -o "$out/linux-direct-elf4.elf"
+
+undefined=$("$nm" -u "$out/linux-direct-elf4.elf")
+if [ -n "$undefined" ]; then
+    echo "freestanding runtime has undefined symbols:" >&2
+    echo "$undefined" >&2
+    exit 1
+fi
+
+if "$nm" -a "$out/linux-direct-elf4.elf" |
+   grep -Eq '[[:space:]](malloc|calloc|realloc|free|printf|fprintf|abort)$'; then
+    echo "freestanding runtime retained an allocator or hosted-libc symbol" >&2
+    exit 1
+fi
+
+if ! "$nm" -n "$out/linux-direct-elf4.elf" |
+     grep -Eq '^0+ [Tt] _start$'; then
+    echo "freestanding runtime entry is not fixed at offset zero" >&2
+    exit 1
+fi
+
+if "$readelf" -rW "$out/linux-direct-elf4.elf" |
+   grep -Eq 'R_AARCH64_[A-Z0-9_]+'; then
+    echo "freestanding runtime retained relocations" >&2
+    "$readelf" -rW "$out/linux-direct-elf4.elf" >&2
+    exit 1
+fi
+
+"$objcopy" -O binary "$out/linux-direct-elf4.elf" \
+  "$out/linux-direct-elf4.bin"
+
+python3 - "$out" <<'PY'
+from hashlib import sha256
+from pathlib import Path
+import sys
+
+out = Path(sys.argv[1])
+raw = (out / "linux-direct-elf4.bin").read_bytes()
+expected = 0x200000
+if len(raw) != expected:
+    raise SystemExit(
+        f"raw runtime is {len(raw)} bytes; exact 2 MiB slot is required"
+    )
+digest = sha256(raw).hexdigest()
+(out / "SHA256SUMS.linux-direct.txt").write_text(
+    f"image-bytes {len(raw)}\nimage-sha256 {digest}\n",
+    encoding="ascii",
+)
+print(f"image-bytes {len(raw)}")
+print(f"image-sha256 {digest}")
+PY

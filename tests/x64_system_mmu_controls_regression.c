@@ -1327,15 +1327,43 @@ static void verify_memory_bit_test(SkrX64RunMode mode) {
     assert(read64(machine, leaf_address(DATA_VA)) == (first | PTE_ACCESSED));
     if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
 
-    const uint8_t rejected[][5] = {
-        {0xf0, 0x48, 0x0f, 0xa3, 0x03}, /* LOCK BT. */
-        {0x48, 0x0f, 0xa3, 0xc3}        /* Register destination. */
+    const uint8_t bt_register[] = {0x48, 0x0f, 0xa3, 0xc3}; /* BT RBX,RAX. */
+    memcpy(fixture.control + BT_MEMORY, bt_register, sizeof bt_register);
+    state = initial_state(0, rip);
+    state.rflags = ALU_INITIAL_RFLAGS & ~UINT64_C(1);
+    state.registers[0] = 5;
+    state.registers[3] = UINT64_C(1) << 5;
+    const SkrX64SystemState before_register = state;
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) ==
+           SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 &&
+           state.rip == rip + sizeof bt_register);
+    assert(state.rflags == (preserved | 1) &&
+           state.defined_flags == bit_flags);
+    assert(!memcmp(state.registers, before_register.registers,
+                   sizeof state.registers));
+    assert(!memcmp(fixture.data, expected, sizeof expected));
+    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+
+    const struct {
+        uint8_t code[5];
+        size_t length;
+    } rejected[] = {
+        {{0xf0, 0x48, 0x0f, 0xa3, 0x03}, 5}, /* LOCK memory BT. */
+        {{0x0f, 0xa3, 0xc3}, 3},             /* Dword register BT. */
+        {{0x66, 0x0f, 0xa3, 0xc3}, 4},       /* Word register BT. */
+        {{0xf0, 0x48, 0x0f, 0xa3, 0xc3}, 5} /* LOCK register BT. */
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
-        memcpy(fixture.control + BT_MEMORY, rejected[sample], sizeof rejected[sample]);
+        memset(fixture.control + BT_MEMORY, 0xcc,
+               sizeof rejected[sample].code);
+        memcpy(fixture.control + BT_MEMORY, rejected[sample].code,
+               rejected[sample].length);
         state = initial_state(0, rip);
-        assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
-        assert(!result.instructions && state.rip == rip && !memcmp(fixture.data, expected, sizeof expected));
+        assert(run(&fixture, &prepared, &state, 1, mode, &result) ==
+               SKR_X64_RUN_UNSUPPORTED_GUEST);
+        assert(!result.instructions && state.rip == rip &&
+               !memcmp(fixture.data, expected, sizeof expected));
     }
 }
 

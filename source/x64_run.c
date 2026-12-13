@@ -1,19 +1,48 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "skrillex/x64_run.h"
 
-#include "skrillex/aarch64_emit.h"
 #include "skrillex/block_cache.h"
 #include "skrillex/x64_cpuid.h"
+#ifndef SKR_X64_REFERENCE_ONLY
+#include "skrillex/aarch64_emit.h"
 #include "skrillex/usir_opt.h"
+#endif
 #include "x64_lift_internal.h"
 #include "x64_mmu_internal.h"
 
+#ifndef SKR_X64_REFERENCE_ONLY
 #include <stdlib.h>
+#endif
 #include <string.h>
+
+#ifndef SKR_X64_CACHE_ENTRIES
+#define SKR_X64_CACHE_ENTRIES 64
+#endif
+
+#ifdef SKR_X64_REFERENCE_BORROWED
+#if SKR_X64_CACHE_ENTRIES != 0
+#error SKR_X64_REFERENCE_BORROWED requires SKR_X64_CACHE_ENTRIES=0
+#endif
+#ifndef SKR_X64_REFERENCE_INSTRUCTION_CAPACITY
+#define SKR_X64_REFERENCE_INSTRUCTION_CAPACITY 1024
+#endif
+#ifndef SKR_X64_REFERENCE_VALUE_CAPACITY
+#define SKR_X64_REFERENCE_VALUE_CAPACITY 4096
+#endif
+#endif
+
+#ifdef SKR_X64_REFERENCE_ONLY
+#ifndef SKR_X64_REFERENCE_BORROWED
+#error SKR_X64_REFERENCE_ONLY requires SKR_X64_REFERENCE_BORROWED
+#endif
+#if SKR_X64_CACHE_ENTRIES != 0
+#error SKR_X64_REFERENCE_ONLY requires SKR_X64_CACHE_ENTRIES=0
+#endif
+#endif
 
 enum {
     X64_DECODE_WINDOW = SKR_X64_MAX_BLOCK_INSTRUCTIONS * 15,
-    X64_CACHE_ENTRIES = 64,
+    X64_CACHE_ENTRIES = SKR_X64_CACHE_ENTRIES,
     X64_CACHE_BYTES = 512 * 1024,
     X64_CODE_CAPACITY = 64 * 1024,
     X64_DESCRIPTOR_OPERAND_BYTES = 10,
@@ -331,6 +360,7 @@ static void invalidate_all_blocks(SkrBlockCache *cache, SkrX64RunResult *result)
     skr_block_cache_clear(cache);
 }
 
+#ifndef SKR_X64_REFERENCE_ONLY
 static void release_native_block(void *resource, void *context) {
     SkrNativeCodeStatus *failure = context;
     const SkrNativeCodeStatus status = skr_native_code_release(resource, NULL);
@@ -362,7 +392,9 @@ static SkrNativeCodeStatus execute_cacheable_native(
     const SkrNativeCodeStatus cleanup = skr_native_code_release(prepared, NULL);
     return cleanup == SKR_NATIVE_CODE_OK ? status : cleanup;
 }
+#endif
 
+#ifndef SKR_X64_REFERENCE_ONLY
 static void release_reference_block(void *resource, void *context) {
     (void)context;
     usir_free_prepared(resource);
@@ -388,6 +420,7 @@ static UsirStatus execute_cacheable_reference(
         usir_free_prepared(prepared);
     return status;
 }
+#endif
 
 static void commit_interrupt(const SkrX64InterruptState *arch, SystemCpu *cpu,
                              SkrBlockCache *cache, SkrX64RunResult *result) {
@@ -1368,18 +1401,36 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
     const AddressSpace *space = &active_space;
     *result = (SkrX64RunResult){.guest_pc = entry};
     if ((!code && !space->paging) || !canonical_span(code_start, code_size) ||
-        !instruction_budget ||
-        (mode != SKR_X64_RUN_REFERENCE && mode != SKR_X64_RUN_NATIVE))
+        !instruction_budget)
+        return SKR_X64_RUN_INVALID_ARGUMENT;
+#ifdef SKR_X64_REFERENCE_ONLY
+    if (mode != SKR_X64_RUN_REFERENCE) return SKR_X64_RUN_INVALID_ARGUMENT;
+#else
+    if (mode != SKR_X64_RUN_REFERENCE && mode != SKR_X64_RUN_NATIVE)
         return SKR_X64_RUN_INVALID_ARGUMENT;
     if (mode == SKR_X64_RUN_NATIVE &&
         skr_native_code_capability() == SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
         result->native_status = SKR_NATIVE_CODE_UNAVAILABLE;
         return SKR_X64_RUN_NATIVE_UNAVAILABLE;
     }
+#endif
 
     UsirProgram program;
+#ifdef SKR_X64_REFERENCE_BORROWED
+    UsirInstruction reference_instructions[SKR_X64_REFERENCE_INSTRUCTION_CAPACITY];
+    UsirType reference_types[SKR_X64_REFERENCE_VALUE_CAPACITY];
+    uint64_t reference_values[SKR_X64_REFERENCE_VALUE_CAPACITY + 1];
+    if (usir_program_init_borrowed(&program, reference_instructions,
+            SKR_X64_REFERENCE_INSTRUCTION_CAPACITY, reference_types,
+            SKR_X64_REFERENCE_VALUE_CAPACITY) != USIR_STATUS_OK)
+        return SKR_X64_RUN_OUT_OF_MEMORY;
+#else
     usir_program_init(&program);
+#endif
     SkrBlockCache cache = SKR_BLOCK_CACHE_INITIALIZER;
+#ifdef SKR_X64_REFERENCE_ONLY
+    const int cache_ready = 0;
+#else
     /* A one-instruction reference system call cannot reuse this call-local
      * cache. Keep the native and multi-instruction paths unchanged. */
     const int single_reference_step = space->system &&
@@ -1387,9 +1438,13 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
     const int cache_ready = !single_reference_step &&
         skr_block_cache_init(&cache, X64_CACHE_ENTRIES,
                              X64_CACHE_BYTES) == SKR_BLOCK_CACHE_OK;
+#endif
     SkrNativeCodeStatus cache_cleanup = SKR_NATIVE_CODE_OK;
+#ifndef SKR_X64_REFERENCE_ONLY
     uint8_t *scratch = NULL;
+#endif
     SkrX64RunStatus status = SKR_X64_RUN_OK;
+#ifndef SKR_X64_REFERENCE_ONLY
     if (mode == SKR_X64_RUN_NATIVE) {
         scratch = malloc(X64_CODE_CAPACITY);
         if (!scratch || !cache_ready) {
@@ -1397,6 +1452,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             goto done;
         }
     }
+#endif
 
     if (initial_registers)
         memcpy(result->machine.registers, initial_registers,
@@ -1644,6 +1700,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                                    ? effective : 0;
             next.memory_size = access->width;
         }
+#ifndef SKR_X64_REFERENCE_ONLY
         const int cacheable = cache_ready && lift.end != SKR_X64_LIFT_UNSUPPORTED &&
             (lift.end != SKR_X64_LIFT_INSTRUCTION_LIMIT ||
              limit == SKR_X64_MAX_BLOCK_INSTRUCTIONS);
@@ -1690,8 +1747,19 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         } else if (cacheable) {
             result->ir_status = execute_cacheable_reference(&cache, &key, &lift, &program, &next);
         } else {
+#ifdef SKR_X64_REFERENCE_BORROWED
+            result->ir_status = usir_execute_with_scratch(
+                &program, &next, NULL, reference_values,
+                SKR_X64_REFERENCE_VALUE_CAPACITY + 1);
+#else
             result->ir_status = usir_execute(&program, &next, NULL);
+#endif
         }
+#else
+        result->ir_status = usir_execute_with_scratch(
+            &program, &next, NULL, reference_values,
+            SKR_X64_REFERENCE_VALUE_CAPACITY + 1);
+#endif
         if (cache_cleanup != SKR_NATIVE_CODE_OK) {
             status = SKR_X64_RUN_EXECUTION_FAILED;
             goto finish;
@@ -1703,7 +1771,9 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                          ? SKR_X64_RUN_MEMORY_FAULT : SKR_X64_RUN_EXECUTION_FAILED;
             goto finish;
         }
+#ifndef SKR_X64_REFERENCE_ONLY
         if (mode == SKR_X64_RUN_NATIVE) ++result->native_blocks;
+#endif
         if (found) ++result->cache_hits;
         if (access->is_store) {
             write_staged_data(&stage);
@@ -1782,7 +1852,9 @@ finish:
         space->state->nx_enabled = space->paging->nx_enabled;
         space->state->mmu_controls_loaded = 1;
     }
+#ifndef SKR_X64_REFERENCE_ONLY
 done:
+#endif
     skr_block_cache_destroy(&cache);
     if (cache_cleanup != SKR_NATIVE_CODE_OK) {
         result->native_status = cache_cleanup;
@@ -1791,7 +1863,9 @@ done:
             status = SKR_X64_RUN_EXECUTION_FAILED;
     }
     usir_program_free(&program);
+#ifndef SKR_X64_REFERENCE_ONLY
     free(scratch);
+#endif
     return status;
 }
 
