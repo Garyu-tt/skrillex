@@ -7,10 +7,12 @@
 static _Alignas(4) uint8_t arena[64];
 static const uint8_t *synced_code;
 static size_t synced_size;
+static size_t sync_calls;
 
 static void record_sync(const uint8_t *code, size_t code_size) {
     synced_code = code;
     synced_size = code_size;
+    ++sync_calls;
 }
 
 #define SKR_NATIVE_CODE_BARE_METAL 1
@@ -105,6 +107,42 @@ static void test_invocation_status_commit(void) {
         }
     }
     callback_original = NULL;
+}
+
+/* Borrowed spans do not execute code; only the cache-sync hook is observed. */
+static void test_borrowed_span_lifecycle(void) {
+    uint8_t before[sizeof arena];
+    memcpy(before, arena, sizeof arena);
+    for (size_t offset = 0; offset <= sizeof arena; offset += 4) {
+        for (size_t length = 0; length <= sizeof arena + 4; length += 4) {
+            SkrNativeCode handle = {.executable = arena + 4, .allocation_size = 12};
+            unsigned char handle_before[sizeof handle];
+            memcpy(handle_before, &handle, sizeof handle);
+            SkrNativeCodeResult result;
+            reset_result(&result);
+            synced_code = NULL;
+            synced_size = 0;
+            sync_calls = 0;
+            const int valid = length != 0 && length <= sizeof arena - offset;
+            const SkrNativeCodeStatus status = open_code(arena + offset, length, &handle, &result);
+            if (valid) {
+                assert(status == SKR_NATIVE_CODE_OK);
+                assert(handle.executable == arena + offset && handle.allocation_size == length);
+                assert(result.allocation_size == length);
+                assert(sync_calls == 1 && synced_code == arena + offset && synced_size == length);
+                assert(close_code(&handle, &result) == SKR_NATIVE_CODE_OK);
+                assert(handle.executable == arena + offset && handle.allocation_size == length);
+                assert(result.allocation_size == length && sync_calls == 1);
+                assert(synced_code == arena + offset && synced_size == length);
+            } else {
+                assert(status == SKR_NATIVE_CODE_PROTECTION_FAILED);
+                assert(result.status == status && !result.allocation_size && !result.platform_error);
+                assert(!memcmp(handle_before, &handle, sizeof handle));
+                assert(!sync_calls && !synced_code && !synced_size);
+            }
+            assert(!memcmp(before, arena, sizeof arena));
+        }
+    }
 }
 
 int main(void) {
@@ -256,5 +294,7 @@ int main(void) {
         assert(!synced_code && !synced_size);
     }
     test_invocation_status_commit();
+    for (size_t i = 0; i < sizeof arena; ++i) arena[i] = (uint8_t)(i + 1);
+    test_borrowed_span_lifecycle();
     return 0;
 }
