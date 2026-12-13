@@ -59,6 +59,9 @@ def check_end_record_disks(stream, member_count):
         record = locator - 56
         require(record >= 0 and tail[record:record + 4] == b"PK\x06\x06",
                 "invalid ZIP64 end record")
+        # Only the fixed 56-byte ZIP64 record layout is supported here.
+        require(struct.unpack_from("<Q", tail, record + 4)[0] == 44,
+                "ZIP64 end record size mismatch")
         require(struct.unpack_from("<II", tail, record + 16) == (0, 0),
                 "ZIP end record disk mismatch")
         require(struct.unpack_from("<QQ", tail, record + 24) == (member_count, member_count),
