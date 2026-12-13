@@ -164,6 +164,8 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
         if sum(i.file_size for i in infos) > MAX_CONTENTS:
             raise ValueError("archive contents exceed the diagnostic size limit")
         for item in infos:
+            if item.volume != 0:
+                raise ValueError("nonzero diagnostic ZIP member disk")
             if item.is_dir() or item.flag_bits & 1:
                 raise ValueError("expected unencrypted diagnostic members")
             # ZIP names alone do not establish a regular-file entry. Permit
