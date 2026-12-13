@@ -1290,11 +1290,18 @@ class Profile14CompressionTests(unittest.TestCase):
 
 
     def test_reject_underreported_deflate_output(self):
+        self.check_underreported_compressed_output(zipfile.ZIP_DEFLATED)
+
+    @unittest.skipUnless(importlib.util.find_spec("bz2") is not None, "BZIP2 unavailable")
+    def test_reject_underreported_bzip2_output(self):
+        self.check_underreported_compressed_output(zipfile.ZIP_BZIP2)
+
+    def check_underreported_compressed_output(self, method):
         class Unseekable(io.BytesIO):
             def seek(self, *args):
                 raise OSError("unseekable")
 
-        original, names = fixture(zipfile.ZIP_DEFLATED)
+        original, names = fixture(method)
         with zipfile.ZipFile(io.BytesIO(original)) as archive:
             normal = {name: archive.read(name) for name in names}
         for streaming in (False, True):
@@ -1302,7 +1309,7 @@ class Profile14CompressionTests(unittest.TestCase):
                 for target in (None, *names):
                     with self.subTest(streaming=streaming, zip64=force_zip64, target=target):
                         out = Unseekable() if streaming else io.BytesIO()
-                        with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                        with zipfile.ZipFile(out, "w", compression=method) as archive:
                             for name, data in normal.items():
                                 with archive.open(name, "w", force_zip64=force_zip64) as member:
                                     member.write(data + (b"EXTRA" if name == target else b""))
