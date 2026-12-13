@@ -807,5 +807,49 @@ class Profile14CompressionTests(unittest.TestCase):
                                 self.assertNotIn("Traceback", result.stderr)
 
 
+    def test_reject_malformed_ordinary_local_extra_fields(self):
+        class NonSeekable(io.BytesIO):
+            def seekable(self):
+                return False
+
+            def seek(self, *args):
+                raise io.UnsupportedOperation("seek")
+
+        original, names = fixture(zipfile.ZIP_STORED)
+        with zipfile.ZipFile(io.BytesIO(original)) as archive:
+            files = {name: archive.read(name) for name in names}
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            for streamed in (False, True):
+                stream = NonSeekable() if streamed else io.BytesIO()
+                with zipfile.ZipFile(stream, "w") as archive:
+                    for name, data in files.items():
+                        item = zipfile.ZipInfo(name)
+                        item.compress_type = method
+                        item.extra = struct.pack("<HH4s", 0xCAFE, 4, b"test")
+                        archive.writestr(item, data)
+                raw = stream.getvalue()
+                control = self.run_cli(raw)
+                self.assertEqual(control.returncode, 0, control.stderr)
+                self.assertEqual(control.stderr, "")
+                with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                    for item in archive.infolist():
+                        self.assertEqual(bool(item.flag_bits & 8), streamed)
+                        nl, el = struct.unpack_from("<HH", raw, item.header_offset + 26)
+                        self.assertEqual(el, 8)
+                        pos = item.header_offset + 30 + nl
+                        for size in (3, 5):
+                            with self.subTest(method=method, streamed=streamed,
+                                              name=item.filename, size=size):
+                                damaged = bytearray(raw)
+                                struct.pack_into("<H", damaged, pos + 2, size)
+                                with zipfile.ZipFile(io.BytesIO(damaged)) as read:
+                                    self.assertEqual({name: read.read(name) for name in names}, files)
+                                result = self.run_cli(damaged)
+                                self.assertEqual(result.returncode, 2, result.stderr)
+                                self.assertEqual(result.stdout, "")
+                                self.assertEqual(result.stderr.strip(),
+                                                 "Profile 14 artifact refused: invalid local ZIP extra field")
+
+
 if __name__ == "__main__":
     unittest.main()
