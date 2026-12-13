@@ -62,5 +62,56 @@ class LicenseAudit(unittest.TestCase):
             self.assertEqual(report["revision"], git("rev-parse", "HEAD").decode().strip())
 
 
+    def test_shallow_history_is_rejected_until_unshallowed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source"
+            source.mkdir()
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(source / "no-config"))
+
+            def git(cwd, *args):
+                return subprocess.check_output(["git", *args], cwd=cwd, env=env)
+
+            def inventory(cwd):
+                return subprocess.run([sys.executable, str(AUDIT)], cwd=cwd, env=env,
+                                      capture_output=True, check=False)
+
+            git(source, "init", "-q")
+            git(source, "config", "user.email", "fixture@example.invalid")
+            git(source, "config", "commit.gpgsign", "false")
+            git(source, "config", "user.name", "Original")
+            path = source / "source.txt"
+            path.write_text("SPDX-License-Identifier: MIT\n", encoding="utf-8")
+            git(source, "add", "--", "source.txt")
+            git(source, "commit", "-qm", "initial")
+            git(source, "config", "user.name", "Editor")
+            path.write_text("SPDX-License-Identifier: MIT\nsecond line\n", encoding="utf-8")
+            git(source, "commit", "-qam", "edit")
+            complete = inventory(source)
+            self.assertEqual(complete.returncode, 0, complete.stderr)
+            expected = json.loads(complete.stdout)
+            self.assertEqual(expected["files"][0]["git_authors"],
+                             ["Editor <fixture@example.invalid>", "Original <fixture@example.invalid>"])
+            for depth in (1, 2):
+                with self.subTest(depth=depth):
+                    clone = Path(directory) / f"clone-{depth}"
+                    git(source, "clone", "-q", "--no-local", "--depth", str(depth), ".", str(clone))
+                    shallow = git(clone, "rev-parse", "--is-shallow-repository").strip()
+                    if shallow == b"true":
+                        refused = inventory(clone)
+                        self.assertNotEqual(refused.returncode, 0)
+                        self.assertEqual(refused.stdout, b"")
+                        self.assertIn(b"shallow", refused.stderr)
+                        self.assertEqual(git(clone, "rev-parse", "--is-shallow-repository").strip(), b"true")
+                        git(clone, "fetch", "-q", "--unshallow")
+                    else:
+                        # Git may omit the shallow boundary when depth reaches the root.
+                        self.assertEqual(depth, 2)
+                    self.assertEqual(git(clone, "rev-parse", "--is-shallow-repository").strip(), b"false")
+                    recovered = inventory(clone)
+                    self.assertEqual(recovered.returncode, 0, recovered.stderr)
+                    self.assertEqual(json.loads(recovered.stdout), expected)
+
+
 if __name__ == "__main__":
     unittest.main()
