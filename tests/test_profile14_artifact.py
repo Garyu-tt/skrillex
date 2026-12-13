@@ -1143,5 +1143,57 @@ class Profile14CompressionTests(unittest.TestCase):
                                              "Profile 14 artifact refused: invalid local ZIP64 sizes")
 
 
+
+    def test_missing_or_truncated_final_streaming_descriptor(self):
+        original, names = fixture(zipfile.ZIP_STORED)
+        with zipfile.ZipFile(io.BytesIO(original)) as archive:
+            files = {name: archive.read(name) for name in names}
+
+        class Unseekable(io.BytesIO):
+            def seek(self, *args):
+                raise OSError("unseekable")
+
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            for force_zip64 in (False, True):
+                out = Unseekable()
+                with zipfile.ZipFile(out, "w", compression=method) as archive:
+                    for name, data in files.items():
+                        with archive.open(name, "w", force_zip64=force_zip64) as entry:
+                            entry.write(data)
+                raw = out.getvalue()
+                with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                    item = archive.infolist()[-1]
+                    boundary = archive.start_dir
+                    nl, el = struct.unpack_from("<HH", raw, item.header_offset + 26)
+                    start = item.header_offset + 30 + nl + el + item.compress_size
+                    self.assertTrue(item.flag_bits & 8)
+                self.assertEqual(raw[start:start + 4], b"PK\x07\x08")
+                self.assertEqual(boundary - start, 24 if force_zip64 else 16)
+                for signed in (True, False):
+                    descriptor = raw[start if signed else start + 4:boundary]
+                    for cut in (0, 1, len(descriptor)):
+                        with self.subTest(method=method, zip64=force_zip64, signed=signed, cut=cut):
+                            replacement = descriptor[:len(descriptor) - cut]
+                            damaged = bytearray(raw[:start] + replacement + raw[boundary:])
+                            # Only the last member's descriptor moves the directory.
+                            # All local header offsets and the directory size remain intact.
+                            end = len(damaged) - 22
+                            self.assertEqual(damaged[end:end + 4], b"PK\x05\x06")
+                            struct.pack_into("<I", damaged, end + 16, start + len(replacement))
+                            with zipfile.ZipFile(io.BytesIO(damaged)) as archive:
+                                self.assertEqual(archive.start_dir, start + len(replacement))
+                                self.assertEqual({name: archive.read(name) for name in names}, files)
+                            result = self.run_cli(damaged)
+                            if cut == 0:
+                                self.assertEqual(result.returncode, 0, result.stderr)
+                                self.assertEqual(result.stderr, "")
+                                self.assertIn("pinned_kernel_replay=not-run-kernel-unavailable", result.stdout)
+                            else:
+                                self.assertEqual(result.returncode, 2, result.stderr)
+                                self.assertEqual(result.stdout, "")
+                                self.assertEqual(result.stderr.strip(),
+                                                 "Profile 14 artifact refused: ZIP data descriptor mismatch")
+
+
 if __name__ == "__main__":
     unittest.main()
