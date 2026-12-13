@@ -202,6 +202,44 @@ class SourceBoundaryTests(unittest.TestCase):
                         parse_graph(graph(bad))
             self.assertEqual(parse_graph(graph(value)).as_json(), graph(value))
 
+    def test_graph_text_metadata_requires_exact_builtin_strings(self):
+        class Plain(str):
+            pass
+
+        class Spoof:
+            def __eq__(self, other):
+                return True
+            __ne__ = lambda self, other: False
+
+        class Throw:
+            def __eq__(self, other):
+                raise AssertionError("graph metadata comparison invoked")
+            __ne__ = __eq__
+
+        class ThrowString(str):
+            def __eq__(self, other):
+                raise AssertionError("graph metadata comparison invoked")
+            __ne__ = __eq__
+            def __hash__(self):
+                raise AssertionError("graph metadata hash invoked")
+
+        for field, value, diagnostic in (
+                ("format", GRAPH_FORMAT, "unknown graph format"),
+                ("input", "x", "graph inputs must contain"),
+                ("opcode", "INPUT", "node 0 must be an opcode")):
+            def graph(candidate):
+                return {"format": candidate if field == "format" else GRAPH_FORMAT,
+                        "inputs": [candidate if field == "input" else "x"],
+                        "nodes": [[candidate if field == "opcode" else "INPUT", "x"]],
+                        "output": 0}
+
+            for bad in (Plain(value), Spoof(), Throw(), ThrowString(value),
+                        None, 1, True, [], {}):
+                with self.subTest(field=field, operand_type=type(bad)):
+                    with self.assertRaisesRegex(RewriteError, diagnostic):
+                        parse_graph(graph(bad))
+            self.assertEqual(parse_graph(graph(value)).as_json(), graph(value))
+
     def test_next_pc_must_remain_representable(self):
         maximum = (1 << 64) - 1
         last_valid_pc = maximum - len(ABSORPTION)
