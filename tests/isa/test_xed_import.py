@@ -102,6 +102,32 @@ class XedParserTests(unittest.TestCase):
             [("SE_IMM8()", 0, (8,8,8))], [("UIMM8()", 0, (8,8,8))],
         ])
 
+    def test_immediate_read_order_and_independent_width_records(self):
+        from tools.isa.xed_model import _parse_pattern
+        # Synthetic parser fixtures, not claims that these pairs are valid encodings.
+        rules = {
+            "UIMM8()": (0, (8, 8, 8)), "UIMM8_1()": (1, (8, 8, 8)),
+            "SIMM8()": (0, (8, 8, 8)), "SE_IMM8()": (0, (8, 8, 8)),
+            "UIMM16()": (0, (16, 16, 16)), "UIMM32()": (0, (32, 32, 32)),
+            "UIMMv()": (0, (16, 32, 64)), "SIMMz()": (0, (16, 32, 32)),
+        }
+
+        def expected(rule):
+            slot, widths = rules[rule]
+            return {"rule": rule, "slot": slot,
+                    "bits_by_operand_size": dict(zip(("16", "32", "64"), widths))}
+
+        for first in rules:
+            for second in rules:
+                with self.subTest(first=first, second=second):
+                    pattern = f"0x90 {first} ONE() {second} {first}suffix"
+                    reads = _parse_pattern(pattern)["explicit_immediate_reads"]
+                    self.assertEqual(reads, [expected(first), expected(second)])
+                    reads[0]["bits_by_operand_size"]["16"] = 99
+                    self.assertEqual(reads[1], expected(second))
+                    self.assertEqual(_parse_pattern(pattern)["explicit_immediate_reads"],
+                                     [expected(first), expected(second)])
+
     def test_repeated_fields_are_preserved(self) -> None:
         form = normalize_record(self.records[1], REVISION)
         assert form is not None
