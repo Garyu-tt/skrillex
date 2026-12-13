@@ -8,6 +8,9 @@ on:
       - 'tools/superopt/**'
       - 'tests/neural_linker/**'
       - 'models/neural_linker/**'
+      - 'tests/neural_linker_native.c'
+      - 'source/**'
+      - 'include/skrillex/**'
 permissions:
   contents: read
 jobs:
@@ -22,3 +25,7 @@ jobs:
         run: make PYTHON=python3 check-neural-linker
       - name: Repeat Python regressions with optimization
         run: python3 -O -B -m unittest discover -s tests/neural_linker -p 'test_*.py'
+      - name: Build and execute host Neural Linker parity fixture
+        run: |
+          make PYTHON=python3 BUILD_DIR=build build/neural-linker-native
+          ./build/neural-linker-native
