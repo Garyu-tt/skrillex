@@ -7,6 +7,7 @@ PEDANTIC = $(WARN) -Wpedantic
 CROSS_CC ?= aarch64-linux-gnu-gcc
 QEMU_AARCH64 ?= qemu-aarch64
 PYTHON ?= python3
+HOST_EXEEXT ?= $(if $(filter Windows_NT,$(OS)),.exe,)
 SPIRV_AS ?= spirv-as
 SPIRV_VAL ?= spirv-val
 SPIRV_COMPUTE_GLSL ?= $(BUILD_DIR)/shader/storage-arithmetic.glsl
@@ -24,6 +25,18 @@ OPTIMIZER = source/usir_opt.c
 EMITTER = source/aarch64_emit.c
 NATIVE = source/native_code.c
 CACHE = source/block_cache.c
+NEURAL_TASK = tests/neural_linker/x86-absorption.json
+NEURAL_REUSE_TASK = tests/neural_linker/x86-absorption-rdx.json
+NEURAL_KNOWLEDGE = models/neural_linker/bitwise-v2.json
+NEURAL_FIXTURE = $(BUILD_DIR)/neural-linker/neural_linker_fixture.h
+NEURAL_REUSE_KNOWLEDGE = $(BUILD_DIR)/neural-linker/reuse-knowledge.json
+NEURAL_REUSE_FIXTURE = $(BUILD_DIR)/neural-linker/neural_linker_reuse_fixture.h
+NEURAL_SOURCE = source/neural_source.c source/usir.c source/x64_lift.c
+NEURAL_CERTIFIER = $(BUILD_DIR)/neural-source-certify$(HOST_EXEEXT)
+NEURAL_SOURCE_TEST = neural-source-certificate$(HOST_EXEEXT)
+NEURAL_NATIVE_TEST = neural-linker-native$(HOST_EXEEXT)
+NEURAL_REUSE_NATIVE_TEST = neural-linker-native-reuse$(HOST_EXEEXT)
+NEURAL_NATIVE = source/neural_linker.c $(NEURAL_SOURCE) $(EMITTER) $(NATIVE)
 TRANSLATION = $(CORE) $(OPTIMIZER) $(EMITTER) $(NATIVE) $(CACHE) source/x86_translate.c
 MACHINE = source/machine.c
 VIRTIO_SPLIT = source/virtio_split.c $(MACHINE)
@@ -48,15 +61,16 @@ LINUX_DIRECT_SOURCES = source/linux_direct.c source/linux_direct_runtime_abi.c \
 	$(LINUX_BZIMAGE) source/usir.c \
 	source/block_cache.c source/x64_lift.c source/x64_run.c source/machine.c source/x64_mmu.c \
 	source/x64_lapic.c source/x64_interrupt.c source/x64_syscall.c source/x64_cpuid.c
-HOST_TESTS = legacy usir usir-opt emitter cache pipeline native translated-pe memory-transaction \
+HOST_TESTS = legacy usir usir-opt emitter cache pipeline native $(NEURAL_SOURCE_TEST) $(NEURAL_NATIVE_TEST) $(NEURAL_REUSE_NATIVE_TEST) translated-pe memory-transaction \
 	pe64-image elf64-image linux-bzimage x64-lift translated-x64 machine x64-aot virtio-split virtio-block \
 	virtio-mmio x64-mmu x64-paged x64-lapic x64-interrupt x64-pic-pit x64-pit-hlt-wake x64-uart16550 x64-virtio-machine x64-system-fault x64-system-cr3 x64-system-gdt x64-system-segments x64-system-tss x64-system-privilege x64-syscall x64-system-syscall x64-system-fs-gs x64-cpuid x64-system-cpuid x64-system-mmu-controls x64-system-stack x64-system-port-io x64-pci-config linux-direct-report
-AARCH64_TESTS = emitter native translated-pe translated-x64 linux-bzimage machine x64-aot virtio-split \
+AARCH64_TESTS = emitter native neural-source-certificate neural-linker-native neural-linker-native-reuse translated-pe translated-x64 linux-bzimage machine x64-aot virtio-split \
 	virtio-block virtio-mmio x64-mmu x64-paged x64-lapic x64-interrupt x64-pic-pit x64-pit-hlt-wake x64-uart16550 x64-virtio-machine x64-system-fault x64-system-cr3 x64-system-gdt x64-system-segments x64-system-tss x64-system-privilege x64-syscall x64-system-syscall x64-system-fs-gs x64-cpuid x64-system-cpuid x64-system-mmu-controls x64-system-stack x64-system-port-io x64-pci-config linux-direct-report
 
 .PHONY: all host check check-aarch64 check-isa switch cpu-fixture switch-gpu \
 	shader-compute shader-compute-input switch-gpu-spirv switch-gpu-spirv-input \
-	check-shader check-superopt x64-fixtures x64-aot-fixture check-x64-cli \
+	check-shader check-superopt check-neural-linker check-neural-factory neural-source-certifier \
+	neural-linker-native neural-linker-native-reuse x64-fixtures x64-aot-fixture check-x64-cli \
 	linux-direct-elf4 linux-direct-elf4-aarch64 linux-direct-runtime
 all: host
 host: $(BUILD_DIR)/skrillex
@@ -65,6 +79,9 @@ $(BUILD_DIR):
 	mkdir -p "$@"
 
 $(BUILD_DIR)/aarch64:
+	mkdir -p "$@"
+
+$(BUILD_DIR)/neural-linker:
 	mkdir -p "$@"
 
 $(BUILD_DIR)/skrillex: source/main.c $(TRANSLATION) $(X64) $(LINUX_BZIMAGE) $(HEADERS) | $(BUILD_DIR)
@@ -90,6 +107,61 @@ $(BUILD_DIR)/emitter: tests/aarch64_emit_regression.c $(CORE) $(EMITTER) $(HEADE
 
 $(BUILD_DIR)/native: tests/native_code_regression.c $(CORE) $(EMITTER) $(NATIVE) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(NEURAL_CERTIFIER): tools/neural_linker/source_certify.c $(NEURAL_SOURCE) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+neural-source-certifier: $(NEURAL_CERTIFIER)
+
+$(BUILD_DIR)/$(NEURAL_SOURCE_TEST): tests/neural_source_certificate.c \
+		$(NEURAL_SOURCE) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(NEURAL_FIXTURE): $(NEURAL_KNOWLEDGE) $(NEURAL_TASK) \
+		tools/neural_linker/__main__.py tools/neural_linker/autonomous.py \
+		tools/neural_linker/core.py \
+		tools/neural_linker/factory.py tools/neural_linker/knowledge.py \
+		tools/neural_linker/source.py \
+		tools/superopt/bitwise.py $(NEURAL_CERTIFIER) | $(BUILD_DIR)/neural-linker
+	$(PYTHON) -B -m tools.neural_linker export-c --store "$(NEURAL_KNOWLEDGE)" \
+		--task "$(NEURAL_TASK)" --source-certifier "$(NEURAL_CERTIFIER)" --out "$@"
+
+$(NEURAL_REUSE_KNOWLEDGE): $(NEURAL_KNOWLEDGE) $(NEURAL_REUSE_TASK) \
+		tools/neural_linker/__main__.py tools/neural_linker/autonomous.py \
+		tools/neural_linker/core.py \
+		tools/neural_linker/factory.py tools/neural_linker/knowledge.py \
+		tools/neural_linker/source.py tools/superopt/bitwise.py \
+		$(NEURAL_CERTIFIER) | $(BUILD_DIR)/neural-linker
+	cp "$(NEURAL_KNOWLEDGE)" "$@"
+	$(PYTHON) -B -m tools.neural_linker cycle --store "$@" \
+		--task "$(NEURAL_REUSE_TASK)" --source-certifier "$(NEURAL_CERTIFIER)"
+
+$(NEURAL_REUSE_FIXTURE): $(NEURAL_REUSE_KNOWLEDGE) $(NEURAL_REUSE_TASK) \
+		tools/neural_linker/__main__.py tools/neural_linker/autonomous.py \
+		tools/neural_linker/core.py \
+		tools/neural_linker/factory.py tools/neural_linker/knowledge.py \
+		tools/neural_linker/source.py tools/superopt/bitwise.py \
+		$(NEURAL_CERTIFIER) | $(BUILD_DIR)/neural-linker
+	$(PYTHON) -B -m tools.neural_linker export-c \
+		--store "$(NEURAL_REUSE_KNOWLEDGE)" --task "$(NEURAL_REUSE_TASK)" \
+		--source-certifier "$(NEURAL_CERTIFIER)" --out "$@"
+
+$(BUILD_DIR)/$(NEURAL_NATIVE_TEST): tests/neural_linker_native.c $(NEURAL_NATIVE) \
+		$(NEURAL_FIXTURE) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) -I$(BUILD_DIR)/neural-linker $(CFLAGS) $(PEDANTIC) \
+		$(filter %.c,$^) $(LDFLAGS) -lm -o "$@"
+
+$(BUILD_DIR)/$(NEURAL_REUSE_NATIVE_TEST): \
+		tests/neural_linker_native_reuse.c tests/neural_linker_native.c \
+		$(NEURAL_NATIVE) \
+		$(NEURAL_REUSE_FIXTURE) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) -I$(BUILD_DIR)/neural-linker $(CFLAGS) $(PEDANTIC) \
+		$(filter-out tests/neural_linker_native.c,$(filter %.c,$^)) \
+		$(LDFLAGS) -lm -o "$@"
+
+neural-linker-native: $(BUILD_DIR)/$(NEURAL_NATIVE_TEST)
+
+neural-linker-native-reuse: $(BUILD_DIR)/$(NEURAL_REUSE_NATIVE_TEST)
 
 $(BUILD_DIR)/translated-pe: tests/translated_pe_regression.c $(TRANSLATION) $(X64) $(LINUX_BZIMAGE) source/main.c $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(WARN) $(filter-out source/main.c,$(filter %.c,$^)) $(LDFLAGS) -lm -o "$@"
@@ -209,6 +281,23 @@ $(BUILD_DIR)/aarch64/emitter: tests/aarch64_emit_regression.c $(CORE) $(EMITTER)
 
 $(BUILD_DIR)/aarch64/native: tests/native_code_regression.c $(CORE) $(EMITTER) $(NATIVE) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/neural-source-certificate: tests/neural_source_certificate.c \
+		$(NEURAL_SOURCE) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/neural-linker-native: tests/neural_linker_native.c \
+		$(NEURAL_NATIVE) $(NEURAL_FIXTURE) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) -I$(BUILD_DIR)/neural-linker $(CFLAGS) $(PEDANTIC) \
+		-static $(filter %.c,$^) $(LDFLAGS) -lm -o "$@"
+
+$(BUILD_DIR)/aarch64/neural-linker-native-reuse: \
+		tests/neural_linker_native_reuse.c tests/neural_linker_native.c \
+		$(NEURAL_NATIVE) \
+		$(NEURAL_REUSE_FIXTURE) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) -I$(BUILD_DIR)/neural-linker $(CFLAGS) $(PEDANTIC) \
+		-static $(filter-out tests/neural_linker_native.c,$(filter %.c,$^)) \
+		$(LDFLAGS) -lm -o "$@"
 
 $(BUILD_DIR)/aarch64/translated-pe: tests/translated_pe_regression.c $(TRANSLATION) $(X64) $(LINUX_BZIMAGE) source/main.c $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -static $(filter-out source/main.c,$(filter %.c,$^)) $(LDFLAGS) -lm -o "$@"
@@ -442,7 +531,24 @@ check-isa:
 check-shader:
 	$(PYTHON) -B -m unittest discover -s tests/shader -p 'test_*.py'
 
-check-superopt:
+check-neural-linker: $(NEURAL_CERTIFIER) $(BUILD_DIR)/$(NEURAL_SOURCE_TEST) \
+		$(BUILD_DIR)/$(NEURAL_NATIVE_TEST) \
+		$(BUILD_DIR)/$(NEURAL_REUSE_NATIVE_TEST)
+	"$(BUILD_DIR)/$(NEURAL_SOURCE_TEST)"
+	"$(BUILD_DIR)/$(NEURAL_NATIVE_TEST)"
+	"$(BUILD_DIR)/$(NEURAL_REUSE_NATIVE_TEST)"
+	SKR_NEURAL_SOURCE_CERTIFIER="$(NEURAL_CERTIFIER)" \
+		$(PYTHON) -B -m unittest discover -s tests/neural_linker -p 'test_*.py'
+	$(PYTHON) -B -m tools.neural_linker verify --store "$(NEURAL_KNOWLEDGE)" \
+		--task "$(NEURAL_TASK)" --source-certifier "$(NEURAL_CERTIFIER)"
+	$(PYTHON) -B -m tools.neural_linker benchmark
+
+check-neural-factory: $(NEURAL_CERTIFIER)
+	SKR_NEURAL_SOURCE_CERTIFIER="$(NEURAL_CERTIFIER)" \
+		$(PYTHON) -B -m unittest -v tests.neural_linker.test_factory \
+		tests.neural_linker.test_autonomous
+
+check-superopt: check-neural-linker
 	$(PYTHON) -B -m unittest discover -s tests/superopt -p 'test_*.py'
 
 $(BUILD_DIR)/shader:

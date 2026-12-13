@@ -7,3 +7,5 @@
 /SHA256SUMS
 __pycache__/
 *.py[cod]
+*.json.checkpoints/
+*.json.lock

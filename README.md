@@ -68,6 +68,18 @@ AMD64 flag use their own documented names. Reports go to
 [offline bitwise optimizer](docs/bitwise-rewrites.md) ranks candidate rewrites
 and verifies equivalence before writing a proof record.
 
+The [source-certified Neural Linker slice](docs/neural-linker.md) now derives
+its graph and dependencies from a fresh x64 lift rather than a caller task.
+Exact source certificates carry byte and canonical-USIR digests; reusable
+semantic rules are stored separately from physical register/PC bindings. A
+persistent scheduler groups two different x86-64 blocks into one semantic
+class, performs one counterexample-guided exhaustive proof, reuses the rule
+for the second block, and emits a machine-readable progress report. Generated
+AArch64 still executes under QEMU and matches the complete USIR machine state.
+The frozen three-input held-out benchmark remains 1,166 versus 66 proof-gate
+inspections. The admitted scope remains bounded 64-bit bitwise register/flag
+dataflow, not a general learned x86 translator.
+
 `make switch-gpu` builds the deko3d compute readback and triangle experiment
 with hand-written GLSL. `make switch-gpu-spirv` feeds the same experiment a
 compute kernel translated from binary SPIR-V, with offline UAM compilation

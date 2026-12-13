@@ -43,3 +43,9 @@ equivalence and the stored proof values again. Failed proposals produce no
 new record. The tool runs offline independently of the C executor. This
 format excludes memory, flags, traps, side effects and any rule that depends
 on known values outside the declared expression.
+
+The original cost-only proposal tool remains a small standalone proof example.
+The [Neural Linker vertical slice](neural-linker.md) reuses its graph,
+enumerator and exhaustive verifier while adding source-context features,
+counterexample feedback, a held-out split, durable model/knowledge checkpoints,
+USIR reconstruction and real AArch64 execution.

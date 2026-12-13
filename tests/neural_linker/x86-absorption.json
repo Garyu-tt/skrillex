@@ -1,0 +1,10 @@
+{
+  "format": "skrillex.neural-link-task.v2",
+  "task_id": "x86-64.absorption-and.r64",
+  "source": {
+    "architecture": "amd64",
+    "mode": "long-flat",
+    "x86_bytes": "4889f84821f04809f84821f0",
+    "guest_pc": 4194304
+  }
+}
