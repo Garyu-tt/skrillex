@@ -74,32 +74,68 @@ class LinuxDirectNativeRuntimeSourceTest(unittest.TestCase):
             self.assertIn(define, native)
         self.assertNotIn("SKR_X64_REFERENCE_ONLY", native)
 
-    def test_fixed_cache_flag_comes_only_from_explicit_variant(self):
+    def test_builder_mode_state_comes_only_from_explicit_variant(self):
         if "cache-native|cache-native-fixed)" not in self.script:
             self.skipTest("this builder has no fixed-cache variant")
+        polluted = {
+            "progress_define": "-DSKR_LINUX_DIRECT_PROGRESS=1",
+            "cache_mmu_define": "-DSKR_LINUX_DIRECT_CACHE_MMU=1",
+            "native_define": "-DSKR_LINUX_DIRECT_NATIVE=1",
+            "fixed_cache_define": "-DSKR_X64_NATIVE_FIXED_CACHE=1 -mno-outline-atomics",
+            "cache_mmu_source": "/unexpected/cache.c",
+            "native_sources": "/unexpected/native.c",
+        }
+        variants = (
+            ("standard", "linux-direct-elf4", False, False, False, False),
+            ("progress", "linux-direct-elf4-progress", True, False, False, False),
+            ("cache-mmu", "linux-direct-elf4-cache-v3", True, True, False, False),
+            ("cache-native", "linux-direct-elf4-native-v4", True, True, True, False),
+            ("cache-native-fixed", "linux-direct-elf4-native-fixed-cache", True, True, True, True),
+        )
         with tempfile.TemporaryDirectory() as path:
             directory = Path(path)
             compiler = directory / "fake-cc"
             compiler.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\nexit 99\n')
             compiler.chmod(0o700)
-            env = {**os.environ, "CC": str(compiler), "CPPFLAGS": "",
-                   "fixed_cache_define": "-DSKR_X64_NATIVE_FIXED_CACHE=1"}
-            for variant, name, fixed in (
-                ("standard", "linux-direct-elf4", False),
-                ("cache-native", "linux-direct-elf4-native-v4", False),
-                ("cache-native-fixed", "linux-direct-elf4-native-fixed-cache", True),
-            ):
-                with self.subTest(variant=variant):
-                    out = directory / variant
+            script = ROOT / "tools/exoboot/build_linux_direct_runtime.sh"
+            for inherit in (False, True):
+                env = {k: v for k, v in os.environ.items() if k not in polluted}
+                env.update(CC=str(compiler), CPPFLAGS="-DTEST_EXTERNAL_FLAG=1")
+                if inherit:
+                    env.update(polluted)
+                for variant, name, progress, cache, native, fixed in variants:
+                    with self.subTest(inherit=inherit, variant=variant):
+                        out = directory / variant
+                        result = subprocess.run(
+                            ["sh", str(script), str(out), variant], env=env,
+                            capture_output=True, text=True, check=False,
+                        )
+                        self.assertEqual(result.returncode, 99, result.stderr)
+                        flags = result.stdout.splitlines()
+                        for flag, expected in (
+                            ("-DSKR_LINUX_DIRECT_PROGRESS=1", progress),
+                            ("-DSKR_LINUX_DIRECT_CACHE_MMU=1", cache),
+                            ("-DSKR_LINUX_DIRECT_NATIVE=1", native),
+                            ("-DSKR_X64_REFERENCE_ONLY=1", not native),
+                            ("-DSKR_X64_NATIVE_FIXED_CACHE=1", fixed),
+                            ("-mno-outline-atomics", fixed),
+                            (str(ROOT / "tools/exoboot/linux_direct_cache_mmu.c"), cache),
+                            (str(ROOT / "source/native_code.c"), native),
+                            (str(ROOT / "source/aarch64_emit.c"), native),
+                            ("-DTEST_EXTERNAL_FLAG=1", True),
+                            (str(out / (name + ".elf")), True),
+                            ("/unexpected/cache.c", False),
+                            ("/unexpected/native.c", False),
+                        ):
+                            self.assertEqual(flag in flags, expected, flag)
+                with self.subTest(inherit=inherit, variant="unknown"):
                     result = subprocess.run(
-                        ["sh", str(ROOT / "tools/exoboot/build_linux_direct_runtime.sh"),
-                         str(out), variant],
+                        ["sh", str(script), str(directory / "invalid"), "unknown"],
                         env=env, capture_output=True, text=True, check=False,
                     )
-                    self.assertEqual(result.returncode, 99, result.stderr)
-                    flags = result.stdout.splitlines()
-                    self.assertEqual("-DSKR_X64_NATIVE_FIXED_CACHE=1" in flags, fixed)
-                    self.assertIn(str(out / (name + ".elf")), flags)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn("unknown linux-direct runtime variant", result.stderr)
 
     def test_native_backend_and_mmu_share_exact_arena_geometry(self):
         self.assertIn("SKR_NATIVE_CODE_BARE_METAL_BASE=0xb0400000u",
