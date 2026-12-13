@@ -189,9 +189,11 @@ def validate_x64_certificate(raw: object, x86_bytes: bytes,
     certificate = raw["certificate"]
     if type(certificate) is not dict or set(certificate) != _CERTIFICATE_FIELDS:
         raise SourceCertificateError("source certificate has unknown fields")
-    if certificate["abi_version"] != SOURCE_CERTIFICATE_ABI:
+    if (type(certificate["abi_version"]) is not int or
+            certificate["abi_version"] != SOURCE_CERTIFICATE_ABI):
         raise SourceCertificateError("source certificate ABI is unsupported")
-    if certificate["source_byte_count"] != len(x86_bytes):
+    if (type(certificate["source_byte_count"]) is not int or
+            certificate["source_byte_count"] != len(x86_bytes)):
         raise SourceCertificateError("source certificate byte count mismatch")
     digest = certificate["source_sha256"]
     if (not isinstance(digest, str) or not _DIGEST.fullmatch(digest) or
@@ -201,9 +203,11 @@ def validate_x64_certificate(raw: object, x86_bytes: bytes,
     if (not isinstance(usir_digest, str) or
             not _DIGEST.fullmatch(usir_digest) or usir_digest == "0" * 64):
         raise SourceCertificateError("source certificate USIR digest is invalid")
-    if certificate["guest_pc"] != guest_pc:
+    if (type(certificate["guest_pc"]) is not int or
+            certificate["guest_pc"] != guest_pc):
         raise SourceCertificateError("source certificate guest PC mismatch")
-    if certificate["next_pc"] != guest_pc + len(x86_bytes):
+    if (type(certificate["next_pc"]) is not int or
+            certificate["next_pc"] != guest_pc + len(x86_bytes)):
         raise SourceCertificateError("source certificate next PC mismatch")
     source_instructions = _bounded_int(
         certificate["source_instruction_count"], "source_instruction_count", 64)
@@ -222,7 +226,8 @@ def validate_x64_certificate(raw: object, x86_bytes: bytes,
             len(set(registers)) != input_count):
         raise SourceCertificateError("source input-register mapping is invalid")
     output = _bounded_int(certificate["output_register"], "output_register", 31)
-    if certificate["width"] != 64:
+    if (type(certificate["width"]) is not int or
+            certificate["width"] != 64):
         raise SourceCertificateError("source certificate width is unsupported")
     if certificate["flag_policy"] != "x86-logical-result-v1":
         raise SourceCertificateError("source flag policy is unsupported")
