@@ -849,5 +849,48 @@ class Profile14CompressionTests(unittest.TestCase):
             refuse(present, expected, "File is not a zip file")
 
 
+    def test_canonical_external_pins_bind_unchanged_receipt(self):
+        from itertools import product
+
+        pin_sets = ((SOURCE, RUN, ATTEMPT), ("b" * 40, "9876543210", "12"))
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            original, names = fixture(method)
+            with zipfile.ZipFile(io.BytesIO(original)) as archive:
+                payloads = {name: archive.read(name) for name in names}
+            receipt = payloads["BUILD_INFO.txt"]
+            for expected in pin_sets:
+                source, run, attempt = expected
+                updated = receipt.replace(f"source_commit={SOURCE}\n".encode(), f"source_commit={source}\n".encode())
+                updated = updated.replace(f"workflow_run={RUN}\n".encode(), f"workflow_run={run}\n".encode())
+                updated = updated.replace(f"run_attempt={ATTEMPT}\n".encode(), f"run_attempt={attempt}\n".encode())
+                members = {**payloads, "BUILD_INFO.txt": updated}
+                members["SHA256SUMS.artifact"] = "".join(
+                    f"{digest(members[name])}  {name}\n" for name in names
+                    if name != "SHA256SUMS.artifact").encode("ascii")
+                stream = io.BytesIO()
+                with zipfile.ZipFile(stream, "w", compression=method) as archive:
+                    for name, data in members.items():
+                        archive.writestr(name, data)
+                data = stream.getvalue()
+                with tempfile.TemporaryDirectory() as directory:
+                    path = Path(directory) / "artifact.zip"
+                    path.write_bytes(data)
+                    for pins in product(*zip(*pin_sets)):
+                        with self.subTest(method=method, expected=expected, pins=pins):
+                            result = subprocess.run(
+                                [sys.executable, *(["-O"] if sys.flags.optimize else []), str(SCRIPT), str(path),
+                                 "--archive-sha", digest(data), "--source", pins[0], "--run", pins[1], "--attempt", pins[2]],
+                                capture_output=True, text=True, timeout=30)
+                            if pins == expected:
+                                self.assertEqual(result.returncode, 0, result.stderr)
+                                self.assertEqual(result.stderr, "")
+                                self.assertIn("pinned_kernel_replay=not-run-kernel-unavailable", result.stdout)
+                            else:
+                                self.assertEqual(result.returncode, 2, result.stderr)
+                                self.assertEqual(result.stdout, "")
+                                self.assertEqual(result.stderr.strip(), "Profile 14 artifact refused: receipt provenance mismatch")
+                            self.assertEqual(path.read_bytes(), data)
+
+
 if __name__ == "__main__":
     unittest.main()
