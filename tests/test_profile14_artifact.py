@@ -1143,5 +1143,72 @@ class Profile14CompressionTests(unittest.TestCase):
                                              "Profile 14 artifact refused: invalid local ZIP64 sizes")
 
 
+    def test_reject_consistent_but_unequal_stored_sizes(self):
+        import zlib
+
+        class Unseekable(io.BytesIO):
+            def seek(self, *args):
+                raise OSError("unseekable")
+
+        original, names = fixture(zipfile.ZIP_STORED)
+        with zipfile.ZipFile(io.BytesIO(original)) as archive:
+            files = {name: archive.read(name) for name in names}
+        for streaming in (False, True):
+            for force_zip64 in (False, True):
+                for target in (None, *names):
+                    with self.subTest(streaming=streaming, zip64=force_zip64, target=target):
+                        out = Unseekable() if streaming else io.BytesIO()
+                        with zipfile.ZipFile(out, "w") as archive:
+                            for name, data in files.items():
+                                with archive.open(name, "w", force_zip64=force_zip64) as member:
+                                    member.write(data + (b"padding" if name == target else b""))
+                        raw = bytearray(out.getvalue())
+                        if target is None:
+                            result = self.run_cli(raw)
+                            self.assertEqual(result.returncode, 0, result.stderr)
+                            self.assertEqual(result.stderr, "")
+                            continue
+                        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                            item = archive.getinfo(target)
+                            position = archive.start_dir
+                            for central in archive.infolist():
+                                if central.filename == target:
+                                    break
+                                nlen, elen, clen = struct.unpack_from("<HHH", raw, position + 28)
+                                position += 46 + nlen + elen + clen
+                        self.assertEqual(raw[position:position + 4], b"PK\x01\x02")
+                        data = files[target]
+                        crc, size, compressed = zlib.crc32(data), len(data), item.compress_size
+                        # Keep local and central fields consistent, but report only
+                        # the original prefix as the uncompressed STORED member.
+                        struct.pack_into("<I", raw, position + 16, crc)
+                        struct.pack_into("<I", raw, position + 24, size)
+                        local = item.header_offset
+                        nlen, elen = struct.unpack_from("<HH", raw, local + 26)
+                        if streaming:
+                            start = local + 30 + nlen + elen + compressed
+                            self.assertEqual(raw[start:start + 4], b"PK\x07\x08")
+                            struct.pack_into("<IQQ" if force_zip64 else "<III",
+                                             raw, start + 4, crc, compressed, size)
+                        else:
+                            struct.pack_into("<I", raw, local + 14, crc)
+                            if force_zip64:
+                                extra = local + 30 + nlen
+                                self.assertEqual(struct.unpack_from("<HH", raw, extra), (1, 16))
+                                struct.pack_into("<QQ", raw, extra + 4, size, compressed)
+                            else:
+                                struct.pack_into("<II", raw, local + 18, compressed, size)
+                        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                            item = archive.getinfo(target)
+                            self.assertNotEqual(item.compress_size, item.file_size)
+                            self.assertEqual({name: archive.read(name) for name in names}, files)
+                        result = self.run_cli(raw)
+                        self.assertEqual(result.returncode, 2, result.stderr)
+                        self.assertEqual(result.stdout, "")
+                        self.assertEqual(result.stderr.strip(),
+                                         "Profile 14 artifact refused: ZIP STORED size mismatch")
+
+
+
 if __name__ == "__main__":
     unittest.main()
