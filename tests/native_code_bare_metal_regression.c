@@ -43,6 +43,19 @@ int main(void) {
     assert(!bare_metal_span_valid(arena + 64, 4));
     assert(!bare_metal_span_valid(arena + 60, 8));
 
+    /* Exhaustively check the bounded arena, including non-aligned spans.
+       This is the internal span predicate; public instruction-size checks
+       are covered separately. No bytes are read or executed. */
+    for (size_t offset = 0; offset <= sizeof arena; ++offset) {
+        for (size_t length = 0; length <= sizeof arena + 1; ++length) {
+            const int expected = offset % 4 == 0 && length != 0 &&
+                                 offset + length <= sizeof arena;
+            assert(!!bare_metal_span_valid(arena + offset, length) == expected);
+        }
+        assert(!bare_metal_span_valid(arena + offset, SIZE_MAX));
+    }
+    assert(!bare_metal_span_valid(NULL, 4));
+
     SkrNativeCodeResult result;
     reset_result(&result);
     SkrNativeCode prepared = {0};
@@ -150,5 +163,19 @@ int main(void) {
     assert(skr_native_code_release(NULL, NULL) == SKR_NATIVE_CODE_OK);
     assert(!memcmp(owned_snapshot, &sentinel, sizeof sentinel));
     assert(!synced_code && !synced_size);
+    /* Invalid prepared execution must not invoke code or alter either object. */
+    for (unsigned mask = 0; mask < 3; ++mask) {
+        const SkrNativeCode *handle = mask & 1u ? &sentinel : NULL;
+        UsirMachine *target = mask & 2u ? &machine : NULL;
+        memset(&result, 0xff, sizeof result);
+        assert(skr_native_code_execute_prepared_machine(handle, target, &result) ==
+               SKR_NATIVE_CODE_INVALID_ARGUMENT);
+        assert_owned_result(&result, SKR_NATIVE_CODE_INVALID_ARGUMENT);
+        assert(skr_native_code_execute_prepared_machine(handle, target, NULL) ==
+               SKR_NATIVE_CODE_INVALID_ARGUMENT);
+        assert(!memcmp(snapshot, &machine, sizeof snapshot));
+        assert(!memcmp(owned_snapshot, &sentinel, sizeof sentinel));
+        assert(!synced_code && !synced_size);
+    }
     return 0;
 }
