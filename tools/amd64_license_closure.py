@@ -78,10 +78,14 @@ def inventory():
         path = regular_dependency(name)
         # A literal pathspec still matches descendants of a directory. Require
         # the exact index pathname, not just a successful prefix match.
-        entries = subprocess.check_output(["git", "--literal-pathspecs", "ls-files", "-z", "--", name],
+        entries = subprocess.check_output(["git", "--literal-pathspecs", "ls-files", "--stage", "-z", "--", name],
                                           env=git_environment()).split(b"\0")
-        if os.fsencode(name) not in entries[:-1]:
+        stages = [entry.partition(b"\t")[0].split()[2] for entry in entries[:-1]
+                  if entry.partition(b"\t")[2] == os.fsencode(name)]
+        if not stages:
             raise ValueError("dependency absent from Git index: " + name)
+        if stages != [b"0"]:
+            raise ValueError("unmerged dependency in Git index: " + name)
         data = path.read_bytes()
         lines = data.decode("utf-8", "replace").splitlines()
         # Match actual comment headers rather than source string literals.
