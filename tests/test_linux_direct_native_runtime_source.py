@@ -78,7 +78,12 @@ class LinuxDirectNativeRuntimeSourceTest(unittest.TestCase):
             compiler.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\nexit 99\n')
             compiler.chmod(0o700)
             env = {**os.environ, "CC": str(compiler), "CPPFLAGS": "",
-                   "fixed_cache_define": "-DSKR_X64_NATIVE_FIXED_CACHE=1"}
+                   "fixed_cache_define": "-DSKR_X64_NATIVE_FIXED_CACHE=1",
+                   "progress_define": "-DSKR_LINUX_DIRECT_PROGRESS=1",
+                   "cache_mmu_define": "-DSKR_LINUX_DIRECT_CACHE_MMU=1",
+                   "native_define": "-DSKR_LINUX_DIRECT_NATIVE=1",
+                   "cache_mmu_source": "unexpected-mmu.c",
+                   "native_sources": "unexpected-native.c"}
             for variant, name, fixed in (
                 ("standard", "linux-direct-elf4", False),
                 ("progress", "linux-direct-elf4-progress", False),
@@ -102,6 +107,17 @@ class LinuxDirectNativeRuntimeSourceTest(unittest.TestCase):
                     self.assertEqual("-DSKR_LINUX_DIRECT_CACHE_MMU=1" in flags,
                                      variant in ("cache-mmu", "cache-native",
                                                  "cache-native-fixed"))
+                    native = variant in ("cache-native", "cache-native-fixed")
+                    mmu = variant in ("cache-mmu", "cache-native",
+                                      "cache-native-fixed")
+                    self.assertEqual("-DSKR_LINUX_DIRECT_NATIVE=1" in flags, native)
+                    self.assertEqual("-DSKR_X64_REFERENCE_ONLY=1" in flags, not native)
+                    self.assertEqual("-mno-outline-atomics" in flags, fixed)
+                    self.assertEqual(str(ROOT / "tools/exoboot/linux_direct_cache_mmu.c")
+                                     in flags, mmu)
+                    for source in ("native_code.c", "aarch64_emit.c"):
+                        self.assertEqual(str(ROOT / "source" / source) in flags, native)
+                    self.assertFalse(any("unexpected-" in flag for flag in flags))
 
     def test_native_backend_and_mmu_share_exact_arena_geometry(self):
         self.assertIn("SKR_NATIVE_CODE_BARE_METAL_BASE=0xb0400000u",
