@@ -205,6 +205,8 @@ def verify(path, archive_sha, source, run, attempt):
             for name in MEMBERS:
                 with archive.open(name) as member:
                     hashes[name] = hashlib.file_digest(member, "sha256").hexdigest()
+                    if name == MEMBERS[0]:
+                        require(member.tell() == IMAGE_BYTES, "wrong decoded image size")
             manifest = "".join(f"{hashes[name]}  {name}\n" for name in MEMBERS).encode("ascii")
             require(archive.read(MANIFEST) == manifest, "artifact manifest mismatch")
             image_manifest = f"image-bytes {IMAGE_BYTES}\nimage-sha256 {hashes[MEMBERS[0]]}\n"
