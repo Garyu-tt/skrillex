@@ -87,7 +87,12 @@ def local_extra_fields(stream, header):
     stream.seek(name_length, 1)
     extra = stream.read(extra_length)
     require(len(extra) == extra_length, "invalid local ZIP extra field")
-    yield from extra_fields(extra, "invalid local ZIP extra field")
+    seen_zip64 = False
+    for kind, data in extra_fields(extra, "invalid local ZIP extra field"):
+        if kind == 1:
+            require(not seen_zip64, "invalid local ZIP64 sizes")
+            seen_zip64 = True
+        yield kind, data
 
 
 def extra_fields(extra, message):
