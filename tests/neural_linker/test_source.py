@@ -101,6 +101,25 @@ class SourceBoundaryTests(unittest.TestCase):
             with self.subTest(data=data):
                 self.assertEqual(_decode_result(data), expected)
 
+    def test_direct_certificate_validation_checks_source_input(self):
+        guest_pc = 0x1000
+        valid = probe_x64_source(ABSORPTION, guest_pc, CERTIFIER)
+        self.assertEqual(valid["status"], "certified")
+        for invalid in (bytearray(ABSORPTION), memoryview(ABSORPTION),
+                        "bytes", None, b"", b"x" * 961, False, 1):
+            with self.subTest(source_type=type(invalid)):
+                with self.assertRaisesRegex(SourceCertificateError,
+                                            "bounded nonempty bytes"):
+                    validate_x64_certificate(valid, invalid, guest_pc)
+        for invalid in (float(guest_pc), True, False, str(guest_pc), None,
+                        -1, (1 << 64) - 2, 1 << 64):
+            with self.subTest(guest_pc=invalid):
+                with self.assertRaisesRegex(SourceCertificateError,
+                                            "64-bit range"):
+                    validate_x64_certificate(valid, ABSORPTION, invalid)
+        self.assertEqual(
+            validate_x64_certificate(valid, ABSORPTION, guest_pc), valid)
+
     def test_next_pc_must_remain_representable(self):
         maximum = (1 << 64) - 1
         last_valid_pc = maximum - len(ABSORPTION)
