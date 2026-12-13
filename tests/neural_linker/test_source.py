@@ -170,6 +170,40 @@ class SourceBoundaryTests(unittest.TestCase):
         for size in (1, 960):
             self.assertEqual(validate_x64_deferred(raw, size), raw)
 
+    def test_direct_certificate_digests_require_exact_strings(self):
+        class Plain(str):
+            pass
+
+        class Lying(str):
+            def __eq__(self, other):
+                return False
+
+            def __ne__(self, other):
+                return False
+
+        class Throwing(str):
+            def __eq__(self, other):
+                raise AssertionError("digest equality hook invoked")
+
+            def __ne__(self, other):
+                raise AssertionError("digest equality hook invoked")
+
+        guest_pc = 0x1000
+        valid = probe_x64_source(ABSORPTION, guest_pc, CERTIFIER)
+        for field, diagnostic in (
+                ("source_sha256", "digest mismatch"),
+                ("usir_sha256", "USIR digest is invalid")):
+            good = valid["certificate"][field]
+            for invalid in (Plain(good), Lying("0" * 64), Throwing(good),
+                            None, 0, "", "z" * 64, "0" * 64):
+                with self.subTest(field=field, invalid_type=type(invalid)):
+                    changed = deepcopy(valid)
+                    changed["certificate"][field] = invalid
+                    with self.assertRaisesRegex(SourceCertificateError, diagnostic):
+                        validate_x64_certificate(changed, ABSORPTION, guest_pc)
+        self.assertEqual(
+            validate_x64_certificate(valid, ABSORPTION, guest_pc), valid)
+
     def test_next_pc_must_remain_representable(self):
         maximum = (1 << 64) - 1
         last_valid_pc = maximum - len(ABSORPTION)
