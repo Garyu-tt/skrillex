@@ -14,7 +14,8 @@ class NativeReplayPublicationTests(unittest.TestCase):
         # Only the compiler, emulator and qualified digest oracle are stubbed.
         # All filesystem operations, size validation and shell control flow are real.
         for case in ("fresh", "existing", "dangling", "race-file", "race-dir",
-                     "race-symlink-dir", "race-dangling"):
+                     "race-symlink-dir", "race-dangling",
+                     "hash-failure-kernel", "hash-failure-initramfs", "hash-failure-report"):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 dest = root / "output report"
@@ -37,6 +38,9 @@ initramfs) hash=1d4f46893301bd15c214524dab0e44c33d79cf549bc0bb14711ab2224b548d40
 *) hash=464171e68d8448b8ce83a977a40541b572dae334b0a43f05610e67cfa05815b2;;
 esac
 printf '%s  %s\\n' "$hash" "$1"
+case "$CASE:${1##*/}" in
+hash-failure-kernel:kernel|hash-failure-initramfs:initramfs|hash-failure-report:report.bin) exit 1;;
+esac
 ''')
                 emulator = root / "emulator"
                 emulator.write_text('''#!/bin/sh
@@ -65,6 +69,9 @@ esac
                 else:
                     self.assertNotEqual(result.returncode, 0, result.stdout)
                     self.assertNotIn(b"PASS:", result.stdout)
+                if case.startswith("hash-failure-"):
+                    self.assertEqual(result.returncode, 3, result.stderr)
+                    self.assertFalse(dest.exists())
                 if case in ("existing", "race-file"):
                     self.assertEqual(dest.read_bytes(), b"original")
                 if case in ("dangling", "race-dangling"):
