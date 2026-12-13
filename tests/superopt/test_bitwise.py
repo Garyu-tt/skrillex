@@ -179,6 +179,42 @@ class BitwiseTests(unittest.TestCase):
             with self.subTest(graph=bad), self.assertRaises(RewriteError):
                 parse_graph(bad)
 
+    def test_json_integer_conversion_is_bounded(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "number.json"
+            for digits in (21, 5000):
+                for sign in ("", "-"):
+                    token = sign + "9" * digits
+                    for document in (token, '[' + token + ']', '{"output":' + token + '}'):
+                        with self.subTest(digits=digits, sign=sign, prefix=document[0]):
+                            path.write_text(document, encoding="utf-8")
+                            with self.assertRaisesRegex(RewriteError, "JSON integer exceeds 20 decimal digits"):
+                                read_json(path)
+            for token, expected in (("0", 0), ("-0", 0), ("255", 255),
+                                    ("18446744073709551615", (1 << 64) - 1),
+                                    ("-18446744073709551615", -((1 << 64) - 1))):
+                with self.subTest(token=token):
+                    path.write_text('{"output":' + token + '}', encoding="utf-8")
+                    self.assertEqual(read_json(path), {"output": expected})
+            path.write_text('{"text":"' + '9' * 5000 + '"}', encoding="utf-8")
+            self.assertEqual(read_json(path), {"text": "9" * 5000})
+
+    def test_json_rejects_floating_point_tokens(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "float.json"
+            for token in ("0.0", "-0.0", "1.5", "1e0", "1E+1",
+                          "1e9999", "-1e9999", "1e-9999", "0." + "9" * 5000):
+                for document in (token, "[" + token + "]", '{"output":' + token + '}'):
+                    with self.subTest(token=token[:30], prefix=document[0]):
+                        path.write_text(document, encoding="utf-8")
+                        with self.assertRaisesRegex(
+                                RewriteError, "floating-point JSON numbers"):
+                            read_json(path)
+            path.write_text('{"output":0,"text":"1e9999","nested":[1,-1,null]}',
+                            encoding="utf-8")
+            self.assertEqual(read_json(path), {
+                "output": 0, "text": "1e9999", "nested": [1, -1, None]})
+
     def test_cli_malformed_and_verified(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "graph.json"
