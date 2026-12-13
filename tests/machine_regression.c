@@ -198,6 +198,56 @@ static void mmio_dispatch(void) {
     assert(device.reads == 2 && device.writes == 2 && device.registers[1] == 0);
 }
 
+static void mmio_top_of_address_space(void) {
+    SkrMachine machine = {0};
+    TestDevice device = {{0}, 0, 0};
+    uint8_t low[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+    const uint8_t low_before[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+    const uint8_t payload[8] = {0xa1, 0xb2, 0xc3, 0xd4, 0xe5, 0xf6, 0x17, 0x28};
+    const uint64_t base = UINT64_MAX - 7;
+    const unsigned rw = SKR_MACHINE_READ | SKR_MACHINE_WRITE;
+    assert(skr_machine_map_ram(&machine, 0, low, sizeof low, rw) == SKR_MACHINE_OK);
+    assert(skr_machine_map_mmio(&machine, base, 8, rw, &device,
+                                device_read, device_write) == SKR_MACHINE_OK);
+    for (unsigned width = 1; width <= 8; width *= 2) {
+        const uint64_t valid = UINT64_MAX - (width - 1);
+        unsigned reads = device.reads, writes = device.writes;
+        uint8_t before[8];
+        memcpy(before, device.registers, sizeof before);
+        const uint64_t pattern = UINT64_C(0x8877665544332211);
+        uint64_t expected = 0, value = 0;
+        for (unsigned i = 0; i < width; ++i) {
+            const uint8_t byte = (uint8_t)(pattern >> (8 * i));
+            before[8 - width + i] = byte;
+            expected |= (uint64_t)byte << (8 * i);
+        }
+        assert(skr_machine_write_le(&machine, valid, width, pattern) == SKR_MACHINE_OK);
+        assert(skr_machine_read_le(&machine, valid, width, &value) == SKR_MACHINE_OK);
+        assert(value == expected);
+        assert(device.reads == ++reads && device.writes == ++writes);
+        assert(!memcmp(device.registers, before, sizeof before));
+        for (unsigned tail = 1; tail < width; ++tail) {
+            const uint64_t overflowing = UINT64_MAX - (tail - 1);
+            uint8_t output[8];
+            memcpy(output, payload, sizeof output);
+            value = pattern;
+            assert(skr_machine_read_le(&machine, overflowing, width, &value) == SKR_MACHINE_RANGE);
+            assert(value == pattern);
+            assert(skr_machine_write_le(&machine, overflowing, width, 0) == SKR_MACHINE_RANGE);
+            assert(skr_machine_read(&machine, overflowing, output, width) == SKR_MACHINE_RANGE);
+            assert(!memcmp(output, payload, sizeof output));
+            assert(skr_machine_write(&machine, overflowing, payload, width) == SKR_MACHINE_RANGE);
+            assert(device.reads == reads && device.writes == writes);
+            assert(!memcmp(device.registers, before, sizeof before));
+            assert(!memcmp(low, low_before, sizeof low));
+        }
+        assert(skr_machine_map_mmio(&machine, UINT64_MAX, 2, rw, &device,
+                                    device_read, device_write) == SKR_MACHINE_RANGE);
+        assert(machine.region_count == 2);
+        assert(!memcmp(low, low_before, sizeof low));
+    }
+}
+
 static void bounded_map(void) {
     SkrMachine machine = {0};
     uint8_t ram[SKR_MACHINE_MAX_REGIONS] = {0};
@@ -230,6 +280,7 @@ int main(void) {
     ram_permissions();
     full_width_physical_addresses();
     mmio_dispatch();
+    mmio_top_of_address_space();
     bounded_map();
     puts("Machine RAM, MMIO, permissions and physical bounds: PASS");
     return 0;
