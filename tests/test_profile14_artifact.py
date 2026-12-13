@@ -415,5 +415,35 @@ class Profile14CompressionTests(unittest.TestCase):
                                 self.assertNotIn("Traceback", result.stderr)
 
 
+    def test_compiler_nul_cannot_come_from_build_shell(self):
+        # The producer captures gcc --version in a shell variable: it cannot
+        # contain NUL. Preserve legitimate non-ASCII compiler identification.
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            original, names = fixture(method)
+            with zipfile.ZipFile(io.BytesIO(original)) as archive:
+                members = {name: archive.read(name) for name in names}
+            for value in (b"fixture", "GCC équipe".encode(), b"\0fixture", b"fix\0ture", b"fixture\0", b"\0"):
+                with self.subTest(method=method, value=value):
+                    payloads = dict(members)
+                    payloads["BUILD_INFO.txt"] = members["BUILD_INFO.txt"].replace(b"compiler=fixture", b"compiler=" + value)
+                    payloads["SHA256SUMS.artifact"] = "".join(
+                        f"{digest(payloads[name])}  {name}\n" for name in names
+                        if name != "SHA256SUMS.artifact").encode("ascii")
+                    stream = io.BytesIO()
+                    with zipfile.ZipFile(stream, "w", compression=method) as archive:
+                        for name, data in payloads.items():
+                            archive.writestr(name, data)
+                    result = self.run_cli(stream.getvalue())
+                    if b"\0" in value:
+                        self.assertEqual(result.returncode, 2, result.stderr)
+                        self.assertEqual(result.stdout, "")
+                        self.assertIn("invalid compiler or qualification", result.stderr)
+                        self.assertNotIn("Traceback", result.stderr)
+                    else:
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(result.stderr, "")
+                        self.assertIn("pinned_kernel_replay=not-run-kernel-unavailable", result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
