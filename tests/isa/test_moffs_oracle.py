@@ -105,3 +105,26 @@ class MoffsOracleTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "incorrect moffs data operands"):
                             verify(catalog)
                         run.assert_not_called()
+
+
+    def test_moffs_catalog_order_and_unrelated_forms_preserve_byte_oracle(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from itertools import permutations
+
+        for order in permutations(range(4)):
+            with self.subTest(order=order):
+                catalog = forms()
+                # An opcode byte in a different map is not a moffs offset.
+                # Non-moffs forms must not participate in the four-form oracle.
+                unrelated = {"id": "fixture-push-fs", "iclass": "PUSH", "patterns": [{
+                    "literal_bytes": ["0x0f", "0xa0"], "explicit_immediate_reads": [],
+                    "tokens": ["0x0f", "0xa0"], "moffs_bits_by_address_size": None,
+                }]}
+                ordered = [catalog[i] for i in order]
+                ordered.insert(2, unrelated)
+                output = StringIO()
+                with redirect_stdout(output):
+                    verify(ordered)
+                self.assertEqual(output.getvalue().strip(),
+                                 "40 assembler comparisons across 4 MOV moffs forms")
