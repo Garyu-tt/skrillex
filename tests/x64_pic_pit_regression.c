@@ -323,8 +323,60 @@ static void test_pit_channel2_atomic_rejections(void) {
     assert(pit.channel2.write_phase == 1 && pit.channel2.null_count);
 }
 
+/* Exercise every rotated master priority and every ordered pair of real
+ * master inputs, including a second edge on the currently serviced input. */
+static void test_rotated_master_preemption(void) {
+    for (unsigned lowest = 0; lowest < 8; ++lowest) {
+        unsigned order[8];
+        for (unsigned i = 0; i < 8; ++i) order[i] = (lowest + 1u + i) % 8u;
+        for (unsigned a = 0; a < 8; ++a) {
+            if (order[a] == 2) continue; /* Internal cascade, not a line. */
+            for (unsigned p = 0; p < 8; ++p) {
+                if (order[p] == 2) continue;
+                SkrX64Pic8259 pic;
+                program_pic(&pic);
+                pic_write(&pic, SKR_X64_PIC8259_MASTER_DATA, 0x04);
+                pic_write(&pic, SKR_X64_PIC8259_SLAVE_DATA, 0xff);
+                pic_write(&pic, SKR_X64_PIC8259_MASTER_COMMAND, (uint8_t)(0xc0u | lowest));
+                pulse(&pic, order[a]);
+                uint8_t vector = 0xa5;
+                assert(skr_x64_pic8259_peek(&pic, &vector) && vector == 0x20u + order[a]);
+                assert(skr_x64_pic8259_accept(&pic, vector));
+                pulse(&pic, order[p]);
+                vector = 0xa5;
+                const unsigned preempts = p < a;
+                if (preempts) {
+                    assert(skr_x64_pic8259_peek(&pic, &vector) && vector == 0x20u + order[p]);
+                    assert(skr_x64_pic8259_accept(&pic, vector));
+                    assert(pic.master.isr == ((1u << order[a]) | (1u << order[p])));
+                    pic_write(&pic, SKR_X64_PIC8259_MASTER_COMMAND, 0x20); /* Highest ISR first. */
+                    assert(pic.master.isr == (1u << order[a]));
+                } else {
+                    assert(!skr_x64_pic8259_peek(&pic, &vector) && vector == 0xa5);
+                    assert(!skr_x64_pic8259_accept(&pic, 0x20u + order[p]));
+                    assert(pic.master.isr == (1u << order[a]));
+                    assert(pic.master.irr == (1u << order[p]));
+                    assert(pic.accepted == 1);
+                }
+                pic_write(&pic, SKR_X64_PIC8259_MASTER_COMMAND, 0x20);
+                assert(!pic.master.isr && pic.master.lowest_priority == lowest);
+                if (!preempts) {
+                    assert(skr_x64_pic8259_peek(&pic, &vector) && vector == 0x20u + order[p]);
+                    assert(skr_x64_pic8259_accept(&pic, vector));
+                    pic_write(&pic, SKR_X64_PIC8259_MASTER_COMMAND, 0x20);
+                }
+                vector = 0xa5;
+                assert(!skr_x64_pic8259_peek(&pic, &vector) && vector == 0xa5);
+                assert(!pic.master.isr && !pic.master.irr && pic.accepted == 2);
+                assert(!pic.slave.isr && !pic.slave.irr);
+            }
+        }
+    }
+}
+
 int main(void) {
     test_transactional_master();
+    test_rotated_master_preemption();
     test_priority_and_cascade();
     test_level_and_rejections();
     test_pit_channel0();
