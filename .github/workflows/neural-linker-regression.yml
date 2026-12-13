@@ -8,6 +8,14 @@ on:
       - 'tools/superopt/**'
       - 'tests/neural_linker/**'
       - 'models/neural_linker/**'
+      - 'tests/neural_linker_native.c'
+      - 'source/neural_linker.c'
+      - 'source/usir.c'
+      - 'source/x64_lift.c'
+      - 'source/x64_lift_internal.h'
+      - 'source/aarch64_emit.c'
+      - 'source/native_code.c'
+      - 'include/skrillex/**'
 permissions:
   contents: read
 jobs:
@@ -22,3 +30,27 @@ jobs:
         run: make PYTHON=python3 check-neural-linker
       - name: Repeat Python regressions with optimization
         run: python3 -O -B -m unittest discover -s tests/neural_linker -p 'test_*.py'
+  neural-linker-c-parity:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build and execute the generated recipe regression
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$EXPECTED_ARCH"
+          make PYTHON=python3 BUILD_DIR=build/neural-ci build/neural-ci/neural-linker-native
+          build/neural-ci/neural-linker-native
