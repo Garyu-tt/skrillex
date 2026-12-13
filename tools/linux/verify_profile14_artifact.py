@@ -262,6 +262,8 @@ def verify(path, archive_sha, source, run, attempt):
                 require(item.compress_type in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED,
                                                zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA),
                         "unsupported ZIP compression method")
+                # No password is accepted; patched data and strong encryption are unsupported.
+                require(not (item.flag_bits & 0x61), "unsupported ZIP member flags")
                 # STORED members are uncompressed; zipfile can truncate reads to file_size.
                 require(item.compress_type != zipfile.ZIP_STORED or item.compress_size == item.file_size,
                         "ZIP STORED size mismatch")
