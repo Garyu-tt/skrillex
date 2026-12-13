@@ -58,6 +58,34 @@ static inline int skr_x64_fixed_cache_match(const SkrX64FixedCacheEntry *entry,
           entry->lift.instruction_count < entry->limit)) &&
         entry->system == system && !memcmp(entry->bytes, bytes, available);
 }
+#ifdef SKR_X64_FIXED_CACHE_2WAY
+enum { SKR_X64_FIXED_CACHE_SETS = SKR_X64_FIXED_CACHE_SLOTS / 2 };
+_Static_assert(SKR_X64_FIXED_CACHE_SLOTS % 2 == 0, "two-way geometry");
+static inline SkrX64FixedCacheEntry *skr_x64_fixed_cache_select(
+    SkrX64FixedCacheEntry *slots, const uint8_t *victim,
+    uint64_t pc, const uint8_t *bytes, size_t available, size_t limit,
+    int system, int *hit)
+{
+    size_t set = skr_x64_fixed_cache_index(pc) % SKR_X64_FIXED_CACHE_SETS;
+    SkrX64FixedCacheEntry *pair = slots + 2 * set;
+    for (unsigned way = 0; way < 2; ++way) {
+        if (skr_x64_fixed_cache_match(pair + way, pc, bytes, available, limit, system)) {
+            *hit = 1;
+            return pair + way;
+        }
+    }
+    *hit = 0;
+    if (!pair[0].code_size) return pair;
+    if (!pair[1].code_size) return pair + 1;
+    return pair + (victim[set] & 1u);
+}
+static inline void skr_x64_fixed_cache_touch(
+    SkrX64FixedCacheEntry *slots, uint8_t *victim, SkrX64FixedCacheEntry *entry)
+{
+    size_t index = (size_t)(entry - slots);
+    victim[index / 2] = (uint8_t)((index & 1u) ^ 1u);
+}
+#endif
 static inline void skr_x64_fixed_cache_publish(SkrX64FixedCacheEntry *entry,
     uint64_t pc, const uint8_t *bytes, size_t available, size_t limit,
     int system, const SkrX64LiftResult *lift, size_t code_size)
