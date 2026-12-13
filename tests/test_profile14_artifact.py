@@ -258,5 +258,37 @@ class Profile14CompressionTests(unittest.TestCase):
                         self.assertNotIn("Traceback", result.stderr)
 
 
+    def test_reject_volume_label_members(self):
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            original, names = fixture(method)
+            with zipfile.ZipFile(io.BytesIO(original)) as archive:
+                members = {name: archive.read(name) for name in names}
+            for target in names:
+                for attrs in (0x20, 0x28):  # ordinary archive vs. archive + volume label
+                    with self.subTest(method=method, target=target, attrs=attrs):
+                        stream = io.BytesIO()
+                        with zipfile.ZipFile(stream, "w") as archive:
+                            for name, data in members.items():
+                                info = zipfile.ZipInfo(name)
+                                info.compress_type = method
+                                if name == target:
+                                    info.create_system = 0
+                                    info.external_attr = attrs
+                                archive.writestr(info, data)
+                        raw = stream.getvalue()
+                        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                            self.assertEqual(archive.getinfo(target).external_attr, attrs)
+                            self.assertEqual(archive.read(target), members[target])
+                        result = self.run_cli(raw)
+                        if attrs & 8:
+                            self.assertEqual(result.returncode, 2, result.stdout)
+                            self.assertEqual(result.stdout, "")
+                            self.assertIn("nonregular ZIP member", result.stderr)
+                            self.assertNotIn("Traceback", result.stderr)
+                        else:
+                            self.assertEqual(result.returncode, 0, result.stderr)
+                            self.assertEqual(result.stderr, "")
+
+
 if __name__ == "__main__":
     unittest.main()
