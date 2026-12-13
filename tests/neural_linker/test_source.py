@@ -170,6 +170,37 @@ class SourceBoundaryTests(unittest.TestCase):
         for size in (1, 960):
             self.assertEqual(validate_x64_deferred(raw, size), raw)
 
+    def test_direct_deferred_numeric_fields_are_bounded(self):
+        class IntSubclass(int):
+            def __ge__(self, other):
+                raise AssertionError("deferred field comparison invoked")
+
+        raw = {"format": "skrillex.x64-neural-source-certificate.v1",
+               "status": "deferred", "reason": "partial-input",
+               "lift_status": "unsupported", "lift_end": 0,
+               "bytes_consumed": 0, "needs_more": 0, "stop_offset": 0,
+               "failing_usir_instruction": None}
+        # Byte offsets are bounded by input size, not by the USIR index limit.
+        for source_size in (1, 17, 960):
+            for field, maximum in (("lift_end", 255),
+                                   ("bytes_consumed", source_size),
+                                   ("needs_more", 1),
+                                   ("stop_offset", source_size),
+                                   ("failing_usir_instruction", 4095)):
+                invalid = [False, True, -1, maximum + 1, 0.0, "0",
+                           IntSubclass(0), 1 << 64]
+                if field != "failing_usir_instruction":
+                    invalid.append(None)
+                for value in invalid:
+                    with self.subTest(size=source_size, field=field, value=value):
+                        with self.assertRaisesRegex(SourceCertificateError, field):
+                            validate_x64_deferred({**raw, field: value}, source_size)
+                for value in (0, maximum):
+                    with self.subTest(size=source_size, field=field, valid=value):
+                        changed = {**raw, field: value}
+                        self.assertEqual(validate_x64_deferred(changed, source_size), changed)
+            self.assertEqual(validate_x64_deferred(raw, source_size), raw)
+
     def test_next_pc_must_remain_representable(self):
         maximum = (1 << 64) - 1
         last_valid_pc = maximum - len(ABSORPTION)
