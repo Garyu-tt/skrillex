@@ -196,11 +196,19 @@ def _atomic_text(path: Path, text: str) -> None:
             temporary.unlink(missing_ok=True)
 
 
+def _resolve_export_path(path: Path) -> Path:
+    try:
+        return path.resolve()
+    except RuntimeError as error:
+        # Python <=3.12 raises RuntimeError for symlink loops.
+        raise LinkerError("cannot resolve generated C output or input path") from error
+
+
 def _reject_input_alias(output: Path, *inputs: Path) -> None:
     """Keep generated output separate from authoritative input files."""
-    resolved = output.resolve()
+    resolved = _resolve_export_path(output)
     for source in inputs:
-        if resolved == source.resolve():
+        if resolved == _resolve_export_path(source):
             raise LinkerError("generated C output aliases an input file")
         try:
             if output.samefile(source):
@@ -211,8 +219,10 @@ def _reject_input_alias(output: Path, *inputs: Path) -> None:
 
 def _reject_checkpoint_output(output: Path, directory: Path) -> None:
     """Do not create or replace paths in the knowledge recovery namespace."""
-    roots = (directory.resolve(), directory.parent.resolve() / directory.name)
-    targets = (output.resolve(), output.parent.resolve() / output.name)
+    roots = (_resolve_export_path(directory),
+             _resolve_export_path(directory.parent) / directory.name)
+    targets = (_resolve_export_path(output),
+               _resolve_export_path(output.parent) / output.name)
     if any(target.is_relative_to(root) for root in roots for target in targets):
         raise LinkerError("generated C output targets the knowledge checkpoint directory")
 
