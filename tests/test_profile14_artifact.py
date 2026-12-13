@@ -60,6 +60,35 @@ class Profile14CompressionTests(unittest.TestCase):
                 self.assertIn("pinned_kernel_replay=not-run-kernel-unavailable", result.stdout)
                 self.assertEqual(result.stderr, "")
 
+    @unittest.skipUnless(importlib.util.find_spec("bz2") is not None
+                         and importlib.util.find_spec("lzma") is not None,
+                         "BZIP2 or LZMA unavailable")
+    def test_valid_mixed_compression_methods(self):
+        original, names = fixture(zipfile.ZIP_STORED)
+        with zipfile.ZipFile(io.BytesIO(original)) as archive:
+            payloads = [archive.read(name) for name in names]
+        methods = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED,
+                   zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA)
+        # Rotate the method assignment so each member uses every allowed
+        # method once, including the three manifest and receipt members.
+        for rotation in range(len(methods)):
+            with self.subTest(rotation=rotation):
+                stream = io.BytesIO()
+                assigned = [methods[(index + rotation) % len(methods)]
+                            for index in range(len(names))]
+                with zipfile.ZipFile(stream, "w") as archive:
+                    for name, payload, method in zip(names, payloads, assigned):
+                        archive.writestr(name, payload, compress_type=method)
+                raw = stream.getvalue()
+                with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                    self.assertEqual([item.compress_type for item in archive.infolist()],
+                                     assigned)
+                    self.assertEqual([archive.read(name) for name in names], payloads)
+                result = self.run_cli(raw)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("pinned_kernel_replay=not-run-kernel-unavailable", result.stdout)
+                self.assertEqual(result.stderr, "")
+
     @unittest.skipUnless(importlib.util.find_spec("lzma") is not None, "LZMA unavailable")
     def test_corrupt_lzma_properties(self):
         from lzma import LZMAError
