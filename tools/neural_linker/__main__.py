@@ -204,6 +204,12 @@ def _export_c(args: argparse.Namespace) -> dict:
         raise LinkerError("knowledge store has no verified entry for this task") from error
     graph = verify_knowledge_entry(task, entry)
     output = Path(args.out)
+    # Publishing a header must never replace either validated input.
+    resolved_output = output.resolve()
+    for source in (Path(args.store), Path(args.task)):
+        if (resolved_output == source.resolve() or
+                (output.exists() and output.samefile(source))):
+            raise LinkerError("generated C output aliases a Neural Linker input")
     _atomic_text(output, _header_text(store, task, graph))
     return {
         "task_id": task.task_id,
