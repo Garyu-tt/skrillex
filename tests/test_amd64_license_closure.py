@@ -202,5 +202,41 @@ class RepositorySelectorTests(unittest.TestCase):
             self.assertEqual(inventory(foreign_index), expected)
 
 
+class MakeDependencyEscapingTests(unittest.TestCase):
+    def test_compiler_make_escapes_preserve_exact_tracked_header_names(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+            for name in ("source", "include", "tools"):
+                (root / name).mkdir()
+            script = root / "tools/amd64_license_closure.py"
+            shutil.copyfile(AUDIT, script)
+            (root / "Makefile").write_text("X64_TEST = source/x64_run.c\n", encoding="utf-8")
+            names = ["quote'one.h", "dollar$.h", "hash#.h", "space x.h",
+                     "unicode-é.h", "back\\slash.h", "back\\ space.h"]
+            source = root / "source/x64_run.c"
+            source.write_text("".join(f'#include "{name}"\n' for name in names), encoding="utf-8")
+            for name in names:
+                (root / "include" / name).write_text("// " + name + "\n", encoding="utf-8")
+            # A tracked decoy is not evidence of the actual compiler dependency.
+            (root / "include/dollar$$.h").write_text("// decoy\n", encoding="utf-8")
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, env=env)
+            git("init", "-q")
+            git("config", "user.name", "Fixture")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "commit.gpgsign", "false")
+            git("add", "--", "Makefile", "source", "include")
+            git("commit", "-qm", "fixture")
+            result = subprocess.run([sys.executable, str(script)], cwd=root, env=env,
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            records = {f["path"]: f for f in json.loads(result.stdout)["files"]}
+            self.assertEqual(set(records), {"source/x64_run.c", *("include/" + n for n in names)})
+            for name in names:
+                self.assertEqual(records["include/" + name]["authors"], ["Fixture"])
+
+
 if __name__ == "__main__":
     unittest.main()
