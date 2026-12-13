@@ -166,5 +166,29 @@ class Profile14CompressionTests(unittest.TestCase):
                     self.assertNotIn("Traceback", result.stderr)
 
 
+    def test_reject_conflicting_local_compression_method(self):
+        for method, wrong in ((zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED),
+                              (zipfile.ZIP_DEFLATED, zipfile.ZIP_STORED)):
+            original, names = fixture(method)
+            control = self.run_cli(original)
+            self.assertEqual(control.returncode, 0, control.stderr)
+            with zipfile.ZipFile(io.BytesIO(original)) as archive:
+                members = {name: archive.read(name) for name in names}
+                offsets = {name: archive.getinfo(name).header_offset for name in names}
+            for name in names:
+                with self.subTest(method=method, name=name):
+                    damaged = bytearray(original)
+                    offset = offsets[name]
+                    self.assertEqual(struct.unpack_from("<H", damaged, offset + 8)[0], method)
+                    struct.pack_into("<H", damaged, offset + 8, wrong)
+                    with zipfile.ZipFile(io.BytesIO(damaged)) as archive:
+                        self.assertEqual(archive.read(name), members[name])
+                    result = self.run_cli(damaged)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn("ZIP compression method mismatch", result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

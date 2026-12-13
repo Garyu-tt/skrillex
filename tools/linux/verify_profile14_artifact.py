@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import re
+import struct
 import sys
 import zipfile
 import zlib
@@ -48,6 +49,14 @@ def verify(path, archive_sha, source, run, attempt):
             names = archive.namelist()
             require(len(names) == len(MEMBERS) + 1 and set(names) == set((*MEMBERS, MANIFEST)),
                     "unexpected or duplicate ZIP members")
+            # zipfile uses the central method even when the local header disagrees.
+            for item in archive.infolist():
+                stream.seek(item.header_offset)
+                header = stream.read(30)
+                require(len(header) == 30 and header[:4] == b"PK\x03\x04",
+                        "invalid local ZIP header")
+                require(struct.unpack_from("<H", header, 8)[0] == item.compress_type,
+                        "ZIP compression method mismatch")
             require(archive.getinfo(MEMBERS[0]).file_size == IMAGE_BYTES, "wrong image size")
             for name in (MANIFEST, MEMBERS[3], MEMBERS[4]):
                 require(archive.getinfo(name).file_size <= 4096, "oversized receipt or manifest")
