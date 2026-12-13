@@ -151,7 +151,8 @@ jobs:
           qemu-aarch64 build/aarch64/linux-direct-cache-mmu
           python3 -m unittest tests.test_linux_direct_progress_source \
             tests.test_linux_direct_cache_mmu_source \
-            tests.test_linux_direct_native_runtime_source
+            tests.test_linux_direct_native_runtime_source \
+            tests.test_pinned_initramfs
 
       - name: Run the pinned replay when the exact kernel is provisioned
         shell: bash
@@ -165,7 +166,7 @@ jobs:
             exit 0
           fi
           test "$(sha256sum "$PINNED_KERNEL" | awk '{print $1}')" = "$expected"
-          python3 tools/linux/make_smoke_initramfs.py build/linux-smoke-initramfs.cpio
+          python3 tools/linux/make_smoke_initramfs.py build/linux-smoke-initramfs.cpio --pinned-profile14
           test "$(sha256sum build/linux-smoke-initramfs.cpio | awk '{print $1}')" = \
             1d4f46893301bd15c214524dab0e44c33d79cf549bc0bb14711ab2224b548d40
           make -j2 build/linux-direct-elf4 build/aarch64/linux-direct-elf4 \
@@ -184,6 +185,9 @@ jobs:
           cmp build/linux-direct-host-report.bin build/linux-direct-progress-aarch64-report.bin
           test "$(sha256sum build/linux-direct-host-report.bin | awk '{print $1}')" = \
             b79d00cf54e0c33199fae9585de0c711af7f41ddc08dafcc931a8fe61b23e64f
+          sh tests/check_linux_direct_native_replay.sh \
+            "$PINNED_KERNEL" build/linux-smoke-initramfs.cpio \
+            build/linux-direct-native-pinned-report.bin
 
       - name: Upload the opaque runtime for inspection
         uses: actions/upload-artifact@v4

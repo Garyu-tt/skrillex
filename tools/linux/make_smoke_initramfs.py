@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Generate a small x86-64 Linux initramfs that proves /init ran."""
 import argparse
+import base64
+import hashlib
 import gzip
 import io
 from pathlib import Path
@@ -37,28 +39,58 @@ def newc_entry(name, ino, mode, data=b"", nlink=1, rmajor=0, rminor=0):
     return pad4(header + name) + pad4(data)
 
 
-def make_initramfs(init):
-    archive = b"".join((
+def make_archive(init):
+    return b"".join((
         newc_entry("dev", 1, 0o40755, nlink=2),
         newc_entry("dev/console", 2, 0o20600, rmajor=5, rminor=1),
         newc_entry("init", 3, 0o100755, init),
         newc_entry("TRAILER!!!", 0, 0),
     ))
+
+
+def make_initramfs(init):
+    archive = make_archive(init)
     compressed = io.BytesIO()
     with gzip.GzipFile(filename="", fileobj=compressed, mode="wb", mtime=0) as stream:
         stream.write(archive)
     return compressed.getvalue()
 
 
+# The Profile14/15 wire contract pins compressed bytes, not just CPIO contents.
+# gzip with mtime=0 is deterministic only within a compatible deflate implementation.
+# Preserve the previously qualified stream and verify it against the current source.
+PINNED_PROFILE14_SHA256 = "1d4f46893301bd15c214524dab0e44c33d79cf549bc0bb14711ab2224b548d40"
+_PINNED_PROFILE14 = (
+    "H4sIAAAAAAAC/zMwNzA3MDSAADBtYpiaYoAdGBmQB0xgjJTUMgYGBgNkO8FmGhla"
+    "4NJrSKQdpmjqk5Hs1E/OzyvOz0lFt9sYRFjg9i+q3YbGRiS6xSAzL7OEgaHe1ceNi"
+    "ZGRAQaYGOwYwDxGBzDfgQETODBYMMB0gGhWNFlk2giqEEYzCDAMKrAD5K79IMKj1x"
+    "Tktl2CQIKfdYcSmHr9Pdg7yNPHxzUi3tPPMyTe35sLLZ4IAUMy02USjBES5Ojp4x"
+    "qkqKgIcjAA0f1mWBQDAAA="
+)
+
+
+def make_pinned_profile14_initramfs(init):
+    pinned = base64.b64decode(_PINNED_PROFILE14, validate=True)
+    if len(pinned) != 209 or hashlib.sha256(pinned).hexdigest() != PINNED_PROFILE14_SHA256:
+        raise ValueError("Pinned Profile14/15 initramfs identity mismatch")
+    if gzip.decompress(pinned) != make_archive(init):
+        raise ValueError("Pinned Profile14/15 initramfs differs from current CPIO source")
+    return pinned
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--init-elf", type=Path, help="optionally emit the same /init as an ELF file")
+    parser.add_argument("--pinned-profile14", action="store_true",
+                        help="emit the exact qualified Profile14/15 archive")
     args = parser.parse_args()
     if args.init_elf and args.init_elf.resolve() == args.output.resolve():
         parser.error("output and --init-elf must be different files")
     init = make_init()
-    args.output.write_bytes(make_initramfs(init))
+    archive = (make_pinned_profile14_initramfs(init) if args.pinned_profile14
+               else make_initramfs(init))
+    args.output.write_bytes(archive)
     if args.init_elf:
         args.init_elf.write_bytes(init)
 
