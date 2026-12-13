@@ -13,7 +13,7 @@
 #define A57_MIDR_IMPLEMENTER_PART_MASK UINT64_C(0xff00fff0)
 #define A57_MIDR_IMPLEMENTER_PART UINT64_C(0x4100d070)
 #define A57_CPUECTLR_SMPEN (UINT64_C(1) << 6)
-#define A57_EL3_MAIR_NORMAL_WBWA UINT64_C(0xff)
+#define A57_EL3_MAIR_WBWA_NC UINT64_C(0x44ff)
 #define A57_EL3_TCR_39BIT_WBWA UINT64_C(0x80803519)
 #define A57_EL3_SCTLR_MCI UINT64_C(0x30c51835)
 
@@ -128,7 +128,7 @@ SkrLinuxDirectCacheMmuStatus skr_linux_direct_cache_mmu_enable(
         "msr ttbr0_el3, %2\n\t"
         "dsb sy\n\t"
         "isb"
-        :: "r"(A57_EL3_MAIR_NORMAL_WBWA),
+        :: "r"(A57_EL3_MAIR_WBWA_NC),
            "r"(A57_EL3_TCR_39BIT_WBWA), "r"(table_address)
         : "memory");
     __asm__ volatile("msr sctlr_el3, %0\n\tisb"
@@ -143,7 +143,7 @@ SkrLinuxDirectCacheMmuStatus skr_linux_direct_cache_mmu_enable(
     if (readback->sctlr != A57_EL3_SCTLR_MCI ||
         readback->ttbr0 != table_address ||
         readback->tcr != A57_EL3_TCR_39BIT_WBWA ||
-        readback->mair != A57_EL3_MAIR_NORMAL_WBWA)
+        readback->mair != A57_EL3_MAIR_WBWA_NC)
         return SKR_LD_CACHE_MMU_READBACK_FAILED;
     return SKR_LD_CACHE_MMU_OK;
 }

@@ -11,17 +11,22 @@ class LinuxDirectCacheMmuSourceTest(unittest.TestCase):
         self.header = (ROOT / "tools/exoboot/linux_direct_cache_mmu.h").read_text()
         self.cache = (ROOT / "tools/exoboot/linux_direct_cache_mmu.c").read_text()
         self.runtime = (ROOT / "tools/exoboot/linux_direct_runtime.c").read_text()
+        self.entry = (ROOT / "tools/exoboot/linux_direct_runtime.S").read_text()
 
     def test_exact_a57_el3_control_values_and_descriptors(self):
         self.assertIn("UINT64_C(0x80803519)", self.cache)
         self.assertIn("UINT64_C(0x30c51835)", self.cache)
-        self.assertIn("A57_EL3_MAIR_NORMAL_WBWA UINT64_C(0xff)", self.cache)
+        self.assertIn("A57_EL3_MAIR_WBWA_NC UINT64_C(0x44ff)", self.cache)
         self.assertIn("A57_MIDR_IMPLEMENTER_PART_MASK UINT64_C(0xff00fff0)",
                       self.cache)
         self.assertIn("A57_MIDR_IMPLEMENTER_PART UINT64_C(0x4100d070)",
                       self.cache)
         self.assertIn("A57_CPUECTLR_SMPEN (UINT64_C(1) << 6)", self.cache)
         self.assertIn("SKR_LD_CACHE_MMU_BLOCK_DESCRIPTOR UINT64_C(0x741)",
+                      self.header)
+        self.assertIn("SKR_LD_CACHE_MMU_PAGE_DESCRIPTOR_WBWA UINT64_C(0x743)",
+                      self.header)
+        self.assertIn("SKR_LD_CACHE_MMU_PAGE_DESCRIPTOR_NC UINT64_C(0x747)",
                       self.header)
         self.assertIn("SKR_LD_CACHE_MMU_BLOCK_XN (UINT64_C(1) << 54)",
                       self.header)
@@ -49,15 +54,33 @@ class LinuxDirectCacheMmuSourceTest(unittest.TestCase):
         self.assertNotIn("dc cvac", self.cache.lower())
         clean = self.runtime.split("static void clean_data_cache", 1)[1].split(
             "static void publish_report", 1)[0]
-        self.assertIn("if (!data_cache_live)", clean)
-        self.assertLess(clean.index("if (!data_cache_live)"),
-                        clean.index("dc cvac"))
-        main = self.runtime.split("void linux_direct_runtime_main", 1)[1]
-        enable = main.index("skr_linux_direct_cache_mmu_enable")
-        live = main.index("data_cache_live = 1", enable)
-        failed = main.index("SKR_LINUX_DIRECT_PROGRESS_CACHE_MMU_FAILED", live)
-        self.assertLess(enable, live)
-        self.assertLess(live, failed)
+        v3 = clean.split("#ifdef SKR_LINUX_DIRECT_CACHE_MMU", 1)[1].split(
+            "#else", 1)[0]
+        legacy = clean.split("#else", 1)[1].split("#endif", 1)[0]
+        self.assertIn("barrier();", v3)
+        self.assertNotIn("dc cvac", v3)
+        self.assertIn("dc cvac", legacy)
+        terminal = self.entry.split("runtime_terminal_stop:", 1)[1]
+        v3_terminal = terminal.split(
+            "#ifdef SKR_LINUX_DIRECT_CACHE_MMU", 1)[1].split("#else", 1)[0]
+        self.assertNotIn("dc cvac", v3_terminal)
+        self.assertIn("Normal Non-cacheable", v3_terminal)
+
+    def test_mailbox_stop_page_is_the_only_noncached_runtime_page(self):
+        for text in ("uint64_t l3_runtime[SKR_LD_CACHE_MMU_TABLE_ENTRIES]",
+                     "SKR_LD_CACHE_MMU_MAILBOX_OFFSET = 0x1000",
+                     "SKR_LD_CACHE_MMU_PROFILE14_MAILBOX UINT64_C(0xb0201000)",
+                     "SKR_LD_CACHE_MMU_PAGE_DESCRIPTOR_NC",
+                     "SKR_LD_CACHE_MMU_PAGE_DESCRIPTOR_WBWA"):
+            self.assertIn(text, self.header)
+        builder = self.header.split(
+            "static inline int skr_linux_direct_cache_mmu_build", 1)[1]
+        self.assertIn("offsetof(SkrLinuxDirectCacheMmuTables, l3_runtime)",
+                      builder)
+        self.assertIn("page * SKR_LD_CACHE_MMU_PAGE_BYTES ==", builder)
+        self.assertIn("SKR_LD_CACHE_MMU_MAILBOX_OFFSET", builder)
+        self.assertIn("SKR_LD_CACHE_MMU_PAGE_DESCRIPTOR_NC |", builder)
+        self.assertIn("SKR_LD_CACHE_MMU_BLOCK_XN", builder)
 
     def test_v3_is_el3_a57_only_and_records_feature_evidence(self):
         self.assertIn("if (current_el != 12)", self.cache)

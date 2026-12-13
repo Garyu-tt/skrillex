@@ -86,7 +86,7 @@ jobs:
           test "$(stat -c %s "$cache_raw")" -eq 2097152
           cache_sha=$(sha256sum "$cache_raw" | awk '{print $1}')
           test "$cache_sha" = \
-            1647f15be60a54eb9a392e856d7930cf46492598a7cca69767582ea986734cc2
+            fc396a9f7adae01b340dcc32c765ae4bb3ac599532fc4bd2a507ca361226a90e
           test "$cache_sha" != "$standard_sha"
           test "$cache_sha" != "$progress_sha"
           grep -Fx 'variant cache-mmu' \
