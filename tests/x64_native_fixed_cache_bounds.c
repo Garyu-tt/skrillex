@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "skrillex/x64_run.h"
+#include "native_code_fixed_internal.h"
+#include <string.h>
 #include <assert.h>
 #include <stdio.h>
 #include <stdint.h>
@@ -30,5 +32,28 @@ int main(void){
     assert(skr_x64_run_code(code,sizeof code,0x100000,0x100000,8,SKR_X64_RUN_NATIVE,&r)==SKR_X64_RUN_OK);
     assert(r.machine.registers[0]==42 && sync_count==1);
     puts("valid run after all rejections PASS");
+    /* Trusted AArch64 fixture: mov w0,#0; ret. This slot is published
+     * by the ordinary full-sync path before testing a cache hit. */
+    const uint8_t fixture[]={0x00,0x00,0x80,0x52,0xc0,0x03,0x5f,0xd6};
+    memcpy(base,fixture,sizeof fixture);
+    UsirMachine machine={0};
+    SkrNativeCodeResult exec;
+    assert(skr_native_code_execute_machine(base,sizeof fixture,&machine,&exec)==SKR_NATIVE_CODE_OK);
+    assert(exec.executed && sync_count==2);
+    for(unsigned i=0;i<32;++i){
+        assert(skr_native_code_execute_fixed_hit(base,sizeof fixture,0,&machine,&exec)==SKR_NATIVE_CODE_OK);
+        assert(exec.executed && sync_count==2);
+    }
+    assert(skr_native_code_execute_fixed_hit(base,sizeof fixture,1,&machine,&exec)==SKR_NATIVE_CODE_OK);
+    assert(exec.executed && sync_count==3);
+    assert(skr_native_code_execute_fixed_hit(base+1,8,0,&machine,&exec)==SKR_NATIVE_CODE_PROTECTION_FAILED);
+    assert(!exec.executed && sync_count==3);
+    assert(skr_native_code_execute_fixed_hit(base+SKR_NATIVE_CODE_BARE_METAL_BYTES-4,8,0,&machine,&exec)==SKR_NATIVE_CODE_PROTECTION_FAILED);
+    assert(!exec.executed && sync_count==3);
+    assert(skr_native_code_execute_fixed_hit(base,3,0,&machine,&exec)==SKR_NATIVE_CODE_INVALID_ARGUMENT);
+    assert(!exec.executed && sync_count==3);
+    assert(skr_native_code_execute_fixed_hit(base,8,0,NULL,&exec)==SKR_NATIVE_CODE_INVALID_ARGUMENT);
+    assert(!exec.executed && sync_count==3);
+    puts("32 cached hits without sync, simulated PE mismatch forces sync, 4 invalid hit requests refused");
     assert(munmap(base,SKR_NATIVE_CODE_BARE_METAL_BYTES)==0);
 }

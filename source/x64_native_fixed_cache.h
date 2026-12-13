@@ -15,7 +15,7 @@ enum {
 };
 typedef struct SkrX64FixedCacheLease { unsigned busy; } SkrX64FixedCacheLease;
 typedef struct SkrX64FixedCacheEntry {
-    uint64_t pc;
+    uint64_t pc, published_pe;
     size_t available, limit, code_size;
     int system;
     SkrX64LiftResult lift;

@@ -64,7 +64,7 @@ class LinuxDirectNativeRuntimeSourceTest(unittest.TestCase):
         self.assertIn("-DSKR_X64_NATIVE_FIXED_CACHE=1", branch)
         self.assertIn("-mno-outline-atomics", branch)
         self.assertIn("sh tests/check_x64_native_fixed_cache.sh", self.workflow)
-        self.assertIn("e6ea461eec4d78ca1ed28bc595e6c9141cf415bd9a17d95ee44b125865a01bb4", self.workflow)
+        self.assertIn("e47f23bcc3c3bf7f724df0b41cab63b0218596c1a1229289c838bf81d699c4d4", self.workflow)
 
     def test_native_backend_and_mmu_share_exact_arena_geometry(self):
         self.assertIn("SKR_NATIVE_CODE_BARE_METAL_BASE=0xb0400000u",

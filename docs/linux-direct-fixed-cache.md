@@ -10,7 +10,13 @@ executable arena. It requires the borrowed native backend and an exclusive
 atomic lease. No persistent translation state or heap ownership is added.
 Entries match the current fetched executable bytes, guest PC, system
 decode mode and compatible instruction budget. Fresh MMU permission and
-A/D checks and instruction cache synchronization remain mandatory.
+A/D checks remain mandatory. A slot becomes reusable only after a successful
+full D/I-cache synchronization and invocation. On unchanged hits on the
+same PE, the private backend validates the entire code span and issues ISB
+without repeating D/I maintenance. A different PE forces full maintenance.
+The freestanding caller must not migrate during a native invocation or
+modify the arena outside the exclusive lease. The hosted test adapter
+models one PE; the different-PE branch is exercised with a synthetic ID.
 Concurrent native runs fail before touching the arena; reference runs
 remain available. The lease is released on ordinary runner exit, including
 rejections after acquisition. This is not a recovery mechanism for fatal

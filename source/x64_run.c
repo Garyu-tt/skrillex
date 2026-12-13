@@ -98,6 +98,7 @@ _Static_assert((size_t)(SKR_NATIVE_CODE_BARE_METAL_BYTES) >= X64_CODE_CAPACITY,
 #error SKR_X64_NATIVE_FIXED_CACHE requires SKR_X64_NATIVE_BORROWED
 #endif
 #include "x64_native_fixed_cache.h"
+#include "native_code_fixed_internal.h"
 _Static_assert(SKR_NATIVE_CODE_BARE_METAL_BYTES >=
     SKR_X64_FIXED_CACHE_SLOTS * X64_CODE_CAPACITY, "fixed cache arena too small");
 _Static_assert((int)X64_DECODE_WINDOW == (int)SKR_X64_FIXED_CACHE_WINDOW,
@@ -1839,13 +1840,21 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                     status = SKR_X64_RUN_TRANSLATION_FAILED;
                     goto finish;
                 }
-                skr_x64_fixed_cache_publish(be, pc, guest_bytes, available,
-                    limit, space->system != NULL, &lift, emission.code_size);
+                const uint64_t pe = skr_native_code_fixed_pe();
+                result->native_status = skr_native_code_execute_machine(
+                    slot, emission.code_size, &next, &execution);
+                if (result->native_status == SKR_NATIVE_CODE_OK &&
+                    execution.executed && pe == skr_native_code_fixed_pe()) {
+                    skr_x64_fixed_cache_publish(be, pc, guest_bytes, available,
+                        limit, space->system != NULL, &lift, emission.code_size);
+                    be->published_pe = pe;
+                }
+            } else {
+                result->native_status = skr_native_code_execute_fixed_hit(
+                    slot, be->code_size, be->published_pe, &next, &execution);
+                if (result->native_status == SKR_NATIVE_CODE_OK)
+                    ++result->cache_hits;
             }
-            result->native_status = skr_native_code_execute_machine(
-                slot, be->code_size, &next, &execution);
-            if (borrowed_hit && result->native_status == SKR_NATIVE_CODE_OK)
-                ++result->cache_hits;
 #else
             if (skr_aarch64_emit_machine(&program, scratch,
                                          X64_CODE_CAPACITY, &emission) !=

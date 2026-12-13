@@ -142,7 +142,7 @@ jobs:
           sh tools/exoboot/build_linux_direct_runtime.sh build/linux-direct-runtime-native-fixed-cache cache-native-fixed
           test "$(stat -c %s build/linux-direct-runtime-native-fixed-cache/linux-direct-elf4-native-fixed-cache.bin)" -eq 2097152
           test "$(sha256sum build/linux-direct-runtime-native-fixed-cache/linux-direct-elf4-native-fixed-cache.bin | cut -d ' ' -f1)" = \
-            e6ea461eec4d78ca1ed28bc595e6c9141cf415bd9a17d95ee44b125865a01bb4
+            e47f23bcc3c3bf7f724df0b41cab63b0218596c1a1229289c838bf81d699c4d4
 
       - name: Run report, CRC, input ABI and reference-only regressions
         shell: bash
