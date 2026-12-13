@@ -1534,6 +1534,26 @@ class Profile14CompressionTests(unittest.TestCase):
                 self.assertEqual(result.stdout, "")
                 self.assertEqual(result.stderr.strip(),
                                  "Profile 14 artifact refused: ZIP LZMA end marker required")
+                # With EOS present, corrupt properties must fail for a different reason.
+                marked = bytearray(corrupt)
+                struct.pack_into("<H", marked, item.header_offset + 6, item.flag_bits)
+                struct.pack_into("<H", marked, central + 8, item.flag_bits)
+                result = self.run_cli(marked)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("Profile 14 artifact refused:", result.stderr)
+                self.assertNotIn("ZIP LZMA end marker required", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+                # Either one-sided EOS change is a flags mismatch, even with corrupt data.
+                for flag_offset in (item.header_offset + 6, central + 8):
+                    with self.subTest(flag_offset=flag_offset):
+                        mismatch = bytearray(marked)
+                        struct.pack_into("<H", mismatch, flag_offset, item.flag_bits & ~2)
+                        result = self.run_cli(mismatch)
+                        self.assertEqual(result.returncode, 2, result.stderr)
+                        self.assertEqual(result.stdout, "")
+                        self.assertEqual(result.stderr.strip(),
+                                         "Profile 14 artifact refused: ZIP flags mismatch")
                 if item is items[-1]:
                     # A trailing byte used to evade strict validation when bit 1 was cleared.
                     raw = raw[:directory] + b"\0" + raw[directory:]
