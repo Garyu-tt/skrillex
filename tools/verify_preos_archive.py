@@ -182,6 +182,21 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
             flags, method = struct.unpack_from("<HH", archive, offset + 6)
             if flags != item.flag_bits or method != item.compress_type:
                 raise ValueError("inconsistent diagnostic ZIP local header")
+            name_size, extra_size = struct.unpack_from("<HH", archive, offset + 26)
+            cursor = offset + 30 + name_size
+            end = cursor + extra_size
+            if end > len(archive):
+                raise ValueError("invalid diagnostic ZIP local extra field bounds")
+            # The standard reader skips local extras. Require complete TLV
+            # framing without interpreting unknown or repeated field IDs.
+            while cursor < end:
+                if end - cursor < 4:
+                    raise ValueError("invalid diagnostic ZIP local extra field header")
+                size, = struct.unpack_from("<H", archive, cursor + 2)
+                cursor += 4
+                if size > end - cursor:
+                    raise ValueError("invalid diagnostic ZIP local extra field size")
+                cursor += size
         hashes = {}
         for line in bundle.read("SHA256SUMS").decode("ascii").splitlines():
             match = re.fullmatch(r"([0-9a-f]{64})  ([A-Za-z0-9_.-]+)", line)
