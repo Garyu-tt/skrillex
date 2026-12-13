@@ -35,7 +35,18 @@ def inventory():
         path = Path(name)
         if path.is_absolute() or ".." in path.parts:
             raise ValueError("unexpected dependency " + name)
-        run("git", "ls-files", "--error-unmatch", name)
+        # A tracked symlink or a substituted worktree path is not the file
+        # whose bytes and history the inventory claims to describe.
+        if not path.is_file() or any(p.is_symlink() for p in (path, *path.parents)):
+            raise ValueError("non-regular dependency " + name)
+        entries = subprocess.check_output(["git", "--literal-pathspecs", "ls-files",
+                                           "--stage", "-z", "--", path.as_posix()]).split(b"\0")
+        if len(entries) != 2 or entries[1] != b"":
+            raise ValueError("non-regular dependency " + name)
+        metadata, indexed_path = entries[0].split(b"\t", 1)
+        mode, _, stage = metadata.split()
+        if mode not in (b"100644", b"100755") or stage != b"0" or indexed_path != os.fsencode(path.as_posix()):
+            raise ValueError("non-regular dependency " + name)
         data = path.read_bytes()
         lines = data.decode("utf-8", "replace").splitlines()
         # Match actual comment headers rather than source string literals.
@@ -46,6 +57,7 @@ def inventory():
         # Preserve the raw author from each historical commit, not a mutable
         # mailmap alias. Pin output encoding and frame fields with NUL: Unicode
         # line separators are valid in author names and are not record breaks.
+        # Ignore local replace refs so history refers to original Git objects.
         raw_history = subprocess.check_output(["git", "--no-replace-objects", "log", "--follow", "-z",
                                                "--encoding=UTF-8", "--format=%H%x00%an", "--", name])
         fields = raw_history.decode("utf-8").split("\0")
