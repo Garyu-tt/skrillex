@@ -95,12 +95,20 @@ SkrLinuxDirectCacheMmuStatus skr_linux_direct_cache_mmu_enable(
 
     const SkrLinuxDirectCacheMmuSpan spans[] = {
         {(uint64_t)(uintptr_t)runtime, SKR_LINUX_DIRECT_RUNTIME_BYTES, 1},
+#ifdef SKR_LINUX_DIRECT_NATIVE
+        {SKR_LD_CACHE_MMU_PROFILE15_NATIVE_ARENA,
+         SKR_LD_CACHE_MMU_PROFILE15_NATIVE_ARENA_BYTES, 1},
+#endif
         {(uint64_t)(uintptr_t)inputs->kernel, inputs->kernel_size, 0},
         {(uint64_t)(uintptr_t)inputs->initramfs, inputs->initramfs_size, 0},
         {(uint64_t)(uintptr_t)inputs->guest, inputs->guest_size, 0}
     };
     /* Do not install Normal WBWA over a mailbox-supplied MMIO address. */
+#ifdef SKR_LINUX_DIRECT_NATIVE
+    if (!skr_linux_direct_cache_mmu_profile15_layout(
+#else
     if (!skr_linux_direct_cache_mmu_profile14_layout(
+#endif
             spans, sizeof spans / sizeof spans[0]))
         return SKR_LD_CACHE_MMU_INVALID_LAYOUT;
 
@@ -110,7 +118,11 @@ SkrLinuxDirectCacheMmuStatus skr_linux_direct_cache_mmu_enable(
 
     const uint64_t table_address =
         (uint64_t)(uintptr_t)&cache_mmu_tables;
+#ifdef SKR_LINUX_DIRECT_NATIVE
+    if (!skr_linux_direct_cache_mmu_build_profile15(
+#else
     if (!skr_linux_direct_cache_mmu_build(
+#endif
             &cache_mmu_tables, table_address, spans,
             sizeof spans / sizeof spans[0]))
         return SKR_LD_CACHE_MMU_INVALID_LAYOUT;

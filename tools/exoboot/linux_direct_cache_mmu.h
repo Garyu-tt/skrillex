@@ -12,7 +12,9 @@ enum {
     SKR_LD_CACHE_MMU_PAGE_BYTES = 0x1000,
     SKR_LD_CACHE_MMU_BLOCK_BYTES = 0x200000,
     SKR_LD_CACHE_MMU_MAILBOX_OFFSET = 0x1000,
-    SKR_LD_CACHE_MMU_MAX_SPANS = 4
+    SKR_LD_CACHE_MMU_PROFILE14_SPANS = 4,
+    SKR_LD_CACHE_MMU_PROFILE15_SPANS = 5,
+    SKR_LD_CACHE_MMU_MAX_SPANS = SKR_LD_CACHE_MMU_PROFILE14_SPANS
 };
 
 #define SKR_LD_CACHE_MMU_ADDRESS_LIMIT UINT64_C(0x100000000)
@@ -21,6 +23,8 @@ enum {
 #define SKR_LD_CACHE_MMU_PROFILE14_KERNEL UINT64_C(0xb4000000)
 #define SKR_LD_CACHE_MMU_PROFILE14_INITRAMFS UINT64_C(0xb5100000)
 #define SKR_LD_CACHE_MMU_PROFILE14_GUEST UINT64_C(0xe5000000)
+#define SKR_LD_CACHE_MMU_PROFILE15_NATIVE_ARENA UINT64_C(0xb0400000)
+#define SKR_LD_CACHE_MMU_PROFILE15_NATIVE_ARENA_BYTES UINT64_C(0x00800000)
 #define SKR_LD_CACHE_MMU_PROFILE14_KERNEL_BYTES UINT64_C(0x01088200)
 #define SKR_LD_CACHE_MMU_PROFILE14_INITRAMFS_BYTES UINT64_C(209)
 #define SKR_LD_CACHE_MMU_PROFILE14_GUEST_BYTES UINT64_C(0x05000000)
@@ -95,6 +99,19 @@ _Static_assert(SKR_LD_CACHE_MMU_PROFILE14_RUNTIME +
                        SKR_LD_CACHE_MMU_MAILBOX_OFFSET ==
                    SKR_LD_CACHE_MMU_PROFILE14_MAILBOX,
                "profile14 mailbox page address");
+_Static_assert(SKR_LD_CACHE_MMU_PROFILE15_NATIVE_ARENA ==
+                   SKR_LD_CACHE_MMU_PROFILE14_RUNTIME +
+                       SKR_LD_CACHE_MMU_BLOCK_BYTES,
+               "profile15 native arena must follow the runtime block");
+_Static_assert((SKR_LD_CACHE_MMU_PROFILE15_NATIVE_ARENA &
+                    (SKR_LD_CACHE_MMU_BLOCK_BYTES - 1)) == 0 &&
+                   (SKR_LD_CACHE_MMU_PROFILE15_NATIVE_ARENA_BYTES &
+                    (SKR_LD_CACHE_MMU_BLOCK_BYTES - 1)) == 0,
+               "profile15 native arena must use whole EL3 L2 blocks");
+_Static_assert(SKR_LD_CACHE_MMU_PROFILE15_NATIVE_ARENA +
+                       SKR_LD_CACHE_MMU_PROFILE15_NATIVE_ARENA_BYTES <=
+                   SKR_LD_CACHE_MMU_PROFILE14_KERNEL,
+               "profile15 native arena must not overlap the kernel asset");
 
 static inline int skr_linux_direct_cache_mmu_span_valid(
     const SkrLinuxDirectCacheMmuSpan *span) {
@@ -105,7 +122,7 @@ static inline int skr_linux_direct_cache_mmu_span_valid(
 
 static inline int skr_linux_direct_cache_mmu_profile14_layout(
     const SkrLinuxDirectCacheMmuSpan *spans, size_t span_count) {
-    return spans && span_count == 4 &&
+    return spans && span_count == SKR_LD_CACHE_MMU_PROFILE14_SPANS &&
         spans[0].address == SKR_LD_CACHE_MMU_PROFILE14_RUNTIME &&
         spans[0].size == SKR_LD_CACHE_MMU_BLOCK_BYTES &&
         spans[0].executable == 1 &&
@@ -118,6 +135,30 @@ static inline int skr_linux_direct_cache_mmu_profile14_layout(
         spans[3].address == SKR_LD_CACHE_MMU_PROFILE14_GUEST &&
         spans[3].size == SKR_LD_CACHE_MMU_PROFILE14_GUEST_BYTES &&
         spans[3].executable == 0;
+}
+
+/* Profile15 retains every profile14 address and adds the bounded executable
+ * arena used by the freestanding native backend. Keep this as an exact
+ * layout predicate: an arbitrary caller-controlled span must never become
+ * executable merely by setting its executable bit. */
+static inline int skr_linux_direct_cache_mmu_profile15_layout(
+    const SkrLinuxDirectCacheMmuSpan *spans, size_t span_count) {
+    return spans && span_count == SKR_LD_CACHE_MMU_PROFILE15_SPANS &&
+        spans[0].address == SKR_LD_CACHE_MMU_PROFILE14_RUNTIME &&
+        spans[0].size == SKR_LD_CACHE_MMU_BLOCK_BYTES &&
+        spans[0].executable == 1 &&
+        spans[1].address == SKR_LD_CACHE_MMU_PROFILE15_NATIVE_ARENA &&
+        spans[1].size == SKR_LD_CACHE_MMU_PROFILE15_NATIVE_ARENA_BYTES &&
+        spans[1].executable == 1 &&
+        spans[2].address == SKR_LD_CACHE_MMU_PROFILE14_KERNEL &&
+        spans[2].size == SKR_LD_CACHE_MMU_PROFILE14_KERNEL_BYTES &&
+        spans[2].executable == 0 &&
+        spans[3].address == SKR_LD_CACHE_MMU_PROFILE14_INITRAMFS &&
+        spans[3].size == SKR_LD_CACHE_MMU_PROFILE14_INITRAMFS_BYTES &&
+        spans[3].executable == 0 &&
+        spans[4].address == SKR_LD_CACHE_MMU_PROFILE14_GUEST &&
+        spans[4].size == SKR_LD_CACHE_MMU_PROFILE14_GUEST_BYTES &&
+        spans[4].executable == 0;
 }
 
 static inline uint64_t skr_linux_direct_cache_mmu_block_start(
@@ -229,6 +270,41 @@ static inline int skr_linux_direct_cache_mmu_build(
             tables->l1[l1] = l2_address |
                 SKR_LD_CACHE_MMU_TABLE_DESCRIPTOR;
         }
+    }
+    return 1;
+}
+
+static inline int skr_linux_direct_cache_mmu_build_profile15(
+    SkrLinuxDirectCacheMmuTables *tables, uint64_t table_address,
+    const SkrLinuxDirectCacheMmuSpan *spans, size_t span_count) {
+    if (!skr_linux_direct_cache_mmu_profile15_layout(spans, span_count))
+        return 0;
+
+    const SkrLinuxDirectCacheMmuSpan profile14[] = {
+        spans[0], spans[2], spans[3], spans[4]
+    };
+    if (!skr_linux_direct_cache_mmu_build(
+            tables, table_address, profile14,
+            sizeof profile14 / sizeof profile14[0]))
+        return 0;
+
+    const SkrLinuxDirectCacheMmuSpan *arena = &spans[1];
+    const uint64_t end =
+        skr_linux_direct_cache_mmu_block_end(arena);
+    for (uint64_t block = skr_linux_direct_cache_mmu_block_start(arena);
+         block < end; block += SKR_LD_CACHE_MMU_BLOCK_BYTES) {
+        const size_t l1 = (size_t)(block >> 30);
+        const size_t l2 = (size_t)((block >> 21) &
+            (SKR_LD_CACHE_MMU_TABLE_ENTRIES - 1));
+        if (l1 >= SKR_LD_CACHE_MMU_L2_TABLES || tables->l2[l1][l2])
+            return 0;
+        tables->l2[l1][l2] =
+            block | SKR_LD_CACHE_MMU_BLOCK_DESCRIPTOR;
+        const uint64_t l2_address = table_address +
+            offsetof(SkrLinuxDirectCacheMmuTables, l2) +
+            l1 * SKR_LD_CACHE_MMU_TABLE_BYTES;
+        tables->l1[l1] =
+            l2_address | SKR_LD_CACHE_MMU_TABLE_DESCRIPTOR;
     }
     return 1;
 }

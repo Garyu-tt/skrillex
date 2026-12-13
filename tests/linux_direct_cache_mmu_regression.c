@@ -8,6 +8,8 @@
 
 enum {
     RUNTIME_L2 = 385,
+    NATIVE_ARENA_L2_FIRST = 386,
+    NATIVE_ARENA_L2_LAST = 389,
     KERNEL_L2_FIRST = 416,
     KERNEL_L2_LAST = 424,
     GUEST_L2_FIRST = 296,
@@ -24,6 +26,15 @@ static SkrLinuxDirectCacheMmuTables tables;
 
 static SkrLinuxDirectCacheMmuSpan valid_spans[4] = {
     {RUNTIME_ADDRESS, SKR_LINUX_DIRECT_RUNTIME_BYTES, 1},
+    {KERNEL_ADDRESS, UINT64_C(0x01088200), 0},
+    {INITRAMFS_ADDRESS, 209, 0},
+    {GUEST_ADDRESS, SKR_LINUX_DIRECT_GUEST_BYTES, 0}
+};
+
+static SkrLinuxDirectCacheMmuSpan profile15_spans[5] = {
+    {RUNTIME_ADDRESS, SKR_LINUX_DIRECT_RUNTIME_BYTES, 1},
+    {SKR_LD_CACHE_MMU_PROFILE15_NATIVE_ARENA,
+     SKR_LD_CACHE_MMU_PROFILE15_NATIVE_ARENA_BYTES, 1},
     {KERNEL_ADDRESS, UINT64_C(0x01088200), 0},
     {INITRAMFS_ADDRESS, 209, 0},
     {GUEST_ADDRESS, SKR_LINUX_DIRECT_GUEST_BYTES, 0}
@@ -107,6 +118,34 @@ static void verify_exact_profile14_map(void) {
     assert(noncacheable_l3 == 1);
 }
 
+static void verify_exact_profile15_map(void) {
+    assert(skr_linux_direct_cache_mmu_profile15_layout(profile15_spans, 5));
+    /* The legacy builder must refuse every secondary executable mapping. */
+    assert(!skr_linux_direct_cache_mmu_build(
+        &tables, TABLE_ADDRESS, profile15_spans, 5));
+    assert(skr_linux_direct_cache_mmu_build_profile15(
+        &tables, TABLE_ADDRESS, profile15_spans, 5));
+
+    size_t valid_l2 = 0;
+    for (size_t l1 = 0; l1 < SKR_LD_CACHE_MMU_L2_TABLES; ++l1) {
+        for (size_t l2 = 0; l2 < SKR_LD_CACHE_MMU_TABLE_ENTRIES; ++l2) {
+            const uint64_t descriptor = tables.l2[l1][l2];
+            if (descriptor) ++valid_l2;
+            if (l1 == 2 && l2 >= NATIVE_ARENA_L2_FIRST &&
+                l2 <= NATIVE_ARENA_L2_LAST) {
+                const uint64_t address = UINT64_C(0x80000000) +
+                    l2 * SKR_LD_CACHE_MMU_BLOCK_BYTES;
+                assert(descriptor == block_descriptor(address, 1));
+                assert(!(descriptor & SKR_LD_CACHE_MMU_BLOCK_XN));
+            }
+        }
+    }
+    /* Profile14's fifty entries plus four exact native-arena blocks. */
+    assert(valid_l2 == 54);
+    assert(tables.l3_runtime[1] ==
+        page_descriptor(SKR_LD_CACHE_MMU_PROFILE14_MAILBOX, 1, 0));
+}
+
 static void verify_layout_rejections(void) {
     SkrLinuxDirectCacheMmuSpan spans[4];
 
@@ -164,7 +203,26 @@ static void verify_layout_rejections(void) {
     assert(!skr_linux_direct_cache_mmu_build(
         &tables, TABLE_ADDRESS, valid_spans, 0));
     assert(!skr_linux_direct_cache_mmu_build(
-        &tables, TABLE_ADDRESS, valid_spans, 5));
+        &tables, TABLE_ADDRESS, profile15_spans, 5));
+    assert(!skr_linux_direct_cache_mmu_build(
+        &tables, TABLE_ADDRESS, profile15_spans, 6));
+
+    SkrLinuxDirectCacheMmuSpan native_spans[5];
+    memcpy(native_spans, profile15_spans, sizeof native_spans);
+    ++native_spans[1].size;
+    assert(!skr_linux_direct_cache_mmu_profile15_layout(native_spans, 5));
+    assert(!skr_linux_direct_cache_mmu_build_profile15(
+        &tables, TABLE_ADDRESS, native_spans, 5));
+    memcpy(native_spans, profile15_spans, sizeof native_spans);
+    native_spans[1].executable = 0;
+    assert(!skr_linux_direct_cache_mmu_profile15_layout(native_spans, 5));
+    assert(!skr_linux_direct_cache_mmu_build_profile15(
+        &tables, TABLE_ADDRESS, native_spans, 5));
+    memcpy(native_spans, profile15_spans, sizeof native_spans);
+    native_spans[1].address += SKR_LD_CACHE_MMU_BLOCK_BYTES;
+    assert(!skr_linux_direct_cache_mmu_profile15_layout(native_spans, 5));
+    assert(!skr_linux_direct_cache_mmu_build_profile15(
+        &tables, TABLE_ADDRESS, native_spans, 5));
 }
 
 int main(void) {
@@ -177,6 +235,7 @@ int main(void) {
     assert(SKR_LD_CACHE_MMU_PAGE_DESCRIPTOR_NC == UINT64_C(0x747));
     assert(SKR_LD_CACHE_MMU_BLOCK_XN == (UINT64_C(1) << 54));
     verify_exact_profile14_map();
+    verify_exact_profile15_map();
     verify_layout_rejections();
     puts("Linux direct A57 EL3 cache/MMU table builder: PASS");
     return 0;

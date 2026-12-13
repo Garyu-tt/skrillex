@@ -88,10 +88,16 @@ class LinuxDirectCacheMmuSourceTest(unittest.TestCase):
         self.assertIn("id_aa64mmfr0_el1", self.cache)
         self.assertIn("S3_1_C15_C2_1", self.cache)
         self.assertIn("SKR_LD_CACHE_MMU_UNSUPPORTED_GRANULE", self.cache)
-        for address in ("0xb0200000", "0xb4000000", "0xb5100000",
+        for address in ("0xb0200000", "0xb0400000", "0xb4000000", "0xb5100000",
                         "0xe5000000"):
             self.assertIn(address, self.header)
         self.assertIn("skr_linux_direct_cache_mmu_profile14_layout", self.cache)
+        self.assertIn("skr_linux_direct_cache_mmu_profile15_layout", self.header)
+        self.assertIn("skr_linux_direct_cache_mmu_build_profile15", self.header)
+        self.assertIn("#ifdef SKR_LINUX_DIRECT_NATIVE", self.cache)
+        self.assertIn("SKR_LD_CACHE_MMU_PROFILE15_NATIVE_ARENA", self.cache)
+        self.assertIn("skr_linux_direct_cache_mmu_profile15_layout", self.cache)
+        self.assertIn("skr_linux_direct_cache_mmu_build_profile15", self.cache)
         evidence = self.cache.split(
             "void skr_linux_direct_cache_mmu_progress", 1
         )[1].split("skr_linux_direct_cache_mmu_prepare", 1)[0]
