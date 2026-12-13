@@ -103,6 +103,58 @@ class LinuxDirectNativeRuntimeSourceTest(unittest.TestCase):
                                      variant in ("cache-mmu", "cache-native",
                                                  "cache-native-fixed"))
 
+    def test_fixed_cache_ci_rejects_bad_digest_or_receipt(self):
+        step = self.workflow.split(
+            "- name: Qualify opt-in fixed native cache", 1
+        )[1].split("\n      - name:", 1)[0]
+        script = "\n".join(
+            line[10:] for line in step.split("run: |\n", 1)[1].splitlines()
+            if line.startswith("          ")
+        )
+        expected = "e6ea461eec4d78ca1ed28bc595e6c9141cf415bd9a17d95ee44b125865a01bb4"
+        good = f"variant cache-native-fixed\nimage-bytes 2097152\nimage-sha256 {expected}\n"
+        cases = (
+            ("good", 2097152, expected, "0", good, True),
+            ("hash command failed", 2097152, expected, "1", good, False),
+            ("wrong hash", 2097152, "0" * 64, "0", good, False),
+            ("wrong size", 2097151, expected, "0", good, False),
+            ("missing receipt", 2097152, expected, "0", None, False),
+            ("wrong variant", 2097152, expected, "0",
+             good.replace("cache-native-fixed", "cache-native"), False),
+            ("wrong receipt size", 2097152, expected, "0",
+             good.replace("2097152", "2097151"), False),
+            ("wrong receipt hash", 2097152, expected, "0",
+             good.replace(expected, "0" * 64), False),
+        )
+        with tempfile.TemporaryDirectory() as path:
+            root = Path(path)
+            tools = root / "bin"
+            tools.mkdir()
+            for name, source in (
+                ("sh", "#!/bin/sh\nexit 0\n"),
+                ("sha256sum", '#!/bin/sh\nprintf "%s  %s\\n" "$DIGEST" "$1"\nexit "$SHA_STATUS"\n'),
+            ):
+                command = tools / name
+                command.write_text(source)
+                command.chmod(0o700)
+            dest = root / "build/linux-direct-runtime-native-fixed-cache"
+            dest.mkdir(parents=True)
+            raw = dest / "linux-direct-elf4-native-fixed-cache.bin"
+            receipt = dest / "SHA256SUMS.linux-direct-elf4-native-fixed-cache.txt"
+            for name, size, digest, status, content, accepted in cases:
+                with self.subTest(case=name):
+                    raw.write_bytes(bytes(size))
+                    receipt.unlink(missing_ok=True)
+                    if content is not None:
+                        receipt.write_text(content)
+                    env = {**os.environ, "PATH": str(tools) + os.pathsep + os.environ["PATH"],
+                           "DIGEST": digest, "SHA_STATUS": status}
+                    result = subprocess.run(
+                        ["bash", "-e", "-c", script], cwd=root, env=env,
+                        capture_output=True, text=True, check=False,
+                    )
+                    self.assertEqual(result.returncode == 0, accepted, result.stderr)
+
     def test_native_backend_and_mmu_share_exact_arena_geometry(self):
         self.assertIn("SKR_NATIVE_CODE_BARE_METAL_BASE=0xb0400000u",
                       self.script)
