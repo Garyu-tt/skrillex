@@ -124,12 +124,16 @@ def verify(forms):
                 raise ValueError(f".code{mode} {asm}: as produced a symbolic link")
             if not obj.is_file():
                 raise ValueError(f".code{mode} {asm}: as produced no output")
+            if obj.stat().st_nlink != 1:
+                raise ValueError(f".code{mode} {asm}: as produced a hard-linked output")
             subprocess.run(["objcopy", "-O", "binary", "-j", ".text", obj, raw], check=True,
                            timeout=TOOL_TIMEOUT_SECONDS)
             if raw.is_symlink():
                 raise ValueError(f".code{mode} {asm}: objcopy produced a symbolic link")
             if not raw.is_file():
                 raise ValueError(f".code{mode} {asm}: objcopy produced no output")
+            if raw.stat().st_nlink != 1:
+                raise ValueError(f".code{mode} {asm}: objcopy produced a hard-linked output")
             with raw.open("rb") as stream:
                 actual = stream.read(len(expected) + 1)
             if expected != actual:
