@@ -1,5 +1,8 @@
 """Source policy for the isolated profile14 diagnostic runtime."""
 from pathlib import Path
+import os
+import subprocess
+import tempfile
 import unittest
 
 
@@ -51,11 +54,44 @@ class LinuxDirectProgressSourceTest(unittest.TestCase):
         self.assertNotIn("ttbr", runtime.lower())
         self.assertNotIn("mair", runtime.lower())
 
-    def test_standard_build_does_not_define_progress(self):
-        script = (ROOT / "tools/exoboot/build_linux_direct_runtime.sh").read_text()
-        standard = script.split("case \"$variant\" in", 1)[1].split("progress)", 1)[0]
-        self.assertNotIn("SKR_LINUX_DIRECT_PROGRESS", standard)
-        self.assertIn("progress_define=-DSKR_LINUX_DIRECT_PROGRESS=1", script)
+    def test_build_variant_controls_progress_macro(self):
+        script = ROOT / "tools/exoboot/build_linux_direct_runtime.sh"
+        macro = "SKR_LINUX_DIRECT_PROGRESS"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            probe = root / "compiler-probe"
+            probe.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\nexit 73\n')
+            probe.chmod(0o755)
+            for variant in (None, "standard", "progress"):
+                for cppflags, inherited in (
+                    ("", ""),
+                    ("", f"-D{macro}=1"),
+                    (f"-D{macro}=0", ""),
+                    (f"-D{macro}=1", ""),
+                    (f"-U{macro}", f"-D{macro}=1"),
+                ):
+                    with self.subTest(variant=variant, cppflags=cppflags,
+                                      inherited=inherited):
+                        env = dict(os.environ, CC=str(probe), CPPFLAGS=cppflags,
+                                   progress_define=inherited)
+                        cmd = ["sh", str(script), str(root / "out")]
+                        if variant is not None:
+                            cmd.append(variant)
+                        result = subprocess.run(cmd, env=env, text=True,
+                                                capture_output=True, timeout=10)
+                        self.assertEqual(result.returncode, 73, result.stderr)
+                        flags = [arg for arg in result.stdout.splitlines()
+                                 if arg == f"-U{macro}" or
+                                 arg == f"-D{macro}" or
+                                 arg.startswith(f"-D{macro}=")]
+                        macros = subprocess.run(
+                            ["cc", *flags, "-E", "-dM", "-x", "c", "-"],
+                            input="", text=True, capture_output=True,
+                            check=True, timeout=10).stdout.splitlines()
+                        definitions = [line for line in macros if
+                                       line.startswith(f"#define {macro} ")]
+                        expected = [f"#define {macro} 1"] if variant == "progress" else []
+                        self.assertEqual(definitions, expected)
 
 
 if __name__ == "__main__":
