@@ -56,6 +56,15 @@ class ClosureHistoryTests(unittest.TestCase):
             self.assertEqual(git("log", "-1", "--format=%an", oldest), b"\xc9lodie\n")
             self.assertEqual(inventory()[0], expected)
 
+            # A replace ref must not rewrite the authors of the audited SHA.
+            head = git("rev-parse", "HEAD").decode().strip()
+            replacement = git("-c", "user.name=Replacement", "commit-tree",
+                              "HEAD^{tree}", "-p", "HEAD^", "-m", "replacement").decode().strip()
+            git("replace", head, replacement)
+            self.assertEqual(git("log", "-1", "--format=%an"), b"Replacement\n")
+            self.assertEqual(inventory()[0], expected)
+            self.assertEqual(git("replace", "-l").decode().strip(), head)
+
 
 if __name__ == "__main__":
     unittest.main()
