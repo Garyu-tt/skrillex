@@ -205,12 +205,49 @@ undefined symbols, and no `malloc`, `calloc`, `realloc`, `free`, or hosted I/O
 symbol. The linker fails if code/data/BSS reaches the guard, and objcopy output
 must be exactly 2097152 bytes.
 
+## Isolated progress diagnostic
+
+`make linux-direct-runtime-progress` builds a separate physical-diagnostic
+artifact with `SKR_LINUX_DIRECT_PROGRESS=1`. It does not replace the standard
+profile-14 runtime: the standard 2 MiB image remains byte-identical with
+SHA-256
+`70cfe0f3896bd819ea04165d2196bbe4f6db4b926559a72d920ac00c20a1511f`.
+The current diagnostic image has SHA-256
+`f14742d0fb014d0a3486f9ed3d4cf4c3136b5c98a6f9d579dc34e2207a52ecb6`.
+
+The diagnostic entry clears mailbox words 87 through 95 before setting up the
+exception vectors and stack. Word 87 remains reserved zero; words 88 through
+95 then hold a transient, CRC32C-protected `LDP2` journal. Its phase identifies
+runtime entry, I-cache readiness, the C call boundary, hash/zero/copy progress,
+runner entry or return, and finalization. The record also carries a heartbeat,
+RIP, retired-instruction progress and runner calls. The encoded 16-bit runner
+call count saturates at `0xffff`; that value is a lower-bound sentinel, while a
+normal final report retains the exact 32-bit count.
+
+This variant explicitly enables the A57 instruction cache and verifies the
+SCTLR readback before calling the C runtime. It does not enable the data cache
+or change the MMU configuration. The journal is diagnostic evidence only: it
+cannot satisfy the immutable PASS predicate, and a normal completion clears it
+before publishing the report and `STOP` word so the strict v1 verifier still
+requires zero padding. A rejected diagnostic run deliberately retains its last
+valid phase through report and `STOP` publication so the checked post-stop
+snapshot can identify input or I-cache rejection; such a report cannot pass
+the strict verifier.
+
 ## Local verification
 
 From WSL, build the raw artifact with:
 
 ```sh
 make linux-direct-runtime
+```
+
+Build both the byte-stable runtime and the isolated diagnostic with:
+
+```sh
+make linux-direct-runtime linux-direct-runtime-progress
+sha256sum build/linux-direct-runtime/linux-direct-elf4.bin \
+  build/linux-direct-runtime-progress/linux-direct-elf4-progress.bin
 ```
 
 Generate the input and run host/AArch64 parity with:

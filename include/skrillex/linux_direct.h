@@ -19,6 +19,8 @@ enum {
     SKR_LINUX_DIRECT_MAILBOX_OFFSET = 0x1000,
     SKR_LINUX_DIRECT_INPUT_WORD = 96,
     SKR_LINUX_DIRECT_INPUT_WORDS = 24,
+    SKR_LINUX_DIRECT_PROGRESS_WORD = 88,
+    SKR_LINUX_DIRECT_PROGRESS_WORDS = 8,
     SKR_LINUX_DIRECT_RUNTIME_WORD = 120,
     SKR_LINUX_DIRECT_STOP_WORD = 136,
     SKR_LINUX_DIRECT_STACK_LEASE_BYTES = 0x000f0000,
@@ -28,6 +30,7 @@ enum {
 
 #define SKR_LINUX_DIRECT_REPORT_MAGIC UINT32_C(0x34524b53) /* "SKR4" */
 #define SKR_LINUX_DIRECT_INPUT_MAGIC UINT32_C(0x3431444c)  /* "LD14" */
+#define SKR_LINUX_DIRECT_PROGRESS_MAGIC UINT32_C(0x3250444c) /* "LDP2" */
 #define SKR_LINUX_DIRECT_STOP_VALUE UINT32_C(0x504f5453)   /* "STOP" */
 
 typedef enum SkrLinuxDirectInputWord {
@@ -83,8 +86,42 @@ typedef enum SkrLinuxDirectRuntimeState {
     SKR_LINUX_DIRECT_RUNTIME_REPORT_FINALIZED = 4,
     SKR_LINUX_DIRECT_RUNTIME_STOP_REQUESTED = 5,
     SKR_LINUX_DIRECT_RUNTIME_INPUT_REJECTED = 0x100,
-    SKR_LINUX_DIRECT_RUNTIME_EXCEPTION = 0x101
+    SKR_LINUX_DIRECT_RUNTIME_EXCEPTION = 0x101,
+    SKR_LINUX_DIRECT_RUNTIME_ICACHE_REJECTED = 0x102
 } SkrLinuxDirectRuntimeState;
+
+#ifdef SKR_LINUX_DIRECT_PROGRESS
+typedef enum SkrLinuxDirectProgressPhase {
+    SKR_LINUX_DIRECT_PROGRESS_RUNTIME_ENTRY = 1,
+    SKR_LINUX_DIRECT_PROGRESS_ICACHE_READY,
+    SKR_LINUX_DIRECT_PROGRESS_CALL_BOUNDARY,
+    SKR_LINUX_DIRECT_PROGRESS_REPORT_INITIALIZED,
+    SKR_LINUX_DIRECT_PROGRESS_HASH_BEGIN,
+    SKR_LINUX_DIRECT_PROGRESS_HASH_PROGRESS,
+    SKR_LINUX_DIRECT_PROGRESS_HASH_DONE,
+    SKR_LINUX_DIRECT_PROGRESS_GUEST_ZERO_PROGRESS,
+    SKR_LINUX_DIRECT_PROGRESS_GUEST_ZERO_DONE,
+    SKR_LINUX_DIRECT_PROGRESS_KERNEL_COPY_PROGRESS,
+    SKR_LINUX_DIRECT_PROGRESS_LAYOUT_DONE,
+    SKR_LINUX_DIRECT_PROGRESS_RUNNER_BEGIN,
+    SKR_LINUX_DIRECT_PROGRESS_RUNNER,
+    SKR_LINUX_DIRECT_PROGRESS_RUNNER_RETURN,
+    SKR_LINUX_DIRECT_PROGRESS_FINALIZE,
+    SKR_LINUX_DIRECT_PROGRESS_ICACHE_FAILED
+} SkrLinuxDirectProgressPhase;
+
+typedef struct SkrLinuxDirectProgress {
+    uint32_t phase;
+    uint32_t runner_status;
+    uint64_t retired;
+    uint32_t runner_calls;
+    uint32_t heartbeat;
+    uint64_t rip;
+} SkrLinuxDirectProgress;
+
+typedef void (*SkrLinuxDirectProgressObserver)(
+    void *context, const SkrLinuxDirectProgress *progress);
+#endif
 
 typedef enum SkrLinuxDirectStatus {
     SKR_LINUX_DIRECT_NOT_RUN = 0,
@@ -213,6 +250,21 @@ typedef struct SkrLinuxDirectReport {
 
 SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
                                            SkrLinuxDirectReport *report);
+#ifdef SKR_LINUX_DIRECT_PROGRESS
+SkrLinuxDirectStatus skr_linux_direct_elf4_progress(
+    const SkrLinuxDirectInputs *inputs, SkrLinuxDirectReport *report,
+    SkrLinuxDirectProgressObserver observer, void *observer_context);
+void skr_linux_direct_progress_encode(
+    uint32_t words[SKR_LINUX_DIRECT_PROGRESS_WORDS], uint32_t sequence,
+    const SkrLinuxDirectProgress *progress);
+int skr_linux_direct_progress_valid(
+    const uint32_t words[SKR_LINUX_DIRECT_PROGRESS_WORDS]);
+int skr_linux_direct_progress_newer(
+    const uint32_t previous[SKR_LINUX_DIRECT_PROGRESS_WORDS],
+    const uint32_t current[SKR_LINUX_DIRECT_PROGRESS_WORDS]);
+int skr_linux_direct_progress_return_due(
+    size_t call_budget, uint32_t runner_calls, uint32_t runner_status);
+#endif
 uint32_t skr_linux_direct_report_crc32c(const uint32_t *words, size_t word_count);
 int skr_linux_direct_report_valid(const SkrLinuxDirectReport *report);
 int skr_linux_direct_report_passed(const SkrLinuxDirectReport *report);

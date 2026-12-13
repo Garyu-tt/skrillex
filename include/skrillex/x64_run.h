@@ -66,6 +66,37 @@ typedef struct SkrX64RunResult {
     uint8_t port_io_width;
 } SkrX64RunResult;
 
+#ifdef SKR_LINUX_DIRECT_PROGRESS
+/* Diagnostic-only observer. It is called from the serialized runner loop and
+ * must not mutate the runner result or guest state. */
+typedef void (*SkrX64ProgressObserver)(
+    void *context, const SkrX64RunResult *result, size_t loop_iterations);
+
+typedef struct SkrX64ProgressSchedule {
+    size_t last_instructions;
+    size_t last_loop_iterations;
+} SkrX64ProgressSchedule;
+
+static inline int skr_x64_progress_due(
+    SkrX64ProgressSchedule *schedule, size_t instructions,
+    size_t loop_iterations, size_t instruction_interval,
+    size_t loop_interval) {
+    if (!schedule || instructions < schedule->last_instructions ||
+        loop_iterations < schedule->last_loop_iterations)
+        return 0;
+    const int due =
+        (instruction_interval &&
+         instructions - schedule->last_instructions >= instruction_interval) ||
+        (loop_interval &&
+         loop_iterations - schedule->last_loop_iterations >= loop_interval);
+    if (due) {
+        schedule->last_instructions = instructions;
+        schedule->last_loop_iterations = loop_iterations;
+    }
+    return due;
+}
+#endif
+
 #define SKR_X64_SYSTEM_DEFINED_FLAGS ((UINT64_C(1) << USIR_FLAG_COUNT) - 1)
 #define SKR_X64_SYSTEM_RFLAGS_ID (UINT64_C(1) << 21)
 #define SKR_X64_SYSTEM_RFLAGS_MASK (UINT64_C(0xed7) | SKR_X64_INTERRUPT_RFLAGS_RF | SKR_X64_SYSTEM_RFLAGS_ID)
@@ -157,6 +188,12 @@ typedef struct SkrX64SystemConfig {
     /* Optional sole delivery source. It may coexist with mapped LAPIC MMIO,
      * but overrides LAPIC polling and permits lapic to be NULL. */
     const SkrX64InterruptSource *interrupt_source;
+#ifdef SKR_LINUX_DIRECT_PROGRESS
+    SkrX64ProgressObserver progress_observer;
+    void *progress_context;
+    size_t progress_instruction_interval;
+    size_t progress_loop_interval;
+#endif
 } SkrX64SystemConfig;
 
 /*

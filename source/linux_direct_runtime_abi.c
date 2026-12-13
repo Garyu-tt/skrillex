@@ -1,5 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "skrillex/linux_direct.h"
+#ifdef SKR_LINUX_DIRECT_PROGRESS
+#include "skrillex/x64_run.h"
+#endif
 
 #include <stdint.h>
 
@@ -102,3 +105,62 @@ SkrLinuxDirectStatus skr_linux_direct_runtime_apply_stack_evidence(
     }
     return (SkrLinuxDirectStatus)report->words[SKR_LD_R_STATUS];
 }
+
+#ifdef SKR_LINUX_DIRECT_PROGRESS
+void skr_linux_direct_progress_encode(
+    uint32_t words[SKR_LINUX_DIRECT_PROGRESS_WORDS], uint32_t sequence,
+    const SkrLinuxDirectProgress *progress) {
+    if (!words) return;
+    for (unsigned i = 0; i < SKR_LINUX_DIRECT_PROGRESS_WORDS; ++i)
+        words[i] = 0;
+    if (!sequence || !progress ||
+        progress->phase < SKR_LINUX_DIRECT_PROGRESS_RUNTIME_ENTRY ||
+        progress->phase > SKR_LINUX_DIRECT_PROGRESS_ICACHE_FAILED ||
+        progress->runner_status > UINT8_MAX ||
+        progress->retired > UINT32_MAX)
+        return;
+    const uint32_t encoded_runner_calls =
+        progress->runner_calls > UINT16_MAX ? UINT16_MAX :
+        progress->runner_calls;
+    words[0] = SKR_LINUX_DIRECT_PROGRESS_MAGIC;
+    words[1] = sequence;
+    words[2] = progress->phase | progress->runner_status << 8;
+    words[3] = (uint32_t)progress->retired;
+    /* 0xffff is a saturated lower bound.  The final report retains the exact
+     * 32-bit call count when execution returns normally. */
+    words[4] = encoded_runner_calls << 16 |
+        (progress->heartbeat & UINT16_MAX);
+    words[5] = (uint32_t)progress->rip;
+    words[6] = (uint32_t)(progress->rip >> 32);
+    words[7] = skr_linux_direct_report_crc32c(words, 7);
+}
+
+int skr_linux_direct_progress_valid(
+    const uint32_t words[SKR_LINUX_DIRECT_PROGRESS_WORDS]) {
+    if (!words || words[0] != SKR_LINUX_DIRECT_PROGRESS_MAGIC || !words[1] ||
+        (words[2] & UINT32_C(0xffff0000)))
+        return 0;
+    const uint32_t phase = words[2] & UINT32_C(0xff);
+    if (phase < SKR_LINUX_DIRECT_PROGRESS_RUNTIME_ENTRY ||
+        phase > SKR_LINUX_DIRECT_PROGRESS_ICACHE_FAILED)
+        return 0;
+    return words[7] == skr_linux_direct_report_crc32c(words, 7);
+}
+
+int skr_linux_direct_progress_newer(
+    const uint32_t previous[SKR_LINUX_DIRECT_PROGRESS_WORDS],
+    const uint32_t current[SKR_LINUX_DIRECT_PROGRESS_WORDS]) {
+    if (!skr_linux_direct_progress_valid(previous) ||
+        !skr_linux_direct_progress_valid(current))
+        return 0;
+    const uint32_t difference = current[1] - previous[1];
+    return difference && difference < UINT32_C(0x80000000);
+}
+
+int skr_linux_direct_progress_return_due(
+    size_t call_budget, uint32_t runner_calls, uint32_t runner_status) {
+    enum { RETURN_CALL_INTERVAL = 256 };
+    return call_budget > 1 || runner_status != SKR_X64_RUN_BUDGET_EXHAUSTED ||
+        (runner_calls && runner_calls % RETURN_CALL_INTERVAL == 0);
+}
+#endif

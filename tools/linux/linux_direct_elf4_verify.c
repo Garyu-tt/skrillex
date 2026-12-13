@@ -10,6 +10,55 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef SKR_LINUX_DIRECT_PROGRESS
+typedef struct ProgressAudit {
+    uint32_t phases;
+    uint32_t last_heartbeat;
+    uint32_t last_runner_calls;
+    uint64_t last_runner_retired;
+    size_t records;
+    int invalid;
+} ProgressAudit;
+
+static int runner_phase(uint32_t phase) {
+    return phase == SKR_LINUX_DIRECT_PROGRESS_RUNNER_BEGIN ||
+           phase == SKR_LINUX_DIRECT_PROGRESS_RUNNER ||
+           phase == SKR_LINUX_DIRECT_PROGRESS_RUNNER_RETURN ||
+           phase == SKR_LINUX_DIRECT_PROGRESS_FINALIZE;
+}
+
+static void audit_progress(void *opaque,
+                           const SkrLinuxDirectProgress *progress) {
+    ProgressAudit *audit = opaque;
+    if (!progress || progress->phase > 31 ||
+        progress->heartbeat <= audit->last_heartbeat ||
+        progress->runner_calls < audit->last_runner_calls ||
+        (runner_phase(progress->phase) &&
+         progress->retired < audit->last_runner_retired)) {
+        audit->invalid = 1;
+        return;
+    }
+    audit->phases |= UINT32_C(1) << progress->phase;
+    audit->last_heartbeat = progress->heartbeat;
+    audit->last_runner_calls = progress->runner_calls;
+    if (runner_phase(progress->phase))
+        audit->last_runner_retired = progress->retired;
+    ++audit->records;
+}
+
+static int progress_audit_passed(const ProgressAudit *audit) {
+    const uint32_t required =
+        (UINT32_C(1) << SKR_LINUX_DIRECT_PROGRESS_HASH_PROGRESS) |
+        (UINT32_C(1) << SKR_LINUX_DIRECT_PROGRESS_GUEST_ZERO_PROGRESS) |
+        (UINT32_C(1) << SKR_LINUX_DIRECT_PROGRESS_KERNEL_COPY_PROGRESS) |
+        (UINT32_C(1) << SKR_LINUX_DIRECT_PROGRESS_RUNNER_BEGIN) |
+        (UINT32_C(1) << SKR_LINUX_DIRECT_PROGRESS_RUNNER_RETURN) |
+        (UINT32_C(1) << SKR_LINUX_DIRECT_PROGRESS_FINALIZE);
+    return audit && !audit->invalid && audit->records &&
+        (audit->phases & required) == required;
+}
+#endif
+
 #ifdef SKR_LINUX_DIRECT_STACK_AUDIT
 #include <pthread.h>
 
@@ -53,12 +102,20 @@ typedef struct AuditTask {
     SkrLinuxDirectReport report;
     SkrLinuxDirectStatus status;
     unsigned allocation_calls;
+#ifdef SKR_LINUX_DIRECT_PROGRESS
+    ProgressAudit progress;
+#endif
 } AuditTask;
 
 static void *run_audited(void *opaque) {
     AuditTask *task = opaque;
     audited_allocations = &task->allocation_calls;
+#ifdef SKR_LINUX_DIRECT_PROGRESS
+    task->status = skr_linux_direct_elf4_progress(
+        &task->inputs, &task->report, audit_progress, &task->progress);
+#else
     task->status = skr_linux_direct_elf4(&task->inputs, &task->report);
+#endif
     audited_allocations = NULL;
     return NULL;
 }
@@ -167,13 +224,28 @@ int main(int argc, char **argv) {
     free(stack);
     if (thread_error || !canary_ok ||
         high_water > AUDIT_STACK_BYTES - AUDIT_GUARD_BYTES ||
-        task.allocation_calls) {
+        task.allocation_calls
+#ifdef SKR_LINUX_DIRECT_PROGRESS
+        || !progress_audit_passed(&task.progress)
+#endif
+        ) {
         fputs("linux-direct: stack/allocation audit failed\n", stderr);
         free(guest); free(initramfs); free(kernel);
         return 4;
     }
 #else
+#ifdef SKR_LINUX_DIRECT_PROGRESS
+    ProgressAudit progress = {0};
+    status = skr_linux_direct_elf4_progress(
+        &inputs, &report, audit_progress, &progress);
+    if (!progress_audit_passed(&progress)) {
+        fputs("linux-direct: progress observer audit failed\n", stderr);
+        free(guest); free(initramfs); free(kernel);
+        return 4;
+    }
+#else
     status = skr_linux_direct_elf4(&inputs, &report);
+#endif
 #endif
     fprintf(stderr,
         "linux-direct status=%s stop=%" PRIu32 " retired=%" PRIu32

@@ -95,18 +95,128 @@ static void publish_and_clean_stop(volatile uint32_t *mailbox) {
     clean_data_cache((const void *)stop, sizeof *stop);
 }
 
+#ifdef SKR_LINUX_DIRECT_PROGRESS
+typedef struct RuntimeProgress {
+    volatile uint32_t *mailbox;
+    uint32_t sequence;
+} RuntimeProgress;
+
+static void clear_progress(RuntimeProgress *context) {
+    volatile uint32_t *journal =
+        context->mailbox + SKR_LINUX_DIRECT_PROGRESS_WORD;
+    for (unsigned i = 0; i < SKR_LINUX_DIRECT_PROGRESS_WORDS; ++i)
+        journal[i] = 0;
+    barrier();
+    clean_data_cache((const void *)journal,
+                     SKR_LINUX_DIRECT_PROGRESS_WORDS * sizeof(uint32_t));
+}
+
+static void publish_progress(void *opaque,
+                             const SkrLinuxDirectProgress *progress) {
+    RuntimeProgress *context = opaque;
+    uint32_t record[SKR_LINUX_DIRECT_PROGRESS_WORDS];
+    if (++context->sequence == 0) ++context->sequence;
+    skr_linux_direct_progress_encode(record, context->sequence, progress);
+    volatile uint32_t *journal =
+        context->mailbox + SKR_LINUX_DIRECT_PROGRESS_WORD;
+
+    /* Invalidate the record, publish the payload and CRC, then publish magic.
+     * The host only consumes this line after checked CPU stop/invalidation. */
+    journal[0] = 0;
+    barrier();
+    for (unsigned i = 1; i < SKR_LINUX_DIRECT_PROGRESS_WORDS; ++i)
+        journal[i] = record[i];
+    barrier();
+    journal[0] = record[0];
+    clean_data_cache((const void *)journal,
+                     SKR_LINUX_DIRECT_PROGRESS_WORDS * sizeof(uint32_t));
+}
+
+static void publish_runtime_phase(RuntimeProgress *context, uint32_t phase,
+                                  uint32_t status) {
+    SkrLinuxDirectProgress progress = {
+        .phase = phase,
+        .runner_status = status
+    };
+    publish_progress(context, &progress);
+}
+
+static int enable_instruction_cache(uint32_t current_el) {
+    uint64_t control = 0;
+    uint64_t readback = 0;
+    __asm__ volatile("ic iallu\n\tdsb sy\n\tisb" ::: "memory");
+    switch (current_el) {
+    case 4:
+        __asm__ volatile("mrs %0, sctlr_el1" : "=r"(control));
+        control |= UINT64_C(1) << 12;
+        __asm__ volatile("msr sctlr_el1, %0\n\tisb" :: "r"(control) : "memory");
+        __asm__ volatile("mrs %0, sctlr_el1" : "=r"(readback));
+        break;
+    case 8:
+        __asm__ volatile("mrs %0, sctlr_el2" : "=r"(control));
+        control |= UINT64_C(1) << 12;
+        __asm__ volatile("msr sctlr_el2, %0\n\tisb" :: "r"(control) : "memory");
+        __asm__ volatile("mrs %0, sctlr_el2" : "=r"(readback));
+        break;
+    case 12:
+        __asm__ volatile("mrs %0, sctlr_el3" : "=r"(control));
+        control |= UINT64_C(1) << 12;
+        __asm__ volatile("msr sctlr_el3, %0\n\tisb" :: "r"(control) : "memory");
+        __asm__ volatile("mrs %0, sctlr_el3" : "=r"(readback));
+        break;
+    default:
+        return 0;
+    }
+    __asm__ volatile("isb" ::: "memory");
+    return (readback & (UINT64_C(1) << 12)) != 0;
+}
+
+static void publish_rejected(volatile uint32_t *mailbox,
+                             SkrLinuxDirectReport *report,
+                             uint32_t runtime_state,
+                             SkrLinuxDirectStatus status) {
+    (void)skr_linux_direct_elf4(NULL, report);
+    report->words[SKR_LD_R_STATUS] = (uint32_t)status;
+    report->words[SKR_LD_R_STOP_REASON] = SKR_LINUX_DIRECT_STOP_NONE;
+    report->words[SKR_LD_R_FLAGS] = 0;
+    report->words[SKR_LD_R_CRC32C] = skr_linux_direct_report_crc32c(
+        report->words, SKR_LINUX_DIRECT_REPORT_CRC_WORD);
+    mailbox[SKR_LD_RT_STATE] = runtime_state;
+    mailbox[SKR_LD_RT_STATUS] = (uint32_t)status;
+    mailbox[SKR_LD_RT_REPORT_CRC32C] = report->words[SKR_LD_R_CRC32C];
+    /* Preserve the last valid diagnostic phase on rejection.  A rejected
+     * report can never satisfy the strict PASS predicate, and retaining the
+     * journal is the only way to distinguish an entry/input/I-cache failure
+     * in the checked post-stop snapshot. */
+    publish_and_clean(mailbox, report);
+    publish_and_clean_stop(mailbox);
+}
+#endif
+
 void linux_direct_runtime_main(uint8_t *runtime) {
     volatile uint32_t *mailbox =
         (volatile uint32_t *)(runtime + SKR_LINUX_DIRECT_MAILBOX_OFFSET);
     SkrLinuxDirectReport report;
     SkrLinuxDirectInputs inputs;
     volatile uint32_t *stop = NULL;
+#ifdef SKR_LINUX_DIRECT_PROGRESS
+    RuntimeProgress progress = {.mailbox = mailbox};
+    mailbox[SKR_LINUX_DIRECT_REPORT_WORDS] = 0;
+    clear_progress(&progress);
+    publish_runtime_phase(&progress,
+                          SKR_LINUX_DIRECT_PROGRESS_RUNTIME_ENTRY, 0);
+#endif
 
     mailbox[SKR_LD_RT_STACK_LEASE] = SKR_LINUX_DIRECT_STACK_LEASE_BYTES;
     mailbox[SKR_LD_RT_STACK_USABLE] = SKR_LINUX_DIRECT_STACK_USABLE_BYTES;
     if (!skr_linux_direct_runtime_decode_inputs(
             (uintptr_t)runtime, mailbox, &inputs, &stop) ||
         stop != mailbox + SKR_LINUX_DIRECT_STOP_WORD) {
+#ifdef SKR_LINUX_DIRECT_PROGRESS
+        publish_rejected(mailbox, &report,
+                         SKR_LINUX_DIRECT_RUNTIME_INPUT_REJECTED,
+                         SKR_LINUX_DIRECT_INVALID_ARGUMENT);
+#else
         (void)skr_linux_direct_elf4(NULL, &report);
         mailbox[SKR_LD_RT_STATE] = SKR_LINUX_DIRECT_RUNTIME_INPUT_REJECTED;
         mailbox[SKR_LD_RT_STATUS] = SKR_LINUX_DIRECT_INVALID_ARGUMENT;
@@ -114,13 +224,33 @@ void linux_direct_runtime_main(uint8_t *runtime) {
             report.words[SKR_LD_R_CRC32C];
         publish_and_clean(mailbox, &report);
         publish_and_clean_stop(mailbox);
+#endif
         return;
     }
 
     mailbox[SKR_LD_RT_STATE] = SKR_LINUX_DIRECT_RUNTIME_INPUT_ACCEPTED;
     barrier();
+#ifdef SKR_LINUX_DIRECT_PROGRESS
+    if (!enable_instruction_cache(mailbox[SKR_LD_RT_CURRENT_EL])) {
+        publish_runtime_phase(&progress,
+                              SKR_LINUX_DIRECT_PROGRESS_ICACHE_FAILED, 1);
+        publish_rejected(mailbox, &report,
+                         SKR_LINUX_DIRECT_RUNTIME_ICACHE_REJECTED,
+                         SKR_LINUX_DIRECT_MACHINE_REJECTED);
+        return;
+    }
+    publish_runtime_phase(&progress,
+                          SKR_LINUX_DIRECT_PROGRESS_ICACHE_READY, 1);
+#endif
     mailbox[SKR_LD_RT_STATE] = SKR_LINUX_DIRECT_RUNTIME_RUNNING;
+#ifdef SKR_LINUX_DIRECT_PROGRESS
+    publish_runtime_phase(&progress,
+                          SKR_LINUX_DIRECT_PROGRESS_CALL_BOUNDARY, 0);
+    (void)skr_linux_direct_elf4_progress(
+        &inputs, &report, publish_progress, &progress);
+#else
     (void)skr_linux_direct_elf4(&inputs, &report);
+#endif
 
     const uint8_t *lease = runtime + STACK_LEASE_OFFSET;
     const uint8_t *guard_end = runtime + STACK_GUARD_END;
@@ -141,6 +271,9 @@ void linux_direct_runtime_main(uint8_t *runtime) {
             &report, guard_ok, high_water);
     mailbox[SKR_LD_RT_REPORT_CRC32C] = report.words[SKR_LD_R_CRC32C];
     mailbox[SKR_LD_RT_STATE] = SKR_LINUX_DIRECT_RUNTIME_REPORT_FINALIZED;
+#ifdef SKR_LINUX_DIRECT_PROGRESS
+    clear_progress(&progress);
+#endif
     publish_report(mailbox, &report);
 
     /* Clean the complete immutable report before the host observes stop. */

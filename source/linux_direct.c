@@ -274,11 +274,115 @@ static int canonical(uint64_t address) {
            address >= UINT64_C(0xffff800000000000);
 }
 
+#ifdef SKR_LINUX_DIRECT_PROGRESS
+enum {
+    PROGRESS_CHUNK_BYTES = 0x00100000,
+    PROGRESS_RUNNER_INSTRUCTION_INTERVAL = 8192,
+    PROGRESS_RUNNER_LOOP_INTERVAL = 1024
+};
+
+typedef struct LinuxDirectRunnerProgress {
+    SkrLinuxDirectProgressObserver observer;
+    void *observer_context;
+    uint64_t retired_before;
+    uint32_t runner_calls;
+    uint32_t *heartbeat;
+} LinuxDirectRunnerProgress;
+
+static void observe_progress(SkrLinuxDirectProgressObserver observer,
+                             void *observer_context, uint32_t phase,
+                             uint32_t runner_status, uint64_t retired,
+                             uint32_t runner_calls, uint32_t *heartbeat,
+                             uint64_t rip) {
+    if (!observer) return;
+    SkrLinuxDirectProgress progress = {
+        .phase = phase,
+        .runner_status = runner_status,
+        .retired = retired,
+        .runner_calls = runner_calls,
+        .heartbeat = ++*heartbeat,
+        .rip = rip
+    };
+    observer(observer_context, &progress);
+}
+
+static void observe_runner(void *opaque, const SkrX64RunResult *result,
+                           size_t loop_iterations) {
+    LinuxDirectRunnerProgress *progress = opaque;
+    (void)loop_iterations;
+    observe_progress(progress->observer, progress->observer_context,
+                     SKR_LINUX_DIRECT_PROGRESS_RUNNER, SKR_X64_RUN_OK,
+                     progress->retired_before + result->instructions,
+                     progress->runner_calls, progress->heartbeat,
+                     result->guest_pc);
+}
+
+static void sha256_with_progress(
+    const uint8_t *bytes, size_t size, uint32_t output[8],
+    SkrLinuxDirectProgressObserver observer, void *observer_context,
+    uint32_t *heartbeat) {
+    Sha256 state;
+    sha256_init(&state);
+    size_t processed = 0;
+    while (processed < size) {
+        size_t chunk = size - processed;
+        if (chunk > PROGRESS_CHUNK_BYTES) chunk = PROGRESS_CHUNK_BYTES;
+        sha256_update(&state, bytes + processed, chunk);
+        processed += chunk;
+        observe_progress(observer, observer_context,
+                         SKR_LINUX_DIRECT_PROGRESS_HASH_PROGRESS, 0,
+                         processed, 0, heartbeat, 0);
+    }
+    sha256_finish(&state, output);
+}
+
+static void zero_with_progress(
+    uint8_t *bytes, size_t size, SkrLinuxDirectProgressObserver observer,
+    void *observer_context, uint32_t *heartbeat) {
+    size_t processed = 0;
+    while (processed < size) {
+        size_t chunk = size - processed;
+        if (chunk > PROGRESS_CHUNK_BYTES) chunk = PROGRESS_CHUNK_BYTES;
+        memset(bytes + processed, 0, chunk);
+        processed += chunk;
+        observe_progress(observer, observer_context,
+                         SKR_LINUX_DIRECT_PROGRESS_GUEST_ZERO_PROGRESS, 0,
+                         processed, 0, heartbeat, 0);
+    }
+}
+
+static void copy_kernel_with_progress(
+    uint8_t *destination, const uint8_t *source, size_t size,
+    SkrLinuxDirectProgressObserver observer, void *observer_context,
+    uint32_t *heartbeat) {
+    size_t processed = 0;
+    while (processed < size) {
+        size_t chunk = size - processed;
+        if (chunk > PROGRESS_CHUNK_BYTES) chunk = PROGRESS_CHUNK_BYTES;
+        memcpy(destination + processed, source + processed, chunk);
+        processed += chunk;
+        observe_progress(observer, observer_context,
+                         SKR_LINUX_DIRECT_PROGRESS_KERNEL_COPY_PROGRESS, 0,
+                         processed, 0, heartbeat, 0);
+    }
+}
+
+static SkrLinuxDirectStatus linux_direct_elf4_progress_impl(
+    const SkrLinuxDirectInputs *inputs, SkrLinuxDirectReport *report,
+    SkrLinuxDirectProgressObserver observer, void *observer_context) {
+    uint32_t progress_heartbeat = 0;
+#else
 SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
                                            SkrLinuxDirectReport *report) {
+#endif
     if (!report) return SKR_LINUX_DIRECT_INVALID_ARGUMENT;
     initialize_report(report, inputs ? inputs->generation : 0);
     uint32_t *r = report->words;
+#ifdef SKR_LINUX_DIRECT_PROGRESS
+    observe_progress(observer, observer_context,
+                     SKR_LINUX_DIRECT_PROGRESS_REPORT_INITIALIZED, 0, 0, 0,
+                     &progress_heartbeat, 0);
+#endif
     if (!inputs || !inputs->kernel || !inputs->initramfs || !inputs->guest ||
         inputs->generation != 1 || inputs->kernel_size != EXPECTED_KERNEL_BYTES ||
         inputs->initramfs_size != EXPECTED_INITRAMFS_BYTES ||
@@ -295,8 +399,22 @@ SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
     }
 
     uint32_t kernel_hash[8], initramfs_hash[8];
+#ifdef SKR_LINUX_DIRECT_PROGRESS
+    observe_progress(observer, observer_context,
+                     SKR_LINUX_DIRECT_PROGRESS_HASH_BEGIN, 0, 0, 0,
+                     &progress_heartbeat, 0);
+    sha256_with_progress(inputs->kernel, inputs->kernel_size, kernel_hash,
+                         observer, observer_context, &progress_heartbeat);
+#else
     sha256(inputs->kernel, inputs->kernel_size, kernel_hash);
+#endif
     sha256(inputs->initramfs, inputs->initramfs_size, initramfs_hash);
+#ifdef SKR_LINUX_DIRECT_PROGRESS
+    observe_progress(observer, observer_context,
+                     SKR_LINUX_DIRECT_PROGRESS_HASH_DONE, 0,
+                     inputs->kernel_size + inputs->initramfs_size, 0,
+                     &progress_heartbeat, 0);
+#endif
     memcpy(r + SKR_LD_R_KERNEL_SHA256, kernel_hash, sizeof kernel_hash);
     memcpy(r + SKR_LD_R_INITRAMFS_SHA256, initramfs_hash, sizeof initramfs_hash);
     if (!equal8(kernel_hash, expected_kernel_sha256) ||
@@ -322,7 +440,15 @@ SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
         return SKR_LINUX_DIRECT_IMAGE_REJECTED;
     }
 
+#ifdef SKR_LINUX_DIRECT_PROGRESS
+    zero_with_progress(inputs->guest, inputs->guest_size, observer,
+                       observer_context, &progress_heartbeat);
+    observe_progress(observer, observer_context,
+                     SKR_LINUX_DIRECT_PROGRESS_GUEST_ZERO_DONE, 0,
+                     inputs->guest_size, 0, &progress_heartbeat, 0);
+#else
     memset(inputs->guest, 0, inputs->guest_size);
+#endif
     const SkrLinuxE820Entry map[] = {
         {0, LOW_RAM_END, SKR_LINUX_E820_RAM},
         {LOW_RAM_END, RESERVED_END - LOW_RAM_END, SKR_LINUX_E820_RESERVED},
@@ -345,8 +471,15 @@ SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
         return SKR_LINUX_DIRECT_LAYOUT_REJECTED;
     }
     memcpy(inputs->guest + COMMAND_LINE, command_line, sizeof command_line);
+#ifdef SKR_LINUX_DIRECT_PROGRESS
+    copy_kernel_with_progress(
+        inputs->guest + KERNEL_BASE,
+        inputs->kernel + image.protected_offset, image.protected_size,
+        observer, observer_context, &progress_heartbeat);
+#else
     memcpy(inputs->guest + KERNEL_BASE,
            inputs->kernel + image.protected_offset, image.protected_size);
+#endif
     memcpy(inputs->guest + INITRAMFS_BASE,
            inputs->initramfs, inputs->initramfs_size);
     put64(inputs->guest + PML4, PDPT | 3u);
@@ -359,6 +492,11 @@ SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
     r[SKR_LD_R_FLAGS] |= SKR_LINUX_DIRECT_F_LAYOUT |
                          SKR_LINUX_DIRECT_F_REFERENCE |
                          SKR_LINUX_DIRECT_F_CACHE_ZERO;
+#ifdef SKR_LINUX_DIRECT_PROGRESS
+    observe_progress(observer, observer_context,
+                     SKR_LINUX_DIRECT_PROGRESS_LAYOUT_DONE, 0,
+                     image.protected_size, 0, &progress_heartbeat, 0);
+#endif
 
     SkrMachine machine = {0};
     SkrX64Lapic lapic = {0};
@@ -379,12 +517,26 @@ SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
         .nx_enabled = 1,
         .cr4 = SKR_X64_CR4_PAE | SKR_X64_CR4_PSE
     };
+#ifdef SKR_LINUX_DIRECT_PROGRESS
+    LinuxDirectRunnerProgress runner_progress = {
+        .observer = observer,
+        .observer_context = observer_context,
+        .heartbeat = &progress_heartbeat
+    };
+#endif
     const SkrX64SystemConfig system = {
         .idt = {.cs = 16, .ss = 24, .gdtr_base = GDT,
                 .gdtr_limit = 31, .gdtr_loaded = 1},
         .lapic = &lapic,
         .port_io = direct_ports,
         .port_io_context = &io
+#ifdef SKR_LINUX_DIRECT_PROGRESS
+        , .progress_observer = observe_runner
+        , .progress_context = &runner_progress
+        , .progress_instruction_interval =
+              PROGRESS_RUNNER_INSTRUCTION_INTERVAL
+        , .progress_loop_interval = PROGRESS_RUNNER_LOOP_INTERVAL
+#endif
     };
     SkrX64SystemState state = {
         .registers = {[4] = STACK, [6] = BOOT_PARAMS},
@@ -400,6 +552,11 @@ SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
     SkrX64RunResult result = {0};
     SkrLinuxDirectStatus final_status = SKR_LINUX_DIRECT_RUNNER_STOP;
     SkrLinuxDirectStopReason stop_reason = SKR_LINUX_DIRECT_STOP_RUNNER;
+#ifdef SKR_LINUX_DIRECT_PROGRESS
+    observe_progress(observer, observer_context,
+                     SKR_LINUX_DIRECT_PROGRESS_RUNNER_BEGIN, 0, 0, 0,
+                     &progress_heartbeat, state.rip);
+#endif
     while (retired < SKR_LINUX_DIRECT_INSTRUCTION_BUDGET) {
         const size_t remaining =
             SKR_LINUX_DIRECT_INSTRUCTION_BUDGET - (size_t)retired;
@@ -412,12 +569,27 @@ SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
             ? UINT64_C(0xffff800000000000) : 0;
         if (!canonical(state.rip)) break;
         ++calls;
+#ifdef SKR_LINUX_DIRECT_PROGRESS
+        runner_progress.retired_before = retired;
+        runner_progress.runner_calls = calls;
+#endif
         run_status = skr_x64_run_system(
             &machine, &paging, &system, code_start,
             (size_t)(UINT64_C(1) << 47), &state, call_budget,
             SKR_X64_RUN_REFERENCE, &result);
         retired += result.instructions;
         exception_entries += result.exception_entries;
+#ifdef SKR_LINUX_DIRECT_PROGRESS
+        /* After the coarse call, profile14 intentionally uses budget-one
+         * calls. Journal at most every 256 returns to avoid thousands of
+         * cache cleans while retaining terminal and coarse-call visibility. */
+        if (skr_linux_direct_progress_return_due(
+                call_budget, calls, (uint32_t)run_status))
+            observe_progress(observer, observer_context,
+                             SKR_LINUX_DIRECT_PROGRESS_RUNNER_RETURN,
+                             (uint32_t)run_status, retired, calls,
+                             &progress_heartbeat, state.rip);
+#endif
         if (result.exception_entries &&
             result.interrupt_vector == SKR_X64_INTERRUPT_PAGE_FAULT_VECTOR &&
             state.cr2 == EXPECTED_CR2) {
@@ -450,6 +622,12 @@ SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
         final_status = SKR_LINUX_DIRECT_BUDGET_EXHAUSTED;
         stop_reason = SKR_LINUX_DIRECT_STOP_BUDGET;
     }
+#ifdef SKR_LINUX_DIRECT_PROGRESS
+    observe_progress(observer, observer_context,
+                     SKR_LINUX_DIRECT_PROGRESS_FINALIZE,
+                     (uint32_t)run_status, retired, calls,
+                     &progress_heartbeat, state.rip);
+#endif
 
     report64(r, SKR_LD_R_RETIRED_LO, retired);
     r[SKR_LD_R_RUNNER_CALLS] = calls;
@@ -488,6 +666,20 @@ SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
     finish_report(report, final_status, stop_reason);
     return final_status;
 }
+
+#ifdef SKR_LINUX_DIRECT_PROGRESS
+SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
+                                           SkrLinuxDirectReport *report) {
+    return linux_direct_elf4_progress_impl(inputs, report, NULL, NULL);
+}
+
+SkrLinuxDirectStatus skr_linux_direct_elf4_progress(
+    const SkrLinuxDirectInputs *inputs, SkrLinuxDirectReport *report,
+    SkrLinuxDirectProgressObserver observer, void *observer_context) {
+    return linux_direct_elf4_progress_impl(
+        inputs, report, observer, observer_context);
+}
+#endif
 
 int skr_linux_direct_report_valid(const SkrLinuxDirectReport *report) {
     if (!report ||
