@@ -1171,7 +1171,7 @@ class Profile14CompressionTests(unittest.TestCase):
                 self.assertEqual(boundary - start, 24 if force_zip64 else 16)
                 for signed in (True, False):
                     descriptor = raw[start if signed else start + 4:boundary]
-                    for cut in (0, 1, len(descriptor)):
+                    for cut in range(len(descriptor) + 1):
                         with self.subTest(method=method, zip64=force_zip64, signed=signed, cut=cut):
                             replacement = descriptor[:len(descriptor) - cut]
                             damaged = bytearray(raw[:start] + replacement + raw[boundary:])
