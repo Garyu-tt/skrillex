@@ -111,5 +111,32 @@ class Profile14CompressionTests(unittest.TestCase):
                 self.assertNotIn("Traceback", result.stderr)
 
 
+    def test_corrupt_deflate_reserved_block_type(self):
+        import zlib
+
+        original, names = fixture(zipfile.ZIP_DEFLATED)
+        control = self.run_cli(original)
+        self.assertEqual(control.returncode, 0, control.stderr)
+        self.assertEqual(control.stderr, "")
+        for name in names:
+            with self.subTest(name=name):
+                data = bytearray(original)
+                with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                    offset = archive.getinfo(name).header_offset
+                name_length, extra_length = struct.unpack_from("<HH", data, offset + 26)
+                payload = offset + 30 + name_length + extra_length
+                # BTYPE=3 is reserved in the first raw DEFLATE block header.
+                self.assertNotEqual(data[payload] & 6, 6)
+                data[payload] |= 6
+                with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                    with self.assertRaises(zlib.error):
+                        archive.read(name)
+                result = self.run_cli(data)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("Profile 14 artifact refused:", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
