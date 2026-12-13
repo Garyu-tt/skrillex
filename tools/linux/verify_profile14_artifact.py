@@ -136,6 +136,35 @@ def hash_member(archive, name):
     return sha.hexdigest()
 
 
+def check_deflate_stream(stream, item):
+    # ZipExtFile clamps output to the declared size, so a matching prefix
+    # CRC and digest do not prove the underlying DEFLATE stream is exact.
+    stream.seek(item.header_offset + 26)
+    name_length, extra_length = struct.unpack("<HH", stream.read(4))
+    stream.seek(name_length + extra_length, 1)
+    remaining = item.compress_size
+    decoder = zlib.decompressobj(-15)
+    count = 0
+    while True:
+        if decoder.unconsumed_tail:
+            data = decoder.unconsumed_tail
+        elif remaining:
+            data = stream.read(min(remaining, 64 * 1024))
+            require(data, "incomplete ZIP DEFLATE stream")
+            remaining -= len(data)
+        else:
+            data = b""
+        decoded = decoder.decompress(data, 128 * 1024)
+        count += len(decoded)
+        require(count <= item.file_size, "ZIP decoded size mismatch")
+        if decoder.eof:
+            require(not decoder.unused_data and not decoder.unconsumed_tail and not remaining,
+                    "ZIP DEFLATE trailing data")
+            break
+        require(data or decoded, "incomplete ZIP DEFLATE stream")
+    require(count == item.file_size, "ZIP decoded size mismatch")
+
+
 def verify(path, archive_sha, source, run, attempt):
     require(re.fullmatch(r"[0-9a-f]{64}", archive_sha), "invalid expected archive SHA-256")
     require(re.fullmatch(r"[0-9a-f]{40}", source), "invalid expected checkout SHA")
@@ -237,6 +266,10 @@ def verify(path, archive_sha, source, run, attempt):
             require(lines[5] in ("pinned_kernel_replay=passed",
                                  "pinned_kernel_replay=not-run-kernel-unavailable"),
                     "invalid replay outcome")
+            # Preserve the existing CRC, digest and receipt gates first.
+            for item in archive.infolist():
+                if item.compress_type == zipfile.ZIP_DEFLATED:
+                    check_deflate_stream(stream, item)
             return lines[5]
 
 

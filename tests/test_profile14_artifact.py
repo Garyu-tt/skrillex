@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 import zipfile
+import zlib
 
 SCRIPT = Path(__file__).resolve().parents[1] / "tools/linux/verify_profile14_artifact.py"
 SOURCE = "a" * 40
@@ -1282,6 +1283,65 @@ class Profile14CompressionTests(unittest.TestCase):
                                 self.assertEqual(archive.getinfo(target).file_size, size)
                                 self.assertEqual({name: archive.read(name) for name in names}, files)
                             result = self.run_cli(raw)
+                            self.assertEqual(result.returncode, 2, result.stderr)
+                            self.assertEqual(result.stdout, "")
+                            self.assertEqual(result.stderr.strip(),
+                                             "Profile 14 artifact refused: ZIP decoded size mismatch")
+
+
+    def test_reject_underreported_deflate_output(self):
+        class Unseekable(io.BytesIO):
+            def seek(self, *args):
+                raise OSError("unseekable")
+
+        original, names = fixture(zipfile.ZIP_DEFLATED)
+        with zipfile.ZipFile(io.BytesIO(original)) as archive:
+            normal = {name: archive.read(name) for name in names}
+        for streaming in (False, True):
+            for force_zip64 in (False, True):
+                for target in (None, *names):
+                    with self.subTest(streaming=streaming, zip64=force_zip64, target=target):
+                        out = Unseekable() if streaming else io.BytesIO()
+                        with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                            for name, data in normal.items():
+                                with archive.open(name, "w", force_zip64=force_zip64) as member:
+                                    member.write(data + (b"EXTRA" if name == target else b""))
+                        raw = bytearray(out.getvalue())
+                        if target is not None:
+                            with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                                item = archive.getinfo(target)
+                                central = archive.start_dir
+                                for entry in archive.infolist():
+                                    if entry.filename == target:
+                                        break
+                                    nl, el, cl = struct.unpack_from("<HHH", raw, central + 28)
+                                    central += 46 + nl + el + cl
+                            self.assertEqual(raw[central:central + 4], b"PK\x01\x02")
+                            size, crc = len(normal[target]), zlib.crc32(normal[target])
+                            local = item.header_offset
+                            nl, el = struct.unpack_from("<HH", raw, local + 26)
+                            struct.pack_into("<I", raw, central + 16, crc)
+                            struct.pack_into("<I", raw, central + 24, size)
+                            if streaming:
+                                start = local + 30 + nl + el + item.compress_size
+                                self.assertEqual(raw[start:start + 4], b"PK\x07\x08")
+                                struct.pack_into("<I", raw, start + 4, crc)
+                                struct.pack_into("<Q" if force_zip64 else "<I", raw,
+                                                 start + (16 if force_zip64 else 12), size)
+                            else:
+                                struct.pack_into("<I", raw, local + 14, crc)
+                                if force_zip64:
+                                    self.assertEqual(struct.unpack_from("<HH", raw, local + 30 + nl), (1, 16))
+                                    struct.pack_into("<Q", raw, local + 30 + nl + 4, size)
+                                else:
+                                    struct.pack_into("<I", raw, local + 22, size)
+                        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                            self.assertEqual({name: archive.read(name) for name in names}, normal)
+                        result = self.run_cli(raw)
+                        if target is None:
+                            self.assertEqual(result.returncode, 0, result.stderr)
+                            self.assertEqual(result.stderr, "")
+                        else:
                             self.assertEqual(result.returncode, 2, result.stderr)
                             self.assertEqual(result.stdout, "")
                             self.assertEqual(result.stderr.strip(),
