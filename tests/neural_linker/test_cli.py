@@ -199,6 +199,57 @@ class CliTests(unittest.TestCase):
             self.assertTrue(inside_alias.is_symlink())
             self.assertFalse((backing / "absent").exists())
 
+    def test_export_checkpoint_symlink_aliases_end_to_end(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            store = root / "knowledge.json"
+            store.write_bytes(COMMITTED.read_bytes())
+            original = store.read_bytes()
+            checkpoints = store_checkpoint_directory(store)
+            backing = root / "backing"
+            backing.mkdir()
+            record = backing / "record.json"
+            record.write_bytes(original)
+            external = root / "external.h"
+            external.write_bytes(b"external")
+            alias = root / "alias"
+            final_alias = root / "final.h"
+            inside_alias = backing / "inside.h"
+            try:
+                checkpoints.symlink_to(backing, target_is_directory=True)
+                alias.symlink_to(backing, target_is_directory=True)
+                final_alias.symlink_to(record)
+                inside_alias.symlink_to(external)
+            except (OSError, NotImplementedError) as error:
+                self.skipTest(f"symlinks unavailable: {error}")
+            for output in (checkpoints, backing, alias, alias / record.name,
+                           final_alias, checkpoints / inside_alias.name,
+                           alias / "absent" / "generated.h"):
+                with self.subTest(output=output):
+                    stdout = StringIO()
+                    stderr = StringIO()
+                    with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                        with self.assertRaises(SystemExit) as refusal:
+                            main(["export-c", "--store", str(store),
+                                  "--task", str(TASK), "--out", str(output)])
+                    self.assertEqual(refusal.exception.code, 1)
+                    self.assertEqual(stdout.getvalue(), "")
+                    self.assertIn("knowledge checkpoint directory", stderr.getvalue())
+                    self.assertEqual(store.read_bytes(), original)
+                    self.assertEqual(record.read_bytes(), original)
+                    self.assertEqual(external.read_bytes(), b"external")
+                    self.assertEqual(set(backing.iterdir()), {record, inside_alias})
+                    for link, target in ((checkpoints, backing), (alias, backing),
+                                         (final_alias, record), (inside_alias, external)):
+                        self.assertTrue(link.is_symlink())
+                        self.assertEqual(link.readlink(), target)
+            header = root / (checkpoints.name + "-other") / "generated.h"
+            self.invoke(["export-c", "--store", str(store), "--task", str(TASK),
+                         "--out", str(header)])
+            self.assertIn("SKR_NEURAL_NODE_IAND", header.read_text(encoding="utf-8"))
+            self.assertEqual(record.read_bytes(), original)
+            self.assertEqual(store.read_bytes(), original)
+
     def test_export_alias_guard_rejects_hardlink(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
