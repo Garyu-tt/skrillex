@@ -415,6 +415,26 @@ class Profile14CompressionTests(unittest.TestCase):
                                 self.assertNotIn("Traceback", result.stderr)
 
 
+    def assert_zip64_end_mutation_refused(self, original, damaged, offset, members, diagnostic):
+        # Patched CPython versions may reject corrupt ZIP64 framing before our
+        # validator sees it. Still require a clean CLI refusal on every version.
+        self.assertEqual(damaged[:offset], original[:offset])
+        self.assertEqual(damaged[offset + 8:], original[offset + 8:])
+        self.assertNotEqual(damaged[offset:offset + 8], original[offset:offset + 8])
+        try:
+            with zipfile.ZipFile(io.BytesIO(damaged)) as archive:
+                self.assertEqual({name: archive.read(name) for name in members}, members)
+        except zipfile.BadZipFile as error:
+            self.assertIn(str(error), (
+                "Corrupt zip64 end of central directory record",
+                "Corrupt zip64 end of central directory locator",
+            ))
+            diagnostic = str(error)
+        result = self.run_cli(damaged)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(result.stderr.strip(), "Profile 14 artifact refused: " + diagnostic)
+
     def test_reject_inconsistent_zip64_locator_offset(self):
         from unittest.mock import patch
 
@@ -440,13 +460,8 @@ class Profile14CompressionTests(unittest.TestCase):
                         with self.subTest(method=method, comment=comment, prefix=prefix, wrong=wrong):
                             damaged = bytearray(original)
                             struct.pack_into("<Q", damaged, locator + 8, wrong)
-                            with zipfile.ZipFile(io.BytesIO(damaged)) as archive:
-                                self.assertEqual({name: archive.read(name) for name in names}, members)
-                            result = self.run_cli(damaged)
-                            self.assertEqual(result.returncode, 2, result.stderr)
-                            self.assertEqual(result.stdout, "")
-                            self.assertIn("ZIP64 locator offset mismatch", result.stderr)
-                            self.assertNotIn("Traceback", result.stderr)
+                            self.assert_zip64_end_mutation_refused(
+                                original, damaged, locator + 8, members, "ZIP64 locator offset mismatch")
 
     def test_zip64_locator_at_maximum_comment_boundary(self):
         from unittest.mock import patch
@@ -467,14 +482,10 @@ class Profile14CompressionTests(unittest.TestCase):
                     self.assertIn("pinned_kernel_replay=not-run-kernel-unavailable", control.stdout)
                     damaged = bytearray(original)
                     struct.pack_into("<Q", damaged, locator + 8, expected + 1)
-                    with zipfile.ZipFile(io.BytesIO(original)) as valid, zipfile.ZipFile(io.BytesIO(damaged)) as invalid:
-                        self.assertEqual({name: valid.read(name) for name in names},
-                                         {name: invalid.read(name) for name in names})
-                    result = self.run_cli(damaged)
-                    self.assertEqual(result.returncode, 2, result.stderr)
-                    self.assertEqual(result.stdout, "")
-                    self.assertIn("ZIP64 locator offset mismatch", result.stderr)
-                    self.assertNotIn("Traceback", result.stderr)
+                    with zipfile.ZipFile(io.BytesIO(original)) as valid:
+                        members = {name: valid.read(name) for name in names}
+                    self.assert_zip64_end_mutation_refused(
+                        original, damaged, locator + 8, members, "ZIP64 locator offset mismatch")
 
 
 
@@ -669,13 +680,8 @@ class Profile14CompressionTests(unittest.TestCase):
                     with self.subTest(method=method, comment=comment, size=wrong):
                         damaged = bytearray(original)
                         struct.pack_into("<Q", damaged, record + 4, wrong)
-                        with zipfile.ZipFile(io.BytesIO(damaged)) as archive:
-                            self.assertEqual({name: archive.read(name) for name in names}, members)
-                        result = self.run_cli(damaged)
-                        self.assertEqual(result.returncode, 2, result.stderr)
-                        self.assertEqual(result.stdout, "")
-                        self.assertIn("ZIP64 end record size mismatch", result.stderr)
-                        self.assertNotIn("Traceback", result.stderr)
+                        self.assert_zip64_end_mutation_refused(
+                            original, damaged, record + 4, members, "ZIP64 end record size mismatch")
 
 
 
