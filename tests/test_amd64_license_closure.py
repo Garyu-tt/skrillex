@@ -74,5 +74,42 @@ class ClosureHistoryTests(unittest.TestCase):
             self.assertEqual(inventory()[0], expected)
 
 
+    def test_history_follows_source_and_header_renames(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, env=env)
+
+            for name in ("tools", "source", "include"):
+                (root / name).mkdir()
+            script = root / "tools/amd64_license_closure.py"
+            shutil.copyfile(AUDIT, script)
+            (root / "Makefile").write_text("X64_TEST = source/x64_run.c\n", encoding="utf-8")
+            (root / "source/old.c").write_text('#include "fixture.h"\n', encoding="utf-8")
+            (root / "include/old.h").write_text("// fixture\n", encoding="utf-8")
+            git("init", "-q")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "commit.gpgsign", "false")
+            git("config", "user.name", "Original Author")
+            git("add", "--", "source", "include", "Makefile")
+            git("commit", "-qm", "original paths")
+            oldest = git("rev-parse", "HEAD").decode().strip()
+            git("config", "user.name", "Rename Author")
+            git("mv", "source/old.c", "source/x64_run.c")
+            git("mv", "include/old.h", "include/fixture.h")
+            git("commit", "-qm", "rename without changing content")
+            report = json.loads(subprocess.check_output([sys.executable, str(script)], cwd=root, env=env))
+            records = {f["path"]: f for f in report["files"]}
+            self.assertEqual(set(records), {"source/x64_run.c", "include/fixture.h"})
+            for name, record in records.items():
+                with self.subTest(path=name):
+                    self.assertEqual(record["authors"], ["Original Author", "Rename Author"])
+                    self.assertEqual(record["oldest_visible_commit"], oldest)
+                    self.assertEqual(len(git("log", "--format=%H", "--", name).splitlines()), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
