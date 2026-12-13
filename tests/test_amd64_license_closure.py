@@ -74,5 +74,57 @@ class ClosureHistoryTests(unittest.TestCase):
             self.assertEqual(inventory()[0], expected)
 
 
+class ShallowClosureTests(unittest.TestCase):
+    def test_shallow_history_is_explicit_and_unshallow_recovers_authors(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+            origin, shallow = root / "origin", root / "shallow"
+            origin.mkdir()
+
+            def git(cwd, *args):
+                return subprocess.check_output(["git", *args], cwd=cwd, env=env)
+
+            (origin / "source").mkdir()
+            (origin / "include").mkdir()
+            src = origin / "source/x64_run.c"
+            src.write_text('#include "fixture.h"\n', encoding="utf-8")
+            (origin / "include/fixture.h").write_text("// header\n", encoding="utf-8")
+            (origin / "Makefile").write_text("X64_TEST = source/x64_run.c\n", encoding="utf-8")
+            git(origin, "init", "-q")
+            git(origin, "config", "user.email", "fixture@example.invalid")
+            git(origin, "config", "user.name", "First")
+            git(origin, "add", ".")
+            git(origin, "commit", "-qm", "first")
+            oldest = git(origin, "rev-parse", "HEAD").decode().strip()
+            git(origin, "config", "user.name", "Second")
+            src.write_text(src.read_text(encoding="utf-8") + "// second\n", encoding="utf-8")
+            git(origin, "commit", "-qam", "second")
+            head = git(origin, "rev-parse", "HEAD").decode().strip()
+            git(root, "clone", "-q", "--depth=1", origin.as_uri(), str(shallow))
+
+            def inventory(repo):
+                (repo / "tools").mkdir(exist_ok=True)
+                script = repo / "tools/amd64_license_closure.py"
+                shutil.copyfile(AUDIT, script)
+                return json.loads(subprocess.check_output([sys.executable, str(script)], cwd=repo, env=env))
+
+            full = inventory(origin)
+            partial = inventory(shallow)
+            self.assertIs(full["history_shallow"], False)
+            self.assertIs(partial["history_shallow"], True)
+            self.assertIn("shallow", partial["warning"].lower())
+            self.assertEqual(full["revision"], head)
+            self.assertEqual(partial["revision"], head)
+            by_path = lambda report: {record["path"]: record for record in report["files"]}
+            self.assertEqual(by_path(full)["source/x64_run.c"]["authors"], ["First", "Second"])
+            self.assertEqual(by_path(partial)["source/x64_run.c"]["authors"], ["Second"])
+            self.assertEqual(by_path(full)["source/x64_run.c"]["oldest_visible_commit"], oldest)
+            self.assertEqual(by_path(partial)["source/x64_run.c"]["oldest_visible_commit"], head)
+            git(shallow, "fetch", "-q", "--unshallow")
+            self.assertEqual(inventory(shallow), full)
+
+
 if __name__ == "__main__":
     unittest.main()
