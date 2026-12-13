@@ -85,5 +85,43 @@ class Profile14CompressionTests(unittest.TestCase):
                 self.assertNotIn("Traceback", result.stderr)
 
 
+    def test_receipt_provenance_with_recomputed_hashes(self):
+        original, names = fixture(zipfile.ZIP_DEFLATED)
+        with zipfile.ZipFile(io.BytesIO(original)) as archive:
+            members = {name: archive.read(name) for name in names}
+        cases = (
+            (f"source_commit={SOURCE}", "source_commit=" + "b" * 40, "receipt provenance mismatch"),
+            (f"workflow_run={RUN}", "workflow_run=124", "receipt provenance mismatch"),
+            (f"run_attempt={ATTEMPT}", "run_attempt=2", "receipt provenance mismatch"),
+            ("compiler=fixture", "compiler=", "invalid compiler or qualification"),
+            ("qualification=host-and-aarch64-diagnostics-only", "qualification=hardware-passed", "invalid compiler or qualification"),
+            ("pinned_kernel_replay=not-run-kernel-unavailable", "pinned_kernel_replay=unknown", "invalid replay outcome"),
+            ("pinned_kernel_replay=not-run-kernel-unavailable", "pinned_kernel_replay=passed", None),
+        )
+        for old, new, expected_error in cases:
+            with self.subTest(field=old):
+                updated = dict(members)
+                receipt = updated["BUILD_INFO.txt"]
+                self.assertEqual(receipt.count(old.encode()), 1)
+                updated["BUILD_INFO.txt"] = receipt.replace(old.encode(), new.encode())
+                updated["SHA256SUMS.artifact"] = "".join(
+                    f"{digest(updated[name])}  {name}\n" for name in names if name != "SHA256SUMS.artifact"
+                ).encode()
+                stream = io.BytesIO()
+                with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                    for name in names:
+                        archive.writestr(name, updated[name])
+                result = self.run_cli(stream.getvalue())
+                if expected_error is None:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn("pinned_kernel_replay=passed", result.stdout)
+                    self.assertEqual(result.stderr, "")
+                else:
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn(expected_error, result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
