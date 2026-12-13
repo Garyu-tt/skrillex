@@ -372,15 +372,17 @@ class Profile14CompressionTests(unittest.TestCase):
                         self.assertEqual(control.stderr, "")
                         with zipfile.ZipFile(io.BytesIO(original)) as archive:
                             members = {name: archive.read(name) for name in names}
-                        fields = [(end + 4, "<H", 1), (end + 6, "<H", 1)]
+                        fields = [(end + off, "<H", value)
+                                  for off in (4, 6) for value in (1, 0x8000, 0xffff)]
                         if use_zip64:
                             locator, record = end - 20, end - 76
                             self.assertEqual(original[locator:locator + 4], b"PK\x06\x07")
                             self.assertEqual(original[record:record + 4], b"PK\x06\x06")
-                            fields += [(record + 16, "<I", 1), (record + 20, "<I", 1),
-                                       (locator + 16, "<I", 0)]
+                            fields += [(record + off, "<I", value)
+                                       for off in (16, 20) for value in (1, 0x80000000, 0xffffffff)]
+                            fields.append((locator + 16, "<I", 0))
                         for offset, fmt, wrong in fields:
-                            with self.subTest(offset=offset):
+                            with self.subTest(offset=offset, wrong=wrong):
                                 damaged = bytearray(original)
                                 self.assertNotEqual(struct.unpack_from(fmt, damaged, offset)[0], wrong)
                                 struct.pack_into(fmt, damaged, offset, wrong)
