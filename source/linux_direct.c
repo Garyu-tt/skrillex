@@ -3,6 +3,9 @@
 #include "skrillex/linux_bzimage.h"
 #include "skrillex/x64_run.h"
 #include <string.h>
+#ifdef SKR_X64_NATIVE_FIXED_CACHE
+#include "x64_native_fixed_cache.h"
+#endif
 
 enum {
     PAGE_BYTES = 0x1000,
@@ -567,6 +570,14 @@ SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
                      SKR_LINUX_DIRECT_PROGRESS_RUNNER_BEGIN, 0, 0, 0,
                      &progress_heartbeat, state.rip);
 #endif
+#ifdef SKR_X64_NATIVE_FIXED_CACHE
+    SkrX64FixedCacheSession fixed_session = {0};
+    const int fixed_session_open = skr_x64_fixed_session_begin(&fixed_session);
+    if (!fixed_session_open) {
+        finish_report(report, SKR_LINUX_DIRECT_RUNNER_STOP, SKR_LINUX_DIRECT_STOP_RUNNER);
+        return SKR_LINUX_DIRECT_RUNNER_STOP;
+    }
+#endif
     while (retired < SKR_LINUX_DIRECT_INSTRUCTION_BUDGET) {
         const size_t remaining =
             SKR_LINUX_DIRECT_INSTRUCTION_BUDGET - (size_t)retired;
@@ -583,10 +594,16 @@ SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
         runner_progress.retired_before = retired;
         runner_progress.runner_calls = calls;
 #endif
+#ifdef SKR_X64_NATIVE_FIXED_CACHE
+        run_status = skr_x64_fixed_session_run(&fixed_session,
+            &machine, &paging, &system, code_start,
+            (size_t)(UINT64_C(1) << 47), &state, call_budget, &result);
+#else
         run_status = skr_x64_run_system(
             &machine, &paging, &system, code_start,
             (size_t)(UINT64_C(1) << 47), &state, call_budget,
             SKR_LINUX_DIRECT_RUN_MODE, &result);
+#endif
         retired += result.instructions;
         exception_entries += result.exception_entries;
 #ifdef SKR_LINUX_DIRECT_PROGRESS
@@ -627,6 +644,12 @@ SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
             continue;
         break;
     }
+#ifdef SKR_X64_NATIVE_FIXED_CACHE
+    if (!skr_x64_fixed_session_end(&fixed_session)) {
+        finish_report(report, SKR_LINUX_DIRECT_RUNNER_STOP, SKR_LINUX_DIRECT_STOP_RUNNER);
+        return SKR_LINUX_DIRECT_RUNNER_STOP;
+    }
+#endif
     if (retired >= SKR_LINUX_DIRECT_INSTRUCTION_BUDGET &&
         final_status != SKR_LINUX_DIRECT_PASS) {
         final_status = SKR_LINUX_DIRECT_BUDGET_EXHAUSTED;

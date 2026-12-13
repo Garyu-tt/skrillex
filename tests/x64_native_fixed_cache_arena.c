@@ -27,10 +27,10 @@ void skr_x64_native_borrowed_test_sync(const uint8_t *code, size_t size)
     __builtin___clear_cache((char *)(uintptr_t)code,
                            (char *)(uintptr_t)(code + size));
     if (++count % 10000 == 0)
-        fprintf(stderr, "native executions=%lu last_size=%zu\n", count, size);
+        fprintf(stderr, "native syncs=%lu last_size=%zu\n", count, size);
 }
 
 __attribute__((destructor)) static void report_count(void)
 {
-    fprintf(stderr, "native replay total executions=%lu\n", count);
+    fprintf(stderr, "native replay total syncs=%lu\n", count);
 }

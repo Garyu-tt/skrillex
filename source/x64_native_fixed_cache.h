@@ -3,9 +3,10 @@
 #define SKR_X64_NATIVE_FIXED_CACHE_H
 
 #include "skrillex/x64_lift.h"
+#include "skrillex/x64_run.h"
 #include <string.h>
 
-/* Internal, call-local metadata. A hit always compares a fresh executable
+/* Internal, arena-leased metadata. A hit always compares a fresh executable
  * view; neither guest physical addresses nor hashes establish identity.
  * The caller holds an exclusive lease over the fixed executable arena.
  * Sync and guest MMU/permission checks remain the runner's responsibility. */
@@ -14,8 +15,20 @@ enum {
     SKR_X64_FIXED_CACHE_WINDOW = SKR_X64_MAX_BLOCK_INSTRUCTIONS * 15
 };
 typedef struct SkrX64FixedCacheLease { unsigned busy; } SkrX64FixedCacheLease;
+/* Session owner serializes lifecycle and keeps this object alive until end.
+ * No external writes to the executable arena while the lease is held. */
+typedef struct SkrX64FixedCacheSession {
+    uintptr_t arena;
+    SkrX64FixedCacheLease call;
+} SkrX64FixedCacheSession;
+int skr_x64_fixed_session_begin(SkrX64FixedCacheSession *session);
+int skr_x64_fixed_session_end(SkrX64FixedCacheSession *session);
+SkrX64RunStatus skr_x64_fixed_session_run(SkrX64FixedCacheSession *session,
+    const SkrMachine *machine, const SkrX64MmuConfig *paging,
+    const SkrX64SystemConfig *system, uint64_t code_start, size_t code_size,
+    SkrX64SystemState *state, size_t budget, SkrX64RunResult *result);
 typedef struct SkrX64FixedCacheEntry {
-    uint64_t pc;
+    uint64_t pc, published_pe;
     size_t available, limit, code_size;
     int system;
     SkrX64LiftResult lift;
