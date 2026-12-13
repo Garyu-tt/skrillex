@@ -468,7 +468,59 @@ static void verify_invalid_zero_page_map(void) {
     expect_zero_page_failure(file, HEADER_END, sizeof file, no_ram, 2, invalid);
 }
 
+/* Exercise the representable exclusive end and one-byte overflow at the
+ * final record of a full E820 map; an invalid late entry must not publish
+ * even the preceding 127 valid records. */
+static void verify_e820_upper_end_matrix(void) {
+    const uint8_t header[0x26c] = {
+        [0x1f4] = 0x21, [0x1fe] = 0x55, [0x1ff] = 0xaa,
+        [0x200] = 0xeb, [0x201] = 0x6a,
+        [0x202] = 'H', [0x203] = 'd', [0x204] = 'r', [0x205] = 'S',
+        [0x206] = 0x0f, [0x207] = 0x02, [0x211] = 1, [0x236] = 1
+    };
+    SkrLinuxE820Entry map[128];
+    for (unsigned i = 0; i < 126; ++i)
+        map[i] = (SkrLinuxE820Entry){.address = (uint64_t)i * 4096,
+                                    .size = 4096, .type = SKR_LINUX_E820_RAM};
+    for (unsigned type = SKR_LINUX_E820_RAM; type <= SKR_LINUX_E820_RESERVED; ++type) {
+        for (uint64_t length = 1; length <= 64; ++length) {
+            const uint64_t start = UINT64_MAX - length;
+            map[126] = (SkrLinuxE820Entry){.address = start - 4096,
+                                          .size = 4096, .type = SKR_LINUX_E820_RAM};
+            map[127] = (SkrLinuxE820Entry){.address = start, .size = length, .type = type};
+            uint8_t page[SKR_LINUX_BOOT_PARAMS_BYTES], before[sizeof page];
+            memset(page, 0xa5, sizeof page);
+            assert(skr_linux_bzimage_build_zero_page(header, sizeof header, 0x1000,
+                       map, 128, 0, page) == SKR_LINUX_BZIMAGE_OK);
+            assert(page[0x1e8] == 128 && page[0xcd0] == 0);
+            /* Independently decode each serialized field from most significant byte. */
+            for (unsigned i = 0; i < 128; ++i) {
+                const uint8_t *record = page + 0x2d0 + i * 20;
+                uint64_t address = 0, size = 0;
+                uint32_t kind = 0;
+                for (unsigned j = 8; j > 0; --j) {
+                    address = (address << 8) | record[j - 1];
+                    size = (size << 8) | record[8 + j - 1];
+                }
+                for (unsigned j = 4; j > 0; --j) kind = (kind << 8) | record[16 + j - 1];
+                assert(address == map[i].address && size == map[i].size && kind == map[i].type);
+            }
+            memcpy(before, page, sizeof page);
+            ++map[127].size;
+            assert(skr_linux_bzimage_build_zero_page(header, sizeof header, 0x1000,
+                       map, 128, 0, page) == SKR_LINUX_BZIMAGE_INVALID_ARGUMENT);
+            assert(memcmp(page, before, sizeof page) == 0);
+            --map[127].size;
+            --map[127].address;
+            assert(skr_linux_bzimage_build_zero_page(header, sizeof header, 0x1000,
+                       map, 128, 0, page) == SKR_LINUX_BZIMAGE_INVALID_ARGUMENT);
+            assert(memcmp(page, before, sizeof page) == 0);
+        }
+    }
+}
+
 int main(void) {
+    verify_e820_upper_end_matrix();
     verify_modern_layout();
     verify_header_extent_and_absent_payload();
     verify_truncated_ranges();
