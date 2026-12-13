@@ -53,7 +53,7 @@ def verify(path, archive_sha, source, run, attempt):
             # Named payloads must be regular files, not explicit special entries.
             # Permit omitted Unix type bits and ordinary DOS file attributes.
             for item in archive.infolist():
-                require(not (item.external_attr & 0x10), "nonregular ZIP member")
+                require(not (item.external_attr & 0x18), "nonregular ZIP member")
                 if item.create_system == 3:
                     require(stat.S_IFMT(item.external_attr >> 16) in (0, stat.S_IFREG),
                             "nonregular ZIP member")
