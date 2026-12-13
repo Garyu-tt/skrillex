@@ -82,6 +82,21 @@ def check_end_record_disks(stream, member_count):
         require(counts == (member_count, member_count), "ZIP end record member count mismatch")
 
 
+def local_extra_fields(stream, header):
+    name_length, extra_length = struct.unpack_from("<HH", header, 26)
+    stream.seek(name_length, 1)
+    extra = stream.read(extra_length)
+    require(len(extra) == extra_length, "invalid local ZIP extra field")
+    offset = 0
+    while offset < len(extra):
+        require(len(extra) - offset >= 4, "invalid local ZIP extra field")
+        kind, length = struct.unpack_from("<HH", extra, offset)
+        offset += 4
+        require(length <= len(extra) - offset, "invalid local ZIP extra field")
+        yield kind, extra[offset:offset + length]
+        offset += length
+
+
 def check_data_descriptor(stream, item, header, boundary):
     # Bit 3 makes the descriptor authoritative for CRC and sizes, not the
     # placeholders in the local header. Accept signed and unsigned layouts.
@@ -138,8 +153,12 @@ def verify(path, archive_sha, source, run, attempt):
                         "ZIP compression method mismatch")
                 require(struct.unpack_from("<H", header, 6)[0] == item.flag_bits,
                         "ZIP flags mismatch")
+                # Extra-field framing applies even without ZIP64 sizes and with bit 3.
+                fields = local_extra_fields(stream, header)
                 # Streaming entries use a descriptor rather than local placeholders.
                 if item.flag_bits & 8:
+                    for _ in fields:
+                        pass
                     check_data_descriptor(stream, item, header, boundaries[item.header_offset])
                 else:
                     require(struct.unpack_from("<I", header, 14)[0] == item.CRC,
@@ -148,26 +167,19 @@ def verify(path, archive_sha, source, run, attempt):
                     # A ZIP64 local extra field contains both sizes, in reverse order.
                     compressed, uncompressed = struct.unpack_from("<II", header, 18)
                     if 0xffffffff in (compressed, uncompressed):
-                        name_length, extra_length = struct.unpack_from("<HH", header, 26)
-                        stream.seek(name_length, 1)
-                        extra = stream.read(extra_length)
-                        require(len(extra) == extra_length, "invalid local ZIP extra field")
                         sizes = None
-                        offset = 0
-                        while offset < len(extra):
-                            require(len(extra) - offset >= 4, "invalid local ZIP extra field")
-                            kind, length = struct.unpack_from("<HH", extra, offset)
-                            offset += 4
-                            require(length <= len(extra) - offset, "invalid local ZIP extra field")
+                        for kind, data in fields:
                             if kind == 1:
-                                require(sizes is None and length == 16, "invalid local ZIP64 sizes")
-                                sizes = struct.unpack_from("<QQ", extra, offset)
-                            offset += length
+                                require(sizes is None and len(data) == 16, "invalid local ZIP64 sizes")
+                                sizes = struct.unpack("<QQ", data)
                         require(sizes == (item.file_size, item.compress_size), "ZIP local size mismatch")
                         if compressed == 0xffffffff:
                             compressed = sizes[1]
                         if uncompressed == 0xffffffff:
                             uncompressed = sizes[0]
+                    else:
+                        for _ in fields:
+                            pass
                     require((compressed, uncompressed) == (item.compress_size, item.file_size),
                             "ZIP local size mismatch")
             require(archive.getinfo(MEMBERS[0]).file_size == IMAGE_BYTES, "wrong image size")
