@@ -46,8 +46,8 @@ def closure():
         regular_dependency(source)
         deps = run("cc", "-std=c11", "-Iinclude", "-MM", source)
         deps = deps.replace("\\\n", " ").split(":", 1)[1]
-        # Compiler dependency output uses Make escaping, including $ for a literal $.
-        paths.update(name.replace("$", "$") for name in shlex.split(deps))
+        # Compiler dependency output uses Make escaping, including $$ for a literal $.
+        paths.update(name.replace("$$", "$") for name in shlex.split(deps))
     return sorted(paths)
 
 def matches_revision_bytes(revision, name, data):
