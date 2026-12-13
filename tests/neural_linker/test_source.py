@@ -6,6 +6,8 @@ import struct
 import subprocess
 import unittest
 
+from tools.superopt.bitwise import GRAPH_FORMAT, RewriteError, parse_graph
+
 from tools.neural_linker.source import (
     SourceCertificateError,
     _decode_result,
@@ -169,6 +171,36 @@ class SourceBoundaryTests(unittest.TestCase):
                     validate_x64_deferred(raw, size)
         for size in (1, 960):
             self.assertEqual(validate_x64_deferred(raw, size), raw)
+
+    def test_graph_text_operands_require_exact_builtin_strings(self):
+        class Plain(str):
+            pass
+
+        class Spoof:
+            def __eq__(self, other):
+                return True
+
+        class Throw:
+            def __eq__(self, other):
+                raise AssertionError("graph operand comparison invoked")
+
+        class ThrowString(str):
+            def __eq__(self, other):
+                raise AssertionError("graph operand comparison invoked")
+
+        for op, value in (("INPUT", "x"), ("CONST", "zero"),
+                          ("CONST", "ones")):
+            def graph(operand):
+                return {"format": GRAPH_FORMAT, "inputs": ["x"],
+                        "nodes": [[op, operand]], "output": 0}
+
+            for bad in (Plain(value), Spoof(), Throw(), ThrowString(value),
+                        None, 1, True, [], {}):
+                with self.subTest(op=op, value=value, operand_type=type(bad)):
+                    with self.assertRaisesRegex(
+                            RewriteError, "unsupported or malformed node 0"):
+                        parse_graph(graph(bad))
+            self.assertEqual(parse_graph(graph(value)).as_json(), graph(value))
 
     def test_next_pc_must_remain_representable(self):
         maximum = (1 << 64) - 1
