@@ -99,10 +99,68 @@ static void test_initialization_contract(void) {
     assert(uart.tx_total == 1 && uart.tx_dropped == 1 && !uart.tx_length);
 }
 
+static void assert_rejected_io(SkrX64Uart16550 *uart, uint16_t port,
+                               unsigned width, unsigned write,
+                               SkrMachineStatus expected) {
+    unsigned char before[sizeof *uart];
+    uint8_t transcript_before[4];
+    memcpy(before, uart, sizeof before);
+    memcpy(transcript_before, uart->tx_data, sizeof transcript_before);
+    uint32_t value = UINT32_C(0x123456a5);
+    assert(skr_x64_uart16550_port_io(uart, port, width, write, &value) == expected);
+    assert(value == UINT32_C(0x123456a5));
+    assert(!memcmp(before, uart, sizeof before));
+    assert(!memcmp(transcript_before, uart->tx_data, sizeof transcript_before));
+}
+
+static void test_port_decode_and_fault_matrix(void) {
+    uint8_t transcript[4] = {0xcc, 0xcc, 0xcc, 0xcc};
+    SkrX64Uart16550 uart;
+    assert(skr_x64_uart16550_init(&uart, transcript, sizeof transcript));
+    write_port(&uart, 1, 0x0f);
+    write_port(&uart, 2, 0xc9);
+    write_port(&uart, 4, 0x1f);
+    write_port(&uart, 7, 0xa5);
+    write_port(&uart, 0, 0x7e);
+    write_port(&uart, 3, 0x83);
+    write_port(&uart, 0, 0x34);
+    write_port(&uart, 1, 0x12);
+    static const unsigned invalid_widths[] = {0, 2, 4, 8, (unsigned)-1};
+    static const unsigned invalid_directions[] = {2, (unsigned)-1};
+    for (unsigned dlab = 0; dlab <= 1; ++dlab) {
+        write_port(&uart, 3, (uint8_t)(0x03 | (dlab << 7)));
+        for (uint32_t port = 0; port <= UINT16_MAX; ++port) {
+            if (port >= SKR_X64_UART16550_COM1_BASE &&
+                port < SKR_X64_UART16550_COM1_BASE + SKR_X64_UART16550_PORT_COUNT)
+                continue;
+            for (unsigned write = 0; write <= 1; ++write)
+                assert_rejected_io(&uart, (uint16_t)port, 1, write, SKR_MACHINE_UNMAPPED);
+        }
+        for (unsigned offset = 0; offset < SKR_X64_UART16550_PORT_COUNT; ++offset) {
+            uint16_t port = (uint16_t)(SKR_X64_UART16550_COM1_BASE + offset);
+            for (size_t i = 0; i < sizeof invalid_widths / sizeof invalid_widths[0]; ++i)
+                for (unsigned write = 0; write <= 1; ++write)
+                    assert_rejected_io(&uart, port, invalid_widths[i], write, SKR_MACHINE_DEVICE_FAULT);
+            for (size_t i = 0; i < sizeof invalid_directions / sizeof invalid_directions[0]; ++i)
+                assert_rejected_io(&uart, port, 1, invalid_directions[i], SKR_MACHINE_DEVICE_FAULT);
+        }
+        assert_rejected_io(&uart, SKR_X64_UART16550_COM1_BASE + 5, 1, 1, SKR_MACHINE_DEVICE_FAULT);
+        assert_rejected_io(&uart, SKR_X64_UART16550_COM1_BASE + 6, 1, 1, SKR_MACHINE_DEVICE_FAULT);
+    }
+    assert(read_port(&uart, 0) == 0x34 && read_port(&uart, 1) == 0x12);
+    write_port(&uart, 3, 0x03);
+    assert(read_port(&uart, 1) == 0x0f && read_port(&uart, 7) == 0xa5);
+    assert(uart.tx_total == 1 && uart.tx_length == 1 && uart.tx_dropped == 0);
+    write_port(&uart, 0, 0x81);
+    assert(uart.tx_total == 2 && uart.tx_length == 2 && uart.tx_dropped == 0);
+    assert(transcript[0] == 0x7e && transcript[1] == 0x81 && transcript[2] == 0xcc && transcript[3] == 0xcc);
+}
+
 int main(void) {
     test_polling_console();
     test_divisor_and_atomic_faults();
     test_initialization_contract();
+    test_port_decode_and_fault_matrix();
     puts("x86 COM1 16550 polling console and bounded transcript: PASS");
     return 0;
 }
