@@ -889,5 +889,45 @@ class Profile14CompressionTests(unittest.TestCase):
                                                  "Profile 14 artifact refused: invalid local ZIP extra field")
 
 
+    def test_central_extra_field_trailing_bytes(self):
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            source, names = fixture(method)
+            with zipfile.ZipFile(io.BytesIO(source)) as archive:
+                members = {name: archive.read(name) for name in names}
+            stream = io.BytesIO()
+            with zipfile.ZipFile(stream, "w") as archive:
+                for name in names:
+                    item = zipfile.ZipInfo(name)
+                    item.compress_type = method
+                    item.extra = struct.pack("<HH", 0xcafe, 4) + b"abcd"
+                    archive.writestr(item, members[name])
+            original = stream.getvalue()
+            control = self.run_cli(original)
+            self.assertEqual(control.returncode, 0, control.stderr)
+            self.assertEqual(control.stderr, "")
+            with zipfile.ZipFile(io.BytesIO(original)) as archive:
+                cursor = archive.start_dir
+            for name in names:
+                self.assertEqual(original[cursor:cursor + 4], b"PK\\x01\\x02")
+                name_length, extra_length, comment_length = struct.unpack_from("<HHH", original, cursor + 28)
+                extra_offset = cursor + 46 + name_length
+                self.assertEqual(original[extra_offset:extra_offset + extra_length],
+                                 struct.pack("<HH", 0xcafe, 4) + b"abcd")
+                for length in (1, 2, 3):
+                    with self.subTest(method=method, name=name, length=length):
+                        damaged = bytearray(original)
+                        struct.pack_into("<H", damaged, extra_offset + 2, length)
+                        self.assertEqual(damaged[:extra_offset + 2], original[:extra_offset + 2])
+                        self.assertEqual(damaged[extra_offset + 4:], original[extra_offset + 4:])
+                        with zipfile.ZipFile(io.BytesIO(damaged)) as archive:
+                            self.assertEqual({n: archive.read(n) for n in names}, members)
+                        result = self.run_cli(damaged)
+                        self.assertEqual(result.returncode, 2, result.stderr)
+                        self.assertEqual(result.stdout, "")
+                        self.assertEqual(result.stderr.strip(),
+                                         "Profile 14 artifact refused: invalid central ZIP extra field")
+                cursor += 46 + name_length + extra_length + comment_length
+
+
 if __name__ == "__main__":
     unittest.main()
