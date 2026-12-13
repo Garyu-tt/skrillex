@@ -93,6 +93,64 @@ class BitwiseTests(unittest.TestCase):
         with self.assertRaisesRegex(RewriteError, "input signature"):
             verify_record(tampered)
 
+    def test_record_requires_exact_json_objects_and_metadata(self):
+        class PlainDict(dict):
+            pass
+        class HookDict(dict):
+            def __iter__(self):
+                raise AssertionError("dictionary iterator invoked")
+            def __getitem__(self, key):
+                raise AssertionError("dictionary lookup invoked")
+            def values(self):
+                raise AssertionError("dictionary values invoked")
+        class PlainText(str):
+            pass
+        class HookText(str):
+            armed = False
+            def __hash__(self):
+                if self.armed:
+                    raise AssertionError("text hash invoked")
+                return str.__hash__(self)
+            def __eq__(self, other):
+                if self.armed:
+                    raise AssertionError("text equality invoked")
+                return str.__eq__(self, other)
+            def __ne__(self, other):
+                if self.armed:
+                    raise AssertionError("text inequality invoked")
+                return str.__ne__(self, other)
+        valid = make_record(parse_graph(DISTRIBUTED), parse_graph(FACTORED))
+        for field in (None, "proof"):
+            for cls in (PlainDict, HookDict):
+                raw = deepcopy(valid)
+                if field is None:
+                    raw = cls(raw)
+                else:
+                    raw[field] = cls(raw[field])
+                with self.subTest(field=field, cls=cls), self.assertRaises(RewriteError):
+                    verify_record(raw)
+            for key in (valid if field is None else valid[field]):
+                for cls in (PlainText, HookText):
+                    raw = deepcopy(valid)
+                    obj = raw if field is None else raw[field]
+                    value = obj.pop(key)
+                    replacement = cls(key)
+                    obj[replacement] = value
+                    if cls is HookText:
+                        replacement.armed = True
+                    with self.subTest(field=field, key=key, cls=cls), self.assertRaises(RewriteError):
+                        verify_record(raw)
+        for field in ("format", "target"):
+            for cls in (PlainText, HookText):
+                raw = deepcopy(valid)
+                raw[field] = cls(raw[field])
+                if cls is HookText:
+                    raw[field].armed = True
+                with self.subTest(field=field, cls=cls), self.assertRaises(RewriteError):
+                    verify_record(raw)
+        self.assertEqual(verify_record(valid), valid)
+        self.assertEqual(valid["proof"]["truth_table"], 0xA8)
+
     def test_constants_and_non_improvement(self):
         const = parse_graph(graph([], ("CONST", "ones"), ("CONST", "zero"),
                                   ("IXOR", 0, 1)))
