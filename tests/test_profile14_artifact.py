@@ -520,5 +520,60 @@ class Profile14CompressionTests(unittest.TestCase):
                                 self.assertNotIn("Traceback", result.stderr)
 
 
+    def test_reject_local_size_mismatch_without_descriptor(self):
+        class NonSeekable(io.BytesIO):
+            def seekable(self):
+                return False
+
+            def seek(self, *args):
+                raise io.UnsupportedOperation("seek")
+
+        original, names = fixture(zipfile.ZIP_STORED)
+        with zipfile.ZipFile(io.BytesIO(original)) as archive:
+            files = {name: archive.read(name) for name in names}
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            for stream_type in (io.BytesIO, NonSeekable):
+                for force_zip64 in (False, True):
+                    stream = stream_type()
+                    with zipfile.ZipFile(stream, "w", compression=method) as bundle:
+                        for name, data in files.items():
+                            with bundle.open(name, "w", force_zip64=force_zip64) as out:
+                                out.write(data)
+                    raw = stream.getvalue()
+                    control = self.run_cli(raw)
+                    self.assertEqual(control.returncode, 0, control.stderr)
+                    self.assertEqual(control.stderr, "")
+                    if stream_type is NonSeekable:
+                        continue
+                    with zipfile.ZipFile(io.BytesIO(raw)) as bundle:
+                        for item in bundle.infolist():
+                            self.assertFalse(item.flag_bits & 8)
+                            local = item.header_offset
+                            if force_zip64:
+                                name_length, extra_length = struct.unpack_from("<HH", raw, local + 26)
+                                extra = local + 30 + name_length
+                                self.assertEqual(struct.unpack_from("<II", raw, local + 18),
+                                                 (0xffffffff, 0xffffffff))
+                                self.assertEqual(extra_length, 20)
+                                self.assertEqual(struct.unpack_from("<HH", raw, extra), (1, 16))
+                                fields = [("<Q", extra + 4, item.file_size),
+                                          ("<Q", extra + 12, item.compress_size)]
+                            else:
+                                fields = [("<I", local + 18, item.compress_size),
+                                          ("<I", local + 22, item.file_size)]
+                            for fmt, offset, value in fields:
+                                with self.subTest(method=method, zip64=force_zip64,
+                                                  name=item.filename, offset=offset):
+                                    damaged = bytearray(raw)
+                                    struct.pack_into(fmt, damaged, offset, value ^ 1)
+                                    with zipfile.ZipFile(io.BytesIO(damaged)) as read:
+                                        self.assertEqual(read.read(item.filename), files[item.filename])
+                                    result = self.run_cli(damaged)
+                                    self.assertEqual(result.returncode, 2, result.stderr)
+                                    self.assertEqual(result.stdout, "")
+                                    self.assertIn("ZIP local size mismatch", result.stderr)
+                                    self.assertNotIn("Traceback", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
