@@ -113,6 +113,32 @@ def verify(path, archive_sha, source, run, attempt):
                 if not item.flag_bits & 8:
                     require(struct.unpack_from("<I", header, 14)[0] == item.CRC,
                             "ZIP local CRC mismatch")
+                    # Ordinary local sizes must agree with the central directory.
+                    # A ZIP64 local extra field contains both sizes, in reverse order.
+                    compressed, uncompressed = struct.unpack_from("<II", header, 18)
+                    if 0xffffffff in (compressed, uncompressed):
+                        name_length, extra_length = struct.unpack_from("<HH", header, 26)
+                        stream.seek(name_length, 1)
+                        extra = stream.read(extra_length)
+                        require(len(extra) == extra_length, "invalid local ZIP extra field")
+                        sizes = None
+                        offset = 0
+                        while offset < len(extra):
+                            require(len(extra) - offset >= 4, "invalid local ZIP extra field")
+                            kind, length = struct.unpack_from("<HH", extra, offset)
+                            offset += 4
+                            require(length <= len(extra) - offset, "invalid local ZIP extra field")
+                            if kind == 1:
+                                require(sizes is None and length == 16, "invalid local ZIP64 sizes")
+                                sizes = struct.unpack_from("<QQ", extra, offset)
+                            offset += length
+                        require(sizes == (item.file_size, item.compress_size), "ZIP local size mismatch")
+                        if compressed == 0xffffffff:
+                            compressed = sizes[1]
+                        if uncompressed == 0xffffffff:
+                            uncompressed = sizes[0]
+                    require((compressed, uncompressed) == (item.compress_size, item.file_size),
+                            "ZIP local size mismatch")
             require(archive.getinfo(MEMBERS[0]).file_size == IMAGE_BYTES, "wrong image size")
             for name in (MANIFEST, MEMBERS[3], MEMBERS[4]):
                 require(archive.getinfo(name).file_size <= 4096, "oversized receipt or manifest")
