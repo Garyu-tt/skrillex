@@ -415,5 +415,38 @@ class Profile14CompressionTests(unittest.TestCase):
                                 self.assertNotIn("Traceback", result.stderr)
 
 
+    def test_reject_inconsistent_end_record_comment_length(self):
+        from unittest.mock import patch
+
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            for use_zip64 in (False, True):
+                with patch.object(zipfile, "ZIP64_LIMIT", 1 if use_zip64 else zipfile.ZIP64_LIMIT):
+                    raw, names = fixture(method)
+                for comment in (b"", b"comment", b"x" * 65535):
+                    original = raw[:-2] + struct.pack("<H", len(comment)) + comment
+                    control = self.run_cli(original)
+                    self.assertEqual(control.returncode, 0, control.stderr)
+                    self.assertEqual(control.stderr, "")
+                    with zipfile.ZipFile(io.BytesIO(original)) as archive:
+                        members = {name: archive.read(name) for name in names}
+                    variants = [
+                        raw[:-2] + struct.pack("<H", wrong) + comment
+                        for wrong in (len(comment) - 1, len(comment) + 1)
+                        if 0 <= wrong <= 65535
+                    ]
+                    if len(comment) < 65535:
+                        variants.append(original + b"X")
+                    for index, damaged in enumerate(variants):
+                        with self.subTest(method=method, zip64=use_zip64,
+                                          comment_length=len(comment), variant=index):
+                            with zipfile.ZipFile(io.BytesIO(damaged)) as archive:
+                                self.assertEqual({name: archive.read(name) for name in names}, members)
+                            result = self.run_cli(damaged)
+                            self.assertEqual(result.returncode, 2, result.stderr)
+                            self.assertEqual(result.stdout, "")
+                            self.assertIn("ZIP end record comment length mismatch", result.stderr)
+                            self.assertNotIn("Traceback", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
