@@ -143,6 +143,9 @@ jobs:
           test "$(stat -c %s build/linux-direct-runtime-native-fixed-cache/linux-direct-elf4-native-fixed-cache.bin)" -eq 2097152
           test "$(sha256sum build/linux-direct-runtime-native-fixed-cache/linux-direct-elf4-native-fixed-cache.bin | cut -d ' ' -f1)" = \
             5dc6e1601b8eec5194bca75da505f5e62eb910da811338b9c0c4f6f5642cc82f
+          fixed_receipt=build/linux-direct-runtime-native-fixed-cache/SHA256SUMS.linux-direct-elf4-native-fixed-cache.txt
+          printf '%s\n' 'variant cache-native-fixed' 'image-bytes 2097152' \
+            'image-sha256 5dc6e1601b8eec5194bca75da505f5e62eb910da811338b9c0c4f6f5642cc82f' | cmp - "$fixed_receipt"
 
       - name: Run report, CRC, input ABI and reference-only regressions
         shell: bash
