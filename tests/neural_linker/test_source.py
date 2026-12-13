@@ -170,6 +170,37 @@ class SourceBoundaryTests(unittest.TestCase):
         for size in (1, 960):
             self.assertEqual(validate_x64_deferred(raw, size), raw)
 
+    def test_certificate_effect_and_policy_require_exact_strings(self):
+        class Plain(str):
+            pass
+
+        class LyingPolicy:
+            def __ne__(self, other):
+                return False
+
+        class ThrowingPolicy(str):
+            def __ne__(self, other):
+                raise AssertionError("flag policy comparison hook invoked")
+
+        valid = probe_x64_source(ABSORPTION, 0x1000, CERTIFIER)
+        policy = valid["certificate"]["flag_policy"]
+        for bad in (Plain(policy), LyingPolicy(), ThrowingPolicy(policy)):
+            with self.subTest(policy_type=type(bad)):
+                changed = deepcopy(valid)
+                changed["certificate"]["flag_policy"] = bad
+                with self.assertRaisesRegex(SourceCertificateError,
+                                            "flag policy is unsupported"):
+                    validate_x64_certificate(changed, ABSORPTION, 0x1000)
+        for field, value in valid["certificate"]["effects"].items():
+            with self.subTest(field=field):
+                changed = deepcopy(valid)
+                changed["certificate"]["effects"][field] = Plain(value)
+                with self.assertRaisesRegex(SourceCertificateError,
+                                            f"source effect {field} is invalid"):
+                    validate_x64_certificate(changed, ABSORPTION, 0x1000)
+        self.assertEqual(
+            validate_x64_certificate(valid, ABSORPTION, 0x1000), valid)
+
     def test_next_pc_must_remain_representable(self):
         maximum = (1 << 64) - 1
         last_valid_pc = maximum - len(ABSORPTION)
