@@ -195,6 +195,19 @@ def _atomic_text(path: Path, text: str) -> None:
             temporary.unlink(missing_ok=True)
 
 
+def _reject_input_alias(output: Path, *inputs: Path) -> None:
+    """Keep generated output separate from authoritative input files."""
+    resolved = output.resolve()
+    for source in inputs:
+        if resolved == source.resolve():
+            raise LinkerError("generated C output aliases an input file")
+        try:
+            if output.samefile(source):
+                raise LinkerError("generated C output aliases an input file")
+        except FileNotFoundError:
+            pass
+
+
 def _export_c(args: argparse.Namespace) -> dict:
     task = load_task(args.task)
     store = read_store(args.store, CONTRACTS)
@@ -204,6 +217,7 @@ def _export_c(args: argparse.Namespace) -> dict:
         raise LinkerError("knowledge store has no verified entry for this task") from error
     graph = verify_knowledge_entry(task, entry)
     output = Path(args.out)
+    _reject_input_alias(output, Path(args.store), Path(args.task))
     _atomic_text(output, _header_text(store, task, graph))
     return {
         "task_id": task.task_id,

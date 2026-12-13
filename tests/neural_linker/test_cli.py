@@ -2,13 +2,14 @@
 import contextlib
 from io import StringIO
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
 
-from tools.neural_linker.__main__ import _c_literal, main
+from tools.neural_linker.__main__ import _c_literal, _reject_input_alias, main
 from tools.neural_linker.core import LinkerError
 from tools.neural_linker.knowledge import read_store
 
@@ -62,6 +63,50 @@ class CliTests(unittest.TestCase):
             self.assertIn(second["knowledge_digest"], source)
             self.assertIn("UINT64_C(0x88)", source)
             self.assertIn("skr_neural_fixture_source_digest", source)
+
+    def test_export_refuses_authoritative_input_paths(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            store = root / "knowledge.json"
+            task = root / "task.json"
+            store.write_bytes(COMMITTED.read_bytes())
+            task.write_bytes(TASK.read_bytes())
+            original_store = store.read_bytes()
+            original_task = task.read_bytes()
+            (root / "sub").mkdir()
+            for output in (store, task, root / "sub" / ".." / store.name):
+                with self.subTest(output=output):
+                    stdout = StringIO()
+                    stderr = StringIO()
+                    with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                        with self.assertRaises(SystemExit) as refusal:
+                            main(["export-c", "--store", str(store),
+                                  "--task", str(task), "--out", str(output)])
+                    self.assertEqual(refusal.exception.code, 1)
+                    self.assertEqual(stdout.getvalue(), "")
+                    self.assertIn("generated C output aliases an input file", stderr.getvalue())
+                    self.assertEqual(store.read_bytes(), original_store)
+                    self.assertEqual(task.read_bytes(), original_task)
+            output = root / "generated.h"
+            self.invoke(["export-c", "--store", str(store),
+                         "--task", str(task), "--out", str(output)])
+            self.assertIn("SKR_NEURAL_NODE_IAND", output.read_text(encoding="utf-8"))
+            self.assertEqual(store.read_bytes(), original_store)
+            self.assertEqual(task.read_bytes(), original_task)
+
+    def test_export_alias_guard_rejects_hardlink(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "store.json"
+            source.write_bytes(b"input")
+            alias = root / "alias.h"
+            try:
+                os.link(source, alias)
+            except OSError as error:
+                self.skipTest(f"hardlinks unavailable: {error}")
+            with self.assertRaisesRegex(LinkerError, "aliases an input file"):
+                _reject_input_alias(alias, source)
+            self.assertEqual(source.read_bytes(), b"input")
 
     def test_generated_c_literals_escape_and_reject_control_text(self):
         self.assertEqual(_c_literal('safe"quote'), '"safe\\"quote"')
