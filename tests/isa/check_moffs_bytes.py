@@ -3,12 +3,24 @@
 import json
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 import tempfile
 
 # Each small assembler comparison must have a finite tool budget.
 TOOL_TIMEOUT_SECONDS = 10
+
+
+def require_fresh_output(path, identity, tool):
+    # A successful tool must create a private regular file, not an alias to
+    # an existing inode. lstat also rejects symbolic links without following them.
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        raise ValueError(f"{identity}: {tool} produced no fresh output") from None
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise ValueError(f"{identity}: {tool} produced no fresh output")
 
 
 def check_data_operands(form, opcode):
@@ -109,12 +121,10 @@ def verify(forms):
                         raw.unlink(missing_ok=True)
                         subprocess.run(["as", "--64", "-o", obj, "-"], input=asm, text=True, check=True,
                                        timeout=TOOL_TIMEOUT_SECONDS)
-                        if obj.is_symlink() or not obj.is_file():
-                            raise ValueError(f"{identity}: as produced no fresh output")
+                        require_fresh_output(obj, identity, "as")
                         subprocess.run(["objcopy", "-O", "binary", "-j", ".text", obj, raw], check=True,
                                        timeout=TOOL_TIMEOUT_SECONDS)
-                        if raw.is_symlink() or not raw.is_file():
-                            raise ValueError(f"{identity}: objcopy produced no fresh output")
+                        require_fresh_output(raw, identity, "objcopy")
                         # Read only a bounded prefix; malformed tool output may be huge.
                         with raw.open("rb") as output:
                             actual = output.read(len(expected) + 2)
