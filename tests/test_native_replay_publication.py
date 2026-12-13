@@ -16,10 +16,17 @@ class NativeReplayPublicationTests(unittest.TestCase):
         # All filesystem operations, size validation and shell control flow are real.
         for case in ("fresh", "escaped-path", "newline-path", "existing", "dangling", "race-file", "race-dir",
                      "race-symlink-dir", "race-dangling",
-                     "hash-failure-kernel", "hash-failure-initramfs", "hash-failure-report"):
+                     "hash-failure-kernel", "hash-failure-initramfs", "hash-failure-report",
+                     "trailing-input", "trailing-output", "trailing-parent", "leading-dash",
+                     "trailing-slash", "existing-trailing", "dangling-trailing"):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 dest = root / "output report"
+                if case in ("trailing-output", "existing-trailing", "dangling-trailing"):
+                    dest = root / "output report\n"
+                elif case == "trailing-parent":
+                    dest = root / "parent\n" / "output report"
+                    dest.parent.mkdir()
                 target = root / "absent target"
                 other = root / "other directory"
                 other.mkdir()
@@ -31,11 +38,17 @@ class NativeReplayPublicationTests(unittest.TestCase):
                 elif case == "newline-path":
                     kernel = root / "kernel\nfixture"
                     initramfs = root / "initramfs\nfixture"
+                elif case == "trailing-input":
+                    kernel = root / "kernel\n"
+                    initramfs = root / "initramfs\n"
+                elif case == "leading-dash":
+                    kernel = root / "-kernel"
+                    initramfs = root / "-initramfs"
                 kernel.write_bytes(b"kernel")
                 initramfs.write_bytes(b"initramfs")
-                if case == "existing":
+                if case in ("existing", "existing-trailing"):
                     dest.write_bytes(b"original")
-                elif case == "dangling":
+                elif case in ("dangling", "dangling-trailing"):
                     dest.symlink_to(target)
                 digest = root / "sha256sum"
                 digest.write_text('''#!/bin/sh
@@ -76,9 +89,13 @@ esac
                            REPLAY_TIMEOUT="10", CASE=case, DEST=str(dest),
                            TARGET=str(target), OTHER=str(other))
                 result = subprocess.run(
-                    ["sh", str(SCRIPT), str(kernel), str(initramfs), str(dest)],
-                    env=env, capture_output=True, timeout=20)
-                if case in ("fresh", "escaped-path", "newline-path"):
+                    ["sh", str(SCRIPT),
+                     kernel.name if case == "leading-dash" else str(kernel),
+                     initramfs.name if case == "leading-dash" else str(initramfs),
+                     str(dest) + ("/" if case == "trailing-slash" else "")],
+                    cwd=root, env=env, capture_output=True, timeout=20)
+                if case in ("fresh", "escaped-path", "newline-path", "trailing-input",
+                            "trailing-output", "trailing-parent", "leading-dash"):
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(dest.read_bytes(), bytes(348))
                     self.assertIn(b"PASS:", result.stdout)
@@ -88,15 +105,20 @@ esac
                 if case.startswith("hash-failure-"):
                     self.assertEqual(result.returncode, 3, result.stderr)
                     self.assertFalse(dest.exists())
-                if case in ("existing", "race-file"):
+                if case in ("existing", "race-file", "existing-trailing"):
                     self.assertEqual(dest.read_bytes(), b"original")
-                if case in ("dangling", "race-dangling"):
+                if case in ("dangling", "race-dangling", "dangling-trailing"):
                     self.assertEqual(dest.readlink(), target)
                 if case == "race-dir":
                     self.assertTrue(dest.is_dir() and not dest.is_symlink())
                     self.assertEqual(list(dest.iterdir()), [])
                 if case == "race-symlink-dir":
                     self.assertEqual(dest.readlink(), other)
+                if case == "trailing-slash":
+                    self.assertFalse(dest.exists())
+                if case in ("trailing-output", "existing-trailing", "dangling-trailing"):
+                    self.assertFalse((root / "output report").exists())
+                self.assertEqual(list(dest.parent.glob(".native-report.*")), [])
                 self.assertFalse(target.exists())
                 self.assertEqual(list(other.iterdir()), [])
                 self.assertEqual(list(root.glob(".native-report.*")), [])
