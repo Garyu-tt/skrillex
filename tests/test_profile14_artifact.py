@@ -586,19 +586,20 @@ class Profile14CompressionTests(unittest.TestCase):
                         continue
                     with zipfile.ZipFile(io.BytesIO(raw)) as bundle:
                         for item in bundle.infolist():
-                            with self.subTest(method=method, force_zip64=force_zip64,
-                                              name=item.filename):
-                                self.assertFalse(item.flag_bits & 8)
-                                damaged = bytearray(raw)
-                                struct.pack_into("<I", damaged, item.header_offset + 14,
-                                                 item.CRC ^ 1)
-                                with zipfile.ZipFile(io.BytesIO(damaged)) as read:
-                                    self.assertEqual(read.read(item.filename), files[item.filename])
-                                result = self.run_cli(damaged)
-                                self.assertEqual(result.returncode, 2, result.stderr)
-                                self.assertEqual(result.stdout, "")
-                                self.assertIn("ZIP local CRC mismatch", result.stderr)
-                                self.assertNotIn("Traceback", result.stderr)
+                            for mask in (1, 0x80000000, 0xffffffff):
+                                with self.subTest(method=method, force_zip64=force_zip64,
+                                                  name=item.filename, mask=mask):
+                                    self.assertFalse(item.flag_bits & 8)
+                                    damaged = bytearray(raw)
+                                    struct.pack_into("<I", damaged, item.header_offset + 14,
+                                                     item.CRC ^ mask)
+                                    with zipfile.ZipFile(io.BytesIO(damaged)) as read:
+                                        self.assertEqual(read.read(item.filename), files[item.filename])
+                                    result = self.run_cli(damaged)
+                                    self.assertEqual(result.returncode, 2, result.stderr)
+                                    self.assertEqual(result.stdout, "")
+                                    self.assertIn("ZIP local CRC mismatch", result.stderr)
+                                    self.assertNotIn("Traceback", result.stderr)
 
 
     def test_reject_local_size_mismatch_without_descriptor(self):
