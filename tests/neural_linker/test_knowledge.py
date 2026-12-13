@@ -167,6 +167,29 @@ with knowledge._store_lock(Path(sys.argv[2])):
             with self.assertRaises(StaleKnowledgeError):
                 validate_store(sealed, stale)
 
+    def test_read_rejects_out_of_range_json_integers_before_conversion(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "knowledge.json"
+            first = write_store(path, self.fresh())
+            before = path.read_bytes()
+            digit_limit = sys.get_int_max_str_digits()
+            try:
+                for limit in (4300, 0):
+                    sys.set_int_max_str_digits(limit)
+                    for number in ("9" * 5000, "-" + "9" * 5000,
+                                   str(1 << 63), str(-(1 << 63))):
+                        with self.subTest(limit=limit, prefix=number[:20]):
+                            malformed = ('{"generation":' + number + '}').encode("ascii")
+                            path.write_bytes(malformed)
+                            with self.assertRaisesRegex(KnowledgeError,
+                                                        "outside the supported range"):
+                                read_store(path)
+                            self.assertEqual(path.read_bytes(), malformed)
+                            path.write_bytes(before)
+                            self.assertEqual(read_store(path, CONTRACTS), first)
+            finally:
+                sys.set_int_max_str_digits(digit_limit)
+
     def test_sealed_mutation_is_not_silently_committed(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "knowledge.json"
