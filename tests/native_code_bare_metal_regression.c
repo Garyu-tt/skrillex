@@ -29,6 +29,70 @@ static void assert_owned_result(const SkrNativeCodeResult *result, SkrNativeCode
     assert(!synced_code && !synced_size);
 }
 
+/* Only a compiled C callback is called; no generated arena bytes execute. */
+static UsirStatus callback_status;
+static UsirMachine *callback_original;
+static unsigned callback_calls;
+static UsirStatus mutate_candidate(UsirMachine *candidate) {
+    assert(candidate != callback_original);
+    ++callback_calls;
+    candidate->registers[0] = 0xabcdef;
+    candidate->next_pc = 0x123456;
+    candidate->flags = 0x55;
+    candidate->defined_flags = 0x77;
+    candidate->exception = 3;
+    candidate->exited = 1;
+    candidate->memory[0] = 0x42;
+    return callback_status;
+}
+
+static void test_invocation_status_commit(void) {
+    SkrNativeMachineFunction callback = mutate_candidate;
+    SkrNativeCode handle = {.allocation_size = 4};
+    _Static_assert(sizeof callback == sizeof handle.executable,
+                   "function and object pointers must have equal size");
+    memcpy(&handle.executable, &callback, sizeof callback);
+    const UsirStatus statuses[] = {
+        USIR_STATUS_OK, USIR_STATUS_OUT_OF_MEMORY, USIR_STATUS_INVALID_PROGRAM,
+        USIR_STATUS_UNSUPPORTED, USIR_STATUS_MEMORY_FAULT,
+        USIR_STATUS_UNDEFINED_VALUE, USIR_STATUS_NO_TERMINATOR,
+        (UsirStatus)(USIR_STATUS_NO_TERMINATOR + 1), (UsirStatus)-1
+    };
+    for (size_t i = 0; i < sizeof statuses / sizeof statuses[0]; ++i) {
+        uint8_t memory[] = {0x11, 0x22};
+        UsirMachine machine = {.memory = memory, .memory_size = sizeof memory,
+                               .memory_base = 0x1000, .next_pc = 0x8000};
+        machine.registers[1] = 0x9876;
+        unsigned char before[sizeof machine];
+        memcpy(before, &machine, sizeof machine);
+        callback_status = statuses[i];
+        callback_original = &machine;
+        callback_calls = 0;
+        SkrNativeCodeResult result;
+        reset_result(&result);
+        const int valid = i < 7;
+        const SkrNativeCodeStatus expected = valid ? SKR_NATIVE_CODE_OK : SKR_NATIVE_CODE_INVALID_RETURN;
+        assert(invoke_code(&handle, &machine, &result) == expected);
+        assert(callback_calls == 1);
+        assert(result.status == expected && result.executed == 1);
+        assert(result.machine_status == statuses[i] && result.allocation_size == 4);
+        assert(result.capability == SKR_NATIVE_CODE_CAPABILITY_BARE_METAL_AARCH64_IN_PLACE);
+        assert(!result.platform_error);
+        if (valid) {
+            assert(machine.registers[0] == 0xabcdef && machine.next_pc == 0x123456);
+            assert(machine.flags == 0x55 && machine.defined_flags == 0x77);
+            assert(machine.exception == 3 && machine.exited == 1);
+            assert(machine.registers[1] == 0x9876 && machine.memory == memory);
+            assert(machine.memory_size == sizeof memory && machine.memory_base == 0x1000);
+        } else {
+            assert(!memcmp(before, &machine, sizeof machine));
+        }
+        /* Referenced guest memory is explicitly shared, even on invalid return. */
+        assert(memory[0] == 0x42 && memory[1] == 0x22);
+    }
+    callback_original = NULL;
+}
+
 int main(void) {
     assert(skr_native_code_capability() ==
            SKR_NATIVE_CODE_CAPABILITY_BARE_METAL_AARCH64_IN_PLACE);
@@ -177,5 +241,6 @@ int main(void) {
         assert(!memcmp(owned_snapshot, &sentinel, sizeof sentinel));
         assert(!synced_code && !synced_size);
     }
+    test_invocation_status_commit();
     return 0;
 }
