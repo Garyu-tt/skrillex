@@ -1552,5 +1552,48 @@ class Profile14CompressionTests(unittest.TestCase):
                 central += 46 + nl + el + cl
 
 
+    @unittest.skipUnless(importlib.util.find_spec("lzma") is not None, "LZMA unavailable")
+    def test_lzma_preflight_covers_all_members_before_payload_reads(self):
+        from lzma import LZMAError
+
+        original, names = fixture(zipfile.ZIP_LZMA)
+        control = self.run_cli(original)
+        self.assertEqual(control.returncode, 0, control.stderr)
+        self.assertEqual(control.stderr, "")
+        with zipfile.ZipFile(io.BytesIO(original)) as archive:
+            items = archive.infolist()
+            central = archive.start_dir
+        first = items[0]
+        self.assertEqual(first.filename, names[0])
+        corrupt = bytearray(original)
+        nl, el = struct.unpack_from("<HH", corrupt, first.header_offset + 26)
+        corrupt[first.header_offset + 30 + nl + el + 4] = 0xff
+        with zipfile.ZipFile(io.BytesIO(corrupt)) as archive:
+            with self.assertRaises(LZMAError):
+                archive.read(first.filename)
+        result = self.run_cli(corrupt)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("Profile 14 artifact refused:", result.stderr)
+        self.assertNotIn("ZIP LZMA end marker required", result.stderr)
+        # Unsupported framing of a later member must win over an invalid
+        # compressed payload in the first member: no payload read before preflight.
+        for item in items:
+            self.assertEqual(original[central:central + 4], b"PK\x01\x02")
+            if item is not first:
+                with self.subTest(target=item.filename):
+                    self.assertTrue(item.flag_bits & 2)
+                    raw = bytearray(corrupt)
+                    struct.pack_into("<H", raw, item.header_offset + 6, item.flag_bits & ~2)
+                    struct.pack_into("<H", raw, central + 8, item.flag_bits & ~2)
+                    result = self.run_cli(raw)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertEqual(result.stderr.strip(),
+                                     "Profile 14 artifact refused: ZIP LZMA end marker required")
+            nl, el, cl = struct.unpack_from("<HHH", original, central + 28)
+            central += 46 + nl + el + cl
+
+
 if __name__ == "__main__":
     unittest.main()
