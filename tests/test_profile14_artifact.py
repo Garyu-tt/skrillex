@@ -111,5 +111,32 @@ class Profile14CompressionTests(unittest.TestCase):
                 self.assertNotIn("Traceback", result.stderr)
 
 
+    def test_nul_suffix_member_names(self):
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            original, names = fixture(method)
+            with zipfile.ZipFile(io.BytesIO(original)) as archive:
+                members = {name: archive.read(name) for name in names}
+            for name in names:
+                with self.subTest(method=method, name=name):
+                    stream = io.BytesIO()
+                    suffix = b"!hidden-suffix!"
+                    with zipfile.ZipFile(stream, "w", compression=method) as archive:
+                        for member, data in members.items():
+                            archive.writestr(member + (suffix.decode("ascii") if member == name else ""), data)
+                    raw = stream.getvalue()
+                    needle = name.encode("ascii") + suffix
+                    self.assertEqual(raw.count(needle), 2)  # local and central names
+                    damaged = raw.replace(needle, name.encode("ascii") + b"\0" + suffix[1:])
+                    with zipfile.ZipFile(io.BytesIO(damaged)) as archive:
+                        self.assertEqual(archive.namelist(), list(names))
+                        self.assertIn("\0", archive.getinfo(name).orig_filename)
+                        self.assertEqual(archive.read(name), members[name])
+                    result = self.run_cli(damaged)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn("noncanonical ZIP member name", result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
