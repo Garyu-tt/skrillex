@@ -648,5 +648,35 @@ class Profile14CompressionTests(unittest.TestCase):
                                 self.assertNotIn("Traceback", result.stderr)
 
 
+
+    def test_reject_inconsistent_zip64_end_record_size(self):
+        from unittest.mock import patch
+
+        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            with patch.object(zipfile, "ZIP64_LIMIT", 1):
+                raw, names = fixture(method)
+            for comment in (b"", b"comment"):
+                original = raw[:-2] + struct.pack("<H", len(comment)) + comment
+                record = len(original) - len(comment) - 22 - 20 - 56
+                self.assertEqual(original[record:record + 4], b"PK\x06\x06")
+                self.assertEqual(struct.unpack_from("<Q", original, record + 4)[0], 44)
+                control = self.run_cli(original)
+                self.assertEqual(control.returncode, 0, control.stderr)
+                self.assertEqual(control.stderr, "")
+                with zipfile.ZipFile(io.BytesIO(original)) as archive:
+                    members = {name: archive.read(name) for name in names}
+                for wrong in (0, 43, 45, (1 << 64) - 1):
+                    with self.subTest(method=method, comment=comment, size=wrong):
+                        damaged = bytearray(original)
+                        struct.pack_into("<Q", damaged, record + 4, wrong)
+                        with zipfile.ZipFile(io.BytesIO(damaged)) as archive:
+                            self.assertEqual({name: archive.read(name) for name in names}, members)
+                        result = self.run_cli(damaged)
+                        self.assertEqual(result.returncode, 2, result.stderr)
+                        self.assertEqual(result.stdout, "")
+                        self.assertIn("ZIP64 end record size mismatch", result.stderr)
+                        self.assertNotIn("Traceback", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
