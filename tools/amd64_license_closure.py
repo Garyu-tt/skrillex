@@ -26,7 +26,7 @@ def closure():
     for source in sources:
         deps = run("cc", "-std=c11", "-Iinclude", "-MM", source)
         deps = deps.replace("\\\n", " ").split(":", 1)[1]
-        paths.update(shlex.split(deps))
+        paths.update(shlex.split(deps.replace("$", "$")))
     return sorted(paths)
 
 def inventory():
