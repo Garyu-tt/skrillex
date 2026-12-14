@@ -208,6 +208,34 @@ class BitwiseTests(unittest.TestCase):
             with self.subTest(graph=bad), self.assertRaises(RewriteError):
                 parse_graph(bad)
 
+    def test_json_byte_budget_and_nested_duplicate_keys(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "input.json"
+            # Count encoded bytes, not decoded characters; accept the exact cap.
+            payload = '{"name":"é"}'.encode("utf-8")
+            for size in (MAX_JSON_BYTES - 1, MAX_JSON_BYTES, MAX_JSON_BYTES + 1):
+                with self.subTest(size=size):
+                    path.write_bytes(payload + b" " * (size - len(payload)))
+                    if size <= MAX_JSON_BYTES:
+                        self.assertEqual(read_json(path), {"name": "é"})
+                    else:
+                        with self.assertRaisesRegex(RewriteError, "size limit"):
+                            read_json(path)
+            # Escapes are decoded before uniqueness checks, even inside arrays.
+            for malformed in (
+                br'{"x":1,"\u0078":1}',
+                br'{"proof":{"rows":8,"\u0072ows":8}}',
+                br'{"before":{"nodes":[{"x":1,"x":2}]}}',
+                br'{"after":{"nodes":[{"x":1,"\u0078":1}]}}',
+                br'{"before":{"x":1},"\u0062efore":{"x":1}}',
+            ):
+                with self.subTest(malformed=malformed):
+                    path.write_bytes(malformed)
+                    with self.assertRaisesRegex(RewriteError, "duplicate JSON key"):
+                        read_json(path)
+            path.write_bytes(br'{"before":{"x":1},"after":{"\u0078":2}}')
+            self.assertEqual(read_json(path), {"before": {"x": 1}, "after": {"x": 2}})
+
     def test_cli_malformed_and_verified(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "graph.json"
