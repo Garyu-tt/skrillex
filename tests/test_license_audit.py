@@ -62,5 +62,40 @@ class LicenseAudit(unittest.TestCase):
             self.assertEqual(report["revision"], git("rev-parse", "HEAD").decode().strip())
 
 
+    def test_symlink_blob_is_not_source_license_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+
+            def git(*args, input=None):
+                return subprocess.check_output(["git", *args], cwd=root, env=env, input=input)
+
+            git("init", "-q")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "user.name", "Fixture")
+            git("config", "commit.gpgsign", "false")
+            data = b"SPDX-License-Identifier: MIT\nCopyright 2026 Fixture"
+            oid = git("hash-object", "-w", "--stdin", input=data).decode().strip()
+            # Identical blob bytes under two modes, without relying on OS symlink support.
+            git("update-index", "--add", "--cacheinfo", f"120000,{oid},link")
+            git("update-index", "--add", "--cacheinfo", f"100644,{oid},source.txt")
+            git("commit", "-qm", "fixture")
+            report = json.loads(subprocess.check_output([sys.executable, str(AUDIT)], cwd=root, env=env))
+            records = {item["path"]: item for item in report["files"]}
+            link, source = records["link"], records["source.txt"]
+            self.assertEqual(link["mode"], "120000")
+            self.assertEqual(source["mode"], "100644")
+            self.assertEqual(link["object"], source["object"])
+            self.assertEqual(link["sha256"], source["sha256"])
+            self.assertEqual(link["bytes"], len(data))
+            self.assertEqual(link["git_authors"], ["Fixture <fixture@example.invalid>"])
+            self.assertEqual(link["review"], "unverified")
+            self.assertNotIn("spdx", link)
+            self.assertNotIn("notices", link)
+            self.assertEqual(source["spdx"], ["MIT"])
+            self.assertEqual(source["notices"], ["Copyright 2026 Fixture"])
+
+
 if __name__ == "__main__":
     unittest.main()
