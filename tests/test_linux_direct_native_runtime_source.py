@@ -233,5 +233,32 @@ class LinuxDirectVariantEnvironmentTest(unittest.TestCase):
                     self.assertEqual(str(ROOT / 'tools/exoboot/linux_direct_cache_mmu.c') in args, mmu)
 
 
+class LinuxDirectCompilerFlagTest(unittest.TestCase):
+    def test_cppflags_are_words_not_filename_patterns(self):
+        with tempfile.TemporaryDirectory() as path:
+            directory = Path(path)
+            compiler = directory / 'cc'
+            compiler.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\nexit 73\n')
+            compiler.chmod(0o700)
+            (directory / '-DPROBE=first').touch()
+            (directory / '-DPROBE=second').touch()
+            for variant in ('standard', 'progress', 'cache-mmu',
+                            'cache-native', 'cache-native-fixed'):
+                with self.subTest(variant=variant):
+                    result = subprocess.run(
+                        ['sh', str(ROOT / 'tools/exoboot/build_linux_direct_runtime.sh'),
+                         str(directory / 'out'), variant], cwd=directory,
+                        env={**os.environ, 'CC': str(compiler),
+                             'CPPFLAGS': '-DPROBE=* -DOTHER=1'},
+                        capture_output=True, text=True, timeout=10)
+                    self.assertEqual(result.returncode, 73, result.stderr)
+                    args = result.stdout.splitlines()
+                    self.assertEqual([a for a in args if a.startswith('-DPROBE=')],
+                                     ['-DPROBE=*'])
+                    self.assertIn('-DOTHER=1', args)
+                    self.assertEqual('-DSKR_X64_NATIVE_FIXED_CACHE=1' in args,
+                                     variant == 'cache-native-fixed')
+
+
 if __name__ == "__main__":
     unittest.main()
