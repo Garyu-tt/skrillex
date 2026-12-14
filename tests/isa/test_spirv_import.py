@@ -177,6 +177,21 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         self.assertIn("does not imply shader validation", summary)
         self.assertIn("| Semantics | 2 | 0 | 0 | 0 | 0 |", summary)
 
+    def test_summary_requires_consistent_instruction_count(self) -> None:
+        support = empty_support(str(self.source["grammar_sha256"]))
+        counts = validate_support(self.catalog, support, REPO_ROOT)
+        for declared in (True, False, 2.0, "2", None, -1, 0, 1, 3, [], {}):
+            with self.subTest(declared=declared):
+                catalog = copy.deepcopy(self.catalog)
+                catalog["statistics"]["instructions"] = declared
+                with self.assertRaisesRegex(SpirvFormatError, r"statistics\.instructions must match"):
+                    render_summary(catalog, support, counts)
+        catalog = copy.deepcopy(self.catalog)
+        del catalog["statistics"]["instructions"]
+        with self.assertRaisesRegex(SpirvFormatError, r"statistics\.instructions must match"):
+            render_summary(catalog, support, counts)
+        self.assertIn("| Instructions/opcodes | 2 |", render_summary(self.catalog, support, counts))
+
     def test_schema_version_requires_exact_json_integer(self) -> None:
         for target in ("catalog", "support"):
             for version in (True, False, 1.0, 0.0, 2, 0, "1", None, [], {}):
