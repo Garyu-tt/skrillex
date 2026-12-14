@@ -114,15 +114,19 @@ jobs:
             undefined=$(aarch64-linux-gnu-nm -u "$candidate")
             test -z "$undefined"
             symbols=$(aarch64-linux-gnu-nm -a "$candidate")
-            if printf '%s\n' "$symbols" |
-              grep -Eq '[[:space:]](malloc|calloc|realloc|free|printf|fprintf|abort|skr_native_code_prepare_machine|skr_native_code_execute_prepared_machine|skr_native_code_release|skr_usir_fold_constants|skr_usir_eliminate_dead_values)$'; then
+            if grep -Eq '[[:space:]](malloc|calloc|realloc|free|printf|fprintf|abort|skr_native_code_prepare_machine|skr_native_code_execute_prepared_machine|skr_native_code_release|skr_usir_fold_constants|skr_usir_eliminate_dead_values)$' <<<"$symbols"; then
               echo "Unexpected hosted symbol in $candidate" >&2
+              exit 1
+            elif [ "$?" -ne 1 ]; then
+              echo "Failed to inspect symbols in $candidate" >&2
               exit 1
             fi
             relocations=$(aarch64-linux-gnu-readelf -rW "$candidate")
-            if printf '%s\n' "$relocations" |
-              grep -Eq 'R_AARCH64_[A-Z0-9_]+'; then
+            if grep -Eq 'R_AARCH64_[A-Z0-9_]+' <<<"$relocations"; then
               echo "Unexpected relocation in $candidate" >&2
+              exit 1
+            elif [ "$?" -ne 1 ]; then
+              echo "Failed to inspect relocations in $candidate" >&2
               exit 1
             fi
             aarch64-linux-gnu-readelf -hW "$candidate" |
