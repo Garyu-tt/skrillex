@@ -121,6 +121,42 @@ class BitwiseTests(unittest.TestCase):
             with self.subTest(graph=bad), self.assertRaises(RewriteError):
                 parse_graph(bad)
 
+    def test_cli_refuses_graph_output_aliases(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "graph.json"
+            original = json.dumps(DISTRIBUTED).encode("utf-8")
+            for kind in ("direct", "hardlink", "symlink"):
+                with self.subTest(kind=kind):
+                    source.write_bytes(original)
+                    alias = source if kind == "direct" else root / kind
+                    try:
+                        if kind == "hardlink":
+                            alias.hardlink_to(source)
+                        elif kind == "symlink":
+                            alias.symlink_to(source)
+                    except (OSError, NotImplementedError) as error:
+                        self.skipTest(f"{kind} unavailable: {error}")
+                    stdout, stderr = StringIO(), StringIO()
+                    with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                        self.assertEqual(main(["propose", str(source), "--out", str(alias)]), 1)
+                    self.assertEqual(stdout.getvalue(), "")
+                    self.assertIn("output aliases the input graph", stderr.getvalue())
+                    self.assertEqual(source.read_bytes(), original)
+                    self.assertTrue(alias.samefile(source))
+                    if kind == "symlink":
+                        self.assertTrue(alias.is_symlink())
+                    if alias != source:
+                        alias.unlink()
+            # A different file with identical bytes is not an alias.
+            record = root / "record.json"
+            record.write_bytes(original)
+            for _ in range(2):
+                with contextlib.redirect_stdout(StringIO()):
+                    self.assertEqual(main(["propose", str(source), "--out", str(record)]), 0)
+                self.assertEqual(source.read_bytes(), original)
+                self.assertEqual(verify_record(read_json(record))["proof"]["rows"], 8)
+
     def test_cli_malformed_and_verified(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "graph.json"
