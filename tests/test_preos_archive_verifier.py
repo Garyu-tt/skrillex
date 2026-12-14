@@ -103,13 +103,15 @@ class VerifyPreOSArchive(unittest.TestCase):
                                         self.assertEqual(struct.unpack_from("<II", archive,
                                                                             item.header_offset + 18),
                                                          (0xffffffff, 0xffffffff))
-                                    damaged = bytearray(archive)
-                                    struct.pack_into("<I", damaged,
-                                                     item.header_offset + 14, item.CRC ^ 1)
-                                    with self.assertRaisesRegex(
-                                            ValueError, "inconsistent diagnostic ZIP local CRC"):
-                                        verify(damaged, sha256(damaged), HEAD,
-                                               built_commit=BUILT, closed=closed)
+                                    for mask in (1, 0x80000000, 0xffffffff):
+                                        with self.subTest(crc_mask=mask):
+                                            damaged = bytearray(archive)
+                                            struct.pack_into("<I", damaged,
+                                                             item.header_offset + 14, item.CRC ^ mask)
+                                            with self.assertRaisesRegex(
+                                                    ValueError, "inconsistent diagnostic ZIP local CRC"):
+                                                verify(damaged, sha256(damaged), HEAD,
+                                                       built_commit=BUILT, closed=closed)
 
     def test_both_profiles_require_consistent_local_zip_headers(self):
         class NonSeekable(io.BytesIO):
