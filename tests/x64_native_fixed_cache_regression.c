@@ -166,6 +166,32 @@ static void verify_metadata_replacement_trace(void) {
     }
     puts("two-way metadata replacement trace PASS");
 }
+static void verify_metadata_byte_identity(void) {
+    SkrX64FixedCacheEntry entry = {0};
+    uint8_t source[SKR_X64_FIXED_CACHE_WINDOW], fresh[SKR_X64_FIXED_CACHE_WINDOW];
+    const uint64_t pc = UINT64_C(0x100000000);
+    const SkrX64LiftResult lift = {.end = SKR_X64_LIFT_RETURN, .instruction_count = 1};
+    for (size_t i = 0; i < sizeof source; ++i) source[i] = (uint8_t)(i * 37u + 11u);
+    memcpy(fresh, source, sizeof fresh);
+    for (int system = 0; system <= 1; ++system) {
+        skr_x64_fixed_cache_publish(&entry,pc,source,sizeof source,2,system,&lift,4);
+        assert(skr_x64_fixed_cache_match(&entry,pc,fresh,sizeof fresh,2,system));
+        assert(!skr_x64_fixed_cache_match(&entry,pc,fresh,sizeof fresh,2,!system));
+        for (size_t i = 0; i < sizeof source; ++i) {
+            source[i] ^= 0x80u;
+            assert(!skr_x64_fixed_cache_match(&entry,pc,source,sizeof source,2,system));
+            assert(skr_x64_fixed_cache_match(&entry,pc,fresh,sizeof fresh,2,system));
+            source[i] ^= 0x80u;
+        }
+        /* Replacing a long view with a short view must not consult its stale tail. */
+        skr_x64_fixed_cache_publish(&entry,pc,source,1,2,system,&lift,4);
+        fresh[1] ^= 0x80u;
+        assert(skr_x64_fixed_cache_match(&entry,pc,fresh,1,2,system));
+        assert(!skr_x64_fixed_cache_match(&entry,pc,fresh,sizeof fresh,2,system));
+        fresh[1] ^= 0x80u;
+    }
+    puts("fixed metadata full-byte identity and snapshot PASS");
+}
 #endif
 
 int main(void) {
@@ -174,6 +200,7 @@ int main(void) {
     verify_set_isolation();
     verify_metadata_boundaries();
     verify_metadata_replacement_trace();
+    verify_metadata_byte_identity();
 #endif
     static const uint8_t loop[] = {0xb9,10,0,0,0,0x31,0xc0,
         0x83,0xc0,1,0xff,0xc9,0x75,0xf9,0xc3};
