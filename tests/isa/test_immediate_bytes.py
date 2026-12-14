@@ -33,6 +33,64 @@ def fixture():
 
 class ImmediateOracleTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
+    def test_cleanup_failure_withholds_all_evidence(self):
+        import tempfile
+        real_directory = tempfile.TemporaryDirectory
+        real_run = subprocess.run
+        paths, calls = [], []
+
+        class FailingCleanup(real_directory):
+            def __exit__(self, exc_type, exc, tb):
+                self_path = Path(self.name)
+                super().__exit__(exc_type, exc, tb)
+                paths.append(self_path)
+                raise OSError("injected cleanup failure")
+
+        def run(command, **kwargs):
+            calls.append(command[0])
+            return real_run(command, **kwargs)
+
+        with patch("check_immediate_bytes.tempfile.TemporaryDirectory", FailingCleanup), \
+                patch("check_immediate_bytes.subprocess.run", side_effect=run), \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            with self.assertRaisesRegex(OSError, "injected cleanup failure"):
+                verify(fixture())
+        self.assertEqual(calls, ["as", "objcopy"] * 28)
+        self.assertEqual(output.getvalue(), "")
+        self.assertEqual(len(paths), 1)
+        self.assertFalse(paths[0].exists())
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            verify(fixture())
+        self.assertEqual(len(output.getvalue().splitlines()), 28)
+
+    @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
+    def test_late_timeout_withholds_all_evidence(self):
+        real_run = subprocess.run
+        for failing_tool in ("as", "objcopy"):
+            for case in (2, 14, 28):
+                with self.subTest(tool=failing_tool, case=case):
+                    calls, paths = [], []
+
+                    def run(command, **kwargs):
+                        tool = command[0]
+                        calls.append(tool)
+                        path = Path(command[3] if tool == "as" else command[-1])
+                        paths.append(path)
+                        if tool == failing_tool and calls.count(tool) == case:
+                            path.write_bytes(b"partial")
+                            raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+                        return real_run(command, **kwargs)
+
+                    with patch("check_immediate_bytes.subprocess.run", side_effect=run), \
+                            contextlib.redirect_stdout(io.StringIO()) as output:
+                        with self.assertRaises(subprocess.TimeoutExpired):
+                            verify(fixture())
+                    self.assertEqual(calls, ["as", "objcopy"] * (case - 1) +
+                                     (["as"] if failing_tool == "as" else ["as", "objcopy"]))
+                    self.assertEqual(output.getvalue(), "")
+                    self.assertTrue(all(not path.parent.exists() for path in paths))
+
+    @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
     def test_late_byte_mismatch_withholds_all_evidence(self):
         real_run = subprocess.run
         for case in (2, 14, 28):
