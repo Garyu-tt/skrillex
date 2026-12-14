@@ -192,6 +192,43 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         )
         self.assertEqual(counts["decode"]["missing"], 2)
 
+    def test_matching_but_invalid_catalog_source_is_rejected(self) -> None:
+        keys = ("name", "revision", "grammar_sha256")
+        invalid = {
+            "name": (None, "", "other", 7, []),
+            "revision": (None, "", "a" * 39, "A" * 40, "g" * 40, 7, []),
+            "grammar_sha256": (None, "", "a" * 63, "A" * 64, "g" * 64, 7, []),
+            "license": (None, "GPL"),
+            "grammar_path": (None, "../outside", "/absolute", "other.json"),
+            "url": (None, ""),
+        }
+        for key, values in invalid.items():
+            for value in values:
+                with self.subTest(key=key, value=value):
+                    catalog = copy.deepcopy(self.catalog)
+                    catalog["source"][key] = value
+                    support = empty_support(str(self.source["grammar_sha256"]))
+                    support["catalog_source"] = {k: catalog["source"][k] for k in keys}
+                    with self.assertRaisesRegex(SpirvFormatError, r"catalog\.source"):
+                        validate_support(catalog, support, REPO_ROOT)
+        for key in self.source:
+            with self.subTest(missing=key):
+                catalog = copy.deepcopy(self.catalog)
+                del catalog["source"][key]
+                support = empty_support(str(self.source["grammar_sha256"]))
+                support["catalog_source"] = {k: catalog["source"].get(k) for k in keys}
+                with self.assertRaisesRegex(SpirvFormatError, r"catalog\.source"):
+                    validate_support(catalog, support, REPO_ROOT)
+        for key in keys:
+            support = empty_support(str(self.source["grammar_sha256"]))
+            support["catalog_source"][key] = "different"
+            with self.assertRaisesRegex(SpirvFormatError, "does not match catalog"):
+                validate_support(self.catalog, support, REPO_ROOT)
+        counts = validate_support(
+            self.catalog, empty_support(str(self.source["grammar_sha256"])), REPO_ROOT
+        )
+        self.assertEqual(counts["decode"]["missing"], 2)
+
     def test_unknown_opcode_claim_is_rejected(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
         support["forms"] = {"spirv:opcode:999": {}}
