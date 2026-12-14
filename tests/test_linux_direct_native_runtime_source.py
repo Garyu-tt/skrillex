@@ -233,5 +233,44 @@ class LinuxDirectVariantEnvironmentTest(unittest.TestCase):
                     self.assertEqual(str(ROOT / 'tools/exoboot/linux_direct_cache_mmu.c') in args, mmu)
 
 
+class LinuxDirectVariantValidationTest(unittest.TestCase):
+    def test_unknown_variant_does_not_touch_output_or_invoke_tools(self):
+        with tempfile.TemporaryDirectory() as path:
+            directory = Path(path)
+            compiler = directory / 'cc'
+            compiler.write_text('#!/bin/sh\nprintf invoked > "$CALL_LOG"\nexit 73\n')
+            compiler.chmod(0o700)
+            log = directory / 'calls'
+            env = {**os.environ, 'CC': str(compiler), 'CPPFLAGS': '', 'CALL_LOG': str(log)}
+            script = ROOT / 'tools/exoboot/build_linux_direct_runtime.sh'
+            missing = directory / 'not-created' / 'out'
+            existing = directory / 'existing'
+            existing.mkdir()
+            marker = existing / 'marker'
+            marker.write_bytes(b'preserve')
+            blocked = directory / 'blocked'
+            blocked.write_bytes(b'preserve')
+            for out in (missing, existing, blocked / 'out'):
+                with self.subTest(out=out):
+                    result = subprocess.run(['sh', str(script), str(out), 'unknown'],
+                                            env=env, capture_output=True, text=True, timeout=10)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn('unknown linux-direct runtime variant: unknown', result.stderr)
+                    self.assertFalse(log.exists())
+                    self.assertFalse(missing.parent.exists())
+                    self.assertEqual(list(existing.iterdir()), [marker])
+                    self.assertEqual(marker.read_bytes(), b'preserve')
+                    self.assertEqual(blocked.read_bytes(), b'preserve')
+            for variant in ('standard', 'progress', 'cache-mmu', 'cache-native', 'cache-native-fixed'):
+                with self.subTest(variant=variant):
+                    out = directory / variant
+                    result = subprocess.run(['sh', str(script), str(out), variant],
+                                            env=env, capture_output=True, text=True, timeout=10)
+                    self.assertEqual(result.returncode, 73, result.stderr)
+                    self.assertTrue(out.is_dir())
+                    self.assertEqual(log.read_text(), 'invoked')
+                    log.unlink()
+
+
 if __name__ == "__main__":
     unittest.main()
