@@ -177,6 +177,188 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         self.assertIn("does not imply shader validation", summary)
         self.assertIn("| Semantics | 2 | 0 | 0 | 0 | 0 |", summary)
 
+    def test_schema_version_requires_exact_json_integer(self) -> None:
+        for target in ("catalog", "support"):
+            for version in (True, False, 1.0, 0.0, 2, 0, "1", None, [], {}):
+                with self.subTest(target=target, version=version):
+                    catalog = copy.deepcopy(self.catalog)
+                    support = empty_support(str(self.source["grammar_sha256"]))
+                    (catalog if target == "catalog" else support)["schema_version"] = version
+                    reason = "catalog must" if target == "catalog" else "support overlay must"
+                    with self.assertRaisesRegex(SpirvFormatError, reason):
+                        validate_support(catalog, support, REPO_ROOT)
+        counts = validate_support(
+            self.catalog, empty_support(str(self.source["grammar_sha256"])), REPO_ROOT
+        )
+        self.assertEqual(counts["decode"]["missing"], 2)
+
+    def test_matching_but_invalid_catalog_source_is_rejected(self) -> None:
+        keys = ("name", "revision", "grammar_sha256")
+        invalid = {
+            "name": (None, "", "other", 7, []),
+            "revision": (None, "", "a" * 39, "A" * 40, "g" * 40, 7, []),
+            "grammar_sha256": (None, "", "a" * 63, "A" * 64, "g" * 64, 7, []),
+            "license": (None, "GPL"),
+            "grammar_path": (None, "../outside", "/absolute", "other.json"),
+            "url": (None, ""),
+        }
+        for key, values in invalid.items():
+            for value in values:
+                with self.subTest(key=key, value=value):
+                    catalog = copy.deepcopy(self.catalog)
+                    catalog["source"][key] = value
+                    support = empty_support(str(self.source["grammar_sha256"]))
+                    support["catalog_source"] = {k: catalog["source"][k] for k in keys}
+                    with self.assertRaisesRegex(SpirvFormatError, r"catalog\.source"):
+                        validate_support(catalog, support, REPO_ROOT)
+        for key in self.source:
+            with self.subTest(missing=key):
+                catalog = copy.deepcopy(self.catalog)
+                del catalog["source"][key]
+                support = empty_support(str(self.source["grammar_sha256"]))
+                support["catalog_source"] = {k: catalog["source"].get(k) for k in keys}
+                with self.assertRaisesRegex(SpirvFormatError, r"catalog\.source"):
+                    validate_support(catalog, support, REPO_ROOT)
+        for key in keys:
+            support = empty_support(str(self.source["grammar_sha256"]))
+            support["catalog_source"][key] = "different"
+            with self.assertRaisesRegex(SpirvFormatError, "does not match catalog"):
+                validate_support(self.catalog, support, REPO_ROOT)
+        counts = validate_support(
+            self.catalog, empty_support(str(self.source["grammar_sha256"])), REPO_ROOT
+        )
+        self.assertEqual(counts["decode"]["missing"], 2)
+
+    def test_coverage_requires_canonical_numeric_instruction_identity(self) -> None:
+        support = empty_support(str(self.source["grammar_sha256"]))
+        for opcode in (True, False, 5.0, "5", None, -1, 65536, [], {}):
+            with self.subTest(opcode=opcode):
+                catalog = copy.deepcopy(self.catalog)
+                catalog["instructions"][1]["opcode"] = opcode
+                with self.assertRaisesRegex(SpirvFormatError, "opcode must be a 16-bit unsigned integer"):
+                    validate_support(catalog, support, REPO_ROOT)
+        catalog = copy.deepcopy(self.catalog)
+        del catalog["instructions"][1]["opcode"]
+        with self.assertRaisesRegex(SpirvFormatError, "opcode must be a 16-bit unsigned integer"):
+            validate_support(catalog, support, REPO_ROOT)
+        for identity in ("", "spirv:opcode:05", "spirv:opcode:6", "OpSyntheticAdd",
+                         "spirv:opcode:+5", "spirv:opcode:5\n"):
+            with self.subTest(identity=identity):
+                catalog = copy.deepcopy(self.catalog)
+                catalog["instructions"][1]["id"] = identity
+                with self.assertRaisesRegex(SpirvFormatError, "id does not match opcode"):
+                    validate_support(catalog, support, REPO_ROOT)
+        for opcode in (5, 65535):
+            catalog = copy.deepcopy(self.catalog)
+            catalog["instructions"][1].update(opcode=opcode, id=f"spirv:opcode:{opcode}")
+            counts = validate_support(catalog, support, REPO_ROOT)
+            self.assertEqual(counts["decode"]["missing"], 2)
+        catalog = copy.deepcopy(self.catalog)
+        catalog["instructions"].append(copy.deepcopy(catalog["instructions"][1]))
+        with self.assertRaisesRegex(SpirvFormatError, "duplicate instruction ID"):
+            validate_support(catalog, support, REPO_ROOT)
+
+
+    def test_coverage_cli_reports_output_and_check_io_errors(self) -> None:
+        from contextlib import redirect_stdout, redirect_stderr
+        from io import StringIO
+        from unittest.mock import patch
+        from tools.isa.spirv_coverage import main as coverage_main
+
+        root = Path(self.temp.name)
+        catalog_path = root / "catalog.json"
+        support_path = root / "support.json"
+        catalog_path.write_bytes(canonical_json_bytes(self.catalog))
+        support_path.write_bytes(canonical_json_bytes(empty_support(str(self.source["grammar_sha256"]))))
+        base = ["--catalog", str(catalog_path), "--support", str(support_path),
+                "--repo-root", str(REPO_ROOT)]
+        blocker = root / "not-a-directory"
+        blocker.write_bytes(b"untouched")
+        directory = root / "directory"
+        directory.mkdir()
+        target = root / "summary.md"
+
+        def run(flag: str, path: Path, expected: int) -> None:
+            out, err = StringIO(), StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                result = coverage_main(base + [flag, str(path)])
+            self.assertEqual(result, expected, err.getvalue())
+            if expected:
+                self.assertEqual(out.getvalue(), "")
+                self.assertTrue(err.getvalue().startswith("error:"), err.getvalue())
+            else:
+                self.assertIn("Validated", out.getvalue())
+                self.assertEqual(err.getvalue(), "")
+
+        run("--output", target, 0)
+        saved = target.read_bytes()
+        run("--output", directory, 2)
+        run("--output", blocker / "child", 2)
+        original_read = Path.read_bytes
+
+        def read_bytes(path: Path) -> bytes:
+            if path == target:
+                raise PermissionError("injected check read failure")
+            return original_read(path)
+
+        with patch.object(Path, "read_bytes", read_bytes):
+            run("--check", target, 2)
+        self.assertEqual(target.read_bytes(), saved)
+        self.assertEqual(blocker.read_bytes(), b"untouched")
+        run("--check", target, 0)
+        new_target = root / "new" / "summary.md"
+        run("--output", new_target, 0)
+        run("--check", new_target, 0)
+        self.assertEqual(new_target.read_bytes(), saved)
+
+    def test_coverage_cli_preserves_catalog_and_support_output_aliases(self) -> None:
+        import os
+        from contextlib import redirect_stdout, redirect_stderr
+        from io import StringIO
+        from tools.isa.spirv_coverage import main as coverage_main
+
+        root = Path(self.temp.name)
+        catalog_path = root / "alias-catalog.json"
+        support_path = root / "alias-support.json"
+        catalog_path.write_bytes(canonical_json_bytes(self.catalog))
+        support_path.write_bytes(canonical_json_bytes(empty_support(str(self.source["grammar_sha256"]))))
+        originals = {path: path.read_bytes() for path in (catalog_path, support_path)}
+        base = ["--catalog", str(catalog_path), "--support", str(support_path),
+                "--repo-root", str(REPO_ROOT)]
+
+        def run(target: Path, expected: int) -> None:
+            out, err = StringIO(), StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                result = coverage_main(base + ["--output", str(target)])
+            self.assertEqual(result, expected, err.getvalue())
+            if expected:
+                self.assertEqual(out.getvalue(), "")
+                self.assertIn("output aliases input", err.getvalue())
+            else:
+                self.assertIn("Validated", out.getvalue())
+                self.assertEqual(err.getvalue(), "")
+            for source, original in originals.items():
+                self.assertEqual(source.read_bytes(), original)
+
+        for source in originals:
+            with self.subTest(source=source, kind="direct"):
+                run(source, 2)
+            for kind, create in (("hardlink", os.link), ("symlink", os.symlink)):
+                target = root / (source.stem + "-" + kind)
+                try:
+                    create(source, target)
+                except (OSError, NotImplementedError):
+                    # Some platforms/filesystems do not permit creating links.
+                    continue
+                with self.subTest(source=source, kind=kind):
+                    run(target, 2)
+                    self.assertTrue(target.samefile(source))
+        summary = root / "alias-summary" / "summary.md"
+        run(summary, 0)
+        rendered = summary.read_bytes()
+        run(summary, 0)
+        self.assertEqual(summary.read_bytes(), rendered)
+
     def test_unknown_opcode_claim_is_rejected(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
         support["forms"] = {"spirv:opcode:999": {}}
@@ -218,6 +400,34 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         counts = validate_support(self.catalog, support, REPO_ROOT)
         self.assertEqual(counts["decode"]["verified"], 1)
         self.assertEqual(counts["semantics"]["missing"], 2)
+
+    def test_evidence_requires_nonempty_detail(self) -> None:
+        for kind in ("hardware", "command", "external", "test", "code"):
+            for detail in ("", " ", "\t", "\u2003"):
+                support = empty_support(str(self.source["grammar_sha256"]))
+                support["forms"] = {"spirv:opcode:5": {
+                    **{stage: missing_stage() for stage in
+                       ("validation", "semantics", "translation", "verification")},
+                    "decode": {"state": "verified" if kind == "hardware" else "partial",
+                               "evidence": [kind + ":" + detail]},
+                }}
+                with self.subTest(kind=kind, detail=repr(detail)):
+                    with self.assertRaisesRegex(SpirvFormatError, "evidence detail must not be empty"):
+                        validate_support(self.catalog, support, REPO_ROOT)
+        for kind, detail in (("hardware", "board log"), ("command", "python test.py"),
+                             ("external", "https://example.org"),
+                             ("test", "tests/isa/test_spirv_import.py::fixture"),
+                             ("code", "tools/isa/spirv_model.py")):
+            support = empty_support(str(self.source["grammar_sha256"]))
+            state = "verified" if kind == "hardware" else "partial"
+            support["forms"] = {"spirv:opcode:5": {
+                **{stage: missing_stage() for stage in
+                   ("validation", "semantics", "translation", "verification")},
+                "decode": {"state": state, "evidence": [kind + ":" + detail]},
+            }}
+            with self.subTest(kind=kind):
+                counts = validate_support(self.catalog, support, REPO_ROOT)
+                self.assertEqual(counts["decode"][state], 1)
 
     def test_evidence_path_cannot_escape_repository(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
