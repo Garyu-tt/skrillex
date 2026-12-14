@@ -295,13 +295,21 @@ def _reject_json_constant(value: str) -> None:
     raise RewriteError(f"invalid JSON constant {value}")
 
 
+def _parse_json_int(value: str) -> int:
+    # Graph indices and proof fields are small integers; reject oversized
+    # tokens before conversion, independently of Python's digit-limit setting.
+    if len(value.removeprefix("-")) > 20:
+        raise RewriteError("JSON integer exceeds 20 digits")
+    return int(value)
+
+
 def read_json(path: Path) -> object:
     with path.open("rb") as source:
         data = source.read(MAX_JSON_BYTES + 1)
     if len(data) > MAX_JSON_BYTES:
         raise RewriteError("input exceeds the JSON size limit")
     return json.loads(data, object_pairs_hook=_unique_pairs,
-                      parse_constant=_reject_json_constant)
+                      parse_constant=_reject_json_constant, parse_int=_parse_json_int)
 
 
 def write_record(path: Path, record: object) -> None:
