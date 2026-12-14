@@ -389,5 +389,43 @@ esac
                                                  "cache-native-fixed"))
 
 
+    @unittest.skipUnless(os.name == "posix" and shutil.which("sh"),
+                         "requires POSIX shell")
+    def test_failed_rebuild_invalidates_only_selected_receipt(self):
+        variants = (
+            ("standard", "SHA256SUMS.linux-direct.txt"),
+            ("progress", "SHA256SUMS.linux-direct-elf4-progress.txt"),
+            ("cache-mmu", "SHA256SUMS.linux-direct-elf4-cache-v3.txt"),
+            ("cache-native", "SHA256SUMS.linux-direct-elf4-native-v4.txt"),
+            ("cache-native-fixed", "SHA256SUMS.linux-direct-elf4-native-fixed-cache.txt"),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            compiler = root / "fake-cc"
+            compiler.write_text("#!/bin/sh\nexit 99\n", encoding="ascii")
+            compiler.chmod(0o700)
+            env = {**os.environ, "CC": str(compiler), "CPPFLAGS": ""}
+            script = ROOT / "tools/exoboot/build_linux_direct_runtime.sh"
+            for variant, receipt in (*variants, ("invalid", None)):
+                for stale in (False, True):
+                    with self.subTest(variant=variant, stale=stale):
+                        out = root / (variant + str(stale))
+                        out.mkdir()
+                        for _, name in variants:
+                            if name != receipt or stale:
+                                (out / name).write_bytes(b"old receipt")
+                        result = subprocess.run(
+                            ["sh", str(script), str(out), variant], env=env,
+                            capture_output=True, text=True, timeout=10,
+                        )
+                        self.assertEqual(result.returncode, 2 if receipt is None else 99,
+                                         result.stderr)
+                        for _, name in variants:
+                            if name == receipt:
+                                self.assertFalse((out / name).exists())
+                            else:
+                                self.assertEqual((out / name).read_bytes(), b"old receipt")
+
+
 if __name__ == "__main__":
     unittest.main()
