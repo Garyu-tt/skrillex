@@ -305,6 +305,9 @@ def make_parser() -> argparse.ArgumentParser:
 
 
 def reject_output_alias(target: Path, inputs: tuple[Path, ...]) -> None:
+    # Refuse special files and dangling links before alias resolution or writing.
+    if (target.exists() or target.is_symlink()) and not target.is_file():
+        raise SpirvFormatError("SPIR-V coverage output must be a regular file")
     for source in inputs:
         if target.resolve() == source.resolve() or (target.exists() and target.samefile(source)):
             raise SpirvFormatError(f"SPIR-V coverage output aliases input: {source}")
