@@ -363,6 +363,7 @@ aarch64-linux-gnu-nm() {
   -a:partial-a) echo '000 T harmless'; return 9;;
   -a:hosted) echo '000 T malloc';;
   -a:optimizer) echo '000 T skr_usir_fold_constants';;
+  -a:forbidden:*|-a:allowed:*) printf '000 T %s\n' "${CASE#*:}";;
   -a:large) for ((i=0;i<20000;i++)); do echo '000 T harmless'; done; echo '000 T malloc';;
  esac
 }
@@ -383,6 +384,14 @@ grep() {
         cases = ("clean", "undefined", "fail-u", "hosted", "optimizer",
                  "fail-a", "partial-a", "relocation", "fail-r", "partial-r",
                  "grep-symbol", "grep-relocation", "large")
+        forbidden = (
+            "malloc", "calloc", "realloc", "free", "printf", "fprintf", "abort",
+            "skr_native_code_prepare_machine", "skr_native_code_execute_prepared_machine",
+            "skr_native_code_release", "skr_usir_fold_constants", "skr_usir_eliminate_dead_values",
+        )
+        cases += tuple("forbidden:" + symbol for symbol in forbidden)
+        cases += tuple("allowed:" + name for symbol in forbidden
+                       for name in ("local_" + symbol, symbol + "_local"))
         for case in cases:
             with self.subTest(case=case):
                 result = subprocess.run(
@@ -390,9 +399,10 @@ grep() {
                     env=dict(os.environ, CASE=case), capture_output=True,
                     text=True, timeout=10,
                 )
-                self.assertEqual(result.returncode == 0, case == "clean",
+                expected = case == "clean" or case.startswith("allowed:")
+                self.assertEqual(result.returncode == 0, expected,
                                  result.stdout + result.stderr)
-                self.assertEqual("accepted" in result.stdout, case == "clean")
+                self.assertEqual("accepted" in result.stdout, expected)
 
 
 
