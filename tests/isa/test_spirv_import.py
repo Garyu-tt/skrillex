@@ -311,6 +311,54 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         run("--check", new_target, 0)
         self.assertEqual(new_target.read_bytes(), saved)
 
+    def test_coverage_cli_preserves_inputs_when_output_aliases_them(self) -> None:
+        import os
+        from contextlib import redirect_stdout, redirect_stderr
+        from io import StringIO
+        from tools.isa.spirv_coverage import main as coverage_main
+
+        root = Path(self.temp.name)
+        catalog = root / "catalog.json"
+        support = root / "support.json"
+        catalog.write_bytes(canonical_json_bytes(self.catalog))
+        support.write_bytes(canonical_json_bytes(empty_support(str(self.source["grammar_sha256"]))))
+        original = {p: p.read_bytes() for p in (catalog, support)}
+        base = ["--catalog", str(catalog), "--support", str(support),
+                "--repo-root", str(REPO_ROOT)]
+        for source in (catalog, support):
+            kinds = ("direct", "hardlink", "symlink") if os.name != "nt" else ("direct",)
+            for kind in kinds:
+                with self.subTest(source=source.name, kind=kind):
+                    alias = root / "alias.json"
+                    if kind == "direct":
+                        alias = source
+                    elif kind == "hardlink":
+                        os.link(source, alias)
+                    else:
+                        alias.symlink_to(source)
+                    out, err = StringIO(), StringIO()
+                    try:
+                        with redirect_stdout(out), redirect_stderr(err):
+                            result = coverage_main(base + ["--output", str(alias)])
+                        self.assertEqual(result, 2, err.getvalue())
+                        self.assertEqual(out.getvalue(), "")
+                        self.assertIn("output must not alias", err.getvalue())
+                        for path, data in original.items():
+                            self.assertEqual(path.read_bytes(), data)
+                    finally:
+                        if kind != "direct":
+                            alias.unlink()
+        target = root / "new" / "summary.md"
+        for flag in ("--output", "--check", "--output", "--check"):
+            with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+                self.assertEqual(coverage_main(base + [flag, str(target)]), 0)
+        self.assertEqual(target.read_bytes(), render_summary(
+            self.catalog, empty_support(str(self.source["grammar_sha256"])),
+            validate_support(self.catalog, empty_support(str(self.source["grammar_sha256"])), REPO_ROOT),
+        ).encode("utf-8"))
+        for path, data in original.items():
+            self.assertEqual(path.read_bytes(), data)
+
     def test_unknown_opcode_claim_is_rejected(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
         support["forms"] = {"spirv:opcode:999": {}}
