@@ -304,6 +304,12 @@ def make_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def reject_output_alias(target: Path, inputs: tuple[Path, ...]) -> None:
+    for source in inputs:
+        if target.resolve() == source.resolve() or (target.exists() and target.samefile(source)):
+            raise SpirvFormatError(f"SPIR-V coverage output aliases input: {source}")
+
+
 def main(argv: list[str] | None = None) -> int:
     args = make_parser().parse_args(argv)
     try:
@@ -317,6 +323,7 @@ def main(argv: list[str] | None = None) -> int:
             if not target.is_file() or target.read_bytes() != rendered:
                 raise SpirvFormatError(f"SPIR-V coverage summary is stale: regenerate {target}")
         else:
+            reject_output_alias(target, (args.catalog, args.support))
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(rendered)
     except (SpirvFormatError, KeyError, TypeError, ValueError, OSError) as error:
