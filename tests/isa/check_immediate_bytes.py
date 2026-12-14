@@ -10,6 +10,37 @@ import tempfile
 TOOL_TIMEOUT_SECONDS = 15
 
 
+# Deliberately independent of xed_model: equal-width rules can have different
+# meanings, and the assembler fixtures cover only a small catalog subset.
+_DIRECT_READS = {
+    "UIMM8()": (0, (8, 8, 8)), "UIMM8_1()": (1, (8, 8, 8)),
+    "SIMM8()": (0, (8, 8, 8)), "SE_IMM8()": (0, (8, 8, 8)),
+    "UIMM16()": (0, (16, 16, 16)), "UIMM32()": (0, (32, 32, 32)),
+    "UIMMv()": (0, (16, 32, 64)), "SIMMz()": (0, (16, 32, 32)),
+}
+
+
+def validate_read_provenance(forms):
+    """Check source-rule identity and exact layouts of every encoding alternative."""
+    for form in forms:
+        for index, pattern in enumerate(form["patterns"]):
+            expected = [token for token in pattern["raw"].split() if token in _DIRECT_READS]
+            reads = pattern["explicit_immediate_reads"]
+            if (not isinstance(reads, list)
+                    or any(not isinstance(read, dict) for read in reads)
+                    or [read.get("rule") for read in reads] != expected):
+                raise ValueError(f"{form['id']} alternative {index}: wrong immediate source rules")
+            for rule, read in zip(expected, reads):
+                slot, sizes = _DIRECT_READS[rule]
+                widths = read.get("bits_by_operand_size")
+                expected_widths = dict(zip(("16", "32", "64"), sizes))
+                if (type(read.get("slot")) is not int or read["slot"] != slot
+                        or not isinstance(widths, dict)
+                        or any(type(width) is not int for width in widths.values())
+                        or widths != expected_widths):
+                    raise ValueError(f"{form['id']} alternative {index}: wrong immediate layout for {rule}")
+
+
 def encode_immediate(value, read, bits):
     widths = read.get("bits_by_operand_size")
     if not isinstance(widths, dict) or set(widths) != {"16", "32", "64"}:
@@ -60,6 +91,7 @@ def verify(forms):
             reads = pattern.get("explicit_immediate_reads")
             if not isinstance(reads, list) or any(not isinstance(read, dict) for read in reads):
                 raise ValueError(f"{identity}: invalid immediate read records")
+    validate_read_provenance(forms)
     # Instruction head bytes and source immediates are independent of the
     # importer. Values exercise the high bytes so padding cannot hide a mismatch.
     prepared = []
@@ -91,6 +123,15 @@ def verify(forms):
                 value = 0x123456789abcdef0
             cases.append(("xed:ebf56a9239ada55dd87525e9", f"mov ${value},%{reg}",
                           bits, prefix + "b8", [value]))
+            # Exercise a set high bit in every encoded immediate width:
+            # negative ADD uses a sign-extended imm32 in 64-bit mode,
+            # while MOV with a high unsigned bit needs the full width.
+            negative = -0x2345 if bits == 16 else -0x12345678
+            high = {16: 0xfedc, 32: 0xfedcba98, 64: 0xfedcba9876543210}[bits]
+            cases.append(("xed:3eca9bc104bb2460c15e4586", f"add ${negative},%{reg}",
+                          bits, prefix + "05", [negative]))
+            cases.append(("xed:ebf56a9239ada55dd87525e9", f"mov ${high},%{reg}",
+                          bits, prefix + "b8", [high]))
         for identity, asm, bits, head, values in cases:
             patterns = by_id[identity]["patterns"]
             if len(patterns) > 1:
