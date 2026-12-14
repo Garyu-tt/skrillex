@@ -100,6 +100,9 @@ def build(args):
         require_x64_bzimage(root / "vmlinuz-linux")
         if not (root / "initramfs-linux.img").stat().st_size:
             raise ValueError("the staged initramfs must be nonempty")
+        # GRUB tools may create the EFI output, but must preserve staged inputs.
+        input_hashes = {root / name: digest(root / name) for name in (
+            "vmlinuz-linux", "initramfs-linux.img", "skrillex-grub.cfg", "skrillex-arch.tag")}
         subprocess.run([args.grub_script_check, str(config)], check=True)
         boot = efi / "BOOTX64.EFI"
         command = [args.grub_mkstandalone, "--format=x86_64-efi", "--output=" + str(boot),
@@ -111,9 +114,16 @@ def build(args):
         subprocess.run(command, check=True)
         if boot.is_symlink() or not boot.is_file() or not boot.stat().st_size:
             raise ValueError("grub-mkstandalone did not produce a nonempty regular BOOTX64.EFI")
+        for path in input_hashes:
+            if path.is_symlink() or not path.is_file():
+                raise ValueError(f"staged GRUB input changed: {path.name}")
         files = sorted(path for path in root.rglob("*") if path.is_file())
+        hashes = {path: digest(path) for path in files}
+        for path, expected in input_hashes.items():
+            if hashes.get(path) != expected:
+                raise ValueError(f"staged GRUB input changed: {path.name}")
         (root / "SHA256SUMS").write_text("".join(
-            f"{digest(path)}  {path.relative_to(root).as_posix()}\n" for path in files),
+            f"{hashes[path]}  {path.relative_to(root).as_posix()}\n" for path in files),
             encoding="ascii")
         # Recheck after invoking external tools: POSIX rename can replace an
         # empty directory. This is not an atomic no-replace operation.
