@@ -145,6 +145,71 @@ class SpirvGrammarTests(unittest.TestCase):
             parse_json_bytes(b'{"x": NaN}', "nan.json")
 
 
+    @unittest.skipUnless(hasattr(sys, "set_int_max_str_digits"),
+                         "requires Python integer conversion limit")
+    def test_json_integer_conversion_failure_is_a_format_error(self) -> None:
+        old_limit = sys.get_int_max_str_digits()
+        try:
+            sys.set_int_max_str_digits(640)
+            for sign in (b"", b"-"):
+                digits = sign + b"9" * 641
+                for data in (digits, b'{"n":' + digits + b"}",
+                             b"[" + digits + b"]"):
+                    with self.subTest(sign=sign, length=len(data)):
+                        with self.assertRaisesRegex(
+                            SpirvFormatError, "oversized.json: invalid JSON numeric value"
+                        ):
+                            parse_json_bytes(data, "oversized.json")
+            self.assertEqual(parse_json_bytes(b'{"n":42}', "valid.json"), {"n": 42})
+            self.assertEqual(parse_json_bytes(b"9" * 640, "valid.json"), 10**640 - 1)
+        finally:
+            sys.set_int_max_str_digits(old_limit)
+
+
+    def test_json_float_overflow_is_rejected(self) -> None:
+        for token in (b"1e9999", b"-1e9999", b"1.2E+9999"):
+            for data in (token, b'{"x":' + token + b"}", b"[" + token + b"]"):
+                with self.subTest(data=data):
+                    with self.assertRaisesRegex(SpirvFormatError, "non-finite JSON numeric value"):
+                        parse_json_bytes(data, "overflow.json")
+        self.assertEqual(parse_json_bytes(b'{"x":1.25}', "valid.json"), {"x": 1.25})
+        self.assertEqual(parse_json_bytes(b"[-1e100,0.0]", "valid.json"), [-1e100, 0.0])
+
+    def test_json_decoder_recursion_failure_is_a_format_error(self) -> None:
+        from unittest.mock import patch
+
+        # Decoder depth limits vary across Python versions and implementations.
+        with patch("tools.isa.spirv_model.json.loads", side_effect=RecursionError("depth")):
+            with self.assertRaisesRegex(
+                SpirvFormatError, "deep.json: JSON nesting exceeds decoder limit"
+            ):
+                parse_json_bytes(b"[[0]]", "deep.json")
+        self.assertEqual(parse_json_bytes(b"[[0]]", "valid.json"), [[0]])
+
+
+    def test_json_unpaired_surrogates_are_rejected(self) -> None:
+        for token in (br'"\ud800"', br'"\udfff"', br'"\ud800x"', br'"\ud800\ud800"'):
+            for data in (token, b'[' + token + b']', b'{"nested":[' + token + b']}',
+                         b'{' + token + b':0}'):
+                with self.subTest(data=data):
+                    with self.assertRaisesRegex(
+                        SpirvFormatError, "surrogate.json: unpaired JSON Unicode surrogate"
+                    ):
+                        parse_json_bytes(data, "surrogate.json")
+
+    def test_json_unicode_scalar_values_round_trip(self) -> None:
+        for data, expected in (
+            (br'"\ud83d\ude00"', "\U0001f600"),
+            ('"é"'.encode("utf-8"), "é"),
+            (br'{"\ud83d\ude00":["\u00e9",42]}', {"\U0001f600": ["é", 42]}),
+            (b"null", None),
+            (b"1.25", 1.25),
+        ):
+            with self.subTest(data=data):
+                value = parse_json_bytes(data, "valid.json")
+                self.assertEqual(value, expected)
+                self.assertEqual(parse_json_bytes(canonical_json_bytes(value), "roundtrip.json"), expected)
+
 class SpirvCatalogAndCoverageTests(unittest.TestCase):
     def setUp(self) -> None:
         self.data = FIXTURE.read_bytes()
