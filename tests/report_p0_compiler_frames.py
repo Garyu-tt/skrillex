@@ -18,6 +18,8 @@ def collect(files):
     frames, edges = {}, defaultdict(set)
     for file in files:
         for line in file.read_text(encoding="utf-8").splitlines():
+            # Do not lose reachable calls merely because a record is indented.
+            line = line.lstrip(" \t")
             if line.startswith("node:"):
                 node = NODE.match(line)
                 if node is None:
