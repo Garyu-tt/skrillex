@@ -10,6 +10,7 @@ import re
 import stat
 import struct
 import zipfile
+import zlib
 
 MAX_ZIP = 1024 * 1024
 MAX_CONTENTS = 512 * 1024
@@ -186,6 +187,25 @@ def check_stored_size(item):
         raise ValueError("inconsistent diagnostic ZIP stored sizes")
 
 
+def check_deflated_stream(archive, item, boundary):
+    if item.compress_type != zipfile.ZIP_DEFLATED:
+        return
+    offset = item.header_offset
+    name_len, extra_len = struct.unpack_from("<HH", archive, offset + 26)
+    start = offset + 30 + name_len + extra_len
+    end = start + item.compress_size
+    if end > min(boundary, len(archive)):
+        raise ValueError("invalid diagnostic ZIP DEFLATE stream bounds")
+    decoder = zlib.decompressobj(-zlib.MAX_WBITS)
+    try:
+        decoded = decoder.decompress(archive[start:end], item.file_size + 1)
+    except zlib.error as error:
+        raise ValueError("invalid diagnostic ZIP DEFLATE stream") from error
+    if (len(decoded) != item.file_size or not decoder.eof or
+            decoder.unused_data or decoder.unconsumed_tail):
+        raise ValueError("inconsistent diagnostic ZIP DEFLATE stream")
+
+
 def verify(archive, expected_sha, source_head, *, built_commit=None, closed=False):
     object_name = CLOSED_OBJECT if closed else OBJECT
     payloads = (PAYLOADS - {OBJECT}) | {object_name}
@@ -272,6 +292,8 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
                         raise ValueError("invalid diagnostic ZIP64 local sizes")
                 if tuple(sizes) != expected:
                     raise ValueError("inconsistent diagnostic ZIP local sizes")
+            # zipfile can return a valid prefix without consuming an exact DEFLATE stream.
+            check_deflated_stream(archive, item, boundaries[offset])
         hashes = {}
         for line in bundle.read("SHA256SUMS").decode("ascii").splitlines():
             match = re.fullmatch(r"([0-9a-f]{64})  ([A-Za-z0-9_.-]+)", line)
