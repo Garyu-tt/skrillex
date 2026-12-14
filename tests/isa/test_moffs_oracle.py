@@ -331,3 +331,39 @@ class MoffsOracleTests(unittest.TestCase):
                 self.assertEqual(len(directories), 1)
                 self.assertFalse(next(iter(directories)).exists())
         verify(forms())
+
+    def test_matching_prefix_with_trailing_bytes_at_read_boundary(self):
+        import subprocess
+        from pathlib import Path
+        real_run = subprocess.run
+        for fail_at in (2, 80):
+            for extra in (1, 2, 3):
+                with self.subTest(fail_at=fail_at, extra=extra):
+                    commands, directories, observed = [], set(), []
+
+                    def run(args, **kwargs):
+                        result = real_run(args, **kwargs)
+                        commands.append(args[0])
+                        output = Path(args[-2] if args[0] == "as" else args[-1])
+                        directories.add(output.parent)
+                        if len(commands) == fail_at:
+                            original = output.read_bytes()
+                            observed.append(original)
+                            output.write_bytes(original + b"\x11\x22\x33"[:extra])
+                        return result
+
+                    with patch("check_moffs_bytes.subprocess.run", side_effect=run):
+                        with self.assertRaises(ValueError) as caught:
+                            verify(forms())
+                    self.assertEqual(len(observed), 1)
+                    original = observed[0]
+                    if extra == 1:
+                        suffix = f"expected {original.hex()}, actual {original.hex()}11"
+                    else:
+                        suffix = (f"expected {original.hex()}, actual prefix {original.hex()}1122 "
+                                  f"(at least {len(original) + 2} bytes)")
+                    self.assertTrue(str(caught.exception).endswith(suffix), str(caught.exception))
+                    self.assertEqual(commands, ["as", "objcopy"] * (fail_at // 2))
+                    self.assertEqual(len(directories), 1)
+                    self.assertFalse(next(iter(directories)).exists())
+        verify(forms())
