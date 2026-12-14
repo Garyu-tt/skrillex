@@ -427,5 +427,64 @@ esac
                                 self.assertEqual((out / name).read_bytes(), b"old receipt")
 
 
+    @unittest.skipUnless(os.name == "posix" and shutil.which("sh"),
+                         "requires POSIX shell")
+    def test_receipt_publication_after_binary_conversion(self):
+        from hashlib import sha256
+        variants = (
+            ("standard", "linux-direct-elf4", "SHA256SUMS.linux-direct.txt"),
+            ("progress", "linux-direct-elf4-progress", "SHA256SUMS.linux-direct-elf4-progress.txt"),
+            ("cache-mmu", "linux-direct-elf4-cache-v3", "SHA256SUMS.linux-direct-elf4-cache-v3.txt"),
+            ("cache-native", "linux-direct-elf4-native-v4", "SHA256SUMS.linux-direct-elf4-native-v4.txt"),
+            ("cache-native-fixed", "linux-direct-elf4-native-fixed-cache", "SHA256SUMS.linux-direct-elf4-native-fixed-cache.txt"),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name, source in (
+                ("cc", "#!/bin/sh\nexit 0\n"),
+                ("nm", "#!/bin/sh\nif [ \"$1\" = -n ]; then echo '0 T _start'; fi\n"),
+                ("readelf", "#!/bin/sh\nexit 0\n"),
+                ("objcopy", "#!/usr/bin/env python3\nimport os, sys\nfrom pathlib import Path\n"
+                 "mode = os.environ['COPY_MODE']\n"
+                 "if mode == 'missing': sys.exit(0)\n"
+                 "size = {'short': 2097151, 'long': 2097153}.get(mode, 2097152)\n"
+                 "Path(sys.argv[-1]).write_bytes(b'X' * size)\n"
+                 "sys.exit(7 if mode == 'failed' else 0)\n"),
+            ):
+                tool = root / name
+                tool.write_text(source, encoding="ascii")
+                tool.chmod(0o700)
+            env = {**os.environ, "CC": str(root / "cc"), "NM": str(root / "nm"),
+                   "READELF": str(root / "readelf"), "OBJCOPY": str(root / "objcopy"),
+                   "CPPFLAGS": ""}
+            digest = sha256(b"X" * 2097152).hexdigest()
+            script = ROOT / "tools/exoboot/build_linux_direct_runtime.sh"
+            for variant, image, receipt in variants:
+                for mode in ("good", "short", "long", "failed", "missing"):
+                    with self.subTest(variant=variant, mode=mode):
+                        out = root / (variant + "-" + mode)
+                        out.mkdir()
+                        for _, _, name in variants:
+                            (out / name).write_bytes(b"stale")
+                        result = subprocess.run(
+                            ["sh", str(script), str(out), variant],
+                            env={**env, "COPY_MODE": mode}, capture_output=True,
+                            text=True, timeout=10,
+                        )
+                        if mode == "good":
+                            self.assertEqual(result.returncode, 0, result.stderr)
+                            prefix = "" if variant == "standard" else f"variant {variant}\n"
+                            expected = f"{prefix}image-bytes 2097152\nimage-sha256 {digest}\n"
+                            self.assertEqual((out / receipt).read_bytes(), expected.encode("ascii"))
+                            self.assertEqual((out / (image + ".bin")).stat().st_size, 2097152)
+                        else:
+                            self.assertNotEqual(result.returncode, 0, result.stdout)
+                            self.assertFalse((out / receipt).exists())
+                            self.assertNotIn("image-sha256", result.stdout)
+                        for _, _, name in variants:
+                            if name != receipt:
+                                self.assertEqual((out / name).read_bytes(), b"stale")
+
+
 if __name__ == "__main__":
     unittest.main()
