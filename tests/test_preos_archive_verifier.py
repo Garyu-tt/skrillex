@@ -173,6 +173,42 @@ class VerifyPreOSArchive(unittest.TestCase):
                                         verify(damaged, sha256(damaged), HEAD,
                                                built_commit=BUILT, closed=closed)
 
+    def test_streaming_data_descriptor_matches_central_evidence(self):
+        class NonSeekable(io.BytesIO):
+            def seekable(self):
+                return False
+
+            def seek(self, *args):
+                raise io.UnsupportedOperation("seek")
+
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()}
+            for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                for force64 in (False, True):
+                    stream = NonSeekable()
+                    with zipfile.ZipFile(stream, "w", compression=method) as bundle:
+                        for name, data in files.items():
+                            with bundle.open(name, "w", force_zip64=force64) as member:
+                                member.write(data)
+                    archive = stream.getvalue()
+                    self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                            built_commit=BUILT, closed=closed), digest)
+                    with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+                        for item in bundle.infolist():
+                            name_len, extra_len = struct.unpack_from("<HH", archive, item.header_offset + 26)
+                            start = item.header_offset + 30 + name_len + extra_len + item.compress_size
+                            self.assertEqual(archive[start:start + 4], b"PK\x07\x08")
+                            for delta in (0, 4, 8, 16 if force64 else 12):
+                                with self.subTest(closed=closed, method=method, zip64=force64,
+                                                  member=item.filename, delta=delta):
+                                    damaged = bytearray(archive)
+                                    damaged[start + delta] ^= 1
+                                    with self.assertRaisesRegex(ValueError, "inconsistent diagnostic ZIP data descriptor"):
+                                        verify(damaged, sha256(damaged), HEAD,
+                                               built_commit=BUILT, closed=closed)
+
     def test_both_profiles_require_consistent_local_zip_headers(self):
         class NonSeekable(io.BytesIO):
             def seekable(self):
