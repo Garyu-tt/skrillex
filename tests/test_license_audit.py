@@ -421,6 +421,47 @@ class LicenseAudit(unittest.TestCase):
             self.assertEqual(restored.returncode, 0, restored.stderr)
             self.assertEqual(json.loads(restored.stdout), expected)
 
+    def test_legacy_grafts_do_not_change_inventory_or_ref_ancestry(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, env=env)
+
+            def inventory(ref):
+                return json.loads(subprocess.check_output(
+                    [sys.executable, str(AUDIT), "--ref", ref], cwd=root, env=env))
+
+            git("init", "-q")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "commit.gpgsign", "false")
+            for author in ("Original", "Editor"):
+                git("config", "user.name", author)
+                (root / "source.txt").write_text(author + "\n", encoding="utf-8")
+                git("add", "--", "source.txt")
+                git("commit", "-qm", author)
+            expected = {ref: inventory(ref) for ref in ("HEAD", "HEAD^")}
+            self.assertEqual(expected["HEAD"]["files"][0]["git_authors"],
+                             ["Editor <fixture@example.invalid>", "Original <fixture@example.invalid>"])
+            graft = root / ".git" / "info" / "grafts"
+            graft.parent.mkdir(parents=True, exist_ok=True)
+            graft.write_bytes(git("rev-parse", "HEAD"))
+            alternate = root / "alternate grafts"
+            for kind in ("default", "alternate"):
+                if kind == "alternate":
+                    graft.rename(alternate)
+                    env["GIT_GRAFT_FILE"] = str(alternate)
+                with self.subTest(kind=kind):
+                    self.assertEqual(git("--no-replace-objects", "log", "--format=%an",
+                                         "--", "source.txt"), b"Editor\n")
+                    for ref in ("HEAD", "HEAD^"):
+                        self.assertEqual(inventory(ref), expected[ref])
+            env.pop("GIT_GRAFT_FILE")
+            alternate.unlink()
+            self.assertEqual(inventory("HEAD"), expected["HEAD"])
+
 
 if __name__ == "__main__":
     unittest.main()
