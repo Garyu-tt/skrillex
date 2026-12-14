@@ -11,8 +11,29 @@ static uint64_t get(const uint8_t *p,unsigned n)
     return v;
 }
 
+static void check_add_boundaries(void)
+{
+    const uint64_t values[]={0,1,2,UINT64_C(0x7fffffffffffffff),
+        UINT64_C(0x8000000000000000),UINT64_MAX-2,UINT64_MAX-1,UINT64_MAX};
+    for(unsigned a=0;a<sizeof values/sizeof values[0];++a)
+        for(unsigned b=0;b<sizeof values/sizeof values[0];++b)
+            for(unsigned initial=0;initial<4;++initial){
+                uint64_t dst=values[a];
+                unsigned flags=initial;
+                const uint64_t sum=values[a]+values[b];
+                const int overflow=sum<values[a];
+                skr_profile_add(&dst,values[b],&flags);
+                assert(dst==(overflow?UINT64_MAX:sum));
+                assert(flags==(initial|(overflow?SKR_PROFILE_SATURATED:0u)));
+                skr_profile_add(&dst,0,&flags);
+                assert(dst==(overflow?UINT64_MAX:sum));
+                assert(flags==(initial|(overflow?SKR_PROFILE_SATURATED:0u)));
+            }
+}
+
 int main(void)
 {
+    check_add_boundaries();
     unsigned count=0;
     for(unsigned i=0;i<1000;++i){
         SkrNativeProfileTotals p={.calls=i,.retired=UINT64_C(0x1122334455667788)+i,
