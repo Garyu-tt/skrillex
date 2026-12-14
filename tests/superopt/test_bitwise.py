@@ -208,6 +208,26 @@ class BitwiseTests(unittest.TestCase):
             with self.subTest(graph=bad), self.assertRaises(RewriteError):
                 parse_graph(bad)
 
+    def test_json_integer_conversion_is_bounded(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "input.json"
+            for digits in (21, 100, 4301, 10000):
+                for sign in (b"", b"-"):
+                    token = sign + b"9" * digits
+                    for data in (b'{"value":' + token + b'}',
+                                 b'{"nested":[{"value":' + token + b'}]}'):
+                        with self.subTest(digits=digits, sign=sign, nested=b"nested" in data):
+                            path.write_bytes(data)
+                            with self.assertRaisesRegex(RewriteError, "integer exceeds 20 digits"):
+                                read_json(path)
+            for token in (b"0", b"-1", b"255", b"18446744073709551615",
+                          b"-18446744073709551615"):
+                with self.subTest(token=token):
+                    path.write_bytes(b'{"value":' + token + b'}')
+                    self.assertEqual(read_json(path), {"value": int(token)})
+            path.write_bytes(b'{"value":"' + b"9" * 10000 + b'"}')
+            self.assertEqual(read_json(path), {"value": "9" * 10000})
+
     def test_cli_malformed_and_verified(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "graph.json"
