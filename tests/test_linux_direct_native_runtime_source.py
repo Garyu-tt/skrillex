@@ -112,5 +112,61 @@ class LinuxDirectNativeRuntimeSourceTest(unittest.TestCase):
             self.assertIn(symbol, self.workflow)
 
 
+
+class ReplayChecksumTest(unittest.TestCase):
+    def test_failed_digest_cannot_publish_report(self):
+        import os
+        import subprocess
+        import tempfile
+
+        script = ROOT / 'tests/check_linux_direct_native_replay.sh'
+        for failure in ('kernel', 'initramfs', 'report.bin', 'none'):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as d:
+                root = Path(d)
+                for name in ('kernel', 'initramfs'):
+                    (root / name).write_bytes(b'synthetic')
+                sha = root / 'sha256sum'
+                sha.write_text('''#!/bin/sh
+name=${1##*/}
+case "$name" in
+  kernel) hash=d540850bfbf1beba3ded6b2965b9d0249b23fbcb3e90e7dc0845ac7ad86bc861 ;;
+  initramfs) hash=1d4f46893301bd15c214524dab0e44c33d79cf549bc0bb14711ab2224b548d40 ;;
+  *) hash=464171e68d8448b8ce83a977a40541b572dae334b0a43f05610e67cfa05815b2 ;;
+esac
+printf '%s  %s\\n' "$hash" "$1"
+[ "$name" != "$FAIL_SHA" ]
+''')
+                cc = root / 'cc'
+                cc.write_text('''#!/bin/sh
+set -eu
+while [ "$1" != -o ]; do shift; done
+shift
+printf '#!/bin/sh\\nexit 0\\n' > "$1"
+chmod +x "$1"
+''')
+                qemu = root / 'qemu'
+                qemu.write_text('''#!/bin/sh
+set -eu
+head -c 348 /dev/zero > "$4"
+''')
+                for tool in (sha, cc, qemu):
+                    tool.chmod(0o755)
+                report = root / 'published.bin'
+                env = dict(os.environ, PATH=str(root) + os.pathsep + os.environ['PATH'],
+                           CROSS_CC=str(cc), QEMU_AARCH64=str(qemu), FAIL_SHA=failure)
+                result = subprocess.run(['sh', str(script), str(root/'kernel'),
+                                         str(root/'initramfs'), str(report)], env=env,
+                                        capture_output=True, text=True, timeout=10)
+                if failure == 'none':
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(report.stat().st_size, 348)
+                    self.assertIn('PASS:', result.stdout)
+                else:
+                    self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+                    self.assertIn('SHA256 calculation failed', result.stderr)
+                    self.assertNotIn('PASS:', result.stdout)
+                    self.assertFalse(report.exists())
+
+
 if __name__ == "__main__":
     unittest.main()
