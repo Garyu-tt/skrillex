@@ -111,6 +111,48 @@ class VerifyPreOSArchive(unittest.TestCase):
                                         verify(damaged, sha256(damaged), HEAD,
                                                built_commit=BUILT, closed=closed)
 
+    def test_both_profiles_require_consistent_forced_zip64_local_headers(self):
+        class NonSeekable(io.BytesIO):
+            def seekable(self):
+                return False
+
+            def seek(self, *args):
+                raise io.UnsupportedOperation("seek")
+
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()}
+            for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                for stream_type in (io.BytesIO, NonSeekable):
+                    stream = stream_type()
+                    with zipfile.ZipFile(stream, "w", compression=method) as bundle:
+                        for name, data in files.items():
+                            with bundle.open(name, "w", force_zip64=True) as out:
+                                out.write(data)
+                    archive = stream.getvalue()
+                    self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                            built_commit=BUILT, closed=closed), digest)
+                    with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+                        for item in bundle.infolist():
+                            self.assertEqual(bool(item.flag_bits & 8), stream_type is NonSeekable)
+                            self.assertEqual(struct.unpack_from("<II", archive, item.header_offset + 18),
+                                             (0xffffffff, 0xffffffff))
+                            other_method = (zipfile.ZIP_DEFLATED if method == zipfile.ZIP_STORED
+                                            else zipfile.ZIP_STORED)
+                            for offset, value in ((6, item.flag_bits ^ 1),
+                                                  (6, item.flag_bits ^ 8),
+                                                  (8, other_method)):
+                                with self.subTest(closed=closed, method=method,
+                                                  stream=stream_type.__name__,
+                                                  member=item.filename, offset=offset, value=value):
+                                    damaged = bytearray(archive)
+                                    struct.pack_into("<H", damaged, item.header_offset + offset, value)
+                                    with self.assertRaisesRegex(
+                                            ValueError, "inconsistent diagnostic ZIP local header"):
+                                        verify(damaged, sha256(damaged), HEAD,
+                                               built_commit=BUILT, closed=closed)
+
     def test_both_profiles_require_consistent_local_zip_headers(self):
         class NonSeekable(io.BytesIO):
             def seekable(self):
