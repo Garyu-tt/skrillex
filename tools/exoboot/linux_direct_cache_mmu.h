@@ -201,6 +201,13 @@ static inline int skr_linux_direct_cache_mmu_build(
         table_address + sizeof *tables > runtime_end)
         return 0;
 
+    /* The mailbox/STOP page is shared with Exoboot and must not contain
+     * translation tables. The complete table object must avoid that page. */
+    const uint64_t mailbox = spans[0].address + SKR_LD_CACHE_MMU_MAILBOX_OFFSET;
+    if (table_address < mailbox + SKR_LD_CACHE_MMU_PAGE_BYTES &&
+        mailbox < table_address + sizeof *tables)
+        return 0;
+
     for (size_t left = 0; left < span_count; ++left) {
         const uint64_t left_start =
             skr_linux_direct_cache_mmu_block_start(&spans[left]);
