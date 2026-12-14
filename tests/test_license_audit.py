@@ -257,5 +257,52 @@ class LicenseAudit(unittest.TestCase):
             self.assertNotIn("", report["files"][0]["git_authors"])
 
 
+    @unittest.skipUnless(os.name == "posix", "uses a synthetic POSIX signature helper")
+    def test_historical_authors_exclude_signature_diagnostics(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "working"
+            root.mkdir()
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+
+            def git(*args, input=None):
+                return subprocess.check_output(["git", *args], cwd=root, env=env, input=input)
+
+            def inventory(ref):
+                return json.loads(subprocess.check_output(
+                    [sys.executable, str(AUDIT), "--ref", ref], cwd=root, env=env))
+
+            git("init", "-q")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "user.name", "Original")
+            git("config", "commit.gpgsign", "false")
+            (root / "source.txt").write_text("SPDX-License-Identifier: MIT\n", encoding="utf-8")
+            git("add", "--", "source.txt")
+            git("commit", "-qm", "original")
+            headers, message = git("cat-file", "commit", "HEAD").split(b"\n\n", 1)
+            # This is a synthetic commit object, not a valid or trusted signature.
+            signed = headers + (b"\ngpgsig -----BEGIN PGP SIGNATURE-----\n"
+                                b" fake\n -----END PGP SIGNATURE-----\n\n") + message
+            ref = git("hash-object", "-t", "commit", "-w", "--stdin", input=signed).decode().strip()
+            helper = Path(directory) / "fixture-gpg"
+            marker = Path(directory) / "invoked"
+            helper.write_text('#!/bin/sh\nprintf invoked > "$(dirname "$0")/invoked"\n'
+                              'printf "fixture-signature-diagnostic\\n" >&2\nexit 1\n', encoding="utf-8")
+            helper.chmod(0o700)
+            git("config", "gpg.program", str(helper))
+            git("config", "log.showSignature", "false")
+            expected = inventory(ref)
+            self.assertEqual(expected["files"][0]["git_authors"],
+                             ["Original <fixture@example.invalid>"])
+            self.assertFalse(marker.exists())
+            git("config", "log.showSignature", "true")
+            self.assertIn(b"fixture-signature-diagnostic", git("log", "-1", "--format=%an <%ae>", ref))
+            self.assertTrue(marker.exists())
+            marker.unlink()
+            actual = inventory(ref)
+            self.assertEqual(actual, expected)
+            self.assertFalse(marker.exists(), "author inventory must not invoke signature verification")
+
+
 if __name__ == "__main__":
     unittest.main()
