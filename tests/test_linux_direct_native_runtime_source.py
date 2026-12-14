@@ -166,5 +166,74 @@ esac
                         self.assertFalse(receipt.exists())
 
 
+class LinuxDirectGrepFailureTest(unittest.TestCase):
+    def test_all_variants_fail_closed_on_grep_errors(self):
+        import shutil
+        from hashlib import sha256
+
+        grep = shutil.which('grep')
+        self.assertIsNotNone(grep)
+        variants = {
+            'standard': 'linux-direct-elf4',
+            'progress': 'linux-direct-elf4-progress',
+            'cache-mmu': 'linux-direct-elf4-cache-v3',
+            'cache-native': 'linux-direct-elf4-native-v4',
+            'cache-native-fixed': 'linux-direct-elf4-native-fixed-cache',
+        }
+        with tempfile.TemporaryDirectory() as path:
+            directory = Path(path)
+            stub = directory / 'tool'
+            stub.write_text('''#!/bin/sh
+case "${0##*/}" in
+  cc) for last do :; done; : > "$last" ;;
+  nm) case "$1" in
+      -n) echo '00000000 T _start' ;;
+    esac ;;
+  readelf) : ;;
+  objcopy) for last do :; done; dd if=/dev/zero of="$last" bs=2097152 count=1 2>/dev/null ;;
+  grep) case "$2" in
+      *malloc*) lane=allocator ;;
+      *skr_native_code*) lane=optimizer ;;
+      *_start*) lane=entry ;;
+      *R_AARCH64*) lane=relocation ;;
+      *) exit 9 ;;
+    esac
+    if [ "$lane" = "$SCENARIO" ]; then exit 2; fi
+    exec "$REAL_GREP" "$@" ;;
+esac
+''', encoding='utf-8')
+            stub.chmod(0o700)
+            env = {**os.environ, 'CPPFLAGS': '', 'REAL_GREP': grep,
+                   'PATH': str(directory) + os.pathsep + os.environ['PATH']}
+            for name in ('cc', 'nm', 'readelf', 'objcopy', 'grep'):
+                tool = directory / name
+                tool.symlink_to(stub)
+                if name != 'grep':
+                    env[name.upper()] = str(tool)
+            expected_digest = sha256(bytes(2097152)).hexdigest()
+            for variant, image in variants.items():
+                for scenario in ('allocator', 'optimizer', 'entry', 'relocation', 'valid'):
+                    with self.subTest(variant=variant, scenario=scenario):
+                        out = directory / (variant + '-' + scenario)
+                        result = subprocess.run(
+                            ['sh', str(ROOT / 'tools/exoboot/build_linux_direct_runtime.sh'),
+                             str(out), variant], env={**env, 'SCENARIO': scenario},
+                            capture_output=True, text=True, timeout=20, check=False)
+                        receipt = out / ('SHA256SUMS.linux-direct.txt' if variant == 'standard'
+                                         else f'SHA256SUMS.{image}.txt')
+                        raw = out / f'{image}.bin'
+                        if scenario == 'valid':
+                            self.assertEqual(result.returncode, 0, result.stderr)
+                            self.assertEqual(raw.read_bytes(), bytes(2097152))
+                            prefix = '' if variant == 'standard' else f'variant {variant}\n'
+                            self.assertEqual(receipt.read_text(), prefix +
+                                             f'image-bytes 2097152\nimage-sha256 {expected_digest}\n')
+                        else:
+                            self.assertNotEqual(result.returncode, 0, result.stdout)
+                            self.assertFalse(raw.exists())
+                            self.assertFalse(receipt.exists())
+                            self.assertNotIn('image-sha256', result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
