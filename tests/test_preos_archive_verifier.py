@@ -68,6 +68,25 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_both_profiles_reject_bad_local_signatures_before_member_reads(self):
+        from unittest.mock import patch
+
+        for closed in (False, True):
+            original, _ = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as bundle:
+                entries = [(item.filename, item.header_offset) for item in bundle.infolist()]
+            for name, offset in entries:
+                for signature in (b"\x00\x00\x00\x00", b"PK\x01\x02", b"PK\x07\x08"):
+                    with self.subTest(closed=closed, name=name, signature=signature):
+                        self.assertEqual(original[offset:offset + 4], b"PK\x03\x04")
+                        damaged = bytearray(original)
+                        damaged[offset:offset + 4] = signature
+                        # A valid central directory and outer hash cannot excuse
+                        # a corrupt local header, even for the last member.
+                        with patch.object(zipfile.ZipFile, "read", side_effect=AssertionError("member read")):
+                            with self.assertRaisesRegex(ValueError, "invalid diagnostic ZIP local header"):
+                                verify(damaged, sha256(damaged), HEAD, built_commit=BUILT, closed=closed)
+
     def test_both_profiles_require_consistent_local_zip_headers(self):
         class NonSeekable(io.BytesIO):
             def seekable(self):
