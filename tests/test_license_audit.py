@@ -227,5 +227,44 @@ class LicenseAudit(unittest.TestCase):
             self.assertEqual(inventory(original), expected)
 
 
+    def test_mixed_commit_author_encodings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+
+            def git(*args, input=None):
+                return subprocess.check_output(["git", *args], cwd=root, env=env, input=input)
+
+            def inventory(ref):
+                return json.loads(subprocess.check_output(
+                    [sys.executable, str(AUDIT), "--ref", ref], cwd=root, env=env))
+
+            git("init", "-q")
+            (root / "source.txt").write_text("SPDX-License-Identifier: MIT\n", encoding="utf-8")
+            git("add", "--", "source.txt")
+            tree = git("write-tree").strip()
+            # Write historical commit bytes directly, not locale-dependent argv.
+            identity = b" \x3cfixture@example.invalid\x3e 1700000000 +0000\n"
+            raw = (b"tree " + tree + b"\nauthor \xc9lodie" + identity +
+                   b"committer Fixture" + identity + b"encoding ISO-8859-1\n\nlegacy\n")
+            old = git("hash-object", "-t", "commit", "-w", "--stdin", input=raw).strip()
+            (root / "source.txt").write_text("SPDX-License-Identifier: MIT\nnew\n", encoding="utf-8")
+            git("add", "--", "source.txt")
+            tree = git("write-tree").strip()
+            raw = (b"tree " + tree + b"\nparent " + old + b"\nauthor " +
+                   "\u674e".encode("utf-8") + identity + b"committer Fixture" + identity + b"\nmodern\n")
+            ref = git("hash-object", "-t", "commit", "-w", "--stdin", input=raw).decode().strip()
+            expected = inventory(ref)
+            self.assertEqual(expected["files"][0]["git_authors"],
+                             ["\u00c9lodie <fixture@example.invalid>", "\u674e <fixture@example.invalid>"])
+            self.assertEqual(inventory(old.decode())["files"][0]["git_authors"],
+                             ["\u00c9lodie <fixture@example.invalid>"])
+            for encoding in ("ISO-8859-1", "UTF-8"):
+                with self.subTest(encoding=encoding):
+                    git("config", "i18n.logOutputEncoding", encoding)
+                    self.assertEqual(inventory(ref), expected)
+
+
 if __name__ == "__main__":
     unittest.main()
