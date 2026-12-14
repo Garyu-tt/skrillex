@@ -199,5 +199,37 @@ exec "$REAL_GREP" "$@"
                         self.assertNotIn("accepted", result.stdout)
 
 
+    @unittest.skipUnless(os.name == "posix", "POSIX shell regression")
+    def test_internal_mode_state_isolated_from_environment(self):
+        # Execute the actual mode selection without invoking the compiler.
+        block = self.script.split("# No allocator implementation", 1)[0]
+        block += ('printf "%s\\n" "$image" "$variant" "$defines" '
+                  '"${fixed_cache_define:-}" "${cache_mmu_source:-}" '
+                  '"${native_sources:-}"\n')
+        keys = ("progress_define", "cache_mmu_define", "native_define",
+                "fixed_cache_define", "cache_mmu_source", "native_sources")
+        modes = ("standard", "progress", "cache-mmu", "cache-native",
+                 "cache-native-fixed", "cache-native-profile",
+                 "cache-native-live", "cache-native-timed", "unknown")
+        clean = {key: value for key, value in os.environ.items() if key not in keys}
+        with tempfile.TemporaryDirectory() as directory:
+            def run(mode, env):
+                result = subprocess.run(
+                    ["sh", "-c", block,
+                     str(ROOT / "tools/exoboot/build_linux_direct_runtime.sh"),
+                     directory, mode], env=env, capture_output=True, timeout=5,
+                )
+                return result.returncode, result.stdout, result.stderr
+
+            for mode in modes:
+                expected = run(mode, clean)
+                self.assertEqual(expected[0], 2 if mode == "unknown" else 0)
+                for contaminated in (*((key,) for key in keys), keys):
+                    with self.subTest(mode=mode, contaminated=contaminated):
+                        env = dict(clean, **{key: "-DCONTAMINATED=1"
+                                             for key in contaminated})
+                        self.assertEqual(run(mode, env), expected)
+
+
 if __name__ == "__main__":
     unittest.main()
