@@ -139,6 +139,7 @@ jobs:
       - name: Qualify opt-in fixed native cache
         run: |
           sh tests/check_x64_native_fixed_cache.sh
+          SKR_FIXED_PROFILE_FLAGS=-DSKR_X64_NATIVE_PROFILE=1 sh tests/check_x64_native_fixed_cache.sh
           sh tools/exoboot/build_linux_direct_runtime.sh build/linux-direct-runtime-native-fixed-cache cache-native-fixed
           test "$(stat -c %s build/linux-direct-runtime-native-fixed-cache/linux-direct-elf4-native-fixed-cache.bin)" -eq 2097152
           test "$(sha256sum build/linux-direct-runtime-native-fixed-cache/linux-direct-elf4-native-fixed-cache.bin | cut -d ' ' -f1)" = \

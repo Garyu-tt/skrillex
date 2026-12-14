@@ -29,6 +29,9 @@ static void verify_fixed_session(void)
     assert(skr_x64_fixed_session_run(&stranger,&fixture.machine,&fixture.config,
         &system,CODE_VA,PAGE,&state,1,&result)==SKR_X64_RUN_EXECUTION_FAILED);
     assert(!result.instructions && state.rip==CODE_VA);
+#ifdef SKR_X64_NATIVE_PROFILE
+    assert(!result.native_profile.available && !result.native_profile.occupied_slots);
+#endif
     for(unsigned i=0;i<128;++i){
         state=initial;
         assert(skr_x64_fixed_session_run(&session,&fixture.machine,&fixture.config,
@@ -42,6 +45,11 @@ static void verify_fixed_session(void)
     assert(skr_x64_fixed_session_run(&session,&fixture.machine,&fixture.config,
         &system,CODE_VA,PAGE,&state,1,&result)==SKR_X64_RUN_BUDGET_EXHAUSTED);
     assert(state.registers[0]==77 && !result.cache_hits);
+#ifdef SKR_X64_NATIVE_PROFILE
+    assert(result.native_profile.available && result.native_profile.replaced_slots==1);
+    assert(result.native_profile.miss_attempts==1 && result.native_profile.full_syncs==1);
+    assert(result.native_profile.occupied_slots==1);
+#endif
     state=initial;
     assert(skr_x64_fixed_session_run(&session,&fixture.machine,&fixture.config,
         &system,CODE_VA,PAGE,&state,1,&result)==SKR_X64_RUN_BUDGET_EXHAUSTED);
@@ -97,6 +105,18 @@ static void verify_full_fixed_cache(void)
                 &system,CODE_VA,2*PAGE,&state,1,&result)==SKR_X64_RUN_BUDGET_EXHAUSTED);
             assert(result.instructions==1 && state.registers[0]==slot+1);
             assert(result.cache_hits==(pass!=0));
+#ifdef SKR_X64_NATIVE_PROFILE
+            const SkrX64NativeProfile *p = &result.native_profile;
+            assert(p->available && p->hit_attempts == (pass != 0));
+            assert(p->miss_attempts == (pass == 0));
+            assert(p->emitted_blocks == (pass == 0));
+            assert(p->full_syncs == (pass == 0) && p->short_syncs == (pass != 0));
+            assert(!p->replaced_slots);
+            assert(p->occupied_slots == (pass ? SKR_X64_FIXED_CACHE_SLOTS : slot+1));
+            assert(p->resident_code_bytes > 0 &&
+                   p->resident_code_bytes <= p->occupied_slots * 65536u);
+            assert((p->emitted_bytes > 0) == (pass == 0));
+#endif
         }
     }
     assert(skr_x64_fixed_session_end(&session));

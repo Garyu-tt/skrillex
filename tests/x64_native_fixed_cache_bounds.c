@@ -40,20 +40,41 @@ int main(void){
     SkrNativeCodeResult exec;
     assert(skr_native_code_execute_machine(base,sizeof fixture,&machine,&exec)==SKR_NATIVE_CODE_OK);
     assert(exec.executed && sync_count==2);
+#ifdef SKR_X64_NATIVE_PROFILE
+    assert(exec.full_syncs==1 && exec.short_syncs==0);
+#endif
     for(unsigned i=0;i<32;++i){
         assert(skr_native_code_execute_fixed_hit(base,sizeof fixture,0,&machine,&exec)==SKR_NATIVE_CODE_OK);
         assert(exec.executed && sync_count==2);
+#ifdef SKR_X64_NATIVE_PROFILE
+        assert(exec.full_syncs==0 && exec.short_syncs==1);
+#endif
     }
     assert(skr_native_code_execute_fixed_hit(base,sizeof fixture,1,&machine,&exec)==SKR_NATIVE_CODE_OK);
     assert(exec.executed && sync_count==3);
+#ifdef SKR_X64_NATIVE_PROFILE
+    assert(exec.full_syncs==1 && exec.short_syncs==0);
+#endif
     assert(skr_native_code_execute_fixed_hit(base+1,8,0,&machine,&exec)==SKR_NATIVE_CODE_PROTECTION_FAILED);
     assert(!exec.executed && sync_count==3);
+#ifdef SKR_X64_NATIVE_PROFILE
+    assert(!exec.full_syncs && !exec.short_syncs);
+#endif
     assert(skr_native_code_execute_fixed_hit(base+SKR_NATIVE_CODE_BARE_METAL_BYTES-4,8,0,&machine,&exec)==SKR_NATIVE_CODE_PROTECTION_FAILED);
     assert(!exec.executed && sync_count==3);
+#ifdef SKR_X64_NATIVE_PROFILE
+    assert(!exec.full_syncs && !exec.short_syncs);
+#endif
     assert(skr_native_code_execute_fixed_hit(base,3,0,&machine,&exec)==SKR_NATIVE_CODE_INVALID_ARGUMENT);
     assert(!exec.executed && sync_count==3);
+#ifdef SKR_X64_NATIVE_PROFILE
+    assert(!exec.full_syncs && !exec.short_syncs);
+#endif
     assert(skr_native_code_execute_fixed_hit(base,8,0,NULL,&exec)==SKR_NATIVE_CODE_INVALID_ARGUMENT);
     assert(!exec.executed && sync_count==3);
+#ifdef SKR_X64_NATIVE_PROFILE
+    assert(!exec.full_syncs && !exec.short_syncs);
+#endif
     puts("32 cached hits without sync, simulated PE mismatch forces sync, 4 invalid hit requests refused");
     assert(munmap(base,SKR_NATIVE_CODE_BARE_METAL_BYTES)==0);
 }

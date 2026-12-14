@@ -37,3 +37,7 @@ original Native V4 report byte for byte. This is not a full Linux boot.
 The fixed-cache image is not approved by Exoboot's existing asset pin;
 do not deploy it as the current Native V4 image. Physical Tegra cache
 coherency and SMPEN behavior still require separate hardware qualification.
+
+## R28: diagnostic per-call instrumentation
+
+Build the hosted regression with `SKR_FIXED_PROFILE_FLAGS=-DSKR_X64_NATIVE_PROFILE=1 sh tests/check_x64_native_fixed_cache.sh`. The macro is an opt-in diagnostic C ABI and must be identical in all translation units. Per-call results expose native-path hit/miss attempts, successful emitter outputs and bytes, replaced occupied slots, actual full cache-maintenance calls and same-PE ISB calls, plus the published slot count and resident code bytes under the exclusive lease. A rejected lease or a reference call has available=0. Gauges are not cumulative. Slot capacity remains 128 x 64 KiB. Timing and firmware transport are not provided yet. Existing production runtime variants and report ABI are unchanged; the instrumented hosted results are not a Tegra qualification.

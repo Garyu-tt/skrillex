@@ -22,7 +22,7 @@ build() {
     shift
     # shellcheck disable=SC2086
     "$cc" -Iinclude -Isource -O2 -std=c11 -Wall -Wextra -Werror -Wpedantic \
-      -D_GNU_SOURCE -include tests/x64_native_fixed_cache_config.h \
+      -D_GNU_SOURCE ${SKR_FIXED_PROFILE_FLAGS:-} -include tests/x64_native_fixed_cache_config.h \
       -ffreestanding -fno-builtin -ffunction-sections -fdata-sections \
       -static -pthread -Wl,--gc-sections "$@" $common_sources -o "$output"
 }
