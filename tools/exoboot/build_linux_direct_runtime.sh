@@ -15,6 +15,11 @@ mkdir -p "$out"
 
 image=linux-direct-elf4
 fixed_cache_define=""
+progress_define=""
+cache_mmu_define=""
+native_define=""
+cache_mmu_source=""
+native_sources=""
 case "$variant" in
     standard) ;;
     progress)
