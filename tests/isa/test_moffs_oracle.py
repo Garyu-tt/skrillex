@@ -301,3 +301,25 @@ class MoffsOracleTests(unittest.TestCase):
                 self.assertEqual(len(directories), 1)
                 self.assertFalse(next(iter(directories)).exists())
         verify(forms())
+
+    def test_every_operand_alternative_must_match_before_assembly(self):
+        from copy import deepcopy
+        for dest in range(4):
+            for src in range(4):
+                if src == dest:
+                    continue
+                for index in (1, 2):
+                    with self.subTest(dest=dest, src=src, index=index):
+                        catalog = forms()
+                        good = catalog[dest]["operands"][0]
+                        layouts = [deepcopy(good) for _ in range(3)]
+                        layouts[index] = deepcopy(catalog[src]["operands"][0])
+                        catalog[dest]["operands"] = layouts
+                        with patch("check_moffs_bytes.subprocess.run", side_effect=AssertionError("assembler must not run")) as run:
+                            with self.assertRaisesRegex(ValueError, "incorrect moffs data operands"):
+                                verify(catalog)
+                            run.assert_not_called()
+        catalog = forms()
+        for form in catalog:
+            form["operands"].append(deepcopy(form["operands"][0]))
+        verify(catalog)
