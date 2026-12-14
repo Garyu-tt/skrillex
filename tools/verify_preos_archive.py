@@ -143,6 +143,22 @@ def _verify_closed_symbols(obj):
                     raise ValueError("invalid closed ELF symbol extent")
 
 
+def check_local_extra(archive, offset, boundary):
+    name_len, extra_len = struct.unpack_from("<HH", archive, offset + 26)
+    pos = offset + 30 + name_len
+    end = pos + extra_len
+    if end > min(boundary, len(archive)):
+        raise ValueError("invalid diagnostic ZIP local extra field")
+    while pos < end:
+        if end - pos < 4:
+            raise ValueError("invalid diagnostic ZIP local extra field")
+        _, length = struct.unpack_from("<HH", archive, pos)
+        pos += 4
+        if length > end - pos:
+            raise ValueError("invalid diagnostic ZIP local extra field")
+        pos += length
+
+
 def check_data_descriptor(archive, item, boundary):
     offset = item.header_offset
     compressed, uncompressed, name_len, extra_len = struct.unpack_from("<IIHH", archive, offset + 18)
@@ -200,6 +216,8 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
             flags, method = struct.unpack_from("<HH", archive, offset + 6)
             if flags != item.flag_bits or method != item.compress_type:
                 raise ValueError("inconsistent diagnostic ZIP local header")
+            # Extra fields must be framed even without ZIP64 or with bit 3 set.
+            check_local_extra(archive, offset, boundaries[offset])
             # When bit 3 is clear, the local CRC is authoritative too. ZIP64
             # changes size fields, not CRC. Streaming entries use a descriptor.
             if flags & 8:
