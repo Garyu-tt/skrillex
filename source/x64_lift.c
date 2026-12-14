@@ -591,8 +591,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const int qword_memory_or = opcode == 0x09 && (rex & 8u);
     const int qword_memory_and = system_mode && !locked && opcode == 0x21 && (rex & 8u) &&
                                  segment == SKR_X64_ADDRESS_FLAT;
-    /* Early Ubuntu init uses a flat unprefixed dword OR to RAM. */
-    const int flat_dword_or = system_mode && opcode == 0x09 && !rex && !operand16 &&
+    /* Early Ubuntu init uses flat dword OR to RAM, including REX.B for [R12+disp]. */
+    const int flat_dword_or = system_mode && opcode == 0x09 && !(rex & 8u) && !operand16 &&
                               !locked && segment == SKR_X64_ADDRESS_FLAT;
     /* Linux per-CPU flags use a GS RIP-relative dword OR. */
     const int gs_dword_or = system_mode && opcode == 0x09 && segment == SKR_X64_ADDRESS_GS &&
