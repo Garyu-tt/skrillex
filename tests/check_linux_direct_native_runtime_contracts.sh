@@ -49,4 +49,33 @@ fi
 grep -F "native cache/MMU runtime requires the bare-metal backend" \
     "$tmp/missing-backend.log" >/dev/null
 
+# A non-native cache/MMU build must not require the Profile 15 backend.
+compile -USKR_LINUX_DIRECT_NATIVE
+
+expect_refusal() {
+    label=$1
+    diagnostic=$2
+    shift 2
+    if compile "$@" >"$tmp/$label.log" 2>&1; then
+        echo "$label unexpectedly compiled" >&2
+        exit 1
+    fi
+    grep -F "$diagnostic" "$tmp/$label.log" >/dev/null
+}
+
+expect_refusal missing-base "native cache/MMU runtime requires a fixed backend base" \
+    -DSKR_NATIVE_CODE_BARE_METAL=1 \
+    -DSKR_NATIVE_CODE_BARE_METAL_BYTES=0x800000u
+expect_refusal missing-size "native cache/MMU runtime requires fixed backend bytes" \
+    -DSKR_NATIVE_CODE_BARE_METAL=1 \
+    -DSKR_NATIVE_CODE_BARE_METAL_BASE=0xb0400000u
+expect_refusal missing-progress "cache/MMU experiment requires the diagnostic progress journal" \
+    -USKR_LINUX_DIRECT_PROGRESS -DSKR_NATIVE_CODE_BARE_METAL=1 \
+    -DSKR_NATIVE_CODE_BARE_METAL_BASE=0xb0400000u \
+    -DSKR_NATIVE_CODE_BARE_METAL_BYTES=0x800000u
+expect_refusal missing-cache-mmu "linux_direct_cache_mmu.c is only for the isolated cache/MMU runtime" \
+    -USKR_LINUX_DIRECT_CACHE_MMU -DSKR_NATIVE_CODE_BARE_METAL=1 \
+    -DSKR_NATIVE_CODE_BARE_METAL_BASE=0xb0400000u \
+    -DSKR_NATIVE_CODE_BARE_METAL_BYTES=0x800000u
+
 echo "Linux direct native runtime compile contracts: PASS"
