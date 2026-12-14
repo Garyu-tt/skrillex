@@ -1289,3 +1289,66 @@ class ShiftProofShape(unittest.TestCase):
         for v in (None, True, 1344.0, 0, -1, "1344"):
             with self.subTest(templates=v), self.assertRaises(ValueError):
                 validate_shift_proof(proof, {**rule, "templates": v})
+
+
+class IntakeGitIsolation(unittest.TestCase):
+    def test_bundle_intake_ignores_caller_git_selectors(self):
+        import hashlib
+        import os
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source, caller = root / "source", root / "caller.git"
+            archive = root / "archive"
+            archive.mkdir()
+            bundle = archive / "factory-r112.bundle"
+            clean = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+            clean.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+
+            def run(*args):
+                return subprocess.check_output(["git", *map(str, args)], env=clean, text=True).strip()
+
+            run("init", "-q", "--template=", source)
+            (source / "fixture.txt").write_text("synthetic\n", encoding="utf-8")
+            run("-C", source, "add", "fixture.txt")
+            run("-C", source, "-c", "user.name=fixture", "-c",
+                "user.email=fixture@example.invalid", "commit", "-qm", "fixture")
+            commit = run("-C", source, "rev-parse", "HEAD")
+            tree = run("-C", source, "rev-parse", "HEAD^{tree}")
+            run("-C", source, "bundle", "create", bundle, "HEAD")
+            coverage = {"schema": 1,
+                        "scope": "bounded_helper_evidence_not_guest_isa_or_runtime_coverage",
+                        "catalog_helpers": 0, "qualified_names": 0, "remaining_count": 0,
+                        "qualified": {}, "remaining": [], "evidence": []}
+            coverage_path = archive / "coverage.json"
+            coverage_path.write_text(json.dumps(coverage), encoding="utf-8")
+
+            def digest(path):
+                return hashlib.sha256(path.read_bytes()).hexdigest()
+
+            registry = {"schema": 1, "source_commit": commit, "source_tree": tree,
+                        "archive_commit": commit, "source_license": "GPL-3.0-or-later",
+                        "bundle_sha256": digest(bundle), "coverage_sha256": digest(coverage_path),
+                        "families": []}
+            receipt = {**registry, "kind": "immutable_factory_archive_not_runtime",
+                       "coverage": {"catalog": 0, "qualified": 0, "remaining": 0},
+                       "source_history_commits": 1}
+            (archive / "manifest.json").write_text(json.dumps(receipt), encoding="utf-8")
+            run("init", "--bare", "-q", "--template=", caller)
+
+            def snapshot():
+                return {str(p.relative_to(caller)): p.read_bytes() if p.is_file() else None
+                        for p in caller.rglob("*")}
+
+            before = snapshot()
+            for pollution in ({}, {"GIT_DIR": str(caller)},
+                              {"GIT_CONFIG_COUNT": "not-an-integer"},
+                              {"GIT_OBJECT_DIRECTORY": str(caller / "objects")}):
+                with self.subTest(pollution=pollution), patch.dict(os.environ, {**clean, **pollution}, clear=True):
+                    report = audit(root, archive, registry, artifact="fixture.txt")
+                    self.assertEqual(report["source_inventory"], {"paths": 1, "runtime_admitted": 0})
+                    self.assertEqual(report["artifact_matches"],
+                                     [{"path": "fixture.txt", "status": "source_candidate_only",
+                                       "runtime_admitted": False}])
+                    self.assertEqual(report["admitted"], 0)
+                    self.assertEqual(snapshot(), before)
