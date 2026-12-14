@@ -395,5 +395,52 @@ grep() {
                 self.assertEqual("accepted" in result.stdout, case == "clean")
 
 
+
+    @unittest.skipUnless(shutil.which("bash"), "Bash workflow regression")
+    def test_legacy_runtime_manifests_are_exact(self):
+        # Exercise the actual workflow gates, not a second implementation.
+        cases = (
+            ("standard", "standard_sha", "build/linux-direct-runtime/SHA256SUMS.linux-direct.txt",
+             "70cfe0f3896bd819ea04165d2196bbe4f6db4b926559a72d920ac00c20a1511f",
+             "progress_elf="),
+            ("progress", "progress_sha", "build/linux-direct-runtime-progress/SHA256SUMS.linux-direct-elf4-progress.txt",
+             'test "$progress_sha" != "$standard_sha"', "cache_elf="),
+            ("cache-mmu", "cache_sha", "build/linux-direct-runtime-cache-v3/SHA256SUMS.linux-direct-elf4-cache-v3.txt",
+             'test "$cache_sha" != "$progress_sha"', "native_elf="),
+            ("cache-native", "native_sha", "build/linux-direct-runtime-native-v4/SHA256SUMS.linux-direct-elf4-native-v4.txt",
+             'test "$native_sha" != "$cache_sha"', "for candidate "),
+        )
+        digest = "a" * 64
+        for variant, variable, path, start, end in cases:
+            block = self.workflow.split(start + "\n", 1)[1].split("          " + end, 1)[0]
+            prefix = "" if variant == "standard" else f"variant {variant}\n"
+            valid = prefix + f"image-bytes 2097152\nimage-sha256 {digest}\n"
+            wrong_variant = ("variant progress\n" if variant == "standard" else "variant wrong\n" + prefix) + valid[len(prefix):]
+            payloads = (
+                ("valid", valid),
+                ("wrong-size", valid.replace("2097152", "1")),
+                ("missing-size", valid.replace("image-bytes 2097152\n", "")),
+                ("duplicate-digest", valid + "image-sha256 " + "b" * 64 + "\n"),
+                ("wrong-variant", wrong_variant),
+                ("extra-line", valid + "extra\n"),
+                ("missing-digest", prefix + "image-bytes 2097152\n"),
+                ("missing-file", None),
+                ("no-final-newline", valid.rstrip("\n")),
+            )
+            for label, payload in payloads:
+                with self.subTest(variant=variant, case=label), tempfile.TemporaryDirectory() as root:
+                    target = Path(root) / path
+                    target.parent.mkdir(parents=True)
+                    if payload is not None:
+                        target.write_bytes(payload.encode("ascii"))
+                    env = dict(os.environ, bytes="2097152", **{variable: digest})
+                    result = subprocess.run(
+                        ["bash", "-euo", "pipefail", "-c", block], cwd=root,
+                        env=env, capture_output=True, text=True, timeout=5,
+                    )
+                    self.assertEqual(result.returncode == 0, label == "valid",
+                                     result.stdout + result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
