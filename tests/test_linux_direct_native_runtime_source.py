@@ -1,5 +1,8 @@
 """Source policy for the isolated profile15 bare-metal native runtime."""
 from pathlib import Path
+import os
+import subprocess
+import tempfile
 import unittest
 
 
@@ -110,6 +113,57 @@ class LinuxDirectNativeRuntimeSourceTest(unittest.TestCase):
         ):
             self.assertIn(symbol, self.script)
             self.assertIn(symbol, self.workflow)
+
+
+class LinuxDirectInspectorFailureTest(unittest.TestCase):
+    def test_inspector_errors_never_publish_a_runtime_receipt(self):
+        with tempfile.TemporaryDirectory() as path:
+            directory = Path(path)
+            stub = directory / 'tool'
+            stub.write_text('''#!/bin/sh
+case "${0##*/}" in
+  cc) for last do :; done; : > "$last" ;;
+  nm) case "$1:$SCENARIO" in
+      -u:undefined-error|-a:symbol-error) exit 7 ;;
+      -u:undefined) echo ' U missing' ;;
+      -a:allocator) echo '00000000 T malloc' ;;
+      -a:optimizer) echo '00000000 T skr_usir_fold_constants' ;;
+      -n:entry-error) echo '00000000 T _start'; exit 7 ;;
+      -n:bad-entry) echo '00000004 T _start' ;;
+      -n:*) echo '00000000 T _start' ;;
+    esac ;;
+  readelf) case "$SCENARIO" in
+      relocation-error) exit 7 ;;
+      relocation) echo 'R_AARCH64_ABS64' ;;
+    esac ;;
+  objcopy) for last do :; done; dd if=/dev/zero of="$last" bs=2097152 count=1 2>/dev/null ;;
+esac
+''', encoding='utf-8')
+            stub.chmod(0o700)
+            env = {**os.environ, 'CPPFLAGS': ''}
+            for name in ('cc', 'nm', 'readelf', 'objcopy'):
+                tool = directory / name
+                tool.symlink_to(stub)
+                env[name.upper()] = str(tool)
+            for scenario in ('undefined-error', 'symbol-error', 'entry-error',
+                             'relocation-error', 'undefined', 'allocator',
+                             'optimizer', 'bad-entry', 'relocation', 'valid'):
+                with self.subTest(scenario=scenario):
+                    out = directory / scenario
+                    result = subprocess.run(
+                        ['sh', str(ROOT / 'tools/exoboot/build_linux_direct_runtime.sh'), str(out)],
+                        env={**env, 'SCENARIO': scenario}, capture_output=True,
+                        text=True, timeout=20, check=False)
+                    raw = out / 'linux-direct-elf4.bin'
+                    receipt = out / 'SHA256SUMS.linux-direct.txt'
+                    if scenario == 'valid':
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(raw.stat().st_size, 2097152)
+                        self.assertTrue(receipt.is_file())
+                    else:
+                        self.assertNotEqual(result.returncode, 0, result.stdout)
+                        self.assertFalse(raw.exists())
+                        self.assertFalse(receipt.exists())
 
 
 if __name__ == "__main__":
