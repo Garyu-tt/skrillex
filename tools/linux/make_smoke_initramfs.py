@@ -8,6 +8,7 @@ import gzip
 import io
 from pathlib import Path
 import struct
+import stat
 
 MARKER = b"SKRILLEX_INIT_OK\n"
 BASE = 0x400000
@@ -94,11 +95,19 @@ def main():
                 pass  # Distinct paths may not exist yet.
         if same_output:
             parser.error("output and --init-elf must be different files")
-    # Reject deterministic directory errors before either output is modified.
+    # Reject existing nonregular destinations before either output is modified.
     # This is a preflight, not an atomic two-file transaction.
     for output in (args.output, args.init_elf):
-        if output is not None and output.is_dir():
+        if output is None:
+            continue
+        try:
+            mode = output.stat().st_mode
+        except FileNotFoundError:
+            continue  # New files and distinct dangling symlinks remain supported.
+        if stat.S_ISDIR(mode):
             parser.error(f"output destination must not be a directory: {output}")
+        if not stat.S_ISREG(mode):
+            parser.error(f"output destination must be a regular file: {output}")
     init = make_init()
     archive = (make_pinned_profile14_initramfs(init) if args.pinned_profile14
                else make_initramfs(init))
