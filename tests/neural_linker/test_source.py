@@ -170,6 +170,45 @@ class SourceBoundaryTests(unittest.TestCase):
         for size in (1, 960):
             self.assertEqual(validate_x64_deferred(raw, size), raw)
 
+
+    def test_direct_deferred_requires_exact_builtin_strings(self):
+        class Plain(str):
+            pass
+
+        class Hooked(str):
+            def __eq__(self, other):
+                raise AssertionError("comparison hook invoked")
+
+            def __ne__(self, other):
+                raise AssertionError("comparison hook invoked")
+
+            def __len__(self):
+                raise AssertionError("length hook invoked")
+
+            __hash__ = str.__hash__
+
+        raw = {"format": "skrillex.x64-neural-source-certificate.v1",
+               "status": "deferred", "reason": "partial-input",
+               "lift_status": "unsupported", "lift_end": 0,
+               "bytes_consumed": 0, "needs_more": 0, "stop_offset": 0,
+               "failing_usir_instruction": None}
+        for field in ("format", "status", "reason", "lift_status"):
+            for kind in (Plain, Hooked):
+                with self.subTest(field=field, kind=kind):
+                    changed = {**raw, field: kind(raw[field])}
+                    with self.assertRaisesRegex(SourceCertificateError,
+                                                "source identity is invalid"):
+                        validate_x64_deferred(changed, 1)
+        for field in raw:
+            with self.subTest(key=field):
+                changed = {Plain(key) if key == field else key: value
+                           for key, value in raw.items()}
+                with self.assertRaisesRegex(SourceCertificateError,
+                                            "unknown fields"):
+                    validate_x64_deferred(changed, 1)
+        for size in (1, 960):
+            self.assertEqual(validate_x64_deferred(raw, size), raw)
+
     def test_next_pc_must_remain_representable(self):
         maximum = (1 << 64) - 1
         last_valid_pc = maximum - len(ABSORPTION)
