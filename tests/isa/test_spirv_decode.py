@@ -60,5 +60,27 @@ class SpirvDecodeTests(unittest.TestCase):
             catalog_opcodes({"instructions": [record, record]})
 
 
+    def test_version_word_fields_in_both_byte_orders(self):
+        for prefix, order in (("<", "little"), (">", "big")):
+            for major in range(256):
+                for minor in range(256):
+                    version = (major << 16) | (minor << 8)
+                    with self.subTest(order=order, version=version):
+                        data = module(prefix=prefix, version=version)
+                        if major == 1 and minor <= 6:
+                            decoded = decode_module(data, {})
+                            self.assertEqual((decoded.byte_order, decoded.version_major,
+                                              decoded.version_minor), (order, major, minor))
+                        else:
+                            with self.assertRaisesRegex(SpirvFormatError, "unsupported SPIR-V version"):
+                                decode_module(data, {})
+            for minor in range(7):
+                for bit in (*range(8), *range(24, 32)):
+                    version = (1 << 16) | (minor << 8) | (1 << bit)
+                    with self.subTest(order=order, version=version):
+                        with self.assertRaisesRegex(SpirvFormatError, "unsupported SPIR-V version"):
+                            decode_module(module(prefix=prefix, version=version), {})
+
+
 if __name__ == "__main__":
     unittest.main()
