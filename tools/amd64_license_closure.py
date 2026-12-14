@@ -36,7 +36,7 @@ def regular_dependency(name):
 def dependency_names(deps):
     # Compiler -MM emits Make syntax, not shell syntax. In particular,
     # quotes are literal and backslashes before ordinary bytes survive.
-    _, sep, rest = deps.replace("\\\n", " ").partition(":")
+    _, sep, rest = deps.removesuffix("\n").replace("\\\n", " ").partition(":")
     if not sep:
         raise ValueError("missing compiler dependency target")
     names, word = [], []
@@ -49,6 +49,13 @@ def dependency_names(deps):
                 i += 1
             count = i - start
             if i < len(rest) and rest[i] in " \t" and count % 2:
+                # GCC can emit the same bytes for an escaped space and a
+                # literal trailing backslash followed by a dependency separator.
+                # On POSIX, refuse an existing alternative pathname rather
+                # than attribute a decoy header to the compilation.
+                alternative = "".join(word) + "\\" * count
+                if os.name == "posix" and os.path.lexists(alternative):
+                    raise ValueError("ambiguous compiler dependency separator: " + alternative)
                 word.extend(["\\" * (count // 2), rest[i]])
                 i += 1
             elif i < len(rest) and rest[i] == "#":
