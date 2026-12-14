@@ -143,6 +143,36 @@ def _verify_closed_symbols(obj):
                     raise ValueError("invalid closed ELF symbol extent")
 
 
+def _verify_local_sizes(archive, item, offset, limit):
+    compressed, uncompressed, name_len, extra_len = struct.unpack_from("<IIHH", archive, offset + 18)
+    start = offset + 30 + name_len
+    end = start + extra_len
+    if end > limit or item.compress_size > limit - end:
+        raise ValueError("invalid diagnostic ZIP local bounds")
+    expected = (item.compress_size, item.file_size)
+    for actual, wanted in zip((compressed, uncompressed), expected):
+        if actual != 0xffffffff and actual != wanted:
+            raise ValueError("inconsistent diagnostic ZIP local sizes")
+    if 0xffffffff not in (compressed, uncompressed):
+        return
+    # A local ZIP64 extra field includes both sizes, in uncompressed/compressed order.
+    sizes = None
+    while start < end:
+        if end - start < 4:
+            raise ValueError("invalid diagnostic ZIP64 local extra field")
+        kind, length = struct.unpack_from("<HH", archive, start)
+        start += 4
+        if length > end - start:
+            raise ValueError("invalid diagnostic ZIP64 local extra field")
+        if kind == 1:
+            if sizes is not None or length < 16:
+                raise ValueError("invalid diagnostic ZIP64 local extra field")
+            sizes = struct.unpack_from("<QQ", archive, start)
+        start += length
+    if sizes != expected[::-1]:
+        raise ValueError("inconsistent diagnostic ZIP local sizes")
+
+
 def _verify_data_descriptor(archive, item, offset, limit):
     # The local header determines the descriptor width, even for small ZIP64 members.
     compressed, uncompressed, name_len, extra_len = struct.unpack_from("<IIHH", archive, offset + 18)
@@ -207,6 +237,8 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
                 raise ValueError("inconsistent diagnostic ZIP local CRC")
             if flags & 8:
                 _verify_data_descriptor(archive, item, offset, limits[offset])
+            else:
+                _verify_local_sizes(archive, item, offset, limits[offset])
         hashes = {}
         for line in bundle.read("SHA256SUMS").decode("ascii").splitlines():
             match = re.fullmatch(r"([0-9a-f]{64})  ([A-Za-z0-9_.-]+)", line)
