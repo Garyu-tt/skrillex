@@ -258,6 +258,8 @@ jobs:
           test "$terminal_sha" = bfb110761c61edf4eecc09a7b470040e9e8704d3c3967026eb0de6009142e493
           test "$timed_sha" != "$live_sha"
           test "$timed_sha" != "$terminal_sha"
+          test "$timed_sha" != 2d12fcc95237fa0367f076b502cf586d37bd3f64de3abd12465e0f2f9802a077
+          test "$timed_sha" != 537173a33d6d8e349a04346a0859a56e4350d7c004362de8043fcd6db87649c2
           printf 'variant %s\nimage-bytes %s\nimage-sha256 %s\n' cache-native-timed "$timed_bytes" "$timed_sha" |
             cmp -s - build/timed/SHA256SUMS.linux-direct-elf4-native-timed.txt
           printf 'image-sha256 %s\n' "$timed_sha"

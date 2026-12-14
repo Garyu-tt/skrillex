@@ -303,5 +303,50 @@ exec "$REAL_GREP" "$@"
                             self.assertEqual(out.read_bytes(), b"keep")
 
 
+    @unittest.skipUnless(shutil.which("bash"), "Bash workflow regression")
+    def test_timed_candidate_must_differ_from_pinned_native_variants(self):
+        # Execute the actual post-build workflow block with synthetic inspector results.
+        block = self.workflow.split("Build distinct timed native candidate", 1)[1]
+        block = 'timed_image=' + block.split('          timed_image=', 1)[1].split('      - uses:', 1)[0]
+        fixed = "2d12fcc95237fa0367f076b502cf586d37bd3f64de3abd12465e0f2f9802a077"
+        native_v4 = "537173a33d6d8e349a04346a0859a56e4350d7c004362de8043fcd6db87649c2"
+        live = "1d6529f6ab67fa009cf55bf983806748eee04e61ff5a29a63809a91f0e39c530"
+        terminal = "bfb110761c61edf4eecc09a7b470040e9e8704d3c3967026eb0de6009142e493"
+        stub = r'''set -eu
+stat() { printf '%s\n' "$BYTES"; }
+sha256sum() {
+ case "$1" in
+  *native-timed.bin) printf '%s  %s\n' "$TIMED" "$1";;
+  *native-live.bin) printf '%s  %s\n' "$LIVE" "$1";;
+  *native-profile.bin) printf '%s  %s\n' "$TERMINAL" "$1";;
+  *) return 8;;
+ esac
+}
+'''
+        cases = (
+            ("distinct", "a" * 64, "2097152", True, True),
+            ("fixed", fixed, "2097152", True, False),
+            ("native-v4", native_v4, "2097152", True, False),
+            ("live", live, "2097152", True, False),
+            ("terminal", terminal, "2097152", True, False),
+            ("malformed", "xyz", "2097152", True, False),
+            ("size", "a" * 64, "2097151", True, False),
+            ("manifest", "a" * 64, "2097152", False, False),
+        )
+        for name, digest, size, manifest, expected in cases:
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as root:
+                target = Path(root) / "build/timed"
+                target.mkdir(parents=True)
+                manifest_digest = digest if manifest else "b" * 64
+                (target / "SHA256SUMS.linux-direct-elf4-native-timed.txt").write_bytes(
+                    f"variant cache-native-timed\nimage-bytes {size}\nimage-sha256 {manifest_digest}\n".encode("ascii")
+                )
+                env = dict(os.environ, BYTES=size, TIMED=digest, LIVE=live, TERMINAL=terminal)
+                result = subprocess.run(["bash", "-c", stub + block], cwd=root, env=env,
+                                        capture_output=True, text=True, timeout=5)
+                self.assertEqual(result.returncode == 0, expected, result.stdout + result.stderr)
+                self.assertEqual("image-sha256 " in result.stdout, expected)
+
+
 if __name__ == "__main__":
     unittest.main()
