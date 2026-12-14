@@ -189,6 +189,8 @@ jobs:
           fixed_sha=$(sha256sum build/linux-direct-runtime-native-fixed-cache/linux-direct-elf4-native-fixed-cache.bin | cut -d ' ' -f1)
           test "$fixed_sha" = \
             2d12fcc95237fa0367f076b502cf586d37bd3f64de3abd12465e0f2f9802a077
+          printf 'variant %s\nimage-bytes %s\nimage-sha256 %s\n' cache-native-fixed 2097152 "$fixed_sha" |
+            cmp -s - build/linux-direct-runtime-native-fixed-cache/SHA256SUMS.linux-direct-elf4-native-fixed-cache.txt
 
       - name: Build distinct instrumented runtime candidate
         shell: bash
@@ -200,6 +202,8 @@ jobs:
           profile_sha=$(sha256sum build/profile/linux-direct-elf4-native-profile.bin | cut -d ' ' -f1)
           [[ "$profile_sha" =~ ^[0-9a-f]{64}$ ]]
           test "$profile_sha" != 2d12fcc95237fa0367f076b502cf586d37bd3f64de3abd12465e0f2f9802a077
+          printf 'variant %s\nimage-bytes %s\nimage-sha256 %s\n' cache-native-profile 2097152 "$profile_sha" |
+            cmp -s - build/profile/SHA256SUMS.linux-direct-elf4-native-profile.txt
           sha256sum build/profile/linux-direct-elf4-native-profile.bin
       - uses: actions/upload-artifact@v4
         with:
@@ -223,11 +227,15 @@ jobs:
           test "$terminal_sha" = bfb110761c61edf4eecc09a7b470040e9e8704d3c3967026eb0de6009142e493
           test "$live_sha" != "$terminal_sha"
           test "$live_sha" != 2d12fcc95237fa0367f076b502cf586d37bd3f64de3abd12465e0f2f9802a077
+          printf 'variant %s\nimage-bytes %s\nimage-sha256 %s\n' cache-native-live 2097152 "$live_sha" |
+            cmp -s - build/live/SHA256SUMS.linux-direct-elf4-native-live.txt
           printf '%s  %s\n' "$live_sha" "$live_image"
       - uses: actions/upload-artifact@v4
         with:
           name: native-live-unqualified
-          path: build/live/linux-direct-elf4-native-live.bin
+          path: |
+            build/live/linux-direct-elf4-native-live.bin
+            build/live/SHA256SUMS.linux-direct-elf4-native-live.txt
           if-no-files-found: error
 
       - name: Run report, CRC, input ABI and reference-only regressions
