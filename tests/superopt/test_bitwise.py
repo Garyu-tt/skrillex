@@ -180,6 +180,31 @@ class BitwiseTests(unittest.TestCase):
         self.assertEqual(HookText.calls, 0)
         self.assertEqual(HookDict.calls, 0)
 
+    def test_record_publish_failure_cleans_temporary_file(self):
+        from unittest.mock import patch
+
+        valid = make_record(parse_graph(DISTRIBUTED), parse_graph(FACTORED))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for existing in (False, True):
+                with self.subTest(existing=existing):
+                    path = root / "rewrite.json"
+                    if existing:
+                        path.write_bytes(b"previous certificate\n")
+                    before = set(root.iterdir())
+                    with patch.object(Path, "replace", side_effect=OSError("injected publish failure")) as replace:
+                        with self.assertRaisesRegex(OSError, "injected publish failure"):
+                            write_record(path, valid)
+                        replace.assert_called_once_with(path)
+                    self.assertEqual(set(root.iterdir()), before)
+                    if existing:
+                        self.assertEqual(path.read_bytes(), b"previous certificate\n")
+                    else:
+                        self.assertFalse(path.exists())
+            write_record(path, valid)
+            self.assertEqual(verify_record(read_json(path)), valid)
+            self.assertEqual(set(root.iterdir()), {path})
+
     def test_constants_and_non_improvement(self):
         const = parse_graph(graph([], ("CONST", "ones"), ("CONST", "zero"),
                                   ("IXOR", 0, 1)))
