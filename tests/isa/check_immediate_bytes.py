@@ -26,7 +26,9 @@ def encode_immediate(value, read, bits, expected_widths=None):
 def verify(forms):
     by_id = {}
     for form in forms:
-        identity = form["id"]
+        identity = form.get("id") if isinstance(form, dict) else None
+        if not isinstance(identity, str) or not identity.strip():
+            raise ValueError("invalid catalog form ID")
         if identity in by_id:
             raise ValueError("duplicate catalog form ID")
         by_id[identity] = form
