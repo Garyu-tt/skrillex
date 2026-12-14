@@ -23,6 +23,7 @@ on:
       - 'tests/x64_paged_regression.c'
       - 'tests/x64_native_fixed_cache*'
       - 'tests/check_x64_native_fixed_cache.sh'
+      - 'tests/native_stage_clock.c'
       - 'tools/exoboot/**'
       - 'tools/linux/**'
       - 'docs/linux-direct-elf4.md'
@@ -48,6 +49,7 @@ on:
       - 'tests/x64_paged_regression.c'
       - 'tests/x64_native_fixed_cache*'
       - 'tests/check_x64_native_fixed_cache.sh'
+      - 'tests/native_stage_clock.c'
       - 'tools/exoboot/**'
       - 'tools/linux/**'
   workflow_dispatch:
