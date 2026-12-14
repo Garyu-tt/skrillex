@@ -501,7 +501,7 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         with self.assertRaisesRegex(SpirvFormatError, "escapes the repository"):
             validate_support(self.catalog, support, REPO_ROOT)
 
- 
+
 class SpirvRegularJsonTests(unittest.TestCase):
     def test_regular_json_and_nonregular_inputs(self) -> None:
         import os
@@ -525,8 +525,16 @@ class SpirvRegularJsonTests(unittest.TestCase):
                 if hasattr(os, "mkfifo"):
                     fifo = root / (name + "-fifo")
                     os.mkfifo(fifo)
-                    with self.assertRaisesRegex(SpirvFormatError, "expected a regular JSON file"):
-                        load_json(fifo)
+                    # A regression must fail within a bounded time, not block CI.
+                    import subprocess
+                    result = subprocess.run(
+                        [sys.executable, "-c",
+                         "from pathlib import Path; from tools.isa.spirv_model import load_json; "
+                         "import sys; load_json(Path(sys.argv[1]))", str(fifo)],
+                        cwd=REPO_ROOT, capture_output=True, timeout=10,
+                    )
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(b"expected a regular JSON file", result.stderr)
                 self.assertEqual(load_json(path), {"valid": True})
 
     @unittest.skipUnless(sys.platform != "win32", "POSIX FIFO replacement")
@@ -542,6 +550,7 @@ class SpirvRegularJsonTests(unittest.TestCase):
             actual_open = os.open
 
             def swap(path_arg, flags):
+                self.assertTrue(flags & os.O_NONBLOCK, "FIFO replacement requires a nonblocking open")
                 path.unlink()
                 os.mkfifo(path)
                 return actual_open(path_arg, flags)
