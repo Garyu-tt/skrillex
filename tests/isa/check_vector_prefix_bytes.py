@@ -85,6 +85,15 @@ def verify(forms):
             immediate = {"VPROTB": b"\x01", "BEXTR_XOP": b"\x01\x01\x00\x00"}.get(name, b"")
             if word[opcode_index + 2:opcode_index + 2 + len(immediate)] != immediate:
                 raise ValueError(f"{asm}: unexpected XOP immediate")
+            # The fixtures use xmm1/xmm2 or r9/r9, and (%r8) for memory.
+            # Check the inverted register extensions, unused vvvv and exact
+            # ModRM independently of the catalog's register/memory domain.
+            bextr = name == "BEXTR_XOP"
+            expected_rxb = 2 if bextr else (6 if memory else 7)
+            expected_modrm = 0x08 if memory else (0xc9 if bextr else 0xca)
+            if (word[1] >> 5 != expected_rxb or word[2] & 0x78 != 0x78
+                    or word[opcode_index + 1] != expected_modrm):
+                raise ValueError(f"{asm}: unexpected XOP operand selectors")
         modrm = word[opcode_index + 1]
         if word[opcode_index] != opcode or (modrm >> 6 != 3) != memory:
             raise ValueError(f"{asm}: unexpected opcode or operand")
