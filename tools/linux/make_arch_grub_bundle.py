@@ -84,10 +84,16 @@ def build(args):
             command.append("--directory=" + str(args.grub_directory))
         command.append("boot/grub/grub.cfg=" + str(config))
         subprocess.run(command, check=True)
+        if boot.is_symlink() or not boot.is_file() or not boot.stat().st_size:
+            raise ValueError("grub-mkstandalone did not produce a nonempty regular BOOTX64.EFI")
         files = sorted(path for path in root.rglob("*") if path.is_file())
         (root / "SHA256SUMS").write_text("".join(
             f"{digest(path)}  {path.relative_to(root).as_posix()}\n" for path in files),
             encoding="ascii")
+        # Recheck after invoking external tools: POSIX rename can replace an
+        # empty directory. This is not an atomic no-replace operation.
+        if args.output.is_symlink() or args.output.resolve() != output or output.exists() or output.is_symlink():
+            raise FileExistsError(f"refusing to overwrite {args.output}")
         root.rename(output)
 
 
