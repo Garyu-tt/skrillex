@@ -50,13 +50,13 @@ esac
 
 mkdir -p "$out"
 
-# Invalidate only this variant's previous receipt before starting a new build.
+# Invalidate only this variant's previous receipt and outputs before rebuilding.
 if [ "$variant" = standard ]; then
     receipt=SHA256SUMS.linux-direct.txt
 else
     receipt="SHA256SUMS.$image.txt"
 fi
-rm -f -- "$out/$receipt"
+rm -f -- "$out/$receipt" "$out/$image.elf" "$out/$image.map" "$out/$image.bin"
 
 if [ -n "${native_define:-}" ]; then
     defines="${progress_define:-}
