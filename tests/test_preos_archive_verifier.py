@@ -336,6 +336,40 @@ class VerifyPreOSArchive(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "member SHA-256 mismatch"):
             verify(archive, sha256(archive), HEAD)
 
+    def test_trusted_identifiers_are_checked_before_archive_access(self):
+        class ArchiveAccess(Exception):
+            pass
+
+        class UnreadableArchive:
+            def __len__(self):
+                raise ArchiveAccess("archive length requested")
+
+        def invalid(width):
+            valid = "a" * width
+            return ("", valid[:-1], valid + "a", valid.upper(),
+                    "g" + valid[1:], " " + valid[1:], valid[:-1] + " ",
+                    valid + "\n", valid[:-1] + "\x00", "а" + valid[1:])
+
+        for closed in (False, True):
+            archive = UnreadableArchive()
+            digest = "a" * 64
+            for field, width, error in (
+                ("expected_sha", 64, "expected ZIP SHA-256 must be 64 lowercase hex digits"),
+                ("source_head", 40, "expected source head must be a full Git SHA"),
+                ("built_commit", 40, "expected built commit must be a full Git SHA"),
+            ):
+                for value in invalid(width):
+                    with self.subTest(closed=closed, field=field, value=value):
+                        args = dict(expected_sha=digest, source_head=HEAD, built_commit=BUILT)
+                        args[field] = value
+                        with self.assertRaisesRegex(ValueError, error):
+                            verify(archive, closed=closed, **args)
+            # An omitted expected build SHA is allowed; both valid forms reach the archive gate.
+            for built in (None, BUILT, "f" * 40):
+                with self.subTest(closed=closed, built=built):
+                    with self.assertRaisesRegex(ArchiveAccess, "archive length requested"):
+                        verify(archive, digest, HEAD, built_commit=built, closed=closed)
+
     def test_expected_build_commit(self):
         archive, digest = fixture()
         self.assertEqual(verify(archive, sha256(archive), HEAD, built_commit=BUILT), digest)
