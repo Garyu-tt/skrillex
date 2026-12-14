@@ -6,6 +6,7 @@ import copy
 import hashlib
 import json
 import math
+import os
 import subprocess
 import tempfile
 from pathlib import Path
@@ -76,8 +77,27 @@ def read_batch(path):
     return requests
 
 
+def git_environment():
+    # Do not let the caller redirect reads/writes out of the disposable repo
+    # or inject Git configuration into evidence verification.
+    env = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
+               GIT_NO_REPLACE_OBJECTS="1")
+    return env
+
+
+def git_output(path, *args, text=True):
+    return subprocess.check_output(["git", "-C", str(path), *args],
+                                   text=text, env=git_environment())
+
+
 def git(path, *args):
-    return subprocess.check_output(["git", "-C", str(path), *args], text=True).strip()
+    return git_output(path, *args).strip()
+
+
+def init_archive_repo(path):
+    subprocess.run(["git", "init", "--bare", "--template=", "-q", str(path)],
+                   check=True, env=git_environment())
 
 
 def helper_index(cov):
@@ -329,13 +349,13 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
         validate_requests(requests)
     # Unbundle into a disposable bare repository. Do not check out or run any source.
     with tempfile.TemporaryDirectory(prefix="skr-factory-intake-") as tmp:
-        subprocess.run(["git", "init", "--bare", "-q", tmp], check=True)
+        init_archive_repo(tmp)
         git(tmp, "bundle", "verify", str(bundle.resolve()))
         git(tmp, "bundle", "unbundle", str(bundle.resolve()))
         commit = registry["source_commit"]
         require(git(tmp, "rev-parse", commit + "^{tree}") == registry["source_tree"], "source tree")
         require(int(git(tmp, "rev-list", "--count", commit)) == history_count, "source history")
-        paths = subprocess.check_output(["git", "-C", tmp, "ls-tree", "-r", "--name-only", "-z", commit]).decode("utf-8", errors="surrogateescape").split(chr(0))
+        paths = git_output(tmp, "ls-tree", "-r", "--name-only", "-z", commit, text=False).decode("utf-8", errors="surrogateescape").split(chr(0))
         paths = [path for path in paths if path]
         artifact_matches = lookup_artifact(artifact, paths) if artifact is not None else None
     families = []
