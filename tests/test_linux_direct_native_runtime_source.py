@@ -166,5 +166,66 @@ esac
                         self.assertFalse(receipt.exists())
 
 
+class LinuxDirectReceiptBoundaryTest(unittest.TestCase):
+    def test_receipt_requires_successful_exact_size_conversion(self):
+        from hashlib import sha256
+
+        variants = {
+            'standard': 'linux-direct-elf4',
+            'progress': 'linux-direct-elf4-progress',
+            'cache-mmu': 'linux-direct-elf4-cache-v3',
+            'cache-native': 'linux-direct-elf4-native-v4',
+            'cache-native-fixed': 'linux-direct-elf4-native-fixed-cache',
+        }
+        slot = 2097152
+        digest = sha256(b'\0' * slot).hexdigest()
+        with tempfile.TemporaryDirectory() as path:
+            directory = Path(path)
+            stub = directory / 'tool'
+            stub.write_text('''#!/bin/sh
+case "${0##*/}" in
+  cc) for last do :; done; : > "$last" ;;
+  nm) if [ "$1" = -n ]; then echo '00000000 T _start'; fi ;;
+  objcopy) for last do :; done
+    truncate -s "$RAW_SIZE" "$last" || exit 8
+    exit "$CONVERSION_STATUS" ;;
+esac
+''', encoding='utf-8')
+            stub.chmod(0o700)
+            env = {**os.environ, 'CPPFLAGS': ''}
+            for selector in ('progress_define', 'cache_mmu_define', 'native_define',
+                             'cache_mmu_source', 'native_sources', 'fixed_cache_define'):
+                env.pop(selector, None)
+            for name in ('cc', 'nm', 'readelf', 'objcopy'):
+                tool = directory / name
+                tool.symlink_to(stub)
+                env[name.upper()] = str(tool)
+            for variant, image in variants.items():
+                for size, status in ((0, 0), (slot - 1, 0), (slot, 0),
+                                     (slot + 1, 0), (slot, 7)):
+                    with self.subTest(variant=variant, size=size, status=status):
+                        out = directory / f'{variant}-{size}-{status}'
+                        result = subprocess.run(
+                            ['sh', str(ROOT / 'tools/exoboot/build_linux_direct_runtime.sh'),
+                             str(out), variant],
+                            env={**env, 'RAW_SIZE': str(size), 'CONVERSION_STATUS': str(status)},
+                            capture_output=True, text=True, timeout=20, check=False)
+                        receipt = out / ('SHA256SUMS.linux-direct.txt' if variant == 'standard'
+                                         else f'SHA256SUMS.{image}.txt')
+                        if size == slot and status == 0:
+                            self.assertEqual(result.returncode, 0, result.stderr)
+                            self.assertEqual((out / f'{image}.bin').stat().st_size, slot)
+                            prefix = '' if variant == 'standard' else f'variant {variant}\n'
+                            self.assertEqual(receipt.read_text(encoding='ascii'),
+                                             f'{prefix}image-bytes {slot}\nimage-sha256 {digest}\n')
+                        else:
+                            self.assertNotEqual(result.returncode, 0, result.stdout)
+                            self.assertEqual(list(out.glob('SHA256SUMS*')), [])
+                            if status == 0:
+                                self.assertIn('exact 2 MiB slot is required', result.stderr)
+                            else:
+                                self.assertEqual(result.returncode, status)
+
+
 if __name__ == "__main__":
     unittest.main()
