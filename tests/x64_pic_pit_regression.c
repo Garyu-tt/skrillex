@@ -154,6 +154,45 @@ static void test_level_and_rejections(void) {
     assert(!memcmp(&pic, &before, sizeof pic));
 }
 
+static void test_rotating_priority(void) {
+    for (unsigned slave = 0; slave < 2; ++slave) {
+        const uint16_t command = slave ? SKR_X64_PIC8259_SLAVE_COMMAND : SKR_X64_PIC8259_MASTER_COMMAND;
+        const unsigned base = slave ? 0x28u : 0x20u;
+        const unsigned count = slave ? 8u : 7u;
+        for (unsigned lowest = 0; lowest < 8; ++lowest) {
+            for (unsigned specific = 0; specific < 2; ++specific) {
+                SkrX64Pic8259 pic;
+                program_pic(&pic);
+                pic_write(&pic, SKR_X64_PIC8259_MASTER_DATA, slave ? 0xfb : 0x04);
+                pic_write(&pic, SKR_X64_PIC8259_SLAVE_DATA, slave ? 0 : 0xff);
+                pic_write(&pic, command, (uint8_t)(0xc0u | lowest));
+                unsigned order[8], n = 0;
+                for (unsigned offset = 1; offset <= 8; ++offset) {
+                    const unsigned irq = (lowest + offset) % 8u;
+                    if (!slave && irq == 2) continue;
+                    order[n++] = irq;
+                    pulse(&pic, irq + 8u * slave);
+                }
+                assert(n == count);
+                for (unsigned i = 0; i <= count; ++i) {
+                    const unsigned irq = order[i % count];
+                    uint8_t vector = 0xa5;
+                    assert(skr_x64_pic8259_peek(&pic, &vector) && vector == base + irq);
+                    assert(skr_x64_pic8259_accept(&pic, vector));
+                    /* Requeue the first serviced line: rotation must defer it behind all peers. */
+                    if (i == 0) pulse(&pic, irq + 8u * slave);
+                    assert(!skr_x64_pic8259_peek(&pic, &vector));
+                    pic_write(&pic, command, specific ? (uint8_t)(0xe0u | irq) : 0xa0);
+                    if (slave) pic_write(&pic, SKR_X64_PIC8259_MASTER_COMMAND, 0x20);
+                }
+                uint8_t vector = 0xa5;
+                assert(!skr_x64_pic8259_peek(&pic, &vector) && vector == 0xa5);
+                assert(pic.accepted == count + 1u);
+            }
+        }
+    }
+}
+
 static void test_pit_channel0(void) {
     SkrX64Pic8259 pic;
     SkrX64Pit8254 pit;
@@ -326,6 +365,7 @@ static void test_pit_channel2_atomic_rejections(void) {
 int main(void) {
     test_transactional_master();
     test_priority_and_cascade();
+    test_rotating_priority();
     test_level_and_rejections();
     test_pit_channel0();
     test_pit_channel2_gate_output();
