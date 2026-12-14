@@ -5,11 +5,12 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-import shutil
+import signal
 import tempfile
 import unittest
 from unittest.mock import patch
 
+import make_arch_grub_bundle as bundle
 from make_arch_grub_bundle import build
 
 
@@ -100,7 +101,7 @@ class StagedInputTests(unittest.TestCase):
                     output=root / "output", root_partuuid="12345678-1234-1234-1234-123456789abc",
                     archiso_search_uuid=None, grub_directory=None,
                     grub_mkstandalone="mkstandalone", grub_script_check="script-check")
-                original_copy = shutil.copyfile
+                original_copy = bundle.copy_regular
                 def copy(source, destination):
                     if (mode == "kernel" and source == kernel) or (mode == "initramfs" and source == initramfs):
                         source.write_bytes(b"")
@@ -110,7 +111,7 @@ class StagedInputTests(unittest.TestCase):
                     if command[0] == "mkstandalone":
                         boot = Path(next(x.split("=", 1)[1] for x in command if x.startswith("--output=")))
                         boot.write_bytes(b"synthetic EFI")
-                with patch("shutil.copyfile", side_effect=copy), patch("subprocess.run", side_effect=run) as grub:
+                with patch.object(bundle, "copy_regular", side_effect=copy), patch("subprocess.run", side_effect=run) as grub:
                     if mode == "valid":
                         build(args)
                         self.assertEqual((args.output / "vmlinuz-linux").read_bytes(), header)
@@ -158,6 +159,75 @@ class KernelInputTests(unittest.TestCase):
                     else:
                         self.assertNotEqual(result.returncode, 0)
                         self.assertIn('must be a regular file', result.stderr)
+
+
+
+@unittest.skipUnless(hasattr(os, 'mkfifo') and hasattr(os, 'O_NONBLOCK') and hasattr(signal, 'SIGALRM'), 'POSIX FIFO required')
+class InputSwapTests(unittest.TestCase):
+    def setUp(self):
+        def expired(signum, frame):
+            raise TimeoutError('FIFO input did not fail promptly')
+        previous = signal.signal(signal.SIGALRM, expired)
+        self.addCleanup(signal.signal, signal.SIGALRM, previous)
+        self.addCleanup(signal.alarm, 0)
+        signal.alarm(5)
+
+    def test_fifo_replacement_after_type_check(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / 'kernel'
+            header = bytearray(0x238)
+            header[0x1fe:0x200] = b'\x55\xaa'
+            header[0x202:0x206] = b'HdrS'
+            header[0x206:0x208] = b'\x0c\x02'
+            header[0x211] = header[0x236] = 1
+            source.write_bytes(header)
+            original = Path.is_file
+            def check(path):
+                result = original(path)
+                if path == source and result:
+                    path.unlink()
+                    os.mkfifo(path)
+                return result
+            with patch.object(Path, 'is_file', check):
+                with self.assertRaisesRegex(ValueError, 'must be a regular file'):
+                    bundle.require_x64_bzimage(source)
+
+    def test_copy_rejects_fifo_replacement_and_preserves_regular_bytes(self):
+        for victim in ('kernel', 'initramfs', None):
+            with self.subTest(victim=victim), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                kernel, initramfs = root / 'kernel', root / 'initramfs'
+                header = bytearray(0x238)
+                header[0x1fe:0x200] = b'\x55\xaa'
+                header[0x202:0x206] = b'HdrS'
+                header[0x206:0x208] = b'\x0c\x02'
+                header[0x211] = header[0x236] = 1
+                kernel.write_bytes(header)
+                initramfs.write_bytes(b'initramfs')
+                args = argparse.Namespace(kernel=kernel, initramfs=initramfs,
+                    output=root / 'output', root_partuuid='12345678-1234-1234-1234-123456789abc',
+                    archiso_search_uuid=None, grub_directory=None,
+                    grub_mkstandalone='mkstandalone', grub_script_check='script-check')
+                original = bundle.copy_regular
+                def copy(source, destination):
+                    if source.name == victim:
+                        source.unlink()
+                        os.mkfifo(source)
+                    return original(source, destination)
+                def run(command, *, check):
+                    if command[0] == 'mkstandalone':
+                        Path(next(x.split('=', 1)[1] for x in command if x.startswith('--output='))).write_bytes(b'efi')
+                with patch.object(bundle, 'copy_regular', copy), patch('subprocess.run', side_effect=run) as grub:
+                    if victim:
+                        with self.assertRaisesRegex(ValueError, 'must be a regular file'):
+                            bundle.build(args)
+                        grub.assert_not_called()
+                        self.assertFalse(args.output.exists())
+                    else:
+                        bundle.build(args)
+                        self.assertEqual((args.output / 'vmlinuz-linux').read_bytes(), header)
+                        self.assertEqual((args.output / 'initramfs-linux.img').read_bytes(), b'initramfs')
+                    self.assertEqual(list(root.glob('.skrillex-grub-*')), [])
 
 
 if __name__ == "__main__":
