@@ -4,6 +4,7 @@
 
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 enum {
@@ -2479,6 +2480,34 @@ static void verify_register_bit_scan(SkrX64RunMode mode) {
         assert(skr_x64_lift_block(rejected[sample], sizeof rejected[sample], rip, &program, &lift) ==
                USIR_STATUS_UNSUPPORTED);
         assert(!lift.needs_more && !lift.instruction_count && !program.instruction_count);
+    }
+    /* Each proper prefix of a supported F3 register scan is incomplete,
+     * not an illegal opcode. Give the lifter only the available allocation
+     * so sanitizer runs can detect a read past the fetch boundary. */
+    const struct { uint8_t bytes[3]; size_t length; } prefixes[] = {
+        {{0xf3},1}, {{0xf3,0x48},2}, {{0xf3,0x66},2},
+        {{0x66,0xf3},2}, {{0xf3,0x66,0x48},3}, {{0x66,0xf3,0x48},3},
+        {{0xf3,0x45},2}
+    };
+    for (unsigned reverse = 0; reverse < 2; ++reverse) {
+        for (size_t p = 0; p < sizeof prefixes / sizeof prefixes[0]; ++p) {
+            uint8_t code[6];
+            size_t length = prefixes[p].length;
+            memcpy(code, prefixes[p].bytes, length);
+            code[length++] = 0x0f;
+            code[length++] = reverse ? 0xbd : 0xbc;
+            code[length++] = 0xc1;
+            for (size_t cut = 1; cut < length; ++cut) {
+                uint8_t *exact = malloc(cut);
+                assert(exact);
+                memcpy(exact, code, cut);
+                UsirStatus status = skr_x64_lift_block(exact, cut, rip, &program, &lift);
+                free(exact);
+                assert(status == USIR_STATUS_UNSUPPORTED);
+                assert(lift.needs_more && !lift.instruction_count &&
+                       !lift.bytes_consumed && !program.instruction_count);
+            }
+        }
     }
     usir_program_free(&program);
 }
