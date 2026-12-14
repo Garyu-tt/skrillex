@@ -619,7 +619,9 @@ def require_source_lock(value: object, path: Path) -> dict[str, object]:
         raise SpirvFormatError(
             f"{path}.grammar_path must select the unified core grammar, not an extended set"
         )
-    _require_string(lock["url"], f"{path}.url")
+    url = _require_string(lock["url"], f"{path}.url")
+    if not url.strip():
+        raise SpirvFormatError(f"{path}.url must be a non-empty string")
     return dict(lock)
 
 
