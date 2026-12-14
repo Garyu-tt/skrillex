@@ -79,6 +79,39 @@ class BitwiseTests(unittest.TestCase):
                             reachable.update(args)
                     self.assertEqual(direct_instruction_count(candidate), cost)
 
+    def test_dead_nodes_at_graph_limit_cannot_forge_cost_savings(self):
+        def padded(raw):
+            result = deepcopy(raw)
+            while len(result["nodes"]) < MAX_NODES:
+                last = len(result["nodes"]) - 1
+                result["nodes"].append(["IXOR", last, last])
+            return result
+
+        for raw, expected_cost in ((DISTRIBUTED, 3), (FACTORED, 2)):
+            full = padded(raw)
+            parsed = parse_graph(full)
+            self.assertEqual(len(parsed.nodes), MAX_NODES)
+            self.assertEqual(truth_table(parsed), 0xA8)
+            self.assertEqual(direct_instruction_count(parsed), expected_cost)
+            with self.assertRaisesRegex(RewriteError, "strictly reduce"):
+                make_record(parsed, parse_graph(raw))
+            for bad in (["IXOR", MAX_NODES - 1, 0], ["GET_FLAG", 0, 0]):
+                malformed = deepcopy(full)
+                malformed["nodes"][-1] = bad
+                with self.assertRaises(RewriteError):
+                    parse_graph(malformed)
+        for before in (DISTRIBUTED, padded(DISTRIBUTED)):
+            for after in (FACTORED, padded(FACTORED)):
+                with self.subTest(before=len(before["nodes"]), after=len(after["nodes"])):
+                    record = make_record(parse_graph(before), parse_graph(after))
+                    self.assertEqual(record["proof"], {"truth_table": 0xA8, "rows": 8,
+                                                       "before_instructions": 3, "after_instructions": 2})
+                    self.assertEqual(verify_record(record), record)
+                    forged = deepcopy(record)
+                    forged["proof"]["before_instructions"] = len(padded(before)["nodes"]) - 3
+                    with self.assertRaisesRegex(RewriteError, "stored proof"):
+                        verify_record(forged)
+
     def test_model_training_is_deterministic(self):
         examples = candidate_graphs(("x", "y", "z"))
         self.assertLess(len(examples), 3 * 3 * 2 * 256 + 5)
