@@ -69,6 +69,29 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_both_profiles_only_accept_bounded_compression_methods(self):
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()}
+            for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED,
+                           zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA):
+                for target in files:
+                    with self.subTest(closed=closed, method=method, target=target):
+                        stream = io.BytesIO()
+                        with zipfile.ZipFile(stream, "w") as bundle:
+                            for name, data in files.items():
+                                bundle.writestr(name, data, compress_type=method if name == target
+                                                else zipfile.ZIP_STORED)
+                        archive = stream.getvalue()
+                        if method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                            self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                                    built_commit=BUILT, closed=closed), digest)
+                        else:
+                            with self.assertRaisesRegex(ValueError, "unsupported diagnostic ZIP compression method"):
+                                verify(archive, sha256(archive), HEAD, built_commit=BUILT,
+                                       closed=closed)
+
     def test_both_profiles_require_exact_deflate_stream(self):
         for closed in (False, True):
             original, digest = fixture(closed=closed)
