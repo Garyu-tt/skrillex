@@ -21,7 +21,9 @@ def audit(ref):
     def repo_git(*args):
         return git("-C", root, *args)
 
-    commit = repo_git("rev-parse", "--verify", ref + "^{commit}").decode().strip()
+    # ^0 and per-path literal magic retain the Windows/MSYS compatibility
+    # of the main-branch auditor while keeping root and replace-ref isolation.
+    commit = repo_git("rev-parse", "--verify", ref + "^0").decode().strip()
     raw = repo_git("ls-tree", "-r", "-z", commit)
     result = []
     for entry in raw.split(b"\0"):
@@ -47,8 +49,8 @@ def audit(ref):
                 record["binary"] = True
             # --follow is intentionally per file, not a substitute for
             # auditing copied code or historical license grants.
-            authors = repo_git("--literal-pathspecs", "log", "--follow", "--format=%aN <%aE>",
-                          commit, "--", path)
+            authors = repo_git("log", "--follow", "--format=%aN <%aE>",
+                          commit, "--", ":(literal)" + path)
             record["git_authors"] = sorted(set(authors.decode(
                 "utf-8", "replace").splitlines()))
         result.append(record)
