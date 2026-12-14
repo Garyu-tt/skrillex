@@ -33,6 +33,52 @@ def fixture():
 
 class ImmediateOracleTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
+    def test_cleanup_failure_withholds_all_evidence(self):
+        import tempfile
+
+        real_directory = tempfile.TemporaryDirectory
+        real_run = subprocess.run
+        for fail in (False, True):
+            with self.subTest(cleanup_failure=fail):
+                calls = []
+                paths = []
+                observed = []
+                output = io.StringIO()
+
+                class Directory(real_directory):
+                    def __enter__(self):
+                        name = super().__enter__()
+                        paths.append(Path(name))
+                        return name
+
+                    def __exit__(self, *exc):
+                        observed.append((len(calls), output.getvalue()))
+                        result = super().__exit__(*exc)
+                        if fail:
+                            raise OSError("injected cleanup failure")
+                        return result
+
+                def run(command, **kwargs):
+                    result = real_run(command, **kwargs)
+                    if command[0] == "objcopy":
+                        calls.append(Path(command[-1]))
+                    return result
+
+                with patch("check_immediate_bytes.tempfile.TemporaryDirectory", Directory), \
+                        patch("check_immediate_bytes.subprocess.run", side_effect=run), \
+                        contextlib.redirect_stdout(output):
+                    if fail:
+                        with self.assertRaisesRegex(OSError, "injected cleanup failure"):
+                            verify(fixture())
+                    else:
+                        verify(fixture())
+                self.assertEqual(observed, [(28, "")])
+                self.assertEqual(len(calls), 28)
+                self.assertEqual(len(paths), 1)
+                self.assertFalse(paths[0].exists())
+                self.assertEqual(len(output.getvalue().splitlines()), 0 if fail else 28)
+
+    @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
     def test_late_byte_mismatch_withholds_all_evidence(self):
         real_run = subprocess.run
         for case in (2, 14, 28):
