@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -183,6 +184,21 @@ class CatalogAndCoverageTests(unittest.TestCase):
         self.assertEqual(statistics["unique_iclasses"], 3)
         self.assertEqual(statistics["forms_without_iform"], 2)
         self.assertEqual(statistics["forms_with_repeated_patterns"], 1)
+
+    def test_relative_checkout_root_preserves_catalog_and_provenance(self) -> None:
+        original = Path.cwd()
+        try:
+            os.chdir(self.xed_root.parent)
+            for scope in ("base", "all"):
+                expected = canonical_json_bytes(build_catalog(self.xed_root, SOURCE, scope))
+                for root in (Path("xed"), Path("xed/../xed")):
+                    with self.subTest(scope=scope, root=root):
+                        self.assertEqual(
+                            canonical_json_bytes(build_catalog(root, SOURCE, scope)),
+                            expected,
+                        )
+        finally:
+            os.chdir(original)
 
     def test_empty_overlay_makes_no_implicit_support_claims(self) -> None:
         counts = validate_support(self.catalog, empty_support(), REPO_ROOT)
