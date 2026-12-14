@@ -6,13 +6,15 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+import os
 from pathlib import Path
+import stat
 import sys
 
 try:
-    from .spirv_model import SpirvFormatError, load_json, require_source_lock
+    from .spirv_model import SpirvFormatError, parse_json_bytes, require_source_lock
 except ImportError:  # Direct execution: python tools/isa/spirv_coverage.py
-    from spirv_model import SpirvFormatError, load_json, require_source_lock  # type: ignore[no-redef]
+    from spirv_model import SpirvFormatError, parse_json_bytes, require_source_lock  # type: ignore[no-redef]
 
 
 STAGES = ("decode", "validation", "semantics", "translation", "verification")
@@ -293,6 +295,25 @@ def render_summary(
     return "\n".join(lines) + "\n"
 
 
+def load_coverage_json(path: Path) -> object:
+    """Read only regular JSON inputs, including at the descriptor boundary."""
+    try:
+        if not stat.S_ISREG(path.stat().st_mode):
+            raise SpirvFormatError(f"expected a regular file: {path}")
+        flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
+        fd = os.open(path, flags)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise SpirvFormatError(f"expected a regular file: {path}")
+            with os.fdopen(fd, "rb", closefd=False) as stream:
+                data = stream.read()
+        finally:
+            os.close(fd)
+    except OSError as error:
+        raise SpirvFormatError(f"cannot read {path}: {error}") from error
+    return parse_json_bytes(data, str(path))
+
+
 def make_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--catalog", required=True, type=Path)
@@ -313,8 +334,8 @@ def reject_output_alias(target: Path, inputs: tuple[Path, ...]) -> None:
 def main(argv: list[str] | None = None) -> int:
     args = make_parser().parse_args(argv)
     try:
-        catalog = _object(load_json(args.catalog), "catalog")
-        support = _object(load_json(args.support), "support")
+        catalog = _object(load_coverage_json(args.catalog), "catalog")
+        support = _object(load_coverage_json(args.support), "support")
         counts = validate_support(catalog, support, args.repo_root.resolve())
         rendered = render_summary(catalog, support, counts).encode("utf-8")
         target = args.check or args.output
