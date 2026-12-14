@@ -1186,6 +1186,72 @@ static void verify_memory_flat_dword_or(SkrX64RunMode mode) {
     assert_byte_logic_flags(&state, 0x44);
 }
 
+static void verify_memory_flat_dword_or_all_splits(SkrX64RunMode mode) {
+    static const struct { uint32_t initial, source; } cases[] = {
+        {0, 0}, {0x00040180u, 0x80010002u}, {0x01000000u, 0},
+        {0x80000000u, 1}, {0x00000002u, 1}, {0xffffffffu, 0}
+    };
+    const uint8_t opcode[] = {0x09, 0x08}; /* OR [RAX],ECX */
+    const uint64_t rip = CODE_VA + OR_BYTE_MEMORY;
+    const uint64_t first_slot = DATA_PA + PAGE_SIZE - 8;
+    const uint64_t first = DATA_PA | PTE_PRESENT | PTE_WRITE;
+    const uint64_t second = USER_DATA_PA | PTE_PRESENT;
+    for (unsigned first_bytes = 1; first_bytes <= 3; ++first_bytes) {
+        const unsigned shift = (8 - first_bytes) * 8;
+        const uint64_t lm = (UINT64_C(1) << (first_bytes * 8)) - 1;
+        const uint64_t hm = (UINT64_C(1) << ((4 - first_bytes) * 8)) - 1;
+        const uint64_t split = USER_DATA_VA - first_bytes;
+        for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+            const uint32_t before = cases[i].initial, src = cases[i].source, after = before | src;
+            const uint64_t lo = (UINT64_C(0xa5a5a5a5a5a5a5a5) & ~(lm << shift)) |
+                                (((uint64_t)before & lm) << shift);
+            const uint64_t hi = (UINT64_C(0x5a5a5a5a5a5a5a5a) & ~hm) |
+                                ((uint64_t)(before >> (first_bytes * 8)) & hm);
+            const uint64_t elo = (lo & ~(lm << shift)) | (((uint64_t)after & lm) << shift);
+            const uint64_t ehi = (hi & ~hm) | ((uint64_t)(after >> (first_bytes * 8)) & hm);
+            unsigned parity = 0;
+            for (unsigned bit = 0; bit < 8; ++bit) parity ^= (after >> bit) & 1u;
+            const uint64_t expected_flags = (after == 0 ? 0x40u : 0) |
+                (after >> 31 ? 0x80u : 0) | (parity == 0 ? 4u : 0);
+
+            Fixture f;
+            init_fixture(&f);
+            SkrMachine *m = &f.machine;
+            memcpy(f.control + OR_BYTE_MEMORY, opcode, sizeof opcode);
+            write64(m, leaf_address(DATA_VA), first);
+            write64(m, first_slot, lo);
+            write64(m, USER_DATA_PA, hi);
+            SkrX64SystemState initial = initial_state(0, rip);
+            initial.registers[0] = split;
+            initial.registers[1] = UINT64_C(0xbadc0ffe00000000) | src;
+            initial.rflags = ALU_INITIAL_RFLAGS;
+            for (unsigned present = 0; present <= 1; ++present) {
+                const uint64_t denied = present ? second : 0;
+                write64(m, leaf_address(USER_DATA_VA), denied);
+                SkrX64SystemState state = initial;
+                const uint32_t error = SKR_X64_MMU_PF_WRITE | (present ? SKR_X64_MMU_PF_PRESENT : 0);
+                assert(verify_page_fault(&f, &state, USER_DATA_VA, error, mode) == 4);
+                assert(state.defined_flags == initial.defined_flags);
+                assert(read64(m, first_slot) == lo && read64(m, USER_DATA_PA) == hi);
+                assert(read64(m, leaf_address(DATA_VA)) == first);
+                assert(read64(m, leaf_address(USER_DATA_VA)) == denied);
+            }
+            write64(m, leaf_address(USER_DATA_VA), second | PTE_WRITE);
+            SkrX64SystemState state = initial;
+            SkrX64RunResult result;
+            assert(run(&f, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+            assert(result.instructions == 1 && state.rip == rip + sizeof opcode);
+            assert(result.memory_address == split && result.memory_width == 4);
+            assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
+            assert_byte_logic_flags(&state, expected_flags);
+            assert(read64(m, first_slot) == elo && read64(m, USER_DATA_PA) == ehi);
+            assert(read64(m, leaf_address(DATA_VA)) == (first | PTE_ACCESSED | PTE_DIRTY));
+            assert(read64(m, leaf_address(USER_DATA_VA)) == (second | PTE_WRITE | PTE_ACCESSED | PTE_DIRTY));
+            if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+        }
+    }
+}
+
 static void verify_memory_qword_register_logic(SkrX64RunMode mode, int is_and) {
     const uint8_t opcode[] = {0x48, is_and ? 0x21 : 0x09, 0x06}; /* OR/AND [RSI],RAX. */
     const uint64_t rip = CODE_VA + OR_BYTE_MEMORY;
@@ -3940,6 +4006,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_memory_byte_immediate_xor(mode);
     verify_memory_byte_immediate_add(mode);
     verify_memory_flat_dword_or(mode);
+    verify_memory_flat_dword_or_all_splits(mode);
     verify_memory_qword_register_logic(mode, 0);
     verify_memory_qword_register_logic(mode, 1);
     verify_locked_memory_byte_or(mode);
