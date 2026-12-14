@@ -230,5 +230,37 @@ class PinnedInitramfsTests(unittest.TestCase):
                         self.assertEqual(sorted(p.name for p in Path(directory).iterdir()),
                                          ["archive", "elf"] if existing else [])
 
+    def test_rehashed_corrupt_gzip_refused_before_any_write(self):
+        pinned = smoke.make_pinned_profile14_initramfs(smoke.make_init())
+        for offset in (-8, -4):  # gzip trailer CRC32 and ISIZE
+            damaged = bytearray(pinned)
+            damaged[offset] ^= 1
+            encoded = smoke.base64.b64encode(damaged).decode("ascii")
+            digest = hashlib.sha256(damaged).hexdigest()
+            self.assertEqual(len(damaged), len(pinned))
+            # Model an erroneous re-pin: identity alone must not authorize invalid gzip.
+            for existing in (False, True):
+                for emit_elf in (False, True):
+                    with self.subTest(offset=offset, existing=existing, emit_elf=emit_elf), tempfile.TemporaryDirectory() as directory:
+                        archive, elf = Path(directory) / "archive", Path(directory) / "elf"
+                        if existing:
+                            archive.write_bytes(b"previous archive")
+                            elf.write_bytes(b"previous ELF")
+                        args = ["make_smoke_initramfs", str(archive), "--pinned-profile14"]
+                        if emit_elf:
+                            args += ["--init-elf", str(elf)]
+                        with patch.object(smoke, "_PINNED_PROFILE14", encoded), patch.object(smoke, "PINNED_PROFILE14_SHA256", digest), patch("sys.argv", args):
+                            with self.assertRaises(gzip.BadGzipFile):
+                                smoke.main()
+                        if existing:
+                            self.assertEqual(archive.read_bytes(), b"previous archive")
+                            self.assertEqual(elf.read_bytes(), b"previous ELF")
+                        else:
+                            self.assertFalse(archive.exists())
+                            self.assertFalse(elf.exists())
+                        self.assertEqual(sorted(p.name for p in Path(directory).iterdir()),
+                                         ["archive", "elf"] if existing else [])
+
+
 if __name__ == "__main__":
     unittest.main()
