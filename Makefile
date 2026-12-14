@@ -438,4 +438,5 @@ $(BUILD_DIR)/linux-replay: tools/linux/replay.c $(X64_TEST) $(LINUX_BZIMAGE) $(H
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 check-linux-replay: $(BUILD_DIR)/linux-replay
+	$(PYTHON) tests/linux_replay_assertion_guard.py
 	$(PYTHON) tests/linux_replay_cli.py "$(BUILD_DIR)/linux-replay"
