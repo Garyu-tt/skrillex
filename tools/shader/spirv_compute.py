@@ -21,6 +21,7 @@ from tools.isa.spirv_decode import (  # noqa: E402
     Instruction,
     Module,
     decode_module,
+    read_bounded,
 )
 from tools.isa.spirv_model import SpirvFormatError  # noqa: E402
 
@@ -610,11 +611,7 @@ def main(argv: list[str] | None = None) -> int:
             destinations.append(args.dksh.resolve())
         if len(set(destinations)) != len(destinations):
             raise TranslationError("input, GLSL output and DKSH output must be distinct paths")
-        with args.module.open("rb") as stream:
-            data = stream.read(MAX_MODULE_BYTES + 1)
-        if len(data) > MAX_MODULE_BYTES:
-            raise TranslationError(
-                f"SPIR-V module exceeds the {MAX_MODULE_BYTES}-byte input limit")
+        data = read_bounded(args.module, MAX_MODULE_BYTES, "SPIR-V module")
         validator = _find_tool(args.spirv_val, "spirv-val")
         # Validate a private snapshot so the translator consumes exactly the
         # bytes accepted by spirv-val even if the input path changes meanwhile.
