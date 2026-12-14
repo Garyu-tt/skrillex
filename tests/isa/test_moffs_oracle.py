@@ -332,3 +332,47 @@ class MoffsOracleTests(unittest.TestCase):
                 self.assertEqual(len(directories), 1)
                 self.assertFalse(next(iter(directories)).exists())
         verify(forms())
+
+    def test_raw_reads_are_bounded_even_with_sparse_oversized_output(self):
+        import subprocess
+        from pathlib import Path
+        from unittest.mock import MagicMock
+        real_run, real_open = subprocess.run, Path.open
+        for oversized in (False, True):
+            with self.subTest(oversized=oversized):
+                reads, directories = [], set()
+
+                def run(args, **kwargs):
+                    result = real_run(args, **kwargs)
+                    if oversized and args[0] == "objcopy":
+                        with real_open(Path(args[-1]), "ab") as output:
+                            output.truncate(1024 * 1024)
+                    return result
+
+                def tracked_open(path, *args, **kwargs):
+                    handle = real_open(path, *args, **kwargs)
+                    if path.name != "case.bin" or args != ("rb",):
+                        return handle
+                    directories.add(path.parent)
+                    proxy = MagicMock(wraps=handle)
+                    proxy.__enter__.return_value = proxy
+                    proxy.__exit__.side_effect = handle.__exit__
+
+                    def read(size=-1):
+                        reads.append(size)
+                        self.assertEqual(size, 65)
+                        return handle.read(size)
+
+                    proxy.read.side_effect = read
+                    return proxy
+
+                with patch("check_moffs_bytes.subprocess.run", side_effect=run), \
+                        patch.object(Path, "open", tracked_open):
+                    if oversized:
+                        with self.assertRaisesRegex(ValueError, "output exceeds 64 bytes"):
+                            verify(forms())
+                    else:
+                        verify(forms())
+                self.assertEqual(reads, [65] * (1 if oversized else 40))
+                self.assertEqual(len(directories), 1)
+                self.assertFalse(next(iter(directories)).exists())
