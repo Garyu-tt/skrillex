@@ -421,3 +421,48 @@ class MoffsOracleTests(unittest.TestCase):
             verify(forms(), address_boundaries=True)
         self.assertEqual(output.getvalue(),
                          "160 assembler comparisons across 4 MOV moffs forms\n")
+
+    def test_reject_nonregular_tool_output_before_consuming_it(self):
+        import os
+        import subprocess
+        from pathlib import Path
+        real_run = subprocess.run
+        real_open = Path.open
+        kinds = ("directory", "fifo") if hasattr(os, "mkfifo") else ("directory",)
+        for kind in kinds:
+            for fail_at in (1, 2, 79, 80):
+                with self.subTest(kind=kind, fail_at=fail_at):
+                    commands, directories = [], set()
+                    replaced = None
+
+                    def run(args, **kwargs):
+                        nonlocal replaced
+                        self.assertIsNone(replaced, "must stop before another tool invocation")
+                        result = real_run(args, **kwargs)
+                        commands.append(args[0])
+                        output = Path(args[-2] if args[0] == "as" else args[-1])
+                        directories.add(output.parent)
+                        if len(commands) == fail_at:
+                            output.unlink()
+                            if kind == "directory":
+                                output.mkdir()
+                            else:
+                                os.mkfifo(output)
+                            replaced = output
+                        return result
+
+                    def guarded_open(path, *args, **kwargs):
+                        # A regression must fail promptly instead of blocking on a FIFO.
+                        self.assertNotEqual(path, replaced, "must not open nonregular output")
+                        return real_open(path, *args, **kwargs)
+
+                    tool = "as" if fail_at % 2 else "objcopy"
+                    with patch("check_moffs_bytes.subprocess.run", side_effect=run), \
+                            patch.object(Path, "open", guarded_open):
+                        with self.assertRaisesRegex(ValueError, f"{tool} produced no fresh output"):
+                            verify(forms())
+                    self.assertIsNotNone(replaced)
+                    self.assertEqual(len(commands), fail_at)
+                    self.assertEqual(len(directories), 1)
+                    self.assertFalse(next(iter(directories)).exists())
+        verify(forms())
