@@ -68,6 +68,44 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_both_profiles_require_central_extra_framing(self):
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()}
+            for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                for prefix in (b"", struct.pack("<HH", 0xbeef, 0)):
+                    stream = io.BytesIO()
+                    with zipfile.ZipFile(stream, "w") as bundle:
+                        for name, data in files.items():
+                            info = zipfile.ZipInfo(name)
+                            info.compress_type = method
+                            info.extra = prefix + struct.pack("<HH", 0xcafe, 8) + b"\xff" * 8
+                            bundle.writestr(info, data)
+                    raw = stream.getvalue()
+                    self.assertEqual(verify(raw, sha256(raw), HEAD,
+                                            built_commit=BUILT, closed=closed), digest)
+                    with zipfile.ZipFile(io.BytesIO(raw)) as bundle:
+                        cursor = bundle.start_dir
+                        for item in bundle.infolist():
+                            self.assertEqual(raw[cursor:cursor + 4], b"PK\x01\x02")
+                            nl, el, cl = struct.unpack_from("<HHH", raw, cursor + 28)
+                            start = cursor + 46 + nl + len(prefix)
+                            self.assertEqual(struct.unpack_from("<HH", raw, start), (0xcafe, 8))
+                            for leftover in (1, 2, 3):
+                                with self.subTest(closed=closed, method=method,
+                                                  prefix=bool(prefix), member=item.filename,
+                                                  leftover=leftover):
+                                    damaged = bytearray(raw)
+                                    struct.pack_into("<H", damaged, start + 2, 8 - leftover)
+                                    with zipfile.ZipFile(io.BytesIO(damaged)) as read:
+                                        self.assertEqual(read.read(item.filename), files[item.filename])
+                                    with self.assertRaisesRegex(
+                                            ValueError, "invalid diagnostic ZIP central extra field"):
+                                        verify(damaged, sha256(damaged), HEAD,
+                                               built_commit=BUILT, closed=closed)
+                            cursor += 46 + nl + el + cl
+
     def test_both_profiles_require_local_extra_framing(self):
         class NonSeekable(io.BytesIO):
             def seekable(self):
