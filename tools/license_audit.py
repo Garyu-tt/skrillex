@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 import subprocess
+import sys
 
 SPDX = re.compile(r"SPDX-License-Identifier:\s*([^\r\n*<>]+)")
 NOTICE = re.compile(r"(?im)^.*(?:copyright\b|\(c\)\s*\d{4}).*$")
@@ -20,6 +21,9 @@ def audit(ref):
 
     def repo_git(*args):
         return git("-C", root, *args)
+
+    if repo_git("rev-parse", "--is-shallow-repository").strip() != b"false":
+        raise ValueError("shallow repository: fetch complete history before auditing")
 
     commit = repo_git("rev-parse", "--verify", ref + "^{commit}").decode().strip()
     raw = repo_git("ls-tree", "-r", "-z", commit)
@@ -63,7 +67,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ref", default="HEAD")
     args = parser.parse_args()
-    print(json.dumps(audit(args.ref), ensure_ascii=True, indent=2))
+    try:
+        report = audit(args.ref)
+    except ValueError as error:
+        print(f"License audit failed: {error}", file=sys.stderr)
+        return 2
+    print(json.dumps(report, ensure_ascii=True, indent=2))
+    return 0
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
