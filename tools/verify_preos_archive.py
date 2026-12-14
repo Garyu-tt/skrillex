@@ -143,6 +143,19 @@ def _verify_closed_symbols(obj):
                     raise ValueError("invalid closed ELF symbol extent")
 
 
+def _verify_data_descriptor(archive, item, limit):
+    offset = item.header_offset
+    compressed, uncompressed, name_len, extra_len = struct.unpack_from("<IIHH", archive, offset + 18)
+    start = offset + 30 + name_len + extra_len + item.compress_size
+    fmt = "<IQQ" if 0xffffffff in (compressed, uncompressed) else "<III"
+    expected = struct.pack(fmt, item.CRC, item.compress_size, item.file_size)
+    # The optional signature can also occur as the actual CRC; try both layouts.
+    for record in (expected, b"PK\x07\x08" + expected):
+        if start + len(record) <= limit and archive[start:start + len(record)] == record:
+            return
+    raise ValueError("inconsistent diagnostic ZIP data descriptor")
+
+
 def verify(archive, expected_sha, source_head, *, built_commit=None, closed=False):
     object_name = CLOSED_OBJECT if closed else OBJECT
     payloads = (PAYLOADS - {OBJECT}) | {object_name}
@@ -163,6 +176,8 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
             raise ValueError("unexpected or duplicate archive members")
         if sum(i.file_size for i in infos) > MAX_CONTENTS:
             raise ValueError("archive contents exceed the diagnostic size limit")
+        offsets = sorted(item.header_offset for item in infos)
+        next_offset = dict(zip(offsets, offsets[1:] + [bundle.start_dir]))
         for item in infos:
             if item.is_dir() or item.flag_bits & 1:
                 raise ValueError("expected unencrypted diagnostic members")
@@ -217,6 +232,8 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
                     uncompressed, compressed = sizes
                 if (compressed, uncompressed) != (item.compress_size, item.file_size):
                     raise ValueError("inconsistent diagnostic ZIP local sizes")
+            else:
+                _verify_data_descriptor(archive, item, next_offset[offset])
         hashes = {}
         for line in bundle.read("SHA256SUMS").decode("ascii").splitlines():
             match = re.fullmatch(r"([0-9a-f]{64})  ([A-Za-z0-9_.-]+)", line)
