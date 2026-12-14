@@ -18,7 +18,18 @@ compile() {
         -o "$tmp/cache-mmu.o"
 }
 
-compile -DSKR_NATIVE_CODE_BARE_METAL=1 \
+# Each successful configuration must create its own object, not reuse a
+# previous compile's output or report success without writing anything.
+compile_positive() {
+    rm -f "$tmp/cache-mmu.o"
+    compile "$@"
+    if [ ! -f "$tmp/cache-mmu.o" ] || [ -L "$tmp/cache-mmu.o" ] || [ ! -s "$tmp/cache-mmu.o" ]; then
+        echo "native runtime compiler did not create a nonempty regular object" >&2
+        exit 1
+    fi
+}
+
+compile_positive -DSKR_NATIVE_CODE_BARE_METAL=1 \
     -DSKR_NATIVE_CODE_BARE_METAL_BASE=0xb0400000u \
     -DSKR_NATIVE_CODE_BARE_METAL_BYTES=0x800000u
 
@@ -50,7 +61,7 @@ grep -F "native cache/MMU runtime requires the bare-metal backend" \
     "$tmp/missing-backend.log" >/dev/null
 
 # A non-native cache/MMU build must not require the Profile 15 backend.
-compile -USKR_LINUX_DIRECT_NATIVE
+compile_positive -USKR_LINUX_DIRECT_NATIVE
 
 expect_refusal() {
     label=$1
