@@ -397,8 +397,10 @@ class ExactIndexClosureTests(unittest.TestCase):
 
 
 class MakeDollarClosureTests(unittest.TestCase):
-    def test_make_escaped_dollars_identify_actual_header(self):
-        for name in ('cost$.h', 'cost$$.h', 'cost$ space.h', 'ordinary.h'):
+    def test_make_escaped_names_identify_actual_header(self):
+        for name in ('cost$.h', 'cost$$.h', 'cost$ space.h',
+                     "quoted'pair'.h", 'quoted"pair".h', "single'.h",
+                     'single".h', "quoted' space'.h", 'hash#.h', 'ordinary.h'):
             with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
@@ -410,10 +412,10 @@ class MakeDollarClosureTests(unittest.TestCase):
                 script = root / 'tools/amd64_license_closure.py'
                 shutil.copyfile(AUDIT, script)
                 (root / 'Makefile').write_text('X64_TEST = source/x64_run.c\n', encoding='utf-8')
-                (root / 'source/x64_run.c').write_text('#include "' + name + '"\n', encoding='utf-8')
+                (root / 'source/x64_run.c').write_text('#include <' + name + '>\n', encoding='utf-8')
                 actual = b'// SPDX-License-Identifier: MIT\n'
                 (root / 'include' / name).write_bytes(actual)
-                escaped = name.replace('$', '$$')
+                escaped = name.replace('$', '$$').replace("'", "").replace('"', '')
                 if escaped != name:
                     (root / 'include' / escaped).write_bytes(b'// SPDX-License-Identifier: GPL-3.0-only\n')
                 git('init', '-q')
