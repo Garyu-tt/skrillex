@@ -19,7 +19,8 @@ progress_define=""
 cache_mmu_define=""
 native_define=""
 cache_mmu_source=""
-native_sources=""
+# Native source paths are separate argv entries, even in relocated checkouts.
+set --
 fixed_cache_define=""
 case "$variant" in
     standard) ;;
@@ -39,7 +40,7 @@ case "$variant" in
         cache_mmu_define=-DSKR_LINUX_DIRECT_CACHE_MMU=1
         native_define=-DSKR_LINUX_DIRECT_NATIVE=1
         cache_mmu_source="$repo/tools/exoboot/linux_direct_cache_mmu.c"
-        native_sources="$repo/source/aarch64_emit.c $repo/source/native_code.c"
+        set -- "$repo/source/aarch64_emit.c" "$repo/source/native_code.c"
         if [ "$variant" = cache-native-fixed ] || [ "$variant" = cache-native-profile ]; then
             image=linux-direct-elf4-native-fixed-cache
             fixed_cache_define="-DSKR_X64_NATIVE_FIXED_CACHE=1 -mno-outline-atomics"
@@ -112,7 +113,7 @@ fi
   "$repo/source/linux_direct_runtime_abi.c" \
   "$repo/source/linux_bzimage.c" \
   "$repo/source/usir.c" \
-  ${native_sources:-} \
+  "$@" \
   "$repo/source/block_cache.c" \
   "$repo/source/x64_lift.c" \
   "$repo/source/x64_run.c" \
