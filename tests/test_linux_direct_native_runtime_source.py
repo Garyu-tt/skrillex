@@ -200,5 +200,38 @@ exit 73
                     self.assertIn(str(repo / 'source/block_cache.c'), args)
 
 
+class LinuxDirectVariantEnvironmentTest(unittest.TestCase):
+    def test_private_variant_state_does_not_leak_from_environment(self):
+        with tempfile.TemporaryDirectory() as path:
+            directory = Path(path)
+            compiler = directory / 'cc'
+            compiler.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\nexit 73\n')
+            compiler.chmod(0o700)
+            env = {**os.environ, 'CC': str(compiler), 'CPPFLAGS': '',
+                   'progress_define': '-DUNEXPECTED_PROGRESS',
+                   'cache_mmu_define': '-DUNEXPECTED_MMU',
+                   'native_define': '-DUNEXPECTED_NATIVE',
+                   'cache_mmu_source': str(directory / 'unexpected.c'),
+                   'fixed_cache_define': '-DUNEXPECTED_FIXED'}
+            for variant in ('standard', 'progress', 'cache-mmu',
+                            'cache-native', 'cache-native-fixed'):
+                with self.subTest(variant=variant):
+                    result = subprocess.run(
+                        ['sh', str(ROOT / 'tools/exoboot/build_linux_direct_runtime.sh'),
+                         str(directory / 'out'), variant],
+                        env=env, capture_output=True, text=True, timeout=10)
+                    self.assertEqual(result.returncode, 73, result.stderr)
+                    args = result.stdout.splitlines()
+                    self.assertFalse(any('UNEXPECTED_' in a or 'unexpected.c' in a for a in args), args)
+                    native = variant.startswith('cache-native')
+                    mmu = variant.startswith('cache-')
+                    self.assertEqual('-DSKR_LINUX_DIRECT_NATIVE=1' in args, native)
+                    self.assertEqual('-DSKR_X64_REFERENCE_ONLY=1' in args, not native)
+                    self.assertEqual('-DSKR_LINUX_DIRECT_CACHE_MMU=1' in args, mmu)
+                    self.assertEqual('-DSKR_LINUX_DIRECT_PROGRESS=1' in args, variant != 'standard')
+                    self.assertEqual('-DSKR_X64_NATIVE_FIXED_CACHE=1' in args, variant == 'cache-native-fixed')
+                    self.assertEqual(str(ROOT / 'tools/exoboot/linux_direct_cache_mmu.c') in args, mmu)
+
+
 if __name__ == "__main__":
     unittest.main()
