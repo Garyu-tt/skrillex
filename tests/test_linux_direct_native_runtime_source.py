@@ -199,5 +199,70 @@ exec "$REAL_GREP" "$@"
                         self.assertNotIn("accepted", result.stdout)
 
 
+    @unittest.skipUnless(os.name == "posix", "POSIX shell regression")
+    def test_variant_receipts_and_native_sources_survive_checkout_spaces(self):
+        from hashlib import sha256
+
+        variants = (
+            ("standard", "linux-direct-elf4"),
+            ("progress", "linux-direct-elf4-progress"),
+            ("cache-mmu", "linux-direct-elf4-cache-v3"),
+            ("cache-native", "linux-direct-elf4-native-v4"),
+            ("cache-native-fixed", "linux-direct-elf4-native-fixed-cache"),
+            ("cache-native-profile", "linux-direct-elf4-native-profile"),
+            ("cache-native-live", "linux-direct-elf4-native-live"),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "checkout with spaces"
+            builder = root / "tools/exoboot/build_linux_direct_runtime.sh"
+            builder.parent.mkdir(parents=True)
+            builder.write_text(self.script, encoding="utf-8")
+            stubs = {
+                "CC": '#!/bin/sh\nprintf "%s\\n" "$@" > "$ARGS_LOG"\n[ "$CASE" != compiler ] || exit 99\n',
+                "NM": '#!/bin/sh\nif [ "$1" = -n ]; then echo "000 T _start"; fi\n',
+                "READELF": '#!/bin/sh\nexit 0\n',
+                "OBJCOPY": '#!/bin/sh\nif [ "$CASE" = size ]; then n=1; else n=2; fi\ndd if=/dev/zero of="$4" bs=1048576 count="$n" 2>/dev/null\n',
+            }
+            env = dict(os.environ, CPPFLAGS="")
+            for name, content in stubs.items():
+                stub = Path(directory) / (name + " tool")
+                stub.write_text(content, encoding="utf-8")
+                stub.chmod(0o700)
+                env[name] = str(stub)
+            digest = sha256(bytes(0x200000)).hexdigest()
+            for variant, image in variants:
+                for case in ("compiler", "size", "clean"):
+                    with self.subTest(variant=variant, case=case):
+                        out = Path(directory) / (variant + " " + case)
+                        out.mkdir()
+                        receipt = out / ("SHA256SUMS.linux-direct.txt" if variant == "standard"
+                                         else f"SHA256SUMS.{image}.txt")
+                        unrelated = out / "SHA256SUMS.unrelated.txt"
+                        receipt.write_text("stale", encoding="ascii")
+                        unrelated.write_text("keep", encoding="ascii")
+                        log = out / "args.txt"
+                        result = subprocess.run(
+                            ["sh", str(builder), str(out), variant],
+                            env=dict(env, CASE=case, ARGS_LOG=str(log)),
+                            capture_output=True, text=True, timeout=10,
+                        )
+                        self.assertEqual(unrelated.read_text(), "keep")
+                        if case == "clean":
+                            self.assertEqual(result.returncode, 0, result.stderr)
+                            prefix = "" if variant == "standard" else f"variant {variant}\n"
+                            self.assertEqual(receipt.read_text(),
+                                             f"{prefix}image-bytes 2097152\nimage-sha256 {digest}\n")
+                        else:
+                            self.assertNotEqual(result.returncode, 0)
+                            self.assertFalse(receipt.exists(), "old receipt survived failed build")
+                        args = log.read_text().splitlines()
+                        native = variant.startswith("cache-native")
+                        for source in ("aarch64_emit.c", "native_code.c"):
+                            self.assertEqual(args.count(str(root / "source" / source)), int(native))
+                        self.assertEqual("-DSKR_X64_NATIVE_PROFILE_LIVE=1" in args,
+                                         variant == "cache-native-live")
+                        self.assertIn(str(out / (image + ".elf")), args)
+
+
 if __name__ == "__main__":
     unittest.main()
