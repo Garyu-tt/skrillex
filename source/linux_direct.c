@@ -670,6 +670,11 @@ SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
 #endif
     }
 #endif
+#ifdef SKR_X64_NATIVE_PROFILE_TIMED
+    SkrStageClock timing;
+    if(profile&&observer_context&&skr_x64_fixed_session_timing(&fixed_session,&timing))
+        skr_linux_direct_timing_observe(observer_context,&timing);
+#endif
     if (!skr_x64_fixed_session_end(&fixed_session)) {
         finish_report(report, SKR_LINUX_DIRECT_RUNNER_STOP, SKR_LINUX_DIRECT_STOP_RUNNER);
         return SKR_LINUX_DIRECT_RUNNER_STOP;

@@ -238,6 +238,37 @@ jobs:
             build/live/SHA256SUMS.linux-direct-elf4-native-live.txt
           if-no-files-found: error
 
+      - name: Build distinct timed native candidate
+        run: |
+          set -eu
+          cc -Iinclude -std=c11 -Wall -Wextra -Werror -fsanitize=undefined tests/native_stage_clock.c -o /tmp/stage-clock
+          /tmp/stage-clock
+          sh tools/exoboot/build_linux_direct_runtime.sh build/timed cache-native-timed
+          timed_image=build/timed/linux-direct-elf4-native-timed.bin
+          timed_bytes=$(stat -c %s "$timed_image")
+          test "$timed_bytes" -eq 2097152
+          timed_sum=$(sha256sum "$timed_image")
+          live_sum=$(sha256sum build/live/linux-direct-elf4-native-live.bin)
+          terminal_sum=$(sha256sum build/profile/linux-direct-elf4-native-profile.bin)
+          timed_sha=${timed_sum%% *}
+          live_sha=${live_sum%% *}
+          terminal_sha=${terminal_sum%% *}
+          printf '%s\n' "$timed_sha" | grep -Eq '^[a-f0-9]{64}$'
+          test "$live_sha" = 1d6529f6ab67fa009cf55bf983806748eee04e61ff5a29a63809a91f0e39c530
+          test "$terminal_sha" = bfb110761c61edf4eecc09a7b470040e9e8704d3c3967026eb0de6009142e493
+          test "$timed_sha" != "$live_sha"
+          test "$timed_sha" != "$terminal_sha"
+          printf 'variant %s\nimage-bytes %s\nimage-sha256 %s\n' cache-native-timed "$timed_bytes" "$timed_sha" |
+            cmp -s - build/timed/SHA256SUMS.linux-direct-elf4-native-timed.txt
+          printf 'image-sha256 %s\n' "$timed_sha"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-timed-unqualified
+          path: |
+            build/timed/linux-direct-elf4-native-timed.bin
+            build/timed/SHA256SUMS.linux-direct-elf4-native-timed.txt
+          if-no-files-found: error
+
       - name: Run report, CRC, input ABI and reference-only regressions
         shell: bash
         run: |

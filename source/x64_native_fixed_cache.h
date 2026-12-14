@@ -25,6 +25,9 @@ typedef struct SkrX64FixedCacheSession {
     SkrX64FixedCacheLease call;
 #ifdef SKR_X64_NATIVE_PROFILE
     SkrNativeProfileTotals totals;
+#ifdef SKR_X64_NATIVE_PROFILE_TIMED
+    SkrStageClock stages;
+#endif
 #endif
 } SkrX64FixedCacheSession;
 int skr_x64_fixed_session_begin(SkrX64FixedCacheSession *session);
@@ -33,6 +36,9 @@ int skr_x64_fixed_session_end(SkrX64FixedCacheSession *session);
 /* Snapshot only from the current owner, never concurrently with a run. */
 size_t skr_x64_fixed_session_profile(SkrX64FixedCacheSession *session,
                                      uint8_t *out,size_t cap);
+#ifdef SKR_X64_NATIVE_PROFILE_TIMED
+int skr_x64_fixed_session_timing(SkrX64FixedCacheSession *session,SkrStageClock *out);
+#endif
 #endif
 SkrX64RunStatus skr_x64_fixed_session_run(SkrX64FixedCacheSession *session,
     const SkrMachine *machine, const SkrX64MmuConfig *paging,

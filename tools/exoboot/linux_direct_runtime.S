@@ -40,6 +40,15 @@ _start:
     b.ne 11b
     dsb sy
 #endif
+#ifdef SKR_X64_NATIVE_PROFILE_TIMED
+    add x0,x20,#0x600
+    mov w1,#25
+12:
+    str wzr,[x0],#4
+    subs w1,w1,#1
+    b.ne 12b
+    dsb sy
+#endif
 
     /* A previous slot attempt must never be mistaken for this generation. */
     mov x0, x20

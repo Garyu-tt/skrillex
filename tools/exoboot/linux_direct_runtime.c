@@ -140,7 +140,39 @@ static void publish_and_clean_stop(volatile uint32_t *mailbox) {
 typedef struct RuntimeProgress {
     volatile uint32_t *mailbox;
     uint32_t sequence;
+#ifdef SKR_X64_NATIVE_PROFILE_TIMED
+    SkrStageClock timing;
+    unsigned timing_ready;
+#endif
 } RuntimeProgress;
+
+#ifdef SKR_X64_NATIVE_PROFILE_TIMED
+_Static_assert(SKR_LD_TIMING_OFFSET>=SKR_LD_LIVE_OFFSET+SKR_LD_LIVE_WORDS*4u,"timing overlaps live");
+_Static_assert(SKR_LD_TIMING_OFFSET+SKR_LD_TIMING_WORDS*4u<=0x1000u,"timing exceeds mailbox");
+void skr_linux_direct_timing_observe(void *opaque,const SkrStageClock *timing)
+{
+    RuntimeProgress *p=opaque;
+    if(p&&timing){p->timing=*timing;p->timing_ready=1;}
+}
+static void publish_timing(RuntimeProgress *p,const SkrLinuxDirectReport *report)
+{
+    if(!p->timing_ready||p->timing.invalid||!skr_linux_direct_report_passed(report))return;
+    uint64_t hz;
+    __asm__ volatile("mrs %0, cntfrq_el0":"=r"(hz));
+    if(!hz||hz>UINT32_MAX)return;
+    uint32_t r[SKR_LD_TIMING_WORDS]={0x31544c53u,1,SKR_LD_TIMING_WORDS,
+        report->words[SKR_LD_R_GENERATION],report->words[SKR_LD_R_CRC32C],(uint32_t)hz,0,0};
+    for(unsigned i=0;i<SKR_STAGE_COUNT;i++){
+        r[8+4*i]=(uint32_t)p->timing.ticks[i];r[9+4*i]=(uint32_t)(p->timing.ticks[i]>>32);
+        r[10+4*i]=(uint32_t)p->timing.samples[i];r[11+4*i]=(uint32_t)(p->timing.samples[i]>>32);
+    }
+    r[24]=skr_linux_direct_report_crc32c(r,24);
+    volatile uint32_t *dst=p->mailbox+SKR_LD_TIMING_OFFSET/4u;
+    dst[0]=0;barrier();
+    for(unsigned i=1;i<SKR_LD_TIMING_WORDS;i++)dst[i]=r[i];
+    barrier();dst[0]=r[0];barrier();
+}
+#endif
 
 static void clear_progress(RuntimeProgress *context) {
     volatile uint32_t *journal =
@@ -409,6 +441,9 @@ void linux_direct_runtime_main(uint8_t *runtime) {
     publish_report(mailbox, &report);
 #ifdef SKR_X64_NATIVE_PROFILE
     publish_profile(mailbox,profile,&report,inputs.generation);
+#endif
+#ifdef SKR_X64_NATIVE_PROFILE_TIMED
+    publish_timing(&progress,&report);
 #endif
 
     /* Clean the complete immutable report before the host observes stop. */

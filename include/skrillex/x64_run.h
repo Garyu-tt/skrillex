@@ -45,6 +45,9 @@ typedef struct SkrX64NativeProfile {
     uint64_t hit_attempts, miss_attempts, emitted_blocks, emitted_bytes;
     uint64_t replaced_slots, full_syncs, short_syncs;
     uint64_t occupied_slots, resident_code_bytes;
+#ifdef SKR_X64_NATIVE_PROFILE_TIMED
+    SkrStageClock stages;
+#endif
     unsigned available;
 } SkrX64NativeProfile;
 #endif
