@@ -40,6 +40,10 @@ typedef struct SkrNativeCodeResult {
     uint64_t platform_error;
     size_t allocation_size;
     unsigned executed;
+#ifdef SKR_X64_NATIVE_PROFILE
+    /* Per invocation, reset with the rest of the result. */
+    unsigned full_syncs, short_syncs;
+#endif
 } SkrNativeCodeResult;
 
 typedef struct SkrNativeCode SkrNativeCode;

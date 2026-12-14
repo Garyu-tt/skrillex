@@ -1593,6 +1593,9 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             goto done;
         }
         scratch = (uint8_t *)arena;
+#ifdef SKR_X64_NATIVE_PROFILE
+        result->native_profile.available = 1;
+#endif
 #else
         scratch = malloc(X64_CODE_CAPACITY);
         if (!scratch || !cache_ready) {
@@ -1891,12 +1894,20 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
 #ifdef SKR_X64_NATIVE_FIXED_CACHE
             uint8_t *slot = scratch + (size_t)(be - borrowed) * X64_CODE_CAPACITY;
             if (!borrowed_hit) {
+#ifdef SKR_X64_NATIVE_PROFILE
+                ++result->native_profile.miss_attempts;
+                if (be->code_size) ++result->native_profile.replaced_slots;
+#endif
                 be->code_size = 0;
                 if (skr_aarch64_emit_machine(&program, slot, X64_CODE_CAPACITY,
                                              &emission) != SKR_AARCH64_EMIT_OK) {
                     status = SKR_X64_RUN_TRANSLATION_FAILED;
                     goto finish;
                 }
+#ifdef SKR_X64_NATIVE_PROFILE
+                ++result->native_profile.emitted_blocks;
+                result->native_profile.emitted_bytes += emission.code_size;
+#endif
                 const uint64_t pe = skr_native_code_fixed_pe();
                 result->native_status = skr_native_code_execute_machine(
                     slot, emission.code_size, &next, &execution);
@@ -1907,11 +1918,18 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                     be->published_pe = pe;
                 }
             } else {
+#ifdef SKR_X64_NATIVE_PROFILE
+                ++result->native_profile.hit_attempts;
+#endif
                 result->native_status = skr_native_code_execute_fixed_hit(
                     slot, be->code_size, be->published_pe, &next, &execution);
                 if (result->native_status == SKR_NATIVE_CODE_OK)
                     ++result->cache_hits;
             }
+#ifdef SKR_X64_NATIVE_PROFILE
+            result->native_profile.full_syncs += execution.full_syncs;
+            result->native_profile.short_syncs += execution.short_syncs;
+#endif
 #else
             if (skr_aarch64_emit_machine(&program, scratch,
                                          X64_CODE_CAPACITY, &emission) !=
@@ -2090,6 +2108,16 @@ done:
     }
     usir_program_free(&program);
 #ifdef SKR_X64_NATIVE_FIXED_CACHE
+#ifdef SKR_X64_NATIVE_PROFILE
+    /* Read metadata only while the acquired call/arena lease is still held. */
+    if (result->native_profile.available) {
+        for (size_t i = 0; i < SKR_X64_FIXED_CACHE_SLOTS; ++i) {
+            if (!borrowed[i].code_size) continue;
+            ++result->native_profile.occupied_slots;
+            result->native_profile.resident_code_bytes += borrowed[i].code_size;
+        }
+    }
+#endif
     if (session_call)
         skr_x64_fixed_cache_release(&space->fixed_session->call);
     if (borrowed_lease)

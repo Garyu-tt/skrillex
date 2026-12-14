@@ -125,6 +125,9 @@ static SkrNativeCodeStatus open_code(const uint8_t *code, size_t code_size,
     if (!bare_metal_span_valid(code, code_size))
         return fail_result(result, SKR_NATIVE_CODE_PROTECTION_FAILED, 0);
     SKR_NATIVE_CODE_BARE_METAL_SYNC(code, code_size);
+#ifdef SKR_X64_NATIVE_PROFILE
+    ++result->full_syncs;
+#endif
     prepared->executable = (void *)(uintptr_t)code;
     prepared->allocation_size = code_size;
     result->allocation_size = code_size;
@@ -319,6 +322,9 @@ SkrNativeCodeStatus skr_native_code_execute_fixed_hit(
 #if defined(__aarch64__)
     /* Context synchronization remains mandatory, even on a cache hit. */
     __asm__ volatile("isb" ::: "memory");
+#ifdef SKR_X64_NATIVE_PROFILE
+    ++result->short_syncs;
+#endif
 #endif
     SkrNativeCode prepared = {
         .executable = (void *)(uintptr_t)code, .allocation_size = size
