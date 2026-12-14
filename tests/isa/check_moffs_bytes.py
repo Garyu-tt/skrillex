@@ -103,10 +103,14 @@ def verify(forms):
                         raw.unlink(missing_ok=True)
                         subprocess.run(["as", "--64", "-o", obj, "-"], input=asm, text=True, check=True,
                                        timeout=TOOL_TIMEOUT_SECONDS)
+                        if obj.is_symlink():
+                            raise ValueError(f"{identity}: as produced symbolic output")
                         if not obj.is_file():
                             raise ValueError(f"{identity}: as produced no fresh output")
                         subprocess.run(["objcopy", "-O", "binary", "-j", ".text", obj, raw], check=True,
                                        timeout=TOOL_TIMEOUT_SECONDS)
+                        if raw.is_symlink():
+                            raise ValueError(f"{identity}: objcopy produced symbolic output")
                         if not raw.is_file():
                             raise ValueError(f"{identity}: objcopy produced no fresh output")
                         # Read only a bounded prefix; malformed tool output may be huge.
