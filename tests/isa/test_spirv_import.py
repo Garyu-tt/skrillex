@@ -359,6 +359,88 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         run(summary, 0)
         self.assertEqual(summary.read_bytes(), rendered)
 
+    def test_coverage_cli_rejects_nonregular_json_inputs(self) -> None:
+        import os
+        import subprocess
+
+        root = Path(self.temp.name)
+        catalog = root / "input-catalog.json"
+        support = root / "input-support.json"
+        output = root / "input-summary.md"
+        catalog.write_bytes(canonical_json_bytes(self.catalog))
+        support.write_bytes(canonical_json_bytes(empty_support(str(self.source["grammar_sha256"]))))
+        originals = {path: path.read_bytes() for path in (catalog, support)}
+        args = [sys.executable, str(REPO_ROOT / "tools/isa/spirv_coverage.py"),
+                "--repo-root", str(REPO_ROOT), "--output", str(output)]
+
+        def run(cat: Path, overlay: Path):
+            return subprocess.run(args + ["--catalog", str(cat), "--support", str(overlay)],
+                                  capture_output=True, timeout=15)
+
+        good = run(catalog, support)
+        self.assertEqual(good.returncode, 0, good.stderr)
+        expected = output.read_bytes()
+        directory = root / "input-directory"
+        directory.mkdir()
+        targets = [directory]
+        if hasattr(os, "mkfifo"):
+            fifo = root / "input-fifo"
+            os.mkfifo(fifo)
+            targets.append(fifo)
+            link = root / "input-fifo-link"
+            try:
+                link.symlink_to(fifo)
+            except (OSError, NotImplementedError):
+                pass
+            else:
+                targets.append(link)
+        for target in targets:
+            for cat, overlay in ((target, support), (catalog, target)):
+                with self.subTest(cat=cat, overlay=overlay):
+                    bad = run(cat, overlay)
+                    self.assertEqual(bad.returncode, 2, bad.stderr)
+                    self.assertIn(b"expected a regular file", bad.stderr)
+                    self.assertEqual(bad.stdout, b"")
+                    self.assertEqual(output.read_bytes(), expected)
+                    retry = run(catalog, support)
+                    self.assertEqual(retry.returncode, 0, retry.stderr)
+                    self.assertEqual(output.read_bytes(), expected)
+        for path, original in originals.items():
+            self.assertEqual(path.read_bytes(), original)
+
+    def test_coverage_input_replacement_closes_descriptor(self) -> None:
+        import os
+        from unittest.mock import patch
+        from tools.isa.spirv_coverage import load_coverage_json
+
+        if not hasattr(os, "mkfifo") or not hasattr(os, "O_NONBLOCK"):
+            self.skipTest("requires FIFO and nonblocking open")
+        root = Path(self.temp.name)
+        path = root / "replacement-input.json"
+        data = canonical_json_bytes(self.catalog)
+        path.write_bytes(data)
+        original_open = os.open
+        opened = []
+
+        def replace(target, flags, *args, **kwargs):
+            self.assertEqual(Path(target), path)
+            path.unlink()
+            os.mkfifo(path)
+            self.assertTrue(flags & os.O_NONBLOCK)
+            fd = original_open(target, flags, *args, **kwargs)
+            opened.append(fd)
+            return fd
+
+        with patch("tools.isa.spirv_coverage.os.open", side_effect=replace):
+            with self.assertRaisesRegex(SpirvFormatError, "expected a regular file"):
+                load_coverage_json(path)
+        self.assertEqual(len(opened), 1)
+        with self.assertRaises(OSError):
+            os.fstat(opened[0])
+        path.unlink()
+        path.write_bytes(data)
+        self.assertEqual(load_coverage_json(path), self.catalog)
+
     def test_coverage_cli_rejects_nonregular_output_paths(self) -> None:
         import os
         import stat
