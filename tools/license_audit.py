@@ -50,11 +50,12 @@ def audit(ref):
             # Use raw commit author fields: mailmap files/config may belong to
             # a different revision or an uncommitted working tree.
             # Pin Git output to the encoding used by the decoder below.
-            authors = repo_git("--literal-pathspecs", "log", "--follow", "--encoding=UTF-8", "--no-show-signature",
+            authors = repo_git("--literal-pathspecs", "log", "--follow", "-z", "--encoding=UTF-8", "--no-show-signature",
                           "--format=%an <%ae>",
                           commit, "--", path)
-            record["git_authors"] = sorted(set(authors.decode(
-                "utf-8", "replace").splitlines()))
+            # Split only Git record terminators, not Unicode separators in names.
+            record["git_authors"] = sorted({author.decode("utf-8", "replace")
+                                           for author in authors.split(b"\0") if author})
         result.append(record)
     return {"revision": commit, "files": result,
             "warning": "Git metadata and SPDX strings do not establish copyright ownership."}
