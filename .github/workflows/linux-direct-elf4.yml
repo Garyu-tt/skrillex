@@ -147,6 +147,21 @@ jobs:
           test "$(sha256sum build/linux-direct-runtime-native-fixed-cache/linux-direct-elf4-native-fixed-cache.bin | cut -d ' ' -f1)" = \
             2d12fcc95237fa0367f076b502cf586d37bd3f64de3abd12465e0f2f9802a077
 
+      - name: Build distinct instrumented runtime candidate
+        run: |
+          set -eu
+          sh tools/exoboot/build_linux_direct_runtime.sh build/profile cache-native-profile
+          test "$(stat -c %s build/profile/linux-direct-elf4-native-profile.bin)" -eq 2097152
+          test "$(sha256sum build/profile/linux-direct-elf4-native-profile.bin | cut -d ' ' -f1)" != 2d12fcc95237fa0367f076b502cf586d37bd3f64de3abd12465e0f2f9802a077
+          sha256sum build/profile/linux-direct-elf4-native-profile.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-profile-unqualified
+          path: |
+            build/profile/linux-direct-elf4-native-profile.bin
+            build/profile/SHA256SUMS.linux-direct-elf4-native-profile.txt
+          if-no-files-found: error
+
       - name: Run report, CRC, input ABI and reference-only regressions
         shell: bash
         run: |
