@@ -4,6 +4,7 @@
 import argparse
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -12,7 +13,9 @@ SPDX = re.compile(r"SPDX-License-Identifier:\s*([^\r\n*<>]+)")
 NOTICE = re.compile(r"(?im)^.*(?:copyright\b|\(c\)\s*\d{4}).*$")
 
 def git(*args):
-    return subprocess.check_output(["git", "--no-replace-objects", *args])
+    # Legacy grafts affect even --no-replace-objects, including ref ancestry.
+    return subprocess.check_output(["git", "--no-replace-objects", *args],
+                                   env={**os.environ, "GIT_GRAFT_FILE": os.devnull})
 
 def audit(ref):
     # ls-tree and log pathspecs are relative to Git's working directory.
