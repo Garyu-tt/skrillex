@@ -180,6 +180,12 @@ def check_data_descriptor(archive, item, boundary):
     raise ValueError("inconsistent diagnostic ZIP data descriptor")
 
 
+def check_stored_size(item):
+    # Stored data has no compression transform: both sizes must agree.
+    if item.compress_type == zipfile.ZIP_STORED and item.compress_size != item.file_size:
+        raise ValueError("inconsistent diagnostic ZIP stored sizes")
+
+
 def verify(archive, expected_sha, source_head, *, built_commit=None, closed=False):
     object_name = CLOSED_OBJECT if closed else OBJECT
     payloads = (PAYLOADS - {OBJECT}) | {object_name}
@@ -203,6 +209,7 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
         offsets = sorted(item.header_offset for item in infos)
         boundaries = dict(zip(offsets, offsets[1:] + [bundle.start_dir]))
         for item in infos:
+            check_stored_size(item)
             # zipfile can ignore a trailing 1–3 bytes in central extra data.
             check_extra_framing(item.extra, "invalid diagnostic ZIP central extra field")
             if item.is_dir() or item.flag_bits & 1:
