@@ -230,5 +230,31 @@ class PinnedInitramfsTests(unittest.TestCase):
                         self.assertEqual(sorted(p.name for p in Path(directory).iterdir()),
                                          ["archive", "elf"] if existing else [])
 
+    def test_directory_destination_refused_before_writing(self):
+        for pinned in (False, True):
+            for existing in (False, True):
+                for directory_side in ("archive", "elf"):
+                    with self.subTest(pinned=pinned, existing=existing, directory_side=directory_side), tempfile.TemporaryDirectory() as directory:
+                        archive, elf = Path(directory) / "archive", Path(directory) / "elf"
+                        bad, other = (archive, elf) if directory_side == "archive" else (elf, archive)
+                        bad.mkdir()
+                        (bad / "sentinel").write_bytes(b"directory contents")
+                        if existing:
+                            other.write_bytes(b"previous output")
+                        args = ["make_smoke_initramfs", str(archive), "--init-elf", str(elf)]
+                        if pinned:
+                            args.append("--pinned-profile14")
+                        stderr = io.StringIO()
+                        with patch("sys.argv", args), redirect_stderr(stderr):
+                            with self.assertRaises(SystemExit) as raised:
+                                smoke.main()
+                        self.assertEqual(raised.exception.code, 2)
+                        self.assertIn("must not be a directory", stderr.getvalue())
+                        self.assertEqual((bad / "sentinel").read_bytes(), b"directory contents")
+                        if existing:
+                            self.assertEqual(other.read_bytes(), b"previous output")
+                        else:
+                            self.assertFalse(other.exists())
+
 if __name__ == "__main__":
     unittest.main()
