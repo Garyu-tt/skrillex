@@ -8,7 +8,7 @@ import unittest
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tools.verify_preos_archive import CLOSED_OBJECT, OBJECT, PAYLOADS, _verify_closed_symbols, sha256, verify
+from tools.verify_preos_archive import CLOSED_OBJECT, OBJECT, PAYLOADS, _verify_closed_symbols, check_data_descriptor, sha256, verify
 
 HEAD = "1" * 40
 BUILT = "3" * 40
@@ -68,6 +68,42 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_streaming_descriptor_respects_both_bounds(self):
+        class NonSeekable(io.BytesIO):
+            def seekable(self):
+                return False
+
+            def seek(self, *args):
+                raise io.UnsupportedOperation("seek")
+
+        for compression in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            for force_zip64 in (False, True):
+                stream = NonSeekable()
+                with zipfile.ZipFile(stream, "w", compression=compression) as bundle:
+                    for name in ("first", "last"):
+                        with bundle.open(name, "w", force_zip64=force_zip64) as member:
+                            member.write(b"descriptor boundary fixture")
+                raw = stream.getvalue()
+                with zipfile.ZipFile(io.BytesIO(raw)) as bundle:
+                    items = bundle.infolist()
+                    for item, boundary in zip(items, (items[1].header_offset, bundle.start_dir)):
+                        nl, el = struct.unpack_from("<HH", raw, item.header_offset + 26)
+                        start = item.header_offset + 30 + nl + el + item.compress_size
+                        length = 4 + 2 * (8 if force_zip64 else 4)
+                        self.assertEqual(raw[start:start + 4], b"PK\x07\x08")
+                        self.assertEqual(start + 4 + length, boundary)
+                        unsigned = raw[:start] + raw[start + 4:boundary] + bytes(4) + raw[boundary:]
+                        for archive, end in ((raw, boundary), (unsigned, boundary - 4)):
+                            with self.subTest(compression=compression, zip64=force_zip64,
+                                              member=item.filename, signed=archive is raw):
+                                check_data_descriptor(archive, item, end)
+                                check_data_descriptor(archive[:end], item, boundary)
+                                for stop in range(start, end):
+                                    with self.assertRaisesRegex(ValueError, "inconsistent diagnostic ZIP data descriptor"):
+                                        check_data_descriptor(archive, item, stop)
+                                    with self.assertRaisesRegex(ValueError, "inconsistent diagnostic ZIP data descriptor"):
+                                        check_data_descriptor(archive[:stop], item, boundary)
+
     def test_both_profiles_require_streaming_data_descriptors(self):
         class NonSeekable(io.BytesIO):
             def seekable(self):
