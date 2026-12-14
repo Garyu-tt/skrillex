@@ -10,6 +10,45 @@ import tempfile
 TOOL_TIMEOUT_SECONDS = 15
 
 
+# Independent expectations for the eight direct XED immediate-read rules.
+# Keep this separate from the importer: assembler fixtures cover only six forms.
+_DIRECT_LAYOUTS = {
+    "UIMM8()": (0, (8, 8, 8)),
+    "UIMM8_1()": (1, (8, 8, 8)),
+    "SIMM8()": (0, (8, 8, 8)),
+    "SE_IMM8()": (0, (8, 8, 8)),
+    "UIMM16()": (0, (16, 16, 16)),
+    "UIMM32()": (0, (32, 32, 32)),
+    "UIMMv()": (0, (16, 32, 64)),
+    "SIMMz()": (0, (16, 32, 32)),
+}
+
+
+def validate_catalog_layouts(forms):
+    for form in forms:
+        patterns = form.get("patterns")
+        if not isinstance(patterns, list):
+            raise ValueError(f"{form['id']}: invalid catalog patterns")
+        for index, pattern in enumerate(patterns):
+            location = f"{form['id']} alternative {index}"
+            raw = pattern.get("raw") if isinstance(pattern, dict) else None
+            if not isinstance(raw, str):
+                raise ValueError(f"{location}: invalid raw immediate pattern")
+            expected = [token for token in raw.split() if token in _DIRECT_LAYOUTS]
+            reads = pattern.get("explicit_immediate_reads")
+            if (not isinstance(reads, list) or len(reads) != len(expected)
+                    or any(not isinstance(read, dict) for read in reads)):
+                raise ValueError(f"{location}: invalid immediate layout records")
+            for token, read in zip(expected, reads):
+                slot, widths = _DIRECT_LAYOUTS[token]
+                actual = read.get("bits_by_operand_size")
+                if (read.get("rule") != token or type(read.get("slot")) is not int
+                        or read["slot"] != slot or not isinstance(actual, dict)
+                        or actual != dict(zip(("16", "32", "64"), widths))
+                        or any(type(width) is not int for width in actual.values())):
+                    raise ValueError(f"{location}: incorrect immediate layout for {token}")
+
+
 def encode_immediate(value, read, bits):
     widths = read.get("bits_by_operand_size")
     if not isinstance(widths, dict) or set(widths) != {"16", "32", "64"}:
@@ -107,6 +146,7 @@ def verify(forms):
                 encode_immediate(value, r, bits)
                 for r, value in zip(reads, values))
             prepared.append((mode, asm, identity, expected))
+    validate_catalog_layouts(forms)
     with tempfile.TemporaryDirectory() as directory:
         obj, raw = (Path(directory) / name for name in ("fixture.o", "fixture.bin"))
         for mode, asm, identity, expected in prepared:
