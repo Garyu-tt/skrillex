@@ -341,5 +341,43 @@ class LicenseAudit(unittest.TestCase):
                     self.assertEqual(inventory(ref), expected[ref])
 
 
+    def test_combined_log_configuration_preserves_renamed_history(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, env=env)
+
+            def inventory(ref):
+                return json.loads(subprocess.check_output(
+                    [sys.executable, str(AUDIT), "--ref", ref], cwd=root, env=env))
+
+            git("init", "-q")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "commit.gpgsign", "false")
+            git("config", "user.name", "\u00c9lodie")
+            (root / "original.txt").write_text("SPDX-License-Identifier: MIT\n", encoding="utf-8")
+            git("add", "--", "original.txt")
+            git("commit", "-qm", "initial")
+            initial = git("rev-parse", "HEAD").decode().strip()
+            git("config", "user.name", "Left\u0085Right")
+            git("mv", "--", "original.txt", "renamed.txt")
+            git("commit", "-qm", "rename")
+            expected = {ref: inventory(ref) for ref in (initial, "HEAD")}
+            self.assertEqual(expected[initial]["files"][0]["git_authors"],
+                             ["\u00c9lodie <fixture@example.invalid>"])
+            self.assertEqual(expected["HEAD"]["files"][0]["git_authors"],
+                             ["Left\u0085Right <fixture@example.invalid>", "\u00c9lodie <fixture@example.invalid>"])
+            git("config", "log.showRoot", "false")
+            git("config", "i18n.logOutputEncoding", "ISO-8859-1")
+            self.assertEqual(git("log", "--follow", "--format=%an", "HEAD", "--", "renamed.txt"),
+                             b"Left\x85Right\n")
+            for ref in (initial, "HEAD"):
+                with self.subTest(ref=ref):
+                    self.assertEqual(inventory(ref), expected[ref])
+
+
 if __name__ == "__main__":
     unittest.main()
