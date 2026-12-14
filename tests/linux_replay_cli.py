@@ -36,6 +36,9 @@ def image(long_rep=False):
     return data
 
 def main():
+    # Assertions are the acceptance oracle; never run with them disabled.
+    if not __debug__:
+        raise SystemExit("Replay acceptance requires Python assertions (disable optimization)")
     command = sys.argv[1:]
     assert command
     with tempfile.TemporaryDirectory() as temp:
