@@ -301,3 +301,38 @@ class MoffsOracleTests(unittest.TestCase):
                 self.assertEqual(len(directories), 1)
                 self.assertFalse(next(iter(directories)).exists())
         verify(forms())
+
+    def test_late_byte_corruption_stops_at_mode_boundaries_and_final_case(self):
+        import subprocess
+        from pathlib import Path
+        real_run = subprocess.run
+        # First comparison after each address/mode boundary, and the final qword store.
+        for fail_at in (7, 13, 19, 25, 33, 40):
+            with self.subTest(fail_at=fail_at):
+                commands, directories = [], set()
+                observed = []
+
+                def run(args, **kwargs):
+                    result = real_run(args, **kwargs)
+                    commands.append(args[0])
+                    if args[0] == "objcopy":
+                        raw = Path(args[-1])
+                        directories.add(raw.parent)
+                        if len(commands) == 2 * fail_at:
+                            original = raw.read_bytes()
+                            damaged = original[:-1] + bytes([original[-1] ^ 0x80])
+                            raw.write_bytes(damaged)
+                            observed.append((original.hex(), damaged.hex()))
+                    return result
+
+                with patch("check_moffs_bytes.subprocess.run", side_effect=run):
+                    with self.assertRaises(ValueError) as caught:
+                        verify(forms())
+                self.assertEqual(len(observed), 1)
+                expected, actual = observed[0]
+                self.assertTrue(str(caught.exception).endswith(
+                    f"expected {expected}, actual {actual}"))
+                self.assertEqual(commands, ["as", "objcopy"] * fail_at)
+                self.assertEqual(len(directories), 1)
+                self.assertFalse(next(iter(directories)).exists())
+        verify(forms())
