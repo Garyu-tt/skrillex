@@ -259,6 +259,68 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
             validate_support(catalog, support, REPO_ROOT)
 
 
+    def test_coverage_cli_refuses_output_aliases_of_inputs(self) -> None:
+        from contextlib import redirect_stdout, redirect_stderr
+        from io import StringIO
+        import os
+        from tools.isa.spirv_coverage import main as coverage_main
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog = root / "catalog.json"
+            support = root / "support.json"
+            catalog.write_bytes(canonical_json_bytes(self.catalog))
+            support.write_bytes(canonical_json_bytes(empty_support(str(self.source["grammar_sha256"]))))
+            original = {path: path.read_bytes() for path in (catalog, support)}
+            base = ["--catalog", str(catalog), "--support", str(support),
+                    "--repo-root", str(REPO_ROOT)]
+
+            def run(flag: str, target: Path, expected: int) -> None:
+                out, err = StringIO(), StringIO()
+                with redirect_stdout(out), redirect_stderr(err):
+                    result = coverage_main(base + [flag, str(target)])
+                self.assertEqual(result, expected, err.getvalue())
+                if expected:
+                    self.assertIn("output must not alias", err.getvalue())
+                    self.assertEqual(out.getvalue(), "")
+                else:
+                    self.assertEqual(err.getvalue(), "")
+                    self.assertIn("Validated", out.getvalue())
+                for path, data in original.items():
+                    self.assertEqual(path.read_bytes(), data)
+
+            nested = root / "nested"
+            nested.mkdir()
+            for source in original:
+                kinds = ["direct", "normalized"]
+                if os.name != "nt":
+                    kinds.extend(["hardlink", "symlink"])
+                for kind in kinds:
+                    with self.subTest(source=source.name, kind=kind):
+                        alias = root / "alias"
+                        if kind == "direct":
+                            alias = source
+                        elif kind == "normalized":
+                            alias = nested / ".." / source.name
+                        elif kind == "hardlink":
+                            os.link(source, alias)
+                        else:
+                            alias.symlink_to(source)
+                        try:
+                            run("--output", alias, 2)
+                        finally:
+                            if kind in ("hardlink", "symlink"):
+                                alias.unlink()
+                            for path, data in original.items():
+                                if path.read_bytes() != data:
+                                    path.write_bytes(data)
+            report = root / "report.md"
+            run("--output", report, 0)
+            saved = report.read_bytes()
+            run("--output", report, 0)
+            run("--check", report, 0)
+            self.assertEqual(report.read_bytes(), saved)
+
     def test_coverage_cli_reports_output_and_check_io_errors(self) -> None:
         from contextlib import redirect_stdout, redirect_stderr
         from io import StringIO
