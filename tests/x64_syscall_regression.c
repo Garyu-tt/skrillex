@@ -204,7 +204,43 @@ static void check_failed_transfers(void) {
     assert(arch.rip == LOW_CANONICAL && arch.cs == 0xfffb && arch.ss == 0xfff3);
 }
 
+static void check_address_msr_canonical_matrix(void) {
+    const uint32_t indices[] = {
+        SKR_X64_MSR_LSTAR, SKR_X64_MSR_CSTAR,
+        SKR_X64_MSR_SYSENTER_ESP, SKR_X64_MSR_SYSENTER_EIP
+    };
+    const uint64_t initial[] = {0x1100, 0x2200, 0x3300, 0x4400};
+    /* Independently enumerate bit 47 and every possible upper 16-bit word. */
+    for (unsigned target = 0; target < 4; ++target) {
+        for (uint32_t upper = 0; upper <= UINT16_MAX; ++upper) {
+            for (unsigned sign = 0; sign < 2; ++sign) {
+                const uint64_t address = ((uint64_t)upper << 48) |
+                    ((uint64_t)sign << 47) | UINT64_C(0x123456789abc);
+                const int valid = upper == (sign ? UINT16_MAX : 0);
+                SkrX64SyscallMsrs msrs = {
+                    .lstar = initial[0], .cstar = initial[1],
+                    .sysenter_esp = initial[2], .sysenter_eip = initial[3],
+                    .star = UINT64_C(0x13000800000000), .fmask = 0x202,
+                    .sce = 1, .sysenter_cs = 0x10
+                };
+                const SkrX64SyscallStatus status = skr_x64_syscall_write_msr(
+                    &msrs, 1, indices[target], address);
+                assert(status == (valid ? SKR_X64_SYSCALL_OK : SKR_X64_SYSCALL_INVALID_TARGET));
+                for (unsigned i = 0; i < 4; ++i) {
+                    uint64_t value = UINT64_MAX;
+                    assert(skr_x64_syscall_read_msr(&msrs, 1, indices[i], &value) ==
+                           SKR_X64_SYSCALL_OK);
+                    assert(value == (valid && i == target ? address : initial[i]));
+                }
+                assert(msrs.star == UINT64_C(0x13000800000000) && msrs.fmask == 0x202 &&
+                       msrs.sce == 1 && msrs.sysenter_cs == 0x10);
+            }
+        }
+    }
+}
+
 int main(void) {
+    check_address_msr_canonical_matrix();
     check_msrs();
     check_sysenter_msrs();
     check_transfer();
