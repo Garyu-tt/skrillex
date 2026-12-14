@@ -311,6 +311,54 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         run("--check", new_target, 0)
         self.assertEqual(new_target.read_bytes(), saved)
 
+    def test_coverage_cli_preserves_catalog_and_support_output_aliases(self) -> None:
+        import os
+        from contextlib import redirect_stdout, redirect_stderr
+        from io import StringIO
+        from tools.isa.spirv_coverage import main as coverage_main
+
+        root = Path(self.temp.name)
+        catalog_path = root / "alias-catalog.json"
+        support_path = root / "alias-support.json"
+        catalog_path.write_bytes(canonical_json_bytes(self.catalog))
+        support_path.write_bytes(canonical_json_bytes(empty_support(str(self.source["grammar_sha256"]))))
+        originals = {path: path.read_bytes() for path in (catalog_path, support_path)}
+        base = ["--catalog", str(catalog_path), "--support", str(support_path),
+                "--repo-root", str(REPO_ROOT)]
+
+        def run(target: Path, expected: int) -> None:
+            out, err = StringIO(), StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                result = coverage_main(base + ["--output", str(target)])
+            self.assertEqual(result, expected, err.getvalue())
+            if expected:
+                self.assertEqual(out.getvalue(), "")
+                self.assertIn("output aliases input", err.getvalue())
+            else:
+                self.assertIn("Validated", out.getvalue())
+                self.assertEqual(err.getvalue(), "")
+            for source, original in originals.items():
+                self.assertEqual(source.read_bytes(), original)
+
+        for source in originals:
+            with self.subTest(source=source, kind="direct"):
+                run(source, 2)
+            for kind, create in (("hardlink", os.link), ("symlink", os.symlink)):
+                target = root / (source.stem + "-" + kind)
+                try:
+                    create(source, target)
+                except (OSError, NotImplementedError):
+                    # Some platforms/filesystems do not permit creating links.
+                    continue
+                with self.subTest(source=source, kind=kind):
+                    run(target, 2)
+                    self.assertTrue(target.samefile(source))
+        summary = root / "alias-summary" / "summary.md"
+        run(summary, 0)
+        rendered = summary.read_bytes()
+        run(summary, 0)
+        self.assertEqual(summary.read_bytes(), rendered)
+
     def test_unknown_opcode_claim_is_rejected(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
         support["forms"] = {"spirv:opcode:999": {}}
