@@ -76,5 +76,8 @@ cp "$tmp/report.bin" "$out_tmp"
 # Verify the actual staged bytes, not merely the source of the copy.
 check_sha "$out_tmp" 464171e68d8448b8ce83a977a40541b572dae334b0a43f05610e67cfa05815b2
 ln -T -- "$out_tmp" "$report"
-sha256sum "$report"
+# Refuse a mismatching digest even after publication; do not remove a path
+# that another process may have replaced.
+check_sha "$report" 464171e68d8448b8ce83a977a40541b572dae334b0a43f05610e67cfa05815b2
+printf '%s  -\n' "$actual"
 echo "PASS: pinned native AArch64 replay (hosted, not Tegra EL3)"
