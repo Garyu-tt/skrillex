@@ -977,6 +977,18 @@ static void check_rejected(UsirProgram *program) {
     assert(!program->instruction_count && !program->value_count);
 }
 
+static void check_system_qword_add_ram_plan(UsirProgram *program) {
+    const uint8_t code[] = {0x49, 0x81, 0x46, 0x08, 0x00, 0x20, 0x00, 0x00};
+    const uint64_t pc = UINT64_C(0x140000003);
+    SkrX64LiftResult result;
+    assert(skr_x64_lift_system_block(code, sizeof code, pc, 1, program, &result) ==
+           USIR_STATUS_OK);
+    assert(result.instruction_count == 1 && result.bytes_consumed == sizeof code);
+    const SkrX64MemoryAccess *access = &result.memory_access;
+    assert(access->width == 8 && access->segment == SKR_X64_ADDRESS_FLAT &&
+           access->is_store && access->is_read_modify_write && access->is_ram_only);
+}
+
 int main(void) {
     UsirProgram program;
     usir_program_init(&program);
@@ -994,6 +1006,7 @@ int main(void) {
     check_byte_register_moves(&program);
     check_narrow_register_immediates(&program);
     check_segment_overrides(&program);
+    check_system_qword_add_ram_plan(&program);
     check_system_instruction_decode(&program);
     check_string_move_decode(&program);
     check_endbr64_decode(&program);

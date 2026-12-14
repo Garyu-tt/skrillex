@@ -906,7 +906,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             decoded.memory_access.segment = (uint8_t)segment;
             decoded.memory_access.is_store = rmw_group;
             decoded.memory_access.is_read_modify_write = rmw_group;
-            decoded.memory_access.is_ram_only = (uint8_t)(dword_and_imm32 || dword_or_imm32 || locked_qword_add_immediate);
+            decoded.memory_access.is_ram_only = (uint8_t)(dword_and_imm32 || dword_or_imm32 ||
+                                                          locked_qword_add_immediate || qword_add_imm32);
             decoded.memory_access.is_read_only_alu = !rmw_group;
             decoded.alu_uses_immediate = 1;
         } else {
