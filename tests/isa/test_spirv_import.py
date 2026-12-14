@@ -359,6 +359,72 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         run(summary, 0)
         self.assertEqual(summary.read_bytes(), rendered)
 
+    def test_coverage_cli_refuses_nonregular_outputs(self) -> None:
+        import os
+        import stat
+        import subprocess
+        import sys
+
+        root = Path(self.temp.name)
+        catalog = root / "nonregular-catalog.json"
+        support = root / "nonregular-support.json"
+        catalog.write_bytes(canonical_json_bytes(self.catalog))
+        support.write_bytes(canonical_json_bytes(empty_support(str(self.source["grammar_sha256"]))))
+        original = {path: path.read_bytes() for path in (catalog, support)}
+        directory = root / "output-directory"
+        directory.mkdir()
+        marker = directory / "marker"
+        marker.write_bytes(b"preserve")
+        targets = [directory]
+        fifo = root / "output-fifo"
+        if hasattr(os, "mkfifo"):
+            os.mkfifo(fifo)
+            targets.append(fifo)
+        missing = root / "missing-output"
+        dangling = root / "dangling-output"
+        loop = root / "loop-output"
+        for link, destination in ((dangling, missing), (loop, loop)):
+            try:
+                link.symlink_to(destination)
+            except (OSError, NotImplementedError):
+                continue
+            targets.append(link)
+        base = [sys.executable, str(REPO_ROOT / "tools/isa/spirv_coverage.py"),
+                "--catalog", str(catalog), "--support", str(support),
+                "--repo-root", str(REPO_ROOT)]
+
+        def run(flag: str, path: Path, status: int, diagnostic: bytes) -> None:
+            result = subprocess.run(base + [flag, str(path)], capture_output=True, timeout=15)
+            self.assertEqual(result.returncode, status, result.stderr)
+            if status:
+                self.assertEqual(result.stdout, b"")
+                self.assertIn(diagnostic, result.stderr)
+            else:
+                self.assertIn(b"Validated", result.stdout)
+                self.assertEqual(result.stderr, b"")
+            for source, data in original.items():
+                self.assertEqual(source.read_bytes(), data)
+
+        for target in targets:
+            with self.subTest(target=target.name):
+                run("--output", target, 2, b"output must be a regular file")
+                run("--check", target, 2, b"coverage summary is stale")
+        summary = root / "nonregular-summary.md"
+        run("--output", summary, 0, b"")
+        expected = summary.read_bytes()
+        summary.write_bytes(b"stale")
+        run("--output", summary, 0, b"")
+        run("--check", summary, 0, b"")
+        self.assertEqual(summary.read_bytes(), expected)
+        self.assertEqual(marker.read_bytes(), b"preserve")
+        if fifo in targets:
+            self.assertTrue(stat.S_ISFIFO(fifo.stat().st_mode))
+        if dangling in targets:
+            self.assertTrue(dangling.is_symlink())
+            self.assertFalse(missing.exists())
+        if loop in targets:
+            self.assertTrue(loop.is_symlink())
+
     def test_unknown_opcode_claim_is_rejected(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
         support["forms"] = {"spirv:opcode:999": {}}
