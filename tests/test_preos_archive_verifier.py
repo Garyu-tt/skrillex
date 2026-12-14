@@ -68,6 +68,47 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_both_profiles_reject_malformed_local_zip64_size_fields(self):
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()}
+            for compression in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                stream = io.BytesIO()
+                with zipfile.ZipFile(stream, "w") as bundle:
+                    for name, data in files.items():
+                        info = zipfile.ZipInfo(name)
+                        info.compress_type = compression
+                        # An unknown, well-formed extra field precedes ZIP64.
+                        info.extra = struct.pack("<HHQQ", 0xcafe, 16, 0, 0)
+                        with bundle.open(info, "w", force_zip64=True) as member:
+                            member.write(data)
+                archive = stream.getvalue()
+                self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                        built_commit=BUILT, closed=closed), digest)
+                with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+                    for item in bundle.infolist():
+                        offset = item.header_offset
+                        name_len, extra_len = struct.unpack_from("<HH", archive, offset + 26)
+                        extra = offset + 30 + name_len
+                        zip64 = extra + 20
+                        self.assertEqual(extra_len, 40)
+                        self.assertEqual(struct.unpack_from("<HH", archive, extra), (0xcafe, 16))
+                        self.assertEqual(struct.unpack_from("<HH", archive, zip64), (1, 16))
+                        # Duplicate tag, missing tag, short payload, overlong
+                        # payload, and a truncated local extra field area.
+                        for pos, value in ((extra, 1), (zip64, 0xcaff),
+                                           (zip64 + 2, 8), (zip64 + 2, 17),
+                                           (offset + 28, 39)):
+                            with self.subTest(closed=closed, compression=compression,
+                                              member=item.filename, pos=pos, value=value):
+                                damaged = bytearray(archive)
+                                struct.pack_into("<H", damaged, pos, value)
+                                with self.assertRaisesRegex(
+                                        ValueError, "invalid diagnostic ZIP64 local sizes"):
+                                    verify(damaged, sha256(damaged), HEAD,
+                                           built_commit=BUILT, closed=closed)
+
     def test_both_profiles_require_non_descriptor_local_sizes(self):
         for closed in (False, True):
             original, digest = fixture(closed=closed)
