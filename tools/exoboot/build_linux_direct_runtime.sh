@@ -1,5 +1,7 @@
 #!/bin/sh
 set -eu
+# Compiler option strings are word-split deliberately, never expanded as paths.
+set -f
 
 repo=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 out=${1:-"$repo/build/linux-direct-runtime"}
