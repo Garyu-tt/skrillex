@@ -458,7 +458,9 @@ static SkrAarch64EmitStatus preflight_machine(
         case USIR_OP_ASHR:
             if (!scalar_width(instruction->type) &&
                 !(opcode == USIR_OP_ASHR && instruction->type.kind == USIR_TYPE_INTEGER &&
-                  instruction->type.lanes == 1 && instruction->type.bits == 16))
+                  instruction->type.lanes == 1 && instruction->type.bits == 16) &&
+                !(opcode == USIR_OP_LSHR && instruction->type.kind == USIR_TYPE_INTEGER &&
+                  instruction->type.lanes == 1 && instruction->type.bits == 8))
                 return unsupported_machine_type(result, index, opcode,
                                                 "unsupported stateful shift type");
             emitted = 7 + (instruction->type.bits == 16 ? 2 : 0);

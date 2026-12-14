@@ -65,7 +65,7 @@ typedef struct DecodedInstruction {
     unsigned add_exchange;
     unsigned memory_bit_immediate;
     unsigned shift_from_cl;
-    unsigned memory_sar_one;
+    unsigned memory_shift_one;
     unsigned memory_bit_scan_reverse;
     SkrX64MemoryAccess memory_access;
 } DecodedInstruction;
@@ -784,6 +784,24 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     } else if (opcode == 0xc0 || (system_mode && opcode == 0xd0)) {
         if (position == size) return DECODE_INCOMPLETE;
         const unsigned modrm = code[position++];
+        if ((modrm >> 6) != 3u) {
+            /* The observed Linux form is byte SHR by one into checked RAM. */
+            if (!system_mode || opcode != 0xd0 || (modrm & 0x38u) != 0x28u ||
+                segment != SKR_X64_ADDRESS_FLAT || locked || operand16)
+                return DECODE_UNSUPPORTED;
+            if (!decode_memory_address(code, size, &position, modrm, rex,
+                                       instruction_pc, 0, &decoded.memory_access))
+                return DECODE_INCOMPLETE;
+            decoded.kind = X64_MEMORY;
+            decoded.width = 8;
+            decoded.operation = USIR_OP_LSHR;
+            decoded.memory_shift_one = 1;
+            decoded.memory_access.width = 1;
+            decoded.memory_access.is_store = 1;
+            decoded.memory_access.is_read_modify_write = 1;
+            decoded.memory_access.is_ram_only = 1;
+            goto complete;
+        }
         if ((modrm & 0xf8u) != 0xe8u) return DECODE_UNSUPPORTED;
         if (opcode == 0xc0 && position == size) return DECODE_INCOMPLETE;
         decoded.kind = X64_SHIFT;
@@ -804,7 +822,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
                                        instruction_pc, 0, &decoded.memory_access))
                 return DECODE_INCOMPLETE;
             decoded.kind = X64_MEMORY;
-            decoded.memory_sar_one = 1;
+            decoded.memory_shift_one = 1;
+            decoded.operation = USIR_OP_ASHR;
             decoded.memory_access.width = 2;
             decoded.memory_access.is_store = 1;
             decoded.memory_access.is_read_modify_write = 1;
@@ -1340,14 +1359,20 @@ static int lift_memory_bit_test(UsirProgram *program, UsirValue address,
 static int set_common_flags(UsirProgram *program, unsigned width, UsirValue value,
                             UsirValue condition);
 
-static int lift_memory_sar_one(UsirProgram *program, UsirValue address, UsirValue prior) {
-    const UsirValue one = constant(program, 16, 1);
-    const UsirValue shifted = binary(program, USIR_OP_ASHR, 16, prior, one);
+static int lift_memory_shift_one(UsirProgram *program, UsirValue address, UsirValue prior,
+                                 const DecodedInstruction *instruction) {
+    const unsigned width = instruction->width;
+    const UsirValue one = constant(program, width, 1);
+    const UsirValue shifted = binary(program, instruction->operation, width, prior, one);
     const UsirValue carry = usir_emit_value(program, USIR_OP_EXTRACT_BIT,
                                             usir_type_integer(1), &prior, 1, 0, 0);
-    if (!shifted || !set_common_flags(program, 16, shifted, 0) ||
+    const UsirValue overflow = instruction->operation == USIR_OP_LSHR
+        ? usir_emit_value(program, USIR_OP_EXTRACT_BIT, usir_type_integer(1),
+                          &prior, 1, width - 1, 0)
+        : constant(program, 1, 0);
+    if (!shifted || !set_common_flags(program, width, shifted, 0) ||
         !set_flag(program, USIR_FLAG_CARRY, carry) ||
-        !set_flag(program, USIR_FLAG_OVERFLOW, constant(program, 1, 0)) ||
+        !set_flag(program, USIR_FLAG_OVERFLOW, overflow) ||
         usir_emit_effect(program, USIR_OP_UNDEFINE_FLAG, NULL, 0, 0,
                          USIR_FLAG_AUXILIARY) != USIR_STATUS_OK)
         return 0;
@@ -1372,8 +1397,8 @@ static int lift_memory(UsirProgram *program, const DecodedInstruction *instructi
             &address, 1, 0, 0);
         if (instruction->memory_bit_scan_reverse)
             return prior && lift_bit_scan(program, instruction, prior);
-        if (instruction->memory_sar_one)
-            return lift_memory_sar_one(program, address, prior);
+        if (instruction->memory_shift_one)
+            return prior && lift_memory_shift_one(program, address, prior, instruction);
         if (instruction->compare_exchange)
             return lift_compare_exchange(program, address, prior, width, instruction->source,
                                          instruction->source_shift);
