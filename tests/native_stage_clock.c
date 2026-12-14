@@ -39,9 +39,35 @@ static void check_boundaries(void)
         assert(p.invalid&&p.ticks[stage]==3&&p.samples[stage]==1);
     }
 }
+static void check_independent_saturation(void)
+{
+    for(unsigned stage=0;stage<SKR_STAGE_COUNT;stage++){
+        for(unsigned samples_full=0;samples_full<2;samples_full++){
+            for(unsigned merge=0;merge<2;merge++){
+                SkrStageClock p={0}, q={0};
+                p.ticks[stage]=samples_full?7:UINT64_MAX;
+                p.samples[stage]=samples_full?UINT64_MAX:7;
+                q.ticks[stage]=3;
+                q.samples[stage]=1;
+                if(merge)skr_stage_merge(&p,&q);
+                else skr_stage_record(&p,stage,UINT64_MAX-3,UINT64_MAX);
+                assert(p.invalid);
+                assert(p.ticks[stage]==(samples_full?10:UINT64_MAX));
+                assert(p.samples[stage]==(samples_full?UINT64_MAX:8));
+                for(unsigned j=0;j<SKR_STAGE_COUNT;j++)if(j!=stage)
+                    assert(!p.ticks[j]&&!p.samples[j]);
+                /* A later valid sample must neither clear the error nor stop accounting. */
+                unsigned next=(stage+1)%SKR_STAGE_COUNT;
+                skr_stage_record(&p,next,UINT64_MAX,UINT64_MAX);
+                assert(p.invalid&&!p.ticks[next]&&p.samples[next]==1);
+            }
+        }
+    }
+}
 int main(void)
 {
     check_boundaries();
+    check_independent_saturation();
     SkrStageClock total={0};
     for(unsigned i=0;i<1000;i++){
         SkrStageClock p={0};
