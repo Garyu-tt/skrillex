@@ -186,6 +186,26 @@ class SpirvGrammarTests(unittest.TestCase):
         self.assertEqual(parse_json_bytes(b"[[0]]", "valid.json"), [[0]])
 
 
+    def test_real_json_nesting_failure_preserves_cause_and_clean_retry(self) -> None:
+        # Exercise the actual decoder, with a bounded Python recursion limit and deep inputs.
+        old_limit = sys.getrecursionlimit()
+        try:
+            sys.setrecursionlimit(200)
+            for opening, closing in ((b"[", b"]"), (b'{"x":', b"}"),
+                                     (b'[{"x":', b"}]")):
+                with self.subTest(opening=opening):
+                    data = opening * 10000 + b"0" + closing * 10000
+                    with self.assertRaisesRegex(
+                        SpirvFormatError, "deep.json: JSON nesting exceeds decoder limit"
+                    ) as caught:
+                        parse_json_bytes(data, "deep.json")
+                    self.assertIsInstance(caught.exception.__cause__, RecursionError)
+                    self.assertEqual(parse_json_bytes(b'{"x":[0]}', "valid.json"), {"x": [0]})
+        finally:
+            sys.setrecursionlimit(old_limit)
+
+
+
 class SpirvCatalogAndCoverageTests(unittest.TestCase):
     def setUp(self) -> None:
         self.data = FIXTURE.read_bytes()
