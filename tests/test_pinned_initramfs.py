@@ -105,5 +105,65 @@ class PinnedInitramfsTests(unittest.TestCase):
                 self.assertEqual(archive.read_bytes(), expected)
                 self.assertFalse(archive.samefile(elf))
 
+    @unittest.skipUnless(os.name == "posix", "POSIX link regression")
+    def test_missing_output_aliases_are_refused_before_creation(self):
+        for pinned in (False, True):
+            for alias_kind in ("same", "dotdot", "dangling-link", "linked-parent"):
+                for reverse in (False, True):
+                    with self.subTest(pinned=pinned, alias=alias_kind, reverse=reverse), tempfile.TemporaryDirectory() as directory:
+                        base = Path(directory)
+                        real = base / "real"
+                        real.mkdir()
+                        target = real / "new"
+                        alias = target
+                        if alias_kind == "dotdot":
+                            (real / "child").mkdir()
+                            alias = real / "child" / ".." / "new"
+                        elif alias_kind == "dangling-link":
+                            alias = base / "link"
+                            alias.symlink_to(Path("real") / "new")
+                        elif alias_kind == "linked-parent":
+                            link = base / "link"
+                            link.symlink_to("real", target_is_directory=True)
+                            alias = link / "new"
+                        before = sorted(str(p.relative_to(base)) for p in base.rglob("*"))
+                        output, elf = (alias, target) if reverse else (target, alias)
+                        args = ["make_smoke_initramfs", str(output), "--init-elf", str(elf)]
+                        if pinned:
+                            args.append("--pinned-profile14")
+                        stderr = io.StringIO()
+                        with patch("sys.argv", args), redirect_stderr(stderr):
+                            with self.assertRaises(SystemExit) as raised:
+                                smoke.main()
+                        self.assertEqual(raised.exception.code, 2)
+                        self.assertIn("output and --init-elf must be different files", stderr.getvalue())
+                        self.assertFalse(target.exists())
+                        self.assertEqual(sorted(str(p.relative_to(base)) for p in base.rglob("*")), before)
+                        if alias_kind == "dangling-link":
+                            self.assertEqual(alias.readlink(), Path("real") / "new")
+                        elif alias_kind == "linked-parent":
+                            self.assertEqual(link.readlink(), Path("real"))
+
+    @unittest.skipUnless(os.name == "posix", "POSIX link regression")
+    def test_distinct_missing_outputs_through_linked_parent(self):
+        for pinned in (False, True):
+            with self.subTest(pinned=pinned), tempfile.TemporaryDirectory() as directory:
+                base = Path(directory)
+                real, link = base / "real", base / "link"
+                real.mkdir()
+                link.symlink_to("real", target_is_directory=True)
+                archive, elf = real / "archive", link / "elf"
+                args = ["make_smoke_initramfs", str(archive), "--init-elf", str(elf)]
+                if pinned:
+                    args.append("--pinned-profile14")
+                with patch("sys.argv", args):
+                    smoke.main()
+                init = smoke.make_init()
+                expected = smoke.make_pinned_profile14_initramfs(init) if pinned else smoke.make_initramfs(init)
+                self.assertEqual(archive.read_bytes(), expected)
+                self.assertEqual((real / "elf").read_bytes(), init)
+                self.assertFalse(archive.samefile(elf))
+                self.assertEqual(link.readlink(), Path("real"))
+
 if __name__ == "__main__":
     unittest.main()
