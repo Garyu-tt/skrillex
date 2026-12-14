@@ -3,6 +3,8 @@ import json
 import multiprocessing
 import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -135,6 +137,66 @@ class AutonomousFactoryTests(unittest.TestCase):
                     report_path=report,
                 )
             self.assertEqual(knowledge.read_text(encoding="ascii"), "sentinel")
+
+    def test_factory_reader_retains_regular_file_and_size_contract(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "factory.json"
+            original = new_factory_state({"verifier": "v1"})
+            _write_factory(path, original, None)
+            self.assertEqual(autonomous._read_factory(path), original)
+            with self.assertRaisesRegex(LinkerError, "regular file"):
+                autonomous._read_factory(root)
+            with self.assertRaisesRegex(LinkerError, "cannot read factory state"):
+                autonomous._read_factory(root / "absent.json")
+            with mock.patch.object(autonomous, "FACTORY_STATE_BYTE_LIMIT", 1):
+                with self.assertRaisesRegex(LinkerError, "input bound"):
+                    autonomous._read_factory(path)
+            self.assertEqual(autonomous._read_factory(path), original)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "FIFO unavailable")
+    def test_factory_reader_refuses_fifo_without_waiting_for_writer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "factory.json"
+            os.mkfifo(path)
+            program = (
+                "import sys\n"
+                "from pathlib import Path\n"
+                "from tools.neural_linker.autonomous import _read_factory\n"
+                "from tools.neural_linker.core import LinkerError\n"
+                "try:\n"
+                "    _read_factory(Path(sys.argv[1]))\n"
+                "except LinkerError as error:\n"
+                "    if 'regular file' in str(error):\n"
+                "        sys.exit(0)\n"
+                "    raise\n"
+                "sys.exit(1)\n"
+            )
+            result = subprocess.run(
+                [sys.executable, *(["-O"] if sys.flags.optimize else []),
+                 "-c", program, str(path)], cwd=ROOT, timeout=5,
+                capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo") and hasattr(os, "O_NONBLOCK"),
+                         "nonblocking FIFO unavailable")
+    def test_factory_reader_checks_opened_descriptor(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "factory.json"
+            _write_factory(path, new_factory_state({"verifier": "v1"}), None)
+            fifo = root / "replacement"
+            os.mkfifo(fifo)
+            real_open = os.open
+
+            def replaced(_path, flags):
+                self.assertTrue(flags & os.O_NONBLOCK)
+                return real_open(fifo, flags)
+
+            with mock.patch.object(autonomous.os, "open", side_effect=replaced):
+                with self.assertRaisesRegex(LinkerError, "regular file"):
+                    autonomous._read_factory(path)
 
     def test_oversized_serialization_failure_preserves_factory_head(self):
         with tempfile.TemporaryDirectory() as directory:
