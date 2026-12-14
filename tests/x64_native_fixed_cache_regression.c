@@ -228,6 +228,41 @@ static void verify_metadata_mode_budget(void) {
     }
     puts("two-way decode mode and budget reuse PASS");
 }
+/* High PC bits are identity even when the cache index and bytes coincide. */
+static void verify_metadata_high_pc(void) {
+    static SkrX64FixedCacheEntry slots[SKR_X64_FIXED_CACHE_SLOTS];
+    uint8_t victim[SKR_X64_FIXED_CACHE_SETS] = {0};
+    uint64_t pcs[SKR_X64_FIXED_CACHE_SETS] = {0};
+    const uint8_t bytes[] = {0x90, 0xc3};
+    const SkrX64LiftResult lift = {.end = SKR_X64_LIFT_INSTRUCTION_LIMIT, .instruction_count = 1};
+    for (uint64_t pc = 0x100000; pc < 0x102000; pc += 2) {
+        size_t set = skr_x64_fixed_cache_index(pc) % SKR_X64_FIXED_CACHE_SETS;
+        if (!pcs[set]) pcs[set] = pc;
+    }
+    for (size_t set = 0; set < SKR_X64_FIXED_CACHE_SETS; ++set) {
+        SkrX64FixedCacheEntry *pair = slots + 2 * set;
+        const uint64_t low = pcs[set], high = low | (UINT64_C(1) << 32), top = low | (UINT64_C(1) << 63);
+        int hit = -1;
+        assert(low && skr_x64_fixed_cache_index(low) == skr_x64_fixed_cache_index(high));
+        assert(skr_x64_fixed_cache_index(low) == skr_x64_fixed_cache_index(top));
+        assert(skr_x64_fixed_cache_select(slots,victim,low,bytes,sizeof bytes,1,0,&hit)==pair && !hit);
+        skr_x64_fixed_cache_publish(pair,low,bytes,sizeof bytes,1,0,&lift,4);
+        skr_x64_fixed_cache_touch(slots,victim,pair);
+        assert(skr_x64_fixed_cache_select(slots,victim,high,bytes,sizeof bytes,1,0,&hit)==pair+1 && !hit);
+        skr_x64_fixed_cache_publish(pair+1,high,bytes,sizeof bytes,1,0,&lift,4);
+        skr_x64_fixed_cache_touch(slots,victim,pair+1);
+        assert(skr_x64_fixed_cache_select(slots,victim,low,bytes,sizeof bytes,1,0,&hit)==pair && hit);
+        assert(skr_x64_fixed_cache_select(slots,victim,high,bytes,sizeof bytes,1,0,&hit)==pair+1 && hit);
+        skr_x64_fixed_cache_touch(slots,victim,pair);
+        assert(skr_x64_fixed_cache_select(slots,victim,top,bytes,sizeof bytes,1,0,&hit)==pair+1 && !hit);
+        skr_x64_fixed_cache_publish(pair+1,top,bytes,sizeof bytes,1,0,&lift,4);
+        skr_x64_fixed_cache_touch(slots,victim,pair+1);
+        assert(skr_x64_fixed_cache_select(slots,victim,high,bytes,sizeof bytes,1,0,&hit)==pair && !hit);
+        assert(skr_x64_fixed_cache_select(slots,victim,low,bytes,sizeof bytes,1,0,&hit)==pair && hit);
+        assert(skr_x64_fixed_cache_select(slots,victim,top,bytes,sizeof bytes,1,0,&hit)==pair+1 && hit);
+    }
+    puts("two-way high PC identity PASS");
+}
 #endif
 
 int main(void) {
@@ -238,6 +273,7 @@ int main(void) {
     verify_metadata_replacement_trace();
     verify_metadata_byte_identity();
     verify_metadata_mode_budget();
+    verify_metadata_high_pc();
 #endif
     static const uint8_t loop[] = {0xb9,10,0,0,0,0x31,0xc0,
         0x83,0xc0,1,0xff,0xc9,0x75,0xf9,0xc3};
