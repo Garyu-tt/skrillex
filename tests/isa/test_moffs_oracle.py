@@ -412,3 +412,12 @@ class MoffsOracleTests(unittest.TestCase):
                         with self.assertRaises(ValueError):
                             verify(catalog)
                         run.assert_not_called()
+
+    def test_unsigned_address_boundaries_with_hardened_oracle(self):
+        import io
+        from contextlib import redirect_stdout
+        output = io.StringIO()
+        with redirect_stdout(output):
+            verify(forms(), address_boundaries=True)
+        self.assertEqual(output.getvalue(),
+                         "160 assembler comparisons across 4 MOV moffs forms\n")
