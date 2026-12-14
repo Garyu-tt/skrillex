@@ -75,6 +75,10 @@ def build(args):
         (root / "skrillex-arch.tag").write_text("Skrillex Arch guest ESP\n", encoding="ascii")
         shutil.copyfile(args.kernel, root / "vmlinuz-linux")
         shutil.copyfile(args.initramfs, root / "initramfs-linux.img")
+        # Validate the staged bytes as the source may change during copying.
+        require_x64_bzimage(root / "vmlinuz-linux")
+        if not (root / "initramfs-linux.img").stat().st_size:
+            raise ValueError("the staged initramfs must be nonempty")
         subprocess.run([args.grub_script_check, str(config)], check=True)
         boot = efi / "BOOTX64.EFI"
         command = [args.grub_mkstandalone, "--format=x86_64-efi", "--output=" + str(boot),
