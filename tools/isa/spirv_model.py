@@ -39,7 +39,7 @@ def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
     result: dict[str, object] = {}
     for key, value in pairs:
         if key in result:
-            raise SpirvFormatError(f"duplicate JSON object key: {key}")
+            raise SpirvFormatError(f"duplicate JSON object key: {key!r}")
         result[key] = value
     return result
 
