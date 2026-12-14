@@ -12,8 +12,10 @@ from __future__ import annotations
 from collections import Counter
 import hashlib
 import json
+import os
 from pathlib import Path, PurePosixPath
 import re
+import stat
 from typing import Any
 
 
@@ -60,7 +62,18 @@ def parse_json_bytes(data: bytes, source: str) -> object:
 
 def load_json(path: Path) -> object:
     try:
-        return parse_json_bytes(path.read_bytes(), str(path))
+        if not stat.S_ISREG(path.stat().st_mode):
+            raise SpirvFormatError(f"expected a regular JSON file: {path}")
+        flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
+        fd = os.open(path, flags)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise SpirvFormatError(f"expected a regular JSON file: {path}")
+            with os.fdopen(fd, "rb", closefd=False) as stream:
+                data = stream.read()
+        finally:
+            os.close(fd)
+        return parse_json_bytes(data, str(path))
     except OSError as error:
         raise SpirvFormatError(f"cannot read {path}: {error}") from error
 
