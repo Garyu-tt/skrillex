@@ -6,8 +6,8 @@ if [ "$#" -ne 3 ]; then
     echo "Usage: sh tests/check_linux_direct_native_replay.sh KERNEL INITRAMFS REPORT" >&2
     exit 2
 fi
-kernel=$(realpath "$1")
-initramfs=$(realpath "$2")
+kernel=$(realpath -- "$1")
+initramfs=$(realpath -- "$2")
 # Canonicalize the parent only: resolving the final name would follow a
 # dangling symlink and publish to its target instead of refusing the path.
 report_name=${3##*/}
@@ -22,7 +22,8 @@ if [ -e "$report" ] || [ -L "$report" ]; then
     exit 2
 fi
 check_sha() {
-    actual=$(sha256sum "$1")
+    # Read the bytes via stdin: GNU sha256sum escapes some filenames in its output.
+    actual=$(sha256sum < "$1")
     actual=${actual%% *}
     if [ "$actual" != "$2" ]; then
         echo "SHA256 mismatch: $1" >&2
