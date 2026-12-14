@@ -31,7 +31,7 @@ if [ -e "$report" ] || [ -L "$report" ]; then
     exit 2
 fi
 require_regular_file() {
-    if [ ! -f "$1" ]; then
+    if [ ! -f "$1" ] || [ -L "$1" ]; then
         echo "Expected regular file: $1" >&2
         exit 3
     fi
