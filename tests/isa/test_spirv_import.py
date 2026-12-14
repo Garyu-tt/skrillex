@@ -294,14 +294,14 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         saved = target.read_bytes()
         run("--output", directory, 2)
         run("--output", blocker / "child", 2)
-        original_read = Path.read_bytes
+        original_open = Path.open
 
-        def read_bytes(path: Path) -> bytes:
+        def open_report(path: Path, *args, **kwargs):
             if path == target:
                 raise PermissionError("injected check read failure")
-            return original_read(path)
+            return original_open(path, *args, **kwargs)
 
-        with patch.object(Path, "read_bytes", read_bytes):
+        with patch.object(Path, "open", open_report):
             run("--check", target, 2)
         self.assertEqual(target.read_bytes(), saved)
         self.assertEqual(blocker.read_bytes(), b"untouched")
@@ -310,6 +310,59 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         run("--output", new_target, 0)
         run("--check", new_target, 0)
         self.assertEqual(new_target.read_bytes(), saved)
+
+    def test_coverage_check_reads_only_expected_bytes_plus_one(self) -> None:
+        from contextlib import redirect_stdout, redirect_stderr
+        from io import StringIO
+        from unittest.mock import patch
+        from tools.isa.spirv_coverage import main as coverage_main
+
+        root = Path(self.temp.name)
+        catalog = root / "catalog.json"
+        support = root / "support.json"
+        target = root / "summary.md"
+        catalog.write_bytes(canonical_json_bytes(self.catalog))
+        support.write_bytes(canonical_json_bytes(empty_support(str(self.source["grammar_sha256"]))))
+        base = ["--catalog", str(catalog), "--support", str(support), "--repo-root", str(REPO_ROOT)]
+        with redirect_stdout(StringIO()):
+            self.assertEqual(coverage_main(base + ["--output", str(target)]), 0)
+        expected = target.read_bytes()
+        original_open = Path.open
+        reads = []
+
+        def tracked_open(path, *args, **kwargs):
+            stream = original_open(path, *args, **kwargs)
+            if path == target:
+                original_read = stream.read
+                def tracked_read(size=-1):
+                    reads.append(size)
+                    self.assertEqual(size, len(expected) + 1)
+                    return original_read(size)
+                stream.read = tracked_read
+            return stream
+
+        cases = [(expected, len(expected), 0), (expected[:-1], len(expected)-1, 2),
+                 (b"X" + expected[1:], len(expected), 2),
+                 (expected + b"X", len(expected)+1, 2),
+                 (expected, 16 * 1024 * 1024, 2)]
+        for data, size, status in cases:
+            with self.subTest(size=size, status=status):
+                with target.open("wb") as stream:
+                    stream.write(data)
+                    stream.truncate(size)
+                before = target.stat()
+                reads.clear()
+                out, err = StringIO(), StringIO()
+                with patch.object(Path, "open", tracked_open), redirect_stdout(out), redirect_stderr(err):
+                    self.assertEqual(coverage_main(base + ["--check", str(target)]), status)
+                self.assertEqual(reads, [len(expected)+1])
+                if status:
+                    self.assertEqual(out.getvalue(), "")
+                    self.assertIn("coverage summary is stale", err.getvalue())
+                after = target.stat()
+                self.assertEqual((after.st_size, after.st_mtime_ns), (before.st_size, before.st_mtime_ns))
+                with target.open("rb") as stream:
+                    self.assertEqual(stream.read(len(data)), data)
 
     def test_unknown_opcode_claim_is_rejected(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
