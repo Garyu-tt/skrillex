@@ -1675,8 +1675,11 @@ static void scalar_literal_shifts(void) {
                     SkrAarch64EmitStatus status = skr_aarch64_emit(&program, code, sizeof code, &result);
                     if (count < bits) {
                         assert(status == SKR_AARCH64_EMIT_OK && expected == USIR_STATUS_OK);
+                        assert(result.status == status);
                         assert(result.code_size >= 12 && result.code_size <= sizeof code &&
                                result.code_size % 4 == 0);
+                        assert(result.instruction_count == result.code_size / 4);
+                        for (size_t j = result.code_size; j < sizeof code; ++j) assert(code[j] == 0xa5);
                         verify_scalar_shift_capacity(&program, code, result.code_size);
                         uint32_t word = read_le32(code + result.code_size - 12);
 #ifdef SKR_TEST_A57_SHIFT_ORACLE
@@ -1694,7 +1697,13 @@ static void scalar_literal_shifts(void) {
                     } else {
                         assert(expected == (count == bits ? USIR_STATUS_UNDEFINED_VALUE : USIR_STATUS_OK));
                         assert(status == SKR_AARCH64_EMIT_UNSUPPORTED_FORM);
+                        assert(result.status == status);
                         assert(result.failing_opcode == operations[op]);
+                        SkrAarch64EmitResult probe;
+                        assert(skr_aarch64_emit(&program, NULL, 0, &probe) == status);
+                        assert(probe.status == result.status);
+                        assert(probe.failing_instruction == result.failing_instruction);
+                        assert(probe.failing_opcode == result.failing_opcode);
                         for (size_t j = 0; j < sizeof code; ++j) assert(code[j] == 0xa5);
                     }
                     usir_program_free(&program);
