@@ -304,5 +304,42 @@ class LicenseAudit(unittest.TestCase):
             self.assertFalse(marker.exists(), "author inventory must not invoke signature verification")
 
 
+    def test_root_author_is_independent_of_git_log_config(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, env=env)
+
+            def inventory(ref):
+                return json.loads(subprocess.check_output(
+                    [sys.executable, str(AUDIT), "--ref", ref], cwd=root, env=env))
+
+            git("init", "-q")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "commit.gpgsign", "false")
+            git("config", "user.name", "Original")
+            path = root / "source.txt"
+            path.write_text("original\n", encoding="utf-8")
+            git("add", "--", "source.txt")
+            git("commit", "-qm", "original")
+            original = git("rev-parse", "HEAD").decode().strip()
+            git("config", "user.name", "Editor")
+            path.write_text("updated\n", encoding="utf-8")
+            git("commit", "-qam", "edit")
+            expected = {ref: inventory(ref) for ref in (original, "HEAD")}
+            self.assertEqual(expected[original]["files"][0]["git_authors"],
+                             ["Original <fixture@example.invalid>"])
+            self.assertEqual(expected["HEAD"]["files"][0]["git_authors"],
+                             ["Editor <fixture@example.invalid>", "Original <fixture@example.invalid>"])
+            git("config", "log.showRoot", "false")
+            self.assertEqual(git("log", "--follow", "--format=%an", "HEAD", "--", "source.txt"), b"Editor\n")
+            for ref in (original, "HEAD"):
+                with self.subTest(ref=ref):
+                    self.assertEqual(inventory(ref), expected[ref])
+
+
 if __name__ == "__main__":
     unittest.main()
