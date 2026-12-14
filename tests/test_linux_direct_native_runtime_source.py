@@ -395,5 +395,25 @@ grep() {
                 self.assertEqual("accepted" in result.stdout, case == "clean")
 
 
+    def test_timed_stage_clock_regression_triggers_elf4_workflow(self):
+        # The timed candidate compiles this C test directly. A test-only edit
+        # must trigger both the PR and push path filters on their named branches.
+        trigger = self.workflow.split("\non:\n", 1)[1].split(
+            "\npermissions:", 1
+        )[0]
+        self.assertIn("tests/native_stage_clock.c", self.workflow.split(
+            "- name: Build distinct timed native candidate", 1
+        )[1].split("- uses:", 1)[0])
+        for event in ("pull_request", "push"):
+            with self.subTest(event=event):
+                block = trigger.split("  " + event + ":\n", 1)[1]
+                block = block.split("\n  push:", 1)[0].split(
+                    "\n  workflow_dispatch:", 1
+                )[0]
+                self.assertIn("      - 'tests/native_stage_clock.c'",
+                              block.splitlines())
+
+
+
 if __name__ == "__main__":
     unittest.main()
