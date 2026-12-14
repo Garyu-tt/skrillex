@@ -50,6 +50,15 @@ case "$variant" in
         ;;
 esac
 
+# A failed rebuild must not leave an old receipt for the selected variant.
+# Other variant receipts belong to independent artifacts and stay intact.
+if [ "$variant" = standard ]; then
+    receipt=SHA256SUMS.linux-direct.txt
+else
+    receipt="SHA256SUMS.$image.txt"
+fi
+rm -f -- "$out/$receipt"
+
 if [ -n "${native_define:-}" ]; then
     defines="${progress_define:-}
 ${cache_mmu_define:-}
@@ -155,7 +164,7 @@ fi
 
 "$objcopy" -O binary "$out/$image.elf" "$out/$image.bin"
 
-python3 - "$out" "$image" "$variant" <<'PY'
+python3 - "$out" "$image" "$variant" "$receipt" <<'PY'
 from hashlib import sha256
 from pathlib import Path
 import sys
@@ -170,8 +179,7 @@ if len(raw) != expected:
         f"raw runtime is {len(raw)} bytes; exact 2 MiB slot is required"
     )
 digest = sha256(raw).hexdigest()
-receipt = "SHA256SUMS.linux-direct.txt" if variant == "standard" else \
-    f"SHA256SUMS.{image}.txt"
+receipt = sys.argv[4]
 prefix = "" if variant == "standard" else f"variant {variant}\n"
 (out / receipt).write_text(
     f"{prefix}image-bytes {len(raw)}\nimage-sha256 {digest}\n",
