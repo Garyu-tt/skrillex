@@ -42,8 +42,33 @@ static void verify_transactional_encoding(void)
     puts("PASS: transactional wire boundaries and sticky saturation");
 }
 
+static void verify_full_width_wire(void)
+{
+    const SkrNativeProfileTotals p={
+        .calls=UINT64_C(0x8786858483828180),.retired=UINT64_C(0x8f8e8d8c8b8a8988),
+        .native_blocks=UINT64_C(0x9796959493929190),.cache_hits=UINT64_C(0x9f9e9d9c9b9a9998),
+        .hit_attempts=UINT64_C(0xa7a6a5a4a3a2a1a0),.miss_attempts=UINT64_C(0xafaeadacabaaa9a8),
+        .emitted_blocks=UINT64_C(0xb7b6b5b4b3b2b1b0),.emitted_bytes=UINT64_C(0xbfbebdbcbbbab9b8),
+        .replaced_slots=UINT64_C(0xc7c6c5c4c3c2c1c0),.full_syncs=UINT64_C(0xcfcecdcccbcac9c8),
+        .short_syncs=UINT64_C(0xd7d6d5d4d3d2d1d0),.occupied_slots=UINT64_C(0xdfdedddcdbdad9d8),
+        .resident_code_bytes=UINT64_C(0xe7e6e5e4e3e2e1e0),.peak_slots=UINT64_C(0xefeeedecebeae9e8),
+        .peak_code_bytes=UINT64_C(0xf7f6f5f4f3f2f1f0),.flags=SKR_PROFILE_SATURATED};
+    const uint8_t prefix[]={0x53,0x46,0x50,0x31,1,0,0,0,136,0,0,0,1,0,0,0};
+    uint8_t storage[SKR_PROFILE_WIRE_BYTES+16];
+    for(size_t offset=0;offset<8;++offset){
+        memset(storage,0x5a,sizeof storage);
+        assert(skr_profile_encode(&p,storage+offset,SKR_PROFILE_WIRE_BYTES)==SKR_PROFILE_WIRE_BYTES);
+        assert(!memcmp(storage+offset,prefix,sizeof prefix));
+        for(size_t i=0;i<120;++i)assert(storage[offset+16+i]==0x80u+i);
+        for(size_t i=0;i<offset;++i)assert(storage[i]==0x5a);
+        for(size_t i=offset+SKR_PROFILE_WIRE_BYTES;i<sizeof storage;++i)assert(storage[i]==0x5a);
+    }
+    puts("PASS: all 15 full-width counters, wire byte order and eight buffer offsets");
+}
+
 int main(void)
 {
+    verify_full_width_wire();
     verify_transactional_encoding();
     unsigned count=0;
     for(unsigned i=0;i<1000;++i){
