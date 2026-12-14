@@ -12,22 +12,22 @@ from check_immediate_bytes import verify
 
 
 def fixture():
-    def pattern(*widths, opcode=None):
-        result = {"explicit_immediate_reads": [
-            {"slot": slot, "bits_by_operand_size": dict(zip(("16", "32", "64"), width))}
-            for slot, width in enumerate(widths)]}
+    def pattern(*rules, opcode=None):
+        result = {"raw": " ".join(rule for rule, _ in rules), "explicit_immediate_reads": [
+            {"rule": rule, "slot": slot, "bits_by_operand_size": dict(zip(("16", "32", "64"), width))}
+            for slot, (rule, width) in enumerate(rules)]}
         if opcode is not None:
             result["literal_bytes"] = [opcode]
         return result
 
     return [
-        {"id": "xed:ddb3af822c76b8b42791b6e0", "patterns": [pattern((16, 16, 16), (8, 8, 8))]},
-        {"id": "xed:f2dfcdd356a9c8ae6853a054", "patterns": [pattern((8, 8, 8))]},
-        *[{"id": identity, "patterns": [pattern((8, 8, 8), (8, 8, 8), opcode="0X78"),
+        {"id": "xed:ddb3af822c76b8b42791b6e0", "patterns": [pattern(("UIMM16()", (16, 16, 16)), ("UIMM8_1()", (8, 8, 8)))]},
+        {"id": "xed:f2dfcdd356a9c8ae6853a054", "patterns": [pattern(("SIMM8()", (8, 8, 8)))]},
+        *[{"id": identity, "patterns": [pattern(("UIMM8()", (8, 8, 8)), ("UIMM8_1()", (8, 8, 8)), opcode="0X78"),
                                         pattern(opcode="0X79")]}
           for identity in ("xed:42e563b4bc23173c0de8b984", "xed:09604643ad8f89f0062cf2df")],
-        {"id": "xed:3eca9bc104bb2460c15e4586", "patterns": [pattern((16, 32, 32))]},
-        {"id": "xed:ebf56a9239ada55dd87525e9", "patterns": [pattern((16, 32, 64))]},
+        {"id": "xed:3eca9bc104bb2460c15e4586", "patterns": [pattern(("SIMMz()", (16, 32, 32)))]},
+        {"id": "xed:ebf56a9239ada55dd87525e9", "patterns": [pattern(("UIMMv()", (16, 32, 64)))]},
     ]
 
 
@@ -318,3 +318,46 @@ class ImmediateOracleTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "invalid immediate read records"):
                             verify(forms)
                     run.assert_not_called()
+
+    @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
+    def test_unselected_catalog_layouts_are_checked_before_assembly(self):
+        rules = [("UIMM8()", 0, (8, 8, 8)), ("UIMM8_1()", 1, (8, 8, 8)),
+                 ("SIMM8()", 0, (8, 8, 8)), ("SE_IMM8()", 0, (8, 8, 8)),
+                 ("UIMM16()", 0, (16, 16, 16)), ("UIMM32()", 0, (32, 32, 32)),
+                 ("UIMMv()", 0, (16, 32, 64)), ("SIMMz()", 0, (16, 32, 32))]
+        forms = fixture()
+        extra = {"id": "unselected", "patterns": [
+            {"raw": "OTHER() " + rule + " ONE()", "explicit_immediate_reads": [
+                {"rule": rule, "slot": slot, "bits_by_operand_size": dict(zip(("16", "32", "64"), widths))}]}
+            for rule, slot, widths in rules]}
+        forms.append(extra)
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            verify(forms)
+        self.assertEqual(len(output.getvalue().splitlines()), 28)
+        for index, (_, slot, widths) in enumerate(rules):
+            for invalid in ("rule", "slot", "bool-slot", "16", "32", "64", "float-width", "missing", "extra"):
+                with self.subTest(index=index, invalid=invalid):
+                    mutated = copy.deepcopy(forms)
+                    pattern = mutated[-1]["patterns"][index]
+                    read = pattern["explicit_immediate_reads"][0]
+                    if invalid == "rule":
+                        read["rule"] = "SIMM8()" if read["rule"] != "SIMM8()" else "UIMM8()"
+                    elif invalid == "slot":
+                        read["slot"] = 1 - slot
+                    elif invalid == "bool-slot":
+                        read["slot"] = bool(slot)
+                    elif invalid in ("16", "32", "64"):
+                        actual = read["bits_by_operand_size"][invalid]
+                        read["bits_by_operand_size"][invalid] = 16 if actual == 8 else 8
+                    elif invalid == "float-width":
+                        read["bits_by_operand_size"]["16"] = float(widths[0])
+                    elif invalid == "missing":
+                        pattern["explicit_immediate_reads"] = []
+                    else:
+                        pattern["explicit_immediate_reads"].append(copy.deepcopy(read))
+                    with patch("check_immediate_bytes.subprocess.run", side_effect=AssertionError("unexpected assembler")) as run, \
+                            contextlib.redirect_stdout(io.StringIO()) as output:
+                        with self.assertRaisesRegex(ValueError, "unselected alternative"):
+                            verify(mutated)
+                    run.assert_not_called()
+                    self.assertEqual(output.getvalue(), "")
