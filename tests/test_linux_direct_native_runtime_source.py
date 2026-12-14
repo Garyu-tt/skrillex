@@ -304,6 +304,47 @@ exec "$REAL_GREP" "$@"
 
 
     @unittest.skipUnless(shutil.which("bash"), "Bash workflow regression")
+    def test_terminal_and_live_pins_apply_before_artifact_upload(self):
+        terminal = "bfb110761c61edf4eecc09a7b470040e9e8704d3c3967026eb0de6009142e493"
+        live = "1d6529f6ab67fa009cf55bf983806748eee04e61ff5a29a63809a91f0e39c530"
+        cases = (
+            ("Build distinct instrumented runtime candidate", "bytes=", "profile",
+             "native-profile", "cache-native-profile", terminal),
+            ("Build separate live-boundary telemetry candidate", "live_image=", "live",
+             "native-live", "cache-native-live", live),
+        )
+        stub = """set -euo pipefail
+stat() { printf '2097152\n'; }
+sha256sum() {
+ case "$1" in
+  build/profile/*) printf '%s  %s\n' "$PROFILE" "$1";;
+  build/live/*) printf '%s  %s\n' "$LIVE" "$1";;
+  *) return 8;;
+ esac
+}
+"""
+        for step, start, folder, basename, variant, pin in cases:
+            upload = self.workflow.split(step, 1)[1]
+            block = start + upload.split("          " + start, 1)[1].split("      - uses:", 1)[0]
+            for label, digest in (("pinned", pin), ("other", "a" * 64)):
+                with self.subTest(variant=variant, case=label), tempfile.TemporaryDirectory() as root:
+                    target = Path(root) / "build" / folder
+                    target.mkdir(parents=True)
+                    (target / f"SHA256SUMS.linux-direct-elf4-{basename}.txt").write_text(
+                        f"variant {variant}\nimage-bytes 2097152\nimage-sha256 {digest}\n",
+                        encoding="ascii",
+                    )
+                    env = dict(os.environ, PROFILE=digest if folder == "profile" else terminal,
+                               LIVE=digest if folder == "live" else live)
+                    result = subprocess.run(
+                        ["bash", "-c", stub + block + '\nprintf "upload-ready\\n"\n'],
+                        cwd=root, env=env, capture_output=True, text=True, timeout=5,
+                    )
+                    self.assertEqual(result.returncode == 0, label == "pinned",
+                                     result.stdout + result.stderr)
+                    self.assertEqual("upload-ready" in result.stdout, label == "pinned")
+
+    @unittest.skipUnless(shutil.which("bash"), "Bash workflow regression")
     def test_timed_candidate_must_differ_from_pinned_native_variants(self):
         # Execute the actual post-build workflow block with synthetic inspector results.
         block = self.workflow.split("Build distinct timed native candidate", 1)[1]

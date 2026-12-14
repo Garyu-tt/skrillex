@@ -196,7 +196,8 @@ jobs:
           bytes=$(stat -c %s build/profile/linux-direct-elf4-native-profile.bin)
           test "$bytes" -eq 2097152
           profile_sha=$(sha256sum build/profile/linux-direct-elf4-native-profile.bin | cut -d ' ' -f1)
-          [[ "$profile_sha" =~ ^[0-9a-f]{64}$ ]]
+          test "$profile_sha" = \
+            bfb110761c61edf4eecc09a7b470040e9e8704d3c3967026eb0de6009142e493
           test "$profile_sha" != 2d12fcc95237fa0367f076b502cf586d37bd3f64de3abd12465e0f2f9802a077
           printf 'variant %s\nimage-bytes %s\nimage-sha256 %s\n' cache-native-profile 2097152 "$profile_sha" |
             cmp -s - build/profile/SHA256SUMS.linux-direct-elf4-native-profile.txt
@@ -218,7 +219,8 @@ jobs:
           live_bytes=$(stat -c %s "$live_image")
           test "$live_bytes" -eq 2097152
           live_sha=$(sha256sum "$live_image" | cut -d ' ' -f1)
-          [[ "$live_sha" =~ ^[0-9a-f]{64}$ ]]
+          test "$live_sha" = \
+            1d6529f6ab67fa009cf55bf983806748eee04e61ff5a29a63809a91f0e39c530
           terminal_sha=$(sha256sum build/profile/linux-direct-elf4-native-profile.bin | cut -d ' ' -f1)
           test "$terminal_sha" = bfb110761c61edf4eecc09a7b470040e9e8704d3c3967026eb0de6009142e493
           test "$live_sha" != "$terminal_sha"
