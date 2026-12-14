@@ -433,5 +433,70 @@ class MakeDollarClosureTests(unittest.TestCase):
                 self.assertTrue(record['matches_revision_bytes'])
 
 
+
+class NewHeaderProvenanceTests(unittest.TestCase):
+    def test_staged_new_header_has_no_committed_author_until_commit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+            env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=str(root / 'no-config'))
+            def git(*args):
+                return subprocess.check_output(['git', *args], cwd=root, env=env, timeout=20)
+            for folder in ('tools', 'source', 'include'):
+                (root / folder).mkdir()
+            script = root / 'tools/amd64_license_closure.py'
+            shutil.copyfile(AUDIT, script)
+            (root / 'Makefile').write_text('X64_TEST = source/x64_run.c\n', encoding='utf-8')
+            source = root / 'source/x64_run.c'
+            source.write_text('#include "old.h"\n', encoding='utf-8')
+            (root / 'include/old.h').write_text('// SPDX-License-Identifier: MIT\n', encoding='utf-8')
+            git('init', '-q')
+            git('config', 'user.name', 'Initial Author')
+            git('config', 'user.email', 'fixture@example.invalid')
+            git('config', 'commit.gpgsign', 'false')
+            git('add', '--', 'Makefile', 'source', 'include')
+            git('commit', '-qm', 'baseline')
+            baseline = git('rev-parse', 'HEAD').decode().strip()
+            source.write_text('#include "old.h"\n#include "new.h"\n', encoding='utf-8')
+            header = root / 'include/new.h'
+            staged = b'// SPDX-License-Identifier: BSD-2-Clause\n'
+            header.write_bytes(staged)
+            git('add', '--', 'source', 'include/new.h')
+            git('config', 'user.name', 'New Author')
+            def inventory():
+                report = json.loads(subprocess.check_output([sys.executable, str(script)],
+                                    cwd=root, env=env, timeout=20))
+                self.assertEqual(set(r['path'] for r in report['files']),
+                                 {'source/x64_run.c', 'include/old.h', 'include/new.h'})
+                return report, {r['path']: r for r in report['files']}
+            for data in (staged, staged + b'// unstaged change\n'):
+                header.write_bytes(data)
+                report, records = inventory()
+                record = records['include/new.h']
+                self.assertEqual(report['revision'], baseline)
+                self.assertFalse(report['history_shallow'])
+                self.assertIn('do not match the recorded revision', report['warning'])
+                self.assertEqual(record['sha256'], hashlib.sha256(data).hexdigest())
+                self.assertEqual(record['spdx'], ['BSD-2-Clause'])
+                self.assertIs(record['matches_revision_bytes'], False)
+                self.assertEqual(record['authors'], [])
+                self.assertIsNone(record['oldest_visible_commit'])
+                self.assertEqual(record['review'], 'unverified')
+                self.assertEqual(records['include/old.h']['authors'], ['Initial Author'])
+                self.assertEqual(records['include/old.h']['oldest_visible_commit'], baseline)
+                self.assertIs(records['include/old.h']['matches_revision_bytes'], True)
+            git('add', '--', 'include/new.h')
+            git('commit', '-qm', 'introduce header')
+            head = git('rev-parse', 'HEAD').decode().strip()
+            report, records = inventory()
+            record = records['include/new.h']
+            self.assertEqual(report['revision'], head)
+            self.assertNotIn('do not match the recorded revision', report['warning'])
+            self.assertIs(record['matches_revision_bytes'], True)
+            self.assertEqual(record['authors'], ['New Author'])
+            self.assertEqual(record['oldest_visible_commit'], head)
+            self.assertEqual(record['sha256'], hashlib.sha256(header.read_bytes()).hexdigest())
+            self.assertEqual(record['review'], 'unverified')
+
 if __name__ == "__main__":
     unittest.main()
