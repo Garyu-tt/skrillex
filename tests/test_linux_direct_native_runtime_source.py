@@ -103,6 +103,29 @@ class LinuxDirectNativeRuntimeSourceTest(unittest.TestCase):
                                      variant in ("cache-mmu", "cache-native",
                                                  "cache-native-fixed"))
 
+    def test_variant_internal_state_is_not_inherited(self):
+        with tempfile.TemporaryDirectory() as path:
+            directory = Path(path)
+            compiler = directory / 'fake-cc'
+            compiler.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\nexit 99\n')
+            compiler.chmod(0o700)
+            variables = dict(progress_define='-DUNEXPECTED_PROGRESS=1',
+                             cache_mmu_define='-DUNEXPECTED_MMU=1',
+                             native_define='-DUNEXPECTED_NATIVE=1',
+                             cache_mmu_source='unexpected-mmu.c',
+                             native_sources='unexpected-native.c',
+                             fixed_cache_define='-DUNEXPECTED_FIXED=1')
+            clean = {k:v for k,v in os.environ.items() if k not in variables}
+            clean.update(CC=str(compiler), CPPFLAGS='')
+            for variant in ('standard', 'progress', 'cache-mmu', 'cache-native', 'cache-native-fixed'):
+                with self.subTest(variant=variant):
+                    command = ['sh', str(ROOT / 'tools/exoboot/build_linux_direct_runtime.sh'), str(directory / variant), variant]
+                    baseline = subprocess.run(command, env=clean, capture_output=True, text=True, timeout=10)
+                    polluted = subprocess.run(command, env={**clean, **variables}, capture_output=True, text=True, timeout=10)
+                    self.assertEqual(baseline.returncode, 99, baseline.stderr)
+                    self.assertEqual(polluted.returncode, 99, polluted.stderr)
+                    self.assertEqual(polluted.stdout, baseline.stdout)
+
     def test_native_backend_and_mmu_share_exact_arena_geometry(self):
         self.assertIn("SKR_NATIVE_CODE_BARE_METAL_BASE=0xb0400000u",
                       self.script)
