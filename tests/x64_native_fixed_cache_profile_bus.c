@@ -11,8 +11,40 @@ static uint64_t get(const uint8_t *p,unsigned n)
     return v;
 }
 
+static void verify_transactional_encoding(void)
+{
+    SkrNativeProfileTotals p={.calls=UINT64_MAX,.retired=1,.flags=SKR_PROFILE_SATURATED};
+    uint8_t storage[SKR_PROFILE_WIRE_BYTES+2], before[sizeof storage];
+    memset(storage,0x5a,sizeof storage);
+    memcpy(before,storage,sizeof storage);
+    for(size_t cap=0;cap<SKR_PROFILE_WIRE_BYTES;++cap){
+        assert(!skr_profile_encode(&p,storage+1,cap));
+        assert(!memcmp(storage,before,sizeof storage));
+    }
+    assert(!skr_profile_encode(NULL,storage+1,SKR_PROFILE_WIRE_BYTES));
+    assert(!memcmp(storage,before,sizeof storage));
+    assert(!skr_profile_encode(&p,NULL,SKR_PROFILE_WIRE_BYTES));
+    for(unsigned bit=1;bit<sizeof(unsigned)*8u;++bit){
+        p.flags=SKR_PROFILE_SATURATED|(1u<<bit);
+        assert(!skr_profile_encode(&p,storage+1,SKR_PROFILE_WIRE_BYTES));
+        assert(!memcmp(storage,before,sizeof storage));
+    }
+    p.flags=SKR_PROFILE_SATURATED;
+    skr_profile_add(&p.calls,0,&p.flags);
+    skr_profile_add(&p.retired,1,&p.flags);
+    assert(p.calls==UINT64_MAX && p.retired==2 && p.flags==SKR_PROFILE_SATURATED);
+    assert(skr_profile_encode(&p,storage+1,SKR_PROFILE_WIRE_BYTES)==SKR_PROFILE_WIRE_BYTES);
+    assert(storage[0]==0x5a && storage[sizeof storage-1]==0x5a);
+    const uint8_t prefix[]={0x53,0x46,0x50,0x31,1,0,0,0,136,0,0,0,1,0,0,0,
+        255,255,255,255,255,255,255,255,2,0,0,0,0,0,0,0};
+    assert(!memcmp(storage+1,prefix,sizeof prefix));
+    for(size_t i=sizeof prefix;i<SKR_PROFILE_WIRE_BYTES;++i)assert(storage[1+i]==0);
+    puts("PASS: transactional wire boundaries and sticky saturation");
+}
+
 int main(void)
 {
+    verify_transactional_encoding();
     unsigned count=0;
     for(unsigned i=0;i<1000;++i){
         SkrNativeProfileTotals p={.calls=i,.retired=UINT64_C(0x1122334455667788)+i,
