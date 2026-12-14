@@ -98,7 +98,8 @@ def verify(forms):
                 and (modrm >> 6) in p["modrm_domains"]["MOD"]
                 and (not packed or suffix in p["tokens"])
                 and "not64" not in p["tokens"] and "BCRC=1" not in p["tokens"]]
-        if not rows or any(p["explicit_xed_map"] != opcode_map or
+        if not rows or any(type(p["explicit_xed_map"]) is not int or
+                           p["explicit_xed_map"] != opcode_map or
                            p["explicit_xed_w"] not in (None, w) or p["encoded_pp"] != pp or
                            (expected_w is not None and p["explicit_xed_w"] != expected_w) or
                            (packed and p["explicit_xed_vl"] != vl) for _, p in rows):
