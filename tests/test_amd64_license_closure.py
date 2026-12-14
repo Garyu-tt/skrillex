@@ -487,7 +487,7 @@ class WrappedMakeClosureTests(unittest.TestCase):
             'back' + '\\' * 2 + ' space.h',
             'back' + '\\' * 3 + '#.h',
             'back' + '\\' * 2 + '\tfile.h',
-            'quote\'and$.h',
+            'quote\'and$$.h',
             'ordinary.h',
         ]
         for ordered in (names, list(reversed(names))):
@@ -508,9 +508,7 @@ class WrappedMakeClosureTests(unittest.TestCase):
                     actual = f'// SPDX-License-Identifier: MIT\n// fixture {index}\n'.encode()
                     (root / 'include' / name).write_bytes(actual)
                     expected['include/' + name] = hashlib.sha256(actual).hexdigest()
-                    decoy = name.replace('\\', '').replace("'", '').replace('
-    unittest.main()
-, '$')
+                    decoy = name.replace('\\', '').replace("'", '').replace('$', '$$')
                     if decoy != name:
                         (root / 'include' / decoy).write_bytes(b'// SPDX-License-Identifier: GPL-3.0-only\n')
                 git('init', '-q')
