@@ -231,6 +231,50 @@ class VerifyPreOSArchive(unittest.TestCase):
             with open(path, "rb", opener=_open_regular_archive) as source:
                 self.assertEqual(source.read(), b"archive")
 
+    def test_archive_opener_preserves_faults_and_descriptor_ownership(self):
+        import os
+        import tempfile
+        from unittest.mock import patch
+        from tools.verify_preos_archive import _open_regular_archive
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "archive.zip"
+            path.write_bytes(b"archive")
+            real_open, real_close, real_fstat = os.open, os.close, os.fstat
+            for stage in ("stat", "open", "fstat"):
+                for fault in (OSError("injected " + stage), KeyboardInterrupt(stage)):
+                    with self.subTest(stage=stage, fault=type(fault).__name__):
+                        opened = []
+
+                        def track_open(name, flags):
+                            fd = real_open(name, flags)
+                            opened.append(fd)
+                            return fd
+
+                        with patch("os.stat", wraps=os.stat) as path_stat, \
+                                patch("os.open", side_effect=track_open) as opener, \
+                                patch("os.fstat", wraps=real_fstat) as descriptor_stat, \
+                                patch("os.close", wraps=real_close) as closer:
+                            {"stat": path_stat, "open": opener,
+                             "fstat": descriptor_stat}[stage].side_effect = fault
+                            with self.assertRaises(type(fault)) as caught:
+                                _open_regular_archive(path, os.O_RDONLY)
+                            self.assertIs(caught.exception, fault)
+                            self.assertEqual(path_stat.call_count, 1)
+                            self.assertEqual(opener.call_count, int(stage != "stat"))
+                            self.assertEqual(descriptor_stat.call_count, int(stage == "fstat"))
+                            self.assertEqual(len(opened), int(stage == "fstat"))
+                            if stage == "fstat":
+                                closer.assert_called_once_with(opened[0])
+                            else:
+                                closer.assert_not_called()
+                        for fd in opened:
+                            with self.assertRaises(OSError):
+                                real_fstat(fd)
+                        with open(path, "rb", opener=_open_regular_archive) as source:
+                            self.assertEqual(source.read(), b"archive")
+                        self.assertEqual(path.read_bytes(), b"archive")
+
     def test_both_profiles_require_streaming_data_descriptors(self):
         class NonSeekable(io.BytesIO):
             def seekable(self):
