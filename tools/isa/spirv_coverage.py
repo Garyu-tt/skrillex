@@ -314,8 +314,12 @@ def main(argv: list[str] | None = None) -> int:
         target = args.check or args.output
         assert target is not None
         if args.check:
-            if not target.is_file() or target.read_bytes() != rendered:
+            if not target.is_file():
                 raise SpirvFormatError(f"SPIR-V coverage summary is stale: regenerate {target}")
+            # Read only enough to compare the report and detect trailing bytes.
+            with target.open("rb") as stream:
+                if stream.read(len(rendered) + 1) != rendered:
+                    raise SpirvFormatError(f"SPIR-V coverage summary is stale: regenerate {target}")
         else:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(rendered)
