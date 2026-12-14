@@ -227,5 +227,35 @@ class LicenseAudit(unittest.TestCase):
             self.assertEqual(inventory(original), expected)
 
 
+    def test_unicode_author_record_boundaries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, env=env)
+
+            git("init", "-q")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "commit.gpgsign", "false")
+            path = root / "source.txt"
+            expected = []
+            for index, separator in enumerate(("\u0085", "\u2028", "\u2029", "-")):
+                author = "Left" + separator + "Right"
+                git("config", "user.name", author)
+                path.write_text(f"revision {index}\n", encoding="utf-8")
+                git("add", "--", "source.txt")
+                git("commit", "-qm", f"revision {index}")
+                expected.append(author + " <fixture@example.invalid>")
+            # The separators are real bytes in Git's UTF-8 output, not escapes.
+            raw = git("log", "--encoding=UTF-8", "--format=%an <%ae>", "--", "source.txt")
+            self.assertEqual(raw.decode("utf-8").split("\n")[:-1], expected[::-1])
+            report = json.loads(subprocess.check_output(
+                [sys.executable, str(AUDIT)], cwd=root, env=env))
+            self.assertEqual(report["files"][0]["git_authors"], sorted(expected))
+            self.assertNotIn("", report["files"][0]["git_authors"])
+
+
 if __name__ == "__main__":
     unittest.main()
