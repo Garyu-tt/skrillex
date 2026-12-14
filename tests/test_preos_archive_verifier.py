@@ -68,6 +68,57 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_both_profiles_reject_duplicate_zip64_extras(self):
+        class NonSeekable(io.BytesIO):
+            def seekable(self):
+                return False
+
+            def seek(self, *args):
+                raise io.UnsupportedOperation("seek")
+
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()}
+            for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                for streaming in (False, True):
+                    for force_zip64 in (False, True):
+                        stream = NonSeekable() if streaming else io.BytesIO()
+                        with zipfile.ZipFile(stream, "w") as bundle:
+                            for name, data in files.items():
+                                info = zipfile.ZipInfo(name)
+                                info.compress_type = method
+                                # Repeated unknown tags are legal and must remain accepted.
+                                info.extra = (struct.pack("<HHQQ", 0xcafe, 16, 123, 456) +
+                                              struct.pack("<HHQQ", 0xcafe, 16, 789, 1000))
+                                with bundle.open(info, "w", force_zip64=force_zip64) as member:
+                                    member.write(data)
+                        raw = stream.getvalue()
+                        self.assertEqual(verify(raw, sha256(raw), HEAD,
+                                                built_commit=BUILT, closed=closed), digest)
+                        with zipfile.ZipFile(io.BytesIO(raw)) as bundle:
+                            cursor = bundle.start_dir
+                            for item in bundle.infolist():
+                                nlen, elen, clen = struct.unpack_from("<HHH", raw, cursor + 28)
+                                local_len, = struct.unpack_from("<H", raw, item.header_offset + 26)
+                                for where, start in (
+                                        ("local", item.header_offset + 30 + local_len),
+                                        ("central", cursor + 46 + nlen)):
+                                    with self.subTest(closed=closed, method=method,
+                                                      streaming=streaming, zip64=force_zip64,
+                                                      member=item.filename, where=where):
+                                        self.assertEqual(struct.unpack_from("<HH", raw, start), (0xcafe, 16))
+                                        damaged = bytearray(raw)
+                                        struct.pack_into("<H", damaged, start, 1)
+                                        struct.pack_into("<H", damaged, start + 20, 1)
+                                        with zipfile.ZipFile(io.BytesIO(damaged)) as read:
+                                            self.assertEqual(read.read(item.filename), files[item.filename])
+                                        with self.assertRaisesRegex(
+                                                ValueError, f"invalid diagnostic ZIP {where} extra field: duplicate ZIP64"):
+                                            verify(damaged, sha256(damaged), HEAD,
+                                                   built_commit=BUILT, closed=closed)
+                                cursor += 46 + nlen + elen + clen
+
     def test_both_profiles_require_central_extra_framing(self):
         for closed in (False, True):
             original, digest = fixture(closed=closed)
