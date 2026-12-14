@@ -57,5 +57,33 @@ class XedMapSelectorTests(unittest.TestCase):
                 self.assertEqual(row["literal_bytes"], ["0X58"])
 
 
+    def test_map_selectors_are_independent_of_other_pattern_fields(self):
+        from itertools import product
+        from tools.isa.xed_model import _parse_pattern
+
+        # Synthetic parser combinations, not claims of legal encodings.
+        aliases = "VMAP0 V0F V0F38 V0F3A MAP4 MAP5 MAP6 MAP7 XMAP8 XMAP9 XMAPA".split()
+        maps = [((), None)] + [((alias, alias), i) for i, alias in enumerate(aliases)]
+        widths = [((), None), (("W0", "norexw_prefix"), 0), (("W1", "rexw_prefix"), 1)]
+        prefixes = [((), None), (("VNP",), 0), (("V66",), 1), (("VF3",), 2), (("VF2",), 3)]
+        lengths = [((), None), (("VL128",), 0), (("VL256",), 1), (("VL512",), 2)]
+        for (mt, m), (wt, w), (pt, pp), (lt, vl) in product(maps, widths, prefixes, lengths):
+            selectors = mt + wt + pt + lt
+            for order in (selectors, selectors[::-1]):
+                raw = " ".join(("0x58", "MOD[mm]", "MOD!=3", "REG[rrr]", "RM[nnn]",
+                                "XMAPA_extra", "V0F38suffix", *order))
+                with self.subTest(raw=raw):
+                    pattern = _parse_pattern(raw)
+                    self.assertEqual((pattern["explicit_xed_map"], pattern["explicit_xed_w"],
+                                      pattern["encoded_pp"], pattern["explicit_xed_vl"]), (m, w, pp, vl))
+                    self.assertEqual(pattern["literal_bytes"], ["0X58"])
+                    self.assertEqual(pattern["modrm_domains"],
+                                     {"MOD": [0, 1, 2], "REG": list(range(8)), "RM": list(range(8))})
+        for first, second in (("VMAP0", "V0F"), ("V0F38", "XMAPA")):
+            for order in ((first, second), (second, first)):
+                raw = " ".join(("W1", "V66", "VL256", *order))
+                with self.subTest(raw=raw), self.assertRaisesRegex(XedFormatError, "conflicting"):
+                    _parse_pattern(raw)
+
 if __name__ == "__main__":
     unittest.main()
