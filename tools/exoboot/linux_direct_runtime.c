@@ -1,5 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "skrillex/linux_direct.h"
+#ifdef SKR_X64_NATIVE_PROFILE
+#include "skrillex/native_profile_bus.h"
+_Static_assert(SKR_LD_PROFILE_OFFSET >= (SKR_LINUX_DIRECT_STOP_WORD+1)*4u,"profile overlaps legacy report");
+_Static_assert(SKR_LD_PROFILE_OFFSET+SKR_LD_PROFILE_WORDS*4u<=0x1000u,"profile exceeds mailbox");
+_Static_assert(SKR_LD_PROFILE_WORDS*4u==24u+SKR_PROFILE_WIRE_BYTES,"profile envelope size");
+#endif
 #ifdef SKR_LINUX_DIRECT_CACHE_MMU
 #include "linux_direct_cache_mmu.h"
 #endif
@@ -86,6 +92,27 @@ static void clean_data_cache(const void *memory, size_t size) {
     barrier();
 #endif
 }
+
+#ifdef SKR_X64_NATIVE_PROFILE
+static void publish_profile(volatile uint32_t *mailbox,const uint8_t *profile,
+                            const SkrLinuxDirectReport *report,uint32_t generation)
+{
+    uint32_t record[SKR_LD_PROFILE_WORDS]={SKR_LD_PROFILE_MAGIC,1,
+        SKR_LD_PROFILE_WORDS,generation,report->words[SKR_LD_R_CRC32C]};
+    for(unsigned i=0;i<SKR_PROFILE_WIRE_BYTES;++i)
+        record[5+i/4]|=(uint32_t)profile[i]<<(8u*(i%4));
+    if(record[5]!=SKR_PROFILE_MAGIC || !skr_linux_direct_report_passed(report))
+        return;
+    record[SKR_LD_PROFILE_WORDS-1]=skr_linux_direct_report_crc32c(record,SKR_LD_PROFILE_WORDS-1);
+    volatile uint32_t *dst=mailbox+SKR_LD_PROFILE_OFFSET/4u;
+    dst[0]=0;
+    barrier();
+    for(unsigned i=1;i<SKR_LD_PROFILE_WORDS;++i)dst[i]=record[i];
+    barrier();
+    dst[0]=record[0];
+    clean_data_cache((const void *)dst,sizeof record);
+}
+#endif
 
 static void publish_report(volatile uint32_t *mailbox,
                            const SkrLinuxDirectReport *report) {
@@ -310,8 +337,14 @@ void linux_direct_runtime_main(uint8_t *runtime) {
 #ifdef SKR_LINUX_DIRECT_PROGRESS
     publish_runtime_phase(&progress,
                           SKR_LINUX_DIRECT_PROGRESS_CALL_BOUNDARY, 0);
+#ifdef SKR_X64_NATIVE_PROFILE
+    uint8_t profile[SKR_PROFILE_WIRE_BYTES]={0};
+    (void)skr_linux_direct_elf4_profile(&inputs,&report,publish_progress,&progress,
+                                      profile,sizeof profile);
+#else
     (void)skr_linux_direct_elf4_progress(
         &inputs, &report, publish_progress, &progress);
+#endif
 #else
     (void)skr_linux_direct_elf4(&inputs, &report);
 #endif
@@ -339,6 +372,9 @@ void linux_direct_runtime_main(uint8_t *runtime) {
     clear_progress(&progress);
 #endif
     publish_report(mailbox, &report);
+#ifdef SKR_X64_NATIVE_PROFILE
+    publish_profile(mailbox,profile,&report,inputs.generation);
+#endif
 
     /* Clean the complete immutable report before the host observes stop. */
     mailbox[SKR_LD_RT_STATE] = SKR_LINUX_DIRECT_RUNTIME_STOP_REQUESTED;

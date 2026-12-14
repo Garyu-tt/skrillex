@@ -282,6 +282,16 @@ SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
 SkrLinuxDirectStatus skr_linux_direct_elf4_progress(
     const SkrLinuxDirectInputs *inputs, SkrLinuxDirectReport *report,
     SkrLinuxDirectProgressObserver observer, void *observer_context);
+#ifdef SKR_X64_NATIVE_PROFILE
+/* Separate terminal diagnostic extension, outside the legacy 137 words. */
+#define SKR_LD_PROFILE_OFFSET 0x400u
+#define SKR_LD_PROFILE_WORDS 40u
+#define SKR_LD_PROFILE_MAGIC UINT32_C(0x3150444c)
+SkrLinuxDirectStatus skr_linux_direct_elf4_profile(
+    const SkrLinuxDirectInputs *inputs,SkrLinuxDirectReport *report,
+    SkrLinuxDirectProgressObserver observer,void *observer_context,
+    uint8_t *profile,size_t capacity);
+#endif
 void skr_linux_direct_progress_encode(
     uint32_t words[SKR_LINUX_DIRECT_PROGRESS_WORDS], uint32_t sequence,
     const SkrLinuxDirectProgress *progress);

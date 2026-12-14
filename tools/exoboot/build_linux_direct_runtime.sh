@@ -25,16 +25,20 @@ case "$variant" in
         cache_mmu_define=-DSKR_LINUX_DIRECT_CACHE_MMU=1
         cache_mmu_source="$repo/tools/exoboot/linux_direct_cache_mmu.c"
         ;;
-    cache-native|cache-native-fixed)
+    cache-native|cache-native-fixed|cache-native-profile)
         image=linux-direct-elf4-native-v4
         progress_define=-DSKR_LINUX_DIRECT_PROGRESS=1
         cache_mmu_define=-DSKR_LINUX_DIRECT_CACHE_MMU=1
         native_define=-DSKR_LINUX_DIRECT_NATIVE=1
         cache_mmu_source="$repo/tools/exoboot/linux_direct_cache_mmu.c"
         native_sources="$repo/source/aarch64_emit.c $repo/source/native_code.c"
-        if [ "$variant" = cache-native-fixed ]; then
+        if [ "$variant" = cache-native-fixed ] || [ "$variant" = cache-native-profile ]; then
             image=linux-direct-elf4-native-fixed-cache
             fixed_cache_define="-DSKR_X64_NATIVE_FIXED_CACHE=1 -mno-outline-atomics"
+        fi
+        if [ "$variant" = cache-native-profile ]; then
+            image=linux-direct-elf4-native-profile
+            fixed_cache_define="$fixed_cache_define -DSKR_X64_NATIVE_PROFILE=1"
         fi
         ;;
     *)

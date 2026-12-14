@@ -382,7 +382,15 @@ static void copy_kernel_with_progress(
 
 static SkrLinuxDirectStatus linux_direct_elf4_progress_impl(
     const SkrLinuxDirectInputs *inputs, SkrLinuxDirectReport *report,
-    SkrLinuxDirectProgressObserver observer, void *observer_context) {
+    SkrLinuxDirectProgressObserver observer, void *observer_context
+#ifdef SKR_X64_NATIVE_PROFILE
+    ,uint8_t *profile,size_t capacity
+#endif
+    ) {
+#ifdef SKR_X64_NATIVE_PROFILE
+    if(profile && capacity>=SKR_PROFILE_WIRE_BYTES)
+        memset(profile,0,SKR_PROFILE_WIRE_BYTES);
+#endif
     uint32_t progress_heartbeat = 0;
 #else
 SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
@@ -645,6 +653,10 @@ SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
         break;
     }
 #ifdef SKR_X64_NATIVE_FIXED_CACHE
+#if defined(SKR_X64_NATIVE_PROFILE) && defined(SKR_LINUX_DIRECT_PROGRESS)
+    if(profile && capacity>=SKR_PROFILE_WIRE_BYTES)
+        (void)skr_x64_fixed_session_profile(&fixed_session,profile,capacity);
+#endif
     if (!skr_x64_fixed_session_end(&fixed_session)) {
         finish_report(report, SKR_LINUX_DIRECT_RUNNER_STOP, SKR_LINUX_DIRECT_STOP_RUNNER);
         return SKR_LINUX_DIRECT_RUNNER_STOP;
@@ -703,15 +715,35 @@ SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
 #ifdef SKR_LINUX_DIRECT_PROGRESS
 SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
                                            SkrLinuxDirectReport *report) {
-    return linux_direct_elf4_progress_impl(inputs, report, NULL, NULL);
+    return linux_direct_elf4_progress_impl(inputs, report, NULL, NULL
+#ifdef SKR_X64_NATIVE_PROFILE
+        ,NULL,0
+#endif
+        );
 }
 
 SkrLinuxDirectStatus skr_linux_direct_elf4_progress(
     const SkrLinuxDirectInputs *inputs, SkrLinuxDirectReport *report,
     SkrLinuxDirectProgressObserver observer, void *observer_context) {
     return linux_direct_elf4_progress_impl(
-        inputs, report, observer, observer_context);
+        inputs, report, observer, observer_context
+#ifdef SKR_X64_NATIVE_PROFILE
+        ,NULL,0
+#endif
+        );
 }
+#ifdef SKR_X64_NATIVE_PROFILE
+SkrLinuxDirectStatus skr_linux_direct_elf4_profile(
+    const SkrLinuxDirectInputs *inputs,SkrLinuxDirectReport *report,
+    SkrLinuxDirectProgressObserver observer,void *observer_context,
+    uint8_t *profile,size_t capacity)
+{
+    if(!profile || capacity<SKR_PROFILE_WIRE_BYTES)
+        return SKR_LINUX_DIRECT_INVALID_ARGUMENT;
+    return linux_direct_elf4_progress_impl(inputs,report,observer,observer_context,
+                                         profile,capacity);
+}
+#endif
 #endif
 
 int skr_linux_direct_report_valid(const SkrLinuxDirectReport *report) {

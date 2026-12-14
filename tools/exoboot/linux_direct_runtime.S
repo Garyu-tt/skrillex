@@ -21,6 +21,16 @@ _start:
     adr x19, _start
     add x20, x19, #MAILBOX_OFFSET
     msr daifset, #15
+#ifdef SKR_X64_NATIVE_PROFILE
+    /* Invalidate stale extension before any early exception path. */
+    add x0, x20, #0x400
+    mov w1, #40
+10:
+    str wzr, [x0], #4
+    subs w1, w1, #1
+    b.ne 10b
+    dsb sy
+#endif
 
     /* A previous slot attempt must never be mistaken for this generation. */
     mov x0, x20
