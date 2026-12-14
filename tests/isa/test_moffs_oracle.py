@@ -208,3 +208,36 @@ class MoffsOracleTests(unittest.TestCase):
                                 verify(catalog)
                             run.assert_not_called()
         verify(forms())
+
+    def test_all_operand_layouts_must_match_before_assembler(self):
+        from copy import deepcopy
+        for index in range(4):
+            for layout_index in range(2):
+                for corruption in ("empty", "missing", "duplicate", "reversed"):
+                    with self.subTest(form=index, layout=layout_index, corruption=corruption):
+                        catalog = forms()
+                        layouts = catalog[index]["operands"]
+                        layouts.append(deepcopy(layouts[0]))
+                        items = layouts[layout_index]["items"]
+                        if corruption == "empty":
+                            items.clear()
+                        elif corruption == "missing":
+                            items.pop()
+                        elif corruption == "duplicate":
+                            items.append(deepcopy(items[0]))
+                        else:
+                            items.reverse()
+                        with patch("check_moffs_bytes.subprocess.run") as run:
+                            with self.assertRaisesRegex(ValueError, "incorrect moffs data operands"):
+                                verify(catalog)
+                            run.assert_not_called()
+            catalog = forms()
+            catalog[index]["operands"] = []
+            with patch("check_moffs_bytes.subprocess.run") as run:
+                with self.assertRaisesRegex(ValueError, "missing moffs operands"):
+                    verify(catalog)
+                run.assert_not_called()
+        catalog = forms()
+        for form in catalog:
+            form["operands"].append(deepcopy(form["operands"][0]))
+        verify(catalog)
