@@ -192,6 +192,42 @@ static void verify_metadata_byte_identity(void) {
     }
     puts("fixed metadata full-byte identity and snapshot PASS");
 }
+/* Same PC and byte view can coexist in two decode modes with different
+ * budget reuse rules. A miss must not accidentally select the other mode. */
+static void verify_metadata_mode_budget(void) {
+    static SkrX64FixedCacheEntry slots[SKR_X64_FIXED_CACHE_SLOTS];
+    uint8_t victim[SKR_X64_FIXED_CACHE_SETS] = {0};
+    uint64_t pcs[SKR_X64_FIXED_CACHE_SETS] = {0};
+    const uint8_t bytes[] = {0x90, 0x90, 0xc3};
+    const SkrX64LiftResult early = {.end = SKR_X64_LIFT_RETURN, .instruction_count = 2};
+    const SkrX64LiftResult limited = {.end = SKR_X64_LIFT_INSTRUCTION_LIMIT, .instruction_count = 3};
+    for (uint64_t pc = UINT64_C(0x100000000); pc < UINT64_C(0x100002000); pc += 2) {
+        size_t set = skr_x64_fixed_cache_index(pc) % SKR_X64_FIXED_CACHE_SETS;
+        if (!pcs[set]) pcs[set] = pc;
+    }
+    for (size_t set = 0; set < SKR_X64_FIXED_CACHE_SETS; ++set) {
+        SkrX64FixedCacheEntry *pair = slots + 2 * set;
+        const uint64_t pc = pcs[set];
+        int hit = -1;
+        assert(pc);
+        skr_x64_fixed_cache_publish(pair,pc,bytes,sizeof bytes,4,0,&early,4);
+        assert(skr_x64_fixed_cache_select(slots,victim,pc,bytes,sizeof bytes,3,1,&hit)==pair+1 && !hit);
+        skr_x64_fixed_cache_publish(pair+1,pc,bytes,sizeof bytes,3,1,&limited,4);
+        for (unsigned hot = 0; hot < 2; ++hot) {
+            skr_x64_fixed_cache_touch(slots,victim,pair+hot);
+            for (int mode = 0; mode < 2; ++mode) {
+                for (size_t budget = 1; budget <= 6; ++budget) {
+                    int expected_hit = mode ? budget == 3 : budget >= 3;
+                    SkrX64FixedCacheEntry *expected = pair + (expected_hit ? (unsigned)mode : (hot ^ 1u));
+                    assert(skr_x64_fixed_cache_select(slots,victim,pc,bytes,sizeof bytes,budget,mode,&hit)==expected);
+                    assert(hit==expected_hit && victim[set]==(hot ^ 1u));
+                }
+            }
+        }
+        assert(pair[0].code_size==4 && pair[1].code_size==4);
+    }
+    puts("two-way decode mode and budget reuse PASS");
+}
 #endif
 
 int main(void) {
@@ -201,6 +237,7 @@ int main(void) {
     verify_metadata_boundaries();
     verify_metadata_replacement_trace();
     verify_metadata_byte_identity();
+    verify_metadata_mode_budget();
 #endif
     static const uint8_t loop[] = {0xb9,10,0,0,0,0x31,0xc0,
         0x83,0xc0,1,0xff,0xc9,0x75,0xf9,0xc3};
