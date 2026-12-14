@@ -117,14 +117,21 @@ def build(args):
         for path in input_hashes:
             if path.is_symlink() or not path.is_file():
                 raise ValueError(f"staged GRUB input changed: {path.name}")
-        files = sorted(path for path in root.rglob("*") if path.is_file())
+        # The external tools have exactly one output. Refuse extra entries and
+        # linked directories before hashing or creating our own manifest.
+        expected = {root: {"EFI", *(path.name for path in input_hashes)},
+                    root / "EFI": {"BOOT"}, efi: {"BOOTX64.EFI"}}
+        for directory, names in expected.items():
+            if directory.is_symlink() or not directory.is_dir() or {p.name for p in directory.iterdir()} != names:
+                raise ValueError(f"unexpected staged GRUB layout: {directory.name}")
+        files = sorted([*input_hashes, boot])
         hashes = {path: digest(path) for path in files}
         for path, expected in input_hashes.items():
             if hashes.get(path) != expected:
                 raise ValueError(f"staged GRUB input changed: {path.name}")
-        (root / "SHA256SUMS").write_text("".join(
-            f"{hashes[path]}  {path.relative_to(root).as_posix()}\n" for path in files),
-            encoding="ascii")
+        with (root / "SHA256SUMS").open("x", encoding="ascii") as manifest:
+            manifest.write("".join(
+                f"{hashes[path]}  {path.relative_to(root).as_posix()}\n" for path in files))
         # Recheck after invoking external tools: POSIX rename can replace an
         # empty directory. This is not an atomic no-replace operation.
         if args.output.is_symlink() or args.output.resolve() != output or output.exists() or output.is_symlink():
