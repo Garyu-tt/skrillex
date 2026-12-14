@@ -331,3 +331,31 @@ class MoffsOracleTests(unittest.TestCase):
                 self.assertEqual(len(directories), 1)
                 self.assertFalse(next(iter(directories)).exists())
         verify(forms())
+
+    def test_directory_output_fails_before_consumption_and_cleans_up(self):
+        import subprocess
+        from pathlib import Path
+        real_run = subprocess.run
+        for fail_at in (1, 2, 79, 80):
+            with self.subTest(fail_at=fail_at):
+                commands, directories = [], set()
+
+                def run(args, **kwargs):
+                    commands.append(args[0])
+                    output = Path(args[-2] if args[0] == "as" else args[-1])
+                    directories.add(output.parent)
+                    if len(commands) == fail_at:
+                        self.assertFalse(output.exists())
+                        output.mkdir()
+                        (output / "partial").write_bytes(b"not a tool output")
+                        return subprocess.CompletedProcess(args, 0)
+                    return real_run(args, **kwargs)
+
+                tool = "as" if fail_at % 2 else "objcopy"
+                with patch("check_moffs_bytes.subprocess.run", side_effect=run):
+                    with self.assertRaisesRegex(ValueError, f"{tool} produced no fresh output"):
+                        verify(forms())
+                self.assertEqual(commands, (["as", "objcopy"] * 40)[:fail_at])
+                self.assertEqual(len(directories), 1)
+                self.assertFalse(next(iter(directories)).exists())
+        verify(forms())
