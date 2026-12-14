@@ -102,6 +102,32 @@ class XedParserTests(unittest.TestCase):
             [("SE_IMM8()", 0, (8,8,8))], [("UIMM8()", 0, (8,8,8))],
         ])
 
+    def test_immediate_layout_survives_continuations_and_comment_lines(self):
+        cases = [
+            ("UIMM16() UIMM8_1()", [("UIMM16()", 0), ("UIMM8_1()", 1)]),
+            ("UIMMv()", [("UIMMv()", 0)]),
+            ("SIMMz()", [("SIMMz()", 0)]),
+            ("SIMM8()", [("SIMM8()", 0)]),
+            ("UIMM32()", [("UIMM32()", 0)]),
+            ("SE_IMM8()", [("SE_IMM8()", 0)]),
+            ("UIMM8()", [("UIMM8()", 0)]),
+            ("ONE() UIMM8()_suffix XUIMM8()", []),
+        ]
+        for tokens, expected in cases:
+            with self.subTest(tokens=tokens):
+                prefix = "{\nICLASS: EXAMPLE\nPATTERN: 0xC8 "
+                suffix = "\nPATTERN: 0x90 ONE()\n}\n"
+                compact = prefix + tokens + suffix
+                wrapped = (prefix + "\\\n# UIMM32() is only a comment\n  "
+                           + " \\\n  ".join(tokens.split()) + suffix)
+                original = normalize_record(parse_records(compact, "flat.txt")[0], REVISION)
+                continued = normalize_record(parse_records(wrapped, "wrapped.txt")[0], REVISION)
+                self.assertEqual(original["id"], continued["id"])
+                self.assertEqual(original["patterns"], continued["patterns"])
+                self.assertEqual([(r["rule"], r["slot"]) for r in
+                                  continued["patterns"][0]["explicit_immediate_reads"]], expected)
+                self.assertEqual(continued["patterns"][1]["explicit_immediate_reads"], [])
+
     def test_repeated_fields_are_preserved(self) -> None:
         form = normalize_record(self.records[1], REVISION)
         assert form is not None
